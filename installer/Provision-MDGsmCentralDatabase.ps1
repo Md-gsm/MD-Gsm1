@@ -201,8 +201,13 @@ function Set-PostgresDataRootAcl {
             [System.Security.AccessControl.AccessControlType]::Allow)
         $acl.AddAccessRule($rule)
     }
+    # .NET adds Synchronize to allowed directory ACEs when required by
+    # create-file/create-directory rights. Specify it explicitly so the
+    # persisted service ACE has one deterministic, auditable access mask.
+    $serviceRights = [System.Security.AccessControl.FileSystemRights]::Modify -bor
+        [System.Security.AccessControl.FileSystemRights]::Synchronize
     $serviceRule = [System.Security.AccessControl.FileSystemAccessRule]::new(
-        $accountSid, [System.Security.AccessControl.FileSystemRights]::Modify,
+        $accountSid, $serviceRights,
         [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [System.Security.AccessControl.InheritanceFlags]::ObjectInherit,
         [System.Security.AccessControl.PropagationFlags]::None,
         [System.Security.AccessControl.AccessControlType]::Allow)
