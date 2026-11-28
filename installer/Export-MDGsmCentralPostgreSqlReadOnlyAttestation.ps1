@@ -65,31 +65,36 @@ function Unprotect-ConnectionString([string] $Path) {
 
     $acl = Get-Acl -LiteralPath $Path
     $serviceSid = Get-ServiceSid $serviceName
-    $broadSids = @('S-1-1-0','S-1-5-11','S-1-5-32-545')
-    $access = @($acl.Access | Where-Object { $_.AccessControlType -eq [System.Security.AccessControl.AccessControlType]::Allow })
+    $systemSid = 'S-1-5-18'
+    $installerSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $allowedSids = @($serviceSid, $systemSid, $installerSid) | Select-Object -Unique
+    $access = @($acl.Access)
+
+    if (-not $acl.AreAccessRulesProtected) {
+        throw 'The protected API connection file inherits ACLs; explicit protected ACLs are required.'
+    }
     foreach ($ace in $access) {
         $sid = Get-Sid $ace.IdentityReference
-        if ($broadSids -contains $sid) {
-            throw 'The protected API connection file grants access to a broad user group.'
+        if ($ace.IsInherited -or
+            $ace.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow -or
+            $allowedSids -notcontains $sid) {
+            throw 'The protected API connection file contains an inherited, denied, or unapproved ACL entry.'
         }
     }
 
     $serviceAces = @($access | Where-Object { (Get-Sid $_.IdentityReference) -eq $serviceSid })
-    if ($serviceAces.Count -ne 1) {
-        throw 'The protected API connection file does not have exactly one explicit allow entry for the MDGsmApi service SID.'
+    $systemAces = @($access | Where-Object { (Get-Sid $_.IdentityReference) -eq $systemSid })
+    $installerAces = @($access | Where-Object { (Get-Sid $_.IdentityReference) -eq $installerSid })
+    if ($serviceAces.Count -ne 1 -or $systemAces.Count -ne 1 -or $installerAces.Count -ne 1) {
+        throw 'The protected API connection file must contain exactly one service, SYSTEM and installer identity ACL entry.'
     }
-    $serviceRights = [int]$serviceAces[0].FileSystemRights
+
     $readRights = [int][System.Security.AccessControl.FileSystemRights]::Read
-    $writeRights = [int](
-        [System.Security.AccessControl.FileSystemRights]::WriteData -bor
-        [System.Security.AccessControl.FileSystemRights]::AppendData -bor
-        [System.Security.AccessControl.FileSystemRights]::WriteAttributes -bor
-        [System.Security.AccessControl.FileSystemRights]::WriteExtendedAttributes -bor
-        [System.Security.AccessControl.FileSystemRights]::Delete -bor
-        [System.Security.AccessControl.FileSystemRights]::ChangePermissions -bor
-        [System.Security.AccessControl.FileSystemRights]::TakeOwnership)
-    if (($serviceRights -band $readRights) -ne $readRights -or ($serviceRights -band $writeRights) -ne 0) {
-        throw 'The MDGsmApi service SID does not have read-only access to the protected API connection file.'
+    $fullControlRights = [int][System.Security.AccessControl.FileSystemRights]::FullControl
+    if ([int]$serviceAces[0].FileSystemRights -ne $readRights -or
+        [int]$systemAces[0].FileSystemRights -ne $fullControlRights -or
+        [int]$installerAces[0].FileSystemRights -ne $fullControlRights) {
+        throw 'The protected API connection file ACL rights are not exact: service must be read-only; SYSTEM and installer must have FullControl.'
     }
 
     $cipher = [System.IO.File]::ReadAllBytes($Path)
