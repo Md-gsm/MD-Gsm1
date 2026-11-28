@@ -192,24 +192,52 @@ function Set-PostgresDataRootAcl {
 
 function Ensure-PostgresServiceAccount {
     $accountName = 'MDGsmPgSvc'
+    $managedDescription = 'MD-Gsm managed PostgreSQL 18 service account'
     $localUser = Get-LocalUser -Name $accountName -ErrorAction SilentlyContinue
-    if ($null -ne $localUser -and $state.Status -ne 'provisioning') {
-        throw 'The PostgreSQL service account exists outside an incomplete product provisioning operation; Setup will not take it over.'
+
+    if ($null -ne $localUser) {
+        # A newly-created provisioning state is not proof that a pre-existing
+        # Windows account belongs to this product. Only a state file that was
+        # already present when this invocation began can authorize resuming an
+        # interrupted account creation.
+        if (-not $script:resumeProvisioning -or $state.Status -ne 'provisioning') {
+            throw 'An existing local PostgreSQL service account is not proven to belong to an interrupted MD-Gsm provisioning operation; refusing to modify it.'
+        }
+        if ([string]$localUser.Description -ne $managedDescription) {
+            throw 'The existing local PostgreSQL service account marker does not match; refusing to modify it.'
+        }
+        if (-not [bool]$localUser.Enabled) {
+            throw 'The existing managed PostgreSQL service account is disabled; refusing to enable or modify it during Repair.'
+        }
+
+        $administratorsGroup = Get-LocalGroup -SID ([System.Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')) -ErrorAction Stop
+        $administratorMembers = @(Get-LocalGroupMember -Group $administratorsGroup.Name -ErrorAction Stop)
+        $isAdministrator = @($administratorMembers | Where-Object {
+            $null -ne $_.SID -and [string]$_.SID -eq [string]$localUser.SID
+        }).Count -gt 0
+        if ($isAdministrator) {
+            throw 'The existing managed PostgreSQL service account is a member of local Administrators; refusing to reuse or change it.'
+        }
     }
+
     $securePassword = [System.Security.SecureString]::new()
     foreach ($character in $script:clusterSecrets.ServicePassword.ToCharArray()) {
         $securePassword.AppendChar($character)
     }
     $securePassword.MakeReadOnly()
     if ($null -eq $localUser) {
-        New-LocalUser -Name $accountName -Password $securePassword -AccountNeverExpires -PasswordNeverExpires -UserMayNotChangePassword -Description 'MD-Gsm managed PostgreSQL 18 service account' | Out-Null
+        New-LocalUser -Name $accountName -Password $securePassword -AccountNeverExpires -PasswordNeverExpires -UserMayNotChangePassword -Description $managedDescription | Out-Null
     }
     else {
+        # Re-apply the already protected product-generated password only after
+        # the interrupted-install state, product marker, enabled state and
+        # non-administrator membership have all been verified.
         Set-LocalUser -Name $accountName -Password $securePassword
     }
+
     $localUser = Get-LocalUser -Name $accountName -ErrorAction Stop
-    if ([string]$localUser.Description -ne 'MD-Gsm managed PostgreSQL 18 service account') {
-        throw 'The local PostgreSQL service account description does not match the managed product account.'
+    if ([string]$localUser.Description -ne $managedDescription -or -not [bool]$localUser.Enabled) {
+        throw 'The managed PostgreSQL service account failed its post-provisioning identity checks.'
     }
 }
 
@@ -413,8 +441,11 @@ try {
         New-Item -ItemType Directory -Path $pgDataRoot -Force | Out-Null
     }
     $service = Get-Service -Name $pgServiceName -ErrorAction SilentlyContinue
+    # Capture this before creating any state. A state file created by this run
+    # cannot authorize takeover of a Windows account that pre-dated provisioning.
+    $script:resumeProvisioning = Test-Path -LiteralPath $statePath -PathType Leaf
 
-    if (Test-Path -LiteralPath $statePath) {
+    if ($script:resumeProvisioning) {
         $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
         if ($state.SchemaVersion -ne 1 -or $state.ServiceName -ne $pgServiceName -or $state.DatabaseName -ne $databaseName -or $state.RuntimeLogin -ne $runtimeLogin) {
             throw 'The existing PostgreSQL installation state is invalid or does not match this product.'
