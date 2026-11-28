@@ -58,7 +58,7 @@ function Protect-AttestationDirectory([string] $Path) {
     [System.IO.Directory]::SetAccessControl($Path, $acl)
 }
 
-function Unprotect-ConnectionString([string] $Path) {
+function Unprotect-ConnectionString([string] $Path, [string] $InstallerSid) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
         throw 'The protected API database connection file is missing.'
     }
@@ -66,8 +66,13 @@ function Unprotect-ConnectionString([string] $Path) {
     $acl = Get-Acl -LiteralPath $Path
     $serviceSid = Get-ServiceSid $serviceName
     $systemSid = 'S-1-5-18'
-    $installerSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-    $allowedSids = @($serviceSid, $systemSid, $installerSid) | Select-Object -Unique
+    try {
+        $expectedInstallerSid = [System.Security.Principal.SecurityIdentifier]::new($InstallerSid).Value
+    }
+    catch {
+        throw 'The installer state does not contain a valid provisioning administrator SID for the protected credential ACL.'
+    }
+    $allowedSids = @($serviceSid, $systemSid, $expectedInstallerSid) | Select-Object -Unique
     $access = @($acl.Access)
 
     if (-not $acl.AreAccessRulesProtected) {
@@ -84,9 +89,9 @@ function Unprotect-ConnectionString([string] $Path) {
 
     $serviceAces = @($access | Where-Object { (Get-Sid $_.IdentityReference) -eq $serviceSid })
     $systemAces = @($access | Where-Object { (Get-Sid $_.IdentityReference) -eq $systemSid })
-    $installerAces = @($access | Where-Object { (Get-Sid $_.IdentityReference) -eq $installerSid })
+    $installerAces = @($access | Where-Object { (Get-Sid $_.IdentityReference) -eq $expectedInstallerSid })
     if ($serviceAces.Count -ne 1 -or $systemAces.Count -ne 1 -or $installerAces.Count -ne 1) {
-        throw 'The protected API connection file must contain exactly one service, SYSTEM and installer identity ACL entry.'
+        throw 'The protected API connection file must contain exactly one service, SYSTEM and original installer identity ACL entry.'
     }
 
     $readRights = [int][System.Security.AccessControl.FileSystemRights]::Read
@@ -94,7 +99,11 @@ function Unprotect-ConnectionString([string] $Path) {
     if ([int]$serviceAces[0].FileSystemRights -ne $readRights -or
         [int]$systemAces[0].FileSystemRights -ne $fullControlRights -or
         [int]$installerAces[0].FileSystemRights -ne $fullControlRights) {
-        throw 'The protected API connection file ACL rights are not exact: service must be read-only; SYSTEM and installer must have FullControl.'
+        throw 'The protected API connection file ACL rights are not exact: service must be read-only; SYSTEM and original installer must have FullControl.'
+    }
+    $ownerSid = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+    if ($ownerSid -cne $expectedInstallerSid) {
+        throw 'The protected API connection file owner does not match the recorded original provisioning administrator.'
     }
 
     $cipher = [System.IO.File]::ReadAllBytes($Path)
@@ -105,6 +114,7 @@ function Unprotect-ConnectionString([string] $Path) {
         $protectedText = [System.Text.Encoding]::UTF8.GetString($plain)
         return [pscustomobject]@{
             ConnectionString = $protectedText
+            OwnerSid = $ownerSid
             FileAcl = @($acl.Access | ForEach-Object {
                 [pscustomobject]@{
                     Sid = (Get-Sid $_.IdentityReference)
@@ -174,7 +184,7 @@ if (-not (Test-Path -LiteralPath $psqlPath -PathType Leaf)) {
     throw 'The managed PostgreSQL psql executable is missing.'
 }
 
-$protectedConnection = Unprotect-ConnectionString $connectionFile
+$protectedConnection = Unprotect-ConnectionString $connectionFile ([string]$state.ProvisioningAdminSid)
 $connectionString = [string]$protectedConnection.ConnectionString
 $connectionFileAcl = @($protectedConnection.FileAcl)
 $pattern = '^Host=127\.0\.0\.1;Port=(\d{4,5});Database=mdgsm;Username=mdgsm_api_runtime;Password=([A-Za-z0-9_-]{40,80});Timeout=15;Command Timeout=30;Pooling=true$'
@@ -423,6 +433,7 @@ try {
             startName = [string]$service.StartName
             serviceSid = $serviceSid
         }
+        protectedConnectionFileOwnerSid = [string]$protectedConnection.OwnerSid
         protectedConnectionFileAcl = $connectionFileAcl
         installerState = [ordered]@{
             databaseName = [string]$state.DatabaseName
