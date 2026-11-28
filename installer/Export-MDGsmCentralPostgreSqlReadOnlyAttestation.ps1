@@ -437,7 +437,7 @@ try {
         ([int]$databaseEvidence.identity.server_version_num / 10000) -ne 18 -or
         $databaseEvidence.identity.server_address -ne '127.0.0.1' -or
         [int]$databaseEvidence.identity.server_port -ne [int]$state.Port) {
-        throw 'The live API LOGIN identity tuple did not match the product's central PostgreSQL runtime requirements.'
+        throw 'The live API LOGIN identity tuple did not match the central PostgreSQL runtime requirements.'
     }
 
     $report = [ordered]@{
