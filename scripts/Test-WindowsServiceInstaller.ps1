@@ -343,6 +343,65 @@ function Assert-UnmanagedPostgresServiceAccountIsNotModified {
 
 Assert-UnmanagedPostgresServiceAccountIsNotModified
 
+function Assert-InvalidPostgresStateCannotChangeAcl {
+    $provisioningRoot = Join-Path $env:ProgramData 'MD-Gsm\Provisioning'
+    $stateDirectory = Join-Path $provisioningRoot 'PostgreSQL'
+    $statePath = Join-Path $stateDirectory 'cluster-state.json'
+    $postgresDataRoot = Join-Path $env:ProgramData 'MD-Gsm\PostgreSQL\18'
+    $postgresInstallRoot = Join-Path $env:ProgramFiles 'MD-Gsm-PostgreSQL\18'
+
+    if ((Test-Path -LiteralPath $provisioningRoot) -or
+        (Test-Path -LiteralPath $postgresDataRoot) -or
+        (Test-Path -LiteralPath $postgresInstallRoot) -or
+        $null -ne (Get-Service -Name 'MDGsmPostgreSQL18' -ErrorAction SilentlyContinue) -or
+        $null -ne (Get-LocalUser -Name 'MDGsmPgSvc' -ErrorAction SilentlyContinue)) {
+        throw 'The invalid-state ACL regression requires a clean disposable Windows runner.'
+    }
+
+    $provisionerPath = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\installer\Provision-MDGsmCentralDatabase.ps1'))
+    New-Item -ItemType Directory -Path $stateDirectory -Force | Out-Null
+    try {
+        # Existing state path is the resume signal, but invalid content must
+        # not grant permission to modify ACLs or create any other product path.
+        [System.IO.File]::WriteAllText($statePath, '{}', [System.Text.UTF8Encoding]::new($false))
+        $rootSddlBefore = (Get-Acl -LiteralPath $provisioningRoot -ErrorAction Stop).Sddl
+        $stateDirectorySddlBefore = (Get-Acl -LiteralPath $stateDirectory -ErrorAction Stop).Sddl
+        $stateFileSddlBefore = (Get-Acl -LiteralPath $statePath -ErrorAction Stop).Sddl
+
+        $output = & $powerShell51 -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $provisionerPath -InstallDirectory $installDirectory 2>&1
+        $exitCode = $LASTEXITCODE
+        if ($exitCode -eq 0) {
+            throw 'The central PostgreSQL provisioner accepted a malformed pre-existing state file.'
+        }
+
+        $diagnostic = @($output | ForEach-Object { [string]$_ }) -join [Environment]::NewLine
+        if ($diagnostic -notmatch '(?i)installation state is invalid or does not match this product') {
+            throw ('The provisioner rejected malformed state for an unexpected reason: ' + $diagnostic)
+        }
+
+        $rootSddlAfter = (Get-Acl -LiteralPath $provisioningRoot -ErrorAction Stop).Sddl
+        $stateDirectorySddlAfter = (Get-Acl -LiteralPath $stateDirectory -ErrorAction Stop).Sddl
+        $stateFileSddlAfter = (Get-Acl -LiteralPath $statePath -ErrorAction Stop).Sddl
+        if ($rootSddlAfter -cne $rootSddlBefore -or
+            $stateDirectorySddlAfter -cne $stateDirectorySddlBefore -or
+            $stateFileSddlAfter -cne $stateFileSddlBefore) {
+            throw 'The provisioner changed an existing provisioning/state ACL before rejecting the malformed state file.'
+        }
+        if ((Test-Path -LiteralPath $postgresDataRoot) -or
+            (Test-Path -LiteralPath $postgresInstallRoot) -or
+            $null -ne (Get-Service -Name 'MDGsmPostgreSQL18' -ErrorAction SilentlyContinue) -or
+            $null -ne (Get-LocalUser -Name 'MDGsmPgSvc' -ErrorAction SilentlyContinue)) {
+            throw 'The provisioner created a PostgreSQL service, service account, binary path or data path after rejecting malformed state.'
+        }
+        Write-Host 'PASS: malformed PostgreSQL provisioning state was rejected without changing existing ACLs or creating service/account/data/install paths.'
+    }
+    finally {
+        Remove-Item -LiteralPath $provisioningRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+Assert-InvalidPostgresStateCannotChangeAcl
+
 $initialMarker = Get-ItemProperty -LiteralPath $keyMarkerPath -Name $keyMarkerName -ErrorAction SilentlyContinue
 if ($null -ne $initialMarker -and [int]$initialMarker.$keyMarkerName -eq 1) {
     throw 'The hosted Windows runner is expected to be clean; refusing to reuse a prior key-provisioned marker.'
