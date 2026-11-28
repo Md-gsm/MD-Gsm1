@@ -257,7 +257,11 @@ SELECT pg_catalog.jsonb_pretty(pg_catalog.jsonb_build_object(
             'owner', pg_catalog.pg_get_userbyid(n.nspowner),
             'acl', n.nspacl::text,
             'effective_usage_for_session_user', pg_catalog.has_schema_privilege(session_user, n.oid, 'USAGE'),
-            'effective_create_for_session_user', pg_catalog.has_schema_privilege(session_user, n.oid, 'CREATE')
+            'effective_create_for_session_user', pg_catalog.has_schema_privilege(session_user, n.oid, 'CREATE'),
+            'function_owner_usage', CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_identity_bootstrap_fn_owner')
+                THEN pg_catalog.has_schema_privilege('mdgsm_identity_bootstrap_fn_owner', n.oid, 'USAGE') ELSE false END,
+            'function_owner_create', CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_identity_bootstrap_fn_owner')
+                THEN pg_catalog.has_schema_privilege('mdgsm_identity_bootstrap_fn_owner', n.oid, 'CREATE') ELSE false END
         ) ORDER BY n.nspname)
         FROM pg_catalog.pg_namespace n
         WHERE n.nspname IN ('identity','identity_bootstrap','public')
@@ -289,7 +293,13 @@ SELECT pg_catalog.jsonb_pretty(pg_catalog.jsonb_build_object(
             'acl', a.attacl::text,
             'effective_select_for_session_user', pg_catalog.has_column_privilege(session_user, c.oid, a.attnum, 'SELECT'),
             'effective_insert_for_session_user', pg_catalog.has_column_privilege(session_user, c.oid, a.attnum, 'INSERT'),
-            'effective_update_for_session_user', pg_catalog.has_column_privilege(session_user, c.oid, a.attnum, 'UPDATE')
+            'effective_update_for_session_user', pg_catalog.has_column_privilege(session_user, c.oid, a.attnum, 'UPDATE'),
+            'function_owner_select', CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_identity_bootstrap_fn_owner')
+                THEN pg_catalog.has_column_privilege('mdgsm_identity_bootstrap_fn_owner', c.oid, a.attnum, 'SELECT') ELSE false END,
+            'function_owner_insert', CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_identity_bootstrap_fn_owner')
+                THEN pg_catalog.has_column_privilege('mdgsm_identity_bootstrap_fn_owner', c.oid, a.attnum, 'INSERT') ELSE false END,
+            'function_owner_update', CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_identity_bootstrap_fn_owner')
+                THEN pg_catalog.has_column_privilege('mdgsm_identity_bootstrap_fn_owner', c.oid, a.attnum, 'UPDATE') ELSE false END
         ) ORDER BY n.nspname,c.relname,a.attnum)
         FROM pg_catalog.pg_attribute a
         JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
@@ -309,7 +319,14 @@ SELECT pg_catalog.jsonb_pretty(pg_catalog.jsonb_build_object(
             'security_definer', p.prosecdef,
             'configuration', p.proconfig,
             'acl', p.proacl::text,
-            'effective_execute_for_session_user', pg_catalog.has_function_privilege(session_user, p.oid, 'EXECUTE')
+            'effective_execute_for_session_user', pg_catalog.has_function_privilege(session_user, p.oid, 'EXECUTE'),
+            'effective_execute_for_executor', CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor')
+                THEN pg_catalog.has_function_privilege('mdgsm_bootstrap_executor', p.oid, 'EXECUTE') ELSE false END,
+            'public_execute', COALESCE((
+                SELECT pg_catalog.bool_or(x.grantee = 0 AND x.privilege_type = 'EXECUTE')
+                FROM pg_catalog.aclexplode(COALESCE(p.proacl, pg_catalog.acldefault('f', p.proowner))) x
+            ), false),
+            'definition', pg_catalog.pg_get_functiondef(p.oid)
         ) ORDER BY n.nspname,p.proname,pg_catalog.pg_get_function_identity_arguments(p.oid))
         FROM pg_catalog.pg_proc p
         JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
@@ -338,6 +355,25 @@ COMMIT;
 try {
     [System.IO.File]::WriteAllText($sqlPath, $sql, [System.Text.UTF8Encoding]::new($false))
     $databaseEvidence = Invoke-ApiLoginReadOnlyCatalog $psqlPath ([string]$state.Port) $apiPassword $sqlPath
+
+    # Keep function bodies out of the evidence file. Store a SHA-256 digest of
+    # each catalog definition so the reviewer can compare exact source versions
+    # without distributing implementation text with the deployment attestation.
+    foreach ($routine in @($databaseEvidence.routines)) {
+        if ($null -ne $routine -and $routine.PSObject.Properties.Name -contains 'definition') {
+            $definitionBytes = [System.Text.Encoding]::UTF8.GetBytes([string]$routine.definition)
+            $definitionSha = [System.Security.Cryptography.SHA256]::Create()
+            try {
+                $routine | Add-Member -MemberType NoteProperty -Name definitionSha256 -Value (
+                    [System.BitConverter]::ToString($definitionSha.ComputeHash($definitionBytes)).Replace('-', '').ToLowerInvariant()) -Force
+            }
+            finally {
+                [System.Array]::Clear($definitionBytes, 0, $definitionBytes.Length)
+                $definitionSha.Dispose()
+            }
+            $routine.PSObject.Properties.Remove('definition')
+        }
+    }
 
     if ($databaseEvidence.evidenceScope -ne 'API_LOGIN_READ_ONLY_CATALOG' -or
         $databaseEvidence.transactionReadOnly -ne 'on' -or
