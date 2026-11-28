@@ -481,6 +481,13 @@ try {
             dataDirectory = $pgDataDirectory
             executable = $pgControlDataPath
         }
+        postgresqlDataRootAcl = [ordered]@{
+            path = $postgresDataRoot
+            ownerSid = $postgresDataRootOwnerSid
+            serviceAccountSid = $postgresServiceSid
+            serviceAccountIsLocalAdministrator = $false
+            accessControlEntries = $postgresDataRootAclEvidence
+        }
         protectedConnectionFileOwnerSid = [string]$protectedConnection.OwnerSid
         protectedConnectionFileAcl = $connectionFileAcl
         installerState = [ordered]@{
@@ -861,6 +868,58 @@ $onDiskSystemIdentifier = $systemIdentifierMatch.Groups[1].Value
 if ($onDiskSystemIdentifier -cne [string]$state.PostgreSqlSystemIdentifier) {
     throw 'The on-disk PostgreSQL system identifier does not match the immutable installer state marker.'
 }
+
+# Verify the product data-root DACL independently from the API connection-secret
+# DACL. The PostgreSQL OS service may Modify its data root but must not be able
+# to change ACLs/ownership; only the original installer and SYSTEM get FullControl.
+$expectedInstallerSid = [System.Security.Principal.SecurityIdentifier]::new([string]$state.ProvisioningAdminSid).Value
+$postgresServiceUser = Get-LocalUser -Name 'MDGsmPgSvc' -ErrorAction Stop
+$postgresServiceSid = $postgresServiceUser.SID.Value
+$postgresDataRoot = Join-Path (Join-Path $env:ProgramData 'MD-Gsm\PostgreSQL') '18'
+$postgresDataRootAcl = Get-Acl -LiteralPath $postgresDataRoot -ErrorAction Stop
+$postgresDataRootOwnerSid = $postgresDataRootAcl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+$postgresSystemSid = 'S-1-5-18'
+$postgresAllowedSids = @($expectedInstallerSid, $postgresSystemSid, $postgresServiceSid)
+$postgresDataRootAces = @($postgresDataRootAcl.Access)
+if (-not $postgresDataRootAcl.AreAccessRulesProtected -or $postgresDataRootOwnerSid -cne $expectedInstallerSid) {
+    throw 'The PostgreSQL data-root directory must have protected ACLs and remain owned by the original provisioning administrator.'
+}
+foreach ($ace in $postgresDataRootAces) {
+    $sid = Get-Sid $ace.IdentityReference
+    if ($ace.IsInherited -or
+        $ace.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow -or
+        $postgresAllowedSids -notcontains $sid) {
+        throw 'The PostgreSQL data-root directory contains an inherited, denied, or unapproved ACL entry.'
+    }
+}
+$postgresAdminAces = @($postgresDataRootAces | Where-Object { (Get-Sid $_.IdentityReference) -eq $expectedInstallerSid })
+$postgresSystemAces = @($postgresDataRootAces | Where-Object { (Get-Sid $_.IdentityReference) -eq $postgresSystemSid })
+$postgresServiceAces = @($postgresDataRootAces | Where-Object { (Get-Sid $_.IdentityReference) -eq $postgresServiceSid })
+if ($postgresAdminAces.Count -ne 1 -or $postgresSystemAces.Count -ne 1 -or $postgresServiceAces.Count -ne 1) {
+    throw 'The PostgreSQL data-root ACL must contain exactly one original installer, SYSTEM and service-account entry.'
+}
+$fullControlRights = [int][System.Security.AccessControl.FileSystemRights]::FullControl
+$modifyRights = [int][System.Security.AccessControl.FileSystemRights]::Modify
+if ([int]$postgresAdminAces[0].FileSystemRights -ne $fullControlRights -or
+    [int]$postgresSystemAces[0].FileSystemRights -ne $fullControlRights -or
+    [int]$postgresServiceAces[0].FileSystemRights -ne $modifyRights) {
+    throw 'The PostgreSQL data-root ACL rights are not exact: installer/SYSTEM FullControl and service Modify are required.'
+}
+$administratorsGroup = Get-LocalGroup -SID ([System.Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')) -ErrorAction Stop
+$postgresAdministrators = @(Get-LocalGroupMember -Group $administratorsGroup.Name -ErrorAction Stop)
+if (@($postgresAdministrators | Where-Object {
+    $null -ne $_.SID -and [string]$_.SID -eq [string]$postgresServiceUser.SID
+}).Count -gt 0) {
+    throw 'The PostgreSQL service account is a member of local Administrators; refusing to attest an elevated database service.'
+}
+$postgresDataRootAclEvidence = @($postgresDataRootAces | ForEach-Object {
+    [ordered]@{
+        sid = (Get-Sid $_.IdentityReference)
+        rights = [string]$_.FileSystemRights
+        accessType = [string]$_.AccessControlType
+        inherited = [bool]$_.IsInherited
+    }
+})
 
 $protectedConnection = Unprotect-ConnectionString $connectionFile ([string]$state.ProvisioningAdminSid)
 $connectionString = [string]$protectedConnection.ConnectionString
