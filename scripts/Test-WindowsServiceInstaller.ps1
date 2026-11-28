@@ -963,6 +963,8 @@ function Assert-DatabaseProvisioning([string] $Phase) {
         $installerAces = @($dataRootAces | Where-Object { [string]$_.sid -eq [string]$state.ProvisioningAdminSid })
         $systemAces = @($dataRootAces | Where-Object { [string]$_.sid -eq 'S-1-5-18' })
         $serviceAces = @($dataRootAces | Where-Object { [string]$_.sid -eq [string]$postgresDataRootAcl.serviceAccountSid })
+        $expectedServiceRightsMask = [int][System.Security.AccessControl.FileSystemRights]::Modify -bor
+            [int][System.Security.AccessControl.FileSystemRights]::Synchronize
         if ([string]$postgresDataRootAcl.path -cne (Join-Path $env:ProgramData 'MD-Gsm\PostgreSQL\18') -or
             [string]$postgresDataRootAcl.ownerSid -cne [string]$state.ProvisioningAdminSid -or
             [bool]$postgresDataRootAcl.serviceAccountIsLocalAdministrator -or
@@ -971,6 +973,7 @@ function Assert-DatabaseProvisioning([string] $Phase) {
             [string]$installerAces[0].rights -ne 'FullControl' -or
             [string]$systemAces[0].rights -ne 'FullControl' -or
             [string]$serviceAces[0].rights -ne 'Modify' -or
+            [int]$serviceAces[0].rightsMask -ne $expectedServiceRightsMask -or
             @($dataRootAces | Where-Object { [bool]$_.inherited }).Count -ne 0) {
             throw 'The read-only attestation did not prove the exact PostgreSQL data-root owner and three-entry protected ACL.'
         }
