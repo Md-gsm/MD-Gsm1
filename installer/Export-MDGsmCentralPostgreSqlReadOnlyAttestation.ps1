@@ -1,0 +1,401 @@
+[CmdletBinding()]
+param(
+    [string] $OutputPath = (Join-Path (Join-Path $env:ProgramData 'MD-Gsm\Attestations') (
+        'postgresql-api-readonly-' + [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ') + '.json')),
+    [switch] $OperatorConfirmsDesignatedCentralHost
+)
+
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Security -ErrorAction Stop
+
+$serviceName = 'MDGsmApi'
+$connectionFile = Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api\database-connection.dpapi'
+$statePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-state.json'
+
+function Assert-ElevatedAdministrator {
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $principal = [Security.Principal.WindowsPrincipal]::new($identity)
+    if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        throw 'Read-only PostgreSQL attestation requires an elevated local administrator to inspect protected installer state.'
+    }
+}
+
+function Get-ServiceSid([string] $Name) {
+    $output = & (Join-Path $env:windir 'System32\sc.exe') showsid $Name 2>&1
+    if ($LASTEXITCODE -ne 0) { throw 'Service Control Manager could not resolve the MDGsmApi service SID.' }
+    $match = [regex]::Match(($output -join [Environment]::NewLine), 'S-1-5-80-(?:[0-9]+-){4}[0-9]+')
+    if (-not $match.Success) { throw 'The MDGsmApi service SID was not returned by Service Control Manager.' }
+    return $match.Value
+}
+
+function Get-Sid([System.Security.Principal.IdentityReference] $IdentityReference) {
+    try { return $IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value }
+    catch { return [string]$IdentityReference.Value }
+}
+
+function Protect-AttestationDirectory([string] $Path) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Container)) {
+        New-Item -ItemType Directory -Path $Path -Force | Out-Null
+    }
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $principal = [Security.Principal.WindowsPrincipal]::new($identity)
+    if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        throw 'Attestation output directory protection requires an elevated local administrator.'
+    }
+    $adminSid = $identity.User
+    $systemSid = [Security.Principal.SecurityIdentifier]::new('S-1-5-18')
+    $acl = [System.Security.AccessControl.DirectorySecurity]::new()
+    $acl.SetAccessRuleProtection($true, $false)
+    $acl.SetOwner($adminSid)
+    foreach ($sid in @($adminSid, $systemSid)) {
+        $rule = [System.Security.AccessControl.FileSystemAccessRule]::new(
+            $sid, [System.Security.AccessControl.FileSystemRights]::FullControl,
+            [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [System.Security.AccessControl.InheritanceFlags]::ObjectInherit,
+            [System.Security.AccessControl.PropagationFlags]::None,
+            [System.Security.AccessControl.AccessControlType]::Allow)
+        $acl.AddAccessRule($rule)
+    }
+    [System.IO.Directory]::SetAccessControl($Path, $acl)
+}
+
+function Unprotect-ConnectionString([string] $Path) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        throw 'The protected API database connection file is missing.'
+    }
+
+    $acl = Get-Acl -LiteralPath $Path
+    $serviceSid = Get-ServiceSid $serviceName
+    $broadSids = @('S-1-1-0','S-1-5-11','S-1-5-32-545')
+    $access = @($acl.Access | Where-Object { $_.AccessControlType -eq [System.Security.AccessControl.AccessControlType]::Allow })
+    foreach ($ace in $access) {
+        $sid = Get-Sid $ace.IdentityReference
+        if ($broadSids -contains $sid) {
+            throw 'The protected API connection file grants access to a broad user group.'
+        }
+    }
+
+    $serviceAces = @($access | Where-Object { (Get-Sid $_.IdentityReference) -eq $serviceSid })
+    if ($serviceAces.Count -ne 1) {
+        throw 'The protected API connection file does not have exactly one explicit allow entry for the MDGsmApi service SID.'
+    }
+    $serviceRights = [int]$serviceAces[0].FileSystemRights
+    $readRights = [int][System.Security.AccessControl.FileSystemRights]::Read
+    $writeRights = [int](
+        [System.Security.AccessControl.FileSystemRights]::WriteData -bor
+        [System.Security.AccessControl.FileSystemRights]::AppendData -bor
+        [System.Security.AccessControl.FileSystemRights]::WriteAttributes -bor
+        [System.Security.AccessControl.FileSystemRights]::WriteExtendedAttributes -bor
+        [System.Security.AccessControl.FileSystemRights]::Delete -bor
+        [System.Security.AccessControl.FileSystemRights]::ChangePermissions -bor
+        [System.Security.AccessControl.FileSystemRights]::TakeOwnership)
+    if (($serviceRights -band $readRights) -ne $readRights -or ($serviceRights -band $writeRights) -ne 0) {
+        throw 'The MDGsmApi service SID does not have read-only access to the protected API connection file.'
+    }
+
+    $cipher = [System.IO.File]::ReadAllBytes($Path)
+    $plain = $null
+    try {
+        $plain = [System.Security.Cryptography.ProtectedData]::Unprotect(
+            $cipher, $null, [System.Security.Cryptography.DataProtectionScope]::LocalMachine)
+        return [System.Text.Encoding]::UTF8.GetString($plain)
+    }
+    finally {
+        [System.Array]::Clear($cipher, 0, $cipher.Length)
+        if ($null -ne $plain) { [System.Array]::Clear($plain, 0, $plain.Length) }
+    }
+}
+
+function Invoke-ApiLoginReadOnlyCatalog([string] $PsqlPath, [string] $Port, [string] $Password, [string] $SqlPath) {
+    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+    $startInfo.FileName = $PsqlPath
+    $startInfo.Arguments = '-X -w -h 127.0.0.1 -p ' + $Port +
+        ' -U mdgsm_api_runtime -d mdgsm -v ON_ERROR_STOP=1 -t -A -q -f "' + $SqlPath + '"'
+    $startInfo.UseShellExecute = $false
+    $startInfo.CreateNoWindow = $true
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
+    $startInfo.EnvironmentVariables['PGPASSWORD'] = $Password
+
+    $process = New-Object System.Diagnostics.Process
+    try {
+        $process.StartInfo = $startInfo
+        if (-not $process.Start()) { throw 'The PostgreSQL read-only catalog query could not be started.' }
+        $stdoutTask = $process.StandardOutput.ReadToEndAsync()
+        $stderrTask = $process.StandardError.ReadToEndAsync()
+        $process.WaitForExit()
+        $stdout = $stdoutTask.GetAwaiter().GetResult()
+        $stderr = $stderrTask.GetAwaiter().GetResult()
+        if ($process.ExitCode -ne 0) {
+            throw ("The API LOGIN read-only catalog query failed (psql exit " + $process.ExitCode + "). No raw diagnostics or credentials were retained.")
+        }
+        try { return ($stdout | ConvertFrom-Json -ErrorAction Stop) }
+        catch { throw 'The API LOGIN read-only catalog query did not return valid JSON evidence.' }
+    }
+    finally {
+        $startInfo.EnvironmentVariables.Remove('PGPASSWORD')
+        $process.Dispose()
+    }
+}
+
+Assert-ElevatedAdministrator
+
+$service = Get-CimInstance -ClassName Win32_Service -Filter "Name='$serviceName'" -ErrorAction Stop
+if ($service.State -ne 'Running' -or
+    -not [string]::Equals([string]$service.StartName, 'NT AUTHORITY\LocalService', [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw 'The MDGsmApi Windows service is not running under the approved LocalService identity.'
+}
+
+$state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
+if ($state.Status -ne 'ready' -or $state.DatabaseName -ne 'mdgsm' -or
+    $state.RuntimeLogin -ne 'mdgsm_api_runtime' -or [int]$state.PostgreSqlMajor -ne 18 -or
+    [string]$state.PostgreSqlSystemIdentifier -notmatch '^\d{10,20}$') {
+    throw 'The local PostgreSQL installer state is incomplete or does not carry the immutable cluster identity.'
+}
+
+$pgRoot = Join-Path $env:ProgramFiles 'MD-Gsm-PostgreSQL\18'
+$psqlPath = Join-Path $pgRoot 'bin\psql.exe'
+if (-not (Test-Path -LiteralPath $psqlPath -PathType Leaf)) {
+    throw 'The managed PostgreSQL psql executable is missing.'
+}
+
+$connectionString = Unprotect-ConnectionString $connectionFile
+$pattern = '^Host=127\.0\.0\.1;Port=(\d{4,5});Database=mdgsm;Username=mdgsm_api_runtime;Password=([A-Za-z0-9_-]{40,80});Timeout=15;Command Timeout=30;Pooling=true$'
+if ($connectionString -notmatch $pattern -or [int]$Matches[1] -ne [int]$state.Port) {
+    throw 'The protected API connection string does not match the fixed local PostgreSQL runtime identity.'
+}
+$apiPassword = [string]$Matches[2]
+$reportDirectory = [System.IO.Path]::GetDirectoryName([System.IO.Path]::GetFullPath($OutputPath))
+Protect-AttestationDirectory $reportDirectory
+$sqlPath = Join-Path $reportDirectory ('catalog-readonly-' + [Guid]::NewGuid().ToString('N') + '.sql')
+$serviceSid = Get-ServiceSid $serviceName
+
+$sql = @'
+BEGIN READ ONLY;
+SELECT pg_catalog.jsonb_pretty(pg_catalog.jsonb_build_object(
+    'evidenceScope', 'API_LOGIN_READ_ONLY_CATALOG',
+    'transactionReadOnly', pg_catalog.current_setting('transaction_read_only'),
+    'identity', pg_catalog.jsonb_build_object(
+        'session_user', session_user,
+        'current_user', current_user,
+        'database', current_database(),
+        'server_version', pg_catalog.version(),
+        'server_version_num', pg_catalog.current_setting('server_version_num'),
+        'server_address', pg_catalog.host(pg_catalog.inet_server_addr()),
+        'server_port', pg_catalog.inet_server_port(),
+        'transaction_isolation', pg_catalog.current_setting('transaction_isolation')
+    ),
+    'database', (
+        SELECT pg_catalog.jsonb_build_object(
+            'name', d.datname,
+            'owner', pg_catalog.pg_get_userbyid(d.datdba),
+            'acl', d.datacl::text,
+            'encoding', pg_catalog.pg_encoding_to_char(d.encoding),
+            'collation', d.datcollate,
+            'character_type', d.datctype,
+            'allow_connections', d.datallowconn
+        )
+        FROM pg_catalog.pg_database d
+        WHERE d.datname = pg_catalog.current_database()
+    ),
+    'roles', COALESCE((
+        SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+            'name', r.rolname,
+            'can_login', r.rolcanlogin,
+            'superuser', r.rolsuper,
+            'create_database', r.rolcreatedb,
+            'create_role', r.rolcreaterole,
+            'replication', r.rolreplication,
+            'bypass_rls', r.rolbypassrls,
+            'inherit', r.rolinherit,
+            'connection_limit', r.rolconnlimit,
+            'valid_until', r.rolvaliduntil,
+            'configuration', r.rolconfig
+        ) ORDER BY r.rolname)
+        FROM pg_catalog.pg_roles r
+        WHERE r.rolname IN (
+            session_user, 'mdgsm_runtime', 'mdgsm_schema_owner',
+            'mdgsm_identity_bootstrap_fn_owner', 'mdgsm_bootstrap_executor',
+            'migration_runner', 'postgres'
+        )
+    ), '[]'::jsonb),
+    'role_memberships', COALESCE((
+        SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+            'member', member.rolname,
+            'granted_role', granted.rolname,
+            'admin_option', m.admin_option,
+            'inherit_option', m.inherit_option,
+            'set_option', m.set_option
+        ) ORDER BY member.rolname, granted.rolname)
+        FROM pg_catalog.pg_auth_members m
+        JOIN pg_catalog.pg_roles member ON member.oid = m.member
+        JOIN pg_catalog.pg_roles granted ON granted.oid = m.roleid
+        WHERE member.rolname = session_user
+           OR member.rolname IN ('mdgsm_bootstrap_executor','mdgsm_identity_bootstrap_fn_owner')
+           OR granted.rolname IN ('mdgsm_bootstrap_executor','mdgsm_identity_bootstrap_fn_owner')
+    ), '[]'::jsonb),
+    'schemas', COALESCE((
+        SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+            'name', n.nspname,
+            'owner', pg_catalog.pg_get_userbyid(n.nspowner),
+            'acl', n.nspacl::text,
+            'effective_usage_for_session_user', pg_catalog.has_schema_privilege(session_user, n.oid, 'USAGE'),
+            'effective_create_for_session_user', pg_catalog.has_schema_privilege(session_user, n.oid, 'CREATE')
+        ) ORDER BY n.nspname)
+        FROM pg_catalog.pg_namespace n
+        WHERE n.nspname IN ('identity','identity_bootstrap','public')
+    ), '[]'::jsonb),
+    'relations', COALESCE((
+        SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+            'schema', n.nspname,
+            'name', c.relname,
+            'kind', c.relkind::text,
+            'owner', pg_catalog.pg_get_userbyid(c.relowner),
+            'acl', c.relacl::text,
+            'row_security_enabled', c.relrowsecurity,
+            'row_security_forced', c.relforcerowsecurity,
+            'effective_select_for_session_user', pg_catalog.has_table_privilege(session_user, c.oid, 'SELECT'),
+            'effective_insert_for_session_user', pg_catalog.has_table_privilege(session_user, c.oid, 'INSERT'),
+            'effective_update_for_session_user', pg_catalog.has_table_privilege(session_user, c.oid, 'UPDATE'),
+            'effective_delete_for_session_user', pg_catalog.has_table_privilege(session_user, c.oid, 'DELETE')
+        ) ORDER BY n.nspname,c.relname)
+        FROM pg_catalog.pg_class c
+        JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname IN ('identity','identity_bootstrap')
+          AND c.relkind IN ('r','p','v','m','S','f')
+    ), '[]'::jsonb),
+    'column_privileges', COALESCE((
+        SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+            'schema', n.nspname,
+            'relation', c.relname,
+            'column', a.attname,
+            'acl', a.attacl::text,
+            'effective_select_for_session_user', pg_catalog.has_column_privilege(session_user, c.oid, a.attnum, 'SELECT'),
+            'effective_insert_for_session_user', pg_catalog.has_column_privilege(session_user, c.oid, a.attnum, 'INSERT'),
+            'effective_update_for_session_user', pg_catalog.has_column_privilege(session_user, c.oid, a.attnum, 'UPDATE')
+        ) ORDER BY n.nspname,c.relname,a.attnum)
+        FROM pg_catalog.pg_attribute a
+        JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
+        JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname IN ('identity','identity_bootstrap')
+          AND c.relkind IN ('r','p','v','m','f')
+          AND a.attnum > 0
+          AND NOT a.attisdropped
+    ), '[]'::jsonb),
+    'routines', COALESCE((
+        SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+            'schema', n.nspname,
+            'name', p.proname,
+            'identity_arguments', pg_catalog.pg_get_function_identity_arguments(p.oid),
+            'owner', pg_catalog.pg_get_userbyid(p.proowner),
+            'volatility', p.provolatile::text,
+            'security_definer', p.prosecdef,
+            'configuration', p.proconfig,
+            'acl', p.proacl::text,
+            'effective_execute_for_session_user', pg_catalog.has_function_privilege(session_user, p.oid, 'EXECUTE')
+        ) ORDER BY n.nspname,p.proname,pg_catalog.pg_get_function_identity_arguments(p.oid))
+        FROM pg_catalog.pg_proc p
+        JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'identity_bootstrap'
+           OR p.proname IN ('issue_initial_owner_challenge_v1','claim_initial_product_owner_v1')
+    ), '[]'::jsonb),
+    'effective_bootstrap_capabilities', pg_catalog.jsonb_build_object(
+        'identity_schema_exists', EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname='identity'),
+        'identity_bootstrap_schema_exists', EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname='identity_bootstrap'),
+        'identity_bootstrap_schema_usage', CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname='identity_bootstrap')
+            THEN pg_catalog.has_schema_privilege(session_user, 'identity_bootstrap', 'USAGE') ELSE false END,
+        'executor_role_exists', EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor'),
+        'executor_set_capability', CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor')
+            THEN pg_catalog.pg_has_role(session_user, (SELECT oid FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor'), 'SET') ELSE false END,
+        'issue_routine_exists', EXISTS (
+            SELECT 1 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+            WHERE n.nspname='identity_bootstrap' AND p.proname='issue_initial_owner_challenge_v1'),
+        'claim_routine_exists', EXISTS (
+            SELECT 1 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+            WHERE n.nspname='identity_bootstrap' AND p.proname='claim_initial_product_owner_v1')
+    )
+));
+COMMIT;
+'@
+
+try {
+    [System.IO.File]::WriteAllText($sqlPath, $sql, [System.Text.UTF8Encoding]::new($false))
+    $databaseEvidence = Invoke-ApiLoginReadOnlyCatalog $psqlPath ([string]$state.Port) $apiPassword $sqlPath
+
+    if ($databaseEvidence.evidenceScope -ne 'API_LOGIN_READ_ONLY_CATALOG' -or
+        $databaseEvidence.transactionReadOnly -ne 'on' -or
+        $databaseEvidence.identity.session_user -ne 'mdgsm_api_runtime' -or
+        $databaseEvidence.identity.current_user -ne 'mdgsm_api_runtime' -or
+        $databaseEvidence.identity.database -ne 'mdgsm' -or
+        ([int]$databaseEvidence.identity.server_version_num / 10000) -ne 18 -or
+        $databaseEvidence.identity.server_address -ne '127.0.0.1' -or
+        [int]$databaseEvidence.identity.server_port -ne [int]$state.Port) {
+        throw 'The live API LOGIN identity tuple did not match the product's central PostgreSQL runtime requirements.'
+    }
+
+    $report = [ordered]@{
+        schemaVersion = 1
+        evidenceScope = 'HOST_LOCAL_INSTALLATION_READ_ONLY_ATTESTATION'
+        collectedAtUtc = [DateTime]::UtcNow.ToString('o')
+        targetDesignation = if ($OperatorConfirmsDesignatedCentralHost) { 'OPERATOR_CONFIRMED_DESIGNATED_CENTRAL_HOST' } else { 'NOT_CONFIRMED_BY_SCRIPT' }
+        machine = [ordered]@{
+            computerName = $env:COMPUTERNAME
+            domain = $env:USERDOMAIN
+            operatingSystem = (Get-CimInstance -ClassName Win32_OperatingSystem).Caption
+            githubActionsRunner = ($env:GITHUB_ACTIONS -eq 'true')
+        }
+        windowsService = [ordered]@{
+            name = $serviceName
+            state = [string]$service.State
+            startName = [string]$service.StartName
+            serviceSid = $serviceSid
+        }
+        protectedConnectionFileAcl = @($acl.Access | ForEach-Object {
+            [ordered]@{
+                sid = Get-Sid $_.IdentityReference
+                rights = [string]$_.FileSystemRights
+                accessType = [string]$_.AccessControlType
+                inherited = [bool]$_.IsInherited
+            }
+        })
+        installerState = [ordered]@{
+            databaseName = [string]$state.DatabaseName
+            runtimeLogin = [string]$state.RuntimeLogin
+            postgreSqlMajor = [int]$state.PostgreSqlMajor
+            port = [int]$state.Port
+            postgreSqlSystemIdentifier = [string]$state.PostgreSqlSystemIdentifier
+            runtimeIdentityVerifiedAtUtc = [string]$state.RuntimeIdentityVerifiedAtUtc
+        }
+        database = $databaseEvidence
+        statement = 'Catalog-only queries executed inside BEGIN READ ONLY / COMMIT using session_user mdgsm_api_runtime. No DDL, DML, role changes, migration, or schema writes were issued.'
+    }
+
+    $json = $report | ConvertTo-Json -Depth 24
+    $tempOutput = $OutputPath + '.tmp'
+    [System.IO.File]::WriteAllText($tempOutput, $json, [System.Text.UTF8Encoding]::new($false))
+    $fileAcl = [System.Security.AccessControl.FileSecurity]::new()
+    $currentSid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+    $systemSid = [Security.Principal.SecurityIdentifier]::new('S-1-5-18')
+    $fileAcl.SetAccessRuleProtection($true, $false)
+    $fileAcl.SetOwner($currentSid)
+    foreach ($sid in @($currentSid, $systemSid)) {
+        $rule = [System.Security.AccessControl.FileSystemAccessRule]::new(
+            $sid, [System.Security.AccessControl.FileSystemRights]::FullControl,
+            [System.Security.AccessControl.AccessControlType]::Allow)
+        $fileAcl.AddAccessRule($rule)
+    }
+    [System.IO.File]::SetAccessControl($tempOutput, $fileAcl)
+    if (Test-Path -LiteralPath $OutputPath) { throw 'The read-only attestation output already exists; refusing to overwrite evidence.' }
+    [System.IO.File]::Move($tempOutput, $OutputPath)
+
+    $reportHash = (Get-FileHash -LiteralPath $OutputPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    Write-Output ('ATTESTATION_FILE=' + $OutputPath)
+    Write-Output ('ATTESTATION_SHA256=' + $reportHash)
+    Write-Output 'API PostgreSQL identity verified: session_user=mdgsm_api_runtime; current_user=mdgsm_api_runtime; database=mdgsm; major=18; server=127.0.0.1.'
+    Write-Output 'All PostgreSQL catalog queries ran in a READ ONLY transaction under the API LOGIN.'
+}
+finally {
+    if (Test-Path -LiteralPath $sqlPath) { Remove-Item -LiteralPath $sqlPath -Force -ErrorAction SilentlyContinue }
+    $apiPassword = $null
+    $connectionString = $null
+    $databaseEvidence = $null
+}
