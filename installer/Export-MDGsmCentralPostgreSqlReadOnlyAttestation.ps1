@@ -273,6 +273,10 @@ SELECT pg_catalog.jsonb_pretty(pg_catalog.jsonb_build_object(
             'acl', n.nspacl::text,
             'effective_usage_for_session_user', pg_catalog.has_schema_privilege(session_user, n.oid, 'USAGE'),
             'effective_create_for_session_user', pg_catalog.has_schema_privilege(session_user, n.oid, 'CREATE'),
+            'executor_usage', CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor')
+                THEN pg_catalog.has_schema_privilege('mdgsm_bootstrap_executor', n.oid, 'USAGE') ELSE false END,
+            'executor_create', CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor')
+                THEN pg_catalog.has_schema_privilege('mdgsm_bootstrap_executor', n.oid, 'CREATE') ELSE false END,
             'function_owner_usage', CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_identity_bootstrap_fn_owner')
                 THEN pg_catalog.has_schema_privilege('mdgsm_identity_bootstrap_fn_owner', n.oid, 'USAGE') ELSE false END,
             'function_owner_create', CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_identity_bootstrap_fn_owner')
@@ -293,7 +297,15 @@ SELECT pg_catalog.jsonb_pretty(pg_catalog.jsonb_build_object(
             'effective_select_for_session_user', pg_catalog.has_table_privilege(session_user, c.oid, 'SELECT'),
             'effective_insert_for_session_user', pg_catalog.has_table_privilege(session_user, c.oid, 'INSERT'),
             'effective_update_for_session_user', pg_catalog.has_table_privilege(session_user, c.oid, 'UPDATE'),
-            'effective_delete_for_session_user', pg_catalog.has_table_privilege(session_user, c.oid, 'DELETE')
+            'effective_delete_for_session_user', pg_catalog.has_table_privilege(session_user, c.oid, 'DELETE'),
+            'executor_select', CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor')
+                THEN pg_catalog.has_table_privilege('mdgsm_bootstrap_executor', c.oid, 'SELECT') ELSE false END,
+            'executor_insert', CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor')
+                THEN pg_catalog.has_table_privilege('mdgsm_bootstrap_executor', c.oid, 'INSERT') ELSE false END,
+            'executor_update', CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor')
+                THEN pg_catalog.has_table_privilege('mdgsm_bootstrap_executor', c.oid, 'UPDATE') ELSE false END,
+            'executor_delete', CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor')
+                THEN pg_catalog.has_table_privilege('mdgsm_bootstrap_executor', c.oid, 'DELETE') ELSE false END
         ) ORDER BY n.nspname,c.relname)
         FROM pg_catalog.pg_class c
         JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
@@ -308,7 +320,13 @@ SELECT pg_catalog.jsonb_pretty(pg_catalog.jsonb_build_object(
             'acl', c.relacl::text,
             'effective_select_for_session_user', pg_catalog.has_sequence_privilege(session_user, c.oid, 'SELECT'),
             'effective_usage_for_session_user', pg_catalog.has_sequence_privilege(session_user, c.oid, 'USAGE'),
-            'effective_update_for_session_user', pg_catalog.has_sequence_privilege(session_user, c.oid, 'UPDATE')
+            'effective_update_for_session_user', pg_catalog.has_sequence_privilege(session_user, c.oid, 'UPDATE'),
+            'executor_select', CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor')
+                THEN pg_catalog.has_sequence_privilege('mdgsm_bootstrap_executor', c.oid, 'SELECT') ELSE false END,
+            'executor_usage', CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor')
+                THEN pg_catalog.has_sequence_privilege('mdgsm_bootstrap_executor', c.oid, 'USAGE') ELSE false END,
+            'executor_update', CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor')
+                THEN pg_catalog.has_sequence_privilege('mdgsm_bootstrap_executor', c.oid, 'UPDATE') ELSE false END
         ) ORDER BY n.nspname,c.relname)
         FROM pg_catalog.pg_class c
         JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
@@ -324,6 +342,12 @@ SELECT pg_catalog.jsonb_pretty(pg_catalog.jsonb_build_object(
             'effective_select_for_session_user', pg_catalog.has_column_privilege(session_user, c.oid, a.attnum, 'SELECT'),
             'effective_insert_for_session_user', pg_catalog.has_column_privilege(session_user, c.oid, a.attnum, 'INSERT'),
             'effective_update_for_session_user', pg_catalog.has_column_privilege(session_user, c.oid, a.attnum, 'UPDATE'),
+            'executor_select', CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor')
+                THEN pg_catalog.has_column_privilege('mdgsm_bootstrap_executor', c.oid, a.attnum, 'SELECT') ELSE false END,
+            'executor_insert', CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor')
+                THEN pg_catalog.has_column_privilege('mdgsm_bootstrap_executor', c.oid, a.attnum, 'INSERT') ELSE false END,
+            'executor_update', CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor')
+                THEN pg_catalog.has_column_privilege('mdgsm_bootstrap_executor', c.oid, a.attnum, 'UPDATE') ELSE false END,
             'function_owner_select', CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_identity_bootstrap_fn_owner')
                 THEN pg_catalog.has_column_privilege('mdgsm_identity_bootstrap_fn_owner', c.oid, a.attnum, 'SELECT') ELSE false END,
             'function_owner_insert', CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_identity_bootstrap_fn_owner')
