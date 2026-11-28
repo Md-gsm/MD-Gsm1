@@ -245,10 +245,15 @@ if ($postgresAdminAces.Count -ne 1 -or $postgresSystemAces.Count -ne 1 -or $post
 }
 $fullControlRights = [int][System.Security.AccessControl.FileSystemRights]::FullControl
 $modifyRights = [int][System.Security.AccessControl.FileSystemRights]::Modify
+$synchronizeRights = [int][System.Security.AccessControl.FileSystemRights]::Synchronize
+# FileSystemAccessRule automatically adds Synchronize to allowed ACEs that
+# require create-file/create-directory operations. Compare the complete
+# canonical mask instead of incorrectly rejecting that required standard bit.
+$expectedServiceRights = $modifyRights -bor $synchronizeRights
 if ([int]$postgresAdminAces[0].FileSystemRights -ne $fullControlRights -or
     [int]$postgresSystemAces[0].FileSystemRights -ne $fullControlRights -or
-    [int]$postgresServiceAces[0].FileSystemRights -ne $modifyRights) {
-    throw 'The PostgreSQL data-root ACL rights are not exact: installer/SYSTEM FullControl and service Modify are required.'
+    [int]$postgresServiceAces[0].FileSystemRights -ne $expectedServiceRights) {
+    throw 'The PostgreSQL data-root ACL rights are not exact: installer/SYSTEM FullControl and service Modify plus Synchronize are required.'
 }
 $administratorsGroup = Get-LocalGroup -SID ([System.Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')) -ErrorAction Stop
 $postgresAdministrators = @(Get-LocalGroupMember -Group $administratorsGroup.Name -ErrorAction Stop)
@@ -258,9 +263,16 @@ if (@($postgresAdministrators | Where-Object {
     throw 'The PostgreSQL service account is a member of local Administrators; refusing to attest an elevated database service.'
 }
 $postgresDataRootAclEvidence = @($postgresDataRootAces | ForEach-Object {
+    $rightsMask = [int]$_.FileSystemRights
+    $rightsLabel = [string]$_.FileSystemRights
+    if ($rightsMask -eq $expectedServiceRights) {
+        # Keep a canonical human-readable label while retaining the raw mask.
+        $rightsLabel = 'Modify'
+    }
     [ordered]@{
         sid = (Get-Sid $_.IdentityReference)
-        rights = [string]$_.FileSystemRights
+        rights = $rightsLabel
+        rightsMask = $rightsMask
         accessType = [string]$_.AccessControlType
         inherited = [bool]$_.IsInherited
     }
