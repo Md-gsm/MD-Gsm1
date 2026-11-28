@@ -102,7 +102,7 @@ function Unprotect-ConnectionString([string] $Path) {
             ConnectionString = $protectedText
             FileAcl = @($acl.Access | ForEach-Object {
                 [pscustomobject]@{
-                    Sid = Get-Sid $_.IdentityReference
+                    Sid = (Get-Sid $_.IdentityReference)
                     Rights = [string]$_.FileSystemRights
                     AccessType = [string]$_.AccessControlType
                     Inherited = [bool]$_.IsInherited
