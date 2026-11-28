@@ -811,11 +811,50 @@ function Assert-DatabaseProvisioning([string] $Phase) {
         throw 'The protected API connection file ACL does not restrict access to the exact service SID.'
     }
 
+    $collectorPath = Join-Path $installDirectory 'Export-MDGsmCentralPostgreSqlReadOnlyAttestation.ps1'
+    if (-not (Test-Path -LiteralPath $collectorPath -PathType Leaf)) {
+        throw 'The API-login read-only PostgreSQL catalog attestation tool was not included in the central installer.'
+    }
+    $attestationDirectory = Join-Path $env:ProgramData 'MD-Gsm\Attestations'
+    $attestationPath = Join-Path $attestationDirectory ('ci-readonly-' + $Phase + '-' + [Guid]::NewGuid().ToString('N') + '.json')
+    try {
+        $collectorOutput = & $powerShell51 -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $collectorPath -OutputPath $attestationPath 2>&1
+        $collectorExitCode = $LASTEXITCODE
+        if ($collectorExitCode -ne 0 -or -not (Test-Path -LiteralPath $attestationPath -PathType Leaf)) {
+            throw ('The API-login read-only catalog attestation failed (exit ' + $collectorExitCode + '). ' + (@($collectorOutput) -join ' '))
+        }
+        $attestation = Get-Content -LiteralPath $attestationPath -Raw | ConvertFrom-Json
+        if ($attestation.evidenceScope -ne 'HOST_LOCAL_INSTALLATION_READ_ONLY_ATTESTATION' -or
+            $attestation.database.evidenceScope -ne 'API_LOGIN_READ_ONLY_CATALOG' -or
+            $attestation.database.transactionReadOnly -ne 'on' -or
+            $attestation.database.identity.session_user -ne 'mdgsm_api_runtime' -or
+            $attestation.database.identity.current_user -ne 'mdgsm_api_runtime' -or
+            $attestation.database.identity.database -ne 'mdgsm' -or
+            ([int]$attestation.database.identity.server_version_num / 10000) -ne 18 -or
+            $attestation.database.identity.server_address -ne '127.0.0.1' -or
+            [int]$attestation.database.identity.server_port -ne [int]$state.Port) {
+            throw 'The read-only attestation did not capture the exact approved API LOGIN identity and transaction-read-only state.'
+        }
+        if ([string]$attestation.installerState.postgreSqlSystemIdentifier -cne [string]$state.PostgreSqlSystemIdentifier) {
+            throw 'The read-only attestation does not match the immutable installer cluster identity.'
+        }
+        $attestationText = Get-Content -LiteralPath $attestationPath -Raw
+        if ($attestationText -match '(?i)Password=|PGPASSWORD=|cluster-admin\.dpapi|database-connection\.dpapi') {
+            throw 'The read-only attestation unexpectedly contains credential or secret-file material.'
+        }
+        Write-Host 'PASS: API LOGIN read-only catalog attestation verified session_user/current_user, PostgreSQL version/database, schema/relation/function ACL inventory and transaction_read_only=on.'
+    }
+    finally {
+        if (Test-Path -LiteralPath $attestationPath) {
+            Remove-Item -LiteralPath $attestationPath -Force -ErrorAction SilentlyContinue
+        }
+    }
+
     $apiSettings = Get-Content -LiteralPath (Join-Path $installDirectory 'Api\appsettings.Production.json') -Raw
     if ($apiSettings -match 'Password=|mdgsm_api_runtime.{0,30}Password') {
         throw 'The API checked-in production configuration contains a database credential.'
     }
-    Write-Host ("PASS: PostgreSQL 18 identity, loopback-only listener, API LOGIN/membership, DPAPI secret preservation and no schema migrations verified after '$Phase'.")
+    Write-Host ("PASS: PostgreSQL 18 identity, loopback-only listener, API LOGIN/membership, protected secret preservation, read-only catalog export and no schema migrations verified after '$Phase'.")
 }
 
 function Unprotect-TestSecret([string] $Path) {
