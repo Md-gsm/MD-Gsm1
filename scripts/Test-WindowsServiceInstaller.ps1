@@ -15,6 +15,37 @@ $serviceStatePath = Join-Path $env:TEMP 'MD-Gsm-Service-Rollback-Test.json'
 
 
 $powerShell51 = Join-Path $env:windir 'System32\WindowsPowerShell\v1.0\powershell.exe'
+
+# Parse every setup/runtime PowerShell entry point before any installer side effect.
+# This catches malformed scripts in the build phase instead of reaching a partial
+# provisioning attempt on the disposable runner.
+$syntaxTargets = @(
+    (Join-Path $PSScriptRoot '..\installer\Provision-MDGsmCentralDatabase.ps1'),
+    (Join-Path $PSScriptRoot '..\installer\Export-MDGsmCentralPostgreSqlReadOnlyAttestation.ps1'),
+    (Join-Path $PSScriptRoot '..\installer\Install-MDGsmApiService.ps1'),
+    (Join-Path $PSScriptRoot '..\installer\Uninstall-MDGsmApiService.ps1'),
+    (Join-Path $PSScriptRoot '..\installer\Configure-MDGsmNetwork.ps1'),
+    (Join-Path $PSScriptRoot '..\installer\Initialize-MDGsmCertificateProvider.ps1')
+)
+foreach ($syntaxTarget in $syntaxTargets) {
+    $resolvedSyntaxTarget = [System.IO.Path]::GetFullPath($syntaxTarget)
+    if (-not (Test-Path -LiteralPath $resolvedSyntaxTarget -PathType Leaf)) {
+        throw ("Required PowerShell installer script is missing: " + $resolvedSyntaxTarget)
+    }
+    $syntaxTokens = $null
+    $syntaxErrors = $null
+    [System.Management.Automation.Language.Parser]::ParseFile(
+        $resolvedSyntaxTarget, [ref]$syntaxTokens, [ref]$syntaxErrors) | Out-Null
+    if ($syntaxErrors.Count -gt 0) {
+        $firstError = $syntaxErrors[0]
+        throw ("PowerShell syntax validation failed in " + $resolvedSyntaxTarget +
+            " at line " + $firstError.Extent.StartLineNumber +
+            ", column " + $firstError.Extent.StartColumnNumber + ": " +
+            $firstError.Message)
+    }
+}
+Write-Host ("PASS: PowerShell syntax parser validated " + $syntaxTargets.Count + " installer/runtime scripts before installation.")
+
 $certificateBootstrapPath = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\installer\Initialize-MDGsmCertificateProvider.ps1'))
 if (-not (Test-Path -LiteralPath $certificateBootstrapPath -PathType Leaf)) {
     throw 'The certificate-provider bootstrap script is missing from the source checkout.'
