@@ -1,5 +1,6 @@
 using System.Net.Http.Headers;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Hosting.WindowsServices;
 using Npgsql;
 using MDGsm.Api.Security;
 using MDGsm.Application.Contracts;
@@ -23,7 +24,7 @@ builder.Services.AddMdGsmPersistence(builder.Configuration);
 // The O-46 endpoint is tied to the real Windows Service process lifetime.
 // Startup creates only the protected local pipe object; no accept loop, request
 // dispatch, Owner binding, challenge issuance, or Bootstrap activation is enabled.
-if (OperatingSystem.IsWindows())
+if (OperatingSystem.IsWindows() && WindowsServiceHelpers.IsWindowsService())
 {
     builder.Services.AddSingleton(new O46ServiceProcessIdentity());
     builder.Services.AddHostedService<MDGsm.Api.O46PipeEndpointLifecycleService>();
