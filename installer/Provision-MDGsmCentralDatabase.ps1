@@ -466,19 +466,36 @@ function Invoke-InstallPostgreSql {
 
 try {
     $null = Get-CurrentAdminSid
+    $service = Get-Service -Name $pgServiceName -ErrorAction SilentlyContinue
+    # Determine resume authority before touching any existing product path or ACL.
+    # An installer-created state file must never authorize taking over an
+    # unrelated pre-existing account, binary directory, or data directory.
+    $script:resumeProvisioning = Test-Path -LiteralPath $statePath -PathType Leaf
+
+    if (-not $script:resumeProvisioning) {
+        $existingServiceAccount = Get-LocalUser -Name 'MDGsmPgSvc' -ErrorAction SilentlyContinue
+        if ($null -ne $existingServiceAccount) {
+            throw 'A local MDGsmPgSvc account already exists without a pre-existing product provisioning state; refusing to modify it.'
+        }
+        $unregisteredPaths = @($provisioningRoot, $pgDataRoot, $pgInstallRoot) |
+            Where-Object { Test-Path -LiteralPath $_ }
+        if ($null -ne $service -or $unregisteredPaths.Count -gt 0) {
+            throw 'Unregistered PostgreSQL service or product provisioning path already exists without a valid state file; refusing to adopt, modify, overwrite or reinitialize it.'
+        }
+    }
+
     Set-RestrictedDirectoryAcl $provisioningRoot $false
     Set-RestrictedDirectoryAcl $stateDirectory $false
     if (-not (Test-Path -LiteralPath $pgDataRoot -PathType Container)) {
         New-Item -ItemType Directory -Path $pgDataRoot -Force | Out-Null
     }
-    $service = Get-Service -Name $pgServiceName -ErrorAction SilentlyContinue
-    # Capture this before creating any state. A state file created by this run
-    # cannot authorize takeover of a Windows account that pre-dated provisioning.
-    $script:resumeProvisioning = Test-Path -LiteralPath $statePath -PathType Leaf
 
     if ($script:resumeProvisioning) {
         $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
-        if ($state.SchemaVersion -ne 1 -or $state.ServiceName -ne $pgServiceName -or $state.DatabaseName -ne $databaseName -or $state.RuntimeLogin -ne $runtimeLogin) {
+        if ($state.SchemaVersion -ne 1 -or $state.ServiceName -ne $pgServiceName -or
+            $state.InstallRoot -ne $pgInstallRoot -or $state.DataDirectory -ne $pgDataDirectory -or
+            $state.DatabaseName -ne $databaseName -or $state.RuntimeLogin -ne $runtimeLogin -or
+            [int]$state.PostgreSqlMajor -ne 18 -or [int]$state.Port -lt 5432 -or [int]$state.Port -gt 5500) {
             throw 'The existing PostgreSQL installation state is invalid or does not match this product.'
         }
         if ($null -eq $service) {
