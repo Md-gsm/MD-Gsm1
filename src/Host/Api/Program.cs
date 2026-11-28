@@ -26,7 +26,7 @@ builder.Services.AddMdGsmPersistence(builder.Configuration);
 if (OperatingSystem.IsWindows())
 {
     builder.Services.AddSingleton(new O46ServiceProcessIdentity());
-    builder.Services.AddHostedService<O46PipeEndpointLifecycleService>();
+    builder.Services.AddHostedService<MDGsm.Api.O46PipeEndpointLifecycleService>();
 }
 
 if (args.Length > 0 && string.Equals(args[0], "--provision-persons-workflow-key", StringComparison.Ordinal))
