@@ -1558,6 +1558,17 @@ Write-Host 'PASS: Program Files install, service-token owner/DACL/DPAPI validati
         if ([string]$attestation.protectedConnectionFileOwnerSid -cne [string]$state.ProvisioningAdminSid) {
             throw 'The read-only attestation does not match the original provisioning administrator that owns the protected API credential file.'
         }
+        $postgresDataRootAcl = $attestation.postgresqlDataRootAcl
+        $dataRootAces = @($postgresDataRootAcl.accessControlEntries)
+        if ([string]$postgresDataRootAcl.path -cne (Join-Path $env:ProgramData 'MD-Gsm\PostgreSQL\18') -or
+            [string]$postgresDataRootAcl.ownerSid -cne [string]$state.ProvisioningAdminSid -or
+            [string]$postgresDataRootAcl.serviceAccountIsLocalAdministrator -ne 'False' -or
+            $dataRootAces.Count -ne 3 -or
+            @($dataRootAces | Where-Object { $_.sid -eq [string]$state.ProvisioningAdminSid }).Count -ne 1 -or
+            @($dataRootAces | Where-Object { $_.sid -eq 'S-1-5-18' }).Count -ne 1 -or
+            @($dataRootAces | Where-Object { $_.sid -eq [string]$attestation.postgresqlDataRootAcl.serviceAccountSid }).Count -ne 1) {
+            throw 'The read-only attestation did not prove the exact PostgreSQL data-root owner and three-entry service/SYSTEM/installer ACL.'
+        }
         $attestationText = Get-Content -LiteralPath $attestationPath -Raw
         if ($attestationText -match '(?i)Password=|PGPASSWORD=|cluster-admin\.dpapi|database-connection\.dpapi') {
             throw 'The read-only attestation unexpectedly contains credential or secret-file material.'
