@@ -946,10 +946,35 @@ function Assert-DatabaseProvisioning([string] $Phase) {
             throw 'The read-only attestation does not independently verify the immutable on-disk PostgreSQL cluster identity.'
         }
         $expectedPgCtlPath = [System.IO.Path]::GetFullPath((Join-Path $env:ProgramFiles 'MD-Gsm-PostgreSQL\18\bin\pg_ctl.exe'))
+        $expectedPgDataDirectory = [System.IO.Path]::GetFullPath((Join-Path $env:ProgramData 'MD-Gsm\PostgreSQL\18\data'))
         if ($attestation.postgresqlService.state -ne 'Running' -or
-            [string]$attestation.postgresqlService.startName -notmatch '(?i)(^|\\)MDGsmPgSvc
+            [string]$attestation.postgresqlService.startName -notmatch '(?i)(^|\\)MDGsmPgSvc$' -or
+            [string]$attestation.postgresqlService.serviceBinaryPath -notmatch [regex]::Escape($expectedPgCtlPath) -or
+            [string]$attestation.postgresqlService.serviceBinaryPath -notmatch [regex]::Escape($expectedPgDataDirectory)) {
+            throw 'The read-only attestation did not prove the live PostgreSQL service binary, service account and product data-directory binding.'
+        }
+
+        if ([string]$attestation.protectedConnectionFileOwnerSid -cne [string]$state.ProvisioningAdminSid) {
             throw 'The read-only attestation does not match the original provisioning administrator that owns the protected API credential file.'
         }
+
+        $postgresDataRootAcl = $attestation.postgresqlDataRootAcl
+        $dataRootAces = @($postgresDataRootAcl.accessControlEntries)
+        $installerAces = @($dataRootAces | Where-Object { [string]$_.sid -eq [string]$state.ProvisioningAdminSid })
+        $systemAces = @($dataRootAces | Where-Object { [string]$_.sid -eq 'S-1-5-18' })
+        $serviceAces = @($dataRootAces | Where-Object { [string]$_.sid -eq [string]$postgresDataRootAcl.serviceAccountSid })
+        if ([string]$postgresDataRootAcl.path -cne (Join-Path $env:ProgramData 'MD-Gsm\PostgreSQL\18') -or
+            [string]$postgresDataRootAcl.ownerSid -cne [string]$state.ProvisioningAdminSid -or
+            [bool]$postgresDataRootAcl.serviceAccountIsLocalAdministrator -or
+            $dataRootAces.Count -ne 3 -or
+            $installerAces.Count -ne 1 -or $systemAces.Count -ne 1 -or $serviceAces.Count -ne 1 -or
+            [string]$installerAces[0].rights -ne 'FullControl' -or
+            [string]$systemAces[0].rights -ne 'FullControl' -or
+            [string]$serviceAces[0].rights -ne 'Modify' -or
+            @($dataRootAces | Where-Object { [bool]$_.inherited }).Count -ne 0) {
+            throw 'The read-only attestation did not prove the exact PostgreSQL data-root owner and three-entry protected ACL.'
+        }
+
         $attestationText = Get-Content -LiteralPath $attestationPath -Raw
         if ($attestationText -match '(?i)Password=|PGPASSWORD=|cluster-admin\.dpapi|database-connection\.dpapi') {
             throw 'The read-only attestation unexpectedly contains credential or secret-file material.'
