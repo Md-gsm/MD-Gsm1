@@ -874,6 +874,14 @@ function Assert-DatabaseProvisioning([string] $Phase) {
         if ($LASTEXITCODE -ne 0 -or "$runtimeGroupMembershipCount".Trim() -ne '0') {
             throw 'The mdgsm_runtime group role has unexpected parent-role memberships.'
         }
+        $apiLoginInboundMembershipCount = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d postgres -t -A -c "SELECT count(*)::text FROM pg_auth_members m JOIN pg_roles granted ON granted.oid=m.roleid WHERE granted.rolname='mdgsm_api_runtime';"
+        if ($LASTEXITCODE -ne 0 -or "$apiLoginInboundMembershipCount".Trim() -ne '0') {
+            throw 'Another PostgreSQL role has been granted mdgsm_api_runtime.'
+        }
+        $runtimeGroupUnexpectedMemberCount = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d postgres -t -A -c "SELECT count(*)::text FROM pg_auth_members m JOIN pg_roles granted ON granted.oid=m.roleid JOIN pg_roles member ON member.oid=m.member WHERE granted.rolname='mdgsm_runtime' AND member.rolname <> 'mdgsm_api_runtime';"
+        if ($LASTEXITCODE -ne 0 -or "$runtimeGroupUnexpectedMemberCount".Trim() -ne '0') {
+            throw 'The mdgsm_runtime role has members other than mdgsm_api_runtime.'
+        }
         $migrationHistory = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d mdgsm -t -A -c "SELECT count(*) FROM pg_tables WHERE schemaname='public' AND tablename='mdgsm_migration_history';"
         if ($LASTEXITCODE -ne 0 -or "$migrationHistory".Trim() -ne '0') {
             throw 'Installer unexpectedly applied application schema migrations.'
