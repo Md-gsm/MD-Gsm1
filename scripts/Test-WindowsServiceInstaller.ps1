@@ -76,7 +76,7 @@ function Assert-O46PipeHosted([string] $Phase) {
     if (-not $present) {
         throw "The O-46 pipe endpoint was not created by the LocalService-hosted API process after '$Phase'."
     }
-    Write-Host "PASS: O-46 named-pipe object is present while PID $($service.ProcessId) runs as NT AUTHORITY\LOCAL SERVICE after '$Phase'; request admission and Bootstrap dispatch remain disabled."
+    Write-Host "PASS: O-46 named-pipe object is present while PID $($service.ProcessId) runs as NT AUTHORITY\LOCAL SERVICE after '$Phase'; client-open access remains denied; no connect worker or Bootstrap dispatch is running."
 }
 
 function Assert-O46PipeAbsent([string] $Phase) {
@@ -362,4 +362,4 @@ if (-not (Test-Path -LiteralPath $setupLogAfterReinstall -PathType Leaf) -or
 
 Write-Host '== Final cleanup of the disposable Windows runner =='
 Invoke-SystemUninstaller 'final-cleanup'
-Write-Host 'PASS: Program Files install, LocalService process-token verification, O-46 pipe creation/release across real service start/stop, service-token owner/DACL/DPAPI validation, non-service read denial, Running and Stopped rollback restoration, repair, uninstall marker preservation, and post-uninstall reinstall without reprovisioning.'
+Write-Host 'PASS: Program Files install, LocalService process-token verification, O-46 denied-client reservation creation/release across real service start/stop, service-token owner/DACL/DPAPI validation, non-service read denial, Running and Stopped rollback restoration, repair, uninstall marker preservation, and post-uninstall reinstall without reprovisioning.'

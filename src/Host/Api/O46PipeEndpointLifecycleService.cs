@@ -6,9 +6,8 @@ namespace MDGsm.Api;
 
 /// <summary>
 /// Owns the O-46 local pipe handle for the actual Windows Service process
-/// lifetime. This stage deliberately does not accept connections or dispatch
-/// requests; the Bootstrap protocol remains inactive until its separate gates
-/// and authorization are complete.
+/// lifetime. The reservation denies client opens with an empty protected DACL and starts no
+/// connect worker, request reader, identity capture, or Bootstrap dispatch.
 /// </summary>
 [SupportedOSPlatform("windows")]
 public sealed class O46PipeEndpointLifecycleService(
@@ -20,10 +19,10 @@ public sealed class O46PipeEndpointLifecycleService(
     public Task StartAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        _endpoint = O46LocalNamedPipeServer.Create(serviceProcessIdentity);
+        _endpoint = O46LocalNamedPipeServer.CreateLifecycleReservation(serviceProcessIdentity);
 
         logger.LogInformation(
-            "O-46 local pipe object created for this Windows Service process. PipeName={PipeName}; ServiceInstanceId={ServiceInstanceId}; ProcessId={ProcessId}; RequestAdmission=disabled; BootstrapDispatch=disabled",
+            "O-46 local pipe object created for this Windows Service process. PipeName={PipeName}; ServiceInstanceId={ServiceInstanceId}; ProcessId={ProcessId}; ClientAccess=denied; ConnectWorker=disabled; RequestReader=disabled; BootstrapDispatch=disabled",
             O46LocalNamedPipeServer.PipeName,
             serviceProcessIdentity.ServiceInstanceId,
             Environment.ProcessId);

@@ -3,6 +3,8 @@ using System.Security.Principal;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.Versioning;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 using MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 using Xunit;
 
@@ -11,6 +13,32 @@ namespace MDGsm.Domain.Tests.IdentityAccess;
 [SupportedOSPlatform("windows")]
 public sealed class O46LocalNamedPipeServerIntegrationTests
 {
+    [Fact]
+    [Trait("Category", "Integration")]
+    public void Dormant_lifecycle_reservation_denies_client_opens_for_every_sid()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using var reservation = O46LocalNamedPipeServer.CreateLifecycleReservation(
+            new O46ServiceProcessIdentity());
+
+        using var client = CreateFile(
+            @"\\.\pipe\" + O46LocalNamedPipeServer.PipeName,
+            GenericRead | GenericWrite,
+            0,
+            IntPtr.Zero,
+            OpenExisting,
+            0,
+            IntPtr.Zero);
+
+        Assert.True(client.IsInvalid,
+            "The dormant lifecycle reservation must not grant client access before separately authorized activation.");
+        Assert.Equal(5, Marshal.GetLastWin32Error()); // ERROR_ACCESS_DENIED
+    }
+
     [Fact]
     [Trait("Category", "Integration")]
     public async Task First_instance_blocks_pipe_squatting_and_captures_same_session_reconnect()
@@ -102,6 +130,21 @@ public sealed class O46LocalNamedPipeServerIntegrationTests
         Assert.Throws<InvalidDataException>(() => server.ReadAuthenticatedRequest());
         server.DisconnectClient();
     }
+
+
+    private const uint GenericRead = 0x80000000;
+    private const uint GenericWrite = 0x40000000;
+    private const uint OpenExisting = 3;
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, EntryPoint = "CreateFileW")]
+    private static extern SafeFileHandle CreateFile(
+        string fileName,
+        uint desiredAccess,
+        uint shareMode,
+        IntPtr securityAttributes,
+        uint creationDisposition,
+        uint flagsAndAttributes,
+        IntPtr templateFile);
 
     private static async Task WriteFrameAsync(Stream client, byte[] payload)
     {

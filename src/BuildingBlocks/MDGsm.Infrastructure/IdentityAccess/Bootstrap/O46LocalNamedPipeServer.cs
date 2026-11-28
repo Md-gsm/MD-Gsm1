@@ -24,6 +24,8 @@ public sealed class O46LocalNamedPipeServer : IDisposable
     // The Setup Service owns the server handle; only an elevated local
     // administrator needs client access. Do not grant SYSTEM client access.
     private const string PipeSecuritySddl = "D:P(A;;GA;;;BA)";
+    // Dormant Service-lifetime reservation: deny every client SID until a separately approved activation path replaces it.
+    private const string PipeLifecycleReservationSddl = "D:P";
     private const uint PipeAccessDuplex = 0x00000003;
     private const uint FileFlagFirstPipeInstance = 0x00080000;
     private const uint PipeRejectRemoteClients = 0x00000008;
@@ -45,12 +47,22 @@ public sealed class O46LocalNamedPipeServer : IDisposable
         _serviceProcessIdentity = serviceProcessIdentity;
     }
 
+    public static O46LocalNamedPipeServer Create(O46ServiceProcessIdentity serviceProcessIdentity) =>
+        CreateWithSecurityDescriptor(serviceProcessIdentity, PipeSecuritySddl);
+
     /// <summary>
-    /// Creates the fixed O-46 endpoint with a protected DACL granting client
-    /// access only to the local Administrators group. The service retains its
-    /// server handle; SYSTEM is not authorized as a pipe client.
+    /// Creates a dormant lifecycle reservation for the Windows Service. Its
+    /// protected DACL has no client ACEs, so CreateFile is denied to every
+    /// client (including local Administrators) until an independently approved
+    /// activation path creates the client-accessible endpoint.
     /// </summary>
-    public static O46LocalNamedPipeServer Create(O46ServiceProcessIdentity serviceProcessIdentity)
+    public static O46LocalNamedPipeServer CreateLifecycleReservation(
+        O46ServiceProcessIdentity serviceProcessIdentity) =>
+        CreateWithSecurityDescriptor(serviceProcessIdentity, PipeLifecycleReservationSddl);
+
+    private static O46LocalNamedPipeServer CreateWithSecurityDescriptor(
+        O46ServiceProcessIdentity serviceProcessIdentity,
+        string securityDescriptorSddl)
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -64,7 +76,7 @@ public sealed class O46LocalNamedPipeServer : IDisposable
         }
 
         if (!ConvertStringSecurityDescriptorToSecurityDescriptor(
-                PipeSecuritySddl, 1, out var securityDescriptor, out _))
+                securityDescriptorSddl, 1, out var securityDescriptor, out _))
         {
             throw new Win32Exception(Marshal.GetLastWin32Error(),
                 "The O-46 Named Pipe security descriptor could not be created.");
