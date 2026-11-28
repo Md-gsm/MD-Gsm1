@@ -245,6 +245,73 @@ if (-not (Test-Path -LiteralPath $ClientInstallerPath -PathType Leaf)) {
     throw 'Client-only installer file not found.'
 }
 
+function Assert-UnmanagedPostgresServiceAccountIsNotModified {
+    $accountName = 'MDGsmPgSvc'
+    $provisioningRoot = Join-Path $env:ProgramData 'MD-Gsm\Provisioning'
+    $postgresDataRoot = Join-Path $env:ProgramData 'MD-Gsm\PostgreSQL\18'
+    $postgresService = Get-Service -Name 'MDGsmPostgreSQL18' -ErrorAction SilentlyContinue
+    if ($null -ne $postgresService -or (Test-Path -LiteralPath $provisioningRoot) -or
+        (Test-Path -LiteralPath $postgresDataRoot)) {
+        throw 'The unmanaged service-account regression test requires a clean disposable Windows runner.'
+    }
+    if ($null -ne (Get-LocalUser -Name $accountName -ErrorAction SilentlyContinue)) {
+        throw 'The unmanaged service-account regression test found a pre-existing MDGsmPgSvc account.'
+    }
+
+    $sentinelPassword = [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N')
+    $sentinelSecurePassword = ConvertTo-SecureString $sentinelPassword -AsPlainText -Force
+    $provisionerPath = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\installer\Provision-MDGsmCentralDatabase.ps1'))
+    if (-not (Test-Path -LiteralPath $provisionerPath -PathType Leaf)) {
+        throw 'The PostgreSQL provisioning script source is missing for the unmanaged-account regression test.'
+    }
+
+    try {
+        $userParameters = @{
+            Name = $accountName
+            Password = $sentinelSecurePassword
+            AccountNeverExpires = $true
+            PasswordNeverExpires = $true
+            UserMayNotChangePassword = $true
+            Description = 'Unmanaged integration-test sentinel'
+        }
+        New-LocalUser @userParameters | Out-Null
+        $before = Get-LocalUser -Name $accountName -ErrorAction Stop
+
+        $output = & $powerShell51 -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $provisionerPath -InstallDirectory $installDirectory 2>&1
+        $exitCode = $LASTEXITCODE
+        if ($exitCode -eq 0) {
+            throw 'The central PostgreSQL provisioner accepted a pre-existing unmanaged service account.'
+        }
+
+        $diagnostic = @($output | ForEach-Object { [string]$_ }) -join [Environment]::NewLine
+        if ($diagnostic -notmatch '(?i)refusing to modify it') {
+            throw ('The provisioner failed for an unexpected reason during the unmanaged-account test: ' + $diagnostic)
+        }
+
+        $after = Get-LocalUser -Name $accountName -ErrorAction Stop
+        if ([string]$after.Description -ne [string]$before.Description -or
+            $after.PasswordLastSet -ne $before.PasswordLastSet -or
+            [string]$after.SID -ne [string]$before.SID) {
+            throw 'The provisioner modified the pre-existing unmanaged PostgreSQL service account.'
+        }
+        if ($null -ne (Get-Service -Name 'MDGsmPostgreSQL18' -ErrorAction SilentlyContinue)) {
+            throw 'The provisioner created a PostgreSQL service during the rejected unmanaged-account test.'
+        }
+        Write-Host 'PASS: PostgreSQL provisioning refused an unmanaged pre-existing Windows service account without changing its password, description or SID.'
+    }
+    finally {
+        Remove-LocalUser -Name $accountName -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $provisioningRoot -Recurse -Force -ErrorAction SilentlyContinue
+        if (Test-Path -LiteralPath $postgresDataRoot) {
+            Remove-Item -LiteralPath $postgresDataRoot -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        $sentinelPassword = $null
+        $sentinelSecurePassword = $null
+    }
+}
+
+Assert-UnmanagedPostgresServiceAccountIsNotModified
+
 $initialMarker = Get-ItemProperty -LiteralPath $keyMarkerPath -Name $keyMarkerName -ErrorAction SilentlyContinue
 if ($null -ne $initialMarker -and [int]$initialMarker.$keyMarkerName -eq 1) {
     throw 'The hosted Windows runner is expected to be clean; refusing to reuse a prior key-provisioned marker.'
