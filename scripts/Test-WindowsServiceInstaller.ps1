@@ -866,9 +866,13 @@ function Assert-DatabaseProvisioning([string] $Phase) {
         if ($LASTEXITCODE -ne 0 -or "$role".Trim() -ne 'true') {
             throw 'The API LOGIN does not have the required least-privilege role attributes.'
         }
-        $membership = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d postgres -t -A -c "SELECT (m.inherit_option AND NOT m.set_option AND NOT m.admin_option)::text FROM pg_auth_members m JOIN pg_roles p ON p.oid=m.roleid JOIN pg_roles u ON u.oid=m.member WHERE p.rolname='mdgsm_runtime' AND u.rolname='mdgsm_api_runtime';"
+        $membership = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d postgres -t -A -c "SELECT (count(*)=1 AND bool_and(p.rolname='mdgsm_runtime' AND m.inherit_option AND NOT m.set_option AND NOT m.admin_option))::text FROM pg_auth_members m JOIN pg_roles p ON p.oid=m.roleid JOIN pg_roles u ON u.oid=m.member WHERE u.rolname='mdgsm_api_runtime';"
         if ($LASTEXITCODE -ne 0 -or "$membership".Trim() -ne 'true') {
-            throw 'The API LOGIN membership is not limited to INHERIT without SET or ADMIN.'
+            throw 'The API LOGIN must have exactly one direct mdgsm_runtime membership with INHERIT only; extra role edges are forbidden.'
+        }
+        $runtimeGroupMembershipCount = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d postgres -t -A -c "SELECT count(*)::text FROM pg_auth_members m JOIN pg_roles u ON u.oid=m.member WHERE u.rolname='mdgsm_runtime';"
+        if ($LASTEXITCODE -ne 0 -or "$runtimeGroupMembershipCount".Trim() -ne '0') {
+            throw 'The mdgsm_runtime group role has unexpected parent-role memberships.'
         }
         $migrationHistory = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d mdgsm -t -A -c "SELECT count(*) FROM pg_tables WHERE schemaname='public' AND tablename='mdgsm_migration_history';"
         if ($LASTEXITCODE -ne 0 -or "$migrationHistory".Trim() -ne '0') {
