@@ -513,12 +513,8 @@ try {
         }
     }
 
-    Set-RestrictedDirectoryAcl $provisioningRoot $false
-    Set-RestrictedDirectoryAcl $stateDirectory $false
-    if (-not (Test-Path -LiteralPath $pgDataRoot -PathType Container)) {
-        New-Item -ItemType Directory -Path $pgDataRoot -Force | Out-Null
-    }
-
+    # Do not change any product-path ACL or create data paths until an
+    # existing state file and its protected maintenance secret are validated.
     if ($script:resumeProvisioning) {
         $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
         if ($state.SchemaVersion -ne 1 -or $state.ServiceName -ne $pgServiceName -or
@@ -576,6 +572,12 @@ try {
         Protect-Text ($script:clusterSecrets | ConvertTo-Json -Compress) $adminSecretPath $false
         Write-State $state
     }
+
+    # For Repair/resume these operations are deliberately after state identity
+    # and DPAPI secret validation. First install has already passed the
+    # no-state/no-existing-path preflight above.
+    Set-RestrictedDirectoryAcl $provisioningRoot $false
+    Set-RestrictedDirectoryAcl $stateDirectory $false
 
     if ($null -eq $service) {
         Ensure-PostgresServiceAccount
