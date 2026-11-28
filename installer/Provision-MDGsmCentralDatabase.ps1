@@ -398,7 +398,38 @@ function Test-ManagedCluster([string] $AdminPassword) {
     }
 
     $systemIdentifier = Invoke-Psql 'postgres' 'postgres' $AdminPassword 'SELECT system_identifier::text FROM pg_control_system();'
-    if ($systemIdentifier -notmatch '^\d{10,20}([string] $ConnectionString) {
+    if ($systemIdentifier -notmatch '^\d{10,20}$') {
+        throw 'PostgreSQL returned an invalid cluster system identifier; refusing to attest this cluster.'
+    }
+
+    $storedSystemIdentifier = [string]$state.PostgreSqlSystemIdentifier
+    if (-not [string]::IsNullOrWhiteSpace($storedSystemIdentifier)) {
+        if ($storedSystemIdentifier -cne $systemIdentifier) {
+            throw 'The PostgreSQL cluster system identifier changed; refusing to adopt a different or reinitialized cluster.'
+        }
+    }
+    elseif ($state.Status -eq 'ready') {
+        throw 'The completed installation state has no PostgreSQL cluster system identifier; refusing an unverified Repair/adoption.'
+    }
+    else {
+        if ($state -is [System.Collections.IDictionary]) {
+            $state['PostgreSqlSystemIdentifier'] = $systemIdentifier
+        }
+        else {
+            $state | Add-Member -MemberType NoteProperty -Name PostgreSqlSystemIdentifier -NotePropertyValue $systemIdentifier -Force
+        }
+        Write-State $state
+    }
+
+    $listen = Invoke-Psql 'postgres' 'postgres' $AdminPassword 'SHOW listen_addresses;'
+    if ($listen -ne '127.0.0.1') {
+        Invoke-Psql 'postgres' 'postgres' $AdminPassword "ALTER SYSTEM SET listen_addresses = '127.0.0.1';"
+        Restart-Service -Name $pgServiceName -Force
+        Wait-PostgresReady
+    }
+}
+
+function Test-ApiConnectionString([string] $ConnectionString) {
     $pattern = '^Host=127\.0\.0\.1;Port=(\d{4,5});Database=mdgsm;Username=mdgsm_api_runtime;Password=([A-Za-z0-9_-]{40,80});Timeout=15;Command Timeout=30;Pooling=true$'
     if ($ConnectionString -notmatch $pattern) {
         throw 'The protected API connection string does not match the fixed local runtime configuration.'
