@@ -498,6 +498,15 @@ try {
             [int]$state.PostgreSqlMajor -ne 18 -or [int]$state.Port -lt 5432 -or [int]$state.Port -gt 5500) {
             throw 'The existing PostgreSQL installation state is invalid or does not match this product.'
         }
+        try {
+            $null = [System.Security.Principal.SecurityIdentifier]::new([string]$state.ProvisioningAdminSid)
+        }
+        catch {
+            throw 'The existing PostgreSQL installation state has no valid recorded provisioning administrator SID; refusing to infer or replace the secret-file owner.'
+        }
+        if ([string]::IsNullOrWhiteSpace([string]$state.ProvisioningAdminSid)) {
+            throw 'The existing PostgreSQL installation state has no recorded provisioning administrator SID.'
+        }
         if ($null -eq $service) {
             if (Test-Path -LiteralPath $pgDataDirectory -PathType Container) {
                 throw 'The managed PostgreSQL service is missing while its data directory exists. Setup will preserve the cluster and will not reinitialize it.'
@@ -528,6 +537,7 @@ try {
             DatabaseName = $databaseName
             RuntimeLogin = $runtimeLogin
             PostgreSqlMajor = 18
+            ProvisioningAdminSid = [string](Get-CurrentAdminSid)
             CreatedAtUtc = [DateTime]::UtcNow.ToString('o')
         }
         $script:clusterSecrets = [ordered]@{
