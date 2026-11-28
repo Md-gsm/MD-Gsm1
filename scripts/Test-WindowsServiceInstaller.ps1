@@ -258,7 +258,7 @@ function Assert-UnmanagedPostgresServiceAccountIsNotModified {
         throw 'The unmanaged service-account regression test found a pre-existing MDGsmPgSvc account.'
     }
 
-    $sentinelPassword = [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N')
+    $sentinelPassword = 'T!a' + [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N')
     $sentinelSecurePassword = ConvertTo-SecureString $sentinelPassword -AsPlainText -Force
     $provisionerPath = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\installer\Provision-MDGsmCentralDatabase.ps1'))
     if (-not (Test-Path -LiteralPath $provisionerPath -PathType Leaf)) {
