@@ -283,7 +283,22 @@ SELECT pg_catalog.jsonb_pretty(pg_catalog.jsonb_build_object(
         FROM pg_catalog.pg_class c
         JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
         WHERE n.nspname IN ('identity','identity_bootstrap')
-          AND c.relkind IN ('r','p','v','m','S','f')
+          AND c.relkind IN ('r','p','v','m','f')
+    ), '[]'::jsonb),
+    'sequences', COALESCE((
+        SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+            'schema', n.nspname,
+            'name', c.relname,
+            'owner', pg_catalog.pg_get_userbyid(c.relowner),
+            'acl', c.relacl::text,
+            'effective_select_for_session_user', pg_catalog.has_sequence_privilege(session_user, c.oid, 'SELECT'),
+            'effective_usage_for_session_user', pg_catalog.has_sequence_privilege(session_user, c.oid, 'USAGE'),
+            'effective_update_for_session_user', pg_catalog.has_sequence_privilege(session_user, c.oid, 'UPDATE')
+        ) ORDER BY n.nspname,c.relname)
+        FROM pg_catalog.pg_class c
+        JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname IN ('identity','identity_bootstrap')
+          AND c.relkind = 'S'
     ), '[]'::jsonb),
     'column_privileges', COALESCE((
         SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
