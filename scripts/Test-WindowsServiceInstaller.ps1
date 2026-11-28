@@ -840,6 +840,9 @@ function Assert-DatabaseProvisioning([string] $Phase) {
         if ([string]$attestation.installerState.postgreSqlSystemIdentifier -cne [string]$state.PostgreSqlSystemIdentifier) {
             throw 'The read-only attestation does not match the immutable installer cluster identity.'
         }
+        if ([string]$attestation.protectedConnectionFileOwnerSid -cne [string]$state.ProvisioningAdminSid) {
+            throw 'The read-only attestation does not match the original provisioning administrator that owns the protected API credential file.'
+        }
         $attestationText = Get-Content -LiteralPath $attestationPath -Raw
         if ($attestationText -match '(?i)Password=|PGPASSWORD=|cluster-admin\.dpapi|database-connection\.dpapi') {
             throw 'The read-only attestation unexpectedly contains credential or secret-file material.'
