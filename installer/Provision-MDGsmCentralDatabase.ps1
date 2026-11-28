@@ -639,17 +639,23 @@ try {
     $groupAttributes = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT (NOT rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolreplication AND NOT rolbypassrls AND NOT rolinherit)::text FROM pg_roles WHERE rolname = 'mdgsm_runtime';"
     if ($groupAttributes -ne 'true') { throw 'The mdgsm_runtime group role has unexpected PostgreSQL role attributes.' }
 
-    # Create the membership only when absent. Existing correct membership is
-    # already provisioned; repeating GRANT only produces a PostgreSQL NOTICE.
-    # An existing membership with unexpected options is rejected fail-closed.
-    $membershipQuery = "SELECT CASE WHEN count(*) = 0 THEN 'missing' WHEN bool_and(m.inherit_option AND NOT m.set_option AND NOT m.admin_option) THEN 'true' ELSE 'invalid' END FROM pg_auth_members m JOIN pg_roles parent ON parent.oid=m.roleid JOIN pg_roles member ON member.oid=m.member WHERE parent.rolname='mdgsm_runtime' AND member.rolname='mdgsm_api_runtime';"
+    # The API LOGIN must have exactly one direct membership edge: mdgsm_runtime
+    # with INHERIT=true, SET=false and ADMIN=false. No other direct or transitive
+    # role edge may expand the runtime capability. The mdgsm_runtime group itself
+    # must not be a member of any other role.
+    $membershipQuery = "SELECT CASE WHEN count(*) = 0 THEN 'missing' WHEN count(*) = 1 AND bool_and(parent.rolname='mdgsm_runtime' AND m.inherit_option AND NOT m.set_option AND NOT m.admin_option) THEN 'true' ELSE 'invalid' END FROM pg_auth_members m JOIN pg_roles parent ON parent.oid=m.roleid JOIN pg_roles member ON member.oid=m.member WHERE member.rolname='mdgsm_api_runtime';"
     $membership = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword $membershipQuery
     if ($membership -eq 'missing') {
         Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "GRANT mdgsm_runtime TO mdgsm_api_runtime WITH INHERIT TRUE, SET FALSE, ADMIN FALSE;" | Out-Null
         $membership = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword $membershipQuery
     }
     if ($membership -ne 'true') {
-        throw 'The API LOGIN membership is missing or has options outside the approved least-privilege runtime policy.'
+        throw 'The API LOGIN must have exactly one direct mdgsm_runtime membership with INHERIT=true, SET=false and ADMIN=false; unexpected role memberships are not accepted.'
+    }
+
+    $runtimeGroupMembershipCount = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT count(*)::text FROM pg_auth_members m JOIN pg_roles member ON member.oid=m.member WHERE member.rolname='mdgsm_runtime';"
+    if ($runtimeGroupMembershipCount -ne '0') {
+        throw 'The mdgsm_runtime group role has unexpected parent-role memberships; runtime transitive capabilities are not accepted.'
     }
 
     Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "GRANT CONNECT ON DATABASE mdgsm TO mdgsm_api_runtime;" | Out-Null
