@@ -1,0 +1,109 @@
+name: O-46 PostgreSQL 18.6 Catalog Preflight
+
+on:
+  pull_request:
+    paths:
+      - "scripts/ci/o46_identity_bootstrap_catalog_preflight.sql"
+      - ".github/workflows/o46-postgresql18-catalog-preflight.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: o46-pg18-catalog-preflight-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  o46-catalog-preflight:
+    name: o46-catalog-preflight-read-only
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18.6-bookworm@sha256:5c4783a8cc3f0074912164f94dfa1be4e043438f0f707cf968d7af9a0d31a2c8
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_USER: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: "5432"
+      PGUSER: postgres
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Install .NET 10 SDK
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: 10.0.x
+      - name: Restore migration runner
+        run: dotnet restore tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj
+      - name: Create isolated, marked PostgreSQL 18.6 database and existing baseline identities
+        shell: bash
+        run: |
+          set -euo pipefail
+          db="mdgsm_o46_preflight_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+          [[ "$db" =~ ^mdgsm_o46_preflight_[0-9]+_[0-9]+$ ]]
+          psql -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE mdgsm_schema_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT;"
+          psql -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE migration_runner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT;"
+          psql -d postgres -v ON_ERROR_STOP=1 -c "GRANT mdgsm_schema_owner TO migration_runner WITH ADMIN FALSE, INHERIT FALSE, SET TRUE;"
+          psql -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"$db\";"
+          psql -d postgres -v ON_ERROR_STOP=1 -c "COMMENT ON DATABASE \"$db\" IS 'MDGSM_DISPOSABLE_TEST_DB; O-46 PostgreSQL 18.6 catalog preflight only';"
+          psql -d postgres -v ON_ERROR_STOP=1 -c "GRANT CREATE ON DATABASE \"$db\" TO mdgsm_schema_owner;"
+          psql -d "$db" -v ON_ERROR_STOP=1 -c "GRANT CREATE ON SCHEMA public TO mdgsm_schema_owner;"
+          echo "O46_PREFLIGHT_DB=$db" >> "$GITHUB_ENV"
+          echo "ConnectionStrings__MDGsmDatabase=Host=127.0.0.1;Port=5432;Database=$db;Username=migration_runner;Timeout=15;Command Timeout=120" >> "$GITHUB_ENV"
+          echo "MDGSM_MIGRATION_LOGIN_ROLE=migration_runner" >> "$GITHUB_ENV"
+          echo "MDGSM_MIGRATION_OWNER_ROLE=mdgsm_schema_owner" >> "$GITHUB_ENV"
+      - name: Apply only the current repository migrations through the application-owned runner
+        run: dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-restore
+      - name: Install the existing IdentityAccess runtime ACL baseline in the disposable database
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -d "$O46_PREFLIGHT_DB" -v ON_ERROR_STOP=1 -c "CREATE ROLE mdgsm_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;"
+          psql -d "$O46_PREFLIGHT_DB" -v ON_ERROR_STOP=1 -f database/operations/identityaccess-runtime-role-grants.sql
+      - name: Collect read-only O-46 ownership and effective ACL evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/o46-postgresql-18.6-catalog-preflight.json"
+          psql -d "$O46_PREFLIGHT_DB" -X -q -A -t -v ON_ERROR_STOP=1 -f scripts/ci/o46_identity_bootstrap_catalog_preflight.sql > "$report"
+          python3 - "$report" <<'PY'
+          import json, pathlib, sys
+          path = pathlib.Path(sys.argv[1])
+          data = json.loads(path.read_text(encoding="utf-8"))
+          facts = data["facts"]
+          if not facts["server_version"].startswith("18.6"):
+              raise SystemExit(f"Expected PostgreSQL 18.6, observed {facts['server_version']}")
+          if facts["transaction_read_only"] is not True:
+              raise SystemExit("Catalog preflight did not run in a read-only transaction")
+          if not facts["database_marker"].startswith("MDGSM_DISPOSABLE_TEST_DB;"):
+              raise SystemExit("Refusing to accept evidence from an unmarked database")
+          if data["targetClusterVerified"] is not False or data["evidenceScope"] != "CI_DISPOSABLE_POSTGRESQL_18_6_ONLY":
+              raise SystemExit("Evidence scope marker is missing or unsafe")
+          print("PostgreSQL:", facts["server_version"])
+          print("session_user/current_user:", facts["session_user"], "/", facts["current_user"])
+          print("O-46 preflight outcome:", data["preflightOutcome"])
+          print("Function-owner present:", facts["function_owner_exists"])
+          print("Executor present:", facts["executor_exists"])
+          print("identity_bootstrap schema present:", facts["routine_schema_exists"])
+          print("Both O-46 routines present:", facts["both_routines_exist"])
+          print("All reserved 0010 state tables present:", facts["three_reserved_0010_tables_exist"])
+          PY
+      - name: Upload read-only O-46 PostgreSQL catalog evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: o46-postgresql-18.6-catalog-preflight-${{ github.run_id }}
+          path: ${{ runner.temp }}/o46-postgresql-18.6-catalog-preflight.json
+          if-no-files-found: warn
+          retention-days: 14
