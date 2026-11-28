@@ -97,7 +97,18 @@ function Unprotect-ConnectionString([string] $Path) {
     try {
         $plain = [System.Security.Cryptography.ProtectedData]::Unprotect(
             $cipher, $null, [System.Security.Cryptography.DataProtectionScope]::LocalMachine)
-        return [System.Text.Encoding]::UTF8.GetString($plain)
+        $protectedText = [System.Text.Encoding]::UTF8.GetString($plain)
+        return [pscustomobject]@{
+            ConnectionString = $protectedText
+            FileAcl = @($acl.Access | ForEach-Object {
+                [pscustomobject]@{
+                    Sid = Get-Sid $_.IdentityReference
+                    Rights = [string]$_.FileSystemRights
+                    AccessType = [string]$_.AccessControlType
+                    Inherited = [bool]$_.IsInherited
+                }
+            })
+        }
     }
     finally {
         [System.Array]::Clear($cipher, 0, $cipher.Length)
@@ -158,7 +169,9 @@ if (-not (Test-Path -LiteralPath $psqlPath -PathType Leaf)) {
     throw 'The managed PostgreSQL psql executable is missing.'
 }
 
-$connectionString = Unprotect-ConnectionString $connectionFile
+$protectedConnection = Unprotect-ConnectionString $connectionFile
+$connectionString = [string]$protectedConnection.ConnectionString
+$connectionFileAcl = @($protectedConnection.FileAcl)
 $pattern = '^Host=127\.0\.0\.1;Port=(\d{4,5});Database=mdgsm;Username=mdgsm_api_runtime;Password=([A-Za-z0-9_-]{40,80});Timeout=15;Command Timeout=30;Pooling=true$'
 if ($connectionString -notmatch $pattern -or [int]$Matches[1] -ne [int]$state.Port) {
     throw 'The protected API connection string does not match the fixed local PostgreSQL runtime identity.'
@@ -168,6 +181,11 @@ $reportDirectory = [System.IO.Path]::GetDirectoryName([System.IO.Path]::GetFullP
 Protect-AttestationDirectory $reportDirectory
 $sqlPath = Join-Path $reportDirectory ('catalog-readonly-' + [Guid]::NewGuid().ToString('N') + '.sql')
 $serviceSid = Get-ServiceSid $serviceName
+$targetDesignation = if ($OperatorConfirmsDesignatedCentralHost) {
+    'OPERATOR_CONFIRMED_DESIGNATED_CENTRAL_HOST'
+} else {
+    'NOT_CONFIRMED_BY_SCRIPT'
+}
 
 $sql = @'
 BEGIN READ ONLY;
@@ -336,7 +354,7 @@ try {
         schemaVersion = 1
         evidenceScope = 'HOST_LOCAL_INSTALLATION_READ_ONLY_ATTESTATION'
         collectedAtUtc = [DateTime]::UtcNow.ToString('o')
-        targetDesignation = if ($OperatorConfirmsDesignatedCentralHost) { 'OPERATOR_CONFIRMED_DESIGNATED_CENTRAL_HOST' } else { 'NOT_CONFIRMED_BY_SCRIPT' }
+        targetDesignation = $targetDesignation
         machine = [ordered]@{
             computerName = $env:COMPUTERNAME
             domain = $env:USERDOMAIN
@@ -349,14 +367,7 @@ try {
             startName = [string]$service.StartName
             serviceSid = $serviceSid
         }
-        protectedConnectionFileAcl = @($acl.Access | ForEach-Object {
-            [ordered]@{
-                sid = Get-Sid $_.IdentityReference
-                rights = [string]$_.FileSystemRights
-                accessType = [string]$_.AccessControlType
-                inherited = [bool]$_.IsInherited
-            }
-        })
+        protectedConnectionFileAcl = $connectionFileAcl
         installerState = [ordered]@{
             databaseName = [string]$state.DatabaseName
             runtimeLogin = [string]$state.RuntimeLogin
@@ -395,7 +406,9 @@ try {
 }
 finally {
     if (Test-Path -LiteralPath $sqlPath) { Remove-Item -LiteralPath $sqlPath -Force -ErrorAction SilentlyContinue }
+    if (Test-Path -LiteralPath ($OutputPath + '.tmp')) { Remove-Item -LiteralPath ($OutputPath + '.tmp') -Force -ErrorAction SilentlyContinue }
     $apiPassword = $null
     $connectionString = $null
+    $protectedConnection = $null
     $databaseEvidence = $null
 }
