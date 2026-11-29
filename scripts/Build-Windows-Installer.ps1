@@ -119,12 +119,11 @@ try {
         Write-Host ("PASS: EnterpriseDB Authenticode " + $binary + " — " + $signature.SignerCertificate.Subject)
     }
 
-    $signedFiles = @(
-        Get-ChildItem -LiteralPath (Join-Path $pgsqlRoot 'bin') -File -Recurse |
-            Where-Object { $_.Extension -in @('.exe','.dll') }
-        Get-ChildItem -LiteralPath (Join-Path $pgsqlRoot 'lib') -File -Recurse |
-            Where-Object { $_.Extension -eq '.dll' }
-    )
+    $signedBinFiles = @(Get-ChildItem -LiteralPath (Join-Path $pgsqlRoot 'bin') -File -Recurse |
+        Where-Object { $_.Extension -in @('.exe','.dll') })
+    $signedLibFiles = @(Get-ChildItem -LiteralPath (Join-Path $pgsqlRoot 'lib') -File -Recurse |
+        Where-Object { $_.Extension -eq '.dll' })
+    $signedFiles = @($signedBinFiles + $signedLibFiles)
     if ($signedFiles.Count -eq 0) { throw 'No signed PostgreSQL binary/DLL files were found in the EDB archive.' }
     foreach ($file in $signedFiles) {
         $signature = Get-AuthenticodeSignature -LiteralPath $file.FullName
@@ -132,117 +131,6 @@ try {
             $signature.SignerCertificate.Subject -notmatch '^CN=EnterpriseDB Corporation,' -or
             $signature.SignerCertificate.Subject -notmatch 'O=EnterpriseDB Corporation') {
             throw ("EDB PostgreSQL binary/DLL failed EnterpriseDB Authenticode publisher validation: " + $file.FullName + " (" + $signature.Status + "; " + [string]$signature.SignerCertificate.Subject + ").")
-        }
-    }
-    Write-Host ("PASS: Authenticode validation for " + $signedFiles.Count + " PostgreSQL executable/DLL files.")
-}
-finally {
-    if (Test-Path -LiteralPath $signatureRoot) {
-        Remove-Item -LiteralPath $signatureRoot -Recurse -Force -ErrorAction SilentlyContinue
-    }
-}
-
-
-Write-Host '== Restore ==' -ForegroundColor Cyan
-& dotnet restore $solution
-if ($LASTEXITCODE -ne 0) { throw 'Restore failed.' }
-
-Write-Host '== Release build ==' -ForegroundColor Cyan
-& dotnet build $solution --configuration Release --no-restore
-if ($LASTEXITCODE -ne 0) { throw 'Release build failed.' }
-
-if (-not $SkipTests) {
-    Write-Host '== .NET tests ==' -ForegroundColor Cyan
-    & dotnet test $solution --configuration Release --no-build --filter 'Category!=Integration' --logger 'trx;LogFileName=mdgsm-installer-tests.trx'
-    if ($LASTEXITCODE -ne 0) { throw 'The .NET test suite failed; installer packaging is blocked.' }
-}
-
-if (Test-Path -LiteralPath $publishRoot) { Remove-Item -LiteralPath $publishRoot -Recurse -Force }
-New-Item -ItemType Directory -Path $desktopPublishDir -Force | Out-Null
-New-Item -ItemType Directory -Path $apiPublishDir -Force | Out-Null
-New-Item -ItemType Directory -Path $outputDir -Force | Out-Null
-
-Write-Host '== Publish self-contained Windows x64 Desktop ==' -ForegroundColor Cyan
-& dotnet publish $desktopProject --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=false -p:PublishReadyToRun=false -p:IncludeNativeLibrariesForSelfExtract=true -o $desktopPublishDir
-if ($LASTEXITCODE -ne 0) { throw 'Self-contained Desktop publish failed.' }
-
-Write-Host '== Publish self-contained Windows x64 API service ==' -ForegroundColor Cyan
-& dotnet publish $apiProject --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=false -p:PublishReadyToRun=false -p:IncludeNativeLibrariesForSelfExtract=true -o $apiPublishDir
-if ($LASTEXITCODE -ne 0) { throw 'Self-contained API publish failed.' }
-
-$desktopExe = Join-Path $desktopPublishDir 'MDGsm.Desktop.exe'
-$apiExe = Join-Path $apiPublishDir 'MDGsm.Api.exe'
-if (-not (Test-Path -LiteralPath $desktopExe)) { throw 'Published Desktop executable is missing.' }
-if (-not (Test-Path -LiteralPath $apiExe)) { throw 'Published API executable is missing.' }
-foreach ($requiredFile in @(
-    (Join-Path $desktopPublishDir 'Assets\menu-catalog-fa.json'),
-    (Join-Path $desktopPublishDir 'appsettings.json'),
-    (Join-Path $apiPublishDir 'appsettings.json'),
-    (Join-Path $apiPublishDir 'appsettings.Production.json')
-)) {
-    if (-not (Test-Path -LiteralPath $requiredFile)) { throw "Published file is missing: $requiredFile" }
-}
-
-Write-Host '== Compile system-wide Windows installer =='
-& $InnoSetupPath "/DPublishDir=$desktopPublishDir" "/DApiPublishDir=$apiPublishDir" "/DOutputDir=$outputDir" "/DPostgreSqlArchivePath=$postgreSqlArchivePath" $issFile
-if ($LASTEXITCODE -ne 0) { throw 'Central-server Inno Setup compilation failed.' }
-
-$centralInstaller = Join-Path $outputDir 'MD-Gsm-Setup-v0.3.1.exe'
-if (-not (Test-Path -LiteralPath $centralInstaller)) { throw 'Central-server installer EXE was not produced.' }
-
-& $InnoSetupPath "/DPublishDir=$desktopPublishDir" "/DOutputDir=$outputDir" $clientIssFile
-if ($LASTEXITCODE -ne 0) { throw 'Client-only Inno Setup compilation failed.' }
-
-$clientInstaller = Join-Path $outputDir 'MD-Gsm-Client-Setup-v0.3.1.exe'
-if (-not (Test-Path -LiteralPath $clientInstaller)) { throw 'Client-only installer EXE was not produced.' }
-
-foreach ($installer in @($centralInstaller, $clientInstaller)) {
-    $hash = Get-FileHash -LiteralPath $installer -Algorithm SHA256
-    $hashLine = '{0}  {1}' -f $hash.Hash.ToLowerInvariant(), (Split-Path -Leaf $installer)
-    Set-Content -LiteralPath ($installer + '.sha256') -Value $hashLine -Encoding ASCII
-    Write-Host "PASS: Windows installer created: $installer" -ForegroundColor Green
-}
-Write-Host 'Central Setup embeds PostgreSQL 18.7, the self-contained .NET 10 Desktop/API payload and SQL provisioning templates; the target host performs no dependency download. Client Setup installs only Desktop and imports the trusted HTTPS bundle. Application migrations, owner Bootstrap and feature activation remain separate.' -ForegroundColor Yellow
-)
-if (-not $publishedChecksumMatch.Success -or $publishedChecksumMatch.Groups[1].Value.ToLowerInvariant() -cne $expectedPostgreSqlArchiveSha256) {
-    throw 'The official EDB .sha256 sidecar does not match the reviewed PostgreSQL archive checksum pin.'
-}
-$actualArchiveHash = (Get-FileHash -LiteralPath $postgreSqlArchivePath -Algorithm SHA256).Hash.ToLowerInvariant()
-if ($actualArchiveHash -cne $expectedPostgreSqlArchiveSha256) {
-    throw 'The downloaded PostgreSQL 18.7 archive SHA-256 does not match the pinned official EDB checksum.'
-}
-Remove-Item -LiteralPath $checksumSidecarPath -Force -ErrorAction SilentlyContinue
-Write-Host ("PASS: PostgreSQL archive SHA-256 " + $actualArchiveHash)
-
-$signatureRoot = Join-Path $env:TEMP ('MDGsm-PostgreSQL-Signature-Check-' + [Guid]::NewGuid().ToString('N'))
-try {
-    Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction Stop
-    [System.IO.Compression.ZipFile]::ExtractToDirectory($postgreSqlArchivePath, $signatureRoot)
-    $pgsqlRoot = Join-Path $signatureRoot 'pgsql'
-    $requiredBinaries = @('postgres.exe','pg_ctl.exe','initdb.exe','psql.exe','pg_isready.exe','pg_controldata.exe')
-    foreach ($binary in $requiredBinaries) {
-        $binaryPath = Join-Path $pgsqlRoot ('bin\' + $binary)
-        if (-not (Test-Path -LiteralPath $binaryPath -PathType Leaf)) {
-            throw ("Official PostgreSQL archive is missing " + $binary + " at the expected pgsql/bin path.")
-        }
-        $signature = Get-AuthenticodeSignature -LiteralPath $binaryPath
-        if ($signature.Status -ne 'Valid' -or $null -eq $signature.SignerCertificate) {
-            throw ("PostgreSQL executable failed Authenticode validation: " + $binary + " (" + $signature.Status + ").")
-        }
-        Write-Host ("PASS: Authenticode " + $binary + " — " + $signature.SignerCertificate.Subject)
-    }
-
-    $signedFiles = @(
-        Get-ChildItem -LiteralPath (Join-Path $pgsqlRoot 'bin') -File -Recurse |
-            Where-Object { $_.Extension -in @('.exe','.dll') }
-        Get-ChildItem -LiteralPath (Join-Path $pgsqlRoot 'lib') -File -Recurse |
-            Where-Object { $_.Extension -eq '.dll' }
-    )
-    if ($signedFiles.Count -eq 0) { throw 'No signed PostgreSQL binary/DLL files were found in the EDB archive.' }
-    foreach ($file in $signedFiles) {
-        $signature = Get-AuthenticodeSignature -LiteralPath $file.FullName
-        if ($signature.Status -ne 'Valid' -or $null -eq $signature.SignerCertificate) {
-            throw ("EDB PostgreSQL binary/DLL failed Authenticode validation: " + $file.FullName + " (" + $signature.Status + ").")
         }
     }
     Write-Host ("PASS: Authenticode validation for " + $signedFiles.Count + " PostgreSQL executable/DLL files.")
