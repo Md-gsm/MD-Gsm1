@@ -136,6 +136,26 @@ public sealed class PersonsHttpClientTests
     }
 
     [Fact]
+    public async Task GetParty_RequestsInactiveRowsOnlyWhenExplicitlyRequested()
+    {
+        var partyId = Guid.CreateVersion7();
+        using var http = CreateClient(request =>
+        {
+            Assert.Equal($"/api/v2/persons/{partyId:D}", request.RequestUri!.AbsolutePath);
+            Assert.Equal("?includeInactive=true", request.RequestUri.Query);
+            return Json(HttpStatusCode.OK,
+                $"{{\"partyId\":\"{partyId:D}\",\"partyType\":\"NaturalPerson\",\"displayName\":\"علی رضایی\",\"roles\":[\"Customer\"],\"contacts":[{{\"kind\":\"Mobile\",\"value\":\"0912•••1234\",\"isPrimary\":false,\"isMessagingAllowed\":false,\"contactPointId\":\"01935f10-7b4c-7abc-8def-012345678901\",\"rowVersion\":2,\"isActive\":false}}],\"primaryAddress\":null,\"createdAtUtc\":\"2026-11-24T18:00:00Z\",\"sensitiveFieldsIncluded\":false,\"rowVersion\":3,\"isActive\":true}}");
+        });
+        var client = new PersonsApiClient(http);
+
+        var result = await client.GetPartyAsync("opaque-token", partyId.ToString("D"), includeInactive: true);
+
+        Assert.Equal(3, result.RowVersion);
+        Assert.True(result.IsActive);
+        Assert.False(Assert.Single(result.Contacts).IsActive);
+    }
+
+    [Fact]
     public async Task GetParty_RejectsContactWithoutUsableConcurrencyMetadata()
     {
         var partyId = Guid.CreateVersion7();
@@ -200,6 +220,22 @@ public sealed class PersonsHttpClientTests
         Assert.Equal("علی رضایی", item.DisplayName);
         Assert.Equal("0912•••1234", item.MaskedMobile);
         Assert.Equal("search-1", result.RequestId);
+    }
+
+    [Fact]
+    public async Task Search_RequestsInactivePartiesOnlyWhenExplicitlyRequested()
+    {
+        using var http = CreateClient(request =>
+        {
+            Assert.Contains("includeInactive=true", request.RequestUri!.Query, StringComparison.Ordinal);
+            return Json(HttpStatusCode.OK,
+                """{"items":[{"partyId":"01935f10-7b4c-7abc-8def-012345678901","partyType":"NaturalPerson","displayName":"علی رضایی","maskedMobile":"0912•••1234","isActive":false}],"requestId":"search-inactive"}""");
+        });
+        var client = new PersonsApiClient(http);
+
+        var result = await client.SearchAsync("opaque-token", "علی", 5, includeInactive: true);
+
+        Assert.False(Assert.Single(result.Items).IsActive);
     }
 
     [Fact]
