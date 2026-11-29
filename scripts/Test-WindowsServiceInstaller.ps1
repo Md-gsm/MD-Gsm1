@@ -1506,127 +1506,19 @@ function Invoke-ClientOnlyInstallerTest {
 
 function Get-TestPostgreSqlSystemIdentifier([string] $DataDirectory) {
     $controlDataPath = Join-Path (Join-Path $env:ProgramFiles 'MD-Gsm-PostgreSQL\18') 'bin\pg_controldata.exe'
-    if (-not (Test-Path -LiteralPath $controlDataPath -PathType Leaf)) { throw 'pg_controldata is missing while verifying the interrupted PostgreSQL cluster.' }
-    $controlData = & $controlDataPath $DataDirectory 2>&1
-    if ($LASTEXITCODE -ne 0) { throw ('pg_controldata could not read the interrupted PostgreSQL cluster: ' + ($controlData -join ' ')) }
-    $match = [regex]::Match(($controlData -join [Environment]::NewLine), '(?m)^\s*Database system identifier:\s*(\d{10,20})\s*
-Invoke-SystemInstaller 'initial-install'
-
-if (-not (Test-Path -LiteralPath (Join-Path $installDirectory 'MDGsm.Desktop.exe') -PathType Leaf)) {
-    throw 'Desktop executable is not under Program Files\MD-Gsm.'
-}
-if (-not (Test-Path -LiteralPath (Join-Path $installDirectory 'Api\MDGsm.Api.exe') -PathType Leaf)) {
-    throw 'API executable is not under Program Files\MD-Gsm\Api.'
-}
-Assert-KeyProvisionedMarker 'initial-install'
-
-# The setup identity must not read the file. The installer itself verifies the
-# exact file and directory DACLs before starting the service; service startup
-# validates successful DPAPI unprotection under NT SERVICE\MDGsmApi.
-Assert-ServiceReady 'initial-install'
-Assert-DatabaseProvisioning 'initial-install'
-
-Write-Host '== Verify Production refuses to start without HTTPS network configuration =='
-Assert-ProductionRequiresHttpsConfiguration
-
-$centralDesktopSettings = Get-Content -LiteralPath (Join-Path $installDirectory 'appsettings.json') -Raw | ConvertFrom-Json
-$initialNetwork = (Get-Content -LiteralPath (Join-Path $env:ProgramData 'MD-Gsm\Network\api-network.json') -Raw | ConvertFrom-Json).Network
-if ($centralDesktopSettings.Api.BaseUrl -ne [string]$initialNetwork.ApiBaseUrl -or
-    $centralDesktopSettings.Api.BaseUrl -notlike 'https://*:5081/*') {
-    throw 'The central Desktop shell did not receive the exact verified HTTPS API endpoint.'
-}
-Write-Host 'PASS: central Desktop shell and API service use the same verified HTTPS endpoint.'
-
-Write-Host '== Verify automatic client discovery, CA trust and client-only installation =='
-Invoke-ClientOnlyInstallerTest
-Assert-ServiceReady 'after-client-install'
-Write-Host '== Prove Public-profile fail-closed behavior and Private-profile recovery =='
-Invoke-PublicNetworkFallbackTest
-$unexpectedKeyRead = $false
-$keyBytes = $null
-try {
-    $keyBytes = [System.IO.File]::ReadAllBytes($keyFile)
-    $unexpectedKeyRead = $true
-}
-catch [System.UnauthorizedAccessException] {
-    # Expected: the test identity is not NT SERVICE\MDGsmApi or LocalSystem.
-}
-finally {
-    if ($null -ne $keyBytes) {
-        [System.Array]::Clear($keyBytes, 0, $keyBytes.Length)
+    if (-not (Test-Path -LiteralPath $controlDataPath -PathType Leaf)) {
+        throw 'pg_controldata is missing while verifying the interrupted PostgreSQL cluster.'
     }
-}
-if ($unexpectedKeyRead) {
-    throw 'The non-service installer/test identity can read the protected Persons key file.'
-}
-
-Write-Host '== Verify explicit Prepare/Restore preserves the prior Running state =='
-Invoke-ServiceSetupPhase 'Prepare'
-$preparedService = Get-CimInstance Win32_Service -Filter "Name='$serviceName'"
-if ($null -eq $preparedService -or $preparedService.State -ne 'Stopped') {
-    throw 'Prepare did not stop the running service before file replacement.'
-}
-Invoke-ServiceSetupPhase 'Restore'
-Assert-ServiceReady 'rollback-restored-running'
-
-Write-Host '== Verify explicit Prepare/Restore preserves a deliberately Stopped service =='
-$scExe = Join-Path $env:windir 'System32\sc.exe'
-& $scExe stop $serviceName | Out-Null
-if ($LASTEXITCODE -ne 0) { throw 'Could not stop MDGsmApi for the stopped-state rollback test.' }
-$stopDeadline = (Get-Date).AddSeconds(30)
-do {
-    Start-Sleep -Milliseconds 500
-    $stoppedService = Get-CimInstance Win32_Service -Filter "Name='$serviceName'"
-} while ($stoppedService.State -ne 'Stopped' -and (Get-Date) -lt $stopDeadline)
-if ($stoppedService.State -ne 'Stopped') { throw 'MDGsmApi did not stop for the stopped-state rollback test.' }
-Invoke-ServiceSetupPhase 'Prepare'
-Invoke-ServiceSetupPhase 'Restore'
-$restoredService = Get-CimInstance Win32_Service -Filter "Name='$serviceName'"
-if ($null -eq $restoredService -or $restoredService.State -ne 'Stopped') {
-    throw 'Rollback did not preserve the pre-install Stopped service state.'
-}
-& $scExe start $serviceName | Out-Null
-if ($LASTEXITCODE -ne 0) { throw 'Could not restart MDGsmApi after the stopped-state rollback test.' }
-Assert-ServiceReady 'rollback-restored-stopped'
-
-Write-Host '== Repair by rerunning the actual system-wide installer =='
-Invoke-SystemInstaller 'repair'
-Assert-ServiceReady 'repair'
-Assert-KeyProvisionedMarker 'repair'
-Assert-DatabaseProvisioning 'repair'
-
-Write-Host '== Uninstall and verify key-directory preservation =='
-Invoke-SystemUninstaller 'first-uninstall'
-Assert-KeyProvisionedMarker 'first-uninstall'
-$pgServiceAfterUninstall = Get-Service -Name 'MDGsmPostgreSQL18' -ErrorAction SilentlyContinue
-$connectionFileAfterUninstall = Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api\database-connection.dpapi'
-if ($null -eq $pgServiceAfterUninstall -or $pgServiceAfterUninstall.Status -ne 'Running' -or
-    -not (Test-Path -LiteralPath $connectionFileAfterUninstall -PathType Leaf) -or
-    (Get-FileHash -LiteralPath $connectionFileAfterUninstall -Algorithm SHA256).Hash -ne $script:initialRuntimeConnectionHash) {
-    throw 'API uninstall removed or changed the central PostgreSQL cluster or protected runtime credential.'
-}
-
-Write-Host '== Reinstall after uninstall to prove the existing DPAPI key was preserved =='
-# If the key file was deleted, Install-MDGsmApiService.ps1 sees the existing
-# directory and fails closed instead of silently provisioning a replacement.
-Invoke-SystemInstaller 'post-uninstall-reinstall'
-Assert-ServiceReady 'post-uninstall-reinstall'
-Assert-KeyProvisionedMarker 'post-uninstall-reinstall'
-Assert-DatabaseProvisioning 'post-uninstall-reinstall'
-$setupLogAfterReinstall = Join-Path $env:TEMP 'MD-Gsm-ApiServiceSetup.log'
-if (-not (Test-Path -LiteralPath $setupLogAfterReinstall -PathType Leaf) -or
-    -not (Get-Content -LiteralPath $setupLogAfterReinstall -Raw).Contains('Existing DPAPI key-provisioned marker found; one-time provisioning skipped.')) {
-    throw 'Reinstall did not prove that the existing ProgramData key was reused without provisioning.'
-}
-
-Write-Host '== Final cleanup of the disposable Windows runner =='
-Invoke-SystemUninstaller 'final-cleanup'
-foreach ($originalProfile in $script:originalNetworkCategories) {
-    Set-NetConnectionProfile -InterfaceIndex $originalProfile.InterfaceIndex -NetworkCategory $originalProfile.NetworkCategory -ErrorAction SilentlyContinue
-}
-Write-Host 'PASS: Program Files install, service-token owner/DACL/DPAPI validation, scoped HTTPS and certificate trust, concurrent clients, HTTP downgrade rejection, no PostgreSQL network exposure, Running and Stopped rollback restoration, repair, uninstall marker preservation, and post-uninstall reinstall without reprovisioning.'
-)
-    if (-not $match.Success) { throw 'The interrupted PostgreSQL cluster has no valid on-disk system identifier.' }
+    $controlData = & $controlDataPath $DataDirectory 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        throw ('pg_controldata could not read the interrupted PostgreSQL cluster: ' + ($controlData -join ' '))
+    }
+    $match = [regex]::Match(
+        ($controlData -join [Environment]::NewLine),
+        '(?m)^\s*Database system identifier:\s*(\d{10,20})\s*$')
+    if (-not $match.Success) {
+        throw 'The interrupted PostgreSQL cluster has no valid on-disk system identifier.'
+    }
     return $match.Groups[1].Value
 }
 
