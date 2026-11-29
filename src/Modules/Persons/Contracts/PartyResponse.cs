@@ -14,10 +14,12 @@ public sealed record PartyResponse(
     string? AcquaintanceSource,
     DateTimeOffset CreatedAtUtc,
     bool SensitiveFieldsIncluded = false,
-    string? WorkClassification = null);
+    string? WorkClassification = null,
+    long RowVersion = 1,
+    bool IsActive = true);
 
 public sealed record PartyContactContract(string Kind, string Value, bool IsPrimary, bool IsMessagingAllowed,
-    string ContactPointId, long RowVersion);
+    string ContactPointId, long RowVersion, bool IsActive = true);
 
 /// <summary>Address data returned by party-detail reads; distinct from the create-request address contract.</summary>
 public sealed record PartyAddressResponseContract(
@@ -27,7 +29,8 @@ public sealed record PartyAddressResponseContract(
     string Province,
     string City,
     string PostalCode,
-    string AddressLine);
+    string AddressLine,
+    bool IsActive = true);
 
 public sealed record PartyAddressContract(
     string CountryCode,
