@@ -18,14 +18,15 @@ public sealed class PersonsApiClient(HttpClient httpClient)
     public async Task<PartyResponse> GetPartyAsync(
         string accessToken,
         string partyId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool includeInactive = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(accessToken);
         if (!Guid.TryParse(partyId, out var parsedPartyId) || parsedPartyId == Guid.Empty)
             throw new ArgumentException("A valid PartyId is required.", nameof(partyId));
 
-        using var request = new HttpRequestMessage(
-            HttpMethod.Get, $"api/v2/persons/{parsedPartyId:D}");
+        var route = $"api/v2/persons/{parsedPartyId:D}" + (includeInactive ? "?includeInactive=true" : string.Empty);
+        using var request = new HttpRequestMessage(HttpMethod.Get, route);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
 
         using var response = await httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
@@ -39,7 +40,7 @@ public sealed class PersonsApiClient(HttpClient httpClient)
             if (party is null || !Guid.TryParse(party.PartyId, out var responsePartyId) ||
                 responsePartyId != parsedPartyId ||
                 party.PartyType is not ("NaturalPerson" or "LegalEntity") ||
-                string.IsNullOrWhiteSpace(party.DisplayName) || party.Roles is null || party.Contacts is null ||
+                string.IsNullOrWhiteSpace(party.DisplayName) || party.RowVersion < 1 || party.Roles is null || party.Contacts is null ||
                 party.Contacts.Any(contact => contact is null || string.IsNullOrWhiteSpace(contact.Kind) ||
                     string.IsNullOrWhiteSpace(contact.Value) ||
                     !Guid.TryParse(contact.ContactPointId, out var contactId) || contactId == Guid.Empty || contact.RowVersion < 1) ||
