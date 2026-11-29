@@ -1568,12 +1568,16 @@ function Invoke-LegacyStateResumeRegression {
         # Recreate the historical JSON shape: property absent, not merely null.
         $legacyState = [ordered]@{}
         foreach ($property in $state.PSObject.Properties) {
-            if ($property.Name -cne 'PostgreSqlSystemIdentifier') { $legacyState[$property.Name] = $property.Value }
+            if ($property.Name -cne 'PostgreSqlSystemIdentifier' -and
+                $property.Name -cne 'RuntimeIdentityVerifiedAtUtc') {
+                $legacyState[$property.Name] = $property.Value
+            }
         }
         [System.IO.File]::WriteAllText($statePath, ($legacyState | ConvertTo-Json -Depth 6), [System.Text.UTF8Encoding]::new($false))
         $legacyRoundTrip = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
-        if ($null -ne $legacyRoundTrip.PSObject.Properties['PostgreSqlSystemIdentifier']) {
-            throw 'The regression fixture still contains PostgreSqlSystemIdentifier; it is not a legacy State shape.'
+        if ($null -ne $legacyRoundTrip.PSObject.Properties['PostgreSqlSystemIdentifier'] -or
+            $null -ne $legacyRoundTrip.PSObject.Properties['RuntimeIdentityVerifiedAtUtc']) {
+            throw 'The regression fixture still contains a field added after the legacy State shape was created.'
         }
         $resumeArguments = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$provisionerPath,
             '-InstallDirectory',$installDirectory,'-PostgreSqlArchivePath',$archivePath,'-ProvisioningSqlDirectory',$sourceSqlDirectory)
