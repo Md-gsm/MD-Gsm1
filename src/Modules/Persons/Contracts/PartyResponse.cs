@@ -15,7 +15,7 @@ public sealed record PartyResponse(
     DateTimeOffset CreatedAtUtc,
     bool SensitiveFieldsIncluded = false,
     string? WorkClassification = null,
-    long RowVersion = 1,
+    long RowVersion = 0,
     bool IsActive = true);
 
 public sealed record PartyContactContract(string Kind, string Value, bool IsPrimary, bool IsMessagingAllowed,
