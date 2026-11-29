@@ -528,10 +528,17 @@ function Invoke-InstallPhase {
         Write-SetupLog 'Automatically inspecting Windows network profiles, selecting the lowest-metric private network, provisioning a machine-local TLS certificate and scoping Windows Firewall. Public profiles and ambiguous interfaces remain loopback-only.'
         $networkStdout = Join-Path $env:TEMP ('MDGsm-Network-Provision-' + [Guid]::NewGuid().ToString('N') + '.out.log')
         $networkStderr = Join-Path $env:TEMP ('MDGsm-Network-Provision-' + [Guid]::NewGuid().ToString('N') + '.err.log')
+        # Resolve the inbox Windows PowerShell executable in this scope.
+        # $powerShellPath inside Invoke-DatabasePhase is function-local and must
+        # not be referenced here; an unset variable made Start-Process fail.
+        $networkPowerShellPath = Join-Path $PSHOME 'powershell.exe'
+        if (-not (Test-Path -LiteralPath $networkPowerShellPath -PathType Leaf)) {
+            throw 'The Windows PowerShell executable required for network provisioning was not found.'
+        }
         $networkArguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
             $networkScriptPath + '" -InstallDirectory "' + $InstallDirectory + '"'
         $networkStart = @{
-            FilePath = $provisionPowerShell
+            FilePath = $networkPowerShellPath
             ArgumentList = $networkArguments
             Wait = $true
             PassThru = $true
