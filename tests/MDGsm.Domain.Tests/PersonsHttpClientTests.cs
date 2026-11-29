@@ -204,12 +204,12 @@ public sealed class PersonsHttpClientTests
     public async Task LifecycleUpdate_SendsBearerExpectedVersionAndAuditReason()
     {
         var contactPointId = Guid.CreateVersion7();
-        using var http = CreateClient(async request =>
+        using var http = CreateClient(request =>
         {
             Assert.Equal(HttpMethod.Patch, request.Method);
             Assert.Equal($"/api/v2/persons/contact-points/{contactPointId:D}", request.RequestUri!.AbsolutePath);
             Assert.Equal("opaque-token", request.Headers.Authorization?.Parameter);
-            using var body = await JsonDocument.ParseAsync(await request.Content!.ReadAsStreamAsync());
+            using var body = JsonDocument.Parse(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
             Assert.Equal("09121234567", body.RootElement.GetProperty("value").GetString());
             Assert.Equal(7, body.RootElement.GetProperty("expectedRowVersion").GetInt64());
             Assert.Equal("اصلاح شماره تماس", body.RootElement.GetProperty("reason").GetString());
