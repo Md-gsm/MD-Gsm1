@@ -54,10 +54,10 @@ Source: "{#SourcePath}\Install-MDGsmApiService.ps1"; DestDir: "{app}"; Flags: ig
 Source: "{#SourcePath}\Provision-MDGsmCentralDatabase.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PostgreSqlArchivePath}"; DestDir: "{tmp}"; Flags: dontcopy nocompression
 Source: "{#SourcePath}\Provision-MDGsmCentralDatabase.ps1"; DestDir: "{tmp}"; Flags: dontcopy
-Source: "{#SourcePath}\database\provisioning\0000-create-database.sql"; DestDir: "{tmp}"; Flags: dontcopy
-Source: "{#SourcePath}\database\provisioning\0001-create-runtime-group.sql"; DestDir: "{tmp}"; Flags: dontcopy
-Source: "{#SourcePath}\database\provisioning\0002-create-api-login.sql"; DestDir: "{tmp}"; Flags: dontcopy
-Source: "{#SourcePath}\database\provisioning\0003-grant-connect.sql"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "{#SourcePath}\..\database\provisioning\0000-create-database.sql"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "{#SourcePath}\..\database\provisioning\0001-create-runtime-group.sql"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "{#SourcePath}\..\database\provisioning\0002-create-api-login.sql"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "{#SourcePath}\..\database\provisioning\0003-grant-connect.sql"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#SourcePath}\Export-MDGsmCentralPostgreSqlReadOnlyAttestation.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourcePath}\Configure-MDGsmNetwork.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourcePath}\Initialize-MDGsmCertificateProvider.ps1"; DestDir: "{app}"; Flags: ignoreversion
