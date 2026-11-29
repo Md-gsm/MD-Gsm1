@@ -59,10 +59,13 @@ public static class PersonsRegistrationMapper
             details.EconomicCode,
             details.ResponsiblePersonName,
             details.Contacts.Select(contact => new PartyContactContract(
-                contact.Kind, contact.Value, contact.IsPrimary, contact.IsMessagingAllowed)).ToArray(),
+                contact.Kind, contact.Value, contact.IsPrimary, contact.IsMessagingAllowed,
+                contact.ContactPointId.ToString("D"), contact.RowVersion)).ToArray(),
             details.PrimaryAddress is null
                 ? null
-                : new PartyAddressContract(
+                : new PartyAddressResponseContract(
+                    details.PrimaryAddress.AddressId.ToString("D"),
+                    details.PrimaryAddress.RowVersion,
                     details.PrimaryAddress.CountryCode,
                     details.PrimaryAddress.Province,
                     details.PrimaryAddress.City,
