@@ -798,7 +798,7 @@ public partial class MainWindow
         PersonsDetailsManagementPanel.Visibility = Visibility.Visible;
         PersonsHistoryItems.Clear();
         _personsHistoryCursor = null;
-        PersonsHistoryOlderButton.IsEnabled = false;
+        LoadOlderPersonsHistoryButton.IsEnabled = false;
         PersonsHistoryMessageText.Text = "برای مشاهده تاریخچه تغییرات، دکمه دریافت تاریخچه را انتخاب کنید.";
     }
 
