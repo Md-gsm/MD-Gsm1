@@ -945,7 +945,19 @@
                 <StackPanel>
                   <TextBlock Text="مدیریت اطلاعات شخص انتخاب‌شده" Foreground="#1C2E49" FontSize="16" FontWeight="Bold"/>
                   <TextBlock Text="ویرایش با RowVersion انجام می‌شود و دلیل تغییر الزامی است. مقادیر حساس قبلی در فرم ویرایش بازنمایی نمی‌شوند." Foreground="#64748B" Margin="0,5,0,10" TextWrapping="Wrap"/>
-                  <TextBlock Text="راه‌های ارتباطی فعال" Foreground="#334155" FontWeight="SemiBold" Margin="0,4,0,6"/>
+                  <Border Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="7" Padding="10" Margin="0,0,0,10">
+                    <StackPanel>
+                      <DockPanel>
+                        <TextBlock x:Name="PersonsPartyStatusText" Foreground="#334155" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <Button x:Name="SetPartyActiveButton" DockPanel.Dock="Left" Content="تغییر وضعیت شخص"
+                                Click="SetPartyActiveButton_Click" Background="#B45309" Foreground="#FFFFFF"
+                                BorderBrush="#B45309" Padding="12,6"/>
+                      </DockPanel>
+                      <TextBox x:Name="PersonsPartyReasonBox" Height="34" Padding="8,5" MaxLength="500"
+                               Margin="0,7,0,0" ToolTip="دلیل فعال‌سازی یا غیرفعال‌سازی شخص"/>
+                    </StackPanel>
+                  </Border>
+                  <TextBlock Text="راه‌های ارتباطی (فعال و غیرفعال)" Foreground="#334155" FontWeight="SemiBold" Margin="0,4,0,6"/>
                   <DataGrid x:Name="PersonsContactsGrid" ItemsSource="{Binding PersonsContactRows}" AutoGenerateColumns="False"
                             CanUserAddRows="False" IsReadOnly="True" SelectionMode="Single" Height="125"
                             HeadersVisibility="Column" FlowDirection="RightToLeft">
@@ -953,6 +965,7 @@
                       <DataGridTextColumn Header="نوع" Binding="{Binding Kind}" Width="*"/>
                       <DataGridTextColumn Header="مقدار پوشانده‌شده" Binding="{Binding Value}" Width="2*"/>
                       <DataGridTextColumn Header="نسخه" Binding="{Binding RowVersion}" Width="*"/>
+                      <DataGridCheckBoxColumn Header="فعال" Binding="{Binding IsActive}" Width="*"/>
                     </DataGrid.Columns>
                   </DataGrid>
                   <Grid Margin="0,8,0,0">
@@ -970,7 +983,9 @@
                     <Button x:Name="UpdateSelectedContactButton" Content="ثبت مقدار جدید" Click="UpdateSelectedContactButton_Click"
                             Background="#0F766E" Foreground="#FFFFFF" BorderBrush="#0F766E" Padding="13,7" Margin="0,0,7,0"/>
                     <Button x:Name="DeactivateSelectedContactButton" Content="غیرفعال‌سازی راه ارتباطی" Click="DeactivateSelectedContactButton_Click"
-                            Background="#B45309" Foreground="#FFFFFF" BorderBrush="#B45309" Padding="13,7"/>
+                            Background="#B45309" Foreground="#FFFFFF" BorderBrush="#B45309" Padding="13,7" Margin="0,0,7,0"/>
+                    <Button x:Name="ReactivateSelectedContactButton" Content="فعال‌سازی مجدد راه ارتباطی" Click="ReactivateSelectedContactButton_Click"
+                            Background="#0F766E" Foreground="#FFFFFF" BorderBrush="#0F766E" Padding="13,7"/>
                   </StackPanel>
 
                   <Border x:Name="PersonsAddressManagementPanel" Visibility="Collapsed" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="0,12,0,0">
@@ -991,7 +1006,9 @@
                         <Button x:Name="UpdatePartyAddressButton" Content="به‌روزرسانی نشانی" Click="UpdatePartyAddressButton_Click"
                                 Background="#0F766E" Foreground="#FFFFFF" BorderBrush="#0F766E" Padding="13,7" Margin="0,0,7,0"/>
                         <Button x:Name="DeactivatePartyAddressButton" Content="غیرفعال‌سازی نشانی" Click="DeactivatePartyAddressButton_Click"
-                                Background="#B45309" Foreground="#FFFFFF" BorderBrush="#B45309" Padding="13,7"/>
+                                Background="#B45309" Foreground="#FFFFFF" BorderBrush="#B45309" Padding="13,7" Margin="0,0,7,0"/>
+                        <Button x:Name="ReactivatePartyAddressButton" Content="فعال‌سازی مجدد نشانی" Click="ReactivatePartyAddressButton_Click"
+                                Background="#0F766E" Foreground="#FFFFFF" BorderBrush="#0F766E" Padding="13,7"/>
                       </StackPanel>
                     </StackPanel>
                   </Border>
