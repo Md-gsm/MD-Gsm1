@@ -276,72 +276,53 @@ if (-not (Test-Path -LiteralPath $ClientInstallerPath -PathType Leaf)) {
     throw 'Client-only installer file not found.'
 }
 
-function Assert-UnmanagedPostgresServiceAccountIsNotModified {
-    $accountName = 'MDGsmPgSvc'
-    $provisioningRoot = Join-Path $env:ProgramData 'MD-Gsm\Provisioning'
-    $postgresDataRoot = Join-Path $env:ProgramData 'MD-Gsm\PostgreSQL\18'
-    $postgresService = Get-Service -Name 'MDGsmPostgreSQL18' -ErrorAction SilentlyContinue
-    if ($null -ne $postgresService -or (Test-Path -LiteralPath $provisioningRoot) -or
-        (Test-Path -LiteralPath $postgresDataRoot)) {
-        throw 'The unmanaged service-account regression test requires a clean disposable Windows runner.'
+function Assert-OfflineProvisioningContract {
+    $repositoryRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+    $archive = Join-Path $repositoryRoot 'artifacts\dependencies\postgresql-18.7-2-windows-x64-binaries.zip'
+    $sqlDirectory = Join-Path $repositoryRoot 'database\provisioning'
+    $provisionerPath = Join-Path $repositoryRoot 'installer\Provision-MDGsmCentralDatabase.ps1'
+    $expectedArchiveHash = '74f3740a2e7844118857f297c2067d226f8f2b0652de96022ce54bb27cd60a79'
+
+    if (-not (Test-Path -LiteralPath $archive -PathType Leaf)) {
+        throw 'The Windows build did not stage the embedded PostgreSQL 18.7 archive for integration testing.'
     }
-    if ($null -ne (Get-LocalUser -Name $accountName -ErrorAction SilentlyContinue)) {
-        throw 'The unmanaged service-account regression test found a pre-existing MDGsmPgSvc account.'
+    $archiveHash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($archiveHash -cne $expectedArchiveHash) {
+        throw 'The staged PostgreSQL archive does not match the pinned official EDB SHA-256.'
+    }
+    if (-not (Test-Path -LiteralPath $sqlDirectory -PathType Container)) {
+        throw 'The SQL provisioning templates are not present in the source package.'
+    }
+    foreach ($sqlFile in @('0000-create-database.sql','0001-create-runtime-group.sql','0002-create-api-login.sql','0003-grant-connect.sql')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $sqlDirectory $sqlFile) -PathType Leaf)) {
+            throw ("A bundled SQL provisioning template is missing: " + $sqlFile)
+        }
     }
 
-    $sentinelPassword = 'T!a' + [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N')
-    $sentinelSecurePassword = ConvertTo-SecureString $sentinelPassword -AsPlainText -Force
-    $provisionerPath = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\installer\Provision-MDGsmCentralDatabase.ps1'))
-    if (-not (Test-Path -LiteralPath $provisionerPath -PathType Leaf)) {
-        throw 'The PostgreSQL provisioning script source is missing for the unmanaged-account regression test.'
+    $source = Get-Content -LiteralPath $provisionerPath -Raw
+    if ($source -match '(?i)Invoke-WebRequest|get\.enterprisedb\.com|MDGsmPgSvc|ServicePassword') {
+        throw 'The end-user PostgreSQL provisioner still contains an online download or product-owned Windows password account path.'
+    }
+    if ($source -notmatch 'PostgreSqlArchivePath' -or
+        $source -notmatch 'ProvisioningSqlDirectory' -or
+        $source -notmatch 'postgresql-18\.7-2-windows-x64-binaries\.zip') {
+        throw 'The central PostgreSQL provisioner does not bind to the embedded archive and bundled SQL directory.'
     }
 
+    Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction Stop
+    $archiveHandle = [System.IO.Compression.ZipFile]::OpenRead($archive)
     try {
-        $userParameters = @{
-            Name = $accountName
-            Password = $sentinelSecurePassword
-            AccountNeverExpires = $true
-            PasswordNeverExpires = $true
-            UserMayNotChangePassword = $true
-            Description = 'Unmanaged integration-test sentinel'
+        $entries = @($archiveHandle.Entries | ForEach-Object { $_.FullName })
+        foreach ($binary in @('postgres.exe','pg_ctl.exe','initdb.exe','psql.exe','pg_isready.exe','pg_controldata.exe')) {
+            if ($entries -notcontains ("pgsql/bin/" + $binary)) {
+                throw ("The embedded archive is missing the required EDB binary: " + $binary)
+            }
         }
-        New-LocalUser @userParameters | Out-Null
-        $before = Get-LocalUser -Name $accountName -ErrorAction Stop
-
-        $output = & $powerShell51 -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $provisionerPath -InstallDirectory $installDirectory 2>&1
-        $exitCode = $LASTEXITCODE
-        if ($exitCode -eq 0) {
-            throw 'The central PostgreSQL provisioner accepted a pre-existing unmanaged service account.'
-        }
-
-        $diagnostic = @($output | ForEach-Object { [string]$_ }) -join [Environment]::NewLine
-        if ($diagnostic -notmatch '(?i)refusing to modify it') {
-            throw ('The provisioner failed for an unexpected reason during the unmanaged-account test: ' + $diagnostic)
-        }
-
-        $after = Get-LocalUser -Name $accountName -ErrorAction Stop
-        if ([string]$after.Description -ne [string]$before.Description -or
-            $after.PasswordLastSet -ne $before.PasswordLastSet -or
-            [string]$after.SID -ne [string]$before.SID) {
-            throw 'The provisioner modified the pre-existing unmanaged PostgreSQL service account.'
-        }
-        if ($null -ne (Get-Service -Name 'MDGsmPostgreSQL18' -ErrorAction SilentlyContinue)) {
-            throw 'The provisioner created a PostgreSQL service during the rejected unmanaged-account test.'
-        }
-        Write-Host 'PASS: PostgreSQL provisioning refused an unmanaged pre-existing Windows service account without changing its password, description or SID.'
-    }
-    finally {
-        Remove-LocalUser -Name $accountName -ErrorAction SilentlyContinue
-        Remove-Item -LiteralPath $provisioningRoot -Recurse -Force -ErrorAction SilentlyContinue
-        if (Test-Path -LiteralPath $postgresDataRoot) {
-            Remove-Item -LiteralPath $postgresDataRoot -Recurse -Force -ErrorAction SilentlyContinue
-        }
-        $sentinelPassword = $null
-        $sentinelSecurePassword = $null
-    }
+    } finally { $archiveHandle.Dispose() }
+    Write-Host 'PASS: offline PostgreSQL archive SHA-256, EDB binary set, bundled SQL templates and no target-host downloader.'
 }
 
-Assert-UnmanagedPostgresServiceAccountIsNotModified
+Assert-OfflineProvisioningContract
 
 function Assert-InvalidPostgresStateCannotChangeAcl {
     $provisioningRoot = Join-Path $env:ProgramData 'MD-Gsm\Provisioning'
@@ -353,8 +334,7 @@ function Assert-InvalidPostgresStateCannotChangeAcl {
     if ((Test-Path -LiteralPath $provisioningRoot) -or
         (Test-Path -LiteralPath $postgresDataRoot) -or
         (Test-Path -LiteralPath $postgresInstallRoot) -or
-        $null -ne (Get-Service -Name 'MDGsmPostgreSQL18' -ErrorAction SilentlyContinue) -or
-        $null -ne (Get-LocalUser -Name 'MDGsmPgSvc' -ErrorAction SilentlyContinue)) {
+        $null -ne (Get-Service -Name 'MDGsmPostgreSQL18' -ErrorAction SilentlyContinue)) {
         throw 'The invalid-state ACL regression requires a clean disposable Windows runner.'
     }
 
@@ -368,7 +348,9 @@ function Assert-InvalidPostgresStateCannotChangeAcl {
         $stateDirectorySddlBefore = (Get-Acl -LiteralPath $stateDirectory -ErrorAction Stop).Sddl
         $stateFileSddlBefore = (Get-Acl -LiteralPath $statePath -ErrorAction Stop).Sddl
 
-        $output = & $powerShell51 -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $provisionerPath -InstallDirectory $installDirectory 2>&1
+        $embeddedArchive = Join-Path $PSScriptRoot '..\artifacts\dependencies\postgresql-18.7-2-windows-x64-binaries.zip'
+        $sqlDirectory = Join-Path $PSScriptRoot '..\database\provisioning'
+        $output = & $powerShell51 -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $provisionerPath -InstallDirectory $installDirectory -PostgreSqlArchivePath $embeddedArchive -ProvisioningSqlDirectory $sqlDirectory 2>&1
         $exitCode = $LASTEXITCODE
         if ($exitCode -eq 0) {
             throw 'The central PostgreSQL provisioner accepted a malformed pre-existing state file.'
@@ -389,8 +371,7 @@ function Assert-InvalidPostgresStateCannotChangeAcl {
         }
         if ((Test-Path -LiteralPath $postgresDataRoot) -or
             (Test-Path -LiteralPath $postgresInstallRoot) -or
-            $null -ne (Get-Service -Name 'MDGsmPostgreSQL18' -ErrorAction SilentlyContinue) -or
-            $null -ne (Get-LocalUser -Name 'MDGsmPgSvc' -ErrorAction SilentlyContinue)) {
+            $null -ne (Get-Service -Name 'MDGsmPostgreSQL18' -ErrorAction SilentlyContinue)) {
             throw 'The provisioner created a PostgreSQL service, service account, binary path or data path after rejecting malformed state.'
         }
         Write-Host 'PASS: malformed PostgreSQL provisioning state was rejected without changing existing ACLs or creating service/account/data/install paths.'
@@ -815,6 +796,22 @@ function Assert-DatabaseProvisioning([string] $Phase) {
 
     $pgRoot = Join-Path $env:ProgramFiles 'MD-Gsm-PostgreSQL\18'
     $psql = Join-Path $pgRoot 'bin\psql.exe'
+    $postgresServiceRecord = Get-CimInstance Win32_Service -Filter "Name='MDGsmPostgreSQL18'" -ErrorAction Stop
+    $expectedPgCtl = [System.IO.Path]::GetFullPath((Join-Path $pgRoot 'bin\pg_ctl.exe'))
+    $expectedPgData = [System.IO.Path]::GetFullPath((Join-Path $env:ProgramData 'MD-Gsm\PostgreSQL\18\data'))
+    if ($postgresServiceRecord.State -ne 'Running' -or
+        -not [string]::Equals(([string]$postgresServiceRecord.StartName).Trim(), 'NT AUTHORITY\LocalService', [StringComparison]::OrdinalIgnoreCase) -or
+        [string]$postgresServiceRecord.PathName -notmatch [regex]::Escape($expectedPgCtl) -or
+        [string]$postgresServiceRecord.PathName -notmatch [regex]::Escape($expectedPgData)) {
+        throw 'PostgreSQL service must run as LocalService from the exact product pg_ctl executable and data directory.'
+    }
+    $pgServiceSidOutput = & (Join-Path $env:windir 'System32\sc.exe') showsid 'MDGsmPostgreSQL18' 2>&1
+    if ($LASTEXITCODE -ne 0) { throw 'Windows did not return the PostgreSQL service SID.' }
+    $pgServiceSidMatch = [regex]::Match(($pgServiceSidOutput -join [Environment]::NewLine), 'S-1-5-80-(?:[0-9]+-){4}[0-9]+')
+    $pgServiceSidType = & (Join-Path $env:windir 'System32\sc.exe') qsidtype 'MDGsmPostgreSQL18' 2>&1
+    if (-not $pgServiceSidMatch.Success -or $LASTEXITCODE -ne 0 -or -not (($pgServiceSidType -join ' ') -match '(?i)UNRESTRICTED')) {
+        throw 'PostgreSQL service must have its dedicated unrestricted service SID enabled.'
+    }
     $statePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-state.json'
     $adminSecretPath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-admin.dpapi'
     $connectionFile = Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api\database-connection.dpapi'
@@ -826,6 +823,8 @@ function Assert-DatabaseProvisioning([string] $Phase) {
 
     $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
     if ($state.Status -ne 'ready' -or $state.PostgreSqlMajor -ne 18 -or
+        [string]$state.PostgreSqlFullVersion -ne '18.7' -or
+        [string]$state.ServiceStartName -ne 'NT AUTHORITY\LocalService' -or
         $state.DatabaseName -ne 'mdgsm' -or $state.RuntimeLogin -ne 'mdgsm_api_runtime' -or
         [string]::IsNullOrWhiteSpace([string]$state.PostgreSqlSystemIdentifier) -or
         [string]$state.PostgreSqlSystemIdentifier -notmatch '^\d{10,20}$') {
@@ -950,10 +949,12 @@ function Assert-DatabaseProvisioning([string] $Phase) {
         $expectedPgCtlPath = [System.IO.Path]::GetFullPath((Join-Path $env:ProgramFiles 'MD-Gsm-PostgreSQL\18\bin\pg_ctl.exe'))
         $expectedPgDataDirectory = [System.IO.Path]::GetFullPath((Join-Path $env:ProgramData 'MD-Gsm\PostgreSQL\18\data'))
         if ($attestation.postgresqlService.state -ne 'Running' -or
-            [string]$attestation.postgresqlService.startName -notmatch '(?i)(^|\\)MDGsmPgSvc$' -or
+            -not [string]::Equals(([string]$attestation.postgresqlService.startName).Trim(), 'NT AUTHORITY\LocalService', [StringComparison]::OrdinalIgnoreCase) -or
+            [string]$attestation.postgresqlService.serviceSid -ne [string]$postgresDataRootAcl.serviceAccountSid -or
+            [string]$attestation.postgresqlService.serviceSidType -notmatch '(?i)UNRESTRICTED' -or
             [string]$attestation.postgresqlService.serviceBinaryPath -notmatch [regex]::Escape($expectedPgCtlPath) -or
             [string]$attestation.postgresqlService.serviceBinaryPath -notmatch [regex]::Escape($expectedPgDataDirectory)) {
-            throw 'The read-only attestation did not prove the live PostgreSQL service binary, service account and product data-directory binding.'
+            throw 'The read-only attestation did not prove the live PostgreSQL LocalService identity, dedicated SID, binary and data-directory binding.'
         }
 
         if ([string]$attestation.protectedConnectionFileOwnerSid -cne [string]$state.ProvisioningAdminSid) {
@@ -1000,6 +1001,23 @@ function Assert-DatabaseProvisioning([string] $Phase) {
             throw 'The read-only attestation did not prove the exact PostgreSQL data-root owner and three-entry protected ACL.'
         }
 
+        $dataDirectoryAcl = $attestation.postgresqlDataDirectoryAcl
+        $dataDirectoryAces = @($dataDirectoryAcl.accessControlEntries)
+        $dataDirectoryInstallerAces = @($dataDirectoryAces | Where-Object { [string]$_.sid -eq [string]$state.ProvisioningAdminSid })
+        $dataDirectorySystemAces = @($dataDirectoryAces | Where-Object { [string]$_.sid -eq 'S-1-5-18' })
+        $dataDirectoryServiceAces = @($dataDirectoryAces | Where-Object { [string]$_.sid -eq [string]$postgresDataRootAcl.serviceAccountSid })
+        if ([string]$dataDirectoryAcl.path -cne (Join-Path $env:ProgramData 'MD-Gsm\PostgreSQL\18\data') -or
+            [string]$dataDirectoryAcl.ownerSid -cne [string]$state.ProvisioningAdminSid -or
+            $dataDirectoryAces.Count -ne 3 -or
+            $dataDirectoryInstallerAces.Count -ne 1 -or $dataDirectorySystemAces.Count -ne 1 -or $dataDirectoryServiceAces.Count -ne 1 -or
+            [string]$dataDirectoryInstallerAces[0].rights -ne 'FullControl' -or
+            [string]$dataDirectorySystemAces[0].rights -ne 'FullControl' -or
+            [string]$dataDirectoryServiceAces[0].rights -ne 'Modify' -or
+            [int]$dataDirectoryServiceAces[0].rightsMask -ne $expectedServiceRightsMask -or
+            @($dataDirectoryAces | Where-Object { [bool]$_.inherited }).Count -ne 0) {
+            throw 'The PostgreSQL cluster data-directory DACL must match the exact installer/SYSTEM/service SID permission contract.'
+        }
+
         $attestationText = Get-Content -LiteralPath $attestationPath -Raw
         if ($attestationText -match '(?i)Password=|PGPASSWORD=|cluster-admin\.dpapi|database-connection\.dpapi') {
             throw 'The read-only attestation unexpectedly contains credential or secret-file material.'
@@ -1016,7 +1034,7 @@ function Assert-DatabaseProvisioning([string] $Phase) {
     if ($apiSettings -match 'Password=|mdgsm_api_runtime.{0,30}Password') {
         throw 'The API checked-in production configuration contains a database credential.'
     }
-    Write-Host ("PASS: PostgreSQL 18 identity, loopback-only listener, API LOGIN/membership, protected secret preservation, read-only catalog export and no schema migrations verified after '$Phase'.")
+    Write-Host ("PASS: PostgreSQL 18.7 identity, dedicated service SID, exact data-root/data-directory DACLs, loopback-only listener, API LOGIN/membership, protected secret preservation, read-only catalog export and no schema migrations verified after '$Phase'.")
 }
 
 function Unprotect-TestSecret([string] $Path) {
