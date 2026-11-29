@@ -957,7 +957,12 @@
                                Margin="0,7,0,0" ToolTip="دلیل فعال‌سازی یا غیرفعال‌سازی شخص"/>
                     </StackPanel>
                   </Border>
-                  <TextBlock Text="راه‌های ارتباطی (فعال و غیرفعال)" Foreground="#334155" FontWeight="SemiBold" Margin="0,4,0,6"/>
+                  <DockPanel Margin="0,4,0,6">
+                    <TextBlock Text="راه‌های ارتباطی" Foreground="#334155" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <Button x:Name="ToggleInactivePartyRowsButton" DockPanel.Dock="Left" Content="نمایش رکوردهای غیرفعال"
+                            Click="ToggleInactivePartyRowsButton_Click" Background="#334155" Foreground="#FFFFFF"
+                            BorderBrush="#334155" Padding="10,5"/>
+                  </DockPanel>
                   <DataGrid x:Name="PersonsContactsGrid" ItemsSource="{Binding PersonsContactRows}" AutoGenerateColumns="False"
                             CanUserAddRows="False" IsReadOnly="True" SelectionMode="Single" Height="125"
                             HeadersVisibility="Column" FlowDirection="RightToLeft">
