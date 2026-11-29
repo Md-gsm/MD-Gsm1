@@ -123,7 +123,7 @@ public sealed class PersonsHttpClientTests
             Assert.Equal("opaque-token", request.Headers.Authorization?.Parameter);
             Assert.Equal(string.Empty, request.RequestUri.Query);
             return Json(HttpStatusCode.OK,
-                $"{{\"partyId\":\"{partyId:D}\",\"partyType\":\"NaturalPerson\",\"displayName\":\"علی رضایی\",\"roles\":[\"Customer\"],\"nationalIdentifier\":\"********01\",\"economicCode\":null,\"responsiblePersonName\":null,\"contacts\":[{{\"kind\":\"Mobile\",\"value\":\"0912•••1234\",\"isPrimary\":true,\"isMessagingAllowed\":false}}],\"primaryAddress\":null,\"communication\":null,\"acquaintanceSource\":null,\"createdAtUtc\":\"2026-11-24T18:00:00Z\",\"sensitiveFieldsIncluded\":false,\"workClassification\":null}}");
+                $"{{\"partyId\":\"{partyId:D}\",\"partyType\":\"NaturalPerson\",\"displayName\":\"علی رضایی\",\"roles\":[\"Customer\"],\"nationalIdentifier\":\"********01\",\"economicCode\":null,\"responsiblePersonName\":null,\"contacts\":[{{\"kind\":\"Mobile\",\"value\":\"0912•••1234\",\"isPrimary\":true,\"isMessagingAllowed\":false,\"contactPointId\":\"01935f10-7b4c-7abc-8def-012345678901\",\"rowVersion\":1}}],\"primaryAddress\":null,\"communication\":null,\"acquaintanceSource\":null,\"createdAtUtc\":\"2026-11-24T18:00:00Z\",\"sensitiveFieldsIncluded\":false,\"workClassification\":null}}");
         });
         var client = new PersonsApiClient(http);
 
@@ -133,6 +133,18 @@ public sealed class PersonsHttpClientTests
         Assert.Equal("********01", result.NationalIdentifier);
         Assert.Equal("0912•••1234", Assert.Single(result.Contacts).Value);
         Assert.False(result.SensitiveFieldsIncluded);
+    }
+
+    [Fact]
+    public async Task GetParty_RejectsContactWithoutUsableConcurrencyMetadata()
+    {
+        var partyId = Guid.CreateVersion7();
+        using var http = CreateClient(_ => Json(HttpStatusCode.OK,
+            $"{{\"partyId\":\"{partyId:D}\",\"partyType\":\"NaturalPerson\",\"displayName\":\"علی رضایی\",\"roles\":[\"Customer\"],\"nationalIdentifier\":null,\"economicCode\":null,\"responsiblePersonName\":null,\"contacts\":[{{\"kind\":\"Mobile\",\"value\":\"0912•••1234\",\"isPrimary\":true,\"isMessagingAllowed\":false,\"contactPointId\":\"01935f10-7b4c-7abc-8def-012345678901\",\"rowVersion\":0}}],\"primaryAddress\":null,\"communication\":null,\"acquaintanceSource\":null,\"createdAtUtc\":\"2026-11-24T18:00:00Z\",\"sensitiveFieldsIncluded\":false,\"workClassification\":null}}"));
+        var client = new PersonsApiClient(http);
+
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            client.GetPartyAsync("opaque-token", partyId.ToString("D")));
     }
 
     [Fact]
