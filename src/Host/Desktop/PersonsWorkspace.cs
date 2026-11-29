@@ -26,6 +26,7 @@ public partial class MainWindow
     private PendingQuickRegistration? _pendingQuickRegistration;
 
     public ObservableCollection<PartyQuickRegistrationCandidateContract> PersonsCandidates { get; } = [];
+    public ObservableCollection<PersonsSearchItem> PersonsSearchResults { get; } = [];
 
     private static readonly JsonSerializerOptions PersonsJsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -137,6 +138,74 @@ public partial class MainWindow
 
         if (_apiConfigurationError is not null && !signedIn && !_mustChangePassword)
             PersonsLoginMessageText.Text = _apiConfigurationError;
+    }
+
+    private async void SearchPersonsButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_accessToken) || _mustChangePassword)
+        {
+            PersonsSearchMessageText.Text = "ابتدا وارد نشست معتبر شوید.";
+            return;
+        }
+
+        var term = PersonsSearchTermBox.Text.Trim();
+        if (term.Length < 2)
+        {
+            PersonsSearchMessageText.Text = "برای جست‌وجو حداقل دو نویسه وارد کنید.";
+            return;
+        }
+
+        SearchPersonsButton.IsEnabled = false;
+        PersonsSearchResults.Clear();
+        PersonsSearchMessageText.Text = "در حال جست‌وجوی امن اشخاص...";
+        _lastResolvedPartyId = null;
+        ViewPartyDetailsButton.Visibility = Visibility.Collapsed;
+        try
+        {
+            var result = await _personsApiClient.SearchAsync(_accessToken, term, 10);
+            foreach (var item in result.Items)
+                PersonsSearchResults.Add(item);
+            PersonsSearchMessageText.Text = result.Items.Count == 0
+                ? "موردی پیدا نشد."
+                : $"{result.Items.Count} نتیجه پیدا شد. برای مشاهده جزئیات، یک شخص را انتخاب کنید.";
+        }
+        catch (ApiClientException ex)
+        {
+            PersonsSearchMessageText.Text = GetPersonsApiErrorMessage(ex);
+        }
+        catch (HttpRequestException)
+        {
+            PersonsSearchMessageText.Text = "ارتباط با API برقرار نشد. نشانی سرور و وضعیت سرویس را بررسی کنید.";
+        }
+        catch (TaskCanceledException)
+        {
+            PersonsSearchMessageText.Text = "مهلت جست‌وجو تمام شد. دوباره تلاش کنید.";
+        }
+        catch (InvalidDataException)
+        {
+            PersonsSearchMessageText.Text = "پاسخ جست‌وجوی API معتبر نبود؛ نتیجه نمایش داده نشد.";
+        }
+        finally
+        {
+            SearchPersonsButton.IsEnabled = true;
+        }
+    }
+
+    private void PersonsSearchResultsGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (PersonsSearchResultsGrid.SelectedItem is not PersonsSearchItem selected ||
+            !Guid.TryParse(selected.PartyId, out var partyId) || partyId == Guid.Empty)
+        {
+            _lastResolvedPartyId = null;
+            ViewPartyDetailsButton.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        _lastResolvedPartyId = partyId.ToString("D");
+        PersonsPartyIdText.Text = $"شناسه شخص انتخاب‌شده: {_lastResolvedPartyId}";
+        ViewPartyDetailsButton.Visibility = Visibility.Visible;
+        PersonsResultPanel.Visibility = Visibility.Visible;
+        PersonsSearchMessageText.Text = "شخص انتخاب شد. جزئیات فقط با مجوز مستقل و به‌صورت پوشانده‌شده دریافت می‌شود.";
     }
 
     private async void PersonsLoginButton_Click(object sender, RoutedEventArgs e)
@@ -316,6 +385,9 @@ public partial class MainWindow
         _lastResolvedPartyId = null;
         ViewPartyDetailsButton.Visibility = Visibility.Collapsed;
         PersonsCandidates.Clear();
+        PersonsSearchResults.Clear();
+        PersonsSearchTermBox.Clear();
+        PersonsSearchMessageText.Text = string.Empty;
         PersonsCandidatesPanel.Visibility = Visibility.Collapsed;
         PersonsResultPanel.Visibility = Visibility.Collapsed;
         PersonsRetryPanel.Visibility = Visibility.Collapsed;
@@ -724,6 +796,17 @@ public partial class MainWindow
             return "اطلاعات ورودی با قواعد ثبت اشخاص سازگار نیست. موارد را بررسی کنید.";
         return $"ثبت از سمت سرور انجام نشد (HTTP {(int)exception.StatusCode}). شناسه درخواست: {exception.RequestId ?? "در دسترس نیست"}";
     }
+
+    private static string GetPersonsApiErrorMessage(ApiClientException exception) => exception.ErrorCode switch
+    {
+        "persons_search_api_disabled" => "جست‌وجوی اشخاص هنوز توسط مدیر سرور فعال نشده است.",
+        "persons_search_rate_limited" => "تعداد جست‌وجوها به حد مجاز رسیده است؛ کمی بعد دوباره تلاش کنید.",
+        "persons_search_actor_locked" => "جست‌وجوی این حساب موقتاً به دلیل رخداد امنیتی متوقف شده است؛ با مدیر سیستم تماس بگیرید.",
+        _ when exception.StatusCode == HttpStatusCode.Forbidden => "حساب شما مجوز جست‌وجوی سراسری اشخاص را ندارد.",
+        _ when exception.StatusCode == HttpStatusCode.Unauthorized => "نشست شما معتبر نیست؛ دوباره وارد شوید.",
+        _ when exception.StatusCode == HttpStatusCode.TooManyRequests => "محدودیت تعداد درخواست جست‌وجو اعمال شده است.",
+        _ => $"جست‌وجو انجام نشد (HTTP {(int)exception.StatusCode}). شناسه پیگیری: {exception.RequestId ?? "ثبت‌نشده"}"
+    };
 
     private static string GetIdentityAccessErrorMessage(ApiClientException exception)
     {
