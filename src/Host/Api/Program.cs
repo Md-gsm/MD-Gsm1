@@ -304,6 +304,7 @@ app.MapPost("/api/v2/persons/legal", async (
 app.MapGet("/api/v2/persons/{partyId}", async (
     string partyId,
     bool? includeSensitive,
+    bool? includeInactive,
     [FromServices] IPartyRepository parties,
     IAuthenticatedActorContext actor,
     [FromServices] IRolePermissionStore permissions,
@@ -314,10 +315,16 @@ app.MapGet("/api/v2/persons/{partyId}", async (
     if (!await PersonsGlobalReadAuthorization.CanReadAsync(permissions, accountId, cancellationToken))
         return Results.StatusCode(StatusCodes.Status403Forbidden);
 
+    // Inactive Party/contact/address rows are exposed only to actors allowed to change lifecycle state.
+    if (includeInactive == true &&
+        !await permissions.HasPermissionAsync(accountId, "persons.update", cancellationToken))
+        return Results.StatusCode(StatusCodes.Status403Forbidden);
+
     try
     {
         var details = await parties.GetAsync(
-            partyId, actor.AccountId.ToString("D"), includeSensitive ?? false, null, cancellationToken);
+            partyId, actor.AccountId.ToString("D"), includeSensitive ?? false, null, cancellationToken,
+            includeInactive ?? false);
         return details is null ? Results.NotFound() : Results.Ok(PersonsRegistrationMapper.Map(details));
     }
     catch (UnauthorizedAccessException)
