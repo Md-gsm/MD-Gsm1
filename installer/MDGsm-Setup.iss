@@ -10,6 +10,9 @@
 #ifndef PostgreSqlArchivePath
   #define PostgreSqlArchivePath AddBackslash(SourcePath) + "..\artifacts\dependencies\postgresql-18.7-2-windows-x64-binaries.zip"
 #endif
+#ifndef TestDatabaseFailure
+  #define TestDatabaseFailure 0
+#endif
 
 #define AppName "نرم‌افزار جامع مدیریت و حسابداری تعمیرگاه موبایل"
 #define AppVersion "0.3.1"
@@ -142,6 +145,13 @@ begin
   // Runs before Inno Setup checks/terminates processes using files to be replaced.
   // Stop MDGsmApi deliberately here, not through implicit Restart Manager behavior.
   RunApiServicePhase('Prepare');
+#if TestDatabaseFailure
+  // Test-build only: force the real Database phase to reject its final
+  // provisioning SQL input after the existing cluster has been verified.
+  // This must happen before Inno Setup begins copying [Files] to Program Files.
+  if not DeleteFile(ExpandConstant('{tmp}\0003-grant-connect.sql')) then
+    RaiseException('Test setup could not inject the missing final PostgreSQL grant template.');
+#endif
   // Provision PostgreSQL and the protected API LOGIN before any Desktop/API
   // files are copied to Program Files. A database failure therefore cannot
   // leave a preview shell that looks like a successful product installation.

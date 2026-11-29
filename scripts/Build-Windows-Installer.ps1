@@ -195,6 +195,16 @@ if ($LASTEXITCODE -ne 0) { throw 'Client-only Inno Setup compilation failed.' }
 $clientInstaller = Join-Path $outputDir 'MD-Gsm-Client-Setup-v0.3.1.exe'
 if (-not (Test-Path -LiteralPath $clientInstaller)) { throw 'Client-only installer EXE was not produced.' }
 
+# A test-only copy of central Setup deletes one embedded final SQL template.
+# This forces the actual Database phase to fail before Program Files copy.
+$failureTestOutputDir = Join-Path $outputDir 'failure-test'
+New-Item -ItemType Directory -Path $failureTestOutputDir -Force | Out-Null
+Write-Host '== Compile controlled Database-phase failure test installer =='
+& $InnoSetupPath "/DTestDatabaseFailure=1" "/DPublishDir=$desktopPublishDir" "/DApiPublishDir=$apiPublishDir" "/DOutputDir=$outputDir" "/DPostgreSqlArchivePath=$postgreSqlArchivePath" "/O$failureTestOutputDir" "/FMD-Gsm-DatabaseFailure-Test" $issFile
+if ($LASTEXITCODE -ne 0) { throw 'Controlled Database-phase failure test installer compilation failed.' }
+$databaseFailureTestInstaller = Join-Path $failureTestOutputDir 'MD-Gsm-DatabaseFailure-Test.exe'
+if (-not (Test-Path -LiteralPath $databaseFailureTestInstaller)) { throw 'Controlled Database-phase failure test installer was not produced.' }
+
 foreach ($installer in @($centralInstaller, $clientInstaller)) {
     $hash = Get-FileHash -LiteralPath $installer -Algorithm SHA256
     $hashLine = '{0}  {1}' -f $hash.Hash.ToLowerInvariant(), (Split-Path -Leaf $installer)
