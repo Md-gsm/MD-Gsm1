@@ -107,7 +107,7 @@ public sealed class PersonsRegistrationMapperTests
 
         var response = PersonsRegistrationMapper.Map(details);
 
-        Assert.Equal("2.1", PartyContractVersion.Current);
+        Assert.Equal("2.2", PartyContractVersion.Current);
         Assert.Equal("LegalEntity", response.PartyType);
         Assert.Equal(new[] { "Customer", "Colleague" }, response.Roles);
         Assert.Equal("*********01", response.NationalIdentifier);
