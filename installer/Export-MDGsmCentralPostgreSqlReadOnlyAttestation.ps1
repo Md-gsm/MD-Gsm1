@@ -538,7 +538,7 @@ try {
         $databaseEvidence.identity.session_user -ne 'mdgsm_api_runtime' -or
         $databaseEvidence.identity.current_user -ne 'mdgsm_api_runtime' -or
         $databaseEvidence.identity.database -ne 'mdgsm' -or
-        ([int]$databaseEvidence.identity.server_version_num / 10000) -ne 18 -or
+        ([int]$databaseEvidence.identity.server_version_num -lt 180000 -or [int]$databaseEvidence.identity.server_version_num -ge 190000) -or
         $databaseEvidence.identity.server_address -ne '127.0.0.1' -or
         [int]$databaseEvidence.identity.server_port -ne [int]$state.Port) {
         throw 'The live API LOGIN identity tuple did not match the central PostgreSQL runtime requirements.'
