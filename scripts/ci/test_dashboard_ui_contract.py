@@ -152,7 +152,7 @@ class DashboardUiContractTests(unittest.TestCase):
         self.assertIn("SetAddressActiveAsync", workspace)
         self.assertIn("GetHistoryAsync", workspace)
         self.assertIn("TryGetChangeReason", workspace)
-        self.assertIn("expectedRowVersion", (ROOT / "src/Host/Client/PersonsApiClient.cs").read_text(encoding="utf-8"))
+        self.assertIn("ExpectedRowVersion", (ROOT / "src/Host/Client/PersonsApiClient.cs").read_text(encoding="utf-8"))
         self.assertIn("persons.sensitive.read", workspace)
         self.assertIn("item.Reason", workspace)
         self.assertNotIn("BeforeSnapshot", workspace)
