@@ -589,6 +589,17 @@ try {
     # existing state file and its protected maintenance secret are validated.
     if ($script:resumeProvisioning) {
         $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
+        # Older/partially completed installations may have a state file created
+        # before PostgreSqlSystemIdentifier was added to the provisioning schema.
+        # Add the optional field before EnsurePostgreSqlClusterInitialized writes it.
+        if ($state -is [System.Collections.IDictionary]) {
+            if (-not $state.Contains('PostgreSqlSystemIdentifier')) {
+                $state['PostgreSqlSystemIdentifier'] = $null
+            }
+        }
+        elseif ($null -eq $state.PSObject.Properties['PostgreSqlSystemIdentifier']) {
+            $state | Add-Member -MemberType NoteProperty -Name PostgreSqlSystemIdentifier -Value $null
+        }
         if ($state.SchemaVersion -ne 1 -or $state.ServiceName -ne $pgServiceName -or
             $state.InstallRoot -ne $pgInstallRoot -or $state.DataDirectory -ne $pgDataDirectory -or
             $state.DatabaseName -ne $databaseName -or $state.RuntimeLogin -ne $runtimeLogin -or
@@ -648,6 +659,7 @@ try {
             PostgreSqlMajor = 18
             PostgreSqlFullVersion = $expectedPostgreSqlVersion
             PostgreSqlArchiveSha256 = $expectedArchiveSha256
+            PostgreSqlSystemIdentifier = $null
             ProvisioningAdminSid = [string](Get-CurrentAdminSid)
             CreatedAtUtc = [DateTime]::UtcNow.ToString('o')
         }
