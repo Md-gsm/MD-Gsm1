@@ -246,3 +246,27 @@ public sealed class PersonsApiClient(HttpClient httpClient)
         }
     }
 }
+
+
+/// <summary>Allow-listed, masked result returned by the protected Persons search endpoint.</summary>
+public sealed record PersonsSearchResponse(IReadOnlyList<PersonsSearchItem> Items, string? RequestId);
+
+public sealed record PersonsSearchItem(
+    string PartyId, string PartyType, string DisplayName, string? MaskedMobile);
+
+/// <summary>Opaque pagination cursor returned by the immutable lifecycle history reader.</summary>
+public sealed record PersonsHistoryCursor(DateTimeOffset OccurredAtUtc, Guid HistoryId);
+
+public sealed record PersonsHistoryPage(
+    IReadOnlyList<PersonsHistoryItem> Items, PersonsHistoryCursor? NextCursor);
+
+public sealed record PersonsHistoryItem(
+    Guid HistoryId, string EntityType, Guid EntityId, Guid PartyId, long RowVersion,
+    string ChangeType, string ActorId, DateTimeOffset OccurredAtUtc, string Reason,
+    JsonElement? BeforeSnapshot, JsonElement AfterSnapshot, Guid? OperationId);
+
+internal sealed record SetActiveRequest(bool IsActive, long ExpectedRowVersion, string Reason);
+internal sealed record UpdateContactPointRequest(string Value, long ExpectedRowVersion, string Reason);
+internal sealed record UpdateAddressRequest(
+    string CountryCode, string Province, string City, string PostalCode, string AddressLine,
+    long ExpectedRowVersion, string Reason);
