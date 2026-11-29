@@ -20,8 +20,8 @@ paths:
         Requires a validated session and persons.read. This is a global, rowless search using
         the same fail-closed global-read policy as Party details; Technician is denied until
         authoritative assignment-based row scope exists.
-        Responses contain only PartyId, type, display name and masked mobile; internal roles,
-        city and creation timestamp are not returned. Search HTTP is absent unless
+        Responses contain only PartyId, type, display name, masked mobile and active state; internal roles,
+        city and creation timestamp are not returned. includeInactive requires persons.update. Search HTTP is absent unless
         Persons:SearchApiEnabled is explicitly enabled (default false).
       parameters:
         - in: query
@@ -33,6 +33,11 @@ paths:
           name: limit
           required: false
           schema: { type: integer, minimum: 1, maximum: 10, default: 10 }
+        - in: query
+          name: includeInactive
+          required: false
+          schema: { type: boolean, default: false }
+          description: Requires persons.update; includes inactive Party rows and allows matching inactive mobile records.
       x-feature-flag: Persons:SearchApiEnabled
       responses:
         '200':
@@ -48,14 +53,15 @@ paths:
                     type: array
                     items:
                       type: object
-                      required: [partyId, partyType, displayName, maskedMobile]
+                      required: [partyId, partyType, displayName, maskedMobile, isActive]
                       properties:
                         partyId: { type: string, format: uuid }
                         partyType: { type: string, enum: [NaturalPerson, LegalEntity] }
                         displayName: { type: string }
                         maskedMobile: { type: [string, 'null'] }
+                        isActive: { type: boolean }
         '401': { description: Missing or invalid session }
-        '403': { description: Missing persons.read or global-read scope authorization }
+        '403': { description: Missing persons.read/global-read authorization or persons.update for includeInactive }
         '422': { description: Search term validation failed }
         '429': { description: Actor rate-limited or Abuse Locked; Retry-After is returned }
   /api/v2/persons:
