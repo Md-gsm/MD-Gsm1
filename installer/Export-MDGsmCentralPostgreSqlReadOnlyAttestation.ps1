@@ -95,11 +95,14 @@ function Unprotect-ConnectionString([string] $Path, [string] $InstallerSid) {
     }
 
     $readRights = [int][System.Security.AccessControl.FileSystemRights]::Read
+    $synchronizeRights = [int][System.Security.AccessControl.FileSystemRights]::Synchronize
+    $expectedServiceReadRights = $readRights -bor $synchronizeRights
     $fullControlRights = [int][System.Security.AccessControl.FileSystemRights]::FullControl
-    if ([int]$serviceAces[0].FileSystemRights -ne $readRights -or
+    if ([int]$serviceAces[0].FileSystemRights -ne $expectedServiceReadRights -or
         [int]$systemAces[0].FileSystemRights -ne $fullControlRights -or
         [int]$installerAces[0].FileSystemRights -ne $fullControlRights) {
-        throw 'The protected API connection file ACL rights are not exact: service must be read-only; SYSTEM and original installer must have FullControl.'
+        throw ('The protected API connection file ACL rights are not exact: service must be Read plus Synchronize (mask ' +
+            $expectedServiceReadRights + '); SYSTEM and original installer must have FullControl.')
     }
     $ownerSid = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
     if ($ownerSid -cne $expectedInstallerSid) {
@@ -116,9 +119,15 @@ function Unprotect-ConnectionString([string] $Path, [string] $InstallerSid) {
             ConnectionString = $protectedText
             OwnerSid = $ownerSid
             FileAcl = @($acl.Access | ForEach-Object {
+                $rightsMask = [int]$_.FileSystemRights
+                $rightsLabel = [string]$_.FileSystemRights
+                if ($rightsMask -eq $expectedServiceReadRights) {
+                    $rightsLabel = 'Read'
+                }
                 [pscustomobject]@{
                     Sid = (Get-Sid $_.IdentityReference)
-                    Rights = [string]$_.FileSystemRights
+                    Rights = $rightsLabel
+                    RightsMask = $rightsMask
                     AccessType = [string]$_.AccessControlType
                     Inherited = [bool]$_.IsInherited
                 }
