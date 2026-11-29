@@ -7,9 +7,12 @@
 #ifndef OutputDir
   #define OutputDir AddBackslash(SourcePath) + "..\artifacts\installer"
 #endif
+#ifndef PostgreSqlArchivePath
+  #define PostgreSqlArchivePath AddBackslash(SourcePath) + "..\artifacts\dependencies\postgresql-18.7-2-windows-x64-binaries.zip"
+#endif
 
 #define AppName "نرم‌افزار جامع مدیریت و حسابداری تعمیرگاه موبایل"
-#define AppVersion "0.3.0"
+#define AppVersion "0.3.1"
 #define AppPublisher "MD-Gsm"
 #define AppExeName "MDGsm.Desktop.exe"
 
@@ -27,7 +30,7 @@ PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir={#OutputDir}
-OutputBaseFilename=MD-Gsm-Setup-v0.3.0
+OutputBaseFilename=MD-Gsm-Setup-v0.3.1
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -49,6 +52,12 @@ Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 Source: "{#ApiPublishDir}\*"; DestDir: "{app}\Api"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#SourcePath}\Install-MDGsmApiService.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourcePath}\Provision-MDGsmCentralDatabase.ps1"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#PostgreSqlArchivePath}"; DestDir: "{tmp}"; Flags: dontcopy nocompression
+Source: "{#SourcePath}\Provision-MDGsmCentralDatabase.ps1"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "{#SourcePath}\database\provisioning\0000-create-database.sql"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "{#SourcePath}\database\provisioning\0001-create-runtime-group.sql"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "{#SourcePath}\database\provisioning\0002-create-api-login.sql"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "{#SourcePath}\database\provisioning\0003-grant-connect.sql"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#SourcePath}\Export-MDGsmCentralPostgreSqlReadOnlyAttestation.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourcePath}\Configure-MDGsmNetwork.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourcePath}\Initialize-MDGsmCertificateProvider.ps1"; DestDir: "{app}"; Flags: ignoreversion
@@ -65,6 +74,9 @@ var
   ServiceSetupScriptPath: String;
   ServiceSetupLogPath: String;
   ServiceSetupOutputLogPath: String;
+  PostgreSqlArchiveTempPath: String;
+  PostgreSqlProvisionerTempPath: String;
+  ProvisioningSqlTempDirectory: String;
 
 function InitializeSetup(): Boolean;
 begin
@@ -77,7 +89,16 @@ begin
     ServiceSetupLogPath := ExpandConstant('{tmp}');
   ServiceSetupLogPath := AddBackslash(ServiceSetupLogPath) + 'MD-Gsm-ApiServiceSetup.log';
   ServiceSetupOutputLogPath := ExpandConstant('{tmp}\MD-Gsm-ApiServiceSetup-console.log');
+  PostgreSqlArchiveTempPath := ExpandConstant('{tmp}\postgresql-18.7-2-windows-x64-binaries.zip');
+  PostgreSqlProvisionerTempPath := ExpandConstant('{tmp}\Provision-MDGsmCentralDatabase.ps1');
+  ProvisioningSqlTempDirectory := ExpandConstant('{tmp}');
   ExtractTemporaryFile('Install-MDGsmApiService.ps1');
+  ExtractTemporaryFile('Provision-MDGsmCentralDatabase.ps1');
+  ExtractTemporaryFile('postgresql-18.7-2-windows-x64-binaries.zip');
+  ExtractTemporaryFile('0000-create-database.sql');
+  ExtractTemporaryFile('0001-create-runtime-group.sql');
+  ExtractTemporaryFile('0002-create-api-login.sql');
+  ExtractTemporaryFile('0003-grant-connect.sql');
   Result := True;
 end;
 
@@ -95,8 +116,11 @@ begin
   SaveStringToFile(ServiceSetupOutputLogPath, 'Starting PowerShell service setup phase: ' + Phase + #13#10, False);
   Parameters := '/D /S /C ""' + PowerShellPath + '" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
     ServiceSetupScriptPath + '" -InstallDirectory "' + ExpandConstant('{app}') +
-    '" -ServiceStatePath "' + ServiceStatePath + '" -SetupLogPath "' + ServiceSetupLogPath + '" -Phase "' + Phase +
-    '" > "' + ServiceSetupOutputLogPath + '" 2>&1"';
+    '" -ServiceStatePath "' + ServiceStatePath + '" -SetupLogPath "' + ServiceSetupLogPath +
+    '" -PostgreSqlArchivePath "' + PostgreSqlArchiveTempPath +
+    '" -ProvisionerPath "' + PostgreSqlProvisionerTempPath +
+    '" -ProvisioningSqlDirectory "' + ProvisioningSqlTempDirectory +
+    '" -Phase "' + Phase + '" > "' + ServiceSetupOutputLogPath + '" 2>&1"';
   if not Exec(CommandInterpreter, Parameters, ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) then
     RaiseException('Could not start the MD-Gsm API service setup phase: ' + Phase);
   if ResultCode <> 0 then
@@ -107,7 +131,7 @@ begin
       SetupDiagnosticText := Copy(String(SetupDiagnosticText), 1, 8000);
     if LoadStringFromFile(ServiceSetupOutputLogPath, ConsoleDiagnosticText) then
       ConsoleDiagnosticText := Copy(String(ConsoleDiagnosticText), 1, 8000);
-    RaiseException('MD-Gsm API service setup phase failed: ' + Phase + ' (exit ' + IntToStr(ResultCode) + ').' + #13#10 +
+    RaiseException('MD-Gsm setup phase failed: ' + Phase + ' (exit ' + IntToStr(ResultCode) + ').' + #13#10 +
       '=== PowerShell stdout/stderr ===' + #13#10 + String(ConsoleDiagnosticText) + #13#10 +
       '=== Service setup log ===' + #13#10 + String(SetupDiagnosticText));
   end;
@@ -118,6 +142,10 @@ begin
   // Runs before Inno Setup checks/terminates processes using files to be replaced.
   // Stop MDGsmApi deliberately here, not through implicit Restart Manager behavior.
   RunApiServicePhase('Prepare');
+  // Provision PostgreSQL and the protected API LOGIN before any Desktop/API
+  // files are copied to Program Files. A database failure therefore cannot
+  // leave a preview shell that looks like a successful product installation.
+  RunApiServicePhase('Database');
   Result := '';
 end;
 
