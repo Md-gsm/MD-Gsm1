@@ -693,7 +693,7 @@ public sealed class PostgresPartyRepository(
 
             var contacts = new List<ContactPointDto>();
             await using (var contactCommand = new NpgsqlCommand("""
-                SELECT kind, value, is_primary, is_messaging_allowed FROM persons_contact_points
+                SELECT kind, value, is_primary, is_messaging_allowed, contact_point_id, row_version FROM persons_contact_points
                 WHERE party_id=@id AND is_active ORDER BY is_primary DESC, kind, contact_point_id;
                 """, connection, tx))
             {
@@ -705,13 +705,14 @@ public sealed class PostgresPartyRepository(
                     var value = cr.GetString(1);
                     if (!includeSensitive)
                         value = kind == ContactPointKind.Email ? PartyIdentifiers.MaskEmail(value) : PartyIdentifiers.MaskPhone(value);
-                    contacts.Add(new ContactPointDto(kind.ToString(), value, cr.GetBoolean(2), cr.GetBoolean(3)));
+                    contacts.Add(new ContactPointDto(kind.ToString(), value, cr.GetBoolean(2), cr.GetBoolean(3),
+                        cr.GetGuid(4), cr.GetInt64(5)));
                 }
             }
 
             AddressDto? address = null;
             await using (var addressCommand = new NpgsqlCommand("""
-                SELECT country_code, province, city, postal_code, address_line FROM persons_addresses
+                SELECT country_code, province, city, postal_code, address_line, address_id, row_version FROM persons_addresses
                 WHERE party_id=@id AND is_active ORDER BY is_primary DESC, address_id LIMIT 1;
                 """, connection, tx))
             {
@@ -722,8 +723,8 @@ public sealed class PostgresPartyRepository(
                     var postal = ar.GetString(3);
                     var line = ar.GetString(4);
                     address = includeSensitive
-                        ? new AddressDto(ar.GetString(0), ar.GetString(1), ar.GetString(2), postal, line)
-                        : new AddressDto(ar.GetString(0), ar.GetString(1), ar.GetString(2), PartyIdentifiers.MaskIdentifier(postal), "***");
+                        ? new AddressDto(ar.GetString(0), ar.GetString(1), ar.GetString(2), postal, line, ar.GetGuid(5), ar.GetInt64(6))
+                        : new AddressDto(ar.GetString(0), ar.GetString(1), ar.GetString(2), PartyIdentifiers.MaskIdentifier(postal), "***", ar.GetGuid(5), ar.GetInt64(6));
                 }
             }
 
