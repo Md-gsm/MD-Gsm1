@@ -155,28 +155,37 @@ function Set-PostgresDataRootAcl {
         throw 'The PostgreSQL service must run as NT AUTHORITY\LocalService.'
     }
     $serviceSid = Get-AccountSid ("NT SERVICE\" + $pgServiceName)
-    if (-not (Test-Path -LiteralPath $pgDataRoot -PathType Container)) { New-Item -ItemType Directory -Path $pgDataRoot -Force | Out-Null }
     $adminSid = Get-CurrentAdminSid
     $systemSid = [Security.Principal.SecurityIdentifier]::new('S-1-5-18')
-    $acl = [System.Security.AccessControl.DirectorySecurity]::new()
-    $acl.SetAccessRuleProtection($true, $false)
-    $acl.SetOwner($adminSid)
-    foreach ($sid in @($adminSid, $systemSid)) {
-        $rule = [System.Security.AccessControl.FileSystemAccessRule]::new(
-            $sid, [System.Security.AccessControl.FileSystemRights]::FullControl,
+
+    # The data directory may have been created before the service registration
+    # completed. Protect both the root and data directory explicitly so the
+    # service SID receives the same narrowly-scoped inherited rights on the
+    # actual cluster files, not only on the parent directory.
+    foreach ($directory in @($pgDataRoot, $pgDataDirectory)) {
+        if (-not (Test-Path -LiteralPath $directory -PathType Container)) {
+            New-Item -ItemType Directory -Path $directory -Force | Out-Null
+        }
+        $acl = [System.Security.AccessControl.DirectorySecurity]::new()
+        $acl.SetAccessRuleProtection($true, $false)
+        $acl.SetOwner($adminSid)
+        foreach ($sid in @($adminSid, $systemSid)) {
+            $rule = [System.Security.AccessControl.FileSystemAccessRule]::new(
+                $sid, [System.Security.AccessControl.FileSystemRights]::FullControl,
+                [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [System.Security.AccessControl.InheritanceFlags]::ObjectInherit,
+                [System.Security.AccessControl.PropagationFlags]::None,
+                [System.Security.AccessControl.AccessControlType]::Allow)
+            $acl.AddAccessRule($rule)
+        }
+        $rights = [System.Security.AccessControl.FileSystemRights]::Modify -bor [System.Security.AccessControl.FileSystemRights]::Synchronize
+        $serviceRule = [System.Security.AccessControl.FileSystemAccessRule]::new(
+            $serviceSid, $rights,
             [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [System.Security.AccessControl.InheritanceFlags]::ObjectInherit,
             [System.Security.AccessControl.PropagationFlags]::None,
             [System.Security.AccessControl.AccessControlType]::Allow)
-        $acl.AddAccessRule($rule)
+        $acl.AddAccessRule($serviceRule)
+        [System.IO.Directory]::SetAccessControl($directory, $acl)
     }
-    $rights = [System.Security.AccessControl.FileSystemRights]::Modify -bor [System.Security.AccessControl.FileSystemRights]::Synchronize
-    $rule = [System.Security.AccessControl.FileSystemAccessRule]::new(
-        $serviceSid, $rights,
-        [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [System.Security.AccessControl.InheritanceFlags]::ObjectInherit,
-        [System.Security.AccessControl.PropagationFlags]::None,
-        [System.Security.AccessControl.AccessControlType]::Allow)
-    $acl.AddAccessRule($rule)
-    [System.IO.Directory]::SetAccessControl($pgDataRoot, $acl)
 }
 
 function Write-State($State) {
