@@ -82,7 +82,8 @@ public sealed class PersonsApiClient(HttpClient httpClient)
         string accessToken,
         string term,
         int limit = 10,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool includeInactive = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(accessToken);
         ArgumentException.ThrowIfNullOrWhiteSpace(term);
@@ -92,7 +93,7 @@ public sealed class PersonsApiClient(HttpClient httpClient)
         if (limit is < 1 or > 10)
             throw new ArgumentOutOfRangeException(nameof(limit), "Search limit must be between 1 and 10.");
 
-        var route = $"api/v2/persons/search?term={Uri.EscapeDataString(term)}&limit={limit}";
+        var route = $"api/v2/persons/search?term={Uri.EscapeDataString(term)}&limit={limit}" + (includeInactive ? "&includeInactive=true" : string.Empty);
         using var request = new HttpRequestMessage(HttpMethod.Get, route);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
         using var response = await httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
@@ -259,7 +260,7 @@ public sealed class PersonsApiClient(HttpClient httpClient)
 public sealed record PersonsSearchResponse(IReadOnlyList<PersonsSearchItem> Items, string? RequestId);
 
 public sealed record PersonsSearchItem(
-    string PartyId, string PartyType, string DisplayName, string? MaskedMobile);
+    string PartyId, string PartyType, string DisplayName, string? MaskedMobile, bool IsActive = true);
 
 /// <summary>Opaque pagination cursor returned by the immutable lifecycle history reader.</summary>
 public sealed record PersonsHistoryCursor(DateTimeOffset OccurredAtUtc, Guid HistoryId);
