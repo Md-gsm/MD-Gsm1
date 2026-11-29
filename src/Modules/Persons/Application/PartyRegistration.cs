@@ -39,7 +39,7 @@ public sealed record RegisterLegalParty(
 
 public sealed record PartyListItem(
     string PartyId, PartyType Type, string DisplayName, PartyBusinessRoles Roles,
-    string? MaskedPrimaryMobile, string? City, DateTimeOffset CreatedAtUtc);
+    string? MaskedPrimaryMobile, string? City, DateTimeOffset CreatedAtUtc, bool IsActive = true);
 
 public sealed record PartyDetails(
     string PartyId, PartyType Type, string DisplayName, PartyBusinessRoles Roles,
