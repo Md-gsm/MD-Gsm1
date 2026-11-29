@@ -958,6 +958,26 @@ function Assert-DatabaseProvisioning([string] $Phase) {
             throw 'The read-only attestation does not match the original provisioning administrator that owns the protected API credential file.'
         }
 
+        $connectionFileAces = @($attestation.protectedConnectionFileAcl)
+        $connectionServiceSid = [string]$attestation.windowsService.serviceSid
+        $connectionServiceAces = @($connectionFileAces | Where-Object { [string]$_.sid -eq $connectionServiceSid })
+        $connectionSystemAces = @($connectionFileAces | Where-Object { [string]$_.sid -eq 'S-1-5-18' })
+        $connectionInstallerAces = @($connectionFileAces | Where-Object { [string]$_.sid -eq [string]$state.ProvisioningAdminSid })
+        $expectedConnectionReadMask = [int][System.Security.AccessControl.FileSystemRights]::Read -bor
+            [int][System.Security.AccessControl.FileSystemRights]::Synchronize
+        $expectedConnectionFullControlMask = [int][System.Security.AccessControl.FileSystemRights]::FullControl
+        if ($connectionFileAces.Count -ne 3 -or
+            $connectionServiceAces.Count -ne 1 -or $connectionSystemAces.Count -ne 1 -or $connectionInstallerAces.Count -ne 1 -or
+            [string]$connectionServiceAces[0].rights -ne 'Read' -or
+            [int]$connectionServiceAces[0].rightsMask -ne $expectedConnectionReadMask -or
+            [string]$connectionSystemAces[0].rights -ne 'FullControl' -or
+            [int]$connectionSystemAces[0].rightsMask -ne $expectedConnectionFullControlMask -or
+            [string]$connectionInstallerAces[0].rights -ne 'FullControl' -or
+            [int]$connectionInstallerAces[0].rightsMask -ne $expectedConnectionFullControlMask -or
+            @($connectionFileAces | Where-Object { [bool]$_.inherited }).Count -ne 0) {
+            throw 'The protected API connection file ACL must be exactly three explicit entries: service Read, SYSTEM and original installer FullControl.'
+        }
+
         $postgresDataRootAcl = $attestation.postgresqlDataRootAcl
         $dataRootAces = @($postgresDataRootAcl.accessControlEntries)
         $installerAces = @($dataRootAces | Where-Object { [string]$_.sid -eq [string]$state.ProvisioningAdminSid })
