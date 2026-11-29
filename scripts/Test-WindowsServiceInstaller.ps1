@@ -831,6 +831,8 @@ function Assert-DatabaseProvisioning([string] $Phase) {
         [string]$state.PostgreSqlSystemIdentifier -notmatch '^\d{10,20}$') {
         throw "The central PostgreSQL state does not record the approved ready identity and immutable cluster system identifier after '$Phase'."
     }
+    # Hash the protected connection blob itself; never hash the uninitialized local variable.
+    $connectionHash = (Get-FileHash -LiteralPath $connectionFile -Algorithm SHA256).Hash
     if ($null -eq $script:initialRuntimeConnectionHash) {
         $script:initialRuntimeConnectionHash = $connectionHash
     } elseif ($connectionHash -ne $script:initialRuntimeConnectionHash) {
