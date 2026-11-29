@@ -167,6 +167,83 @@ public sealed class PersonsHttpClientTests
         Assert.DoesNotContain("persons_write_api_disabled", exception.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task Search_SendsBearerAndAcceptsOnlyMaskedAllowListedCandidates()
+    {
+        using var http = CreateClient(request =>
+        {
+            Assert.Equal(HttpMethod.Get, request.Method);
+            Assert.Equal("/api/v2/persons/search", request.RequestUri!.AbsolutePath);
+            Assert.Contains("term=%D8%B9%D9%84%DB%8C", request.RequestUri.Query, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("limit=5", request.RequestUri.Query, StringComparison.Ordinal);
+            Assert.Equal("opaque-token", request.Headers.Authorization?.Parameter);
+            return Json(HttpStatusCode.OK,
+                """{"items":[{"partyId":"01935f10-7b4c-7abc-8def-012345678901","partyType":"NaturalPerson","displayName":"علی رضایی","maskedMobile":"0912•••1234"}],"requestId":"search-1"}""");
+        });
+        var client = new PersonsApiClient(http);
+
+        var result = await client.SearchAsync("opaque-token", "علی", 5);
+
+        var item = Assert.Single(result.Items);
+        Assert.Equal("علی رضایی", item.DisplayName);
+        Assert.Equal("0912•••1234", item.MaskedMobile);
+        Assert.Equal("search-1", result.RequestId);
+    }
+
+    [Fact]
+    public async Task Search_RejectsInvalidLimitsBeforeSendingRequest()
+    {
+        using var http = CreateClient(_ => throw new InvalidOperationException("No request should be sent."));
+        var client = new PersonsApiClient(http);
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            client.SearchAsync("opaque-token", "علی", 11));
+    }
+
+    [Fact]
+    public async Task LifecycleUpdate_SendsBearerExpectedVersionAndAuditReason()
+    {
+        var contactPointId = Guid.CreateVersion7();
+        using var http = CreateClient(async request =>
+        {
+            Assert.Equal(HttpMethod.Patch, request.Method);
+            Assert.Equal($"/api/v2/persons/contact-points/{contactPointId:D}", request.RequestUri!.AbsolutePath);
+            Assert.Equal("opaque-token", request.Headers.Authorization?.Parameter);
+            using var body = await JsonDocument.ParseAsync(await request.Content!.ReadAsStreamAsync());
+            Assert.Equal("09121234567", body.RootElement.GetProperty("value").GetString());
+            Assert.Equal(7, body.RootElement.GetProperty("expectedRowVersion").GetInt64());
+            Assert.Equal("اصلاح شماره تماس", body.RootElement.GetProperty("reason").GetString());
+            return new HttpResponseMessage(HttpStatusCode.NoContent);
+        });
+        var client = new PersonsApiClient(http);
+
+        await client.UpdateContactPointAsync(
+            "opaque-token", contactPointId.ToString("D"), "09121234567", 7, "اصلاح شماره تماس");
+    }
+
+    [Fact]
+    public async Task History_ReadsImmutableItemsAndUsesOpaqueCursor()
+    {
+        var partyId = Guid.CreateVersion7();
+        var historyId = Guid.CreateVersion7();
+        var occurredAt = DateTimeOffset.Parse("2026-11-29T10:00:00Z");
+        using var http = CreateClient(request =>
+        {
+            Assert.Equal(HttpMethod.Get, request.Method);
+            Assert.Equal($"/api/v2/persons/{partyId:D}/history", request.RequestUri!.AbsolutePath);
+            Assert.Contains("beforeHistoryId=" + historyId.ToString("D"), request.RequestUri.Query, StringComparison.Ordinal);
+            Assert.Equal("opaque-token", request.Headers.Authorization?.Parameter);
+            return Json(HttpStatusCode.OK,
+                $"{{\"items\":[{{\"historyId\":\"{historyId:D}\",\"entityType\":\"ContactPoint\",\"entityId\":\"{Guid.CreateVersion7():D}\",\"partyId\":\"{partyId:D}\",\"rowVersion\":2,\"changeType\":\"updated\",\"actorId\":\"{Guid.CreateVersion7():D}\",\"occurredAtUtc\":\"2026-11-29T10:00:00Z\",\"reason\":\"اصلاح اطلاعات\",\"beforeSnapshot\":null,\"afterSnapshot\":{{}},\"operationId\":null}}],\"nextCursor\":null}}");
+        });
+        var client = new PersonsApiClient(http);
+
+        var result = await client.GetHistoryAsync(
+            "opaque-token", partyId.ToString("D"), 25, new PersonsHistoryCursor(occurredAt, historyId));
+
+        Assert.Equal(historyId, Assert.Single(result.Items).HistoryId);
+    }
+
     private static HttpClient CreateClient(Func<HttpRequestMessage, HttpResponseMessage> responseFactory) =>
         new(new StubHandler(responseFactory)) { BaseAddress = new Uri("https://api.example.test/") };
 
