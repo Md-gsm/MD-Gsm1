@@ -579,7 +579,7 @@ public sealed class PostgresPartyRepository(
     }
 
     public async Task<IReadOnlyList<PartyListItem>> SearchAsync(
-        string term, int limit, string actorId, CancellationToken cancellationToken)
+        string term, int limit, string actorId, CancellationToken cancellationToken, bool includeInactive = false)
     {
         ArgumentNullException.ThrowIfNull(term);
         var actor = RequireActor(actorId);
@@ -612,10 +612,10 @@ public sealed class PostgresPartyRepository(
                        (SELECT a.city FROM persons_addresses a WHERE a.party_id=p.party_id AND a.is_primary AND a.is_active LIMIT 1),
                        p.created_at_utc
                 FROM persons p
-                WHERE p.is_active AND (
+                WHERE (p.is_active OR @includeInactive) AND (
                   (@suffix IS NOT NULL AND EXISTS (
                      SELECT 1 FROM persons_contact_points c
-                     WHERE c.party_id=p.party_id AND c.kind=1 AND c.is_active AND right(c.value, 4) = @suffix))
+                     WHERE c.party_id=p.party_id AND c.kind=1 AND (c.is_active OR @includeInactive) AND right(c.value, 4) = @suffix))
                   OR
                   (@pattern IS NOT NULL AND (
                      (p.party_type=1 AND concat_ws(' ', p.given_name, p.family_name) ILIKE @pattern ESCAPE '\')
@@ -626,6 +626,7 @@ public sealed class PostgresPartyRepository(
             command.Parameters.Add(new NpgsqlParameter("suffix", NpgsqlDbType.Text) { Value = (object?)suffix ?? DBNull.Value });
             command.Parameters.Add(new NpgsqlParameter("pattern", NpgsqlDbType.Text) { Value = (object?)pattern ?? DBNull.Value });
             command.Parameters.AddWithValue("limit", limit);
+            command.Parameters.AddWithValue("includeInactive", includeInactive);
             var rows = new List<PartyListItem>();
             await using var reader = await command.ExecuteReaderAsync(cancellationToken);
             while (await reader.ReadAsync(cancellationToken))
