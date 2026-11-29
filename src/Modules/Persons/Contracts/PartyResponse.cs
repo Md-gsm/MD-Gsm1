@@ -9,14 +9,25 @@ public sealed record PartyResponse(
     string? EconomicCode,
     string? ResponsiblePersonName,
     IReadOnlyList<PartyContactContract> Contacts,
-    PartyAddressContract? PrimaryAddress,
+    PartyAddressResponseContract? PrimaryAddress,
     PartyCommunicationPreferencesContract? Communication,
     string? AcquaintanceSource,
     DateTimeOffset CreatedAtUtc,
     bool SensitiveFieldsIncluded = false,
     string? WorkClassification = null);
 
-public sealed record PartyContactContract(string Kind, string Value, bool IsPrimary, bool IsMessagingAllowed);
+public sealed record PartyContactContract(string Kind, string Value, bool IsPrimary, bool IsMessagingAllowed,
+    string ContactPointId, long RowVersion);
+
+/// <summary>Address data returned by party-detail reads; distinct from the create-request address contract.</summary>
+public sealed record PartyAddressResponseContract(
+    string AddressId,
+    long RowVersion,
+    string CountryCode,
+    string Province,
+    string City,
+    string PostalCode,
+    string AddressLine);
 
 public sealed record PartyAddressContract(
     string CountryCode,
