@@ -5,6 +5,7 @@ using System.Net.Http;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows;
 using MDGsm.Client;
 using MDGsm.Host.Client;
 using MDGsm.IdentityAccess.Contracts;
@@ -27,6 +28,11 @@ public partial class MainWindow
 
     public ObservableCollection<PartyQuickRegistrationCandidateContract> PersonsCandidates { get; } = [];
     public ObservableCollection<PersonsSearchItem> PersonsSearchResults { get; } = [];
+    public ObservableCollection<PartyContactContract> PersonsContactRows { get; } = [];
+    public ObservableCollection<PersonsHistoryDisplayItem> PersonsHistoryItems { get; } = [];
+
+    private PartyResponse? _loadedParty;
+    private PersonsHistoryCursor? _personsHistoryCursor;
 
     private static readonly JsonSerializerOptions PersonsJsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -768,6 +774,259 @@ public partial class MainWindow
             ViewPartyDetailsButton.IsEnabled = true;
         }
     }
+
+    private void BindLoadedParty(PartyResponse party)
+    {
+        _loadedParty = party;
+        PersonsContactRows.Clear();
+        foreach (var contact in party.Contacts)
+            PersonsContactRows.Add(contact);
+
+        var address = party.PrimaryAddress;
+        PersonsAddressSummaryText.Text = address is null
+            ? "نشانی فعالی برای این شخص ثبت نشده است."
+            : $"نشانی فعال: {address.Province}، {address.City} · کدپستی {address.PostalCode} (بخش‌های حساس پوشانده شده‌اند)";
+        PersonsAddressManagementPanel.Visibility = address is null ? Visibility.Collapsed : Visibility.Visible;
+        PersonsAddressCountryBox.Text = "IR";
+        PersonsAddressProvinceBox.Clear();
+        PersonsAddressCityBox.Clear();
+        PersonsAddressPostalCodeBox.Clear();
+        PersonsAddressLineBox.Clear();
+        PersonsAddressReasonBox.Clear();
+        PersonsContactNewValueBox.Clear();
+        PersonsContactReasonBox.Clear();
+        PersonsDetailsOperationMessageText.Text = string.Empty;
+        PersonsDetailsManagementPanel.Visibility = Visibility.Visible;
+        PersonsHistoryItems.Clear();
+        _personsHistoryCursor = null;
+        PersonsHistoryOlderButton.IsEnabled = false;
+        PersonsHistoryMessageText.Text = "برای مشاهده تاریخچه تغییرات، دکمه دریافت تاریخچه را انتخاب کنید.";
+    }
+
+    private async Task RefreshLoadedPartyAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_accessToken) || string.IsNullOrWhiteSpace(_lastResolvedPartyId))
+            return;
+
+        var party = await _personsApiClient.GetPartyAsync(_accessToken, _lastResolvedPartyId);
+        BindLoadedParty(party);
+    }
+
+    private async void UpdateSelectedContactButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!TryGetSelectedContact(out var contact) || !TryGetChangeReason(PersonsContactReasonBox.Text, out var reason))
+            return;
+        var replacement = PersonsContactNewValueBox.Text.Trim();
+        if (replacement.Length == 0 || replacement.Length > 256)
+        {
+            PersonsDetailsOperationMessageText.Text = "مقدار جدید راه ارتباطی را وارد کنید (حداکثر ۲۵۶ نویسه). مقدار پوشانده‌شده قبلی عمداً در فرم ویرایش قرار نمی‌گیرد.";
+            return;
+        }
+
+        UpdateSelectedContactButton.IsEnabled = false;
+        try
+        {
+            await _personsApiClient.UpdateContactPointAsync(
+                _accessToken!, contact.ContactPointId, replacement, contact.RowVersion, reason);
+            PersonsDetailsOperationMessageText.Text = "تغییر راه ارتباطی توسط سرور ثبت شد.";
+            await RefreshLoadedPartyAsync();
+            await LoadPersonsHistoryAsync(reset: true);
+        }
+        catch (ApiClientException ex) { PersonsDetailsOperationMessageText.Text = GetPersonsLifecycleErrorMessage(ex); }
+        catch (HttpRequestException) { PersonsDetailsOperationMessageText.Text = "ارتباط با API قطع شد؛ نتیجه عملیات را با بارگذاری مجدد جزئیات بررسی کنید."; }
+        catch (TaskCanceledException) { PersonsDetailsOperationMessageText.Text = "مهلت پاسخ تمام شد؛ نتیجه عملیات قطعی نیست. ابتدا جزئیات را دوباره بارگذاری کنید."; }
+        catch (InvalidDataException) { PersonsDetailsOperationMessageText.Text = "پاسخ جدید اشخاص معتبر نبود؛ داده‌ای در رابط به‌روزرسانی نشد."; }
+        finally { UpdateSelectedContactButton.IsEnabled = true; }
+    }
+
+    private async void DeactivateSelectedContactButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!TryGetSelectedContact(out var contact) || !TryGetChangeReason(PersonsContactReasonBox.Text, out var reason))
+            return;
+        if (MessageBox.Show("راه ارتباطی انتخاب‌شده غیرفعال شود؟ این تغییر در تاریخچه ثبت خواهد شد.",
+                "تأیید غیرفعال‌سازی", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            return;
+
+        DeactivateSelectedContactButton.IsEnabled = false;
+        try
+        {
+            await _personsApiClient.SetContactPointActiveAsync(
+                _accessToken!, contact.ContactPointId, false, contact.RowVersion, reason);
+            PersonsDetailsOperationMessageText.Text = "راه ارتباطی غیرفعال شد.";
+            await RefreshLoadedPartyAsync();
+            await LoadPersonsHistoryAsync(reset: true);
+        }
+        catch (ApiClientException ex) { PersonsDetailsOperationMessageText.Text = GetPersonsLifecycleErrorMessage(ex); }
+        catch (HttpRequestException) { PersonsDetailsOperationMessageText.Text = "ارتباط با API قطع شد؛ وضعیت را با بارگذاری مجدد بررسی کنید."; }
+        catch (TaskCanceledException) { PersonsDetailsOperationMessageText.Text = "مهلت پاسخ تمام شد؛ وضعیت عملیات قطعی نیست. جزئیات را دوباره بارگذاری کنید."; }
+        catch (InvalidDataException) { PersonsDetailsOperationMessageText.Text = "پاسخ API معتبر نبود."; }
+        finally { DeactivateSelectedContactButton.IsEnabled = true; }
+    }
+
+    private async void UpdatePartyAddressButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_loadedParty?.PrimaryAddress is not { } address ||
+            !TryGetChangeReason(PersonsAddressReasonBox.Text, out var reason))
+            return;
+
+        var province = PersonsAddressProvinceBox.Text.Trim();
+        var city = PersonsAddressCityBox.Text.Trim();
+        var postalCode = PersonsAddressPostalCodeBox.Text.Trim();
+        var addressLine = PersonsAddressLineBox.Text.Trim();
+        if (province.Length is < 1 or > 100 || city.Length is < 1 or > 100 ||
+            postalCode.Length is < 1 or > 20 || addressLine.Length is < 1 or > 1000)
+        {
+            PersonsDetailsOperationMessageText.Text = "برای ویرایش نشانی، استان، شهر، کدپستی و نشانی کامل را با طول مجاز وارد کنید. اطلاعات پوشانده‌شده قبلی عمداً در فرم قرار نمی‌گیرد.";
+            return;
+        }
+
+        UpdatePartyAddressButton.IsEnabled = false;
+        try
+        {
+            await _personsApiClient.UpdateAddressAsync(
+                _accessToken!, address.AddressId, "IR", province, city, postalCode, addressLine,
+                address.RowVersion, reason);
+            PersonsDetailsOperationMessageText.Text = "نشانی توسط سرور به‌روزرسانی شد.";
+            await RefreshLoadedPartyAsync();
+            await LoadPersonsHistoryAsync(reset: true);
+        }
+        catch (ApiClientException ex) { PersonsDetailsOperationMessageText.Text = GetPersonsLifecycleErrorMessage(ex); }
+        catch (HttpRequestException) { PersonsDetailsOperationMessageText.Text = "ارتباط با API قطع شد؛ نتیجه عملیات را با بارگذاری مجدد بررسی کنید."; }
+        catch (TaskCanceledException) { PersonsDetailsOperationMessageText.Text = "مهلت پاسخ تمام شد؛ نتیجه قطعی نیست. جزئیات را دوباره بارگذاری کنید."; }
+        catch (InvalidDataException) { PersonsDetailsOperationMessageText.Text = "پاسخ API معتبر نبود."; }
+        finally { UpdatePartyAddressButton.IsEnabled = true; }
+    }
+
+    private async void DeactivatePartyAddressButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_loadedParty?.PrimaryAddress is not { } address ||
+            !TryGetChangeReason(PersonsAddressReasonBox.Text, out var reason))
+            return;
+        if (MessageBox.Show("نشانی فعال این شخص غیرفعال شود؟ این تغییر در تاریخچه ثبت خواهد شد.",
+                "تأیید غیرفعال‌سازی نشانی", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            return;
+
+        DeactivatePartyAddressButton.IsEnabled = false;
+        try
+        {
+            await _personsApiClient.SetAddressActiveAsync(
+                _accessToken!, address.AddressId, false, address.RowVersion, reason);
+            PersonsDetailsOperationMessageText.Text = "نشانی غیرفعال شد.";
+            await RefreshLoadedPartyAsync();
+            await LoadPersonsHistoryAsync(reset: true);
+        }
+        catch (ApiClientException ex) { PersonsDetailsOperationMessageText.Text = GetPersonsLifecycleErrorMessage(ex); }
+        catch (HttpRequestException) { PersonsDetailsOperationMessageText.Text = "ارتباط با API قطع شد؛ وضعیت را با بارگذاری مجدد بررسی کنید."; }
+        catch (TaskCanceledException) { PersonsDetailsOperationMessageText.Text = "مهلت پاسخ تمام شد؛ وضعیت عملیات قطعی نیست. جزئیات را دوباره بارگذاری کنید."; }
+        catch (InvalidDataException) { PersonsDetailsOperationMessageText.Text = "پاسخ API معتبر نبود."; }
+        finally { DeactivatePartyAddressButton.IsEnabled = true; }
+    }
+
+    private async void LoadPersonsHistoryButton_Click(object sender, RoutedEventArgs e) =>
+        await LoadPersonsHistoryAsync(reset: true);
+
+    private async void LoadOlderPersonsHistoryButton_Click(object sender, RoutedEventArgs e) =>
+        await LoadPersonsHistoryAsync(reset: false);
+
+    private async Task LoadPersonsHistoryAsync(bool reset)
+    {
+        if (string.IsNullOrWhiteSpace(_accessToken) || string.IsNullOrWhiteSpace(_lastResolvedPartyId))
+        {
+            PersonsHistoryMessageText.Text = "ابتدا یک شخص را انتخاب و جزئیات آن را دریافت کنید.";
+            return;
+        }
+
+        var cursor = reset ? null : _personsHistoryCursor;
+        if (!reset && cursor is null)
+        {
+            PersonsHistoryMessageText.Text = "صفحه قدیمی‌تری در دسترس نیست.";
+            return;
+        }
+
+        LoadPersonsHistoryButton.IsEnabled = false;
+        LoadOlderPersonsHistoryButton.IsEnabled = false;
+        PersonsHistoryMessageText.Text = "در حال دریافت تاریخچه تغییرات...";
+        if (reset)
+        {
+            PersonsHistoryItems.Clear();
+            _personsHistoryCursor = null;
+        }
+
+        try
+        {
+            var page = await _personsApiClient.GetHistoryAsync(_accessToken, _lastResolvedPartyId, 50, cursor);
+            foreach (var item in page.Items)
+            {
+                PersonsHistoryItems.Add(new PersonsHistoryDisplayItem(
+                    item.OccurredAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm"),
+                    item.EntityType, item.ChangeType, item.RowVersion,
+                    item.Reason, item.ActorId));
+            }
+            _personsHistoryCursor = page.NextCursor;
+            PersonsHistoryMessageText.Text = page.Items.Count == 0
+                ? (reset ? "برای این شخص سابقه‌ای ثبت نشده است." : "سابقه قدیمی‌تری وجود ندارد.")
+                : $"{PersonsHistoryItems.Count} رخداد بارگذاری شده است. فقط فراداده و علت تغییر نمایش داده می‌شود؛ Snapshotها در رابط نمایش داده نمی‌شوند.";
+            LoadOlderPersonsHistoryButton.IsEnabled = _personsHistoryCursor is not null;
+        }
+        catch (ApiClientException ex)
+        {
+            PersonsHistoryMessageText.Text = ex.StatusCode == HttpStatusCode.Forbidden
+                ? "حساب فعلی مجوز persons.sensitive.read لازم برای مشاهده تاریخچه را ندارد."
+                : GetPersonsLifecycleErrorMessage(ex);
+        }
+        catch (HttpRequestException) { PersonsHistoryMessageText.Text = "ارتباط با API برای دریافت تاریخچه برقرار نشد."; }
+        catch (TaskCanceledException) { PersonsHistoryMessageText.Text = "مهلت دریافت تاریخچه تمام شد."; }
+        catch (InvalidDataException) { PersonsHistoryMessageText.Text = "پاسخ تاریخچه معتبر نبود."; }
+        finally
+        {
+            LoadPersonsHistoryButton.IsEnabled = true;
+            if (_personsHistoryCursor is null) LoadOlderPersonsHistoryButton.IsEnabled = false;
+        }
+    }
+
+    private bool TryGetSelectedContact(out PartyContactContract contact)
+    {
+        contact = null!;
+        if (PersonsContactsGrid.SelectedItem is not PartyContactContract selected)
+        {
+            PersonsDetailsOperationMessageText.Text = "ابتدا یک راه ارتباطی را از فهرست انتخاب کنید.";
+            return false;
+        }
+        contact = selected;
+        return true;
+    }
+
+    private bool TryGetChangeReason(string value, out string reason)
+    {
+        reason = value.Trim();
+        if (reason.Length is < 3 or > 500)
+        {
+            PersonsDetailsOperationMessageText.Text = "ثبت دلیل تغییر الزامی است و باید بین ۳ تا ۵۰۰ نویسه باشد.";
+            return false;
+        }
+        return true;
+    }
+
+    private static string GetPersonsLifecycleErrorMessage(ApiClientException exception)
+    {
+        if (exception.StatusCode == HttpStatusCode.Forbidden)
+            return "حساب فعلی مجوز لازم برای ویرایش، غیرفعال‌سازی یا مشاهده تاریخچه را ندارد.";
+        if (exception.StatusCode == HttpStatusCode.Unauthorized)
+            return "نشست معتبر نیست؛ دوباره وارد شوید.";
+        if (exception.StatusCode == HttpStatusCode.Conflict)
+            return "نسخه داده تغییر کرده یا شخص غیرفعال/ادغام شده است. جزئیات را دوباره بارگذاری و عملیات را با نسخه تازه تکرار کنید.";
+        if (exception.StatusCode == HttpStatusCode.NotFound)
+            return "رکورد پیدا نشد یا API چرخه‌عمر در پیکربندی سرور فعال نیست.";
+        if (exception.StatusCode == HttpStatusCode.ServiceUnavailable)
+            return "سرویس اشخاص در حال حاضر آماده نیست.";
+        if (exception.StatusCode == HttpStatusCode.BadRequest)
+            return "درخواست یا دلیل تغییر با قواعد سرور سازگار نیست.";
+        return $"عملیات انجام نشد (HTTP {(int)exception.StatusCode}). شناسه درخواست: {exception.RequestId ?? "در دسترس نیست"}";
+    }
+
+    public sealed record PersonsHistoryDisplayItem(
+        string OccurredAt, string EntityType, string ChangeType, long RowVersion,
+        string Reason, string ActorId);
 
     private void CompletePendingRegistration()
     {
