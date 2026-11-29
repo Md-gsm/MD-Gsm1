@@ -221,9 +221,22 @@ function New-RandomPassword {
 }
 
 function Get-FreeLocalPort {
+    # Probe with the .NET socket API instead of Get-NetTCPConnection. The
+    # provisioner is launched by the inbox Windows PowerShell host, where
+    # optional NetTCPIP module auto-loading is not a deployment dependency.
     for ($candidate = 5432; $candidate -le 5500; $candidate++) {
-        $listener = Get-NetTCPConnection -LocalPort $candidate -State Listen -ErrorAction SilentlyContinue
-        if (-not $listener) { return $candidate }
+        $probe = $null
+        try {
+            $probe = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, $candidate)
+            $probe.Start()
+            return $candidate
+        }
+        catch [System.Net.Sockets.SocketException] {
+            # This port is already bound; continue to the next approved port.
+        }
+        finally {
+            if ($null -ne $probe) { $probe.Stop() }
+        }
     }
     throw 'No free local PostgreSQL port was found in the approved 5432-5500 range.'
 }
@@ -383,11 +396,27 @@ function Test-ApiConnectionString([string] $ConnectionString) {
     return $Matches[2]
 }
 
+function Get-Sha256Hex([string] $Path) {
+    # Use .NET directly so archive verification does not depend on importing
+    # the optional Microsoft.PowerShell.Utility module in the child host.
+    $algorithm = [System.Security.Cryptography.SHA256]::Create()
+    $stream = $null
+    try {
+        $stream = [System.IO.File]::OpenRead($Path)
+        $digest = $algorithm.ComputeHash($stream)
+        return ([System.BitConverter]::ToString($digest).Replace('-', '').ToLowerInvariant())
+    }
+    finally {
+        if ($null -ne $stream) { $stream.Dispose() }
+        $algorithm.Dispose()
+    }
+}
+
 function Assert-EmbeddedPostgreSqlArchive {
     if (-not (Test-Path -LiteralPath $PostgreSqlArchivePath -PathType Leaf)) {
         throw ("The embedded PostgreSQL archive is missing: " + $archiveName + ". Network download is intentionally disabled.")
     }
-    $actualHash = (Get-FileHash -LiteralPath $PostgreSqlArchivePath -Algorithm SHA256).Hash.ToLowerInvariant()
+    $actualHash = Get-Sha256Hex $PostgreSqlArchivePath
     if ($actualHash -cne $expectedArchiveSha256) { throw 'The embedded PostgreSQL archive SHA-256 does not match the approved EDB release.' }
 }
 function Invoke-PostgresNativeCommand([string] $Executable, [string[]] $Arguments, [string] $Operation) {
