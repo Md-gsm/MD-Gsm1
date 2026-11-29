@@ -45,7 +45,7 @@ public sealed class PersonsApiClient(HttpClient httpClient)
                     !Guid.TryParse(contact.ContactPointId, out var contactId) || contactId == Guid.Empty || contact.RowVersion < 1) ||
                 party.Contacts.Select(contact => contact.ContactPointId).Distinct(StringComparer.Ordinal).Count() != party.Contacts.Count ||
                 (party.PrimaryAddress is { } address &&
-                    (!Guid.TryParse(address.AddressId, out var addressId) || addressId == Guid.Empty || address.RowVersion < 1))
+                    (!Guid.TryParse(address.AddressId, out var addressId) || addressId == Guid.Empty || address.RowVersion < 1)))
                 throw new InvalidDataException("Persons returned an incomplete Party detail response.");
 
             // This UI client intentionally never requests sensitive fields. Refuse a response
