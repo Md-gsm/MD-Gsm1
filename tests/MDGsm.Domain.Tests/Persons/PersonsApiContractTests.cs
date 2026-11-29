@@ -24,6 +24,9 @@ public sealed class PersonsApiContractTests
         Assert.Contains("  /api/v2/persons/search:", contract, StringComparison.Ordinal);
         Assert.Contains("PartyResponse:", contract, StringComparison.Ordinal);
         Assert.Contains("workClassification:", contract, StringComparison.Ordinal);
+        Assert.Contains("contactPointId", contract, StringComparison.Ordinal);
+        Assert.Contains("rowVersion", contract, StringComparison.Ordinal);
+        Assert.Contains("PartyAddressResponse:", contract, StringComparison.Ordinal);
         Assert.DoesNotContain("address    PartyResponse:", contract, StringComparison.Ordinal);
         Assert.DoesNotContain("\\n: { anyOf:", contract, StringComparison.Ordinal);
         Assert.DoesNotContain("/api/v2/persons/quick/", contract, StringComparison.Ordinal);
