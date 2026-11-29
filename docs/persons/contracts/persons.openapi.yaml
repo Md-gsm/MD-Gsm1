@@ -180,6 +180,11 @@ paths:
           name: includeSensitive
           required: false
           schema: { type: boolean, default: false }
+        - in: query
+          name: includeInactive
+          required: false
+          description: Requires persons.update; returns inactive Party/contact/address rows with masked values and current row versions.
+          schema: { type: boolean, default: false }
       responses:
         '200':
           description: Party details mapped to the published Persons response contract
@@ -187,7 +192,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/PartyResponse' }
         '401': { description: Missing or invalid session }
-        '403': { description: Missing read permission or sensitive-read authorization }
+        '403': { description: Missing read permission, update permission for includeInactive, or sensitive-read authorization }
         '404': { description: Party not found }
 components:
   securitySchemes:
@@ -250,6 +255,8 @@ components:
       required: [partyId, partyType, displayName, roles, partyIsActive, isMerged, hasActiveMobile, maskedMobile]
       properties:
         partyId: { type: string, format: uuid }
+        rowVersion: { type: integer, format: int64, minimum: 1, description: Party lifecycle optimistic-concurrency version. }
+        isActive: { type: boolean }
         partyType: { type: string, enum: [NaturalPerson, LegalEntity] }
         displayName: { type: string }
         roles: { type: array, items: { type: string, enum: [Customer, Colleague] } }
@@ -278,7 +285,7 @@ components:
           items: { $ref: '#/components/schemas/PartyQuickRegistrationCandidate' }
     PartyAddressResponse:
       type: object
-      required: [addressId, rowVersion, countryCode, province, city, postalCode, addressLine]
+      required: [addressId, rowVersion, countryCode, province, city, postalCode, addressLine, isActive]
       properties:
         addressId: { type: string, format: uuid, description: Opaque identifier required for lifecycle and update requests. }
         rowVersion: { type: integer, format: int64, minimum: 1, description: Current optimistic-concurrency version. }
@@ -287,6 +294,7 @@ components:
         city: { type: string, maxLength: 100 }
         postalCode: { type: string, maxLength: 20 }
         addressLine: { type: string, maxLength: 1000 }
+        isActive: { type: boolean }
     PartyAddress:
       type: object
       required: [countryCode, province, city, postalCode, addressLine]
@@ -354,7 +362,7 @@ components:
           description: Must be null for a legal entity; the server rejects any non-empty value.
     PartyResponse:
       type: object
-      required: [partyId, partyType, displayName, roles, contacts, createdAtUtc, sensitiveFieldsIncluded]
+      required: [partyId, partyType, displayName, roles, contacts, createdAtUtc, sensitiveFieldsIncluded, rowVersion, isActive]
       properties:
         partyId: { type: string, format: uuid }
         partyType: { type: string, enum: [NaturalPerson, LegalEntity] }
@@ -367,7 +375,7 @@ components:
           type: array
           items:
             type: object
-            required: [kind, value, isPrimary, isMessagingAllowed, contactPointId, rowVersion]
+            required: [kind, value, isPrimary, isMessagingAllowed, contactPointId, rowVersion, isActive]
             properties:
               kind: { type: string, enum: [Mobile, Landline, Email] }
               contactPointId: { type: string, format: uuid, description: Opaque identifier required for lifecycle and update requests. }
@@ -375,6 +383,7 @@ components:
               value: { type: string, description: Masked unless sensitive-read permission is granted. }
               isPrimary: { type: boolean }
               isMessagingAllowed: { type: boolean }
+              isActive: { type: boolean }
         primaryAddress: { anyOf: [{ $ref: '#/components/schemas/PartyAddressResponse' }, { type: 'null' }] }
         communication: { anyOf: [{ $ref: '#/components/schemas/CommunicationPreferences' }, { type: 'null' }] }
         acquaintanceSource: { type: [string, 'null'] }
