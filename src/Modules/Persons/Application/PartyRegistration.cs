@@ -49,8 +49,10 @@ public sealed record PartyDetails(
     PartyCommunicationPreferences? CommunicationPreferences, DateTimeOffset CreatedAtUtc,
     bool SensitiveFieldsIncluded, WorkClassification? WorkClassification);
 
-public sealed record ContactPointDto(string Kind, string Value, bool IsPrimary, bool IsMessagingAllowed);
-public sealed record AddressDto(string CountryCode, string Province, string City, string PostalCode, string AddressLine);
+public sealed record ContactPointDto(string Kind, string Value, bool IsPrimary, bool IsMessagingAllowed,
+    Guid ContactPointId = default, long RowVersion = 0);
+public sealed record AddressDto(string CountryCode, string Province, string City, string PostalCode, string AddressLine,
+    Guid AddressId = default, long RowVersion = 0);
 
 /// <summary>Outcome of an idempotent registration. <see cref="Created"/> is false when the OperationId was already applied.</summary>
 public sealed record PartyRegistrationResult(string PartyId, bool Created);
