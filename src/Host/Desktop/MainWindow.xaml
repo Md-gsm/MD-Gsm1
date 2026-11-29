@@ -783,6 +783,8 @@
                     <TextBox x:Name="PersonsSearchTermBox" Height="36" Padding="9,6"
                              MaxLength="160" ToolTip="نام، شماره موبایل یا شناسه شخص"/>
                   </DockPanel>
+                  <CheckBox x:Name="PersonsIncludeInactiveSearchCheckBox" Content="شامل اشخاص غیرفعال (نیازمند مجوز به‌روزرسانی)"
+                            Margin="0,8,0,0"/>
                   <DataGrid x:Name="PersonsSearchResultsGrid" ItemsSource="{Binding PersonsSearchResults}"
                             AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="True"
                             SelectionMode="Single" SelectionChanged="PersonsSearchResultsGrid_SelectionChanged"
@@ -792,6 +794,7 @@
                       <DataGridTextColumn Header="نام" Binding="{Binding DisplayName}" Width="2*"/>
                       <DataGridTextColumn Header="نوع" Binding="{Binding PartyType}" Width="*"/>
                       <DataGridTextColumn Header="موبایل پوشانده‌شده" Binding="{Binding MaskedMobile}" Width="*"/>
+                      <DataGridCheckBoxColumn Header="فعال" Binding="{Binding IsActive}" Width="*"/>
                     </DataGrid.Columns>
                   </DataGrid>
                   <TextBlock x:Name="PersonsSearchMessageText" Foreground="#475569" Margin="0,8,0,0" TextWrapping="Wrap"/>
