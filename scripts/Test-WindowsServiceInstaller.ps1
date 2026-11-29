@@ -934,7 +934,7 @@ function Assert-DatabaseProvisioning([string] $Phase) {
             $attestation.database.identity.session_user -ne 'mdgsm_api_runtime' -or
             $attestation.database.identity.current_user -ne 'mdgsm_api_runtime' -or
             $attestation.database.identity.database -ne 'mdgsm' -or
-            ([int]$attestation.database.identity.server_version_num / 10000) -ne 18 -or
+            ([int]$attestation.database.identity.server_version_num -lt 180000 -or [int]$attestation.database.identity.server_version_num -ge 190000) -or
             $attestation.database.identity.server_address -ne '127.0.0.1' -or
             [int]$attestation.database.identity.server_port -ne [int]$state.Port) {
             throw 'The read-only attestation did not capture the exact approved API LOGIN identity and transaction-read-only state.'
