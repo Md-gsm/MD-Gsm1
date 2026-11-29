@@ -111,8 +111,12 @@ function Set-RestrictedFileAcl([string] $Path, [bool] $AllowApiService) {
     }
     if ($AllowApiService) {
         $serviceSid = Get-AccountSid $apiServiceSid
+        # Allowed file ACEs receive Synchronize automatically when omitted.
+        # Specify the complete read-only mask explicitly for deterministic attestation.
+        $serviceReadRights = [System.Security.AccessControl.FileSystemRights]::Read -bor
+            [System.Security.AccessControl.FileSystemRights]::Synchronize
         $rule = [System.Security.AccessControl.FileSystemAccessRule]::new(
-            $serviceSid, [System.Security.AccessControl.FileSystemRights]::Read,
+            $serviceSid, $serviceReadRights,
             [System.Security.AccessControl.AccessControlType]::Allow)
         $acl.AddAccessRule($rule)
     }
