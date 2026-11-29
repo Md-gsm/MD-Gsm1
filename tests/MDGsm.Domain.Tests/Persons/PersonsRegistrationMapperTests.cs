@@ -107,6 +107,7 @@ public sealed class PersonsRegistrationMapperTests
 
         var response = PersonsRegistrationMapper.Map(details);
 
+        Assert.Equal("2.1", PartyContractVersion.Current);
         Assert.Equal("LegalEntity", response.PartyType);
         Assert.Equal(new[] { "Customer", "Colleague" }, response.Roles);
         Assert.Equal("*********01", response.NationalIdentifier);
@@ -115,9 +116,9 @@ public sealed class PersonsRegistrationMapperTests
         var contact = Assert.Single(response.Contacts);
         Assert.Equal("0912•••1234", contact.Value);
         Assert.Equal(contactPointId.ToString("D"), contact.ContactPointId);
-        Assert.Equal(7, contact.RowVersion);
+        Assert.Equal(7L, contact.RowVersion);
         Assert.Equal(addressId.ToString("D"), response.PrimaryAddress!.AddressId);
-        Assert.Equal(4, response.PrimaryAddress.RowVersion);
+        Assert.Equal(4L, response.PrimaryAddress.RowVersion);
         Assert.Equal("********90", response.PrimaryAddress.PostalCode);
         Assert.Equal("***", response.PrimaryAddress.AddressLine);
         Assert.Null(response.Communication);
