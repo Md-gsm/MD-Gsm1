@@ -272,10 +272,45 @@ if ([int]$postgresAdminAces[0].FileSystemRights -ne $fullControlRights -or
 $postgresDataRootAclEvidence = @($postgresDataRootAces | ForEach-Object {
     $rightsMask = [int]$_.FileSystemRights
     $rightsLabel = [string]$_.FileSystemRights
-    if ($rightsMask -eq $expectedServiceRights) {
-        # Keep a canonical human-readable label while retaining the raw mask.
-        $rightsLabel = 'Modify'
+    if ($rightsMask -eq $expectedServiceRights) { $rightsLabel = 'Modify' }
+    [ordered]@{
+        sid = (Get-Sid $_.IdentityReference)
+        rights = $rightsLabel
+        rightsMask = $rightsMask
+        accessType = [string]$_.AccessControlType
+        inherited = [bool]$_.IsInherited
     }
+})
+
+# Verify the actual cluster directory independently: applying a parent DACL
+# does not retroactively grant inherited ACEs to an already-created child.
+$postgresDataDirectoryAcl = Get-Acl -LiteralPath $pgDataDirectory -ErrorAction Stop
+$postgresDataDirectoryOwnerSid = $postgresDataDirectoryAcl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+$postgresDataDirectoryAces = @($postgresDataDirectoryAcl.Access)
+if (-not $postgresDataDirectoryAcl.AreAccessRulesProtected -or
+    $postgresDataDirectoryOwnerSid -cne $expectedInstallerSid) {
+    throw 'The PostgreSQL cluster directory must have protected ACLs and remain owned by the original provisioning administrator.'
+}
+foreach ($ace in $postgresDataDirectoryAces) {
+    $sid = Get-Sid $ace.IdentityReference
+    if ($ace.IsInherited -or
+        $ace.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow -or
+        $postgresAllowedSids -notcontains $sid) {
+        throw 'The PostgreSQL cluster directory contains an inherited, denied, or unapproved ACL entry.'
+    }
+}
+$dataDirectoryInstallerAces = @($postgresDataDirectoryAces | Where-Object { (Get-Sid $_.IdentityReference) -eq $expectedInstallerSid })
+$dataDirectorySystemAces = @($postgresDataDirectoryAces | Where-Object { (Get-Sid $_.IdentityReference) -eq $postgresSystemSid })
+$dataDirectoryServiceAces = @($postgresDataDirectoryAces | Where-Object { (Get-Sid $_.IdentityReference) -eq $postgresServiceSid })
+if ($dataDirectoryInstallerAces.Count -ne 1 -or $dataDirectorySystemAces.Count -ne 1 -or $dataDirectoryServiceAces.Count -ne 1 -or
+    [int]$dataDirectoryInstallerAces[0].FileSystemRights -ne $fullControlRights -or
+    [int]$dataDirectorySystemAces[0].FileSystemRights -ne $fullControlRights -or
+    [int]$dataDirectoryServiceAces[0].FileSystemRights -ne $expectedServiceRights) {
+    throw 'The PostgreSQL cluster directory ACL must be exactly installer/SYSTEM FullControl and dedicated service Modify plus Synchronize.'
+}
+$postgresDataDirectoryAclEvidence = @($postgresDataDirectoryAces | ForEach-Object {
+    $rightsMask = [int]$_.FileSystemRights
+    $rightsLabel = if ($rightsMask -eq $expectedServiceRights) { 'Modify' } else { [string]$_.FileSystemRights }
     [ordered]@{
         sid = (Get-Sid $_.IdentityReference)
         rights = $rightsLabel
@@ -581,6 +616,12 @@ try {
             serviceAccountSid = $postgresServiceSid
             serviceAccountIsLocalAdministrator = $false
             accessControlEntries = $postgresDataRootAclEvidence
+        }
+        postgresqlDataDirectoryAcl = [ordered]@{
+            path = $pgDataDirectory
+            ownerSid = $postgresDataDirectoryOwnerSid
+            serviceAccountSid = $postgresServiceSid
+            accessControlEntries = $postgresDataDirectoryAclEvidence
         }
         protectedConnectionFileOwnerSid = [string]$protectedConnection.OwnerSid
         protectedConnectionFileAcl = $connectionFileAcl
