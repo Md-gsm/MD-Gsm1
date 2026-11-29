@@ -31,6 +31,7 @@ public partial class MainWindow
     public ObservableCollection<PersonsHistoryDisplayItem> PersonsHistoryItems { get; } = [];
 
     private PartyResponse? _loadedParty;
+    private bool _includeInactivePartyRows;
     private PersonsHistoryCursor? _personsHistoryCursor;
 
     private static readonly JsonSerializerOptions PersonsJsonOptions = new(JsonSerializerDefaults.Web);
@@ -724,7 +725,7 @@ public partial class MainWindow
         PersonsResultText.Text = "در حال دریافت جزئیات پوشانده‌شده از سرور...";
         try
         {
-            var party = await _personsApiClient.GetPartyAsync(_accessToken, _lastResolvedPartyId, includeInactive: true);
+            var party = await _personsApiClient.GetPartyAsync(_accessToken, _lastResolvedPartyId);
             var contactLines = party.Contacts.Select(contact => $"{contact.Kind}: {contact.Value}").ToArray();
             var addressLine = party.PrimaryAddress is null
                 ? "نشانی: ثبت نشده"
@@ -810,8 +811,43 @@ public partial class MainWindow
         if (string.IsNullOrWhiteSpace(_accessToken) || string.IsNullOrWhiteSpace(_lastResolvedPartyId))
             return;
 
-        var party = await _personsApiClient.GetPartyAsync(_accessToken, _lastResolvedPartyId, includeInactive: true);
+        var party = await _personsApiClient.GetPartyAsync(
+            _accessToken, _lastResolvedPartyId, includeInactive: _includeInactivePartyRows);
         BindLoadedParty(party);
+    }
+
+    private async void ToggleInactivePartyRowsButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_accessToken) || string.IsNullOrWhiteSpace(_lastResolvedPartyId))
+            return;
+        var requested = !_includeInactivePartyRows;
+        ToggleInactivePartyRowsButton.IsEnabled = false;
+        try
+        {
+            var party = await _personsApiClient.GetPartyAsync(
+                _accessToken, _lastResolvedPartyId, includeInactive: requested);
+            _includeInactivePartyRows = requested;
+            ToggleInactivePartyRowsButton.Content = requested
+                ? "پنهان‌کردن رکوردهای غیرفعال"
+                : "نمایش رکوردهای غیرفعال";
+            BindLoadedParty(party);
+            PersonsDetailsOperationMessageText.Text = requested
+                ? "رکوردهای غیرفعال با مجوز به‌روزرسانی بارگذاری شدند."
+                : "فقط رکوردهای فعال نمایش داده می‌شوند.";
+        }
+        catch (ApiClientException ex)
+        {
+            PersonsDetailsOperationMessageText.Text = GetPersonsLifecycleErrorMessage(ex);
+        }
+        catch (HttpRequestException)
+        {
+            PersonsDetailsOperationMessageText.Text = "ارتباط با API برقرار نشد.";
+        }
+        catch (TaskCanceledException)
+        {
+            PersonsDetailsOperationMessageText.Text = "مهلت دریافت اطلاعات تمام شد.";
+        }
+        finally { ToggleInactivePartyRowsButton.IsEnabled = true; }
     }
 
     private async void SetPartyActiveButton_Click(object sender, RoutedEventArgs e)
