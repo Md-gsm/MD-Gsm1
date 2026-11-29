@@ -13,6 +13,11 @@ $publishRoot = Join-Path $repoRoot 'artifacts\windows-publish'
 $desktopPublishDir = Join-Path $publishRoot 'desktop'
 $apiPublishDir = Join-Path $publishRoot 'api'
 $outputDir = Join-Path $repoRoot 'artifacts\installer'
+$dependenciesDir = Join-Path $repoRoot 'artifacts\dependencies'
+$postgreSqlArchiveName = 'postgresql-18.7-2-windows-x64-binaries.zip'
+$postgreSqlArchiveUrl = 'https://get.enterprisedb.com/postgresql/' + $postgreSqlArchiveName
+$expectedPostgreSqlArchiveSha256 = '74f3740a2e7844118857f297c2067d226f8f2b0652de96022ce54bb27cd60a79'
+$postgreSqlArchivePath = Join-Path $dependenciesDir $postgreSqlArchiveName
 $issFile = Join-Path $repoRoot 'installer\MDGsm-Setup.iss'
 $clientIssFile = Join-Path $repoRoot 'installer\MDGsm-Client.iss'
 $centralProvisioner = Join-Path $repoRoot 'installer\Provision-MDGsmCentralDatabase.ps1'
@@ -56,6 +61,67 @@ if ([string]::IsNullOrWhiteSpace($InnoSetupPath) -or -not (Test-Path -LiteralPat
     throw 'Inno Setup 6 (ISCC.exe) is required. Install it once or pass -InnoSetupPath. Python is not required.'
 }
 
+if (-not (Test-Path -LiteralPath $dependenciesDir -PathType Container)) {
+    New-Item -ItemType Directory -Path $dependenciesDir -Force | Out-Null
+}
+
+# PostgreSQL is downloaded only by the controlled build pipeline, never by the
+# end-user installer. The exact EDB archive is pinned by SHA-256 and then its
+# executable/DLL Authenticode signatures are verified before it is embedded.
+$existingArchiveHash = if (Test-Path -LiteralPath $postgreSqlArchivePath -PathType Leaf) {
+    (Get-FileHash -LiteralPath $postgreSqlArchivePath -Algorithm SHA256).Hash.ToLowerInvariant()
+} else { '' }
+if ($existingArchiveHash -cne $expectedPostgreSqlArchiveSha256) {
+    Remove-Item -LiteralPath $postgreSqlArchivePath -Force -ErrorAction SilentlyContinue
+    Write-Host "== Download pinned PostgreSQL 18.7 binary archive for embedding ==" -ForegroundColor Cyan
+    Invoke-WebRequest -Uri $postgreSqlArchiveUrl -OutFile $postgreSqlArchivePath -UseBasicParsing
+}
+$actualArchiveHash = (Get-FileHash -LiteralPath $postgreSqlArchivePath -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($actualArchiveHash -cne $expectedPostgreSqlArchiveSha256) {
+    throw 'The downloaded PostgreSQL 18.7 archive SHA-256 does not match the pinned official EDB checksum.'
+}
+Write-Host ("PASS: PostgreSQL archive SHA-256 " + $actualArchiveHash)
+
+$signatureRoot = Join-Path $env:TEMP ('MDGsm-PostgreSQL-Signature-Check-' + [Guid]::NewGuid().ToString('N'))
+try {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction Stop
+    [System.IO.Compression.ZipFile]::ExtractToDirectory($postgreSqlArchivePath, $signatureRoot)
+    $pgsqlRoot = Join-Path $signatureRoot 'pgsql'
+    $requiredBinaries = @('postgres.exe','pg_ctl.exe','initdb.exe','psql.exe','pg_isready.exe','pg_controldata.exe')
+    foreach ($binary in $requiredBinaries) {
+        $binaryPath = Join-Path $pgsqlRoot ('bin\' + $binary)
+        if (-not (Test-Path -LiteralPath $binaryPath -PathType Leaf)) {
+            throw ("Official PostgreSQL archive is missing " + $binary + " at the expected pgsql/bin path.")
+        }
+        $signature = Get-AuthenticodeSignature -LiteralPath $binaryPath
+        if ($signature.Status -ne 'Valid' -or $null -eq $signature.SignerCertificate) {
+            throw ("PostgreSQL executable failed Authenticode validation: " + $binary + " (" + $signature.Status + ").")
+        }
+        Write-Host ("PASS: Authenticode " + $binary + " — " + $signature.SignerCertificate.Subject)
+    }
+
+    $signedFiles = @(
+        Get-ChildItem -LiteralPath (Join-Path $pgsqlRoot 'bin') -File -Recurse |
+            Where-Object { $_.Extension -in @('.exe','.dll') }
+        Get-ChildItem -LiteralPath (Join-Path $pgsqlRoot 'lib') -File -Recurse |
+            Where-Object { $_.Extension -eq '.dll' }
+    )
+    if ($signedFiles.Count -eq 0) { throw 'No signed PostgreSQL binary/DLL files were found in the EDB archive.' }
+    foreach ($file in $signedFiles) {
+        $signature = Get-AuthenticodeSignature -LiteralPath $file.FullName
+        if ($signature.Status -ne 'Valid' -or $null -eq $signature.SignerCertificate) {
+            throw ("EDB PostgreSQL binary/DLL failed Authenticode validation: " + $file.FullName + " (" + $signature.Status + ").")
+        }
+    }
+    Write-Host ("PASS: Authenticode validation for " + $signedFiles.Count + " PostgreSQL executable/DLL files.")
+}
+finally {
+    if (Test-Path -LiteralPath $signatureRoot) {
+        Remove-Item -LiteralPath $signatureRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+
 Write-Host '== Restore ==' -ForegroundColor Cyan
 & dotnet restore $solution
 if ($LASTEXITCODE -ne 0) { throw 'Restore failed.' }
@@ -97,16 +163,16 @@ foreach ($requiredFile in @(
 }
 
 Write-Host '== Compile system-wide Windows installer =='
-& $InnoSetupPath "/DPublishDir=$desktopPublishDir" "/DApiPublishDir=$apiPublishDir" "/DOutputDir=$outputDir" $issFile
+& $InnoSetupPath "/DPublishDir=$desktopPublishDir" "/DApiPublishDir=$apiPublishDir" "/DOutputDir=$outputDir" "/DPostgreSqlArchivePath=$postgreSqlArchivePath" $issFile
 if ($LASTEXITCODE -ne 0) { throw 'Central-server Inno Setup compilation failed.' }
 
-$centralInstaller = Join-Path $outputDir 'MD-Gsm-Setup-v0.3.0.exe'
+$centralInstaller = Join-Path $outputDir 'MD-Gsm-Setup-v0.3.1.exe'
 if (-not (Test-Path -LiteralPath $centralInstaller)) { throw 'Central-server installer EXE was not produced.' }
 
 & $InnoSetupPath "/DPublishDir=$desktopPublishDir" "/DOutputDir=$outputDir" $clientIssFile
 if ($LASTEXITCODE -ne 0) { throw 'Client-only Inno Setup compilation failed.' }
 
-$clientInstaller = Join-Path $outputDir 'MD-Gsm-Client-Setup-v0.3.0.exe'
+$clientInstaller = Join-Path $outputDir 'MD-Gsm-Client-Setup-v0.3.1.exe'
 if (-not (Test-Path -LiteralPath $clientInstaller)) { throw 'Client-only installer EXE was not produced.' }
 
 foreach ($installer in @($centralInstaller, $clientInstaller)) {
@@ -115,4 +181,4 @@ foreach ($installer in @($centralInstaller, $clientInstaller)) {
     Set-Content -LiteralPath ($installer + '.sha256') -Value $hashLine -Encoding ASCII
     Write-Host "PASS: Windows installer created: $installer" -ForegroundColor Green
 }
-Write-Host 'Central setup provisions PostgreSQL 18, automatically detects an eligible private Windows network, configures scoped HTTPS and exports a public client-connection bundle. Client setup installs only Desktop and imports the bundle with normal TLS validation. Schema migrations and feature activation remain separate.' -ForegroundColor Yellow
+Write-Host 'Central Setup embeds PostgreSQL 18.7, the self-contained .NET 10 Desktop/API payload and SQL provisioning templates; the target host performs no dependency download. Client Setup installs only Desktop and imports the trusted HTTPS bundle. Application migrations, owner Bootstrap and feature activation remain separate.' -ForegroundColor Yellow
