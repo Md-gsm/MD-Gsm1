@@ -3,7 +3,10 @@ param(
     [Parameter(Mandatory = $true)][string] $InstallDirectory,
     [Parameter(Mandatory = $true)][string] $ServiceStatePath,
     [string] $SetupLogPath = (Join-Path $env:TEMP 'MD-Gsm-ApiServiceSetup.log'),
-    [ValidateSet('Prepare', 'Install', 'Restore')][string] $Phase = 'Install'
+    [string] $PostgreSqlArchivePath,
+    [string] $ProvisionerPath,
+    [string] $ProvisioningSqlDirectory,
+    [ValidateSet('Prepare', 'Database', 'Install', 'Restore')][string] $Phase = 'Install'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -356,6 +359,74 @@ function Remove-NetworkExposureAfterFailedInstall {
     }
 }
 
+function Invoke-DatabasePhase {
+    $script:setupStage = 'provision embedded PostgreSQL 18.7 and API LOGIN'
+    if ([string]::IsNullOrWhiteSpace($PostgreSqlArchivePath) -or
+        -not (Test-Path -LiteralPath $PostgreSqlArchivePath -PathType Leaf)) {
+        throw 'The bundled PostgreSQL binaries archive was not extracted; the target host must not download database dependencies.'
+    }
+    if ([string]::IsNullOrWhiteSpace($ProvisionerPath) -or
+        -not (Test-Path -LiteralPath $ProvisionerPath -PathType Leaf)) {
+        throw 'The embedded PostgreSQL provisioning script is missing from Setup temporary files.'
+    }
+    if ([string]::IsNullOrWhiteSpace($ProvisioningSqlDirectory) -or
+        -not (Test-Path -LiteralPath $ProvisioningSqlDirectory -PathType Container)) {
+        throw 'The bundled SQL provisioning directory is missing from Setup temporary files.'
+    }
+
+    Write-SetupLog 'Running offline PostgreSQL 18.7 provisioning from the archive embedded in the signed Setup package. No target-host download or application schema migration is performed.'
+    $stdoutPath = Join-Path $env:TEMP ('MDGsm-Postgres-Provision-' + [Guid]::NewGuid().ToString('N') + '.out.log')
+    $stderrPath = Join-Path $env:TEMP ('MDGsm-Postgres-Provision-' + [Guid]::NewGuid().ToString('N') + '.err.log')
+    $powerShellPath = Join-Path $PSHOME 'powershell.exe'
+    $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $ProvisionerPath +
+        '" -InstallDirectory "' + $InstallDirectory +
+        '" -PostgreSqlArchivePath "' + $PostgreSqlArchivePath +
+        '" -ProvisioningSqlDirectory "' + $ProvisioningSqlDirectory + '"'
+    $startInfo = @{
+        FilePath = $powerShellPath
+        ArgumentList = $arguments
+        Wait = $true
+        PassThru = $true
+        NoNewWindow = $true
+        RedirectStandardOutput = $stdoutPath
+        RedirectStandardError = $stderrPath
+    }
+    try {
+        $process = Start-Process @startInfo
+        $exitCode = $process.ExitCode
+    }
+    finally {
+        foreach ($logPath in @($stdoutPath, $stderrPath)) {
+            if (Test-Path -LiteralPath $logPath -PathType Leaf) {
+                foreach ($line in Get-Content -LiteralPath $logPath) {
+                    Write-SetupLog ('PostgreSQL offline provisioner: ' + [string]$line)
+                }
+                Remove-Item -LiteralPath $logPath -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
+    if ($exitCode -ne 0) {
+        throw "Offline PostgreSQL provisioning failed (exit $exitCode); API installation and startup remain blocked."
+    }
+
+    $statePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-state.json'
+    $connectionPath = Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api\database-connection.dpapi'
+    if (-not (Test-Path -LiteralPath $statePath -PathType Leaf) -or
+        -not (Test-Path -LiteralPath $connectionPath -PathType Leaf)) {
+        throw 'PostgreSQL provisioning returned success without the protected installation state and API connection credential.'
+    }
+    $dbState = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
+    $dbService = Get-CimInstance Win32_Service -Filter "Name='MDGsmPostgreSQL18'" -ErrorAction SilentlyContinue
+    if ($dbState.Status -ne 'ready' -or
+        [int]$dbState.PostgreSqlMajor -ne 18 -or
+        [string]$dbState.PostgreSqlFullVersion -ne '18.7' -or
+        $null -eq $dbService -or $dbService.State -ne 'Running' -or
+        -not [string]::Equals(([string]$dbService.StartName).Trim(), 'NT AUTHORITY\LocalService', [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'The PostgreSQL provisioning postconditions did not prove a running 18.7 LocalService cluster and ready API LOGIN.'
+    }
+    Write-SetupLog 'PASS: offline PostgreSQL archive, managed Windows service, cluster state and protected API LOGIN are ready.'
+}
+
 function Invoke-InstallPhase {
     $state = Read-ServiceState
     $serviceExistedAtStart = [bool]$state.ServiceExisted
@@ -432,43 +503,22 @@ function Invoke-InstallPhase {
             Write-SetupLog 'Application Event Log source was created by elevated Setup.'
         }
 
-        $script:setupStage = 'provision central PostgreSQL database and API LOGIN'
-        $provisionerPath = Join-Path $InstallDirectory 'Provision-MDGsmCentralDatabase.ps1'
-        if (-not (Test-Path -LiteralPath $provisionerPath -PathType Leaf)) {
-            throw "The central PostgreSQL provisioner is missing from the installation package."
+        $script:setupStage = 'verify pre-provisioned PostgreSQL and API LOGIN'
+        $databaseStatePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-state.json'
+        $databaseConnectionPath = Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api\database-connection.dpapi'
+        if (-not (Test-Path -LiteralPath $databaseStatePath -PathType Leaf) -or
+            -not (Test-Path -LiteralPath $databaseConnectionPath -PathType Leaf)) {
+            throw 'The offline PostgreSQL Database phase did not leave its protected ready state; API service start is blocked.'
         }
-        Write-SetupLog 'Running central PostgreSQL 18 provision-or-verify. This step does not apply application schema migrations.'
-        $provisionStdout = Join-Path $env:TEMP ('MDGsm-Postgres-Provision-' + [Guid]::NewGuid().ToString('N') + '.out.log')
-        $provisionStderr = Join-Path $env:TEMP ('MDGsm-Postgres-Provision-' + [Guid]::NewGuid().ToString('N') + '.err.log')
-        $provisionPowerShell = Join-Path $PSHOME 'powershell.exe'
-        $provisionArguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
-            $provisionerPath + '" -InstallDirectory "' + $InstallDirectory + '"'
-        $provisionStart = @{
-            FilePath = $provisionPowerShell
-            ArgumentList = $provisionArguments
-            Wait = $true
-            PassThru = $true
-            NoNewWindow = $true
-            RedirectStandardOutput = $provisionStdout
-            RedirectStandardError = $provisionStderr
+        $databaseState = Get-Content -LiteralPath $databaseStatePath -Raw | ConvertFrom-Json
+        $postgresService = Get-CimInstance Win32_Service -Filter "Name='MDGsmPostgreSQL18'" -ErrorAction SilentlyContinue
+        if ($databaseState.Status -ne 'ready' -or
+            [string]$databaseState.PostgreSqlFullVersion -ne '18.7' -or
+            $null -eq $postgresService -or $postgresService.State -ne 'Running' -or
+            -not [string]::Equals(([string]$postgresService.StartName).Trim(), 'NT AUTHORITY\LocalService', [StringComparison]::OrdinalIgnoreCase)) {
+            throw 'The Database phase did not prove the expected ready PostgreSQL 18.7 service and API LOGIN.'
         }
-        try {
-            $provisionProcess = Start-Process @provisionStart
-            $provisionExitCode = $provisionProcess.ExitCode
-        }
-        finally {
-            foreach ($provisionLog in @($provisionStdout, $provisionStderr)) {
-                if (Test-Path -LiteralPath $provisionLog -PathType Leaf) {
-                    foreach ($line in Get-Content -LiteralPath $provisionLog) {
-                        Write-SetupLog ('Database provisioner: ' + [string]$line)
-                    }
-                    Remove-Item -LiteralPath $provisionLog -Force -ErrorAction SilentlyContinue
-                }
-            }
-        }
-        if ($provisionExitCode -ne 0) {
-            throw "Central PostgreSQL provisioning failed (exit $provisionExitCode); API service start is blocked."
-        }
+        Write-SetupLog 'PASS: offline PostgreSQL 18.7 and API LOGIN preconditions verified before API startup.'
 
         $script:setupStage = 'discover private network and provision API HTTPS'
         $networkScriptPath = Join-Path $InstallDirectory 'Configure-MDGsmNetwork.ps1'
@@ -572,6 +622,15 @@ function Invoke-InstallPhase {
 
 try {
     switch ($Phase) {
+        'Database' {
+            try {
+                Invoke-DatabasePhase
+                exit 0
+            } catch {
+                Write-SetupLog ("DATABASE FATAL: " + $_.Exception.ToString())
+                throw
+            }
+        }
         'Prepare' {
             try {
                 Invoke-PreparePhase
