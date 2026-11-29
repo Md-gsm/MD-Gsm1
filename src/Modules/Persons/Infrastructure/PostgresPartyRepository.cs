@@ -610,7 +610,7 @@ public sealed class PostgresPartyRepository(
                        CASE WHEN p.party_type = 1 THEN concat(p.given_name, ' ', p.family_name) ELSE p.legal_name END,
                        (SELECT c.value FROM persons_contact_points c WHERE c.party_id=p.party_id AND c.kind=1 AND c.is_primary AND c.is_active LIMIT 1),
                        (SELECT a.city FROM persons_addresses a WHERE a.party_id=p.party_id AND a.is_primary AND a.is_active LIMIT 1),
-                       p.created_at_utc
+                       p.created_at_utc, p.is_active
                 FROM persons p
                 WHERE (p.is_active OR @includeInactive) AND (
                   (@suffix IS NOT NULL AND EXISTS (
@@ -634,7 +634,7 @@ public sealed class PostgresPartyRepository(
                     reader.GetString(3), (PartyBusinessRoles)reader.GetInt16(2),
                     reader.IsDBNull(4) ? null : PartyIdentifiers.MaskPhone(reader.GetString(4)),
                     reader.IsDBNull(5) ? null : reader.GetString(5),
-                    reader.GetFieldValue<DateTimeOffset>(6)));
+                    reader.GetFieldValue<DateTimeOffset>(6), reader.GetBoolean(7)));
             return rows;
         }, cancellationToken);
 
