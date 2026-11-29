@@ -62,5 +62,5 @@ public interface IPartyRepository
     /// are returned only when <paramref name="includeSensitive"/> is true; the caller must have verified that permission server-side.
     /// </summary>
     Task<PartyDetails?> GetAsync(string partyId, string actorId, bool includeSensitive, DbTransaction? transaction,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken, bool includeInactive = false);
 }
