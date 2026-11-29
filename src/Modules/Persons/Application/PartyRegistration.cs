@@ -47,12 +47,13 @@ public sealed record PartyDetails(
     IReadOnlyList<ContactPointDto> Contacts, AddressDto? PrimaryAddress,
     PartyAcquaintanceSource? AcquaintanceSource, string? InternalNote,
     PartyCommunicationPreferences? CommunicationPreferences, DateTimeOffset CreatedAtUtc,
-    bool SensitiveFieldsIncluded, WorkClassification? WorkClassification);
+    bool SensitiveFieldsIncluded, WorkClassification? WorkClassification,
+    long RowVersion = 1, bool IsActive = true);
 
 public sealed record ContactPointDto(string Kind, string Value, bool IsPrimary, bool IsMessagingAllowed,
-    Guid ContactPointId = default, long RowVersion = 0);
+    Guid ContactPointId = default, long RowVersion = 0, bool IsActive = true);
 public sealed record AddressDto(string CountryCode, string Province, string City, string PostalCode, string AddressLine,
-    Guid AddressId = default, long RowVersion = 0);
+    Guid AddressId = default, long RowVersion = 0, bool IsActive = true);
 
 /// <summary>Outcome of an idempotent registration. <see cref="Created"/> is false when the OperationId was already applied.</summary>
 public sealed record PartyRegistrationResult(string PartyId, bool Created);
