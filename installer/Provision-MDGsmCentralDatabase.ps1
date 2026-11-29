@@ -498,32 +498,431 @@ function Ensure-PostgreSqlClusterInitialized {
         return
     }
 
+    if (-not (Test-Path -LiteralPath $pgDataDirectory -PathType Container)) {
+        New-Item -ItemType Directory -Path $pgDataDirectory -Force | Out-Null
+    }
     $existingFiles = @(Get-ChildItem -LiteralPath $pgDataDirectory -Force -ErrorAction Stop)
-    if ($existingFiles.Count -gt 0) {
-        throw 'The PostgreSQL data directory contains partial files but no PG_VERSION; refusing to overwrite or reinitialize it.'
-    }
+    if (-not (Test-Path -LiteralPath $versionFile -PathType Leaf)) {
+        if ($existingFiles.Count -gt 0) {
+            throw 'The PostgreSQL data directory contains partial files but no PG_VERSION; refusing to overwrite or reinitialize it.'
+        }
 
-    $passwordFile = Join-Path $stateDirectory 'postgres-superuser-password.tmp'
-    Write-RestrictedTextFile $passwordFile ([string]$script:clusterSecrets.SuperuserPassword)
-    try {
-        $initdbPath = Join-Path $pgInstallRoot 'bin\initdb.exe'
-        Invoke-PostgresNativeCommand $initdbPath @(
-            '-D', ('"' + $pgDataDirectory + '"'),
-            '-U', 'postgres',
-            ('--pwfile="' + $passwordFile + '"'),
-            '--auth-host=scram-sha-256',
-            '--auth-local=scram-sha-256',
-            '--encoding=UTF8',
-            '--no-locale'
-        ) 'PostgreSQL 18.7 initdb'
-    }
-    finally {
-        if (Test-Path -LiteralPath $passwordFile) { Remove-Item -LiteralPath $passwordFile -Force -ErrorAction SilentlyContinue }
+        $passwordFile = Join-Path $stateDirectory 'postgres-superuser-password.tmp'
+        Write-RestrictedTextFile $passwordFile ([string]$script:clusterSecrets.SuperuserPassword)
+        try {
+            $initdbPath = Join-Path $pgInstallRoot 'bin\initdb.exe'
+            Invoke-PostgresNativeCommand $initdbPath @(
+                '-D', ('"' + $pgDataDirectory + '"'),
+                '-U', 'postgres',
+                ('--pwfile="' + $passwordFile + '"'),
+                '--auth-host=scram-sha-256',
+                '--auth-local=scram-sha-256',
+                '--encoding=UTF8',
+                '--no-locale'
+            ) 'PostgreSQL 18.7 initdb'
+        }
+        finally {
+            if (Test-Path -LiteralPath $passwordFile) { Remove-Item -LiteralPath $passwordFile -Force -ErrorAction SilentlyContinue }
+        }
     }
 
     $configPath = Join-Path $pgDataDirectory 'postgresql.conf'
     $configText = [System.IO.File]::ReadAllText($configPath)
-    if ($configText -notmatch '(?m)^# MD-Gsm managed settings$') {
+    if ($configText -notmatch '(?m)^# MD-Gsm managed settings
+
+    $controlData = & (Join-Path $pgInstallRoot 'bin\pg_controldata.exe') $pgDataDirectory 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        throw 'pg_controldata could not read the freshly initialized PostgreSQL cluster.'
+    }
+    $idMatch = [regex]::Match((@($controlData) -join [Environment]::NewLine), '(?m)^\s*Database system identifier:\s*(\d{10,20})\s*$')
+    if (-not $idMatch.Success) {
+        throw 'The freshly initialized PostgreSQL cluster returned no valid immutable system identifier.'
+    }
+    if ($state -is [System.Collections.IDictionary]) {
+        $state['PostgreSqlSystemIdentifier'] = $idMatch.Groups[1].Value
+    } else {
+        $state | Add-Member -MemberType NoteProperty -Name PostgreSqlSystemIdentifier -Value $idMatch.Groups[1].Value -Force
+    }
+    Write-State $state
+}
+
+function Invoke-InstallPostgreSql {
+    Assert-EmbeddedPostgreSqlArchive
+
+    if (Test-Path -LiteralPath $pgInstallRoot) {
+        $existingPostgresExe = Join-Path $pgInstallRoot 'bin\postgres.exe'
+        if (-not (Test-Path -LiteralPath $existingPostgresExe -PathType Leaf)) {
+            throw 'The PostgreSQL product binary directory already exists but is incomplete; preserving it rather than overwriting it.'
+        }
+        $versionOutput = & $existingPostgresExe --version 2>$null
+        if ($LASTEXITCODE -ne 0 -or ([string]$versionOutput -notmatch ('^postgres \(PostgreSQL\) ' + [regex]::Escape($expectedPostgreSqlVersion) + '$'))) {
+            throw 'The existing PostgreSQL binary directory is not the exact bundled 18.7 release; preserving it rather than overwriting it.'
+        }
+    }
+    else {
+        Set-RestrictedDirectoryAcl $pgInstallRoot $false
+        Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction Stop
+        [System.IO.Compression.ZipFile]::ExtractToDirectory($PostgreSqlArchivePath, $pgInstallRoot)
+        $nestedEdbRoot = Join-Path $pgInstallRoot 'pgsql'
+        if ((Test-Path -LiteralPath (Join-Path $nestedEdbRoot 'bin\postgres.exe') -PathType Leaf) -and
+            -not (Test-Path -LiteralPath (Join-Path $pgInstallRoot 'bin\postgres.exe') -PathType Leaf)) {
+            foreach ($child in @(Get-ChildItem -LiteralPath $nestedEdbRoot -Force)) {
+                $destination = Join-Path $pgInstallRoot $child.Name
+                if (Test-Path -LiteralPath $destination) {
+                    throw ("The EDB binaries archive contains an unexpected duplicate root entry: " + $child.Name)
+                }
+                Move-Item -LiteralPath $child.FullName -Destination $destination -Force
+            }
+            Remove-Item -LiteralPath $nestedEdbRoot -Force
+        }
+    }
+
+    foreach ($requiredBinary in @('postgres.exe','pg_ctl.exe','initdb.exe','psql.exe','pg_isready.exe','pg_controldata.exe')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $pgInstallRoot ('bin\' + $requiredBinary)) -PathType Leaf)) {
+            throw ("The bundled PostgreSQL binaries archive is incomplete; missing " + $requiredBinary + ".")
+        }
+    }
+    $versionOutput = & (Join-Path $pgInstallRoot 'bin\postgres.exe') --version 2>$null
+    if ($LASTEXITCODE -ne 0 -or ([string]$versionOutput -notmatch ('^postgres \(PostgreSQL\) ' + [regex]::Escape($expectedPostgreSqlVersion) + '$'))) {
+        throw 'The extracted PostgreSQL binary version does not match the approved 18.7 package.'
+    }
+
+    if (-not (Test-Path -LiteralPath $pgDataRoot -PathType Container)) {
+        Set-RestrictedDirectoryAcl $pgDataRoot $false
+    }
+
+    $service = Get-Service -Name $pgServiceName -ErrorAction SilentlyContinue
+    if ($null -eq $service) {
+        $pgCtl = Join-Path $pgInstallRoot 'bin\pg_ctl.exe'
+        Invoke-PostgresNativeCommand $pgCtl @(
+            'register',
+            '-N', $pgServiceName,
+            '-D', ('"' + $pgDataDirectory + '"'),
+            '-U', ('"' + $postgresServiceAccount + '"'),
+            '-S', 'auto',
+            '-e', $pgServiceName,
+            '-o', ('"-p ' + [int]$state.Port + '"')
+        ) 'PostgreSQL Windows service registration'
+
+        $scOutput = & (Join-Path $env:windir 'System32\sc.exe') sidtype $pgServiceName unrestricted 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            throw ("Could not assign a dedicated PostgreSQL service SID: " + (@($scOutput) -join ' '))
+        }
+        $scOutput = & (Join-Path $env:windir 'System32\sc.exe') description $pgServiceName 'MD-Gsm managed PostgreSQL 18.7 database service; LocalService with a dedicated service SID.' 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            throw ("Could not describe the managed PostgreSQL service: " + (@($scOutput) -join ' '))
+        }
+        $scOutput = & (Join-Path $env:windir 'System32\sc.exe') failure $pgServiceName reset= 86400 actions= restart/5000/restart/15000/restart/60000 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            throw ("Could not configure PostgreSQL service recovery actions: " + (@($scOutput) -join ' '))
+        }
+    } else {
+        $serviceRecord = Get-CimInstance -ClassName Win32_Service -Filter "Name='$pgServiceName'" -ErrorAction Stop
+        if (-not [string]::Equals(([string]$serviceRecord.StartName).Trim(), $postgresServiceAccount, [StringComparison]::OrdinalIgnoreCase) -or
+            ([string]$serviceRecord.PathName -notmatch [regex]::Escape((Join-Path $pgInstallRoot 'bin\pg_ctl.exe'))) -or
+            ([string]$serviceRecord.PathName -notmatch [regex]::Escape($pgDataDirectory))) {
+            throw 'An existing PostgreSQL service does not match the product-owned LocalService binary/data identity; refusing to adopt or modify it.'
+        }
+    }
+
+    Set-RestrictedDirectoryAcl $pgInstallRoot $false $true
+    Set-PostgresDataRootAcl
+    Ensure-PostgreSqlClusterInitialized
+}
+
+try {
+        $installerStream = [System.IO.File]::OpenRead($installerPath)
+        try {
+            $actualHash = [System.BitConverter]::ToString(
+                $sha256.ComputeHash($installerStream)).Replace('-', '').ToLowerInvariant()
+        }
+        finally {
+            $installerStream.Dispose()
+        }
+    }
+    finally {
+        $sha256.Dispose()
+    }
+    if ($actualHash -ne $expectedInstallerSha256) {
+        Remove-Item -LiteralPath $installerPath -Force -ErrorAction SilentlyContinue
+        throw 'The PostgreSQL installer checksum did not match the approved SHA-256.'
+    }
+
+    $optionFile = Join-Path $provisioningRoot 'postgresql-installer-options.txt'
+    $options = @(
+        'mode=unattended',
+        'unattendedmodeui=none',
+        'superaccount=postgres',
+        "superpassword=$($script:clusterSecrets.SuperuserPassword)",
+        'serviceaccount=MDGsmPgSvc',
+        "servicepassword=$($script:clusterSecrets.ServicePassword)",
+        "serverport=$($state.Port)",
+        "prefix=$pgInstallRoot",
+        "datadir=$pgDataDirectory",
+        "servicename=$pgServiceName",
+        'enable-components=server,commandlinetools',
+        'enable_acledit=1'
+    )
+    Write-RestrictedTextFile $optionFile ($options -join [Environment]::NewLine)
+    try {
+        $process = Start-Process -FilePath $installerPath -ArgumentList @('--mode', 'unattended', '--unattendedmodeui', 'none', '--optionfile', $optionFile) -Wait -PassThru -NoNewWindow
+        if ($process.ExitCode -ne 0) {
+            throw "The verified PostgreSQL installer failed with exit code $($process.ExitCode)."
+        }
+    }
+    finally {
+        Remove-Item -LiteralPath $optionFile -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $installerPath -Force -ErrorAction SilentlyContinue
+    }
+}
+
+try {
+    $null = Get-CurrentAdminSid
+    $service = Get-Service -Name $pgServiceName -ErrorAction SilentlyContinue
+    # Determine resume authority before touching any existing product path or ACL.
+    # An installer-created state file must never authorize taking over an
+    # unrelated pre-existing account, binary directory, or data directory.
+    $script:resumeProvisioning = Test-Path -LiteralPath $statePath -PathType Leaf
+
+    if (-not $script:resumeProvisioning) {
+        $unregisteredPaths = @($provisioningRoot, $pgDataRoot, $pgInstallRoot) |
+            Where-Object { Test-Path -LiteralPath $_ }
+        if ($null -ne $service -or $unregisteredPaths.Count -gt 0) {
+            throw 'Unregistered PostgreSQL service or product provisioning path already exists without a valid state file; refusing to adopt, modify, overwrite or reinitialize it.'
+        }
+    }
+
+    # Do not change any product-path ACL or create data paths until an
+    # existing state file and its protected maintenance secret are validated.
+    if ($script:resumeProvisioning) {
+        $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
+        if ($state.SchemaVersion -ne 1 -or $state.ServiceName -ne $pgServiceName -or
+            $state.InstallRoot -ne $pgInstallRoot -or $state.DataDirectory -ne $pgDataDirectory -or
+            $state.DatabaseName -ne $databaseName -or $state.RuntimeLogin -ne $runtimeLogin -or
+            [int]$state.PostgreSqlMajor -ne 18 -or [int]$state.Port -lt 5432 -or [int]$state.Port -gt 5500) {
+            throw 'The existing PostgreSQL installation state is invalid or does not match this product.'
+        }
+        try {
+            $null = [System.Security.Principal.SecurityIdentifier]::new([string]$state.ProvisioningAdminSid)
+        }
+        catch {
+            throw 'The existing PostgreSQL installation state has no valid recorded provisioning administrator SID; refusing to infer or replace the secret-file owner.'
+        }
+        if ([string]::IsNullOrWhiteSpace([string]$state.ProvisioningAdminSid)) {
+            throw 'The existing PostgreSQL installation state has no recorded provisioning administrator SID.'
+        }
+        if ($null -eq $service) {
+            if (Test-Path -LiteralPath $pgDataDirectory -PathType Container) {
+                if ([int]$state.ProvisionerVersion -ne 2) {
+                    throw 'The managed PostgreSQL service is missing while an older or unversioned data directory exists. Setup preserves it and will not adopt or reinitialize it.'
+                }
+                $versionFile = Join-Path $pgDataDirectory 'PG_VERSION'
+                if (-not (Test-Path -LiteralPath $versionFile -PathType Leaf)) {
+                    $partialFiles = @(Get-ChildItem -LiteralPath $pgDataDirectory -Force -ErrorAction Stop)
+                    if ($partialFiles.Count -gt 0) {
+                        throw 'An interrupted PostgreSQL initialization left partial data files. They are preserved for diagnosis and will not be overwritten.'
+                    }
+                }
+            }
+            if ($state.Status -eq 'ready') {
+                throw 'The PostgreSQL service is missing from a completed installation; Repair will not recreate it automatically.'
+            }
+        }
+        elseif (-not (Test-Path -LiteralPath $pgDataDirectory -PathType Container)) {
+            throw 'The managed PostgreSQL data directory is missing; refusing to create a new empty cluster during Repair.'
+        }
+        $script:clusterSecrets = (Unprotect-Text $adminSecretPath) | ConvertFrom-Json
+        if ([string]::IsNullOrWhiteSpace($script:clusterSecrets.SuperuserPassword)) {
+            throw 'The protected PostgreSQL maintenance secret bundle is invalid.'
+        }
+        if ($null -eq $service -and -not (Test-Path -LiteralPath $pgDataDirectory -PathType Container)) {
+            Assert-EmbeddedPostgreSqlArchive
+        }
+        if ([int]$state.ProvisionerVersion -ne 2 -and
+            $null -eq $service -and
+            -not (Test-Path -LiteralPath $pgDataDirectory -PathType Container)) {
+            $state | Add-Member -MemberType NoteProperty -Name ProvisionerVersion -Value 2 -Force
+            $state | Add-Member -MemberType NoteProperty -Name ServiceStartName -Value $postgresServiceAccount -Force
+            $state | Add-Member -MemberType NoteProperty -Name PostgreSqlFullVersion -Value $expectedPostgreSqlVersion -Force
+            $state | Add-Member -MemberType NoteProperty -Name PostgreSqlArchiveSha256 -Value $expectedArchiveSha256 -Force
+            Write-State $state
+        }
+    }
+    else {
+        if ($null -ne $service -or (Test-Path -LiteralPath $pgDataDirectory)) {
+            throw 'An unregistered PostgreSQL service or data directory already exists. Setup will not adopt, overwrite, or reinitialize it.'
+        }
+        Assert-EmbeddedPostgreSqlArchive
+        $state = [ordered]@{
+            SchemaVersion = 1
+            ProvisionerVersion = 2
+            Status = 'provisioning'
+            ServiceName = $pgServiceName
+            ServiceStartName = $postgresServiceAccount
+            InstallRoot = $pgInstallRoot
+            DataDirectory = $pgDataDirectory
+            Port = Get-FreeLocalPort
+            DatabaseName = $databaseName
+            RuntimeLogin = $runtimeLogin
+            PostgreSqlMajor = 18
+            PostgreSqlFullVersion = $expectedPostgreSqlVersion
+            PostgreSqlArchiveSha256 = $expectedArchiveSha256
+            ProvisioningAdminSid = [string](Get-CurrentAdminSid)
+            CreatedAtUtc = [DateTime]::UtcNow.ToString('o')
+        }
+        $script:clusterSecrets = [ordered]@{
+            SuperuserPassword = New-RandomPassword
+        }
+        Protect-Text ($script:clusterSecrets | ConvertTo-Json -Compress) $adminSecretPath $false
+        Write-State $state
+    }
+
+    # For Repair/resume these operations are deliberately after state identity
+    # and DPAPI secret validation. First install has already passed the
+    # no-state/no-existing-path preflight above.
+    Set-RestrictedDirectoryAcl $provisioningRoot $false
+    Set-RestrictedDirectoryAcl $stateDirectory $false
+
+    if ($null -eq $service) {
+        Invoke-InstallPostgreSql
+        $service = Get-Service -Name $pgServiceName -ErrorAction Stop
+    }
+    Set-RestrictedDirectoryAcl $pgInstallRoot $false $true
+    Set-PostgresDataRootAcl
+    if (-not (Test-Path -LiteralPath (Join-Path $pgDataDirectory 'PG_VERSION') -PathType Leaf)) {
+        if ($state.Status -ne 'provisioning' -or [int]$state.ProvisionerVersion -ne 2) {
+            throw 'The PostgreSQL data directory is not initialized for this product release; it is preserved for diagnosis.'
+        }
+        Ensure-PostgreSqlClusterInitialized
+    }
+    if ($service.Status -ne 'Running') { Start-Service -Name $pgServiceName }
+    Wait-PostgresReady
+
+    if (-not (Test-Path -LiteralPath $psqlPath -PathType Leaf)) {
+        throw 'The PostgreSQL 18 psql client is missing from the managed installation.'
+    }
+    Test-ManagedCluster $script:clusterSecrets.SuperuserPassword
+
+    $dbExists = Get-DatabaseExists $script:clusterSecrets.SuperuserPassword
+    if (-not $dbExists) {
+        if ($state.Status -eq 'ready') {
+            throw 'The product database is missing from a completed installation; Repair will not recreate it silently.'
+        }
+        $createDatabaseSql = Get-ProvisioningSql '0000-create-database.sql'
+        Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword $createDatabaseSql | Out-Null
+    }
+
+    $connectionString = $null
+    $apiPassword = $null
+    if (Test-Path -LiteralPath $ProtectedConnectionFile -PathType Leaf) {
+        $connectionString = Unprotect-Text $ProtectedConnectionFile
+        $apiPassword = Test-ApiConnectionString $connectionString
+    }
+    else {
+        if (Get-RoleExists $runtimeLogin $script:clusterSecrets.SuperuserPassword) {
+            throw 'The API LOGIN exists but its protected connection credential is missing; Setup will not rotate or reset it.'
+        }
+        $apiPassword = New-RandomPassword
+        $connectionString = "Host=127.0.0.1;Port=$($state.Port);Database=mdgsm;Username=mdgsm_api_runtime;Password=$apiPassword;Timeout=15;Command Timeout=30;Pooling=true"
+        Protect-Text $connectionString $ProtectedConnectionFile $true
+    }
+
+    $runtimeExists = Get-RoleExists $runtimeLogin $script:clusterSecrets.SuperuserPassword
+    if (-not $runtimeExists) {
+        if ($state.Status -eq 'ready') {
+            throw 'The API LOGIN is missing from a completed installation; Repair will not silently recreate it.'
+        }
+        if (-not (Get-RoleExists $runtimeGroup $script:clusterSecrets.SuperuserPassword)) {
+            $createRuntimeGroupSql = Get-ProvisioningSql '0001-create-runtime-group.sql'
+            Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword $createRuntimeGroupSql | Out-Null
+        }
+        $createApiLoginSql = Get-ProvisioningSql '0002-create-api-login.sql' @{
+            '__MDGSM_API_PASSWORD_SQL_LITERAL__' = (ConvertTo-SqlLiteral $apiPassword)
+        }
+        Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword $createApiLoginSql | Out-Null
+    }
+    else {
+        $roleAttributes = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT (rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolreplication AND NOT rolbypassrls AND rolinherit)::text FROM pg_roles WHERE rolname = 'mdgsm_api_runtime';"
+        if ($roleAttributes -ne 'true') { throw 'The existing API LOGIN has unexpected PostgreSQL role attributes.' }
+        if (-not (Get-RoleExists $runtimeGroup $script:clusterSecrets.SuperuserPassword)) {
+            throw 'The existing API LOGIN has no approved mdgsm_runtime group role; Repair will not broaden or recreate role policy.'
+        }
+    }
+
+    $groupAttributes = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT (NOT rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolreplication AND NOT rolbypassrls AND NOT rolinherit)::text FROM pg_roles WHERE rolname = 'mdgsm_runtime';"
+    if ($groupAttributes -ne 'true') { throw 'The mdgsm_runtime group role has unexpected PostgreSQL role attributes.' }
+
+    # The API LOGIN must have exactly one direct membership edge: mdgsm_runtime
+    # with INHERIT=true, SET=false and ADMIN=false. No other direct or transitive
+    # role edge may expand the runtime capability. The mdgsm_runtime group itself
+    # must not be a member of any other role.
+    $membershipQuery = "SELECT CASE WHEN count(*) = 0 THEN 'missing' WHEN count(*) = 1 AND bool_and(parent.rolname='mdgsm_runtime' AND m.inherit_option AND NOT m.set_option AND NOT m.admin_option) THEN 'true' ELSE 'invalid' END FROM pg_auth_members m JOIN pg_roles parent ON parent.oid=m.roleid JOIN pg_roles member ON member.oid=m.member WHERE member.rolname='mdgsm_api_runtime';"
+    $membership = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword $membershipQuery
+    if ($membership -eq 'missing') {
+        Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "GRANT mdgsm_runtime TO mdgsm_api_runtime WITH INHERIT TRUE, SET FALSE, ADMIN FALSE;" | Out-Null
+        $membership = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword $membershipQuery
+    }
+    if ($membership -ne 'true') {
+        throw 'The API LOGIN must have exactly one direct mdgsm_runtime membership with INHERIT=true, SET=false and ADMIN=false; unexpected role memberships are not accepted.'
+    }
+
+    $runtimeGroupMembershipCount = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT count(*)::text FROM pg_auth_members m JOIN pg_roles member ON member.oid=m.member WHERE member.rolname='mdgsm_runtime';"
+    if ($runtimeGroupMembershipCount -ne '0') {
+        throw 'The mdgsm_runtime group role has unexpected parent-role memberships; runtime transitive capabilities are not accepted.'
+    }
+
+    $apiLoginInboundMembershipCount = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT count(*)::text FROM pg_auth_members m JOIN pg_roles granted ON granted.oid=m.roleid WHERE granted.rolname='mdgsm_api_runtime';"
+    if ($apiLoginInboundMembershipCount -ne '0') {
+        throw 'Another PostgreSQL role has been granted mdgsm_api_runtime; API LOGIN privileges must not be inherited or SET by other roles.'
+    }
+
+    $runtimeGroupUnexpectedMemberCount = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT count(*)::text FROM pg_auth_members m JOIN pg_roles granted ON granted.oid=m.roleid JOIN pg_roles member ON member.oid=m.member WHERE granted.rolname='mdgsm_runtime' AND member.rolname <> 'mdgsm_api_runtime';"
+    if ($runtimeGroupUnexpectedMemberCount -ne '0') {
+        throw 'The mdgsm_runtime group role has unexpected member roles; mdgsm_api_runtime must be its only member.'
+    }
+
+    $grantConnectSql = Get-ProvisioningSql '0003-grant-connect.sql'
+    Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword $grantConnectSql | Out-Null
+
+    $apiIdentity = Invoke-Psql 'mdgsm' 'mdgsm_api_runtime' $apiPassword "SELECT session_user || '|' || current_user || '|' || current_database() || '|' || (current_setting('server_version_num')::integer / 10000)::text || '|' || host(inet_server_addr());"
+    $expectedApiIdentity = 'mdgsm_api_runtime|mdgsm_api_runtime|mdgsm|18|127.0.0.1'
+    if ($apiIdentity -cne $expectedApiIdentity) {
+        throw ("The generated API LOGIN identity proof did not match. Actual safe identity tuple: [{0}]. Expected: [{1}]." -f $apiIdentity, $expectedApiIdentity)
+    }
+
+    $state.Status = 'ready'
+    $state.RuntimeIdentityVerifiedAtUtc = [DateTime]::UtcNow.ToString('o')
+    Write-State $state
+    Write-Host 'PASS: managed PostgreSQL 18 verified; mdgsm database and least-privilege API LOGIN provisioned; connection secret DPAPI-protected and ACL-restricted.'
+    Write-Host 'No application schema migrations were executed.'
+}
+catch {
+    $failure = $_
+    $safeMessage = [string]$failure.Exception.Message
+    $secretValues = @()
+    if ($null -ne $script:clusterSecrets) {
+        $secretValues += [string]$script:clusterSecrets.SuperuserPassword
+    }
+    if (-not [string]::IsNullOrWhiteSpace([string]$apiPassword)) {
+        $secretValues += [string]$apiPassword
+    }
+    foreach ($secretValue in $secretValues) {
+        if (-not [string]::IsNullOrWhiteSpace($secretValue)) {
+            $safeMessage = $safeMessage.Replace($secretValue, '[REDACTED]')
+        }
+    }
+    $safeMessage = $safeMessage -replace '(?i)(password|pwd)\s*=\s*[^;,\s]+', '$1=[REDACTED]'
+    $safeMessage = $safeMessage -replace '(?i)PGPASSWORD\s*=\s*[^;,\s]+', 'PGPASSWORD=[REDACTED]'
+    Write-Output ('PROVISIONING FAILURE: {0}: {1}' -f $failure.Exception.GetType().Name, $safeMessage)
+    throw [System.InvalidOperationException]::new("Central PostgreSQL provisioning failed: $safeMessage")
+}
+finally {
+    $script:clusterSecrets = $null
+    $apiPassword = $null
+    $connectionString = $null
+    if ($null -ne $env:PGPASSWORD) { Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue }
+}
+) {
         $managedConfig = @(
             '',
             '# MD-Gsm managed settings',
@@ -708,7 +1107,16 @@ try {
         }
         if ($null -eq $service) {
             if (Test-Path -LiteralPath $pgDataDirectory -PathType Container) {
-                throw 'The managed PostgreSQL service is missing while its data directory exists. Setup will preserve the cluster and will not reinitialize it.'
+                if ([int]$state.ProvisionerVersion -ne 2) {
+                    throw 'The managed PostgreSQL service is missing while an older or unversioned data directory exists. Setup preserves it and will not adopt or reinitialize it.'
+                }
+                $versionFile = Join-Path $pgDataDirectory 'PG_VERSION'
+                if (-not (Test-Path -LiteralPath $versionFile -PathType Leaf)) {
+                    $partialFiles = @(Get-ChildItem -LiteralPath $pgDataDirectory -Force -ErrorAction Stop)
+                    if ($partialFiles.Count -gt 0) {
+                        throw 'An interrupted PostgreSQL initialization left partial data files. They are preserved for diagnosis and will not be overwritten.'
+                    }
+                }
             }
             if ($state.Status -eq 'ready') {
                 throw 'The PostgreSQL service is missing from a completed installation; Repair will not recreate it automatically.'
@@ -723,6 +1131,15 @@ try {
         }
         if ($null -eq $service -and -not (Test-Path -LiteralPath $pgDataDirectory -PathType Container)) {
             Assert-EmbeddedPostgreSqlArchive
+        }
+        if ([int]$state.ProvisionerVersion -ne 2 -and
+            $null -eq $service -and
+            -not (Test-Path -LiteralPath $pgDataDirectory -PathType Container)) {
+            $state | Add-Member -MemberType NoteProperty -Name ProvisionerVersion -Value 2 -Force
+            $state | Add-Member -MemberType NoteProperty -Name ServiceStartName -Value $postgresServiceAccount -Force
+            $state | Add-Member -MemberType NoteProperty -Name PostgreSqlFullVersion -Value $expectedPostgreSqlVersion -Force
+            $state | Add-Member -MemberType NoteProperty -Name PostgreSqlArchiveSha256 -Value $expectedArchiveSha256 -Force
+            Write-State $state
         }
     }
     else {
