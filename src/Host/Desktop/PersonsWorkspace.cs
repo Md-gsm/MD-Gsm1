@@ -168,7 +168,8 @@ public partial class MainWindow
         ViewPartyDetailsButton.Visibility = Visibility.Collapsed;
         try
         {
-            var result = await _personsApiClient.SearchAsync(_accessToken, term, 10);
+            var includeInactive = PersonsIncludeInactiveSearchCheckBox.IsChecked == true;
+            var result = await _personsApiClient.SearchAsync(_accessToken, term, 10, includeInactive: includeInactive);
             foreach (var item in result.Items)
                 PersonsSearchResults.Add(item);
             PersonsSearchMessageText.Text = result.Items.Count == 0
@@ -208,6 +209,10 @@ public partial class MainWindow
         }
 
         _lastResolvedPartyId = partyId.ToString("D");
+        _includeInactivePartyRows = PersonsIncludeInactiveSearchCheckBox.IsChecked == true;
+        ToggleInactivePartyRowsButton.Content = _includeInactivePartyRows
+            ? "پنهان‌کردن رکوردهای غیرفعال"
+            : "نمایش رکوردهای غیرفعال";
         PersonsPartyIdText.Text = $"شناسه شخص انتخاب‌شده: {_lastResolvedPartyId}";
         ViewPartyDetailsButton.Visibility = Visibility.Visible;
         PersonsResultPanel.Visibility = Visibility.Visible;
@@ -863,6 +868,8 @@ public partial class MainWindow
         {
             await _personsApiClient.SetPartyActiveAsync(_accessToken!, _loadedParty.PartyId,
                 nextState, _loadedParty.RowVersion, reason);
+            _includeInactivePartyRows = true;
+            ToggleInactivePartyRowsButton.Content = "پنهان‌کردن رکوردهای غیرفعال";
             PersonsDetailsOperationMessageText.Text = nextState ? "شخص فعال شد." : "شخص غیرفعال شد.";
             await RefreshLoadedPartyAsync();
             await LoadPersonsHistoryAsync(reset: true);
