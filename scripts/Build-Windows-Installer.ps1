@@ -77,9 +77,20 @@ if ($existingArchiveHash -cne $expectedPostgreSqlArchiveSha256) {
     Write-Host "== Download pinned PostgreSQL 18.7 binary archive and EDB checksum sidecar ==" -ForegroundColor Cyan
     Invoke-WebRequest -Uri $postgreSqlArchiveUrl -OutFile $postgreSqlArchivePath -UseBasicParsing
 }
+
 Invoke-WebRequest -Uri ($postgreSqlArchiveUrl + '.sha256') -OutFile $checksumSidecarPath -UseBasicParsing
-$publishedChecksumText = Get-Content -LiteralPath $checksumSidecarPath -Raw
-$publishedChecksumMatch = [regex]::Match($publishedChecksumText, '(?i)^\s*([0-9a-f]{64})\s+postgresql-18\.7-2-windows-x64-binaries\.zip\s*
+$publishedChecksumText = (Get-Content -LiteralPath $checksumSidecarPath -Raw).Trim()
+if ($publishedChecksumText -notmatch '^(?<hash>[0-9a-fA-F]{64})\s+postgresql-18\.7-2-windows-x64-binaries\.zip$') {
+    throw 'The official EDB .sha256 sidecar has an unexpected format or filename.'
+}
+if ($Matches['hash'].ToLowerInvariant() -cne $expectedPostgreSqlArchiveSha256) {
+    throw 'The official EDB .sha256 sidecar does not match the reviewed PostgreSQL archive checksum pin.'
+}
+$actualArchiveHash = (Get-FileHash -LiteralPath $postgreSqlArchivePath -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($actualArchiveHash -cne $expectedPostgreSqlArchiveSha256) {
+    throw 'The downloaded PostgreSQL 18.7 archive SHA-256 does not match the pinned official EDB checksum.'
+}
+Remove-Item -LiteralPath $checksumSidecarPath -Force -ErrorAction SilentlyContinue
 Write-Host ("PASS: PostgreSQL archive SHA-256 " + $actualArchiveHash)
 
 $signatureRoot = Join-Path $env:TEMP ('MDGsm-PostgreSQL-Signature-Check-' + [Guid]::NewGuid().ToString('N'))
