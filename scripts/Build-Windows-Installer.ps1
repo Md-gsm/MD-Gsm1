@@ -30,7 +30,13 @@ $apiProductionSettingsFile = Join-Path $repoRoot 'src\Host\Api\appsettings.Produ
 if (-not $IsWindows -and $env:OS -ne 'Windows_NT') {
     throw 'The Windows installer must be built on Windows. No application or database was changed.'
 }
-foreach ($requiredPath in @($solution, $desktopProject, $apiProject, $issFile, $clientIssFile, $centralProvisioner, $networkProvisioner, $clientConnectionImporter, $clientTrustUninstaller, $desktopSettingsFile, $apiProductionSettingsFile)) {
+$sqlProvisioningFiles = @(
+    (Join-Path $repoRoot 'database\provisioning\0000-create-database.sql'),
+    (Join-Path $repoRoot 'database\provisioning\0001-create-runtime-group.sql'),
+    (Join-Path $repoRoot 'database\provisioning\0002-create-api-login.sql'),
+    (Join-Path $repoRoot 'database\provisioning\0003-grant-connect.sql')
+)
+foreach ($requiredPath in @($solution, $desktopProject, $apiProject, $issFile, $clientIssFile, $centralProvisioner, $networkProvisioner, $clientConnectionImporter, $clientTrustUninstaller, $desktopSettingsFile, $apiProductionSettingsFile) + $sqlProvisioningFiles) {
     if (-not (Test-Path -LiteralPath $requiredPath)) { throw "Required build input was not found: $requiredPath" }
 }
 
