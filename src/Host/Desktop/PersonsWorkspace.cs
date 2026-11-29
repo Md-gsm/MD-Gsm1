@@ -5,7 +5,6 @@ using System.Net.Http;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows;
 using MDGsm.Client;
 using MDGsm.Host.Client;
 using MDGsm.IdentityAccess.Contracts;
