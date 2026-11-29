@@ -144,13 +144,13 @@ public sealed class PersonsHttpClientTests
             Assert.Equal($"/api/v2/persons/{partyId:D}", request.RequestUri!.AbsolutePath);
             Assert.Equal("?includeInactive=true", request.RequestUri.Query);
             return Json(HttpStatusCode.OK,
-                $"{{\"partyId\":\"{partyId:D}\",\"partyType\":\"NaturalPerson\",\"displayName\":\"علی رضایی\",\"roles\":[\"Customer\"],\"contacts":[{{\"kind\":\"Mobile\",\"value\":\"0912•••1234\",\"isPrimary\":false,\"isMessagingAllowed\":false,\"contactPointId\":\"01935f10-7b4c-7abc-8def-012345678901\",\"rowVersion\":2,\"isActive\":false}}],\"primaryAddress\":null,\"createdAtUtc\":\"2026-11-24T18:00:00Z\",\"sensitiveFieldsIncluded\":false,\"rowVersion\":3,\"isActive\":true}}");
+                $"{{\"partyId\":\"{partyId:D}\",\"partyType\":\"NaturalPerson\",\"displayName\":\"علی رضایی\",\"roles\":[\"Customer\"],\"contacts\":[{{\"kind\":\"Mobile\",\"value\":\"0912•••1234\",\"isPrimary\":false,\"isMessagingAllowed\":false,\"contactPointId\":\"01935f10-7b4c-7abc-8def-012345678901\",\"rowVersion\":2,\"isActive\":false}}],\"primaryAddress\":null,\"createdAtUtc\":\"2026-11-24T18:00:00Z\",\"sensitiveFieldsIncluded\":false,\"rowVersion\":3,\"isActive\":true}}");
         });
         var client = new PersonsApiClient(http);
 
         var result = await client.GetPartyAsync("opaque-token", partyId.ToString("D"), includeInactive: true);
 
-        Assert.Equal(3, result.RowVersion);
+        Assert.Equal(3L, result.RowVersion);
         Assert.True(result.IsActive);
         Assert.False(Assert.Single(result.Contacts).IsActive);
     }
