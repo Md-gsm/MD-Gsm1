@@ -6,7 +6,7 @@
 #endif
 
 #define AppName "MD-Gsm — Client"
-#define AppVersion "0.3.0"
+#define AppVersion "0.3.1"
 #define AppPublisher "MD-Gsm"
 #define AppExeName "MDGsm.Desktop.exe"
 
@@ -24,7 +24,7 @@ PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir={#OutputDir}
-OutputBaseFilename=MD-Gsm-Client-Setup-v0.3.0
+OutputBaseFilename=MD-Gsm-Client-Setup-v0.3.1
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
