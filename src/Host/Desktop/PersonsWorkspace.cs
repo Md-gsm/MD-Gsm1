@@ -730,7 +730,7 @@ public partial class MainWindow
         PersonsResultText.Text = "در حال دریافت جزئیات پوشانده‌شده از سرور...";
         try
         {
-            var party = await _personsApiClient.GetPartyAsync(_accessToken, _lastResolvedPartyId);
+            var party = await _personsApiClient.GetPartyAsync(_accessToken, _lastResolvedPartyId, includeInactive: _includeInactivePartyRows);
             var contactLines = party.Contacts.Select(contact => $"{contact.Kind}: {contact.Value}").ToArray();
             var addressLine = party.PrimaryAddress is null
                 ? "نشانی: ثبت نشده"
