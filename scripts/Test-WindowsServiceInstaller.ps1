@@ -946,6 +946,7 @@ function Assert-DatabaseProvisioning([string] $Phase) {
             [string]$attestation.onDiskClusterIdentity.dataDirectory -cne (Join-Path $env:ProgramData 'MD-Gsm\PostgreSQL\18\data')) {
             throw 'The read-only attestation does not independently verify the immutable on-disk PostgreSQL cluster identity.'
         }
+        $postgresDataRootAcl = $attestation.postgresqlDataRootAcl
         $expectedPgCtlPath = [System.IO.Path]::GetFullPath((Join-Path $env:ProgramFiles 'MD-Gsm-PostgreSQL\18\bin\pg_ctl.exe'))
         $expectedPgDataDirectory = [System.IO.Path]::GetFullPath((Join-Path $env:ProgramData 'MD-Gsm\PostgreSQL\18\data'))
         if ($attestation.postgresqlService.state -ne 'Running' -or
@@ -981,7 +982,6 @@ function Assert-DatabaseProvisioning([string] $Phase) {
             throw 'The protected API connection file ACL must be exactly three explicit entries: service Read, SYSTEM and original installer FullControl.'
         }
 
-        $postgresDataRootAcl = $attestation.postgresqlDataRootAcl
         $dataRootAces = @($postgresDataRootAcl.accessControlEntries)
         $installerAces = @($dataRootAces | Where-Object { [string]$_.sid -eq [string]$state.ProvisioningAdminSid })
         $systemAces = @($dataRootAces | Where-Object { [string]$_.sid -eq 'S-1-5-18' })
