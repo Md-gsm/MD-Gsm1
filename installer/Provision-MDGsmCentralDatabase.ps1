@@ -600,6 +600,14 @@ try {
         elseif ($null -eq $state.PSObject.Properties['PostgreSqlSystemIdentifier']) {
             $state | Add-Member -MemberType NoteProperty -Name PostgreSqlSystemIdentifier -Value $null
         }
+        if ($state -is [System.Collections.IDictionary]) {
+            if (-not $state.Contains('RuntimeIdentityVerifiedAtUtc')) {
+                $state['RuntimeIdentityVerifiedAtUtc'] = $null
+            }
+        }
+        elseif ($null -eq $state.PSObject.Properties['RuntimeIdentityVerifiedAtUtc']) {
+            $state | Add-Member -MemberType NoteProperty -Name RuntimeIdentityVerifiedAtUtc -Value $null
+        }
         if ($state.SchemaVersion -ne 1 -or $state.ServiceName -ne $pgServiceName -or
             $state.InstallRoot -ne $pgInstallRoot -or $state.DataDirectory -ne $pgDataDirectory -or
             $state.DatabaseName -ne $databaseName -or $state.RuntimeLogin -ne $runtimeLogin -or
@@ -660,6 +668,7 @@ try {
             PostgreSqlFullVersion = $expectedPostgreSqlVersion
             PostgreSqlArchiveSha256 = $expectedArchiveSha256
             PostgreSqlSystemIdentifier = $null
+            RuntimeIdentityVerifiedAtUtc = $null
             ProvisioningAdminSid = [string](Get-CurrentAdminSid)
             CreatedAtUtc = [DateTime]::UtcNow.ToString('o')
         }

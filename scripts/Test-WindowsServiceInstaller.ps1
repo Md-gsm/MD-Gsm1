@@ -1586,6 +1586,7 @@ function Invoke-LegacyStateResumeRegression {
         $resumedState = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
         $systemIdentifierAfter = Get-TestPostgreSqlSystemIdentifier $dataDirectory
         if ($resumedState.Status -ne 'ready' -or [string]$resumedState.PostgreSqlSystemIdentifier -cne $systemIdentifierBefore -or
+            [string]::IsNullOrWhiteSpace([string]$resumedState.RuntimeIdentityVerifiedAtUtc) -or
             $systemIdentifierAfter -cne $systemIdentifierBefore) {
             throw 'Legacy State resume did not preserve and persist the exact original on-disk PostgreSQL cluster identity.'
         }
