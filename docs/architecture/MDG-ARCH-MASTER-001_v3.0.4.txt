@@ -127,22 +127,22 @@ Unified Architecture & Accounting Blueprint — Version 3.0.4
 
 ‫شناسه مرجع‬: MDG-ARCH-MASTER-001 3.0.4 :‫ — نسخه‬OWNER-ACCEPTED OFFICIAL MASTER — governing baseline from 2026-11-24; implementation and release gates remain independent ‫ نوامبر‬23 :‫تاریخ‬
 
-‫ وضعیت‬2026: CURRENT AUTHORITATIVE STATUS — OWNER-ACCEPTED OFFICIAL MASTER: v3.0.4, effective 2026-11-24. v3.0.3 and all earlier versions are historical snapshots only.
+‫ وضعیت‬2026: HISTORICAL WORKING DERIVATIVE — v3.0.4 IS NOT THE CURRENT OR OFFICIAL MASTER; v3.0.3 REMAINS THE SOLE ACCEPTED MASTER UNDER OWNER REAFFIRMATION ON 2026-11-24;
 PRIOR VERSIONS ARE HISTORICAL REFERENCES ONLY. IMPLEMENTATION, INDEPENDENT TECHNICAL REVIEW, TEST, RELEASE AND GO-LIVE GATES REMAIN SEPARATE;
 
-DOCUMENT CONTROL — HISTORICAL STATUS SNAPSHOT (2026-11-20; SUPERSEDED BY PRODUCT OWNER DIRECTIVE 2026-11-24)
+DOCUMENT CONTROL — AUTHORITATIVE STATUS (2026-11-20)
 
-This block records the authority and repository status as they stood on 2026-11-20. It is preserved as historical provenance and does not supersede the later Product Owner directive dated 2026-11-24.
+This control block supersedes all contradictory status statements in the historical cover/control text and all earlier references in this document that v2.5 remains the latest accepted baseline or that v3.0.3 is awaiting owner acceptance.
 
-1. OWNER ACCEPTANCE — HISTORICAL SNAPSHOT. On 2026-11-20, v3.0.3 was recorded as the current architecture/accounting baseline at that time. The later Product Owner directive dated 2026-11-24 superseded this status and designated v3.0.4 as the sole current Master.
+1. OWNER ACCEPTANCE — ACCEPTED. The owner explicitly accepted MDG-ARCH-MASTER-001 v3.0.3 on 2026-11-20 as the sole current architecture and accounting-policy baseline. v2.5, v2.6, v3.0 and v3.0.1 are historical references only; they are not current baselines.
 2. INDEPENDENT TECHNICAL REVIEW — PENDING. Review must be performed against the exact final commit SHA. Owner acceptance is not independent review and must not be represented as such.
-3. REPOSITORY REGISTRATION — HISTORICAL SNAPSHOT. At the time of this 2026-11-20 record, v3.0.3 was registered in main through PR #71 merge commit `8f89653e25e6a599387128e0209f5009d9dd59cd`. PR #94 subsequently registered v3.0.4 in main on 2026-11-24; see the current registration correction below.
+3. REPOSITORY REGISTRATION — NOT REGISTERED AS MASTER. This v3.0.4 derivative is present only on the controlled PR #92 branch. The sole registered Master in `main` is v3.0.3, registered through PR #71 merge commit `8f89653e25e6a599387128e0209f5009d9dd59cd`.
 4. IMPLEMENTATION / TEST / EVIDENCE / LEGAL / RELEASE — SEPARATE. Owner acceptance does not imply design completion, implementation, test PASS, evidence acceptance, legal clearance, Gate C or Gate D PASS, Posting Release, production migration or Go-Live. Each retains its own criteria and status.
 5. REVISION DATE — 2026-11-23. Dates elsewhere remain the dates of their underlying decisions, source records or test evidence; they do not override this document revision date.
 
-HISTORICAL DOCUMENT CONTROL UPDATE — SUCCESSOR STATUS (2026-11-23; RETAINED FOR PROVENANCE)
+DOCUMENT CONTROL UPDATE — AUTHORITATIVE SUCCESSOR STATUS (2026-11-23)
 
-HISTORICAL REAFFIRMATION — 2026-11-24 (SUPERSEDED BY THE EXPLICIT PRODUCT OWNER DIRECTIVE BELOW)
+DOCUMENT CONTROL REAFFIRMATION — 2026-11-24
 
 
 
@@ -168,33 +168,13 @@ For ordinary user accounts, password recovery/reset remains under Product Owner 
 
 This is an owner-approved architecture/policy decision only. It does not imply implementation, test PASS, independent review, activation, release or Go-Live.
 
-DOCUMENT CONTROL REAFFIRMATION — SINGLE MASTER AUTHORITY AND REGISTRATION (2026-12-01)
 
-CURRENT AUTHORITATIVE MASTER: MDG-ARCH-MASTER-001 v3.0.4. This is a reaffirmation and reconciliation of the 2026-11-24 Product Owner directive, not a new Master version. No v3.0.5 or parallel governing document is created.
+The Product Owner's current directive confirms MDG-ARCH-MASTER-001 v3.0.3 as the sole accepted, official and governing Master. This v3.0.4 file is retained as a historical working derivative only; it is not an accepted or registered Master successor and must not be cited as the current governing architecture.
 
-1. Sole current authority: v3.0.4 is the single current, accepted, official and governing Architecture/Accounting Master for all MD-Gsm project work. v3.0.3 and earlier versions are historical snapshots only. Historical passages in this file that describe v3.0.3 as current, sole, governing or official are superseded and must not be used as present authority.
-2. Repository verification: PR #94, titled "[Draft] docs(architecture): register v3.0.4 as official master", merged into main at 2026-11-24T08:57:40Z, merge commit `0b28d427e6f3a682224e33eab087127cc303f4b2`. The current main commit verified on 2026-12-01 is `ab61b5dd76d0eb18f081af0e42e10c04f3f40749`; its Git tree contains `docs/architecture/MDG-ARCH-MASTER-001_v3.0.4.txt` with pre-correction blob SHA `b8d1f4beda966b00c2fdab1cd3781ee3e0eed3ea`. The same pre-correction blob was present on the PR #92 branch. PR #94 registration is COMPLETE, not pending.
-3. Repository state versus authority: the existence of historical v3.0.3 in the same repository does not make it an alternative current Master. README and all active project references must point to v3.0.4. Main already contains v3.0.4 through PR #94; a controlled edit to this same v3.0.4 file is being carried in PR #92 and does not create another Master version.
-4. Mandatory change procedure: before each change to this Master, archive a complete, byte-identical and untouched copy of the entire current v3.0.4 file. Its adjacent metadata must record the exact timestamp and timezone, reason, source path/ref, backup path, byte length, source Git blob SHA and SHA-256. Then make the accepted change directly in this same `MDG-ARCH-MASTER-001_v3.0.4.txt` file. Do not move accepted Master requirements into a separate document, create a parallel master, or increment the Master version unless the Product Owner explicitly directs it.
-5. Supporting records: baseline registration, authority controls, subordinate specs, PR descriptions and reports support and reference this Master. They may record scoped evidence and acceptance, but cannot designate a different governing Master. Correct their stale pointers through controlled, traceable updates; preserve historical snapshots.
-6. Independent gates: this authority correction does not itself imply implementation, technical review, CI PASS, production database authorization, migration/DDL permission, G1, Posting Release or Go-Live. Those statuses remain independent.
-
-Change record:
-- Date/time: 2026-12-01T00:26:58+03:30.
-- Reason: resolve contradictory authority statements inside v3.0.4, correct stale "PR #94 merge pending" claims, and reaffirm the Product Owner's single-Master/change-control rule after the 2026-12-01 correction.
-- Owner instruction: Product Owner reaffirmation in the current project conversation on 2026-12-01.
-- Scope of this edit: authority wording, historical-status labels and repository-registration facts only; no domain/accounting policy or implementation requirement is changed.
+The 2026-11-23 CHG-101 decisions remain separately authoritative only within their explicit owner-approved scope. Their existence does not promote this derivative to Master status or authorize unreviewed changes to unrelated architecture/accounting requirements. Future incorporation into the Master requires a controlled successor version and explicit owner acceptance.
 
 
-
-HISTORICAL / SUPERSEDED STATUS TEXT (2026-11-24): This paragraph records the earlier conflicting reaffirmation that v3.0.3 remained governing. It is superseded by the explicit Product Owner directive above designating v3.0.4 as the sole accepted, official and governing Master. Do not use the v3.0.3 statement as current authority.
-
-CHG-101 was initially recorded as a separately owner-approved, bounded decision on 2026-11-23. The Product Owner's 2026-11-24 directive incorporated those accepted CHG-101 decisions into v3.0.4 within their stated scope. This historical note does not limit v3.0.4's governing status or authorize changes beyond the accepted CHG-101 scope.
-
-
-HISTORICAL LIMITED-SCOPE ACCEPTANCE RECORD — 2026-11-23; SUPERSEDED AS TO OVERALL MASTER AUTHORITY ON 2026-11-24.
-
-On 2026-11-23, the Product Owner accepted this v3.0.4 successor for the bounded IdentityAccess/O-46 reconciliation recorded in CHG-101. At that interim point, the successor's direct changes were limited to N.1 Bootstrap, N.2 Recovery, IAM-BOOTSTRAP, IAM-RECOVERY, O-46 status and related cross-references. This passage is retained as historical decision provenance only. The later and broader Product Owner directive dated 2026-11-24 designated v3.0.4 as the sole current, accepted, official and governing Architecture/Accounting Master for the entire project; v3.0.3 is historical only. The bounded CHG-101 decisions and rules listed below remain incorporated into v3.0.4 within their accepted scope, but the earlier limited supersession wording must not be read as restricting v3.0.4's overall authority.
+This v3.0.4 successor is explicitly accepted by the Product Owner on 2026-11-23 for the bounded IdentityAccess/O-46 reconciliation recorded in CHG-101. It supersedes v3.0.3 only for the directly affected N.1 Bootstrap, N.2 Recovery, IAM-BOOTSTRAP, IAM-RECOVERY, O-46 status and related cross-references. All unaffected v3.0.3 architecture/accounting decisions remain in force.
 
 1. The initial Product Owner is created only by the one-time local Setup Wizard on the designated central Windows server host. No alternate API, client, administrative UI, CLI, script, migration, seed, support or routine database route may create, replace, transfer or re-enroll Product Owner authority.
 2. Windows Named Pipe local IPC, remote-client rejection, exact OS-authenticated local SID ACL, and the trust boundary that includes Windows OS Administrator/SYSTEM and PostgreSQL deployment/database-owner are accepted.
@@ -203,7 +183,7 @@ On 2026-11-23, the Product Owner accepted this v3.0.4 successor for the bounded 
 5. There is no second Product Owner, successor, transfer or alternate enrollment. Recovery, if later implemented, may restore only the same AccountId; inability to recover it causes privileged owner actions to fail closed.
 6. Recovery policy is email-only OTP, not MFA; SMS and offline recovery codes are out of scope for this phase. The current email OTP controls are specified in N.2. Recovery runtime remains disabled pending its independent gates.
 7. OWNER ACCEPTANCE IS NOT IMPLEMENTATION OR RELEASE. O46-G01 owner-decision component is recorded; technical threat review, implementation, schema/migration reservation, deployment-principal design, PostgreSQL tests, secret-sentinel proof, independent review and all release/activation gates remain open. No runtime route, production listener, account/role/permission seed, migration, grant or G1 is authorized by this Master update.
-8. Repository registration — VERIFIED 2026-12-01: PR #94 merged v3.0.4 into main on 2026-11-24T08:57:40Z at merge commit `0b28d427e6f3a682224e33eab087127cc303f4b2`. Main at verification SHA `ab61b5dd76d0eb18f081af0e42e10c04f3f40749` contains this v3.0.4 file at the governing path, with pre-correction blob SHA `b8d1f4beda966b00c2fdab1cd3781ee3e0eed3ea`. The previous "merge pending" wording is superseded. The current controlled edit is to this same v3.0.4 file through PR #92; it does not create a new Master version.
+8. Repository registration: this successor is in PR #92 on its controlled branch. This v3.0.4 successor is being registered through PR #94. Until that PR is merged, the main branch may still physically contain the historical v3.0.3 artifact; this repository-state lag does not change the Product Owner's effective 2026-11-24 authority decision.
 
 
 
@@ -226,7 +206,7 @@ PRODUCTION MIGRATION / POSTING RELEASE / GO-LIVE NOT AUTHORIZED. ‫مرجع م�
 
 
 
-                                                     تاریخچه و تقدم نسخه‌ها: v2.5 و v2.6 مبانی تاریخی بازسازی و Crosswalk هستند. v3.0.3 پس از پذیرش 2026-11-20 فقط تا پیش از دستور متأخر مالک، خط‌مبنای جاری بود؛ دستور صریح مالک در 2026-11-24 آن وضعیت را جایگزین و v3.0.4 را تنها Master جاری و حاکم تعیین کرد. سوابق ممیزی‌های گروه‌های 1 تا 3 و ممیزی دور دوم گروه دوم مالی مورخ 2026-11-19 فقط در محدوده اعلام‌شده هر گزارش معتبرند.
+                                                     تاریخچه و تقدم نسخه‌ها: v2.5 و v2.6 مبانی تاریخی بازسازی و Crosswalk هستند. پس از پذیرش صریح مالک در 2026-11-20، v3.0.3 تنها خط‌مبنای جاری و حاکم است. تصمیم‌های متأخر مالک در دامنه خود بر متن‌های تاریخی مقدم‌اند. سوابق ممیزی‌های گروه‌های 1 تا 3 و ممیزی دور دوم گروه دوم مالی مورخ 2026-11-19 فقط در محدوده اعلام‌شده هر گزارش معتبرند.
 
 ‫محور‬
 ‫وضعیت تاریخی مرجع نسخه‌های پیشین‬‬
@@ -261,7 +241,7 @@ PRODUCTION MIGRATION / POSTING RELEASE / GO-LIVE NOT AUTHORIZED. ‫مرجع م�
 
 
 قاعده تقدم و جایگزینی
-v3.0.4 با دستور صریح مالک در 2026-11-24 تنها خط‌مبنای جاری و متن هنجاری حاکم است. v3.0.3، v3.0.1، v3.0، v2.6 و v2.5 صرفاً سوابق تاریخی و Crosswalk هستند و هیچ‌یک مرجع جاری محسوب نمی‌شوند. در تعارض، v3.0.4 و تصمیم صریح متأخر مالک در دامنه خود مقدم‌اند. این پذیرش صرفاً اعتبار تصمیم‌ها و سیاست‌های مالک را تعیین می‌کند و جایگزین بازبینی مستقل، پیاده‌سازی، آزمون، شواهد، احراز قانونی یا عبور از Gateها نیست.
+v3.0.3 با پذیرش صریح مالک در 2026-11-20 خط‌مبنای جاری و متن هنجاری حاکم است. v2.5، v2.6، v3.0 و v3.0.1 صرفاً تاریخچه و Crosswalk هستند و هیچ‌یک خط‌مبنای جاری محسوب نمی‌شوند. در تعارض، تصمیم صریح متأخر مالک و سیاست حسابداری پذیرفته‌شده در دامنه مقدم است. این پذیرش صرفاً اعتبار تصمیم‌ها و سیاست‌های مالک را تعیین می‌کند و جایگزین بازبینی مستقل، پیاده‌سازی، آزمون، شواهد، احراز قانونی یا عبور از Gateها نیست.
 
 ‫تفکیک وضعیت‌ها‬
 ‫‪.‬وضعیت اعتبار تصمیم محصولی‪/‬سیاستی ‪DecisionStatus:‬‬
@@ -2251,7 +2231,7 @@ DocumentFile
 ‫این بخش عمداً جدول موازی وضعیت ایجاد نمی‌کند. هر گزارش یا نمای خلاصه باید از رجیستر واحد مشتق شود. وضعیت‌های Decision، Design، Implementation، Test، Evidence و Gate مستقل‌اند و فقط با معیار و مدرک همان بُعد تغییر می‌کنند. وضعیت کل هیچ O-item تا تحقق معیارهای بستن مربوط CLOSED محسوب نمی‌شود.
 
 ‫بیانیه نهایی ‪۲۳٫۱‬‬
-این نسخه، MDG-ARCH-MASTER-001 v3.0.4، خط‌مبنای معماری و حسابداری پذیرفته‌شده و جاری مالک است. v3.0.4 در 2026-11-24 با دستور صریح مالک به‌عنوان تنها Master جاری و حاکم تعیین شد؛ v3.0.3 و نسخه‌های پیشین صرفاً سوابق تاریخی‌اند. تصمیم‌های سیاستی پذیرفته‌شده بازگشایی نمی‌شوند؛ شکاف‌های واقعی فنی، طراحی، پیاده‌سازی، آزمون و شواهد همچنان با وضعیت مستقل خود OPEN/BLOCKED باقی می‌مانند. پذیرش مالک به معنی بازبینی مستقل، ثبت در main یا مجوز انتشار نیست.
+این نسخه، خط‌مبنای معماری و حسابداری پذیرفته‌شده مالک است. v3.0.3 در 2026-11-20 با دستور صریح مالک پذیرفته شد و تنها خط‌مبنای جاری است؛ v2.5/v2.6 صرفاً سوابق تاریخی‌اند. تصمیم‌های سیاستی پذیرفته‌شده بازگشایی نمی‌شوند؛ شکاف‌های واقعی فنی، طراحی، پیاده‌سازی، آزمون و شواهد همچنان با وضعیت مستقل خود OPEN/BLOCKED باقی می‌مانند. پذیرش مالک به معنی بازبینی مستقل، ثبت در main یا مجوز انتشار نیست.
 
 ‫و ‪ Runtime/PostgreSQL Posting‬معتبر است؛ تست‌های کامل ‪ PR‬همان ‪ SHA‬فقط برای ‪ PR #71‬موفق ‪. CI‬می‌شوند‬
 ‫یا ‪ DDL، Migration 0009، Posting Release‬هستند‪ .‬این سند مجوز ‪ NOT RUN/NOT VERIFIED‬عملیاتی ‪Backup/Restore‬‬
@@ -12002,7 +11982,7 @@ PG-09
 ‫‪.‬یا عملیات واقعی را اجرا نکرده‌اند ‪ Build، CI، PostgreSQL، Migration‬بوده‌اند و‬
 
 ‫وضعیت نسخه و مرجعیت ‪V.5‬
-این بند یک snapshot تاریخی از وضعیت 2026-11-20 است؛ در آن تاریخ v3.0.3 خط‌مبنای جاری محسوب می‌شد. این وضعیت با دستور صریح مالک در 2026-11-24 superseded شد و v3.0.4 تنها Master جاری و حاکم است. پذیرش v3.0.4 به‌تنهایی مجوز DDL، Migration، COA Seed، Posting Release، Production Migration یا Go-Live ایجاد نمی‌کند.
+v3.0.3 در 2026-11-20 با دستور صریح مالک پذیرفته شده و خط‌مبنای جاری است. این پذیرش، وضعیت مالکیت تصمیم‌ها را تثبیت می‌کند؛ بازبینی فنی مستقل روی SHA نهایی و ثبت رسمی در main هنوز جداگانه در انتظارند. v2.5 و v2.6 فقط منابع تاریخی/Crosswalk هستند. این سند به‌تنهایی مجوز DDL، Migration، COA Seed، Posting Release، Production Migration یا Go-Live ایجاد نمی‌کند.
 
 
 
@@ -12146,13 +12126,13 @@ PG-09
 ===============================================================================
 R.7 — OWNER-APPROVED INTEGRATION OVERLAY
 CHG-050 / CHG-071 / CHG-083 / CHG-091 / CHG-092 / CHG-099 / CHG-100
-Baseline: MDG-ARCH-MASTER-001 v3.0.4 (current governing Master; historical decision sources originally recorded against v3.0.3 on 2026-11-20)
+Baseline: MDG-ARCH-MASTER-001 v3.0.3
 Authority: explicit owner decisions recorded through 2026-11-20
 ===============================================================================
 
 CONTROL AND PRECEDENCE
 This section is the controlling integration record for the seven CHG items
-listed above. These CHG decisions were originally recorded against the v3.0.3 baseline that was current on 2026-11-20, and are carried forward within their accepted scope in the current v3.0.4 Master by the Product Owner directive dated 2026-11-24. Where an older
+listed above. It is part of the v3.0.3 accepted master baseline. Where an older
 paragraph, table cell, status, or historical proposal in this document conflicts
 with this overlay, this overlay controls. Historical text is retained only as
 history and must not be interpreted as a current requirement. This integration
@@ -12333,9 +12313,9 @@ END OF R.7 OWNER-APPROVED INTEGRATION OVERLAY
 
 ## B-FINAL ACCOUNTING / COA CLOSURE OVERLAY — 2026-11-20
 
-**Historical overlay snapshot (2026-11-20):** At that time, v3.0.3 was the owner-accepted controlling Master. The Product Owner directive of 2026-11-24 superseded that status and designated v3.0.4 as the sole current Master. This overlay's owner-approved dispositions are carried forward within their accepted scope in v3.0.4.
+**Controlling architecture:** MDG-ARCH-MASTER-001 v3.0.3 (owner-accepted). Any reference in older workpaper text to v2.5 as the current accepted architecture is historical and superseded. The v3.0.3 master governs conflicts.
 
-**Current COA authority under Master v3.0.4:** COA v1.2 remains the master coding/GL authority. COA v1.5 is the controlled supplementary reconstruction/crosswalk recognized in the historical v3.0.3 baseline and carried forward into current v3.0.4 by the 2026-11-24 Owner directive. COA v1.4 is historical/superseded for current supplementary authority; v1.3 is intermediate only. The original canonical nine-sheet source and independent Part 4H-6 are not recovered; no claim of original-source recovery or complete canonical COA is made. COA v1.5 SHA-256 recorded in historical v3.0.3 U.1: b21bb4a9999f6b503c9e3c215a3b5db6029d659a17587e8f7359280c9450e3f8.
+**Current COA authority:** COA v1.2 remains the master coding/GL authority. COA v1.5 is the controlled supplementary reconstruction/crosswalk recognized by v3.0.3. COA v1.4 is historical/superseded for current supplementary authority; v1.3 is intermediate only. The original canonical nine-sheet source and independent Part 4H-6 are not recovered; no claim of original-source recovery or complete canonical COA is made. COA v1.5 SHA-256 recorded in v3.0.3 U.1: b21bb4a9999f6b503c9e3c215a3b5db6029d659a17587e8f7359280c9450e3f8.
 
 ### Owner-approved accounting rules incorporated
 
@@ -12343,7 +12323,7 @@ END OF R.7 OWNER-APPROVED INTEGRATION OVERLAY
 2. Mixed-sign allocation follows O-65 / CHG-100 exactly: D is the one-time rounded exact signed document net; P is the one-time rounded exact positive-pool total; N=P-D is derived; allocate positive P and absolute negative N separately by exact-rational Largest Remainder with deterministic canonical row-ID tie-break; restore negative signs; preserve destination-account identity and allocation scope; zero rows receive zero; allocations sum exactly to D; ambiguity fails closed. This is policy approval, not Posting Rule or release approval.
 3. 4107 is rounding gain and 5106 rounding loss, but both remain DESIGN ONLY for Posting until canonical attributes, collision/namespace checks, eligibility, FE mapping, Posting Rules and tests are complete. In particular 5106 is not authorized for Posting.
 4. 2114 is the owner-defined liability for service received and accepted with a demonstrable obligation but not yet invoiced. It remains DESIGN ONLY / NO POSTING until its canonical attributes and FE-20 contract are complete; 2110 is not a substitute.
-5. 110809 is PROHIBITED. 110807, 2102, 2106, 620201, 6204 and 6205 remain inactive/prohibited for new R1 posting as specified in the v3.0.3 historical source text and carried forward into current Master v3.0.4. 110801 is the sole GL inventory control; 110802–110806 are inventory subledger categories, not independent GL controls.
+5. 110809 is PROHIBITED. 110807, 2102, 2106, 620201, 6204 and 6205 remain inactive/prohibited for new R1 posting as specified in v3.0.3. 110801 is the sole GL inventory control; 110802–110806 are inventory subledger categories, not independent GL controls.
 6. Explicit Parent relationships only: 110302→1103, 610801→6108, 620201→6202. No parent/level may be inferred from code prefixes or titles.
 7. O-09 high-value sales approval remains a separate authorization threshold and is not a rounding threshold.
 8. RecognitionTime is an Accounting decision and must come from an approved source event/contract; it must not be inferred from invoice, payment, occurrence or status timestamps. Receipt, allocation, settlement, revenue recognition, inventory movement, COGS, tax and refund remain separate events/rules.
