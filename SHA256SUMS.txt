@@ -667,3 +667,6 @@ b1749a50ea66c5e1e40d006ea45f1170b9c22b20b1f277b5b4b4c48744aea63b  docs/operation
 d8cec30c3930595a0745f8d6f48c022393197185925413d43f5e002c0827eb36  docs/operations/reviews/MDG-STAGE-08-GATED-REVIEW-001_v0.1.md
 72bfe6aebd6cc3ea052f1f6a815158e73cc34a01d7a49df0ac6b82dfa92b491e  docs/operations/evidence/EVD-GATE-D-EXECUTION-001_v0.3.md
 8e842fce72017130ad89cd9832751ca907b08d15f1b3c0d6b9bd70996db51f97  docs/operations/reviews/MDG-STAGE-08-GATED-REVIEW-001_v0.2.md
+72bfe6aebd6cc3ea052f1f6a815158e73cc34a01d7a49df0ac6b82dfa92b491e  docs/operations/evidence/archive/EVD-GATE-D-EXECUTION-001_v0.3_pre-update_20261130T175804Z.md
+2729da43a0e0da3cb01ba02877102f84d361ee5b393989d39c69b07ad3554c95  docs/operations/evidence/archive/EVD-GATE-D-EXECUTION-001_v0.3_pre-update_20261130T175804Z_backup-metadata.md
+af4ed93db8660a51f3353ccfc73943d780f67a44251a03934bcdf97facb714ae  docs/operations/evidence/EVD-GATE-D-EXECUTION-001_v0.4.md
