@@ -51,6 +51,27 @@ source_snapshot="$(snapshot "$MDGSM_TEST_DB")"
 # Structural parity: normalized pg_dump schema covers columns/types, constraints,
 # indexes, triggers, routines, sequences, extensions and schema-owned objects.
 # Ownership and ACL/default-ACL are fingerprinted separately (except DR-07).
+check_catalog_dump() {
+  local db="$1"
+  psql -d "$db" -At -v ON_ERROR_STOP=1 -c "
+    SELECT jsonb_build_array(
+      n.nspname, COALESCE(c.relname,t.typname,''), con.conname, con.contype,
+      con.convalidated, con.condeferrable, con.condeferred, con.conislocal,
+      con.coninhcount, COALESCE(con.conkey::text,''), COALESCE(con.confkey::text,''),
+      COALESCE(con.confrelid::regclass::text,''), con.confupdtype, con.confdeltype,
+      con.confmatchtype
+    )::text
+    FROM pg_constraint con
+    LEFT JOIN pg_class c ON c.oid=con.conrelid
+    LEFT JOIN pg_type t ON t.oid=con.contypid
+    JOIN pg_namespace n ON n.oid=COALESCE(c.relnamespace,t.typnamespace)
+    WHERE con.contype='c'
+      AND n.nspname NOT IN ('pg_catalog','information_schema')
+      AND n.nspname NOT LIKE 'pg_toast%'
+    ORDER BY n.nspname, COALESCE(c.relname,t.typname,''), con.conname;
+  "
+}
+
 schema_fingerprint() {
   local db="$1"
   # pg_dump's per-invocation restrict token and CHECK expression pretty-printing
@@ -166,6 +187,10 @@ check_equal() {
         sed -E '/^--/d; /^$/d; /^\\(un)?restrict /d; /^[[:space:]]*CONSTRAINT .* CHECK /d' > "$tmp/target.schema.sql"
       echo "Schema parity diff (first 120 lines):" >&2
       diff -u "$tmp/source.schema.sql" "$tmp/target.schema.sql" | head -120 >&2 || true
+      echo "CHECK constraint metadata diff:" >&2
+      check_catalog_dump "$MDGSM_TEST_DB" > "$tmp/source.checks.txt"
+      check_catalog_dump "$target_db" > "$tmp/target.checks.txt"
+      diff -u "$tmp/source.checks.txt" "$tmp/target.checks.txt" | head -120 >&2 || true
     fi
     if [[ "$label" == security\ catalog* ]]; then
       target_db="${label#security catalog }"
