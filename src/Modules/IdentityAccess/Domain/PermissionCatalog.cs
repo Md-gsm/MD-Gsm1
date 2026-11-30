@@ -12,7 +12,7 @@ public static class PermissionCatalog
 {
     private static readonly string[] AllPermissions =
     [
-        "persons.read", "persons.create", "persons.update", "persons.archive", "persons.merge", "persons.export",
+        "persons.read", "persons.create", "persons.update", "persons.archive", "persons.merge", "persons.export", "persons.workflow.promote",
         "persons.sensitive.read",
         "repairs.read", "repairs.create", "repairs.update", "repairs.assign", "repairs.complete",
         "repairs.worklog.write", "repairs.parts.consume", "repairs.deliver", "repairs.cancel", "repairs.export",

@@ -1,54 +1,59 @@
-# O20 Database Role / Object Privilege Matrix — Runtime Binding Clarification
+# O-20 Database Role/Object Matrix — O20-G Accepted Catalog Evidence
 
 | Field | Value |
 |---|---|
 | Document ID | MDG-SECURITY-O20-DB-ROLE-OBJECT-MATRIX-001 |
-| Version / Date | 1.5 / 2026-11-22 |
+| Version / Date | 1.5 / 2026-11-25 |
 | Supersedes | v1.4 |
-| Status | LOGICAL FIVE-IDENTITY MATRIX PRESERVED; PHYSICAL APP LOGIN BINDING OPEN |
-| Related | MDG-SECURITY-O20-DB-PRIVILEGE-AUDIT-001 v1.7 |
+| Policy baseline | Owner-approved N.6 five-identity model |
+| Tested head | Pending — exact PR #96 head verification required |
+| Workflow / Job | Pending — fresh exact-head CI run required |
+| O20-G | PENDING — fresh disposable PostgreSQL 18 catalog evidence required |
+| Overall O-20 | OPEN |
 
-## 1. Logical identity matrix (unchanged)
+## 1. Logical identities and exact CI mapping
 
-| Logical identity | Intended state | Boundary |
+| N.6 logical identity | CI database role | Observed state |
 |---|---|---|
-| Runtime application | `mdgsm_runtime` NOLOGIN ACL identity | Only approved runtime object privileges; no DDL/ownership/role administration |
-| Migration runner | Dedicated LOGIN, narrowly approved SET-only relationship to schema owner where required | Migration window only; no routine runtime usage |
-| Backup/recovery operator | Dedicated separate identity | Backup/restore capability only; no runtime application privilege |
-| Read-only observer | Dedicated separate identity | Approved read-only views/objects only; no broad base-table access |
-| Emergency operator | No standing human login; ephemeral per O20-F | Two distinct approvers, exact scope, max 30 minutes, one use, synchronous revoke |
+| runtime_app | `mdgsm_runtime` | NOLOGIN, non-elevated, NOINHERIT, no membership edges; 180 effective-privilege records |
+| migration_runner | `migration_runner` | Non-elevated LOGIN, NOINHERIT; one SET-only membership to `mdgsm_schema_owner`; 47 effective-privilege records |
+| backup_operator | `backup_operator` | Ephemeral during O20-D only; absent after cleanup |
+| reporting_ro | `reporting_ro` | Not provisioned; deny until RowScope/view contract and proof |
+| emergency_operator | `emergency_operator` | Not provisioned; deny until O20-F authorization lifecycle proof |
 
-The `mdgsm_schema_owner` remains a separate NOLOGIN object owner, not a sixth application identity.
+`mdgsm_schema_owner` is a separate NOLOGIN ownership role, not a sixth application identity. The CI artifact observed 24 ownership dependencies held by this role.
 
-## 2. Physical connection binding is a separate concern
+## 2. Prior v1.4 O20-G inventory (historical baseline)
 
-A NOLOGIN ACL role cannot itself authenticate a network connection. A deployment must therefore authenticate a physical LOGIN principal and establish the intended ACL execution role. The current N.6 audit describes the logical runtime identity but does not prove how the deployed application connection is authenticated/mapped.
+On PostgreSQL 18.6 (`server_version_num=180006`), the generated JSON inventory recorded: 20 roles; 4 membership edges; 5 schemas; 522 relations; 35 explicit column ACL entries; 3,414 routines; 665 types; 0 default ACL entries; 1 extension; 4 languages; 0 FDWs; 0 foreign servers; 0 large objects; 2 tablespaces; 24 object ownership dependencies; and 227 mapped effective-privilege records.
 
-A disposable PostgreSQL experiment has been added for a candidate:
-- LOGIN role named `runtime_app_<suffix>`;
-- NOLOGIN ACL role named `mdgsm_runtime_<suffix>`;
-- one SET-only membership edge, with INHERIT and ADMIN disabled;
-- explicit `SET ROLE` is required to reach the runtime ACL;
-- default LOGIN context has no schema/object grants;
-- SET ROLE to owner/migration/backup/reporting/emergency roles is denied.
+Evidence JSON SHA-256:
+`278a2fb1e7e5fbd55cd594f1afdd97c37a2f3e00fc71a788e8bc73c28b17b50f`
 
-This is deliberately **not** promoted to the production matrix. It is one candidate binding shape for Platform/DB owner decision.
+GitHub Actions artifact:
+- Name: `o20-g-catalog-inventory`
+- Artifact ID: `14721784775`
+- Compressed size: 48,192 bytes
+- ZIP digest: `sha256:5af5896a9544c6bb8c12ce7b8500a81f502f529678438bfd63ab7ffda90c817c`
 
-## 3. Mandatory connection pool controls
+## 3. Boundaries and disposition
 
-Any future production binding, regardless of selected mechanism, must prove:
-- each new physical connection authenticates using an individually attributable LOGIN/service identity;
-- the selected ACL context is initialized before application commands execute;
-- `session_user` and `current_user` have the expected values;
-- connection return resets the role and session settings before the connection is reused;
-- initialization failure or role mismatch closes/rejects the connection;
-- pooling, reconnect, failover, secret rotation and backup restore preserve the same boundary;
-- app LOGIN cannot inherit, SET or administer any support identity beyond the explicitly accepted runtime ACL mapping.
+O20-G PASS in v1.4 is historical and predates Persons migrations 0012/0013. Current acceptance remains pending a fresh exact-head inventory on the expanded schema. The new objects are: It covers role flags, role graph, database/schema/relation/column/routine/type/extension/default ACL metadata, special object ACL catalogs, ownership dependencies and effective privileges for mapped identities.
 
-## 4. Open decision and evidence
+The runtime mapping is an ACL-role fixture, not proof of the deployment LOGIN membership. Absent backup/reporting/emergency principals are not evidence of positive access. No production credentials, grants, memberships or ownership changes were performed.
 
-Platform/DB owner must select the physical binding mechanism (direct LOGIN with SET-only membership, managed connection proxy, or other verifiable approach) and accept exact deployment configuration. No additional persistent logical service identity is authorized by this successor. No production grants, password, secret, LOGIN role or membership were created.
+O20-E RowScope and O20-F emergency allow-list/expiry/revocation remain open. Overall O-20 remains OPEN pending those items, production identity lifecycle evidence and fresh independent review.
 
-**Disposition:** logical N.6 identity matrix unchanged; runtime LOGIN binding method OPEN; disposable PoC pending exact-head CI; effective production privilege evidence OPEN; O-20 OPEN.
 
-**END — MDG-SECURITY-O20-DB-ROLE-OBJECT-MATRIX-001 v1.5**
+## 4. Persons AC-37 object ownership and privilege boundary
+
+| Schema | Object | Owner | Migration | Runtime access |
+|---|---|---|---|---|
+| public | persons_temporary_workflow_promotions | mdgsm_schema_owner | 0012 | No grant |
+| public | persons_temporary_workflow_access_audit | mdgsm_schema_owner | 0012 | No grant |
+| public | persons_outbox_events | mdgsm_schema_owner | 0013 | No grant |
+| public | persons_outbox_deliveries | mdgsm_schema_owner | 0013 | No grant |
+
+These are Persons-owned source objects, not new application identities. The current five-identity N.6 model is unchanged. No mdgsm_runtime privilege is granted on these objects, no Outbox worker LOGIN/role is created, and no worker delivery runtime is enabled. The promotion API is disabled by default and is not mapped unless the host explicitly enables Persons:WorkflowPromotionApiEnabled and registers an approved key-provider adapter.
+
+The new schema source is not yet O20-G accepted. The next exact-head disposable PostgreSQL 18 catalog inventory must prove the four objects' ownership and the absence of effective privileges for runtime_app, migration_runner beyond its existing SET-only migration boundary, and all unprovisioned support identities. Overall O-20 remains OPEN.

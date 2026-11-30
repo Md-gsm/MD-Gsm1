@@ -170,7 +170,7 @@ jobs:
           role_checks="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT (r.rolcanlogin AND NOT r.rolsuper AND NOT r.rolcreatedb AND NOT r.rolcreaterole AND NOT r.rolreplication AND NOT r.rolbypassrls AND NOT r.rolinherit)::text || '|' || has_database_privilege('migration_runner',current_database(),'CREATE')::text || '|' || has_schema_privilege('migration_runner','public','CREATE')::text || '|' || (SELECT count(*) FROM pg_auth_members m WHERE m.member=r.oid)::text FROM pg_roles r WHERE r.rolname='migration_runner';")"
           test "$role_checks" = 'true|false|false|1'
           history="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;")"
-          test "$history" = '8|8'
+          test "$history" = '13|16'
           schema_version="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(version)::text FROM mdgsm_schema_version;")"
           test "$schema_version" = '1|1'
           identity_tables="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'identity' AND table_type = 'BASE TABLE';")"
@@ -192,7 +192,7 @@ jobs:
           createdb "$restore_db"
           pg_restore --exit-on-error --dbname "$restore_db" "$backup_file"
           restored_history="$(psql -d "$restore_db" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;")"
-          test "$restored_history" = '8|8'
+          test "$restored_history" = '13|16'
           restored_identity_tables="$(psql -d "$restore_db" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'identity' AND table_type = 'BASE TABLE';")"
           test "$restored_identity_tables" = '11'
           restored_audit_trigger="$(psql -d "$restore_db" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pg_trigger WHERE tgname = 'trg_identity_security_audit_no_update_delete' AND NOT tgisinternal;")"
@@ -212,6 +212,16 @@ jobs:
           path: ${{ runner.temp }}/o20-g-catalog-inventory.json
           if-no-files-found: error
           retention-days: 14
+      - name: Execute eight PostgreSQL logical restore PoCs on marked disposable database
+        shell: bash
+        run: bash scripts/ci/run_postgres_restore_poc.sh
+      - name: Upload commit-bound Restore PoC evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: gate-d-restore-poc-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/restore-poc-evidence.json
+          if-no-files-found: warn
       - name: Run Persons PostgreSQL end-to-end integration test
         env:
           MDGSM_INVENTORY_HARNESS_EVIDENCE_DIR: ${{ runner.temp }}/inventory-harness-evidence
