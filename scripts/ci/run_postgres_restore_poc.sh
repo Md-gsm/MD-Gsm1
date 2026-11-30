@@ -57,7 +57,14 @@ check_catalog_dump() {
     SELECT jsonb_build_array(
       n.nspname, COALESCE(c.relname,t.typname,''), con.conname, con.contype,
       con.convalidated, con.condeferrable, con.condeferred, con.conislocal,
-      con.coninhcount, COALESCE(con.conkey::text,''), COALESCE(con.confkey::text,''),
+      con.coninhcount, COALESCE((
+        SELECT jsonb_agg(a.attname ORDER BY k.ord)
+        FROM unnest(con.conkey) WITH ORDINALITY AS k(attnum, ord)
+        JOIN pg_attribute a
+          ON a.attrelid=con.conrelid
+         AND a.attnum=k.attnum
+         AND NOT a.attisdropped
+      ), '[]'::jsonb)::text, COALESCE(con.confkey::text,''),
       COALESCE(con.confrelid::regclass::text,''), con.confupdtype, con.confdeltype,
       con.confmatchtype
     )::text
@@ -82,11 +89,20 @@ schema_fingerprint() {
     sed -E '/^--/d; /^$/d; /^\\(un)?restrict /d; /^[[:space:]]*CONSTRAINT .* CHECK /d' |
     sha256sum | awk '{print $1}')"
   local check_hash
+  # CHECK column identity is compared by column name, not attnum: pg_dump/restore can compact dropped-column gaps.
+  # Retain constraint identity, validation, deferrability, inheritance and all remaining metadata.
   check_hash="$(psql -d "$db" -At -v ON_ERROR_STOP=1 -c "
     SELECT md5(COALESCE(jsonb_agg(jsonb_build_array(
       n.nspname, COALESCE(c.relname,t.typname,''), con.conname, con.contype,
       con.convalidated, con.condeferrable, con.condeferred, con.conislocal,
-      con.coninhcount, COALESCE(con.conkey::text,''), COALESCE(con.confkey::text,''),
+      con.coninhcount, COALESCE((
+        SELECT jsonb_agg(a.attname ORDER BY k.ord)
+        FROM unnest(con.conkey) WITH ORDINALITY AS k(attnum, ord)
+        JOIN pg_attribute a
+          ON a.attrelid=con.conrelid
+         AND a.attnum=k.attnum
+         AND NOT a.attisdropped
+      ), '[]'::jsonb)::text, COALESCE(con.confkey::text,''),
       COALESCE(con.confrelid::regclass::text,''), con.confupdtype, con.confdeltype,
       con.confmatchtype
     ) ORDER BY n.nspname, COALESCE(c.relname,t.typname,''), con.conname)::text, '[]'))
