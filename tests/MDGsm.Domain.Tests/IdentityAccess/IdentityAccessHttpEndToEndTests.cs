@@ -313,7 +313,8 @@ public sealed class IdentityAccessHttpEndToEndTests
                     loginAttemptSuccessRows = runtimeIdentityProof.LoginAttemptWrites,
                     sessionInsertRows = runtimeIdentityProof.SessionWrites,
                     loginAuditRows = runtimeIdentityProof.AuditWrites,
-                    rowsMatchingExpectedRuntimeIdentity = runtimeIdentityProof.MatchingIdentityWrites
+                    rowsMatchingExpectedRuntimeIdentity = runtimeIdentityProof.MatchingIdentityWrites,
+                    observedRows = runtimeIdentityProof.ObservedRows
                 },
                 allObservedWritesUsedRuntimeApp = runtimeIdentityProof.MatchingIdentityWrites == 3
             };
@@ -711,7 +712,8 @@ public sealed class IdentityAccessHttpEndToEndTests
         long LoginAttemptWrites,
         long SessionWrites,
         long AuditWrites,
-        long MatchingIdentityWrites);
+        long MatchingIdentityWrites,
+        string ObservedRows);
 
     private static async Task InstallRuntimeIdentityProbeAsync(string adminConnectionString)
     {
@@ -789,7 +791,15 @@ public sealed class IdentityAccessHttpEndToEndTests
                   WHERE observed_session_user = 'runtime_app'
                     AND observed_current_user = 'runtime_app'
                     AND application_name = 'MDGsm.Api.F03.HttpE2E'
-                    AND database_name = current_database());
+                    AND database_name = current_database()),
+                (SELECT COALESCE(string_agg(
+                    relation_name || '=' || recorded_value ||
+                    '[session_user=' || observed_session_user ||
+                    ',current_user=' || observed_current_user ||
+                    ',application_name=' || application_name ||
+                    ',database_name=' || database_name || ']',
+                    '; ' ORDER BY observed_at_utc), '')
+                   FROM public.identity_runtime_http_probe);
             """, admin);
         await using var reader = await command.ExecuteReaderAsync();
         Assert.True(await reader.ReadAsync());
@@ -800,7 +810,8 @@ public sealed class IdentityAccessHttpEndToEndTests
             reader.GetInt64(3),
             reader.GetInt64(4),
             reader.GetInt64(5),
-            reader.GetInt64(6));
+            reader.GetInt64(6),
+            reader.GetString(7));
 
         Assert.StartsWith(
             "MDGSM_DISPOSABLE_TEST_DB; IdentityAccess HTTP end-to-end test",
@@ -808,7 +819,9 @@ public sealed class IdentityAccessHttpEndToEndTests
         Assert.Equal(1L, proof.LoginAttemptWrites);
         Assert.Equal(1L, proof.SessionWrites);
         Assert.Equal(1L, proof.AuditWrites);
-        Assert.Equal(3L, proof.MatchingIdentityWrites);
+        Console.WriteLine("F03_RUNTIME_IDENTITY_OBSERVED: " + proof.ObservedRows);
+        Assert.True(proof.MatchingIdentityWrites == 3,
+            $"Expected all three HTTP database writes to use session_user=current_user=runtime_app and the configured API application_name. Observed: {proof.ObservedRows}");
         return proof;
     }
 
