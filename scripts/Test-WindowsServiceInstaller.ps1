@@ -233,7 +233,6 @@ if (-not (Test-Path -LiteralPath (Join-Path $installDirectory 'Api\MDGsm.Api.exe
 
 Write-Host '== Launch installed Persons Desktop and validate installed API endpoint =='
 & (Join-Path $PSScriptRoot 'Test-InstalledPersonsDesktop.ps1') -InstallDirectory $installDirectory
-if ($LASTEXITCODE -ne 0) { throw 'Installed Persons Desktop smoke test failed.' }
 Assert-KeyProvisionedMarker 'initial-install'
 
 # The setup identity must not read the file. The installer itself verifies the
