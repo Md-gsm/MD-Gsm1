@@ -751,7 +751,11 @@ public sealed class IdentityAccessHttpEndToEndTests
                     (gen_random_uuid(), session_user::text, current_user::text,
                      current_setting('application_name'), current_database(),
                      TG_TABLE_SCHEMA || '.' || TG_TABLE_NAME,
-                     COALESCE(inserted_row ->> 'outcome', inserted_row ->> 'event_type', TG_OP));
+                     CASE
+                         WHEN TG_TABLE_NAME = 'login_attempts' THEN inserted_row ->> 'outcome'
+                         WHEN TG_TABLE_NAME = 'security_audit_events' THEN inserted_row ->> 'event_type'
+                         ELSE TG_OP
+                     END);
                 RETURN NEW;
             END
             $body$;
@@ -816,12 +820,12 @@ public sealed class IdentityAccessHttpEndToEndTests
         Assert.StartsWith(
             "MDGSM_DISPOSABLE_TEST_DB; IdentityAccess HTTP end-to-end test",
             proof.DatabaseMarker);
-        Assert.Equal(1L, proof.LoginAttemptWrites);
-        Assert.Equal(1L, proof.SessionWrites);
-        Assert.Equal(1L, proof.AuditWrites);
-        Console.WriteLine("F03_RUNTIME_IDENTITY_OBSERVED: " + proof.ObservedRows);
-        Assert.True(proof.MatchingIdentityWrites == 3,
-            $"Expected all three HTTP database writes to use session_user=current_user=runtime_app and the configured API application_name. Observed: {proof.ObservedRows}");
+        Console.WriteLine(
+            $"F03_RUNTIME_IDENTITY_OBSERVED: login_attempts={proof.LoginAttemptWrites}; sessions={proof.SessionWrites}; security_audit={proof.AuditWrites}; matching_identity={proof.MatchingIdentityWrites}; rows={proof.ObservedRows}");
+        Assert.True(
+            proof.LoginAttemptWrites == 1 && proof.SessionWrites == 1 && proof.AuditWrites == 1
+                && proof.MatchingIdentityWrites == 3,
+            $"F-03 HTTP identity proof expected exactly one login-attempt, one session and one login-audit insert, all with session_user=current_user=runtime_app. Counts: login_attempts={proof.LoginAttemptWrites}; sessions={proof.SessionWrites}; security_audit={proof.AuditWrites}; matching_identity={proof.MatchingIdentityWrites}. Rows: {proof.ObservedRows}");
         return proof;
     }
 
