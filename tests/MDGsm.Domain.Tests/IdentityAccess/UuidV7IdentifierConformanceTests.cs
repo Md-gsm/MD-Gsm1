@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
-using MDGsm.Domain.Persons;
+using MDGsm.Persons.Domain;
 using MDGsm.IdentityAccess.Domain;
 using Xunit;
 
