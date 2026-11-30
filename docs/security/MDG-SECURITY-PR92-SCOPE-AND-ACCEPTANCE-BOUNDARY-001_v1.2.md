@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Document ID | MDG-SECURITY-PR92-SCOPE-AND-ACCEPTANCE-BOUNDARY-001 |
-| Version / Date | 1.2 / 2026-12-01 |
-| Supersedes / supplements | v1.1 — preserved unchanged in timestamped backup; v1.0 remains historical |
+| Version / Date | 1.3 / 2026-12-01 |
+| Supersedes / supplements | v1.2 — preserved unchanged in timestamped backup; v1.1 and v1.0 remain historical |
 | Status | **OWNER-DIRECTED FIVE-PACKAGE IMPLEMENTATION SCOPE LOCKED — IMPLEMENTATION ACCEPTANCE OPEN — EXTERNAL GATES OPEN** |
 | Repository / PR | `Md-gsm/MD-Gsm1` / [PR #92](https://github.com/Md-gsm/MD-Gsm1/pull/92) |
 | Branch | `security/o20-o21-final-closure` |
@@ -16,7 +16,7 @@
 
 This version records the Product Owner's explicit instruction that **all five packages are to be implemented, integrated, tested, documented and delivered inside PR #92**. PR #92 is not a source-only, documentation-only or disposable-PoC-only preparation PR. In-scope implementation must not be deferred to future PRs merely because a package has its own module or gate name.
 
-This v1.1 supersedes v1.0 only for the interpretation and acceptance obligations of PR #92. Version 1.0 remains preserved unchanged. This scope update does not amend the project charter, official Architecture Master, data ownership, security invariants, module-owner authority, WG-0 migration custody, legal decisions or external release gates.
+This v1.3 supersedes v1.2 for PR #92's acceptance record. Version v1.2, v1.1 and v1.0 remain preserved historical snapshots; v1.3 carries forward the same five-package delivery obligations and corrects only the predecessor/version metadata. This scope update does not amend the project charter, official Architecture Master, data ownership, security invariants, module-owner authority, WG-0 migration custody, legal decisions or external release gates.
 
 The sole current, accepted, official and governing Architecture/Accounting Master is **MDG-ARCH-MASTER-001 v3.0.4**. The Product Owner directive dated 2026-11-24 designated v3.0.4 as governing; v3.0.3 is a historical snapshot only. PR #94 merged v3.0.4 into `main` on 2026-11-24T08:57:40Z at merge commit `0b28d427e6f3a682224e33eab087127cc303f4b2`. The main commit at the input baseline of this Scope correction is `ab61b5dd76d0eb18f081af0e42e10c04f3f40749`; its tree contains the v3.0.4 path with pre-correction blob `b8d1f4beda966b00c2fdab1cd3781ee3e0eed3ea`. The v1.1 statement that v3.0.3 was the official Master and that v3.0.4 was merely historical is superseded by this v1.2 correction and preserved in the backup below.
 
@@ -176,4 +176,4 @@ This is an explicit Owner-directed scope successor to v1.0. Any further change t
 - Any future edit to the Master must follow its §1.7 rule: first archive a complete byte-identical v3.0.4 copy with exact timestamp/timezone, reason, path, SHA-256 and metadata, then edit this same v3.0.4 file directly. Do not create a competing Master or change the Master version without explicit Product Owner instruction.
 - This v1.2 scope record remains subordinate to the Master; it clarifies PR #92 acceptance and must not create parallel architecture/accounting policy.
 
-**END — PR #92 Scope and Implementation Acceptance Boundary v1.2**
+**END — PR #92 Scope and Implementation Acceptance Boundary v1.3**
