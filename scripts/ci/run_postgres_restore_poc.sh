@@ -347,127 +347,127 @@ $inventory$;
 -- 1. accounts.password_hash_version >= 1
 SELECT pg_temp.assert_check(
   'accounts_password_hash_version_check',
-  $INSERT INTO identity.accounts(account_id,login_name,login_name_normalized,password_hash,password_hash_version)
-    VALUES('00000000-0000-7000-8000-000000000001','gate_hash_valid','GATE_HASH_VALID','probe',1)$,
-  $INSERT INTO identity.accounts(account_id,login_name,login_name_normalized,password_hash,password_hash_version)
-    VALUES('00000000-0000-7000-8000-000000000002','gate_hash_invalid','GATE_HASH_INVALID','probe',0)$
+  $probe$INSERT INTO identity.accounts(account_id,login_name,login_name_normalized,password_hash,password_hash_version)
+    VALUES('00000000-0000-7000-8000-000000000001','gate_hash_valid','GATE_HASH_VALID','probe',1)$probe$,
+  $probe$INSERT INTO identity.accounts(account_id,login_name,login_name_normalized,password_hash,password_hash_version)
+    VALUES('00000000-0000-7000-8000-000000000002','gate_hash_invalid','GATE_HASH_INVALID','probe',0)$probe$
 );
 
 -- 2. accounts.failed_attempt_count >= 0
 SELECT pg_temp.assert_check(
   'ck_identity_accounts_failed_attempt_count',
-  $INSERT INTO identity.accounts(account_id,login_name,login_name_normalized,password_hash,password_hash_version,failed_attempt_count)
-    VALUES('00000000-0000-7000-8000-000000000003','gate_fail_valid','GATE_FAIL_VALID','probe',1,0)$,
-  $INSERT INTO identity.accounts(account_id,login_name,login_name_normalized,password_hash,password_hash_version,failed_attempt_count)
-    VALUES('00000000-0000-7000-8000-000000000004','gate_fail_invalid','GATE_FAIL_INVALID','probe',1,-1)$
+  $probe$INSERT INTO identity.accounts(account_id,login_name,login_name_normalized,password_hash,password_hash_version,failed_attempt_count)
+    VALUES('00000000-0000-7000-8000-000000000003','gate_fail_valid','GATE_FAIL_VALID','probe',1,0)$probe$,
+  $probe$INSERT INTO identity.accounts(account_id,login_name,login_name_normalized,password_hash,password_hash_version,failed_attempt_count)
+    VALUES('00000000-0000-7000-8000-000000000004','gate_fail_invalid','GATE_FAIL_INVALID','probe',1,-1)$probe$
 );
 
 -- 3. accounts.credential_version >= 1
 SELECT pg_temp.assert_check(
   'ck_identity_accounts_credential_version',
-  $INSERT INTO identity.accounts(account_id,login_name,login_name_normalized,password_hash,password_hash_version,credential_version)
-    VALUES('00000000-0000-7000-8000-000000000005','gate_cred_valid','GATE_CRED_VALID','probe',1,1)$,
-  $INSERT INTO identity.accounts(account_id,login_name,login_name_normalized,password_hash,password_hash_version,credential_version)
-    VALUES('00000000-0000-7000-8000-000000000006','gate_cred_invalid','GATE_CRED_INVALID','probe',1,0)$
+  $probe$INSERT INTO identity.accounts(account_id,login_name,login_name_normalized,password_hash,password_hash_version,credential_version)
+    VALUES('00000000-0000-7000-8000-000000000005','gate_cred_valid','GATE_CRED_VALID','probe',1,1)$probe$,
+  $probe$INSERT INTO identity.accounts(account_id,login_name,login_name_normalized,password_hash,password_hash_version,credential_version)
+    VALUES('00000000-0000-7000-8000-000000000006','gate_cred_invalid','GATE_CRED_INVALID','probe',1,0)$probe$
 );
 
 -- 4. permissions.risk_level is one of standard/sensitive/critical.
 SELECT pg_temp.assert_check(
   'ck_identity_permissions_risk_level',
-  $INSERT INTO identity.permissions(permission_id,permission_key,display_name,risk_level)
-    VALUES('00000000-0000-7000-8000-000000000011','gate.check.valid','Gate check valid','standard')$,
-  $INSERT INTO identity.permissions(permission_id,permission_key,display_name,risk_level)
-    VALUES('00000000-0000-7000-8000-000000000012','gate.check.invalid','Gate check invalid','unclassified')$
+  $probe$INSERT INTO identity.permissions(permission_id,permission_key,display_name,risk_level)
+    VALUES('00000000-0000-7000-8000-000000000011','gate.check.valid','Gate check valid','standard')$probe$,
+  $probe$INSERT INTO identity.permissions(permission_id,permission_key,display_name,risk_level)
+    VALUES('00000000-0000-7000-8000-000000000012','gate.check.invalid','Gate check invalid','unclassified')$probe$
 );
 
 -- 5. sessions.credential_version_at_issue >= 1
 SELECT pg_temp.assert_check(
   'sessions_credential_version_at_issue_check',
-  $INSERT INTO identity.sessions(session_id,account_id,token_digest,created_at_utc,last_seen_at_utc,lease_expires_at_utc,credential_version_at_issue,client_instance_id)
-    VALUES('00000000-0000-7000-8000-000000000020','00000000-0000-7000-8000-000000000010',decode(repeat('11',32),'hex'),now(),now(),now()+interval '3 minutes',1,'00000000-0000-7000-8000-000000000021')$,
-  $INSERT INTO identity.sessions(session_id,account_id,token_digest,created_at_utc,last_seen_at_utc,lease_expires_at_utc,credential_version_at_issue,client_instance_id)
-    VALUES('00000000-0000-7000-8000-000000000022','00000000-0000-7000-8000-000000000010',decode(repeat('22',32),'hex'),now(),now(),now()+interval '3 minutes',0,'00000000-0000-7000-8000-000000000023')$
+  $probe$INSERT INTO identity.sessions(session_id,account_id,token_digest,created_at_utc,last_seen_at_utc,lease_expires_at_utc,credential_version_at_issue,client_instance_id)
+    VALUES('00000000-0000-7000-8000-000000000020','00000000-0000-7000-8000-000000000010',decode(repeat('11',32),'hex'),now(),now(),now()+interval '3 minutes',1,'00000000-0000-7000-8000-000000000021')$probe$,
+  $probe$INSERT INTO identity.sessions(session_id,account_id,token_digest,created_at_utc,last_seen_at_utc,lease_expires_at_utc,credential_version_at_issue,client_instance_id)
+    VALUES('00000000-0000-7000-8000-000000000022','00000000-0000-7000-8000-000000000010',decode(repeat('22',32),'hex'),now(),now(),now()+interval '3 minutes',0,'00000000-0000-7000-8000-000000000023')$probe$
 );
 
 -- 6. sessions.token_digest has exactly 32 bytes.
 SELECT pg_temp.assert_check(
   'ck_identity_sessions_token_digest_length',
-  $INSERT INTO identity.sessions(session_id,account_id,token_digest,created_at_utc,last_seen_at_utc,lease_expires_at_utc,credential_version_at_issue,client_instance_id)
-    VALUES('00000000-0000-7000-8000-000000000024','00000000-0000-7000-8000-000000000010',decode(repeat('33',32),'hex'),now(),now(),now()+interval '3 minutes',1,'00000000-0000-7000-8000-000000000025')$,
-  $INSERT INTO identity.sessions(session_id,account_id,token_digest,created_at_utc,last_seen_at_utc,lease_expires_at_utc,credential_version_at_issue,client_instance_id)
-    VALUES('00000000-0000-7000-8000-000000000026','00000000-0000-7000-8000-000000000010',decode(repeat('33',31),'hex'),now(),now(),now()+interval '3 minutes',1,'00000000-0000-7000-8000-000000000027')$
+  $probe$INSERT INTO identity.sessions(session_id,account_id,token_digest,created_at_utc,last_seen_at_utc,lease_expires_at_utc,credential_version_at_issue,client_instance_id)
+    VALUES('00000000-0000-7000-8000-000000000024','00000000-0000-7000-8000-000000000010',decode(repeat('33',32),'hex'),now(),now(),now()+interval '3 minutes',1,'00000000-0000-7000-8000-000000000025')$probe$,
+  $probe$INSERT INTO identity.sessions(session_id,account_id,token_digest,created_at_utc,last_seen_at_utc,lease_expires_at_utc,credential_version_at_issue,client_instance_id)
+    VALUES('00000000-0000-7000-8000-000000000026','00000000-0000-7000-8000-000000000010',decode(repeat('33',31),'hex'),now(),now(),now()+interval '3 minutes',1,'00000000-0000-7000-8000-000000000027')$probe$
 );
 
 -- 7. Both login_attempts digests must have exactly 32 bytes (two negative vectors).
 SELECT pg_temp.assert_check(
   'ck_identity_login_attempts_digest_lengths',
-  $INSERT INTO identity.login_attempts(attempt_id,login_name_digest,source_key_digest,outcome,occurred_at_utc)
-    VALUES('00000000-0000-7000-8000-000000000030',decode(repeat('44',32),'hex'),decode(repeat('55',32),'hex'),'failure',now())$,
-  $INSERT INTO identity.login_attempts(attempt_id,login_name_digest,source_key_digest,outcome,occurred_at_utc)
-    VALUES('00000000-0000-7000-8000-000000000031',decode(repeat('44',31),'hex'),decode(repeat('55',32),'hex'),'failure',now())$
+  $probe$INSERT INTO identity.login_attempts(attempt_id,login_name_digest,source_key_digest,outcome,occurred_at_utc)
+    VALUES('00000000-0000-7000-8000-000000000030',decode(repeat('44',32),'hex'),decode(repeat('55',32),'hex'),'failure',now())$probe$,
+  $probe$INSERT INTO identity.login_attempts(attempt_id,login_name_digest,source_key_digest,outcome,occurred_at_utc)
+    VALUES('00000000-0000-7000-8000-000000000031',decode(repeat('44',31),'hex'),decode(repeat('55',32),'hex'),'failure',now())$probe$
 );
 SELECT pg_temp.assert_check(
   'ck_identity_login_attempts_digest_lengths',
-  $INSERT INTO identity.login_attempts(attempt_id,login_name_digest,source_key_digest,outcome,occurred_at_utc)
-    VALUES('00000000-0000-7000-8000-000000000032',decode(repeat('66',32),'hex'),decode(repeat('77',32),'hex'),'failure',now())$,
-  $INSERT INTO identity.login_attempts(attempt_id,login_name_digest,source_key_digest,outcome,occurred_at_utc)
-    VALUES('00000000-0000-7000-8000-000000000033',decode(repeat('66',32),'hex'),decode(repeat('77',31),'hex'),'failure',now())$
+  $probe$INSERT INTO identity.login_attempts(attempt_id,login_name_digest,source_key_digest,outcome,occurred_at_utc)
+    VALUES('00000000-0000-7000-8000-000000000032',decode(repeat('66',32),'hex'),decode(repeat('77',32),'hex'),'failure',now())$probe$,
+  $probe$INSERT INTO identity.login_attempts(attempt_id,login_name_digest,source_key_digest,outcome,occurred_at_utc)
+    VALUES('00000000-0000-7000-8000-000000000033',decode(repeat('66',32),'hex'),decode(repeat('77',31),'hex'),'failure',now())$probe$
 );
 
 -- 8. recovery_codes.code_digest has exactly 32 bytes.
 SELECT pg_temp.assert_check(
   'ck_identity_recovery_codes_digest_length',
-  $INSERT INTO identity.recovery_codes(recovery_code_id,account_id,code_digest,created_at_utc)
-    VALUES('00000000-0000-7000-8000-000000000040','00000000-0000-7000-8000-000000000010',decode(repeat('88',32),'hex'),now())$,
-  $INSERT INTO identity.recovery_codes(recovery_code_id,account_id,code_digest,created_at_utc)
-    VALUES('00000000-0000-7000-8000-000000000041','00000000-0000-7000-8000-000000000010',decode(repeat('88',31),'hex'),now())$
+  $probe$INSERT INTO identity.recovery_codes(recovery_code_id,account_id,code_digest,created_at_utc)
+    VALUES('00000000-0000-7000-8000-000000000040','00000000-0000-7000-8000-000000000010',decode(repeat('88',32),'hex'),now())$probe$,
+  $probe$INSERT INTO identity.recovery_codes(recovery_code_id,account_id,code_digest,created_at_utc)
+    VALUES('00000000-0000-7000-8000-000000000041','00000000-0000-7000-8000-000000000010',decode(repeat('88',31),'hex'),now())$probe$
 );
 
 -- 9. recovery_challenges.challenge_digest has exactly 32 bytes.
 SELECT pg_temp.assert_check(
   'ck_identity_recovery_challenges_digest_length',
-  $INSERT INTO identity.recovery_challenges(challenge_id,account_id,challenge_digest,channel,created_at_utc,expires_at_utc)
-    VALUES('00000000-0000-7000-8000-000000000050','00000000-0000-7000-8000-000000000010',decode(repeat('99',32),'hex'),'email',now(),now()+interval '10 minutes')$,
-  $INSERT INTO identity.recovery_challenges(challenge_id,account_id,challenge_digest,channel,created_at_utc,expires_at_utc)
-    VALUES('00000000-0000-7000-8000-000000000051','00000000-0000-7000-8000-000000000010',decode(repeat('99',31),'hex'),'email',now(),now()+interval '10 minutes')$
+  $probe$INSERT INTO identity.recovery_challenges(challenge_id,account_id,challenge_digest,channel,created_at_utc,expires_at_utc)
+    VALUES('00000000-0000-7000-8000-000000000050','00000000-0000-7000-8000-000000000010',decode(repeat('99',32),'hex'),'email',now(),now()+interval '10 minutes')$probe$,
+  $probe$INSERT INTO identity.recovery_challenges(challenge_id,account_id,challenge_digest,channel,created_at_utc,expires_at_utc)
+    VALUES('00000000-0000-7000-8000-000000000051','00000000-0000-7000-8000-000000000010',decode(repeat('99',31),'hex'),'email',now(),now()+interval '10 minutes')$probe$
 );
 
 -- 10. recovery_challenges.channel is email-only.
 SELECT pg_temp.assert_check(
   'ck_identity_recovery_challenges_channel',
-  $INSERT INTO identity.recovery_challenges(challenge_id,account_id,challenge_digest,channel,created_at_utc,expires_at_utc)
-    VALUES('00000000-0000-7000-8000-000000000052','00000000-0000-7000-8000-000000000010',decode(repeat('aa',32),'hex'),'email',now(),now()+interval '10 minutes')$,
-  $INSERT INTO identity.recovery_challenges(challenge_id,account_id,challenge_digest,channel,created_at_utc,expires_at_utc)
-    VALUES('00000000-0000-7000-8000-000000000053','00000000-0000-7000-8000-000000000010',decode(repeat('bb',32),'hex'),'sms',now(),now()+interval '10 minutes')$
+  $probe$INSERT INTO identity.recovery_challenges(challenge_id,account_id,challenge_digest,channel,created_at_utc,expires_at_utc)
+    VALUES('00000000-0000-7000-8000-000000000052','00000000-0000-7000-8000-000000000010',decode(repeat('aa',32),'hex'),'email',now(),now()+interval '10 minutes')$probe$,
+  $probe$INSERT INTO identity.recovery_challenges(challenge_id,account_id,challenge_digest,channel,created_at_utc,expires_at_utc)
+    VALUES('00000000-0000-7000-8000-000000000053','00000000-0000-7000-8000-000000000010',decode(repeat('bb',32),'hex'),'sms',now(),now()+interval '10 minutes')$probe$
 );
 
 -- 11. system_settings is a singleton with settings_id = 1.
 SELECT pg_temp.assert_check(
   'ck_identity_system_settings_singleton',
-  $UPDATE identity.system_settings SET settings_id=1 WHERE settings_id=1$,
-  $INSERT INTO identity.system_settings(settings_id,max_active_users,heartbeat_interval_seconds,session_lease_seconds)
-    VALUES(2,5,30,180)$
+  $probe$UPDATE identity.system_settings SET settings_id=1 WHERE settings_id=1$probe$,
+  $probe$INSERT INTO identity.system_settings(settings_id,max_active_users,heartbeat_interval_seconds,session_lease_seconds)
+    VALUES(2,5,30,180)$probe$
 );
 
 -- 12. system_settings.max_active_users >= 1.
 SELECT pg_temp.assert_check(
   'ck_identity_system_settings_max_users',
-  $UPDATE identity.system_settings SET max_active_users=5 WHERE settings_id=1$,
-  $UPDATE identity.system_settings SET max_active_users=0 WHERE settings_id=1$
+  $probe$UPDATE identity.system_settings SET max_active_users=5 WHERE settings_id=1$probe$,
+  $probe$UPDATE identity.system_settings SET max_active_users=0 WHERE settings_id=1$probe$
 );
 
 -- 13. system_settings.heartbeat_interval_seconds > 0.
 SELECT pg_temp.assert_check(
   'ck_identity_system_settings_heartbeat',
-  $UPDATE identity.system_settings SET heartbeat_interval_seconds=30,session_lease_seconds=180 WHERE settings_id=1$,
-  $UPDATE identity.system_settings SET heartbeat_interval_seconds=0 WHERE settings_id=1$
+  $probe$UPDATE identity.system_settings SET heartbeat_interval_seconds=30,session_lease_seconds=180 WHERE settings_id=1$probe$,
+  $probe$UPDATE identity.system_settings SET heartbeat_interval_seconds=0 WHERE settings_id=1$probe$
 );
 
 -- 14. system_settings.session_lease_seconds > heartbeat_interval_seconds.
 SELECT pg_temp.assert_check(
   'ck_identity_system_settings_lease',
-  $UPDATE identity.system_settings SET heartbeat_interval_seconds=30,session_lease_seconds=180 WHERE settings_id=1$,
-  $UPDATE identity.system_settings SET heartbeat_interval_seconds=30,session_lease_seconds=30 WHERE settings_id=1$
+  $probe$UPDATE identity.system_settings SET heartbeat_interval_seconds=30,session_lease_seconds=180 WHERE settings_id=1$probe$,
+  $probe$UPDATE identity.system_settings SET heartbeat_interval_seconds=30,session_lease_seconds=30 WHERE settings_id=1$probe$
 );
 
 DO $verify$
