@@ -664,3 +664,4 @@ dc439ab4d25d17209596d900cb307c137e6d1c9a52c4e759747cf78afccabb6a  tools/MDGsm.Db
 9f39b4e220cf1874c21e44ebe6f79707b005bfd8398ea344c5e10ebaa840cb29  .github/workflows/o46-postgresql18-catalog-preflight.yml
 4db0702b4aeb209d15782f273efe4b8794de6403743345a0144c9fc0dd2be287  scripts/ci/run_postgres_restore_poc.sh
 b1749a50ea66c5e1e40d006ea45f1170b9c22b20b1f277b5b4b4c48744aea63b  docs/operations/evidence/EVD-GATE-D-EXECUTION-001_v0.2.md
+d8cec30c3930595a0745f8d6f48c022393197185925413d43f5e002c0827eb36  docs/operations/reviews/MDG-STAGE-08-GATED-REVIEW-001_v0.1.md
