@@ -11,6 +11,7 @@ public sealed class ApprovedPermissionCatalogMatrixTests
     private static readonly string[] ApprovedCatalog =
     [
         "persons.read", "persons.create", "persons.update", "persons.archive", "persons.merge", "persons.export",
+        "persons.workflow.promote",
         "persons.sensitive.read",
         "repairs.read", "repairs.create", "repairs.update", "repairs.assign", "repairs.complete",
         "repairs.worklog.write", "repairs.parts.consume", "repairs.deliver", "repairs.cancel", "repairs.export",
