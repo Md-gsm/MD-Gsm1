@@ -212,6 +212,16 @@ jobs:
           path: ${{ runner.temp }}/o20-g-catalog-inventory.json
           if-no-files-found: error
           retention-days: 14
+      - name: Execute eight PostgreSQL logical restore PoCs on marked disposable database
+        shell: bash
+        run: bash scripts/ci/run_postgres_restore_poc.sh
+      - name: Upload commit-bound Restore PoC evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: gate-d-restore-poc-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/restore-poc-evidence.json
+          if-no-files-found: warn
       - name: Run Persons PostgreSQL end-to-end integration test
         run: dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --filter "Category=Integration" --no-restore
       - name: Run explicit O-20 support identity and catalog proof
