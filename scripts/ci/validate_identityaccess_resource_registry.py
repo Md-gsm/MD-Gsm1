@@ -161,6 +161,34 @@ def main() -> None:
     }
     if not finance_proof_refs.issubset(set(finance_subaccount["sourceReferences"])):
         fail("Finance Party subaccount must cite its exact schema, Resolver and PostgreSQL integration tests")
+    identity_resolvers = {
+        "identity.account": "ResolveAccountAsync",
+        "identity.credential_recovery": "ResolveRecoveryChallengeAsync",
+        "identity.role_assignment": "ResolveRoleAssignmentAsync",
+        "identity.permission_policy": "ResolvePermissionPolicyAsync",
+        "identity.session": "ResolveSessionAsync",
+        "identity.session_policy": "ResolveSessionPolicyAsync",
+    }
+    for key, method in identity_resolvers.items():
+        row = by_key[key]
+        if row["resolverStatus"] != "IMPLEMENTED_TEST_PENDING":
+            fail(f"{key} must remain IMPLEMENTED_TEST_PENDING until exact-head disposable PostgreSQL CI passes")
+        if row.get("scopeResolver") != f"MDGsm.Infrastructure.IdentityAccess.PostgresIdentityAccessResourceResolver.{method}":
+            fail(f"{key} must identify the exact source-owned IdentityAccess Resolver method")
+        if row.get("runtimeEligible") is not False or not row.get("blockingReasons"):
+            fail(f"{key} must remain fail-closed and runtime-ineligible")
+        required_identity_refs = {
+            "database/migrations/0003_identityaccess_core.sql",
+            "src/BuildingBlocks/MDGsm.Infrastructure/IdentityAccess/PostgresIdentityAccessStores.cs",
+            "src/BuildingBlocks/MDGsm.Infrastructure/IdentityAccess/PostgresIdentityAccessResourceResolver.cs",
+            "tests/MDGsm.Domain.Tests/IdentityAccess/IdentityAccessResourceResolverPostgresTests.cs",
+            "docs/security/MDG-IDENTITYACCESS-RESOURCE-RESOLVER-CONTRACT-001_v0.1.md",
+        }
+        if not required_identity_refs.issubset(set(row["sourceReferences"])):
+            fail(f"{key} must cite its migration, owner adapter, Resolver, PostgreSQL proof and contract")
+        for ref in required_identity_refs:
+            require_reference(ref, key)
+
     if by_key["repairs.technician_assignment"]["resolverStatus"] != "DISABLED_R1":
         fail("RepairOperations assignment must remain disabled while R1 intake is disabled")
     if registry["ownerDirection"]["decisionStatus"] != "OWNER_DIRECTED_PREPARED_PENDING_OWNER_SIGNOFF":
@@ -175,7 +203,7 @@ def main() -> None:
         fail("Persons Resolver must reject mismatched caller transaction")
 
     print(f"PASS: {len(inventory)} R1 Resource entries cover all {len(permission_keys)} Permission keys; missing sources fail closed.")
-    print("PASS: persons.party remains the only Permission-enabled resource mapping; Organization and Finance source-row adapters are TESTED_DISPOSABLE_ONLY and production-blocked.")
+    print("PASS: persons.party remains the only Permission-enabled resource mapping; Organization/Finance are TESTED_DISPOSABLE_ONLY; six IdentityAccess resolvers are IMPLEMENTED_TEST_PENDING and production-blocked.")
     print("PASS: RepairOperations remains disabled in R1; other source-owned Resolver families remain blocked/disabled/pending.")
 
 if __name__ == "__main__":

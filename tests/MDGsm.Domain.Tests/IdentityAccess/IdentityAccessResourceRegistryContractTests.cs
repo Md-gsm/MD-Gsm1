@@ -137,6 +137,26 @@ public sealed class IdentityAccessResourceRegistryContractTests
         Assert.Contains("tests/MDGsm.Domain.Tests/FinancePartyAccountIntegrationTests.cs", financeReferences);
         Assert.Contains("docs/persons/consumer-registry.json", financeReferences);
 
+        var identityResolvers = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["identity.account"] = "ResolveAccountAsync",
+            ["identity.credential_recovery"] = "ResolveRecoveryChallengeAsync",
+            ["identity.role_assignment"] = "ResolveRoleAssignmentAsync",
+            ["identity.permission_policy"] = "ResolvePermissionPolicyAsync",
+            ["identity.session"] = "ResolveSessionAsync",
+            ["identity.session_policy"] = "ResolveSessionPolicyAsync",
+        };
+        foreach (var (resourceKey, method) in identityResolvers)
+        {
+            var row = inventory.Single(x => x.GetProperty("resourceKey").GetString() == resourceKey);
+            Assert.Equal("IMPLEMENTED_TEST_PENDING", row.GetProperty("resolverStatus").GetString());
+            Assert.Equal($"MDGsm.Infrastructure.IdentityAccess.PostgresIdentityAccessResourceResolver.{method}", row.GetProperty("scopeResolver").GetString());
+            Assert.False(row.GetProperty("runtimeEligible").GetBoolean());
+            var refs = row.GetProperty("sourceReferences").EnumerateArray().Select(x => x.GetString()).ToArray();
+            Assert.Contains("database/migrations/0003_identityaccess_core.sql", refs);
+            Assert.Contains("tests/MDGsm.Domain.Tests/IdentityAccess/IdentityAccessResourceResolverPostgresTests.cs", refs);
+        }
+
         var repair = inventory.Single(x => x.GetProperty("resourceKey").GetString() == "repairs.technician_assignment");
         Assert.Equal("DISABLED_R1", repair.GetProperty("resolverStatus").GetString());
         Assert.Equal("OWNER_DIRECTED_PREPARED_PENDING_OWNER_SIGNOFF",

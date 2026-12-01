@@ -199,7 +199,8 @@
               "NOT_IMPLEMENTED",
               "SOURCE_PRESENT_NO_RESOLVER",
               "HOST_INTEGRATION_PENDING",
-              "TESTED_DISPOSABLE_ONLY"
+              "TESTED_DISPOSABLE_ONLY",
+              "IMPLEMENTED_TEST_PENDING"
             ]
           },
           "sourceReferences": {
