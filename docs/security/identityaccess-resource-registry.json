@@ -1,0 +1,45 @@
+{
+  "registryId": "MDG-IDENTITYACCESS-RESOURCE-REGISTRY-001",
+  "version": "1.0.0-g3-candidate",
+  "status": "IMPLEMENTATION_PENDING",
+  "resources": [
+    {
+      "resourceKey": "persons.party",
+      "ownerModule": "Persons",
+      "accessRelationshipOwner": "Persons",
+      "scopeResolver": "MDGsm.Persons.Infrastructure.PostgresPartyResourceResolver",
+      "permissionKeys": [
+        "persons.read"
+      ],
+      "allowedScopeTypes": [
+        "BUSINESS"
+      ],
+      "recordAccessPolicy": "The caller must hold the exact persons.read permission. The Party row must be resolved as active from Persons-owned PostgreSQL in the same transaction before materialization. The current global/business read path excludes technician accounts until RepairOperations publishes and accepts an authoritative repair-assignment resolver. Sensitive fields require the separate persons.sensitive.read decision. A resolved Party row is resource evidence, not a permission grant.",
+      "failurePolicy": "DEFAULT_DENY",
+      "auditPolicy": "Persons-owned append-only persons_access_audit read evidence. This local record is not a canonical AuditSecurity ledger event or durable central ACK. Sensitive-field disclosure is separately recorded by the Persons read path.",
+      "sourceContract": "src/Modules/Persons/Contracts/PartyResourceResolver.cs",
+      "testReferences": [
+        "tests/MDGsm.Domain.Tests/Persons/PartyResourceResolverPostgresTests.cs",
+        "tests/MDGsm.Domain.Tests/IdentityAccess/IdentityAccessResourceRegistryContractTests.cs"
+      ],
+      "decisionStatus": "MAPPED",
+      "runtimeEligible": false
+    }
+  ],
+  "requiredFields": [
+    "resourceKey",
+    "ownerModule",
+    "accessRelationshipOwner",
+    "scopeResolver",
+    "permissionKeys",
+    "allowedScopeTypes",
+    "recordAccessPolicy",
+    "failurePolicy",
+    "auditPolicy",
+    "sourceContract",
+    "testReferences",
+    "decisionStatus",
+    "runtimeEligible"
+  ],
+  "rule": "This is a partial source-backed mapping, not a complete IA-G3 registry or runtime authorization. Only persons.party is mapped. Mappings for Branch/Warehouse, repair assignments, Inventory, Finance, Sales, Purchasing, Cash/Treasury, Reporting, Dashboard and other resources stay absent until their authoritative source contracts, resolvers, record-access policies and owner acceptances are present. Absence means Denied/Unavailable; it never means unrestricted access. No row in this registry authorizes Runtime."
+}

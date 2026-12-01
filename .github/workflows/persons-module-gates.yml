@@ -52,6 +52,8 @@ jobs:
       - run: python scripts/ci/validate_persons_gates.py --gate spec
       - name: Validate owner-approved IdentityAccess Permission Catalog v2.0
         run: python scripts/ci/validate_identityaccess_permission_catalog.py
+      - name: Validate IdentityAccess Resource Registry and fail-closed resolvers
+        run: python scripts/ci/validate_identityaccess_resource_registry.py
       - name: Test IdentityAccess username policy oracle
         run: python -m unittest scripts/ci/test_identityaccess_policy.py -v
       - name: Report exact source checksums for integrity repair

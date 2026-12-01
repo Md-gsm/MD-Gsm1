@@ -81,7 +81,8 @@ builder.Services.AddScoped<IPartyMergeParticipant, PostgresPartyAccountMergePart
 var personsPersistenceAvailable =
     builder.Services.Any(descriptor => descriptor.ServiceType == typeof(NpgsqlDataSource)) &&
     builder.Services.Any(descriptor => descriptor.ServiceType == typeof(IRolePermissionStore)) &&
-    builder.Services.Any(descriptor => descriptor.ServiceType == typeof(IPartyRepository));
+    builder.Services.Any(descriptor => descriptor.ServiceType == typeof(IPartyRepository)) &&
+    builder.Services.Any(descriptor => descriptor.ServiceType == typeof(IPartyResourceResolver));
 
 var app = builder.Build();
 app.UseExceptionHandler();
@@ -306,22 +307,65 @@ app.MapGet("/api/v2/persons/{partyId}", async (
     [FromServices] IPartyRepository parties,
     IAuthenticatedActorContext actor,
     [FromServices] IRolePermissionStore permissions,
+    [FromServices] IIdentityAccessAuthorizationContract authorization,
+    [FromServices] IPartyResourceResolver resourceResolver,
+    [FromServices] NpgsqlDataSource dataSource,
     CancellationToken cancellationToken) =>
 {
     var accountId = AccountId.From(actor.AccountId);
-    // Party detail is a global/rowless read until authoritative assignment scope exists.
-    if (!await PersonsGlobalReadAuthorization.CanReadAsync(permissions, accountId, cancellationToken))
+
+    // Repair-assignment scope is not available yet. Keep Technician denied until
+    // RepairOperations publishes an accepted source contract and authoritative resolver.
+    if (await permissions.HasRoleAsync(accountId, RoleCatalog.Technician, cancellationToken))
         return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+    if (!Guid.TryParseExact(partyId, "D", out var partyGuid) || partyGuid == Guid.Empty)
+        return Results.NotFound();
 
     try
     {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+
+        // Permission, active resource resolution, and materialization share one transaction.
+        // IdentityAccess locks the current session/grant facts; Persons locks the exact Party row.
+        var permission = await authorization.EvaluateCurrentPermissionInTransactionAsync(
+            "persons.read", connection, transaction, cancellationToken);
+        if (permission.Status == PermissionDecisionStatus.Unavailable)
+            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        if (!permission.IsAllowed
+            || permission.PermissionKey != "persons.read"
+            || permission.ContractVersion != ModuleContractVersion.Current
+            || permission.PrincipalAccountId != actor.AccountId
+            || permission.PrincipalSessionId != actor.SessionId
+            || permission.PrincipalVersion != actor.CredentialVersion)
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+        var resource = await resourceResolver.ResolveAsync(
+            partyGuid, connection, transaction, cancellationToken);
+        if (resource.Status == PartyResourceResolutionStatus.Unavailable)
+            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        if (resource.Status == PartyResourceResolutionStatus.Denied)
+            return Results.NotFound();
+        if (!resource.IsResolved || resource.ResourceId != partyGuid)
+            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+
         var details = await parties.GetAsync(
-            partyId, actor.AccountId.ToString("D"), includeSensitive ?? false, null, cancellationToken);
-        return details is null ? Results.NotFound() : Results.Ok(PersonsRegistrationMapper.Map(details));
+            partyGuid.ToString("D"), actor.AccountId.ToString("D"),
+            includeSensitive ?? false, transaction, cancellationToken);
+        if (details is null)
+            return Results.NotFound();
+
+        await transaction.CommitAsync(cancellationToken);
+        return Results.Ok(PersonsRegistrationMapper.Map(details));
     }
     catch (UnauthorizedAccessException)
     {
         return Results.StatusCode(StatusCodes.Status403Forbidden);
+    }
+    catch (NpgsqlException)
+    {
+        return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
     }
 });
 
