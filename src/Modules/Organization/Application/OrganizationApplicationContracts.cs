@@ -120,12 +120,12 @@ public sealed record OrganizationAuthorizationDecision(bool IsAllowed, string? D
         new(false, string.IsNullOrWhiteSpace(code) ? throw new ArgumentException("Denial code is required.", nameof(code)) : code);
 }
 
-/// <summary>Authorization must fail closed; permission-code canonicalization is Stage 2 step 3.</summary>
+/// <summary>Authorization must fail closed; callers must supply an already-canonical exact permission key.</summary>
 public interface IOrganizationAuthorizationService
 {
     ValueTask<OrganizationAuthorizationDecision> AuthorizeAsync(
         OrganizationRequestContext context,
-        string permissionCode,
+        OrganizationPermissionCode permissionCode,
         OrganizationResourceReference? resource,
         CancellationToken cancellationToken);
 }

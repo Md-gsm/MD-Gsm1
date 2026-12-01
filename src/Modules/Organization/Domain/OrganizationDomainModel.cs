@@ -1,3 +1,6 @@
+using System.Buffers;
+using System.Text;
+
 namespace MDGsm.Organization.Domain;
 
 internal static class IdValidation
@@ -21,18 +24,73 @@ public readonly record struct AccountWarehouseAssignmentId { private AccountWare
 public readonly record struct AccountReference { private AccountReference(Guid v)=>Value=v; public Guid Value {get;} public bool IsEmpty=>Value==Guid.Empty; public static AccountReference From(Guid v)=>new(IdValidation.Require(v,nameof(v))); }
 public readonly record struct PartyReference { private PartyReference(Guid v)=>Value=v; public Guid Value {get;} public bool IsEmpty=>Value==Guid.Empty; public static PartyReference From(Guid v)=>new(IdValidation.Require(v,nameof(v))); }
 
-/// <summary>Code shape only; canonical normalization/equivalence is implemented in Stage 2 step 3.</summary>
+/// <summary>
+/// Canonical business code. Rules: Unicode NFC, trim outer Unicode whitespace,
+/// reject all Control/Format runes and all remaining whitespace, preserve case,
+/// punctuation and non-ASCII characters. Equality is exact ordinal equality.
+/// </summary>
 public sealed record BusinessCode
 {
     private BusinessCode(string value)=>Value=value;
     public string Value {get;}
+
     public static BusinessCode Create(string value)
     {
         ArgumentNullException.ThrowIfNull(value);
-        if(string.IsNullOrWhiteSpace(value)) throw new ArgumentException("Business code is required.",nameof(value));
-        return new BusinessCode(value);
+        ValidateUnicode(value, rejectWhitespace:false);
+        var normalized=value.Normalize(NormalizationForm.FormC).Trim();
+        if(normalized.Length==0) throw new ArgumentException("Business code is required.",nameof(value));
+        ValidateUnicode(normalized, rejectWhitespace:true);
+        return new BusinessCode(normalized);
     }
+
+    private static void ValidateUnicode(string value,bool rejectWhitespace)
+    {
+        var remaining=value.AsSpan();
+        while(!remaining.IsEmpty)
+        {
+            var status=Rune.DecodeFromUtf16(remaining,out var rune,out var consumed);
+            if(status!=OperationStatus.Done)
+                throw new ArgumentException("Business code must contain valid Unicode scalar values.",nameof(value));
+            var category=Rune.GetUnicodeCategory(rune);
+            if(category is UnicodeCategory.Control or UnicodeCategory.Format)
+                throw new ArgumentException("Control and format characters are not allowed in business codes.",nameof(value));
+            if(rejectWhitespace && Rune.IsWhiteSpace(rune))
+                throw new ArgumentException("Whitespace is allowed only at the outer edges of a business code.",nameof(value));
+            remaining=remaining[consumed..];
+        }
+    }
+
     public override string ToString()=>Value;
+}
+
+/// <summary>
+/// Compares normalized business codes using PostgreSQL UTF-8 C-collation byte order.
+/// Equal values have identical UTF-8 bytes; no culture-sensitive comparison is used.
+/// </summary>
+public sealed class BusinessCodeUtf8Comparer : IComparer<BusinessCode>, IEqualityComparer<BusinessCode>
+{
+    public static BusinessCodeUtf8Comparer Instance {get;}=new();
+    private BusinessCodeUtf8Comparer(){}
+
+    public int Compare(BusinessCode? x,BusinessCode? y)
+    {
+        if(ReferenceEquals(x,y)) return 0;
+        if(x is null) return -1;
+        if(y is null) return 1;
+        var left=Encoding.UTF8.GetBytes(x.Value);
+        var right=Encoding.UTF8.GetBytes(y.Value);
+        return left.AsSpan().SequenceCompareTo(right);
+    }
+
+    public bool Equals(BusinessCode? x,BusinessCode? y)=>
+        ReferenceEquals(x,y) || (x is not null && y is not null && StringComparer.Ordinal.Equals(x.Value,y.Value));
+
+    public int GetHashCode(BusinessCode obj)
+    {
+        ArgumentNullException.ThrowIfNull(obj);
+        return StringComparer.Ordinal.GetHashCode(obj.Value);
+    }
 }
 
 internal static class OrganizationText
