@@ -471,7 +471,7 @@ public sealed class IdentityAccessPostgresIntegrationTests
                     PermissionKey = "persons.workflow.promote",
                     DisplayName = "Unapproved workflow promotion",
                     Description = "Negative test only; not an approved catalog key",
-                    RiskLevel = "high",
+                    RiskLevel = "standard",
                     IsActive = true
                 };
                 db.IdentityPermissions.Add(unapprovedPermission);
