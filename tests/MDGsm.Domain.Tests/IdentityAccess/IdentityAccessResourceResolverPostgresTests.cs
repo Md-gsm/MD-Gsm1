@@ -232,7 +232,10 @@ public sealed class IdentityAccessResourceResolverPostgresTests
         var actor = Guid.CreateVersion7();
         await InsertAccount(connection, tx, actor, "session-policy-actor");
         await using (var seed = new NpgsqlCommand(
-            "INSERT INTO identity.system_settings (settings_id, max_active_users, heartbeat_interval_seconds, session_lease_seconds) VALUES (1, 5, 30, 180) ON CONFLICT (settings_id) DO NOTHING;",
+            "INSERT INTO identity.system_settings
+                (settings_id, max_active_users, heartbeat_interval_seconds, session_lease_seconds, updated_at_utc)
+            VALUES (1, 5, 30, 180, now())
+            ON CONFLICT (settings_id) DO UPDATE SET updated_at_utc = EXCLUDED.updated_at_utc;",
             connection, tx))
             await seed.ExecuteNonQueryAsync();
 
@@ -311,8 +314,9 @@ public sealed class IdentityAccessResourceResolverPostgresTests
     private static async Task InsertRole(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid roleId)
     {
         await using var cmd = new NpgsqlCommand("""
-            INSERT INTO identity.roles (role_id, role_key, display_name, is_system_role, is_assignable)
-            VALUES (@id, @key, 'Resolver test role', false, true);
+            INSERT INTO identity.roles
+              (role_id, role_key, display_name, is_system_role, is_assignable, created_at_utc, updated_at_utc)
+            VALUES (@id, @key, 'Resolver test role', false, true, now(), now());
             """, connection, transaction);
         cmd.Parameters.AddWithValue("id", roleId);
         cmd.Parameters.AddWithValue("key", "resolver-test-" + roleId.ToString("N"));
