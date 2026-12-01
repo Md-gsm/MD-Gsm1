@@ -3,8 +3,9 @@
 وضعیت: زنجیرهٔ احراز هویت نشست تا مجوز دادهٔ حساس در کد API متصل شده است؛ فعال‌سازی عملیاتی کامل همچنان به گیت‌های انتشار و آزمون PostgreSQL نیاز دارد.
 
 ## قرارداد مجوز
-- کلید دقیق مجوز: `persons.sensitive.read`.
-- کلید در `PermissionCatalog` ثبت شده و طبق ماتریس فعلی فقط نقش `super_admin` آن را به‌صورت پیش‌فرض دارد.
+- کلید قدیمیِ مورد استفاده در کد: `persons.sensitive.read`.
+- مطابق Permission Matrix مالک‌تأییدشده v2.0، این کلید در ۶۲ Permission پایه یا Extension مصوب `audit.read` وجود ندارد و باید ناشناخته/رد شود.
+- تا تعیین کلیدهای دقیق هر دستهٔ داده حساس و تکمیل Resource، Scope، Grant و آزمون‌ها، مقدار حساس باید masked یا unavailable بماند؛ هیچ Role از این کلید code-only Grant نمی‌گیرد.
 - `IdentityAccessPartySensitiveDataAuthorizer` از `IRolePermissionStore.HasPermissionAsync` استفاده می‌کند؛ fallback یا wildcard ندارد.
 - Query مجوز account را به `identity.accounts` join می‌کند و حساب غیرفعال و permission غیرفعال را رد می‌کند. نتیجه cache نمی‌شود.
 - خطای permission store fail-closed است و هیچ دادهٔ حساسی برنمی‌گرداند.
