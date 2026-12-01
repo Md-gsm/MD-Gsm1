@@ -146,8 +146,8 @@ public interface IOrganizationTransaction : IAsyncDisposable
 public interface IOrganizationRepository
 {
     ValueTask<Organization?> GetAsync(OrganizationId id, CancellationToken cancellationToken);
-    ValueTask AddAsync(Organization aggregate, CancellationToken cancellationToken);
-    ValueTask UpdateAsync(Organization aggregate, CancellationToken cancellationToken);
+    ValueTask AddAsync(MDGsm.Organization.Domain.Organization aggregate, CancellationToken cancellationToken);
+    ValueTask UpdateAsync(MDGsm.Organization.Domain.Organization aggregate, CancellationToken cancellationToken);
 }
 
 public interface IOrganizationUnitRepository
@@ -222,7 +222,7 @@ public interface IOrganizationCommandHandler<TCommand>
 
 public interface IOrganizationQueryService
 {
-    ValueTask<Organization?> GetOrganizationAsync(OrganizationId id, CancellationToken cancellationToken);
+    ValueTask<MDGsm.Organization.Domain.Organization?> GetOrganizationAsync(OrganizationId id, CancellationToken cancellationToken);
     ValueTask<OrganizationUnit?> GetOrganizationUnitAsync(OrganizationUnitId id, CancellationToken cancellationToken);
     ValueTask<Employee?> GetEmployeeAsync(EmployeeId id, CancellationToken cancellationToken);
     ValueTask<IReadOnlyList<Employment>> GetEmploymentHistoryAsync(EmployeeId employeeId, CancellationToken cancellationToken);
