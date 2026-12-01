@@ -44,31 +44,29 @@ internal static class OrganizationText
 
 public sealed class OrganizationUnit
 {
-    private OrganizationUnit(OrganizationUnitId id,string name,OrganizationUnitId? parent)
+    private OrganizationUnit(OrganizationUnitId id,string name)
     {
-        if(id==default)throw new ArgumentException("Valid OrganizationUnitId required.",nameof(id)); Id=id; Name=OrganizationText.RequireName(name,nameof(name));
-        if(parent is { } p && (p==default || p==id)) throw new ArgumentException("Parent OrganizationUnitId must be valid and cannot be self.",nameof(parent));
-        ParentId=parent;
+        if(id==default)throw new ArgumentException("Valid OrganizationUnitId required.",nameof(id));
+        Id=id; Name=OrganizationText.RequireName(name,nameof(name));
     }
     public OrganizationUnitId Id {get;}
     public string Name {get;private set;}
-    public OrganizationUnitId? ParentId {get;}
     public void Rename(string name)=>Name=OrganizationText.RequireName(name,nameof(name));
-    public static OrganizationUnit Create(OrganizationUnitId id,string name,OrganizationUnitId? parent=null)=>new(id,name,parent);
+    public static OrganizationUnit Create(OrganizationUnitId id,string name)=>new(id,name);
 }
 
 /// <summary>Organization-owned employee master; Party identity remains in Persons.</summary>
 public sealed class Employee
 {
-    private Employee(EmployeeId id,PartyReference party)
+    private Employee(EmployeeId id,PartyReference? party)
     {
-        Id=id;
-        if(party==default) throw new ArgumentException("A valid opaque Party reference is required.",nameof(party));
-        PartyReference=party;
+        if(id==default)throw new ArgumentException("Valid EmployeeId required.",nameof(id));
+        if(party is { } p && p==default)throw new ArgumentException("Party reference must be valid when supplied.",nameof(party));
+        Id=id; PartyReference=party;
     }
     public EmployeeId Id {get;}
-    public PartyReference PartyReference {get;}
-    public static Employee Create(EmployeeId id,PartyReference party)=>new(id,party);
+    public PartyReference? PartyReference {get;}
+    public static Employee Create(EmployeeId id,PartyReference? party=null)=>new(id,party);
 }
 
 /// <summary>Employment is workforce data and never grants application access.</summary>
