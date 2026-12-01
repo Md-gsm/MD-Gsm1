@@ -99,27 +99,25 @@ public sealed class PartyResourceResolverPostgresTests
 
     private const string Actor = "ia-g3-party-resolver-ci";
 
-    private static RegisterNaturalParty NewNatural()
-    {
-        var nationalId = Random.Shared.NextInt64(1_000_000_000L, 9_999_999_999L).ToString();
-        return new RegisterNaturalParty(
-            "علی",
-            "رضایی",
-            PartyBusinessRoles.Customer,
-            nationalId,
-            "09125550123",
-            null,
-            null,
-            null,
-            "IR",
-            "تهران",
-            "تهران",
-            "1234567890",
-            "خیابان آزمایشی",
-            PartyAcquaintanceSource.Unknown,
-            "گزارش آزمون Resolver",
-            PartyCommunicationPreferences.Default);
-    }
+    private static RegisterNaturalParty NewNatural() =>
+        new(
+            GivenName: "علی",
+            FamilyName: "رضایی",
+            Roles: PartyBusinessRoles.Customer,
+            NationalId: Random.Shared.NextInt64(1_000_000_000L, 9_999_999_999L).ToString(),
+            PrimaryMobile: "09125550123",
+            AlternateMobile: null,
+            Landline: null,
+            Email: null,
+            Province: "تهران",
+            City: "تهران",
+            PostalCode: "1234567890",
+            AddressLine: "خیابان آزمایشی",
+            AcquaintanceSource: PartyAcquaintanceSource.Unknown,
+            InternalNote: "گزارش آزمون Resolver",
+            CommunicationPreferences: PartyCommunicationPreferences.Default,
+            WorkClassification: null,
+            CountryCode: "IR");
 
     private sealed class TestScope : IAsyncDisposable
     {
@@ -158,7 +156,7 @@ public sealed class PartyResourceResolverPostgresTests
             return new TestScope(dataSource, connection, transaction);
         }
 
-        private async Task CommitAsync()
+        public async Task CommitAsync()
         {
             await Transaction.CommitAsync();
             _transactionCompleted = true;
