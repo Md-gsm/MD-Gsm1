@@ -269,7 +269,8 @@ public interface IOrganizationApprovalPolicy
 public sealed record CreateOrganizationUnitCommand(Guid Id, Guid? ParentId, string Code, string Name, string StatusCode);
 public sealed record RenameOrganizationUnitCommand(Guid Id, string Name);
 public sealed record SetOrganizationUnitParentCommand(Guid Id, Guid? ParentId);
-public sealed record CreateEmployeeCommand(Guid Id, Guid PublicId, Guid? PartyId, string EmployeeNumber, string StatusCode, DateOnly HireDate);
+/// <summary>PartyId is carried only as an opaque Organization Domain PartyReference; Organization never owns Party data.</summary>
+public sealed record CreateEmployeeCommand(Guid Id, Guid PublicId, PartyReference? PartyReference, string EmployeeNumber, string StatusCode, DateOnly HireDate);
 public sealed record UpdateEmployeeStatusCommand(Guid Id, string StatusCode);
 public sealed record StartEmploymentCommand(Guid Id, Guid EmployeeId, string TypeCode, DateOnly StartDate, Guid? DepartmentId, Guid? PositionId, string StatusCode);
 public sealed record EndEmploymentCommand(Guid Id, DateOnly EndDate);
