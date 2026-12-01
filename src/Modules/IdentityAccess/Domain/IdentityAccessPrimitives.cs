@@ -175,9 +175,19 @@ public static class RoleCatalog
     public const string Accountant = "accountant";
     public const string Viewer = "viewer";
 
+    /// <summary>Assignable employee roles. The single-owner super_admin authority is excluded.</summary>
+    public static IReadOnlySet<string> EmployeeRoles { get; } = new[]
+    {
+        Manager, Receptionist, Technician, Warehouse,
+        Salesperson, Purchaser, Cashier, Accountant, Viewer
+    }.ToFrozenSet(StringComparer.Ordinal);
+
+    /// <summary>All policy keys, including the owner-only super_admin projection.</summary>
     public static IReadOnlySet<string> All { get; } = new[]
     {
         SuperAdmin, Manager, Receptionist, Technician, Warehouse,
         Salesperson, Purchaser, Cashier, Accountant, Viewer
     }.ToFrozenSet(StringComparer.Ordinal);
+
+    public static bool IsAssignableEmployeeRole(string role) => EmployeeRoles.Contains(role);
 }
