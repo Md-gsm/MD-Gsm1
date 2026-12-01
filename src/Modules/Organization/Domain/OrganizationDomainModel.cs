@@ -162,8 +162,8 @@ public sealed class Employment
     {
         if(id==default)throw new ArgumentException("Valid EmploymentId required.",nameof(id));
         if(employee==default)throw new ArgumentException("Valid EmployeeId required.",nameof(employee));
-        if(department==default)throw new ArgumentException("Department reference must be valid when supplied.",nameof(department));
-        if(position==default)throw new ArgumentException("Position reference must be valid when supplied.",nameof(position));
+        if(department is { } dept && dept==default)throw new ArgumentException("Department reference must be valid when supplied.",nameof(department));
+        if(position is { } pos && pos==default)throw new ArgumentException("Position reference must be valid when supplied.",nameof(position));
         if(end is { } e && e<start)throw new ArgumentException("Employment end date cannot precede start date.",nameof(end));
         Id=id; EmployeeId=employee; Type=type??throw new ArgumentNullException(nameof(type)); StartDate=start; EndDate=end;
         DepartmentId=department; PositionId=position; Status=status??throw new ArgumentNullException(nameof(status));
