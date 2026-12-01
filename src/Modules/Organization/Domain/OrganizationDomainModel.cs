@@ -4,6 +4,32 @@ using System.Text;
 
 namespace MDGsm.Organization.Domain;
 
+public enum OrganizationResourceKind
+{
+    Organization = 1,
+    OrganizationUnit = 2,
+    Employee = 3,
+    Employment = 4,
+    Branch = 5,
+    Warehouse = 6,
+    StorageLocation = 7,
+    AccountBranchAssignment = 8,
+    AccountWarehouseAssignment = 9
+}
+
+public sealed record OrganizationResourceReference
+{
+    public OrganizationResourceReference(OrganizationResourceKind kind, Guid id)
+    {
+        if (!Enum.IsDefined(kind)) throw new ArgumentOutOfRangeException(nameof(kind));
+        if (id == Guid.Empty) throw new ArgumentException("Resource identifier cannot be empty.", nameof(id));
+        Kind = kind;
+        Id = id;
+    }
+    public OrganizationResourceKind Kind { get; }
+    public Guid Id { get; }
+}
+
 internal static class IdValidation
 {
     public static Guid Require(Guid value, string name) =>
