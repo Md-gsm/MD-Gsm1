@@ -16,14 +16,15 @@ public sealed class OrganizationHistoryRecordTests
         AccountReference? subject=null,
         AccountReference? approver=null,
         OrganizationHistoryApprovalMode mode=OrganizationHistoryApprovalMode.NotRequired,
-        IReadOnlyCollection<OrganizationHistoryChange>? changes=null)=>
+        IReadOnlyCollection<OrganizationHistoryChange>? changes=null,
+        OrganizationResourceKind resourceKind=OrganizationResourceKind.Branch)=>
         OrganizationHistoryRecord.Create(
             Guid.NewGuid(),
             actor??Account(),
             subject,
             approver,
             mode,
-            new OrganizationResourceReference(OrganizationResourceKind.Branch,Guid.NewGuid()),
+            new OrganizationResourceReference(resourceKind,Guid.NewGuid()),
             "branch.renamed",
             "Owner requested branch rename",
             DateTimeOffset.UtcNow,
@@ -75,10 +76,20 @@ public sealed class OrganizationHistoryRecordTests
     public void Product_owner_direct_path_allows_actor_equal_subject_without_second_approver()
     {
         var owner=Account();
-        var record=Create(owner,owner,null,OrganizationHistoryApprovalMode.ProductOwnerDirect);
+        var record=Create(owner,owner,null,OrganizationHistoryApprovalMode.ProductOwnerDirect,resourceKind:OrganizationResourceKind.AccountBranchAssignment);
         Assert.Equal(owner,record.Actor);
         Assert.Equal(owner,record.Subject);
         Assert.Null(record.Approver);
+    }
+
+    [Fact]
+    public void Product_owner_direct_path_is_limited_to_self_branch_or_warehouse_assignment()
+    {
+        var owner=Account();
+        Assert.Throws<ArgumentException>(()=>Create(owner,owner,null,OrganizationHistoryApprovalMode.ProductOwnerDirect));
+        Assert.Throws<ArgumentException>(()=>Create(owner,Account(),null,OrganizationHistoryApprovalMode.ProductOwnerDirect,resourceKind:OrganizationResourceKind.AccountBranchAssignment));
+        var allowed=Create(owner,owner,null,OrganizationHistoryApprovalMode.ProductOwnerDirect,resourceKind:OrganizationResourceKind.AccountWarehouseAssignment);
+        Assert.Equal(OrganizationResourceKind.AccountWarehouseAssignment,allowed.Resource.Kind);
     }
 
     [Fact]

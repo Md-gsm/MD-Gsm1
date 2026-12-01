@@ -106,8 +106,14 @@ public sealed class OrganizationHistoryRecord
         switch(approvalMode)
         {
             case OrganizationHistoryApprovalMode.NotRequired:
-            case OrganizationHistoryApprovalMode.ProductOwnerDirect:
                 if(approver is not null) throw new ArgumentException("This approval mode must not carry a second approver.",nameof(approver));
+                break;
+            case OrganizationHistoryApprovalMode.ProductOwnerDirect:
+                if(approver is not null) throw new ArgumentException("Product Owner direct self-assignment must not carry a second approver.",nameof(approver));
+                if(resource.Kind is not OrganizationResourceKind.AccountBranchAssignment and not OrganizationResourceKind.AccountWarehouseAssignment)
+                    throw new ArgumentException("Product Owner direct authority is limited to Branch/Warehouse assignments.",nameof(resource));
+                if(subject is null || subject.Value!=actor)
+                    throw new ArgumentException("Product Owner direct authority is limited to self-assignment.",nameof(subject));
                 break;
             case OrganizationHistoryApprovalMode.DistinctSecondApprover:
                 if(approver is null || approver.Value==actor || (subject is not null && approver.Value==subject.Value))
