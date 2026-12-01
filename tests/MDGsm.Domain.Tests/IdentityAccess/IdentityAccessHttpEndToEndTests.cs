@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using MDGsm.IdentityAccess.Contracts;
@@ -209,6 +210,7 @@ public sealed class IdentityAccessHttpEndToEndTests
         // disposable PostgreSQL instance. Authentication is local trust-only; no
         // reusable password or credential enters source control, CI variables or logs.
         var runtimeConnectionString = await PrepareRuntimePrincipalAsync(connectionString);
+        await InstallRuntimeIdentityProbeAsync(connectionString);
 
         // The runtime principal may update an existing account, but it must never
         // create one. Bootstrap/account provisioning is a separate deployment boundary.
@@ -275,6 +277,51 @@ public sealed class IdentityAccessHttpEndToEndTests
         var login = await client.PostAsJsonAsync("/api/v1/identity/login",
             new LoginRequest(username, initialPassword, Guid.CreateVersion7()));
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        var runtimeIdentityProof = await VerifyRuntimeIdentityWasUsedByHttpApiAsync(connectionString);
+        var evidencePath = Environment.GetEnvironmentVariable("MDGSM_RUNTIME_IDENTITY_EVIDENCE_PATH");
+        if (!string.IsNullOrWhiteSpace(evidencePath))
+        {
+            var evidenceDirectory = Path.GetDirectoryName(evidencePath);
+            if (!string.IsNullOrWhiteSpace(evidenceDirectory)) Directory.CreateDirectory(evidenceDirectory);
+            var evidence = new
+            {
+                evidenceVersion = "1.0",
+                evidenceId = "F03-RUNTIME-IDENTITY-HTTP-E2E",
+                overallStatus = "PASS",
+                repository = Environment.GetEnvironmentVariable("GITHUB_REPOSITORY"),
+                workflowCommit = Environment.GetEnvironmentVariable("GITHUB_SHA"),
+                workflowRunId = Environment.GetEnvironmentVariable("GITHUB_RUN_ID"),
+                workflowRunAttempt = Environment.GetEnvironmentVariable("GITHUB_RUN_ATTEMPT"),
+                database = new
+                {
+                    runtimeIdentityProof.DatabaseName,
+                    runtimeIdentityProof.ServerVersion,
+                    databaseMarker = "MDGSM_DISPOSABLE_TEST_DB; IdentityAccess HTTP end-to-end test"
+                },
+                api = new
+                {
+                    host = "WebApplicationFactory<Program> / ASP.NET Core TestServer",
+                    method = "POST",
+                    path = "/api/v1/identity/login",
+                    httpStatus = (int)login.StatusCode,
+                    applicationName = "MDGsm.Api.F03.HttpE2E",
+                    sessionUser = "runtime_app",
+                    currentUser = "runtime_app"
+                },
+                databaseWrites = new
+                {
+                    loginAttemptSuccessRows = runtimeIdentityProof.LoginAttemptWrites,
+                    sessionInsertRows = runtimeIdentityProof.SessionWrites,
+                    loginAuditRows = runtimeIdentityProof.AuditWrites,
+                    rowsMatchingExpectedRuntimeIdentity = runtimeIdentityProof.MatchingIdentityWrites,
+                    observedRows = runtimeIdentityProof.ObservedRows
+                },
+                allObservedWritesUsedRuntimeApp = runtimeIdentityProof.MatchingIdentityWrites == 3
+            };
+            await File.WriteAllTextAsync(evidencePath,
+                JsonSerializer.Serialize(evidence, new JsonSerializerOptions { WriteIndented = true }));
+        }
+        Console.WriteLine("F03_RUNTIME_IDENTITY_HTTP_PASS: real API login wrote session, login-attempt and security-audit rows with session_user=current_user=runtime_app.");
         var issued = await login.Content.ReadFromJsonAsync<LoginResponse>();
         Assert.NotNull(issued);
         Assert.Matches("^[A-Za-z0-9_-]{43}$", issued!.AccessToken);
@@ -526,6 +573,7 @@ public sealed class IdentityAccessHttpEndToEndTests
         {
             Username = "runtime_app",
             Password = null,
+            ApplicationName = "MDGsm.Api.F03.HttpE2E",
             IncludeErrorDetail = false
         };
         var runtimeConnectionString = runtimeBuilder.ConnectionString;
@@ -655,6 +703,130 @@ public sealed class IdentityAccessHttpEndToEndTests
         await AssertDeniedAsync(runtime, "INSERT INTO finance_party_accounts DEFAULT VALUES;");
 
         return runtimeConnectionString;
+    }
+
+    private sealed record RuntimeHttpIdentityProbeEvidence(
+        string DatabaseName,
+        string ServerVersion,
+        string DatabaseMarker,
+        long LoginAttemptWrites,
+        long SessionWrites,
+        long AuditWrites,
+        long MatchingIdentityWrites,
+        string ObservedRows);
+
+    private static async Task InstallRuntimeIdentityProbeAsync(string adminConnectionString)
+    {
+        await using var admin = new NpgsqlConnection(adminConnectionString);
+        await admin.OpenAsync();
+        await using var command = new NpgsqlCommand("""
+            CREATE TABLE public.identity_runtime_http_probe
+            (
+                probe_id uuid PRIMARY KEY,
+                observed_session_user text NOT NULL,
+                observed_current_user text NOT NULL,
+                application_name text NOT NULL,
+                database_name text NOT NULL,
+                relation_name text NOT NULL,
+                recorded_value text NOT NULL,
+                observed_at_utc timestamptz NOT NULL DEFAULT clock_timestamp()
+            );
+
+            GRANT USAGE ON SCHEMA public TO runtime_app;
+            GRANT INSERT ON public.identity_runtime_http_probe TO runtime_app;
+
+            CREATE OR REPLACE FUNCTION public.capture_identity_runtime_http_probe()
+            RETURNS trigger
+            LANGUAGE plpgsql
+            SECURITY INVOKER
+            SET search_path = pg_catalog, public
+            AS $body$
+            DECLARE
+                inserted_row jsonb := to_jsonb(NEW);
+            BEGIN
+                INSERT INTO public.identity_runtime_http_probe
+                    (probe_id, observed_session_user, observed_current_user, application_name,
+                     database_name, relation_name, recorded_value)
+                VALUES
+                    (gen_random_uuid(), session_user::text, current_user::text,
+                     current_setting('application_name'), current_database(),
+                     TG_TABLE_SCHEMA || '.' || TG_TABLE_NAME,
+                     CASE
+                         WHEN TG_TABLE_NAME = 'login_attempts' THEN inserted_row ->> 'outcome'
+                         WHEN TG_TABLE_NAME = 'security_audit_events' THEN inserted_row ->> 'event_type'
+                         ELSE TG_OP
+                     END);
+                RETURN NEW;
+            END
+            $body$;
+
+            CREATE TRIGGER trg_f03_runtime_identity_login_attempt
+                AFTER INSERT ON identity.login_attempts
+                FOR EACH ROW EXECUTE FUNCTION public.capture_identity_runtime_http_probe();
+            CREATE TRIGGER trg_f03_runtime_identity_session
+                AFTER INSERT ON identity.sessions
+                FOR EACH ROW EXECUTE FUNCTION public.capture_identity_runtime_http_probe();
+            CREATE TRIGGER trg_f03_runtime_identity_audit
+                AFTER INSERT ON identity.security_audit_events
+                FOR EACH ROW EXECUTE FUNCTION public.capture_identity_runtime_http_probe();
+            """, admin);
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private static async Task<RuntimeHttpIdentityProbeEvidence> VerifyRuntimeIdentityWasUsedByHttpApiAsync(
+        string adminConnectionString)
+    {
+        await using var admin = new NpgsqlConnection(adminConnectionString);
+        await admin.OpenAsync();
+        await using var command = new NpgsqlCommand("""
+            SELECT
+                current_database(),
+                current_setting('server_version'),
+                (SELECT shobj_description(oid, 'pg_database')
+                   FROM pg_database WHERE datname = current_database()),
+                (SELECT count(*) FROM public.identity_runtime_http_probe
+                  WHERE relation_name = 'identity.login_attempts' AND recorded_value = 'success'),
+                (SELECT count(*) FROM public.identity_runtime_http_probe
+                  WHERE relation_name = 'identity.sessions' AND recorded_value = 'INSERT'),
+                (SELECT count(*) FROM public.identity_runtime_http_probe
+                  WHERE relation_name = 'identity.security_audit_events'
+                    AND recorded_value = 'identity.login.succeeded'),
+                (SELECT count(*) FROM public.identity_runtime_http_probe
+                  WHERE observed_session_user = 'runtime_app'
+                    AND observed_current_user = 'runtime_app'
+                    AND application_name = 'MDGsm.Api.F03.HttpE2E'
+                    AND database_name = current_database()),
+                (SELECT COALESCE(string_agg(
+                    relation_name || '=' || recorded_value ||
+                    '[session_user=' || observed_session_user ||
+                    ',current_user=' || observed_current_user ||
+                    ',application_name=' || application_name ||
+                    ',database_name=' || database_name || ']',
+                    '; ' ORDER BY observed_at_utc), '')
+                   FROM public.identity_runtime_http_probe);
+            """, admin);
+        await using var reader = await command.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync());
+        var proof = new RuntimeHttpIdentityProbeEvidence(
+            reader.GetString(0),
+            reader.GetString(1),
+            reader.IsDBNull(2) ? string.Empty : reader.GetString(2),
+            reader.GetInt64(3),
+            reader.GetInt64(4),
+            reader.GetInt64(5),
+            reader.GetInt64(6),
+            reader.GetString(7));
+
+        Assert.StartsWith(
+            "MDGSM_DISPOSABLE_TEST_DB; IdentityAccess HTTP end-to-end test",
+            proof.DatabaseMarker);
+        Console.WriteLine(
+            $"F03_RUNTIME_IDENTITY_OBSERVED: login_attempts={proof.LoginAttemptWrites}; sessions={proof.SessionWrites}; security_audit={proof.AuditWrites}; matching_identity={proof.MatchingIdentityWrites}; rows={proof.ObservedRows}");
+        Assert.True(
+            proof.LoginAttemptWrites == 1 && proof.SessionWrites == 1 && proof.AuditWrites == 1
+                && proof.MatchingIdentityWrites == 3,
+            $"F-03 HTTP identity proof expected exactly one login-attempt, one session and one login-audit insert, all with session_user=current_user=runtime_app. Counts: login_attempts={proof.LoginAttemptWrites}; sessions={proof.SessionWrites}; security_audit={proof.AuditWrites}; matching_identity={proof.MatchingIdentityWrites}. Rows: {proof.ObservedRows}");
+        return proof;
     }
 
     private static async Task AssertDeniedAsync(NpgsqlConnection connection, string sql)
