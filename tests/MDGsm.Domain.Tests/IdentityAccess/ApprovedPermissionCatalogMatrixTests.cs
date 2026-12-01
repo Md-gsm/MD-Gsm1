@@ -11,8 +11,6 @@ public sealed class ApprovedPermissionCatalogMatrixTests
     private static readonly string[] ApprovedCatalog =
     [
         "persons.read", "persons.create", "persons.update", "persons.archive", "persons.merge", "persons.export",
-        "persons.workflow.promote",
-        "persons.sensitive.read",
         "repairs.read", "repairs.create", "repairs.update", "repairs.assign", "repairs.complete",
         "repairs.worklog.write", "repairs.parts.consume", "repairs.deliver", "repairs.cancel", "repairs.export",
         "inventory.read", "inventory.item.create", "inventory.item.update", "inventory.receipt.create",
@@ -28,7 +26,7 @@ public sealed class ApprovedPermissionCatalogMatrixTests
         "identity.accounts.read", "identity.accounts.create", "identity.accounts.update",
         "identity.credentials.reset", "identity.roles.assign", "identity.permissions.manage",
         "identity.sessions.revoke", "identity.sessions.settings.manage", "identity.recovery.execute",
-        "system.settings.read", "system.settings.manage", "audit.security.read"
+        "system.settings.read", "system.settings.manage", "audit.security.read", "audit.read"
     ];
 
     [Fact]
@@ -107,14 +105,14 @@ public sealed class ApprovedPermissionCatalogMatrixTests
     }
 
     [Fact]
-    public void Sensitive_person_data_permission_remains_super_admin_only()
+    public void Audit_read_extension_is_owner_only_and_not_employee_granted()
     {
-        Assert.True(PermissionCatalog.IsKnown("persons.sensitive.read"));
-        Assert.True(PermissionCatalog.RoleHasPermission(RoleCatalog.SuperAdmin, "persons.sensitive.read"));
+        Assert.True(PermissionCatalog.IsKnown("audit.read"));
+        Assert.True(PermissionCatalog.RoleHasPermission(RoleCatalog.SuperAdmin, "audit.read"));
 
         foreach (var role in RoleCatalog.All.Where(x => x != RoleCatalog.SuperAdmin))
         {
-            Assert.False(PermissionCatalog.RoleHasPermission(role, "persons.sensitive.read"));
+            Assert.False(PermissionCatalog.RoleHasPermission(role, "audit.read"));
         }
     }
 
@@ -124,6 +122,10 @@ public sealed class ApprovedPermissionCatalogMatrixTests
         foreach (var key in new[]
         {
             "persons.delete",
+            "persons.workflow.promote",
+            "persons.sensitive.read",
+            "inventory.shortage.limit.configure",
+            "identity.settings.manage",
             "finance.voucher.delete",
             "reporting.branch.read",
             "reporting.warehouse.read",
