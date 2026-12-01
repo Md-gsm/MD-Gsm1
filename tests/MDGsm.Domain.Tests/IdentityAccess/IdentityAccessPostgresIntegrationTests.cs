@@ -409,6 +409,7 @@ public sealed class IdentityAccessPostgresIntegrationTests
         var account = CreateAccount(username, "integration-only-placeholder", now);
         var roleId = Guid.CreateVersion7();
         var permissionId = Guid.Empty;
+        var unapprovedPermissionId = Guid.Empty;
         await using (var setup = provider.CreateAsyncScope())
         {
             var db = setup.ServiceProvider.GetRequiredService<MdGsmDbContext>();
@@ -458,6 +459,33 @@ public sealed class IdentityAccessPostgresIntegrationTests
                 RoleId = roleId,
                 PermissionId = permissionId
             });
+
+            var unapprovedPermission = await db.IdentityPermissions
+                .SingleOrDefaultAsync(x => x.PermissionKey == "persons.workflow.promote");
+            if (unapprovedPermission is null)
+            {
+                unapprovedPermissionId = Guid.CreateVersion7();
+                unapprovedPermission = new IdentityPermissionRow
+                {
+                    PermissionId = unapprovedPermissionId,
+                    PermissionKey = "persons.workflow.promote",
+                    DisplayName = "Unapproved workflow promotion",
+                    Description = "Negative test only; not an approved catalog key",
+                    RiskLevel = "high",
+                    IsActive = true
+                };
+                db.IdentityPermissions.Add(unapprovedPermission);
+            }
+            else
+            {
+                unapprovedPermissionId = unapprovedPermission.PermissionId;
+                unapprovedPermission.IsActive = true;
+            }
+            db.IdentityRolePermissions.Add(new IdentityRolePermissionRow
+            {
+                RoleId = roleId,
+                PermissionId = unapprovedPermissionId
+            });
             await db.SaveChangesAsync();
         }
 
@@ -466,6 +494,9 @@ public sealed class IdentityAccessPostgresIntegrationTests
             var permissions = scope.ServiceProvider.GetRequiredService<IRolePermissionStore>();
             Assert.True(await permissions.HasPermissionAsync(
                 AccountId.From(account.AccountId), "persons.read", CancellationToken.None));
+            Assert.False(await permissions.HasPermissionAsync(
+                AccountId.From(account.AccountId), "persons.workflow.promote", CancellationToken.None),
+                "An active database grant for a key outside the owner-approved catalog must still deny.");
         }
 
         await using (var revoke = provider.CreateAsyncScope())
