@@ -69,16 +69,23 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
   var digest=Convert.FromHexString(sourceDigest);RequireDigest(digest,nameof(sourceDigest));
   return await db.IdentityLoginAttempts.CountAsync(x=>x.SourceKeyDigest==digest&&x.Outcome!="success"&&x.OccurredAtUtc>now.AddMinutes(-5),ct)>=20;
  }
- public Task<bool> HasPermissionAsync(AccountId id,string permissionKey,CancellationToken ct)=>
-  (from account in db.IdentityAccounts
+ public Task<bool> HasPermissionAsync(AccountId id,string permissionKey,CancellationToken ct)
+ {
+  ct.ThrowIfCancellationRequested();
+  if(!PermissionCatalog.IsKnown(permissionKey)) return Task.FromResult(false);
+  return (from account in db.IdentityAccounts
    join ar in db.IdentityAccountRoles on account.AccountId equals ar.AccountId
    join rp in db.IdentityRolePermissions on ar.RoleId equals rp.RoleId
    join p in db.IdentityPermissions on rp.PermissionId equals p.PermissionId
    where account.AccountId==id.Value && account.IsEnabled && p.PermissionKey==permissionKey && p.IsActive
    select p.PermissionId).AnyAsync(ct);
+ }
  public Task<bool> HasPermissionForLiveSessionAsync(
-  AccountId accountId,Guid sessionId,long credentialVersion,string permissionKey,CancellationToken ct)=>
-  db.Database.SqlQuery<bool>($"""
+  AccountId accountId,Guid sessionId,long credentialVersion,string permissionKey,CancellationToken ct)
+ {
+  ct.ThrowIfCancellationRequested();
+  if(!PermissionCatalog.IsKnown(permissionKey)) return Task.FromResult(false);
+  return db.Database.SqlQuery<bool>($"""
    SELECT EXISTS
    (
      SELECT 1
@@ -98,6 +105,7 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
        AND p.is_active
    ) AS "Value"
    """).SingleAsync(ct);
+ }
  public Task<bool> HasRoleAsync(AccountId id,string roleKey,CancellationToken ct)=>
   (from ar in db.IdentityAccountRoles join role in db.IdentityRoles on ar.RoleId equals role.RoleId where ar.AccountId==id.Value&&role.RoleKey==roleKey select role.RoleId).AnyAsync(ct);
  public async Task AppendAsync(string eventType,AccountId? actor,AccountId? subject,string outcome,string correlationId,CancellationToken ct)
