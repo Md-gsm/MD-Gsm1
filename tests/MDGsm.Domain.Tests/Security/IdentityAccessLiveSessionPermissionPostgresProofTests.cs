@@ -157,8 +157,9 @@ public sealed class IdentityAccessLiveSessionPermissionPostgresProofTests
             await ExecuteAsync(cs, "DELETE FROM identity.role_permissions WHERE role_id=@id;", ("id", roleId));
             if (createdPermission)
                 await ExecuteAsync(cs, "DELETE FROM identity.permissions WHERE permission_id=@id;", ("id", permissionId));
-            else if (!existingPermissionWasActive)
-                await ExecuteAsync(cs, "UPDATE identity.permissions SET is_active=false WHERE permission_id=@id;", ("id", permissionId));
+            else
+                await ExecuteAsync(cs, "UPDATE identity.permissions SET is_active=@active WHERE permission_id=@id;",
+                    ("active", existingPermissionWasActive), ("id", permissionId));
             await ExecuteAsync(cs, "DELETE FROM identity.roles WHERE role_id=@id;", ("id", roleId));
             await ExecuteAsync(cs, "DELETE FROM identity.accounts WHERE account_id=@id;", ("id", accountId));
         }
