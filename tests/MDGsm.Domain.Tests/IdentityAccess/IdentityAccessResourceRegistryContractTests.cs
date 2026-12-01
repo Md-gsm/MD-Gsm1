@@ -127,6 +127,15 @@ public sealed class IdentityAccessResourceRegistryContractTests
         foreach (var key in new[] { "organization.account_branch_assignment", "organization.account_warehouse_assignment" })
             Assert.Equal("TESTED_DISPOSABLE_ONLY",
                 inventory.Single(x => x.GetProperty("resourceKey").GetString() == key).GetProperty("resolverStatus").GetString());
+        var financeSubaccount = inventory.Single(x => x.GetProperty("resourceKey").GetString() == "finance.party_subaccount");
+        Assert.Equal("TESTED_DISPOSABLE_ONLY", financeSubaccount.GetProperty("resolverStatus").GetString());
+        Assert.Equal("MDGsm.Finance.Infrastructure.Accounts.PostgresPartyAccountResourceResolver.ResolveAsync",
+            financeSubaccount.GetProperty("scopeResolver").GetString());
+        Assert.False(financeSubaccount.GetProperty("runtimeEligible").GetBoolean());
+        var financeReferences = financeSubaccount.GetProperty("sourceReferences").EnumerateArray().Select(x => x.GetString()).ToArray();
+        Assert.Contains("database/migrations/0006_finance_party_accounts.sql", financeReferences);
+        Assert.Contains("tests/MDGsm.Domain.Tests/FinancePartyAccountIntegrationTests.cs", financeReferences);
+
         var repair = inventory.Single(x => x.GetProperty("resourceKey").GetString() == "repairs.technician_assignment");
         Assert.Equal("DISABLED_R1", repair.GetProperty("resolverStatus").GetString());
         Assert.Equal("OWNER_DIRECTED_PREPARED_PENDING_OWNER_SIGNOFF",

@@ -146,6 +146,20 @@ def main() -> None:
            ("organization.organization", "organization.organization_unit", "organization.employee",
             "organization.employment", "organization.storage_location")):
         fail("Migration 0019 must not be generalized to Organization aggregates outside its reserved Branch/Warehouse slice")
+    finance_subaccount = by_key["finance.party_subaccount"]
+    if finance_subaccount["resolverStatus"] != "TESTED_DISPOSABLE_ONLY":
+        fail("Finance Party subaccount Resolver must remain TESTED_DISPOSABLE_ONLY")
+    if finance_subaccount.get("scopeResolver") != "MDGsm.Finance.Infrastructure.Accounts.PostgresPartyAccountResourceResolver.ResolveAsync":
+        fail("Finance Party subaccount must identify the exact tested source Resolver")
+    if finance_subaccount.get("runtimeEligible") is not False or not finance_subaccount.get("blockingReasons"):
+        fail("Finance Party subaccount must retain production blockers and runtimeEligible=false")
+    finance_proof_refs = {
+        "database/migrations/0006_finance_party_accounts.sql",
+        "src/Modules/Finance/Infrastructure/Accounts/PostgresPartyAccountResourceResolver.cs",
+        "tests/MDGsm.Domain.Tests/FinancePartyAccountIntegrationTests.cs",
+    }
+    if not finance_proof_refs.issubset(set(finance_subaccount["sourceReferences"])):
+        fail("Finance Party subaccount must cite its exact schema, Resolver and PostgreSQL integration tests")
     if by_key["repairs.technician_assignment"]["resolverStatus"] != "DISABLED_R1":
         fail("RepairOperations assignment must remain disabled while R1 intake is disabled")
     if registry["ownerDirection"]["decisionStatus"] != "OWNER_DIRECTED_PREPARED_PENDING_OWNER_SIGNOFF":
@@ -160,7 +174,7 @@ def main() -> None:
         fail("Persons Resolver must reject mismatched caller transaction")
 
     print(f"PASS: {len(inventory)} R1 Resource entries cover all {len(permission_keys)} Permission keys; missing sources fail closed.")
-    print("PASS: persons.party remains the only Permission-enabled resource mapping; Organization Branch/Warehouse scope adapters are TESTED_DISPOSABLE_ONLY and production-blocked.")
+    print("PASS: persons.party remains the only Permission-enabled resource mapping; Organization and Finance source-row adapters are TESTED_DISPOSABLE_ONLY and production-blocked.")
     print("PASS: RepairOperations remains disabled in R1; other source-owned Resolver families remain blocked/disabled/pending.")
 
 if __name__ == "__main__":

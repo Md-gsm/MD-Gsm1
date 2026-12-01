@@ -1,6 +1,6 @@
 {
   "registryId": "MDG-IDENTITYACCESS-RESOURCE-REGISTRY-001",
-  "version": "1.2.0-ia-g3-resolver-progress",
+  "version": "1.3.0-ia-g3-finance-subaccount",
   "status": "OWNER_DIRECTED_IMPLEMENTATION_PENDING",
   "resources": [
     {
@@ -822,16 +822,26 @@
       ],
       "recordAccessPolicy": "Finance owns canonical Party subaccount and account link. Persons supplies only PartyId; it does not create/provision the subaccount or own its balance.",
       "r1Disposition": "FOUNDATION_PARTIAL",
-      "resolverStatus": "SOURCE_PRESENT_NO_RESOLVER",
+      "resolverStatus": "TESTED_DISPOSABLE_ONLY",
       "sourceReferences": [
         "docs/architecture/data-ownership-registry.json",
         "identityaccess-permissions.json",
-        "src/Modules/Finance/Contracts/README.md"
+        "src/Modules/Finance/Contracts/README.md",
+        "database/migrations/0006_finance_party_accounts.sql",
+        "src/Modules/Finance/Infrastructure/Accounts/PostgresPartyAccountProvisioner.cs",
+        "src/Modules/Finance/Infrastructure/Accounts/PostgresPartyAccountResourceResolver.cs",
+        "src/Modules/Persons/Infrastructure/PostgresPartyReferenceValidator.cs",
+        "src/Modules/Finance/Contracts/PartyAccountReference.cs",
+        "tests/MDGsm.Domain.Tests/FinancePartyAccountIntegrationTests.cs",
+        "docs/security/MDG-IDENTITYACCESS-RESOURCE-REGISTRY-IMPLEMENTATION-001_v0.4.md"
       ],
       "blockingReasons": [
-        "Some source artifacts exist, but this resource has no complete executable Resolver and exact-row security tests yet."
+        "The Resolver has PostgreSQL integration proof only in a marker-verified disposable database; it is not registered as a production Finance RecordAccess consumer or host service.",
+        "The finance.read Permission resource/scope/Resolver projection remains UNRESOLVED in identityaccess-permissions.json; this inventory entry does not add Permission mapping, role grants or permission evaluation.",
+        "The result resolves only Finance-owned Party subaccount identity. It does not resolve or read balances, general ledger, voucher, posting, fiscal period or other Finance records."
       ],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "scopeResolver": "MDGsm.Finance.Infrastructure.Accounts.PostgresPartyAccountResourceResolver.ResolveAsync"
     },
     {
       "resourceKey": "identity.account",
