@@ -48,7 +48,7 @@ public sealed class OrganizationDomainModelTests
         Assert.Equal(profile.EmployeeNumber,changed.EmployeeNumber);Assert.Equal(profile.CreatedAtUtc,changed.CreatedAtUtc);Assert.Equal("INACTIVE",changed.Status.Code);
         var ended=profile.End(new DateOnly(2025,5,1));Assert.Equal(new DateOnly(2025,5,1),ended.EndDate);
         Assert.Throws<ArgumentOutOfRangeException>(()=>profile.End(new DateOnly(2024,12,31)));
-        Assert.Throws<ArgumentException>(()=>EmployeeProfile.Create(EmployeeNumber.Create("E"),EmployeeStatus.Create("ACTIVE"),new DateOnly(2025,1,1),DateTimeOffset.Now));
+        Assert.Throws<ArgumentException>(()=>EmployeeProfile.Create(EmployeeNumber.Create("E"),EmployeeStatus.Create("ACTIVE"),new DateOnly(2025,1,1),new DateTimeOffset(2025,1,1,0,0,0,TimeSpan.FromHours(3))));
     }
     [Fact] public void Employment_is_one_to_many_history_with_optional_department_and_position()
     {
