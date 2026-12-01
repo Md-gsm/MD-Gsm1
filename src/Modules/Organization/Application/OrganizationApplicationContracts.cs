@@ -1,3 +1,7 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 using MDGsm.Organization.Domain;
 
 namespace MDGsm.Organization.Application;
@@ -44,13 +48,16 @@ public sealed record OrganizationRequestContext
         new(actor, correlationId, requestedAtUtc, expectedVersion, idempotencyKey);
 }
 
-public sealed record OrganizationCommand<TCommand>(OrganizationRequestContext Context, TCommand Payload)
+public sealed record OrganizationCommand<TCommand>
 {
-    public OrganizationCommand
+    public OrganizationCommand(OrganizationRequestContext context, TCommand payload)
     {
-        ArgumentNullException.ThrowIfNull(Context);
-        ArgumentNullException.ThrowIfNull(Payload);
+        Context = context ?? throw new ArgumentNullException(nameof(context));
+        ArgumentNullException.ThrowIfNull(payload);
+        Payload = payload;
     }
+    public OrganizationRequestContext Context { get; }
+    public TCommand Payload { get; }
 }
 
 public enum OrganizationOperationStatus
@@ -93,13 +100,17 @@ public enum OrganizationResourceKind
     AccountWarehouseAssignment = 9
 }
 
-public sealed record OrganizationResourceReference(OrganizationResourceKind Kind, Guid Id)
+public sealed record OrganizationResourceReference
 {
-    public OrganizationResourceReference
+    public OrganizationResourceReference(OrganizationResourceKind kind, Guid id)
     {
-        if (!Enum.IsDefined(Kind)) throw new ArgumentOutOfRangeException(nameof(Kind));
-        if (Id == Guid.Empty) throw new ArgumentException("Resource identifier cannot be empty.", nameof(Id));
+        if (!Enum.IsDefined(kind)) throw new ArgumentOutOfRangeException(nameof(kind));
+        if (id == Guid.Empty) throw new ArgumentException("Resource identifier cannot be empty.", nameof(id));
+        Kind = kind;
+        Id = id;
     }
+    public OrganizationResourceKind Kind { get; }
+    public Guid Id { get; }
 }
 
 public sealed record OrganizationAuthorizationDecision(bool IsAllowed, string? DenialCode)
