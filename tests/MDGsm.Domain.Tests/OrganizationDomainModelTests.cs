@@ -31,7 +31,7 @@ public sealed class OrganizationDomainModelTests
         var w=Warehouse();var wid=w.Id;w.Rename("New Warehouse");Assert.Equal(wid,w.Id);Assert.Equal("New Warehouse",w.Name);
     }
     [Fact] public void Business_code_rejects_missing_value(){Assert.Throws<ArgumentException>(()=>BusinessCode.Create(""));Assert.Throws<ArgumentException>(()=>BusinessCode.Create("  "));}
-    [Fact] public void Organization_unit_rejects_self_parent_and_trims_name(){var id=OrganizationUnitId.From(G());Assert.Equal("Repair",OrganizationUnit.Create(id," Repair ").Name);Assert.Throws<ArgumentException>(()=>OrganizationUnit.Create(id,"Repair",id));}
+    [Fact] public void Organization_unit_is_optional_grouping_with_renamable_name(){var id=OrganizationUnitId.From(G());var unit=OrganizationUnit.Create(id," Repair ");Assert.Equal("Repair",unit.Name);unit.Rename(" Parts ");Assert.Equal(id,unit.Id);Assert.Equal("Parts",unit.Name);}
     [Fact] public void Employee_keeps_party_reference_opaque(){var party=PartyReference.From(G());Assert.Equal(party,Employee.Create(EmployeeId.From(G()),party).PartyReference);}
     [Fact] public void Employee_party_link_is_optional(){var e=Employee.Create(EmployeeId.From(G()));Assert.Null(e.PartyReference);}
     [Fact] public void Employment_end_is_date_valid_and_terminal(){var e=Employment.Create(EmploymentId.From(G()),EmployeeId.From(G()),new DateOnly(2025,1,1));var ended=e.End(new DateOnly(2025,5,1));Assert.False(ended.IsActive);Assert.Throws<ArgumentOutOfRangeException>(()=>e.End(new DateOnly(2024,12,31)));Assert.Throws<InvalidOperationException>(()=>ended.End(new DateOnly(2025,6,1)));}
