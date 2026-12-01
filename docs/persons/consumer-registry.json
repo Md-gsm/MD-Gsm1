@@ -73,6 +73,15 @@
       "purpose": "Transaction-bound idempotent provisioning of Finance-owned Party account identity.",
       "mergeClassification": "PERSISTED_ACTIVE_REFERENCE",
       "mergeParticipant": false
+    },
+    {
+      "module": "Organization",
+      "path": "src/Modules/Organization/Application/OrganizationApplicationContracts.cs",
+      "contractVersion": "Organization.Application/1.0; Organization.Domain/1.0",
+      "mergeProtocolVersion": "1.0",
+      "purpose": "Organization employee command carries an opaque PartyId reference only; Organization does not own or rewrite Persons records.",
+      "mergeClassification": "CONTRACT_ONLY_REFERENCE",
+      "mergeParticipant": false
     }
   ],
   "registryPolicy": {
