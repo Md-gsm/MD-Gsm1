@@ -11,6 +11,12 @@ public sealed class IdentityAccessDomainTests
  [Fact] public void PasswordChange_IncrementsCredentialVersion(){var a=new Account(AccountId.New(),Username.Parse("user123"),"old",1);a.ChangePassword("new",1);Assert.Equal(2,a.CredentialVersion);}
  [Fact] public void SessionPolicy_RequiresLeaseLongerThanHeartbeat()=>Assert.Throws<ArgumentException>(()=>new SessionPolicy(5,TimeSpan.FromSeconds(30),TimeSpan.FromSeconds(30)).Validate());
  [Fact] public void RoleCatalog_HasTenRoles()=>Assert.Equal(10,RoleCatalog.All.Count);
+ [Fact] public void SuperAdmin_IsNotEmployeeAssignable()
+ {
+  Assert.Equal(9,RoleCatalog.EmployeeRoles.Count);
+  Assert.False(RoleCatalog.IsAssignableEmployeeRole(RoleCatalog.SuperAdmin));
+  Assert.All(RoleCatalog.EmployeeRoles,role=>Assert.True(RoleCatalog.IsAssignableEmployeeRole(role)));
+ }
  [Fact] public void PermissionMatrix_DoesNotGrantManagerSensitiveOperations()
  {
   Assert.True(PermissionCatalog.RoleHasPermission(RoleCatalog.Manager,"persons.update"));
