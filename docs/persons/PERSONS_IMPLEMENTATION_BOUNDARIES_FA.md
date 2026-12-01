@@ -19,7 +19,7 @@
 
 ## وضعیت واقعی API، Runtime و UI در main
 
-- endpoint محافظت‌شده `GET /api/v2/persons/{partyId}` برای جزئیات شخص پیاده‌سازی شده است. هویت actor از مرز نشست IdentityAccess که در PostgreSQL اعتبارسنجی می‌شود به دست می‌آید؛ فیلدهای حساس به مجوز زنده `persons.sensitive.read` نیاز دارند.
+- endpoint محافظت‌شده `GET /api/v2/persons/{partyId}` برای جزئیات شخص پیاده‌سازی شده است. هویت actor از مرز نشست IdentityAccess که در PostgreSQL اعتبارسنجی می‌شود به دست می‌آید؛ کلید قدیمی `persons.sensitive.read` در Permission Matrix مالک‌تأییدشده v2.0 نیست و به‌عنوان کلید ناشناخته رد می‌شود؛ بنابراین فیلدهای حساس تا تصویب کلیدهای دقیق دسته‌ای masked/unavailable می‌مانند.
 - Repository دارای `SearchAsync` با suffix چهاررقمی موبایل/جست‌وجوی نام و سقف ۱۰ نتیجه است، اما Search API هنوز exposed نیست. Query فعلی مقدار موبایل اصلی فعال را برمی‌گرداند؛ masking در SQL/DTO، authorization و rate-limit باید پیش از انتشار API تکمیل و تست شوند.
 - ثبت و QuickRegister در Repository وجود دارند؛ API/UX عملیاتی و چرخه کامل Contact Point همچنان ناقص‌اند.
 - store رمزنگاری‌شده/retention worker داده موقت و transactional Party merge coordinator با Finance participant به‌صورت partial در main هستند؛ این‌ها پذیرش کامل AC-31..45 نیستند.
