@@ -8,7 +8,7 @@
     "registryId",
     "version",
     "status",
-    "ownerAcceptance",
+    "ownerDirection",
     "resources",
     "r1Inventory",
     "crossCuttingPermissionPolicies",
@@ -27,7 +27,8 @@
         "EMPTY_TEMPLATE_NOT_RUNTIME_AUTHORIZED",
         "IMPLEMENTATION_PENDING",
         "OWNER_ACCEPTED_IMPLEMENTATION_PENDING",
-        "OWNER_ACCEPTED"
+        "OWNER_ACCEPTED",
+        "OWNER_DIRECTED_IMPLEMENTATION_PENDING"
       ]
     },
     "ownerAcceptance": {
@@ -297,6 +298,43 @@
     "rule": {
       "type": "string",
       "minLength": 1
+    },
+    "ownerDirection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "authority",
+        "decisionReference",
+        "decisionStatus",
+        "preparedScope",
+        "reviewerRole",
+        "nonAuthorizations"
+      ],
+      "properties": {
+        "authority": {
+          "type": "string",
+          "minLength": 1
+        },
+        "decisionReference": {
+          "type": "string",
+          "minLength": 1
+        },
+        "decisionStatus": {
+          "const": "OWNER_DIRECTED_PREPARED_PENDING_OWNER_SIGNOFF"
+        },
+        "preparedScope": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reviewerRole": {
+          "type": "string",
+          "minLength": 1
+        },
+        "nonAuthorizations": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
     }
   }
 }

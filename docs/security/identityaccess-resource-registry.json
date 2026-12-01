@@ -1,15 +1,7 @@
 {
   "registryId": "MDG-IDENTITYACCESS-RESOURCE-REGISTRY-001",
   "version": "1.1.0-r1-inventory",
-  "status": "OWNER_ACCEPTED_IMPLEMENTATION_PENDING",
-  "ownerAcceptance": {
-    "authority": "Product Owner — sole final project acceptance authority",
-    "decisionReference": "GOV-IDENTITYACCESS-OWNER-001 v0.3; explicit Owner instruction dated 2026-12-01",
-    "decisionStatus": "OWNER_ACCEPTED_INVENTORY_ONLY",
-    "acceptedScope": "R1 Resource inventory, canonical data owner, access-relationship owner, Permission mapping, Scope and RecordAccess boundaries",
-    "reviewerRole": "Independent reviewer provides review findings only; reviewer does not accept or reject project deliverables",
-    "nonAuthorizations": "This inventory does not approve missing resolvers, schema, SQL/DDL, Migration, Seed, grant, production identity, API/worker, G1, Runtime, merge or Go-Live."
-  },
+  "status": "OWNER_DIRECTED_IMPLEMENTATION_PENDING",
   "resources": [
     {
       "resourceKey": "persons.party",
@@ -1103,5 +1095,13 @@
     "decisionStatus",
     "runtimeEligible"
   ],
-  "rule": "r1Inventory is the Owner-directed inventory of Permission-bearing R1 resource families and required scope/reference resources. Only resources[] lists an existing executable source-backed Resolver. Inventory does not imply implementation or runtime authorization. Dashboard/report permissions are cross-cutting operation gates and never replace source-resource authorization. All resources remain runtimeEligible=false."
+  "rule": "r1Inventory is the Owner-directed inventory of Permission-bearing R1 resource families and required scope/reference resources. Only resources[] lists an existing executable source-backed Resolver. Inventory does not imply implementation or runtime authorization. Dashboard/report permissions are cross-cutting operation gates and never replace source-resource authorization. All resources remain runtimeEligible=false.",
+  "ownerDirection": {
+    "authority": "Product Owner — sole final project acceptance authority",
+    "decisionReference": "Explicit Owner instruction dated 2026-12-01",
+    "decisionStatus": "OWNER_DIRECTED_PREPARED_PENDING_OWNER_SIGNOFF",
+    "preparedScope": "R1 Resource inventory, canonical data owner, access-relationship owner, Permission mapping, Scope and RecordAccess boundaries",
+    "reviewerRole": "Independent reviewer provides review findings only; reviewer does not accept or reject project deliverables",
+    "nonAuthorizations": "This prepared inventory does not approve missing resolvers, schema, SQL/DDL, Migration, Seed, grant, production identity, API/worker, G1, Runtime, merge or Go-Live."
+  }
 }

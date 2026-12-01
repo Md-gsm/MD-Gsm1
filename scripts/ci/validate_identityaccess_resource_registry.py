@@ -29,7 +29,7 @@ def main() -> None:
     required_root = set(schema.get("required", []))
     if not required_root.issubset(registry):
         fail(f"registry missing root fields: {sorted(required_root - set(registry))}")
-    if registry["status"] != "OWNER_ACCEPTED_IMPLEMENTATION_PENDING":
+    if registry["status"] != "OWNER_DIRECTED_IMPLEMENTATION_PENDING":
         fail("inventory status must not imply resolver/runtime completion")
     required_fields = set(registry["requiredFields"])
     if required_fields != set(schema["properties"]["resources"]["items"]["required"]):
@@ -123,7 +123,7 @@ def main() -> None:
         fail("Organization Warehouse must remain blocked pending schema/SQL authorization")
     if by_key["repairs.technician_assignment"]["resolverStatus"] != "DISABLED_R1":
         fail("RepairOperations assignment must remain disabled while R1 intake is disabled")
-    if registry["ownerAcceptance"]["decisionStatus"] != "OWNER_ACCEPTED_INVENTORY_ONLY":
+    if registry["ownerDirection"]["decisionStatus"] != "OWNER_DIRECTED_PREPARED_PENDING_OWNER_SIGNOFF":
         fail("acceptance scope must be limited to inventory/design")
     if "reviewer does not accept" not in registry["ownerAcceptance"]["reviewerRole"].lower():
         fail("reviewer authority must be review-only")

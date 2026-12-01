@@ -23,7 +23,7 @@ public sealed class IdentityAccessResourceRegistryContractTests
 
         Assert.Equal("MDG-IDENTITYACCESS-RESOURCE-REGISTRY-001",
             registry.RootElement.GetProperty("registryId").GetString());
-        Assert.Equal("OWNER_ACCEPTED_IMPLEMENTATION_PENDING",
+        Assert.Equal("OWNER_DIRECTED_IMPLEMENTATION_PENDING",
             registry.RootElement.GetProperty("status").GetString());
 
         var resources = registry.RootElement.GetProperty("resources").EnumerateArray().ToArray();
@@ -120,8 +120,8 @@ public sealed class IdentityAccessResourceRegistryContractTests
         Assert.Equal("BLOCKED_SCHEMA_AUTHORIZATION", warehouse.GetProperty("resolverStatus").GetString());
         var repair = inventory.Single(x => x.GetProperty("resourceKey").GetString() == "repairs.technician_assignment");
         Assert.Equal("DISABLED_R1", repair.GetProperty("resolverStatus").GetString());
-        Assert.Equal("OWNER_ACCEPTED_INVENTORY_ONLY",
-            registry.RootElement.GetProperty("ownerAcceptance").GetProperty("decisionStatus").GetString());
+        Assert.Equal("OWNER_DIRECTED_PREPARED_PENDING_OWNER_SIGNOFF",
+            registry.RootElement.GetProperty("ownerDirection").GetProperty("decisionStatus").GetString());
     }
 
     [Fact]
