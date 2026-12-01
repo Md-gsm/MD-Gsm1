@@ -410,6 +410,9 @@ public sealed class IdentityAccessPostgresIntegrationTests
         var roleId = Guid.CreateVersion7();
         var permissionId = Guid.Empty;
         var unapprovedPermissionId = Guid.Empty;
+        var createdReadPermission = false;
+        var readPermissionWasActive = true;
+        var createdUnapprovedPermission = false;
         await using (var setup = provider.CreateAsyncScope())
         {
             var db = setup.ServiceProvider.GetRequiredService<MdGsmDbContext>();
@@ -431,6 +434,7 @@ public sealed class IdentityAccessPostgresIntegrationTests
             if (readPermission is null)
             {
                 permissionId = Guid.CreateVersion7();
+                createdReadPermission = true;
                 readPermission = new IdentityPermissionRow
                 {
                     PermissionId = permissionId,
@@ -445,6 +449,7 @@ public sealed class IdentityAccessPostgresIntegrationTests
             else
             {
                 permissionId = readPermission.PermissionId;
+                readPermissionWasActive = readPermission.IsActive;
                 readPermission.IsActive = true;
             }
             db.IdentityAccountRoles.Add(new IdentityAccountRoleRow
@@ -465,6 +470,7 @@ public sealed class IdentityAccessPostgresIntegrationTests
             if (unapprovedPermission is null)
             {
                 unapprovedPermissionId = Guid.CreateVersion7();
+                createdUnapprovedPermission = true;
                 unapprovedPermission = new IdentityPermissionRow
                 {
                     PermissionId = unapprovedPermissionId,
@@ -525,6 +531,19 @@ public sealed class IdentityAccessPostgresIntegrationTests
             var permissions = scope.ServiceProvider.GetRequiredService<IRolePermissionStore>();
             Assert.False(await permissions.HasPermissionAsync(
                 AccountId.From(account.AccountId), "persons.read", CancellationToken.None));
+        }
+
+        await using (var cleanup = provider.CreateAsyncScope())
+        {
+            var db = cleanup.ServiceProvider.GetRequiredService<MdGsmDbContext>();
+            await db.IdentityRolePermissions.Where(x => x.RoleId == roleId).ExecuteDeleteAsync();
+            if (createdUnapprovedPermission)
+                await db.IdentityPermissions.Where(x => x.PermissionId == unapprovedPermissionId).ExecuteDeleteAsync();
+            if (createdReadPermission)
+                await db.IdentityPermissions.Where(x => x.PermissionId == permissionId).ExecuteDeleteAsync();
+            else
+                await db.IdentityPermissions.Where(x => x.PermissionId == permissionId)
+                    .ExecuteUpdateAsync(s => s.SetProperty(x => x.IsActive, readPermissionWasActive));
         }
     }
 
