@@ -11,30 +11,52 @@ public sealed class OrganizationDomainModelTests
     private static WarehouseId Wid()=>WarehouseId.From(G());
     private static Branch Branch()=>MDGsm.Organization.Domain.Branch.Create(Bid(),BusinessCode.Create("B-01"),"Main Branch");
     private static Warehouse Warehouse(Branch? b=null)=>MDGsm.Organization.Domain.Warehouse.Create(Wid(),BusinessCode.Create("W-01"),"Main Warehouse",b??Branch());
+    private static EmployeeProfile Profile(string number="EMP-01")=>EmployeeProfile.Create(EmployeeNumber.Create(number),EmployeeStatus.Create("ACTIVE"),new DateOnly(2025,1,1),DateTimeOffset.UtcNow);
+    private static Employment MakeEmployment(EmploymentId id,EmployeeId employee,OrganizationUnitId? department=null,PositionReference? position=null)=>Employment.Create(id,employee,EmploymentType.Create("FULL_TIME"),new DateOnly(2025,1,1),department,position,EmploymentStatus.Create("ACTIVE"));
 
-    [Fact] public void Typed_ids_reject_empty_guids(){Assert.Throws<ArgumentException>(()=>BranchId.From(Guid.Empty));Assert.Throws<ArgumentException>(()=>WarehouseId.From(Guid.Empty));Assert.Throws<ArgumentException>(()=>AccountReference.From(Guid.Empty));Assert.Throws<ArgumentException>(()=>PartyReference.From(Guid.Empty));}
+    [Fact] public void Typed_ids_reject_empty_guids(){Assert.Throws<ArgumentException>(()=>BranchId.From(Guid.Empty));Assert.Throws<ArgumentException>(()=>WarehouseId.From(Guid.Empty));Assert.Throws<ArgumentException>(()=>AccountReference.From(Guid.Empty));Assert.Throws<ArgumentException>(()=>PartyReference.From(Guid.Empty));Assert.Throws<ArgumentException>(()=>PublicEmployeeId.From(Guid.Empty));}
     [Fact] public void Default_struct_ids_cannot_bypass_factory_validation()
     {
         Assert.Throws<ArgumentException>(()=>MDGsm.Organization.Domain.Branch.Create(default,BusinessCode.Create("B"),"Branch"));
         Assert.Throws<ArgumentException>(()=>MDGsm.Organization.Domain.Warehouse.Create(default,BusinessCode.Create("W"),"Warehouse",Branch()));
-        Assert.Throws<ArgumentException>(()=>OrganizationUnit.Create(default,"Unit"));
-        Assert.Throws<ArgumentException>(()=>Employee.Create(default,PartyReference.From(G())));
-        Assert.Throws<ArgumentException>(()=>Employment.Create(default,EmployeeId.From(G()),new DateOnly(2025,1,1)));
+        Assert.Throws<ArgumentException>(()=>OrganizationUnit.Create(default,BusinessCode.Create("OU"),"Unit",OrganizationUnitStatus.Create("ACTIVE")));
+        Assert.Throws<ArgumentException>(()=>Employee.Create(default,PublicEmployeeId.From(G()),null,Profile()));
+        Assert.Throws<ArgumentException>(()=>MakeEmployment(default,EmployeeId.From(G())));
         Assert.Throws<ArgumentException>(()=>AccountBranchAssignment.Create(default,AccountReference.From(G()),Branch()));
         var account=AccountReference.From(G());var branch=Branch();var warehouse=Warehouse(branch);
         Assert.Throws<ArgumentException>(()=>AccountWarehouseAssignment.Create(default,account,warehouse,branch));
         Assert.Throws<ArgumentException>(()=>StorageLocation.Create(default,warehouse,BusinessCode.Create("S"),"Section",StorageLocationKind.Section));
     }
-    [Fact] public void Master_names_can_be_changed_without_changing_identity()
+    [Fact] public void Business_code_and_employee_number_reject_missing_values(){Assert.Throws<ArgumentException>(()=>BusinessCode.Create(""));Assert.Throws<ArgumentException>(()=>BusinessCode.Create("  "));Assert.Throws<ArgumentException>(()=>EmployeeNumber.Create(" "));}
+    [Fact] public void Organization_unit_has_code_status_and_self_hierarchy()
     {
-        var b=Branch();var id=b.Id;b.Rename("  New Branch  ");Assert.Equal(id,b.Id);Assert.Equal("New Branch",b.Name);
-        var w=Warehouse();var wid=w.Id;w.Rename("New Warehouse");Assert.Equal(wid,w.Id);Assert.Equal("New Warehouse",w.Name);
+        var id=OrganizationUnitId.From(G());var unit=OrganizationUnit.Create(id,BusinessCode.Create("OU-01")," Repair ",OrganizationUnitStatus.Create("ACTIVE"));
+        Assert.Equal("Repair",unit.UnitName);unit.Rename(" Parts ");Assert.Equal("Parts",unit.UnitName);
+        var parent=OrganizationUnitId.From(G());unit.SetParent(parent,new[]{parent});Assert.Equal(parent,unit.ParentOrganizationUnitId);
+        Assert.Throws<InvalidOperationException>(()=>unit.SetParent(parent,new[]{parent,id}));
+        unit.ChangeStatus(OrganizationUnitStatus.Create("INACTIVE"));Assert.Equal("INACTIVE",unit.Status.Code);
     }
-    [Fact] public void Business_code_rejects_missing_value(){Assert.Throws<ArgumentException>(()=>BusinessCode.Create(""));Assert.Throws<ArgumentException>(()=>BusinessCode.Create("  "));}
-    [Fact] public void Organization_unit_is_optional_grouping_with_renamable_name(){var id=OrganizationUnitId.From(G());var unit=OrganizationUnit.Create(id," Repair ");Assert.Equal("Repair",unit.Name);unit.Rename(" Parts ");Assert.Equal(id,unit.Id);Assert.Equal("Parts",unit.Name);}
-    [Fact] public void Employee_keeps_party_reference_opaque(){var party=PartyReference.From(G());Assert.Equal(party,Employee.Create(EmployeeId.From(G()),party).PartyReference);}
-    [Fact] public void Employee_party_link_is_optional(){var e=Employee.Create(EmployeeId.From(G()));Assert.Null(e.PartyReference);}
-    [Fact] public void Employment_end_is_date_valid_and_terminal(){var e=Employment.Create(EmploymentId.From(G()),EmployeeId.From(G()),new DateOnly(2025,1,1));var ended=e.End(new DateOnly(2025,5,1));Assert.False(ended.IsActive);Assert.Throws<ArgumentOutOfRangeException>(()=>e.End(new DateOnly(2024,12,31)));Assert.Throws<InvalidOperationException>(()=>ended.End(new DateOnly(2025,6,1)));}
+    [Fact] public void Employee_keeps_party_reference_opaque_and_optional()
+    {
+        var party=PartyReference.From(G());var e=Employee.Create(EmployeeId.From(G()),PublicEmployeeId.From(G()),party,Profile());
+        Assert.Equal(party,e.PartyReference);Assert.Equal("EMP-01",e.Profile.EmployeeNumber.Value);
+        var noParty=Employee.Create(EmployeeId.From(G()),PublicEmployeeId.From(G()),null,Profile("EMP-02"));Assert.Null(noParty.PartyReference);
+    }
+    [Fact] public void Employee_profile_validates_dates_and_status_change_preserves_identity()
+    {
+        var profile=Profile();var changed=profile.ChangeStatus(EmployeeStatus.Create("INACTIVE"));
+        Assert.Equal(profile.EmployeeNumber,changed.EmployeeNumber);Assert.Equal(profile.CreatedAtUtc,changed.CreatedAtUtc);Assert.Equal("INACTIVE",changed.Status.Code);
+        var ended=profile.End(new DateOnly(2025,5,1));Assert.Equal(new DateOnly(2025,5,1),ended.EndDate);
+        Assert.Throws<ArgumentOutOfRangeException>(()=>profile.End(new DateOnly(2024,12,31)));
+        Assert.Throws<ArgumentException>(()=>EmployeeProfile.Create(EmployeeNumber.Create("E"),EmployeeStatus.Create("ACTIVE"),new DateOnly(2025,1,1),DateTimeOffset.Now));
+    }
+    [Fact] public void Employment_is_one_to_many_history_with_optional_department_and_position()
+    {
+        var employee=EmployeeId.From(G());var first=MakeEmployment(EmploymentId.From(G()),employee);var second=MakeEmployment(EmploymentId.From(G()),employee,OrganizationUnitId.From(G()),PositionReference.From(G()));
+        Assert.Equal(employee,first.EmployeeId);Assert.Equal(employee,second.EmployeeId);Assert.Null(first.DepartmentId);Assert.NotNull(second.DepartmentId);Assert.NotNull(second.PositionId);
+        var ended=first.End(new DateOnly(2025,5,1));Assert.False(ended.IsActive);Assert.Throws<ArgumentOutOfRangeException>(()=>first.End(new DateOnly(2024,12,31)));Assert.Throws<InvalidOperationException>(()=>ended.End(new DateOnly(2025,6,1)));
+        Assert.Equal("INACTIVE",second.ChangeStatus(EmploymentStatus.Create("INACTIVE")).Status.Code);
+    }
     [Fact] public void Branch_deactivation_requires_children_inactive(){var b=Branch();Assert.Throws<InvalidOperationException>(()=>b.Deactivate(false));b.Deactivate(true);Assert.Equal(OrganizationResourceStatus.Inactive,b.Status);b.Reactivate();Assert.True(b.IsActive);}
     [Fact] public void Branch_archive_requires_all_prerequisites_and_is_terminal(){var b=Branch();var p=new BranchArchivePreconditions(true,false,false);Assert.Throws<InvalidOperationException>(()=>b.Archive(p));b.Deactivate(true);Assert.Throws<InvalidOperationException>(()=>b.Archive(new BranchArchivePreconditions(false,false,false)));b.Archive(p);Assert.Equal(OrganizationResourceStatus.Archived,b.Status);Assert.Throws<InvalidOperationException>(()=>b.Reactivate());}
     [Fact] public void Warehouse_creation_requires_active_branch(){var b=Branch();b.Deactivate(true);Assert.Throws<InvalidOperationException>(()=>MDGsm.Organization.Domain.Warehouse.Create(Wid(),BusinessCode.Create("W"),"Warehouse",b));}
