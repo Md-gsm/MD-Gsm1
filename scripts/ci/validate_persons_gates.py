@@ -311,6 +311,7 @@ def run_architecture(root: Path) -> None:
     }
     expected_projects["Modules/Finance/MDGsm.Finance.csproj"] = {"MDGsm.Finance.Contracts", "MDGsm.Persons.Contracts"}
     expected_projects["Modules/Persons/Domain/MDGsm.Persons.Domain.csproj"] = set()
+    expected_projects["Modules/Organization/Domain/MDGsm.Organization.Domain.csproj"] = set()
     expected_projects["Modules/Persons/Application/MDGsm.Persons.Application.csproj"] = {
         "MDGsm.Persons.Domain", "MDGsm.Persons.Contracts"
     }
