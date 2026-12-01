@@ -296,8 +296,8 @@ public sealed class IdentityAccessResourceResolverPostgresTests
         await using var cmd = new NpgsqlCommand("""
             INSERT INTO identity.accounts
               (account_id, login_name, login_name_normalized, password_hash, password_hash_version,
-               is_enabled, must_change_password, credential_version, created_at_utc, updated_at_utc)
-            VALUES (@id, @login, @normalized, 'test-only-not-a-real-hash', 1, @enabled, @must, @version, now(), now());
+               is_enabled, is_bootstrap_account, must_change_password, credential_version, created_at_utc, updated_at_utc)
+            VALUES (@id, @login, @normalized, 'test-only-not-a-real-hash', 1, @enabled, false, @must, @version, now(), now());
             """, connection, transaction);
         cmd.Parameters.AddWithValue("id", accountId);
         cmd.Parameters.AddWithValue("login", prefix + "-" + suffix);
