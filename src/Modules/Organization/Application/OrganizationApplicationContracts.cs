@@ -145,7 +145,7 @@ public interface IOrganizationTransaction : IAsyncDisposable
 /// <summary>Repository ports own Organization aggregates only; foreign records are opaque references.</summary>
 public interface IOrganizationRepository
 {
-    ValueTask<Organization?> GetAsync(OrganizationId id, CancellationToken cancellationToken);
+    ValueTask<MDGsm.Organization.Domain.Organization?> GetAsync(OrganizationId id, CancellationToken cancellationToken);
     ValueTask AddAsync(MDGsm.Organization.Domain.Organization aggregate, CancellationToken cancellationToken);
     ValueTask UpdateAsync(MDGsm.Organization.Domain.Organization aggregate, CancellationToken cancellationToken);
 }
