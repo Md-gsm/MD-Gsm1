@@ -25,6 +25,7 @@ public sealed class IdentityAccessLiveSessionPermissionPostgresProofTests
         var roleId = Guid.NewGuid();
         var permissionId = Guid.Empty;
         var createdPermission = false;
+        var existingPermissionWasActive = true;
         var sessionId = Guid.NewGuid();
         var clientInstanceId = Guid.NewGuid();
         var tokenDigest = System.Security.Cryptography.SHA256.HashData(Guid.NewGuid().ToByteArray());
@@ -56,18 +57,24 @@ public sealed class IdentityAccessLiveSessionPermissionPostgresProofTests
             {
                 await permissionConnection.OpenAsync();
                 await using var permissionLookup = new NpgsqlCommand(
-                    "SELECT permission_id FROM identity.permissions WHERE permission_key=@key;",
+                    "SELECT permission_id,is_active FROM identity.permissions WHERE permission_key=@key;",
                     permissionConnection);
                 permissionLookup.Parameters.AddWithValue("key", permissionKey);
-                var existingPermission = await permissionLookup.ExecuteScalarAsync();
-                if (existingPermission is Guid existingId)
+                await using var permissionReader = await permissionLookup.ExecuteReaderAsync();
+                if (await permissionReader.ReadAsync())
                 {
-                    permissionId = existingId;
+                    permissionId = permissionReader.GetGuid(0);
+                    existingPermissionWasActive = permissionReader.GetBoolean(1);
+                    await permissionReader.CloseAsync();
+                    await ExecuteAsync(cs,
+                        "UPDATE identity.permissions SET is_active=true WHERE permission_id=@id;",
+                        ("id", permissionId));
                 }
                 else
                 {
                     permissionId = Guid.NewGuid();
                     createdPermission = true;
+                    await permissionReader.CloseAsync();
                     await ExecuteAsync(cs, """
                         INSERT INTO identity.permissions(permission_id,permission_key,display_name,risk_level,is_active)
                         VALUES (@permission,@permission_key,'O20 session proof permission','standard',true);
@@ -150,6 +157,8 @@ public sealed class IdentityAccessLiveSessionPermissionPostgresProofTests
             await ExecuteAsync(cs, "DELETE FROM identity.role_permissions WHERE role_id=@id;", ("id", roleId));
             if (createdPermission)
                 await ExecuteAsync(cs, "DELETE FROM identity.permissions WHERE permission_id=@id;", ("id", permissionId));
+            else if (!existingPermissionWasActive)
+                await ExecuteAsync(cs, "UPDATE identity.permissions SET is_active=false WHERE permission_id=@id;", ("id", permissionId));
             await ExecuteAsync(cs, "DELETE FROM identity.roles WHERE role_id=@id;", ("id", roleId));
             await ExecuteAsync(cs, "DELETE FROM identity.accounts WHERE account_id=@id;", ("id", accountId));
         }
