@@ -18,7 +18,7 @@ public sealed class OrganizationApplicationContractTests
     public void RequestContext_requires_utc_and_nonnegative_expected_version()
     {
         var actor = AccountReference.From(Guid.NewGuid());
-        Assert.Throws<ArgumentException>(() => OrganizationRequestContext.Create(actor, Guid.NewGuid(), DateTimeOffset.Now));
+        Assert.Throws<ArgumentException>(() => OrganizationRequestContext.Create(actor, Guid.NewGuid(), DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(1))));
         Assert.Throws<ArgumentOutOfRangeException>(() => OrganizationRequestContext.Create(actor, Guid.NewGuid(), DateTimeOffset.UtcNow, -1));
     }
 
