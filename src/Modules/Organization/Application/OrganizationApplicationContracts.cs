@@ -262,7 +262,9 @@ public interface IOrganizationLegalHoldPolicy
 
 public interface IOrganizationRetentionPolicy
 {
-    ValueTask<bool> IsRetentionEligibleAsync(OrganizationResourceReference resource, CancellationToken cancellationToken);
+    ValueTask<OrganizationRetentionEvaluation> EvaluateAsync(
+        OrganizationRetentionEvaluationRequest request,
+        CancellationToken cancellationToken);
 }
 
 public interface IOrganizationApprovalPolicy
