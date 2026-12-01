@@ -125,7 +125,7 @@ def main() -> None:
         fail("RepairOperations assignment must remain disabled while R1 intake is disabled")
     if registry["ownerDirection"]["decisionStatus"] != "OWNER_DIRECTED_PREPARED_PENDING_OWNER_SIGNOFF":
         fail("acceptance scope must be limited to inventory/design")
-    if "reviewer does not accept" not in registry["ownerAcceptance"]["reviewerRole"].lower():
+    if "reviewer does not accept" not in registry["ownerDirection"]["reviewerRole"].lower():
         fail("reviewer authority must be review-only")
 
     resolver = (ROOT / "src/Modules/Persons/Infrastructure/PostgresPartyResourceResolver.cs").read_text(encoding="utf-8")

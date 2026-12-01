@@ -31,43 +31,6 @@
         "OWNER_DIRECTED_IMPLEMENTATION_PENDING"
       ]
     },
-    "ownerAcceptance": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "authority",
-        "decisionReference",
-        "decisionStatus",
-        "acceptedScope",
-        "reviewerRole",
-        "nonAuthorizations"
-      ],
-      "properties": {
-        "authority": {
-          "type": "string",
-          "minLength": 1
-        },
-        "decisionReference": {
-          "type": "string",
-          "minLength": 1
-        },
-        "decisionStatus": {
-          "const": "OWNER_ACCEPTED_INVENTORY_ONLY"
-        },
-        "acceptedScope": {
-          "type": "string",
-          "minLength": 1
-        },
-        "reviewerRole": {
-          "type": "string",
-          "minLength": 1
-        },
-        "nonAuthorizations": {
-          "type": "string",
-          "minLength": 1
-        }
-      }
-    },
     "resources": {
       "type": "array",
       "items": {
