@@ -335,7 +335,7 @@ app.MapGet("/api/v2/persons/{partyId}", async (
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         if (!permission.IsAllowed
             || permission.PermissionKey != "persons.read"
-            || permission.ContractVersion != ModuleContractVersion.Current
+            || permission.ContractVersion != MDGsm.IdentityAccess.Contracts.ModuleContractVersion.Current
             || permission.PrincipalAccountId != actor.AccountId
             || permission.PrincipalSessionId != actor.SessionId
             || permission.PrincipalVersion != actor.CredentialVersion)
