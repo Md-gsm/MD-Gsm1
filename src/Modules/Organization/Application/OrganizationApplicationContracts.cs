@@ -231,25 +231,33 @@ public interface IOrganizationQueryService
     ValueTask<StorageLocation?> GetStorageLocationAsync(StorageLocationId id, CancellationToken cancellationToken);
 }
 
-/// <summary>Canonical audit/history intent port; durable history is implemented in Stage 2 step 4.</summary>
+/// <summary>
+/// Append-only Organization domain history. The supplied transaction must be the same
+/// local transaction as the aggregate state change and audit-intent/outbox insert.
+/// Implementations expose no update or delete operation.
+/// </summary>
 public interface IOrganizationHistoryWriter
 {
-    ValueTask AppendAsync(OrganizationHistoryIntent intent, CancellationToken cancellationToken);
+    ValueTask AppendAsync(
+        OrganizationHistoryRecord record,
+        IOrganizationTransaction transaction,
+        CancellationToken cancellationToken);
 }
 
-public sealed record OrganizationHistoryIntent(
-    Guid EventId,
-    AccountReference Actor,
-    OrganizationResourceKind ResourceKind,
-    Guid ResourceId,
-    string OperationCode,
-    DateTimeOffset OccurredAtUtc,
-    Guid CorrelationId);
+/// <summary>Read-only history query; results are ordered by aggregate version and event ID.</summary>
+public interface IOrganizationHistoryReader
+{
+    ValueTask<IReadOnlyList<OrganizationHistoryRecord>> ReadByResourceAsync(
+        OrganizationResourceReference resource,
+        long? beforeAggregateVersion,
+        int pageSize,
+        CancellationToken cancellationToken);
+}
 
-/// <summary>Decision ports are declared now and implemented in their ordered Stage 2 steps.</summary>
+/// <summary>Typed Legal Hold decisions are evaluated fail-closed; implementation follows the approved Hold scope and authority.</summary>
 public interface IOrganizationLegalHoldPolicy
 {
-    ValueTask<bool> IsDeletionOrArchiveBlockedAsync(OrganizationResourceReference resource, CancellationToken cancellationToken);
+    ValueTask<OrganizationLegalHoldEvaluation> EvaluateAsync(OrganizationResourceReference resource, CancellationToken cancellationToken);
 }
 
 public interface IOrganizationRetentionPolicy
