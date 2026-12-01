@@ -312,6 +312,9 @@ def run_architecture(root: Path) -> None:
     expected_projects["Modules/Finance/MDGsm.Finance.csproj"] = {"MDGsm.Finance.Contracts", "MDGsm.Persons.Contracts"}
     expected_projects["Modules/Persons/Domain/MDGsm.Persons.Domain.csproj"] = set()
     expected_projects["Modules/Organization/Domain/MDGsm.Organization.Domain.csproj"] = set()
+    expected_projects["Modules/Organization/Application/MDGsm.Organization.Application.csproj"] = {
+        "MDGsm.Organization.Domain"
+    }
     expected_projects["Modules/Persons/Application/MDGsm.Persons.Application.csproj"] = {
         "MDGsm.Persons.Domain", "MDGsm.Persons.Contracts"
     }
@@ -402,6 +405,7 @@ def run_architecture(root: Path) -> None:
         root / "src/Modules/RepairOperations/Contracts/README.md",
         root / "src/Modules/Finance/Contracts/README.md",
         root / "src/Modules/Accounting/Contracts/README.md",
+        root / "src/Modules/Organization/Application/README.md",
     ]
     if not target.exists() or any(not path.exists() for path in required_readmes):
         raise GateFailure("Modular target specification or required Host/Contracts boundary documentation is missing.")
