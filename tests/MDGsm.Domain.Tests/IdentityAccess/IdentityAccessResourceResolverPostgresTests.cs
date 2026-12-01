@@ -17,11 +17,16 @@ public sealed class IdentityAccessResourceResolverPostgresTests
     public async Task Account_resolver_enforces_self_selector_excludes_credential_material_and_holds_share_lock()
     {
         await using var connection = await OpenAsync();
-        await using var tx = await connection.BeginTransactionAsync();
         var actor = Guid.CreateVersion7();
         var target = Guid.CreateVersion7();
-        await InsertAccount(connection, tx, actor, "actor");
-        await InsertAccount(connection, tx, target, "target");
+        // Commit fixture identities first so the competing connection can see the same rows.
+        await using (var seedTx = await connection.BeginTransactionAsync())
+        {
+            await InsertAccount(connection, seedTx, actor, "actor");
+            await InsertAccount(connection, seedTx, target, "target");
+            await seedTx.CommitAsync();
+        }
+        await using var tx = await connection.BeginTransactionAsync();
         var resolver = new PostgresIdentityAccessResourceResolver();
 
         var self = await resolver.ResolveAccountAsync(actor, actor, IdentityAccessResourceScope.Self, connection, tx);
@@ -171,7 +176,7 @@ public sealed class IdentityAccessResourceResolverPostgresTests
         await InsertRole(connection, tx, role);
 
         await using (var cmd = new NpgsqlCommand(
-            "INSERT INTO identity.account_roles (account_id, role_id, assignment_reason) VALUES (@account, @role, 'test');",
+            "INSERT INTO identity.account_roles (account_id, role_id, assignment_reason, assigned_at_utc) VALUES (@account, @role, 'test', now());",
             connection, tx))
         {
             cmd.Parameters.AddWithValue("account", target);
