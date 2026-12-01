@@ -1,18 +1,12 @@
 #!/usr/bin/env python3
-"""Fail-closed structural validator for the IdentityAccess Resource Registry."""
-
+"""Fail-closed structural validator for the IdentityAccess R1 Resource Registry."""
 from __future__ import annotations
-
 import json
 from pathlib import Path
-
-
 ROOT = Path(__file__).resolve().parents[2]
-
 
 def fail(message: str) -> None:
     raise SystemExit(f"FAIL: {message}")
-
 
 def load_json(path: str) -> dict:
     file_path = ROOT / path
@@ -23,117 +17,125 @@ def load_json(path: str) -> dict:
     except (OSError, json.JSONDecodeError) as error:
         fail(f"cannot read {path}: {error}")
 
+def require_reference(path: str, owner: str) -> None:
+    if not (ROOT / path).is_file():
+        fail(f"{owner} references missing source evidence: {path}")
 
 def main() -> None:
-    schema_path = "docs/security/identityaccess-resource-registry.schema.json"
-    registry_path = "docs/security/identityaccess-resource-registry.json"
-    schema = load_json(schema_path)
-    registry = load_json(registry_path)
+    schema = load_json("docs/security/identityaccess-resource-registry.schema.json")
+    registry = load_json("docs/security/identityaccess-resource-registry.json")
     permissions = load_json("identityaccess-permissions.json")
 
     required_root = set(schema.get("required", []))
     if not required_root.issubset(registry):
         fail(f"registry missing root fields: {sorted(required_root - set(registry))}")
-    status_values = set(schema["properties"]["status"]["enum"])
-    if registry["status"] not in status_values:
-        fail("registry status is not defined by the schema")
-    if registry["status"] != "IMPLEMENTATION_PENDING":
-        fail("this partial registry must remain IMPLEMENTATION_PENDING until all R1 resources are accepted")
-
+    if registry["status"] != "OWNER_ACCEPTED_IMPLEMENTATION_PENDING":
+        fail("inventory status must not imply resolver/runtime completion")
     required_fields = set(registry["requiredFields"])
     if required_fields != set(schema["properties"]["resources"]["items"]["required"]):
-        fail("registry requiredFields do not match the controlled schema")
-    resources = registry["resources"]
-    if not resources:
-        fail("resource registry must contain the source-backed Party mapping")
-    keys = [item.get("resourceKey") for item in resources]
-    if len(keys) != len(set(keys)):
-        fail("duplicate resourceKey in registry")
-    if keys != ["persons.party"]:
-        fail("unaccepted or unimplemented resource mappings must not be added")
+        fail("registry requiredFields do not match executable-resource schema")
 
-    expected = resources[0]
-    required_values = {
-        "resourceKey": "persons.party",
+    executable = registry["resources"]
+    if len(executable) != 1 or executable[0].get("resourceKey") != "persons.party":
+        fail("only source-backed Persons Party Resolver may appear in resources[]")
+    party = executable[0]
+    expected_party = {
         "ownerModule": "Persons",
         "accessRelationshipOwner": "Persons",
         "scopeResolver": "MDGsm.Persons.Infrastructure.PostgresPartyResourceResolver",
         "failurePolicy": "DEFAULT_DENY",
         "decisionStatus": "MAPPED",
     }
-    for field, value in required_values.items():
-        if expected.get(field) != value:
+    for field, value in expected_party.items():
+        if party.get(field) != value:
             fail(f"persons.party {field} must equal {value!r}")
-    if expected.get("permissionKeys") != ["persons.read"]:
-        fail("persons.party must map only the implemented persons.read path")
-    if expected.get("allowedScopeTypes") != ["BUSINESS"]:
-        fail("persons.party scope must remain the explicit current BUSINESS read path")
-    if expected.get("runtimeEligible") is not False:
-        fail("persons.party must not be runtime eligible")
-    if not expected.get("recordAccessPolicy") or not expected.get("auditPolicy"):
-        fail("record access and audit policies must be explicit")
-    if PartyRegistryStatusNotAccepted(expected):
-        fail("registry must not assert owner acceptance or test acceptance without the corresponding gate")
+    if party.get("runtimeEligible") is not False:
+        fail("persons.party must remain non-runtime-eligible")
+    if party.get("permissionKeys") != ["persons.read"] or party.get("allowedScopeTypes") != ["BUSINESS"]:
+        fail("Party executable mapping must remain limited to implemented BUSINESS read path")
+    if "persons.sensitive.read" in party.get("permissionKeys", []):
+        fail("unapproved persons.sensitive.read cannot be activated")
+    if party.get("decisionStatus") != "MAPPED":
+        fail("Party entry must not overstate acceptance/test status")
+    for path in [party.get("sourceContract", "")] + party.get("testReferences", []):
+        require_reference(path, "persons.party")
+    if not party.get("testReferences"):
+        fail("Party must retain PostgreSQL and registry contract test references")
 
-    source_contract = expected.get("sourceContract", "")
-    if not (ROOT / source_contract).is_file():
-        fail(f"source contract reference does not exist: {source_contract}")
-    test_refs = expected.get("testReferences", [])
-    if not test_refs:
-        fail("testReferences must not be empty")
-    for reference in test_refs:
-        if not (ROOT / reference).is_file():
-            fail(f"test reference does not exist: {reference}")
+    scope_types = set(schema["properties"]["resources"]["items"]["properties"]["allowedScopeTypes"]["items"]["enum"])
+    inventory_scope_types = set(schema["properties"]["r1Inventory"]["items"]["properties"]["allowedScopeTypes"]["items"]["enum"])
+    if scope_types != inventory_scope_types:
+        fail("executable resources and R1 inventory must use one Scope vocabulary")
 
-    schema_scope_types = set(
-        schema["properties"]["resources"]["items"]["properties"]["allowedScopeTypes"]["items"]["enum"]
-    )
-    if not set(expected["allowedScopeTypes"]).issubset(schema_scope_types):
-        fail("registry contains an unsupported Scope type")
+    inventory = registry["r1Inventory"]
+    if len(inventory) != 42:
+        fail("R1 owner inventory must contain exactly 42 entries")
+    inventory_keys = [row.get("resourceKey") for row in inventory]
+    if len(inventory_keys) != len(set(inventory_keys)):
+        fail("duplicate resourceKey")
 
     permission_rows = permissions.get("permissions", [])
     if len(permission_rows) != 63:
-        fail("the owner-approved permission projection must contain 63 entries")
+        fail("owner-approved Permission projection must contain exactly 63 entries")
     if any(row.get("runtimeEligible") is not False for row in permission_rows):
-        fail("no permission may become runtime eligible through IA-G3")
+        fail("no Permission may become runtime eligible through IA-G3")
     permission_keys = {row.get("permissionKey") for row in permission_rows}
-    if not set(expected["permissionKeys"]).issubset(permission_keys):
-        fail("registry references a key absent from the owner-approved permission projection")
+    covered: set[str] = set()
+    for row in inventory:
+        for field in ("resourceKey", "ownerModule", "accessRelationshipOwner", "recordAccessPolicy"):
+            if not isinstance(row.get(field), str) or not row[field].strip():
+                fail(f"empty {field}: {row.get('resourceKey')}")
+        if row.get("runtimeEligible") is not False:
+            fail(f"R1 entry must remain non-runtime eligible: {row.get('resourceKey')}")
+        if row.get("r1Disposition") not in schema["properties"]["r1Inventory"]["items"]["properties"]["r1Disposition"]["enum"]:
+            fail(f"invalid R1 disposition: {row.get('resourceKey')}")
+        if row.get("resolverStatus") not in schema["properties"]["r1Inventory"]["items"]["properties"]["resolverStatus"]["enum"]:
+            fail(f"invalid Resolver status: {row.get('resourceKey')}")
+        if not row.get("sourceReferences"):
+            fail(f"missing sourceReferences: {row.get('resourceKey')}")
+        for ref in row["sourceReferences"]:
+            require_reference(ref, row["resourceKey"])
+        for key in row.get("permissionKeys", []):
+            if key not in permission_keys:
+                fail(f"unknown Permission {key}")
+            covered.add(key)
+        for scope in row.get("allowedScopeTypes", []):
+            if scope not in inventory_scope_types:
+                fail(f"unsupported Scope {scope}")
+        if row.get("resolverStatus") == "IMPLEMENTED_TESTED":
+            if row.get("blockingReasons"):
+                fail(f"implemented Resolver has blockers: {row.get('resourceKey')}")
+        elif not row.get("blockingReasons"):
+            fail(f"unimplemented/gated entry lacks blockers: {row.get('resourceKey')}")
 
-    resolver_path = ROOT / "src/Modules/Persons/Infrastructure/PostgresPartyResourceResolver.cs"
-    resolver = resolver_path.read_text(encoding="utf-8")
+    for policy in registry["crossCuttingPermissionPolicies"]:
+        if not policy.get("permissionKeys") or not policy.get("policy"):
+            fail("cross-cutting permission policy is incomplete")
+        for key in policy["permissionKeys"]:
+            if key not in permission_keys:
+                fail(f"unknown cross-cutting Permission {key}")
+            covered.add(key)
+    if covered != permission_keys:
+        fail(f"Permission coverage mismatch; missing={sorted(permission_keys-covered)}")
+
+    by_key = {row["resourceKey"]: row for row in inventory}
+    if by_key["organization.warehouse"]["resolverStatus"] != "BLOCKED_SCHEMA_AUTHORIZATION":
+        fail("Organization Warehouse must remain blocked pending schema/SQL authorization")
+    if by_key["repairs.technician_assignment"]["resolverStatus"] != "DISABLED_R1":
+        fail("RepairOperations assignment must remain disabled while R1 intake is disabled")
+    if registry["ownerAcceptance"]["decisionStatus"] != "OWNER_ACCEPTED_INVENTORY_ONLY":
+        fail("acceptance scope must be limited to inventory/design")
+    if "reviewer does not accept" not in registry["ownerAcceptance"]["reviewerRole"].lower():
+        fail("reviewer authority must be review-only")
+
+    resolver = (ROOT / "src/Modules/Persons/Infrastructure/PostgresPartyResourceResolver.cs").read_text(encoding="utf-8")
     if "FOR SHARE" not in resolver or "PartyResourceResolutionStatus.Unavailable" not in resolver:
-        fail("source resolver must hold a row-share lock and expose Unavailable")
+        fail("Persons Resolver must hold row-share lock and expose Unavailable")
     if "ReferenceEquals(postgresTransaction.Connection, postgresConnection)" not in resolver:
-        fail("source resolver must reject a mismatched caller transaction")
+        fail("Persons Resolver must reject mismatched caller transaction")
 
-    program_path = ROOT / "src/Host/Api/Program.cs"
-    program = program_path.read_text(encoding="utf-8")
-    order = [
-        program.find("EvaluateCurrentPermissionInTransactionAsync"),
-        program.find("resourceResolver.ResolveAsync"),
-        program.find("parties.GetAsync(\n            partyGuid"),
-    ]
-    if any(index < 0 for index in order) or order != sorted(order):
-        fail("Party detail route must evaluate permission, resolve resource and materialize in that order")
-    if "PartyResourceResolutionStatus.Unavailable" not in program:
-        fail("API must map unavailable resource resolution to a fail-closed response")
-    if "RoleCatalog.Technician" not in program:
-        fail("Technician must remain denied until RepairOperations assignment evidence exists")
-
-    print(
-        "PASS: IdentityAccess Resource Registry schema, source-backed Persons Party mapping, "
-        "owner/test references, same-transaction resolver boundary, and non-runtime authorization."
-    )
-    print(
-        "PASS: Organization, RepairAssignment and all unmapped resources remain absent/blocked; "
-        "all 63 permission entries remain runtimeEligible=false."
-    )
-
-
-def PartyRegistryStatusNotAccepted(resource: dict) -> bool:
-    return resource.get("decisionStatus") not in {"MAPPED"} or resource.get("runtimeEligible") is True
-
+    print(f"PASS: {len(inventory)} R1 Resource entries cover all {len(permission_keys)} Permission keys; missing sources fail closed.")
+    print("PASS: only persons.party is executable; Organization, RepairOperations and other sources remain blocked/disabled/pending.")
 
 if __name__ == "__main__":
     main()

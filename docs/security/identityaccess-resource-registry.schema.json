@@ -8,7 +8,10 @@
     "registryId",
     "version",
     "status",
+    "ownerAcceptance",
     "resources",
+    "r1Inventory",
+    "crossCuttingPermissionPolicies",
     "requiredFields",
     "rule"
   ],
@@ -23,8 +26,46 @@
       "enum": [
         "EMPTY_TEMPLATE_NOT_RUNTIME_AUTHORIZED",
         "IMPLEMENTATION_PENDING",
+        "OWNER_ACCEPTED_IMPLEMENTATION_PENDING",
         "OWNER_ACCEPTED"
       ]
+    },
+    "ownerAcceptance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "authority",
+        "decisionReference",
+        "decisionStatus",
+        "acceptedScope",
+        "reviewerRole",
+        "nonAuthorizations"
+      ],
+      "properties": {
+        "authority": {
+          "type": "string",
+          "minLength": 1
+        },
+        "decisionReference": {
+          "type": "string",
+          "minLength": 1
+        },
+        "decisionStatus": {
+          "const": "OWNER_ACCEPTED_INVENTORY_ONLY"
+        },
+        "acceptedScope": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reviewerRole": {
+          "type": "string",
+          "minLength": 1
+        },
+        "nonAuthorizations": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
     },
     "resources": {
       "type": "array",
@@ -115,7 +156,133 @@
             ]
           },
           "runtimeEligible": {
-            "type": "boolean"
+            "const": false
+          }
+        }
+      }
+    },
+    "r1Inventory": {
+      "type": "array",
+      "minItems": 40,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "resourceKey",
+          "ownerModule",
+          "accessRelationshipOwner",
+          "permissionKeys",
+          "allowedScopeTypes",
+          "recordAccessPolicy",
+          "r1Disposition",
+          "resolverStatus",
+          "sourceReferences",
+          "blockingReasons",
+          "runtimeEligible"
+        ],
+        "properties": {
+          "resourceKey": {
+            "type": "string",
+            "minLength": 1
+          },
+          "ownerModule": {
+            "type": "string",
+            "minLength": 1
+          },
+          "accessRelationshipOwner": {
+            "type": "string",
+            "minLength": 1
+          },
+          "permissionKeys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true
+          },
+          "allowedScopeTypes": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "SELF",
+                "ASSIGNED",
+                "SITE",
+                "WAREHOUSE",
+                "BUSINESS"
+              ]
+            },
+            "uniqueItems": true
+          },
+          "recordAccessPolicy": {
+            "type": "string",
+            "minLength": 1
+          },
+          "r1Disposition": {
+            "enum": [
+              "FOUNDATION_IMPLEMENTED",
+              "REQUIRED_SCHEMA_GATED",
+              "DISABLED_BY_R1_POLICY",
+              "REQUIRED_SOURCE_MODULE_MISSING",
+              "FOUNDATION_PARTIAL",
+              "HOST_INTEGRATION_PENDING"
+            ]
+          },
+          "resolverStatus": {
+            "enum": [
+              "IMPLEMENTED_TESTED",
+              "BLOCKED_SCHEMA_AUTHORIZATION",
+              "DISABLED_R1",
+              "NOT_IMPLEMENTED",
+              "SOURCE_PRESENT_NO_RESOLVER",
+              "HOST_INTEGRATION_PENDING"
+            ]
+          },
+          "sourceReferences": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1
+          },
+          "blockingReasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "runtimeEligible": {
+            "const": false
+          }
+        }
+      }
+    },
+    "crossCuttingPermissionPolicies": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "permissionKeys",
+          "appliesTo",
+          "policy"
+        ],
+        "properties": {
+          "permissionKeys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "uniqueItems": true
+          },
+          "appliesTo": {
+            "type": "string",
+            "minLength": 1
+          },
+          "policy": {
+            "type": "string",
+            "minLength": 1
           }
         }
       }
@@ -128,7 +295,8 @@
       "uniqueItems": true
     },
     "rule": {
-      "type": "string"
+      "type": "string",
+      "minLength": 1
     }
   }
 }

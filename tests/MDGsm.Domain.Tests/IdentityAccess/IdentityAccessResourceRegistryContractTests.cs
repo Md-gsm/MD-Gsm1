@@ -23,7 +23,7 @@ public sealed class IdentityAccessResourceRegistryContractTests
 
         Assert.Equal("MDG-IDENTITYACCESS-RESOURCE-REGISTRY-001",
             registry.RootElement.GetProperty("registryId").GetString());
-        Assert.Equal("IMPLEMENTATION_PENDING",
+        Assert.Equal("OWNER_ACCEPTED_IMPLEMENTATION_PENDING",
             registry.RootElement.GetProperty("status").GetString());
 
         var resources = registry.RootElement.GetProperty("resources").EnumerateArray().ToArray();
@@ -58,6 +58,70 @@ public sealed class IdentityAccessResourceRegistryContractTests
             item.GetProperty("resourceKey").GetString() is "organization.branch"
                 or "organization.warehouse"
                 or "repairs.assignment");
+    }
+
+
+    [Fact]
+    public void R1_inventory_covers_every_approved_permission_and_keeps_unimplemented_resources_fail_closed()
+    {
+        var root = FindRepositoryRoot();
+        using var registry = JsonDocument.Parse(File.ReadAllText(Path.Combine(
+            root, "docs", "security", "identityaccess-resource-registry.json")));
+        using var permissions = JsonDocument.Parse(File.ReadAllText(Path.Combine(
+            root, "identityaccess-permissions.json")));
+
+        var inventory = registry.RootElement.GetProperty("r1Inventory").EnumerateArray().ToArray();
+        Assert.Equal(42, inventory.Length);
+        var keys = inventory.Select(x => x.GetProperty("resourceKey").GetString()!).ToArray();
+        Assert.Equal(keys.Length, keys.Distinct(StringComparer.Ordinal).Count());
+
+        var known = permissions.RootElement.GetProperty("permissions").EnumerateArray()
+            .Select(x => x.GetProperty("permissionKey").GetString()!)
+            .ToHashSet(StringComparer.Ordinal);
+        var covered = new HashSet<string>(StringComparer.Ordinal);
+        var scopes = new HashSet<string>(StringComparer.Ordinal) { "SELF", "ASSIGNED", "SITE", "WAREHOUSE", "BUSINESS" };
+
+        foreach (var resource in inventory)
+        {
+            Assert.False(resource.GetProperty("runtimeEligible").GetBoolean());
+            Assert.False(string.IsNullOrWhiteSpace(resource.GetProperty("ownerModule").GetString()));
+            Assert.False(string.IsNullOrWhiteSpace(resource.GetProperty("accessRelationshipOwner").GetString()));
+            Assert.False(string.IsNullOrWhiteSpace(resource.GetProperty("recordAccessPolicy").GetString()));
+
+            foreach (var permission in resource.GetProperty("permissionKeys").EnumerateArray())
+            {
+                var key = permission.GetString()!;
+                Assert.Contains(key, known);
+                covered.Add(key);
+            }
+            foreach (var scope in resource.GetProperty("allowedScopeTypes").EnumerateArray())
+                Assert.Contains(scope.GetString()!, scopes);
+            foreach (var reference in resource.GetProperty("sourceReferences").EnumerateArray())
+            {
+                var path = reference.GetString()!.Replace('/', Path.DirectorySeparatorChar);
+                Assert.True(File.Exists(Path.Combine(root, path)), path);
+            }
+            if (resource.GetProperty("resolverStatus").GetString() != "IMPLEMENTED_TESTED")
+                Assert.NotEmpty(resource.GetProperty("blockingReasons").EnumerateArray());
+        }
+
+        foreach (var policy in registry.RootElement.GetProperty("crossCuttingPermissionPolicies").EnumerateArray())
+        {
+            foreach (var permission in policy.GetProperty("permissionKeys").EnumerateArray())
+            {
+                var key = permission.GetString()!;
+                Assert.Contains(key, known);
+                covered.Add(key);
+            }
+        }
+        Assert.True(known.SetEquals(covered));
+
+        var warehouse = inventory.Single(x => x.GetProperty("resourceKey").GetString() == "organization.warehouse");
+        Assert.Equal("BLOCKED_SCHEMA_AUTHORIZATION", warehouse.GetProperty("resolverStatus").GetString());
+        var repair = inventory.Single(x => x.GetProperty("resourceKey").GetString() == "repairs.technician_assignment");
+        Assert.Equal("DISABLED_R1", repair.GetProperty("resolverStatus").GetString());
+        Assert.Equal("OWNER_ACCEPTED_INVENTORY_ONLY",
+            registry.RootElement.GetProperty("ownerAcceptance").GetProperty("decisionStatus").GetString());
     }
 
     [Fact]
