@@ -231,12 +231,12 @@ public sealed class IdentityAccessResourceResolverPostgresTests
         await using var tx = await connection.BeginTransactionAsync();
         var actor = Guid.CreateVersion7();
         await InsertAccount(connection, tx, actor, "session-policy-actor");
-        await using (var seed = new NpgsqlCommand(
-            "INSERT INTO identity.system_settings
+        await using (var seed = new NpgsqlCommand("""
+            INSERT INTO identity.system_settings
                 (settings_id, max_active_users, heartbeat_interval_seconds, session_lease_seconds, updated_at_utc)
             VALUES (1, 5, 30, 180, now())
-            ON CONFLICT (settings_id) DO UPDATE SET updated_at_utc = EXCLUDED.updated_at_utc;",
-            connection, tx))
+            ON CONFLICT (settings_id) DO UPDATE SET updated_at_utc = EXCLUDED.updated_at_utc;
+            """, connection, tx))
             await seed.ExecuteNonQueryAsync();
 
         var result = await new PostgresIdentityAccessResourceResolver().ResolveSessionPolicyAsync(actor, connection, tx);
