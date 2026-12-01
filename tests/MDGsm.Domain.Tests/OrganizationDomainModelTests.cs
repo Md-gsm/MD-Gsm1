@@ -7,7 +7,7 @@ namespace MDGsm.Domain.Tests;
 public sealed class OrganizationDomainModelTests
 {
     private static Guid G()=>Guid.NewGuid();
-    private static OrganizationLegalHoldEvaluation ClearHold()=>OrganizationLegalHoldEvaluation.Create(OrganizationLegalHoldState.Clear,OrganizationLegalHoldSurface.AllRequired,DateTimeOffset.UtcNow,"hold-scope-test-v1");
+    private static OrganizationLegalHoldEvaluation ClearHold(OrganizationResourceKind kind,Guid id)=>OrganizationLegalHoldEvaluation.Create(new OrganizationResourceReference(kind,id),OrganizationLegalHoldState.Clear,OrganizationLegalHoldSurface.AllRequired,DateTimeOffset.UtcNow,"hold-scope-test-v1");
     private static BranchId Bid()=>BranchId.From(G());
     private static WarehouseId Wid()=>WarehouseId.From(G());
     private static Branch Branch()=>MDGsm.Organization.Domain.Branch.Create(Bid(),BusinessCode.Create("B-01"),"Main Branch");
@@ -61,11 +61,11 @@ public sealed class OrganizationDomainModelTests
         Assert.Equal("INACTIVE",second.ChangeStatus(EmploymentStatus.Create("INACTIVE")).Status.Code);
     }
     [Fact] public void Branch_deactivation_requires_children_inactive(){var b=Branch();Assert.Throws<InvalidOperationException>(()=>b.Deactivate(false));b.Deactivate(true);Assert.Equal(OrganizationResourceStatus.Inactive,b.Status);b.Reactivate();Assert.True(b.IsActive);}
-    [Fact] public void Branch_archive_requires_all_prerequisites_and_is_terminal(){var b=Branch();var p=new BranchArchivePreconditions(true,false,false,ClearHold());Assert.Throws<InvalidOperationException>(()=>b.Archive(p));b.Deactivate(true);Assert.Throws<InvalidOperationException>(()=>b.Archive(new BranchArchivePreconditions(false,false,false,ClearHold())));b.Archive(p);Assert.Equal(OrganizationResourceStatus.Archived,b.Status);Assert.Throws<InvalidOperationException>(()=>b.Reactivate());}
+    [Fact] public void Branch_archive_requires_all_prerequisites_and_is_terminal(){var b=Branch();var p=new BranchArchivePreconditions(true,false,false,ClearHold(OrganizationResourceKind.Branch,b.Id.Value));Assert.Throws<InvalidOperationException>(()=>b.Archive(p));b.Deactivate(true);Assert.Throws<InvalidOperationException>(()=>b.Archive(new BranchArchivePreconditions(false,false,false,ClearHold(OrganizationResourceKind.Branch,b.Id.Value))));b.Archive(p);Assert.Equal(OrganizationResourceStatus.Archived,b.Status);Assert.Throws<InvalidOperationException>(()=>b.Reactivate());}
     [Fact] public void Warehouse_creation_requires_active_branch(){var b=Branch();b.Deactivate(true);Assert.Throws<InvalidOperationException>(()=>MDGsm.Organization.Domain.Warehouse.Create(Wid(),BusinessCode.Create("W"),"Warehouse",b));}
     [Fact] public void Warehouse_reassignment_requires_inactive_and_active_destination(){var source=Branch();var dest=Branch();var w=Warehouse(source);Assert.Throws<InvalidOperationException>(()=>w.ReassignBranch(dest));w.Deactivate();w.ReassignBranch(dest);Assert.Equal(dest.Id,w.BranchId);w.Reactivate(true);Assert.True(w.IsActive);}
     [Fact] public void Warehouse_reactivation_requires_active_branch(){var w=Warehouse();w.Deactivate();Assert.Throws<InvalidOperationException>(()=>w.Reactivate(false));}
-    [Fact] public void Warehouse_archive_requires_no_active_dependents(){var w=Warehouse();w.Deactivate();Assert.Throws<InvalidOperationException>(()=>w.Archive(new WarehouseArchivePreconditions(true,false,false,ClearHold())));w.Archive(new WarehouseArchivePreconditions(false,false,false,ClearHold()));Assert.Equal(OrganizationResourceStatus.Archived,w.Status);Assert.Throws<InvalidOperationException>(()=>w.Reactivate(true));}
+    [Fact] public void Warehouse_archive_requires_no_active_dependents(){var w=Warehouse();w.Deactivate();Assert.Throws<InvalidOperationException>(()=>w.Archive(new WarehouseArchivePreconditions(true,false,false,ClearHold(OrganizationResourceKind.Warehouse,w.Id.Value))));w.Archive(new WarehouseArchivePreconditions(false,false,false,ClearHold(OrganizationResourceKind.Warehouse,w.Id.Value)));Assert.Equal(OrganizationResourceStatus.Archived,w.Status);Assert.Throws<InvalidOperationException>(()=>w.Reactivate(true));}
     [Fact] public void Storage_location_enforces_section_shelf_bin_chain(){var w=Warehouse();var s=StorageLocation.Create(StorageLocationId.From(G()),w,BusinessCode.Create("S"),"Section",StorageLocationKind.Section);var sh=StorageLocation.Create(StorageLocationId.From(G()),w,BusinessCode.Create("SH"),"Shelf",StorageLocationKind.Shelf,s);var bin=StorageLocation.Create(StorageLocationId.From(G()),w,BusinessCode.Create("BIN"),"Bin",StorageLocationKind.Bin,sh);Assert.Equal(w.Id,bin.WarehouseId);Assert.Equal(sh.Id,bin.ParentId);Assert.Throws<ArgumentException>(()=>StorageLocation.Create(StorageLocationId.From(G()),w,BusinessCode.Create("BAD"),"Shelf",StorageLocationKind.Shelf));}
     [Fact] public void Storage_location_parent_must_be_same_warehouse(){var a=Warehouse();var b=Warehouse();var s=StorageLocation.Create(StorageLocationId.From(G()),a,BusinessCode.Create("S"),"Section",StorageLocationKind.Section);Assert.Throws<ArgumentException>(()=>StorageLocation.Create(StorageLocationId.From(G()),b,BusinessCode.Create("SH"),"Shelf",StorageLocationKind.Shelf,s));}
     [Fact] public void Branch_assignment_is_explicit_and_revocation_terminal(){var account=AccountReference.From(G());var assignment=AccountBranchAssignment.Create(AccountBranchAssignmentId.From(G()),account,Branch());assignment.Revoke();Assert.Equal(AssignmentStatus.Revoked,assignment.Status);Assert.Throws<InvalidOperationException>(()=>assignment.Revoke());}
@@ -73,6 +73,20 @@ public sealed class OrganizationDomainModelTests
     [Fact] public void Warehouse_assignment_requires_active_matching_branch(){var account=AccountReference.From(G());var b=Branch();var w=Warehouse(b);Assert.Throws<InvalidOperationException>(()=>AccountWarehouseAssignment.Create(AccountWarehouseAssignmentId.From(G()),account,w,Branch()));b.Deactivate(true);Assert.Throws<InvalidOperationException>(()=>AccountWarehouseAssignment.Create(AccountWarehouseAssignmentId.From(G()),account,w,b));}
     [Fact] public void Warehouse_assignment_remains_bound_to_warehouse_after_branch_change(){var account=AccountReference.From(G());var source=Branch();var dest=Branch();var w=Warehouse(source);var grant=AccountWarehouseAssignment.Create(AccountWarehouseAssignmentId.From(G()),account,w,source);w.Deactivate();w.ReassignBranch(dest);Assert.Equal(w.Id,grant.WarehouseId);Assert.Equal(dest.Id,w.BranchId);}
     [Fact] public void Organization_domain_project_is_isolated_and_in_solution(){var root=FindRoot();var path=Path.Combine(root,"src","Modules","Organization","Domain","MDGsm.Organization.Domain.csproj");Assert.Empty(XDocument.Load(path).Descendants("ProjectReference"));Assert.Contains("src\\Modules\\Organization\\Domain\\MDGsm.Organization.Domain.csproj",File.ReadAllText(Path.Combine(root,"MDGsm.sln")));Assert.Contains("src\\Modules\\Organization\\Domain\\MDGsm.Organization.Domain.csproj",File.ReadAllText(Path.Combine(root,"tests","MDGsm.Domain.Tests","MDGsm.Domain.Tests.csproj")));}
+    [Fact]
+    public void Branch_archive_rejects_clear_hold_evaluated_for_a_different_resource()
+    {
+        var b=Branch();
+        b.Deactivate(true);
+        var unrelated=OrganizationLegalHoldEvaluation.Create(
+            new OrganizationResourceReference(OrganizationResourceKind.Branch,G()),
+            OrganizationLegalHoldState.Clear,
+            OrganizationLegalHoldSurface.AllRequired,
+            DateTimeOffset.UtcNow,
+            "hold-scope-test-v1");
+        Assert.Throws<InvalidOperationException>(()=>b.Archive(new BranchArchivePreconditions(true,false,false,unrelated)));
+    }
+
     [Theory]
     [InlineData(OrganizationLegalHoldState.Active)]
     [InlineData(OrganizationLegalHoldState.Pending)]
@@ -82,7 +96,7 @@ public sealed class OrganizationDomainModelTests
     {
         var b=Branch();
         b.Deactivate(true);
-        var hold=OrganizationLegalHoldEvaluation.Create(state,OrganizationLegalHoldSurface.AllRequired,DateTimeOffset.UtcNow,"hold-scope-test-v1");
+        var hold=OrganizationLegalHoldEvaluation.Create(new OrganizationResourceReference(OrganizationResourceKind.Branch,b.Id.Value),state,OrganizationLegalHoldSurface.AllRequired,DateTimeOffset.UtcNow,"hold-scope-test-v1");
         var p=new BranchArchivePreconditions(true,false,false,hold);
         Assert.Throws<InvalidOperationException>(()=>b.Archive(p));
     }
@@ -92,7 +106,7 @@ public sealed class OrganizationDomainModelTests
     {
         var w=Warehouse();
         w.Deactivate();
-        var partial=OrganizationLegalHoldEvaluation.Create(OrganizationLegalHoldState.Clear,OrganizationLegalHoldSurface.PrimaryRecord,DateTimeOffset.UtcNow,"hold-scope-test-v1");
+        var partial=OrganizationLegalHoldEvaluation.Create(new OrganizationResourceReference(OrganizationResourceKind.Warehouse,w.Id.Value),OrganizationLegalHoldState.Clear,OrganizationLegalHoldSurface.PrimaryRecord,DateTimeOffset.UtcNow,"hold-scope-test-v1");
         Assert.Throws<InvalidOperationException>(()=>w.Archive(new WarehouseArchivePreconditions(false,false,false,partial)));
     }
 

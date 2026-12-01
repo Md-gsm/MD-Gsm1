@@ -301,11 +301,13 @@ public enum OrganizationLegalHoldState
 public sealed record OrganizationLegalHoldEvaluation
 {
     private OrganizationLegalHoldEvaluation(
+        OrganizationResourceReference resource,
         OrganizationLegalHoldState state,
         OrganizationLegalHoldSurface verifiedSurfaces,
         DateTimeOffset evaluatedAtUtc,
         string? policyVersion)
     {
+        Resource=resource??throw new ArgumentNullException(nameof(resource));
         if(!Enum.IsDefined(state)) throw new ArgumentOutOfRangeException(nameof(state));
         if(evaluatedAtUtc.Offset!=TimeSpan.Zero) throw new ArgumentException("Legal Hold evaluation time must be UTC.",nameof(evaluatedAtUtc));
         if((verifiedSurfaces & ~OrganizationLegalHoldSurface.AllRequired)!=0)
@@ -318,6 +320,8 @@ public sealed record OrganizationLegalHoldEvaluation
         PolicyVersion=policyVersion;
     }
 
+    /// <summary>The exact resource whose Legal Hold state and evidence surfaces were evaluated.</summary>
+    public OrganizationResourceReference Resource {get;}
     public OrganizationLegalHoldState State {get;}
     public OrganizationLegalHoldSurface VerifiedSurfaces {get;}
     public DateTimeOffset EvaluatedAtUtc {get;}
@@ -327,11 +331,12 @@ public sealed record OrganizationLegalHoldEvaluation
     public bool BlocksArchiveOrDisposal=>!IsAuthoritativelyClear;
 
     public static OrganizationLegalHoldEvaluation Create(
+        OrganizationResourceReference resource,
         OrganizationLegalHoldState state,
         OrganizationLegalHoldSurface verifiedSurfaces,
         DateTimeOffset evaluatedAtUtc,
         string? policyVersion=null)=>
-        new(state,verifiedSurfaces,evaluatedAtUtc,policyVersion);
+        new(resource,state,verifiedSurfaces,evaluatedAtUtc,policyVersion);
 }
  
 public sealed record BranchArchivePreconditions(bool AllChildWarehousesArchived,bool HasActiveBranchAssignments,bool HasUnresolvedDependentOperations,OrganizationLegalHoldEvaluation LegalHold);
@@ -366,8 +371,9 @@ public sealed class Branch
     {
         ArgumentNullException.ThrowIfNull(p); EnsureNotArchived();
         if(Status!=OrganizationResourceStatus.Inactive) throw new InvalidOperationException("A Branch must be inactive before archive.");
-        if(p.LegalHold is null || p.LegalHold.BlocksArchiveOrDisposal)
-            throw new InvalidOperationException("Active, unresolved or incompletely scoped Legal Hold blocks Branch archive.");
+        var archiveResource=new OrganizationResourceReference(OrganizationResourceKind.Branch,Id.Value);
+        if(p.LegalHold is null || p.LegalHold.Resource!=archiveResource || p.LegalHold.BlocksArchiveOrDisposal)
+            throw new InvalidOperationException("A resource-matched, authoritatively clear Legal Hold evaluation is required before Branch archive.");
         if(!p.AllChildWarehousesArchived||p.HasActiveBranchAssignments||p.HasUnresolvedDependentOperations)
             throw new InvalidOperationException("Branch archive prerequisites are not satisfied.");
         Status=OrganizationResourceStatus.Archived;
@@ -422,8 +428,9 @@ public sealed class Warehouse
     {
         ArgumentNullException.ThrowIfNull(p); EnsureNotArchived();
         if(Status!=OrganizationResourceStatus.Inactive) throw new InvalidOperationException("Warehouse must be inactive before archive.");
-        if(p.LegalHold is null || p.LegalHold.BlocksArchiveOrDisposal)
-            throw new InvalidOperationException("Active, unresolved or incompletely scoped Legal Hold blocks Warehouse archive.");
+        var archiveResource=new OrganizationResourceReference(OrganizationResourceKind.Warehouse,Id.Value);
+        if(p.LegalHold is null || p.LegalHold.Resource!=archiveResource || p.LegalHold.BlocksArchiveOrDisposal)
+            throw new InvalidOperationException("A resource-matched, authoritatively clear Legal Hold evaluation is required before Warehouse archive.");
         if(p.HasActiveWarehouseAssignments||p.HasActiveStorageLocations||p.HasUnresolvedDependentOperations)
             throw new InvalidOperationException("Warehouse archive prerequisites are not satisfied.");
         Status=OrganizationResourceStatus.Archived;

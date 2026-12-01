@@ -6,10 +6,12 @@ namespace MDGsm.Domain.Tests.Organization;
 
 public sealed class OrganizationLegalHoldEvaluationTests
 {
+    private static OrganizationResourceReference Resource()=>new(OrganizationResourceKind.Branch,Guid.NewGuid());
     [Fact]
     public void Clear_requires_complete_evidence_scope_and_versioned_policy()
     {
         var complete=OrganizationLegalHoldEvaluation.Create(
+            Resource(),
             OrganizationLegalHoldState.Clear,
             OrganizationLegalHoldSurface.AllRequired,
             DateTimeOffset.UtcNow,
@@ -22,6 +24,7 @@ public sealed class OrganizationLegalHoldEvaluationTests
     public void Clear_with_partial_scope_is_not_authoritative()
     {
         var partial=OrganizationLegalHoldEvaluation.Create(
+            Resource(),
             OrganizationLegalHoldState.Clear,
             OrganizationLegalHoldSurface.PrimaryRecord | OrganizationLegalHoldSurface.HistoricalVersions,
             DateTimeOffset.UtcNow,
@@ -38,6 +41,7 @@ public sealed class OrganizationLegalHoldEvaluationTests
     public void Non_clear_states_always_block(OrganizationLegalHoldState state)
     {
         var result=OrganizationLegalHoldEvaluation.Create(
+            Resource(),
             state,
             OrganizationLegalHoldSurface.AllRequired,
             DateTimeOffset.UtcNow,
@@ -46,9 +50,21 @@ public sealed class OrganizationLegalHoldEvaluationTests
     }
 
     [Fact]
+    public void Evaluation_requires_a_non_null_resource_reference()
+    {
+        Assert.Throws<ArgumentNullException>(()=>OrganizationLegalHoldEvaluation.Create(
+            null!,
+            OrganizationLegalHoldState.Clear,
+            OrganizationLegalHoldSurface.AllRequired,
+            DateTimeOffset.UtcNow,
+            "hold-policy-v1"));
+    }
+
+    [Fact]
     public void Evaluation_requires_UTC_timestamp()
     {
         Assert.Throws<ArgumentException>(()=>OrganizationLegalHoldEvaluation.Create(
+            Resource(),
             OrganizationLegalHoldState.Clear,
             OrganizationLegalHoldSurface.AllRequired,
             DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(1)),

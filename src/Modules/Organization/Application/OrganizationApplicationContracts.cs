@@ -257,13 +257,19 @@ public interface IOrganizationHistoryReader
 /// <summary>Typed Legal Hold decisions are evaluated fail-closed; implementation follows the approved Hold scope and authority.</summary>
 public interface IOrganizationLegalHoldPolicy
 {
-    ValueTask<OrganizationLegalHoldEvaluation> EvaluateAsync(OrganizationResourceReference resource, CancellationToken cancellationToken);
+    /// <summary>Reads the resource's Hold state inside the same transaction used by the protected operation.</summary>
+    ValueTask<OrganizationLegalHoldEvaluation> EvaluateAsync(
+        OrganizationResourceReference resource,
+        IOrganizationTransaction transaction,
+        CancellationToken cancellationToken);
 }
 
 public interface IOrganizationRetentionPolicy
 {
+    /// <summary>Evaluates the approved schedule and resource-scoped Hold state in the caller's transaction.</summary>
     ValueTask<OrganizationRetentionEvaluation> EvaluateAsync(
         OrganizationRetentionEvaluationRequest request,
+        IOrganizationTransaction transaction,
         CancellationToken cancellationToken);
 }
 

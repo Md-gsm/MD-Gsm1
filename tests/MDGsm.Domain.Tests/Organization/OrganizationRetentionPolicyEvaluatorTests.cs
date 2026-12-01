@@ -6,8 +6,11 @@ namespace MDGsm.Domain.Tests.Organization;
 
 public sealed class OrganizationRetentionPolicyEvaluatorTests
 {
-    private static OrganizationLegalHoldEvaluation ClearHold()=>
+    private static OrganizationResourceReference Resource()=>new(OrganizationResourceKind.Branch,Guid.NewGuid());
+
+    private static OrganizationLegalHoldEvaluation ClearHold(OrganizationResourceReference resource)=>
         OrganizationLegalHoldEvaluation.Create(
+            resource,
             OrganizationLegalHoldState.Clear,
             OrganizationLegalHoldSurface.AllRequired,
             DateTimeOffset.UtcNow,
@@ -31,9 +34,13 @@ public sealed class OrganizationRetentionPolicyEvaluatorTests
         DateTimeOffset? createdAt=null,
         DateTimeOffset? closedAt=null,
         bool linkedToFinancial=false,
-        OrganizationLegalHoldEvaluation? hold=null)=>
-        OrganizationRetentionEvaluationRequest.Create(
-            evidence,financialYearEnd,sensitiveChange,createdAt,closedAt,linkedToFinancial,now,hold??ClearHold());
+        OrganizationLegalHoldEvaluation? hold=null,
+        OrganizationResourceReference? resource=null)
+    {
+        var target=resource??hold?.Resource??Resource();
+        return OrganizationRetentionEvaluationRequest.Create(
+            target,evidence,financialYearEnd,sensitiveChange,createdAt,closedAt,linkedToFinancial,now,hold??ClearHold(target));
+    }
 
     [Fact]
     public void Organization_history_without_classification_is_retained_and_unclassified()
@@ -130,7 +137,7 @@ public sealed class OrganizationRetentionPolicyEvaluatorTests
     [InlineData(OrganizationLegalHoldState.Unavailable,OrganizationRetentionStatus.LegalHoldUnavailable)]
     public void Hold_precedence_blocks_retention_review(OrganizationLegalHoldState holdState,OrganizationRetentionStatus expected)
     {
-        var hold=OrganizationLegalHoldEvaluation.Create(holdState,OrganizationLegalHoldSurface.AllRequired,DateTimeOffset.UtcNow,"hold-policy-v1");
+        var hold=OrganizationLegalHoldEvaluation.Create(Resource(),holdState,OrganizationLegalHoldSurface.AllRequired,DateTimeOffset.UtcNow,"hold-policy-v1");
         var result=OrganizationRetentionPolicyEvaluator.Evaluate(Request(
             Evidence(OrganizationRetentionClass.CommercialFinancialEvidence),
             DateTimeOffset.UtcNow.AddYears(20),
@@ -142,9 +149,28 @@ public sealed class OrganizationRetentionPolicyEvaluatorTests
     }
 
     [Fact]
+    public void Hold_evaluation_for_another_resource_is_unresolved()
+    {
+        var wrongResource=Resource();
+        var target=Resource();
+        var hold=ClearHold(wrongResource);
+        var result=OrganizationRetentionPolicyEvaluator.Evaluate(Request(
+            Evidence(OrganizationRetentionClass.CommercialFinancialEvidence),
+            DateTimeOffset.UtcNow.AddYears(20),
+            financialYearEnd:DateTimeOffset.UtcNow.AddYears(-20),
+            hold:hold,
+            resource:target));
+
+        Assert.Equal(OrganizationRetentionStatus.LegalHoldUnresolved,result.Status);
+        Assert.Equal("LEGAL_HOLD_RESOURCE_MISMATCH",result.ReasonCode);
+        Assert.False(result.CanDispose);
+    }
+
+    [Fact]
     public void Incomplete_hold_scope_blocks_even_if_resolver_reports_clear()
     {
         var hold=OrganizationLegalHoldEvaluation.Create(
+            Resource(),
             OrganizationLegalHoldState.Clear,
             OrganizationLegalHoldSurface.PrimaryRecord,
             DateTimeOffset.UtcNow,

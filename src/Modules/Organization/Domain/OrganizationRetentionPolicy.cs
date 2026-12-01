@@ -85,6 +85,7 @@ public sealed class OrganizationRetentionClassificationEvidence
 public sealed class OrganizationRetentionEvaluationRequest
 {
     private OrganizationRetentionEvaluationRequest(
+        OrganizationResourceReference resource,
         OrganizationRetentionClassificationEvidence? classification,
         DateTimeOffset? financialYearEndUtc,
         DateTimeOffset? sensitiveChangeRecordedAtUtc,
@@ -94,6 +95,7 @@ public sealed class OrganizationRetentionEvaluationRequest
         DateTimeOffset evaluatedAtUtc,
         OrganizationLegalHoldEvaluation legalHold)
     {
+        Resource=resource??throw new ArgumentNullException(nameof(resource));
         ValidateUtc(financialYearEndUtc,nameof(financialYearEndUtc));
         ValidateUtc(sensitiveChangeRecordedAtUtc,nameof(sensitiveChangeRecordedAtUtc));
         ValidateUtc(recordCreatedAtUtc,nameof(recordCreatedAtUtc));
@@ -109,6 +111,7 @@ public sealed class OrganizationRetentionEvaluationRequest
         LegalHold=legalHold??throw new ArgumentNullException(nameof(legalHold));
     }
 
+    public OrganizationResourceReference Resource {get;}
     public OrganizationRetentionClassificationEvidence? Classification {get;}
     public DateTimeOffset? FinancialYearEndUtc {get;}
     public DateTimeOffset? SensitiveChangeRecordedAtUtc {get;}
@@ -119,6 +122,7 @@ public sealed class OrganizationRetentionEvaluationRequest
     public OrganizationLegalHoldEvaluation LegalHold {get;}
 
     public static OrganizationRetentionEvaluationRequest Create(
+        OrganizationResourceReference resource,
         OrganizationRetentionClassificationEvidence? classification,
         DateTimeOffset? financialYearEndUtc,
         DateTimeOffset? sensitiveChangeRecordedAtUtc,
@@ -127,7 +131,7 @@ public sealed class OrganizationRetentionEvaluationRequest
         bool isLinkedToCommercialFinancialEvidence,
         DateTimeOffset evaluatedAtUtc,
         OrganizationLegalHoldEvaluation legalHold)=>
-        new(classification,financialYearEndUtc,sensitiveChangeRecordedAtUtc,recordCreatedAtUtc,approvedEventClosedAtUtc,isLinkedToCommercialFinancialEvidence,evaluatedAtUtc,legalHold);
+        new(resource,classification,financialYearEndUtc,sensitiveChangeRecordedAtUtc,recordCreatedAtUtc,approvedEventClosedAtUtc,isLinkedToCommercialFinancialEvidence,evaluatedAtUtc,legalHold);
 
     private static void ValidateUtc(DateTimeOffset? value,string name)
     {
@@ -169,6 +173,8 @@ public static class OrganizationRetentionPolicyEvaluator
         ArgumentNullException.ThrowIfNull(request);
 
         var hold=request.LegalHold;
+        if(hold.Resource!=request.Resource)
+            return Result(OrganizationRetentionStatus.LegalHoldUnresolved,"LEGAL_HOLD_RESOURCE_MISMATCH");
         if(hold.State==OrganizationLegalHoldState.Active)
             return Result(OrganizationRetentionStatus.LegalHoldBlocked,"LEGAL_HOLD_ACTIVE");
         if(hold.State==OrganizationLegalHoldState.Unavailable)
