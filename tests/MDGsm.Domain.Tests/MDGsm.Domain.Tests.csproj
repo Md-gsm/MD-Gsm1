@@ -21,6 +21,7 @@
     <ProjectReference Include="..\..\src\Modules\Persons\Domain\MDGsm.Persons.Domain.csproj" />
     <ProjectReference Include="..\..\src\Modules\Organization\Domain\MDGsm.Organization.Domain.csproj" />
     <ProjectReference Include="..\..\src\Modules\Organization\Application\MDGsm.Organization.Application.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Organization\Infrastructure\MDGsm.Organization.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Modules\Persons\Application\MDGsm.Persons.Application.csproj" />
     <ProjectReference Include="..\..\src\Modules\Persons\Infrastructure\MDGsm.Persons.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Host\Api\MDGsm.Api.csproj" />
@@ -34,5 +35,6 @@
     <ProjectReference Include="..\..\src\Modules\Accounting\Contracts\MDGsm.Accounting.Contracts.csproj" />
     <ProjectReference Include="..\..\src\Modules\Accounting\Domain\MDGsm.Accounting.Domain.csproj" />
     <ProjectReference Include="..\..\src\Modules\Accounting\Application\MDGsm.Accounting.Application.csproj" />
+    <EmbeddedResource Include="Fixtures\OrganizationResourceScopeFixture.sql"><LogicalName>MDGsm.TestFixtures.Organization.ResourceScope.sql</LogicalName></EmbeddedResource>
   </ItemGroup>
 </Project>
