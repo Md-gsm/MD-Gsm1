@@ -64,7 +64,7 @@ if set(employee_roles) != set(catalog.get("roleGrants", {})):
     fail("roleGrants must cover exactly the employeeRoles")
 
 cs = CS_PATH.read_text(encoding="utf-8")
-match = re.search(r"AllPermissions\\s*=\\s*\\[([\\s\\S]*?)\\];", cs)
+match = re.search(r"AllPermissions\s*=\s*\[([\s\S]*?)\];", cs)
 if not match:
     fail("cannot parse C# AllPermissions")
 cs_keys = re.findall(r'"([^"]+)"', match.group(1))
@@ -72,7 +72,7 @@ if cs_keys != keys:
     fail("C# PermissionCatalog keys/order differ from identityaccess-permissions.json")
 
 for role in employee_roles:
-    role_match = re.search(rf"\\[RoleCatalog\\.{re.escape(role.title())}\\]\\s*=\\s*Set\\(([\\s\\S]*?)\\)", cs)
+    role_match = re.search(rf"\[RoleCatalog\.{re.escape(role.title())}\]\s*=\s*Set\(([\s\S]*?)\)", cs)
     if not role_match:
         fail(f"cannot parse C# grant set for role {role}")
     actual = sorted(set(re.findall(r'"([^"]+)"', role_match.group(1))))
@@ -80,12 +80,12 @@ for role in employee_roles:
     if actual != expected:
         fail(f"C# grant set differs from JSON for role {role}")
 
-if not re.search(r"\\[RoleCatalog\\.SuperAdmin\\]\\s*=\\s*Set\\(AllPermissions\\)", cs):
+if not re.search(r"\[RoleCatalog\.SuperAdmin\]\s*=\s*Set\(AllPermissions\)", cs):
     fail("super_admin must be the owner-only projection over all defined permissions")
 role_source = ROLE_PATH.read_text(encoding="utf-8")
 if "EmployeeRoles" not in role_source or "IsAssignableEmployeeRole" not in role_source:
     fail("RoleCatalog must expose an explicit employee-assignable role set")
-employee_block = re.search(r"EmployeeRoles[\\s\\S]*?new\\[\\]\\s*\\{([\\s\\S]*?)\\}\\.ToFrozenSet", role_source)
+employee_block = re.search(r"EmployeeRoles[\s\S]*?new\[\]\s*\{([\s\S]*?)\}\.ToFrozenSet", role_source)
 if not employee_block or "SuperAdmin" in employee_block.group(1):
     fail("super_admin must not be in EmployeeRoles")
 store = STORE_PATH.read_text(encoding="utf-8")
