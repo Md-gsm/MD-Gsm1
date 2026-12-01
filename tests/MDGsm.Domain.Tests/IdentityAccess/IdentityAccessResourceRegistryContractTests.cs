@@ -135,6 +135,7 @@ public sealed class IdentityAccessResourceRegistryContractTests
         var financeReferences = financeSubaccount.GetProperty("sourceReferences").EnumerateArray().Select(x => x.GetString()).ToArray();
         Assert.Contains("database/migrations/0006_finance_party_accounts.sql", financeReferences);
         Assert.Contains("tests/MDGsm.Domain.Tests/FinancePartyAccountIntegrationTests.cs", financeReferences);
+        Assert.Contains("docs/persons/consumer-registry.json", financeReferences);
 
         var repair = inventory.Single(x => x.GetProperty("resourceKey").GetString() == "repairs.technician_assignment");
         Assert.Equal("DISABLED_R1", repair.GetProperty("resolverStatus").GetString());

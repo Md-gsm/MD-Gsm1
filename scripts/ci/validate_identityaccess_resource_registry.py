@@ -157,6 +157,7 @@ def main() -> None:
         "database/migrations/0006_finance_party_accounts.sql",
         "src/Modules/Finance/Infrastructure/Accounts/PostgresPartyAccountResourceResolver.cs",
         "tests/MDGsm.Domain.Tests/FinancePartyAccountIntegrationTests.cs",
+        "docs/persons/consumer-registry.json",
     }
     if not finance_proof_refs.issubset(set(finance_subaccount["sourceReferences"])):
         fail("Finance Party subaccount must cite its exact schema, Resolver and PostgreSQL integration tests")
