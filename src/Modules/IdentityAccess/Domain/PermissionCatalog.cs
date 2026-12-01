@@ -12,8 +12,7 @@ public static class PermissionCatalog
 {
     private static readonly string[] AllPermissions =
     [
-        "persons.read", "persons.create", "persons.update", "persons.archive", "persons.merge", "persons.export", "persons.workflow.promote",
-        "persons.sensitive.read",
+        "persons.read", "persons.create", "persons.update", "persons.archive", "persons.merge", "persons.export",
         "repairs.read", "repairs.create", "repairs.update", "repairs.assign", "repairs.complete",
         "repairs.worklog.write", "repairs.parts.consume", "repairs.deliver", "repairs.cancel", "repairs.export",
         "inventory.read", "inventory.item.create", "inventory.item.update", "inventory.receipt.create",
@@ -29,7 +28,7 @@ public static class PermissionCatalog
         "identity.accounts.read", "identity.accounts.create", "identity.accounts.update",
         "identity.credentials.reset", "identity.roles.assign", "identity.permissions.manage",
         "identity.sessions.revoke", "identity.sessions.settings.manage", "identity.recovery.execute",
-        "system.settings.read", "system.settings.manage", "audit.security.read"
+        "system.settings.read", "system.settings.manage", "audit.security.read", "audit.read"
     ];
 
     private static readonly IReadOnlySet<string> EmptyPermissions =
