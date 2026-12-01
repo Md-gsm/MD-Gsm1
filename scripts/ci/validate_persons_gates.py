@@ -315,6 +315,10 @@ def run_architecture(root: Path) -> None:
     expected_projects["Modules/Organization/Application/MDGsm.Organization.Application.csproj"] = {
         "MDGsm.Organization.Domain"
     }
+    # Pre-G1 Organization Infrastructure is isolated to its own Application and Domain.
+    expected_projects["Modules/Organization/Infrastructure/MDGsm.Organization.Infrastructure.csproj"] = {
+        "MDGsm.Organization.Application", "MDGsm.Organization.Domain"
+    }
     expected_projects["Modules/Persons/Application/MDGsm.Persons.Application.csproj"] = {
         "MDGsm.Persons.Domain", "MDGsm.Persons.Contracts"
     }
