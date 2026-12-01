@@ -270,7 +270,71 @@ public sealed class Employment
 }
 
 public enum OrganizationResourceStatus { Active=1, Inactive=2, Archived=3 }
-public sealed record BranchArchivePreconditions(bool AllChildWarehousesArchived,bool HasActiveBranchAssignments,bool HasUnresolvedDependentOperations);
+[Flags]
+public enum OrganizationLegalHoldSurface
+{
+    None = 0,
+    PrimaryRecord = 1,
+    HistoricalVersions = 2,
+    LocalOutbox = 4,
+    Replicas = 8,
+    Exports = 16,
+    BackupMedia = 32,
+    ExternalImmutableEvidence = 64,
+    AllRequired = PrimaryRecord | HistoricalVersions | LocalOutbox | Replicas | Exports | BackupMedia | ExternalImmutableEvidence
+}
+
+public enum OrganizationLegalHoldState
+{
+    Clear = 1,
+    Active = 2,
+    Pending = 3,
+    Unknown = 4,
+    Unavailable = 5
+}
+
+/// <summary>
+/// A Legal Hold answer is safe for archive/disposal only when the resolver proves
+/// a clear state across every required evidence surface under a versioned policy.
+/// Missing, partial, stale or unavailable scope is fail-closed.
+/// </summary>
+public sealed record OrganizationLegalHoldEvaluation
+{
+    private OrganizationLegalHoldEvaluation(
+        OrganizationLegalHoldState state,
+        OrganizationLegalHoldSurface verifiedSurfaces,
+        DateTimeOffset evaluatedAtUtc,
+        string? policyVersion)
+    {
+        if(!Enum.IsDefined(state)) throw new ArgumentOutOfRangeException(nameof(state));
+        if(evaluatedAtUtc.Offset!=TimeSpan.Zero) throw new ArgumentException("Legal Hold evaluation time must be UTC.",nameof(evaluatedAtUtc));
+        if((verifiedSurfaces & ~OrganizationLegalHoldSurface.AllRequired)!=0)
+            throw new ArgumentOutOfRangeException(nameof(verifiedSurfaces));
+        if(policyVersion is not null && string.IsNullOrWhiteSpace(policyVersion))
+            throw new ArgumentException("Policy version must be null or non-empty.",nameof(policyVersion));
+        State=state;
+        VerifiedSurfaces=verifiedSurfaces;
+        EvaluatedAtUtc=evaluatedAtUtc;
+        PolicyVersion=policyVersion;
+    }
+
+    public OrganizationLegalHoldState State {get;}
+    public OrganizationLegalHoldSurface VerifiedSurfaces {get;}
+    public DateTimeOffset EvaluatedAtUtc {get;}
+    public string? PolicyVersion {get;}
+    public bool HasCompleteScope=>(VerifiedSurfaces & OrganizationLegalHoldSurface.AllRequired)==OrganizationLegalHoldSurface.AllRequired;
+    public bool IsAuthoritativelyClear=>State==OrganizationLegalHoldState.Clear && HasCompleteScope && !string.IsNullOrWhiteSpace(PolicyVersion);
+    public bool BlocksArchiveOrDisposal=>!IsAuthoritativelyClear;
+
+    public static OrganizationLegalHoldEvaluation Create(
+        OrganizationLegalHoldState state,
+        OrganizationLegalHoldSurface verifiedSurfaces,
+        DateTimeOffset evaluatedAtUtc,
+        string? policyVersion=null)=>
+        new(state,verifiedSurfaces,evaluatedAtUtc,policyVersion);
+}
+ 
+public sealed record BranchArchivePreconditions(bool AllChildWarehousesArchived,bool HasActiveBranchAssignments,bool HasUnresolvedDependentOperations,OrganizationLegalHoldEvaluation LegalHold);
 
 public sealed class Branch
 {
@@ -302,6 +366,8 @@ public sealed class Branch
     {
         ArgumentNullException.ThrowIfNull(p); EnsureNotArchived();
         if(Status!=OrganizationResourceStatus.Inactive) throw new InvalidOperationException("A Branch must be inactive before archive.");
+        if(p.LegalHold is null || p.LegalHold.BlocksArchiveOrDisposal)
+            throw new InvalidOperationException("Active, unresolved or incompletely scoped Legal Hold blocks Branch archive.");
         if(!p.AllChildWarehousesArchived||p.HasActiveBranchAssignments||p.HasUnresolvedDependentOperations)
             throw new InvalidOperationException("Branch archive prerequisites are not satisfied.");
         Status=OrganizationResourceStatus.Archived;
@@ -309,7 +375,7 @@ public sealed class Branch
     private void EnsureNotArchived(){if(Status==OrganizationResourceStatus.Archived)throw new InvalidOperationException("Archived Branch is terminal.");}
 }
 
-public sealed record WarehouseArchivePreconditions(bool HasActiveWarehouseAssignments,bool HasActiveStorageLocations,bool HasUnresolvedDependentOperations);
+public sealed record WarehouseArchivePreconditions(bool HasActiveWarehouseAssignments,bool HasActiveStorageLocations,bool HasUnresolvedDependentOperations,OrganizationLegalHoldEvaluation LegalHold);
 
 /// <summary>Warehouse assignment identity remains WarehouseId across Branch reassignment.</summary>
 public sealed class Warehouse
@@ -356,6 +422,8 @@ public sealed class Warehouse
     {
         ArgumentNullException.ThrowIfNull(p); EnsureNotArchived();
         if(Status!=OrganizationResourceStatus.Inactive) throw new InvalidOperationException("Warehouse must be inactive before archive.");
+        if(p.LegalHold is null || p.LegalHold.BlocksArchiveOrDisposal)
+            throw new InvalidOperationException("Active, unresolved or incompletely scoped Legal Hold blocks Warehouse archive.");
         if(p.HasActiveWarehouseAssignments||p.HasActiveStorageLocations||p.HasUnresolvedDependentOperations)
             throw new InvalidOperationException("Warehouse archive prerequisites are not satisfied.");
         Status=OrganizationResourceStatus.Archived;
