@@ -41,7 +41,7 @@ public sealed class ApprovedDashboardReportPermissionCatalogTests
             Assert.True(PermissionCatalog.RoleHasPermission(role, "reports.print"), $"{role} has the approved reports.print grant.");
 
             Assert.Equal(
-                role == RoleCatalog.SuperAdmin,
+                role == RoleCatalog.SuperAdmin || role == RoleCatalog.Manager,
                 PermissionCatalog.RoleHasPermission(role, "dashboard.assign"));
 
             Assert.Equal(

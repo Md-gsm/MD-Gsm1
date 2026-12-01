@@ -52,7 +52,7 @@ public sealed class ApprovedPermissionCatalogMatrixTests
             "purchasing.read", "purchasing.create", "purchasing.approve",
             "cash.read", "cash.receipt.create", "cash.payment.create", "cash.reconcile",
             "finance.read", "finance.voucher.post", "finance.voucher.reverse", "finance.export",
-            "dashboard.read", "dashboard.configure.self",
+            "dashboard.read", "dashboard.configure.self", "dashboard.assign",
             "reports.read", "reports.export", "reports.print",
             "identity.accounts.read", "system.settings.read");
 

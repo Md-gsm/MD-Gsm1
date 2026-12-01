@@ -13,6 +13,8 @@ CS_PATH = ROOT / "src/Modules/IdentityAccess/Domain/PermissionCatalog.cs"
 ROLE_PATH = ROOT / "src/Modules/IdentityAccess/Domain/IdentityAccessPrimitives.cs"
 STORE_PATH = ROOT / "src/BuildingBlocks/MDGsm.Infrastructure/IdentityAccess/PostgresIdentityAccessStores.cs"
 SOURCE_DOC = ROOT / "docs/security/MDG-IDENTITYACCESS-PERMISSION-MATRIX-001_v2.0.md"
+REGISTRY_PATH = ROOT / "docs/security/identityaccess-resource-registry.template.json"
+REGISTRY_SCHEMA_PATH = ROOT / "docs/security/identityaccess-resource-registry.schema.json"
 
 def fail(message: str) -> None:
     print(f"IdentityAccess catalog validation failed: {message}", file=sys.stderr)
@@ -63,6 +65,17 @@ if len(employee_roles) != 9 or "super_admin" in employee_roles:
 if set(employee_roles) != set(catalog.get("roleGrants", {})):
     fail("roleGrants must cover exactly the employeeRoles")
 
+# The per-permission role grants and role-level projection must be identical.
+for role in employee_roles:
+    row_grants = sorted(
+        item["permissionKey"]
+        for item in permissions
+        if role in item.get("baseRoleGrants", [])
+    )
+    role_grants = sorted(catalog["roleGrants"][role])
+    if row_grants != role_grants:
+        fail(f"permission rows and roleGrants projection differ for role {role}")
+
 cs = CS_PATH.read_text(encoding="utf-8")
 match = re.search(r"AllPermissions\s*=\s*\[([\s\S]*?)\];", cs)
 if not match:
@@ -91,7 +104,23 @@ if not employee_block or "SuperAdmin" in employee_block.group(1):
 store = STORE_PATH.read_text(encoding="utf-8")
 if store.count("if(!PermissionCatalog.IsKnown(permissionKey)) return Task.FromResult(false);") < 2:
     fail("both permission persistence paths must deny unknown keys")
+
+source_text = SOURCE_DOC.read_text(encoding="utf-8")
+if "| `dashboard.assign` | SA, MG |" not in source_text:
+    fail("v2.0 policy source must retain dashboard.assign grants for SA and MG")
 if catalog["policySource"].get("repositoryCopySha256") != __import__("hashlib").sha256(SOURCE_DOC.read_bytes()).hexdigest():
     fail("registered repository copy hash for the owner-approved v2.0 document is stale")
+
+registry = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+registry_schema = json.loads(REGISTRY_SCHEMA_PATH.read_text(encoding="utf-8"))
+if registry.get("registryId") != "MDG-IDENTITYACCESS-RESOURCE-REGISTRY-001":
+    fail("resource registry template identity is invalid")
+if registry.get("status") != "EMPTY_TEMPLATE_NOT_RUNTIME_AUTHORIZED" or registry.get("resources") != []:
+    fail("resource registry must remain empty and non-runtime-authorized until owner mapping is accepted")
+item_schema = registry_schema.get("properties", {}).get("resources", {}).get("items", {})
+if set(registry.get("requiredFields", [])) != set(item_schema.get("required", [])):
+    fail("resource registry requiredFields and schema item requirements differ")
+if registry_schema.get("properties", {}).get("status", {}).get("enum", [None])[0] != "EMPTY_TEMPLATE_NOT_RUNTIME_AUTHORIZED":
+    fail("resource registry schema does not preserve the non-runtime baseline state")
 
 print("PASS: 62 owner-approved base keys + owner-only audit.read; nine employee roles; unknown-key fail-closed; runtime remains gated.")

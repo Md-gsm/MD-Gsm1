@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://md-gsm.invalid/schemas/identityaccess-resource-registry.schema.json",
+  "title": "MD-Gsm IdentityAccess Resource Registry",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "registryId",
+    "version",
+    "status",
+    "resources",
+    "requiredFields",
+    "rule"
+  ],
+  "properties": {
+    "registryId": {
+      "const": "MDG-IDENTITYACCESS-RESOURCE-REGISTRY-001"
+    },
+    "version": {
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "EMPTY_TEMPLATE_NOT_RUNTIME_AUTHORIZED",
+        "IMPLEMENTATION_PENDING",
+        "OWNER_ACCEPTED"
+      ]
+    },
+    "resources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "resourceKey",
+          "ownerModule",
+          "accessRelationshipOwner",
+          "scopeResolver",
+          "permissionKeys",
+          "allowedScopeTypes",
+          "recordAccessPolicy",
+          "failurePolicy",
+          "auditPolicy",
+          "sourceContract",
+          "testReferences",
+          "decisionStatus",
+          "runtimeEligible"
+        ],
+        "properties": {
+          "resourceKey": {
+            "type": "string",
+            "minLength": 1
+          },
+          "ownerModule": {
+            "type": "string",
+            "minLength": 1
+          },
+          "accessRelationshipOwner": {
+            "type": "string",
+            "minLength": 1
+          },
+          "scopeResolver": {
+            "type": "string",
+            "minLength": 1
+          },
+          "permissionKeys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "uniqueItems": true
+          },
+          "allowedScopeTypes": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "SELF",
+                "ASSIGNED",
+                "SITE",
+                "WAREHOUSE",
+                "BUSINESS"
+              ]
+            },
+            "uniqueItems": true
+          },
+          "recordAccessPolicy": {
+            "type": "string",
+            "minLength": 1
+          },
+          "failurePolicy": {
+            "const": "DEFAULT_DENY"
+          },
+          "auditPolicy": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sourceContract": {
+            "type": "string",
+            "minLength": 1
+          },
+          "testReferences": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1
+          },
+          "decisionStatus": {
+            "enum": [
+              "UNRESOLVED",
+              "MAPPED",
+              "OWNER_ACCEPTED",
+              "TESTED"
+            ]
+          },
+          "runtimeEligible": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "requiredFields": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true
+    },
+    "rule": {
+      "type": "string"
+    }
+  }
+}
