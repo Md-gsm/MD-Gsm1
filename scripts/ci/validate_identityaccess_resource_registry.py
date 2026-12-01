@@ -31,6 +31,8 @@ def main() -> None:
         fail(f"registry missing root fields: {sorted(required_root - set(registry))}")
     if registry["status"] != "OWNER_DIRECTED_IMPLEMENTATION_PENDING":
         fail("inventory status must not imply resolver/runtime completion")
+    if "PRODUCT_OWNER_APPROVED_TO_COMPLETE_IA_G3_STAGES_1_TO_4" not in registry["ownerDirection"].get("continuationAuthorization", ""):
+        fail("Product Owner continuation authorization for IA-G3 stages 1–4 must be recorded explicitly")
     required_fields = set(registry["requiredFields"])
     if required_fields != set(schema["properties"]["resources"]["items"]["required"]):
         fail("registry requiredFields do not match executable-resource schema")
@@ -119,8 +121,31 @@ def main() -> None:
         fail(f"Permission coverage mismatch; missing={sorted(permission_keys-covered)}")
 
     by_key = {row["resourceKey"]: row for row in inventory}
-    if by_key["organization.warehouse"]["resolverStatus"] != "BLOCKED_SCHEMA_AUTHORIZATION":
-        fail("Organization Warehouse must remain blocked pending schema/SQL authorization")
+    disposable_scope_keys = {
+        "organization.branch": "MDGsm.Organization.Infrastructure.PostgresOrganizationScopeResolver.ResolveBranchAsync",
+        "organization.warehouse": "MDGsm.Organization.Infrastructure.PostgresOrganizationScopeResolver.ResolveWarehouseAsync",
+        "organization.account_branch_assignment": "MDGsm.Organization.Infrastructure.PostgresOrganizationScopeResolver.ResolveBranchAsync",
+        "organization.account_warehouse_assignment": "MDGsm.Organization.Infrastructure.PostgresOrganizationScopeResolver.ResolveWarehouseAsync",
+    }
+    for key, expected_resolver in disposable_scope_keys.items():
+        row = by_key[key]
+        if row["resolverStatus"] != "TESTED_DISPOSABLE_ONLY":
+            fail(f"{key} must remain TESTED_DISPOSABLE_ONLY, never production-ready")
+        if row.get("scopeResolver") != expected_resolver:
+            fail(f"{key} must identify the exact tested source Resolver")
+        if row.get("runtimeEligible") is not False or not row.get("blockingReasons"):
+            fail(f"{key} must retain production blockers and runtimeEligible=false")
+        required_proof_refs = {
+            "src/Modules/Organization/Infrastructure/PostgresOrganizationScopeResolver.cs",
+            "tests/MDGsm.Domain.Tests/Organization/OrganizationScopeResolverPostgresTests.cs",
+            "tests/MDGsm.Domain.Tests/Fixtures/OrganizationResourceScopeFixture.sql",
+        }
+        if not required_proof_refs.issubset(set(row["sourceReferences"])):
+            fail(f"{key} must cite the exact source adapter, integration test, and disposable fixture")
+    if any(by_key[key]["resolverStatus"] != "BLOCKED_SCHEMA_AUTHORIZATION" for key in
+           ("organization.organization", "organization.organization_unit", "organization.employee",
+            "organization.employment", "organization.storage_location")):
+        fail("Migration 0019 must not be generalized to Organization aggregates outside its reserved Branch/Warehouse slice")
     if by_key["repairs.technician_assignment"]["resolverStatus"] != "DISABLED_R1":
         fail("RepairOperations assignment must remain disabled while R1 intake is disabled")
     if registry["ownerDirection"]["decisionStatus"] != "OWNER_DIRECTED_PREPARED_PENDING_OWNER_SIGNOFF":
@@ -135,7 +160,8 @@ def main() -> None:
         fail("Persons Resolver must reject mismatched caller transaction")
 
     print(f"PASS: {len(inventory)} R1 Resource entries cover all {len(permission_keys)} Permission keys; missing sources fail closed.")
-    print("PASS: only persons.party is executable; Organization, RepairOperations and other sources remain blocked/disabled/pending.")
+    print("PASS: persons.party remains the only Permission-enabled resource mapping; Organization Branch/Warehouse scope adapters are TESTED_DISPOSABLE_ONLY and production-blocked.")
+    print("PASS: RepairOperations remains disabled in R1; other source-owned Resolver families remain blocked/disabled/pending.")
 
 if __name__ == "__main__":
     main()

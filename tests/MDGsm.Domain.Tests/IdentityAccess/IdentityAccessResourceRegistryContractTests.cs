@@ -53,7 +53,7 @@ public sealed class IdentityAccessResourceRegistryContractTests
         Assert.Equal(63, permissionRows.Length);
         Assert.All(permissionRows, row => Assert.False(row.GetProperty("runtimeEligible").GetBoolean()));
 
-        // The current branch has no accepted Organization or RepairOperations scope resolver.
+        // Organization Branch/Warehouse adapters are disposable-test-only; no Organization Permission mapping is published.
         Assert.DoesNotContain(resources, item =>
             item.GetProperty("resourceKey").GetString() is "organization.branch"
                 or "organization.warehouse"
@@ -117,11 +117,22 @@ public sealed class IdentityAccessResourceRegistryContractTests
         Assert.True(known.SetEquals(covered));
 
         var warehouse = inventory.Single(x => x.GetProperty("resourceKey").GetString() == "organization.warehouse");
-        Assert.Equal("BLOCKED_SCHEMA_AUTHORIZATION", warehouse.GetProperty("resolverStatus").GetString());
+        Assert.Equal("TESTED_DISPOSABLE_ONLY", warehouse.GetProperty("resolverStatus").GetString());
+        Assert.Equal("MDGsm.Organization.Infrastructure.PostgresOrganizationScopeResolver.ResolveWarehouseAsync",
+            warehouse.GetProperty("scopeResolver").GetString());
+        var branch = inventory.Single(x => x.GetProperty("resourceKey").GetString() == "organization.branch");
+        Assert.Equal("TESTED_DISPOSABLE_ONLY", branch.GetProperty("resolverStatus").GetString());
+        Assert.Equal("MDGsm.Organization.Infrastructure.PostgresOrganizationScopeResolver.ResolveBranchAsync",
+            branch.GetProperty("scopeResolver").GetString());
+        foreach (var key in new[] { "organization.account_branch_assignment", "organization.account_warehouse_assignment" })
+            Assert.Equal("TESTED_DISPOSABLE_ONLY",
+                inventory.Single(x => x.GetProperty("resourceKey").GetString() == key).GetProperty("resolverStatus").GetString());
         var repair = inventory.Single(x => x.GetProperty("resourceKey").GetString() == "repairs.technician_assignment");
         Assert.Equal("DISABLED_R1", repair.GetProperty("resolverStatus").GetString());
         Assert.Equal("OWNER_DIRECTED_PREPARED_PENDING_OWNER_SIGNOFF",
             registry.RootElement.GetProperty("ownerDirection").GetProperty("decisionStatus").GetString());
+        Assert.Contains("PRODUCT_OWNER_APPROVED_TO_COMPLETE_IA_G3_STAGES_1_TO_4",
+            registry.RootElement.GetProperty("ownerDirection").GetProperty("continuationAuthorization").GetString());
     }
 
     [Fact]

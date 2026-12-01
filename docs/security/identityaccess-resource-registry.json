@@ -1,6 +1,6 @@
 {
   "registryId": "MDG-IDENTITYACCESS-RESOURCE-REGISTRY-001",
-  "version": "1.1.0-r1-inventory",
+  "version": "1.2.0-ia-g3-resolver-progress",
   "status": "OWNER_DIRECTED_IMPLEMENTATION_PENDING",
   "resources": [
     {
@@ -73,9 +73,9 @@
         "docs/architecture/data-ownership-registry.json"
       ],
       "blockingReasons": [
-        "No WG-0 Migration reservation exists for the Organization-owned physical schema.",
-        "PR #92 SQL/DDL boundary still denies SQL authoring/apply; reserved migrations 0010, 0011 and 0017 must not be reused.",
-        "No canonical approved Organization schema or real PostgreSQL adapter exists; disposable fixtures are not a production Resolver."
+        "Migration 0019 covers only Branch/Warehouse masters and the two Account assignment relations; it does not reserve schema for this aggregate.",
+        "A dedicated owner-approved physical contract, product migration reservation/SQL authorization, production persistence adapter and source-backed Resolver are not present.",
+        "No approved IdentityAccess Permission/role mapping or production host consumer exists; access remains fail-closed."
       ],
       "runtimeEligible": false
     },
@@ -98,9 +98,9 @@
         "docs/architecture/data-ownership-registry.json"
       ],
       "blockingReasons": [
-        "No WG-0 Migration reservation exists for the Organization-owned physical schema.",
-        "PR #92 SQL/DDL boundary still denies SQL authoring/apply; reserved migrations 0010, 0011 and 0017 must not be reused.",
-        "No canonical approved Organization schema or real PostgreSQL adapter exists; disposable fixtures are not a production Resolver."
+        "Migration 0019 covers only Branch/Warehouse masters and the two Account assignment relations; it does not reserve schema for this aggregate.",
+        "A dedicated owner-approved physical contract, product migration reservation/SQL authorization, production persistence adapter and source-backed Resolver are not present.",
+        "No approved IdentityAccess Permission/role mapping or production host consumer exists; access remains fail-closed."
       ],
       "runtimeEligible": false
     },
@@ -124,9 +124,9 @@
         "docs/architecture/data-ownership-registry.json"
       ],
       "blockingReasons": [
-        "No WG-0 Migration reservation exists for the Organization-owned physical schema.",
-        "PR #92 SQL/DDL boundary still denies SQL authoring/apply; reserved migrations 0010, 0011 and 0017 must not be reused.",
-        "No canonical approved Organization schema or real PostgreSQL adapter exists; disposable fixtures are not a production Resolver."
+        "Migration 0019 covers only Branch/Warehouse masters and the two Account assignment relations; it does not reserve schema for this aggregate.",
+        "A dedicated owner-approved physical contract, product migration reservation/SQL authorization, production persistence adapter and source-backed Resolver are not present.",
+        "No approved IdentityAccess Permission/role mapping or production host consumer exists; access remains fail-closed."
       ],
       "runtimeEligible": false
     },
@@ -150,9 +150,9 @@
         "docs/architecture/data-ownership-registry.json"
       ],
       "blockingReasons": [
-        "No WG-0 Migration reservation exists for the Organization-owned physical schema.",
-        "PR #92 SQL/DDL boundary still denies SQL authoring/apply; reserved migrations 0010, 0011 and 0017 must not be reused.",
-        "No canonical approved Organization schema or real PostgreSQL adapter exists; disposable fixtures are not a production Resolver."
+        "Migration 0019 covers only Branch/Warehouse masters and the two Account assignment relations; it does not reserve schema for this aggregate.",
+        "A dedicated owner-approved physical contract, product migration reservation/SQL authorization, production persistence adapter and source-backed Resolver are not present.",
+        "No approved IdentityAccess Permission/role mapping or production host consumer exists; access remains fail-closed."
       ],
       "runtimeEligible": false
     },
@@ -167,20 +167,28 @@
       ],
       "recordAccessPolicy": "Resolve canonical active Branch and lifecycle state. Client BranchId is only a selector and cannot create scope; R1 single-branch policy is not expanded into multi-branch access.",
       "r1Disposition": "REQUIRED_SCHEMA_GATED",
-      "resolverStatus": "BLOCKED_SCHEMA_AUTHORIZATION",
+      "resolverStatus": "TESTED_DISPOSABLE_ONLY",
       "sourceReferences": [
         "src/Modules/Organization/Domain/OrganizationDomainModel.cs",
         "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-DESIGN-001_v0.7.md",
         "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-PHYSICAL-DESIGN-001_v1.5.md",
         "docs/organization/MDG-ORGANIZATION-PERSISTENCE-ADAPTER-GATES-001_v0.1.md",
-        "docs/architecture/data-ownership-registry.json"
+        "docs/architecture/data-ownership-registry.json",
+        "src/Modules/Organization/Application/OrganizationScopeResolver.cs",
+        "src/Modules/Organization/Infrastructure/PostgresOrganizationScopeResolver.cs",
+        "tests/MDGsm.Domain.Tests/Fixtures/OrganizationResourceScopeFixture.sql",
+        "tests/MDGsm.Domain.Tests/Organization/OrganizationScopeResolverPostgresTests.cs",
+        "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-PHYSICAL-DESIGN-001_v1.6.md",
+        "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md",
+        "docs/security/MDG-IDENTITYACCESS-IA-G3-ORGANIZATION-SCOPE-RESOLVER-IMPLEMENTATION-001_v0.2.md"
       ],
       "blockingReasons": [
-        "No WG-0 Migration reservation exists for the Organization-owned physical schema.",
-        "PR #92 SQL/DDL boundary still denies SQL authoring/apply; reserved migrations 0010, 0011 and 0017 must not be reused.",
-        "No canonical approved Organization schema or real PostgreSQL adapter exists; disposable fixtures are not a production Resolver."
+        "Migration 0019 is canonical on main but remains RESERVED — SQL NOT AUTHORIZED; no product SQL/DDL authoring or application is authorized.",
+        "The Npgsql adapter is exercised only against the database-marker-verified MDGSM_DISPOSABLE_TEST_DB fixture. It is not registered in API/Desktop/Worker and is not a production Organization persistence/UnitOfWork implementation.",
+        "No Organization PermissionKey/role grant or production consumer is approved. This tested scope adapter does not grant Permission or establish EffectiveAccess; production requests remain fail-closed."
       ],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "scopeResolver": "MDGsm.Organization.Infrastructure.PostgresOrganizationScopeResolver.ResolveBranchAsync"
     },
     {
       "resourceKey": "organization.warehouse",
@@ -192,20 +200,28 @@
       ],
       "recordAccessPolicy": "Resolve exact active Warehouse and its one authoritative current Branch. Access requires explicit active AccountWarehouseAssignment; Branch membership alone never grants Warehouse access.",
       "r1Disposition": "REQUIRED_SCHEMA_GATED",
-      "resolverStatus": "BLOCKED_SCHEMA_AUTHORIZATION",
+      "resolverStatus": "TESTED_DISPOSABLE_ONLY",
       "sourceReferences": [
         "src/Modules/Organization/Domain/OrganizationDomainModel.cs",
         "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-DESIGN-001_v0.7.md",
         "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-PHYSICAL-DESIGN-001_v1.5.md",
         "docs/organization/MDG-ORGANIZATION-PERSISTENCE-ADAPTER-GATES-001_v0.1.md",
-        "docs/architecture/data-ownership-registry.json"
+        "docs/architecture/data-ownership-registry.json",
+        "src/Modules/Organization/Application/OrganizationScopeResolver.cs",
+        "src/Modules/Organization/Infrastructure/PostgresOrganizationScopeResolver.cs",
+        "tests/MDGsm.Domain.Tests/Fixtures/OrganizationResourceScopeFixture.sql",
+        "tests/MDGsm.Domain.Tests/Organization/OrganizationScopeResolverPostgresTests.cs",
+        "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-PHYSICAL-DESIGN-001_v1.6.md",
+        "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md",
+        "docs/security/MDG-IDENTITYACCESS-IA-G3-ORGANIZATION-SCOPE-RESOLVER-IMPLEMENTATION-001_v0.2.md"
       ],
       "blockingReasons": [
-        "No WG-0 Migration reservation exists for the Organization-owned physical schema.",
-        "PR #92 SQL/DDL boundary still denies SQL authoring/apply; reserved migrations 0010, 0011 and 0017 must not be reused.",
-        "No canonical approved Organization schema or real PostgreSQL adapter exists; disposable fixtures are not a production Resolver."
+        "Migration 0019 is canonical on main but remains RESERVED — SQL NOT AUTHORIZED; no product SQL/DDL authoring or application is authorized.",
+        "The Npgsql adapter is exercised only against the database-marker-verified MDGSM_DISPOSABLE_TEST_DB fixture. It is not registered in API/Desktop/Worker and is not a production Organization persistence/UnitOfWork implementation.",
+        "No Organization PermissionKey/role grant or production consumer is approved. This tested scope adapter does not grant Permission or establish EffectiveAccess; production requests remain fail-closed."
       ],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "scopeResolver": "MDGsm.Organization.Infrastructure.PostgresOrganizationScopeResolver.ResolveWarehouseAsync"
     },
     {
       "resourceKey": "organization.storage_location",
@@ -226,9 +242,9 @@
         "docs/architecture/data-ownership-registry.json"
       ],
       "blockingReasons": [
-        "No WG-0 Migration reservation exists for the Organization-owned physical schema.",
-        "PR #92 SQL/DDL boundary still denies SQL authoring/apply; reserved migrations 0010, 0011 and 0017 must not be reused.",
-        "No canonical approved Organization schema or real PostgreSQL adapter exists; disposable fixtures are not a production Resolver."
+        "Migration 0019 covers only Branch/Warehouse masters and the two Account assignment relations; it does not reserve schema for this aggregate.",
+        "A dedicated owner-approved physical contract, product migration reservation/SQL authorization, production persistence adapter and source-backed Resolver are not present.",
+        "No approved IdentityAccess Permission/role mapping or production host consumer exists; access remains fail-closed."
       ],
       "runtimeEligible": false
     },
@@ -242,20 +258,28 @@
       ],
       "recordAccessPolicy": "Assignment is authoritative only when active, exact, explicitly granted and not revoked. Payload AccountId is never actor proof.",
       "r1Disposition": "REQUIRED_SCHEMA_GATED",
-      "resolverStatus": "BLOCKED_SCHEMA_AUTHORIZATION",
+      "resolverStatus": "TESTED_DISPOSABLE_ONLY",
       "sourceReferences": [
         "src/Modules/Organization/Domain/OrganizationDomainModel.cs",
         "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-DESIGN-001_v0.7.md",
         "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-PHYSICAL-DESIGN-001_v1.5.md",
         "docs/organization/MDG-ORGANIZATION-PERSISTENCE-ADAPTER-GATES-001_v0.1.md",
-        "docs/architecture/data-ownership-registry.json"
+        "docs/architecture/data-ownership-registry.json",
+        "src/Modules/Organization/Application/OrganizationScopeResolver.cs",
+        "src/Modules/Organization/Infrastructure/PostgresOrganizationScopeResolver.cs",
+        "tests/MDGsm.Domain.Tests/Fixtures/OrganizationResourceScopeFixture.sql",
+        "tests/MDGsm.Domain.Tests/Organization/OrganizationScopeResolverPostgresTests.cs",
+        "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-PHYSICAL-DESIGN-001_v1.6.md",
+        "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md",
+        "docs/security/MDG-IDENTITYACCESS-IA-G3-ORGANIZATION-SCOPE-RESOLVER-IMPLEMENTATION-001_v0.2.md"
       ],
       "blockingReasons": [
-        "No WG-0 Migration reservation exists for the Organization-owned physical schema.",
-        "PR #92 SQL/DDL boundary still denies SQL authoring/apply; reserved migrations 0010, 0011 and 0017 must not be reused.",
-        "No canonical approved Organization schema or real PostgreSQL adapter exists; disposable fixtures are not a production Resolver."
+        "Migration 0019 is canonical on main but remains RESERVED — SQL NOT AUTHORIZED; no product SQL/DDL authoring or application is authorized.",
+        "The Npgsql adapter is exercised only against the database-marker-verified MDGSM_DISPOSABLE_TEST_DB fixture. It is not registered in API/Desktop/Worker and is not a production Organization persistence/UnitOfWork implementation.",
+        "No Organization PermissionKey/role grant or production consumer is approved. This tested scope adapter does not grant Permission or establish EffectiveAccess; production requests remain fail-closed."
       ],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "scopeResolver": "MDGsm.Organization.Infrastructure.PostgresOrganizationScopeResolver.ResolveBranchAsync"
     },
     {
       "resourceKey": "organization.account_warehouse_assignment",
@@ -267,20 +291,28 @@
       ],
       "recordAccessPolicy": "Assignment is authoritative only for exact WarehouseId and AccountId, with active Warehouse/current Branch. Never infer from Branch, Employment, Role or cache.",
       "r1Disposition": "REQUIRED_SCHEMA_GATED",
-      "resolverStatus": "BLOCKED_SCHEMA_AUTHORIZATION",
+      "resolverStatus": "TESTED_DISPOSABLE_ONLY",
       "sourceReferences": [
         "src/Modules/Organization/Domain/OrganizationDomainModel.cs",
         "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-DESIGN-001_v0.7.md",
         "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-PHYSICAL-DESIGN-001_v1.5.md",
         "docs/organization/MDG-ORGANIZATION-PERSISTENCE-ADAPTER-GATES-001_v0.1.md",
-        "docs/architecture/data-ownership-registry.json"
+        "docs/architecture/data-ownership-registry.json",
+        "src/Modules/Organization/Application/OrganizationScopeResolver.cs",
+        "src/Modules/Organization/Infrastructure/PostgresOrganizationScopeResolver.cs",
+        "tests/MDGsm.Domain.Tests/Fixtures/OrganizationResourceScopeFixture.sql",
+        "tests/MDGsm.Domain.Tests/Organization/OrganizationScopeResolverPostgresTests.cs",
+        "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-PHYSICAL-DESIGN-001_v1.6.md",
+        "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md",
+        "docs/security/MDG-IDENTITYACCESS-IA-G3-ORGANIZATION-SCOPE-RESOLVER-IMPLEMENTATION-001_v0.2.md"
       ],
       "blockingReasons": [
-        "No WG-0 Migration reservation exists for the Organization-owned physical schema.",
-        "PR #92 SQL/DDL boundary still denies SQL authoring/apply; reserved migrations 0010, 0011 and 0017 must not be reused.",
-        "No canonical approved Organization schema or real PostgreSQL adapter exists; disposable fixtures are not a production Resolver."
+        "Migration 0019 is canonical on main but remains RESERVED — SQL NOT AUTHORIZED; no product SQL/DDL authoring or application is authorized.",
+        "The Npgsql adapter is exercised only against the database-marker-verified MDGSM_DISPOSABLE_TEST_DB fixture. It is not registered in API/Desktop/Worker and is not a production Organization persistence/UnitOfWork implementation.",
+        "No Organization PermissionKey/role grant or production consumer is approved. This tested scope adapter does not grant Permission or establish EffectiveAccess; production requests remain fail-closed."
       ],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "scopeResolver": "MDGsm.Organization.Infrastructure.PostgresOrganizationScopeResolver.ResolveWarehouseAsync"
     },
     {
       "resourceKey": "repairs.case",
@@ -1102,6 +1134,7 @@
     "decisionStatus": "OWNER_DIRECTED_PREPARED_PENDING_OWNER_SIGNOFF",
     "preparedScope": "R1 Resource inventory, canonical data owner, access-relationship owner, Permission mapping, Scope and RecordAccess boundaries",
     "reviewerRole": "Independent reviewer provides review findings only; reviewer does not accept or reject project deliverables",
-    "nonAuthorizations": "This prepared inventory does not approve missing resolvers, schema, SQL/DDL, Migration, Seed, grant, production identity, API/worker, G1, Runtime, merge or Go-Live."
+    "nonAuthorizations": "This prepared inventory does not approve missing resolvers, schema, SQL/DDL, Migration, Seed, grant, production identity, API/worker, G1, Runtime, merge or Go-Live.",
+    "continuationAuthorization": "PRODUCT_OWNER_APPROVED_TO_COMPLETE_IA_G3_STAGES_1_TO_4; scoped implementation and verification only. Not final acceptance of incomplete resource families, technical concurrence by Organization/Platform/AuditSecurity, SQL/DDL authorization, production host registration, G1, Runtime, merge or Go-Live."
   }
 }

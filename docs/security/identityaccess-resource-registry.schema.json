@@ -198,7 +198,8 @@
               "DISABLED_R1",
               "NOT_IMPLEMENTED",
               "SOURCE_PRESENT_NO_RESOLVER",
-              "HOST_INTEGRATION_PENDING"
+              "HOST_INTEGRATION_PENDING",
+              "TESTED_DISPOSABLE_ONLY"
             ]
           },
           "sourceReferences": {
@@ -216,6 +217,10 @@
           },
           "runtimeEligible": {
             "const": false
+          },
+          "scopeResolver": {
+            "type": "string",
+            "minLength": 1
           }
         }
       }
@@ -294,6 +299,10 @@
           "minLength": 1
         },
         "nonAuthorizations": {
+          "type": "string",
+          "minLength": 1
+        },
+        "continuationAuthorization": {
           "type": "string",
           "minLength": 1
         }
