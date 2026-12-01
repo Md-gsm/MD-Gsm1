@@ -6,18 +6,18 @@ internal static class IdValidation
         value == Guid.Empty ? throw new ArgumentException("Identifier cannot be empty.", name) : value;
 }
 
-public readonly record struct BranchId { private BranchId(Guid v) => Value=v; public Guid Value {get;} public static BranchId From(Guid v)=>new(IdValidation.Require(v,nameof(v))); }
-public readonly record struct WarehouseId { private WarehouseId(Guid v) => Value=v; public Guid Value {get;} public static WarehouseId From(Guid v)=>new(IdValidation.Require(v,nameof(v))); }
-public readonly record struct StorageLocationId { private StorageLocationId(Guid v) => Value=v; public Guid Value {get;} public static StorageLocationId From(Guid v)=>new(IdValidation.Require(v,nameof(v))); }
-public readonly record struct OrganizationUnitId { private OrganizationUnitId(Guid v) => Value=v; public Guid Value {get;} public static OrganizationUnitId From(Guid v)=>new(IdValidation.Require(v,nameof(v))); }
-public readonly record struct EmployeeId { private EmployeeId(Guid v) => Value=v; public Guid Value {get;} public static EmployeeId From(Guid v)=>new(IdValidation.Require(v,nameof(v))); }
-public readonly record struct EmploymentId { private EmploymentId(Guid v) => Value=v; public Guid Value {get;} public static EmploymentId From(Guid v)=>new(IdValidation.Require(v,nameof(v))); }
-public readonly record struct AccountBranchAssignmentId { private AccountBranchAssignmentId(Guid v) => Value=v; public Guid Value {get;} public static AccountBranchAssignmentId From(Guid v)=>new(IdValidation.Require(v,nameof(v))); }
-public readonly record struct AccountWarehouseAssignmentId { private AccountWarehouseAssignmentId(Guid v) => Value=v; public Guid Value {get;} public static AccountWarehouseAssignmentId From(Guid v)=>new(IdValidation.Require(v,nameof(v))); }
+public readonly record struct BranchId { private BranchId(Guid v) => Value=v; public Guid Value {get;} public bool IsEmpty=>Value==Guid.Empty; public static BranchId From(Guid v)=>new(IdValidation.Require(v,nameof(v))); }
+public readonly record struct WarehouseId { private WarehouseId(Guid v) => Value=v; public Guid Value {get;} public bool IsEmpty=>Value==Guid.Empty; public static WarehouseId From(Guid v)=>new(IdValidation.Require(v,nameof(v))); }
+public readonly record struct StorageLocationId { private StorageLocationId(Guid v) => Value=v; public Guid Value {get;} public bool IsEmpty=>Value==Guid.Empty; public static StorageLocationId From(Guid v)=>new(IdValidation.Require(v,nameof(v))); }
+public readonly record struct OrganizationUnitId { private OrganizationUnitId(Guid v) => Value=v; public Guid Value {get;} public bool IsEmpty=>Value==Guid.Empty; public static OrganizationUnitId From(Guid v)=>new(IdValidation.Require(v,nameof(v))); }
+public readonly record struct EmployeeId { private EmployeeId(Guid v) => Value=v; public Guid Value {get;} public bool IsEmpty=>Value==Guid.Empty; public static EmployeeId From(Guid v)=>new(IdValidation.Require(v,nameof(v))); }
+public readonly record struct EmploymentId { private EmploymentId(Guid v) => Value=v; public Guid Value {get;} public bool IsEmpty=>Value==Guid.Empty; public static EmploymentId From(Guid v)=>new(IdValidation.Require(v,nameof(v))); }
+public readonly record struct AccountBranchAssignmentId { private AccountBranchAssignmentId(Guid v) => Value=v; public Guid Value {get;} public bool IsEmpty=>Value==Guid.Empty; public static AccountBranchAssignmentId From(Guid v)=>new(IdValidation.Require(v,nameof(v))); }
+public readonly record struct AccountWarehouseAssignmentId { private AccountWarehouseAssignmentId(Guid v) => Value=v; public Guid Value {get;} public bool IsEmpty=>Value==Guid.Empty; public static AccountWarehouseAssignmentId From(Guid v)=>new(IdValidation.Require(v,nameof(v))); }
 
 /// <summary>Opaque cross-module references. Organization does not own Account or Party records.</summary>
-public readonly record struct AccountReference { private AccountReference(Guid v)=>Value=v; public Guid Value {get;} public static AccountReference From(Guid v)=>new(IdValidation.Require(v,nameof(v))); }
-public readonly record struct PartyReference { private PartyReference(Guid v)=>Value=v; public Guid Value {get;} public static PartyReference From(Guid v)=>new(IdValidation.Require(v,nameof(v))); }
+public readonly record struct AccountReference { private AccountReference(Guid v)=>Value=v; public Guid Value {get;} public bool IsEmpty=>Value==Guid.Empty; public static AccountReference From(Guid v)=>new(IdValidation.Require(v,nameof(v))); }
+public readonly record struct PartyReference { private PartyReference(Guid v)=>Value=v; public Guid Value {get;} public bool IsEmpty=>Value==Guid.Empty; public static PartyReference From(Guid v)=>new(IdValidation.Require(v,nameof(v))); }
 
 /// <summary>Code shape only; canonical normalization/equivalence is implemented in Stage 2 step 3.</summary>
 public sealed record BusinessCode
@@ -46,13 +46,14 @@ public sealed class OrganizationUnit
 {
     private OrganizationUnit(OrganizationUnitId id,string name,OrganizationUnitId? parent)
     {
-        Id=id; Name=OrganizationText.RequireName(name,nameof(name));
+        if(id==default)throw new ArgumentException("Valid OrganizationUnitId required.",nameof(id)); Id=id; Name=OrganizationText.RequireName(name,nameof(name));
         if(parent is { } p && p==id) throw new ArgumentException("An OrganizationUnit cannot be its own parent.",nameof(parent));
         ParentId=parent;
     }
     public OrganizationUnitId Id {get;}
-    public string Name {get;}
+    public string Name {get;private set;}
     public OrganizationUnitId? ParentId {get;}
+    public void Rename(string name)=>Name=OrganizationText.RequireName(name,nameof(name));
     public static OrganizationUnit Create(OrganizationUnitId id,string name,OrganizationUnitId? parent=null)=>new(id,name,parent);
 }
 
@@ -75,7 +76,7 @@ public sealed class Employment
 {
     private Employment(EmploymentId id,EmployeeId employee,DateOnly start,DateOnly? end)
     {
-        Id=id; EmployeeId=employee;
+        if(id==default)throw new ArgumentException("Valid EmploymentId required.",nameof(id)); if(employee==default)throw new ArgumentException("Valid EmployeeId required.",nameof(employee)); Id=id; EmployeeId=employee;
         if(end is { } e && e<start) throw new ArgumentException("Employment end date cannot precede its start date.",nameof(end));
         StartedOn=start; EndedOn=end;
     }
@@ -100,13 +101,14 @@ public sealed class Branch
 {
     private Branch(BranchId id,BusinessCode code,string name)
     {
-        Id=id; Code=code??throw new ArgumentNullException(nameof(code)); Name=OrganizationText.RequireName(name,nameof(name)); Status=OrganizationResourceStatus.Active;
+        if(id==default)throw new ArgumentException("Valid BranchId required.",nameof(id)); Id=id; Code=code??throw new ArgumentNullException(nameof(code)); Name=OrganizationText.RequireName(name,nameof(name)); Status=OrganizationResourceStatus.Active;
     }
     public BranchId Id {get;}
     public BusinessCode Code {get;}
-    public string Name {get;}
+    public string Name {get;private set;}
     public OrganizationResourceStatus Status {get;private set;}
     public bool IsActive=>Status==OrganizationResourceStatus.Active;
+    public void Rename(string name)=>Name=OrganizationText.RequireName(name,nameof(name));
     public static Branch Create(BranchId id,BusinessCode code,string name)=>new(id,code,name);
     public void Deactivate(bool childrenInactiveOrArchived)
     {
@@ -139,12 +141,13 @@ public sealed class Warehouse
 {
     private Warehouse(WarehouseId id,BusinessCode code,string name,BranchId branch)
     {
-        Id=id; Code=code??throw new ArgumentNullException(nameof(code)); Name=OrganizationText.RequireName(name,nameof(name)); BranchId=branch; Status=OrganizationResourceStatus.Active;
+        if(id==default)throw new ArgumentException("Valid WarehouseId required.",nameof(id)); if(branch==default)throw new ArgumentException("Valid BranchId required.",nameof(branch)); Id=id; Code=code??throw new ArgumentNullException(nameof(code)); Name=OrganizationText.RequireName(name,nameof(name)); BranchId=branch; Status=OrganizationResourceStatus.Active;
     }
     public WarehouseId Id {get;}
     public BusinessCode Code {get;}
-    public string Name {get;}
+    public string Name {get;private set;}
     public BranchId BranchId {get;private set;}
+    public void Rename(string name)=>Name=OrganizationText.RequireName(name,nameof(name));
     public OrganizationResourceStatus Status {get;private set;}
     public bool IsActive=>Status==OrganizationResourceStatus.Active;
     public static Warehouse Create(WarehouseId id,BusinessCode code,string name,Branch branch)
@@ -192,14 +195,15 @@ public sealed class StorageLocation
 {
     private StorageLocation(StorageLocationId id,WarehouseId warehouse,BusinessCode code,string name,StorageLocationKind kind,StorageLocationId? parent)
     {
-        Id=id; WarehouseId=warehouse; Code=code??throw new ArgumentNullException(nameof(code)); Name=OrganizationText.RequireName(name,nameof(name));
+        if(id==default)throw new ArgumentException("Valid StorageLocationId required.",nameof(id)); if(warehouse==default)throw new ArgumentException("Valid WarehouseId required.",nameof(warehouse)); Id=id; WarehouseId=warehouse; Code=code??throw new ArgumentNullException(nameof(code)); Name=OrganizationText.RequireName(name,nameof(name));
         if(!Enum.IsDefined(kind)) throw new ArgumentOutOfRangeException(nameof(kind));
         Kind=kind; ParentId=parent;
     }
     public StorageLocationId Id {get;}
     public WarehouseId WarehouseId {get;}
     public BusinessCode Code {get;}
-    public string Name {get;}
+    public string Name {get;private set;}
+    public void Rename(string name)=>Name=OrganizationText.RequireName(name,nameof(name));
     public StorageLocationKind Kind {get;}
     public StorageLocationId? ParentId {get;}
     public static StorageLocation Create(StorageLocationId id,Warehouse warehouse,BusinessCode code,string name,StorageLocationKind kind,StorageLocation? parent=null)
@@ -220,7 +224,7 @@ public sealed class AccountBranchAssignment
 {
     private AccountBranchAssignment(AccountBranchAssignmentId id,AccountReference account,BranchId branch)
     {
-        Id=id; if(account==default)throw new ArgumentException("Valid opaque Account reference required.",nameof(account));
+        if(id==default)throw new ArgumentException("Valid AccountBranchAssignmentId required.",nameof(id)); if(id==default)throw new ArgumentException("Valid AccountWarehouseAssignmentId required.",nameof(id)); Id=id; if(account==default)throw new ArgumentException("Valid opaque Account reference required.",nameof(account));
         Account=account; BranchId=branch; Status=AssignmentStatus.Active;
     }
     public AccountBranchAssignmentId Id {get;}
