@@ -17,7 +17,7 @@ public sealed class OrganizationDomainModelTests
     [Fact] public void Typed_ids_reject_empty_guids(){Assert.Throws<ArgumentException>(()=>BranchId.From(Guid.Empty));Assert.Throws<ArgumentException>(()=>WarehouseId.From(Guid.Empty));Assert.Throws<ArgumentException>(()=>AccountReference.From(Guid.Empty));Assert.Throws<ArgumentException>(()=>PartyReference.From(Guid.Empty));Assert.Throws<ArgumentException>(()=>PublicEmployeeId.From(Guid.Empty));}
     [Fact] public void Default_struct_ids_cannot_bypass_factory_validation()
     {
-        Assert.Throws<ArgumentException>(()=>Organization.Create(default,OrganizationStatus.Create("ACTIVE")));
+        Assert.Throws<ArgumentException>(()=>MDGsm.Organization.Domain.Organization.Create(default,OrganizationStatus.Create("ACTIVE")));
         Assert.Throws<ArgumentException>(()=>MDGsm.Organization.Domain.Branch.Create(default,BusinessCode.Create("B"),"Branch"));
         Assert.Throws<ArgumentException>(()=>MDGsm.Organization.Domain.Warehouse.Create(default,BusinessCode.Create("W"),"Warehouse",Branch()));
         Assert.Throws<ArgumentException>(()=>OrganizationUnit.Create(default,BusinessCode.Create("OU"),"Unit",OrganizationUnitStatus.Create("ACTIVE")));
@@ -29,7 +29,7 @@ public sealed class OrganizationDomainModelTests
         Assert.Throws<ArgumentException>(()=>StorageLocation.Create(default,warehouse,BusinessCode.Create("S"),"Section",StorageLocationKind.Section));
     }
     [Fact] public void Business_code_and_employee_number_reject_missing_values(){Assert.Throws<ArgumentException>(()=>BusinessCode.Create(""));Assert.Throws<ArgumentException>(()=>BusinessCode.Create("  "));Assert.Throws<ArgumentException>(()=>EmployeeNumber.Create(" "));}
-    [Fact] public void Organization_root_has_stable_id_and_status_without_multi_company_scope(){var id=OrganizationId.From(G());var org=Organization.Create(id,OrganizationStatus.Create("ACTIVE"));org.ChangeStatus(OrganizationStatus.Create("INACTIVE"));Assert.Equal(id,org.Id);Assert.Equal("INACTIVE",org.Status.Code);}
+    [Fact] public void Organization_root_has_stable_id_and_status_without_multi_company_scope(){var id=OrganizationId.From(G());var org=MDGsm.Organization.Domain.Organization.Create(id,OrganizationStatus.Create("ACTIVE"));org.ChangeStatus(OrganizationStatus.Create("INACTIVE"));Assert.Equal(id,org.Id);Assert.Equal("INACTIVE",org.Status.Code);}
     [Fact] public void Organization_unit_has_code_status_and_self_hierarchy()
     {
         var id=OrganizationUnitId.From(G());var unit=OrganizationUnit.Create(id,BusinessCode.Create("OU-01")," Repair ",OrganizationUnitStatus.Create("ACTIVE"));
