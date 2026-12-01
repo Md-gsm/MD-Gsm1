@@ -6,6 +6,7 @@ internal static class IdValidation
         value == Guid.Empty ? throw new ArgumentException("Identifier cannot be empty.", name) : value;
 }
 
+public readonly record struct OrganizationId { private OrganizationId(Guid v)=>Value=v; public Guid Value {get;} public bool IsEmpty=>Value==Guid.Empty; public static OrganizationId From(Guid v)=>new(IdValidation.Require(v,nameof(v))); }
 public readonly record struct BranchId { private BranchId(Guid v) => Value=v; public Guid Value {get;} public bool IsEmpty=>Value==Guid.Empty; public static BranchId From(Guid v)=>new(IdValidation.Require(v,nameof(v))); }
 public readonly record struct WarehouseId { private WarehouseId(Guid v) => Value=v; public Guid Value {get;} public bool IsEmpty=>Value==Guid.Empty; public static WarehouseId From(Guid v)=>new(IdValidation.Require(v,nameof(v))); }
 public readonly record struct StorageLocationId { private StorageLocationId(Guid v) => Value=v; public Guid Value {get;} public bool IsEmpty=>Value==Guid.Empty; public static StorageLocationId From(Guid v)=>new(IdValidation.Require(v,nameof(v))); }
@@ -41,6 +42,28 @@ internal static class OrganizationText
         var result=value?.Trim();
         return string.IsNullOrEmpty(result)?throw new ArgumentException("A non-empty name is required.",name):result;
     }
+}
+
+public sealed record OrganizationStatus
+{
+    private OrganizationStatus(string code)=>Code=code;
+    public string Code {get;}
+    // Workpaper 06 does not define the allowed Organization status values.
+    public static OrganizationStatus Create(string code)=>new(OrganizationText.RequireName(code,nameof(code)));
+}
+
+/// <summary>Single Organization root for this installation; it is not a tenant collection.</summary>
+public sealed class Organization
+{
+    private Organization(OrganizationId id,OrganizationStatus status)
+    {
+        if(id==default)throw new ArgumentException("Valid OrganizationId required.",nameof(id));
+        Id=id; Status=status??throw new ArgumentNullException(nameof(status));
+    }
+    public OrganizationId Id {get;}
+    public OrganizationStatus Status {get;private set;}
+    public void ChangeStatus(OrganizationStatus status)=>Status=status??throw new ArgumentNullException(nameof(status));
+    public static Organization Create(OrganizationId id,OrganizationStatus status)=>new(id,status);
 }
 
 public sealed record OrganizationUnitStatus
