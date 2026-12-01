@@ -1,10 +1,11 @@
 name: MD-Gsm Persons Module Gates
 
 on:
-  # Main commits and every proposed PR are validated; feature branch pushes are covered by PR events.
+  # Main, proposed PRs, and security implementation branch pushes are validated.
   push:
     branches:
       - main
+      - security/*
   pull_request:
   workflow_dispatch:
 
