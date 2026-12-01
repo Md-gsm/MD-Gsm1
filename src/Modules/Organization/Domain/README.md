@@ -1,6 +1,6 @@
 # Organization Domain — Stage 2, Step 1
 
-Core domain model only: optional OrganizationUnit; Employee/Employment; Branch/Warehouse; Warehouse → Section → Shelf → Bin StorageLocation; explicit AccountBranchAssignment and AccountWarehouseAssignment; typed identifiers and opaque Account/Party references.
+Core domain model only: OrganizationUnit grouping (no parent-tree rule is assumed); Employee/Employment with optional opaque Party link; Branch/Warehouse; Warehouse → Section → Shelf → Bin StorageLocation; explicit AccountBranchAssignment and AccountWarehouseAssignment; typed identifiers and opaque Account/Party references.
 
 Organization owns its masters and assignment facts. Persons owns Party identity/contact data; IdentityAccess owns accounts, credentials, sessions, roles and permission grants; Inventory owns stock, movements, reservations, custody and valuation. Employment does not grant access. Branch assignment does not imply Warehouse assignment. Warehouse assignments remain bound to WarehouseId through permitted Branch reassignment.
 
