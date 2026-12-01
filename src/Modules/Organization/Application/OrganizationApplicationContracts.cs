@@ -238,11 +238,28 @@ public interface IOrganizationLegalHoldPolicy
         CancellationToken cancellationToken);
 }
 
+/// <summary>
+/// Reads Organization-owned classification and trigger evidence for an exact resource
+/// inside the caller's transaction. Null means no approved evidence is stored; it never
+/// means that a record is disposable.
+/// </summary>
+public interface IOrganizationRetentionEvidenceReader
+{
+    ValueTask<OrganizationRetentionEvidence?> ReadAsync(
+        OrganizationResourceReference resource,
+        IOrganizationTransaction transaction,
+        CancellationToken cancellationToken);
+}
+
 public interface IOrganizationRetentionPolicy
 {
-    /// <summary>Evaluates the approved schedule and resource-scoped Hold state in the caller's transaction.</summary>
+    /// <summary>
+    /// Loads owner-controlled retention evidence and Legal Hold state from their owning
+    /// sources in the same caller transaction, then evaluates the Domain policy.
+    /// </summary>
     ValueTask<OrganizationRetentionEvaluation> EvaluateAsync(
-        OrganizationRetentionEvaluationRequest request,
+        OrganizationResourceReference resource,
+        DateTimeOffset evaluatedAtUtc,
         IOrganizationTransaction transaction,
         CancellationToken cancellationToken);
 }

@@ -26,7 +26,8 @@ public enum OrganizationRetentionStatus
     RetentionTriggerMissing = 8,
     PeriodNotElapsed = 9,
     ReviewRequired = 10,
-    RetainUntilAuthorizedRelease = 11
+    RetainUntilAuthorizedRelease = 11,
+    RetentionEvidenceUnavailable = 12
 }
 
 /// <summary>
