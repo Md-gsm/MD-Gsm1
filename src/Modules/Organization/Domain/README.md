@@ -1,7 +1,17 @@
 # Organization Domain — Stage 2, Step 1
 
-Core domain model only: OrganizationUnit grouping (no parent-tree rule is assumed); Employee/Employment with optional opaque Party link; Branch/Warehouse; Warehouse → Section → Shelf → Bin StorageLocation; explicit AccountBranchAssignment and AccountWarehouseAssignment; typed identifiers and opaque Account/Party references.
+## Organization-owned model
+- OrganizationUnit: stable ID, parent hierarchy, UnitCode, UnitName and status code
+- Employee: EmployeeId, PublicEmployeeId, optional opaque PartyId and EmployeeProfile
+- EmployeeProfile: unique EmployeeNumber, EmployeeStatus, HireDate, EndDate and CreatedAtUtc
+- Employment: 1:N Employee history; EmploymentType, dates, optional DepartmentId/PositionId and status
+- Branch/Warehouse masters and Warehouse → Section → Shelf → Bin StorageLocation
+- Explicit AccountBranchAssignment and AccountWarehouseAssignment
 
-Organization owns its masters and assignment facts. Persons owns Party identity/contact data; IdentityAccess owns accounts, credentials, sessions, roles and permission grants; Inventory owns stock, movements, reservations, custody and valuation. Employment does not grant access. Branch assignment does not imply Warehouse assignment. Warehouse assignments remain bound to WarehouseId through permitted Branch reassignment.
+## Ownership and open policy values
+Persons owns Party identity/contact data; IdentityAccess owns accounts, credentials, sessions, roles and permissions; Inventory owns stock, movements, reservations, custody and valuation. Employee-to-Party is optional; no UserAccount-to-Employee relation is assumed. Employment and Employee status changes require append-only history in Stage 2 step 4. EmployeeStatus, OrganizationUnitStatus, EmploymentType and EmploymentStatus are code value objects because Workpaper 06 does not define allowed enum members. EmployeeNumber, PublicEmployeeId and UnitCode are unique business identifiers; database enforcement is step 12.
 
-This step intentionally excludes Application contracts (step 2), code canonicalization (step 3), append-only history/audit (step 4), Legal Hold (step 5), retention enforcement (step 6), approval (step 7), concurrency/version linearization (step 8), idempotency (step 9), global lock ordering (step 10), and ID generation/UUIDv7 (step 11). No SQL, migration, API route, permission key, role grant, production identity, or G1 activation is introduced. ID value types validate non-empty UUIDs but do not generate them pending Platform policy in step 11.
+Organization is a single business context; no multi-company/tenant behavior or OrganizationId partition is introduced. Root Organization profile fields/status remain unspecified and are not invented. OrganizationUnit parent-chain cycle detection requires validated ancestor data from Application.
+
+## Deliberate Stage 2 sequencing
+Application contracts (step 2), code canonicalization (step 3), append-only history/audit (step 4), Legal Hold (step 5), retention (step 6), approval (step 7), concurrency (step 8), idempotency (step 9), global lock ordering (step 10), UUIDv7 generation (step 11), persistence and DB uniqueness (step 12 onward) remain later steps. No SQL, migration, API route, permission key, role grant, production identity, or G1 activation is introduced.
