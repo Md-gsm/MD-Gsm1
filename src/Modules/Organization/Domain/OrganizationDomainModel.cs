@@ -47,7 +47,7 @@ public sealed class OrganizationUnit
     private OrganizationUnit(OrganizationUnitId id,string name,OrganizationUnitId? parent)
     {
         if(id==default)throw new ArgumentException("Valid OrganizationUnitId required.",nameof(id)); Id=id; Name=OrganizationText.RequireName(name,nameof(name));
-        if(parent is { } p && p==id) throw new ArgumentException("An OrganizationUnit cannot be its own parent.",nameof(parent));
+        if(parent is { } p && (p==default || p==id)) throw new ArgumentException("Parent OrganizationUnitId must be valid and cannot be self.",nameof(parent));
         ParentId=parent;
     }
     public OrganizationUnitId Id {get;}
@@ -224,7 +224,7 @@ public sealed class AccountBranchAssignment
 {
     private AccountBranchAssignment(AccountBranchAssignmentId id,AccountReference account,BranchId branch)
     {
-        if(id==default)throw new ArgumentException("Valid AccountBranchAssignmentId required.",nameof(id)); if(id==default)throw new ArgumentException("Valid AccountWarehouseAssignmentId required.",nameof(id)); Id=id; if(account==default)throw new ArgumentException("Valid opaque Account reference required.",nameof(account));
+        if(id==default)throw new ArgumentException("Valid AccountBranchAssignmentId required.",nameof(id)); Id=id; if(account==default)throw new ArgumentException("Valid opaque Account reference required.",nameof(account));
         Account=account; BranchId=branch; Status=AssignmentStatus.Active;
     }
     public AccountBranchAssignmentId Id {get;}
@@ -245,7 +245,7 @@ public sealed class AccountWarehouseAssignment
 {
     private AccountWarehouseAssignment(AccountWarehouseAssignmentId id,AccountReference account,WarehouseId warehouse)
     {
-        Id=id; if(account==default)throw new ArgumentException("Valid opaque Account reference required.",nameof(account));
+        if(id==default)throw new ArgumentException("Valid AccountWarehouseAssignmentId required.",nameof(id)); Id=id; if(account==default)throw new ArgumentException("Valid opaque Account reference required.",nameof(account));
         Account=account; WarehouseId=warehouse; Status=AssignmentStatus.Active;
     }
     public AccountWarehouseAssignmentId Id {get;}
