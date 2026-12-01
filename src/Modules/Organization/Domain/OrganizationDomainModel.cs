@@ -11,6 +11,7 @@ public readonly record struct WarehouseId { private WarehouseId(Guid v) => Value
 public readonly record struct StorageLocationId { private StorageLocationId(Guid v) => Value=v; public Guid Value {get;} public bool IsEmpty=>Value==Guid.Empty; public static StorageLocationId From(Guid v)=>new(IdValidation.Require(v,nameof(v))); }
 public readonly record struct OrganizationUnitId { private OrganizationUnitId(Guid v) => Value=v; public Guid Value {get;} public bool IsEmpty=>Value==Guid.Empty; public static OrganizationUnitId From(Guid v)=>new(IdValidation.Require(v,nameof(v))); }
 public readonly record struct EmployeeId { private EmployeeId(Guid v) => Value=v; public Guid Value {get;} public bool IsEmpty=>Value==Guid.Empty; public static EmployeeId From(Guid v)=>new(IdValidation.Require(v,nameof(v))); }
+public readonly record struct PublicEmployeeId { private PublicEmployeeId(Guid v)=>Value=v; public Guid Value {get;} public bool IsEmpty=>Value==Guid.Empty; public static PublicEmployeeId From(Guid v)=>new(IdValidation.Require(v,nameof(v))); }
 public readonly record struct EmploymentId { private EmploymentId(Guid v) => Value=v; public Guid Value {get;} public bool IsEmpty=>Value==Guid.Empty; public static EmploymentId From(Guid v)=>new(IdValidation.Require(v,nameof(v))); }
 public readonly record struct AccountBranchAssignmentId { private AccountBranchAssignmentId(Guid v) => Value=v; public Guid Value {get;} public bool IsEmpty=>Value==Guid.Empty; public static AccountBranchAssignmentId From(Guid v)=>new(IdValidation.Require(v,nameof(v))); }
 public readonly record struct AccountWarehouseAssignmentId { private AccountWarehouseAssignmentId(Guid v) => Value=v; public Guid Value {get;} public bool IsEmpty=>Value==Guid.Empty; public static AccountWarehouseAssignmentId From(Guid v)=>new(IdValidation.Require(v,nameof(v))); }
@@ -42,54 +43,148 @@ internal static class OrganizationText
     }
 }
 
+public sealed record OrganizationUnitStatus
+{
+    private OrganizationUnitStatus(string code)=>Code=code;
+    public string Code {get;}
+    public static OrganizationUnitStatus Create(string code)=>new(OrganizationText.RequireName(code,nameof(code)));
+}
+
 public sealed class OrganizationUnit
 {
-    private OrganizationUnit(OrganizationUnitId id,string name)
+    private OrganizationUnit(OrganizationUnitId id,BusinessCode unitCode,string unitName,OrganizationUnitStatus status)
     {
         if(id==default)throw new ArgumentException("Valid OrganizationUnitId required.",nameof(id));
-        Id=id; Name=OrganizationText.RequireName(name,nameof(name));
+        Id=id; UnitCode=unitCode??throw new ArgumentNullException(nameof(unitCode));
+        UnitName=OrganizationText.RequireName(unitName,nameof(unitName)); Status=status??throw new ArgumentNullException(nameof(status));
     }
     public OrganizationUnitId Id {get;}
-    public string Name {get;private set;}
-    public void Rename(string name)=>Name=OrganizationText.RequireName(name,nameof(name));
-    public static OrganizationUnit Create(OrganizationUnitId id,string name)=>new(id,name);
+    public OrganizationUnitId? ParentOrganizationUnitId {get;private set;}
+    public BusinessCode UnitCode {get;}
+    public string UnitName {get;private set;}
+    public OrganizationUnitStatus Status {get;private set;}
+    public void Rename(string name)=>UnitName=OrganizationText.RequireName(name,nameof(name));
+    public void ChangeStatus(OrganizationUnitStatus status)=>Status=status??throw new ArgumentNullException(nameof(status));
+    public void SetParent(OrganizationUnitId? parentId,IReadOnlyCollection<OrganizationUnitId> parentChain)
+    {
+        ArgumentNullException.ThrowIfNull(parentChain);
+        if(parentId is { } p && (p==default || p==Id))throw new ArgumentException("Parent OrganizationUnitId must be valid and cannot be self.",nameof(parentId));
+        if(parentId is { } requested && !parentChain.Contains(requested))throw new ArgumentException("The supplied parent must appear in its validated ancestor chain.",nameof(parentChain));
+        if(parentChain.Contains(Id))throw new InvalidOperationException("OrganizationUnit hierarchy cycle detected.");
+        ParentOrganizationUnitId=parentId;
+    }
+    public static OrganizationUnit Create(OrganizationUnitId id,BusinessCode unitCode,string unitName,OrganizationUnitStatus status)=>new(id,unitCode,unitName,status);
 }
 
 /// <summary>Organization-owned employee master; Party identity remains in Persons.</summary>
+public sealed record EmployeeNumber
+{
+    private EmployeeNumber(string value)=>Value=value;
+    public string Value {get;}
+    public static EmployeeNumber Create(string value)=>new(OrganizationText.RequireName(value,nameof(value)));
+}
+
+public sealed record EmployeeStatus
+{
+    private EmployeeStatus(string code)=>Code=code;
+    public string Code {get;}
+    // Workpaper 06 does not define enum members; allowed status codes remain owner-controlled.
+    public static EmployeeStatus Create(string code)=>new(OrganizationText.RequireName(code,nameof(code)));
+}
+
+public sealed class EmployeeProfile
+{
+    private EmployeeProfile(EmployeeNumber number,EmployeeStatus status,DateOnly hireDate,DateOnly? endDate,DateTimeOffset createdAtUtc)
+    {
+        EmployeeNumber=number??throw new ArgumentNullException(nameof(number));
+        Status=status??throw new ArgumentNullException(nameof(status));
+        if(endDate is { } end && end<hireDate)throw new ArgumentException("Employee end date cannot precede hire date.",nameof(endDate));
+        if(createdAtUtc.Offset!=TimeSpan.Zero)throw new ArgumentException("CreatedAt must be UTC.",nameof(createdAtUtc));
+        HireDate=hireDate; EndDate=endDate; CreatedAtUtc=createdAtUtc;
+    }
+    public EmployeeNumber EmployeeNumber {get;}
+    public EmployeeStatus Status {get;}
+    public DateOnly HireDate {get;}
+    public DateOnly? EndDate {get;}
+    public DateTimeOffset CreatedAtUtc {get;}
+    public EmployeeProfile ChangeStatus(EmployeeStatus status)=>new(EmployeeNumber,status,HireDate,EndDate,CreatedAtUtc);
+    public EmployeeProfile End(DateOnly endDate)
+    {
+        if(EndDate is not null)throw new InvalidOperationException("Employee profile end date is terminal.");
+        if(endDate<HireDate)throw new ArgumentOutOfRangeException(nameof(endDate));
+        return new EmployeeProfile(EmployeeNumber,Status,HireDate,endDate,CreatedAtUtc);
+    }
+    public static EmployeeProfile Create(EmployeeNumber number,EmployeeStatus status,DateOnly hireDate,DateTimeOffset createdAtUtc)=>new(number,status,hireDate,null,createdAtUtc);
+}
+
+/// <summary>Organization-owned employee master; Party identity remains in Persons and is optional.</summary>
 public sealed class Employee
 {
-    private Employee(EmployeeId id,PartyReference? party)
+    private Employee(EmployeeId id,PublicEmployeeId publicId,PartyReference? party,EmployeeProfile profile)
     {
         if(id==default)throw new ArgumentException("Valid EmployeeId required.",nameof(id));
+        if(publicId==default)throw new ArgumentException("Valid PublicEmployeeId required.",nameof(publicId));
         if(party is { } p && p==default)throw new ArgumentException("Party reference must be valid when supplied.",nameof(party));
-        Id=id; PartyReference=party;
+        Id=id; PublicId=publicId; PartyReference=party; Profile=profile??throw new ArgumentNullException(nameof(profile));
     }
     public EmployeeId Id {get;}
+    public PublicEmployeeId PublicId {get;}
     public PartyReference? PartyReference {get;}
-    public static Employee Create(EmployeeId id,PartyReference? party=null)=>new(id,party);
+    public EmployeeProfile Profile {get;private set;}
+    public void UpdateProfile(EmployeeProfile profile)=>Profile=profile??throw new ArgumentNullException(nameof(profile));
+    public static Employee Create(EmployeeId id,PublicEmployeeId publicId,PartyReference? party,EmployeeProfile profile)=>new(id,publicId,party,profile);
 }
 
 /// <summary>Employment is workforce data and never grants application access.</summary>
+public sealed record EmploymentType
+{
+    private EmploymentType(string code)=>Code=code;
+    public string Code {get;}
+    public static EmploymentType Create(string code)=>new(OrganizationText.RequireName(code,nameof(code)));
+}
+public sealed record EmploymentStatus
+{
+    private EmploymentStatus(string code)=>Code=code;
+    public string Code {get;}
+    public static EmploymentStatus Create(string code)=>new(OrganizationText.RequireName(code,nameof(code)));
+}
+public readonly record struct PositionReference
+{
+    private PositionReference(Guid value)=>Value=value;
+    public Guid Value {get;}
+    public static PositionReference From(Guid value)=>new(IdValidation.Require(value,nameof(value)));
+}
+
+/// <summary>Employment history is 1:N per Employee; Department/Position are references, not owned entities.</summary>
 public sealed class Employment
 {
-    private Employment(EmploymentId id,EmployeeId employee,DateOnly start,DateOnly? end)
+    private Employment(EmploymentId id,EmployeeId employee,EmploymentType type,DateOnly start,DateOnly? end,OrganizationUnitId? department,PositionReference? position,EmploymentStatus status)
     {
-        if(id==default)throw new ArgumentException("Valid EmploymentId required.",nameof(id)); if(employee==default)throw new ArgumentException("Valid EmployeeId required.",nameof(employee)); Id=id; EmployeeId=employee;
-        if(end is { } e && e<start) throw new ArgumentException("Employment end date cannot precede its start date.",nameof(end));
-        StartedOn=start; EndedOn=end;
+        if(id==default)throw new ArgumentException("Valid EmploymentId required.",nameof(id));
+        if(employee==default)throw new ArgumentException("Valid EmployeeId required.",nameof(employee));
+        if(department==default)throw new ArgumentException("Department reference must be valid when supplied.",nameof(department));
+        if(position==default)throw new ArgumentException("Position reference must be valid when supplied.",nameof(position));
+        if(end is { } e && e<start)throw new ArgumentException("Employment end date cannot precede start date.",nameof(end));
+        Id=id; EmployeeId=employee; Type=type??throw new ArgumentNullException(nameof(type)); StartDate=start; EndDate=end;
+        DepartmentId=department; PositionId=position; Status=status??throw new ArgumentNullException(nameof(status));
     }
     public EmploymentId Id {get;}
     public EmployeeId EmployeeId {get;}
-    public DateOnly StartedOn {get;}
-    public DateOnly? EndedOn {get;}
-    public bool IsActive=>EndedOn is null;
-    public static Employment Create(EmploymentId id,EmployeeId employee,DateOnly start)=>new(id,employee,start,null);
-    public Employment End(DateOnly end)
+    public EmploymentType Type {get;}
+    public DateOnly StartDate {get;}
+    public DateOnly? EndDate {get;}
+    public OrganizationUnitId? DepartmentId {get;}
+    public PositionReference? PositionId {get;}
+    public EmploymentStatus Status {get;}
+    public bool IsActive=>EndDate is null;
+    public Employment ChangeStatus(EmploymentStatus status)=>new(Id,EmployeeId,Type,StartDate,EndDate,DepartmentId,PositionId,status);
+    public Employment End(DateOnly endDate)
     {
-        if(EndedOn is not null) throw new InvalidOperationException("Ended employment is terminal.");
-        if(end<StartedOn) throw new ArgumentOutOfRangeException(nameof(end));
-        return new Employment(Id,EmployeeId,StartedOn,end);
+        if(EndDate is not null)throw new InvalidOperationException("Ended Employment is terminal.");
+        if(endDate<StartDate)throw new ArgumentOutOfRangeException(nameof(endDate));
+        return new Employment(Id,EmployeeId,Type,StartDate,endDate,DepartmentId,PositionId,Status);
     }
+    public static Employment Create(EmploymentId id,EmployeeId employee,EmploymentType type,DateOnly start,OrganizationUnitId? department,PositionReference? position,EmploymentStatus status)=>new(id,employee,type,start,null,department,position,status);
 }
 
 public enum OrganizationResourceStatus { Active=1, Inactive=2, Archived=3 }
