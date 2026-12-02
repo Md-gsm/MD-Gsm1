@@ -380,7 +380,7 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable
                 SELECT
                     r.rolcanlogin AND NOT r.rolsuper AND
                     NOT r.rolcreatedb AND NOT r.rolcreaterole AND
-                    NOT r.rolreplication AND NOT r.rolbypassrls AND NOT r.rolinherit
+                    NOT r.rolreplication AND NOT r.rolbypassrls AND r.rolinherit
                 FROM pg_catalog.pg_roles r
                 WHERE r.rolname = 'mdgsm_api_runtime'
             ),
