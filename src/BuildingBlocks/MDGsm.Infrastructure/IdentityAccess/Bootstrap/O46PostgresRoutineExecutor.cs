@@ -1,4 +1,5 @@
 using System.Data;
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Npgsql;
 using NpgsqlTypes;
@@ -365,6 +366,22 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable
                 FROM pg_catalog.pg_proc p
                 JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
                 WHERE n.nspname='identity_bootstrap'
+            ),
+            (
+                SELECT
+                    r.rolcanlogin AND NOT r.rolsuper AND
+                    NOT r.rolcreatedb AND NOT r.rolcreaterole AND
+                    NOT r.rolreplication AND NOT r.rolbypassrls AND NOT r.rolinherit
+                FROM pg_catalog.pg_roles r
+                WHERE r.rolname = 'mdgsm_api_runtime'
+            ),
+            (
+                SELECT
+                    NOT r.rolcanlogin AND NOT r.rolsuper AND
+                    NOT r.rolcreatedb AND NOT r.rolcreaterole AND
+                    NOT r.rolreplication AND NOT r.rolbypassrls AND NOT r.rolinherit
+                FROM pg_catalog.pg_roles r
+                WHERE r.rolname = 'mdgsm_runtime'
             )
         """;
 
@@ -421,14 +438,18 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable
         return new O46PostgresRoutineExecutor(source);
     }
 
-    public Task<O46IssueChallengeResult> IssueAsync(
+    public async Task<O46IssueChallengeResult> IssueAsync(
         O46IssueChallengeRequest request,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         request.Validate();
 
-        return ExecuteInDedicatedTransactionAsync(async (connection, transaction, token) =>
+        var verifier = request.Verifier.ToArray();
+        var fingerprint = request.RequestFingerprint.ToArray();
+        try
+        {
+            return await ExecuteInDedicatedTransactionAsync(async (connection, transaction, token) =>
         {
             await using var command = new NpgsqlCommand(IssueSql, connection, transaction)
             {
@@ -447,9 +468,9 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable
             command.Parameters.Add(new NpgsqlParameter("p_purpose", NpgsqlDbType.Text)
                 { Value = request.Purpose });
             command.Parameters.Add(new NpgsqlParameter("p_verifier", NpgsqlDbType.Bytea)
-                { Value = request.Verifier });
+                { Value = verifier });
             command.Parameters.Add(new NpgsqlParameter("p_request_fingerprint", NpgsqlDbType.Bytea)
-                { Value = request.RequestFingerprint });
+                { Value = fingerprint });
 
             await using var reader = await command.ExecuteReaderAsync(token);
             if (!await reader.ReadAsync(token))
@@ -467,17 +488,27 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable
                 outcome,
                 challengeId,
                 expiresAt.Kind == DateTimeKind.Utc ? expiresAt : DateTime.SpecifyKind(expiresAt, DateTimeKind.Utc));
-        }, cancellationToken);
+            }, cancellationToken);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(verifier);
+            CryptographicOperations.ZeroMemory(fingerprint);
+        }
     }
 
-    public Task<O46ClaimOwnerResult> ClaimAsync(
+    public async Task<O46ClaimOwnerResult> ClaimAsync(
         O46ClaimOwnerRequest request,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         request.Validate();
 
-        return ExecuteInDedicatedTransactionAsync(async (connection, transaction, token) =>
+        var rawChallenge = request.RawChallenge.ToArray();
+        var fingerprint = request.RequestFingerprint.ToArray();
+        try
+        {
+            return await ExecuteInDedicatedTransactionAsync(async (connection, transaction, token) =>
         {
             await using var command = new NpgsqlCommand(ClaimSql, connection, transaction)
             {
@@ -494,7 +525,7 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable
             command.Parameters.Add(new NpgsqlParameter("p_purpose", NpgsqlDbType.Text)
                 { Value = request.Purpose });
             command.Parameters.Add(new NpgsqlParameter("p_raw_challenge", NpgsqlDbType.Bytea)
-                { Value = request.RawChallenge });
+                { Value = rawChallenge });
             command.Parameters.Add(new NpgsqlParameter("p_account_id", NpgsqlDbType.Uuid)
                 { Value = request.AccountId });
             command.Parameters.Add(new NpgsqlParameter("p_username", NpgsqlDbType.Text)
@@ -521,7 +552,13 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable
                 throw new InvalidOperationException("The O-46 Claim routine returned an invalid result.");
 
             return new O46ClaimOwnerResult(outcome, accountId, receiptId);
-        }, cancellationToken);
+            }, cancellationToken);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(rawChallenge);
+            CryptographicOperations.ZeroMemory(fingerprint);
+        }
     }
 
     private async Task<T> ExecuteInDedicatedTransactionAsync<T>(
@@ -653,7 +690,9 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable
             ("executor_has_no_sequence_privileges", Flag(12)),
             ("schema_acl_exact", Flag(13)),
             ("role_membership_graph_exact", Flag(14)),
-            ("function_owner_default_acl_clean", Flag(15))
+            ("function_owner_default_acl_clean", Flag(15)),
+            ("api_login_role_attributes_exact", Flag(17)),
+            ("runtime_group_role_attributes_exact", Flag(18))
         };
 
         var failedChecks = checks.Where(check => !check.Passed).Select(check => check.Name).ToArray();
