@@ -327,7 +327,7 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable
                         pg_catalog.pg_get_function_identity_arguments(p.oid) ||
                         '; types=' || pg_catalog.oidvectortypes(p.proargtypes) ||
                         '; owner=' || pg_catalog.pg_get_userbyid(p.proowner) ||
-                        '; volatile=' || p.provolatile ||
+                        '; volatile=' || p.provolatile::text ||
                         '; security_definer=' || p.prosecdef::text ||
                         '; config=' || COALESCE(p.proconfig::text, '[]') ||
                         '; api_exec=' || pg_catalog.has_function_privilege(
