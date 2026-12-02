@@ -1,4 +1,5 @@
 using System;
+using MDGsm.Domain.Tests;
 using System.Threading.Tasks;
 using Npgsql;
 using Xunit;
@@ -42,6 +43,7 @@ public sealed class O20OutboxWorkerLeastPrivilegePostgresProofTests
         var backupOperator = "backup_operator_" + suffix;
         var reportingObserver = "reporting_ro_" + suffix;
         var emergencyOperator = "emergency_operator_" + suffix;
+        var workerPassword = DisposablePostgresLogin.CreatePassword();
         var eventId = Guid.NewGuid();
         var branchId = Guid.NewGuid();
         var warehouseId = Guid.NewGuid();
@@ -144,7 +146,8 @@ public sealed class O20OutboxWorkerLeastPrivilegePostgresProofTests
                 await setup.ExecuteNonQueryAsync();
             }
 
-            var workerConnectionString = WithUser(cs, workerLogin);
+            await DisposablePostgresLogin.SetPasswordAsync(cs, workerLogin, workerPassword);
+            var workerConnectionString = DisposablePostgresLogin.WithUser(cs, workerLogin, workerPassword);
             await AssertDeniedAsync(workerConnectionString, $"SELECT * FROM {Q(schema)}.audit_outbox_event;");
             await AssertDeniedAsync(workerConnectionString, $"SELECT * FROM {Q(schema)}.audit_outbox_delivery;");
             await AssertDeniedAsync(workerConnectionString, $"SET ROLE {Q(owner)};");
@@ -232,14 +235,6 @@ public sealed class O20OutboxWorkerLeastPrivilegePostgresProofTests
             await drop.ExecuteNonQueryAsync();
         }
     }
-
-    private static string WithUser(string connectionString, string username) =>
-        new NpgsqlConnectionStringBuilder(connectionString)
-        {
-            Username = username,
-            Password = null,
-            IncludeErrorDetail = false
-        }.ConnectionString;
 
     private static async Task AssertDeniedAsync(string connectionString, string sql)
     {
