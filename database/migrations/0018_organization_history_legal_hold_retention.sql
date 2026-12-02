@@ -194,7 +194,8 @@ CREATE TABLE organization.legal_hold_decisions (
             AND authority_evidence_sha256 IS NULL
             AND authority_verified_by_account_id IS NULL AND authority_verified_at_utc IS NULL)
         OR
-        (btrim(authority_code) <> '' AND btrim(authority_decision_reference) <> ''
+        (authority_code IS NOT NULL AND btrim(authority_code) <> ''
+            AND authority_decision_reference IS NOT NULL AND btrim(authority_decision_reference) <> ''
             AND authority_evidence_sha256 IS NOT NULL
             AND authority_verified_by_account_id IS NOT NULL
             AND authority_verified_at_utc IS NOT NULL)
@@ -331,6 +332,15 @@ BEGIN
         RETURN NULL;
     END IF;
 
+    IF TG_TABLE_NAME = 'legal_hold_decisions' THEN
+        IF v_version < NEW.case_version
+           OR (v_version = NEW.case_version AND v_state <> NEW.to_state) THEN
+            RAISE EXCEPTION 'Legal Hold decision version % is not represented by the case snapshot', NEW.case_version
+                USING ERRCODE = '23514';
+        END IF;
+        RETURN NULL;
+    END IF;
+
     SELECT to_state
       INTO v_decision_state
       FROM organization.legal_hold_decisions
@@ -358,6 +368,11 @@ FOR EACH ROW EXECUTE FUNCTION organization.guard_legal_hold_decision_insert();
 
 CREATE CONSTRAINT TRIGGER ct_organization_legal_hold_snapshot_decision
 AFTER INSERT OR UPDATE ON organization.legal_hold_cases
+DEFERRABLE INITIALLY DEFERRED
+FOR EACH ROW EXECUTE FUNCTION organization.assert_legal_hold_snapshot_has_decision();
+
+CREATE CONSTRAINT TRIGGER ct_organization_legal_hold_decision_matches_snapshot
+AFTER INSERT ON organization.legal_hold_decisions
 DEFERRABLE INITIALLY DEFERRED
 FOR EACH ROW EXECUTE FUNCTION organization.assert_legal_hold_snapshot_has_decision();
 
