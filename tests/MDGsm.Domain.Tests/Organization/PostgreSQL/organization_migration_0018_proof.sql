@@ -397,26 +397,27 @@ BEGIN
     END;
 
     BEGIN
-        INSERT INTO organization.retention_classification_evidence (
-            classification_evidence_id, resource_kind, resource_id,
-            classification_version, schedule_id, schedule_version,
-            approval_reference, approved_by_reference, approved_at_utc,
-            legal_classification_confirmed
+        INSERT INTO organization.retention_trigger_evidence (
+            trigger_evidence_id, resource_kind, resource_id, trigger_version,
+            classification_evidence_id, financial_year_end_utc,
+            source_module_code, source_record_reference, source_evidence_sha256,
+            verified_by_account_id, verified_at_utc
         ) VALUES (
-            '01800000-0000-7000-8000-000000000211',
+            '01800000-0000-7000-8000-000000000221',
             8,
             '01800000-0000-7000-8000-000000000099',
             1,
-            '01800000-0000-7000-8000-000000000200',
-            'ci-internal-v1',
-            'mismatched-resource',
-            'ci-records-owner',
-            '2026-12-02T11:03:00Z',
-            false
+            '01800000-0000-7000-8000-000000000210',
+            '2025-03-20T20:30:00Z',
+            'organization.history',
+            'mismatched-resource-proof',
+            repeat('e', 64),
+            '01800000-0000-7000-8000-000000000104',
+            '2026-12-02T11:03:00Z'
         );
-        RAISE EXCEPTION 'Resource-mismatched classification evidence unexpectedly succeeded'
+        RAISE EXCEPTION 'Resource-mismatched retention trigger evidence unexpectedly succeeded'
             USING ERRCODE = 'P0001';
-    EXCEPTION WHEN unique_violation OR foreign_key_violation THEN
+    EXCEPTION WHEN foreign_key_violation THEN
         NULL;
     END;
 
