@@ -85,10 +85,10 @@ public sealed class O46PostgresRoutineExecutorTests
 
         request.Validate();
 
-        Assert.Throws<ArgumentException>(() => request with { Purpose = "OTHER" }.Validate());
-        Assert.Throws<ArgumentException>(() => request with { Verifier = new byte[31] }.Validate());
-        Assert.Throws<ArgumentException>(() => request with { RequestFingerprint = new byte[33] }.Validate());
-        Assert.Throws<ArgumentException>(() => request with { LocalSid = "owner" }.Validate());
+        Assert.Throws<ArgumentException>(() => (request with { Purpose = "OTHER" }).Validate());
+        Assert.Throws<ArgumentException>(() => (request with { Verifier = new byte[31] }).Validate());
+        Assert.Throws<ArgumentException>(() => (request with { RequestFingerprint = new byte[33] }).Validate());
+        Assert.Throws<ArgumentException>(() => (request with { LocalSid = "owner" }).Validate());
     }
 
     [Fact]
@@ -102,7 +102,7 @@ public sealed class O46PostgresRoutineExecutorTests
 
         request.Validate();
 
-        Assert.Throws<ArgumentException>(() => request with { RawChallenge = new byte[31] }.Validate());
-        Assert.Throws<ArgumentException>(() => request with { PasswordHash = "" }.Validate());
+        Assert.Throws<ArgumentException>(() => (request with { RawChallenge = new byte[31] }).Validate());
+        Assert.Throws<ArgumentException>(() => (request with { PasswordHash = "" }).Validate());
     }
 }
