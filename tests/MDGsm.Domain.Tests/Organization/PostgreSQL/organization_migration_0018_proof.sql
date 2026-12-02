@@ -207,7 +207,7 @@ INSERT INTO organization.legal_hold_decisions (
     'records-authority',
     'AUTHORITY-DECISION-100',
     repeat('a', 64),
-    '01800000-0000-7000-8000-000000000104',
+    '01800000-0000-7000-8000-000000000103',
     '2026-12-02T11:01:30Z'
 );
 
@@ -292,7 +292,7 @@ BEGIN
             '01800000-0000-7000-8000-000000000100',
             3, 5,
             '01800000-0000-7000-8000-000000000105',
-            '01800000-0000-7000-8000-000000000107',
+            '01800000-0000-7000-8000-000000000108',
             'Invalid release decision participant reuse',
             'AUTHORITY-RELEASE-INVALID',
             '2026-12-02T11:04:00Z',
@@ -326,7 +326,7 @@ INSERT INTO organization.legal_hold_decisions (
     '01800000-0000-7000-8000-000000000100',
     3, 5,
     '01800000-0000-7000-8000-000000000106',
-    '01800000-0000-7000-8000-000000000107',
+    '01800000-0000-7000-8000-000000000108',
     'Authority-approved release with three separate participants',
     'AUTHORITY-RELEASE-100',
     '2026-12-02T11:04:00Z',

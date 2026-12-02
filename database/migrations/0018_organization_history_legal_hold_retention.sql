@@ -208,6 +208,7 @@ CREATE TABLE organization.legal_hold_decisions (
             AND authority_evidence_sha256 IS NOT NULL
             AND authority_verified_by_account_id IS NOT NULL
             AND authority_verified_at_utc IS NOT NULL
+            AND approver_account_id = authority_verified_by_account_id
             AND evidence_reference = authority_decision_reference)
         OR
         (to_state IN (1, 3)
@@ -221,7 +222,7 @@ CREATE TABLE organization.legal_hold_decisions (
 );
 
 COMMENT ON TABLE organization.legal_hold_decisions IS
-  'Append-only Legal Hold transition ledger. Authority fields contain verified evidence references and SHA-256 digest; this table does not establish legal competence.';
+  'Append-only Legal Hold transition ledger. The persisted approver account is the same verified authority account stored in authority_verified_by_account_id, matching the domain aggregate. Authority fields contain verified evidence references and SHA-256 digest; this table does not establish legal competence.';
 
 CREATE INDEX ix_organization_legal_hold_decisions_timeline
     ON organization.legal_hold_decisions (hold_id, case_version, decision_id);
@@ -312,8 +313,8 @@ BEGIN
            OR NEW.actor_account_id = NEW.approver_account_id
            OR NEW.authority_verified_by_account_id = v_requester
            OR NEW.authority_verified_by_account_id = NEW.actor_account_id
-           OR NEW.authority_verified_by_account_id = NEW.approver_account_id THEN
-            RAISE EXCEPTION 'Legal Hold requester, decision maker and evidence verifier must be distinct'
+           OR NEW.approver_account_id IS DISTINCT FROM NEW.authority_verified_by_account_id THEN
+            RAISE EXCEPTION 'Legal Hold requester, decision actor and evidence verifier must be distinct; approver must equal the verified authority account'
                 USING ERRCODE = '23514';
         END IF;
     END IF;
