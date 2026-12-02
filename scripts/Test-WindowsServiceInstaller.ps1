@@ -868,9 +868,19 @@ function Assert-DatabaseProvisioning([string] $Phase) {
         if ($LASTEXITCODE -ne 0 -or "$role".Trim() -ne 'true') {
             throw 'The API LOGIN does not have the required least-privilege role attributes.'
         }
-        $membership = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d postgres -t -A -c "SELECT (count(*)=1 AND bool_and(p.rolname='mdgsm_runtime' AND m.inherit_option AND NOT m.set_option AND NOT m.admin_option))::text FROM pg_auth_members m JOIN pg_roles p ON p.oid=m.roleid JOIN pg_roles u ON u.oid=m.member WHERE u.rolname='mdgsm_api_runtime';"
-        if ($LASTEXITCODE -ne 0 -or "$membership".Trim() -ne 'true') {
-            throw 'The API LOGIN must have exactly one direct mdgsm_runtime membership with INHERIT only; extra role edges are forbidden.'
+        $membershipState = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d postgres -t -A -c "SELECT CASE WHEN count(*)=1 AND count(*) FILTER (WHERE p.rolname='mdgsm_runtime' AND m.inherit_option AND NOT m.set_option AND NOT m.admin_option)=1 THEN 'base-only' WHEN count(*)=2 AND count(*) FILTER (WHERE p.rolname='mdgsm_runtime' AND m.inherit_option AND NOT m.set_option AND NOT m.admin_option)=1 AND count(*) FILTER (WHERE p.rolname='mdgsm_bootstrap_executor' AND NOT m.inherit_option AND m.set_option AND NOT m.admin_option)=1 THEN 'base-plus-o46' ELSE 'invalid' END FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles p ON p.oid=m.roleid JOIN pg_catalog.pg_roles u ON u.oid=m.member WHERE u.rolname='mdgsm_api_runtime';"
+        if ($LASTEXITCODE -ne 0 -or "$membershipState".Trim() -notin @('base-only','base-plus-o46')) {
+            throw 'The API LOGIN role-membership graph must be either the base runtime edge only or the exact additional O-46 SET-only edge.'
+        }
+        $o46ExecutorExists = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d postgres -t -A -c "SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor')::text;"
+        $o46FunctionOwnerExists = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d postgres -t -A -c "SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_identity_bootstrap_fn_owner')::text;"
+        $o46SchemaExists = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d mdgsm -t -A -c "SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname='identity_bootstrap')::text;"
+        if ($LASTEXITCODE -ne 0) { throw 'The O-46 read-only identity preflight query failed.' }
+        $o46PresentCount = @("$o46ExecutorExists".Trim(), "$o46FunctionOwnerExists".Trim(), "$o46SchemaExists".Trim() | Where-Object { $_ -eq 'true' }).Count
+        if (($o46PresentCount -eq 0 -and $membershipState.Trim() -ne 'base-only') -or
+            ($o46PresentCount -eq 3 -and $membershipState.Trim() -ne 'base-plus-o46') -or
+            ($o46PresentCount -notin @(0,3))) {
+            throw 'O-46 role/schema/membership state is partial or inconsistent; installer verification fails closed.'
         }
         $runtimeGroupMembershipCount = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d postgres -t -A -c "SELECT count(*)::text FROM pg_auth_members m JOIN pg_roles u ON u.oid=m.member WHERE u.rolname='mdgsm_runtime';"
         if ($LASTEXITCODE -ne 0 -or "$runtimeGroupMembershipCount".Trim() -ne '0') {
@@ -946,6 +956,43 @@ function Assert-DatabaseProvisioning([string] $Phase) {
             [string]$attestation.onDiskClusterIdentity.method -cne 'pg_controldata' -or
             [string]$attestation.onDiskClusterIdentity.dataDirectory -cne (Join-Path $env:ProgramData 'MD-Gsm\PostgreSQL\18\data')) {
             throw 'The read-only attestation does not independently verify the immutable on-disk PostgreSQL cluster identity.'
+        }
+        $o46Capabilities = $attestation.database.effective_bootstrap_capabilities
+        if ([string]$o46Capabilities.o46_authorization_state -notin @('UNINITIALIZED','PROVISIONED_NO_ROUTINES','ROUTINES_PRESENT')) {
+            throw 'The read-only attestation reports O-46 authorization drift or an invalid partial state.'
+        }
+        if ([string]$o46Capabilities.o46_authorization_state -eq 'UNINITIALIZED' -and
+            ($membershipState.Trim() -ne 'base-only' -or
+             [bool]$o46Capabilities.executor_role_exists -or
+             [bool]$o46Capabilities.function_owner_role_exists -or
+             [bool]$o46Capabilities.identity_bootstrap_schema_exists)) {
+            throw 'An uninitialized O-46 state must not contain O-46 roles, schema, or API role edge.'
+        }
+        if ([string]$o46Capabilities.o46_authorization_state -in @('PROVISIONED_NO_ROUTINES','ROUTINES_PRESENT') -and
+            ($membershipState.Trim() -ne 'base-plus-o46' -or
+             -not [bool]$o46Capabilities.executor_role_attributes_exact -or
+             -not [bool]$o46Capabilities.function_owner_role_attributes_exact -or
+             -not [bool]$o46Capabilities.api_runtime_base_membership_exact -or
+             -not [bool]$o46Capabilities.api_executor_membership_exact -or
+             -not [bool]$o46Capabilities.api_executor_set_capability -or
+             [bool]$o46Capabilities.api_executor_inherited_usage -or
+             -not [bool]$o46Capabilities.schema_owner_is_function_owner -or
+             -not [bool]$o46Capabilities.executor_schema_usage -or
+             [bool]$o46Capabilities.executor_schema_create -or
+             [bool]$o46Capabilities.runtime_schema_usage -or
+             [bool]$o46Capabilities.migration_runner_schema_usage -or
+             -not [bool]$o46Capabilities.schema_acl_exact -or
+             -not [bool]$o46Capabilities.executor_has_no_direct_relation_privileges -or
+             -not [bool]$o46Capabilities.executor_has_no_sequence_privileges)) {
+            throw 'The read-only O-46 catalog evidence does not satisfy the exact v0.6 role, membership, schema and executor capability boundary.'
+        }
+        if ([string]$o46Capabilities.o46_authorization_state -eq 'ROUTINES_PRESENT' -and
+            -not [bool]$o46Capabilities.routine_set_contract_exact) {
+            throw 'The O-46 routine set is present but its function-owner/SECURITY DEFINER/EXECUTE contract is invalid.'
+        }
+        if ([string]$o46Capabilities.o46_authorization_state -eq 'PROVISIONED_NO_ROUTINES' -and
+            [bool]$o46Capabilities.issue_routine_exists -or [bool]$o46Capabilities.claim_routine_exists) {
+            throw 'The provisioned-no-routines state unexpectedly contains one of the O-46 routines.'
         }
         $postgresDataRootAcl = $attestation.postgresqlDataRootAcl
         $expectedPgCtlPath = [System.IO.Path]::GetFullPath((Join-Path $env:ProgramFiles 'MD-Gsm-PostgreSQL\18\bin\pg_ctl.exe'))
