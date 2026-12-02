@@ -75,7 +75,7 @@ public sealed class OrganizationLegalHoldApplicationServiceTests
         var verifier = new TestEvidenceVerifier
         {
             Evidence = new OrganizationLegalHoldAuthorityEvidence("records-authority", "decision-1",
-                new string('b', 64), Account(), Now)
+                new string('b', 64), actor, Now)
         };
         var service = CreateService(new TestTransaction(), repository, new TestIdempotencyStore(), new TestAuthorizer(), verifier);
 
