@@ -276,7 +276,16 @@ public sealed class O46WindowsCngJournalProtector : IO46JournalProtector, IDispo
                     "The O-46 TPM key DACL must be present, protected from inheritance, and contain exactly two explicit ACEs.");
             }
 
-            var systemSid = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null).Value;
+            var systemIdentity = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+            var descriptorOwner = descriptor.Owner;
+            if (descriptorOwner is null ||
+                (!descriptorOwner.Equals(systemIdentity) && !descriptorOwner.Equals(serviceSid)))
+            {
+                throw new CryptographicException(
+                    "The O-46 TPM key owner must be SYSTEM or the product Service SID.");
+            }
+
+            var systemSid = systemIdentity.Value;
             var serviceAceCount = 0;
             var systemAceCount = 0;
 
