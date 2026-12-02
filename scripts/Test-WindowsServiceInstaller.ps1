@@ -816,7 +816,8 @@ function Assert-DatabaseProvisioning([string] $Phase) {
     $statePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-state.json'
     $adminSecretPath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-admin.dpapi'
     $connectionFile = Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api\database-connection.dpapi'
-    foreach ($required in @($psql, $statePath, $adminSecretPath, $connectionFile)) {
+    $o46DbaTool = Join-Path $installDirectory 'Initialize-MDGsmO46DatabaseAuthorization.ps1'
+    foreach ($required in @($psql, $statePath, $adminSecretPath, $connectionFile, $o46DbaTool)) {
         if (-not (Test-Path -LiteralPath $required -PathType Leaf)) {
             throw "A required central database provisioning file is missing after '$Phase'."
         }
@@ -986,7 +987,9 @@ function Assert-DatabaseProvisioning([string] $Phase) {
              [bool]$o46Capabilities.migration_runner_schema_usage -or
              -not [bool]$o46Capabilities.schema_acl_exact -or
              -not [bool]$o46Capabilities.executor_has_no_direct_relation_privileges -or
-             -not [bool]$o46Capabilities.executor_has_no_sequence_privileges)) {
+             -not [bool]$o46Capabilities.executor_has_no_sequence_privileges -or
+             -not [bool]$o46Capabilities.function_owner_default_acl_clean -or
+             -not [bool]$o46Capabilities.o46_membership_graph_exact)) {
             throw 'The read-only O-46 catalog evidence does not satisfy the exact v0.6 role, membership, schema and executor capability boundary.'
         }
         if ([string]$o46Capabilities.o46_authorization_state -eq 'ROUTINES_PRESENT' -and
