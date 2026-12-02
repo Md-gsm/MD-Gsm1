@@ -149,7 +149,7 @@ public sealed class IdentityAccessResourceRegistryContractTests
         foreach (var (resourceKey, method) in identityResolvers)
         {
             var row = inventory.Single(x => x.GetProperty("resourceKey").GetString() == resourceKey);
-            Assert.Equal("IMPLEMENTED_TEST_PENDING", row.GetProperty("resolverStatus").GetString());
+            Assert.Equal("TESTED_DISPOSABLE_ONLY", row.GetProperty("resolverStatus").GetString());
             Assert.Equal($"MDGsm.Infrastructure.IdentityAccess.PostgresIdentityAccessResourceResolver.{method}", row.GetProperty("scopeResolver").GetString());
             Assert.False(row.GetProperty("runtimeEligible").GetBoolean());
             var refs = row.GetProperty("sourceReferences").EnumerateArray().Select(x => x.GetString()).ToArray();
