@@ -8,15 +8,15 @@ BEGIN
         EXECUTE 'CREATE ROLE mdgsm_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT';
     END IF;
 END
-$;
+$$;
 
-DO $
+DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mdgsm_schema_owner') THEN
         RAISE EXCEPTION 'mdgsm_schema_owner must exist before applying IdentityAccess runtime grants';
     END IF;
 END
-$;
+$$;
 
 -- Future functions created by the shared MDGsm schema owner must not inherit
 -- PostgreSQL's default PUBLIC EXECUTE privilege. Reviewed callers receive
