@@ -163,6 +163,54 @@ public sealed class O46DurableJournalFileStoreTests
 
     [Fact]
     [Trait("Category", "Integration")]
+    public async Task Repeated_finalize_cleans_only_the_exact_stale_prepared_copy()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var fixture = CreateFixture();
+        try
+        {
+            await using var store = fixture.Store;
+            var genesis = await CreateGenesisAsync(fixture.Codec, store);
+            var prepared = ProtectNext(fixture.Codec, 1, genesis.RecordHash);
+            await store.PublishPreparedAsync(prepared);
+            var counterDecision = await store.IncrementPendingCounterOnceAsync();
+            Assert.Equal(O46JournalRecoveryDisposition.FinalizeExactPreparedRecord,
+                counterDecision.Disposition);
+
+            var firstCommitted = await store.FinalizePreparedAsync();
+
+            // Simulate process interruption after COMMITTED publication but
+            // before the PREPARED file was deleted.
+            var stalePreparedPath = Path.Combine(fixture.Root, "prepared", "pending.jrn");
+            var stalePreparedBytes = fixture.Codec.SerializeProtectedRecord(prepared);
+            try
+            {
+                await File.WriteAllBytesAsync(stalePreparedPath, stalePreparedBytes);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(stalePreparedBytes);
+            }
+
+            var repeated = await store.FinalizePreparedAsync();
+            Assert.Equal(firstCommitted.RecordHash, repeated.RecordHash);
+            Assert.False(File.Exists(stalePreparedPath));
+
+            var snapshot = await store.ReadSnapshotAsync();
+            Assert.Equal(O46JournalRecoveryDisposition.Healthy,
+                O46JournalRecoveryClassifier.Classify(snapshot.Recovery).Disposition);
+            Assert.Equal(2, snapshot.Recovery.CommittedRecords.Count);
+        }
+        finally
+        {
+            fixture.Delete();
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
     public async Task Counter_ahead_without_exact_prepared_record_is_never_reconstructed()
     {
         if (!OperatingSystem.IsWindows())
