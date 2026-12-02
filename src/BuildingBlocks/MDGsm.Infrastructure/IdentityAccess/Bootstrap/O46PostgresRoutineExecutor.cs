@@ -338,7 +338,7 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable
                     )
                 )
             )
-,            (
+            , (
                 SELECT COALESCE(
                     pg_catalog.string_agg(
                         p.proname || '[identity=' ||
