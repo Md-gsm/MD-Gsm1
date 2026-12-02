@@ -178,11 +178,6 @@ public sealed class O46DurableJournalFileStoreTests
             var snapshot = await store.ReadSnapshotAsync();
             Assert.Equal(O46JournalRecoveryDisposition.Blocked,
                 O46JournalRecoveryClassifier.Classify(snapshot.Recovery).Disposition);
-            Assert.Throws<InvalidDataException>(() =>
-                O46JournalRecoveryClassifier.Classify(snapshot.Recovery).Disposition
-                .Equals(O46JournalRecoveryDisposition.Blocked)
-                    ? throw new InvalidDataException("counter ahead")
-                    : throw new InvalidOperationException("unexpected"));
         }
         finally
         {
