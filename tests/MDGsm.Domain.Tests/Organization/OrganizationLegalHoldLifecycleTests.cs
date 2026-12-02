@@ -142,8 +142,8 @@ public sealed class OrganizationLegalHoldLifecycleTests
         hold.Activate(evidence, approver, "authority confirmed", Now.AddMinutes(1), 1);
 
         var decision = hold.Decisions[1];
-        Assert.Equal(verifier, decision.Actor);
-        Assert.Equal(approver, decision.Approver);
+        Assert.Equal(approver, decision.Actor);
+        Assert.Equal(verifier, decision.Approver);
         Assert.NotNull(decision.AuthorityEvidence);
         Assert.Equal(evidence.AuthorityCode, decision.AuthorityEvidence!.AuthorityCode);
         Assert.Equal(evidence.EvidenceSha256, decision.AuthorityEvidence.EvidenceSha256);
