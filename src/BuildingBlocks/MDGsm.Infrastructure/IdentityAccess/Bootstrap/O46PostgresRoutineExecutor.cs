@@ -141,12 +141,12 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable
                     count(*) = 2
                     AND count(*) FILTER (
                         WHERE p.proname = 'issue_initial_owner_challenge_v1'
-                          AND pg_catalog.pg_get_function_identity_arguments(p.oid) =
+                          AND pg_catalog.oidvectortypes(p.proargtypes) =
                               'uuid, uuid, uuid, uuid, text, text, bytea, bytea'
                     ) = 1
                     AND count(*) FILTER (
                         WHERE p.proname = 'claim_initial_product_owner_v1'
-                          AND pg_catalog.pg_get_function_identity_arguments(p.oid) =
+                          AND pg_catalog.oidvectortypes(p.proargtypes) =
                               'uuid, uuid, uuid, text, text, bytea, uuid, text, text, text, text, bytea'
                     ) = 1
                     AND bool_and(pg_catalog.pg_get_userbyid(p.proowner) =
@@ -342,7 +342,7 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable
                 SELECT COALESCE(
                     pg_catalog.string_agg(
                         p.proname || '[identity=' ||
-                        pg_catalog.pg_get_function_identity_arguments(p.oid) ||
+                        pg_catalog.oidvectortypes(p.proargtypes) ||
                         '; types=' || pg_catalog.oidvectortypes(p.proargtypes) ||
                         '; owner=' || pg_catalog.pg_get_userbyid(p.proowner) ||
                         '; volatile=' || p.provolatile::text ||
