@@ -74,8 +74,10 @@ function Invoke-Psql([string] $Database, [string] $Sql) {
         $process.WaitForExit()
         $stdout = $stdoutTask.GetAwaiter().GetResult()
         if ($process.ExitCode -ne 0) {
-            # Never include native stderr or any credential-bearing diagnostics.
-            throw 'The local PostgreSQL O-46 authorization command failed. No raw database diagnostics were retained.'
+            # Only a numeric exit code is emitted. Native stderr and SQL diagnostics
+            # are deliberately discarded because they may contain sensitive context.
+            throw ('The local PostgreSQL O-46 authorization command failed; psql exit code=' +
+                [string]$process.ExitCode + '. No raw database diagnostics were retained.')
         }
         return $stdout.Trim()
     }
@@ -480,6 +482,14 @@ COMMIT;
     }
 
     Write-Output 'NOTE=This local DBA operation does not apply Migration 0010 or 0017 and does not create Issue/Claim routines, bind Product Owner, enable Wizard, G1, Runtime, API routes or Go-Live.'
+}
+catch {
+    # These messages are deliberately limited to an exception type and the
+    # script's own redacted message. PostgreSQL stderr, credentials and SQL are
+    # never copied to the transcript.
+    Write-Output ('O46_ERROR_TYPE=' + $_.Exception.GetType().Name)
+    Write-Output ('O46_ERROR_MESSAGE=' + $_.Exception.Message)
+    throw
 }
 finally {
     $adminPassword = $null
