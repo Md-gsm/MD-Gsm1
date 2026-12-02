@@ -607,28 +607,31 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable
         if (!await reader.ReadAsync(cancellationToken))
             throw new InvalidOperationException("O-46 database identity preflight returned no row.");
 
-        var valid =
-            reader.GetString(0) == ApiLogin &&
-            reader.GetString(1) == ApiLogin &&
-            reader.GetString(2) == "read committed" &&
-            reader.GetBoolean(3) &&
-            !reader.GetBoolean(4) &&
-            !reader.IsDBNull(5) &&
-            !reader.GetBoolean(5) &&
-            !reader.IsDBNull(6) && reader.GetBoolean(6) &&
-            !reader.IsDBNull(7) && reader.GetBoolean(7) &&
-            !reader.IsDBNull(8) && reader.GetBoolean(8) &&
-            !reader.IsDBNull(9) && reader.GetBoolean(9) &&
-            !reader.IsDBNull(10) && reader.GetBoolean(10) &&
-            !reader.IsDBNull(11) && reader.GetBoolean(11) &&
-            !reader.IsDBNull(12) && reader.GetBoolean(12) &&
-            !reader.IsDBNull(13) && reader.GetBoolean(13) &&
-            !reader.IsDBNull(14) && reader.GetBoolean(14) &&
-            !reader.IsDBNull(15) && reader.GetBoolean(15);
+        bool Flag(int ordinal) => !reader.IsDBNull(ordinal) && reader.GetBoolean(ordinal);
+        var checks = new (string Name, bool Passed)[]
+        {
+            ("session_user_is_api_login", reader.GetString(0) == ApiLogin),
+            ("current_user_is_api_login", reader.GetString(1) == ApiLogin),
+            ("transaction_is_read_committed", reader.GetString(2) == "read committed"),
+            ("executor_set_capability_present", Flag(3)),
+            ("executor_privileges_not_inherited", !Flag(4)),
+            ("api_has_no_direct_schema_usage", !Flag(5)),
+            ("exact_two_routines_and_function_acls", Flag(6)),
+            ("api_membership_edges_exact", Flag(7)),
+            ("executor_role_attributes_exact", Flag(8)),
+            ("function_owner_role_attributes_exact", Flag(9)),
+            ("schema_owner_and_effective_rights_exact", Flag(10)),
+            ("executor_has_no_relation_or_column_privileges", Flag(11)),
+            ("executor_has_no_sequence_privileges", Flag(12)),
+            ("schema_acl_exact", Flag(13)),
+            ("role_membership_graph_exact", Flag(14)),
+            ("function_owner_default_acl_clean", Flag(15))
+        };
 
-        if (!valid)
+        var failedChecks = checks.Where(check => !check.Passed).Select(check => check.Name).ToArray();
+        if (failedChecks.Length > 0)
             throw new UnauthorizedAccessException(
-                "The O-46 database identity, membership, routine, or effective-privilege preflight failed closed.");
+                "O-46 database preflight failed closed: " + string.Join(", ", failedChecks));
     }
 
     private static async Task AssertExecutorContextAsync(
