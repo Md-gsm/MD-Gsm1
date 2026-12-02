@@ -107,6 +107,57 @@ public sealed class O46JournalRecordCodec(IO46JournalProtector protector)
         MaxDepth = 16
     };
 
+    /// <summary>
+    /// Serializes the untrusted metadata and authenticated envelope for durable
+    /// storage. AuthenticationVerified is never persisted as trusted state;
+    /// every read must pass through Unprotect before classification.
+    /// </summary>
+    public byte[] SerializeProtectedRecord(O46ProtectedJournalRecord record)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        ArgumentNullException.ThrowIfNull(record.Metadata);
+        ArgumentNullException.ThrowIfNull(record.ProtectedPayload);
+
+        if (record.ProtectedPayload.Length is < 1 or > MaximumProtectedRecordBytes)
+            throw new InvalidDataException("The O-46 protected Journal record exceeds its fixed size limit.");
+
+        var normalized = record with
+        {
+            Metadata = record.Metadata with { AuthenticationVerified = false }
+        };
+        return JsonSerializer.SerializeToUtf8Bytes(normalized, SerializerOptions);
+    }
+
+    /// <summary>
+    /// Deserializes an on-disk record as untrusted. Call Unprotect to verify its
+    /// record hash, signature, AEAD tag, associated data and payload metadata.
+    /// </summary>
+    public O46ProtectedJournalRecord DeserializeProtectedRecord(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.Length is < 1 or > MaximumProtectedRecordBytes + 64 * 1024)
+            throw new InvalidDataException("The O-46 serialized Journal record length is invalid.");
+
+        O46ProtectedJournalRecord record;
+        try
+        {
+            record = JsonSerializer.Deserialize<O46ProtectedJournalRecord>(bytes, SerializerOptions)
+                ?? throw new InvalidDataException("The O-46 serialized Journal record is empty.");
+        }
+        catch (JsonException exception)
+        {
+            throw new InvalidDataException("The O-46 serialized Journal record is malformed.", exception);
+        }
+
+        if (record.Metadata is null || record.ProtectedPayload is null ||
+            record.ProtectedPayload.Length is < 1 or > MaximumProtectedRecordBytes)
+            throw new InvalidDataException("The O-46 serialized Journal record is incomplete.");
+
+        return record with
+        {
+            Metadata = record.Metadata with { AuthenticationVerified = false }
+        };
+    }
+
     public O46ProtectedJournalRecord Protect(
         long sequence,
         O46JournalRecordState state,
