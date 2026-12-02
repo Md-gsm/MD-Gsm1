@@ -259,6 +259,46 @@ SELECT CASE
                     AND (a.privilege_type NOT IN ('USAGE','CREATE') OR a.is_grantable))
               )
         )
+        AND NOT EXISTS (
+            SELECT 1 FROM pg_catalog.pg_class c
+            JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+            WHERE n.nspname='identity_bootstrap' AND c.relkind IN ('r','p','v','m','f')
+              AND (
+                pg_catalog.has_table_privilege('mdgsm_bootstrap_executor',c.oid,'SELECT')
+                OR pg_catalog.has_table_privilege('mdgsm_bootstrap_executor',c.oid,'INSERT')
+                OR pg_catalog.has_table_privilege('mdgsm_bootstrap_executor',c.oid,'UPDATE')
+                OR pg_catalog.has_table_privilege('mdgsm_bootstrap_executor',c.oid,'DELETE')
+                OR pg_catalog.has_table_privilege('mdgsm_bootstrap_executor',c.oid,'TRUNCATE')
+                OR pg_catalog.has_table_privilege('mdgsm_bootstrap_executor',c.oid,'REFERENCES')
+                OR pg_catalog.has_table_privilege('mdgsm_bootstrap_executor',c.oid,'TRIGGER')
+                OR pg_catalog.has_table_privilege('mdgsm_bootstrap_executor',c.oid,'MAINTAIN')
+                OR pg_catalog.has_any_column_privilege('mdgsm_bootstrap_executor',c.oid,'SELECT')
+                OR pg_catalog.has_any_column_privilege('mdgsm_bootstrap_executor',c.oid,'INSERT')
+                OR pg_catalog.has_any_column_privilege('mdgsm_bootstrap_executor',c.oid,'UPDATE')
+                OR pg_catalog.has_any_column_privilege('mdgsm_bootstrap_executor',c.oid,'REFERENCES')
+              )
+        )
+        AND NOT EXISTS (
+            SELECT 1 FROM pg_catalog.pg_class c
+            JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+            WHERE n.nspname='identity_bootstrap' AND c.relkind='S'
+              AND (
+                pg_catalog.has_sequence_privilege('mdgsm_bootstrap_executor',c.oid,'USAGE')
+                OR pg_catalog.has_sequence_privilege('mdgsm_bootstrap_executor',c.oid,'SELECT')
+                OR pg_catalog.has_sequence_privilege('mdgsm_bootstrap_executor',c.oid,'UPDATE')
+              )
+        )
+        AND NOT EXISTS (
+            SELECT 1 FROM pg_catalog.pg_default_acl d
+            WHERE d.defaclrole IN (
+                SELECT oid FROM pg_catalog.pg_roles
+                WHERE rolname IN ('mdgsm_identity_bootstrap_fn_owner','mdgsm_bootstrap_executor')
+            )
+            AND (
+                d.defaclnamespace=0
+                OR d.defaclnamespace=(SELECT oid FROM pg_catalog.pg_namespace WHERE nspname='identity_bootstrap')
+            )
+        )
         AND (
             SELECT CASE WHEN count(*)=0 THEN true
                 WHEN count(*)=2
