@@ -6,22 +6,30 @@ using MDGsm.Organization.Domain;
 
 namespace MDGsm.Organization.Application;
 
-public sealed record OrganizationLegalHoldCoverageEvidence(
-    OrganizationResourceReference Resource,
-    OrganizationLegalHoldSurface VerifiedSurfaces,
-    string PolicyVersion,
-    DateTimeOffset VerifiedAtUtc)
+public sealed record OrganizationLegalHoldCoverageEvidence
 {
-    public OrganizationLegalHoldCoverageEvidence
+    public OrganizationLegalHoldCoverageEvidence(
+        OrganizationResourceReference resource,
+        OrganizationLegalHoldSurface verifiedSurfaces,
+        string policyVersion,
+        DateTimeOffset verifiedAtUtc)
     {
-        ArgumentNullException.ThrowIfNull(Resource);
-        if ((VerifiedSurfaces & ~OrganizationLegalHoldSurface.AllRequired) != 0)
-            throw new ArgumentOutOfRangeException(nameof(VerifiedSurfaces));
-        if (string.IsNullOrWhiteSpace(PolicyVersion))
-            throw new ArgumentException("Legal Hold coverage policy version is required.", nameof(PolicyVersion));
-        if (VerifiedAtUtc.Offset != TimeSpan.Zero)
-            throw new ArgumentException("Coverage verification time must be UTC.", nameof(VerifiedAtUtc));
+        Resource = resource ?? throw new ArgumentNullException(nameof(resource));
+        if ((verifiedSurfaces & ~OrganizationLegalHoldSurface.AllRequired) != 0)
+            throw new ArgumentOutOfRangeException(nameof(verifiedSurfaces));
+        if (string.IsNullOrWhiteSpace(policyVersion))
+            throw new ArgumentException("Legal Hold coverage policy version is required.", nameof(policyVersion));
+        if (verifiedAtUtc.Offset != TimeSpan.Zero)
+            throw new ArgumentException("Coverage verification time must be UTC.", nameof(verifiedAtUtc));
+        VerifiedSurfaces = verifiedSurfaces;
+        PolicyVersion = policyVersion;
+        VerifiedAtUtc = verifiedAtUtc;
     }
+
+    public OrganizationResourceReference Resource { get; }
+    public OrganizationLegalHoldSurface VerifiedSurfaces { get; }
+    public string PolicyVersion { get; }
+    public DateTimeOffset VerifiedAtUtc { get; }
 }
 
 public interface IOrganizationLegalHoldCaseQueryRepository
