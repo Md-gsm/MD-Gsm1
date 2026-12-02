@@ -83,13 +83,25 @@ public sealed class OrganizationHistoryRecordTests
     }
 
     [Fact]
-    public void Product_owner_direct_path_is_limited_to_self_branch_or_warehouse_assignment()
+    public void Product_owner_direct_path_allows_self_or_other_account_branch_and_warehouse_assignments()
     {
         var owner=Account();
+        var otherAccount=Account();
+
         Assert.Throws<ArgumentException>(()=>Create(owner,owner,null,OrganizationHistoryApprovalMode.ProductOwnerDirect));
-        Assert.Throws<ArgumentException>(()=>Create(owner,Account(),null,OrganizationHistoryApprovalMode.ProductOwnerDirect,resourceKind:OrganizationResourceKind.AccountBranchAssignment));
-        var allowed=Create(owner,owner,null,OrganizationHistoryApprovalMode.ProductOwnerDirect,resourceKind:OrganizationResourceKind.AccountWarehouseAssignment);
-        Assert.Equal(OrganizationResourceKind.AccountWarehouseAssignment,allowed.Resource.Kind);
+
+        var ownBranch=Create(owner,owner,null,OrganizationHistoryApprovalMode.ProductOwnerDirect,
+            resourceKind:OrganizationResourceKind.AccountBranchAssignment);
+        var otherBranch=Create(owner,otherAccount,null,OrganizationHistoryApprovalMode.ProductOwnerDirect,
+            resourceKind:OrganizationResourceKind.AccountBranchAssignment);
+        var otherWarehouse=Create(owner,otherAccount,null,OrganizationHistoryApprovalMode.ProductOwnerDirect,
+            resourceKind:OrganizationResourceKind.AccountWarehouseAssignment);
+
+        Assert.Equal(owner,ownBranch.Subject);
+        Assert.Equal(otherAccount,otherBranch.Subject);
+        Assert.Equal(otherAccount,otherWarehouse.Subject);
+        Assert.Null(otherBranch.Approver);
+        Assert.Null(otherWarehouse.Approver);
     }
 
     [Fact]
