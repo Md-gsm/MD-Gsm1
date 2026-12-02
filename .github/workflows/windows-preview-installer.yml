@@ -45,6 +45,7 @@ jobs:
         run: |
           $scripts = @(
             'installer/Provision-MDGsmCentralDatabase.ps1',
+            'installer/Initialize-MDGsmO46DatabaseAuthorization.ps1',
             'installer/Export-MDGsmCentralPostgreSqlReadOnlyAttestation.ps1',
             'installer/Install-MDGsmApiService.ps1',
             'installer/Uninstall-MDGsmApiService.ps1',
