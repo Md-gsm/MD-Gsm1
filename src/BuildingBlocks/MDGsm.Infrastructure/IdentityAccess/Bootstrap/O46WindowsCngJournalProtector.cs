@@ -18,7 +18,7 @@ namespace MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 /// software-key fallback.
 /// </summary>
 [SupportedOSPlatform("windows")]
-public sealed class O46WindowsCngJournalProtector : IDisposable
+public sealed class O46WindowsCngJournalProtector : IO46JournalProtector, IDisposable
 {
     public const string SigningKeyName = "MDGsm.O46.Journal.Sign.v1";
     public const string WrappingKeyName = "MDGsm.O46.Journal.Wrap.v1";
