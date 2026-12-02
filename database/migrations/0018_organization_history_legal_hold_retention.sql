@@ -269,6 +269,7 @@ AS $function$
 DECLARE
     v_requester uuid;
     v_previous_state smallint;
+    v_previous_actor uuid;
 BEGIN
     SELECT requested_by_account_id
       INTO v_requester
@@ -286,13 +287,25 @@ BEGIN
                 USING ERRCODE = '23514';
         END IF;
     ELSE
-        SELECT to_state
-          INTO v_previous_state
+        SELECT to_state, actor_account_id
+          INTO v_previous_state, v_previous_actor
           FROM organization.legal_hold_decisions
          WHERE hold_id = NEW.hold_id
            AND case_version = NEW.case_version - 1;
         IF NOT FOUND OR v_previous_state <> NEW.from_state THEN
             RAISE EXCEPTION 'Legal Hold decision must continue the immediately preceding case version'
+                USING ERRCODE = '23514';
+        END IF;
+        IF NEW.to_state = 3 AND NEW.actor_account_id <> v_requester THEN
+            RAISE EXCEPTION 'Legal Hold release request must be recorded by the original requester'
+                USING ERRCODE = '23514';
+        END IF;
+        IF NEW.to_state = 5 AND (
+            NEW.actor_account_id = v_previous_actor
+            OR NEW.approver_account_id = v_previous_actor
+            OR NEW.authority_verified_by_account_id = v_previous_actor
+        ) THEN
+            RAISE EXCEPTION 'Legal Hold release requester, decision maker and evidence verifier must be distinct'
                 USING ERRCODE = '23514';
         END IF;
     END IF;
@@ -333,8 +346,8 @@ BEGIN
     END IF;
 
     IF TG_TABLE_NAME = 'legal_hold_decisions' THEN
-        IF v_version < NEW.case_version
-           OR (v_version = NEW.case_version AND v_state <> NEW.to_state) THEN
+        IF v_version <> NEW.case_version
+           OR v_state <> NEW.to_state THEN
             RAISE EXCEPTION 'Legal Hold decision version % is not represented by the case snapshot', NEW.case_version
                 USING ERRCODE = '23514';
         END IF;
