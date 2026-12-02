@@ -264,6 +264,29 @@ public interface IOrganizationRetentionPolicy
         CancellationToken cancellationToken);
 }
 
+
+
+/// <summary>
+/// Resource-scoped idempotency receipts shared by atomic Organization operations.
+/// Implementations must read and write through the exact caller-owned transaction.
+/// </summary>
+public interface IOrganizationResourceIdempotencyStore
+{
+    ValueTask<OrganizationLegalHoldIdempotencyRecord?> FindAsync(
+        OrganizationResourceReference resource,
+        string idempotencyKey,
+        IOrganizationTransaction transaction,
+        CancellationToken cancellationToken);
+
+    ValueTask RecordAsync(
+        OrganizationResourceReference resource,
+        string idempotencyKey,
+        string fingerprint,
+        Guid resultId,
+        IOrganizationTransaction transaction,
+        CancellationToken cancellationToken);
+}
+
 public interface IOrganizationApprovalPolicy
 {
     ValueTask<bool> IsApprovalRequiredAsync(

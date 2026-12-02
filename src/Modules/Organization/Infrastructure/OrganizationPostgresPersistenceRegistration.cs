@@ -35,6 +35,8 @@ public static class OrganizationPostgresPersistenceRegistration
             provider => provider.GetRequiredService<PostgresOrganizationLegalHoldStore>());
         services.AddScoped<IOrganizationLegalHoldIdempotencyStore>(
             provider => provider.GetRequiredService<PostgresOrganizationLegalHoldStore>());
+        services.AddScoped<IOrganizationResourceIdempotencyStore>(
+            provider => provider.GetRequiredService<PostgresOrganizationLegalHoldStore>());
         services.AddScoped<IOrganizationLegalHoldCoverageReader>(
             provider => provider.GetRequiredService<PostgresOrganizationLegalHoldStore>());
         services.AddScoped<IOrganizationLegalHoldPolicy>(
@@ -42,6 +44,7 @@ public static class OrganizationPostgresPersistenceRegistration
 
         services.AddScoped<IOrganizationRetentionEvidenceReader, PostgresOrganizationRetentionEvidenceReader>();
         services.AddScoped<IOrganizationRetentionPolicy, OrganizationRetentionPolicyService>();
+        services.AddScoped<OrganizationAtomicOperationService>();
         return services;
     }
 }

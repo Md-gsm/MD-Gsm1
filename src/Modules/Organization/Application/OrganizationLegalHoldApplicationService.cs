@@ -73,21 +73,8 @@ public interface IOrganizationLegalHoldCaseRepository
 /// Stores command fingerprints and results in the same transaction as the aggregate
 /// transition, providing replay safety and changed-payload conflict detection.
 /// </summary>
-public interface IOrganizationLegalHoldIdempotencyStore
+public interface IOrganizationLegalHoldIdempotencyStore : IOrganizationResourceIdempotencyStore
 {
-    ValueTask<OrganizationLegalHoldIdempotencyRecord?> FindAsync(
-        OrganizationResourceReference resource,
-        string idempotencyKey,
-        IOrganizationTransaction transaction,
-        CancellationToken cancellationToken);
-
-    ValueTask RecordAsync(
-        OrganizationResourceReference resource,
-        string idempotencyKey,
-        string fingerprint,
-        Guid resultId,
-        IOrganizationTransaction transaction,
-        CancellationToken cancellationToken);
 }
 
 /// <summary>
