@@ -208,7 +208,7 @@ SELECT CASE
         AND NOT EXISTS (
             SELECT 1 FROM pg_catalog.pg_auth_members m
             JOIN pg_catalog.pg_roles member ON member.oid=m.member
-            WHERE member.rolname IN ('mdgsm_bootstrap_executor','mdgsm_identity_bootstrap_fn_owner'))
+            WHERE member.rolname IN ('mdgsm_bootstrap_executor','mdgsm_identity_bootstrap_fn_owner','mdgsm_runtime'))
         AND NOT EXISTS (
             SELECT 1 FROM pg_catalog.pg_auth_members m
             JOIN pg_catalog.pg_roles member ON member.oid=m.member
@@ -219,6 +219,12 @@ SELECT CASE
             SELECT 1 FROM pg_catalog.pg_auth_members m
             JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid
             WHERE granted.rolname='mdgsm_api_runtime')
+        AND NOT EXISTS (
+            SELECT 1 FROM pg_catalog.pg_auth_members m
+            JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid
+            JOIN pg_catalog.pg_roles member ON member.oid=m.member
+            WHERE granted.rolname='mdgsm_runtime'
+              AND member.rolname<>'mdgsm_api_runtime')
         AND (
             SELECT pg_catalog.pg_get_userbyid(n.nspowner)
             FROM pg_catalog.pg_namespace n WHERE n.nspname='identity_bootstrap'
@@ -339,14 +345,19 @@ BEGIN
     IF EXISTS (
         SELECT 1 FROM pg_catalog.pg_auth_members m
         JOIN pg_catalog.pg_roles member ON member.oid=m.member
-        WHERE member.rolname IN ('mdgsm_runtime','mdgsm_bootstrap_executor','mdgsm_identity_bootstrap_fn_owner')
-    ) THEN
-        IF EXISTS (
-            SELECT 1 FROM pg_catalog.pg_auth_members m
-            JOIN pg_catalog.pg_roles member ON member.oid=m.member
-            WHERE member.rolname IN ('mdgsm_runtime','mdgsm_bootstrap_executor','mdgsm_identity_bootstrap_fn_owner')
-        ) THEN RAISE EXCEPTION 'Unexpected parent-role membership detected'; END IF;
-    END IF;
+        WHERE member.rolname='mdgsm_runtime'
+    ) THEN RAISE EXCEPTION 'mdgsm_runtime has an unexpected parent-role membership'; END IF;
+    IF EXISTS (
+        SELECT 1 FROM pg_catalog.pg_auth_members m
+        JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid
+        JOIN pg_catalog.pg_roles member ON member.oid=m.member
+        WHERE granted.rolname='mdgsm_runtime' AND member.rolname<>'mdgsm_api_runtime'
+    ) THEN RAISE EXCEPTION 'mdgsm_runtime has members other than mdgsm_api_runtime'; END IF;
+    IF EXISTS (
+        SELECT 1 FROM pg_catalog.pg_auth_members m
+        JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid
+        WHERE granted.rolname='mdgsm_api_runtime'
+    ) THEN RAISE EXCEPTION 'Another role was granted mdgsm_api_runtime'; END IF;
 
     EXECUTE 'CREATE ROLE mdgsm_identity_bootstrap_fn_owner NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS';
     EXECUTE 'CREATE ROLE mdgsm_bootstrap_executor NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS';
