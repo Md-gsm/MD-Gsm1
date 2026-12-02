@@ -296,10 +296,6 @@ BEGIN
             RAISE EXCEPTION 'Legal Hold decision must continue the immediately preceding case version'
                 USING ERRCODE = '23514';
         END IF;
-        IF NEW.to_state = 3 AND NEW.actor_account_id <> v_requester THEN
-            RAISE EXCEPTION 'Legal Hold release request must be recorded by the original requester'
-                USING ERRCODE = '23514';
-        END IF;
         IF NEW.to_state = 5 AND (
             NEW.actor_account_id = v_previous_actor
             OR NEW.approver_account_id = v_previous_actor
