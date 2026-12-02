@@ -174,7 +174,7 @@ SELECT CASE
         SELECT 1 FROM pg_catalog.pg_roles r
         WHERE r.rolname='mdgsm_api_runtime' AND r.rolcanlogin AND NOT r.rolsuper
           AND NOT r.rolcreatedb AND NOT r.rolcreaterole AND NOT r.rolreplication
-          AND NOT r.rolbypassrls AND NOT r.rolinherit)
+          AND NOT r.rolbypassrls AND r.rolinherit)
      AND EXISTS (
         SELECT 1 FROM pg_catalog.pg_roles r
         WHERE r.rolname='mdgsm_runtime' AND NOT r.rolcanlogin AND NOT r.rolsuper
@@ -378,7 +378,7 @@ BEGIN
         SELECT 1 FROM pg_catalog.pg_roles r
         WHERE r.rolname='mdgsm_api_runtime' AND r.rolcanlogin
           AND NOT r.rolsuper AND NOT r.rolcreatedb AND NOT r.rolcreaterole
-          AND NOT r.rolreplication AND NOT r.rolbypassrls AND NOT r.rolinherit
+          AND NOT r.rolreplication AND NOT r.rolbypassrls AND r.rolinherit
     ) THEN RAISE EXCEPTION 'API LOGIN attributes are not exact'; END IF;
 
     IF NOT EXISTS (
