@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -140,7 +141,7 @@ public sealed class OrganizationLegalHoldApplicationService
         string reason,
         CancellationToken cancellationToken) =>
         TransitionAsync(context, OrganizationLegalHoldCommand.Activate, holdId, authorityEvidenceReference, reason,
-            async (hold, evidence) => hold.Activate(evidence, context.Actor, reason, context.RequestedAtUtc, RequireVersion(context)),
+            (hold, evidence) => { hold.Activate(evidence, context.Actor, reason, context.RequestedAtUtc, RequireVersion(context)); return Task.CompletedTask; },
             cancellationToken);
 
     public ValueTask<OrganizationOperationResult<Guid>> RejectAsync(
@@ -150,7 +151,7 @@ public sealed class OrganizationLegalHoldApplicationService
         string reason,
         CancellationToken cancellationToken) =>
         TransitionAsync(context, OrganizationLegalHoldCommand.Reject, holdId, authorityEvidenceReference, reason,
-            async (hold, evidence) => hold.Reject(evidence, context.Actor, reason, context.RequestedAtUtc, RequireVersion(context)),
+            (hold, evidence) => { hold.Reject(evidence, context.Actor, reason, context.RequestedAtUtc, RequireVersion(context)); return Task.CompletedTask; },
             cancellationToken);
 
     public ValueTask<OrganizationOperationResult<Guid>> RequestReleaseAsync(
@@ -175,7 +176,7 @@ public sealed class OrganizationLegalHoldApplicationService
         string reason,
         CancellationToken cancellationToken) =>
         TransitionAsync(context, OrganizationLegalHoldCommand.Release, holdId, authorityEvidenceReference, reason,
-            async (hold, evidence) => hold.Release(evidence, context.Actor, reason, context.RequestedAtUtc, RequireVersion(context)),
+            (hold, evidence) => { hold.Release(evidence, context.Actor, reason, context.RequestedAtUtc, RequireVersion(context)); return Task.CompletedTask; },
             cancellationToken);
 
     private ValueTask<OrganizationOperationResult<Guid>> TransitionAsync(
@@ -198,24 +199,73 @@ public sealed class OrganizationLegalHoldApplicationService
                 return hold.Id;
             }, cancellationToken);
 
-    private ValueTask<OrganizationOperationResult<Guid>> ExecuteForExistingAsync(
+    private async ValueTask<OrganizationOperationResult<Guid>> ExecuteForExistingAsync(
         OrganizationRequestContext context,
         OrganizationLegalHoldCommand command,
         Guid holdId,
         string evidenceReference,
         string reason,
         Func<OrganizationLegalHoldCase, IOrganizationTransaction, Task<Guid>> action,
-        CancellationToken cancellationToken) =>
-        ExecuteAsync(context, command,
-            new OrganizationResourceReference(OrganizationResourceKind.Organization, holdId),
-            Fingerprint(command, context, holdId, null, reason, evidenceReference),
-            async tx =>
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (string.IsNullOrWhiteSpace(context.IdempotencyKey))
+            return OrganizationOperationResult<Guid>.Failure(OrganizationOperationStatus.ValidationFailed, "idempotency_key_required");
+
+        await using var transaction = await _unitOfWork.BeginAsync(cancellationToken);
+        try
+        {
+            var hold = await _repository.GetAsync(holdId, transaction, cancellationToken);
+            if (hold is null)
             {
-                var hold = await _repository.GetAsync(holdId, tx, cancellationToken)
-                    ?? throw new KeyNotFoundException("Legal Hold case was not found.");
-                var result = await action(hold, tx);
-                return result;
-            }, cancellationToken);
+                await transaction.RollbackAsync(cancellationToken);
+                return OrganizationOperationResult<Guid>.Failure(OrganizationOperationStatus.NotFound, "legal_hold_not_found");
+            }
+
+            var authorization = await _authorizer.AuthorizeAsync(context, command, hold.Resource, transaction, cancellationToken);
+            if (authorization is null || !authorization.IsAllowed)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return OrganizationOperationResult<Guid>.Failure(OrganizationOperationStatus.Forbidden,
+                    authorization?.DenialCode ?? "organization_legal_hold_authorization_unavailable");
+            }
+
+            var fingerprint = Fingerprint(command, context, holdId, hold.Resource, reason, evidenceReference);
+            var prior = await _idempotency.FindAsync(hold.Resource, context.IdempotencyKey, transaction, cancellationToken);
+            if (prior is not null)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return StringComparer.Ordinal.Equals(prior.Fingerprint, fingerprint)
+                    ? OrganizationOperationResult<Guid>.Success(prior.ResultId)
+                    : OrganizationOperationResult<Guid>.Failure(OrganizationOperationStatus.IdempotencyConflict, "idempotency_payload_conflict");
+            }
+
+            var resultId = await action(hold, transaction);
+            await _idempotency.RecordAsync(hold.Resource, context.IdempotencyKey, fingerprint, resultId, transaction, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return OrganizationOperationResult<Guid>.Success(resultId);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return OrganizationOperationResult<Guid>.Failure(OrganizationOperationStatus.Forbidden, "legal_hold_authority_evidence_denied");
+        }
+        catch (ArgumentException)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return OrganizationOperationResult<Guid>.Failure(OrganizationOperationStatus.ValidationFailed, "legal_hold_validation_failed");
+        }
+        catch (InvalidOperationException)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return OrganizationOperationResult<Guid>.Failure(OrganizationOperationStatus.Conflict, "legal_hold_state_or_version_conflict");
+        }
+        catch
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw;
+        }
+    }
 
     private async ValueTask<OrganizationOperationResult<Guid>> ExecuteAsync(
         OrganizationRequestContext context,
