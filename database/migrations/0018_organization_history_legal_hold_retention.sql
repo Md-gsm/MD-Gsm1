@@ -342,9 +342,17 @@ BEGIN
     END IF;
 
     IF TG_TABLE_NAME = 'legal_hold_decisions' THEN
-        IF v_version <> NEW.case_version
-           OR v_state <> NEW.to_state THEN
+        IF v_version < NEW.case_version
+           OR (v_version = NEW.case_version AND v_state <> NEW.to_state) THEN
             RAISE EXCEPTION 'Legal Hold decision version % is not represented by the case snapshot', NEW.case_version
+                USING ERRCODE = '23514';
+        END IF;
+        IF (
+            SELECT count(*)
+              FROM organization.legal_hold_decisions
+             WHERE hold_id = v_hold_id
+        ) <> v_version THEN
+            RAISE EXCEPTION 'Legal Hold case % version % has an incomplete decision chain', v_hold_id, v_version
                 USING ERRCODE = '23514';
         END IF;
         RETURN NULL;
