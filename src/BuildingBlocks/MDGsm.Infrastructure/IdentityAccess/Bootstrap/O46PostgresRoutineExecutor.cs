@@ -392,6 +392,11 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable
                 FROM pg_catalog.pg_roles r
                 WHERE r.rolname = 'mdgsm_runtime'
             )
+,
+            current_database()::text,
+            current_setting('server_version_num')::integer,
+            COALESCE(pg_catalog.host(pg_catalog.inet_server_addr()), ''),
+            pg_catalog.inet_server_port()
         """;
 
     private const string ExecutorContextProofSql = """
@@ -410,11 +415,15 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable
         """;
 
     private readonly NpgsqlDataSource _dataSource;
+    private readonly int _expectedPort;
     private readonly SemaphoreSlim _operationGate = new(1, 1);
     private int _disposed;
 
-    private O46PostgresRoutineExecutor(NpgsqlDataSource dataSource) =>
+    private O46PostgresRoutineExecutor(NpgsqlDataSource dataSource, int expectedPort)
+    {
         _dataSource = dataSource;
+        _expectedPort = expectedPort;
+    }
 
     /// <summary>
     /// Creates a new, independent pool reserved for O-46. Do not pass an
@@ -444,7 +453,7 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable
         settings.CommandTimeout = 30;
 
         var source = NpgsqlDataSource.Create(settings.ConnectionString);
-        return new O46PostgresRoutineExecutor(source);
+        return new O46PostgresRoutineExecutor(source, settings.Port);
     }
 
     public async Task<O46IssueChallengeResult> IssueAsync(
@@ -594,7 +603,7 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable
             var commitAttempted = false;
             try
             {
-                await AssertPreRoleContextAsync(connection, transaction, cancellationToken);
+                await AssertPreRoleContextAsync(connection, transaction, _expectedPort, cancellationToken);
 
                 await using (var setRole = new NpgsqlCommand(
                     "SET LOCAL ROLE mdgsm_bootstrap_executor", connection, transaction))
@@ -674,6 +683,7 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable
     private static async Task AssertPreRoleContextAsync(
         NpgsqlConnection connection,
         NpgsqlTransaction transaction,
+        int expectedPort,
         CancellationToken cancellationToken)
     {
         await using var command = new NpgsqlCommand(PreRoleProofSql, connection, transaction);
@@ -701,7 +711,11 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable
             ("role_membership_graph_exact", Flag(14)),
             ("function_owner_default_acl_clean", Flag(15)),
             ("api_login_role_attributes_exact", Flag(17)),
-            ("runtime_group_role_attributes_exact", Flag(18))
+            ("runtime_group_role_attributes_exact", Flag(18)),
+            ("database_is_mdgsm", reader.GetString(19) == "mdgsm"),
+            ("postgresql_major_version_is_18", reader.GetInt32(20) is >= 180000 and < 190000),
+            ("server_address_is_loopback", reader.GetString(21) == "127.0.0.1"),
+            ("server_port_matches_connection_string", reader.GetInt32(22) == expectedPort)
         };
 
         var failedChecks = checks.Where(check => !check.Passed).Select(check => check.Name).ToArray();
