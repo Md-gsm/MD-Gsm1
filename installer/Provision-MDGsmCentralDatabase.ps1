@@ -864,11 +864,11 @@ SELECT CASE
     WHEN count(*)=2
          AND count(*) FILTER (
              WHERE p.proname='issue_initial_owner_challenge_v1'
-               AND pg_catalog.pg_get_function_identity_arguments(p.oid)='uuid, uuid, uuid, uuid, text, text, bytea, bytea'
+               AND pg_catalog.oidvectortypes(p.proargtypes)='uuid, uuid, uuid, uuid, text, text, bytea, bytea'
          )=1
          AND count(*) FILTER (
              WHERE p.proname='claim_initial_product_owner_v1'
-               AND pg_catalog.pg_get_function_identity_arguments(p.oid)='uuid, uuid, uuid, text, text, bytea, uuid, text, text, text, text, bytea'
+               AND pg_catalog.oidvectortypes(p.proargtypes)='uuid, uuid, uuid, text, text, bytea, uuid, text, text, text, text, bytea'
          )=1
          AND bool_and(pg_catalog.pg_get_userbyid(p.proowner)='mdgsm_identity_bootstrap_fn_owner')
          AND bool_and(p.provolatile='v' AND p.prosecdef)
