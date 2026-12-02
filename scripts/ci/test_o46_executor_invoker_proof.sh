@@ -30,4 +30,14 @@ dotnet test "$test_project" --configuration Release \
   --filter "FullyQualifiedName~O46PostgresRoutineExecutorTests" \
   --logger "console;verbosity=normal" 2>&1 | tee -a "$summary_file"
 
+sha256sum \
+  .github/workflows/windows-preview-installer.yml \
+  .github/workflows/o46-postgres-lock-proof.yml \
+  docs/security/MDG-SECURITY-O46-REPLAY-RECONCILIATION-PROPOSAL-001_v0.6.md \
+  scripts/ci/o46_executor_invoker_setup.sql \
+  scripts/ci/o46_executor_invoker_test.sql \
+  scripts/ci/test_o46_executor_invoker_proof.sh \
+  src/BuildingBlocks/MDGsm.Infrastructure/IdentityAccess/Bootstrap/O46PostgresRoutineExecutor.cs \
+  tests/MDGsm.Domain.Tests/IdentityAccess/O46PostgresRoutineExecutorTests.cs | tee -a "$summary_file"
+
 printf 'PASS: disposable O-46 SQL invoker proof and C# dedicated routine executor integration tests complete\n' | tee -a "$summary_file"
