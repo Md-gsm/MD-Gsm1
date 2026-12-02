@@ -238,10 +238,22 @@ try {
 
     $env:IdentityAccessTestConnectionString = "Host=127.0.0.1;Port=$port;Database=$identityDatabaseName;Username=postgres;Password=$databasePassword;Timeout=15;Command Timeout=120"
     Write-Host 'Running IdentityAccess lockout, session capacity, heartbeat, inactivity, absolute lifetime, revocation and live-permission proofs on Windows PostgreSQL 18...'
-    & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~IdentityAccessPostgresIntegrationTests" --logger "console;verbosity=normal"
+    & dotnet test $testsProject --configuration Release --no-restore --filter "Category=Integration&FullyQualifiedName~IdentityAccess" --logger "console;verbosity=normal"
     if ($LASTEXITCODE -ne 0) { throw 'IdentityAccess PostgreSQL integration proof failed on Windows PostgreSQL 18.' }
 
-    Write-Host 'PASS: PostgreSQL 18 on Windows, Migration 0018, backup/restore, Organization adapters and IdentityAccess session/lockout integration proofs.' -ForegroundColor Green
+    $o20Proofs = @(
+        'O20SupportIdentityPostgresProofTests',
+        'O20EmergencyAccessPostgresProofTests',
+        'O20RuntimeLoginMappingPostgresProofTests',
+        'O20OutboxWorkerLeastPrivilegePostgresProofTests'
+    )
+    foreach ($proof in $o20Proofs) {
+        Write-Host "Running $proof on marked disposable PostgreSQL 18 Windows database..."
+        & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~$proof" --logger "console;verbosity=normal"
+        if ($LASTEXITCODE -ne 0) { throw "O-20 disposable PostgreSQL proof failed on Windows: $proof" }
+    }
+
+    Write-Host 'PASS: PostgreSQL 18 on Windows, Migration 0018, backup/restore, Organization adapters, IdentityAccess sessions/resolvers and O-20 least-privilege proofs.' -ForegroundColor Green
 }
 finally {
     if ($null -ne $installerProcess) {
