@@ -626,6 +626,11 @@ SELECT pg_catalog.jsonb_pretty(pg_catalog.jsonb_build_object(
                     OR pg_catalog.has_table_privilege('mdgsm_bootstrap_executor',c.oid,'TRUNCATE')
                     OR pg_catalog.has_table_privilege('mdgsm_bootstrap_executor',c.oid,'REFERENCES')
                     OR pg_catalog.has_table_privilege('mdgsm_bootstrap_executor',c.oid,'TRIGGER')
+                    OR pg_catalog.has_table_privilege('mdgsm_bootstrap_executor',c.oid,'MAINTAIN')
+                    OR pg_catalog.has_any_column_privilege('mdgsm_bootstrap_executor',c.oid,'SELECT')
+                    OR pg_catalog.has_any_column_privilege('mdgsm_bootstrap_executor',c.oid,'INSERT')
+                    OR pg_catalog.has_any_column_privilege('mdgsm_bootstrap_executor',c.oid,'UPDATE')
+                    OR pg_catalog.has_any_column_privilege('mdgsm_bootstrap_executor',c.oid,'REFERENCES')
                   )
             )
             ELSE true END,
@@ -642,6 +647,54 @@ SELECT pg_catalog.jsonb_pretty(pg_catalog.jsonb_build_object(
                   )
             )
             ELSE true END,
+        'function_owner_default_acl_clean', NOT EXISTS (
+            SELECT 1 FROM pg_catalog.pg_default_acl d
+            WHERE d.defaclrole IN (
+                SELECT oid FROM pg_catalog.pg_roles
+                WHERE rolname IN ('mdgsm_identity_bootstrap_fn_owner','mdgsm_bootstrap_executor')
+            )
+            AND (
+                d.defaclnamespace=0
+                OR d.defaclnamespace=(SELECT oid FROM pg_catalog.pg_namespace WHERE nspname='identity_bootstrap')
+            )
+        ),
+        'o46_membership_graph_exact', (
+            (SELECT count(*) FROM pg_catalog.pg_auth_members m
+             JOIN pg_catalog.pg_roles member ON member.oid=m.member
+             WHERE member.rolname='mdgsm_api_runtime')=2
+            AND EXISTS (
+                SELECT 1 FROM pg_catalog.pg_auth_members m
+                JOIN pg_catalog.pg_roles member ON member.oid=m.member
+                JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid
+                WHERE member.rolname='mdgsm_api_runtime' AND granted.rolname='mdgsm_runtime'
+                  AND m.inherit_option AND NOT m.set_option AND NOT m.admin_option)
+            AND EXISTS (
+                SELECT 1 FROM pg_catalog.pg_auth_members m
+                JOIN pg_catalog.pg_roles member ON member.oid=m.member
+                JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid
+                WHERE member.rolname='mdgsm_api_runtime' AND granted.rolname='mdgsm_bootstrap_executor'
+                  AND NOT m.inherit_option AND m.set_option AND NOT m.admin_option)
+            AND NOT EXISTS (
+                SELECT 1 FROM pg_catalog.pg_auth_members m
+                JOIN pg_catalog.pg_roles member ON member.oid=m.member
+                WHERE member.rolname IN ('mdgsm_bootstrap_executor','mdgsm_identity_bootstrap_fn_owner','mdgsm_runtime'))
+            AND NOT EXISTS (
+                SELECT 1 FROM pg_catalog.pg_auth_members m
+                JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid
+                WHERE granted.rolname='mdgsm_api_runtime')
+            AND NOT EXISTS (
+                SELECT 1 FROM pg_catalog.pg_auth_members m
+                JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid
+                JOIN pg_catalog.pg_roles member ON member.oid=m.member
+                WHERE granted.rolname='mdgsm_bootstrap_executor'
+                  AND member.rolname<>'mdgsm_api_runtime')
+            AND NOT EXISTS (
+                SELECT 1 FROM pg_catalog.pg_auth_members m
+                JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid
+                JOIN pg_catalog.pg_roles member ON member.oid=m.member
+                WHERE granted.rolname='mdgsm_runtime'
+                  AND member.rolname<>'mdgsm_api_runtime')
+        ),
         'issue_routine_exists', EXISTS (
             SELECT 1 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
             WHERE n.nspname='identity_bootstrap' AND p.proname='issue_initial_owner_challenge_v1'),
