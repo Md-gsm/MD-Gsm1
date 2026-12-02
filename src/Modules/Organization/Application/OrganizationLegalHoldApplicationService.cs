@@ -191,7 +191,7 @@ public sealed class OrganizationLegalHoldApplicationService
             async (hold, tx) =>
             {
                 var evidence = await _evidenceVerifier.VerifyAsync(context, hold.Resource, evidenceReference, tx, cancellationToken);
-                if (evidence is null || evidence.VerifiedBy != context.Actor)
+                if (evidence is null || evidence.VerifiedBy == context.Actor)
                     throw new UnauthorizedAccessException("Legal Hold authority evidence is not verified for the current actor.");
                 var expected = RequireVersion(context);
                 await transition(hold, evidence);
