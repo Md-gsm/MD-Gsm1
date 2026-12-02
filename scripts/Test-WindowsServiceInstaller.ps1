@@ -9,6 +9,7 @@ $ErrorActionPreference = 'Stop'
 $serviceName = 'MDGsmApi'
 $installDirectory = Join-Path $env:ProgramFiles 'MD-Gsm'
 $o46DbaTool = Join-Path $installDirectory 'Initialize-MDGsmO46DatabaseAuthorization.ps1'
+$o46JournalDirectoryTool = Join-Path $installDirectory 'Initialize-MDGsmO46JournalDirectory.ps1'
 $keyFile = Join-Path (Join-Path $env:ProgramData 'MD-Gsm\Keys\Persons\MDGsmApi') 'workflow-key.dpapi'
 $keyMarkerPath = 'HKLM:\SOFTWARE\MD-Gsm\Persons\WorkflowEncryption'
 $keyMarkerName = 'Provisioned'
@@ -1776,6 +1777,67 @@ if ($LASTEXITCODE -ne 0 -or -not (($o46RepeatOutput -join [Environment]::NewLine
     throw 'The O-46 DBA initializer is not idempotent for an already-exact state.'
 }
 Write-Host 'PASS: repeated O-46 DBA invocation performed no role, schema or ACL mutation.'
+
+Write-Host '== Exercise the explicit O-46 protected Journal directory preparer on a disposable InstallationId =='
+if (-not (Test-Path -LiteralPath $o46JournalDirectoryTool -PathType Leaf)) {
+    throw 'The packaged O-46 Journal directory preparer is missing from the installed application directory.'
+}
+$journalTestInstallationId = [Guid]::NewGuid()
+$journalTestRoot = Join-Path (Join-Path $env:ProgramData 'MD-Gsm\IdentityAccess\O46\Journal') $journalTestInstallationId.ToString('N')
+$journalConfirmation = 'CREATE O46 JOURNAL DIRECTORY ON ' + $env:COMPUTERNAME +
+    ' FOR ' + $journalTestInstallationId.ToString('D')
+try {
+    $wrongJournalArgs = @(
+        '-NoProfile','-ExecutionPolicy','Bypass','-File',$o46JournalDirectoryTool,
+        '-InstallationId',$journalTestInstallationId.ToString('D'),
+        '-OperatorConfirmsDesignatedHost',
+        '-TypedHostConfirmation','WRONG JOURNAL HOST CONFIRMATION','-Confirm:$false'
+    )
+    $wrongJournalOutput = & $windowsPowerShell @wrongJournalArgs 2>&1
+    if ($LASTEXITCODE -eq 0 -or (Test-Path -LiteralPath $journalTestRoot)) {
+        throw 'The O-46 Journal directory preparer accepted an incorrect host confirmation or created a directory before confirmation.'
+    }
+
+    $journalArgs = @(
+        '-NoProfile','-ExecutionPolicy','Bypass','-File',$o46JournalDirectoryTool,
+        '-InstallationId',$journalTestInstallationId.ToString('D'),
+        '-OperatorConfirmsDesignatedHost',
+        '-TypedHostConfirmation',$journalConfirmation,'-Confirm:$false'
+    )
+    $journalDirectoryOutput = & $windowsPowerShell @journalArgs 2>&1
+    $journalDirectoryExit = $LASTEXITCODE
+    if ($journalDirectoryExit -ne 0 -or
+        -not (($journalDirectoryOutput -join [Environment]::NewLine) -match 'O46_JOURNAL_DIRECTORY=CREATED_AND_VERIFIED') -or
+        -not (Test-Path -LiteralPath (Join-Path $journalTestRoot 'committed') -PathType Container) -or
+        -not (Test-Path -LiteralPath (Join-Path $journalTestRoot 'prepared') -PathType Container)) {
+        $safeJournalOutput = @($journalDirectoryOutput | ForEach-Object {
+            if ($_ -is [System.Management.Automation.ErrorRecord]) {
+                'CHILD_ERROR_TYPE=' + $_.Exception.GetType().Name
+            }
+            elseif ($_ -is [string] -and $_ -match '^(O46_JOURNAL_DIRECTORY=|O46_INSTALLATION_ID=|O46_SERVICE_SID=|O46_CNG_KEYS=|O46_TPM_NV=|O46_RUNTIME=|O46_JOURNAL_ERROR_TYPE=|O46_JOURNAL_ERROR_MESSAGE=)') {
+                [string]$_
+            }
+        })
+        throw ('The O-46 Journal directory preparer failed in disposable Windows CI. ExitCode=' +
+            [string]$journalDirectoryExit + '; SafeDiagnostics=' + ($safeJournalOutput -join ' | '))
+    }
+
+    $repeatJournalOutput = & $windowsPowerShell @journalArgs 2>&1
+    if ($LASTEXITCODE -ne 0 -or
+        -not (($repeatJournalOutput -join [Environment]::NewLine) -match 'O46_JOURNAL_DIRECTORY=ALREADY_EXACT')) {
+        throw 'The O-46 Journal directory preparer did not verify an already-exact directory without repair.'
+    }
+
+    Write-Host 'PASS: explicit O-46 Journal directory preparer enforced typed confirmation, exact Service/SYSTEM DACL, inherited committed/prepared ACLs and idempotent read-only revalidation.'
+}
+finally {
+    if (Test-Path -LiteralPath $journalTestRoot -PathType Container) {
+        $adminSidForCleanup = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        & takeown.exe /F $journalTestRoot /R /D Y | Out-Null
+        & icacls.exe $journalTestRoot /grant ("*{0}:(OI)(CI)F" -f $adminSidForCleanup) /T /C | Out-Null
+        Remove-Item -LiteralPath $journalTestRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
 
 Write-Host '== Verify Production refuses to start without HTTPS network configuration ==' 
 Assert-ProductionRequiresHttpsConfiguration
