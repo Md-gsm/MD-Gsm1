@@ -163,6 +163,14 @@ public sealed record O46DurableJournalSnapshot(
     O46DecodedJournalRecord? PreparedRecord);
 
 /// <summary>
+/// The TPM increment command may have completed but its acknowledgement or
+/// subsequent NV read was unavailable. The caller must not issue a new
+/// transition; it must re-read/classify the same PREPARED record.
+/// </summary>
+public sealed class O46TpmCounterOutcomeUnknownException(string message, Exception? inner = null)
+    : InvalidOperationException(message, inner);
+
+/// <summary>
 /// Durable per-installation PREPARED/COMMITTED Journal file store. It requires
 /// a pre-provisioned NTFS directory with the exact Service/SYSTEM DACL and an
 /// externally reviewed TPM NV counter adapter. It never creates or resets TPM
@@ -301,6 +309,68 @@ public sealed class O46DurableJournalFileStore : IAsyncDisposable
         WriteRecordAtomicallyAndVerify(preparedRecord, _preparedFile);
         var readBack = ReadProtectedRecord(_preparedFile);
         return _codec.Unprotect(readBack).Metadata;
+    }
+
+    /// <summary>
+    /// Issues one TPM NV increment for the already authenticated pending
+    /// transition. If the command response is lost, the authoritative counter
+    /// is read before returning; the increment is never blindly repeated.
+    /// The caller must call FinalizePreparedAsync only when the returned
+    /// disposition is FinalizeExactPreparedRecord.
+    /// </summary>
+    public async Task<O46JournalRecoveryDecision> IncrementPendingCounterOnceAsync(
+        CancellationToken cancellationToken = default)
+    {
+        await using var journalLock = await AcquireLockAsync(cancellationToken);
+
+        var snapshot = await LoadSnapshotCoreAsync(cancellationToken);
+        var before = O46JournalRecoveryClassifier.Classify(snapshot.Recovery);
+        if (before.Disposition != O46JournalRecoveryDisposition.RetryExactPendingTransition ||
+            before.PendingSequence is null ||
+            snapshot.PreparedRecord is null ||
+            snapshot.PreparedRecord.Metadata.Sequence != before.PendingSequence.Value)
+        {
+            throw new InvalidDataException("The O-46 Journal does not contain one exact pending transition eligible for a TPM increment.");
+        }
+
+        Exception? incrementFailure = null;
+        try
+        {
+            await _counter.IncrementOnceAsync(cancellationToken);
+        }
+        catch (Exception exception)
+        {
+            // A TPM command response may be lost after the NV counter advances.
+            // Always read the authoritative counter before deciding whether a
+            // retry is safe. Never submit the increment twice in this method.
+            incrementFailure = exception;
+        }
+
+        ulong authoritativeCounter;
+        try
+        {
+            authoritativeCounter = await _counter.ReadAsync(CancellationToken.None);
+        }
+        catch (Exception readException)
+        {
+            throw new O46TpmCounterOutcomeUnknownException(
+                "The O-46 TPM increment outcome is unknown because the authoritative NV counter could not be read. Do not retry with a new transition.",
+                incrementFailure is null
+                    ? readException
+                    : new AggregateException(incrementFailure, readException));
+        }
+
+        var after = O46JournalRecoveryClassifier.Classify(
+            snapshot.Recovery with { AuthoritativeTpmCounter = authoritativeCounter });
+
+        if (after.Disposition is O46JournalRecoveryDisposition.FinalizeExactPreparedRecord
+            or O46JournalRecoveryDisposition.RetryExactPendingTransition)
+        {
+            return after;
+        }
+
+        throw new InvalidDataException(
+            "The authoritative TPM counter and exact PREPARED record are inconsistent; O-46 remains blocked.");
     }
 
     /// <summary>
