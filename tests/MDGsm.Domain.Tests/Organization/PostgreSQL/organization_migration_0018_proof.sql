@@ -253,6 +253,91 @@ BEGIN
 END;
 $proof$;
 
+-- A release request is a separate transition and may have its own requester.
+-- That release requester must then be distinct from all final decision participants.
+UPDATE organization.legal_hold_cases
+   SET state = 3,
+       case_version = 3
+ WHERE hold_id = '01800000-0000-7000-8000-000000000100';
+
+INSERT INTO organization.legal_hold_decisions (
+    decision_id, hold_id, from_state, to_state, actor_account_id,
+    approver_account_id, reason, evidence_reference, occurred_at_utc, case_version
+) VALUES (
+    '01800000-0000-7000-8000-000000000112',
+    '01800000-0000-7000-8000-000000000100',
+    2, 3,
+    '01800000-0000-7000-8000-000000000105',
+    NULL,
+    'Independent release request registered',
+    'evidence/legal-hold/release-request-100',
+    '2026-12-02T11:03:00Z',
+    3
+);
+
+-- The release requester cannot also act as the final decision maker.
+DO $proof$
+BEGIN
+    BEGIN
+        UPDATE organization.legal_hold_cases
+           SET state = 5, case_version = 4
+         WHERE hold_id = '01800000-0000-7000-8000-000000000100';
+        INSERT INTO organization.legal_hold_decisions (
+            decision_id, hold_id, from_state, to_state, actor_account_id,
+            approver_account_id, reason, evidence_reference, occurred_at_utc, case_version,
+            authority_code, authority_decision_reference, authority_evidence_sha256,
+            authority_verified_by_account_id, authority_verified_at_utc
+        ) VALUES (
+            '01800000-0000-7000-8000-000000000199',
+            '01800000-0000-7000-8000-000000000100',
+            3, 5,
+            '01800000-0000-7000-8000-000000000105',
+            '01800000-0000-7000-8000-000000000107',
+            'Invalid release decision participant reuse',
+            'AUTHORITY-RELEASE-INVALID',
+            '2026-12-02T11:04:00Z',
+            4,
+            'records-authority',
+            'AUTHORITY-RELEASE-INVALID',
+            repeat('f', 64),
+            '01800000-0000-7000-8000-000000000108',
+            '2026-12-02T11:03:30Z'
+        );
+        RAISE EXCEPTION 'Release requester reuse as final decision maker unexpectedly succeeded'
+            USING ERRCODE = 'P0001';
+    EXCEPTION WHEN check_violation THEN
+        NULL;
+    END;
+END;
+$proof$;
+
+UPDATE organization.legal_hold_cases
+   SET state = 5,
+       case_version = 4
+ WHERE hold_id = '01800000-0000-7000-8000-000000000100';
+
+INSERT INTO organization.legal_hold_decisions (
+    decision_id, hold_id, from_state, to_state, actor_account_id,
+    approver_account_id, reason, evidence_reference, occurred_at_utc, case_version,
+    authority_code, authority_decision_reference, authority_evidence_sha256,
+    authority_verified_by_account_id, authority_verified_at_utc
+) VALUES (
+    '01800000-0000-7000-8000-000000000113',
+    '01800000-0000-7000-8000-000000000100',
+    3, 5,
+    '01800000-0000-7000-8000-000000000106',
+    '01800000-0000-7000-8000-000000000107',
+    'Authority-approved release with three separate participants',
+    'AUTHORITY-RELEASE-100',
+    '2026-12-02T11:04:00Z',
+    4,
+    'records-authority',
+    'AUTHORITY-RELEASE-100',
+    repeat('e', 64),
+    '01800000-0000-7000-8000-000000000108',
+    '2026-12-02T11:03:30Z'
+);
+
 INSERT INTO organization.legal_hold_idempotency (
     resource_kind, resource_id, idempotency_key,
     command_fingerprint_sha256, result_id, recorded_at_utc
@@ -438,7 +523,7 @@ BEGIN
         RAISE EXCEPTION 'Relationship history fixture missing';
     END IF;
     IF (SELECT count(*) FROM organization.legal_hold_decisions
-         WHERE hold_id = '01800000-0000-7000-8000-000000000100') <> 2 THEN
+         WHERE hold_id = '01800000-0000-7000-8000-000000000100') <> 4 THEN
         RAISE EXCEPTION 'Legal Hold decisions are incomplete';
     END IF;
     IF (SELECT count(*) FROM organization.retention_classification_classes
@@ -456,7 +541,7 @@ BEGIN
     IF NOT EXISTS (
         SELECT 1 FROM organization.legal_hold_cases
          WHERE hold_id = '01800000-0000-7000-8000-000000000100'
-           AND state = 2 AND case_version = 2
+           AND state = 5 AND case_version = 4
     ) THEN
         RAISE EXCEPTION 'Legal Hold snapshot does not match the final immutable decision';
     END IF;
