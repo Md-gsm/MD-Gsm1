@@ -171,8 +171,8 @@ def main() -> None:
     }
     for key, method in identity_resolvers.items():
         row = by_key[key]
-        if row["resolverStatus"] != "IMPLEMENTED_TEST_PENDING":
-            fail(f"{key} must remain IMPLEMENTED_TEST_PENDING until exact-head disposable PostgreSQL CI passes")
+        if row["resolverStatus"] != "TESTED_DISPOSABLE_ONLY":
+            fail(f"{key} must remain TESTED_DISPOSABLE_ONLY: disposable PostgreSQL evidence does not grant production or Runtime authorization")
         if row.get("scopeResolver") != f"MDGsm.Infrastructure.IdentityAccess.PostgresIdentityAccessResourceResolver.{method}":
             fail(f"{key} must identify the exact source-owned IdentityAccess Resolver method")
         if row.get("runtimeEligible") is not False or not row.get("blockingReasons"):
@@ -203,7 +203,7 @@ def main() -> None:
         fail("Persons Resolver must reject mismatched caller transaction")
 
     print(f"PASS: {len(inventory)} R1 Resource entries cover all {len(permission_keys)} Permission keys; missing sources fail closed.")
-    print("PASS: persons.party remains the only Permission-enabled resource mapping; Organization/Finance are TESTED_DISPOSABLE_ONLY; six IdentityAccess resolvers are IMPLEMENTED_TEST_PENDING and production-blocked.")
+    print("PASS: persons.party remains the only Permission-enabled resource mapping; Organization/Finance and six IdentityAccess resolvers are TESTED_DISPOSABLE_ONLY and production-blocked.")
     print("PASS: RepairOperations remains disabled in R1; other source-owned Resolver families remain blocked/disabled/pending.")
 
 if __name__ == "__main__":
