@@ -365,7 +365,7 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable
                 FROM pg_catalog.pg_proc p
                 JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
                 WHERE n.nspname='identity_bootstrap'
-            ),
+            )
         """;
 
     private const string ExecutorContextProofSql = """
