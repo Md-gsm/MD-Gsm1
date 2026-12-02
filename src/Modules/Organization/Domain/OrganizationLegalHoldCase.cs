@@ -61,7 +61,8 @@ public sealed record OrganizationLegalHoldDecision
         string reason,
         string evidenceReference,
         DateTimeOffset occurredAtUtc,
-        long caseVersion)
+        long caseVersion,
+        OrganizationLegalHoldAuthorityEvidence? authorityEvidence = null)
     {
         if (decisionId == Guid.Empty) throw new ArgumentException("Decision ID is required.", nameof(decisionId));
         if (!Enum.IsDefined(fromState) || !Enum.IsDefined(toState)) throw new ArgumentOutOfRangeException(nameof(toState));
@@ -79,6 +80,7 @@ public sealed record OrganizationLegalHoldDecision
         EvidenceReference = evidenceReference.Trim();
         OccurredAtUtc = occurredAtUtc;
         CaseVersion = caseVersion;
+        AuthorityEvidence = authorityEvidence;
     }
 
     public Guid DecisionId { get; }
@@ -90,6 +92,7 @@ public sealed record OrganizationLegalHoldDecision
     public string EvidenceReference { get; }
     public DateTimeOffset OccurredAtUtc { get; }
     public long CaseVersion { get; }
+    public OrganizationLegalHoldAuthorityEvidence? AuthorityEvidence { get; }
 }
 
 /// <summary>
@@ -167,7 +170,7 @@ public sealed class OrganizationLegalHoldCase
         EnsureIndependentApprover(approver, authorityEvidence.VerifiedBy);
         EnsureUtc(occurredAtUtc);
         Transition(OrganizationLegalHoldCaseState.Active, authorityEvidence.DecisionReference, reason,
-            authorityEvidence.VerifiedBy, approver, occurredAtUtc);
+            authorityEvidence.VerifiedBy, approver, occurredAtUtc, authorityEvidence);
     }
 
     public void Reject(
@@ -183,7 +186,7 @@ public sealed class OrganizationLegalHoldCase
         EnsureIndependentApprover(approver, authorityEvidence.VerifiedBy);
         EnsureUtc(occurredAtUtc);
         Transition(OrganizationLegalHoldCaseState.Rejected, authorityEvidence.DecisionReference, reason,
-            authorityEvidence.VerifiedBy, approver, occurredAtUtc);
+            authorityEvidence.VerifiedBy, approver, occurredAtUtc, authorityEvidence);
     }
 
     public void RequestRelease(
@@ -217,7 +220,7 @@ public sealed class OrganizationLegalHoldCase
             throw new InvalidOperationException("Release requester, evidence verifier and approver must be distinct.");
         EnsureUtc(occurredAtUtc);
         Transition(OrganizationLegalHoldCaseState.Released, authorityEvidence.DecisionReference, reason,
-            authorityEvidence.VerifiedBy, approver, occurredAtUtc);
+            authorityEvidence.VerifiedBy, approver, occurredAtUtc, authorityEvidence);
     }
 
     public OrganizationLegalHoldEvaluation Evaluate(
@@ -242,21 +245,22 @@ public sealed class OrganizationLegalHoldCase
         string reason,
         AccountReference actor,
         AccountReference? approver,
-        DateTimeOffset occurredAtUtc)
+        DateTimeOffset occurredAtUtc,
+        OrganizationLegalHoldAuthorityEvidence? authorityEvidence = null)
     {
         if (string.IsNullOrWhiteSpace(evidenceReference)) throw new ArgumentException("Evidence reference is required.", nameof(evidenceReference));
         if (string.IsNullOrWhiteSpace(reason)) throw new ArgumentException("Decision reason is required.", nameof(reason));
         Version = checked(Version + 1);
         State = next;
         _decisions.Add(new OrganizationLegalHoldDecision(Guid.NewGuid(), _decisions[^1].ToState, next,
-            actor, approver, reason, evidenceReference, occurredAtUtc, Version));
+            actor, approver, reason, evidenceReference, occurredAtUtc, Version, authorityEvidence));
     }
 
     private void EnsureIndependentApprover(AccountReference approver, AccountReference verifier)
     {
         if (approver.IsEmpty) throw new ArgumentException("Independent approver is required.", nameof(approver));
-        if (approver == RequestedBy || approver == verifier)
-            throw new InvalidOperationException("Approver must be distinct from requester and evidence verifier.");
+        if (verifier == RequestedBy || approver == RequestedBy || approver == verifier)
+            throw new InvalidOperationException("Requester, evidence verifier and approver must be distinct.");
     }
 
     private void EnsureVersion(long expectedVersion)
