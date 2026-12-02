@@ -502,6 +502,12 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         await _operationGate.WaitAsync(cancellationToken);
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            _operationGate.Release();
+            throw new ObjectDisposedException(nameof(O46PostgresRoutineExecutor));
+        }
+
         NpgsqlConnection? connection = null;
         var safeToReturnToPool = false;
 
@@ -579,10 +585,15 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable
             if (connection is not null && !safeToReturnToPool)
                 DiscardPool(connection);
 
-            if (connection is not null)
-                await connection.DisposeAsync();
-
-            _operationGate.Release();
+            try
+            {
+                if (connection is not null)
+                    await connection.DisposeAsync();
+            }
+            finally
+            {
+                _operationGate.Release();
+            }
         }
     }
 
@@ -702,7 +713,6 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable
         finally
         {
             _operationGate.Release();
-            _operationGate.Dispose();
         }
     }
 }
