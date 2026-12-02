@@ -112,8 +112,8 @@ public sealed class OrganizationLegalHoldApplicationServiceTests
         Assert.True(result.IsSuccess);
         Assert.Equal(OrganizationLegalHoldCaseState.Active, hold.State);
         Assert.Equal(1, tx.CommitCount);
-        Assert.Equal(verifierAccount, hold.Decisions[1].Actor);
-        Assert.Equal(actor, hold.Decisions[1].Approver);
+        Assert.Equal(actor, hold.Decisions[1].Actor);
+        Assert.Equal(verifierAccount, hold.Decisions[1].Approver);
     }
 
     private static OrganizationLegalHoldApplicationService CreateService(
