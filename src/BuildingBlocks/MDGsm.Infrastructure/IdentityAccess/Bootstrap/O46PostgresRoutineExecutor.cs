@@ -321,6 +321,34 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable
                     )
             ),
             (
+                SELECT COALESCE(
+                    pg_catalog.string_agg(
+                        p.proname || '[identity=' ||
+                        pg_catalog.pg_get_function_identity_arguments(p.oid) ||
+                        '; types=' || pg_catalog.oidvectortypes(p.proargtypes) ||
+                        '; owner=' || pg_catalog.pg_get_userbyid(p.proowner) ||
+                        '; volatile=' || p.provolatile ||
+                        '; security_definer=' || p.prosecdef::text ||
+                        '; config=' || COALESCE(p.proconfig::text, '[]') ||
+                        '; api_exec=' || pg_catalog.has_function_privilege(
+                            'mdgsm_api_runtime', p.oid, 'EXECUTE')::text ||
+                        '; executor_exec=' || pg_catalog.has_function_privilege(
+                            'mdgsm_bootstrap_executor', p.oid, 'EXECUTE')::text ||
+                        '; public_exec=' || EXISTS (
+                            SELECT 1
+                            FROM pg_catalog.aclexplode(
+                                COALESCE(p.proacl, pg_catalog.acldefault('f', p.proowner))
+                            ) a
+                            WHERE a.grantee=0 AND a.privilege_type='EXECUTE'
+                        )::text || ']',
+                        ' || ' ORDER BY p.proname
+                    ), '<none>'
+                )
+                FROM pg_catalog.pg_proc p
+                JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+                WHERE n.nspname='identity_bootstrap'
+            ),
+            (
                 SELECT NOT EXISTS (
                     SELECT 1
                     FROM pg_catalog.pg_default_acl d
@@ -630,8 +658,14 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable
 
         var failedChecks = checks.Where(check => !check.Passed).Select(check => check.Name).ToArray();
         if (failedChecks.Length > 0)
+        {
+            var routineDiagnostics = reader.GetString(16);
             throw new UnauthorizedAccessException(
-                "O-46 database preflight failed closed: " + string.Join(", ", failedChecks));
+                "O-46 database preflight failed closed: " + string.Join(", ", failedChecks) +
+                (failedChecks.Contains("exact_two_routines_and_function_acls")
+                    ? "; routine metadata: " + routineDiagnostics
+                    : string.Empty));
+        }
     }
 
     private static async Task AssertExecutorContextAsync(
