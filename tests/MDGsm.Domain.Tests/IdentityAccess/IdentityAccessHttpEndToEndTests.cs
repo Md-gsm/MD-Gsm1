@@ -378,9 +378,19 @@ public sealed class IdentityAccessHttpEndToEndTests
             });
         using var searchClient = searchFactory.CreateClient();
 
-        // Authenticate on the Search host itself. Reusing a token issued by the
-        // separately configured runtime_app host made this cross-host test depend on
-        // session-store connection/heartbeat behavior rather than Search authorization.
+        // The owner-approved default is one active session per employee. A second
+        // host must not bypass that account-wide limit while the first session is live.
+        var blockedConcurrentLogin = await searchClient.PostAsJsonAsync("/api/v1/identity/login",
+            new LoginRequest(username, changedPassword, Guid.CreateVersion7()));
+        Assert.Equal(HttpStatusCode.Conflict, blockedConcurrentLogin.StatusCode);
+
+        // Logout the first host's session, then authenticate on the Search host itself.
+        // This keeps the test focused on Search authorization without weakening the
+        // session-capacity rule or reusing a token across independently built hosts.
+        var releasedFirstSession = await client.PostAsync("/api/v1/identity/logout", content: null);
+        Assert.Equal(HttpStatusCode.NoContent, releasedFirstSession.StatusCode);
+        client.DefaultRequestHeaders.Authorization = null;
+
         var searchHostLogin = await searchClient.PostAsJsonAsync("/api/v1/identity/login",
             new LoginRequest(username, changedPassword, Guid.CreateVersion7()));
         Assert.Equal(HttpStatusCode.OK, searchHostLogin.StatusCode);
