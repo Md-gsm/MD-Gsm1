@@ -15,8 +15,14 @@ BEGIN
     IF pg_catalog.has_schema_privilege(session_user,'identity_bootstrap','USAGE') THEN
         RAISE EXCEPTION 'API LOGIN has direct schema USAGE';
     END IF;
-    IF pg_catalog.has_function_privilege(session_user,
-        'identity_bootstrap.issue_initial_owner_challenge_v1(uuid,uuid,uuid,uuid,text,text,bytea,bytea)','EXECUTE') THEN
+    IF EXISTS (
+        SELECT 1
+        FROM pg_catalog.pg_proc p
+        JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+        WHERE n.nspname='identity_bootstrap'
+          AND p.proname='issue_initial_owner_challenge_v1'
+          AND pg_catalog.has_function_privilege(session_user,p.oid,'EXECUTE')
+    ) THEN
         RAISE EXCEPTION 'API LOGIN has direct routine EXECUTE';
     END IF;
 
