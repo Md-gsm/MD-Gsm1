@@ -7,7 +7,7 @@ BEGIN
        OR current_setting('server_version_num')::integer >= 190000 THEN
         RAISE EXCEPTION 'This disposable proof requires PostgreSQL 18.x';
     END IF;
-    IF current_database() <> 'postgres' OR session_user <> 'postgres' OR current_user <> 'postgres' THEN
+    IF current_database() <> 'mdgsm' OR session_user <> 'postgres' OR current_user <> 'postgres' THEN
         RAISE EXCEPTION 'Fixture setup must run as postgres in the disposable postgres database';
     END IF;
 END
