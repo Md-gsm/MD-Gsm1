@@ -92,8 +92,14 @@ public sealed class LoginHandler(
 
             var policy = (await policies.GetSessionPolicyAsync(ct)).Validate();
             var alreadyActive = await sessions.HasActiveSessionAsync(account.Id, now, ct);
+            if (alreadyActive)
+            {
+                await attempts.RecordAsync(loginDigest, command.SourceDigest, "capacity_rejected", now, ct);
+                return LoginOutcome.Fail(LoginFailure.SessionCapacityReached);
+            }
+
             var activeAccounts = await sessions.CountDistinctActiveAccountsAsync(now, ct);
-            if (!alreadyActive && activeAccounts >= policy.MaxActiveUsers)
+            if (activeAccounts >= policy.MaxActiveUsers)
             {
                 await attempts.RecordAsync(loginDigest, command.SourceDigest, "capacity_rejected", now, ct);
                 return LoginOutcome.Fail(LoginFailure.SessionCapacityReached);

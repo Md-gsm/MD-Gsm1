@@ -166,6 +166,8 @@ public sealed class IdentityAccessAuthorizationContractAdapter(
                   AND s.credential_version_at_issue = @credential_version
                   AND s.revoked_at_utc IS NULL
                   AND s.lease_expires_at_utc > clock_timestamp()
+                  AND s.last_seen_at_utc > clock_timestamp() - interval '15 minutes'
+                  AND s.created_at_utc > clock_timestamp() - interval '12 hours'
                   AND p.permission_key = @permission_key
                   AND p.is_active
                 ORDER BY ar.role_id, rp.permission_id

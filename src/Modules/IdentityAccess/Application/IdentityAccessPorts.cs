@@ -2,7 +2,7 @@ using MDGsm.IdentityAccess.Domain;
 namespace MDGsm.IdentityAccess.Application;
 public interface IDatabaseClock { Task<DateTimeOffset> GetUtcNowAsync(CancellationToken ct); }
 public interface IAccountStore { Task<Account?> FindByNormalizedUsernameAsync(string normalizedUsername,CancellationToken ct); Task<Account?> FindByIdAsync(AccountId id,CancellationToken ct); Task SaveAsync(Account account,CancellationToken ct); }
-/// <summary>Executes a serializable unit of work and locks the singleton session-policy row before capacity checks.</summary>
+/// <summary>Executes one IdentityAccess unit of work and serializes login-capacity checks by locking the singleton policy row.</summary>
 public interface IIdentityAccessUnitOfWork
 {
     Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> operation, CancellationToken cancellationToken);
@@ -10,7 +10,21 @@ public interface IIdentityAccessUnitOfWork
 public interface IPrivacyDigest { byte[] ComputeSha256(string value); }
 public interface IPasswordHasher { short CurrentVersion { get; } string DummyHash { get; } string Hash(string password); bool Verify(string hash,string password); }
 public interface IAccessTokenFactory { string CreateOpaqueToken(); byte[] ComputeDigest(string token); }
-public interface ISessionStore { Task<bool> HasActiveSessionAsync(AccountId id,DateTimeOffset now,CancellationToken ct); Task<int> CountDistinctActiveAccountsAsync(DateTimeOffset now,CancellationToken ct); Task CreateAsync(AccountId id,byte[] tokenDigest,long credentialVersion,Guid clientInstanceId,DateTimeOffset createdAt,DateTimeOffset leaseExpiresAt,CancellationToken ct); Task RevokeAllForAccountAsync(AccountId id,DateTimeOffset now,string reason,CancellationToken ct); Task<bool> TryHeartbeatAsync(byte[] tokenDigest,long credentialVersion,DateTimeOffset now,DateTimeOffset newLeaseExpiry,CancellationToken ct); Task<bool> RevokeByDigestAsync(byte[] tokenDigest,DateTimeOffset now,string reason,CancellationToken ct); }
+public interface ISessionStore
+{
+    Task<bool> HasActiveSessionAsync(AccountId id, DateTimeOffset now, CancellationToken ct);
+    Task<int> CountDistinctActiveAccountsAsync(DateTimeOffset now, CancellationToken ct);
+    Task CreateAsync(AccountId id, byte[] tokenDigest, long credentialVersion, Guid clientInstanceId,
+        DateTimeOffset createdAt, DateTimeOffset leaseExpiresAt, CancellationToken ct);
+    Task RevokeAllForAccountAsync(AccountId id, DateTimeOffset now, string reason, CancellationToken ct);
+    /// <summary>Renews only the transport lease; it must not refresh user activity.</summary>
+    Task<bool> TryHeartbeatAsync(byte[] tokenDigest, long credentialVersion, DateTimeOffset now,
+        DateTimeOffset newLeaseExpiry, CancellationToken ct);
+    /// <summary>Records a user-initiated protected API request as session activity.</summary>
+    Task<bool> TryRecordActivityAsync(byte[] tokenDigest, long credentialVersion, DateTimeOffset now,
+        DateTimeOffset newLeaseExpiry, CancellationToken ct);
+    Task<bool> RevokeByDigestAsync(byte[] tokenDigest, DateTimeOffset now, string reason, CancellationToken ct);
+}
 /// <summary>Identity returned only after the opaque token digest is matched to a live, non-revoked session and current enabled account version.</summary>
 public sealed record ValidatedSessionIdentity(AccountId AccountId, long CredentialVersion, bool MustChangePassword = false, Guid SessionId = default);
 public interface ISessionIdentityResolver

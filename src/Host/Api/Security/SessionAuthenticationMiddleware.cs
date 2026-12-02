@@ -78,8 +78,14 @@ public sealed class SessionAuthenticationMiddleware(RequestDelegate next)
         }
 
         var policy = (await policies.GetSessionPolicyAsync(context.RequestAborted)).Validate();
-        var renewed = await sessions.TryHeartbeatAsync(
-            digest, identity.CredentialVersion, now, now.Add(policy.LeaseDuration), context.RequestAborted);
+        // Background heartbeat refreshes only the transport lease. A user-initiated
+        // protected request records activity separately, so idle heartbeats cannot keep a
+        // session alive indefinitely.
+        var renewed = isHeartbeatRequest
+            ? await sessions.TryHeartbeatAsync(
+                digest, identity.CredentialVersion, now, now.Add(policy.LeaseDuration), context.RequestAborted)
+            : await sessions.TryRecordActivityAsync(
+                digest, identity.CredentialVersion, now, now.Add(policy.LeaseDuration), context.RequestAborted);
         if (!renewed)
         {
             await Unauthorized(context);

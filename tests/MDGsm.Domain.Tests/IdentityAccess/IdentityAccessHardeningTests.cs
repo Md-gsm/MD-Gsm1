@@ -111,6 +111,7 @@ public sealed class IdentityAccessHardeningTests
         public Task CreateAsync(AccountId id, byte[] digest, long version, Guid client, DateTimeOffset created, DateTimeOffset expiry, CancellationToken ct) => Task.CompletedTask;
         public Task RevokeAllForAccountAsync(AccountId id, DateTimeOffset now, string reason, CancellationToken ct) => Task.CompletedTask;
         public Task<bool> TryHeartbeatAsync(byte[] digest, long version, DateTimeOffset now, DateTimeOffset expiry, CancellationToken ct) => Task.FromResult(false);
+        public Task<bool> TryRecordActivityAsync(byte[] digest, long version, DateTimeOffset now, DateTimeOffset expiry, CancellationToken ct) => Task.FromResult(false);
         public Task<bool> RevokeByDigestAsync(byte[] digest, DateTimeOffset now, string reason, CancellationToken ct) => Task.FromResult(false);
     }
     private sealed class Attempts : ILoginAttemptStore

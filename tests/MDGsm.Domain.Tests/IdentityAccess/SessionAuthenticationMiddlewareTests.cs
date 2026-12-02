@@ -35,7 +35,24 @@ public sealed class SessionAuthenticationMiddlewareTests
         Assert.NotNull(context.User.FindFirstValue("mdgsm:authenticated_at_utc"));
         Assert.Equal(7L, sessions.LastCredentialVersion);
         Assert.Equal(32, resolver.LastDigestLength);
+        Assert.Equal(0, sessions.HeartbeatCalls);
+        Assert.Equal(1, sessions.ActivityCalls);
+    }
+
+    [Fact]
+    public async Task Background_heartbeat_renews_transport_lease_without_touching_user_activity()
+    {
+        var resolver = new StubResolver(new ValidatedSessionIdentity(AccountId.From(TrustedAccount), 7, false, TrustedSession));
+        var sessions = new StubSessions(true);
+        var context = CreateContext(CreateServices(resolver, sessions), "/api/v1/identity/heartbeat");
+        context.Request.Headers.Authorization = "Bearer " + new string('A', 43);
+        var called = false;
+
+        await new SessionAuthenticationMiddleware(_ => { called = true; return Task.CompletedTask; }).InvokeAsync(context);
+
+        Assert.True(called);
         Assert.Equal(1, sessions.HeartbeatCalls);
+        Assert.Equal(0, sessions.ActivityCalls);
     }
 
     [Fact]
@@ -126,6 +143,7 @@ public sealed class SessionAuthenticationMiddlewareTests
     private sealed class StubSessions(bool heartbeatResult) : ISessionStore
     {
         public int HeartbeatCalls { get; private set; }
+        public int ActivityCalls { get; private set; }
         public long LastCredentialVersion { get; private set; }
         public Task<bool> HasActiveSessionAsync(AccountId id, DateTimeOffset now, CancellationToken ct) => Task.FromResult(false);
         public Task<int> CountDistinctActiveAccountsAsync(DateTimeOffset now, CancellationToken ct) => Task.FromResult(0);
@@ -134,6 +152,12 @@ public sealed class SessionAuthenticationMiddlewareTests
         public Task<bool> TryHeartbeatAsync(byte[] tokenDigest, long credentialVersion, DateTimeOffset now, DateTimeOffset newLeaseExpiry, CancellationToken ct)
         {
             HeartbeatCalls++;
+            LastCredentialVersion = credentialVersion;
+            return Task.FromResult(heartbeatResult);
+        }
+        public Task<bool> TryRecordActivityAsync(byte[] tokenDigest, long credentialVersion, DateTimeOffset now, DateTimeOffset newLeaseExpiry, CancellationToken ct)
+        {
+            ActivityCalls++;
             LastCredentialVersion = credentialVersion;
             return Task.FromResult(heartbeatResult);
         }

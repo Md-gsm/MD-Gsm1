@@ -33,9 +33,14 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
   row.UpdatedAtUtc=await GetUtcNowAsync(ct);await db.SaveChangesAsync(ct);
  }
  public Task<bool> HasActiveSessionAsync(AccountId id,DateTimeOffset now,CancellationToken ct)=>
-  db.IdentitySessions.AnyAsync(x=>x.AccountId==id.Value&&x.RevokedAtUtc==null&&x.LeaseExpiresAtUtc>now,ct);
+  db.IdentitySessions.AnyAsync(x=>x.AccountId==id.Value&&x.RevokedAtUtc==null&&x.LeaseExpiresAtUtc>now
+   &&x.LastSeenAtUtc>now.Subtract(SessionPolicy.DefaultInactivityTimeout)
+   &&x.CreatedAtUtc>now.Subtract(SessionPolicy.DefaultAbsoluteLifetime),ct);
  public Task<int> CountDistinctActiveAccountsAsync(DateTimeOffset now,CancellationToken ct)=>
-  db.IdentitySessions.Where(x=>x.RevokedAtUtc==null&&x.LeaseExpiresAtUtc>now).Select(x=>x.AccountId).Distinct().CountAsync(ct);
+  db.IdentitySessions.Where(x=>x.RevokedAtUtc==null&&x.LeaseExpiresAtUtc>now
+   &&x.LastSeenAtUtc>now.Subtract(SessionPolicy.DefaultInactivityTimeout)
+   &&x.CreatedAtUtc>now.Subtract(SessionPolicy.DefaultAbsoluteLifetime))
+   .Select(x=>x.AccountId).Distinct().CountAsync(ct);
  public async Task CreateAsync(AccountId id,byte[] tokenDigest,long credentialVersion,Guid clientInstanceId,DateTimeOffset createdAt,DateTimeOffset leaseExpiresAt,CancellationToken ct)
  {
   RequireDigest(tokenDigest,nameof(tokenDigest));
@@ -47,7 +52,22 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
  public async Task<bool> TryHeartbeatAsync(byte[] tokenDigest,long credentialVersion,DateTimeOffset now,DateTimeOffset newLeaseExpiry,CancellationToken ct)
  {
   if(tokenDigest is not {Length:32})return false;
-  var count=await db.IdentitySessions.Where(x=>x.TokenDigest==tokenDigest&&x.RevokedAtUtc==null&&x.LeaseExpiresAtUtc>now&&x.CredentialVersionAtIssue==credentialVersion&&db.IdentityAccounts.Any(a=>a.AccountId==x.AccountId&&a.IsEnabled&&a.CredentialVersion==credentialVersion))
+  var count=await db.IdentitySessions.Where(x=>x.TokenDigest==tokenDigest&&x.RevokedAtUtc==null
+    &&x.LeaseExpiresAtUtc>now&&x.LastSeenAtUtc>now.Subtract(SessionPolicy.DefaultInactivityTimeout)
+    &&x.CreatedAtUtc>now.Subtract(SessionPolicy.DefaultAbsoluteLifetime)
+    &&x.CredentialVersionAtIssue==credentialVersion
+    &&db.IdentityAccounts.Any(a=>a.AccountId==x.AccountId&&a.IsEnabled&&a.CredentialVersion==credentialVersion))
+   .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.LeaseExpiresAtUtc,newLeaseExpiry),ct);
+  return count==1;
+ }
+ public async Task<bool> TryRecordActivityAsync(byte[] tokenDigest,long credentialVersion,DateTimeOffset now,DateTimeOffset newLeaseExpiry,CancellationToken ct)
+ {
+  if(tokenDigest is not {Length:32})return false;
+  var count=await db.IdentitySessions.Where(x=>x.TokenDigest==tokenDigest&&x.RevokedAtUtc==null
+    &&x.LeaseExpiresAtUtc>now&&x.LastSeenAtUtc>now.Subtract(SessionPolicy.DefaultInactivityTimeout)
+    &&x.CreatedAtUtc>now.Subtract(SessionPolicy.DefaultAbsoluteLifetime)
+    &&x.CredentialVersionAtIssue==credentialVersion
+    &&db.IdentityAccounts.Any(a=>a.AccountId==x.AccountId&&a.IsEnabled&&a.CredentialVersion==credentialVersion))
    .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.LastSeenAtUtc,now).SetProperty(x=>x.LeaseExpiresAtUtc,newLeaseExpiry),ct);
   return count==1;
  }
@@ -98,6 +118,8 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
        AND s.account_id={accountId.Value}
        AND s.revoked_at_utc IS NULL
        AND s.lease_expires_at_utc>clock_timestamp()
+       AND s.last_seen_at_utc>clock_timestamp()-interval '15 minutes'
+       AND s.created_at_utc>clock_timestamp()-interval '12 hours'
        AND s.credential_version_at_issue={credentialVersion}
        AND a.is_enabled
        AND a.credential_version={credentialVersion}

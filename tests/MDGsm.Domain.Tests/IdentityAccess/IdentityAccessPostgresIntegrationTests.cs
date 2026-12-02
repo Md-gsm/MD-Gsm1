@@ -119,6 +119,7 @@ public sealed class IdentityAccessPostgresIntegrationTests
         var accountId = await ReadAccountId(provider, "LOCKOUTUSER");
         var token = successful.AccessToken!;
         var tokenDigest = tokenFactory.ComputeDigest(token);
+        clock.Advance(TimeSpan.FromMinutes(1));
         using (var scope = provider.CreateScope())
         {
             var heartbeat = scope.ServiceProvider.GetRequiredService<SessionHeartbeatHandler>();
@@ -130,6 +131,19 @@ public sealed class IdentityAccessPostgresIntegrationTests
             var db = verifyHeartbeat.ServiceProvider.GetRequiredService<MdGsmDbContext>();
             var session = await db.IdentitySessions.SingleAsync(x => x.TokenDigest == tokenDigest);
             Assert.Equal(clock.GetUtcNow().Add(TimeSpan.FromSeconds(180)), session.LeaseExpiresAtUtc);
+            Assert.Equal(session.CreatedAtUtc, session.LastSeenAtUtc);
+        }
+
+        using (var scope = provider.CreateScope())
+        {
+            var sessions = scope.ServiceProvider.GetRequiredService<ISessionStore>();
+            Assert.True(await sessions.TryRecordActivityAsync(
+                tokenDigest, 1, clock.GetUtcNow(), clock.GetUtcNow().Add(TimeSpan.FromSeconds(180)), CancellationToken.None));
+        }
+        await using (var verifyActivity = provider.CreateAsyncScope())
+        {
+            var db = verifyActivity.ServiceProvider.GetRequiredService<MdGsmDbContext>();
+            var session = await db.IdentitySessions.SingleAsync(x => x.TokenDigest == tokenDigest);
             Assert.Equal(clock.GetUtcNow(), session.LastSeenAtUtc);
         }
 
@@ -192,8 +206,8 @@ public sealed class IdentityAccessPostgresIntegrationTests
                 .HandleAsync(new LoginCommand(activeUsername, "Correct-Password-2026!", Guid.CreateVersion7(),
                     Digest(digest, "same-account-second-client"), "same-account-second-client"),
                     CancellationToken.None);
-            Assert.True(result.Succeeded,
-                "A second session for an already-active account must not consume another distinct-user slot.");
+            Assert.False(result.Succeeded);
+            Assert.Equal(LoginFailure.SessionCapacityReached, result.Failure);
         }
 
         await using (var finalCheck = provider.CreateAsyncScope())
@@ -341,6 +355,28 @@ public sealed class IdentityAccessPostgresIntegrationTests
         Assert.NotNull(valid);
         Assert.Equal(AccountId.From(accountId), valid!.AccountId);
         Assert.Equal(1L, valid!.CredentialVersion);
+
+        // A live transport lease cannot keep a user-idle session alive beyond 15 minutes.
+        session.LeaseExpiresAtUtc = now.AddHours(1);
+        session.LastSeenAtUtc = now.AddMinutes(-15);
+        await db.SaveChangesAsync();
+        Assert.Null(await resolver.ResolveAsync(digest, now, CancellationToken.None));
+
+        session.LastSeenAtUtc = now.AddMinutes(-14);
+        session.CreatedAtUtc = now;
+        await db.SaveChangesAsync();
+        Assert.NotNull(await resolver.ResolveAsync(digest, now, CancellationToken.None));
+
+        // Activity does not override the 12-hour absolute session lifetime.
+        session.CreatedAtUtc = now.AddHours(-12);
+        session.LastSeenAtUtc = now;
+        await db.SaveChangesAsync();
+        Assert.Null(await resolver.ResolveAsync(digest, now, CancellationToken.None));
+
+        session.CreatedAtUtc = now;
+        session.LastSeenAtUtc = now;
+        session.LeaseExpiresAtUtc = now.AddMinutes(3);
+        await db.SaveChangesAsync();
 
         session.LeaseExpiresAtUtc = now.AddSeconds(-1);
         await db.SaveChangesAsync();
