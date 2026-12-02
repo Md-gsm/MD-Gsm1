@@ -60,7 +60,7 @@ public sealed class O46JournalRecordCodecTests
         Assert.Equal(O46BootstrapJournalPhase.PreparedForIssue, decoded.Payload.Phase);
         Assert.Equal(32, decoded.Payload.RawChallenge.Length);
         Assert.Equal(32, decoded.Payload.ChallengeVerifier.Length);
-        Assert.Equal(decoded.Metadata.RecordHash.Length, 64);
+        Assert.Equal(64, decoded.Metadata.RecordHash.Length);
     }
 
     [Fact]
