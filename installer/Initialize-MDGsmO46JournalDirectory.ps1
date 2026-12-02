@@ -167,6 +167,11 @@ try {
     $serviceSid = Get-ProductServiceSid
     $journalBase = Join-Path $env:ProgramData 'MD-Gsm\IdentityAccess\O46\Journal'
     $journalRoot = [System.IO.Path]::GetFullPath((Join-Path $journalBase $InstallationId.ToString('N')))
+    $volumeRoot = [System.IO.Path]::GetPathRoot($journalRoot)
+    $volume = New-Object -TypeName System.IO.DriveInfo -ArgumentList $volumeRoot
+    if (-not [string]::Equals($volume.DriveFormat, 'NTFS', [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw 'The O-46 Journal must reside on an NTFS volume; no directory was created.'
+    }
     $expectedConfirmation = 'CREATE O46 JOURNAL DIRECTORY ON ' + $env:COMPUTERNAME +
         ' FOR ' + $InstallationId.ToString('D')
     if ($TypedHostConfirmation -cne $expectedConfirmation) {
