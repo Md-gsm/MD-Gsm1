@@ -164,7 +164,7 @@ public sealed class OrganizationLegalHoldApplicationServiceTests
             string evidenceReference,
             IOrganizationTransaction transaction,
             CancellationToken cancellationToken) =>
-            ValueTask.FromResult(Evidence ?? new OrganizationLegalHoldAuthorityEvidence(
+            ValueTask.FromResult<OrganizationLegalHoldAuthorityEvidence?>(Evidence ?? new OrganizationLegalHoldAuthorityEvidence(
                 "records-authority", evidenceReference, new string('c', 64), context.Actor, Now));
     }
 
