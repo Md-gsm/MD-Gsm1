@@ -492,8 +492,8 @@ public sealed class PostgresOrganizationAdaptersIntegrationTests
         }
 
         var outcomes = await Task.WhenAll(TryUpdateAsync(staleA), TryUpdateAsync(staleB));
-        Assert.Single(outcomes.Where(x => x));
-        Assert.Single(outcomes.Where(x => !x));
+        Assert.True(Assert.Single(outcomes, outcome => outcome));
+        Assert.False(Assert.Single(outcomes, outcome => !outcome));
 
         await using (var verify = await new PostgresOrganizationUnitOfWork(dataSource).BeginAsync(CancellationToken.None))
         {
