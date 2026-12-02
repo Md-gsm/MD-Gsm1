@@ -172,6 +172,12 @@ BEGIN
 
     IF EXISTS (
         SELECT 1 FROM pg_catalog.pg_auth_members m
+        JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid
+        WHERE granted.rolname='mdgsm_identity_bootstrap_fn_owner'
+    ) THEN RAISE EXCEPTION 'The function-owner role must have no members'; END IF;
+
+    IF EXISTS (
+        SELECT 1 FROM pg_catalog.pg_auth_members m
         JOIN pg_catalog.pg_roles member ON member.oid=m.member
         WHERE member.rolname='mdgsm_runtime'
     ) THEN RAISE EXCEPTION 'mdgsm_runtime has unexpected parent membership'; END IF;
