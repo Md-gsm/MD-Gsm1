@@ -321,6 +321,24 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable
                     )
             ),
             (
+                SELECT NOT EXISTS (
+                    SELECT 1
+                    FROM pg_catalog.pg_default_acl d
+                    WHERE d.defaclrole IN (
+                        SELECT oid FROM pg_catalog.pg_roles
+                        WHERE rolname IN (
+                            'mdgsm_identity_bootstrap_fn_owner',
+                            'mdgsm_bootstrap_executor')
+                    )
+                    AND (
+                        d.defaclnamespace = 0 OR
+                        d.defaclnamespace = (
+                            SELECT oid FROM pg_catalog.pg_namespace
+                            WHERE nspname = 'identity_bootstrap')
+                    )
+                )
+            )
+,            (
                 SELECT COALESCE(
                     pg_catalog.string_agg(
                         p.proname || '[identity=' ||
@@ -348,24 +366,6 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable
                 JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
                 WHERE n.nspname='identity_bootstrap'
             ),
-            (
-                SELECT NOT EXISTS (
-                    SELECT 1
-                    FROM pg_catalog.pg_default_acl d
-                    WHERE d.defaclrole IN (
-                        SELECT oid FROM pg_catalog.pg_roles
-                        WHERE rolname IN (
-                            'mdgsm_identity_bootstrap_fn_owner',
-                            'mdgsm_bootstrap_executor')
-                    )
-                    AND (
-                        d.defaclnamespace = 0 OR
-                        d.defaclnamespace = (
-                            SELECT oid FROM pg_catalog.pg_namespace
-                            WHERE nspname = 'identity_bootstrap')
-                    )
-                )
-            )
         """;
 
     private const string ExecutorContextProofSql = """
