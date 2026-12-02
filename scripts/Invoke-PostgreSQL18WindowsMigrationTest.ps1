@@ -218,7 +218,14 @@ try {
     & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~PersonsFinancialFieldArchiveMigrationTests" --logger "console;verbosity=normal"
     if ($LASTEXITCODE -ne 0) { throw 'Seeded Migration 0016 archive integration proof failed on Windows PostgreSQL 18.' }
 
-    Write-Host 'PASS: PostgreSQL 18 on Windows, Migration 0018 schema/lifecycle/immutability proof, checksum history, idempotent rerun, backup/restore and Migration 0016 seeded archive test.' -ForegroundColor Green
+    # Adapter integration tests run only against this marked, uniquely named CI database.
+    # No production database, login, credential or host registration is involved.
+    $env:ConnectionStrings__MDGsmDatabase = "Host=127.0.0.1;Port=$port;Database=$databaseName;Username=postgres;Password=$databasePassword;Timeout=15;Command Timeout=120"
+    Write-Host 'Running Organization shared-transaction, History, Legal Hold and Retention adapter proofs on Windows PostgreSQL 18...'
+    & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~PostgresOrganizationAdaptersIntegrationTests" --logger "console;verbosity=normal"
+    if ($LASTEXITCODE -ne 0) { throw 'Organization PostgreSQL adapter integration proof failed on Windows PostgreSQL 18.' }
+
+    Write-Host 'PASS: PostgreSQL 18 on Windows, Migration 0018 schema/lifecycle/immutability proof, checksum history, idempotent rerun, backup/restore and Migration 0016 seeded archive test and Organization adapters.' -ForegroundColor Green
 }
 finally {
     if ($null -ne $installerProcess) {
