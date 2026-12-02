@@ -756,33 +756,148 @@ try {
     $groupAttributes = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT (NOT rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolreplication AND NOT rolbypassrls AND NOT rolinherit)::text FROM pg_roles WHERE rolname = 'mdgsm_runtime';"
     if ($groupAttributes -ne 'true') { throw 'The mdgsm_runtime group role has unexpected PostgreSQL role attributes.' }
 
-    # The API LOGIN must have exactly one direct membership edge: mdgsm_runtime
-    # with INHERIT=true, SET=false and ADMIN=false. No other direct or transitive
-    # role edge may expand the runtime capability. The mdgsm_runtime group itself
-    # must not be a member of any other role.
-    $membershipQuery = "SELECT CASE WHEN count(*) = 0 THEN 'missing' WHEN count(*) = 1 AND bool_and(parent.rolname='mdgsm_runtime' AND m.inherit_option AND NOT m.set_option AND NOT m.admin_option) THEN 'true' ELSE 'invalid' END FROM pg_auth_members m JOIN pg_roles parent ON parent.oid=m.roleid JOIN pg_roles member ON member.oid=m.member WHERE member.rolname='mdgsm_api_runtime';"
+    # The normal API role edge remains unchanged. O-46 optionally adds exactly one
+    # non-inheriting SET-only membership after the separately authorized local DBA
+    # operation. The installer never creates that edge or any O-46 principal/schema.
+    $membershipQuery = @"
+SELECT CASE
+    WHEN count(*) = 0 THEN 'missing'
+    WHEN count(*) = 1
+         AND count(*) FILTER (WHERE parent.rolname='mdgsm_runtime'
+                              AND m.inherit_option AND NOT m.set_option AND NOT m.admin_option) = 1
+        THEN 'base-only'
+    WHEN count(*) = 2
+         AND count(*) FILTER (WHERE parent.rolname='mdgsm_runtime'
+                              AND m.inherit_option AND NOT m.set_option AND NOT m.admin_option) = 1
+         AND count(*) FILTER (WHERE parent.rolname='mdgsm_bootstrap_executor'
+                              AND NOT m.inherit_option AND m.set_option AND NOT m.admin_option) = 1
+        THEN 'base-plus-o46'
+    ELSE 'invalid'
+END
+FROM pg_catalog.pg_auth_members m
+JOIN pg_catalog.pg_roles parent ON parent.oid=m.roleid
+JOIN pg_catalog.pg_roles member ON member.oid=m.member
+WHERE member.rolname='mdgsm_api_runtime';
+"@
     $membership = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword $membershipQuery
     if ($membership -eq 'missing') {
         Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "GRANT mdgsm_runtime TO mdgsm_api_runtime WITH INHERIT TRUE, SET FALSE, ADMIN FALSE;" | Out-Null
         $membership = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword $membershipQuery
     }
-    if ($membership -ne 'true') {
-        throw 'The API LOGIN must have exactly one direct mdgsm_runtime membership with INHERIT=true, SET=false and ADMIN=false; unexpected role memberships are not accepted.'
+    if ($membership -notin @('base-only', 'base-plus-o46')) {
+        throw 'The API LOGIN role-membership graph is not one of the two explicitly accepted states; Repair will not add, remove, or repair any unexpected role edge.'
     }
 
-    $runtimeGroupMembershipCount = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT count(*)::text FROM pg_auth_members m JOIN pg_roles member ON member.oid=m.member WHERE member.rolname='mdgsm_runtime';"
+    $runtimeGroupMembershipCount = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT count(*)::text FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles member ON member.oid=m.member WHERE member.rolname='mdgsm_runtime';"
     if ($runtimeGroupMembershipCount -ne '0') {
         throw 'The mdgsm_runtime group role has unexpected parent-role memberships; runtime transitive capabilities are not accepted.'
     }
 
-    $apiLoginInboundMembershipCount = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT count(*)::text FROM pg_auth_members m JOIN pg_roles granted ON granted.oid=m.roleid WHERE granted.rolname='mdgsm_api_runtime';"
+    $apiLoginInboundMembershipCount = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT count(*)::text FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid WHERE granted.rolname='mdgsm_api_runtime';"
     if ($apiLoginInboundMembershipCount -ne '0') {
         throw 'Another PostgreSQL role has been granted mdgsm_api_runtime; API LOGIN privileges must not be inherited or SET by other roles.'
     }
 
-    $runtimeGroupUnexpectedMemberCount = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT count(*)::text FROM pg_auth_members m JOIN pg_roles granted ON granted.oid=m.roleid JOIN pg_roles member ON member.oid=m.member WHERE granted.rolname='mdgsm_runtime' AND member.rolname <> 'mdgsm_api_runtime';"
+    $runtimeGroupUnexpectedMemberCount = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT count(*)::text FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid JOIN pg_catalog.pg_roles member ON member.oid=m.member WHERE granted.rolname='mdgsm_runtime' AND member.rolname <> 'mdgsm_api_runtime';"
     if ($runtimeGroupUnexpectedMemberCount -ne '0') {
         throw 'The mdgsm_runtime group role has unexpected member roles; mdgsm_api_runtime must be its only member.'
+    }
+
+    $o46ExecutorExists = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor')::text;"
+    $o46FunctionOwnerExists = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_identity_bootstrap_fn_owner')::text;"
+    $o46SchemaExists = Invoke-Psql 'mdgsm' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname='identity_bootstrap')::text;"
+
+    if ($o46ExecutorExists -eq 'false' -and $o46FunctionOwnerExists -eq 'false' -and
+        $o46SchemaExists -eq 'false') {
+        if ($membership -ne 'base-only') {
+            throw 'An O-46 membership exists without its approved O-46 roles and schema; partial state is blocked.'
+        }
+    }
+    elseif ($o46ExecutorExists -eq 'true' -and $o46FunctionOwnerExists -eq 'true' -and
+        $o46SchemaExists -eq 'true') {
+        if ($membership -ne 'base-plus-o46') {
+            throw 'O-46 roles/schema exist without the exact SET-only API membership; partial state is blocked.'
+        }
+
+        $o46ExecutorAttributes = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT (NOT rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolreplication AND NOT rolbypassrls AND NOT rolinherit)::text FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor';"
+        $o46FunctionOwnerAttributes = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT (NOT rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolreplication AND NOT rolbypassrls AND NOT rolinherit)::text FROM pg_catalog.pg_roles WHERE rolname='mdgsm_identity_bootstrap_fn_owner';"
+        if ($o46ExecutorAttributes -ne 'true' -or $o46FunctionOwnerAttributes -ne 'true') {
+            throw 'O-46 NOLOGIN role attributes have drifted; installer Repair will not modify them.'
+        }
+
+        $o46SchemaContract = Invoke-Psql 'mdgsm' 'postgres' $script:clusterSecrets.SuperuserPassword @"
+SELECT (
+    pg_catalog.pg_get_userbyid(n.nspowner)='mdgsm_identity_bootstrap_fn_owner'
+    AND pg_catalog.has_schema_privilege('mdgsm_bootstrap_executor', n.oid, 'USAGE')
+    AND NOT pg_catalog.has_schema_privilege('mdgsm_bootstrap_executor', n.oid, 'CREATE')
+    AND NOT pg_catalog.has_schema_privilege('mdgsm_api_runtime', n.oid, 'USAGE')
+    AND NOT pg_catalog.has_schema_privilege('mdgsm_runtime', n.oid, 'USAGE')
+    AND NOT EXISTS (
+        SELECT 1 FROM pg_catalog.pg_roles r
+        WHERE r.rolname='migration_runner'
+          AND pg_catalog.has_schema_privilege(r.oid, n.oid, 'USAGE')
+    )
+    AND NOT EXISTS (
+        SELECT 1
+        FROM pg_catalog.aclexplode(
+            COALESCE(n.nspacl, pg_catalog.acldefault('n', n.nspowner))
+        ) a
+        WHERE a.grantee=0
+           OR (a.grantee <> n.nspowner
+               AND a.grantee <> (SELECT oid FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor'))
+           OR (a.grantee=(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor')
+               AND (a.privilege_type <> 'USAGE' OR a.is_grantable))
+           OR (a.grantee=n.nspowner
+               AND (a.privilege_type NOT IN ('USAGE','CREATE') OR a.is_grantable))
+    )
+)::text
+FROM pg_catalog.pg_namespace n
+WHERE n.nspname='identity_bootstrap';
+"@
+        if ($o46SchemaContract -ne 'true') {
+            throw 'The identity_bootstrap schema owner/ACL does not match the O-46 v0.6 boundary; installer Repair will not widen or repair it.'
+        }
+
+        $o46RoutineContract = Invoke-Psql 'mdgsm' 'postgres' $script:clusterSecrets.SuperuserPassword @"
+SELECT CASE
+    WHEN count(*)=0 THEN 'none'
+    WHEN count(*)=2
+         AND count(*) FILTER (
+             WHERE p.proname='issue_initial_owner_challenge_v1'
+               AND pg_catalog.pg_get_function_identity_arguments(p.oid)='uuid, uuid, uuid, uuid, text, text, bytea, bytea'
+         )=1
+         AND count(*) FILTER (
+             WHERE p.proname='claim_initial_product_owner_v1'
+               AND pg_catalog.pg_get_function_identity_arguments(p.oid)='uuid, uuid, uuid, text, text, bytea, uuid, text, text, text, text, bytea'
+         )=1
+         AND bool_and(pg_catalog.pg_get_userbyid(p.proowner)='mdgsm_identity_bootstrap_fn_owner')
+         AND bool_and(p.provolatile='v' AND p.prosecdef)
+         AND bool_and('search_path=pg_catalog, pg_temp'=ANY(COALESCE(p.proconfig, ARRAY[]::text[])))
+         AND bool_and(NOT pg_catalog.has_function_privilege('mdgsm_api_runtime', p.oid, 'EXECUTE'))
+         AND bool_and(pg_catalog.has_function_privilege('mdgsm_bootstrap_executor', p.oid, 'EXECUTE'))
+         AND NOT EXISTS (
+             SELECT 1
+             FROM pg_catalog.pg_proc x
+             JOIN pg_catalog.pg_namespace xn ON xn.oid=x.pronamespace
+             CROSS JOIN LATERAL pg_catalog.aclexplode(
+                 COALESCE(x.proacl, pg_catalog.acldefault('f', x.proowner))
+             ) a
+             WHERE xn.nspname='identity_bootstrap'
+               AND a.grantee=0 AND a.privilege_type='EXECUTE'
+         )
+    THEN 'exact'
+    ELSE 'invalid'
+END
+FROM pg_catalog.pg_proc p
+JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+WHERE n.nspname='identity_bootstrap';
+"@
+        if ($o46RoutineContract -notin @('none', 'exact')) {
+            throw 'The identity_bootstrap function set or its SECURITY DEFINER/EXECUTE contract is invalid; Repair will not alter routine ownership or ACLs.'
+        }
+    }
+    else {
+        throw 'O-46 roles/schema are only partially provisioned; installer Repair is fail-closed and will not complete or repair the DBA operation.'
     }
 
     $grantConnectSql = Get-ProvisioningSql '0003-grant-connect.sql'
