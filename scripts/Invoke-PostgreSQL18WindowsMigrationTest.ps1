@@ -182,6 +182,37 @@ try {
         throw 'The second application migration run was not idempotent.'
     }
 
+    # Apply the same IdentityAccess ACL contract and O-20-G catalog gate used by Linux CI.
+    # This database is marked disposable and uses only the local CI PostgreSQL 18 instance.
+    $runtimeGrantScript = Join-Path $PSScriptRoot '..\database\operations\identityaccess-runtime-role-grants.sql'
+    $o20gAssertions = Join-Path $PSScriptRoot '..\scripts\ci\o20g_catalog_assertions.sql'
+    $o20gInventory = Join-Path $PSScriptRoot '..\scripts\ci\o20g_catalog_inventory.sql'
+    $o20EvidencePath = Join-Path $env:RUNNER_TEMP 'o20-g-catalog-inventory-windows.json'
+    foreach ($requiredPath in @($runtimeGrantScript, $o20gAssertions, $o20gInventory)) {
+        if (-not (Test-Path -LiteralPath $requiredPath)) { throw "Required O-20 PostgreSQL verification file not found: $requiredPath" }
+    }
+    Write-Host 'Applying IdentityAccess runtime grants and verifying O-20-G effective privileges on Windows PostgreSQL 18...'
+    & $psqlPath -X -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -f $runtimeGrantScript
+    if ($LASTEXITCODE -ne 0) { throw 'IdentityAccess runtime grant script failed on Windows PostgreSQL 18.' }
+    & $psqlPath -X -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -f $o20gAssertions
+    if ($LASTEXITCODE -ne 0) { throw 'O-20-G catalog assertions failed on Windows PostgreSQL 18.' }
+    & $psqlPath -X -qAt -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -o $o20EvidencePath -f $o20gInventory
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $o20EvidencePath) -or (Get-Item -LiteralPath $o20EvidencePath).Length -eq 0) {
+        throw 'O-20-G catalog inventory could not be captured on Windows PostgreSQL 18.'
+    }
+    $o20Catalog = Get-Content -LiteralPath $o20EvidencePath -Raw | ConvertFrom-Json
+    $requiredCatalogKeys = @(
+        'format', 'server_version_num', 'database', 'role_bindings', 'roles', 'memberships',
+        'schemas', 'relations', 'column_acls', 'routines', 'types', 'default_acls',
+        'extensions', 'languages', 'foreign_data_wrappers', 'foreign_servers',
+        'large_objects', 'tablespaces', 'object_ownership', 'effective_privileges'
+    )
+    $missingCatalogKeys = @($requiredCatalogKeys | Where-Object { $_ -notin $o20Catalog.PSObject.Properties.Name })
+    if ($o20Catalog.format -ne 'MDGSM-O20-G-CATALOG-v1' -or $missingCatalogKeys.Count -gt 0) {
+        throw "O-20-G Windows catalog evidence is incomplete or invalid; missing: $($missingCatalogKeys -join ', ')."
+    }
+    Write-Host "PASS: O-20-G Windows catalog inventory captured; roles=$($o20Catalog.roles.Count), memberships=$($o20Catalog.memberships.Count), effectivePrivileges=$($o20Catalog.effective_privileges.Count)."
+
     $history = & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
     if ($LASTEXITCODE -ne 0 -or "$history".Trim() -ne '14|18') { throw "Migration history verification failed: '$history'." }
     $schemaVersion = & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(version)::text FROM mdgsm_schema_version;"
