@@ -152,6 +152,7 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable
                     ) = 1
                     AND bool_and(pg_catalog.pg_get_userbyid(p.proowner) =
                                  'mdgsm_identity_bootstrap_fn_owner')
+                    AND bool_and(p.prokind = 'f')
                     AND bool_and(p.provolatile = 'v' AND p.prosecdef)
                     AND bool_and(
                         'search_path=pg_catalog, pg_temp' =
@@ -173,7 +174,15 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable
                             COALESCE(x.proacl, pg_catalog.acldefault('f', x.proowner))
                         ) a
                         WHERE xn.nspname = 'identity_bootstrap'
-                          AND a.grantee = 0 AND a.privilege_type = 'EXECUTE'
+                          AND (
+                            a.privilege_type <> 'EXECUTE'
+                            OR (a.grantee <> x.proowner AND a.grantee <>
+                                (SELECT oid FROM pg_catalog.pg_roles
+                                 WHERE rolname = 'mdgsm_bootstrap_executor'))
+                            OR (a.grantee = (SELECT oid FROM pg_catalog.pg_roles
+                                             WHERE rolname = 'mdgsm_bootstrap_executor')
+                                AND a.is_grantable)
+                          )
                     )
                 FROM pg_catalog.pg_proc p
                 JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
@@ -311,7 +320,7 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable
                         FROM pg_catalog.pg_auth_members m
                         JOIN pg_catalog.pg_roles granted ON granted.oid = m.roleid
                         JOIN pg_catalog.pg_roles member ON member.oid = m.member
-                        WHERE granted.rolname IN ('mdgsm_bootstrap_executor','mdgsm_runtime')
+                        WHERE granted.rolname IN ('mdgsm_bootstrap_executor','mdgsm_identity_bootstrap_fn_owner','mdgsm_runtime')
                           AND member.rolname <> 'mdgsm_api_runtime'
                     )
                     AND NOT EXISTS (
@@ -537,7 +546,7 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable
             command.Parameters.Add(new NpgsqlParameter("p_email", NpgsqlDbType.Text)
                 { Value = request.Email });
             command.Parameters.Add(new NpgsqlParameter("p_request_fingerprint", NpgsqlDbType.Bytea)
-                { Value = request.RequestFingerprint });
+                { Value = fingerprint });
 
             await using var reader = await command.ExecuteReaderAsync(token);
             if (!await reader.ReadAsync(token))
