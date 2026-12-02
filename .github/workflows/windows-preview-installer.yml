@@ -82,12 +82,16 @@ jobs:
     steps:
       - name: Checkout exact commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Install .NET 10 SDK for the C# O-46 caller proof
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: 10.0.x
       - name: Verify disposable PostgreSQL 18.6 identity
         shell: bash
         run: |
           set -euo pipefail
           [[ "$(psql -X -U postgres -Atqc 'SHOW server_version_num;')" == "180006" ]]
-          [[ "$(psql -X -U postgres -Atqc 'SELECT current_database();')" == "postgres" ]]
+          [[ "$(psql -X -U postgres -d postgres -Atqc 'SELECT current_database();')" == "postgres" ]]
       - name: Run O-46 Executor invoker ACL and transaction proof
         shell: bash
         run: bash scripts/ci/test_o46_executor_invoker_proof.sh
