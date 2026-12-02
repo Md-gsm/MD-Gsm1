@@ -14,7 +14,13 @@ public enum O46JournalRecoveryDisposition
     Blocked
 }
 
+/// <summary>
+/// A Journal record that has already passed cryptographic envelope verification.
+/// AuthenticationVerified is evidence supplied by the Journal reader; the
+/// classifier never treats a raw, unverified file as authenticated.
+/// </summary>
 public sealed record O46JournalRecord(
+    Guid InstallationId,
     long Sequence,
     O46JournalRecordState State,
     string RecordHash,
@@ -24,6 +30,7 @@ public sealed record O46JournalRecord(
     bool AuthenticationVerified);
 
 public sealed record O46JournalRecoverySnapshot(
+    Guid InstallationId,
     ulong AuthoritativeTpmCounter,
     IReadOnlyList<O46JournalRecord> CommittedRecords,
     IReadOnlyList<O46JournalRecord> PreparedRecords);
@@ -36,20 +43,28 @@ public sealed record O46JournalRecoveryDecision(
 /// <summary>
 /// Pure fail-closed classifier for the O-46 TPM-counter / PREPARED-COMMITTED
 /// protocol. It does not issue TPM commands or mutate Journal files.
+/// All records in one snapshot must belong to one InstallationId and one
+/// SetupOperationId. A PREPARED record cannot smuggle a different operation
+/// into an otherwise valid hash-chain continuation.
 /// </summary>
 public static class O46JournalRecoveryClassifier
 {
+    private static readonly Guid EmptyGuid = Guid.Empty;
+
     public static O46JournalRecoveryDecision Classify(O46JournalRecoverySnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(snapshot.CommittedRecords);
         ArgumentNullException.ThrowIfNull(snapshot.PreparedRecords);
 
-        if (snapshot.CommittedRecords.Count == 0 ||
-            snapshot.CommittedRecords.Any(x => !IsValidRecord(x, O46JournalRecordState.Committed)) ||
-            snapshot.PreparedRecords.Any(x => !IsValidRecord(x, O46JournalRecordState.Prepared)))
+        if (snapshot.InstallationId == EmptyGuid ||
+            snapshot.CommittedRecords.Count == 0 ||
+            snapshot.CommittedRecords.Any(x =>
+                !IsValidRecord(x, O46JournalRecordState.Committed, snapshot.InstallationId)) ||
+            snapshot.PreparedRecords.Any(x =>
+                !IsValidRecord(x, O46JournalRecordState.Prepared, snapshot.InstallationId)))
         {
-            return Blocked("Missing, malformed, wrongly typed or unauthenticated Journal evidence.");
+            return Blocked("Missing, malformed, wrongly typed, unauthenticated, or cross-installation Journal evidence.");
         }
 
         if (snapshot.PreparedRecords.Count > 1)
@@ -58,6 +73,13 @@ public static class O46JournalRecoveryClassifier
         }
 
         var committed = snapshot.CommittedRecords.OrderBy(x => x.Sequence).ToArray();
+        var operationId = committed[0].SetupOperationId;
+        if (committed.Any(x => x.SetupOperationId != operationId) ||
+            snapshot.PreparedRecords.Any(x => x.SetupOperationId != operationId))
+        {
+            return Blocked("Journal records do not belong to one immutable SetupOperationId.");
+        }
+
         for (var index = 1; index < committed.Length; index++)
         {
             var previous = committed[index - 1];
@@ -101,7 +123,7 @@ public static class O46JournalRecoveryClassifier
             var pending = snapshot.PreparedRecords[0];
             if (pending.Sequence != nextSequence || !ReferencesPrevious(pending, latest))
             {
-                return Blocked("PREPARED record does not exactly extend the latest COMMITTED record.");
+                return Blocked("PREPARED record does not exactly extend the latest COMMITTED record for the same operation.");
             }
 
             return new(O46JournalRecoveryDisposition.RetryExactPendingTransition,
@@ -123,15 +145,34 @@ public static class O46JournalRecoveryClassifier
         return Blocked("TPM counter and authenticated Journal records disagree; no automatic reconstruction is permitted.");
     }
 
-    private static bool IsValidRecord(O46JournalRecord record, O46JournalRecordState expectedState) =>
+    private static bool IsValidRecord(
+        O46JournalRecord record,
+        O46JournalRecordState expectedState,
+        Guid expectedInstallationId) =>
         record is not null &&
+        record.InstallationId == expectedInstallationId &&
         record.State == expectedState &&
         record.Sequence >= 0 &&
-        !string.IsNullOrWhiteSpace(record.RecordHash) &&
-        !string.IsNullOrWhiteSpace(record.PreviousRecordHash) &&
+        IsSha256Hex(record.RecordHash) &&
+        IsSha256Hex(record.PreviousRecordHash) &&
         record.SetupOperationId != Guid.Empty &&
-        !string.IsNullOrWhiteSpace(record.RequestFingerprint) &&
+        IsSha256Hex(record.RequestFingerprint) &&
         record.AuthenticationVerified;
+
+    private static bool IsSha256Hex(string value)
+    {
+        if (value is null || value.Length != 64)
+            return false;
+
+        foreach (var character in value)
+        {
+            if (!((character >= '0' && character <= '9') ||
+                  (character >= 'a' && character <= 'f')))
+                return false;
+        }
+
+        return true;
+    }
 
     private static bool TryGetNextSequence(long current, out long next)
     {
@@ -146,9 +187,10 @@ public static class O46JournalRecoveryClassifier
     }
 
     private static bool ReferencesPrevious(O46JournalRecord candidate, O46JournalRecord previous) =>
+        candidate.InstallationId == previous.InstallationId &&
+        candidate.SetupOperationId == previous.SetupOperationId &&
         string.Equals(candidate.PreviousRecordHash, previous.RecordHash, StringComparison.Ordinal) &&
-        candidate.SetupOperationId != Guid.Empty &&
-        !string.IsNullOrWhiteSpace(candidate.RequestFingerprint);
+        IsSha256Hex(candidate.RequestFingerprint);
 
     private static O46JournalRecoveryDecision Blocked(string reason) =>
         new(O46JournalRecoveryDisposition.Blocked, null, reason);
