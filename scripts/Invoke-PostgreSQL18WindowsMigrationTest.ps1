@@ -17,7 +17,8 @@ $runAttempt = if ($env:GITHUB_RUN_ATTEMPT -match '^[0-9]+$') { $env:GITHUB_RUN_A
 $databaseName = "mdgsm_ci_disposable_{0}_{1}" -f $runId, $runAttempt
 $identityDatabaseName = "mdgsm_identityaccess_disposable_{0}_{1}" -f $runId, $runAttempt
 $restoreDatabaseName = "mdgsm_restore_disposable_{0}_{1}" -f $runId, $runAttempt
-if ($databaseName -notmatch '^mdgsm_ci_disposable_[0-9]+_[0-9]+
+if ($databaseName -notmatch '^mdgsm_ci_disposable_[0-9]+_[0-9]+$') { throw 'Disposable database name guard failed.' }
+if ($identityDatabaseName -notmatch '^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+$') { throw 'IdentityAccess database name guard failed.' }
 if ($restoreDatabaseName -notmatch '^mdgsm_restore_disposable_[0-9]+_[0-9]+$') { throw 'Restore database name guard failed.' }
 
 # Independent credentials for this isolated hosted-runner instance.
