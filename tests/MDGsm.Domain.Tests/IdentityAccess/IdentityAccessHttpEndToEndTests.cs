@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -590,10 +591,25 @@ public sealed class IdentityAccessHttpEndToEndTests
             await applyGrants.ExecuteNonQueryAsync();
         }
 
+        // Windows PostgreSQL defaults to password authentication. Give this
+        // disposable LOGIN a per-test random secret; never persist a fixed CI password.
+        var runtimePassword = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        string setPasswordSql;
+        await using (var passwordSql = new NpgsqlCommand(
+            "SELECT format('ALTER ROLE runtime_app PASSWORD %L', @password);", admin))
+        {
+            passwordSql.Parameters.AddWithValue("password", runtimePassword);
+            setPasswordSql = (string)(await passwordSql.ExecuteScalarAsync())!;
+        }
+        await using (var setPassword = new NpgsqlCommand(setPasswordSql, admin))
+        {
+            await setPassword.ExecuteNonQueryAsync();
+        }
+
         var runtimeBuilder = new NpgsqlConnectionStringBuilder(adminConnectionString)
         {
             Username = "runtime_app",
-            Password = null,
+            Password = runtimePassword,
             ApplicationName = "MDGsm.Api.F03.HttpE2E",
             IncludeErrorDetail = false
         };
