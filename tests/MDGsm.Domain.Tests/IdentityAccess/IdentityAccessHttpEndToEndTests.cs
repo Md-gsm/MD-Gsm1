@@ -1,9 +1,9 @@
 using System.Net;
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using MDGsm.IdentityAccess.Contracts;
+using MDGsm.Domain.Tests;
 using MDGsm.Persons.Contracts;
 using MDGsm.IdentityAccess.Domain;
 using MDGsm.Infrastructure.IdentityAccess;
@@ -591,29 +591,16 @@ public sealed class IdentityAccessHttpEndToEndTests
             await applyGrants.ExecuteNonQueryAsync();
         }
 
-        // Windows PostgreSQL defaults to password authentication. Give this
-        // disposable LOGIN a per-test random secret; never persist a fixed CI password.
-        var runtimePassword = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-        string setPasswordSql;
-        await using (var passwordSql = new NpgsqlCommand(
-            "SELECT format('ALTER ROLE runtime_app PASSWORD %L', @password);", admin))
+        // Windows PostgreSQL uses password authentication. The test-only LOGIN
+        // receives a cryptographically random in-memory secret for this run only.
+        var runtimePassword = DisposablePostgresLogin.CreatePassword();
+        await DisposablePostgresLogin.SetPasswordAsync(adminConnectionString, "runtime_app", runtimePassword);
+        var runtimeConnectionString = new NpgsqlConnectionStringBuilder(
+            DisposablePostgresLogin.WithUser(adminConnectionString, "runtime_app", runtimePassword))
         {
-            passwordSql.Parameters.AddWithValue("password", runtimePassword);
-            setPasswordSql = (string)(await passwordSql.ExecuteScalarAsync())!;
-        }
-        await using (var setPassword = new NpgsqlCommand(setPasswordSql, admin))
-        {
-            await setPassword.ExecuteNonQueryAsync();
-        }
-
-        var runtimeBuilder = new NpgsqlConnectionStringBuilder(adminConnectionString)
-        {
-            Username = "runtime_app",
-            Password = runtimePassword,
             ApplicationName = "MDGsm.Api.F03.HttpE2E",
             IncludeErrorDetail = false
-        };
-        var runtimeConnectionString = runtimeBuilder.ConnectionString;
+        }.ConnectionString;
 
         await using var runtime = new NpgsqlConnection(runtimeConnectionString);
         await runtime.OpenAsync();
