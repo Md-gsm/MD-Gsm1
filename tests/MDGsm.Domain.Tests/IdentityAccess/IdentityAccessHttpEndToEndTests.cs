@@ -496,12 +496,25 @@ public sealed class IdentityAccessHttpEndToEndTests
         // This proof is intentionally scoped to IdentityAccess. Persons/Finance grants
         // are not inferred from the current IdentityAccess-only runtime grant script.
 
-        // Release the Search host's session before returning to the primary host. The
-        // default one-session-per-employee cap applies across hosts, not per connection.
-        var searchLogout = await searchClient.PostAsync("/api/v1/identity/logout", content: null);
-        Assert.Equal(HttpStatusCode.NoContent, searchLogout.StatusCode);
-        searchClient.DefaultRequestHeaders.Authorization = null;
+        // The Search client was switched to the manager token above. End each account's
+        // session explicitly so the employee's one-session capacity is actually released.
+        using (var managerLogoutRequest = new HttpRequestMessage(HttpMethod.Post, "/api/v1/identity/logout"))
+        {
+            managerLogoutRequest.Headers.Authorization =
+                new AuthenticationHeaderValue("Bearer", managerSession!.AccessToken);
+            var managerLogout = await searchClient.SendAsync(managerLogoutRequest);
+            Assert.Equal(HttpStatusCode.NoContent, managerLogout.StatusCode);
+        }
 
+        using (var employeeLogoutRequest = new HttpRequestMessage(HttpMethod.Post, "/api/v1/identity/logout"))
+        {
+            employeeLogoutRequest.Headers.Authorization =
+                new AuthenticationHeaderValue("Bearer", searchHostSession!.AccessToken);
+            var employeeLogout = await searchClient.SendAsync(employeeLogoutRequest);
+            Assert.Equal(HttpStatusCode.NoContent, employeeLogout.StatusCode);
+        }
+
+        searchClient.DefaultRequestHeaders.Authorization = null;
         client.DefaultRequestHeaders.Authorization = null;
         var wrongPassword = await client.PostAsJsonAsync("/api/v1/identity/login",
             new LoginRequest(username, "incorrect-password", Guid.CreateVersion7()));
