@@ -115,7 +115,7 @@ All technical evidence below is tied to exact PR #92 HEAD `ee7354ec2b16b88e2504b
 | Specification, permission catalog, Resource Registry and SHA256 manifest validation | Run `46934405359`, job `143652036824` | PASS |
 | Linux PostgreSQL 18.6 migration, IdentityAccess integration and O-20 proof set | Run `46934405359`, job `143652036904` | PASS |
 | Windows PostgreSQL 18.6 migration, IdentityAccess integration and O-20 least-privilege proof | Run `46934405359`, job `143652036865` | PASS |
-| Persons workflow evidence aggregation | Run `46934405359`, job `143652036...` | PASS |
+| Persons workflow evidence aggregation | Run `46934405359`, job `143654247063` | PASS |
 | CodeQL C# build and analysis | CodeQL run `46934405329`, job `143651947310` | PASS |
 | Project Charter Owner Gate | Run `46934405347`, job `143651947368` | PASS |
 
