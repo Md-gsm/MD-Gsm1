@@ -460,13 +460,9 @@ public sealed class IdentityAccessHttpEndToEndTests
             Assert.Equal(1L, (long)(await verifyManager.ExecuteScalarAsync())!);
         }
 
-        // Return to the original host/client so the existing logout/session test
-        // continues to validate the independently issued session.
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", active.AccessToken);
-
-        // The natural/legal Persons write routes must be reachable through the real
-        // session middleware but remain closed by default. This test deliberately does
-        // not enable the flag or exercise a business write/production permission path.
+        // The natural/legal Persons write routes must be reachable through a live
+        // IdentityAccess session but remain closed by default. Exercise them on the
+        // Search host whose session is currently active; do not reuse a revoked token.
         var naturalParty = new CreateNaturalPartyRequest(
             "آزمایشی", "طبیعی", ["Customer"], null, null, null, null, null, null,
             new PartyCommunicationPreferencesContract(true, true, false), "Unknown", null);
@@ -475,7 +471,7 @@ public sealed class IdentityAccessHttpEndToEndTests
             Content = JsonContent.Create(new QuickRegisterNaturalPartyRequest(naturalParty))
         };
         naturalWrite.Headers.TryAddWithoutValidation("Idempotency-Key", Guid.CreateVersion7().ToString("D"));
-        var naturalWriteDisabled = await client.SendAsync(naturalWrite);
+        var naturalWriteDisabled = await searchClient.SendAsync(naturalWrite);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, naturalWriteDisabled.StatusCode);
         var naturalWriteError = await naturalWriteDisabled.Content.ReadFromJsonAsync<Dictionary<string, string>>();
         Assert.Equal("persons_write_api_disabled", naturalWriteError!["error"]);
@@ -488,7 +484,7 @@ public sealed class IdentityAccessHttpEndToEndTests
             Content = JsonContent.Create(new QuickRegisterLegalPartyRequest(legalParty))
         };
         legalWrite.Headers.TryAddWithoutValidation("Idempotency-Key", Guid.CreateVersion7().ToString("D"));
-        var legalWriteDisabled = await client.SendAsync(legalWrite);
+        var legalWriteDisabled = await searchClient.SendAsync(legalWrite);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, legalWriteDisabled.StatusCode);
         var legalWriteError = await legalWriteDisabled.Content.ReadFromJsonAsync<Dictionary<string, string>>();
         Assert.Equal("persons_write_api_disabled", legalWriteError!["error"]);
@@ -496,35 +492,33 @@ public sealed class IdentityAccessHttpEndToEndTests
         // This proof is intentionally scoped to IdentityAccess. Persons/Finance grants
         // are not inferred from the current IdentityAccess-only runtime grant script.
 
+        // Release the Search host's session before returning to the primary host. The
+        // default one-session-per-employee cap applies across hosts, not per connection.
+        var searchLogout = await searchClient.PostAsync("/api/v1/identity/logout", content: null);
+        Assert.Equal(HttpStatusCode.NoContent, searchLogout.StatusCode);
+        searchClient.DefaultRequestHeaders.Authorization = null;
+
         client.DefaultRequestHeaders.Authorization = null;
         var wrongPassword = await client.PostAsJsonAsync("/api/v1/identity/login",
             new LoginRequest(username, "incorrect-password", Guid.CreateVersion7()));
         Assert.Equal(HttpStatusCode.Unauthorized, wrongPassword.StatusCode);
 
-        client.DefaultRequestHeaders.Authorization = null;
-        var secondLogin = await client.PostAsJsonAsync("/api/v1/identity/login",
+        var finalLogin = await client.PostAsJsonAsync("/api/v1/identity/login",
             new LoginRequest(username, changedPassword, Guid.CreateVersion7()));
-        Assert.Equal(HttpStatusCode.OK, secondLogin.StatusCode);
-        var secondSession = await secondLogin.Content.ReadFromJsonAsync<LoginResponse>();
-        Assert.NotNull(secondSession);
-        Assert.False(secondSession!.MustChangePassword);
+        Assert.Equal(HttpStatusCode.OK, finalLogin.StatusCode);
+        var finalSession = await finalLogin.Content.ReadFromJsonAsync<LoginResponse>();
+        Assert.NotNull(finalSession);
+        Assert.False(finalSession!.MustChangePassword);
 
-        // Logout must revoke only the presented session, not every session for the account.
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", active.AccessToken);
-        var logout = await client.PostAsync("/api/v1/identity/logout", content: null);
-        Assert.Equal(HttpStatusCode.NoContent, logout.StatusCode);
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", finalSession.AccessToken);
+        var finalHeartbeat = await client.PostAsync("/api/v1/identity/heartbeat", content: null);
+        Assert.Equal(HttpStatusCode.NoContent, finalHeartbeat.StatusCode);
 
-        var revokedAfterLogout = await client.GetAsync(partyUrl);
-        Assert.Equal(HttpStatusCode.Unauthorized, revokedAfterLogout.StatusCode);
-
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", secondSession.AccessToken);
-        var secondSessionStillValid = await client.PostAsync("/api/v1/identity/heartbeat", content: null);
-        Assert.Equal(HttpStatusCode.NoContent, secondSessionStillValid.StatusCode);
-
-        var secondLogout = await client.PostAsync("/api/v1/identity/logout", content: null);
-        Assert.Equal(HttpStatusCode.NoContent, secondLogout.StatusCode);
-        var secondSessionRevoked = await client.PostAsync("/api/v1/identity/heartbeat", content: null);
-        Assert.Equal(HttpStatusCode.Unauthorized, secondSessionRevoked.StatusCode);
+        var finalLogout = await client.PostAsync("/api/v1/identity/logout", content: null);
+        Assert.Equal(HttpStatusCode.NoContent, finalLogout.StatusCode);
+        var finalSessionRevoked = await client.PostAsync("/api/v1/identity/heartbeat", content: null);
+        Assert.Equal(HttpStatusCode.Unauthorized, finalSessionRevoked.StatusCode);
 
         var repeatedLogout = await client.PostAsync("/api/v1/identity/logout", content: null);
         Assert.Equal(HttpStatusCode.NoContent, repeatedLogout.StatusCode);
