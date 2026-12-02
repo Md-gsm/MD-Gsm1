@@ -327,7 +327,7 @@ public sealed class PostgresOrganizationAdaptersIntegrationTests
 
         var rows = await historyStore.ReadByResourceAsync(resource, null, 20, CancellationToken.None);
         var single = Assert.Single(rows);
-        Assert.Equal(result.ResultId, single.EventId);
+        Assert.Equal(single.EventId, result.ResultId!.Value);
         Assert.Equal(operationKey, single.IdempotencyKey);
     }
 
@@ -356,6 +356,7 @@ public sealed class PostgresOrganizationAdaptersIntegrationTests
         var holdId = Guid.CreateVersion7();
 
         await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
             await operation.ExecuteAsync(
                 context,
                 resource,
@@ -371,7 +372,8 @@ public sealed class PostgresOrganizationAdaptersIntegrationTests
                     await store.AddAsync(hold, transaction, cancellationToken);
                     return NewOperationHistoryRecord(context, resource, "branch.renamed", "Old branch", "Rollback branch");
                 },
-                CancellationToken.None));
+                CancellationToken.None);
+        });
 
         await using (var verify = await new PostgresOrganizationUnitOfWork(dataSource).BeginAsync(CancellationToken.None))
         {
@@ -538,7 +540,7 @@ public sealed class PostgresOrganizationAdaptersIntegrationTests
         var partialResource = NewResource();
         await using (var seed = await new PostgresOrganizationUnitOfWork(dataSource).BeginAsync(CancellationToken.None))
         {
-            await InsertCoverageAsync(seed, partialResource, verifiedSurfaces: 63, now);
+            await InsertCoverageAsync(seed, partialResource, verifiedSurfaces: 63, verifiedAtUtc: now);
             await seed.CommitAsync(CancellationToken.None);
         }
 
@@ -584,6 +586,7 @@ public sealed class PostgresOrganizationAdaptersIntegrationTests
         var mutationCalled = false;
 
         await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
             await operation.ExecuteAsync(
                 NewOperationContext("corrupt-evidence-" + Guid.CreateVersion7().ToString("N"), now),
                 resource,
@@ -595,7 +598,8 @@ public sealed class PostgresOrganizationAdaptersIntegrationTests
                     mutationCalled = true;
                     throw new InvalidOperationException("Corrupt evidence must prevent mutation.");
                 },
-                CancellationToken.None));
+                CancellationToken.None);
+        });
 
         Assert.False(mutationCalled);
     }
