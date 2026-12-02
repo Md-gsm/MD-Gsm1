@@ -1,5 +1,7 @@
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -59,10 +61,14 @@ public sealed class O46WindowsCngJournalProtector : IO46JournalProtector, IDispo
     /// The caller must run as the product API service identity so Windows
     /// enforces the previously provisioned private-key ACL.
     /// </summary>
-    public static O46WindowsCngJournalProtector OpenExistingMachineKeys()
+    public static O46WindowsCngJournalProtector OpenExistingMachineKeys(SecurityIdentifier serviceSid)
     {
         if (!OperatingSystem.IsWindows())
             throw new PlatformNotSupportedException("O-46 Journal cryptography requires Windows CNG and TPM 2.0.");
+
+        ArgumentNullException.ThrowIfNull(serviceSid);
+        if (!serviceSid.Value.StartsWith("S-1-5-80-", StringComparison.Ordinal))
+            throw new ArgumentException("O-46 key access must be bound to the product Windows Service SID.", nameof(serviceSid));
 
         CngKey? signing = null;
         CngKey? wrapping = null;
@@ -77,14 +83,16 @@ public sealed class O46WindowsCngJournalProtector : IO46JournalProtector, IDispo
                 SigningKeyName,
                 CngAlgorithmGroup.ECDsa,
                 RequiredEcdsaKeyBits,
-                CngKeyUsages.Signing);
+                CngKeyUsages.Signing,
+                serviceSid);
 
             ValidateKey(
                 wrapping,
                 WrappingKeyName,
                 CngAlgorithmGroup.Rsa,
                 MinimumRsaKeyBits,
-                CngKeyUsages.Decryption);
+                CngKeyUsages.Decryption,
+                serviceSid);
 
             var protector = new O46WindowsCngJournalProtector(signing, wrapping);
             signing = null;
@@ -224,7 +232,8 @@ public sealed class O46WindowsCngJournalProtector : IO46JournalProtector, IDispo
         string expectedName,
         CngAlgorithmGroup expectedGroup,
         int minimumKeyBits,
-        CngKeyUsages requiredUsage)
+        CngKeyUsages requiredUsage,
+        SecurityIdentifier serviceSid)
     {
         if (!string.Equals(key.KeyName, expectedName, StringComparison.Ordinal) ||
             !string.Equals(key.Provider?.Provider, ProviderName, StringComparison.Ordinal) ||
@@ -235,6 +244,70 @@ public sealed class O46WindowsCngJournalProtector : IO46JournalProtector, IDispo
         {
             throw new CryptographicException(
                 "An O-46 TPM key does not match the fixed provider, name, algorithm, size, usage, or non-exportability contract.");
+        }
+
+        ValidateServiceOnlyKeyDacl(key, serviceSid);
+    }
+
+    private static void ValidateServiceOnlyKeyDacl(CngKey key, SecurityIdentifier serviceSid)
+    {
+        byte[] descriptorBytes;
+        try
+        {
+            descriptorBytes = key.GetProperty("Security Descr", CngPropertyOptions.None).GetValue();
+        }
+        catch (Exception exception) when (exception is CryptographicException or NotSupportedException)
+        {
+            throw new CryptographicException(
+                "The O-46 TPM key security descriptor cannot be read; service-SID ACL cannot be proven.",
+                exception);
+        }
+
+        try
+        {
+            var descriptor = new RawSecurityDescriptor(descriptorBytes, 0);
+            if (!descriptor.ControlFlags.HasFlag(ControlFlags.DiscretionaryAclPresent) ||
+                !descriptor.ControlFlags.HasFlag(ControlFlags.DiscretionaryAclProtected) ||
+                descriptor.DiscretionaryAcl is null ||
+                descriptor.DiscretionaryAcl.Count != 2)
+            {
+                throw new CryptographicException(
+                    "The O-46 TPM key DACL must be present, protected from inheritance, and contain exactly two explicit ACEs.");
+            }
+
+            var systemSid = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null).Value;
+            var serviceAceCount = 0;
+            var systemAceCount = 0;
+
+            foreach (GenericAce ace in descriptor.DiscretionaryAcl)
+            {
+                if (ace is not KnownAce knownAce ||
+                    ace is not QualifiedAce qualifiedAce ||
+                    qualifiedAce.AceQualifier != AceQualifier.AccessAllowed ||
+                    qualifiedAce.IsInherited ||
+                    knownAce.AccessMask == 0)
+                {
+                    throw new CryptographicException(
+                        "The O-46 TPM key DACL contains an unsupported, inherited, deny, or empty ACE.");
+                }
+
+                var aceSid = knownAce.SecurityIdentifier.Value;
+                if (string.Equals(aceSid, serviceSid.Value, StringComparison.Ordinal))
+                    serviceAceCount++;
+                else if (string.Equals(aceSid, systemSid, StringComparison.Ordinal))
+                    systemAceCount++;
+                else
+                    throw new CryptographicException(
+                        "The O-46 TPM key DACL grants access to a SID outside the exact Service/SYSTEM boundary.");
+            }
+
+            if (serviceAceCount != 1 || systemAceCount != 1)
+                throw new CryptographicException(
+                    "The O-46 TPM key DACL must grant exactly one explicit access ACE to the product Service SID and SYSTEM.");
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(descriptorBytes);
         }
     }
 
