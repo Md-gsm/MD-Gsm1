@@ -806,6 +806,10 @@ WHERE member.rolname='mdgsm_api_runtime';
     $o46ExecutorExists = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor')::text;"
     $o46FunctionOwnerExists = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_identity_bootstrap_fn_owner')::text;"
     $o46SchemaExists = Invoke-Psql 'mdgsm' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname='identity_bootstrap')::text;"
+    $o46FunctionOwnerMemberCount = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT count(*)::text FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid WHERE granted.rolname='mdgsm_identity_bootstrap_fn_owner';"
+    if ($o46FunctionOwnerMemberCount -ne '0') {
+        throw 'The O-46 function-owner role has an unexpected member; central provisioning and Repair are blocked.'
+    }
 
     if ($o46ExecutorExists -eq 'false' -and $o46FunctionOwnerExists -eq 'false' -and
         $o46SchemaExists -eq 'false') {
