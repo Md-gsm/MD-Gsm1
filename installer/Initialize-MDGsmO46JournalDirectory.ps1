@@ -196,10 +196,10 @@ try {
             [System.Security.AccessControl.InheritanceFlags]::ObjectInherit
         $fullControl = [System.Security.AccessControl.FileSystemRights]::FullControl
         $allow = [System.Security.AccessControl.AccessControlType]::Allow
-        $systemRule = New-Object System.Security.AccessControl.FileSystemAccessRule(
+        $systemRule = New-Object -TypeName System.Security.AccessControl.FileSystemAccessRule -ArgumentList @(
             $systemSid, $fullControl, $inheritance,
             [System.Security.AccessControl.PropagationFlags]::None, $allow)
-        $serviceRule = New-Object System.Security.AccessControl.FileSystemAccessRule(
+        $serviceRule = New-Object -TypeName System.Security.AccessControl.FileSystemAccessRule -ArgumentList @(
             $serviceSid, $fullControl, $inheritance,
             [System.Security.AccessControl.PropagationFlags]::None, $allow)
         $rootSecurity.AddAccessRule($systemRule)
