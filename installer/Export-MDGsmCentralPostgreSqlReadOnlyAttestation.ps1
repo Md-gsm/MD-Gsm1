@@ -693,6 +693,10 @@ SELECT pg_catalog.jsonb_pretty(pg_catalog.jsonb_build_object(
             AND NOT EXISTS (
                 SELECT 1 FROM pg_catalog.pg_auth_members m
                 JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid
+                WHERE granted.rolname='mdgsm_identity_bootstrap_fn_owner')
+            AND NOT EXISTS (
+                SELECT 1 FROM pg_catalog.pg_auth_members m
+                JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid
                 JOIN pg_catalog.pg_roles member ON member.oid=m.member
                 WHERE granted.rolname='mdgsm_bootstrap_executor'
                   AND member.rolname<>'mdgsm_api_runtime')
