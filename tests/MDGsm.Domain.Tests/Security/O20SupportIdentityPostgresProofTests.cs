@@ -1,3 +1,4 @@
+using MDGsm.Domain.Tests;
 using Npgsql;
 using Xunit;
 
@@ -40,9 +41,13 @@ public sealed class O20SupportIdentityPostgresProofTests
             "reporting_ro_" + suffix,
             "emergency_operator_" + suffix
         };
+        var identityPasswords = identities.ToDictionary(
+            name => name,
+            _ => DisposablePostgresLogin.CreatePassword(),
+            StringComparer.Ordinal);
         var identityConnections = identities.ToDictionary(
             name => name,
-            name => WithUser(adminConnectionString, name),
+            name => DisposablePostgresLogin.WithUser(adminConnectionString, name, identityPasswords[name]),
             StringComparer.Ordinal);
 
         try
@@ -68,6 +73,10 @@ public sealed class O20SupportIdentityPostgresProofTests
                 await using var command = new NpgsqlCommand(roleSql, connection);
                 await command.ExecuteNonQueryAsync();
             }
+
+            foreach (var identity in identities)
+                await DisposablePostgresLogin.SetPasswordAsync(
+                    adminConnectionString, identity, identityPasswords[identity]);
 
             foreach (var identity in identities)
             {
@@ -216,14 +225,6 @@ public sealed class O20SupportIdentityPostgresProofTests
         });
         Assert.Equal("42501", exception.SqlState);
     }
-
-    private static string WithUser(string adminConnectionString, string username) =>
-        new NpgsqlConnectionStringBuilder(adminConnectionString)
-        {
-            Username = username,
-            Password = null,
-            IncludeErrorDetail = false
-        }.ConnectionString;
 
     private static string Q(string identifier) => "\"" + identifier.Replace("\"", "\"\"") + "\"";
 }
