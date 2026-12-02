@@ -60,6 +60,11 @@ public sealed class O46WindowsJournalDirectoryPolicy(SecurityIdentifier serviceS
             Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
             "MD-Gsm", "IdentityAccess", "O46", "Journal", installationId.ToString("N")));
         var actual = Path.GetFullPath(directory);
+        var driveRoot = Path.GetPathRoot(actual)
+            ?? throw new UnauthorizedAccessException("The O-46 Journal path has no volume root.");
+        var drive = new DriveInfo(driveRoot);
+        if (!string.Equals(drive.DriveFormat, "NTFS", StringComparison.OrdinalIgnoreCase))
+            throw new UnauthorizedAccessException("The O-46 durable Journal requires an NTFS volume.");
         if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
             throw new UnauthorizedAccessException("The O-46 Journal path is outside the fixed product-owned ProgramData location.");
 
