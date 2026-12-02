@@ -22,6 +22,7 @@ $issFile = Join-Path $repoRoot 'installer\MDGsm-Setup.iss'
 $clientIssFile = Join-Path $repoRoot 'installer\MDGsm-Client.iss'
 $centralProvisioner = Join-Path $repoRoot 'installer\Provision-MDGsmCentralDatabase.ps1'
 $o46DbaProvisioner = Join-Path $repoRoot 'installer\Initialize-MDGsmO46DatabaseAuthorization.ps1'
+$o46JournalDirectoryProvisioner = Join-Path $repoRoot 'installer\Initialize-MDGsmO46JournalDirectory.ps1'
 $networkProvisioner = Join-Path $repoRoot 'installer\Configure-MDGsmNetwork.ps1'
 $clientConnectionImporter = Join-Path $repoRoot 'installer\Import-MDGsmClientConnection.ps1'
 $clientTrustUninstaller = Join-Path $repoRoot 'installer\Uninstall-MDGsmClientTrust.ps1'
@@ -37,7 +38,7 @@ $sqlProvisioningFiles = @(
     (Join-Path $repoRoot 'database\provisioning\0002-create-api-login.sql'),
     (Join-Path $repoRoot 'database\provisioning\0003-grant-connect.sql')
 )
-foreach ($requiredPath in @($solution, $desktopProject, $apiProject, $issFile, $clientIssFile, $centralProvisioner, $o46DbaProvisioner, $networkProvisioner, $clientConnectionImporter, $clientTrustUninstaller, $desktopSettingsFile, $apiProductionSettingsFile) + $sqlProvisioningFiles) {
+foreach ($requiredPath in @($solution, $desktopProject, $apiProject, $issFile, $clientIssFile, $centralProvisioner, $o46DbaProvisioner, $o46JournalDirectoryProvisioner, $networkProvisioner, $clientConnectionImporter, $clientTrustUninstaller, $desktopSettingsFile, $apiProductionSettingsFile) + $sqlProvisioningFiles) {
     if (-not (Test-Path -LiteralPath $requiredPath)) { throw "Required build input was not found: $requiredPath" }
 }
 
