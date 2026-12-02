@@ -230,6 +230,18 @@ $proof$;
 DO $proof$
 BEGIN
     BEGIN
+        UPDATE organization.legal_hold_cases
+           SET state = 3, case_version = 3
+         WHERE hold_id = '01800000-0000-7000-8000-000000000100';
+        EXECUTE 'SET CONSTRAINTS ALL IMMEDIATE';
+        RAISE EXCEPTION 'Legal Hold snapshot without a matching decision unexpectedly committed'
+            USING ERRCODE = 'P0001';
+    EXCEPTION WHEN check_violation THEN
+        NULL;
+    END;
+    EXECUTE 'SET CONSTRAINTS ALL DEFERRED';
+
+    BEGIN
         UPDATE organization.legal_hold_decisions
            SET reason = 'attempted rewrite'
          WHERE decision_id = '01800000-0000-7000-8000-000000000111';
