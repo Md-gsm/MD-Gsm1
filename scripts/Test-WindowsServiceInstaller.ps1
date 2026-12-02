@@ -1725,6 +1725,16 @@ Write-Host '== Exercise the explicit O-46 DBA initializer against the disposable
 $initialClusterState = Get-Content -LiteralPath (Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-state.json') -Raw | ConvertFrom-Json
 $o46Confirmation = 'APPLY O46 AUTHORIZATION ON ' + $env:COMPUTERNAME
 $windowsPowerShell = Join-Path $env:windir 'System32\WindowsPowerShell\v1.0\powershell.exe'
+
+$wrongHostOutput = & $windowsPowerShell -NoProfile -ExecutionPolicy Bypass -File $o46DbaTool -OperatorConfirmsDesignatedCentralHost -ExpectedSystemIdentifier '0000000000' -TypedHostConfirmation $o46Confirmation -Confirm:$false 2>&1
+if ($LASTEXITCODE -eq 0) {
+    throw 'The O-46 DBA initializer accepted an unexpected PostgreSQL system identifier.'
+}
+$wrongConfirmationOutput = & $windowsPowerShell -NoProfile -ExecutionPolicy Bypass -File $o46DbaTool -OperatorConfirmsDesignatedCentralHost -ExpectedSystemIdentifier ([string]$initialClusterState.PostgreSqlSystemIdentifier) -TypedHostConfirmation 'WRONG HOST CONFIRMATION PHRASE' -Confirm:$false 2>&1
+if ($LASTEXITCODE -eq 0) {
+    throw 'The O-46 DBA initializer accepted an incorrect typed target-host confirmation.'
+}
+
 $o46DbaOutput = & $windowsPowerShell -NoProfile -ExecutionPolicy Bypass -File $o46DbaTool -OperatorConfirmsDesignatedCentralHost -ExpectedSystemIdentifier ([string]$initialClusterState.PostgreSqlSystemIdentifier) -TypedHostConfirmation $o46Confirmation -Confirm:$false 2>&1
 $o46DbaExitCode = $LASTEXITCODE
 if ($o46DbaExitCode -ne 0 -or
@@ -1735,6 +1745,12 @@ if ($o46DbaExitCode -ne 0 -or
 }
 Write-Host 'PASS: explicit O-46 DBA operation created only the two NOLOGIN roles, schema, USAGE and SET-only API membership in disposable PostgreSQL.'
 Assert-DatabaseProvisioning 'after-o46-local-dba-operation'
+
+$o46RepeatOutput = & $windowsPowerShell -NoProfile -ExecutionPolicy Bypass -File $o46DbaTool -OperatorConfirmsDesignatedCentralHost -ExpectedSystemIdentifier ([string]$initialClusterState.PostgreSqlSystemIdentifier) -TypedHostConfirmation $o46Confirmation -Confirm:$false 2>&1
+if ($LASTEXITCODE -ne 0 -or -not (($o46RepeatOutput -join [Environment]::NewLine) -match 'O46_CHANGE=NO_OP_ALREADY_EXACT')) {
+    throw 'The O-46 DBA initializer is not idempotent for an already-exact state.'
+}
+Write-Host 'PASS: repeated O-46 DBA invocation performed no role, schema or ACL mutation.'
 
 Write-Host '== Verify Production refuses to start without HTTPS network configuration ==' 
 Assert-ProductionRequiresHttpsConfiguration
