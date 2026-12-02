@@ -262,6 +262,67 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable
             (
                 SELECT NOT EXISTS (
                     SELECT 1
+                    FROM pg_catalog.pg_class c
+                    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+                    WHERE n.nspname = 'identity_bootstrap' AND c.relkind = 'S'
+                      AND (
+                        pg_catalog.has_sequence_privilege(
+                            'mdgsm_bootstrap_executor', c.oid, 'USAGE') OR
+                        pg_catalog.has_sequence_privilege(
+                            'mdgsm_bootstrap_executor', c.oid, 'SELECT') OR
+                        pg_catalog.has_sequence_privilege(
+                            'mdgsm_bootstrap_executor', c.oid, 'UPDATE')
+                      )
+                )
+            ),
+            (
+                SELECT NOT EXISTS (
+                    SELECT 1
+                    FROM pg_catalog.pg_namespace n
+                    CROSS JOIN LATERAL pg_catalog.aclexplode(
+                        COALESCE(n.nspacl, pg_catalog.acldefault('n', n.nspowner))
+                    ) a
+                    WHERE n.nspname = 'identity_bootstrap'
+                      AND (
+                        a.grantee = 0 OR
+                        (a.grantee <> n.nspowner AND a.grantee <>
+                            (SELECT oid FROM pg_catalog.pg_roles
+                             WHERE rolname = 'mdgsm_bootstrap_executor')) OR
+                        (a.grantee = (SELECT oid FROM pg_catalog.pg_roles
+                                      WHERE rolname = 'mdgsm_bootstrap_executor')
+                         AND (a.privilege_type <> 'USAGE' OR a.is_grantable)) OR
+                        (a.grantee = n.nspowner
+                         AND (a.privilege_type NOT IN ('USAGE','CREATE') OR a.is_grantable))
+                      )
+                )
+            ),
+            (
+                SELECT
+                    NOT EXISTS (
+                        SELECT 1
+                        FROM pg_catalog.pg_auth_members m
+                        JOIN pg_catalog.pg_roles member ON member.oid = m.member
+                        WHERE member.rolname IN (
+                            'mdgsm_bootstrap_executor', 'mdgsm_identity_bootstrap_fn_owner', 'mdgsm_runtime')
+                    )
+                    AND NOT EXISTS (
+                        SELECT 1
+                        FROM pg_catalog.pg_auth_members m
+                        JOIN pg_catalog.pg_roles granted ON granted.oid = m.roleid
+                        JOIN pg_catalog.pg_roles member ON member.oid = m.member
+                        WHERE granted.rolname IN ('mdgsm_bootstrap_executor','mdgsm_runtime')
+                          AND member.rolname <> 'mdgsm_api_runtime'
+                    )
+                    AND NOT EXISTS (
+                        SELECT 1
+                        FROM pg_catalog.pg_auth_members m
+                        JOIN pg_catalog.pg_roles granted ON granted.oid = m.roleid
+                        WHERE granted.rolname = 'mdgsm_api_runtime'
+                    )
+            ),
+            (
+                SELECT NOT EXISTS (
+                    SELECT 1
                     FROM pg_catalog.pg_default_acl d
                     WHERE d.defaclrole IN (
                         SELECT oid FROM pg_catalog.pg_roles
@@ -549,7 +610,10 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable
             !reader.IsDBNull(9) && reader.GetBoolean(9) &&
             !reader.IsDBNull(10) && reader.GetBoolean(10) &&
             !reader.IsDBNull(11) && reader.GetBoolean(11) &&
-            !reader.IsDBNull(12) && reader.GetBoolean(12);
+            !reader.IsDBNull(12) && reader.GetBoolean(12) &&
+            !reader.IsDBNull(13) && reader.GetBoolean(13) &&
+            !reader.IsDBNull(14) && reader.GetBoolean(14) &&
+            !reader.IsDBNull(15) && reader.GetBoolean(15);
 
         if (!valid)
             throw new UnauthorizedAccessException(
