@@ -227,7 +227,7 @@ public sealed class O46WindowsCngJournalProtector : IDisposable
         CngKeyUsages requiredUsage)
     {
         if (!string.Equals(key.KeyName, expectedName, StringComparison.Ordinal) ||
-            !string.Equals(key.Provider.Provider, ProviderName, StringComparison.Ordinal) ||
+            !string.Equals(key.Provider?.Provider, ProviderName, StringComparison.Ordinal) ||
             key.AlgorithmGroup != expectedGroup ||
             key.KeySize < minimumKeyBits ||
             key.ExportPolicy != CngExportPolicies.None ||
