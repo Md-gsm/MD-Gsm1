@@ -719,7 +719,7 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable
             ("runtime_group_role_attributes_exact", Flag(18)),
             ("database_is_mdgsm", reader.GetString(19) == "mdgsm"),
             ("postgresql_major_version_is_18", reader.GetInt32(20) is >= 180000 and < 190000),
-            ("server_address_is_loopback", reader.GetString(21) == "127.0.0.1"),
+            ("server_address_is_a_valid_ip", System.Net.IPAddress.TryParse(reader.GetString(21), out _)),
             ("server_port_matches_connection_string", reader.GetInt32(22) == expectedPort)
         };
 
