@@ -4,7 +4,7 @@ set -euo pipefail
 setup_sql="scripts/ci/o46_executor_invoker_setup.sql"
 test_sql="scripts/ci/o46_executor_invoker_test.sql"
 test_project="tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj"
-summary_file="\${RUNNER_TEMP:-/tmp}/o46-executor-invoker-proof-summary.txt"
+summary_file="o46-executor-invoker-proof-summary.txt"
 
 test -f "$setup_sql"
 test -f "$test_sql"
@@ -25,7 +25,7 @@ psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'CREATE DATABASE mdgsm;' |
 psql -X -U postgres -d mdgsm -v ON_ERROR_STOP=1 -f "$setup_sql" | tee -a "$summary_file"
 psql -X -U mdgsm_api_runtime -d mdgsm -v ON_ERROR_STOP=1 -f "$test_sql" | tee -a "$summary_file"
 
-export MDGSM_O46_TEST_CONNECTION_STRING="Host=127.0.0.1;Port=\${PGPORT:-5432};Database=mdgsm;Username=mdgsm_api_runtime;Timeout=15;Command Timeout=30;Pooling=true"
+export MDGSM_O46_TEST_CONNECTION_STRING="Host=127.0.0.1;Port=5432;Database=mdgsm;Username=mdgsm_api_runtime;Timeout=15;Command Timeout=30;Pooling=true"
 dotnet test "$test_project" --configuration Release \
   --filter "FullyQualifiedName~O46PostgresRoutineExecutorTests" \
   --logger "console;verbosity=normal" 2>&1 | tee -a "$summary_file"
