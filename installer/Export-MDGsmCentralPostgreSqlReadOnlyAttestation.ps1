@@ -504,7 +504,7 @@ SELECT pg_catalog.jsonb_pretty(pg_catalog.jsonb_build_object(
         SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
             'schema', n.nspname,
             'name', p.proname,
-            'identity_arguments', pg_catalog.pg_get_function_identity_arguments(p.oid),
+            'identity_arguments', pg_catalog.oidvectortypes(p.proargtypes),
             'owner', pg_catalog.pg_get_userbyid(p.proowner),
             'volatility', p.provolatile::text,
             'security_definer', p.prosecdef,
@@ -518,7 +518,7 @@ SELECT pg_catalog.jsonb_pretty(pg_catalog.jsonb_build_object(
                 FROM pg_catalog.aclexplode(COALESCE(p.proacl, pg_catalog.acldefault('f', p.proowner))) x
             ), false),
             'definition', pg_catalog.pg_get_functiondef(p.oid)
-        ) ORDER BY n.nspname,p.proname,pg_catalog.pg_get_function_identity_arguments(p.oid))
+        ) ORDER BY n.nspname,p.proname,pg_catalog.oidvectortypes(p.proargtypes))
         FROM pg_catalog.pg_proc p
         JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
         WHERE n.nspname = 'identity_bootstrap'
@@ -713,12 +713,12 @@ SELECT pg_catalog.jsonb_pretty(pg_catalog.jsonb_build_object(
                      JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
                      WHERE n.nspname='identity_bootstrap'
                        AND p.proname='issue_initial_owner_challenge_v1'
-                       AND pg_catalog.pg_get_function_identity_arguments(p.oid)='uuid, uuid, uuid, uuid, text, text, bytea, bytea')=1
+                       AND pg_catalog.oidvectortypes(p.proargtypes)='uuid, uuid, uuid, uuid, text, text, bytea, bytea')=1
                 AND (SELECT count(*) FROM pg_catalog.pg_proc p
                      JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
                      WHERE n.nspname='identity_bootstrap'
                        AND p.proname='claim_initial_product_owner_v1'
-                       AND pg_catalog.pg_get_function_identity_arguments(p.oid)='uuid, uuid, uuid, text, text, bytea, uuid, text, text, text, text, bytea')=1
+                       AND pg_catalog.oidvectortypes(p.proargtypes)='uuid, uuid, uuid, text, text, bytea, uuid, text, text, text, text, bytea')=1
                 AND NOT EXISTS (
                     SELECT 1 FROM pg_catalog.pg_proc p
                     JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
@@ -827,12 +827,12 @@ SELECT pg_catalog.jsonb_pretty(pg_catalog.jsonb_build_object(
                      JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
                      WHERE n.nspname='identity_bootstrap'
                        AND p.proname='issue_initial_owner_challenge_v1'
-                       AND pg_catalog.pg_get_function_identity_arguments(p.oid)='uuid, uuid, uuid, uuid, text, text, bytea, bytea')=1
+                       AND pg_catalog.oidvectortypes(p.proargtypes)='uuid, uuid, uuid, uuid, text, text, bytea, bytea')=1
                     AND (SELECT count(*) FROM pg_catalog.pg_proc p
                          JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
                          WHERE n.nspname='identity_bootstrap'
                            AND p.proname='claim_initial_product_owner_v1'
-                           AND pg_catalog.pg_get_function_identity_arguments(p.oid)='uuid, uuid, uuid, text, text, bytea, uuid, text, text, text, text, bytea')=1
+                           AND pg_catalog.oidvectortypes(p.proargtypes)='uuid, uuid, uuid, text, text, bytea, uuid, text, text, text, text, bytea')=1
                 )
                 AND (
                     SELECT NOT EXISTS (
