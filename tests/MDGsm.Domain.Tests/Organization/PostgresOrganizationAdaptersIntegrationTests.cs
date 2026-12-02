@@ -312,7 +312,7 @@ public sealed class PostgresOrganizationAdaptersIntegrationTests
         Assert.Same(unitOfWork.LastTransaction, historyWriter.LastTransaction);
 
         var postgres = Assert.IsAssignableFrom<IPostgresOrganizationTransaction>(unitOfWork.LastTransaction);
-        Assert.Same(postgres.Connection, postgres.Transaction.Connection);
+        Assert.Same(unitOfWork.LastConnection, unitOfWork.LastTransactionConnection);
 
         await using (var verify = await new PostgresOrganizationUnitOfWork(dataSource).BeginAsync(CancellationToken.None))
         {
@@ -739,11 +739,20 @@ public sealed class PostgresOrganizationAdaptersIntegrationTests
     {
         public int BeginCount { get; private set; }
         public IOrganizationTransaction? LastTransaction { get; private set; }
+        public NpgsqlConnection? LastConnection { get; private set; }
+        public NpgsqlConnection? LastTransactionConnection { get; private set; }
 
         public async ValueTask<IOrganizationTransaction> BeginAsync(CancellationToken cancellationToken)
         {
             BeginCount++;
             LastTransaction = await inner.BeginAsync(cancellationToken);
+            if (LastTransaction is IPostgresOrganizationTransaction postgres)
+            {
+                // Capture identity while the transaction is live; the operation
+                // disposes it on return, as required by the Unit of Work contract.
+                LastConnection = postgres.Connection;
+                LastTransactionConnection = postgres.Transaction.Connection;
+            }
             return LastTransaction;
         }
     }
