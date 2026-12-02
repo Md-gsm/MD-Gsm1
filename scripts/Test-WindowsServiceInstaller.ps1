@@ -8,6 +8,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $serviceName = 'MDGsmApi'
 $installDirectory = Join-Path $env:ProgramFiles 'MD-Gsm'
+$o46DbaTool = Join-Path $installDirectory 'Initialize-MDGsmO46DatabaseAuthorization.ps1'
 $keyFile = Join-Path (Join-Path $env:ProgramData 'MD-Gsm\Keys\Persons\MDGsmApi') 'workflow-key.dpapi'
 $keyMarkerPath = 'HKLM:\SOFTWARE\MD-Gsm\Persons\WorkflowEncryption'
 $keyMarkerName = 'Provisioned'
@@ -816,7 +817,6 @@ function Assert-DatabaseProvisioning([string] $Phase) {
     $statePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-state.json'
     $adminSecretPath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-admin.dpapi'
     $connectionFile = Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api\database-connection.dpapi'
-    $o46DbaTool = Join-Path $installDirectory 'Initialize-MDGsmO46DatabaseAuthorization.ps1'
     foreach ($required in @($psql, $statePath, $adminSecretPath, $connectionFile, $o46DbaTool)) {
         if (-not (Test-Path -LiteralPath $required -PathType Leaf)) {
             throw "A required central database provisioning file is missing after '$Phase'."
@@ -1724,6 +1724,9 @@ Assert-ServiceReady 'initial-install'
 Assert-DatabaseProvisioning 'initial-install'
 
 Write-Host '== Exercise the explicit O-46 DBA initializer against the disposable installer cluster =='
+if (-not (Test-Path -LiteralPath $o46DbaTool -PathType Leaf)) {
+    throw 'The packaged O-46 local DBA initializer is missing from the installed application directory.'
+}
 $initialClusterState = Get-Content -LiteralPath (Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-state.json') -Raw | ConvertFrom-Json
 $o46Confirmation = 'APPLY O46 AUTHORIZATION ON ' + $env:COMPUTERNAME
 $windowsPowerShell = Join-Path $env:windir 'System32\WindowsPowerShell\v1.0\powershell.exe'
