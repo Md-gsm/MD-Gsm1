@@ -45,6 +45,7 @@ jobs:
         run: |
           $paths = @(
             'installer/Initialize-MDGsmO46DatabaseAuthorization.ps1',
+            'installer/Initialize-MDGsmO46JournalDirectory.ps1',
             'installer/Provision-MDGsmCentralDatabase.ps1',
             'installer/Export-MDGsmCentralPostgreSqlReadOnlyAttestation.ps1',
             'installer/MDGsm-Setup.iss',
