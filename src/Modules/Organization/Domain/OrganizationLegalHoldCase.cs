@@ -157,6 +157,107 @@ public sealed class OrganizationLegalHoldCase
         DateTimeOffset requestedAtUtc) =>
         new(id, resource, requestedBy, reason, requestEvidenceReference, idempotencyKey, requestedAtUtc);
 
+
+    /// <summary>
+    /// Rehydrates a persisted case only when its immutable decision ledger is complete,
+    /// ordered and consistent with the current snapshot.
+    /// </summary>
+    public static OrganizationLegalHoldCase Rehydrate(
+        Guid id,
+        OrganizationResourceReference resource,
+        AccountReference requestedBy,
+        string reason,
+        string requestEvidenceReference,
+        string idempotencyKey,
+        DateTimeOffset requestedAtUtc,
+        OrganizationLegalHoldCaseState state,
+        long version,
+        IReadOnlyCollection<OrganizationLegalHoldDecision> decisions)
+    {
+        ArgumentNullException.ThrowIfNull(decisions);
+        if (!Enum.IsDefined(state)) throw new ArgumentOutOfRangeException(nameof(state));
+        if (version <= 0) throw new ArgumentOutOfRangeException(nameof(version));
+
+        var ordered = decisions.OrderBy(x => x.CaseVersion).ToArray();
+        if (ordered.LongLength != version)
+            throw new InvalidOperationException("Legal Hold decision ledger length does not match the snapshot version.");
+
+        var aggregate = new OrganizationLegalHoldCase(
+            id, resource, requestedBy, reason, requestEvidenceReference, idempotencyKey, requestedAtUtc);
+
+        var previousState = OrganizationLegalHoldCaseState.Pending;
+        AccountReference? previousActor = null;
+        var seenDecisionIds = new HashSet<Guid>();
+
+        for (var index = 0; index < ordered.Length; index++)
+        {
+            var decision = ordered[index] ?? throw new InvalidOperationException("Legal Hold decision ledger contains a null entry.");
+            if (!seenDecisionIds.Add(decision.DecisionId))
+                throw new InvalidOperationException("Legal Hold decision ledger contains a duplicate decision ID.");
+            if (decision.CaseVersion != index + 1 || decision.FromState != previousState)
+                throw new InvalidOperationException("Legal Hold decision ledger is not a contiguous state-transition chain.");
+
+            if (index == 0)
+            {
+                if (decision.FromState != OrganizationLegalHoldCaseState.Pending
+                    || decision.ToState != OrganizationLegalHoldCaseState.Pending
+                    || decision.Actor != requestedBy
+                    || decision.Approver is not null
+                    || decision.AuthorityEvidence is not null
+                    || decision.OccurredAtUtc != requestedAtUtc
+                    || !StringComparer.Ordinal.Equals(decision.Reason, reason.Trim())
+                    || !StringComparer.Ordinal.Equals(decision.EvidenceReference, requestEvidenceReference.Trim()))
+                    throw new InvalidOperationException("Legal Hold initial decision does not match the immutable request snapshot.");
+            }
+            else
+            {
+                var validTransition =
+                    (decision.FromState == OrganizationLegalHoldCaseState.Pending
+                        && decision.ToState is OrganizationLegalHoldCaseState.Active or OrganizationLegalHoldCaseState.Rejected)
+                    || (decision.FromState == OrganizationLegalHoldCaseState.Active
+                        && decision.ToState == OrganizationLegalHoldCaseState.ReleasePending)
+                    || (decision.FromState == OrganizationLegalHoldCaseState.ReleasePending
+                        && decision.ToState == OrganizationLegalHoldCaseState.Released);
+                if (!validTransition)
+                    throw new InvalidOperationException("Legal Hold decision ledger contains an unsupported state transition.");
+
+                if (decision.ToState is OrganizationLegalHoldCaseState.Active
+                    or OrganizationLegalHoldCaseState.Rejected
+                    or OrganizationLegalHoldCaseState.Released)
+                {
+                    var authority = decision.AuthorityEvidence;
+                    if (authority is null || decision.Approver is null
+                        || decision.Approver.Value != authority.VerifiedBy
+                        || decision.Actor == requestedBy
+                        || authority.VerifiedBy == requestedBy
+                        || decision.Actor == authority.VerifiedBy)
+                        throw new InvalidOperationException("Legal Hold authority decision has incomplete or non-independent participants.");
+                    if (decision.ToState == OrganizationLegalHoldCaseState.Released
+                        && (previousActor == decision.Actor || previousActor == authority.VerifiedBy))
+                        throw new InvalidOperationException("Legal Hold release participants are not independent from the prior release requester.");
+                    if (!StringComparer.Ordinal.Equals(decision.EvidenceReference, authority.DecisionReference))
+                        throw new InvalidOperationException("Legal Hold authority evidence reference does not match its decision.");
+                }
+                else if (decision.Approver is not null || decision.AuthorityEvidence is not null)
+                {
+                    throw new InvalidOperationException("A non-authority Legal Hold transition must not contain approver evidence.");
+                }
+            }
+
+            previousState = decision.ToState;
+            previousActor = decision.Actor;
+        }
+
+        if (previousState != state)
+            throw new InvalidOperationException("Legal Hold case snapshot state does not match its final decision.");
+
+        aggregate._decisions.Clear();
+        aggregate._decisions.AddRange(ordered);
+        aggregate.State = state;
+        aggregate.Version = version;
+        return aggregate;
+    }
+
     public void Activate(
         OrganizationLegalHoldAuthorityEvidence authorityEvidence,
         AccountReference approver,
