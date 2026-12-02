@@ -542,6 +542,14 @@ SELECT pg_catalog.jsonb_pretty(pg_catalog.jsonb_build_object(
             SELECT 1 FROM pg_catalog.pg_roles r WHERE r.rolname='mdgsm_identity_bootstrap_fn_owner'
               AND NOT r.rolcanlogin AND NOT r.rolsuper AND NOT r.rolcreatedb
               AND NOT r.rolcreaterole AND NOT r.rolreplication AND NOT r.rolbypassrls AND NOT r.rolinherit),
+        'api_runtime_role_attributes_exact', EXISTS (
+            SELECT 1 FROM pg_catalog.pg_roles r WHERE r.rolname='mdgsm_api_runtime'
+              AND r.rolcanlogin AND NOT r.rolsuper AND NOT r.rolcreatedb
+              AND NOT r.rolcreaterole AND NOT r.rolreplication AND NOT r.rolbypassrls AND r.rolinherit),
+        'runtime_group_role_attributes_exact', EXISTS (
+            SELECT 1 FROM pg_catalog.pg_roles r WHERE r.rolname='mdgsm_runtime'
+              AND NOT r.rolcanlogin AND NOT r.rolsuper AND NOT r.rolcreatedb
+              AND NOT r.rolcreaterole AND NOT r.rolreplication AND NOT r.rolbypassrls AND NOT r.rolinherit),
         'api_runtime_base_membership_exact', EXISTS (
             SELECT 1 FROM pg_catalog.pg_auth_members m
             JOIN pg_catalog.pg_roles member ON member.oid=m.member
