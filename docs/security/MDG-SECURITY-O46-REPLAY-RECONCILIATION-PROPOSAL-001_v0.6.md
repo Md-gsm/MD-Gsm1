@@ -25,7 +25,7 @@ The only O-46 NOLOGIN principals are:
 - `mdgsm_identity_bootstrap_fn_owner`: NOLOGIN, NOINHERIT, non-elevated; owns `identity_bootstrap` and the two SECURITY DEFINER routines.
 - `mdgsm_bootstrap_executor`: NOLOGIN, NOINHERIT, non-elevated; receives only schema USAGE and EXECUTE on the two exact O-46 routine signatures. It receives no table, column, sequence, View, CREATE, ownership, or administrative privilege.
 
-The existing API LOGIN remains `mdgsm_api_runtime`. The existing direct membership `mdgsm_api_runtime → mdgsm_runtime` remains unchanged:
+The existing API LOGIN remains `mdgsm_api_runtime` with `LOGIN` and role-level `INHERIT=true`; it remains non-superuser, non-createdb, non-createrole, non-replication and non-bypass-RLS. The existing direct membership `mdgsm_api_runtime → mdgsm_runtime` remains unchanged:
 
 - `INHERIT=true`, `SET=false`, `ADMIN=false`.
 
