@@ -259,7 +259,16 @@ finally {
         Remove-Item -LiteralPath $restoreBackupPath -Force -ErrorAction SilentlyContinue
     }
 
-    if ($identityDatabaseCreated -and (Test-Path -LiteralPath $dropdbPath) -and $identityDatabaseName -match '^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+
+    if ($identityDatabaseCreated -and (Test-Path -LiteralPath $dropdbPath) -and $identityDatabaseName -match '^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+$') {
+        try {
+            & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$identityDatabaseName' AND pid <> pg_backend_pid();" | Out-Null
+            & $dropdbPath -h 127.0.0.1 -p "$port" -U postgres --if-exists $identityDatabaseName | Out-Null
+        } catch {
+            Write-Warning 'IdentityAccess disposable database cleanup did not complete; the hosted runner VM is temporary.'
+        }
+    }
+
+    if ($databaseCreated -and (Test-Path -LiteralPath $psqlPath) -and $databaseName -match '^mdgsm_ci_disposable_[0-9]+_[0-9]+$') {
         try {
             & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$databaseName' AND pid <> pg_backend_pid();" | Out-Null
             & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS $databaseName;" | Out-Null
