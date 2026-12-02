@@ -391,8 +391,7 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable
                     NOT r.rolreplication AND NOT r.rolbypassrls AND NOT r.rolinherit
                 FROM pg_catalog.pg_roles r
                 WHERE r.rolname = 'mdgsm_runtime'
-            )
-,
+            ),
             current_database()::text,
             current_setting('server_version_num')::integer,
             COALESCE(pg_catalog.host(pg_catalog.inet_server_addr()), ''),
