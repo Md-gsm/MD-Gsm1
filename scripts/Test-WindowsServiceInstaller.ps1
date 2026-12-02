@@ -876,7 +876,10 @@ function Assert-DatabaseProvisioning([string] $Phase) {
         $o46FunctionOwnerExists = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d postgres -t -A -c "SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_identity_bootstrap_fn_owner')::text;"
         $o46SchemaExists = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d mdgsm -t -A -c "SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname='identity_bootstrap')::text;"
         if ($LASTEXITCODE -ne 0) { throw 'The O-46 read-only identity preflight query failed.' }
-        $o46PresentCount = @("$o46ExecutorExists".Trim(), "$o46FunctionOwnerExists".Trim(), "$o46SchemaExists".Trim() | Where-Object { $_ -eq 'true' }).Count
+        $o46PresentCount = 0
+        foreach ($o46PresenceValue in @([string]$o46ExecutorExists, [string]$o46FunctionOwnerExists, [string]$o46SchemaExists)) {
+            if ($o46PresenceValue.Trim() -eq 'true') { $o46PresentCount++ }
+        }
         if (($o46PresentCount -eq 0 -and $membershipState.Trim() -ne 'base-only') -or
             ($o46PresentCount -eq 3 -and $membershipState.Trim() -ne 'base-plus-o46') -or
             ($o46PresentCount -notin @(0,3))) {
@@ -991,7 +994,7 @@ function Assert-DatabaseProvisioning([string] $Phase) {
             throw 'The O-46 routine set is present but its function-owner/SECURITY DEFINER/EXECUTE contract is invalid.'
         }
         if ([string]$o46Capabilities.o46_authorization_state -eq 'PROVISIONED_NO_ROUTINES' -and
-            [bool]$o46Capabilities.issue_routine_exists -or [bool]$o46Capabilities.claim_routine_exists) {
+            ([bool]$o46Capabilities.issue_routine_exists -or [bool]$o46Capabilities.claim_routine_exists)) {
             throw 'The provisioned-no-routines state unexpectedly contains one of the O-46 routines.'
         }
         $postgresDataRootAcl = $attestation.postgresqlDataRootAcl
