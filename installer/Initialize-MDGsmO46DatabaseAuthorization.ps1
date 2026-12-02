@@ -323,6 +323,10 @@ SELECT CASE
         AND NOT EXISTS (
             SELECT 1 FROM pg_catalog.pg_auth_members m
             JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid
+            WHERE granted.rolname='mdgsm_identity_bootstrap_fn_owner')
+        AND NOT EXISTS (
+            SELECT 1 FROM pg_catalog.pg_auth_members m
+            JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid
             JOIN pg_catalog.pg_roles member ON member.oid=m.member
             WHERE granted.rolname='mdgsm_runtime'
               AND member.rolname<>'mdgsm_api_runtime')
@@ -741,6 +745,10 @@ SELECT CASE
             SELECT 1 FROM pg_catalog.pg_auth_members m
             JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid
             WHERE granted.rolname='mdgsm_api_runtime')
+        AND NOT EXISTS (
+            SELECT 1 FROM pg_catalog.pg_auth_members m
+            JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid
+            WHERE granted.rolname='mdgsm_identity_bootstrap_fn_owner')
         AND NOT EXISTS (
             SELECT 1 FROM pg_catalog.pg_auth_members m
             JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid
