@@ -1,6 +1,6 @@
 {
   "registryId": "MDG-IDENTITYACCESS-RESOURCE-REGISTRY-001",
-  "version": "1.5.0-ia-g3-identityaccess-resolvers",
+  "version": "1.6.0-ia-g3-reservation-reconciliation",
   "status": "OWNER_DIRECTED_IMPLEMENTATION_PENDING",
   "resources": [
     {
@@ -70,12 +70,11 @@
         "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-DESIGN-001_v0.7.md",
         "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-PHYSICAL-DESIGN-001_v1.5.md",
         "docs/organization/MDG-ORGANIZATION-PERSISTENCE-ADAPTER-GATES-001_v0.1.md",
-        "docs/architecture/data-ownership-registry.json"
+        "docs/architecture/data-ownership-registry.json",
+        "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md"
       ],
       "blockingReasons": [
-        "Migration 0019 covers only Branch/Warehouse masters and the two Account assignment relations; it does not reserve schema for this aggregate.",
-        "A dedicated owner-approved physical contract, product migration reservation/SQL authorization, production persistence adapter and source-backed Resolver are not present.",
-        "No approved IdentityAccess Permission/role mapping or production host consumer exists; access remains fail-closed."
+        "Migration 0020 is canonically reserved for Organization core resources and is present in the reconciled PR #92 branch. The bounded physical contract for these five resources, exact schema/constraints, source-owned persistence and Resolver, permission/role mapping, and explicit product SQL authorization are still not accepted/authorized. No product DDL or runtime use is permitted."
       ],
       "runtimeEligible": false
     },
@@ -95,12 +94,11 @@
         "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-DESIGN-001_v0.7.md",
         "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-PHYSICAL-DESIGN-001_v1.5.md",
         "docs/organization/MDG-ORGANIZATION-PERSISTENCE-ADAPTER-GATES-001_v0.1.md",
-        "docs/architecture/data-ownership-registry.json"
+        "docs/architecture/data-ownership-registry.json",
+        "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md"
       ],
       "blockingReasons": [
-        "Migration 0019 covers only Branch/Warehouse masters and the two Account assignment relations; it does not reserve schema for this aggregate.",
-        "A dedicated owner-approved physical contract, product migration reservation/SQL authorization, production persistence adapter and source-backed Resolver are not present.",
-        "No approved IdentityAccess Permission/role mapping or production host consumer exists; access remains fail-closed."
+        "Migration 0020 is canonically reserved for Organization core resources and is present in the reconciled PR #92 branch. The bounded physical contract for these five resources, exact schema/constraints, source-owned persistence and Resolver, permission/role mapping, and explicit product SQL authorization are still not accepted/authorized. No product DDL or runtime use is permitted."
       ],
       "runtimeEligible": false
     },
@@ -121,12 +119,11 @@
         "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-DESIGN-001_v0.7.md",
         "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-PHYSICAL-DESIGN-001_v1.5.md",
         "docs/organization/MDG-ORGANIZATION-PERSISTENCE-ADAPTER-GATES-001_v0.1.md",
-        "docs/architecture/data-ownership-registry.json"
+        "docs/architecture/data-ownership-registry.json",
+        "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md"
       ],
       "blockingReasons": [
-        "Migration 0019 covers only Branch/Warehouse masters and the two Account assignment relations; it does not reserve schema for this aggregate.",
-        "A dedicated owner-approved physical contract, product migration reservation/SQL authorization, production persistence adapter and source-backed Resolver are not present.",
-        "No approved IdentityAccess Permission/role mapping or production host consumer exists; access remains fail-closed."
+        "Migration 0020 is canonically reserved for Organization core resources and is present in the reconciled PR #92 branch. The bounded physical contract for these five resources, exact schema/constraints, source-owned persistence and Resolver, permission/role mapping, and explicit product SQL authorization are still not accepted/authorized. No product DDL or runtime use is permitted."
       ],
       "runtimeEligible": false
     },
@@ -147,12 +144,11 @@
         "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-DESIGN-001_v0.7.md",
         "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-PHYSICAL-DESIGN-001_v1.5.md",
         "docs/organization/MDG-ORGANIZATION-PERSISTENCE-ADAPTER-GATES-001_v0.1.md",
-        "docs/architecture/data-ownership-registry.json"
+        "docs/architecture/data-ownership-registry.json",
+        "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md"
       ],
       "blockingReasons": [
-        "Migration 0019 covers only Branch/Warehouse masters and the two Account assignment relations; it does not reserve schema for this aggregate.",
-        "A dedicated owner-approved physical contract, product migration reservation/SQL authorization, production persistence adapter and source-backed Resolver are not present.",
-        "No approved IdentityAccess Permission/role mapping or production host consumer exists; access remains fail-closed."
+        "Migration 0020 is canonically reserved for Organization core resources and is present in the reconciled PR #92 branch. The bounded physical contract for these five resources, exact schema/constraints, source-owned persistence and Resolver, permission/role mapping, and explicit product SQL authorization are still not accepted/authorized. No product DDL or runtime use is permitted."
       ],
       "runtimeEligible": false
     },
@@ -183,9 +179,7 @@
         "docs/security/MDG-IDENTITYACCESS-IA-G3-ORGANIZATION-SCOPE-RESOLVER-IMPLEMENTATION-001_v0.2.md"
       ],
       "blockingReasons": [
-        "Migration 0019 is canonical on main but remains RESERVED — SQL NOT AUTHORIZED; no product SQL/DDL authoring or application is authorized.",
-        "The Npgsql adapter is exercised only against the database-marker-verified MDGSM_DISPOSABLE_TEST_DB fixture. It is not registered in API/Desktop/Worker and is not a production Organization persistence/UnitOfWork implementation.",
-        "No Organization PermissionKey/role grant or production consumer is approved. This tested scope adapter does not grant Permission or establish EffectiveAccess; production requests remain fail-closed."
+        "Migration 0019 is canonically reserved for Branch/Warehouse masters and Account assignments and is present in the reconciled PR #92 branch. SQL remains RESERVED — SQL NOT AUTHORIZED. The current Resolver is disposable-test-only, not registered in API/Desktop/Worker, and does not establish Permission or EffectiveAccess."
       ],
       "runtimeEligible": false,
       "scopeResolver": "MDGsm.Organization.Infrastructure.PostgresOrganizationScopeResolver.ResolveBranchAsync"
@@ -216,9 +210,7 @@
         "docs/security/MDG-IDENTITYACCESS-IA-G3-ORGANIZATION-SCOPE-RESOLVER-IMPLEMENTATION-001_v0.2.md"
       ],
       "blockingReasons": [
-        "Migration 0019 is canonical on main but remains RESERVED — SQL NOT AUTHORIZED; no product SQL/DDL authoring or application is authorized.",
-        "The Npgsql adapter is exercised only against the database-marker-verified MDGSM_DISPOSABLE_TEST_DB fixture. It is not registered in API/Desktop/Worker and is not a production Organization persistence/UnitOfWork implementation.",
-        "No Organization PermissionKey/role grant or production consumer is approved. This tested scope adapter does not grant Permission or establish EffectiveAccess; production requests remain fail-closed."
+        "Migration 0019 is canonically reserved for Branch/Warehouse masters and Account assignments and is present in the reconciled PR #92 branch. SQL remains RESERVED — SQL NOT AUTHORIZED. The current Resolver is disposable-test-only, not registered in API/Desktop/Worker, and does not establish Permission or EffectiveAccess."
       ],
       "runtimeEligible": false,
       "scopeResolver": "MDGsm.Organization.Infrastructure.PostgresOrganizationScopeResolver.ResolveWarehouseAsync"
@@ -239,12 +231,11 @@
         "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-DESIGN-001_v0.7.md",
         "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-PHYSICAL-DESIGN-001_v1.5.md",
         "docs/organization/MDG-ORGANIZATION-PERSISTENCE-ADAPTER-GATES-001_v0.1.md",
-        "docs/architecture/data-ownership-registry.json"
+        "docs/architecture/data-ownership-registry.json",
+        "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md"
       ],
       "blockingReasons": [
-        "Migration 0019 covers only Branch/Warehouse masters and the two Account assignment relations; it does not reserve schema for this aggregate.",
-        "A dedicated owner-approved physical contract, product migration reservation/SQL authorization, production persistence adapter and source-backed Resolver are not present.",
-        "No approved IdentityAccess Permission/role mapping or production host consumer exists; access remains fail-closed."
+        "Migration 0020 is canonically reserved for Organization core resources and is present in the reconciled PR #92 branch. The bounded physical contract for these five resources, exact schema/constraints, source-owned persistence and Resolver, permission/role mapping, and explicit product SQL authorization are still not accepted/authorized. No product DDL or runtime use is permitted."
       ],
       "runtimeEligible": false
     },
@@ -274,9 +265,7 @@
         "docs/security/MDG-IDENTITYACCESS-IA-G3-ORGANIZATION-SCOPE-RESOLVER-IMPLEMENTATION-001_v0.2.md"
       ],
       "blockingReasons": [
-        "Migration 0019 is canonical on main but remains RESERVED — SQL NOT AUTHORIZED; no product SQL/DDL authoring or application is authorized.",
-        "The Npgsql adapter is exercised only against the database-marker-verified MDGSM_DISPOSABLE_TEST_DB fixture. It is not registered in API/Desktop/Worker and is not a production Organization persistence/UnitOfWork implementation.",
-        "No Organization PermissionKey/role grant or production consumer is approved. This tested scope adapter does not grant Permission or establish EffectiveAccess; production requests remain fail-closed."
+        "Migration 0019 is canonically reserved for Branch/Warehouse masters and Account assignments and is present in the reconciled PR #92 branch. SQL remains RESERVED — SQL NOT AUTHORIZED. The current Resolver is disposable-test-only, not registered in API/Desktop/Worker, and does not establish Permission or EffectiveAccess."
       ],
       "runtimeEligible": false,
       "scopeResolver": "MDGsm.Organization.Infrastructure.PostgresOrganizationScopeResolver.ResolveBranchAsync"
@@ -307,9 +296,7 @@
         "docs/security/MDG-IDENTITYACCESS-IA-G3-ORGANIZATION-SCOPE-RESOLVER-IMPLEMENTATION-001_v0.2.md"
       ],
       "blockingReasons": [
-        "Migration 0019 is canonical on main but remains RESERVED — SQL NOT AUTHORIZED; no product SQL/DDL authoring or application is authorized.",
-        "The Npgsql adapter is exercised only against the database-marker-verified MDGSM_DISPOSABLE_TEST_DB fixture. It is not registered in API/Desktop/Worker and is not a production Organization persistence/UnitOfWork implementation.",
-        "No Organization PermissionKey/role grant or production consumer is approved. This tested scope adapter does not grant Permission or establish EffectiveAccess; production requests remain fail-closed."
+        "Migration 0019 is canonically reserved for Branch/Warehouse masters and Account assignments and is present in the reconciled PR #92 branch. SQL remains RESERVED — SQL NOT AUTHORIZED. The current Resolver is disposable-test-only, not registered in API/Desktop/Worker, and does not establish Permission or EffectiveAccess."
       ],
       "runtimeEligible": false,
       "scopeResolver": "MDGsm.Organization.Infrastructure.PostgresOrganizationScopeResolver.ResolveWarehouseAsync"
@@ -413,11 +400,11 @@
       "resolverStatus": "NOT_IMPLEMENTED",
       "sourceReferences": [
         "docs/architecture/data-ownership-registry.json",
-        "identityaccess-permissions.json"
+        "identityaccess-permissions.json",
+        "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md"
       ],
       "blockingReasons": [
-        "The owning module's authoritative persistence and source contract are absent from this branch.",
-        "No source-backed Resolver or exact-row negative/concurrency evidence exists."
+        "Migration 0023 is canonically reserved for this owner module's resource scope and is present in the reconciled PR #92 branch. The owning module's authoritative persistence/source contract and source-backed Resolver are still absent; exact-row negative/concurrency tests and explicit SQL authorization remain required. No generic fallback or runtime authorization."
       ],
       "runtimeEligible": false
     },
@@ -436,11 +423,11 @@
       "resolverStatus": "NOT_IMPLEMENTED",
       "sourceReferences": [
         "docs/architecture/data-ownership-registry.json",
-        "identityaccess-permissions.json"
+        "identityaccess-permissions.json",
+        "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md"
       ],
       "blockingReasons": [
-        "The owning module's authoritative persistence and source contract are absent from this branch.",
-        "No source-backed Resolver or exact-row negative/concurrency evidence exists."
+        "Migration 0024 is canonically reserved for this owner module's resource scope and is present in the reconciled PR #92 branch. The owning module's authoritative persistence/source contract and source-backed Resolver are still absent; exact-row negative/concurrency tests and explicit SQL authorization remain required. No generic fallback or runtime authorization."
       ],
       "runtimeEligible": false
     },
@@ -461,11 +448,11 @@
       "sourceReferences": [
         "docs/architecture/data-ownership-registry.json",
         "identityaccess-permissions.json",
-        "docs/modules/inventory/MDG-INVENTORY-POSTGRESQL-PHYSICAL-DESIGN-001_v0.5.md"
+        "docs/modules/inventory/MDG-INVENTORY-POSTGRESQL-PHYSICAL-DESIGN-001_v0.5.md",
+        "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md"
       ],
       "blockingReasons": [
-        "The owning module's authoritative persistence and source contract are absent from this branch.",
-        "No source-backed Resolver or exact-row negative/concurrency evidence exists."
+        "Migration 0025 is canonically reserved for this owner module's resource scope and is present in the reconciled PR #92 branch. The owning module's authoritative persistence/source contract and source-backed Resolver are still absent; exact-row negative/concurrency tests and explicit SQL authorization remain required. No generic fallback or runtime authorization."
       ],
       "runtimeEligible": false
     },
@@ -487,11 +474,11 @@
       "sourceReferences": [
         "docs/architecture/data-ownership-registry.json",
         "identityaccess-permissions.json",
-        "docs/modules/inventory/MDG-INVENTORY-POSTGRESQL-PHYSICAL-DESIGN-001_v0.5.md"
+        "docs/modules/inventory/MDG-INVENTORY-POSTGRESQL-PHYSICAL-DESIGN-001_v0.5.md",
+        "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md"
       ],
       "blockingReasons": [
-        "The owning module's authoritative persistence and source contract are absent from this branch.",
-        "No source-backed Resolver or exact-row negative/concurrency evidence exists."
+        "Migration 0025 is canonically reserved for this owner module's resource scope and is present in the reconciled PR #92 branch. The owning module's authoritative persistence/source contract and source-backed Resolver are still absent; exact-row negative/concurrency tests and explicit SQL authorization remain required. No generic fallback or runtime authorization."
       ],
       "runtimeEligible": false
     },
@@ -511,11 +498,11 @@
       "sourceReferences": [
         "docs/architecture/data-ownership-registry.json",
         "identityaccess-permissions.json",
-        "docs/modules/inventory/MDG-INVENTORY-POSTGRESQL-PHYSICAL-DESIGN-001_v0.5.md"
+        "docs/modules/inventory/MDG-INVENTORY-POSTGRESQL-PHYSICAL-DESIGN-001_v0.5.md",
+        "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md"
       ],
       "blockingReasons": [
-        "The owning module's authoritative persistence and source contract are absent from this branch.",
-        "No source-backed Resolver or exact-row negative/concurrency evidence exists."
+        "Migration 0025 is canonically reserved for this owner module's resource scope and is present in the reconciled PR #92 branch. The owning module's authoritative persistence/source contract and source-backed Resolver are still absent; exact-row negative/concurrency tests and explicit SQL authorization remain required. No generic fallback or runtime authorization."
       ],
       "runtimeEligible": false
     },
@@ -535,11 +522,11 @@
       "sourceReferences": [
         "docs/architecture/data-ownership-registry.json",
         "identityaccess-permissions.json",
-        "docs/modules/inventory/MDG-INVENTORY-POSTGRESQL-PHYSICAL-DESIGN-001_v0.5.md"
+        "docs/modules/inventory/MDG-INVENTORY-POSTGRESQL-PHYSICAL-DESIGN-001_v0.5.md",
+        "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md"
       ],
       "blockingReasons": [
-        "The owning module's authoritative persistence and source contract are absent from this branch.",
-        "No source-backed Resolver or exact-row negative/concurrency evidence exists."
+        "Migration 0025 is canonically reserved for this owner module's resource scope and is present in the reconciled PR #92 branch. The owning module's authoritative persistence/source contract and source-backed Resolver are still absent; exact-row negative/concurrency tests and explicit SQL authorization remain required. No generic fallback or runtime authorization."
       ],
       "runtimeEligible": false
     },
@@ -560,11 +547,11 @@
       "resolverStatus": "NOT_IMPLEMENTED",
       "sourceReferences": [
         "docs/architecture/data-ownership-registry.json",
-        "identityaccess-permissions.json"
+        "identityaccess-permissions.json",
+        "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md"
       ],
       "blockingReasons": [
-        "The owning module's authoritative persistence and source contract are absent from this branch.",
-        "No source-backed Resolver or exact-row negative/concurrency evidence exists."
+        "Migration 0026 is canonically reserved for this owner module's resource scope and is present in the reconciled PR #92 branch. The owning module's authoritative persistence/source contract and source-backed Resolver are still absent; exact-row negative/concurrency tests and explicit SQL authorization remain required. No generic fallback or runtime authorization."
       ],
       "runtimeEligible": false
     },
@@ -583,11 +570,11 @@
       "resolverStatus": "NOT_IMPLEMENTED",
       "sourceReferences": [
         "docs/architecture/data-ownership-registry.json",
-        "identityaccess-permissions.json"
+        "identityaccess-permissions.json",
+        "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md"
       ],
       "blockingReasons": [
-        "The owning module's authoritative persistence and source contract are absent from this branch.",
-        "No source-backed Resolver or exact-row negative/concurrency evidence exists."
+        "Migration 0026 is canonically reserved for this owner module's resource scope and is present in the reconciled PR #92 branch. The owning module's authoritative persistence/source contract and source-backed Resolver are still absent; exact-row negative/concurrency tests and explicit SQL authorization remain required. No generic fallback or runtime authorization."
       ],
       "runtimeEligible": false
     },
@@ -609,11 +596,11 @@
       "resolverStatus": "NOT_IMPLEMENTED",
       "sourceReferences": [
         "docs/architecture/data-ownership-registry.json",
-        "identityaccess-permissions.json"
+        "identityaccess-permissions.json",
+        "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md"
       ],
       "blockingReasons": [
-        "The owning module's authoritative persistence and source contract are absent from this branch.",
-        "No source-backed Resolver or exact-row negative/concurrency evidence exists."
+        "Migration 0027 is canonically reserved for this owner module's resource scope and is present in the reconciled PR #92 branch. The owning module's authoritative persistence/source contract and source-backed Resolver are still absent; exact-row negative/concurrency tests and explicit SQL authorization remain required. No generic fallback or runtime authorization."
       ],
       "runtimeEligible": false
     },
@@ -632,11 +619,11 @@
       "resolverStatus": "NOT_IMPLEMENTED",
       "sourceReferences": [
         "docs/architecture/data-ownership-registry.json",
-        "identityaccess-permissions.json"
+        "identityaccess-permissions.json",
+        "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md"
       ],
       "blockingReasons": [
-        "The owning module's authoritative persistence and source contract are absent from this branch.",
-        "No source-backed Resolver or exact-row negative/concurrency evidence exists."
+        "Migration 0028 is canonically reserved for this owner module's resource scope and is present in the reconciled PR #92 branch. The owning module's authoritative persistence/source contract and source-backed Resolver are still absent; exact-row negative/concurrency tests and explicit SQL authorization remain required. No generic fallback or runtime authorization."
       ],
       "runtimeEligible": false
     },
@@ -656,11 +643,11 @@
       "resolverStatus": "NOT_IMPLEMENTED",
       "sourceReferences": [
         "docs/architecture/data-ownership-registry.json",
-        "identityaccess-permissions.json"
+        "identityaccess-permissions.json",
+        "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md"
       ],
       "blockingReasons": [
-        "The owning module's authoritative persistence and source contract are absent from this branch.",
-        "No source-backed Resolver or exact-row negative/concurrency evidence exists."
+        "Migration 0028 is canonically reserved for this owner module's resource scope and is present in the reconciled PR #92 branch. The owning module's authoritative persistence/source contract and source-backed Resolver are still absent; exact-row negative/concurrency tests and explicit SQL authorization remain required. No generic fallback or runtime authorization."
       ],
       "runtimeEligible": false
     },
@@ -680,11 +667,11 @@
       "resolverStatus": "NOT_IMPLEMENTED",
       "sourceReferences": [
         "docs/architecture/data-ownership-registry.json",
-        "identityaccess-permissions.json"
+        "identityaccess-permissions.json",
+        "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md"
       ],
       "blockingReasons": [
-        "The owning module's authoritative persistence and source contract are absent from this branch.",
-        "No source-backed Resolver or exact-row negative/concurrency evidence exists."
+        "Migration 0028 is canonically reserved for this owner module's resource scope and is present in the reconciled PR #92 branch. The owning module's authoritative persistence/source contract and source-backed Resolver are still absent; exact-row negative/concurrency tests and explicit SQL authorization remain required. No generic fallback or runtime authorization."
       ],
       "runtimeEligible": false
     },
@@ -704,11 +691,11 @@
       "resolverStatus": "NOT_IMPLEMENTED",
       "sourceReferences": [
         "docs/architecture/data-ownership-registry.json",
-        "identityaccess-permissions.json"
+        "identityaccess-permissions.json",
+        "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md"
       ],
       "blockingReasons": [
-        "The owning module's authoritative persistence and source contract are absent from this branch.",
-        "No source-backed Resolver or exact-row negative/concurrency evidence exists."
+        "Migration 0028 is canonically reserved for this owner module's resource scope and is present in the reconciled PR #92 branch. The owning module's authoritative persistence/source contract and source-backed Resolver are still absent; exact-row negative/concurrency tests and explicit SQL authorization remain required. No generic fallback or runtime authorization."
       ],
       "runtimeEligible": false
     },
@@ -727,11 +714,11 @@
       "resolverStatus": "NOT_IMPLEMENTED",
       "sourceReferences": [
         "docs/architecture/data-ownership-registry.json",
-        "identityaccess-permissions.json"
+        "identityaccess-permissions.json",
+        "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md"
       ],
       "blockingReasons": [
-        "The owning module's authoritative persistence and source contract are absent from this branch.",
-        "No source-backed Resolver or exact-row negative/concurrency evidence exists."
+        "Migration 0028 is canonically reserved for this owner module's resource scope and is present in the reconciled PR #92 branch. The owning module's authoritative persistence/source contract and source-backed Resolver are still absent; exact-row negative/concurrency tests and explicit SQL authorization remain required. No generic fallback or runtime authorization."
       ],
       "runtimeEligible": false
     },
@@ -1058,11 +1045,11 @@
       "resolverStatus": "NOT_IMPLEMENTED",
       "sourceReferences": [
         "docs/architecture/data-ownership-registry.json",
-        "identityaccess-permissions.json"
+        "identityaccess-permissions.json",
+        "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md"
       ],
       "blockingReasons": [
-        "The owning module's authoritative persistence and source contract are absent from this branch.",
-        "No source-backed Resolver or exact-row negative/concurrency evidence exists."
+        "Migration 0021 is canonically reserved for Platform.settings and is present in the reconciled PR #92 branch. The Platform-owned physical contract, versioned persistence/source adapter, exact-row Resolver, concurrency evidence, and explicit product SQL authorization remain incomplete; fail-closed."
       ],
       "runtimeEligible": false
     },
@@ -1082,10 +1069,11 @@
       "sourceReferences": [
         "docs/architecture/data-ownership-registry.json",
         "identityaccess-permissions.json",
-        "src/Modules/AuditSecurity/Contracts/README.md"
+        "src/Modules/AuditSecurity/Contracts/README.md",
+        "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md"
       ],
       "blockingReasons": [
-        "AuditSecurity contracts/domain/application exist, but host ingestion/read authorization integration and durable central ACK remain incomplete."
+        "Migration 0022 is canonically reserved for AuditSecurity durable ACK/receipt state and is present in the reconciled PR #92 branch. Source-owned Outbox adoption, host ingestion/read authorization, durable ACK validation and product SQL authorization remain incomplete; no duplicate central ledger or production runtime."
       ],
       "runtimeEligible": false
     },
@@ -1105,10 +1093,11 @@
       "sourceReferences": [
         "docs/architecture/data-ownership-registry.json",
         "identityaccess-permissions.json",
-        "src/Modules/AuditSecurity/Contracts/README.md"
+        "src/Modules/AuditSecurity/Contracts/README.md",
+        "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md"
       ],
       "blockingReasons": [
-        "AuditSecurity host integration and complete read/ACK evidence are not established."
+        "Migration 0022 is canonically reserved for AuditSecurity durable ACK/receipt state and is present in the reconciled PR #92 branch. Host integration, durable central ACK/receipt proof and exact read authorization remain incomplete; no source-owned Outbox SQL or production runtime."
       ],
       "runtimeEligible": false
     },
