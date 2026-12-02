@@ -527,11 +527,282 @@ SELECT pg_catalog.jsonb_pretty(pg_catalog.jsonb_build_object(
     'effective_bootstrap_capabilities', pg_catalog.jsonb_build_object(
         'identity_schema_exists', EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname='identity'),
         'identity_bootstrap_schema_exists', EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname='identity_bootstrap'),
-        'identity_bootstrap_schema_usage', CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname='identity_bootstrap')
-            THEN pg_catalog.has_schema_privilege(session_user, 'identity_bootstrap', 'USAGE') ELSE false END,
+        'identity_bootstrap_schema_usage_for_api', CASE
+            WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname='identity_bootstrap')
+            THEN pg_catalog.has_schema_privilege(session_user,
+                (SELECT oid FROM pg_catalog.pg_namespace WHERE nspname='identity_bootstrap'), 'USAGE')
+            ELSE false END,
         'executor_role_exists', EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor'),
-        'executor_set_capability', CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor')
-            THEN pg_catalog.pg_has_role(session_user, (SELECT oid FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor'), 'SET') ELSE false END,
+        'function_owner_role_exists', EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_identity_bootstrap_fn_owner'),
+        'executor_role_attributes_exact', EXISTS (
+            SELECT 1 FROM pg_catalog.pg_roles r WHERE r.rolname='mdgsm_bootstrap_executor'
+              AND NOT r.rolcanlogin AND NOT r.rolsuper AND NOT r.rolcreatedb
+              AND NOT r.rolcreaterole AND NOT r.rolreplication AND NOT r.rolbypassrls AND NOT r.rolinherit),
+        'function_owner_role_attributes_exact', EXISTS (
+            SELECT 1 FROM pg_catalog.pg_roles r WHERE r.rolname='mdgsm_identity_bootstrap_fn_owner'
+              AND NOT r.rolcanlogin AND NOT r.rolsuper AND NOT r.rolcreatedb
+              AND NOT r.rolcreaterole AND NOT r.rolreplication AND NOT r.rolbypassrls AND NOT r.rolinherit),
+        'api_runtime_base_membership_exact', EXISTS (
+            SELECT 1 FROM pg_catalog.pg_auth_members m
+            JOIN pg_catalog.pg_roles member ON member.oid=m.member
+            JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid
+            WHERE member.rolname='mdgsm_api_runtime' AND granted.rolname='mdgsm_runtime'
+              AND m.inherit_option AND NOT m.set_option AND NOT m.admin_option),
+        'api_executor_membership_exact', EXISTS (
+            SELECT 1 FROM pg_catalog.pg_auth_members m
+            JOIN pg_catalog.pg_roles member ON member.oid=m.member
+            JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid
+            WHERE member.rolname='mdgsm_api_runtime' AND granted.rolname='mdgsm_bootstrap_executor'
+              AND NOT m.inherit_option AND m.set_option AND NOT m.admin_option),
+        'api_executor_set_capability', CASE
+            WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor')
+            THEN pg_catalog.pg_has_role(session_user,
+                (SELECT oid FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor'), 'SET')
+            ELSE false END,
+        'api_executor_inherited_usage', CASE
+            WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor')
+            THEN pg_catalog.pg_has_role(session_user,
+                (SELECT oid FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor'), 'USAGE')
+            ELSE false END,
+        'schema_owner_is_function_owner', EXISTS (
+            SELECT 1 FROM pg_catalog.pg_namespace n
+            WHERE n.nspname='identity_bootstrap'
+              AND pg_catalog.pg_get_userbyid(n.nspowner)='mdgsm_identity_bootstrap_fn_owner'),
+        'executor_schema_usage', CASE
+            WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor')
+             AND EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname='identity_bootstrap')
+            THEN pg_catalog.has_schema_privilege('mdgsm_bootstrap_executor',
+                (SELECT oid FROM pg_catalog.pg_namespace WHERE nspname='identity_bootstrap'), 'USAGE')
+            ELSE false END,
+        'executor_schema_create', CASE
+            WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor')
+             AND EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname='identity_bootstrap')
+            THEN pg_catalog.has_schema_privilege('mdgsm_bootstrap_executor',
+                (SELECT oid FROM pg_catalog.pg_namespace WHERE nspname='identity_bootstrap'), 'CREATE')
+            ELSE false END,
+        'runtime_schema_usage', CASE
+            WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_runtime')
+             AND EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname='identity_bootstrap')
+            THEN pg_catalog.has_schema_privilege('mdgsm_runtime',
+                (SELECT oid FROM pg_catalog.pg_namespace WHERE nspname='identity_bootstrap'), 'USAGE')
+            ELSE false END,
+        'migration_runner_schema_usage', CASE
+            WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='migration_runner')
+             AND EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname='identity_bootstrap')
+            THEN pg_catalog.has_schema_privilege('migration_runner',
+                (SELECT oid FROM pg_catalog.pg_namespace WHERE nspname='identity_bootstrap'), 'USAGE')
+            ELSE false END,
+        'schema_acl_exact', CASE
+            WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname='identity_bootstrap')
+            THEN NOT EXISTS (
+                SELECT 1
+                FROM pg_catalog.pg_namespace n
+                CROSS JOIN LATERAL pg_catalog.aclexplode(
+                    COALESCE(n.nspacl, pg_catalog.acldefault('n', n.nspowner))
+                ) a
+                WHERE n.nspname='identity_bootstrap'
+                  AND (
+                    a.grantee=0
+                    OR (a.grantee<>n.nspowner
+                        AND a.grantee<>(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor'))
+                    OR (a.grantee=(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor')
+                        AND (a.privilege_type<>'USAGE' OR a.is_grantable))
+                    OR (a.grantee=n.nspowner
+                        AND (a.privilege_type NOT IN ('USAGE','CREATE') OR a.is_grantable))
+                  )
+            )
+            ELSE false END,
+        'executor_has_no_direct_relation_privileges', CASE
+            WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor')
+            THEN NOT EXISTS (
+                SELECT 1 FROM pg_catalog.pg_class c
+                JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+                WHERE n.nspname='identity_bootstrap' AND c.relkind IN ('r','p','v','m','f')
+                  AND (
+                    pg_catalog.has_table_privilege('mdgsm_bootstrap_executor',c.oid,'SELECT')
+                    OR pg_catalog.has_table_privilege('mdgsm_bootstrap_executor',c.oid,'INSERT')
+                    OR pg_catalog.has_table_privilege('mdgsm_bootstrap_executor',c.oid,'UPDATE')
+                    OR pg_catalog.has_table_privilege('mdgsm_bootstrap_executor',c.oid,'DELETE')
+                    OR pg_catalog.has_table_privilege('mdgsm_bootstrap_executor',c.oid,'TRUNCATE')
+                    OR pg_catalog.has_table_privilege('mdgsm_bootstrap_executor',c.oid,'REFERENCES')
+                    OR pg_catalog.has_table_privilege('mdgsm_bootstrap_executor',c.oid,'TRIGGER')
+                  )
+            )
+            ELSE true END,
+        'executor_has_no_sequence_privileges', CASE
+            WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor')
+            THEN NOT EXISTS (
+                SELECT 1 FROM pg_catalog.pg_class c
+                JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+                WHERE n.nspname='identity_bootstrap' AND c.relkind='S'
+                  AND (
+                    pg_catalog.has_sequence_privilege('mdgsm_bootstrap_executor',c.oid,'USAGE')
+                    OR pg_catalog.has_sequence_privilege('mdgsm_bootstrap_executor',c.oid,'SELECT')
+                    OR pg_catalog.has_sequence_privilege('mdgsm_bootstrap_executor',c.oid,'UPDATE')
+                  )
+            )
+            ELSE true END,
+        'issue_routine_exists', EXISTS (
+            SELECT 1 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+            WHERE n.nspname='identity_bootstrap' AND p.proname='issue_initial_owner_challenge_v1'),
+        'claim_routine_exists', EXISTS (
+            SELECT 1 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+            WHERE n.nspname='identity_bootstrap' AND p.proname='claim_initial_product_owner_v1'),
+        'routine_set_contract_exact', CASE
+            WHEN (SELECT count(*) FROM pg_catalog.pg_proc p
+                  JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+                  WHERE n.nspname='identity_bootstrap')=0 THEN false
+            ELSE (
+                (SELECT count(*) FROM pg_catalog.pg_proc p
+                 JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+                 WHERE n.nspname='identity_bootstrap')=2
+                AND (SELECT count(*) FROM pg_catalog.pg_proc p
+                     JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+                     WHERE n.nspname='identity_bootstrap'
+                       AND p.proname='issue_initial_owner_challenge_v1'
+                       AND pg_catalog.pg_get_function_identity_arguments(p.oid)='uuid, uuid, uuid, uuid, text, text, bytea, bytea')=1
+                AND (SELECT count(*) FROM pg_catalog.pg_proc p
+                     JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+                     WHERE n.nspname='identity_bootstrap'
+                       AND p.proname='claim_initial_product_owner_v1'
+                       AND pg_catalog.pg_get_function_identity_arguments(p.oid)='uuid, uuid, uuid, text, text, bytea, uuid, text, text, text, text, bytea')=1
+                AND NOT EXISTS (
+                    SELECT 1 FROM pg_catalog.pg_proc p
+                    JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+                    WHERE n.nspname='identity_bootstrap'
+                      AND (
+                        pg_catalog.pg_get_userbyid(p.proowner)<>'mdgsm_identity_bootstrap_fn_owner'
+                        OR p.provolatile<>'v' OR NOT p.prosecdef
+                        OR NOT ('search_path=pg_catalog, pg_temp'=ANY(COALESCE(p.proconfig,ARRAY[]::text[])))
+                        OR pg_catalog.has_function_privilege('mdgsm_api_runtime',p.oid,'EXECUTE')
+                        OR NOT pg_catalog.has_function_privilege('mdgsm_bootstrap_executor',p.oid,'EXECUTE')
+                        OR EXISTS (
+                            SELECT 1 FROM pg_catalog.aclexplode(
+                                COALESCE(p.proacl,pg_catalog.acldefault('f',p.proowner))
+                            ) a WHERE a.grantee=0 AND a.privilege_type='EXECUTE'
+                        )
+                      )
+                )
+            ) END,
+        'o46_authorization_state', CASE
+            WHEN NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor')
+             AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_identity_bootstrap_fn_owner')
+             AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname='identity_bootstrap')
+             AND NOT EXISTS (
+                SELECT 1 FROM pg_catalog.pg_auth_members m
+                JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid
+                WHERE granted.rolname='mdgsm_bootstrap_executor')
+            THEN 'UNINITIALIZED'
+            WHEN
+                (SELECT count(*) FROM pg_catalog.pg_roles WHERE rolname IN
+                    ('mdgsm_bootstrap_executor','mdgsm_identity_bootstrap_fn_owner'))=2
+                AND EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname='identity_bootstrap')
+                AND EXISTS (
+                    SELECT 1 FROM pg_catalog.pg_auth_members m
+                    JOIN pg_catalog.pg_roles member ON member.oid=m.member
+                    JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid
+                    WHERE member.rolname='mdgsm_api_runtime' AND granted.rolname='mdgsm_runtime'
+                      AND m.inherit_option AND NOT m.set_option AND NOT m.admin_option)
+                AND EXISTS (
+                    SELECT 1 FROM pg_catalog.pg_auth_members m
+                    JOIN pg_catalog.pg_roles member ON member.oid=m.member
+                    JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid
+                    WHERE member.rolname='mdgsm_api_runtime' AND granted.rolname='mdgsm_bootstrap_executor'
+                      AND NOT m.inherit_option AND m.set_option AND NOT m.admin_option)
+                AND EXISTS (
+                    SELECT 1 FROM pg_catalog.pg_namespace n
+                    WHERE n.nspname='identity_bootstrap'
+                      AND pg_catalog.pg_get_userbyid(n.nspowner)='mdgsm_identity_bootstrap_fn_owner')
+                AND pg_catalog.has_schema_privilege('mdgsm_bootstrap_executor',
+                    (SELECT oid FROM pg_catalog.pg_namespace WHERE nspname='identity_bootstrap'),'USAGE')
+                AND NOT pg_catalog.has_schema_privilege('mdgsm_bootstrap_executor',
+                    (SELECT oid FROM pg_catalog.pg_namespace WHERE nspname='identity_bootstrap'),'CREATE')
+                AND NOT pg_catalog.has_schema_privilege('mdgsm_api_runtime',
+                    (SELECT oid FROM pg_catalog.pg_namespace WHERE nspname='identity_bootstrap'),'USAGE')
+                AND NOT pg_catalog.has_schema_privilege('mdgsm_runtime',
+                    (SELECT oid FROM pg_catalog.pg_namespace WHERE nspname='identity_bootstrap'),'USAGE')
+                AND NOT EXISTS (
+                    SELECT 1 FROM pg_catalog.pg_namespace n
+                    CROSS JOIN LATERAL pg_catalog.aclexplode(
+                        COALESCE(n.nspacl,pg_catalog.acldefault('n',n.nspowner))
+                    ) a
+                    WHERE n.nspname='identity_bootstrap'
+                      AND (
+                        a.grantee=0
+                        OR (a.grantee<>n.nspowner AND a.grantee<>(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor'))
+                        OR (a.grantee=(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor')
+                            AND (a.privilege_type<>'USAGE' OR a.is_grantable))
+                      )
+                )
+                AND (SELECT count(*) FROM pg_catalog.pg_proc p
+                     JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+                     WHERE n.nspname='identity_bootstrap')=0
+            THEN 'PROVISIONED_NO_ROUTINES'
+            WHEN
+                (SELECT count(*) FROM pg_catalog.pg_roles WHERE rolname IN
+                    ('mdgsm_bootstrap_executor','mdgsm_identity_bootstrap_fn_owner'))=2
+                AND EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname='identity_bootstrap')
+                AND EXISTS (
+                    SELECT 1 FROM pg_catalog.pg_auth_members m
+                    JOIN pg_catalog.pg_roles member ON member.oid=m.member
+                    JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid
+                    WHERE member.rolname='mdgsm_api_runtime' AND granted.rolname='mdgsm_runtime'
+                      AND m.inherit_option AND NOT m.set_option AND NOT m.admin_option)
+                AND EXISTS (
+                    SELECT 1 FROM pg_catalog.pg_auth_members m
+                    JOIN pg_catalog.pg_roles member ON member.oid=m.member
+                    JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid
+                    WHERE member.rolname='mdgsm_api_runtime' AND granted.rolname='mdgsm_bootstrap_executor'
+                      AND NOT m.inherit_option AND m.set_option AND NOT m.admin_option)
+                AND EXISTS (
+                    SELECT 1 FROM pg_catalog.pg_namespace n
+                    WHERE n.nspname='identity_bootstrap'
+                      AND pg_catalog.pg_get_userbyid(n.nspowner)='mdgsm_identity_bootstrap_fn_owner')
+                AND pg_catalog.has_schema_privilege('mdgsm_bootstrap_executor',
+                    (SELECT oid FROM pg_catalog.pg_namespace WHERE nspname='identity_bootstrap'),'USAGE')
+                AND NOT pg_catalog.has_schema_privilege('mdgsm_bootstrap_executor',
+                    (SELECT oid FROM pg_catalog.pg_namespace WHERE nspname='identity_bootstrap'),'CREATE')
+                AND NOT pg_catalog.has_schema_privilege('mdgsm_api_runtime',
+                    (SELECT oid FROM pg_catalog.pg_namespace WHERE nspname='identity_bootstrap'),'USAGE')
+                AND NOT pg_catalog.has_schema_privilege('mdgsm_runtime',
+                    (SELECT oid FROM pg_catalog.pg_namespace WHERE nspname='identity_bootstrap'),'USAGE')
+                AND (SELECT count(*) FROM pg_catalog.pg_proc p
+                     JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+                     WHERE n.nspname='identity_bootstrap')=2
+                AND (
+                    (SELECT count(*) FROM pg_catalog.pg_proc p
+                     JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+                     WHERE n.nspname='identity_bootstrap'
+                       AND p.proname='issue_initial_owner_challenge_v1'
+                       AND pg_catalog.pg_get_function_identity_arguments(p.oid)='uuid, uuid, uuid, uuid, text, text, bytea, bytea')=1
+                    AND (SELECT count(*) FROM pg_catalog.pg_proc p
+                         JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+                         WHERE n.nspname='identity_bootstrap'
+                           AND p.proname='claim_initial_product_owner_v1'
+                           AND pg_catalog.pg_get_function_identity_arguments(p.oid)='uuid, uuid, uuid, text, text, bytea, uuid, text, text, text, text, bytea')=1
+                )
+                AND (
+                    SELECT NOT EXISTS (
+                        SELECT 1 FROM pg_catalog.pg_proc p
+                        JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+                        WHERE n.nspname='identity_bootstrap'
+                          AND (
+                            pg_catalog.pg_get_userbyid(p.proowner)<>'mdgsm_identity_bootstrap_fn_owner'
+                            OR p.provolatile<>'v' OR NOT p.prosecdef
+                            OR NOT ('search_path=pg_catalog, pg_temp'=ANY(COALESCE(p.proconfig,ARRAY[]::text[])))
+                            OR pg_catalog.has_function_privilege('mdgsm_api_runtime',p.oid,'EXECUTE')
+                            OR NOT pg_catalog.has_function_privilege('mdgsm_bootstrap_executor',p.oid,'EXECUTE')
+                            OR EXISTS (
+                                SELECT 1 FROM pg_catalog.aclexplode(
+                                    COALESCE(p.proacl,pg_catalog.acldefault('f',p.proowner))
+                                ) a WHERE a.grantee=0 AND a.privilege_type='EXECUTE'
+                            )
+                          )
+                    )
+                )
+            THEN 'ROUTINES_PRESENT'
+            ELSE 'BLOCKED_DRIFT'
+        END,
         'issue_routine_exists', EXISTS (
             SELECT 1 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
             WHERE n.nspname='identity_bootstrap' AND p.proname='issue_initial_owner_challenge_v1'),
