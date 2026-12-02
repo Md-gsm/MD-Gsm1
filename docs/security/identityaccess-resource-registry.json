@@ -846,7 +846,7 @@
       ],
       "recordAccessPolicy": "Resolve exact Account from live IdentityAccess persistence. Actor AccountId comes only from validated session; target AccountId is a target selector. Disabled account/session and grants are checked per request.",
       "r1Disposition": "FOUNDATION_PARTIAL",
-      "resolverStatus": "IMPLEMENTED_TEST_PENDING",
+      "resolverStatus": "TESTED_DISPOSABLE_ONLY",
       "sourceReferences": [
         "docs/architecture/data-ownership-registry.json",
         "identityaccess-permissions.json",
@@ -859,7 +859,7 @@
         "docs/security/identityaccess-owner-decisions-fa.md"
       ],
       "blockingReasons": [
-        "Implementation and PostgreSQL integration tests are on the PR branch but exact-head CI evidence is pending; status must not be promoted before the Linux disposable PostgreSQL test passes.",
+        "TESTED_DISPOSABLE_ONLY: source resolver integration tests passed on marker-verified disposable PostgreSQL 18 in Linux and Windows CI. This evidence does not authorize production schema changes, API/Worker registration, Permission activation, Product Owner binding, or Runtime.",
         "The resolver returns source facts only. It does not evaluate Permission, mutate Role/Grant, verify Product Owner binding or authorize API/Worker Runtime.",
         "Migration 0003 lacks a row_version on this resource. Role/Permission relationship history and immutable revocation/version evidence are incomplete; SessionPolicy also lacks an explicit policy version/owner-binding proof."
       ],
@@ -880,7 +880,7 @@
       ],
       "recordAccessPolicy": "Resolve exact account recovery/reset state. Owner-only employee reset and self-service recovery are separate flows. Secrets, tokens and hashes are never readable.",
       "r1Disposition": "FOUNDATION_PARTIAL",
-      "resolverStatus": "IMPLEMENTED_TEST_PENDING",
+      "resolverStatus": "TESTED_DISPOSABLE_ONLY",
       "sourceReferences": [
         "docs/architecture/data-ownership-registry.json",
         "identityaccess-permissions.json",
@@ -893,7 +893,7 @@
         "docs/security/identityaccess-owner-decisions-fa.md"
       ],
       "blockingReasons": [
-        "Implementation and PostgreSQL integration tests are on the PR branch but exact-head CI evidence is pending; status must not be promoted before the Linux disposable PostgreSQL test passes.",
+        "TESTED_DISPOSABLE_ONLY: source resolver integration tests passed on marker-verified disposable PostgreSQL 18 in Linux and Windows CI. This evidence does not authorize production schema changes, API/Worker registration, Permission activation, Product Owner binding, or Runtime.",
         "The resolver returns source facts only. It does not evaluate Permission, mutate Role/Grant, verify Product Owner binding or authorize API/Worker Runtime.",
         "Migration 0003 lacks a row_version on this resource. Role/Permission relationship history and immutable revocation/version evidence are incomplete; SessionPolicy also lacks an explicit policy version/owner-binding proof."
       ],
@@ -912,7 +912,7 @@
       ],
       "recordAccessPolicy": "Resolve current role assignment and effective status. A Role is not a resource scope and never implies Branch, Warehouse or RepairAssignment access.",
       "r1Disposition": "FOUNDATION_PARTIAL",
-      "resolverStatus": "IMPLEMENTED_TEST_PENDING",
+      "resolverStatus": "TESTED_DISPOSABLE_ONLY",
       "sourceReferences": [
         "docs/architecture/data-ownership-registry.json",
         "identityaccess-permissions.json",
@@ -925,7 +925,7 @@
         "docs/security/identityaccess-owner-decisions-fa.md"
       ],
       "blockingReasons": [
-        "Implementation and PostgreSQL integration tests are on the PR branch but exact-head CI evidence is pending; status must not be promoted before the Linux disposable PostgreSQL test passes.",
+        "TESTED_DISPOSABLE_ONLY: source resolver integration tests passed on marker-verified disposable PostgreSQL 18 in Linux and Windows CI. This evidence does not authorize production schema changes, API/Worker registration, Permission activation, Product Owner binding, or Runtime.",
         "The resolver returns source facts only. It does not evaluate Permission, mutate Role/Grant, verify Product Owner binding or authorize API/Worker Runtime.",
         "Migration 0003 lacks a row_version on this resource. Role/Permission relationship history and immutable revocation/version evidence are incomplete; SessionPolicy also lacks an explicit policy version/owner-binding proof."
       ],
@@ -944,7 +944,7 @@
       ],
       "recordAccessPolicy": "Resolve exact permission/grant policy version. Unknown keys fail closed; grant changes are re-evaluated immediately and cannot override hard denies.",
       "r1Disposition": "FOUNDATION_PARTIAL",
-      "resolverStatus": "IMPLEMENTED_TEST_PENDING",
+      "resolverStatus": "TESTED_DISPOSABLE_ONLY",
       "sourceReferences": [
         "docs/architecture/data-ownership-registry.json",
         "identityaccess-permissions.json",
@@ -957,7 +957,7 @@
         "docs/security/identityaccess-owner-decisions-fa.md"
       ],
       "blockingReasons": [
-        "Implementation and PostgreSQL integration tests are on the PR branch but exact-head CI evidence is pending; status must not be promoted before the Linux disposable PostgreSQL test passes.",
+        "TESTED_DISPOSABLE_ONLY: source resolver integration tests passed on marker-verified disposable PostgreSQL 18 in Linux and Windows CI. This evidence does not authorize production schema changes, API/Worker registration, Permission activation, Product Owner binding, or Runtime.",
         "The resolver returns source facts only. It does not evaluate Permission, mutate Role/Grant, verify Product Owner binding or authorize API/Worker Runtime.",
         "Migration 0003 lacks a row_version on this resource. Role/Permission relationship history and immutable revocation/version evidence are incomplete; SessionPolicy also lacks an explicit policy version/owner-binding proof."
       ],
@@ -977,7 +977,7 @@
       ],
       "recordAccessPolicy": "Resolve exact session bound to authenticated AccountId. Revoked, expired, disabled or mismatched sessions deny; stale claims cannot preserve grants.",
       "r1Disposition": "FOUNDATION_PARTIAL",
-      "resolverStatus": "IMPLEMENTED_TEST_PENDING",
+      "resolverStatus": "TESTED_DISPOSABLE_ONLY",
       "sourceReferences": [
         "docs/architecture/data-ownership-registry.json",
         "identityaccess-permissions.json",
@@ -990,7 +990,7 @@
         "docs/security/identityaccess-owner-decisions-fa.md"
       ],
       "blockingReasons": [
-        "Implementation and PostgreSQL integration tests are on the PR branch but exact-head CI evidence is pending; status must not be promoted before the Linux disposable PostgreSQL test passes.",
+        "TESTED_DISPOSABLE_ONLY: source resolver integration tests passed on marker-verified disposable PostgreSQL 18 in Linux and Windows CI. This evidence does not authorize production schema changes, API/Worker registration, Permission activation, Product Owner binding, or Runtime.",
         "The resolver returns source facts only. It does not evaluate Permission, mutate Role/Grant, verify Product Owner binding or authorize API/Worker Runtime.",
         "Migration 0003 lacks a row_version on this resource. Role/Permission relationship history and immutable revocation/version evidence are incomplete; SessionPolicy also lacks an explicit policy version/owner-binding proof."
       ],
@@ -1009,7 +1009,7 @@
       ],
       "recordAccessPolicy": "Resolve current versioned session policy and account-specific limit. Only Owner changes security settings; updates are atomic, audited and effective on subsequent requests.",
       "r1Disposition": "FOUNDATION_PARTIAL",
-      "resolverStatus": "IMPLEMENTED_TEST_PENDING",
+      "resolverStatus": "TESTED_DISPOSABLE_ONLY",
       "sourceReferences": [
         "docs/architecture/data-ownership-registry.json",
         "identityaccess-permissions.json",
@@ -1022,7 +1022,7 @@
         "docs/security/identityaccess-owner-decisions-fa.md"
       ],
       "blockingReasons": [
-        "Implementation and PostgreSQL integration tests are on the PR branch but exact-head CI evidence is pending; status must not be promoted before the Linux disposable PostgreSQL test passes.",
+        "TESTED_DISPOSABLE_ONLY: source resolver integration tests passed on marker-verified disposable PostgreSQL 18 in Linux and Windows CI. This evidence does not authorize production schema changes, API/Worker registration, Permission activation, Product Owner binding, or Runtime.",
         "The resolver returns source facts only. It does not evaluate Permission, mutate Role/Grant, verify Product Owner binding or authorize API/Worker Runtime.",
         "Migration 0003 lacks a row_version on this resource. Role/Permission relationship history and immutable revocation/version evidence are incomplete; SessionPolicy also lacks an explicit policy version/owner-binding proof."
       ],
