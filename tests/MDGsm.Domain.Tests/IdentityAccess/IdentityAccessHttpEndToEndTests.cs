@@ -433,6 +433,10 @@ public sealed class IdentityAccessHttpEndToEndTests
             Assert.Equal(0L, verifyReader.GetInt64(2)); // Search/Details never read or audit a Party row.
         }
 
+        // Release the technician account's Search-host session before switching to
+        // the manager account. One live session per employee applies across hosts.
+        var technicianSearchLogout = await searchClient.PostAsync("/api/v1/identity/logout", content: null);
+        Assert.Equal(HttpStatusCode.NoContent, technicianSearchLogout.StatusCode);
         searchClient.DefaultRequestHeaders.Authorization = null;
         var managerLogin = await searchClient.PostAsJsonAsync("/api/v1/identity/login",
             new LoginRequest(managerUsername, managerPassword, Guid.CreateVersion7()));
