@@ -569,38 +569,6 @@ finally {
         Remove-Item -LiteralPath $sqlPath -Force -ErrorAction SilentlyContinue
     }
 }
- { 'INSUFFICIENT_PRIVILEGE'; break }
-                '^42' { 'SQL_DEFINITION_OR_CATALOG_ERROR'; break }
-                '^28' { 'AUTHENTICATION_ERROR'; break }
-                '^08' { 'CONNECTION_ERROR'; break }
-                '^23' { 'CONSTRAINT_ERROR'; break }
-                '^XX' { 'DATABASE_INTERNAL_ERROR'; break }
-                default { 'UNCLASSIFIED_PSQL_ERROR' }
-            }
-            $stderrLineCount = @($stderr -split '\r?\n' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }).Count
-            $stderrBytes = [System.Text.Encoding]::UTF8.GetBytes($stderr)
-            $sha256 = [System.Security.Cryptography.SHA256]::Create()
-            try {
-                $stderrHash = $sha256.ComputeHash($stderrBytes)
-                $stderrDigest = [System.BitConverter]::ToString($stderrHash).Replace('-', '').ToLowerInvariant()
-            }
-            finally {
-                if ($null -ne $stderrHash) { [System.Array]::Clear($stderrHash, 0, $stderrHash.Length) }
-                [System.Array]::Clear($stderrBytes, 0, $stderrBytes.Length)
-                $sha256.Dispose()
-            }
-            throw ('The local PostgreSQL O-46 authorization command failed; psql exit code=' +
-                [string]$process.ExitCode + '; SQLSTATE=' + $sqlState +
-                '; category=' + $errorCategory + '; stderr_lines=' + [string]$stderrLineCount +
-                '; stderr_sha256=' + $stderrDigest + '. Raw database diagnostics were discarded.')
-        }
-        return $stdout.Trim()
-    }
-    finally {
-        $startInfo.EnvironmentVariables.Remove('PGPASSWORD')
-        $process.Dispose()
-    }
-}
 
 $state = $null
 try {
