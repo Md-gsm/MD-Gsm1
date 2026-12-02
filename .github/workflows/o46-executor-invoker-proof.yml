@@ -1,0 +1,62 @@
+name: O-46 PostgreSQL 18.6 Executor Invoker Proof (Disposable Only)
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    paths:
+      - 'scripts/ci/o46_executor_invoker_setup.sql'
+      - 'scripts/ci/o46_executor_invoker_test.sql'
+      - 'scripts/ci/test_o46_executor_invoker_proof.sh'
+      - '.github/workflows/o46-executor-invoker-proof.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: o46-executor-invoker-proof-\${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  disposable-invoker-proof:
+    name: o46-postgresql-18-6-executor-invoker-disposable
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:18.6-bookworm@sha256:5c4783a8cc3f0074912164f94dfa1be4e043438f0f707cf968d7af9a0d31a2c8
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_USER: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: "5432"
+      PGDATABASE: postgres
+    steps:
+      - name: Checkout exact commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Verify disposable PostgreSQL 18.6 identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(psql -X -U postgres -Atqc 'SHOW server_version_num;')" == "180006" ]]
+          [[ "$(psql -X -U postgres -Atqc 'SELECT current_database();')" == "postgres" ]]
+      - name: Run exact O-46 Executor invoker ACL and transaction proof
+        shell: bash
+        run: bash scripts/ci/test_o46_executor_invoker_proof.sh
+      - name: Upload redacted disposable proof transcript
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: o46-executor-invoker-disposable-\${{ github.run_id }}-\${{ github.run_attempt }}
+          path: \${{ runner.temp }}/o46-executor-invoker-proof-summary.txt
+          if-no-files-found: warn
+          retention-days: 14
