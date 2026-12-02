@@ -163,7 +163,7 @@ public sealed class O46WindowsCngJournalProtector : IO46JournalProtector, IDispo
     {
         ThrowIfDisposed();
         ValidateLengths(1, expectedAssociatedData.Length);
-        if (protectedEnvelope.Length is < 128 or > MaximumPlaintextBytes + 128 * 1024)
+        if (protectedEnvelope.Length is < 128 or > 4 * 1024 * 1024)
             throw new InvalidDataException("The O-46 protected Journal envelope length is invalid.");
 
         O46CngJournalEnvelope envelope;
