@@ -170,7 +170,7 @@ public sealed class OrganizationLegalHoldCase
         EnsureIndependentApprover(approver, authorityEvidence.VerifiedBy);
         EnsureUtc(occurredAtUtc);
         Transition(OrganizationLegalHoldCaseState.Active, authorityEvidence.DecisionReference, reason,
-            authorityEvidence.VerifiedBy, approver, occurredAtUtc, authorityEvidence);
+            approver, authorityEvidence.VerifiedBy, occurredAtUtc, authorityEvidence);
     }
 
     public void Reject(
@@ -186,7 +186,7 @@ public sealed class OrganizationLegalHoldCase
         EnsureIndependentApprover(approver, authorityEvidence.VerifiedBy);
         EnsureUtc(occurredAtUtc);
         Transition(OrganizationLegalHoldCaseState.Rejected, authorityEvidence.DecisionReference, reason,
-            authorityEvidence.VerifiedBy, approver, occurredAtUtc, authorityEvidence);
+            approver, authorityEvidence.VerifiedBy, occurredAtUtc, authorityEvidence);
     }
 
     public void RequestRelease(
@@ -220,7 +220,7 @@ public sealed class OrganizationLegalHoldCase
             throw new InvalidOperationException("Release requester, evidence verifier and approver must be distinct.");
         EnsureUtc(occurredAtUtc);
         Transition(OrganizationLegalHoldCaseState.Released, authorityEvidence.DecisionReference, reason,
-            authorityEvidence.VerifiedBy, approver, occurredAtUtc, authorityEvidence);
+            approver, authorityEvidence.VerifiedBy, occurredAtUtc, authorityEvidence);
     }
 
     public OrganizationLegalHoldEvaluation Evaluate(
