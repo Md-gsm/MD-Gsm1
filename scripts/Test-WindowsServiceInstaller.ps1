@@ -1741,7 +1741,10 @@ if ($o46DbaExitCode -ne 0 -or
     -not (($o46DbaOutput -join [Environment]::NewLine) -match 'O46_STATE=EXACT') -or
     -not (($o46DbaOutput -join [Environment]::NewLine) -match 'O46_CHANGE=APPLIED_BY_EXPLICIT_LOCAL_DBA_OPERATION') -or
     -not (($o46DbaOutput -join [Environment]::NewLine) -match 'MIGRATIONS_0010_0017=NOT_APPLIED')) {
-    throw 'The explicit O-46 local DBA operation failed or returned an unexpected/non-redacted result in the disposable PostgreSQL cluster.'
+    $safeO46Diagnostics = @($o46DbaOutput | ForEach-Object { [string]$_ } |
+        Where-Object { $_ -match '^(O46_STATE=|POSTGRESQL_SYSTEM_IDENTIFIER=|O46_CHANGE=|MIGRATIONS_0010_0017=|ROUTINES=|PRODUCT_RUNTIME=|O46_ERROR_TYPE=|O46_ERROR_MESSAGE=|NOTE=)' })
+    throw ('The explicit O-46 local DBA operation failed or returned an unexpected result in the disposable PostgreSQL cluster. ExitCode=' +
+        [string]$o46DbaExitCode + '; SafeDiagnostics=' + ($safeO46Diagnostics -join ' | '))
 }
 Write-Host 'PASS: explicit O-46 DBA operation created only the two NOLOGIN roles, schema, USAGE and SET-only API membership in disposable PostgreSQL.'
 Assert-DatabaseProvisioning 'after-o46-local-dba-operation'
