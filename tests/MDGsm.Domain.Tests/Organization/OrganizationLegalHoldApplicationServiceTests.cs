@@ -86,6 +86,36 @@ public sealed class OrganizationLegalHoldApplicationServiceTests
         Assert.Equal(OrganizationLegalHoldCaseState.Pending, hold.State);
     }
 
+
+    [Fact]
+    public async Task Activation_commits_when_authority_evidence_is_verified_by_an_independent_actor()
+    {
+        var requester = Account();
+        var actor = Account();
+        var verifierAccount = Account();
+        var resource = Resource();
+        var hold = OrganizationLegalHoldCase.Request(Guid.NewGuid(), resource, requester, "reason",
+            "evidence-request", "initial-key", Now);
+        var repository = new TestRepository();
+        repository.Items.Add(hold.Id, hold);
+        var verifier = new TestEvidenceVerifier
+        {
+            Evidence = new OrganizationLegalHoldAuthorityEvidence("records-authority", "decision-1",
+                new string('d', 64), verifierAccount, Now)
+        };
+        var tx = new TestTransaction();
+        var service = CreateService(tx, repository, new TestIdempotencyStore(), new TestAuthorizer(), verifier);
+
+        var result = await service.ActivateAsync(Context(actor, "activate-success", 1), hold.Id,
+            "decision-1", "activate", CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(OrganizationLegalHoldCaseState.Active, hold.State);
+        Assert.Equal(1, tx.CommitCount);
+        Assert.Equal(verifierAccount, hold.Decisions[1].Actor);
+        Assert.Equal(actor, hold.Decisions[1].Approver);
+    }
+
     private static OrganizationLegalHoldApplicationService CreateService(
         TestTransaction tx,
         TestRepository repository,
