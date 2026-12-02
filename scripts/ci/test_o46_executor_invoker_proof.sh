@@ -30,6 +30,10 @@ dotnet test "$test_project" --configuration Release \
   --filter "FullyQualifiedName~O46PostgresRoutineExecutorTests" \
   --logger "console;verbosity=normal" 2>&1 | tee -a "$summary_file"
 
+dotnet test "$test_project" --configuration Release \
+  --filter "FullyQualifiedName~O46JournalRecoveryClassifierTests|FullyQualifiedName~O46JournalRecordCodecTests" \
+  --logger "console;verbosity=normal" 2>&1 | tee -a "$summary_file"
+
 sha256sum \
   .github/workflows/windows-preview-installer.yml \
   .github/workflows/o46-postgres-lock-proof.yml \
