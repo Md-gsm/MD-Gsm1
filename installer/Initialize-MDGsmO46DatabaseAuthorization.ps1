@@ -210,6 +210,16 @@ SELECT CASE
             ('mdgsm_bootstrap_executor','mdgsm_identity_bootstrap_fn_owner'))=2
         AND EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname='identity_bootstrap')
         AND EXISTS (
+            SELECT 1 FROM pg_catalog.pg_roles r
+            WHERE r.rolname='mdgsm_api_runtime' AND r.rolcanlogin AND NOT r.rolsuper
+              AND NOT r.rolcreatedb AND NOT r.rolcreaterole AND NOT r.rolreplication
+              AND NOT r.rolbypassrls AND r.rolinherit)
+        AND EXISTS (
+            SELECT 1 FROM pg_catalog.pg_roles r
+            WHERE r.rolname='mdgsm_runtime' AND NOT r.rolcanlogin AND NOT r.rolsuper
+              AND NOT r.rolcreatedb AND NOT r.rolcreaterole AND NOT r.rolreplication
+              AND NOT r.rolbypassrls AND NOT r.rolinherit)
+        AND EXISTS (
             SELECT 1 FROM pg_catalog.pg_roles r WHERE r.rolname='mdgsm_bootstrap_executor'
               AND NOT r.rolcanlogin AND NOT r.rolsuper AND NOT r.rolcreatedb
               AND NOT r.rolcreaterole AND NOT r.rolreplication AND NOT r.rolbypassrls AND NOT r.rolinherit)
