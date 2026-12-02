@@ -236,7 +236,8 @@ public sealed class O46DurableJournalFileStore : IAsyncDisposable
         var records = LoadCommittedRecords();
         var prepared = LoadPreparedRecord();
         if (records.Count != 0 || prepared is not null ||
-            Directory.EnumerateFiles(_committedDirectory).Any())
+            Directory.EnumerateFileSystemEntries(_committedDirectory).Any() ||
+            Directory.EnumerateFileSystemEntries(_preparedDirectory).Any())
             throw new InvalidOperationException("The O-46 Journal is not empty; genesis cannot be recreated or repaired.");
 
         if (await _counter.ReadAsync(cancellationToken) != 0)
@@ -270,6 +271,10 @@ public sealed class O46DurableJournalFileStore : IAsyncDisposable
         await using var journalLock = await AcquireLockAsync(cancellationToken);
 
         var snapshot = await LoadSnapshotCoreAsync(cancellationToken);
+        var decision = O46JournalRecoveryClassifier.Classify(snapshot.Recovery);
+        if (decision.Disposition != O46JournalRecoveryDisposition.Healthy)
+            throw new InvalidDataException("The O-46 Journal is not healthy; a new PREPARED transition is blocked.");
+
         var latest = snapshot.Recovery.CommittedRecords
             .OrderBy(x => x.Sequence)
             .LastOrDefault();
@@ -281,7 +286,8 @@ public sealed class O46DurableJournalFileStore : IAsyncDisposable
             throw new InvalidOperationException("The authoritative TPM counter does not match the latest COMMITTED Journal record.");
 
         var metadata = preparedRecord.Metadata;
-        if (metadata.InstallationId != _installationId ||
+        if (latest.Sequence == long.MaxValue ||
+            metadata.InstallationId != _installationId ||
             metadata.Sequence != latest.Sequence + 1 ||
             metadata.State != O46JournalRecordState.Prepared ||
             !string.Equals(metadata.PreviousRecordHash, latest.RecordHash, StringComparison.Ordinal) ||
@@ -308,13 +314,62 @@ public sealed class O46DurableJournalFileStore : IAsyncDisposable
         CancellationToken cancellationToken = default)
     {
         await using var journalLock = await AcquireLockAsync(cancellationToken);
+
         var preparedProtected = LoadPreparedRecord()
             ?? throw new InvalidOperationException("No O-46 PREPARED record exists to finalize.");
         var prepared = _codec.Unprotect(preparedProtected);
         var metadata = prepared.Metadata;
 
-        if (await _counter.ReadAsync(cancellationToken) != (ulong)metadata.Sequence)
-            throw new InvalidOperationException("The TPM counter does not prove that the pending O-46 transition was incremented.");
+        if (metadata.InstallationId != _installationId)
+            throw new InvalidDataException("The pending O-46 record belongs to a different installation.");
+
+        var snapshot = await LoadSnapshotCoreAsync(cancellationToken);
+        var latest = snapshot.Recovery.CommittedRecords
+            .OrderBy(x => x.Sequence)
+            .LastOrDefault();
+
+        // Idempotent cleanup path: COMMITTED may have been fully published and
+        // read-back verified before the previous process failed to remove the
+        // matching PREPARED file. Never re-encrypt or replace that COMMITTED file.
+        if (latest is not null && latest.Sequence == metadata.Sequence)
+        {
+            var existingPath = GetCommittedPath(metadata.Sequence);
+            var existing = _codec.Unprotect(ReadProtectedRecord(existingPath));
+            if (existing.Metadata.State != O46JournalRecordState.Committed ||
+                existing.Metadata.InstallationId != metadata.InstallationId ||
+                existing.Metadata.SetupOperationId != metadata.SetupOperationId ||
+                !string.Equals(existing.Metadata.PreviousRecordHash, metadata.PreviousRecordHash, StringComparison.Ordinal) ||
+                !string.Equals(existing.Metadata.RequestFingerprint, metadata.RequestFingerprint, StringComparison.Ordinal) ||
+                !PayloadsMatch(existing.Payload, prepared.Payload) ||
+                snapshot.Recovery.AuthoritativeTpmCounter != (ulong)metadata.Sequence)
+            {
+                throw new InvalidDataException("The existing COMMITTED record is not an exact match for the pending PREPARED bytes.");
+            }
+
+            try
+            {
+                if (File.Exists(_preparedFile))
+                    File.Delete(_preparedFile);
+            }
+            catch (IOException)
+            {
+                throw new IOException("The exact COMMITTED record is valid, but the stale PREPARED file could not be removed.");
+            }
+            catch (UnauthorizedAccessException)
+            {
+                throw new UnauthorizedAccessException("The exact COMMITTED record is valid, but the stale PREPARED file could not be removed.");
+            }
+
+            return existing.Metadata;
+        }
+
+        var decision = O46JournalRecoveryClassifier.Classify(snapshot.Recovery);
+        if (decision.Disposition != O46JournalRecoveryDisposition.FinalizeExactPreparedRecord ||
+            decision.PendingSequence != metadata.Sequence ||
+            snapshot.PreparedRecord is null)
+        {
+            throw new InvalidDataException("The TPM counter and PREPARED Journal do not authorize exact finalization.");
+        }
 
         var committed = _codec.Protect(
             metadata.Sequence,
@@ -325,42 +380,40 @@ public sealed class O46DurableJournalFileStore : IAsyncDisposable
         if (committed.Metadata.InstallationId != metadata.InstallationId ||
             committed.Metadata.SetupOperationId != metadata.SetupOperationId ||
             !string.Equals(committed.Metadata.RequestFingerprint, metadata.RequestFingerprint, StringComparison.Ordinal))
+        {
             throw new CryptographicException("The COMMITTED Journal record no longer matches the exact PREPARED payload.");
+        }
 
         var path = GetCommittedPath(metadata.Sequence);
         if (File.Exists(path))
         {
-            var existing = _codec.Unprotect(ReadProtectedRecord(path));
-            if (existing.Metadata.RecordHash != committed.Metadata.RecordHash ||
-                !PayloadsMatch(existing.Payload, prepared.Payload))
-                throw new InvalidDataException("A different COMMITTED record already occupies the pending Journal sequence.");
-        }
-        else
-        {
-            WriteRecordAtomicallyAndVerify(committed, path);
+            throw new InvalidDataException("A COMMITTED record already occupies the pending Journal sequence but was not an exact finalized state.");
         }
 
+        WriteRecordAtomicallyAndVerify(committed, path);
         var verifiedCommitted = _codec.Unprotect(ReadProtectedRecord(path));
         if (!PayloadsMatch(verifiedCommitted.Payload, prepared.Payload) ||
             verifiedCommitted.Metadata.SetupOperationId != metadata.SetupOperationId ||
-            verifiedCommitted.Metadata.Sequence != metadata.Sequence)
+            verifiedCommitted.Metadata.Sequence != metadata.Sequence ||
+            verifiedCommitted.Metadata.State != O46JournalRecordState.Committed)
+        {
             throw new CryptographicException("The new COMMITTED Journal file failed exact payload read-back verification.");
+        }
 
-        // Deletion failure is not allowed to invalidate the already verified
-        // COMMITTED file. LoadSnapshotCoreAsync recognizes only this exact,
-        // counter-matching stale PREPARED duplicate and removes it safely.
+        // If deletion fails, the next read will fail closed rather than treating
+        // two state variants as healthy. The exact duplicate can be cleaned only
+        // by this same method after its metadata and plaintext have been verified.
         try
         {
             File.Delete(_preparedFile);
         }
         catch (IOException)
         {
-            // The committed record is durable and verified; retry cleanup on
-            // the next read. Any non-matching pending record remains blocked.
+            throw new IOException("The new COMMITTED Journal record is verified, but PREPARED cleanup failed.");
         }
         catch (UnauthorizedAccessException)
         {
-            // Same fail-closed cleanup behavior as an interrupted deletion.
+            throw new UnauthorizedAccessException("The new COMMITTED Journal record is verified, but PREPARED cleanup failed.");
         }
 
         return verifiedCommitted.Metadata;
@@ -413,9 +466,9 @@ public sealed class O46DurableJournalFileStore : IAsyncDisposable
 
     private IReadOnlyList<O46ProtectedJournalRecord> LoadCommittedRecords()
     {
-        var files = Directory.EnumerateFiles(_committedDirectory, "*", SearchOption.TopDirectoryOnly).ToArray();
-        var records = new List<O46ProtectedJournalRecord>(files.Length);
-        foreach (var file in files)
+        var entries = Directory.EnumerateFileSystemEntries(_committedDirectory, "*", SearchOption.TopDirectoryOnly).ToArray();
+        var records = new List<O46ProtectedJournalRecord>(entries.Length);
+        foreach (var file in entries)
         {
             EnsureRegularFile(file);
             var name = Path.GetFileName(file);
@@ -436,8 +489,20 @@ public sealed class O46DurableJournalFileStore : IAsyncDisposable
 
     private O46ProtectedJournalRecord? LoadPreparedRecord()
     {
-        if (!File.Exists(_preparedFile))
+        var entries = Directory.EnumerateFileSystemEntries(
+            _preparedDirectory, "*", SearchOption.TopDirectoryOnly).ToArray();
+        if (entries.Length == 0)
             return null;
+
+        if (entries.Length != 1 ||
+            !string.Equals(
+                Path.GetFullPath(entries[0]),
+                Path.GetFullPath(_preparedFile),
+                StringComparison.OrdinalIgnoreCase) ||
+            !File.Exists(_preparedFile))
+        {
+            throw new InvalidDataException("The O-46 PREPARED directory contains an unexpected filesystem entry.");
+        }
 
         EnsureRegularFile(_preparedFile);
         var record = ReadProtectedRecord(_preparedFile);
@@ -451,6 +516,10 @@ public sealed class O46DurableJournalFileStore : IAsyncDisposable
     private O46ProtectedJournalRecord ReadProtectedRecord(string path)
     {
         EnsureRegularFile(path);
+        var length = new FileInfo(path).Length;
+        if (length is < 1 or > 5 * 1024 * 1024)
+            throw new InvalidDataException("The O-46 Journal file length is outside the fixed limit.");
+
         var bytes = File.ReadAllBytes(path);
         try
         {
@@ -538,6 +607,13 @@ public sealed class O46DurableJournalFileStore : IAsyncDisposable
     private async Task<FileStream> AcquireLockAsync(CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        _directoryPolicy.ValidateRoot(_rootDirectory, _installationId);
+        _directoryPolicy.ValidateInheritedChild(_committedDirectory);
+        _directoryPolicy.ValidateInheritedChild(_preparedDirectory);
+        EnsureDirectoryAndAncestorsNoReparse(_rootDirectory);
+        if (File.Exists(_lockFile))
+            EnsureRegularFile(_lockFile);
+
         var stopwatch = Stopwatch.StartNew();
         while (true)
         {
@@ -596,8 +672,6 @@ public sealed class O46DurableJournalFileStore : IAsyncDisposable
             (attributes & FileAttributes.ReparsePoint) != 0)
             throw new UnauthorizedAccessException("The O-46 Journal entry is not a regular file.");
     }
-
-    private static extern bool MoveFileEx(string existingFileName, string newFileName, uint flags);
 
     public ValueTask DisposeAsync()
     {
