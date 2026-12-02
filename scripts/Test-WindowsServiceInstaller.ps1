@@ -1721,7 +1721,22 @@ Assert-KeyProvisionedMarker 'initial-install'
 Assert-ServiceReady 'initial-install'
 Assert-DatabaseProvisioning 'initial-install'
 
-Write-Host '== Verify Production refuses to start without HTTPS network configuration =='
+Write-Host '== Exercise the explicit O-46 DBA initializer against the disposable installer cluster =='
+$initialClusterState = Get-Content -LiteralPath (Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-state.json') -Raw | ConvertFrom-Json
+$o46Confirmation = 'APPLY O46 AUTHORIZATION ON ' + $env:COMPUTERNAME
+$windowsPowerShell = Join-Path $env:windir 'System32\WindowsPowerShell\v1.0\powershell.exe'
+$o46DbaOutput = & $windowsPowerShell -NoProfile -ExecutionPolicy Bypass -File $o46DbaTool -OperatorConfirmsDesignatedCentralHost -ExpectedSystemIdentifier ([string]$initialClusterState.PostgreSqlSystemIdentifier) -TypedHostConfirmation $o46Confirmation -Confirm:$false 2>&1
+$o46DbaExitCode = $LASTEXITCODE
+if ($o46DbaExitCode -ne 0 -or
+    -not (($o46DbaOutput -join [Environment]::NewLine) -match 'O46_STATE=EXACT') -or
+    -not (($o46DbaOutput -join [Environment]::NewLine) -match 'O46_CHANGE=APPLIED_BY_EXPLICIT_LOCAL_DBA_OPERATION') -or
+    -not (($o46DbaOutput -join [Environment]::NewLine) -match 'MIGRATIONS_0010_0017=NOT_APPLIED')) {
+    throw 'The explicit O-46 local DBA operation failed or returned an unexpected/non-redacted result in the disposable PostgreSQL cluster.'
+}
+Write-Host 'PASS: explicit O-46 DBA operation created only the two NOLOGIN roles, schema, USAGE and SET-only API membership in disposable PostgreSQL.'
+Assert-DatabaseProvisioning 'after-o46-local-dba-operation'
+
+Write-Host '== Verify Production refuses to start without HTTPS network configuration ==' 
 Assert-ProductionRequiresHttpsConfiguration
 
 $centralDesktopSettings = Get-Content -LiteralPath (Join-Path $installDirectory 'appsettings.json') -Raw | ConvertFrom-Json
