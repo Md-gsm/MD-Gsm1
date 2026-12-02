@@ -976,6 +976,8 @@ function Assert-DatabaseProvisioning([string] $Phase) {
             ($membershipState.Trim() -ne 'base-plus-o46' -or
              -not [bool]$o46Capabilities.executor_role_attributes_exact -or
              -not [bool]$o46Capabilities.function_owner_role_attributes_exact -or
+             -not [bool]$o46Capabilities.api_runtime_role_attributes_exact -or
+             -not [bool]$o46Capabilities.runtime_group_role_attributes_exact -or
              -not [bool]$o46Capabilities.api_runtime_base_membership_exact -or
              -not [bool]$o46Capabilities.api_executor_membership_exact -or
              -not [bool]$o46Capabilities.api_executor_set_capability -or
