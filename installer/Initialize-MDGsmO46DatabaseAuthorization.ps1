@@ -57,7 +57,7 @@ function Invoke-Psql([string] $Database, [string] $Sql) {
     $startInfo.FileName = $psqlPath
     $startInfo.Arguments = '-X -w -h 127.0.0.1 -p ' + [string]$state.Port +
         ' -U postgres -d "' + $Database.Replace('"', '\"') +
-        '" -v ON_ERROR_STOP=1 -t -A -q -f "' + $sqlPath + '"'
+        '" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -t -A -q -f "' + $sqlPath + '"'
     $startInfo.UseShellExecute = $false
     $startInfo.CreateNoWindow = $true
     $startInfo.RedirectStandardOutput = $true
@@ -68,17 +68,80 @@ function Invoke-Psql([string] $Database, [string] $Sql) {
     $process = New-Object System.Diagnostics.Process
     try {
         $process.StartInfo = $startInfo
-        if (-not $process.Start()) { throw 'The local PostgreSQL provisioning client could not be started.' }
+        if (-not $process.Start()) {
+            throw 'The local PostgreSQL provisioning client could not be started.'
+        }
+
         $stdoutTask = $process.StandardOutput.ReadToEndAsync()
         $stderrTask = $process.StandardError.ReadToEndAsync()
         $process.WaitForExit()
         $stdout = $stdoutTask.GetAwaiter().GetResult()
         $stderr = $stderrTask.GetAwaiter().GetResult()
+
         if ($process.ExitCode -ne 0) {
-            $sqlStateMatch = [regex]::Match($stderr, '(?i)SQL\s*STATE:\s*([0-9A-Z]{5})')
-            $sqlState = if ($sqlStateMatch.Success) { $sqlStateMatch.Groups[1].Value.ToUpperInvariant() } else { 'UNAVAILABLE' }
-            $errorCategory = switch -Regex ($sqlState) {
-                '^42501        return $stdout.Trim()
+            $sqlStateMatch = [regex]::Match(
+                $stderr,
+                '(?i)(?:SQL\s*STATE|SQLSTATE)\s*[:=]\s*([0-9A-Z]{5})')
+            $sqlState = if ($sqlStateMatch.Success) {
+                $sqlStateMatch.Groups[1].Value.ToUpperInvariant()
+            } else {
+                'UNAVAILABLE'
+            }
+
+            $errorCategory = 'UNCLASSIFIED_PSQL_ERROR'
+            switch -Regex ($sqlState) {
+                '^42501$' {
+                    $errorCategory = 'INSUFFICIENT_PRIVILEGE'
+                    break
+                }
+                '^42' {
+                    $errorCategory = 'SQL_DEFINITION_OR_CATALOG_ERROR'
+                    break
+                }
+                '^28' {
+                    $errorCategory = 'AUTHENTICATION_ERROR'
+                    break
+                }
+                '^08' {
+                    $errorCategory = 'CONNECTION_ERROR'
+                    break
+                }
+                '^23' {
+                    $errorCategory = 'CONSTRAINT_ERROR'
+                    break
+                }
+                '^XX' {
+                    $errorCategory = 'DATABASE_INTERNAL_ERROR'
+                    break
+                }
+            }
+
+            $stderrLineCount = @(
+                $stderr -split '\r?\n' |
+                    Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+            ).Count
+            $stderrBytes = [System.Text.Encoding]::UTF8.GetBytes($stderr)
+            $sha256 = [System.Security.Cryptography.SHA256]::Create()
+            $stderrHash = $null
+            try {
+                $stderrHash = $sha256.ComputeHash($stderrBytes)
+                $stderrDigest = [System.BitConverter]::ToString($stderrHash).Replace('-', '').ToLowerInvariant()
+            }
+            finally {
+                if ($null -ne $stderrHash) {
+                    [System.Array]::Clear($stderrHash, 0, $stderrHash.Length)
+                }
+                [System.Array]::Clear($stderrBytes, 0, $stderrBytes.Length)
+                $sha256.Dispose()
+            }
+
+            throw ('The local PostgreSQL O-46 authorization command failed; psql exit code=' +
+                [string]$process.ExitCode + '; SQLSTATE=' + $sqlState +
+                '; category=' + $errorCategory + '; stderr_lines=' + [string]$stderrLineCount +
+                '; stderr_sha256=' + $stderrDigest + '. Raw database diagnostics were discarded.')
+        }
+
+        return $stdout.Trim()
     }
     finally {
         $startInfo.EnvironmentVariables.Remove('PGPASSWORD')
