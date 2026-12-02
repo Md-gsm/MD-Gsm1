@@ -75,7 +75,7 @@ function Invoke-Psql([string] $Database, [string] $Sql) {
         $stdout = $stdoutTask.GetAwaiter().GetResult()
         $stderr = $stderrTask.GetAwaiter().GetResult()
         if ($process.ExitCode -ne 0) {
-            $sqlStateMatch = [regex]::Match($stderr, '(?i)SQLSTATE:\s*([0-9A-Z]{5})')
+            $sqlStateMatch = [regex]::Match($stderr, '(?i)SQL\s*STATE:\s*([0-9A-Z]{5})')
             $sqlState = if ($sqlStateMatch.Success) { $sqlStateMatch.Groups[1].Value.ToUpperInvariant() } else { 'UNAVAILABLE' }
             $errorCategory = switch -Regex ($sqlState) {
                 '^42501        return $stdout.Trim()
@@ -516,13 +516,15 @@ finally {
             }
             $stderrLineCount = @($stderr -split '\r?\n' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }).Count
             $stderrBytes = [System.Text.Encoding]::UTF8.GetBytes($stderr)
-            $stderrHash = [System.Security.Cryptography.SHA256]::HashData($stderrBytes)
+            $sha256 = [System.Security.Cryptography.SHA256]::Create()
             try {
+                $stderrHash = $sha256.ComputeHash($stderrBytes)
                 $stderrDigest = [System.BitConverter]::ToString($stderrHash).Replace('-', '').ToLowerInvariant()
             }
             finally {
+                if ($null -ne $stderrHash) { [System.Array]::Clear($stderrHash, 0, $stderrHash.Length) }
                 [System.Array]::Clear($stderrBytes, 0, $stderrBytes.Length)
-                [System.Array]::Clear($stderrHash, 0, $stderrHash.Length)
+                $sha256.Dispose()
             }
             throw ('The local PostgreSQL O-46 authorization command failed; psql exit code=' +
                 [string]$process.ExitCode + '; SQLSTATE=' + $sqlState +
