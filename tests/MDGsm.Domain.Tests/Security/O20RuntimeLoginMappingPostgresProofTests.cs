@@ -1,4 +1,5 @@
 using System;
+using MDGsm.Domain.Tests;
 using System.Threading.Tasks;
 using Npgsql;
 using Xunit;
@@ -43,6 +44,7 @@ public sealed class O20RuntimeLoginMappingPostgresProofTests
         var backupOperator = "backup_operator_" + suffix;
         var reportingObserver = "reporting_ro_" + suffix;
         var emergencyOperator = "emergency_operator_" + suffix;
+        var runtimePassword = DisposablePostgresLogin.CreatePassword();
 
         try
         {
@@ -83,7 +85,9 @@ public sealed class O20RuntimeLoginMappingPostgresProofTests
                 await setup.ExecuteNonQueryAsync();
             }
 
-            var runtimeConnectionString = WithUser(adminConnectionString, runtimeLogin);
+            await DisposablePostgresLogin.SetPasswordAsync(adminConnectionString, runtimeLogin, runtimePassword);
+            var runtimeConnectionString = DisposablePostgresLogin.WithUser(
+                adminConnectionString, runtimeLogin, runtimePassword);
             await AssertRoleAttributesAsync(adminConnectionString, runtimeLogin, canLogin: true, inherits: false);
             await AssertRoleAttributesAsync(adminConnectionString, runtimeRole, canLogin: false, inherits: false);
 
@@ -203,14 +207,6 @@ public sealed class O20RuntimeLoginMappingPostgresProofTests
         });
         Assert.Equal("42501", exception.SqlState);
     }
-
-    private static string WithUser(string adminConnectionString, string username) =>
-        new NpgsqlConnectionStringBuilder(adminConnectionString)
-        {
-            Username = username,
-            Password = null,
-            IncludeErrorDetail = false
-        }.ConnectionString;
 
     private static string Q(string identifier) => "\"" + identifier.Replace("\"", "\"\"") + "\"";
 }
