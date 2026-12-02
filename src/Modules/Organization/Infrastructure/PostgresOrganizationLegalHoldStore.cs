@@ -241,7 +241,7 @@ public sealed class PostgresOrganizationLegalHoldStore :
             INSERT INTO organization.legal_hold_idempotency
                 (resource_kind, resource_id, idempotency_key, command_fingerprint_sha256, result_id, recorded_at_utc)
             VALUES
-                (@resource_kind, @resource_id, @idempotency_key, @fingerprint, @result_id, @recorded_at)
+                (@resource_kind, @resource_id, @idempotency_key, @fingerprint, @result_id, clock_timestamp())
             ON CONFLICT (resource_kind, resource_id, idempotency_key) DO NOTHING;
             """, postgres.Connection, postgres.Transaction))
         {
@@ -249,7 +249,6 @@ public sealed class PostgresOrganizationLegalHoldStore :
             insert.Parameters.AddWithValue("idempotency_key", idempotencyKey);
             insert.Parameters.AddWithValue("fingerprint", fingerprint);
             insert.Parameters.AddWithValue("result_id", resultId);
-            insert.Parameters.AddWithValue("recorded_at", DateTimeOffset.UtcNow);
             if (await insert.ExecuteNonQueryAsync(cancellationToken) == 1)
                 return;
         }

@@ -124,7 +124,9 @@ public sealed class PostgresOrganizationRetentionEvidenceReader : IOrganizationR
 
             if (rawClasses.Length == 0)
                 throw new InvalidOperationException("Persisted retention classification has no class rows.");
-            if (!scheduleRulesMatch)
+            if (StringComparer.Ordinal.Equals(
+                    scheduleVersion, OrganizationRetentionPolicyEvaluator.AcceptedScheduleVersion)
+                && !scheduleRulesMatch)
                 throw new InvalidOperationException("Persisted retention schedule rules do not match the accepted evaluator contract.");
             if (legalClassificationConfirmed
                 && !StringComparer.Ordinal.Equals(authorityStatus, "AUTHORITY_APPROVED"))

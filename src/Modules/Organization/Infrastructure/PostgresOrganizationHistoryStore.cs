@@ -47,14 +47,23 @@ public sealed class PostgresOrganizationHistoryStore(NpgsqlDataSource dataSource
         await PostgresOrganizationLocks.AcquireHistoryIdempotencyAsync(
             postgres, record.Resource, record.IdempotencyKey, cancellationToken);
 
+        var prior = await ReadExistingByIdempotencyAsync(
+            postgres, record.Resource, record.IdempotencyKey, cancellationToken);
+        if (prior is not null)
+        {
+            if (StringComparer.Ordinal.Equals(Fingerprint(prior), Fingerprint(record)))
+                return;
+            throw new InvalidOperationException("Organization history idempotency key was already used for a different transition.");
+        }
+
         await using var insert = new NpgsqlCommand(InsertHeaderSql, postgres.Connection, postgres.Transaction);
         AddHeaderParameters(insert, record);
         var inserted = await insert.ExecuteScalarAsync(cancellationToken);
         if (inserted is null || inserted is DBNull)
         {
-            var existing = await ReadExistingByIdempotencyAsync(
+            var competing = await ReadExistingByIdempotencyAsync(
                 postgres, record.Resource, record.IdempotencyKey, cancellationToken);
-            if (existing is not null && StringComparer.Ordinal.Equals(Fingerprint(existing), Fingerprint(record)))
+            if (competing is not null && StringComparer.Ordinal.Equals(Fingerprint(competing), Fingerprint(record)))
                 return;
             throw new InvalidOperationException("Organization history idempotency key was already used for a different transition.");
         }
@@ -275,8 +284,8 @@ public sealed class PostgresOrganizationHistoryStore(NpgsqlDataSource dataSource
             resourceId = record.Resource.Id,
             record.OperationCode,
             record.Reason,
-            record.OccurredAtUtc,
-            record.EffectiveAtUtc,
+            occurredAtUtc = ToPostgresPrecision(record.OccurredAtUtc),
+            effectiveAtUtc = ToPostgresPrecision(record.EffectiveAtUtc),
             record.AggregateVersion,
             record.IdempotencyKey,
             record.CorrelationId,
@@ -288,6 +297,14 @@ public sealed class PostgresOrganizationHistoryStore(NpgsqlDataSource dataSource
             }).ToArray()
         });
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
+    }
+
+    // PostgreSQL timestamptz stores microseconds. Normalize before hashing so a
+    // value read back from PostgreSQL has the same canonical representation.
+    private static DateTimeOffset ToPostgresPrecision(DateTimeOffset value)
+    {
+        var utcTicks = value.UtcDateTime.Ticks;
+        return new DateTimeOffset(utcTicks - utcTicks % 10, TimeSpan.Zero);
     }
 
     private sealed record HistoryHeader(
