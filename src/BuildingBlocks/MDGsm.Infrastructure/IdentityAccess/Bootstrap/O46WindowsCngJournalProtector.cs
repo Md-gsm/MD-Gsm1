@@ -254,7 +254,8 @@ public sealed class O46WindowsCngJournalProtector : IO46JournalProtector, IDispo
         byte[] descriptorBytes;
         try
         {
-            descriptorBytes = key.GetProperty("Security Descr", CngPropertyOptions.None).GetValue();
+            descriptorBytes = key.GetProperty("Security Descr", CngPropertyOptions.None).GetValue()
+                ?? throw new CryptographicException("The O-46 TPM key returned no security descriptor.");
         }
         catch (Exception exception) when (exception is CryptographicException or NotSupportedException)
         {
