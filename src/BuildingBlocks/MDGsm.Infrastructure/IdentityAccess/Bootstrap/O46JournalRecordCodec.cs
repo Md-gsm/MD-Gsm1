@@ -69,7 +69,10 @@ public sealed record O46JournalPayload(
             throw new InvalidDataException("The O-46 Journal owner profile or final password hash is incomplete.");
 
         ClientBinding.Validate();
-        if (Phase == O46BootstrapJournalPhase.Claimed && ReceiptId is null or { } receipt && receipt == Guid.Empty)
+        if (!Enum.IsDefined(Phase))
+            throw new InvalidDataException("The O-46 Journal business phase is invalid.");
+
+        if (Phase == O46BootstrapJournalPhase.Claimed && (ReceiptId is null || ReceiptId == Guid.Empty))
             throw new InvalidDataException("A claimed O-46 Journal record must include a valid immutable receipt.");
         if (Phase != O46BootstrapJournalPhase.Claimed && ReceiptId is not null)
             throw new InvalidDataException("A pre-Claim O-46 Journal record cannot contain a receipt.");
