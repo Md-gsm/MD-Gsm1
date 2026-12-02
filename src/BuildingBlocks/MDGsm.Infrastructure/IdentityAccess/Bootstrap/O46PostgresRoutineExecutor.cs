@@ -329,6 +329,12 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable
                         JOIN pg_catalog.pg_roles granted ON granted.oid = m.roleid
                         WHERE granted.rolname = 'mdgsm_api_runtime'
                     )
+                    AND NOT EXISTS (
+                        SELECT 1
+                        FROM pg_catalog.pg_auth_members m
+                        JOIN pg_catalog.pg_roles granted ON granted.oid = m.roleid
+                        WHERE granted.rolname = 'mdgsm_identity_bootstrap_fn_owner'
+                    )
             ),
             (
                 SELECT NOT EXISTS (
