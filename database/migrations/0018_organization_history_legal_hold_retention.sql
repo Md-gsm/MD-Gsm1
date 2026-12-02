@@ -8,6 +8,30 @@ CREATE SCHEMA IF NOT EXISTS organization;
 COMMENT ON SCHEMA organization IS
   'Organization-owned records. Migration 0018 installs relationship history, Legal Hold and Retention evidence only.';
 
+CREATE FUNCTION organization.reject_immutable_row_mutation()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, organization
+AS $function$
+BEGIN
+    RAISE EXCEPTION 'Organization evidence table %.% is append-only; % is prohibited',
+        TG_TABLE_SCHEMA, TG_TABLE_NAME, TG_OP
+        USING ERRCODE = '55000';
+END;
+$function$;
+
+CREATE FUNCTION organization.reject_immutable_truncate()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, organization
+AS $function$
+BEGIN
+    RAISE EXCEPTION 'Organization evidence table %.% is append-only; TRUNCATE is prohibited',
+        TG_TABLE_SCHEMA, TG_TABLE_NAME
+        USING ERRCODE = '55000';
+END;
+$function$;
+
 -- ---------------------------------------------------------------------------
 -- 1. Append-only relationship history
 -- ---------------------------------------------------------------------------
@@ -403,8 +427,8 @@ CREATE TABLE organization.retention_schedules (
         OR
         (authority_status = 'AUTHORITY_APPROVED'
             AND legal_classification_confirmed = true
-            AND btrim(authority_code) <> ''
-            AND btrim(authority_decision_reference) <> ''
+            AND authority_code IS NOT NULL AND btrim(authority_code) <> ''
+            AND authority_decision_reference IS NOT NULL AND btrim(authority_decision_reference) <> ''
             AND authority_evidence_sha256 IS NOT NULL
             AND authority_verified_by_account_id IS NOT NULL
             AND authority_verified_at_utc IS NOT NULL)
@@ -452,11 +476,42 @@ CREATE TABLE organization.retention_classification_evidence (
         UNIQUE (resource_kind, resource_id, classification_version),
     CONSTRAINT uq_organization_retention_classification_resource
         UNIQUE (classification_evidence_id, resource_kind, resource_id),
+    CONSTRAINT uq_organization_retention_classification_schedule_resource
+        UNIQUE (classification_evidence_id, schedule_id, resource_kind, resource_id),
     CONSTRAINT fk_organization_retention_classification_schedule
         FOREIGN KEY (schedule_id, schedule_version)
         REFERENCES organization.retention_schedules(schedule_id, schedule_version)
         ON DELETE RESTRICT
 );
+
+CREATE FUNCTION organization.guard_retention_classification_authority()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, organization
+AS $function$
+DECLARE
+    v_authority_status text;
+BEGIN
+    SELECT authority_status
+      INTO v_authority_status
+      FROM organization.retention_schedules
+     WHERE schedule_id = NEW.schedule_id
+       AND schedule_version = NEW.schedule_version;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Retention schedule version is not available'
+            USING ERRCODE = '23503';
+    END IF;
+    IF NEW.legal_classification_confirmed AND v_authority_status <> 'AUTHORITY_APPROVED' THEN
+        RAISE EXCEPTION 'Legal classification requires an authority-approved schedule version'
+            USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END;
+$function$;
+
+CREATE TRIGGER tr_organization_retention_classification_authority
+BEFORE INSERT ON organization.retention_classification_evidence
+FOR EACH ROW EXECUTE FUNCTION organization.guard_retention_classification_authority();
 
 CREATE INDEX ix_organization_retention_classification_resource
     ON organization.retention_classification_evidence
@@ -469,9 +524,9 @@ CREATE TABLE organization.retention_classification_classes (
     schedule_id uuid NOT NULL,
     record_class smallint NOT NULL CHECK (record_class BETWEEN 1 AND 4),
     PRIMARY KEY (classification_evidence_id, record_class),
-    FOREIGN KEY (classification_evidence_id, resource_kind, resource_id)
+    FOREIGN KEY (classification_evidence_id, schedule_id, resource_kind, resource_id)
         REFERENCES organization.retention_classification_evidence
-            (classification_evidence_id, resource_kind, resource_id)
+            (classification_evidence_id, schedule_id, resource_kind, resource_id)
         ON DELETE RESTRICT,
     FOREIGN KEY (schedule_id, record_class)
         REFERENCES organization.retention_schedule_rules(schedule_id, record_class)
@@ -550,29 +605,7 @@ COMMENT ON TABLE organization.retention_trigger_evidence IS
 -- 5. Append-only and lifecycle enforcement
 -- ---------------------------------------------------------------------------
 
-CREATE FUNCTION organization.reject_immutable_row_mutation()
-RETURNS trigger
-LANGUAGE plpgsql
-SET search_path = pg_catalog, organization
-AS $function$
-BEGIN
-    RAISE EXCEPTION 'Organization evidence table %.% is append-only; % is prohibited',
-        TG_TABLE_SCHEMA, TG_TABLE_NAME, TG_OP
-        USING ERRCODE = '55000';
-END;
-$function$;
 
-CREATE FUNCTION organization.reject_immutable_truncate()
-RETURNS trigger
-LANGUAGE plpgsql
-SET search_path = pg_catalog, organization
-AS $function$
-BEGIN
-    RAISE EXCEPTION 'Organization evidence table %.% is append-only; TRUNCATE is prohibited',
-        TG_TABLE_SCHEMA, TG_TABLE_NAME
-        USING ERRCODE = '55000';
-END;
-$function$;
 
 CREATE TRIGGER tr_organization_history_immutable
 BEFORE UPDATE OR DELETE ON organization.relationship_history
@@ -655,5 +688,6 @@ REVOKE ALL ON FUNCTION organization.guard_legal_hold_case_update() FROM PUBLIC;
 REVOKE ALL ON FUNCTION organization.guard_legal_hold_decision_insert() FROM PUBLIC;
 REVOKE ALL ON FUNCTION organization.assert_legal_hold_snapshot_has_decision() FROM PUBLIC;
 REVOKE ALL ON FUNCTION organization.assert_retention_classification_has_classes() FROM PUBLIC;
+REVOKE ALL ON FUNCTION organization.guard_retention_classification_authority() FROM PUBLIC;
 REVOKE ALL ON FUNCTION organization.reject_immutable_row_mutation() FROM PUBLIC;
 REVOKE ALL ON FUNCTION organization.reject_immutable_truncate() FROM PUBLIC;
