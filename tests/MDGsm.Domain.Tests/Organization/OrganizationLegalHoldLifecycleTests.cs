@@ -128,6 +128,40 @@ public sealed class OrganizationLegalHoldLifecycleTests
             new OrganizationLegalHoldAuthorityEvidence("authority", "ref", "not-a-digest", Account(), Now));
     }
 
+
+    [Fact]
+    public void Authority_decision_persists_verification_digest_and_participant_attribution()
+    {
+        var requester = Account();
+        var verifier = Account();
+        var approver = Account();
+        var hold = OrganizationLegalHoldCase.Request(Guid.NewGuid(), Resource(), requester, "reason",
+            "evidence/request", "idem", Now);
+        var evidence = Evidence(verifier);
+
+        hold.Activate(evidence, approver, "authority confirmed", Now.AddMinutes(1), 1);
+
+        var decision = hold.Decisions[1];
+        Assert.Equal(verifier, decision.Actor);
+        Assert.Equal(approver, decision.Approver);
+        Assert.NotNull(decision.AuthorityEvidence);
+        Assert.Equal(evidence.AuthorityCode, decision.AuthorityEvidence!.AuthorityCode);
+        Assert.Equal(evidence.EvidenceSha256, decision.AuthorityEvidence.EvidenceSha256);
+        Assert.Equal(evidence.VerifiedAtUtc, decision.AuthorityEvidence.VerifiedAtUtc);
+    }
+
+    [Fact]
+    public void Requester_cannot_verify_their_own_authority_evidence()
+    {
+        var requester = Account();
+        var approver = Account();
+        var hold = OrganizationLegalHoldCase.Request(Guid.NewGuid(), Resource(), requester, "reason",
+            "evidence/request", "idem", Now);
+
+        Assert.Throws<InvalidOperationException>(() =>
+            hold.Activate(Evidence(requester), approver, "approve", Now.AddMinutes(1), 1));
+    }
+
     [Fact]
     public void Evaluation_requires_complete_surfaces_after_release_or_rejection()
     {
