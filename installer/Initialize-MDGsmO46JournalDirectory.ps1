@@ -192,8 +192,8 @@ try {
     elseif ($PSCmdlet.ShouldProcess(
         $journalRoot,
         'Create protected O-46 Journal root and committed/prepared directories')) {
-        [System.IO.Directory]::CreateDirectory($journalRoot) | Out-Null
-
+        # Supply the protected DACL at directory creation time; do not expose
+        # a default-ACL Journal root between CreateDirectory and Set-Acl.
         $rootSecurity = New-Object System.Security.AccessControl.DirectorySecurity
         $rootSecurity.SetAccessRuleProtection($true, $false)
         $rootSecurity.SetOwner($systemSid)
@@ -209,7 +209,7 @@ try {
             [System.Security.AccessControl.PropagationFlags]::None, $allow)
         $rootSecurity.AddAccessRule($systemRule)
         $rootSecurity.AddAccessRule($serviceRule)
-        Set-Acl -LiteralPath $journalRoot -AclObject $rootSecurity
+        [System.IO.Directory]::CreateDirectory($journalRoot, $rootSecurity) | Out-Null
         Assert-RootAcl $journalRoot
 
         $committedDirectory = Join-Path $journalRoot 'committed'
