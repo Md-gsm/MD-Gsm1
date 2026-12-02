@@ -134,7 +134,7 @@ public sealed class O46JournalRecordCodec(IO46JournalProtector protector)
     /// </summary>
     public O46ProtectedJournalRecord DeserializeProtectedRecord(ReadOnlySpan<byte> bytes)
     {
-        if (bytes.Length is < 1 or > MaximumProtectedRecordBytes + 64 * 1024)
+        if (bytes.Length is < 1 or > 5 * 1024 * 1024)
             throw new InvalidDataException("The O-46 serialized Journal record length is invalid.");
 
         O46ProtectedJournalRecord record;
