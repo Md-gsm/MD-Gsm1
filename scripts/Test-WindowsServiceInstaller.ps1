@@ -1748,8 +1748,14 @@ if ($o46DbaExitCode -ne 0 -or
     -not (($o46DbaOutput -join [Environment]::NewLine) -match 'MIGRATIONS_0010_0017=NOT_APPLIED')) {
     $safeO46Diagnostics = @($o46DbaOutput | ForEach-Object {
         if ($_ -is [System.Management.Automation.ErrorRecord]) {
-            'CHILD_ERROR_RECORD=' + $_.Exception.GetType().FullName +
-                ';FQID=' + [string]$_.FullyQualifiedErrorId
+            $safeMessage = [string]$_.Exception.Message
+            $sqlStateMatch = [regex]::Match($safeMessage, '(?i)SQLSTATE=([0-9A-Z]{5})')
+            $sqlState = if ($sqlStateMatch.Success) { $sqlStateMatch.Groups[1].Value.ToUpperInvariant() } else { 'UNAVAILABLE' }
+            $categoryMatch = [regex]::Match($safeMessage, '(?i)category=([A-Z_]+)')
+            $category = if ($categoryMatch.Success) { $categoryMatch.Groups[1].Value } else { 'UNCLASSIFIED' }
+            'CHILD_ERROR_RECORD=' + $_.Exception.GetType().Name +
+                ';FQID=' + [string]$_.FullyQualifiedErrorId +
+                ';SQLSTATE=' + $sqlState + ';CATEGORY=' + $category
         }
         elseif ($_ -is [string] -and $_ -match '^(O46_STATE=|POSTGRESQL_SYSTEM_IDENTIFIER=|O46_CHANGE=|MIGRATIONS_0010_0017=|ROUTINES=|PRODUCT_RUNTIME=|O46_ERROR_TYPE=|O46_ERROR_MESSAGE=|NOTE=)') {
             [string]$_
