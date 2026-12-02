@@ -20,7 +20,7 @@ public sealed record O46IssueChallengeRequest(
     byte[] Verifier,
     byte[] RequestFingerprint)
 {
-    internal void Validate()
+    public void Validate()
     {
         if (InstallationId == Guid.Empty || SetupOperationId == Guid.Empty ||
             ChallengeRequestId == Guid.Empty || ChallengeId == Guid.Empty)
@@ -51,7 +51,7 @@ public sealed record O46ClaimOwnerRequest(
     string Email,
     byte[] RequestFingerprint)
 {
-    internal void Validate()
+    public void Validate()
     {
         if (InstallationId == Guid.Empty || SetupOperationId == Guid.Empty ||
             ChallengeId == Guid.Empty || AccountId == Guid.Empty)
