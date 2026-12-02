@@ -304,6 +304,98 @@ public sealed class IdentityAccessPostgresIntegrationTests
 
     [Fact]
     [Trait("Category", "Integration")]
+    public async Task Login_capacity_ignores_sessions_with_disabled_accounts_or_stale_credential_versions()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("IdentityAccessTestConnectionString");
+        Assert.False(string.IsNullOrWhiteSpace(connectionString),
+            "Session-capacity integration test requires a dedicated disposable PostgreSQL database.");
+        var builder = new NpgsqlConnectionStringBuilder(connectionString);
+        Assert.Contains(builder.Host, new[] { "127.0.0.1", "localhost", "::1" });
+        Assert.Matches("^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+$", builder.Database);
+
+        await using (var guard = new NpgsqlConnection(connectionString))
+        {
+            await guard.OpenAsync();
+            await using var marker = new NpgsqlCommand(
+                "SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = current_database();",
+                guard);
+            var comment = (string?)await marker.ExecuteScalarAsync();
+            Assert.StartsWith("MDGSM_DISPOSABLE_TEST_DB; IdentityAccess integration test only", comment);
+        }
+
+        var options = new DbContextOptionsBuilder<MdGsmDbContext>()
+            .UseNpgsql(connectionString)
+            .Options;
+        await using var db = new MdGsmDbContext(options);
+        await db.Database.EnsureCreatedAsync();
+
+        var now = DateTimeOffset.UtcNow;
+        var accountId = Guid.CreateVersion7();
+        var account = CreateAccount(
+            "capacityversion" + Guid.CreateVersion7().ToString("N")[..10],
+            "integration-only-placeholder",
+            now);
+        account.AccountId = accountId;
+        account.CredentialVersion = 2;
+
+        var session = new IdentitySessionRow
+        {
+            SessionId = Guid.CreateVersion7(),
+            AccountId = accountId,
+            TokenDigest = SHA256.HashData(Guid.CreateVersion7().ToByteArray()),
+            CreatedAtUtc = now,
+            LastSeenAtUtc = now,
+            LeaseExpiresAtUtc = now.AddMinutes(3),
+            CredentialVersionAtIssue = 1,
+            ClientInstanceId = Guid.CreateVersion7()
+        };
+
+        var store = new PostgresIdentityAccessStores(db);
+        var baselineActiveAccounts = await store.CountDistinctActiveAccountsAsync(
+            now, CancellationToken.None);
+
+        try
+        {
+            db.IdentityAccounts.Add(account);
+            db.IdentitySessions.Add(session);
+            await db.SaveChangesAsync();
+
+            // The token still has a future lease and recent activity, but its credential
+            // version predates the account's current password/credential version.
+            Assert.False(await store.HasActiveSessionAsync(
+                AccountId.From(accountId), now, CancellationToken.None));
+            Assert.Equal(baselineActiveAccounts,
+                await store.CountDistinctActiveAccountsAsync(now, CancellationToken.None));
+
+            // A session issued under the current credential version is counted normally.
+            session.CredentialVersionAtIssue = account.CredentialVersion;
+            await db.SaveChangesAsync();
+            Assert.True(await store.HasActiveSessionAsync(
+                AccountId.From(accountId), now, CancellationToken.None));
+            Assert.Equal(baselineActiveAccounts + 1,
+                await store.CountDistinctActiveAccountsAsync(now, CancellationToken.None));
+
+            // A disabled account cannot consume either per-account or global capacity.
+            account.IsEnabled = false;
+            await db.SaveChangesAsync();
+            Assert.False(await store.HasActiveSessionAsync(
+                AccountId.From(accountId), now, CancellationToken.None));
+            Assert.Equal(baselineActiveAccounts,
+                await store.CountDistinctActiveAccountsAsync(now, CancellationToken.None));
+        }
+        finally
+        {
+            await db.IdentitySessions
+                .Where(x => x.SessionId == session.SessionId)
+                .ExecuteDeleteAsync();
+            await db.IdentityAccounts
+                .Where(x => x.AccountId == accountId)
+                .ExecuteDeleteAsync();
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
     public async Task Session_identity_resolution_rejects_expired_revoked_disabled_stale_credentials_and_mandatory_password_change()
     {
         var connectionString = Environment.GetEnvironmentVariable("IdentityAccessTestConnectionString");
