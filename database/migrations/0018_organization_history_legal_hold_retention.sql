@@ -171,7 +171,7 @@ CREATE TABLE organization.legal_hold_decisions (
     authority_decision_reference text NULL,
     authority_evidence_sha256 text NULL
         CHECK (authority_evidence_sha256 IS NULL OR
-            (length(authority_evidence_sha256) = 64 AND authority_evidence_sha256 ~ '^[0-9a-f]{64}
+            (length(authority_evidence_sha256) = 64 AND authority_evidence_sha256 ~ '^[0-9a-f]{64}$')),
     authority_verified_by_account_id uuid NULL
         CHECK (authority_verified_by_account_id IS NULL OR authority_verified_by_account_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     authority_verified_at_utc timestamptz NULL,
@@ -402,7 +402,8 @@ CREATE TABLE organization.legal_hold_idempotency (
     resource_id uuid NOT NULL CHECK (resource_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     idempotency_key text NOT NULL CHECK (btrim(idempotency_key) <> ''),
     command_fingerprint_sha256 text NOT NULL CHECK (
-        length(command_fingerprint_sha256) = 64 AND command_fingerprint_sha256 ~ '^[0-9a-f]{64}
+        length(command_fingerprint_sha256) = 64 AND command_fingerprint_sha256 ~ '^[0-9a-f]{64}$'
+    ),
     result_id uuid NOT NULL CHECK (result_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     recorded_at_utc timestamptz NOT NULL,
     PRIMARY KEY (resource_kind, resource_id, idempotency_key)
@@ -445,7 +446,7 @@ CREATE TABLE organization.retention_schedules (
     authority_decision_reference text NULL,
     authority_evidence_sha256 text NULL
         CHECK (authority_evidence_sha256 IS NULL OR
-            (length(authority_evidence_sha256) = 64 AND authority_evidence_sha256 ~ '^[0-9a-f]{64}
+            (length(authority_evidence_sha256) = 64 AND authority_evidence_sha256 ~ '^[0-9a-f]{64}$')),
     authority_verified_by_account_id uuid NULL
         CHECK (authority_verified_by_account_id IS NULL OR authority_verified_by_account_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     authority_verified_at_utc timestamptz NULL,
@@ -611,7 +612,8 @@ CREATE TABLE organization.retention_trigger_evidence (
     source_module_code text NOT NULL CHECK (source_module_code ~ '^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$'),
     source_record_reference text NOT NULL CHECK (btrim(source_record_reference) <> ''),
     source_evidence_sha256 text NOT NULL CHECK (
-        length(source_evidence_sha256) = 64 AND source_evidence_sha256 ~ '^[0-9a-f]{64}
+        length(source_evidence_sha256) = 64 AND source_evidence_sha256 ~ '^[0-9a-f]{64}$'
+    ),
     verified_by_account_id uuid NOT NULL CHECK (verified_by_account_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     verified_at_utc timestamptz NOT NULL,
     CONSTRAINT uq_organization_retention_trigger_version

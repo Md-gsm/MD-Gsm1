@@ -110,10 +110,10 @@ try {
 
     $service = Get-Service -Name $serviceName -ErrorAction Stop
     if ($service.Status -ne 'Running') { Start-Service -Name $serviceName }
-    if (-not (Test-Path -LiteralPath $psqlPath) -or -not (Test-Path -LiteralPath $pgIsReadyPath)
-        -or -not (Test-Path -LiteralPath $pgDumpPath) -or -not (Test-Path -LiteralPath $pgRestorePath)
-        -or -not (Test-Path -LiteralPath $createdbPath) -or -not (Test-Path -LiteralPath $dropdbPath)) {
-        throw 'PostgreSQL 18 command-line tools were not found after installation.'
+    $requiredPostgreSqlTools = @($psqlPath, $pgIsReadyPath, $pgDumpPath, $pgRestorePath, $createdbPath, $dropdbPath)
+    $missingPostgreSqlTools = @($requiredPostgreSqlTools | Where-Object { -not (Test-Path -LiteralPath $_) })
+    if ($missingPostgreSqlTools.Count -gt 0) {
+        throw "PostgreSQL 18 command-line tools were not found after installation: $($missingPostgreSqlTools -join ', ')"
     }
 
     $env:PGPASSWORD = $databasePassword
