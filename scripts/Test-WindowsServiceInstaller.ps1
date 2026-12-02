@@ -230,6 +230,9 @@ if (-not (Test-Path -LiteralPath (Join-Path $installDirectory 'MDGsm.Desktop.exe
 if (-not (Test-Path -LiteralPath (Join-Path $installDirectory 'Api\MDGsm.Api.exe') -PathType Leaf)) {
     throw 'API executable is not under Program Files\MD-Gsm\Api.'
 }
+
+Write-Host '== Launch installed Persons Desktop and validate installed API endpoint =='
+& (Join-Path $PSScriptRoot 'Test-InstalledPersonsDesktop.ps1') -InstallDirectory $installDirectory
 Assert-KeyProvisionedMarker 'initial-install'
 
 # The setup identity must not read the file. The installer itself verifies the

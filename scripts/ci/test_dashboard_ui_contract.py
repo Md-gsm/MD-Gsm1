@@ -126,6 +126,40 @@ class DashboardUiContractTests(unittest.TestCase):
         self.assertNotIn("PersonPreviewRow", CS)
         self.assertNotIn("DEMO-000", CS)
 
+    def test_persons_detail_edit_lifecycle_and_history_controls_are_wired_safely(self):
+        workspace = (ROOT / "src/Host/Desktop/PersonsWorkspace.cs").read_text(encoding="utf-8")
+        for control in (
+            "PersonsDetailsManagementPanel", "PersonsContactsGrid", "PersonsContactNewValueBox",
+            "PersonsContactReasonBox", "UpdateSelectedContactButton", "DeactivateSelectedContactButton",
+            "PersonsAddressManagementPanel", "PersonsAddressProvinceBox", "PersonsAddressCityBox",
+            "PersonsAddressPostalCodeBox", "PersonsAddressLineBox", "UpdatePartyAddressButton",
+            "DeactivatePartyAddressButton", "PersonsHistoryGrid", "LoadPersonsHistoryButton",
+            "LoadOlderPersonsHistoryButton",
+        ):
+            self.assertIn(f'x:Name="{control}"', XAML)
+
+        for handler in (
+            "UpdateSelectedContactButton_Click", "DeactivateSelectedContactButton_Click",
+            "UpdatePartyAddressButton_Click", "DeactivatePartyAddressButton_Click",
+            "LoadPersonsHistoryButton_Click", "LoadOlderPersonsHistoryButton_Click",
+        ):
+            self.assertIn(handler, XAML)
+            self.assertIn(handler, workspace)
+
+        self.assertIn("UpdateContactPointAsync", workspace)
+        self.assertIn("SetContactPointActiveAsync", workspace)
+        self.assertIn("UpdateAddressAsync", workspace)
+        self.assertIn("SetAddressActiveAsync", workspace)
+        self.assertIn("GetHistoryAsync", workspace)
+        self.assertIn("TryGetChangeReason", workspace)
+        self.assertIn("ExpectedRowVersion", (ROOT / "src/Host/Client/PersonsApiClient.cs").read_text(encoding="utf-8"))
+        self.assertIn("persons.sensitive.read", workspace)
+        self.assertIn("item.Reason", workspace)
+        self.assertNotIn("BeforeSnapshot", workspace)
+        self.assertNotIn("AfterSnapshot", workspace)
+        self.assertIn("MessageBoxButton.YesNo", workspace)
+        self.assertIn("RowVersion", XAML)
+
     def test_delivery_marker_is_ten_percent_thicker_than_three_px_baseline(self):
         self.assertIn('<DataGridTemplateColumn Header="" Width="3.3" MinWidth="3.3" MaxWidth="3.3"', XAML)
 

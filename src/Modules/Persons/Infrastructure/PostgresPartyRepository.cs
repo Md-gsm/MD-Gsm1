@@ -579,7 +579,7 @@ public sealed class PostgresPartyRepository(
     }
 
     public async Task<IReadOnlyList<PartyListItem>> SearchAsync(
-        string term, int limit, string actorId, CancellationToken cancellationToken)
+        string term, int limit, string actorId, CancellationToken cancellationToken, bool includeInactive = false)
     {
         ArgumentNullException.ThrowIfNull(term);
         var actor = RequireActor(actorId);
@@ -610,12 +610,12 @@ public sealed class PostgresPartyRepository(
                        CASE WHEN p.party_type = 1 THEN concat(p.given_name, ' ', p.family_name) ELSE p.legal_name END,
                        (SELECT c.value FROM persons_contact_points c WHERE c.party_id=p.party_id AND c.kind=1 AND c.is_primary AND c.is_active LIMIT 1),
                        (SELECT a.city FROM persons_addresses a WHERE a.party_id=p.party_id AND a.is_primary AND a.is_active LIMIT 1),
-                       p.created_at_utc
+                       p.created_at_utc, p.is_active
                 FROM persons p
-                WHERE p.is_active AND (
+                WHERE (p.is_active OR @includeInactive) AND (
                   (@suffix IS NOT NULL AND EXISTS (
                      SELECT 1 FROM persons_contact_points c
-                     WHERE c.party_id=p.party_id AND c.kind=1 AND c.is_active AND right(c.value, 4) = @suffix))
+                     WHERE c.party_id=p.party_id AND c.kind=1 AND (c.is_active OR @includeInactive) AND right(c.value, 4) = @suffix))
                   OR
                   (@pattern IS NOT NULL AND (
                      (p.party_type=1 AND concat_ws(' ', p.given_name, p.family_name) ILIKE @pattern ESCAPE '\')
@@ -626,6 +626,7 @@ public sealed class PostgresPartyRepository(
             command.Parameters.Add(new NpgsqlParameter("suffix", NpgsqlDbType.Text) { Value = (object?)suffix ?? DBNull.Value });
             command.Parameters.Add(new NpgsqlParameter("pattern", NpgsqlDbType.Text) { Value = (object?)pattern ?? DBNull.Value });
             command.Parameters.AddWithValue("limit", limit);
+            command.Parameters.AddWithValue("includeInactive", includeInactive);
             var rows = new List<PartyListItem>();
             await using var reader = await command.ExecuteReaderAsync(cancellationToken);
             while (await reader.ReadAsync(cancellationToken))
@@ -633,7 +634,7 @@ public sealed class PostgresPartyRepository(
                     reader.GetString(3), (PartyBusinessRoles)reader.GetInt16(2),
                     reader.IsDBNull(4) ? null : PartyIdentifiers.MaskPhone(reader.GetString(4)),
                     reader.IsDBNull(5) ? null : reader.GetString(5),
-                    reader.GetFieldValue<DateTimeOffset>(6)));
+                    reader.GetFieldValue<DateTimeOffset>(6), reader.GetBoolean(7)));
             return rows;
         }, cancellationToken);
 
@@ -644,7 +645,8 @@ public sealed class PostgresPartyRepository(
     }
 
     public async Task<PartyDetails?> GetAsync(
-        string partyId, string actorId, bool includeSensitive, DbTransaction? transaction, CancellationToken cancellationToken)
+        string partyId, string actorId, bool includeSensitive, DbTransaction? transaction, CancellationToken cancellationToken,
+        bool includeInactive = false)
     {
         var actor = RequireActor(actorId);
         if (includeSensitive && !await _sensitiveDataAuthorizer.CanReadSensitivePartyDataAsync(actor, cancellationToken))
@@ -664,16 +666,19 @@ public sealed class PostgresPartyRepository(
             PartyCommunicationPreferences preferences;
             DateTimeOffset created;
             WorkClassification? workClassification;
+            long partyRowVersion;
+            bool partyIsActive;
 
             await using (var command = new NpgsqlCommand("""
                 SELECT party_type, business_roles, given_name, family_name, legal_name, national_id,
                        legal_national_id, economic_code, responsible_person_name, acquaintance_source,
                        internal_note, repair_status_sms_enabled, ready_for_delivery_sms_enabled,
-                       promotions_sms_enabled, created_at_utc, work_classification
-                FROM persons WHERE party_id=@id AND is_active;
+                       promotions_sms_enabled, created_at_utc, work_classification, row_version, is_active
+                FROM persons WHERE party_id=@id AND (@includeInactive OR is_active);
                 """, connection, tx))
             {
                 command.Parameters.AddWithValue("id", id.Value);
+                command.Parameters.AddWithValue("includeInactive", includeInactive);
                 await using var reader = await command.ExecuteReaderAsync(cancellationToken);
                 if (!await reader.ReadAsync(cancellationToken)) return null;
                 type = (PartyType)reader.GetInt16(0);
@@ -689,15 +694,18 @@ public sealed class PostgresPartyRepository(
                 preferences = new PartyCommunicationPreferences(reader.GetBoolean(11), reader.GetBoolean(12), reader.GetBoolean(13));
                 created = reader.GetFieldValue<DateTimeOffset>(14);
                 workClassification = reader.IsDBNull(15) ? null : (WorkClassification)reader.GetInt16(15);
+                partyRowVersion = reader.GetInt64(16);
+                partyIsActive = reader.GetBoolean(17);
             }
 
             var contacts = new List<ContactPointDto>();
             await using (var contactCommand = new NpgsqlCommand("""
-                SELECT kind, value, is_primary, is_messaging_allowed FROM persons_contact_points
-                WHERE party_id=@id AND is_active ORDER BY is_primary DESC, kind, contact_point_id;
+                SELECT kind, value, is_primary, is_messaging_allowed, contact_point_id, row_version, is_active FROM persons_contact_points
+                WHERE party_id=@id AND (@includeInactive OR is_active) ORDER BY is_active DESC, is_primary DESC, kind, contact_point_id;
                 """, connection, tx))
             {
                 contactCommand.Parameters.AddWithValue("id", id.Value);
+                contactCommand.Parameters.AddWithValue("includeInactive", includeInactive);
                 await using var cr = await contactCommand.ExecuteReaderAsync(cancellationToken);
                 while (await cr.ReadAsync(cancellationToken))
                 {
@@ -705,25 +713,27 @@ public sealed class PostgresPartyRepository(
                     var value = cr.GetString(1);
                     if (!includeSensitive)
                         value = kind == ContactPointKind.Email ? PartyIdentifiers.MaskEmail(value) : PartyIdentifiers.MaskPhone(value);
-                    contacts.Add(new ContactPointDto(kind.ToString(), value, cr.GetBoolean(2), cr.GetBoolean(3)));
+                    contacts.Add(new ContactPointDto(kind.ToString(), value, cr.GetBoolean(2), cr.GetBoolean(3),
+                        cr.GetGuid(4), cr.GetInt64(5), cr.GetBoolean(6)));
                 }
             }
 
             AddressDto? address = null;
             await using (var addressCommand = new NpgsqlCommand("""
-                SELECT country_code, province, city, postal_code, address_line FROM persons_addresses
-                WHERE party_id=@id AND is_active ORDER BY is_primary DESC, address_id LIMIT 1;
+                SELECT country_code, province, city, postal_code, address_line, address_id, row_version, is_active FROM persons_addresses
+                WHERE party_id=@id AND (@includeInactive OR is_active) ORDER BY is_active DESC, is_primary DESC, address_id LIMIT 1;
                 """, connection, tx))
             {
                 addressCommand.Parameters.AddWithValue("id", id.Value);
+                addressCommand.Parameters.AddWithValue("includeInactive", includeInactive);
                 await using var ar = await addressCommand.ExecuteReaderAsync(cancellationToken);
                 if (await ar.ReadAsync(cancellationToken))
                 {
                     var postal = ar.GetString(3);
                     var line = ar.GetString(4);
                     address = includeSensitive
-                        ? new AddressDto(ar.GetString(0), ar.GetString(1), ar.GetString(2), postal, line)
-                        : new AddressDto(ar.GetString(0), ar.GetString(1), ar.GetString(2), PartyIdentifiers.MaskIdentifier(postal), "***");
+                        ? new AddressDto(ar.GetString(0), ar.GetString(1), ar.GetString(2), postal, line, ar.GetGuid(5), ar.GetInt64(6), ar.GetBoolean(7))
+                        : new AddressDto(ar.GetString(0), ar.GetString(1), ar.GetString(2), PartyIdentifiers.MaskIdentifier(postal), "***", ar.GetGuid(5), ar.GetInt64(6), ar.GetBoolean(7));
                 }
             }
 
@@ -735,7 +745,7 @@ public sealed class PostgresPartyRepository(
                 includeSensitive ? source : null,
                 includeSensitive ? note : null,
                 includeSensitive ? preferences : null,
-                created, includeSensitive, workClassification);
+                created, includeSensitive, workClassification, partyRowVersion, partyIsActive);
         }, cancellationToken);
 
         if (details is not null)
