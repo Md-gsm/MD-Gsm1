@@ -164,11 +164,34 @@ SELECT CASE
         JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
         WHERE n.nspname='identity_bootstrap'
            OR p.proname IN ('issue_initial_owner_challenge_v1','claim_initial_product_owner_v1'))
+     AND EXISTS (
+        SELECT 1 FROM pg_catalog.pg_roles r
+        WHERE r.rolname='mdgsm_api_runtime' AND r.rolcanlogin AND NOT r.rolsuper
+          AND NOT r.rolcreatedb AND NOT r.rolcreaterole AND NOT r.rolreplication
+          AND NOT r.rolbypassrls AND NOT r.rolinherit)
+     AND EXISTS (
+        SELECT 1 FROM pg_catalog.pg_roles r
+        WHERE r.rolname='mdgsm_runtime' AND NOT r.rolcanlogin AND NOT r.rolsuper
+          AND NOT r.rolcreatedb AND NOT r.rolcreaterole AND NOT r.rolreplication
+          AND NOT r.rolbypassrls AND NOT r.rolinherit)
      AND (
         SELECT count(*) FROM pg_catalog.pg_auth_members m
         JOIN pg_catalog.pg_roles member ON member.oid=m.member
         WHERE member.rolname='mdgsm_api_runtime'
      )=1
+     AND NOT EXISTS (
+        SELECT 1 FROM pg_catalog.pg_auth_members m
+        JOIN pg_catalog.pg_roles member ON member.oid=m.member
+        WHERE member.rolname='mdgsm_runtime')
+     AND NOT EXISTS (
+        SELECT 1 FROM pg_catalog.pg_auth_members m
+        JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid
+        JOIN pg_catalog.pg_roles member ON member.oid=m.member
+        WHERE granted.rolname='mdgsm_runtime' AND member.rolname<>'mdgsm_api_runtime')
+     AND NOT EXISTS (
+        SELECT 1 FROM pg_catalog.pg_auth_members m
+        JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid
+        WHERE granted.rolname='mdgsm_api_runtime')
      AND EXISTS (
         SELECT 1 FROM pg_catalog.pg_auth_members m
         JOIN pg_catalog.pg_roles member ON member.oid=m.member
@@ -359,6 +382,22 @@ BEGIN
           AND NOT r.rolcreatedb AND NOT r.rolcreaterole AND NOT r.rolreplication
           AND NOT r.rolbypassrls AND NOT r.rolinherit
     ) THEN RAISE EXCEPTION 'Runtime group attributes are not exact'; END IF;
+    IF EXISTS (
+        SELECT 1 FROM pg_catalog.pg_auth_members m
+        JOIN pg_catalog.pg_roles member ON member.oid=m.member
+        WHERE member.rolname='mdgsm_runtime')
+    THEN RAISE EXCEPTION 'mdgsm_runtime has an unexpected parent membership'; END IF;
+    IF EXISTS (
+        SELECT 1 FROM pg_catalog.pg_auth_members m
+        JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid
+        JOIN pg_catalog.pg_roles member ON member.oid=m.member
+        WHERE granted.rolname='mdgsm_runtime' AND member.rolname<>'mdgsm_api_runtime')
+    THEN RAISE EXCEPTION 'mdgsm_runtime has a member other than mdgsm_api_runtime'; END IF;
+    IF EXISTS (
+        SELECT 1 FROM pg_catalog.pg_auth_members m
+        JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid
+        WHERE granted.rolname='mdgsm_api_runtime')
+    THEN RAISE EXCEPTION 'Another role was granted mdgsm_api_runtime'; END IF;
 
     SELECT count(*) INTO v_api_memberships
     FROM pg_catalog.pg_auth_members m
