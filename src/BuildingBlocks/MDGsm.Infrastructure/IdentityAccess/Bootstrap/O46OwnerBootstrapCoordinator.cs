@@ -39,12 +39,15 @@ public interface IO46OwnerBootstrapJournal
 public sealed class O46DurableOwnerBootstrapJournal(
     O46DurableJournalFileStore store,
     O46JournalRecordCodec codec,
+    O46ServiceProcessIdentity serviceProcessIdentity,
     Guid installationId) : IO46OwnerBootstrapJournal
 {
     private readonly O46DurableJournalFileStore _store =
         store ?? throw new ArgumentNullException(nameof(store));
     private readonly O46JournalRecordCodec _codec =
         codec ?? throw new ArgumentNullException(nameof(codec));
+    private readonly O46ServiceProcessIdentity _serviceProcessIdentity =
+        serviceProcessIdentity ?? throw new ArgumentNullException(nameof(serviceProcessIdentity));
     private readonly Guid _installationId = installationId != Guid.Empty
         ? installationId
         : throw new ArgumentException("The O-46 installation identifier is required.", nameof(installationId));
@@ -64,13 +67,62 @@ public sealed class O46DurableOwnerBootstrapJournal(
             return null;
         }
 
+        // A pending transition can be reconciled only inside the exact Service
+        // process that prepared it. Read the protected payload and check the
+        // ServiceInstanceId before any TPM increment or file finalization.
+        if (snapshot.PreparedRecord is not null)
+        {
+            EnsureCurrentServiceInstance(snapshot.PreparedRecord.Payload);
+
+            var pendingDecision = O46JournalRecoveryClassifier.Classify(snapshot.Recovery);
+            if (pendingDecision.Disposition == O46JournalRecoveryDisposition.RetryExactPendingTransition)
+            {
+                for (var attempt = 0; attempt < 2; attempt++)
+                {
+                    pendingDecision = await _store.IncrementPendingCounterOnceAsync(cancellationToken);
+                    if (pendingDecision.Disposition != O46JournalRecoveryDisposition.RetryExactPendingTransition)
+                        break;
+                }
+            }
+
+            if (pendingDecision.Disposition != O46JournalRecoveryDisposition.FinalizeExactPreparedRecord)
+            {
+                throw new InvalidDataException(
+                    $"The O-46 pending Journal transition cannot be reconciled safely: {pendingDecision.Reason}");
+            }
+
+            await _store.FinalizePreparedAsync(cancellationToken);
+            snapshot = await _store.ReadSnapshotAsync(cancellationToken);
+        }
+
         var decision = O46JournalRecoveryClassifier.Classify(snapshot.Recovery);
-        if (decision.Disposition != O46JournalRecoveryDisposition.Healthy)
+        if (decision.Disposition != O46JournalRecoveryDisposition.Healthy ||
+            snapshot.PreparedRecord is not null)
+        {
             throw new InvalidDataException(
                 $"The O-46 Journal is not in a healthy committed state: {decision.Reason}");
+        }
 
         return snapshot.LatestCommittedRecord
             ?? throw new InvalidDataException("The O-46 Journal has no authenticated latest COMMITTED payload.");
+    }
+
+    private void EnsureCurrentServiceInstance(O46JournalPayload payload)
+    {
+        if (payload.ClientBinding.ServiceInstanceId != _serviceProcessIdentity.ServiceInstanceId)
+        {
+            throw new O46BootstrapSuspendedAfterServiceRestartException(
+                "The pending O-46 Journal record belongs to a previous Windows Service process. It cannot be reconciled after restart.");
+        }
+    }
+
+    private void EnsureSameServiceInstance(O46JournalPayload payload)
+    {
+        if (payload.ClientBinding.ServiceInstanceId != _serviceProcessIdentity.ServiceInstanceId)
+        {
+            throw new O46BootstrapSuspendedAfterServiceRestartException(
+                "The O-46 Journal operation belongs to a previous Windows Service process. No transition may be appended after restart.");
+        }
     }
 
     public async Task InitializeAsync(
@@ -80,6 +132,7 @@ public sealed class O46DurableOwnerBootstrapJournal(
         ArgumentNullException.ThrowIfNull(initialPayload);
         initialPayload.Validate();
         if (initialPayload.InstallationId != _installationId ||
+            initialPayload.ClientBinding.ServiceInstanceId != _serviceProcessIdentity.ServiceInstanceId ||
             initialPayload.Phase != O46BootstrapJournalPhase.PreparedForIssue ||
             initialPayload.ReceiptId is not null)
         {
@@ -102,8 +155,13 @@ public sealed class O46DurableOwnerBootstrapJournal(
         payload.Validate();
         if (payload.InstallationId != _installationId)
             throw new InvalidDataException("The O-46 Journal transition belongs to another installation.");
+        EnsureCurrentServiceInstance(payload);
 
         var snapshot = await _store.ReadSnapshotAsync(cancellationToken);
+        if (snapshot.PreparedRecord is not null)
+            EnsureCurrentServiceInstance(snapshot.PreparedRecord.Payload);
+        if (snapshot.LatestCommittedRecord is not null)
+            EnsureSameServiceInstance(snapshot.LatestCommittedRecord.Payload);
         var decision = O46JournalRecoveryClassifier.Classify(snapshot.Recovery);
 
         if (decision.Disposition == O46JournalRecoveryDisposition.Healthy)

@@ -167,6 +167,90 @@ public sealed class O46DurableJournalFileStoreTests
 
     [Fact]
     [Trait("Category", "Integration")]
+    public async Task Journal_adapter_reconciles_exact_pending_transition_inside_the_same_service_process()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var fixture = CreateFixture();
+        var serviceIdentity = new O46ServiceProcessIdentity();
+        try
+        {
+            await using var store = fixture.Store;
+            var journal = new O46DurableOwnerBootstrapJournal(
+                store, fixture.Codec, serviceIdentity, InstallationId);
+            var genesisPayload = CreatePayload(
+                O46BootstrapJournalPhase.PreparedForIssue,
+                serviceIdentity.ServiceInstanceId);
+            await journal.InitializeAsync(genesisPayload);
+
+            var genesis = (await journal.ReadLatestCommittedAsync())!;
+            var issuedPayload = genesisPayload with { Phase = O46BootstrapJournalPhase.Issued };
+            var prepared = fixture.Codec.Protect(
+                1, O46JournalRecordState.Prepared,
+                genesis.Metadata.RecordHash, issuedPayload);
+            await store.PublishPreparedAsync(prepared);
+
+            var recovered = await journal.ReadLatestCommittedAsync();
+
+            Assert.NotNull(recovered);
+            Assert.Equal(O46BootstrapJournalPhase.Issued, recovered!.Payload.Phase);
+            Assert.Equal(1UL, fixture.Counter.Value);
+            Assert.Equal(1, fixture.Counter.IncrementCallCount);
+            Assert.False(File.Exists(Path.Combine(fixture.Root, "prepared", "pending.jrn")));
+            Assert.Single(Directory.EnumerateFiles(Path.Combine(fixture.Root, "committed")));
+        }
+        finally
+        {
+            fixture.Delete();
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task Journal_adapter_suspends_previous_service_pending_transition_before_any_TPM_mutation()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var fixture = CreateFixture();
+        var serviceIdentity = new O46ServiceProcessIdentity();
+        var previousServiceInstanceId = Guid.NewGuid();
+        try
+        {
+            await using var store = fixture.Store;
+            var genesisPayload = CreatePayload(
+                O46BootstrapJournalPhase.PreparedForIssue,
+                previousServiceInstanceId);
+            var genesis = fixture.Codec.Protect(
+                0, O46JournalRecordState.Committed,
+                O46JournalConstants.GenesisPreviousHash, genesisPayload);
+            await store.CreateGenesisAsync(genesis);
+
+            var issuedPayload = genesisPayload with { Phase = O46BootstrapJournalPhase.Issued };
+            var prepared = fixture.Codec.Protect(
+                1, O46JournalRecordState.Prepared,
+                genesis.Metadata.RecordHash, issuedPayload);
+            await store.PublishPreparedAsync(prepared);
+
+            var journal = new O46DurableOwnerBootstrapJournal(
+                store, fixture.Codec, serviceIdentity, InstallationId);
+
+            await Assert.ThrowsAsync<O46BootstrapSuspendedAfterServiceRestartException>(
+                () => journal.ReadLatestCommittedAsync());
+
+            Assert.Equal(0UL, fixture.Counter.Value);
+            Assert.Equal(0, fixture.Counter.IncrementCallCount);
+            Assert.True(File.Exists(Path.Combine(fixture.Root, "prepared", "pending.jrn")));
+        }
+        finally
+        {
+            fixture.Delete();
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
     public async Task Genesis_prepared_increment_and_finalize_preserve_exact_monotonic_chain()
     {
         if (!OperatingSystem.IsWindows())
@@ -399,7 +483,9 @@ public sealed class O46DurableJournalFileStoreTests
             previousHash,
             CreatePayload(O46BootstrapJournalPhase.Issued));
 
-    private static O46JournalPayload CreatePayload(O46BootstrapJournalPhase phase) =>
+    private static O46JournalPayload CreatePayload(
+        O46BootstrapJournalPhase phase,
+        Guid? serviceInstanceId = null) =>
         new(
             InstallationId,
             SetupOperationId,
@@ -416,7 +502,7 @@ public sealed class O46DurableJournalFileStoreTests
             "Initial Owner",
             "owner@example.invalid",
             new WindowsLogonSessionBinding(
-                OwnerSid, 0x1234, 1, ServiceInstanceId),
+                OwnerSid, 0x1234, 1, serviceInstanceId ?? ServiceInstanceId),
             phase,
             null);
 
