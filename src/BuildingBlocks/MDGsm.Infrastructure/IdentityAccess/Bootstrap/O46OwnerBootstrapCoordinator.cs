@@ -489,10 +489,10 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
                 result.ExpiresAtUtc.Kind != DateTimeKind.Utc ||
                 result.ExpiresAtUtc <= now ||
                 result.ExpiresAtUtc > now.AddMinutes(30) ||
-                string.IsNullOrWhiteSpace(result.Outcome))
+                !string.Equals(result.Outcome, "ISSUED", StringComparison.Ordinal))
             {
                 throw new InvalidDataException(
-                    "The O-46 Issue routine returned a challenge result outside the fixed ID, expiry or outcome contract.");
+                    "The O-46 Issue routine returned a challenge result outside the fixed ID, expiry or exact ISSUED outcome contract.");
             }
 
             await _journal.AppendAsync(
@@ -593,9 +593,9 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
             }
 
             if (result.AccountId != payload.AccountId || result.ReceiptId == Guid.Empty ||
-                string.IsNullOrWhiteSpace(result.Outcome))
+                result.Outcome is not ("CLAIMED_NOW" or "COMMITTED_MATCH"))
             {
-                throw new InvalidDataException("The O-46 Claim routine returned a result that conflicts with the immutable owner operation.");
+                throw new InvalidDataException("The O-46 Claim routine returned a result that conflicts with the immutable owner operation or exact success-outcome contract.");
             }
 
             if (alreadyClaimed)
