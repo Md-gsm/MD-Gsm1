@@ -71,12 +71,13 @@ public sealed class O46OwnerBootstrapPipeDispatcher(IO46OwnerBootstrapApplicatio
             return SerializeReply(new O46OwnerBootstrapPipeReply(
                 ProtocolVersion, "denied"));
         }
-        catch (Exception exception) when (exception is JsonException or FormatException or ArgumentException or InvalidDataException)
+        catch (Exception exception) when (exception is JsonException or FormatException or ArgumentException)
         {
             return SerializeReply(new O46OwnerBootstrapPipeReply(
                 ProtocolVersion, "invalid-request"));
         }
-        catch (InvalidOperationException)
+        catch (Exception exception) when (
+            exception is InvalidDataException or IOException or InvalidOperationException or CryptographicException)
         {
             return SerializeReply(new O46OwnerBootstrapPipeReply(
                 ProtocolVersion, "unavailable"));
