@@ -765,14 +765,14 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
                 previous.ChallengeId == payload.ChallengeId &&
                 previous.IssueRequestFingerprint == payload.IssueRequestFingerprint;
 
-            var validTransition = isReissue ||
-                (sameAttempt && (previous.Phase, payload.Phase) switch
-                {
-                    (O46BootstrapJournalPhase.PreparedForIssue, O46BootstrapJournalPhase.Issued) => true,
-                    (O46BootstrapJournalPhase.Issued, O46BootstrapJournalPhase.PreparedForClaim) => true,
-                    (O46BootstrapJournalPhase.PreparedForClaim, O46BootstrapJournalPhase.Claimed) => true,
-                    _ => false
-                });
+            var regularTransition = (previous.Phase, payload.Phase) switch
+            {
+                (O46BootstrapJournalPhase.PreparedForIssue, O46BootstrapJournalPhase.Issued) => true,
+                (O46BootstrapJournalPhase.Issued, O46BootstrapJournalPhase.PreparedForClaim) => true,
+                (O46BootstrapJournalPhase.PreparedForClaim, O46BootstrapJournalPhase.Claimed) => true,
+                _ => false
+            };
+            var validTransition = isReissue || (sameAttempt && regularTransition);
             if (!validTransition)
                 throw new InvalidDataException("test-only Journal transition rejected");
 

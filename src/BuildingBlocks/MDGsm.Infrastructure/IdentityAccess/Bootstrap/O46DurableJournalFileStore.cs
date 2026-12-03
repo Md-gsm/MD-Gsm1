@@ -797,15 +797,15 @@ public sealed class O46DurableJournalFileStore : IAsyncDisposable
             throw new InvalidDataException(
                 "An O-46 Journal transition changed challenge identifiers outside the one permitted lost-challenge reissue path.");
 
-        var validPhaseTransition =
-            reissuesLostChallenge ||
-            (sameChallengeAttempt && (previous.Phase, next.Phase) switch
-            {
-                (O46BootstrapJournalPhase.PreparedForIssue, O46BootstrapJournalPhase.Issued) => true,
-                (O46BootstrapJournalPhase.Issued, O46BootstrapJournalPhase.PreparedForClaim) => true,
-                (O46BootstrapJournalPhase.PreparedForClaim, O46BootstrapJournalPhase.Claimed) => true,
-                _ => false
-            });
+        var regularPhaseTransition = (previous.Phase, next.Phase) switch
+        {
+            (O46BootstrapJournalPhase.PreparedForIssue, O46BootstrapJournalPhase.Issued) => true,
+            (O46BootstrapJournalPhase.Issued, O46BootstrapJournalPhase.PreparedForClaim) => true,
+            (O46BootstrapJournalPhase.PreparedForClaim, O46BootstrapJournalPhase.Claimed) => true,
+            _ => false
+        };
+        var validPhaseTransition = reissuesLostChallenge ||
+            (sameChallengeAttempt && regularPhaseTransition);
 
         if (!validPhaseTransition)
             throw new InvalidDataException(
