@@ -6,6 +6,7 @@ using MDGsm.Persons.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 
 namespace MDGsm.Infrastructure.Persistence;
@@ -21,6 +22,12 @@ public static class PersistenceRegistration
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
         services.AddPersonsKeyProvider(configuration);
+
+        // No trusted Product Owner binding table/reader is installed yet. Register
+        // an explicit unavailable adapter so the Host can build and every reset
+        // path fails closed rather than treating a missing DI service as a host
+        // startup failure or inferring ownership from a role.
+        services.TryAddSingleton<IProductOwnerBindingLookup, UnavailableProductOwnerBindingLookup>();
 
         var connectionString = configuration.GetConnectionString(ConnectionStringName);
         if (string.IsNullOrWhiteSpace(connectionString))
