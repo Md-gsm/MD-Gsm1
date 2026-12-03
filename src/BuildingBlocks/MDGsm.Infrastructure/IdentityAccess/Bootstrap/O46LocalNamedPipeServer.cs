@@ -79,7 +79,7 @@ public sealed class O46LocalNamedPipeServer : IDisposable
         sid.IsWellKnown(WellKnownSidType.LocalServiceSid) ||
         sid.IsWellKnown(WellKnownSidType.NetworkServiceSid) ||
         sid.IsWellKnown(WellKnownSidType.InteractiveSid) ||
-        sid.IsWellKnown(WellKnownSidType.RemoteInteractiveLogonSid) ||
+        string.Equals(sid.Value, "S-1-5-14", StringComparison.Ordinal) ||
         sid.IsWellKnown(WellKnownSidType.AnonymousSid);
 
     /// <summary>
