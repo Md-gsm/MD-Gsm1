@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -149,15 +150,22 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
     }
 
     [Fact]
-    public void Issued_challenge_zeroes_raw_bytes_when_disposed()
+    public async Task Issued_challenge_zeroes_raw_bytes_when_disposed()
     {
-        var raw = Enumerable.Repeat((byte)0xA7, 32).ToArray();
-        var issued = new O46IssuedChallenge(
-            Guid.NewGuid(), Guid.NewGuid(), DateTime.UtcNow.AddMinutes(5), raw);
+        var service = new O46ServiceProcessIdentity();
+        var binding = ValidBinding with { ServiceInstanceId = service.ServiceInstanceId };
+        var journal = new FakeJournal();
+        var coordinator = new O46InitialProductOwnerBootstrapCoordinator(
+            journal, new FakeRoutinePort(), new FakePasswordHasher(), service, InstallationId);
+
+        var issued = await coordinator.IssueInitialOwnerAsync(ValidInput, binding);
+        Assert.True(MemoryMarshal.TryGetArray(issued.RawChallenge, out ArraySegment<byte> segment));
+        var backingArray = segment.Array ?? throw new InvalidOperationException("Challenge backing array missing.");
 
         issued.Dispose();
 
-        Assert.All(raw, value => Assert.Equal(0, value));
+        Assert.All(backingArray.AsSpan(segment.Offset, segment.Count).ToArray(),
+            value => Assert.Equal(0, value));
         Assert.Throws<ObjectDisposedException>(() => _ = issued.RawChallenge);
     }
 
