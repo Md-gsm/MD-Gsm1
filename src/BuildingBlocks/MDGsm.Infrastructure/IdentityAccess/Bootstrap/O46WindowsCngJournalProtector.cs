@@ -107,6 +107,44 @@ public sealed class O46WindowsCngJournalProtector : IO46JournalProtector, IDispo
         }
     }
 
+    internal int WrappingKeySizeBytes => _wrapper.KeySize / 8;
+
+    /// <summary>
+    /// Wraps or unwraps the TPM NV index authorization value for the separately
+    /// provisioned O-46 counter. The private key remains non-exportable in the
+    /// existing Microsoft Platform Crypto Provider machine key.
+    /// </summary>
+    internal byte[] WrapProvisionedSecret(ReadOnlySpan<byte> plaintext)
+    {
+        ThrowIfDisposed();
+        if (plaintext.Length is < 16 or > 64)
+            throw new ArgumentOutOfRangeException(nameof(plaintext),
+                "An O-46 TPM NV authorization value must contain 16 to 64 bytes.");
+        return _wrapper.Encrypt(plaintext.ToArray(), RSAEncryptionPadding.OaepSHA256);
+    }
+
+    internal byte[] UnwrapProvisionedSecret(ReadOnlySpan<byte> ciphertext)
+    {
+        ThrowIfDisposed();
+        if (ciphertext.Length != WrappingKeySizeBytes)
+            throw new CryptographicException("The O-46 TPM authorization envelope has an unexpected RSA ciphertext length.");
+        var copy = ciphertext.ToArray();
+        try
+        {
+            var plaintext = _wrapper.Decrypt(copy, RSAEncryptionPadding.OaepSHA256);
+            if (plaintext.Length is < 16 or > 64)
+            {
+                CryptographicOperations.ZeroMemory(plaintext);
+                throw new CryptographicException("The unwrapped O-46 TPM authorization value has an invalid length.");
+            }
+            return plaintext;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(copy);
+        }
+    }
+
     public byte[] Protect(ReadOnlySpan<byte> plaintext, ReadOnlySpan<byte> associatedData)
     {
         ThrowIfDisposed();
