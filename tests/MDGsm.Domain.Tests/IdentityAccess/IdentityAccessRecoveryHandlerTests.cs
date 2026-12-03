@@ -212,7 +212,7 @@ public sealed class IdentityAccessRecoveryHandlerTests
         var mime = Encoding.UTF8.GetString(rawMime);
         CryptographicOperations.ZeroMemory(rawMime);
 
-        var separator = mime.IndexOf("\\r\\n\\r\\n", StringComparison.Ordinal);
+        var separator = mime.IndexOf("\r\n\r\n", StringComparison.Ordinal);
         Assert.True(separator > 0, "The raw Gmail message must contain a header/body separator.");
         var encodedBody = mime[(separator + 4)..].Trim();
         var bodyBytes = Convert.FromBase64String(encodedBody);
