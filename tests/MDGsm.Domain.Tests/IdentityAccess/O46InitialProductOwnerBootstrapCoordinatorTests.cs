@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -75,6 +76,123 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
                 O46BootstrapJournalPhase.Claimed
             },
             journal.Phases);
+    }
+
+    [Fact]
+    public async Task Pipe_dispatcher_completes_one_issue_and_claim_exchange_without_echoing_secrets()
+    {
+        var service = new O46ServiceProcessIdentity();
+        var binding = ValidBinding with { ServiceInstanceId = service.ServiceInstanceId };
+        var journal = new FakeJournal();
+        var routines = new FakeRoutinePort();
+        var hasher = new FakePasswordHasher();
+        var application = new O46InitialProductOwnerBootstrapCoordinator(
+            journal, routines, hasher, service, InstallationId);
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application);
+
+        byte[] issueRequest = Encoding.UTF8.GetBytes(
+            """{"protocolVersion":1,"operation":"issue","username":"owner","password":"LongEnoughPassword!2026","displayName":"Initial Owner","email":"owner@example.invalid"}""");
+        byte[]? issueReply = null;
+        byte[]? challenge = null;
+        byte[]? claimRequest = null;
+        byte[]? claimReply = null;
+        try
+        {
+            issueReply = await dispatcher.DispatchAsync(issueRequest, binding);
+            Assert.All(issueRequest, value => Assert.Equal(0, value));
+
+            using (var issueDocument = JsonDocument.Parse(issueReply))
+            {
+                var root = issueDocument.RootElement;
+                Assert.Equal("challenge-issued", root.GetProperty("status").GetString());
+                Assert.Equal(O46OwnerBootstrapPipeDispatcher.ProtocolVersion,
+                    root.GetProperty("protocolVersion").GetInt32());
+                Assert.True(root.TryGetProperty("challenge", out var challengeElement));
+                challenge = challengeElement.GetBytesFromBase64();
+                Assert.Equal(32, challenge.Length);
+                Assert.False(root.TryGetProperty("password", out _));
+                Assert.False(root.TryGetProperty("passwordHash", out _));
+            }
+
+            var challengeId = routines.IssueRequests.Single().ChallengeId;
+            var expectedDigest = SHA256.HashData(challenge);
+            try
+            {
+                var claimObject = new
+                {
+                    protocolVersion = O46OwnerBootstrapPipeDispatcher.ProtocolVersion,
+                    operation = "claim",
+                    challengeId = challengeId.ToString("D"),
+                    challenge = Convert.ToBase64String(challenge)
+                };
+                claimRequest = JsonSerializer.SerializeToUtf8Bytes(
+                    claimObject,
+                    new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+
+                claimReply = await dispatcher.DispatchAsync(claimRequest, binding);
+                Assert.All(claimRequest, value => Assert.Equal(0, value));
+
+                using var claimDocument = JsonDocument.Parse(claimReply);
+                var claimRoot = claimDocument.RootElement;
+                Assert.Equal("claimed", claimRoot.GetProperty("status").GetString());
+                Assert.Equal(O46BootstrapJournalPhase.Claimed, journal.Latest!.Payload.Phase);
+                Assert.Equal(expectedDigest, routines.ClaimRequests.Single().ChallengeDigest);
+                Assert.False(claimRoot.TryGetProperty("challenge", out _));
+                Assert.False(claimRoot.TryGetProperty("passwordHash", out _));
+                Assert.Equal(1, hasher.HashCalls);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(expectedDigest);
+            }
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(issueRequest);
+            if (issueReply is not null) CryptographicOperations.ZeroMemory(issueReply);
+            if (challenge is not null) CryptographicOperations.ZeroMemory(challenge);
+            if (claimRequest is not null) CryptographicOperations.ZeroMemory(claimRequest);
+            if (claimReply is not null) CryptographicOperations.ZeroMemory(claimReply);
+        }
+    }
+
+    [Fact]
+    public async Task Pipe_dispatcher_rejects_duplicate_or_unexpected_properties_before_any_operation()
+    {
+        var service = new O46ServiceProcessIdentity();
+        var binding = ValidBinding with { ServiceInstanceId = service.ServiceInstanceId };
+        var journal = new FakeJournal();
+        var routines = new FakeRoutinePort();
+        var application = new O46InitialProductOwnerBootstrapCoordinator(
+            journal, routines, new FakePasswordHasher(), service, InstallationId);
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application);
+
+        byte[] duplicateRequest = Encoding.UTF8.GetBytes(
+            """{"protocolVersion":1,"operation":"issue","operation":"claim","username":"owner","password":"LongEnoughPassword!2026","displayName":"Initial Owner","email":"owner@example.invalid"}""");
+        byte[] unexpectedRequest = Encoding.UTF8.GetBytes(
+            """{"protocolVersion":1,"operation":"issue","username":"owner","password":"LongEnoughPassword!2026","displayName":"Initial Owner","email":"owner@example.invalid","rawChallenge":"forbidden"}""");
+        try
+        {
+            var duplicateReply = await dispatcher.DispatchAsync(duplicateRequest, binding);
+            var unexpectedReply = await dispatcher.DispatchAsync(unexpectedRequest, binding);
+
+            Assert.All(duplicateRequest, value => Assert.Equal(0, value));
+            Assert.All(unexpectedRequest, value => Assert.Equal(0, value));
+            using var duplicateDocument = JsonDocument.Parse(duplicateReply);
+            using var unexpectedDocument = JsonDocument.Parse(unexpectedReply);
+            Assert.Equal("invalid-request", duplicateDocument.RootElement.GetProperty("status").GetString());
+            Assert.Equal("invalid-request", unexpectedDocument.RootElement.GetProperty("status").GetString());
+            Assert.Empty(routines.IssueRequests);
+            Assert.Equal(0, journal.InitializeCalls);
+
+            CryptographicOperations.ZeroMemory(duplicateReply);
+            CryptographicOperations.ZeroMemory(unexpectedReply);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(duplicateRequest);
+            CryptographicOperations.ZeroMemory(unexpectedRequest);
+        }
     }
 
     [Fact]
