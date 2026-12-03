@@ -1,3 +1,5 @@
+using System.Data.Common;
+using MDGsm.IdentityAccess.Contracts;
 using MDGsm.IdentityAccess.Application;
 using System.Security.Cryptography;
 using MDGsm.Infrastructure.IdentityAccess;
@@ -14,6 +16,209 @@ namespace MDGsm.Domain.Tests.IdentityAccess;
 [Collection("IdentityAccessPostgres")]
 public sealed class IdentityAccessResourceResolverPostgresTests
 {
+    [Fact, Trait("Category", "Integration")]
+    public async Task Record_access_checks_exact_permission_before_resolving_resource_in_the_same_transaction()
+    {
+        await using var connection = await OpenAsync();
+        var actor = Guid.CreateVersion7();
+        var target = Guid.CreateVersion7();
+        await using (var seed = await connection.BeginTransactionAsync())
+        {
+            await InsertAccount(connection, seed, actor, "record-access-actor");
+            await InsertAccount(connection, seed, target, "record-access-target");
+            await seed.CommitAsync();
+        }
+
+        await using var transaction = await connection.BeginTransactionAsync();
+        var principal = new CurrentPrincipalDecision(
+            PrincipalDecisionStatus.Authenticated,
+            actor,
+            Guid.CreateVersion7(),
+            1,
+            "ENABLED",
+            "ACTIVE",
+            DateTimeOffset.UtcNow,
+            ModuleContractVersion.Current,
+            "test-server-session");
+        var authorization = new FakeAuthorizationContract(principal, PermissionDecisionStatus.Allowed);
+        var recordAccess = new IdentityAccessRecordAccessResolver(
+            authorization, new PostgresIdentityAccessResourceResolver());
+
+        var decision = await recordAccess.ResolveAccountAsync(
+            target, IdentityAccessResourceScope.Business, connection, transaction);
+
+        Assert.Equal(IdentityAccessRecordAccessStatus.Allowed, decision.Status);
+        Assert.Equal("identity.accounts.read", decision.PermissionKey);
+        Assert.Equal(target, decision.Resource!.AccountId);
+        Assert.Equal("identity.accounts.read", authorization.LastPermissionKey);
+        Assert.Same(connection, authorization.LastConnection);
+        Assert.Same(transaction, authorization.LastTransaction);
+        Assert.Equal(1, authorization.PermissionChecks);
+        await transaction.RollbackAsync();
+    }
+
+    [Fact, Trait("Category", "Integration")]
+    public async Task Record_access_denies_missing_permission_before_source_lookup()
+    {
+        await using var connection = await OpenAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        var principal = new CurrentPrincipalDecision(
+            PrincipalDecisionStatus.Authenticated,
+            Guid.CreateVersion7(),
+            Guid.CreateVersion7(),
+            1,
+            "ENABLED",
+            "ACTIVE",
+            DateTimeOffset.UtcNow,
+            ModuleContractVersion.Current,
+            "test-server-session");
+        var authorization = new FakeAuthorizationContract(principal, PermissionDecisionStatus.Denied);
+        var recordAccess = new IdentityAccessRecordAccessResolver(
+            authorization, new PostgresIdentityAccessResourceResolver());
+
+        var decision = await recordAccess.ResolveAccountAsync(
+            Guid.CreateVersion7(), IdentityAccessResourceScope.Business, connection, transaction);
+
+        Assert.Equal(IdentityAccessRecordAccessStatus.Denied, decision.Status);
+        Assert.Null(decision.Resource);
+        Assert.Equal("identity.accounts.read", authorization.LastPermissionKey);
+        Assert.Equal(1, authorization.PermissionChecks);
+        await transaction.RollbackAsync();
+    }
+
+    [Fact, Trait("Category", "Integration")]
+    public async Task Record_access_requires_bound_owner_for_business_recovery_and_session_policy()
+    {
+        await using var connection = await OpenAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        var actor = Guid.CreateVersion7();
+        var principal = new CurrentPrincipalDecision(
+            PrincipalDecisionStatus.Authenticated,
+            actor,
+            Guid.CreateVersion7(),
+            1,
+            "ENABLED",
+            "ACTIVE",
+            DateTimeOffset.UtcNow,
+            ModuleContractVersion.Current,
+            "test-server-session");
+        var authorization = new FakeAuthorizationContract(
+            principal,
+            PermissionDecisionStatus.Allowed,
+            ProductOwnerAuthorityStatus.Unavailable);
+        var recordAccess = new IdentityAccessRecordAccessResolver(
+            authorization, new PostgresIdentityAccessResourceResolver());
+
+        var recovery = await recordAccess.ResolveRecoveryChallengeAsync(
+            Guid.CreateVersion7(), Guid.CreateVersion7(), IdentityAccessResourceScope.Business,
+            connection, transaction);
+        var policy = await recordAccess.ResolveSessionPolicyAsync(
+            IdentityAccessResourceScope.Business, connection, transaction);
+
+        Assert.Equal(IdentityAccessRecordAccessStatus.Unavailable, recovery.Status);
+        Assert.Equal(IdentityAccessRecordAccessStatus.Unavailable, policy.Status);
+        Assert.Null(recovery.Resource);
+        Assert.Null(policy.Resource);
+        Assert.Equal(2, authorization.PermissionChecks);
+        Assert.Equal("identity.sessions.settings.manage", authorization.LastPermissionKey);
+        await transaction.RollbackAsync();
+    }
+
+    [Fact, Trait("Category", "Integration")]
+    public async Task Record_access_rejects_owner_decision_for_another_account_or_session()
+    {
+        await using var connection = await OpenAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        var actor = Guid.CreateVersion7();
+        var session = Guid.CreateVersion7();
+        var principal = new CurrentPrincipalDecision(
+            PrincipalDecisionStatus.Authenticated,
+            actor,
+            session,
+            1,
+            "ENABLED",
+            "ACTIVE",
+            DateTimeOffset.UtcNow,
+            ModuleContractVersion.Current,
+            "test-server-session");
+        var authorization = new FakeAuthorizationContract(
+            principal,
+            PermissionDecisionStatus.Allowed,
+            ProductOwnerAuthorityStatus.BoundOwner,
+            ownerAccountId: Guid.CreateVersion7(),
+            ownerSessionId: session);
+        var recordAccess = new IdentityAccessRecordAccessResolver(
+            authorization, new PostgresIdentityAccessResourceResolver());
+
+        var decision = await recordAccess.ResolveSessionPolicyAsync(
+            IdentityAccessResourceScope.Business, connection, transaction);
+
+        Assert.Equal(IdentityAccessRecordAccessStatus.Unavailable, decision.Status);
+        Assert.Null(decision.Resource);
+        Assert.Equal("OWNER_BINDING_UNAVAILABLE_OR_MISMATCHED", decision.ReasonCode);
+        await transaction.RollbackAsync();
+    }
+
+    [Fact, Trait("Category", "Integration")]
+    public async Task Record_access_keeps_offline_recovery_codes_disabled()
+    {
+        await using var connection = await OpenAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        var principal = new CurrentPrincipalDecision(
+            PrincipalDecisionStatus.Authenticated,
+            Guid.CreateVersion7(),
+            Guid.CreateVersion7(),
+            1,
+            "ENABLED",
+            "ACTIVE",
+            DateTimeOffset.UtcNow,
+            ModuleContractVersion.Current,
+            "test-server-session");
+        var authorization = new FakeAuthorizationContract(principal, PermissionDecisionStatus.Allowed);
+        var recordAccess = new IdentityAccessRecordAccessResolver(
+            authorization, new PostgresIdentityAccessResourceResolver());
+
+        var decision = await recordAccess.ResolveRecoveryCodeAsync(
+            principal.AccountId!.Value, Guid.CreateVersion7(), IdentityAccessResourceScope.Self,
+            connection, transaction);
+
+        Assert.Equal(IdentityAccessRecordAccessStatus.Denied, decision.Status);
+        Assert.Equal("RECOVERY_CODE_FLOW_DISABLED", decision.ReasonCode);
+        Assert.Equal(0, authorization.PermissionChecks);
+        await transaction.RollbackAsync();
+    }
+
+    [Fact, Trait("Category", "Integration")]
+    public async Task Record_access_rejects_mismatched_caller_transaction_before_permission_evaluation()
+    {
+        await using var connection = await OpenAsync();
+        await using var otherConnection = await OpenAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        await using var otherTransaction = await otherConnection.BeginTransactionAsync();
+        var principal = new CurrentPrincipalDecision(
+            PrincipalDecisionStatus.Authenticated,
+            Guid.CreateVersion7(),
+            Guid.CreateVersion7(),
+            1,
+            "ENABLED",
+            "ACTIVE",
+            DateTimeOffset.UtcNow,
+            ModuleContractVersion.Current,
+            "test-server-session");
+        var authorization = new FakeAuthorizationContract(principal, PermissionDecisionStatus.Allowed);
+        var recordAccess = new IdentityAccessRecordAccessResolver(
+            authorization, new PostgresIdentityAccessResourceResolver());
+
+        var decision = await recordAccess.ResolveAccountAsync(
+            Guid.CreateVersion7(), IdentityAccessResourceScope.Business, otherConnection, transaction);
+
+        Assert.Equal(IdentityAccessRecordAccessStatus.Unavailable, decision.Status);
+        Assert.Equal("CALLER_TRANSACTION_UNAVAILABLE", decision.ReasonCode);
+        Assert.Equal(0, authorization.PermissionChecks);
+        await transaction.RollbackAsync();
+        await otherTransaction.RollbackAsync();
+    }
+
     [Fact, Trait("Category", "Integration")]
     public async Task Account_resolver_enforces_self_selector_excludes_credential_material_and_holds_share_lock()
     {
@@ -265,6 +470,63 @@ public sealed class IdentityAccessResourceResolverPostgresTests
         Assert.Null(result.Resource);
         await tx.RollbackAsync();
         await otherTx.RollbackAsync();
+    }
+
+    private sealed class FakeAuthorizationContract(
+        CurrentPrincipalDecision principal,
+        PermissionDecisionStatus permissionStatus,
+        ProductOwnerAuthorityStatus ownerStatus = ProductOwnerAuthorityStatus.NotOwner,
+        Guid? ownerAccountId = null,
+        Guid? ownerSessionId = null) : IIdentityAccessAuthorizationContract
+    {
+        public int PermissionChecks { get; private set; }
+        public string? LastPermissionKey { get; private set; }
+        public DbConnection? LastConnection { get; private set; }
+        public DbTransaction? LastTransaction { get; private set; }
+
+        public Task<CurrentPrincipalDecision> ResolveCurrentPrincipalAsync(CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(principal);
+        }
+
+        public Task<PermissionDecision> EvaluateCurrentPermissionAsync(
+            string permissionKey, CancellationToken cancellationToken) =>
+            throw new NotSupportedException("RecordAccess must use the caller-transaction authorization method.");
+
+        public Task<PermissionDecision> EvaluateCurrentPermissionInTransactionAsync(
+            string permissionKey,
+            DbConnection connection,
+            DbTransaction transaction,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            PermissionChecks++;
+            LastPermissionKey = permissionKey;
+            LastConnection = connection;
+            LastTransaction = transaction;
+            return Task.FromResult(new PermissionDecision(
+                permissionStatus,
+                permissionKey,
+                principal.AccountId,
+                principal.SessionId,
+                principal.PrincipalVersion,
+                ModuleContractVersion.Current,
+                permissionStatus == PermissionDecisionStatus.Allowed ? "test-permission-allowed" : "test-permission-denied"));
+        }
+
+        public Task<ProductOwnerAuthorityDecision> ResolveCurrentProductOwnerAuthorityAsync(
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(new ProductOwnerAuthorityDecision(
+                ownerStatus,
+                ownerStatus == ProductOwnerAuthorityStatus.BoundOwner ? ownerAccountId ?? principal.AccountId : null,
+                ownerStatus == ProductOwnerAuthorityStatus.BoundOwner ? ownerSessionId ?? principal.SessionId : null,
+                ownerStatus == ProductOwnerAuthorityStatus.BoundOwner ? 1 : null,
+                ModuleContractVersion.Current,
+                ownerStatus == ProductOwnerAuthorityStatus.BoundOwner ? "test-owner-bound" : "test-owner-unavailable"));
+        }
     }
 
     private static async Task<NpgsqlConnection> OpenAsync()

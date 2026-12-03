@@ -59,6 +59,8 @@ public static class PersistenceRegistration
         services.AddScoped<IPartySensitiveDataAuthorizer, IdentityAccessPartySensitiveDataAuthorizer>();
         services.AddScoped<IPersonsWorkflowPromotionAuthorizer, IdentityAccessPersonsWorkflowPromotionAuthorizer>();
 
+        services.AddSingleton<PostgresIdentityAccessResourceResolver>();
+        services.AddScoped<IIdentityAccessRecordAccess, IdentityAccessRecordAccessResolver>();
         services.AddScoped<PostgresIdentityAccessStores>();
         services.AddScoped<IAccountStore>(provider => provider.GetRequiredService<PostgresIdentityAccessStores>());
         services.AddScoped<ISessionStore>(provider => provider.GetRequiredService<PostgresIdentityAccessStores>());
