@@ -212,9 +212,16 @@ public sealed class IdentityAccessRecoveryHandlerTests
         var mime = Encoding.UTF8.GetString(rawMime);
         CryptographicOperations.ZeroMemory(rawMime);
 
+        var separator = mime.IndexOf("\\r\\n\\r\\n", StringComparison.Ordinal);
+        Assert.True(separator > 0, "The raw Gmail message must contain a header/body separator.");
+        var encodedBody = mime[(separator + 4)..].Trim();
+        var bodyBytes = Convert.FromBase64String(encodedBody);
+        var body = Encoding.UTF8.GetString(bodyBytes);
+        CryptographicOperations.ZeroMemory(bodyBytes);
+
         Assert.Contains("From: recovery@example.com", mime);
         Assert.Contains("To: owner@example.invalid", mime);
-        Assert.Contains(code, mime);
+        Assert.Contains(code, body);
         Assert.DoesNotContain("central-refresh-token", mime);
         Assert.DoesNotContain("central-client-secret", mime);
     }
