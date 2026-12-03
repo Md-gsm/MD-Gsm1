@@ -251,11 +251,17 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         using var first = await coordinator.IssueInitialOwnerAsync(ValidInput, binding);
         var firstPayload = journal.Latest!.Payload;
         var firstRequest = routines.IssueRequests.Single();
+        var staleChallengeId = first.ChallengeId;
+        var staleRawChallenge = first.RawChallenge.ToArray();
         first.Dispose(); // The first raw Challenge was not delivered/was lost.
 
         using var second = await coordinator.IssueInitialOwnerAsync(ValidInput, binding);
         var secondPayload = journal.Latest!.Payload;
         var secondRequest = routines.IssueRequests.Last();
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            coordinator.ClaimInitialOwnerAsync(staleChallengeId, staleRawChallenge, binding));
+        Assert.All(staleRawChallenge, value => Assert.Equal(0, value));
 
         Assert.Equal(first.SetupOperationId, second.SetupOperationId);
         Assert.NotEqual(first.ChallengeId, second.ChallengeId);
@@ -308,6 +314,31 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         Assert.Equal(1, hasher.VerifyCalls);
         Assert.Single(routines.IssueRequests);
         Assert.Equal(O46BootstrapJournalPhase.Issued, journal.Latest!.Payload.Phase);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(31)]
+    public async Task Issue_rejects_challenge_expiry_outside_the_30_minute_contract(int minutesFromNow)
+    {
+        var service = new O46ServiceProcessIdentity();
+        var binding = ValidBinding with { ServiceInstanceId = service.ServiceInstanceId };
+        var journal = new FakeJournal();
+        var routines = new FakeRoutinePort
+        {
+            IssueExpiresAtUtc = DateTime.UtcNow.AddMinutes(minutesFromNow)
+        };
+        var hasher = new FakePasswordHasher();
+        var coordinator = new O46InitialProductOwnerBootstrapCoordinator(
+            journal, routines, hasher, service, InstallationId);
+
+        await Assert.ThrowsAsync<InvalidDataException>(
+            () => coordinator.IssueInitialOwnerAsync(ValidInput, binding));
+
+        Assert.Equal(O46BootstrapJournalPhase.PreparedForIssue, journal.Latest!.Payload.Phase);
+        Assert.Equal(1, journal.InitializeCalls);
+        Assert.Single(routines.IssueRequests);
+        Assert.Equal(1, hasher.HashCalls);
     }
 
     [Fact]
@@ -613,6 +644,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
 
         public bool ThrowUnknownOnFirstIssue { get; init; }
         public bool ThrowUnknownOnFirstClaim { get; init; }
+        public DateTime? IssueExpiresAtUtc { get; init; }
         public List<O46IssueChallengeRequest> IssueRequests { get; } = [];
         public List<O46ClaimOwnerRequest> ClaimRequests { get; } = [];
 
@@ -663,7 +695,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
                 throw new O46CommitOutcomeUnknownException("test-only lost Issue commit acknowledgement");
 
             return Task.FromResult(new O46IssueChallengeResult(
-                "issued", request.ChallengeId, DateTime.UtcNow.AddMinutes(15)));
+                "issued", request.ChallengeId, IssueExpiresAtUtc ?? DateTime.UtcNow.AddMinutes(15)));
         }
 
         public Task<O46ClaimOwnerResult> ClaimAsync(
