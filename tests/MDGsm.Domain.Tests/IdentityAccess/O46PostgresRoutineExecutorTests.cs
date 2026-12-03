@@ -108,7 +108,7 @@ public sealed class O46PostgresRoutineExecutorTests
     }
 
     [Fact]
-    public void Claim_payload_requires_persisted_challenge_and_final_credential_hash()
+    public void Claim_payload_requires_ephemeral_32_byte_challenge_digest_and_final_credential_hash()
     {
         var installationId = Guid.NewGuid();
         var setupOperationId = Guid.NewGuid();
