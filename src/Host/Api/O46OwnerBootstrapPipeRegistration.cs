@@ -39,6 +39,14 @@ public static class O46OwnerBootstrapPipeRegistration
                 "O-46 Pipe activation requires the protected, pre-authorized local operator SID.");
         }
 
+        return AddWindowsPipeComposition(services, operatorSid);
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static IServiceCollection AddWindowsPipeComposition(
+        IServiceCollection services,
+        string operatorSid)
+    {
         services.AddSingleton<O46LocalNamedPipeServer>(provider =>
             O46LocalNamedPipeServer.Create(
                 provider.GetRequiredService<O46ServiceProcessIdentity>(),
