@@ -1,0 +1,105 @@
+using System.Security.Principal;
+using MDGsm.IdentityAccess.Application;
+using MDGsm.Infrastructure.IdentityAccess.Bootstrap;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace MDGsm.Api;
+
+/// <summary>
+/// Composes the complete O-46 application only inside the Windows API service.
+/// Every durable/TPM resource is opened in fail-closed mode; this registration
+/// does not provision keys, NV indexes, database roles, routines or credentials.
+/// </summary>
+public static class O46OwnerBootstrapApplicationRegistration
+{
+    public static IServiceCollection AddO46OwnerBootstrapApplication(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        if (!OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("O-46 bootstrap composition requires Windows.");
+
+        var section = configuration.GetSection("IdentityAccess:O46Bootstrap");
+        var installationText = section["InstallationId"];
+        if (!Guid.TryParseExact(installationText, "D", out var installationId) ||
+            installationId == Guid.Empty)
+        {
+            throw new InvalidOperationException("O-46 requires the stable, installer-provisioned InstallationId.");
+        }
+
+        var expectedName = section["TpmNvExpectedNameHex"];
+        var nvIndex = section.GetValue<uint>("TpmNvIndex");
+        var expectedAttributes = section.GetValue<uint>("TpmNvExpectedAttributes");
+        if (string.IsNullOrWhiteSpace(expectedName) || nvIndex == 0 || expectedAttributes == 0)
+            throw new InvalidOperationException("O-46 requires the pinned pre-provisioned TPM NV counter contract.");
+
+        var binding = new O46TpmNvCounterBinding(
+            nvIndex,
+            expectedName,
+            expectedAttributes,
+            O46TpmNvAuthorizationMode.NvIndexAuthValue).Validate();
+
+        var serviceSid = new NTAccount("NT SERVICE", PersonsApiServiceIdentity.ApiServiceName)
+            .Translate(typeof(SecurityIdentifier)) as SecurityIdentifier
+            ?? throw new InvalidOperationException("The MD-Gsm API Windows Service SID could not be resolved.");
+
+        var journalDirectory = Path.GetFullPath(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+            "MD-Gsm", "IdentityAccess", "O46", "Journal", installationId.ToString("N")));
+
+        var connectionString = configuration.GetConnectionString(PersistenceRegistration.ConnectionStringName);
+        if (string.IsNullOrWhiteSpace(connectionString))
+            throw new InvalidOperationException("O-46 requires the server-owned API PostgreSQL connection string.");
+
+        services.AddSingleton(binding);
+        services.AddSingleton(serviceSid);
+        services.AddSingleton<O46WindowsCngJournalProtector>(_ =>
+            O46WindowsCngJournalProtector.OpenExistingMachineKeys(serviceSid));
+        services.AddSingleton<IO46JournalProtector>(provider =>
+            provider.GetRequiredService<O46WindowsCngJournalProtector>());
+        services.AddSingleton<IO46TpmNvAuthorizationProvider>(provider =>
+            new O46WindowsCngTpmNvAuthorizationProvider(
+                provider.GetRequiredService<O46WindowsCngJournalProtector>(),
+                binding,
+                journalDirectory,
+                installationId));
+        services.AddSingleton<IO46TpmNvCounterSessionFactory, O46TssTpmNvCounterSessionFactory>();
+        services.AddSingleton<IO46MonotonicCounter>(provider =>
+            new O46Tpm2NvMonotonicCounter(
+                binding,
+                provider.GetRequiredService<IO46TpmNvCounterSessionFactory>()));
+        services.AddSingleton<IO46JournalDirectoryPolicy>(_ =>
+            new O46WindowsJournalDirectoryPolicy(serviceSid));
+        services.AddSingleton<O46JournalRecordCodec>();
+        services.AddSingleton<O46DurableJournalFileStore>(provider =>
+            new O46DurableJournalFileStore(
+                journalDirectory,
+                installationId,
+                provider.GetRequiredService<O46JournalRecordCodec>(),
+                provider.GetRequiredService<IO46MonotonicCounter>(),
+                provider.GetRequiredService<IO46JournalDirectoryPolicy>()));
+        services.AddSingleton<IO46OwnerBootstrapJournal>(provider =>
+            new O46DurableOwnerBootstrapJournal(
+                provider.GetRequiredService<O46DurableJournalFileStore>(),
+                provider.GetRequiredService<O46JournalRecordCodec>(),
+                provider.GetRequiredService<O46ServiceProcessIdentity>(),
+                installationId));
+        services.AddSingleton<O46PostgresRoutineExecutor>(_ =>
+            O46PostgresRoutineExecutor.CreateDedicated(connectionString));
+        services.AddSingleton<IO46OwnerBootstrapRoutinePort>(provider =>
+            provider.GetRequiredService<O46PostgresRoutineExecutor>());
+        services.AddSingleton<IO46OwnerBootstrapApplication>(provider =>
+            new O46InitialProductOwnerBootstrapCoordinator(
+                provider.GetRequiredService<IO46OwnerBootstrapJournal>(),
+                provider.GetRequiredService<IO46OwnerBootstrapRoutinePort>(),
+                provider.GetRequiredService<IPasswordHasher>(),
+                provider.GetRequiredService<O46ServiceProcessIdentity>(),
+                installationId));
+
+        return services;
+    }
+}
