@@ -791,6 +791,7 @@
 9ecec48ed29666816958c0b067f7f563f192cde054e794770dd8ffffe583ce7b  CHANGELOG_V0.2.0_FA.md
 9f13e5a6906b6ec30afcfaf24e578e1ba55d6fbb6f4c2f7b82ef31141864b60e  docs/security/backups/identityaccess-resource-registry_20261201T205209Z_PRE-IDENTITYACCESS-RESOLVERS.json
 9f39b4e220cf1874c21e44ebe6f79707b005bfd8398ea344c5e10ebaa840cb29  .github/workflows/o46-postgresql18-catalog-preflight.yml
+9fd9ea690ac2849a200e1119faebcc0c794b14a8d5c7139af094436b412f4536  .github/workflows/o46-windows-journal-recovery-proof.yml
 9ff71bb223fc8fe8f8cee34bc9def2cd19f5f37e3c4b21dfd747d4da6d84cfe7  docs/security/MDG-SECURITY-PR92-IMPLEMENTATION-STATUS-001_v0.1.md
 a0466daca95ee3422e58b70e9ff3f1c0a85511e07f7f97f654c9e0995de523d0  docs/finance/workpapers/p4h/integration/MDG-WP06-7B-7C-7D-INTEGRATED-001_v0.4.md
 a0673f3d33c28612da2bec82d80bd10be583140bcfc6a8009a34312c0cfdf8df  docs/security/MDG-SECURITY-O20E-G1-READINESS-REVIEW-001_v0.4.md
