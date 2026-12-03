@@ -6,6 +6,11 @@ using System.Text.Json.Serialization;
 
 namespace MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 
+public static class O46JournalConstants
+{
+    public const string GenesisPreviousHash = "0000000000000000000000000000000000000000000000000000000000000000";
+}
+
 public interface IO46JournalProtector
 {
     byte[] Protect(ReadOnlySpan<byte> plaintext, ReadOnlySpan<byte> associatedData);

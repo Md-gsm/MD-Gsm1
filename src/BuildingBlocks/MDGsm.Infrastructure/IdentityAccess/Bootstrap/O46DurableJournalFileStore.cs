@@ -185,7 +185,7 @@ public sealed class O46TpmCounterOutcomeUnknownException(string message, Excepti
 [SupportedOSPlatform("windows")]
 public sealed class O46DurableJournalFileStore : IAsyncDisposable
 {
-    public const string GenesisPreviousHash = "0000000000000000000000000000000000000000000000000000000000000000";
+    public const string GenesisPreviousHash = O46JournalConstants.GenesisPreviousHash;
 
     private const uint MoveFileWriteThrough = 0x00000008;
     private static readonly TimeSpan LockTimeout = TimeSpan.FromSeconds(15);

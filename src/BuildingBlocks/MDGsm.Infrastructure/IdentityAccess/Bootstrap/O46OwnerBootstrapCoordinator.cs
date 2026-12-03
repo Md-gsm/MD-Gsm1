@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using MDGsm.IdentityAccess.Application;
 using MDGsm.IdentityAccess.Domain;
@@ -34,6 +35,7 @@ public interface IO46OwnerBootstrapJournal
 /// Adapter from the use-case Journal port to the authenticated durable NTFS/TPM
 /// implementation. It permits only exact retries of the same pending payload.
 /// </summary>
+[SupportedOSPlatform("windows")]
 public sealed class O46DurableOwnerBootstrapJournal(
     O46DurableJournalFileStore store,
     O46JournalRecordCodec codec,
@@ -87,7 +89,7 @@ public sealed class O46DurableOwnerBootstrapJournal(
         var genesis = _codec.Protect(
             0,
             O46JournalRecordState.Committed,
-            O46DurableJournalFileStore.GenesisPreviousHash,
+            O46JournalConstants.GenesisPreviousHash,
             initialPayload);
         await _store.CreateGenesisAsync(genesis, cancellationToken);
     }

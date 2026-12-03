@@ -301,7 +301,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
     {
         private O46DecodedJournalRecord? _latest;
         private long _sequence = -1;
-        private string _previousHash = O46DurableJournalFileStore.GenesisPreviousHash;
+        private string _previousHash = O46JournalConstants.GenesisPreviousHash;
 
         public List<O46BootstrapJournalPhase> Phases { get; } = [];
         public int InitializeCalls { get; private set; }

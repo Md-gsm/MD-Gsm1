@@ -50,7 +50,7 @@ public sealed class O46DurableJournalFileStoreTests
 
             var genesisPayload = CreatePayload(O46BootstrapJournalPhase.PreparedForIssue);
             var proposedGenesis = fixture.Codec.Protect(
-                0, O46JournalRecordState.Committed, O46DurableJournalFileStore.GenesisPreviousHash,
+                0, O46JournalRecordState.Committed, O46JournalConstants.GenesisPreviousHash,
                 genesisPayload);
 
             var error = await Assert.ThrowsAsync<InvalidOperationException>(
@@ -80,7 +80,7 @@ public sealed class O46DurableJournalFileStoreTests
             await using var store = fixture.Store;
             var alreadyIssued = fixture.Codec.Protect(
                 0, O46JournalRecordState.Committed,
-                O46DurableJournalFileStore.GenesisPreviousHash,
+                O46JournalConstants.GenesisPreviousHash,
                 CreatePayload(O46BootstrapJournalPhase.Issued));
 
             await Assert.ThrowsAsync<InvalidDataException>(
@@ -383,7 +383,7 @@ public sealed class O46DurableJournalFileStoreTests
         var genesis = codec.Protect(
             0,
             O46JournalRecordState.Committed,
-            O46DurableJournalFileStore.GenesisPreviousHash,
+            O46JournalConstants.GenesisPreviousHash,
             CreatePayload(O46BootstrapJournalPhase.PreparedForIssue));
 
         return await store.CreateGenesisAsync(genesis);

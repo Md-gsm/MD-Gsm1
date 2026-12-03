@@ -9,7 +9,7 @@ public sealed class O46JournalRecoveryClassifierTests
 {
     private static readonly Guid InstallationId = Guid.Parse("632c46e0-0d63-4b13-8765-44bc20c7e0a1");
     private static readonly Guid OperationId = Guid.Parse("d78c81f6-06f4-4f27-ae3d-4cbd7d1b3c18");
-    private static readonly string GenesisHash = O46DurableJournalFileStore.GenesisPreviousHash;
+    private static readonly string GenesisHash = O46JournalConstants.GenesisPreviousHash;
     private static readonly string RequestFingerprint = Digest("fingerprint");
 
     private static string Digest(string value) =>
