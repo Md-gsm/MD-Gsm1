@@ -50,6 +50,25 @@ public interface IRolePermissionStore { Task<bool> HasPermissionAsync(AccountId 
 public interface IAuditWriter { Task AppendAsync(string eventType,AccountId? actor,AccountId? subject,string outcome,string correlationId,CancellationToken ct); }
 public interface ISystemPolicyStore { Task<SessionPolicy> GetSessionPolicyAsync(CancellationToken ct); }
 
+/// <summary>
+/// Authoritative lookup for the immutable InstallationId-to-Product-Owner binding.
+/// This is intentionally separate from role membership: a bound Product Owner
+/// must never be treated as an ordinary resettable SuperAdmin/employee account.
+/// </summary>
+public enum ProductOwnerBindingLookupStatus
+{
+    NotBound = 1,
+    BoundOwner = 2,
+    Unavailable = 3
+}
+
+public interface IProductOwnerBindingLookup
+{
+    Task<ProductOwnerBindingLookupStatus> GetStatusAsync(
+        AccountId accountId,
+        CancellationToken cancellationToken);
+}
+
 public interface IRecoveryStore
 {
     Task CreateChallengeAsync(AccountId accountId, byte[] challengeDigest, string channel, DateTimeOffset expiresAt, CancellationToken ct);

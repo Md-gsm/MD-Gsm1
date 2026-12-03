@@ -1,3 +1,4 @@
+using MDGsm.IdentityAccess.Application;
 using System.Net;
 using System.Text.Json;
 using System.Net.Http.Headers;
@@ -60,6 +61,7 @@ public sealed class IdentityAccessHttpEndToEndTests
         const string initialPassword = "Initial-Password-2026!";
         const string changedPassword = "Changed-Password-2026!";
         var accountId = Guid.CreateVersion7();
+        var protectedProductOwnerAccountId = Guid.CreateVersion7();
         var roleId = Guid.CreateVersion7();
         var managerAccountId = Guid.CreateVersion7();
         var managerRoleId = Guid.CreateVersion7();
@@ -406,6 +408,11 @@ public sealed class IdentityAccessHttpEndToEndTests
                     services.AddDbContext<MdGsmDbContext>(options => options.UseNpgsql(connectionString));
                     services.RemoveAll<NpgsqlDataSource>();
                     services.AddSingleton(_ => NpgsqlDataSource.Create(connectionString));
+                    // A test-only authoritative lookup. Production has no registered
+                    // implementation until the immutable O-46 binding schema/resolver
+                    // has been independently reviewed and reserved.
+                    services.AddSingleton<IProductOwnerBindingLookup>(
+                        new TestProductOwnerBindingLookup(protectedProductOwnerAccountId));
                 });
             });
         using var searchClient = searchFactory.CreateClient();
@@ -440,6 +447,16 @@ public sealed class IdentityAccessHttpEndToEndTests
             "/api/v1/identity/accounts/password/reset",
             new AdminResetPasswordRequest(managerAccountId, "Temporary-Reset-Password-2026!"));
         Assert.Equal(HttpStatusCode.Forbidden, unauthorizedCredentialReset.StatusCode);
+
+        // A Manager who does have identity.credentials.reset still cannot reset
+        // the immutable Product Owner binding, even though no SuperAdmin role is
+        // implied by the O-46 initial Owner claim.
+        var protectedOwnerReset = await searchClient.PostAsJsonAsync(
+            "/api/v1/identity/accounts/password/reset",
+            new AdminResetPasswordRequest(
+                protectedProductOwnerAccountId,
+                "Temporary-Reset-Password-2026!"));
+        Assert.Equal(HttpStatusCode.Forbidden, protectedOwnerReset.StatusCode);
 
         var technicianSearch = await searchClient.GetAsync("/api/v2/persons/search?term=SearchGuard");
         Assert.Equal(HttpStatusCode.Forbidden, technicianSearch.StatusCode);
@@ -959,6 +976,20 @@ public sealed class IdentityAccessHttpEndToEndTests
 
         throw new DirectoryNotFoundException(
             "Could not locate repository root from the IdentityAccess integration-test output directory.");
+    }
+
+    private sealed class TestProductOwnerBindingLookup(Guid boundOwnerAccountId)
+        : IProductOwnerBindingLookup
+    {
+        public Task<ProductOwnerBindingLookupStatus> GetStatusAsync(
+            AccountId accountId,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(accountId.Value == boundOwnerAccountId
+                ? ProductOwnerBindingLookupStatus.BoundOwner
+                : ProductOwnerBindingLookupStatus.NotBound);
+        }
     }
 
     private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider

@@ -214,6 +214,33 @@ app.MapPost("/api/v1/identity/accounts/password/reset", async (
     if (!PasswordPolicy.IsValid(request.TemporaryPassword))
         return Results.BadRequest(new { error = "password_policy_failed" });
 
+    // The immutable Product Owner installation binding is not a role. Until
+    // an authoritative binding reader is registered, administrative reset is
+    // unavailable even when the feature flag is set. Never infer owner status
+    // from username, email, AccountId shape or SuperAdmin role membership.
+    var ownerBindingLookup = services.GetService<IProductOwnerBindingLookup>();
+    if (ownerBindingLookup is null)
+        return Results.Json(new { error = "identity_owner_binding_unavailable" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+
+    ProductOwnerBindingLookupStatus ownerBindingStatus;
+    try
+    {
+        ownerBindingStatus = await ownerBindingLookup.GetStatusAsync(
+            AccountId.From(request.AccountId), cancellationToken);
+    }
+    catch (Exception exception) when (exception is not OperationCanceledException)
+    {
+        return Results.Json(new { error = "identity_owner_binding_unavailable" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
+    if (ownerBindingStatus == ProductOwnerBindingLookupStatus.BoundOwner)
+        return Results.StatusCode(StatusCodes.Status403Forbidden);
+    if (ownerBindingStatus != ProductOwnerBindingLookupStatus.NotBound)
+        return Results.Json(new { error = "identity_owner_binding_unavailable" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+
     var handler = services.GetService<AdminResetPasswordHandler>();
     if (handler is null)
         return Results.Json(new { error = "identity_admin_reset_unavailable" },
