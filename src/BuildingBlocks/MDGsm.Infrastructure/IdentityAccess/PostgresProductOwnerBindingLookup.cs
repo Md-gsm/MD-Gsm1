@@ -53,7 +53,7 @@ public sealed class PostgresProductOwnerBindingLookup(NpgsqlDataSource dataSourc
             return ProductOwnerBindingLookupStatus.Unavailable;
         }
         catch (Exception exception) when (
-            exception is DbException or TimeoutException or NpgsqlException)
+            exception is DbException or TimeoutException)
         {
             return ProductOwnerBindingLookupStatus.Unavailable;
         }

@@ -80,7 +80,7 @@ public sealed class PostgresProductOwnerBindingLookupTests
                        email, created_at_utc, updated_at_utc)
                     VALUES
                       (@account_id, @login, @normalized, 'test-only-not-a-real-hash',
-                       1, true, true, false, 1, 0, 'owner-binding-test@invalid.example',
+                       1, true, false, false, 1, 0, 'owner-binding-test@invalid.example',
                        clock_timestamp(), clock_timestamp());
                     """,
                     connection, transaction))
