@@ -537,7 +537,6 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
     {
         ArgumentNullException.ThrowIfNull(rawChallenge);
 
-        byte[]? challengeDigest = null;
         byte[]? fingerprintBytes = null;
         try
         {
@@ -547,7 +546,6 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
                 throw new UnauthorizedAccessException("The O-46 raw Challenge must be exactly 32 bytes.");
 
             clientBinding.Validate();
-            challengeDigest = SHA256.HashData(rawChallenge);
 
             var committed = await _journal.ReadLatestCommittedAsync(cancellationToken)
                 ?? throw new InvalidOperationException("No O-46 initial-owner Issue operation exists for this installation.");
@@ -574,7 +572,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
                 payload.ChallengeId,
                 clientBinding.UserSid,
                 payload.Purpose,
-                challengeDigest,
+                rawChallenge,
                 payload.AccountId,
                 payload.Username,
                 payload.PasswordHash,
@@ -621,8 +619,6 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
         finally
         {
             CryptographicOperations.ZeroMemory(rawChallenge);
-            if (challengeDigest is not null)
-                CryptographicOperations.ZeroMemory(challengeDigest);
             if (fingerprintBytes is not null)
                 CryptographicOperations.ZeroMemory(fingerprintBytes);
         }
