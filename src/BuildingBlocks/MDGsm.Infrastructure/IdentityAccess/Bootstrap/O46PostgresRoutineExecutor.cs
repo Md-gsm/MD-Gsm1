@@ -40,8 +40,8 @@ public sealed record O46IssueChallengeRequest(
 
 /// <summary>
 /// Immutable payload for the single, fixed O-46 Claim routine.
-/// The raw challenge is copied from the verified protected Journal and sent only
-/// to the fixed Claim routine; Issue stores only its SHA-256 verifier.
+/// The one-time raw challenge is received from the verified Wizard/Dispatcher
+/// request and sent only to Claim; it is never persisted in the Journal.
 /// </summary>
 public sealed record O46ClaimOwnerRequest(
     Guid InstallationId,
