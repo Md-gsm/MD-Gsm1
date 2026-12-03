@@ -687,7 +687,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
                 throw new O46CommitOutcomeUnknownException("test-only lost Issue commit acknowledgement");
 
             return Task.FromResult(new O46IssueChallengeResult(
-                "issued", request.ChallengeId, IssueExpiresAtUtc ?? DateTime.UtcNow.AddMinutes(15)));
+                "ISSUED", request.ChallengeId, IssueExpiresAtUtc ?? DateTime.UtcNow.AddMinutes(15)));
         }
 
         public Task<O46ClaimOwnerResult> ClaimAsync(
@@ -718,7 +718,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
                 throw new O46CommitOutcomeUnknownException("test-only lost Claim commit acknowledgement");
 
             return Task.FromResult(new O46ClaimOwnerResult(
-                ClaimRequests.Count > 2 ? "already_claimed" : "claimed",
+                ClaimRequests.Count > 2 ? "COMMITTED_MATCH" : "CLAIMED_NOW",
                 request.AccountId,
                 _receiptId.Value));
         }
