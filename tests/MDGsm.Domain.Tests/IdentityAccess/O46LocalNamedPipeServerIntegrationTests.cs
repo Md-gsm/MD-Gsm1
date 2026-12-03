@@ -50,7 +50,7 @@ public sealed class O46LocalNamedPipeServerIntegrationTests
             new O46ServiceProcessIdentity(), "S-1-5-21-1-2-3-9999");
 
         using var client = CreateFile(
-            @"\\.\pipe\\" + O46LocalNamedPipeServer.PipeName,
+            @"\\.\pipe\" + O46LocalNamedPipeServer.PipeName,
             GenericRead | GenericWrite,
             0,
             IntPtr.Zero,
