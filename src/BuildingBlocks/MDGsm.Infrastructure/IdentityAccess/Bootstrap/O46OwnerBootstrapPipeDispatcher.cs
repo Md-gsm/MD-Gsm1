@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -230,6 +231,7 @@ public sealed class O46OwnerBootstrapPipeDispatcher(IO46OwnerBootstrapApplicatio
 /// Bounded one-request/one-response worker for a connected local Pipe.
 /// It is not registered with the Host until O-46 database and hardware gates pass.
 /// </summary>
+[SupportedOSPlatform("windows")]
 public sealed class O46OwnerBootstrapPipeWorker(
     O46LocalNamedPipeServer server,
     O46OwnerBootstrapPipeDispatcher dispatcher)
