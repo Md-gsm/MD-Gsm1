@@ -1,0 +1,270 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace MDGsm.Infrastructure.IdentityAccess.Bootstrap;
+
+/// <summary>
+/// Strict version-1 JSON message dispatcher for the local O-46 Pipe.
+/// It accepts exactly two operations, uses the Windows token-derived binding,
+/// and never writes request fields or secrets to logs.
+/// </summary>
+public sealed class O46OwnerBootstrapPipeDispatcher(IO46OwnerBootstrapApplication application)
+{
+    public const int ProtocolVersion = 1;
+
+    private static readonly JsonSerializerOptions ResponseOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        MaxDepth = 4
+    };
+
+    private readonly IO46OwnerBootstrapApplication _application =
+        application ?? throw new ArgumentNullException(nameof(application));
+
+    public async Task<byte[]> DispatchAsync(
+        byte[] requestPayload,
+        WindowsLogonSessionBinding clientBinding,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(requestPayload);
+        try
+        {
+            clientBinding.Validate();
+            using var document = JsonDocument.Parse(
+                requestPayload,
+                new JsonDocumentOptions
+                {
+                    MaxDepth = 4,
+                    AllowTrailingCommas = false,
+                    CommentHandling = JsonCommentHandling.Disallow
+                });
+
+            var properties = ReadUniqueObjectProperties(document.RootElement);
+            var operation = ReadRequiredString(properties, "operation", 16);
+            var version = ReadRequiredInt32(properties, "protocolVersion");
+            if (version != ProtocolVersion)
+                return SerializeReply(new O46OwnerBootstrapPipeReply(
+                    ProtocolVersion, "invalid-protocol"));
+
+            return operation switch
+            {
+                "issue" => await DispatchIssueAsync(properties, clientBinding, cancellationToken),
+                "claim" => await DispatchClaimAsync(properties, clientBinding, cancellationToken),
+                _ => SerializeReply(new O46OwnerBootstrapPipeReply(
+                    ProtocolVersion, "unsupported-operation"))
+            };
+        }
+        catch (O46BootstrapSuspendedAfterServiceRestartException)
+        {
+            return SerializeReply(new O46OwnerBootstrapPipeReply(
+                ProtocolVersion, "suspended-after-service-restart"));
+        }
+        catch (O46CommitOutcomeUnknownException)
+        {
+            return SerializeReply(new O46OwnerBootstrapPipeReply(
+                ProtocolVersion, "outcome-unknown"));
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return SerializeReply(new O46OwnerBootstrapPipeReply(
+                ProtocolVersion, "denied"));
+        }
+        catch (Exception exception) when (exception is JsonException or FormatException or ArgumentException or InvalidDataException)
+        {
+            return SerializeReply(new O46OwnerBootstrapPipeReply(
+                ProtocolVersion, "invalid-request"));
+        }
+        catch (InvalidOperationException)
+        {
+            return SerializeReply(new O46OwnerBootstrapPipeReply(
+                ProtocolVersion, "unavailable"));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(requestPayload);
+        }
+    }
+
+    private async Task<byte[]> DispatchIssueAsync(
+        IReadOnlyDictionary<string, JsonElement> properties,
+        WindowsLogonSessionBinding binding,
+        CancellationToken cancellationToken)
+    {
+        RequireExactProperties(properties,
+            "protocolVersion", "operation", "username", "password", "displayName", "email");
+
+        var input = new O46InitialProductOwnerInput(
+            ReadRequiredString(properties, "username", 256),
+            ReadRequiredString(properties, "password", 128),
+            ReadRequiredString(properties, "displayName", 200),
+            ReadRequiredString(properties, "email", 320));
+
+        using var issued = await _application.IssueInitialOwnerAsync(
+            input, binding, cancellationToken);
+
+        var rawChallenge = issued.RawChallenge.ToArray();
+        try
+        {
+            return SerializeReply(new O46OwnerBootstrapPipeReply(
+                ProtocolVersion,
+                "challenge-issued",
+                issued.SetupOperationId,
+                issued.ChallengeId,
+                issued.ExpiresAtUtc,
+                Convert.ToBase64String(rawChallenge)));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(rawChallenge);
+        }
+    }
+
+    private async Task<byte[]> DispatchClaimAsync(
+        IReadOnlyDictionary<string, JsonElement> properties,
+        WindowsLogonSessionBinding binding,
+        CancellationToken cancellationToken)
+    {
+        RequireExactProperties(properties,
+            "protocolVersion", "operation", "challengeId", "challenge");
+
+        var challengeIdText = ReadRequiredString(properties, "challengeId", 36);
+        if (!Guid.TryParseExact(challengeIdText, "D", out var challengeId) ||
+            challengeId == Guid.Empty)
+        {
+            throw new FormatException("The O-46 ChallengeId is not a canonical GUID.");
+        }
+
+        var encodedChallenge = ReadRequiredString(properties, "challenge", 64);
+        var rawChallenge = Convert.FromBase64String(encodedChallenge);
+        try
+        {
+            if (rawChallenge.Length != 32)
+                throw new FormatException("The O-46 challenge must decode to exactly 32 bytes.");
+
+            var result = await _application.ClaimInitialOwnerAsync(
+                challengeId, rawChallenge, binding, cancellationToken);
+            return SerializeReply(new O46OwnerBootstrapPipeReply(
+                ProtocolVersion,
+                result.Outcome,
+                AccountId: result.AccountId,
+                ReceiptId: result.ReceiptId));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(rawChallenge);
+        }
+    }
+
+    private static IReadOnlyDictionary<string, JsonElement> ReadUniqueObjectProperties(
+        JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object)
+            throw new JsonException("The O-46 Pipe request must be a JSON object.");
+
+        var properties = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        foreach (var property in root.EnumerateObject())
+        {
+            if (!properties.TryAdd(property.Name, property.Value))
+                throw new JsonException("Duplicate O-46 Pipe request property.");
+        }
+
+        return properties;
+    }
+
+    private static void RequireExactProperties(
+        IReadOnlyDictionary<string, JsonElement> properties,
+        params string[] expected)
+    {
+        if (properties.Count != expected.Length ||
+            expected.Any(name => !properties.ContainsKey(name)))
+        {
+            throw new JsonException("The O-46 Pipe request contains missing or unexpected properties.");
+        }
+    }
+
+    private static string ReadRequiredString(
+        IReadOnlyDictionary<string, JsonElement> properties,
+        string name,
+        int maximumLength)
+    {
+        if (!properties.TryGetValue(name, out var element) ||
+            element.ValueKind != JsonValueKind.String)
+        {
+            throw new JsonException($"The O-46 Pipe property '{name}' must be a string.");
+        }
+
+        var value = element.GetString();
+        if (string.IsNullOrWhiteSpace(value) || value.Length > maximumLength)
+            throw new JsonException($"The O-46 Pipe property '{name}' is empty or outside its fixed size limit.");
+
+        return value;
+    }
+
+    private static int ReadRequiredInt32(
+        IReadOnlyDictionary<string, JsonElement> properties,
+        string name)
+    {
+        if (!properties.TryGetValue(name, out var element) ||
+            element.ValueKind != JsonValueKind.Number ||
+            !element.TryGetInt32(out var value))
+        {
+            throw new JsonException($"The O-46 Pipe property '{name}' must be a 32-bit integer.");
+        }
+
+        return value;
+    }
+
+    private static byte[] SerializeReply(O46OwnerBootstrapPipeReply reply) =>
+        JsonSerializer.SerializeToUtf8Bytes(reply, ResponseOptions);
+}
+
+/// <summary>
+/// Bounded one-request/one-response worker for a connected local Pipe.
+/// It is not registered with the Host until O-46 database and hardware gates pass.
+/// </summary>
+public sealed class O46OwnerBootstrapPipeWorker(
+    O46LocalNamedPipeServer server,
+    O46OwnerBootstrapPipeDispatcher dispatcher)
+{
+    private readonly O46LocalNamedPipeServer _server =
+        server ?? throw new ArgumentNullException(nameof(server));
+    private readonly O46OwnerBootstrapPipeDispatcher _dispatcher =
+        dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+
+    public async Task ProcessOneClientAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        _server.WaitForClient();
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var request = _server.ReadAuthenticatedRequest();
+            var response = await _dispatcher.DispatchAsync(
+                request.Payload, request.ClientBinding, cancellationToken);
+            try
+            {
+                _server.WriteResponse(response);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(response);
+            }
+        }
+        finally
+        {
+            _server.DisconnectClient();
+        }
+    }
+}
+
+public sealed record O46OwnerBootstrapPipeReply(
+    int ProtocolVersion,
+    string Status,
+    Guid? SetupOperationId = null,
+    Guid? ChallengeId = null,
+    DateTime? ExpiresAtUtc = null,
+    string? Challenge = null,
+    Guid? AccountId = null,
+    Guid? ReceiptId = null);

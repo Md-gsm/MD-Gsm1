@@ -193,15 +193,23 @@ public sealed class O46LocalNamedPipeServer : IDisposable
         var payload = new byte[checked((int)payloadLength)];
         ReadExactly(payload);
 
-        // This method must run on a clean worker thread after the complete client
-        // frame has been read. RevertToSelf is mandatory inside the capture path.
-        var binding = WindowsPipeClientIdentityCapture.Capture(
-            _pipeHandle, _serviceProcessIdentity, _workerState);
+        try
+        {
+            // This method must run on a clean worker thread after the complete client
+            // frame has been read. RevertToSelf is mandatory inside the capture path.
+            var binding = WindowsPipeClientIdentityCapture.Capture(
+                _pipeHandle, _serviceProcessIdentity, _workerState);
 
-        // A consumed frame is not an authenticated request. Only publish the
-        // response capability after token capture and all validation succeeded.
-        Interlocked.Exchange(ref _requestAuthenticated, 1);
-        return new O46AuthenticatedPipeRequest(payload, binding);
+            // A consumed frame is not an authenticated request. Only publish the
+            // response capability after token capture and all validation succeeded.
+            Interlocked.Exchange(ref _requestAuthenticated, 1);
+            return new O46AuthenticatedPipeRequest(payload, binding);
+        }
+        catch
+        {
+            System.Security.Cryptography.CryptographicOperations.ZeroMemory(payload);
+            throw;
+        }
     }
 
     /// <summary>

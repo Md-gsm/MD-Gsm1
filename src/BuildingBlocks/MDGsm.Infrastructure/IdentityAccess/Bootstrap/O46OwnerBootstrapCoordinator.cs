@@ -205,12 +205,26 @@ public sealed class O46IssuedChallenge : IDisposable
 /// to HTTP or registered in the production Host until the reserved PostgreSQL
 /// routines and the TPM/CNG deployment gates have been independently proven.
 /// </summary>
+public interface IO46OwnerBootstrapApplication
+{
+    Task<O46IssuedChallenge> IssueInitialOwnerAsync(
+        O46InitialProductOwnerInput input,
+        WindowsLogonSessionBinding clientBinding,
+        CancellationToken cancellationToken = default);
+
+    Task<O46ClaimOwnerResult> ClaimInitialOwnerAsync(
+        Guid challengeId,
+        byte[] rawChallenge,
+        WindowsLogonSessionBinding clientBinding,
+        CancellationToken cancellationToken = default);
+}
+
 public sealed class O46InitialProductOwnerBootstrapCoordinator(
     IO46OwnerBootstrapJournal journal,
     IO46OwnerBootstrapRoutinePort routines,
     IPasswordHasher passwordHasher,
     O46ServiceProcessIdentity serviceProcessIdentity,
-    Guid installationId)
+    Guid installationId) : IO46OwnerBootstrapApplication
 {
     private readonly IO46OwnerBootstrapJournal _journal =
         journal ?? throw new ArgumentNullException(nameof(journal));
