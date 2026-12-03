@@ -1,0 +1,207 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using MDGsm.IdentityAccess.Application;
+using MDGsm.Infrastructure.IdentityAccess.Bootstrap;
+using Xunit;
+
+namespace MDGsm.Domain.Tests.IdentityAccess;
+
+public sealed class O46OwnerBootstrapPipeDispatcherTests
+{
+    private static readonly WindowsLogonSessionBinding Binding =
+        new("S-1-5-21-100-200-300-1001", 0x0000000100000042, 3,
+            Guid.Parse("7d0f96c6-1b1d-4c8f-a5ab-1db5d2f15a90"));
+
+    private static readonly Guid ChallengeId =
+        Guid.Parse("018f0000-0000-7000-8000-000000000046");
+
+    private static readonly Guid AccountGuid =
+        Guid.Parse("018f0000-0000-7000-8000-000000000047");
+
+    private static readonly Guid ReceiptId =
+        Guid.Parse("018f0000-0000-7000-8000-000000000048");
+
+    [Fact]
+    public async Task Valid_claim_dispatches_only_the_bounded_challenge_and_zeroes_all_request_buffers()
+    {
+        var application = new FakeApplication();
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application);
+        var challenge = RandomNumberGenerator.GetBytes(32);
+        var request = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+        {
+            protocolVersion = O46OwnerBootstrapPipeDispatcher.ProtocolVersion,
+            operation = "claim",
+            challengeId = ChallengeId.ToString("D"),
+            challenge = Convert.ToBase64String(challenge)
+        }));
+
+        var response = await dispatcher.DispatchAsync(request, Binding);
+
+        Assert.Equal(challenge, application.CapturedChallenge);
+        Assert.NotNull(application.ReceivedChallengeBuffer);
+        Assert.All(application.ReceivedChallengeBuffer!, value => Assert.Equal(0, value));
+        Assert.All(request, value => Assert.Equal(0, value));
+        Assert.Equal(1, application.ClaimCalls);
+        Assert.Equal(0, application.IssueCalls);
+
+        using var document = JsonDocument.Parse(response);
+        Assert.Equal("claimed", document.RootElement.GetProperty("status").GetString());
+        Assert.Equal(AccountGuid, document.RootElement.GetProperty("accountId").GetGuid());
+        Assert.Equal(ReceiptId, document.RootElement.GetProperty("receiptId").GetGuid());
+        Assert.False(document.RootElement.TryGetProperty("challenge", out _));
+
+        CryptographicOperations.ZeroMemory(challenge);
+        CryptographicOperations.ZeroMemory(application.CapturedChallenge!);
+        CryptographicOperations.ZeroMemory(response);
+    }
+
+    [Theory]
+    [InlineData("{")]
+    [InlineData("[]")]
+    [InlineData("{\"protocolVersion\":1,\"operation\":\"claim\",\"operation\":\"claim\"}")]
+    [InlineData("{\"protocolVersion\":1,\"operation\":\"claim\",\"challengeId\":\"018f0000-0000-7000-8000-000000000046\",\"challenge\":\"@@@\"}")]
+    [InlineData("{\"protocolVersion\":1,\"operation\":\"claim\",\"challengeId\":\"018f0000-0000-7000-8000-000000000046\",\"challenge\":\"AA==\",\"extra\":true}")]
+    public async Task Malformed_duplicate_or_unexpected_fields_are_rejected_without_application_calls(string json)
+    {
+        var application = new FakeApplication();
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application);
+        var request = Encoding.UTF8.GetBytes(json);
+
+        var response = await dispatcher.DispatchAsync(request, Binding);
+
+        Assert.Equal(0, application.ClaimCalls);
+        Assert.Equal(0, application.IssueCalls);
+        Assert.All(request, value => Assert.Equal(0, value));
+        using var document = JsonDocument.Parse(response);
+        Assert.Equal("invalid-request", document.RootElement.GetProperty("status").GetString());
+        CryptographicOperations.ZeroMemory(response);
+    }
+
+    [Fact]
+    public async Task Unsupported_protocol_version_is_rejected_without_dispatch()
+    {
+        var application = new FakeApplication();
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application);
+        var request = Encoding.UTF8.GetBytes(
+            "{\"protocolVersion\":2,\"operation\":\"claim\"}");
+
+        var response = await dispatcher.DispatchAsync(request, Binding);
+
+        Assert.Equal(0, application.ClaimCalls);
+        Assert.Equal(0, application.IssueCalls);
+        Assert.All(request, value => Assert.Equal(0, value));
+        using var document = JsonDocument.Parse(response);
+        Assert.Equal("invalid-protocol", document.RootElement.GetProperty("status").GetString());
+        CryptographicOperations.ZeroMemory(response);
+    }
+
+    [Fact]
+    public async Task Unauthorized_application_result_is_normalized_to_denied()
+    {
+        var application = new FakeApplication
+        {
+            Failure = new UnauthorizedAccessException("test-only")
+        };
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application);
+        var challenge = RandomNumberGenerator.GetBytes(32);
+        var request = CreateClaimRequest(challenge);
+
+        var response = await dispatcher.DispatchAsync(request, Binding);
+
+        Assert.All(request, value => Assert.Equal(0, value));
+        Assert.NotNull(application.ReceivedChallengeBuffer);
+        Assert.All(application.ReceivedChallengeBuffer!, value => Assert.Equal(0, value));
+        using var document = JsonDocument.Parse(response);
+        Assert.Equal("denied", document.RootElement.GetProperty("status").GetString());
+        CryptographicOperations.ZeroMemory(challenge);
+        CryptographicOperations.ZeroMemory(response);
+    }
+
+    [Fact]
+    public async Task Cancellation_propagates_and_still_zeroes_the_request_and_challenge_buffers()
+    {
+        var application = new FakeApplication
+        {
+            Failure = new OperationCanceledException("test-only")
+        };
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application);
+        var challenge = RandomNumberGenerator.GetBytes(32);
+        var request = CreateClaimRequest(challenge);
+
+        await Assert.ThrowsAsync<OperationCanceledException>(
+            () => dispatcher.DispatchAsync(request, Binding));
+
+        Assert.All(request, value => Assert.Equal(0, value));
+        Assert.NotNull(application.ReceivedChallengeBuffer);
+        Assert.All(application.ReceivedChallengeBuffer!, value => Assert.Equal(0, value));
+        CryptographicOperations.ZeroMemory(challenge);
+    }
+
+    [Fact]
+    public async Task Unknown_application_failure_is_fail_closed_as_unavailable()
+    {
+        var application = new FakeApplication
+        {
+            Failure = new InvalidOperationException("test-only")
+        };
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application);
+        var challenge = RandomNumberGenerator.GetBytes(32);
+        var request = CreateClaimRequest(challenge);
+
+        var response = await dispatcher.DispatchAsync(request, Binding);
+
+        Assert.All(request, value => Assert.Equal(0, value));
+        using var document = JsonDocument.Parse(response);
+        Assert.Equal("unavailable", document.RootElement.GetProperty("status").GetString());
+        CryptographicOperations.ZeroMemory(challenge);
+        CryptographicOperations.ZeroMemory(response);
+    }
+
+    private static byte[] CreateClaimRequest(byte[] challenge) =>
+        Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+        {
+            protocolVersion = O46OwnerBootstrapPipeDispatcher.ProtocolVersion,
+            operation = "claim",
+            challengeId = ChallengeId.ToString("D"),
+            challenge = Convert.ToBase64String(challenge)
+        }));
+
+    private sealed class FakeApplication : IO46OwnerBootstrapApplication
+    {
+        public int IssueCalls { get; private set; }
+        public int ClaimCalls { get; private set; }
+        public byte[]? CapturedChallenge { get; private set; }
+        public byte[]? ReceivedChallengeBuffer { get; private set; }
+        public Exception? Failure { get; init; }
+
+        public Task<O46IssuedChallenge> IssueInitialOwnerAsync(
+            O46InitialProductOwnerInput input,
+            WindowsLogonSessionBinding clientBinding,
+            CancellationToken cancellationToken = default)
+        {
+            IssueCalls++;
+            return Task.FromException<O46IssuedChallenge>(
+                new NotSupportedException("The pipe dispatcher test fake does not issue bootstrap challenges."));
+        }
+
+        public Task<O46ClaimOwnerResult> ClaimInitialOwnerAsync(
+            Guid challengeId,
+            byte[] rawChallenge,
+            WindowsLogonSessionBinding clientBinding,
+            CancellationToken cancellationToken = default)
+        {
+            ClaimCalls++;
+            ReceivedChallengeBuffer = rawChallenge;
+            CapturedChallenge = rawChallenge.ToArray();
+
+            if (Failure is not null)
+                return Task.FromException<O46ClaimOwnerResult>(Failure);
+
+            return Task.FromResult(new O46ClaimOwnerResult(
+                "claimed",
+                MDGsm.IdentityAccess.Domain.AccountId.From(AccountGuid),
+                ReceiptId));
+        }
+    }
+}
