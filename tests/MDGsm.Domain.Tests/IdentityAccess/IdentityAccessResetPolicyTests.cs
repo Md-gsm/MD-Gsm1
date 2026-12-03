@@ -15,6 +15,7 @@ public sealed class IdentityAccessResetPolicyTests
         var audit = new Audit();
         var sessions = new Sessions();
         var handler = new AdminResetPasswordHandler(new UnitOfWork(), accounts, new Hasher(), roles,
+            new FixedOwnerBindingLookup(ProductOwnerBindingLookupStatus.NotBound),
             sessions, audit, new FixedDatabaseClock(DateTimeOffset.UtcNow));
         var result = await handler.HandleAsync(AccountId.New(), target.Id, "temporary-value", "test", CancellationToken.None);
         Assert.False(result);
@@ -33,6 +34,7 @@ public sealed class IdentityAccessResetPolicyTests
         var roles = new Roles(true, false);
         var sessions = new Sessions();
         var handler = new AdminResetPasswordHandler(new UnitOfWork(), accounts, new Hasher(), roles,
+            new FixedOwnerBindingLookup(ProductOwnerBindingLookupStatus.NotBound),
             sessions, new Audit(), new FixedDatabaseClock(DateTimeOffset.UtcNow));
         var result = await handler.HandleAsync(AccountId.New(), target.Id, "temporary-value", "test", CancellationToken.None);
         Assert.True(result);
@@ -50,9 +52,69 @@ public sealed class IdentityAccessResetPolicyTests
         var roles = new Roles(false, false);
         var audit = new Audit();
         var handler = new AdminResetPasswordHandler(new UnitOfWork(), accounts, new Hasher(), roles,
+            new FixedOwnerBindingLookup(ProductOwnerBindingLookupStatus.NotBound),
             new Sessions(), audit, new FixedDatabaseClock(DateTimeOffset.UtcNow));
         Assert.False(await handler.HandleAsync(AccountId.New(), target.Id, "temporary-value", "test", CancellationToken.None));
         Assert.Contains(audit.Outcomes, x => x == "denied_missing_permission");
+    }
+
+    [Fact]
+    public async Task Reset_denies_immutable_product_owner_even_without_superadmin_role()
+    {
+        var target = new Account(AccountId.New(), Username.Parse("boundowner"), "old-hash", 1);
+        var accounts = new Accounts(target);
+        var roles = new Roles(true, false);
+        var audit = new Audit();
+        var sessions = new Sessions();
+        var handler = new AdminResetPasswordHandler(
+            new UnitOfWork(), accounts, new Hasher(), roles,
+            new FixedOwnerBindingLookup(ProductOwnerBindingLookupStatus.BoundOwner),
+            sessions, audit, new FixedDatabaseClock(DateTimeOffset.UtcNow));
+
+        var result = await handler.HandleAsync(
+            AccountId.New(), target.Id, "temporary-value", "bound-owner-test", CancellationToken.None);
+
+        Assert.False(result);
+        Assert.Equal("identity.credentials.reset", roles.PermissionAsked);
+        Assert.Null(roles.RoleAsked);
+        Assert.Contains(audit.Outcomes, x => x == "denied_product_owner_binding");
+        Assert.Equal(0, sessions.Revocations);
+        var unchanged = await accounts.FindByIdAsync(target.Id, CancellationToken.None);
+        Assert.Equal("old-hash", unchanged!.PasswordHash);
+        Assert.False(unchanged.MustChangePassword);
+    }
+
+    [Fact]
+    public async Task Reset_fails_closed_when_authoritative_owner_binding_lookup_is_unavailable()
+    {
+        var target = new Account(AccountId.New(), Username.Parse("unknownbinding"), "old-hash", 1);
+        var accounts = new Accounts(target);
+        var roles = new Roles(true, false);
+        var audit = new Audit();
+        var sessions = new Sessions();
+        var handler = new AdminResetPasswordHandler(
+            new UnitOfWork(), accounts, new Hasher(), roles,
+            new FixedOwnerBindingLookup(ProductOwnerBindingLookupStatus.Unavailable),
+            sessions, audit, new FixedDatabaseClock(DateTimeOffset.UtcNow));
+
+        var result = await handler.HandleAsync(
+            AccountId.New(), target.Id, "temporary-value", "owner-lookup-unavailable-test", CancellationToken.None);
+
+        Assert.False(result);
+        Assert.Null(roles.RoleAsked);
+        Assert.Contains(audit.Outcomes, x => x == "denied_owner_binding_unavailable");
+        Assert.Equal(0, sessions.Revocations);
+        var unchanged = await accounts.FindByIdAsync(target.Id, CancellationToken.None);
+        Assert.Equal("old-hash", unchanged!.PasswordHash);
+    }
+
+    private sealed class FixedOwnerBindingLookup(ProductOwnerBindingLookupStatus status)
+        : IProductOwnerBindingLookup
+    {
+        public Task<ProductOwnerBindingLookupStatus> GetStatusAsync(
+            AccountId accountId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(status);
     }
 
     private sealed class FixedDatabaseClock(DateTimeOffset now) : IDatabaseClock
