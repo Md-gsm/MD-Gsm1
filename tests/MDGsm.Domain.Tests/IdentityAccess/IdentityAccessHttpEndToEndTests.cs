@@ -157,6 +157,26 @@ public sealed class IdentityAccessHttpEndToEndTests
                 resetPermission.IsActive = true;
             }
 
+            var updatePermission = await db.IdentityPermissions
+                .SingleOrDefaultAsync(x => x.PermissionKey == "identity.accounts.update");
+            if (updatePermission is null)
+            {
+                updatePermission = new IdentityPermissionRow
+                {
+                    PermissionId = Guid.CreateVersion7(),
+                    PermissionKey = "identity.accounts.update",
+                    DisplayName = "Update employee account state",
+                    Description = "Disposable HTTP integration test account-state permission",
+                    RiskLevel = "critical",
+                    IsActive = true
+                };
+                db.IdentityPermissions.Add(updatePermission);
+            }
+            else
+            {
+                updatePermission.IsActive = true;
+            }
+
             // The technician deliberately has the broad persons.read permission.
             // Search must still deny global access because row-level assignment scope is absent.
             db.IdentityAccountRoles.Add(new IdentityAccountRoleRow
@@ -215,6 +235,11 @@ public sealed class IdentityAccessHttpEndToEndTests
             {
                 RoleId = managerRoleId,
                 PermissionId = resetPermission.PermissionId
+            });
+            db.IdentityRolePermissions.Add(new IdentityRolePermissionRow
+            {
+                RoleId = managerRoleId,
+                PermissionId = updatePermission.PermissionId
             });
             await db.SaveChangesAsync();
         }
@@ -396,6 +421,7 @@ public sealed class IdentityAccessHttpEndToEndTests
                         ["IdentityAccess:PrivacyHmacKey"] = privacyKey,
                         ["IdentityAccess:HttpLoginEnabled"] = "true",
                         ["IdentityAccess:HttpAdminResetEnabled"] = "true",
+                        ["IdentityAccess:HttpAccountManagementEnabled"] = "true",
                         ["Persons:SearchApiEnabled"] = "true"
                     }));
                 // As in the primary host, bind both EF and raw Npgsql to this
@@ -448,6 +474,11 @@ public sealed class IdentityAccessHttpEndToEndTests
             new AdminResetPasswordRequest(managerAccountId, "Temporary-Reset-Password-2026!"));
         Assert.Equal(HttpStatusCode.Forbidden, unauthorizedCredentialReset.StatusCode);
 
+        var unauthorizedAccountStateChange = await searchClient.PostAsJsonAsync(
+            "/api/v1/identity/accounts/status",
+            new SetAccountEnabledRequest(managerAccountId, false));
+        Assert.Equal(HttpStatusCode.Forbidden, unauthorizedAccountStateChange.StatusCode);
+
         // A Manager who does have identity.credentials.reset still cannot reset
         // the immutable Product Owner binding, even though no SuperAdmin role is
         // implied by the O-46 initial Owner claim.
@@ -457,6 +488,11 @@ public sealed class IdentityAccessHttpEndToEndTests
                 protectedProductOwnerAccountId,
                 "Temporary-Reset-Password-2026!"));
         Assert.Equal(HttpStatusCode.Forbidden, protectedOwnerReset.StatusCode);
+
+        var protectedOwnerStateChange = await searchClient.PostAsJsonAsync(
+            "/api/v1/identity/accounts/status",
+            new SetAccountEnabledRequest(protectedProductOwnerAccountId, false));
+        Assert.Equal(HttpStatusCode.Forbidden, protectedOwnerStateChange.StatusCode);
 
         var technicianSearch = await searchClient.GetAsync("/api/v2/persons/search?term=SearchGuard");
         Assert.Equal(HttpStatusCode.Forbidden, technicianSearch.StatusCode);
@@ -513,6 +549,37 @@ public sealed class IdentityAccessHttpEndToEndTests
         Assert.False(resetTargetSession!.MustChangePassword);
         resetTargetClient.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", resetTargetSession.AccessToken);
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await resetTargetClient.PostAsync("/api/v1/identity/heartbeat", content: null)).StatusCode);
+
+        var disabledAccount = await searchClient.PostAsJsonAsync(
+            "/api/v1/identity/accounts/status",
+            new SetAccountEnabledRequest(accountId, false));
+        Assert.Equal(HttpStatusCode.NoContent, disabledAccount.StatusCode);
+
+        // Disabling an account immediately invalidates its active bearer session
+        // and prevents a fresh login until an authorized re-enable occurs.
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await resetTargetClient.PostAsync("/api/v1/identity/heartbeat", content: null)).StatusCode);
+        resetTargetClient.DefaultRequestHeaders.Authorization = null;
+
+        var disabledAccountLogin = await resetTargetClient.PostAsJsonAsync("/api/v1/identity/login",
+            new LoginRequest(username, changedPassword, Guid.CreateVersion7()));
+        Assert.Equal(HttpStatusCode.Unauthorized, disabledAccountLogin.StatusCode);
+
+        var enabledAccount = await searchClient.PostAsJsonAsync(
+            "/api/v1/identity/accounts/status",
+            new SetAccountEnabledRequest(accountId, true));
+        Assert.Equal(HttpStatusCode.NoContent, enabledAccount.StatusCode);
+
+        var reenabledAccountLogin = await resetTargetClient.PostAsJsonAsync("/api/v1/identity/login",
+            new LoginRequest(username, changedPassword, Guid.CreateVersion7()));
+        Assert.Equal(HttpStatusCode.OK, reenabledAccountLogin.StatusCode);
+        var reenabledSession = await reenabledAccountLogin.Content.ReadFromJsonAsync<LoginResponse>();
+        Assert.NotNull(reenabledSession);
+        Assert.False(reenabledSession!.MustChangePassword);
+        resetTargetClient.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", reenabledSession.AccessToken);
         Assert.Equal(HttpStatusCode.NoContent,
             (await resetTargetClient.PostAsync("/api/v1/identity/heartbeat", content: null)).StatusCode);
 
