@@ -165,7 +165,8 @@ public sealed class O46WindowsJournalDirectoryPolicy(SecurityIdentifier serviceS
 
 public sealed record O46DurableJournalSnapshot(
     O46JournalRecoverySnapshot Recovery,
-    O46DecodedJournalRecord? PreparedRecord);
+    O46DecodedJournalRecord? PreparedRecord,
+    O46DecodedJournalRecord? LatestCommittedRecord = null);
 
 /// <summary>
 /// The TPM increment command may have completed but its acknowledgement or
@@ -547,7 +548,10 @@ public sealed class O46DurableJournalFileStore : IAsyncDisposable
             decodedCommitted.Select(x => x.Metadata).ToArray(),
             decodedPrepared is null ? Array.Empty<O46JournalRecord>() : [decodedPrepared.Metadata]);
 
-        return new O46DurableJournalSnapshot(recovery, decodedPrepared);
+        return new O46DurableJournalSnapshot(
+            recovery,
+            decodedPrepared,
+            decodedCommitted.LastOrDefault());
     }
 
     private IReadOnlyList<O46ProtectedJournalRecord> LoadCommittedRecords()
