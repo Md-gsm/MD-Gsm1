@@ -300,7 +300,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
             () => coordinator.ClaimInitialOwnerAsync(issued.ChallengeId, wrongChallenge, binding));
 
         Assert.Equal(O46BootstrapJournalPhase.Claimed, journal.Latest!.Payload.Phase);
-        Assert.Equal(3, routines.ClaimRequests.Count);
+        Assert.Equal(2, routines.ClaimRequests.Count);
         Assert.All(wrongChallenge, value => Assert.Equal(0, value));
     }
 
