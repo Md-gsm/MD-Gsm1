@@ -267,7 +267,7 @@ public sealed class IdentityAccessRecoveryHandlerTests
     private sealed class FakeAccounts : IAccountStore
     {
         public Account? Account { get; set; } =
-            Account.Rehydrate(
+            MDGsm.IdentityAccess.Domain.Account.Rehydrate(
                 OwnerId,
                 Username.Parse("owner"),
                 "old-hash",
@@ -459,6 +459,4 @@ public sealed class IdentityAccessRecoveryHandlerTests
         }
     }
 
-    private static readonly AccountId OwnerId =
-        AccountId.From(Guid.Parse("018f0000-0000-7000-8000-000000000046"));
 }
