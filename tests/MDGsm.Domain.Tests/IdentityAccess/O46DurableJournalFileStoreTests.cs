@@ -69,6 +69,104 @@ public sealed class O46DurableJournalFileStoreTests
 
     [Fact]
     [Trait("Category", "Integration")]
+    public async Task Genesis_rejects_an_operation_that_has_already_advanced_past_PreparedForIssue()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var fixture = CreateFixture();
+        try
+        {
+            await using var store = fixture.Store;
+            var alreadyIssued = fixture.Codec.Protect(
+                0, O46JournalRecordState.Committed,
+                O46DurableJournalFileStore.GenesisPreviousHash,
+                CreatePayload(O46BootstrapJournalPhase.Issued));
+
+            await Assert.ThrowsAsync<InvalidDataException>(
+                () => store.CreateGenesisAsync(alreadyIssued));
+
+            Assert.Empty(Directory.EnumerateFiles(Path.Combine(fixture.Root, "committed")));
+        }
+        finally
+        {
+            fixture.Delete();
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task Journal_rejects_skipping_Issued_before_preparing_Claim()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var fixture = CreateFixture();
+        try
+        {
+            await using var store = fixture.Store;
+            var genesis = await CreateGenesisAsync(fixture.Codec, store);
+            var skipped = fixture.Codec.Protect(
+                1, O46JournalRecordState.Prepared, genesis.RecordHash,
+                CreatePayload(O46BootstrapJournalPhase.PreparedForClaim));
+
+            await Assert.ThrowsAsync<InvalidDataException>(
+                () => store.PublishPreparedAsync(skipped));
+
+            Assert.False(File.Exists(Path.Combine(fixture.Root, "prepared", "pending.jrn")));
+            var snapshot = await store.ReadSnapshotAsync();
+            Assert.Equal(0UL, snapshot.Recovery.AuthoritativeTpmCounter);
+            Assert.Equal(O46BootstrapJournalPhase.PreparedForIssue,
+                snapshot.Recovery.CommittedRecords.Count == 1
+                    ? fixture.Codec.Unprotect(
+                        fixture.Codec.DeserializeProtectedRecord(
+                            File.ReadAllBytes(Path.Combine(fixture.Root, "committed",
+                                "record-00000000000000000000.jrn")))).Payload.Phase
+                    : (O46BootstrapJournalPhase)0);
+        }
+        finally
+        {
+            fixture.Delete();
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task Journal_rejects_mutating_owner_hash_between_issue_and_claim()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var fixture = CreateFixture();
+        try
+        {
+            await using var store = fixture.Store;
+            var genesis = await CreateGenesisAsync(fixture.Codec, store);
+            var changedHash = "different-versioned-final-password-hash";
+            var mutatedPayload = CreatePayload(O46BootstrapJournalPhase.Issued) with
+            {
+                PasswordHash = changedHash,
+                ClaimRequestFingerprint = O46RequestFingerprint.CreateClaim(
+                    InstallationId, SetupOperationId, AccountId, OwnerName, "Initial Owner",
+                    "owner@example.invalid", changedHash, O46JournalPayload.CurrentPasswordHashVersion)
+            };
+            var mutated = fixture.Codec.Protect(
+                1, O46JournalRecordState.Prepared, genesis.RecordHash, mutatedPayload);
+
+            await Assert.ThrowsAsync<InvalidDataException>(
+                () => store.PublishPreparedAsync(mutated));
+
+            Assert.False(File.Exists(Path.Combine(fixture.Root, "prepared", "pending.jrn")));
+            Assert.Equal(0UL, (await store.ReadSnapshotAsync()).Recovery.AuthoritativeTpmCounter);
+        }
+        finally
+        {
+            fixture.Delete();
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
     public async Task Genesis_prepared_increment_and_finalize_preserve_exact_monotonic_chain()
     {
         if (!OperatingSystem.IsWindows())

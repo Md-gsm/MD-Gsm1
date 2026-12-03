@@ -263,7 +263,14 @@ public sealed class O46DurableJournalFileStore : IAsyncDisposable
             metadata.PreviousRecordHash != GenesisPreviousHash)
             throw new InvalidDataException("The O-46 genesis record does not match the fixed InstallationId, sequence, state or genesis hash.");
 
-        _ = _codec.Unprotect(genesisRecord);
+        var decodedGenesis = _codec.Unprotect(genesisRecord);
+        if (decodedGenesis.Payload.Phase != O46BootstrapJournalPhase.PreparedForIssue ||
+            decodedGenesis.Payload.ReceiptId is not null)
+        {
+            throw new InvalidDataException(
+                "The O-46 genesis payload must be a fresh PreparedForIssue operation without a Claim receipt.");
+        }
+
         var path = GetCommittedPath(0);
         WriteRecordAtomicallyAndVerify(genesisRecord, path);
         var verified = ReadProtectedRecord(path);
@@ -307,7 +314,11 @@ public sealed class O46DurableJournalFileStore : IAsyncDisposable
             metadata.SetupOperationId != latest.SetupOperationId)
             throw new InvalidDataException("The PREPARED record does not exactly extend the latest COMMITTED record for the same operation.");
 
-        _ = _codec.Unprotect(preparedRecord);
+        var decodedNext = _codec.Unprotect(preparedRecord);
+        var decodedPrevious = _codec.Unprotect(
+            ReadProtectedRecord(GetCommittedPath(latest.Sequence)));
+        ValidateBusinessTransition(decodedPrevious.Payload, decodedNext.Payload);
+
         if (File.Exists(_preparedFile))
             throw new InvalidOperationException("An O-46 PREPARED record already exists; no second pending transition is permitted.");
 
@@ -712,6 +723,48 @@ public sealed class O46DurableJournalFileStore : IAsyncDisposable
             if (stopwatch.Elapsed >= LockTimeout)
                 throw new TimeoutException("The O-46 Journal cross-process writer lock could not be acquired within the fixed timeout.");
         }
+    }
+
+    private static void ValidateBusinessTransition(
+        O46JournalPayload previous,
+        O46JournalPayload next)
+    {
+        ArgumentNullException.ThrowIfNull(previous);
+        ArgumentNullException.ThrowIfNull(next);
+
+        var sameImmutableOperation =
+            previous.InstallationId == next.InstallationId &&
+            previous.SetupOperationId == next.SetupOperationId &&
+            previous.ChallengeRequestId == next.ChallengeRequestId &&
+            previous.ChallengeId == next.ChallengeId &&
+            previous.AccountId == next.AccountId &&
+            string.Equals(previous.ContractVersion, next.ContractVersion, StringComparison.Ordinal) &&
+            string.Equals(previous.Purpose, next.Purpose, StringComparison.Ordinal) &&
+            string.Equals(previous.IssueRequestFingerprint, next.IssueRequestFingerprint, StringComparison.Ordinal) &&
+            string.Equals(previous.ClaimRequestFingerprint, next.ClaimRequestFingerprint, StringComparison.Ordinal) &&
+            string.Equals(previous.Username, next.Username, StringComparison.Ordinal) &&
+            string.Equals(previous.PasswordHash, next.PasswordHash, StringComparison.Ordinal) &&
+            previous.PasswordHashVersion == next.PasswordHashVersion &&
+            string.Equals(previous.DisplayName, next.DisplayName, StringComparison.Ordinal) &&
+            string.Equals(previous.Email, next.Email, StringComparison.Ordinal) &&
+            previous.ClientBinding == next.ClientBinding;
+
+        if (!sameImmutableOperation)
+            throw new InvalidDataException(
+                "An O-46 Journal transition attempted to change immutable installation, challenge, owner, credential, profile, fingerprint or Windows-session data.");
+
+        var validPhaseTransition =
+            (previous.Phase, next.Phase) switch
+            {
+                (O46BootstrapJournalPhase.PreparedForIssue, O46BootstrapJournalPhase.Issued) => true,
+                (O46BootstrapJournalPhase.Issued, O46BootstrapJournalPhase.PreparedForClaim) => true,
+                (O46BootstrapJournalPhase.PreparedForClaim, O46BootstrapJournalPhase.Claimed) => true,
+                _ => false
+            };
+
+        if (!validPhaseTransition)
+            throw new InvalidDataException(
+                $"The O-46 business phase transition '{previous.Phase}' -> '{next.Phase}' is not permitted.");
     }
 
     private static bool PayloadsMatch(O46JournalPayload left, O46JournalPayload right)
