@@ -200,7 +200,7 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
 
             return Task.FromResult(new O46ClaimOwnerResult(
                 "claimed",
-                MDGsm.IdentityAccess.Domain.AccountId.From(AccountGuid),
+                MDGsm.IdentityAccess.Domain.AccountId.From(AccountGuid).Value,
                 ReceiptId));
         }
     }
