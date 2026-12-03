@@ -76,6 +76,7 @@ builder.Services.AddSingleton<IPrivacyDigest>(sp =>
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<LoginHandler>();
 builder.Services.AddScoped<ChangeOwnPasswordHandler>();
+builder.Services.AddScoped<AdminResetPasswordHandler>();
 builder.Services.AddScoped<LogoutHandler>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<IAuthenticatedActorContext, HttpAuthenticatedActorContext>();
@@ -188,6 +189,48 @@ app.MapPost("/api/v1/identity/password/change", async (
     return changed
         ? Results.NoContent()
         : Results.Json(new { error = "invalid_credentials" }, statusCode: StatusCodes.Status401Unauthorized);
+});
+
+// Administrative password reset is a separate, explicitly disabled-by-default
+// capability. It never resets the Product Owner/SuperAdmin account; that identity
+// requires the separately gated email Recovery design.
+app.MapPost("/api/v1/identity/accounts/password/reset", async (
+    AdminResetPasswordRequest request,
+    IAuthenticatedActorContext actor,
+    HttpContext context,
+    IConfiguration configuration,
+    IServiceProvider services,
+    CancellationToken cancellationToken) =>
+{
+    if (!configuration.GetValue<bool>("IdentityAccess:HttpAdminResetEnabled")
+        || string.IsNullOrWhiteSpace(configuration.GetConnectionString(PersistenceRegistration.ConnectionStringName)))
+    {
+        return Results.Json(new { error = "identity_admin_reset_disabled" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
+    if (request.AccountId == Guid.Empty)
+        return Results.BadRequest(new { error = "account_id_required" });
+    if (!PasswordPolicy.IsValid(request.TemporaryPassword))
+        return Results.BadRequest(new { error = "password_policy_failed" });
+
+    var handler = services.GetService<AdminResetPasswordHandler>();
+    if (handler is null)
+        return Results.Json(new { error = "identity_admin_reset_unavailable" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+
+    var reset = await handler.HandleAsync(
+        AccountId.From(actor.AccountId),
+        AccountId.From(request.AccountId),
+        request.TemporaryPassword,
+        context.TraceIdentifier,
+        cancellationToken);
+
+    // Keep missing targets, missing permission and protected SuperAdmin targets
+    // indistinguishable to the caller.
+    return reset
+        ? Results.NoContent()
+        : Results.StatusCode(StatusCodes.Status403Forbidden);
 });
 
 app.MapPost("/api/v1/identity/heartbeat", () => Results.NoContent());

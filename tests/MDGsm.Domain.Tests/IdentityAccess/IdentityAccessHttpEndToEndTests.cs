@@ -135,6 +135,26 @@ public sealed class IdentityAccessHttpEndToEndTests
                 readPermission.IsActive = true;
             }
 
+            var resetPermission = await db.IdentityPermissions
+                .SingleOrDefaultAsync(x => x.PermissionKey == "identity.credentials.reset");
+            if (resetPermission is null)
+            {
+                resetPermission = new IdentityPermissionRow
+                {
+                    PermissionId = Guid.CreateVersion7(),
+                    PermissionKey = "identity.credentials.reset",
+                    DisplayName = "Reset employee credentials",
+                    Description = "Disposable HTTP integration test credential-reset permission",
+                    RiskLevel = "high",
+                    IsActive = true
+                };
+                db.IdentityPermissions.Add(resetPermission);
+            }
+            else
+            {
+                resetPermission.IsActive = true;
+            }
+
             // The technician deliberately has the broad persons.read permission.
             // Search must still deny global access because row-level assignment scope is absent.
             db.IdentityAccountRoles.Add(new IdentityAccountRoleRow
@@ -188,6 +208,11 @@ public sealed class IdentityAccessHttpEndToEndTests
             {
                 RoleId = managerRoleId,
                 PermissionId = readPermission.PermissionId
+            });
+            db.IdentityRolePermissions.Add(new IdentityRolePermissionRow
+            {
+                RoleId = managerRoleId,
+                PermissionId = resetPermission.PermissionId
             });
             await db.SaveChangesAsync();
         }
@@ -329,6 +354,11 @@ public sealed class IdentityAccessHttpEndToEndTests
         Assert.True(issued.MustChangePassword);
 
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", issued.AccessToken);
+        var disabledAdminReset = await client.PostAsJsonAsync(
+            "/api/v1/identity/accounts/password/reset",
+            new AdminResetPasswordRequest(managerAccountId, "Temporary-Reset-Password-2026!"));
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, disabledAdminReset.StatusCode);
+
         var blockedUntilPasswordChange = await client.GetAsync(partyUrl);
         Assert.Equal(HttpStatusCode.Forbidden, blockedUntilPasswordChange.StatusCode);
 
@@ -363,6 +393,7 @@ public sealed class IdentityAccessHttpEndToEndTests
                         ["ConnectionStrings:MDGsmDatabase"] = connectionString,
                         ["IdentityAccess:PrivacyHmacKey"] = privacyKey,
                         ["IdentityAccess:HttpLoginEnabled"] = "true",
+                        ["IdentityAccess:HttpAdminResetEnabled"] = "true",
                         ["Persons:SearchApiEnabled"] = "true"
                     }));
                 // As in the primary host, bind both EF and raw Npgsql to this
@@ -446,6 +477,52 @@ public sealed class IdentityAccessHttpEndToEndTests
         Assert.NotNull(managerSession);
         searchClient.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", managerSession!.AccessToken);
+
+        // A separate technician client holds a live session while the Manager
+        // uses the explicitly enabled administrative reset route.
+        using var resetTargetClient = searchFactory.CreateClient();
+        var resetTargetLogin = await resetTargetClient.PostAsJsonAsync("/api/v1/identity/login",
+            new LoginRequest(username, changedPassword, Guid.CreateVersion7()));
+        Assert.Equal(HttpStatusCode.OK, resetTargetLogin.StatusCode);
+        var resetTargetSession = await resetTargetLogin.Content.ReadFromJsonAsync<LoginResponse>();
+        Assert.NotNull(resetTargetSession);
+        Assert.False(resetTargetSession!.MustChangePassword);
+        resetTargetClient.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", resetTargetSession.AccessToken);
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await resetTargetClient.PostAsync("/api/v1/identity/heartbeat", content: null)).StatusCode);
+
+        const string temporaryPassword = "Manager-Temporary-Password-2026!";
+        var administrativeReset = await searchClient.PostAsJsonAsync(
+            "/api/v1/identity/accounts/password/reset",
+            new AdminResetPasswordRequest(accountId, temporaryPassword));
+        Assert.Equal(HttpStatusCode.NoContent, administrativeReset.StatusCode);
+
+        // Reset revokes every existing session before the temporary password can be
+        // used. The next login is forced through the ordinary password-change flow.
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await resetTargetClient.PostAsync("/api/v1/identity/heartbeat", content: null)).StatusCode);
+        resetTargetClient.DefaultRequestHeaders.Authorization = null;
+
+        var oldPasswordAfterReset = await resetTargetClient.PostAsJsonAsync("/api/v1/identity/login",
+            new LoginRequest(username, changedPassword, Guid.CreateVersion7()));
+        Assert.Equal(HttpStatusCode.Unauthorized, oldPasswordAfterReset.StatusCode);
+
+        var temporaryLogin = await resetTargetClient.PostAsJsonAsync("/api/v1/identity/login",
+            new LoginRequest(username, temporaryPassword, Guid.CreateVersion7()));
+        Assert.Equal(HttpStatusCode.OK, temporaryLogin.StatusCode);
+        var temporarySession = await temporaryLogin.Content.ReadFromJsonAsync<LoginResponse>();
+        Assert.NotNull(temporarySession);
+        Assert.True(temporarySession!.MustChangePassword);
+
+        resetTargetClient.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", temporarySession.AccessToken);
+        var forcedChange = await resetTargetClient.PostAsJsonAsync("/api/v1/identity/password/change",
+            new ChangePasswordRequest(temporaryPassword, "Post-Reset-Password-2026!"));
+        Assert.Equal(HttpStatusCode.NoContent, forcedChange.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await resetTargetClient.PostAsync("/api/v1/identity/heartbeat", content: null)).StatusCode);
+        resetTargetClient.DefaultRequestHeaders.Authorization = null;
 
         var managerSearch = await searchClient.GetAsync("/api/v2/persons/search?term=SearchGuard");
         Assert.Equal(HttpStatusCode.OK, managerSearch.StatusCode);
