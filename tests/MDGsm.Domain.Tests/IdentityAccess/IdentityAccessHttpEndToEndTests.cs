@@ -434,6 +434,13 @@ public sealed class IdentityAccessHttpEndToEndTests
         var searchHostHeartbeat = await searchClient.PostAsync("/api/v1/identity/heartbeat", content: null);
         Assert.Equal(HttpStatusCode.NoContent, searchHostHeartbeat.StatusCode);
 
+        // A valid session is not sufficient: the current Technician has no
+        // identity.credentials.reset grant and cannot reset the Manager account.
+        var unauthorizedCredentialReset = await searchClient.PostAsJsonAsync(
+            "/api/v1/identity/accounts/password/reset",
+            new AdminResetPasswordRequest(managerAccountId, "Temporary-Reset-Password-2026!"));
+        Assert.Equal(HttpStatusCode.Forbidden, unauthorizedCredentialReset.StatusCode);
+
         var technicianSearch = await searchClient.GetAsync("/api/v2/persons/search?term=SearchGuard");
         Assert.Equal(HttpStatusCode.Forbidden, technicianSearch.StatusCode);
         var technicianSearchBody = await technicianSearch.Content.ReadAsStringAsync();
