@@ -145,7 +145,7 @@ public sealed class IdentityAccessHttpEndToEndTests
                     PermissionKey = "identity.credentials.reset",
                     DisplayName = "Reset employee credentials",
                     Description = "Disposable HTTP integration test credential-reset permission",
-                    RiskLevel = "high",
+                    RiskLevel = "critical",
                     IsActive = true
                 };
                 db.IdentityPermissions.Add(resetPermission);
