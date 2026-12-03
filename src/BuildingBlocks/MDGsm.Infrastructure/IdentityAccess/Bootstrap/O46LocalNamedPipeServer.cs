@@ -191,10 +191,10 @@ public sealed class O46LocalNamedPipeServer : IDisposable
         }
 
         var payload = new byte[checked((int)payloadLength)];
-        ReadExactly(payload);
-
         try
         {
+            ReadExactly(payload);
+
             // This method must run on a clean worker thread after the complete client
             // frame has been read. RevertToSelf is mandatory inside the capture path.
             var binding = WindowsPipeClientIdentityCapture.Capture(
@@ -313,23 +313,29 @@ public sealed class O46LocalNamedPipeServer : IDisposable
     {
         var offset = 0;
         var buffer = new byte[destination.Length];
-
-        while (offset < destination.Length)
+        try
         {
-            var requested = (uint)(destination.Length - offset);
-            if (!ReadFile(_pipeHandle, buffer, requested, out var read, IntPtr.Zero))
+            while (offset < destination.Length)
             {
-                throw new Win32Exception(Marshal.GetLastWin32Error(),
-                    "The O-46 Named Pipe request frame could not be read completely.");
-            }
+                var requested = (uint)(destination.Length - offset);
+                if (!ReadFile(_pipeHandle, buffer, requested, out var read, IntPtr.Zero))
+                {
+                    throw new Win32Exception(Marshal.GetLastWin32Error(),
+                        "The O-46 Named Pipe request frame could not be read completely.");
+                }
 
-            if (read == 0)
-            {
-                throw new EndOfStreamException("The O-46 client disconnected before the complete request frame arrived.");
-            }
+                if (read == 0)
+                {
+                    throw new EndOfStreamException("The O-46 client disconnected before the complete request frame arrived.");
+                }
 
-            buffer.AsSpan(0, checked((int)read)).CopyTo(destination[offset..]);
-            offset += checked((int)read);
+                buffer.AsSpan(0, checked((int)read)).CopyTo(destination[offset..]);
+                offset += checked((int)read);
+            }
+        }
+        finally
+        {
+            System.Security.Cryptography.CryptographicOperations.ZeroMemory(buffer);
         }
     }
 
