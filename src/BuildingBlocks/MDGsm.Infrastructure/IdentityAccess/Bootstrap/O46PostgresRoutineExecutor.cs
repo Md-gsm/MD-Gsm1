@@ -40,8 +40,8 @@ public sealed record O46IssueChallengeRequest(
 
 /// <summary>
 /// Immutable payload for the single, fixed O-46 Claim routine.
-/// The challenge digest is derived in memory from the one-time Wizard challenge.
-/// The raw challenge itself is never sent to PostgreSQL or persisted in the Journal.
+/// The raw challenge is copied from the verified protected Journal and sent only
+/// to the fixed Claim routine; Issue stores only its SHA-256 verifier.
 /// </summary>
 public sealed record O46ClaimOwnerRequest(
     Guid InstallationId,
@@ -49,7 +49,7 @@ public sealed record O46ClaimOwnerRequest(
     Guid ChallengeId,
     string LocalSid,
     string Purpose,
-    byte[] ChallengeDigest,
+    byte[] RawChallenge,
     Guid AccountId,
     string Username,
     string PasswordHash,
@@ -64,7 +64,7 @@ public sealed record O46ClaimOwnerRequest(
             throw new ArgumentException("O-46 Claim identifiers must be non-empty.");
         O46PostgresRoutineExecutor.ValidateSid(LocalSid);
         O46PostgresRoutineExecutor.ValidatePurpose(Purpose);
-        O46PostgresRoutineExecutor.ValidateDigest(ChallengeDigest, nameof(ChallengeDigest));
+        O46PostgresRoutineExecutor.ValidateDigest(RawChallenge, nameof(RawChallenge));
         O46PostgresRoutineExecutor.ValidateDigest(RequestFingerprint, nameof(RequestFingerprint));
         if (string.IsNullOrWhiteSpace(Username) ||
             string.IsNullOrWhiteSpace(PasswordHash) ||
@@ -130,7 +130,7 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable, IO46OwnerBoot
         SELECT outcome, account_id, receipt_id
         FROM identity_bootstrap.claim_initial_product_owner_v1(
             @p_installation_id, @p_setup_operation_id, @p_challenge_id,
-            @p_local_sid, @p_purpose, @p_challenge_digest, @p_account_id,
+            @p_local_sid, @p_purpose, @p_raw_challenge, @p_account_id,
             @p_username, @p_password_hash, @p_display_name, @p_email,
             @p_request_fingerprint)
         """;
@@ -537,7 +537,7 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable, IO46OwnerBoot
         ArgumentNullException.ThrowIfNull(request);
         request.Validate();
 
-        var challengeDigest = request.ChallengeDigest.ToArray();
+        var rawChallenge = request.RawChallenge.ToArray();
         var fingerprint = request.RequestFingerprint.ToArray();
         try
         {
@@ -557,8 +557,8 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable, IO46OwnerBoot
                 { Value = request.LocalSid });
             command.Parameters.Add(new NpgsqlParameter("p_purpose", NpgsqlDbType.Text)
                 { Value = request.Purpose });
-            command.Parameters.Add(new NpgsqlParameter("p_challenge_digest", NpgsqlDbType.Bytea)
-                { Value = challengeDigest });
+            command.Parameters.Add(new NpgsqlParameter("p_raw_challenge", NpgsqlDbType.Bytea)
+                { Value = rawChallenge });
             command.Parameters.Add(new NpgsqlParameter("p_account_id", NpgsqlDbType.Uuid)
                 { Value = request.AccountId });
             command.Parameters.Add(new NpgsqlParameter("p_username", NpgsqlDbType.Text)
@@ -589,7 +589,7 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable, IO46OwnerBoot
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(challengeDigest);
+            CryptographicOperations.ZeroMemory(rawChallenge);
             CryptographicOperations.ZeroMemory(fingerprint);
         }
     }
