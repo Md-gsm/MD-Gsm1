@@ -40,9 +40,11 @@ public sealed class PostgresProductOwnerBindingLookup(NpgsqlDataSource dataSourc
             command.Parameters.Add("account_id", NpgsqlDbType.Uuid).Value = accountId.Value;
 
             var result = await command.ExecuteScalarAsync(cancellationToken);
-            return result is true
-                ? ProductOwnerBindingLookupStatus.BoundOwner
-                : ProductOwnerBindingLookupStatus.NotBound;
+            return result is bool isBound
+                ? isBound
+                    ? ProductOwnerBindingLookupStatus.BoundOwner
+                    : ProductOwnerBindingLookupStatus.NotBound
+                : ProductOwnerBindingLookupStatus.Unavailable;
         }
         catch (PostgresException exception) when (
             exception.SqlState is "42P01" or "3F000" or "42501")

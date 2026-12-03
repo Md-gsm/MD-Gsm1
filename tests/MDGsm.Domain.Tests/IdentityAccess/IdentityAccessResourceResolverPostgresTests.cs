@@ -266,6 +266,58 @@ public sealed class IdentityAccessResourceResolverPostgresTests
         await otherTx.RollbackAsync();
     }
 
+    [Fact, Trait("Category", "Integration")]
+    public async Task Product_owner_binding_lookup_distinguishes_bound_and_unbound_accounts()
+    {
+        await using var connection = await OpenAsync();
+        var ownerAccountId = Guid.CreateVersion7();
+        var ordinaryAccountId = Guid.CreateVersion7();
+        var installationId = Guid.CreateVersion7();
+        var setupOperationId = Guid.CreateVersion7();
+
+        await using (var tx = await connection.BeginTransactionAsync())
+        {
+            await InsertAccount(connection, tx, ownerAccountId, "bound-owner");
+            await InsertAccount(connection, tx, ordinaryAccountId, "unbound-account");
+            await using (var create = new NpgsqlCommand("""
+                CREATE TABLE IF NOT EXISTS identity.product_owner_bindings
+                (
+                    installation_id uuid PRIMARY KEY,
+                    account_id uuid NOT NULL UNIQUE,
+                    setup_operation_id uuid NOT NULL UNIQUE,
+                    bound_at_utc timestamptz NOT NULL
+                );
+                """, connection, tx))
+            {
+                await create.ExecuteNonQueryAsync();
+            }
+
+            await using (var bind = new NpgsqlCommand("""
+                INSERT INTO identity.product_owner_bindings
+                    (installation_id, account_id, setup_operation_id, bound_at_utc)
+                VALUES (@installation, @account, @operation, clock_timestamp());
+                """, connection, tx))
+            {
+                bind.Parameters.AddWithValue("installation", installationId);
+                bind.Parameters.AddWithValue("account", ownerAccountId);
+                bind.Parameters.AddWithValue("operation", setupOperationId);
+                await bind.ExecuteNonQueryAsync();
+            }
+
+            await tx.CommitAsync();
+        }
+
+        await using var dataSource = NpgsqlDataSource.Create(connection.ConnectionString);
+        var lookup = new PostgresProductOwnerBindingLookup(dataSource);
+
+        Assert.Equal(
+            ProductOwnerBindingLookupStatus.BoundOwner,
+            await lookup.GetStatusAsync(AccountId.From(ownerAccountId), CancellationToken.None));
+        Assert.Equal(
+            ProductOwnerBindingLookupStatus.NotBound,
+            await lookup.GetStatusAsync(AccountId.From(ordinaryAccountId), CancellationToken.None));
+    }
+
     private static async Task<NpgsqlConnection> OpenAsync()
     {
         var cs = Environment.GetEnvironmentVariable("IdentityAccessTestConnectionString");
