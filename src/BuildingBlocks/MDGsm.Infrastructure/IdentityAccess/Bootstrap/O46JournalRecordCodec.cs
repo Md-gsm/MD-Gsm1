@@ -92,9 +92,8 @@ public sealed record O46JournalPayload(
             throw new InvalidDataException("The O-46 Journal Issue fingerprint does not match its immutable request inputs.");
 
         var expectedClaimFingerprint = O46RequestFingerprint.CreateClaim(
-            InstallationId, SetupOperationId, ChallengeId, ClientBinding.UserSid, Purpose,
-            RawChallenge, AccountId, Username, DisplayName, Email, PasswordHash,
-            PasswordHashVersion, ContractVersion);
+            InstallationId, SetupOperationId, AccountId, Username, DisplayName, Email,
+            PasswordHash, PasswordHashVersion);
         if (!O46RequestFingerprint.MatchesHex(ClaimRequestFingerprint, expectedClaimFingerprint))
             throw new InvalidDataException("The O-46 Journal Claim fingerprint does not match its complete immutable request inputs.");
 

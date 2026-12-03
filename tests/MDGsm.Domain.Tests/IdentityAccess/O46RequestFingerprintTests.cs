@@ -35,38 +35,28 @@ public sealed class O46RequestFingerprintTests
     }
 
     [Fact]
-    public void Claim_fingerprint_matches_the_canonical_interop_vector_and_binds_every_fixed_routine_input()
+    public void Claim_fingerprint_matches_the_owner_approved_v1_vector_and_binds_the_exact_payload()
     {
         const string user = "OWNER", hash = "PBKDF2-V1-FINAL-HASH";
-        var rawChallenge = Enumerable.Repeat((byte)0xC3, 32).ToArray();
-        var first = O46RequestFingerprint.CreateClaim(InstallationId, OperationId, ChallengeId,
-            Sid, O46PostgresRoutineExecutor.BootstrapPurpose, rawChallenge, AccountId,
-            user, "Initial Owner", "owner@example.invalid", hash,
-            O46JournalPayload.CurrentPasswordHashVersion, O46JournalPayload.CurrentContractVersion);
+        const string display = "Initial Owner";
+        const string email = "owner@example.invalid";
+        var first = O46RequestFingerprint.CreateClaim(InstallationId, OperationId, AccountId,
+            user, display, email, hash, O46JournalPayload.CurrentPasswordHashVersion);
 
-        Assert.Equal("e72be2b63d27ef5aac854e504e240f07373be0bc35e228fc8f6b4e87843b13a9", first);
-        Assert.Equal(first, O46RequestFingerprint.CreateClaim(InstallationId, OperationId, ChallengeId,
-            Sid, O46PostgresRoutineExecutor.BootstrapPurpose, rawChallenge, AccountId,
-            user, "Initial Owner", "owner@example.invalid", hash,
-            O46JournalPayload.CurrentPasswordHashVersion, O46JournalPayload.CurrentContractVersion));
+        Assert.Equal("d16a292acabe111fcb18c4db943fe6849285f181658e2cecd819be1797520bb4", first);
+        Assert.Equal(first, O46RequestFingerprint.CreateClaim(InstallationId, OperationId, AccountId,
+            user, display, email, hash, O46JournalPayload.CurrentPasswordHashVersion));
 
-        var changedRaw = rawChallenge.ToArray(); changedRaw[0] ^= 1;
-        Assert.NotEqual(first, O46RequestFingerprint.CreateClaim(InstallationId, OperationId, ChallengeId,
-            Sid, O46PostgresRoutineExecutor.BootstrapPurpose, changedRaw, AccountId,
-            user, "Initial Owner", "owner@example.invalid", hash,
-            O46JournalPayload.CurrentPasswordHashVersion, O46JournalPayload.CurrentContractVersion));
         Assert.NotEqual(first, O46RequestFingerprint.CreateClaim(InstallationId, OperationId, Guid.NewGuid(),
-            Sid, O46PostgresRoutineExecutor.BootstrapPurpose, rawChallenge, AccountId,
-            user, "Initial Owner", "owner@example.invalid", hash,
-            O46JournalPayload.CurrentPasswordHashVersion, O46JournalPayload.CurrentContractVersion));
-        Assert.NotEqual(first, O46RequestFingerprint.CreateClaim(InstallationId, OperationId, ChallengeId,
-            "S-1-5-21-1-2-3-1002", O46PostgresRoutineExecutor.BootstrapPurpose, rawChallenge, AccountId,
-            user, "Initial Owner", "owner@example.invalid", hash,
-            O46JournalPayload.CurrentPasswordHashVersion, O46JournalPayload.CurrentContractVersion));
-        Assert.NotEqual(first, O46RequestFingerprint.CreateClaim(InstallationId, OperationId, ChallengeId,
-            Sid, O46PostgresRoutineExecutor.BootstrapPurpose, rawChallenge, AccountId,
-            user, "Initial Owner", "owner@example.invalid", hash + "-changed",
-            O46JournalPayload.CurrentPasswordHashVersion, O46JournalPayload.CurrentContractVersion));
+            user, display, email, hash, O46JournalPayload.CurrentPasswordHashVersion));
+        Assert.NotEqual(first, O46RequestFingerprint.CreateClaim(InstallationId, OperationId, AccountId,
+            "OWNER2", display, email, hash, O46JournalPayload.CurrentPasswordHashVersion));
+        Assert.NotEqual(first, O46RequestFingerprint.CreateClaim(InstallationId, OperationId, AccountId,
+            user, "Changed Owner", email, hash, O46JournalPayload.CurrentPasswordHashVersion));
+        Assert.NotEqual(first, O46RequestFingerprint.CreateClaim(InstallationId, OperationId, AccountId,
+            user, display, "other@example.invalid", hash, O46JournalPayload.CurrentPasswordHashVersion));
+        Assert.NotEqual(first, O46RequestFingerprint.CreateClaim(InstallationId, OperationId, AccountId,
+            user, display, email, hash + "-changed", O46JournalPayload.CurrentPasswordHashVersion));
     }
 
     [Fact]

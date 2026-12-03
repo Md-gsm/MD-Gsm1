@@ -32,9 +32,8 @@ public sealed class O46DurableJournalFileStoreTests
         InstallationId, SetupOperationId, ChallengeRequestId, ChallengeId, OwnerSid,
         O46JournalPayload.CurrentPurpose, ChallengeVerifier, O46JournalPayload.CurrentContractVersion);
     private static readonly string ClaimFingerprint = O46RequestFingerprint.CreateClaim(
-        InstallationId, SetupOperationId, ChallengeId, OwnerSid, O46JournalPayload.CurrentPurpose,
-        RawChallenge, AccountId, OwnerName, "Initial Owner", "owner@example.invalid", OwnerHash,
-        O46JournalPayload.CurrentPasswordHashVersion, O46JournalPayload.CurrentContractVersion);
+        InstallationId, SetupOperationId, AccountId, OwnerName, "Initial Owner",
+        "owner@example.invalid", OwnerHash, O46JournalPayload.CurrentPasswordHashVersion);
 
     [Fact]
     [Trait("Category", "Integration")]

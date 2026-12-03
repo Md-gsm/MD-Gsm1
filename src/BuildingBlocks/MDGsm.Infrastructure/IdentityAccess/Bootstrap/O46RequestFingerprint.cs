@@ -13,7 +13,7 @@ public static class O46RequestFingerprint
 {
     public const ushort CanonicalizationVersion = 1;
     public const string IssueDomain = "MDGSM-O46-ISSUE-FP";
-    public const string ClaimDomain = "MDGSM-O46-CLAIM-REQUEST-FP";
+    public const string ClaimDomain = "MDGSM-O46-OWNER-CLAIM-FP";
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
     public static string CreateIssue(Guid installationId, Guid setupOperationId,
@@ -41,18 +41,11 @@ public static class O46RequestFingerprint
         return HashHex(buffer);
     }
 
-    public static string CreateClaim(Guid installationId, Guid setupOperationId, Guid challengeId,
-        string localSid, string purpose, ReadOnlySpan<byte> rawChallenge, Guid accountId,
+    public static string CreateClaim(Guid installationId, Guid setupOperationId, Guid accountId,
         string normalizedUsername, string displayName, string email, string finalPasswordHash,
-        short passwordHashVersion, string contractVersion)
+        short passwordHashVersion)
     {
-        ValidateIdentifiers(installationId, setupOperationId, challengeId, accountId);
-        ValidateDigest(rawChallenge, nameof(rawChallenge));
-        ValidateSid(localSid);
-        if (!string.Equals(purpose, O46PostgresRoutineExecutor.BootstrapPurpose, StringComparison.Ordinal))
-            throw new ArgumentException("O-46 purpose is fixed.", nameof(purpose));
-        if (!string.Equals(contractVersion, O46JournalPayload.CurrentContractVersion, StringComparison.Ordinal))
-            throw new ArgumentException("O-46 contract version is unsupported.", nameof(contractVersion));
+        ValidateIdentifiers(installationId, setupOperationId, accountId);
         if (passwordHashVersion != O46JournalPayload.CurrentPasswordHashVersion)
             throw new ArgumentOutOfRangeException(nameof(passwordHashVersion), "Only the fixed O-46 v1 password-hash version is accepted.");
 
@@ -63,23 +56,19 @@ public static class O46RequestFingerprint
         RequireText(email, nameof(email));
         RequireText(finalPasswordHash, nameof(finalPasswordHash));
 
-        // The fingerprint covers every fixed Claim routine input (except itself):
-        // operation scope, challenge/session context, raw challenge, owner identity,
-        // exact profile, final salted hash and versioned protocol contract.
+        // Owner-approved Claim Fingerprint v1. This binds the exact persisted
+        // credential/profile tuple. ChallengeId, SID, purpose and raw challenge
+        // are independently verified by the fixed Claim routine and are not
+        // part of this credential-payload fingerprint.
         using var buffer = new MemoryStream();
         WriteDomain(buffer, ClaimDomain);
         WriteGuid(buffer, installationId);
         WriteGuid(buffer, setupOperationId);
-        WriteGuid(buffer, challengeId);
-        WriteString(buffer, localSid);
-        WriteString(buffer, purpose);
-        buffer.Write(rawChallenge);
         WriteGuid(buffer, accountId);
         WriteString(buffer, normalizedUsername);
         WriteString(buffer, displayName);
         WriteString(buffer, email);
         WriteString(buffer, finalPasswordHash);
-        WriteString(buffer, contractVersion);
         Span<byte> version = stackalloc byte[sizeof(ushort)];
         BinaryPrimitives.WriteUInt16BigEndian(version, checked((ushort)passwordHashVersion));
         buffer.Write(version);
