@@ -200,7 +200,8 @@ app.MapPost("/api/v1/identity/accounts/password/reset", async (
     IAuthenticatedActorContext actor,
     HttpContext context,
     IConfiguration configuration,
-    IServiceProvider services,
+    IProductOwnerBindingLookup ownerBindingLookup,
+    AdminResetPasswordHandler handler,
     CancellationToken cancellationToken) =>
 {
     if (!configuration.GetValue<bool>("IdentityAccess:HttpAdminResetEnabled")
@@ -219,11 +220,6 @@ app.MapPost("/api/v1/identity/accounts/password/reset", async (
     // an authoritative binding reader is registered, administrative reset is
     // unavailable even when the feature flag is set. Never infer owner status
     // from username, email, AccountId shape or SuperAdmin role membership.
-    var ownerBindingLookup = services.GetService<IProductOwnerBindingLookup>();
-    if (ownerBindingLookup is null)
-        return Results.Json(new { error = "identity_owner_binding_unavailable" },
-            statusCode: StatusCodes.Status503ServiceUnavailable);
-
     ProductOwnerBindingLookupStatus ownerBindingStatus;
     try
     {
@@ -240,11 +236,6 @@ app.MapPost("/api/v1/identity/accounts/password/reset", async (
         return Results.StatusCode(StatusCodes.Status403Forbidden);
     if (ownerBindingStatus != ProductOwnerBindingLookupStatus.NotBound)
         return Results.Json(new { error = "identity_owner_binding_unavailable" },
-            statusCode: StatusCodes.Status503ServiceUnavailable);
-
-    var handler = services.GetService<AdminResetPasswordHandler>();
-    if (handler is null)
-        return Results.Json(new { error = "identity_admin_reset_unavailable" },
             statusCode: StatusCodes.Status503ServiceUnavailable);
 
     var reset = await handler.HandleAsync(
@@ -266,7 +257,8 @@ app.MapPost("/api/v1/identity/accounts/status", async (
     IAuthenticatedActorContext actor,
     HttpContext context,
     IConfiguration configuration,
-    IServiceProvider services,
+    IProductOwnerBindingLookup ownerBindingLookup,
+    AdminSetAccountEnabledHandler handler,
     CancellationToken cancellationToken) =>
 {
     if (!configuration.GetValue<bool>("IdentityAccess:HttpAccountManagementEnabled")
@@ -278,11 +270,6 @@ app.MapPost("/api/v1/identity/accounts/status", async (
 
     if (request.AccountId == Guid.Empty)
         return Results.BadRequest(new { error = "account_id_required" });
-
-    var ownerBindingLookup = services.GetService<IProductOwnerBindingLookup>();
-    if (ownerBindingLookup is null)
-        return Results.Json(new { error = "identity_owner_binding_unavailable" },
-            statusCode: StatusCodes.Status503ServiceUnavailable);
 
     ProductOwnerBindingLookupStatus ownerBindingStatus;
     try
@@ -300,11 +287,6 @@ app.MapPost("/api/v1/identity/accounts/status", async (
         return Results.StatusCode(StatusCodes.Status403Forbidden);
     if (ownerBindingStatus != ProductOwnerBindingLookupStatus.NotBound)
         return Results.Json(new { error = "identity_owner_binding_unavailable" },
-            statusCode: StatusCodes.Status503ServiceUnavailable);
-
-    var handler = services.GetService<AdminSetAccountEnabledHandler>();
-    if (handler is null)
-        return Results.Json(new { error = "identity_account_management_unavailable" },
             statusCode: StatusCodes.Status503ServiceUnavailable);
 
     var changed = await handler.HandleAsync(
