@@ -77,6 +77,7 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<LoginHandler>();
 builder.Services.AddScoped<ChangeOwnPasswordHandler>();
 builder.Services.AddScoped<AdminResetPasswordHandler>();
+builder.Services.AddScoped<AdminSetAccountEnabledHandler>();
 builder.Services.AddScoped<LogoutHandler>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<IAuthenticatedActorContext, HttpAuthenticatedActorContext>();
@@ -256,6 +257,64 @@ app.MapPost("/api/v1/identity/accounts/password/reset", async (
     // Keep missing targets, missing permission and protected SuperAdmin targets
     // indistinguishable to the caller.
     return reset
+        ? Results.NoContent()
+        : Results.StatusCode(StatusCodes.Status403Forbidden);
+});
+
+app.MapPost("/api/v1/identity/accounts/status", async (
+    SetAccountEnabledRequest request,
+    IAuthenticatedActorContext actor,
+    HttpContext context,
+    IConfiguration configuration,
+    IServiceProvider services,
+    CancellationToken cancellationToken) =>
+{
+    if (!configuration.GetValue<bool>("IdentityAccess:HttpAccountManagementEnabled")
+        || string.IsNullOrWhiteSpace(configuration.GetConnectionString(PersistenceRegistration.ConnectionStringName)))
+    {
+        return Results.Json(new { error = "identity_account_management_disabled" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
+    if (request.AccountId == Guid.Empty)
+        return Results.BadRequest(new { error = "account_id_required" });
+
+    var ownerBindingLookup = services.GetService<IProductOwnerBindingLookup>();
+    if (ownerBindingLookup is null)
+        return Results.Json(new { error = "identity_owner_binding_unavailable" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+
+    ProductOwnerBindingLookupStatus ownerBindingStatus;
+    try
+    {
+        ownerBindingStatus = await ownerBindingLookup.GetStatusAsync(
+            AccountId.From(request.AccountId), cancellationToken);
+    }
+    catch (Exception exception) when (exception is not OperationCanceledException)
+    {
+        return Results.Json(new { error = "identity_owner_binding_unavailable" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
+    if (ownerBindingStatus == ProductOwnerBindingLookupStatus.BoundOwner)
+        return Results.StatusCode(StatusCodes.Status403Forbidden);
+    if (ownerBindingStatus != ProductOwnerBindingLookupStatus.NotBound)
+        return Results.Json(new { error = "identity_owner_binding_unavailable" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+
+    var handler = services.GetService<AdminSetAccountEnabledHandler>();
+    if (handler is null)
+        return Results.Json(new { error = "identity_account_management_unavailable" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+
+    var changed = await handler.HandleAsync(
+        AccountId.From(actor.AccountId),
+        AccountId.From(request.AccountId),
+        request.IsEnabled,
+        context.TraceIdentifier,
+        cancellationToken);
+
+    return changed
         ? Results.NoContent()
         : Results.StatusCode(StatusCodes.Status403Forbidden);
 });

@@ -146,7 +146,14 @@ public sealed class Account
     }
 
     public void CompleteRequiredPasswordChange() => MustChangePassword = false;
-    public void SetEnabled(bool enabled) => IsEnabled = enabled;
+    public void SetEnabled(bool enabled)
+    {
+        if (IsEnabled == enabled)
+            return;
+
+        IsEnabled = enabled;
+        CredentialVersion = checked(CredentialVersion + 1);
+    }
 }
 
 public sealed record SessionPolicy(
