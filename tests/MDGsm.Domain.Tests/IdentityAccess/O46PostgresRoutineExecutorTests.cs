@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 using Xunit;
 
@@ -23,6 +24,8 @@ public sealed class O46PostgresRoutineExecutorTests
         var accountId = Guid.Parse("00000000-0000-7000-8000-000000000005");
         var verifier = Enumerable.Repeat((byte)0x5A, 32).ToArray();
         var rawChallenge = Enumerable.Repeat((byte)0xC3, 32).ToArray();
+        var challengeDigest = SHA256.HashData(rawChallenge);
+        CryptographicOperations.ZeroMemory(rawChallenge);
         var issueFingerprint = Convert.FromHexString(O46RequestFingerprint.CreateIssue(
             installationId, setupOperationId, challengeRequestId, challengeId, LocalSid,
             O46PostgresRoutineExecutor.BootstrapPurpose, verifier, O46JournalPayload.CurrentContractVersion));
@@ -55,7 +58,7 @@ public sealed class O46PostgresRoutineExecutorTests
             challengeId,
             LocalSid,
             O46PostgresRoutineExecutor.BootstrapPurpose,
-            rawChallenge,
+            challengeDigest,
             accountId,
             "OWNER",
             "fixture-versioned-password-hash",
@@ -111,7 +114,7 @@ public sealed class O46PostgresRoutineExecutorTests
         var setupOperationId = Guid.NewGuid();
         var challengeId = Guid.NewGuid();
         var accountId = Guid.NewGuid();
-        var rawChallenge = new byte[32];
+        var challengeDigest = new byte[32];
         var username = "OWNER";
         var passwordHash = "versioned-hash";
         var displayName = "Owner";
@@ -121,12 +124,12 @@ public sealed class O46PostgresRoutineExecutorTests
             passwordHash, O46JournalPayload.CurrentPasswordHashVersion));
         var request = new O46ClaimOwnerRequest(
             installationId, setupOperationId, challengeId, LocalSid,
-            O46PostgresRoutineExecutor.BootstrapPurpose, rawChallenge, accountId,
+            O46PostgresRoutineExecutor.BootstrapPurpose, challengeDigest, accountId,
             username, passwordHash, displayName, email, fingerprint);
 
         request.Validate();
 
-        Assert.Throws<ArgumentException>(() => (request with { RawChallenge = new byte[31] }).Validate());
+        Assert.Throws<ArgumentException>(() => (request with { ChallengeDigest = new byte[31] }).Validate());
         Assert.Throws<ArgumentException>(() => (request with { PasswordHash = "" }).Validate());
     }
 }

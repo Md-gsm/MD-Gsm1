@@ -21,9 +21,12 @@ public enum O46BootstrapJournalPhase
 }
 
 /// <summary>
-/// Complete owner-bootstrap state stored only inside the protected Journal
-/// envelope. The password itself is never persisted; only the final versioned
-/// password hash and its encoded parameters are retained for exact Claim replay.
+/// Owner-bootstrap replay state stored only inside the protected Journal envelope.
+/// The raw challenge and verifier digest are deliberately excluded: raw challenge
+/// is delivered once to the authenticated Wizard, and the verifier digest is
+/// ephemeral Claim input already stored by the verifier-only database challenge row.
+/// The password itself is never persisted; only the final versioned password hash
+/// is retained for exact Claim replay.
 /// </summary>
 public sealed record O46JournalPayload(
     Guid InstallationId,
@@ -32,8 +35,6 @@ public sealed record O46JournalPayload(
     Guid ChallengeId,
     string ContractVersion,
     string Purpose,
-    byte[] RawChallenge,
-    byte[] ChallengeVerifier,
     string IssueRequestFingerprint,
     string ClaimRequestFingerprint,
     Guid AccountId,
@@ -68,11 +69,9 @@ public sealed record O46JournalPayload(
             !string.Equals(Purpose, CurrentPurpose, StringComparison.Ordinal))
             throw new InvalidDataException("The O-46 Journal payload contract version or purpose is not supported.");
 
-        if (RawChallenge is null || RawChallenge.Length != 32 ||
-            ChallengeVerifier is null || ChallengeVerifier.Length != 32 ||
-            !O46JournalRecordCodec.IsSha256Hex(IssueRequestFingerprint) ||
+        if (!O46JournalRecordCodec.IsSha256Hex(IssueRequestFingerprint) ||
             !O46JournalRecordCodec.IsSha256Hex(ClaimRequestFingerprint))
-            throw new InvalidDataException("The O-46 Journal challenge or operation-specific request-fingerprint material is malformed.");
+            throw new InvalidDataException("The O-46 Journal operation-specific request-fingerprint material is malformed.");
 
         if (PasswordHashVersion != CurrentPasswordHashVersion)
             throw new InvalidDataException("The O-46 Journal password-hash version is not supported by the fixed v1 Claim contract.");
@@ -85,12 +84,9 @@ public sealed record O46JournalPayload(
 
         ClientBinding.Validate();
 
-        var expectedIssueFingerprint = O46RequestFingerprint.CreateIssue(
-            InstallationId, SetupOperationId, ChallengeRequestId, ChallengeId,
-            ClientBinding.UserSid, Purpose, ChallengeVerifier, ContractVersion);
-        if (!O46RequestFingerprint.MatchesHex(IssueRequestFingerprint, expectedIssueFingerprint))
-            throw new InvalidDataException("The O-46 Journal Issue fingerprint does not match its immutable request inputs.");
-
+        // The verifier digest is intentionally not stored in the Journal, so
+        // Issue replay is not resumed after a process restart. The exact Issue
+        // fingerprint is retained only as an integrity/idempotency identifier.
         var expectedClaimFingerprint = O46RequestFingerprint.CreateClaim(
             InstallationId, SetupOperationId, AccountId, Username, DisplayName, Email,
             PasswordHash, PasswordHashVersion);

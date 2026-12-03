@@ -26,11 +26,10 @@ public sealed class O46DurableJournalFileStoreTests
     private const string OwnerSid = "S-1-5-21-1-2-3-1001";
     private const string OwnerName = "OWNER";
     private const string OwnerHash = "versioned-final-password-hash";
-    private static readonly byte[] RawChallenge = Enumerable.Repeat((byte)0x3A, 32).ToArray();
-    private static readonly byte[] ChallengeVerifier = Enumerable.Repeat((byte)0x5C, 32).ToArray();
+    private static readonly byte[] IssueVerifierInput = Enumerable.Repeat((byte)0x5C, 32).ToArray();
     private static readonly string IssueFingerprint = O46RequestFingerprint.CreateIssue(
         InstallationId, SetupOperationId, ChallengeRequestId, ChallengeId, OwnerSid,
-        O46JournalPayload.CurrentPurpose, ChallengeVerifier, O46JournalPayload.CurrentContractVersion);
+        O46JournalPayload.CurrentPurpose, IssueVerifierInput, O46JournalPayload.CurrentContractVersion);
     private static readonly string ClaimFingerprint = O46RequestFingerprint.CreateClaim(
         InstallationId, SetupOperationId, AccountId, OwnerName, "Initial Owner",
         "owner@example.invalid", OwnerHash, O46JournalPayload.CurrentPasswordHashVersion);
@@ -277,8 +276,6 @@ public sealed class O46DurableJournalFileStoreTests
             ChallengeId,
             O46JournalPayload.CurrentContractVersion,
             O46JournalPayload.CurrentPurpose,
-            RawChallenge.ToArray(),
-            ChallengeVerifier.ToArray(),
             IssueFingerprint,
             ClaimFingerprint,
             AccountId,
