@@ -78,7 +78,11 @@ public sealed class RequestPasswordRecoveryHandler(
                     var inserted = await recoveryStore.TryCreateChallengeAsync(
                         account.Id, digest, Channel, expiresAt, now, token);
                     if (!inserted)
+                    {
+                        CryptographicOperations.ZeroMemory(rawCode);
+                        CryptographicOperations.ZeroMemory(digest);
                         return null;
+                    }
 
                     return new PendingRecoveryDelivery(
                         account.Id, email!, Base64UrlEncode(rawCode), rawCode, digest, expiresAt);
@@ -104,34 +108,46 @@ public sealed class RequestPasswordRecoveryHandler(
         var delivered = false;
         try
         {
-            await emailSender.SendOwnerRecoveryCodeAsync(
-                pending.Email, pending.Code, pending.ExpiresAtUtc, cancellationToken);
-            delivered = true;
+            try
+            {
+                await emailSender.SendOwnerRecoveryCodeAsync(
+                    pending.Email, pending.Code, pending.ExpiresAtUtc, cancellationToken);
+                delivered = true;
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                // Keep the public response indistinguishable from an unknown
+                // username. The challenge is revoked in the finally block.
+            }
         }
         finally
         {
-            if (!delivered)
+            try
             {
-                try
+                if (!delivered)
                 {
-                    await unitOfWork.ExecuteAsync(async token =>
+                    try
                     {
-                        var now = await databaseClock.GetUtcNowAsync(token);
-                        await recoveryStore.ConsumeChallengeAsync(
-                            pending.AccountId, pending.Digest, Channel, now, token);
-                        await Task.CompletedTask;
-                        return true;
-                    }, CancellationToken.None);
-                }
-                catch (Exception exception) when (exception is not OperationCanceledException)
-                {
-                    // Failure to revoke is contained by the short expiry and
-                    // one-time verifier; no challenge material is logged.
+                        await unitOfWork.ExecuteAsync(async token =>
+                        {
+                            var now = await databaseClock.GetUtcNowAsync(token);
+                            await recoveryStore.ConsumeChallengeAsync(
+                                pending.AccountId, pending.Digest, Channel, now, token);
+                            return true;
+                        }, CancellationToken.None);
+                    }
+                    catch (Exception exception) when (exception is not OperationCanceledException)
+                    {
+                        // Failure to revoke is contained by the short expiry and
+                        // one-time verifier; no challenge material is logged.
+                    }
                 }
             }
-
-            CryptographicOperations.ZeroMemory(pending.RawCode);
-            CryptographicOperations.ZeroMemory(pending.Digest);
+            finally
+            {
+                CryptographicOperations.ZeroMemory(pending.RawCode);
+                CryptographicOperations.ZeroMemory(pending.Digest);
+            }
         }
     }
 
