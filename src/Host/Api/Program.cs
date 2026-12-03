@@ -30,9 +30,10 @@ if (OperatingSystem.IsWindows() && WindowsServiceHelpers.IsWindowsService())
     builder.Services.AddSingleton(new O46ServiceProcessIdentity());
     if (builder.Configuration.GetValue<bool>("IdentityAccess:O46Bootstrap:EnablePipe"))
     {
-        // Explicit activation is a separate deployment gate. The registration
-        // method refuses to start unless the full O-46 application composition
-        // and a protected exact-operator SID are already supplied.
+        // Explicit activation is a separate deployment gate. Compose the
+        // durable Journal, CNG/TPM counter and fixed PostgreSQL routine executor
+        // first; the Pipe registration then verifies the exact operator SID.
+        builder.Services.AddO46OwnerBootstrapApplication(builder.Configuration);
         builder.Services.AddO46OwnerBootstrapPipe(builder.Configuration);
     }
     else
