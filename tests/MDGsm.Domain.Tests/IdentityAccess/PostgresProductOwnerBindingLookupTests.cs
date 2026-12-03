@@ -35,6 +35,11 @@ public sealed class PostgresProductOwnerBindingLookupTests
         var unknown = AccountId.New();
         var missingSchemaStatus = await lookup.GetStatusAsync(unknown, CancellationToken.None);
         Assert.Equal(ProductOwnerBindingLookupStatus.Unavailable, missingSchemaStatus);
+        var bindingReader = (IProductOwnerBindingReader)lookup;
+        var missingReaderStatus = await bindingReader.FindByInstallationIdAsync(
+            Guid.CreateVersion7(), CancellationToken.None);
+        Assert.Equal(ProductOwnerBindingReadStatus.Unavailable, missingReaderStatus.Status);
+        Assert.Null(missingReaderStatus.Binding);
 
         var installationId = Guid.CreateVersion7();
         var accountId = Guid.CreateVersion7();
@@ -112,6 +117,19 @@ public sealed class PostgresProductOwnerBindingLookupTests
                 await lookup.GetStatusAsync(AccountId.From(accountId), CancellationToken.None));
             Assert.Equal(ProductOwnerBindingLookupStatus.NotBound,
                 await lookup.GetStatusAsync(AccountId.From(unknown.Value), CancellationToken.None));
+
+            var found = await bindingReader.FindByInstallationIdAsync(
+                installationId, CancellationToken.None);
+            Assert.Equal(ProductOwnerBindingReadStatus.Found, found.Status);
+            Assert.NotNull(found.Binding);
+            Assert.Equal(installationId, found.Binding!.InstallationId);
+            Assert.Equal(accountId, found.Binding.AccountId.Value);
+            Assert.Equal(setupOperationId, found.Binding.SetupOperationId);
+
+            var notFound = await bindingReader.FindByInstallationIdAsync(
+                Guid.CreateVersion7(), CancellationToken.None);
+            Assert.Equal(ProductOwnerBindingReadStatus.NotFound, notFound.Status);
+            Assert.Null(notFound.Binding);
         }
         finally
         {
@@ -140,6 +158,13 @@ public sealed class PostgresProductOwnerBindingLookupTests
                     cleanup);
                 await drop.ExecuteNonQueryAsync();
             }
+
+            Assert.Equal(ProductOwnerBindingLookupStatus.Unavailable,
+                await lookup.GetStatusAsync(AccountId.From(accountId), CancellationToken.None));
+            var unavailableAfterDrop = await bindingReader.FindByInstallationIdAsync(
+                installationId, CancellationToken.None);
+            Assert.Equal(ProductOwnerBindingReadStatus.Unavailable, unavailableAfterDrop.Status);
+            Assert.Null(unavailableAfterDrop.Binding);
         }
     }
 }
