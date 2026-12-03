@@ -785,7 +785,7 @@ public sealed class O46DurableJournalFileStore : IAsyncDisposable
             string.Equals(previous.IssueRequestFingerprint, next.IssueRequestFingerprint, StringComparison.Ordinal);
 
         var reissuesLostChallenge =
-            previous.Phase is O46BootstrapJournalPhase.PreparedForIssue or O46BootstrapJournalPhase.Issued &&
+            (previous.Phase is O46BootstrapJournalPhase.PreparedForIssue or O46BootstrapJournalPhase.Issued) &&
             next.Phase == O46BootstrapJournalPhase.PreparedForIssue &&
             previous.ReceiptId is null &&
             next.ReceiptId is null &&

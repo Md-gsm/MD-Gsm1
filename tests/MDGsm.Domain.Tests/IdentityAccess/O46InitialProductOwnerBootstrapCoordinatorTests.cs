@@ -305,7 +305,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
                 ValidInput with { DisplayName = "Different Owner" }, binding));
 
         Assert.Equal(1, hasher.HashCalls);
-        Assert.Equal(2, hasher.VerifyCalls);
+        Assert.Equal(1, hasher.VerifyCalls);
         Assert.Single(routines.IssueRequests);
         Assert.Equal(O46BootstrapJournalPhase.Issued, journal.Latest!.Payload.Phase);
     }
@@ -328,6 +328,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
             () => coordinator.IssueInitialOwnerAsync(ValidInput, binding));
 
         Assert.Equal(0, hasher.HashCalls);
+        Assert.Equal(1, hasher.VerifyCalls);
         Assert.Empty(routines.IssueRequests);
         Assert.Equal(1, journal.InitializeCalls);
     }
@@ -362,6 +363,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         Assert.Equal(1, journal.InitializeCalls);
         Assert.Single(routines.IssueRequests);
         Assert.Equal(1, hasher.HashCalls);
+        Assert.Equal(1, hasher.VerifyCalls);
     }
 
     [Fact]
@@ -750,7 +752,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
                 throw new InvalidDataException("test-only Journal owner operation mutation rejected");
 
             var isReissue =
-                previous.Phase is O46BootstrapJournalPhase.PreparedForIssue or O46BootstrapJournalPhase.Issued &&
+                (previous.Phase is O46BootstrapJournalPhase.PreparedForIssue or O46BootstrapJournalPhase.Issued) &&
                 payload.Phase == O46BootstrapJournalPhase.PreparedForIssue &&
                 previous.ReceiptId is null &&
                 payload.ReceiptId is null &&
