@@ -2,7 +2,6 @@ using System.Text.Json;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using MDGsm.IdentityAccess.Application;
 using MDGsm.IdentityAccess.Domain;
 using MDGsm.Infrastructure.IdentityAccess.Bootstrap;
