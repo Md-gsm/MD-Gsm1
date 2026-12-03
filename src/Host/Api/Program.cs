@@ -1,3 +1,4 @@
+using MDGsm.Api;
 using System.Net.Http.Headers;
 using Microsoft.Extensions.Hosting;
 using Npgsql;

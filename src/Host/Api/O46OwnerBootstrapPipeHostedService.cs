@@ -1,5 +1,4 @@
 using System.Runtime.Versioning;
-using System.Security.Cryptography;
 using MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 using Microsoft.Extensions.Hosting;
 

@@ -10,7 +10,6 @@ namespace MDGsm.Api;
 /// central-host configuration. It never creates credentials, keys, TPM state,
 /// PostgreSQL objects or the initial Owner itself.
 /// </summary>
-[SupportedOSPlatform("windows")]
 public static class O46OwnerBootstrapPipeRegistration
 {
     public static IServiceCollection AddO46OwnerBootstrapPipe(
@@ -22,6 +21,9 @@ public static class O46OwnerBootstrapPipeRegistration
 
         if (!configuration.GetValue<bool>("IdentityAccess:O46Bootstrap:EnablePipe"))
             return services;
+
+        if (!OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("The O-46 active Named Pipe requires Windows.");
 
         if (!services.Any(descriptor =>
             descriptor.ServiceType == typeof(IO46OwnerBootstrapApplication)))
