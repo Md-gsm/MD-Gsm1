@@ -1,4 +1,5 @@
 using System.Security.Principal;
+using System.Runtime.Versioning;
 using MDGsm.IdentityAccess.Application;
 using MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 using MDGsm.Infrastructure.Persistence;
@@ -15,6 +16,7 @@ namespace MDGsm.Api;
 /// </summary>
 public static class O46OwnerBootstrapApplicationRegistration
 {
+    [SupportedOSPlatform("windows")]
     public static IServiceCollection AddO46OwnerBootstrapApplication(
         this IServiceCollection services,
         IConfiguration configuration)
