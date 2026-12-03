@@ -120,7 +120,15 @@ public sealed class O46WindowsCngJournalProtector : IO46JournalProtector, IDispo
         if (plaintext.Length is < 16 or > 64)
             throw new ArgumentOutOfRangeException(nameof(plaintext),
                 "An O-46 TPM NV authorization value must contain 16 to 64 bytes.");
-        return _wrapper.Encrypt(plaintext.ToArray(), RSAEncryptionPadding.OaepSHA256);
+        var copy = plaintext.ToArray();
+        try
+        {
+            return _wrapper.Encrypt(copy, RSAEncryptionPadding.OaepSHA256);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(copy);
+        }
     }
 
     internal byte[] UnwrapProvisionedSecret(ReadOnlySpan<byte> ciphertext)
