@@ -8,6 +8,8 @@ using MDGsm.IdentityAccess.Application;
 using MDGsm.IdentityAccess.Contracts;
 using MDGsm.IdentityAccess.Domain;
 using MDGsm.Infrastructure.IdentityAccess;
+using MDGsm.Infrastructure.IdentityAccess.Bootstrap;
+using Microsoft.Extensions.Hosting.WindowsServices;
 using MDGsm.Finance.Contracts;
 using MDGsm.Finance.Infrastructure.Accounts;
 using MDGsm.Persons.Contracts;
@@ -18,6 +20,15 @@ using Microsoft.AspNetCore.Mvc;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddMdGsmPersistence(builder.Configuration);
+
+// Register the O-46 endpoint lifecycle only inside the actual Windows Service process.
+// This creates a protected, client-denied lifecycle reservation; it does not enable
+// client connections, bootstrap dispatch, database routines, Owner binding or Runtime.
+if (OperatingSystem.IsWindows() && WindowsServiceHelpers.IsWindowsService())
+{
+    builder.Services.AddSingleton(new O46ServiceProcessIdentity());
+    builder.Services.AddHostedService<MDGsm.Api.O46PipeEndpointLifecycleService>();
+}
 
 if (args.Length > 0 && string.Equals(args[0], "--provision-persons-workflow-key", StringComparison.Ordinal))
 {

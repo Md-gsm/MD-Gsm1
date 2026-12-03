@@ -1,0 +1,410 @@
+using System.Runtime.Versioning;
+using System.Security.Cryptography;
+using System.Text;
+using MDGsm.Infrastructure.IdentityAccess.Bootstrap;
+using Xunit;
+
+namespace MDGsm.Domain.Tests.IdentityAccess;
+
+/// <summary>
+/// Exercises the Windows file-store ordering with a test-only directory policy,
+/// software AES-GCM protector and in-memory counter. It does NOT prove NTFS
+/// power-loss durability, real TPM NV semantics, CNG key ACLs, or hardware reset.
+/// </summary>
+[SupportedOSPlatform("windows")]
+public sealed class O46DurableJournalFileStoreTests
+{
+    private static readonly Guid InstallationId =
+        Guid.Parse("632c46e0-0d63-4b13-8765-44bc20c7e0a1");
+    private static readonly Guid SetupOperationId =
+        Guid.Parse("d78c81f6-06f4-4f27-ae3d-4cbd7d1b3c18");
+    private static readonly Guid ServiceInstanceId =
+        Guid.Parse("00000000-0000-7000-8000-000000000006");
+    private static readonly string Fingerprint = Digest("immutable-request-fingerprint");
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task Genesis_prepared_increment_and_finalize_preserve_exact_monotonic_chain()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var fixture = CreateFixture();
+        try
+        {
+            await using var store = fixture.Store;
+            var genesis = await CreateGenesisAsync(fixture.Codec, store);
+            var prepared = ProtectNext(fixture.Codec, 1, genesis.RecordHash);
+
+            var preparedMetadata = await store.PublishPreparedAsync(prepared);
+            Assert.Equal(O46JournalRecordState.Prepared, preparedMetadata.State);
+            Assert.Equal(0UL, fixture.Counter.Value);
+
+            var counterDecision = await store.IncrementPendingCounterOnceAsync();
+            Assert.Equal(O46JournalRecoveryDisposition.FinalizeExactPreparedRecord,
+                counterDecision.Disposition);
+            Assert.Equal(1UL, fixture.Counter.Value);
+
+            var committed = await store.FinalizePreparedAsync();
+            Assert.Equal(O46JournalRecordState.Committed, committed.State);
+            Assert.Equal(1L, committed.Sequence);
+
+            var snapshot = await store.ReadSnapshotAsync();
+            var decision = O46JournalRecoveryClassifier.Classify(snapshot.Recovery);
+            Assert.Equal(O46JournalRecoveryDisposition.Healthy, decision.Disposition);
+            Assert.Equal(1UL, snapshot.Recovery.AuthoritativeTpmCounter);
+            Assert.Equal(2, snapshot.Recovery.CommittedRecords.Count);
+            Assert.Null(snapshot.PreparedRecord);
+        }
+        finally
+        {
+            fixture.Delete();
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task Lost_TPM_increment_acknowledgement_is_resolved_by_counter_read_without_second_increment()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var fixture = CreateFixture();
+        try
+        {
+            await using var store = fixture.Store;
+            var genesis = await CreateGenesisAsync(fixture.Codec, store);
+            await store.PublishPreparedAsync(ProtectNext(fixture.Codec, 1, genesis.RecordHash));
+
+            fixture.Counter.ThrowAfterIncrement = true;
+            var decision = await store.IncrementPendingCounterOnceAsync();
+
+            Assert.Equal(O46JournalRecoveryDisposition.FinalizeExactPreparedRecord, decision.Disposition);
+            Assert.Equal(1UL, fixture.Counter.Value);
+            Assert.Equal(1, fixture.Counter.IncrementCallCount);
+
+            var committed = await store.FinalizePreparedAsync();
+            Assert.Equal(O46JournalRecordState.Committed, committed.State);
+            Assert.Equal(1L, committed.Sequence);
+
+            var snapshot = await store.ReadSnapshotAsync();
+            Assert.Equal(O46JournalRecoveryDisposition.Healthy,
+                O46JournalRecoveryClassifier.Classify(snapshot.Recovery).Disposition);
+            Assert.Equal(1, fixture.Counter.IncrementCallCount);
+        }
+        finally
+        {
+            fixture.Delete();
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task Unchanged_TPM_counter_allows_only_same_pending_transition_retry()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var fixture = CreateFixture();
+        try
+        {
+            await using var store = fixture.Store;
+            var genesis = await CreateGenesisAsync(fixture.Codec, store);
+            await store.PublishPreparedAsync(ProtectNext(fixture.Codec, 1, genesis.RecordHash));
+
+            fixture.Counter.ThrowBeforeIncrement = true;
+            var firstDecision = await store.IncrementPendingCounterOnceAsync();
+            Assert.Equal(O46JournalRecoveryDisposition.RetryExactPendingTransition,
+                firstDecision.Disposition);
+            Assert.Equal(0UL, fixture.Counter.Value);
+            Assert.Equal(1, fixture.Counter.IncrementCallCount);
+
+            fixture.Counter.ThrowBeforeIncrement = false;
+            var retryDecision = await store.IncrementPendingCounterOnceAsync();
+            Assert.Equal(O46JournalRecoveryDisposition.FinalizeExactPreparedRecord,
+                retryDecision.Disposition);
+            Assert.Equal(1UL, fixture.Counter.Value);
+            Assert.Equal(2, fixture.Counter.IncrementCallCount);
+
+            await store.FinalizePreparedAsync();
+            var snapshot = await store.ReadSnapshotAsync();
+            Assert.Equal(O46JournalRecoveryDisposition.Healthy,
+                O46JournalRecoveryClassifier.Classify(snapshot.Recovery).Disposition);
+        }
+        finally
+        {
+            fixture.Delete();
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task Unexpected_committed_directory_entry_is_rejected_fail_closed()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var fixture = CreateFixture();
+        try
+        {
+            await using var store = fixture.Store;
+            await CreateGenesisAsync(fixture.Codec, store);
+            var committedDirectory = Path.Combine(fixture.Root, "committed");
+            Directory.CreateDirectory(Path.Combine(committedDirectory, "unexpected-subdirectory"));
+
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(
+                async () => await store.ReadSnapshotAsync());
+        }
+        finally
+        {
+            fixture.Delete();
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task Repeated_finalize_cleans_only_the_exact_stale_prepared_copy()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var fixture = CreateFixture();
+        try
+        {
+            await using var store = fixture.Store;
+            var genesis = await CreateGenesisAsync(fixture.Codec, store);
+            var prepared = ProtectNext(fixture.Codec, 1, genesis.RecordHash);
+            await store.PublishPreparedAsync(prepared);
+            var counterDecision = await store.IncrementPendingCounterOnceAsync();
+            Assert.Equal(O46JournalRecoveryDisposition.FinalizeExactPreparedRecord,
+                counterDecision.Disposition);
+
+            var firstCommitted = await store.FinalizePreparedAsync();
+
+            // Simulate process interruption after COMMITTED publication but
+            // before the PREPARED file was deleted.
+            var stalePreparedPath = Path.Combine(fixture.Root, "prepared", "pending.jrn");
+            var stalePreparedBytes = fixture.Codec.SerializeProtectedRecord(prepared);
+            try
+            {
+                await File.WriteAllBytesAsync(stalePreparedPath, stalePreparedBytes);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(stalePreparedBytes);
+            }
+
+            var repeated = await store.FinalizePreparedAsync();
+            Assert.Equal(firstCommitted.RecordHash, repeated.RecordHash);
+            Assert.False(File.Exists(stalePreparedPath));
+
+            var snapshot = await store.ReadSnapshotAsync();
+            Assert.Equal(O46JournalRecoveryDisposition.Healthy,
+                O46JournalRecoveryClassifier.Classify(snapshot.Recovery).Disposition);
+            Assert.Equal(2, snapshot.Recovery.CommittedRecords.Count);
+        }
+        finally
+        {
+            fixture.Delete();
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task Counter_ahead_without_exact_prepared_record_is_never_reconstructed()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var fixture = CreateFixture();
+        try
+        {
+            await using var store = fixture.Store;
+            await CreateGenesisAsync(fixture.Codec, store);
+            fixture.Counter.Value = 2;
+
+            var snapshot = await store.ReadSnapshotAsync();
+            Assert.Equal(O46JournalRecoveryDisposition.Blocked,
+                O46JournalRecoveryClassifier.Classify(snapshot.Recovery).Disposition);
+        }
+        finally
+        {
+            fixture.Delete();
+        }
+    }
+
+    private static async Task<O46JournalRecord> CreateGenesisAsync(
+        O46JournalRecordCodec codec,
+        O46DurableJournalFileStore store)
+    {
+        var genesis = codec.Protect(
+            0,
+            O46JournalRecordState.Committed,
+            O46DurableJournalFileStore.GenesisPreviousHash,
+            CreatePayload(O46BootstrapJournalPhase.PreparedForIssue));
+
+        return await store.CreateGenesisAsync(genesis);
+    }
+
+    private static O46ProtectedJournalRecord ProtectNext(
+        O46JournalRecordCodec codec,
+        long sequence,
+        string previousHash) =>
+        codec.Protect(
+            sequence,
+            O46JournalRecordState.Prepared,
+            previousHash,
+            CreatePayload(O46BootstrapJournalPhase.Issued));
+
+    private static O46JournalPayload CreatePayload(O46BootstrapJournalPhase phase) =>
+        new(
+            InstallationId,
+            SetupOperationId,
+            Guid.Parse("00000000-0000-7000-8000-000000000003"),
+            Guid.Parse("00000000-0000-7000-8000-000000000004"),
+            O46JournalPayload.CurrentContractVersion,
+            O46JournalPayload.CurrentPurpose,
+            Enumerable.Repeat((byte)0x3A, 32).ToArray(),
+            Enumerable.Repeat((byte)0x5C, 32).ToArray(),
+            Fingerprint,
+            Guid.Parse("00000000-0000-7000-8000-000000000005"),
+            "owner",
+            "versioned-final-password-hash",
+            "Initial Owner",
+            "owner@example.invalid",
+            new WindowsLogonSessionBinding(
+                "S-1-5-21-1-2-3-1001", 0x1234, 1, ServiceInstanceId),
+            phase,
+            null);
+
+    private static string Digest(string value) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
+
+    private static Fixture CreateFixture()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "MDGsm-O46-Store-Test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var codec = new O46JournalRecordCodec(new TestOnlyAesGcmProtector());
+        var counter = new TestOnlyMonotonicCounter();
+        var policy = new TestOnlyDirectoryPolicy(root, InstallationId);
+        var store = new O46DurableJournalFileStore(root, InstallationId, codec, counter, policy);
+        return new Fixture(root, codec, counter, store);
+    }
+
+    private sealed record Fixture(
+        string Root,
+        O46JournalRecordCodec Codec,
+        TestOnlyMonotonicCounter Counter,
+        O46DurableJournalFileStore Store)
+    {
+        public void Delete()
+        {
+            try
+            {
+                if (Directory.Exists(Root))
+                    Directory.Delete(Root, recursive: true);
+            }
+            catch
+            {
+                // Best-effort cleanup of an isolated CI temp directory only.
+            }
+        }
+    }
+
+    private sealed class TestOnlyDirectoryPolicy(string root, Guid installationId)
+        : IO46JournalDirectoryPolicy
+    {
+        public void ValidateRoot(string directory, Guid requestedInstallationId)
+        {
+            if (requestedInstallationId != installationId ||
+                !string.Equals(Path.GetFullPath(directory), Path.GetFullPath(root), StringComparison.OrdinalIgnoreCase) ||
+                !Directory.Exists(root))
+                throw new UnauthorizedAccessException("Test-only Journal root validation failed.");
+        }
+
+        public void ValidateInheritedChild(string directory)
+        {
+            if (!Directory.Exists(directory) ||
+                (File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
+                throw new UnauthorizedAccessException("Test-only Journal child validation failed.");
+        }
+    }
+
+    private sealed class TestOnlyMonotonicCounter : IO46MonotonicCounter
+    {
+        public ulong Value { get; set; }
+        public bool ThrowAfterIncrement { get; set; }
+        public bool ThrowBeforeIncrement { get; set; }
+        public int IncrementCallCount { get; private set; }
+
+        public Task<ulong> ReadAsync(CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(Value);
+        }
+
+        public Task IncrementOnceAsync(CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            IncrementCallCount++;
+            if (ThrowBeforeIncrement)
+                throw new IOException("test-only lost/failed increment response before counter advance");
+
+            Value++;
+            if (ThrowAfterIncrement)
+                throw new IOException("test-only lost increment acknowledgement after counter advance");
+
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class TestOnlyAesGcmProtector : IO46JournalProtector
+    {
+        private static readonly byte[] TestKey =
+            SHA256.HashData(Encoding.UTF8.GetBytes("O46-TEST-ONLY-NOT-A-PRODUCTION-KEY"));
+
+        public byte[] Protect(ReadOnlySpan<byte> plaintext, ReadOnlySpan<byte> associatedData)
+        {
+            var nonce = RandomNumberGenerator.GetBytes(12);
+            var tag = new byte[16];
+            var ciphertext = new byte[plaintext.Length];
+            using (var aes = new AesGcm(TestKey, 16))
+            {
+                aes.Encrypt(nonce, plaintext, ciphertext, tag, associatedData);
+            }
+
+            var envelope = new byte[nonce.Length + tag.Length + ciphertext.Length];
+            nonce.CopyTo(envelope, 0);
+            tag.CopyTo(envelope, nonce.Length);
+            ciphertext.CopyTo(envelope, nonce.Length + tag.Length);
+            CryptographicOperations.ZeroMemory(nonce);
+            CryptographicOperations.ZeroMemory(tag);
+            CryptographicOperations.ZeroMemory(ciphertext);
+            return envelope;
+        }
+
+        public byte[] Unprotect(ReadOnlySpan<byte> protectedEnvelope, ReadOnlySpan<byte> expectedAssociatedData)
+        {
+            if (protectedEnvelope.Length < 28)
+                throw new CryptographicException("The test-only envelope is truncated.");
+
+            var plaintext = new byte[protectedEnvelope.Length - 28];
+            try
+            {
+                using var aes = new AesGcm(TestKey, 16);
+                aes.Decrypt(
+                    protectedEnvelope[..12],
+                    protectedEnvelope[28..],
+                    protectedEnvelope.Slice(12, 16),
+                    plaintext,
+                    expectedAssociatedData);
+                return plaintext;
+            }
+            catch
+            {
+                CryptographicOperations.ZeroMemory(plaintext);
+                throw;
+            }
+        }
+    }
+}
