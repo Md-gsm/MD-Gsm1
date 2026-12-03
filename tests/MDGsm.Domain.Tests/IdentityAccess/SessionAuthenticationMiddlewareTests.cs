@@ -55,6 +55,73 @@ public sealed class SessionAuthenticationMiddlewareTests
         Assert.Equal(0, sessions.ActivityCalls);
     }
 
+    [Theory]
+    [InlineData("/api/v1/identity/accounts/password/reset")]
+    [InlineData("/api/v1/identity/accounts/status")]
+    public async Task Account_management_routes_reject_missing_bearer_tokens(string path)
+    {
+        var context = CreateContext(new ServiceCollection().BuildServiceProvider(), path);
+        var called = false;
+
+        await new SessionAuthenticationMiddleware(_ =>
+        {
+            called = true;
+            return Task.CompletedTask;
+        }).InvokeAsync(context);
+
+        Assert.False(called);
+        Assert.Equal(StatusCodes.Status401Unauthorized, context.Response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Account_management_route_installs_only_the_database_resolved_actor()
+    {
+        var resolver = new StubResolver(
+            new ValidatedSessionIdentity(AccountId.From(TrustedAccount), 7, false, TrustedSession));
+        var sessions = new StubSessions(true);
+        var context = CreateContext(
+            CreateServices(resolver, sessions),
+            "/api/v1/identity/accounts/status");
+        context.Request.Headers.Authorization = "Bearer " + new string('A', 43);
+        context.Request.Headers["X-Actor-Id"] = Guid.NewGuid().ToString("D");
+        var called = false;
+
+        await new SessionAuthenticationMiddleware(_ =>
+        {
+            called = true;
+            return Task.CompletedTask;
+        }).InvokeAsync(context);
+
+        Assert.True(called);
+        Assert.Equal(TrustedAccount.ToString("D"),
+            context.User.FindFirstValue(ClaimTypes.NameIdentifier));
+        Assert.Equal("MDGsm.Session", context.User.Identity?.AuthenticationType);
+        Assert.Equal(1, sessions.ActivityCalls);
+    }
+
+    [Fact]
+    public async Task Password_change_only_session_cannot_manage_other_accounts()
+    {
+        var resolver = new StubResolver(
+            new ValidatedSessionIdentity(AccountId.From(TrustedAccount), 7, true, TrustedSession));
+        var sessions = new StubSessions(true);
+        var context = CreateContext(
+            CreateServices(resolver, sessions),
+            "/api/v1/identity/accounts/status");
+        context.Request.Headers.Authorization = "Bearer " + new string('A', 43);
+        var called = false;
+
+        await new SessionAuthenticationMiddleware(_ =>
+        {
+            called = true;
+            return Task.CompletedTask;
+        }).InvokeAsync(context);
+
+        Assert.False(called);
+        Assert.Equal(StatusCodes.Status403Forbidden, context.Response.StatusCode);
+        Assert.Equal(0, sessions.ActivityCalls);
+    }
+
     [Fact]
     public async Task Rejects_token_when_database_has_no_matching_live_session()
     {
