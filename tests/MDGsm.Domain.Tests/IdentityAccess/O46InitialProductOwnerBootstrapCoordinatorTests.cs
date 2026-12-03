@@ -260,6 +260,38 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
     }
 
     [Fact]
+    public async Task Journal_failure_after_database_Issue_cannot_reenroll_a_second_owner()
+    {
+        var service = new O46ServiceProcessIdentity();
+        var binding = ValidBinding with { ServiceInstanceId = service.ServiceInstanceId };
+        var journal = new FakeJournal
+        {
+            AppendFailure = new IOException("test-only Journal finalize failure")
+        };
+        var routines = new FakeRoutinePort();
+        var hasher = new FakePasswordHasher();
+        var coordinator = new O46InitialProductOwnerBootstrapCoordinator(
+            journal, routines, hasher, service, InstallationId);
+
+        await Assert.ThrowsAsync<IOException>(
+            () => coordinator.IssueInitialOwnerAsync(ValidInput, binding));
+
+        Assert.Equal(O46BootstrapJournalPhase.PreparedForIssue, journal.Latest!.Payload.Phase);
+        Assert.Equal(1, journal.InitializeCalls);
+        Assert.Equal(1, routines.IssueRequests.Count);
+        Assert.Equal(1, hasher.HashCalls);
+
+        // A subsequent Wizard attempt sees the already-persisted installation
+        // operation and fails closed before hashing, issuing or generating IDs.
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => coordinator.IssueInitialOwnerAsync(ValidInput, binding));
+
+        Assert.Equal(1, journal.InitializeCalls);
+        Assert.Equal(1, routines.IssueRequests.Count);
+        Assert.Equal(1, hasher.HashCalls);
+    }
+
+    [Fact]
     public async Task Existing_operation_from_a_previous_service_process_is_suspended_not_reenrolled()
     {
         var priorServiceInstanceId = Guid.NewGuid();
@@ -549,6 +581,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
     private sealed class FakeJournal : IO46OwnerBootstrapJournal
     {
         private O46DecodedJournalRecord? _latest;
+        public Exception? AppendFailure { get; init; }
         private long _sequence = -1;
         private string _previousHash = O46JournalConstants.GenesisPreviousHash;
 
@@ -582,6 +615,8 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
             CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (AppendFailure is not null)
+                return Task.FromException(AppendFailure);
             if (_latest is null)
                 throw new InvalidOperationException("test-only Journal not initialized");
 
