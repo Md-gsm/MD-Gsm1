@@ -2,6 +2,7 @@ using System.Security.Principal;
 using MDGsm.IdentityAccess.Application;
 using MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 using MDGsm.Infrastructure.Persistence;
+using MDGsm.Persons.Application;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
