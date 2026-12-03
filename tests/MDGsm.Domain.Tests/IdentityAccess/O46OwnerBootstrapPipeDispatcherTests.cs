@@ -199,7 +199,7 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
                 return Task.FromException<O46ClaimOwnerResult>(Failure);
 
             return Task.FromResult(new O46ClaimOwnerResult(
-                "claimed",
+                "CLAIMED_NOW",
                 MDGsm.IdentityAccess.Domain.AccountId.From(AccountGuid).Value,
                 ReceiptId));
         }
