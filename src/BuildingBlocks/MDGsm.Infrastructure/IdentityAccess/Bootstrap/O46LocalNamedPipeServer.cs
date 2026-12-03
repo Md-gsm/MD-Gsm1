@@ -37,6 +37,7 @@ public sealed class O46LocalNamedPipeServer : IDisposable
     private readonly WindowsPipeWorkerState _workerState = new();
     private int _connected;
     private int _frameConsumed;
+    private int _responseWritten;
     private int _disposed;
 
     private O46LocalNamedPipeServer(
@@ -132,6 +133,7 @@ public sealed class O46LocalNamedPipeServer : IDisposable
         }
 
         Interlocked.Exchange(ref _frameConsumed, 0);
+        Interlocked.Exchange(ref _responseWritten, 0);
 
         if (ConnectNamedPipe(_pipeHandle, IntPtr.Zero))
         {
@@ -195,6 +197,78 @@ public sealed class O46LocalNamedPipeServer : IDisposable
             _pipeHandle, _serviceProcessIdentity, _workerState);
 
         return new O46AuthenticatedPipeRequest(payload, binding);
+    }
+
+    /// <summary>
+    /// Writes exactly one bounded length-prefixed response after the client's
+    /// request frame and Windows token identity have been accepted. A failed
+    /// or partial write quarantines this connection: a second response is
+    /// never attempted on the same pipe instance.
+    /// </summary>
+    public void WriteResponse(
+        ReadOnlySpan<byte> payload,
+        int maximumPayloadBytes = DefaultMaximumPayloadBytes)
+    {
+        ThrowIfDisposed();
+        _workerState.ThrowIfQuarantined();
+
+        if (Volatile.Read(ref _connected) == 0 ||
+            Volatile.Read(ref _frameConsumed) == 0)
+        {
+            throw new InvalidOperationException(
+                "An O-46 response may be written only after one authenticated request has been consumed.");
+        }
+
+        if (maximumPayloadBytes is < 1 or > DefaultMaximumPayloadBytes ||
+            payload.Length is < 1 ||
+            payload.Length > maximumPayloadBytes)
+        {
+            throw new ArgumentOutOfRangeException(nameof(payload),
+                $"The O-46 response size must be between 1 and {DefaultMaximumPayloadBytes} bytes.");
+        }
+
+        if (Interlocked.CompareExchange(ref _responseWritten, 1, 0) != 0)
+            throw new InvalidOperationException("Only one O-46 response is accepted per pipe connection.");
+
+        var frame = new byte[sizeof(uint) + payload.Length];
+        try
+        {
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(
+                frame.AsSpan(0, sizeof(uint)), checked((uint)payload.Length));
+            payload.CopyTo(frame.AsSpan(sizeof(uint)));
+            WriteExactly(frame);
+        }
+        finally
+        {
+            System.Security.Cryptography.CryptographicOperations.ZeroMemory(frame);
+        }
+    }
+
+    private void WriteExactly(ReadOnlySpan<byte> source)
+    {
+        var offset = 0;
+        var buffer = source.ToArray();
+        try
+        {
+            while (offset < buffer.Length)
+            {
+                var requested = (uint)(buffer.Length - offset);
+                if (!WriteFile(_pipeHandle, buffer, requested, out var written, IntPtr.Zero))
+                {
+                    throw new Win32Exception(Marshal.GetLastWin32Error(),
+                        "The O-46 response frame could not be written completely.");
+                }
+
+                if (written == 0)
+                    throw new EndOfStreamException("The O-46 client disconnected before the response frame was written.");
+
+                offset += checked((int)written);
+            }
+        }
+        finally
+        {
+            System.Security.Cryptography.CryptographicOperations.ZeroMemory(buffer);
+        }
     }
 
     /// <summary>
@@ -305,6 +379,15 @@ public sealed class O46LocalNamedPipeServer : IDisposable
         [Out] byte[] buffer,
         uint bytesToRead,
         out uint bytesRead,
+        IntPtr overlapped);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool WriteFile(
+        SafePipeHandle file,
+        [In] byte[] buffer,
+        uint bytesToWrite,
+        out uint bytesWritten,
         IntPtr overlapped);
 
     [DllImport("kernel32.dll", SetLastError = true)]

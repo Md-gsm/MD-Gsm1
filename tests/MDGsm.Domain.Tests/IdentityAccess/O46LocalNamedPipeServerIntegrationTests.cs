@@ -102,6 +102,43 @@ public sealed class O46LocalNamedPipeServerIntegrationTests
         server.DisconnectClient();
     }
 
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task One_authenticated_request_receives_one_bounded_response_frame()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var serviceProcessIdentity = new O46ServiceProcessIdentity();
+        using var server = O46LocalNamedPipeServer.Create(serviceProcessIdentity);
+        var accept = Task.Run(server.WaitForClient);
+
+        using var client = new NamedPipeClientStream(
+            ".", O46LocalNamedPipeServer.PipeName, PipeDirection.InOut, PipeOptions.None);
+        client.Connect(10_000);
+        await accept.WaitAsync(TimeSpan.FromSeconds(10));
+        await WriteFrameAsync(client, [0x4f, 0x34, 0x36, 0x52]);
+
+        var request = server.ReadAuthenticatedRequest();
+        Assert.Equal(new byte[] { 0x4f, 0x34, 0x36, 0x52 }, request.Payload);
+        Assert.Equal(serviceProcessIdentity.ServiceInstanceId, request.ClientBinding.ServiceInstanceId);
+
+        byte[] response = [0x4f, 0x34, 0x36, 0x53, 0x01, 0x02];
+        server.WriteResponse(response);
+
+        var header = new byte[sizeof(uint)];
+        await client.ReadExactlyAsync(header);
+        var length = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(header);
+        Assert.Equal((uint)response.Length, length);
+
+        var received = new byte[checked((int)length)];
+        await client.ReadExactlyAsync(received);
+        Assert.Equal(response, received);
+
+        Assert.Throws<InvalidOperationException>(() => server.WriteResponse(response));
+        server.DisconnectClient();
+    }
+
     [Theory]
     [InlineData(0u)]
     [InlineData((uint)(O46LocalNamedPipeServer.DefaultMaximumPayloadBytes + 1))]
