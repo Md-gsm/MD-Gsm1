@@ -105,7 +105,7 @@ public sealed class O46CommitOutcomeUnknownException(string message, Exception? 
 /// component, after the protected Journal has been durably published and
 /// verified. The dedicated data source prevents reuse of the general API pool.
 /// </summary>
-public sealed class O46PostgresRoutineExecutor : IAsyncDisposable
+public sealed class O46PostgresRoutineExecutor : IAsyncDisposable, IO46OwnerBootstrapRoutinePort
 {
     public const string ApiLogin = "mdgsm_api_runtime";
     public const string ExecutorRole = "mdgsm_bootstrap_executor";

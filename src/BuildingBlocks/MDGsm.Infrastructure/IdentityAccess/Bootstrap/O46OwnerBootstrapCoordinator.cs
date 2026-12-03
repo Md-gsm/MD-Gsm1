@@ -1,0 +1,476 @@
+using System.Security.Cryptography;
+using MDGsm.IdentityAccess.Application;
+using MDGsm.IdentityAccess.Domain;
+
+namespace MDGsm.Infrastructure.IdentityAccess.Bootstrap;
+
+/// <summary>
+/// The two fixed database operations used by the local initial-owner workflow.
+/// This port exposes no general SQL, table access, or account mutation method.
+/// </summary>
+public interface IO46OwnerBootstrapRoutinePort
+{
+    Task<O46IssueChallengeResult> IssueAsync(
+        O46IssueChallengeRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<O46ClaimOwnerResult> ClaimAsync(
+        O46ClaimOwnerRequest request,
+        CancellationToken cancellationToken = default);
+}
+
+/// <summary>
+/// Protected local Journal port. Implementations must authenticate every
+/// returned payload and preserve the exact PREPARED/TPM/COMMITTED protocol.
+/// </summary>
+public interface IO46OwnerBootstrapJournal
+{
+    Task<O46DecodedJournalRecord?> ReadLatestCommittedAsync(CancellationToken cancellationToken = default);
+    Task InitializeAsync(O46JournalPayload initialPayload, CancellationToken cancellationToken = default);
+    Task AppendAsync(O46JournalPayload payload, CancellationToken cancellationToken = default);
+}
+
+/// <summary>
+/// Adapter from the use-case Journal port to the authenticated durable NTFS/TPM
+/// implementation. It permits only exact retries of the same pending payload.
+/// </summary>
+public sealed class O46DurableOwnerBootstrapJournal(
+    O46DurableJournalFileStore store,
+    O46JournalRecordCodec codec,
+    Guid installationId) : IO46OwnerBootstrapJournal
+{
+    private readonly O46DurableJournalFileStore _store =
+        store ?? throw new ArgumentNullException(nameof(store));
+    private readonly O46JournalRecordCodec _codec =
+        codec ?? throw new ArgumentNullException(nameof(codec));
+    private readonly Guid _installationId = installationId != Guid.Empty
+        ? installationId
+        : throw new ArgumentException("The O-46 installation identifier is required.", nameof(installationId));
+
+    public async Task<O46DecodedJournalRecord?> ReadLatestCommittedAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var snapshot = await _store.ReadSnapshotAsync(cancellationToken);
+        if (snapshot.Recovery.InstallationId != _installationId)
+            throw new InvalidDataException("The O-46 Journal snapshot belongs to another installation.");
+
+        if (snapshot.Recovery.CommittedRecords.Count == 0 &&
+            snapshot.Recovery.PreparedRecords.Count == 0)
+        {
+            if (snapshot.Recovery.AuthoritativeTpmCounter != 0)
+                throw new InvalidDataException("An empty O-46 Journal cannot be paired with a non-zero TPM counter.");
+            return null;
+        }
+
+        var decision = O46JournalRecoveryClassifier.Classify(snapshot.Recovery);
+        if (decision.Disposition != O46JournalRecoveryDisposition.Healthy)
+            throw new InvalidDataException(
+                $"The O-46 Journal is not in a healthy committed state: {decision.Reason}");
+
+        return snapshot.LatestCommittedRecord
+            ?? throw new InvalidDataException("The O-46 Journal has no authenticated latest COMMITTED payload.");
+    }
+
+    public async Task InitializeAsync(
+        O46JournalPayload initialPayload,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(initialPayload);
+        initialPayload.Validate();
+        if (initialPayload.InstallationId != _installationId ||
+            initialPayload.Phase != O46BootstrapJournalPhase.PreparedForIssue ||
+            initialPayload.ReceiptId is not null)
+        {
+            throw new InvalidDataException("The O-46 genesis payload must be a fresh PreparedForIssue operation for this installation.");
+        }
+
+        var genesis = _codec.Protect(
+            0,
+            O46JournalRecordState.Committed,
+            O46DurableJournalFileStore.GenesisPreviousHash,
+            initialPayload);
+        await _store.CreateGenesisAsync(genesis, cancellationToken);
+    }
+
+    public async Task AppendAsync(
+        O46JournalPayload payload,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(payload);
+        payload.Validate();
+        if (payload.InstallationId != _installationId)
+            throw new InvalidDataException("The O-46 Journal transition belongs to another installation.");
+
+        var snapshot = await _store.ReadSnapshotAsync(cancellationToken);
+        var decision = O46JournalRecoveryClassifier.Classify(snapshot.Recovery);
+
+        if (decision.Disposition == O46JournalRecoveryDisposition.Healthy)
+        {
+            var latest = snapshot.LatestCommittedRecord
+                ?? throw new InvalidDataException("The O-46 Journal has no committed anchor for a new transition.");
+
+            // Idempotent success when a previous call committed the exact payload
+            // but its caller did not receive the final acknowledgement.
+            if (latest.Payload == payload && snapshot.PreparedRecord is null)
+                return;
+
+            if (snapshot.PreparedRecord is not null || latest.Metadata.Sequence == long.MaxValue)
+                throw new InvalidDataException("The O-46 Journal cannot start another transition from its current state.");
+
+            var prepared = _codec.Protect(
+                checked(latest.Metadata.Sequence + 1),
+                O46JournalRecordState.Prepared,
+                latest.Metadata.RecordHash,
+                payload);
+            await _store.PublishPreparedAsync(prepared, cancellationToken);
+
+            // Re-read and classify the exact persisted bytes before asking the
+            // TPM to advance. No second payload can be substituted here.
+            snapshot = await _store.ReadSnapshotAsync(cancellationToken);
+            decision = O46JournalRecoveryClassifier.Classify(snapshot.Recovery);
+        }
+
+        if (snapshot.PreparedRecord is null || snapshot.PreparedRecord.Payload != payload)
+            throw new InvalidDataException("The O-46 Journal contains no exact authenticated pending payload for this transition.");
+
+        if (decision.Disposition == O46JournalRecoveryDisposition.RetryExactPendingTransition)
+        {
+            // A retry is permitted only after the Journal reader proved that the
+            // authoritative counter did not advance for the exact PREPARED bytes.
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                decision = await _store.IncrementPendingCounterOnceAsync(cancellationToken);
+                if (decision.Disposition == O46JournalRecoveryDisposition.FinalizeExactPreparedRecord)
+                    break;
+                if (decision.Disposition != O46JournalRecoveryDisposition.RetryExactPendingTransition)
+                    throw new InvalidDataException("The O-46 TPM counter no longer authorizes this exact pending transition.");
+            }
+        }
+
+        if (decision.Disposition != O46JournalRecoveryDisposition.FinalizeExactPreparedRecord)
+            throw new IOException("The O-46 PREPARED Journal transition remains pending; no new payload may be issued.");
+
+        await _store.FinalizePreparedAsync(cancellationToken);
+    }
+}
+
+/// <summary>In-memory input from the one authenticated local Wizard session.</summary>
+public sealed record O46InitialProductOwnerInput(
+    string Username,
+    string Password,
+    string DisplayName,
+    string Email);
+
+/// <summary>
+/// Owns the one-time raw Challenge buffer returned to the local pipe dispatcher.
+/// The dispatcher must dispose this object after the response frame has been
+/// written (or when delivery fails); Dispose zeroes the Challenge bytes.
+/// </summary>
+public sealed class O46IssuedChallenge : IDisposable
+{
+    private byte[]? _rawChallenge;
+
+    internal O46IssuedChallenge(
+        Guid setupOperationId,
+        Guid challengeId,
+        DateTime expiresAtUtc,
+        byte[] rawChallenge)
+    {
+        SetupOperationId = setupOperationId;
+        ChallengeId = challengeId;
+        ExpiresAtUtc = expiresAtUtc;
+        _rawChallenge = rawChallenge ?? throw new ArgumentNullException(nameof(rawChallenge));
+    }
+
+    public Guid SetupOperationId { get; }
+    public Guid ChallengeId { get; }
+    public DateTime ExpiresAtUtc { get; }
+
+    public ReadOnlyMemory<byte> RawChallenge =>
+        _rawChallenge ?? throw new ObjectDisposedException(nameof(O46IssuedChallenge));
+
+    public void Dispose()
+    {
+        var challenge = Interlocked.Exchange(ref _rawChallenge, null);
+        if (challenge is not null)
+            CryptographicOperations.ZeroMemory(challenge);
+    }
+}
+
+/// <summary>
+/// Executes initial Product Owner Issue/Claim within one authenticated Windows
+/// logon session and one service-process lifetime. It is deliberately not wired
+/// to HTTP or registered in the production Host until the reserved PostgreSQL
+/// routines and the TPM/CNG deployment gates have been independently proven.
+/// </summary>
+public sealed class O46InitialProductOwnerBootstrapCoordinator(
+    IO46OwnerBootstrapJournal journal,
+    IO46OwnerBootstrapRoutinePort routines,
+    IPasswordHasher passwordHasher,
+    O46ServiceProcessIdentity serviceProcessIdentity,
+    Guid installationId)
+{
+    private readonly IO46OwnerBootstrapJournal _journal =
+        journal ?? throw new ArgumentNullException(nameof(journal));
+    private readonly IO46OwnerBootstrapRoutinePort _routines =
+        routines ?? throw new ArgumentNullException(nameof(routines));
+    private readonly IPasswordHasher _passwordHasher =
+        passwordHasher ?? throw new ArgumentNullException(nameof(passwordHasher));
+    private readonly O46ServiceProcessIdentity _serviceProcessIdentity =
+        serviceProcessIdentity ?? throw new ArgumentNullException(nameof(serviceProcessIdentity));
+    private readonly Guid _installationId = installationId != Guid.Empty
+        ? installationId
+        : throw new ArgumentException("The O-46 installation identifier is required.", nameof(installationId));
+
+    public async Task<O46IssuedChallenge> IssueInitialOwnerAsync(
+        O46InitialProductOwnerInput input,
+        WindowsLogonSessionBinding clientBinding,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        clientBinding.Validate();
+        ValidateCurrentProcessBinding(clientBinding);
+
+        // A non-empty Journal is a permanent one-operation boundary. This method
+        // never creates a replacement SetupOperationId after an interrupted run.
+        var existing = await _journal.ReadLatestCommittedAsync(cancellationToken);
+        if (existing is not null)
+            ThrowExistingOperation(existing.Payload);
+
+        if (!PasswordPolicy.IsValid(input.Password))
+            throw new ArgumentException("The initial Product Owner password does not meet the IdentityAccess password policy.", nameof(input));
+        if (string.IsNullOrWhiteSpace(input.DisplayName) || string.IsNullOrWhiteSpace(input.Email))
+            throw new ArgumentException("The initial Product Owner display name and email are required.", nameof(input));
+
+        var username = Username.Parse(input.Username).NormalizedValue;
+        var passwordHashVersion = _passwordHasher.CurrentVersion;
+        if (passwordHashVersion != O46JournalPayload.CurrentPasswordHashVersion)
+            throw new InvalidOperationException("The configured IdentityAccess password hasher is not compatible with the fixed O-46 v1 Claim contract.");
+
+        var passwordHash = _passwordHasher.Hash(input.Password);
+        if (string.IsNullOrWhiteSpace(passwordHash))
+            throw new InvalidOperationException("The IdentityAccess password hasher returned an empty encoded hash.");
+
+        var setupOperationId = Guid.CreateVersion7();
+        var challengeRequestId = Guid.CreateVersion7();
+        var challengeId = Guid.CreateVersion7();
+        var accountId = AccountId.New().Value;
+        var rawChallenge = RandomNumberGenerator.GetBytes(32);
+        var challengeDigest = SHA256.HashData(rawChallenge);
+        var issueFingerprintBytes = Array.Empty<byte>();
+        O46IssuedChallenge? issued = null;
+
+        try
+        {
+            var issueFingerprint = O46RequestFingerprint.CreateIssue(
+                _installationId, setupOperationId, challengeRequestId, challengeId,
+                clientBinding.UserSid, O46JournalPayload.CurrentPurpose,
+                challengeDigest, O46JournalPayload.CurrentContractVersion);
+            issueFingerprintBytes = Convert.FromHexString(issueFingerprint);
+
+            var claimFingerprint = O46RequestFingerprint.CreateClaim(
+                _installationId, setupOperationId, accountId, username,
+                input.DisplayName, input.Email, passwordHash, passwordHashVersion);
+
+            var payload = new O46JournalPayload(
+                _installationId,
+                setupOperationId,
+                challengeRequestId,
+                challengeId,
+                O46JournalPayload.CurrentContractVersion,
+                O46JournalPayload.CurrentPurpose,
+                issueFingerprint,
+                claimFingerprint,
+                accountId,
+                username,
+                passwordHash,
+                passwordHashVersion,
+                input.DisplayName,
+                input.Email,
+                clientBinding,
+                O46BootstrapJournalPhase.PreparedForIssue,
+                null);
+
+            // Genesis persists the exact account hash/fingerprint before Issue.
+            // Raw Challenge and digest are never fields of this payload.
+            await _journal.InitializeAsync(payload, cancellationToken);
+
+            var request = new O46IssueChallengeRequest(
+                _installationId,
+                setupOperationId,
+                challengeRequestId,
+                challengeId,
+                clientBinding.UserSid,
+                O46JournalPayload.CurrentPurpose,
+                challengeDigest,
+                issueFingerprintBytes);
+
+            O46IssueChallengeResult result;
+            try
+            {
+                result = await _routines.IssueAsync(request, cancellationToken);
+            }
+            catch (O46CommitOutcomeUnknownException)
+            {
+                // Retry only the same identifiers, verifier and fingerprint.
+                result = await _routines.IssueAsync(request, cancellationToken);
+            }
+
+            if (result.ChallengeId != challengeId ||
+                result.ExpiresAtUtc == default ||
+                result.ExpiresAtUtc.Kind != DateTimeKind.Utc ||
+                string.IsNullOrWhiteSpace(result.Outcome))
+            {
+                throw new InvalidDataException("The O-46 Issue routine returned a result that does not match the persisted operation.");
+            }
+
+            await _journal.AppendAsync(
+                payload with { Phase = O46BootstrapJournalPhase.Issued },
+                cancellationToken);
+
+            issued = new O46IssuedChallenge(
+                setupOperationId,
+                challengeId,
+                result.ExpiresAtUtc,
+                rawChallenge);
+            rawChallenge = Array.Empty<byte>();
+            return issued;
+        }
+        finally
+        {
+            if (rawChallenge.Length > 0)
+                CryptographicOperations.ZeroMemory(rawChallenge);
+            CryptographicOperations.ZeroMemory(challengeDigest);
+            if (issueFingerprintBytes.Length > 0)
+                CryptographicOperations.ZeroMemory(issueFingerprintBytes);
+            _ = issued;
+        }
+    }
+
+    public async Task<O46ClaimOwnerResult> ClaimInitialOwnerAsync(
+        Guid challengeId,
+        byte[] rawChallenge,
+        WindowsLogonSessionBinding clientBinding,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(rawChallenge);
+        clientBinding.Validate();
+
+        byte[]? challengeDigest = null;
+        byte[]? fingerprintBytes = null;
+        try
+        {
+            var committed = await _journal.ReadLatestCommittedAsync(cancellationToken)
+                ?? throw new InvalidOperationException("No O-46 initial-owner Issue operation exists for this installation.");
+            var payload = committed.Payload;
+
+            ValidateContinuation(clientBinding, payload.ClientBinding);
+            if (challengeId == Guid.Empty || challengeId != payload.ChallengeId)
+                throw new UnauthorizedAccessException("The O-46 ChallengeId does not match the immutable installation operation.");
+
+            if (payload.Phase == O46BootstrapJournalPhase.Claimed)
+                return new O46ClaimOwnerResult("already_claimed", payload.AccountId, payload.ReceiptId!.Value);
+
+            if (payload.Phase == O46BootstrapJournalPhase.Issued)
+            {
+                payload = payload with { Phase = O46BootstrapJournalPhase.PreparedForClaim };
+                await _journal.AppendAsync(payload, cancellationToken);
+            }
+            else if (payload.Phase != O46BootstrapJournalPhase.PreparedForClaim)
+            {
+                throw new InvalidOperationException("The O-46 operation is not in an Issued or exact PreparedForClaim state.");
+            }
+
+            if (rawChallenge.Length != 32)
+                throw new UnauthorizedAccessException("The O-46 raw Challenge must be exactly 32 bytes.");
+
+            challengeDigest = SHA256.HashData(rawChallenge);
+            fingerprintBytes = Convert.FromHexString(payload.ClaimRequestFingerprint);
+            var request = new O46ClaimOwnerRequest(
+                payload.InstallationId,
+                payload.SetupOperationId,
+                payload.ChallengeId,
+                clientBinding.UserSid,
+                payload.Purpose,
+                challengeDigest,
+                payload.AccountId,
+                payload.Username,
+                payload.PasswordHash,
+                payload.DisplayName,
+                payload.Email,
+                fingerprintBytes);
+
+            O46ClaimOwnerResult result;
+            try
+            {
+                result = await _routines.ClaimAsync(request, cancellationToken);
+            }
+            catch (O46CommitOutcomeUnknownException)
+            {
+                // The exact final password hash and fingerprint are reused.
+                // No password is re-hashed and no new AccountId is generated.
+                result = await _routines.ClaimAsync(request, cancellationToken);
+            }
+
+            if (result.AccountId != payload.AccountId || result.ReceiptId == Guid.Empty ||
+                string.IsNullOrWhiteSpace(result.Outcome))
+            {
+                throw new InvalidDataException("The O-46 Claim routine returned a result that conflicts with the immutable owner operation.");
+            }
+
+            await _journal.AppendAsync(
+                payload with
+                {
+                    Phase = O46BootstrapJournalPhase.Claimed,
+                    ReceiptId = result.ReceiptId
+                },
+                cancellationToken);
+
+            return result;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(rawChallenge);
+            if (challengeDigest is not null)
+                CryptographicOperations.ZeroMemory(challengeDigest);
+            if (fingerprintBytes is not null)
+                CryptographicOperations.ZeroMemory(fingerprintBytes);
+        }
+    }
+
+    private void ValidateCurrentProcessBinding(WindowsLogonSessionBinding binding)
+    {
+        if (binding.ServiceInstanceId != _serviceProcessIdentity.ServiceInstanceId)
+            throw new UnauthorizedAccessException("The O-46 request is not bound to the current Windows Service process.");
+    }
+
+    private void ValidateContinuation(
+        WindowsLogonSessionBinding current,
+        WindowsLogonSessionBinding original)
+    {
+        if (current.ServiceInstanceId != _serviceProcessIdentity.ServiceInstanceId ||
+            original.ServiceInstanceId != _serviceProcessIdentity.ServiceInstanceId)
+        {
+            throw new O46BootstrapSuspendedAfterServiceRestartException(
+                "The O-46 operation belongs to a previous Windows Service process. It cannot be resumed or re-enrolled automatically.");
+        }
+
+        if (!current.IsExactContinuationOf(original))
+            throw new UnauthorizedAccessException("The O-46 Claim must come from the exact original Windows logon session.");
+    }
+
+    private void ThrowExistingOperation(O46JournalPayload payload)
+    {
+        if (payload.ClientBinding.ServiceInstanceId != _serviceProcessIdentity.ServiceInstanceId)
+        {
+            throw new O46BootstrapSuspendedAfterServiceRestartException(
+                "An O-46 operation from a previous ServiceInstance exists. No new SetupOperationId or second Owner may be created.");
+        }
+
+        throw new InvalidOperationException(
+            "An O-46 initial-owner operation already exists for this installation; a second bootstrap operation is forbidden.");
+    }
+}
+
+public sealed class O46BootstrapSuspendedAfterServiceRestartException(string message)
+    : InvalidOperationException(message);
