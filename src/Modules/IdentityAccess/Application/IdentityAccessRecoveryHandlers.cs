@@ -19,6 +19,7 @@ public sealed class RequestPasswordRecoveryHandler(
     IRecoveryStore recoveryStore,
     IProductOwnerBindingLookup ownerBindingLookup,
     IRecoveryEmailSender emailSender,
+    IAuditWriter audit,
     IDatabaseClock databaseClock)
 {
     private const string Channel = "email";
@@ -82,6 +83,14 @@ public sealed class RequestPasswordRecoveryHandler(
                         return null;
                     }
 
+                    await audit.AppendAsync(
+                        "identity.recovery.requested",
+                        null,
+                        account.Id,
+                        "challenge_created",
+                        correlationId,
+                        token);
+
                     return new PendingRecoveryDelivery(
                         account.Id, email!, Base64UrlEncode(rawCode), rawCode, digest, expiresAt);
                 }
@@ -124,6 +133,13 @@ public sealed class RequestPasswordRecoveryHandler(
                             var now = await databaseClock.GetUtcNowAsync(token);
                             await recoveryStore.ConsumeChallengeAsync(
                                 pending.AccountId, pending.Digest, Channel, now, token);
+                            await audit.AppendAsync(
+                                "identity.recovery.delivery_failed",
+                                null,
+                                pending.AccountId,
+                                "challenge_revoked",
+                                correlationId,
+                                token);
                             return true;
                         }, CancellationToken.None);
                     }

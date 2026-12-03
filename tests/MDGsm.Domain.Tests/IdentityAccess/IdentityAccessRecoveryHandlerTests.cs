@@ -252,7 +252,7 @@ public sealed class IdentityAccessRecoveryHandlerTests
         public FakeClock Clock { get; } = new();
 
         public RequestPasswordRecoveryHandler CreateRequestHandler() =>
-            new(UnitOfWork, Accounts, Contacts, RecoveryStore, Binding, Sender, Clock);
+            new(UnitOfWork, Accounts, Contacts, RecoveryStore, Binding, Sender, Audit, Clock);
 
         public CompletePasswordRecoveryHandler CreateCompleteHandler() =>
             new(UnitOfWork, Accounts, RecoveryStore, Binding, Hasher, Sessions, Audit, Clock);

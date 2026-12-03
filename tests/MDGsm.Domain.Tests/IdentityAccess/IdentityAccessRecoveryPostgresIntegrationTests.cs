@@ -64,6 +64,7 @@ public sealed class IdentityAccessRecoveryPostgresIntegrationTests
         {
             var stores = new PostgresIdentityAccessStores(db);
             var account = MDGsm.IdentityAccess.Domain.AccountId.From(accountId);
+            await using var transaction = await db.Database.BeginTransactionAsync();
             var now = await stores.GetUtcNowAsync(CancellationToken.None);
             var firstDigest = RandomNumberGenerator.GetBytes(32);
             var secondDigest = RandomNumberGenerator.GetBytes(32);
@@ -101,6 +102,7 @@ public sealed class IdentityAccessRecoveryPostgresIntegrationTests
                     account, thirdDigest, "email", thirdAt.AddSeconds(1), CancellationToken.None));
                 Assert.False(await stores.ConsumeChallengeAsync(
                     account, thirdDigest, "email", thirdAt.AddSeconds(2), CancellationToken.None));
+                await transaction.CommitAsync();
             }
             finally
             {

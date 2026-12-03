@@ -150,9 +150,13 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
   if(accountId.Value==Guid.Empty||channel!="email")return false;
   if(expiresAt<=now||expiresAt>now.AddMinutes(10))return false;
 
-  // The account row is locked by FindByNormalizedUsernameAsync inside the
-  // same IdentityAccess unit of work. This serializes concurrent recovery
-  // requests for one account before applying the fixed issuance budget.
+  // Lock the account row inside the caller's IdentityAccess transaction so
+  // concurrent recovery requests serialize even when the caller did not
+  // previously resolve the username through FindByNormalizedUsernameAsync.
+  await db.Database.ExecuteSqlInterpolatedAsync(
+   $"SELECT account_id FROM identity.accounts WHERE account_id = {accountId.Value} FOR UPDATE",ct);
+  if(!await db.IdentityAccounts.AnyAsync(x=>x.AccountId==accountId.Value,ct))return false;
+
   var recent=await db.IdentityRecoveryChallenges.CountAsync(
    x=>x.AccountId==accountId.Value&&x.Channel=="email"&&x.CreatedAtUtc>now.AddHours(-1),ct);
   if(recent>=3)return false;
