@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -41,6 +42,7 @@ public static class O46OwnerBootstrapPipeRegistration
         return AddWindowsPipeComposition(services, operatorSid);
     }
 
+    [SupportedOSPlatform("windows")]
     private static IServiceCollection AddWindowsPipeComposition(
         IServiceCollection services,
         string operatorSid)
