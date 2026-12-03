@@ -40,9 +40,9 @@ public static class PersistenceRegistration
         services.AddDbContext<MdGsmDbContext>(options =>
             options.UseNpgsql(connectionString, npgsql => npgsql.EnableRetryOnFailure(maxRetryCount: 3)));
         services.AddSingleton(_ => NpgsqlDataSource.Create(connectionString));
-        // The authoritative binding reader is source-connected, but returns
-        // Unavailable until reserved Migration 0010 is separately authorized
-        // and installed. It never infers NotBound from a missing schema.
+        // The authoritative binding reader is source-connected. It returns Unavailable
+        // until reserved Migration 0010 is installed and the target catalog/ACL
+        // contract is proven; it never infers NotBound from a missing schema.
         services.AddScoped<PostgresProductOwnerBindingLookup>();
         services.Replace(ServiceDescriptor.Scoped<IProductOwnerBindingLookup>(
             provider => provider.GetRequiredService<PostgresProductOwnerBindingLookup>()));
