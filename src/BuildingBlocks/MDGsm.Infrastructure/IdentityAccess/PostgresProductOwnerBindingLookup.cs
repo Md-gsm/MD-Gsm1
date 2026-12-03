@@ -103,9 +103,9 @@ public sealed class PostgresProductOwnerBindingLookup(NpgsqlDataSource dataSourc
         catch (PostgresException exception) when (
             exception.SqlState is "42P01" or "3F000" or "42501")
         {
-            // Migration 0010 remains reserved and SQL is not authorized. The
-            // production schema may therefore legitimately be absent; never
-            // convert that state into NotBound and permit an administrative reset.
+            // Migration 0010 remains reserved and may not yet be installed on
+            // this database. Never convert a missing schema/table or denied read
+            // into NotBound and permit an administrative reset.
             return ProductOwnerBindingLookupStatus.Unavailable;
         }
         catch (Exception exception) when (
