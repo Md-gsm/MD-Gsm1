@@ -8,7 +8,7 @@ namespace MDGsm.Infrastructure.IdentityAccess;
 /// binding schema and a separately reviewed authoritative reader are available.
 /// It deliberately never returns NotBound.
 /// </summary>
-public sealed class UnavailableProductOwnerBindingLookup : IProductOwnerBindingLookup
+public sealed class UnavailableProductOwnerBindingLookup : IProductOwnerBindingLookup, IProductOwnerBindingReader
 {
     public Task<ProductOwnerBindingLookupStatus> GetStatusAsync(
         AccountId accountId,
@@ -16,5 +16,14 @@ public sealed class UnavailableProductOwnerBindingLookup : IProductOwnerBindingL
     {
         cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult(ProductOwnerBindingLookupStatus.Unavailable);
+    }
+
+    public Task<ProductOwnerBindingReadResult> FindByInstallationIdAsync(
+        Guid installationId,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(new ProductOwnerBindingReadResult(
+            ProductOwnerBindingReadStatus.Unavailable, null));
     }
 }

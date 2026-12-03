@@ -26,7 +26,11 @@ public static class PersistenceRegistration
         var connectionString = configuration.GetConnectionString(ConnectionStringName);
         if (string.IsNullOrWhiteSpace(connectionString))
         {
-            services.TryAddSingleton<IProductOwnerBindingLookup, UnavailableProductOwnerBindingLookup>();
+            services.TryAddSingleton<UnavailableProductOwnerBindingLookup>();
+            services.TryAddSingleton<IProductOwnerBindingLookup>(
+                provider => provider.GetRequiredService<UnavailableProductOwnerBindingLookup>());
+            services.TryAddSingleton<IProductOwnerBindingReader>(
+                provider => provider.GetRequiredService<UnavailableProductOwnerBindingLookup>());
             services.AddScoped<IRequestAuthorizationStore, UnavailableRequestAuthorizationStore>();
             services.AddScoped<IIdentityAccessAuthorizationContract, IdentityAccessAuthorizationContractAdapter>();
             return services;
@@ -38,7 +42,11 @@ public static class PersistenceRegistration
         // The authoritative binding reader is source-connected, but returns
         // Unavailable until reserved Migration 0010 is separately authorized
         // and installed. It never infers NotBound from a missing schema.
-        services.Replace(ServiceDescriptor.Scoped<IProductOwnerBindingLookup, PostgresProductOwnerBindingLookup>());
+        services.AddScoped<PostgresProductOwnerBindingLookup>();
+        services.Replace(ServiceDescriptor.Scoped<IProductOwnerBindingLookup>(
+            provider => provider.GetRequiredService<PostgresProductOwnerBindingLookup>()));
+        services.AddScoped<IProductOwnerBindingReader>(
+            provider => provider.GetRequiredService<PostgresProductOwnerBindingLookup>());
         services.AddPersonsInfrastructure();
 
         // IdentityAccess owns the authorization contract and adapter; Persons owns its

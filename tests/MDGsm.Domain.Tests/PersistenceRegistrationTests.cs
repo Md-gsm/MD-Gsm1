@@ -30,6 +30,28 @@ public sealed class PersistenceRegistrationTests
 
 
     [Fact]
+    public async Task Product_owner_binding_lookup_and_reader_fail_closed_without_database()
+    {
+        var configuration = new ConfigurationBuilder().Build();
+        var services = new ServiceCollection();
+        services.AddMdGsmPersistence(configuration);
+
+        await using var provider = services.BuildServiceProvider();
+        var lookup = provider.GetRequiredService<IProductOwnerBindingLookup>();
+        var reader = provider.GetRequiredService<IProductOwnerBindingReader>();
+
+        Assert.Equal(
+            ProductOwnerBindingLookupStatus.Unavailable,
+            await lookup.GetStatusAsync(
+                MDGsm.IdentityAccess.Domain.AccountId.New(), CancellationToken.None));
+
+        var result = await reader.FindByInstallationIdAsync(
+            Guid.CreateVersion7(), CancellationToken.None);
+        Assert.Equal(ProductOwnerBindingReadStatus.Unavailable, result.Status);
+        Assert.Null(result.Binding);
+    }
+
+    [Fact]
     public async Task Public_authorization_contract_is_registered_and_fails_closed_without_database()
     {
         var configuration = new ConfigurationBuilder().Build();
@@ -88,6 +110,9 @@ public sealed class PersistenceRegistrationTests
         Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(MdGsmDbContext));
         Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(MDGsm.Persons.Application.IPartySensitiveDataAuthorizer));
         Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(MDGsm.IdentityAccess.Application.ISessionIdentityResolver));
+        Assert.Contains(services, descriptor =>
+            descriptor.ServiceType == typeof(IProductOwnerBindingReader) &&
+            descriptor.Lifetime == ServiceLifetime.Scoped);
         Assert.Contains(services, descriptor =>
             descriptor.ServiceType == typeof(PostgresTemporaryWorkflowStore) &&
             descriptor.Lifetime == ServiceLifetime.Singleton);
