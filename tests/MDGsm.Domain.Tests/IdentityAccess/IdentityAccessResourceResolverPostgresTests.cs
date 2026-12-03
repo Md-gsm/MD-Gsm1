@@ -220,6 +220,162 @@ public sealed class IdentityAccessResourceResolverPostgresTests
     }
 
     [Fact, Trait("Category", "Integration")]
+    public async Task Record_access_uses_the_real_transaction_scoped_permission_contract_before_source_resolution()
+    {
+        await using var connection = await OpenAsync();
+        var actor = Guid.CreateVersion7();
+        var target = Guid.CreateVersion7();
+        var session = Guid.CreateVersion7();
+        var role = Guid.CreateVersion7();
+        var permission = Guid.CreateVersion7();
+        var client = Guid.CreateVersion7();
+        var tokenDigest = RandomNumberGenerator.GetBytes(32);
+        var now = DateTimeOffset.UtcNow;
+
+        await using (var seed = await connection.BeginTransactionAsync())
+        {
+            await InsertAccount(connection, seed, actor, "record-access-real-actor");
+            await InsertAccount(connection, seed, target, "record-access-real-target");
+            await InsertRole(connection, seed, role);
+            await using (var permissionRow = new NpgsqlCommand("""
+                INSERT INTO identity.permissions
+                    (permission_id, permission_key, display_name, risk_level, is_active)
+                VALUES (@id, 'identity.accounts.read', 'Read identity accounts', 'standard', true);
+                """, connection, seed))
+            {
+                permissionRow.Parameters.AddWithValue("id", permission);
+                await permissionRow.ExecuteNonQueryAsync();
+            }
+            await using (var assignment = new NpgsqlCommand("""
+                INSERT INTO identity.account_roles
+                    (account_id, role_id, assigned_at_utc, assignment_reason)
+                VALUES (@account, @role, @now, 'record-access integration test');
+                INSERT INTO identity.role_permissions (role_id, permission_id)
+                VALUES (@role, @permission);
+                INSERT INTO identity.sessions
+                    (session_id, account_id, token_digest, created_at_utc, last_seen_at_utc,
+                     lease_expires_at_utc, credential_version_at_issue, client_instance_id)
+                VALUES (@session, @account, @digest, @now, @now, @lease, 1, @client);
+                """, connection, seed))
+            {
+                assignment.Parameters.AddWithValue("account", actor);
+                assignment.Parameters.AddWithValue("role", role);
+                assignment.Parameters.AddWithValue("permission", permission);
+                assignment.Parameters.AddWithValue("session", session);
+                assignment.Parameters.AddWithValue("digest", NpgsqlDbType.Bytea, tokenDigest);
+                assignment.Parameters.AddWithValue("now", NpgsqlDbType.TimestampTz, now);
+                assignment.Parameters.AddWithValue("lease", NpgsqlDbType.TimestampTz, now.AddMinutes(5));
+                assignment.Parameters.AddWithValue("client", client);
+                await assignment.ExecuteNonQueryAsync();
+            }
+            await seed.CommitAsync();
+        }
+
+        try
+        {
+            var principalAccessor = new FakeValidatedPrincipalAccessor(actor, session, 1);
+            var authorization = new IdentityAccessAuthorizationContractAdapter(
+                principalAccessor, new UnavailableRequestAuthorizationStore());
+            var recordAccess = new IdentityAccessRecordAccessResolver(
+                authorization, new PostgresIdentityAccessResourceResolver());
+
+            await using var transaction = await connection.BeginTransactionAsync();
+            var decision = await recordAccess.ResolveAccountAsync(
+                target, IdentityAccessResourceScope.Business, connection, transaction);
+
+            Assert.Equal(IdentityAccessRecordAccessStatus.Allowed, decision.Status);
+            Assert.Equal("identity.accounts.read", decision.PermissionKey);
+            Assert.Equal(target, decision.Resource!.AccountId);
+
+            await using var competing = await OpenAsync();
+            await using var competingTransaction = await competing.BeginTransactionAsync();
+            await using var lockCommand = new NpgsqlCommand(
+                "SELECT account_id FROM identity.accounts WHERE account_id = @target FOR UPDATE NOWAIT;",
+                competing, competingTransaction);
+            lockCommand.Parameters.AddWithValue("target", target);
+            var lockFailure = await Assert.ThrowsAsync<PostgresException>(
+                () => lockCommand.ExecuteScalarAsync());
+            Assert.Equal("55P03", lockFailure.SqlState);
+
+            await competingTransaction.RollbackAsync();
+            await transaction.RollbackAsync();
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(tokenDigest);
+        }
+    }
+
+    [Fact, Trait("Category", "Integration")]
+    public async Task Record_access_does_not_lock_or_resolve_target_when_the_real_permission_query_denies()
+    {
+        await using var connection = await OpenAsync();
+        var actor = Guid.CreateVersion7();
+        var target = Guid.CreateVersion7();
+        var session = Guid.CreateVersion7();
+        var client = Guid.CreateVersion7();
+        var tokenDigest = RandomNumberGenerator.GetBytes(32);
+        var now = DateTimeOffset.UtcNow;
+
+        await using (var seed = await connection.BeginTransactionAsync())
+        {
+            await InsertAccount(connection, seed, actor, "record-access-denied-actor");
+            await InsertAccount(connection, seed, target, "record-access-denied-target");
+            await using (var insert = new NpgsqlCommand("""
+                INSERT INTO identity.sessions
+                    (session_id, account_id, token_digest, created_at_utc, last_seen_at_utc,
+                     lease_expires_at_utc, credential_version_at_issue, client_instance_id)
+                VALUES (@session, @account, @digest, @now, @now, @lease, 1, @client);
+                """, connection, seed))
+            {
+                insert.Parameters.AddWithValue("session", session);
+                insert.Parameters.AddWithValue("account", actor);
+                insert.Parameters.AddWithValue("digest", NpgsqlDbType.Bytea, tokenDigest);
+                insert.Parameters.AddWithValue("now", NpgsqlDbType.TimestampTz, now);
+                insert.Parameters.AddWithValue("lease", NpgsqlDbType.TimestampTz, now.AddMinutes(5));
+                insert.Parameters.AddWithValue("client", client);
+                await insert.ExecuteNonQueryAsync();
+            }
+            await seed.CommitAsync();
+        }
+
+        try
+        {
+            var authorization = new IdentityAccessAuthorizationContractAdapter(
+                new FakeValidatedPrincipalAccessor(actor, session, 1),
+                new UnavailableRequestAuthorizationStore());
+            var recordAccess = new IdentityAccessRecordAccessResolver(
+                authorization, new PostgresIdentityAccessResourceResolver());
+
+            await using var transaction = await connection.BeginTransactionAsync();
+            var denied = await recordAccess.ResolveAccountAsync(
+                target, IdentityAccessResourceScope.Business, connection, transaction);
+
+            Assert.Equal(IdentityAccessRecordAccessStatus.Denied, denied.Status);
+            Assert.Null(denied.Resource);
+            Assert.Equal("identity.accounts.read", denied.PermissionKey);
+
+            // The Permission query locks only the current actor/session rows. Since
+            // the denied result short-circuits before the source Resolver, the target
+            // Account is not locked and remains independently updateable.
+            await using var competing = await OpenAsync();
+            await using var competingTransaction = await competing.BeginTransactionAsync();
+            await using var lockCommand = new NpgsqlCommand(
+                "SELECT account_id FROM identity.accounts WHERE account_id = @target FOR UPDATE NOWAIT;",
+                competing, competingTransaction);
+            lockCommand.Parameters.AddWithValue("target", target);
+            Assert.Equal(target, await lockCommand.ExecuteScalarAsync());
+
+            await competingTransaction.RollbackAsync();
+            await transaction.RollbackAsync();
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(tokenDigest);
+        }
+    }
+
+    [Fact, Trait("Category", "Integration")]
     public async Task Account_resolver_enforces_self_selector_excludes_credential_material_and_holds_share_lock()
     {
         await using var connection = await OpenAsync();
@@ -470,6 +626,17 @@ public sealed class IdentityAccessResourceResolverPostgresTests
         Assert.Null(result.Resource);
         await tx.RollbackAsync();
         await otherTx.RollbackAsync();
+    }
+
+    private sealed class FakeValidatedPrincipalAccessor(
+        Guid accountId,
+        Guid sessionId,
+        long credentialVersion) : IValidatedRequestPrincipalAccessor
+    {
+        public Guid AccountId => accountId;
+        public Guid SessionId => sessionId;
+        public long CredentialVersion => credentialVersion;
+        public DateTimeOffset AuthenticatedAtUtc { get; } = DateTimeOffset.UtcNow;
     }
 
     private sealed class FakeAuthorizationContract(
