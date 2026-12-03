@@ -305,17 +305,14 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
         clientBinding.Validate();
         ValidateCurrentProcessBinding(clientBinding);
 
-        // A non-empty Journal is a permanent one-operation boundary. This method
-        // never creates a replacement SetupOperationId after an interrupted run.
         var existing = await _journal.ReadLatestCommittedAsync(cancellationToken);
         if (existing is not null)
-            ThrowExistingOperation(existing.Payload);
+        {
+            return await ReissueExistingOwnerChallengeAsync(
+                input, clientBinding, existing.Payload, cancellationToken);
+        }
 
-        if (!PasswordPolicy.IsValid(input.Password))
-            throw new ArgumentException("The initial Product Owner password does not meet the IdentityAccess password policy.", nameof(input));
-        if (string.IsNullOrWhiteSpace(input.DisplayName) || string.IsNullOrWhiteSpace(input.Email))
-            throw new ArgumentException("The initial Product Owner display name and email are required.", nameof(input));
-
+        ValidateNewOwnerInput(input);
         var username = Username.Parse(input.Username).NormalizedValue;
         var passwordHashVersion = _passwordHasher.CurrentVersion;
         if (passwordHashVersion != O46JournalPayload.CurrentPasswordHashVersion)
@@ -331,8 +328,6 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
         var accountId = AccountId.New().Value;
         var rawChallenge = RandomNumberGenerator.GetBytes(32);
         var challengeDigest = SHA256.HashData(rawChallenge);
-        var issueFingerprintBytes = Array.Empty<byte>();
-        O46IssuedChallenge? issued = null;
 
         try
         {
@@ -340,7 +335,6 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
                 _installationId, setupOperationId, challengeRequestId, challengeId,
                 clientBinding.UserSid, O46JournalPayload.CurrentPurpose,
                 challengeDigest, O46JournalPayload.CurrentContractVersion);
-            issueFingerprintBytes = Convert.FromHexString(issueFingerprint);
 
             var claimFingerprint = O46RequestFingerprint.CreateClaim(
                 _installationId, setupOperationId, accountId, username,
@@ -365,17 +359,113 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
                 O46BootstrapJournalPhase.PreparedForIssue,
                 null);
 
-            // Genesis persists the exact account hash/fingerprint before Issue.
-            // Raw Challenge and digest are never fields of this payload.
+            // The Genesis record permanently binds this InstallationId to one
+            // SetupOperationId, AccountId and final password hash. Reissue below
+            // never creates a second owner operation or re-hashes the password.
             await _journal.InitializeAsync(payload, cancellationToken);
+            return await IssuePreparedChallengeAsync(
+                payload, rawChallenge, challengeDigest, cancellationToken);
+        }
+        catch
+        {
+            CryptographicOperations.ZeroMemory(rawChallenge);
+            CryptographicOperations.ZeroMemory(challengeDigest);
+            throw;
+        }
+    }
 
-            var request = new O46IssueChallengeRequest(
-                _installationId,
-                setupOperationId,
+    private async Task<O46IssuedChallenge> ReissueExistingOwnerChallengeAsync(
+        O46InitialProductOwnerInput input,
+        WindowsLogonSessionBinding clientBinding,
+        O46JournalPayload existing,
+        CancellationToken cancellationToken)
+    {
+        ValidateContinuation(clientBinding, existing.ClientBinding);
+
+        if (existing.Phase is not (
+            O46BootstrapJournalPhase.PreparedForIssue or O46BootstrapJournalPhase.Issued) ||
+            existing.ReceiptId is not null)
+        {
+            throw new InvalidOperationException(
+                "A new O-46 Challenge cannot be issued after Claim preparation or owner creation.");
+        }
+
+        ValidateNewOwnerInput(input);
+        var username = Username.Parse(input.Username).NormalizedValue;
+        if (!string.Equals(username, existing.Username, StringComparison.Ordinal) ||
+            !string.Equals(input.DisplayName, existing.DisplayName, StringComparison.Ordinal) ||
+            !string.Equals(input.Email, existing.Email, StringComparison.Ordinal))
+        {
+            throw new UnauthorizedAccessException(
+                "A replacement O-46 Challenge must preserve the original Product Owner identity and profile.");
+        }
+
+        if (_passwordHasher.CurrentVersion != existing.PasswordHashVersion ||
+            !_passwordHasher.Verify(existing.PasswordHash, input.Password))
+        {
+            throw new UnauthorizedAccessException(
+                "A replacement O-46 Challenge requires the original Product Owner password; credentials cannot be changed during reissue.");
+        }
+
+        var challengeRequestId = Guid.CreateVersion7();
+        var challengeId = Guid.CreateVersion7();
+        var rawChallenge = RandomNumberGenerator.GetBytes(32);
+        var challengeDigest = SHA256.HashData(rawChallenge);
+
+        try
+        {
+            var issueFingerprint = O46RequestFingerprint.CreateIssue(
+                existing.InstallationId,
+                existing.SetupOperationId,
                 challengeRequestId,
                 challengeId,
                 clientBinding.UserSid,
-                O46JournalPayload.CurrentPurpose,
+                existing.Purpose,
+                challengeDigest,
+                existing.ContractVersion);
+
+            // A lost or undelivered raw Challenge is never reconstructed from its
+            // digest. Instead, the same owner operation receives a new request ID
+            // and ChallengeId. The Issue routine revokes the prior unconsumed
+            // verifier and stores only this replacement digest.
+            var replacement = existing with
+            {
+                ChallengeRequestId = challengeRequestId,
+                ChallengeId = challengeId,
+                IssueRequestFingerprint = issueFingerprint,
+                Phase = O46BootstrapJournalPhase.PreparedForIssue,
+                ReceiptId = null
+            };
+
+            await _journal.AppendAsync(replacement, cancellationToken);
+            return await IssuePreparedChallengeAsync(
+                replacement, rawChallenge, challengeDigest, cancellationToken);
+        }
+        catch
+        {
+            CryptographicOperations.ZeroMemory(rawChallenge);
+            CryptographicOperations.ZeroMemory(challengeDigest);
+            throw;
+        }
+    }
+
+    private async Task<O46IssuedChallenge> IssuePreparedChallengeAsync(
+        O46JournalPayload payload,
+        byte[] rawChallenge,
+        byte[] challengeDigest,
+        CancellationToken cancellationToken)
+    {
+        byte[]? issueFingerprintBytes = null;
+        try
+        {
+            issueFingerprintBytes = Convert.FromHexString(payload.IssueRequestFingerprint);
+            var request = new O46IssueChallengeRequest(
+                payload.InstallationId,
+                payload.SetupOperationId,
+                payload.ChallengeRequestId,
+                payload.ChallengeId,
+                payload.ClientBinding.UserSid,
+                payload.Purpose,
                 challengeDigest,
                 issueFingerprintBytes);
 
@@ -386,38 +476,56 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
             }
             catch (O46CommitOutcomeUnknownException)
             {
-                // Retry only the same identifiers, verifier and fingerprint.
+                // Retry only the exact same request while the raw Challenge is
+                // still held in this process. If its result remains unknown, a
+                // later call uses a new ChallengeRequestId and safely supersedes
+                // the prior unconsumed verifier.
                 result = await _routines.IssueAsync(request, cancellationToken);
             }
 
-            if (result.ChallengeId != challengeId ||
+            var now = DateTime.UtcNow;
+            if (result.ChallengeId != payload.ChallengeId ||
                 result.ExpiresAtUtc == default ||
                 result.ExpiresAtUtc.Kind != DateTimeKind.Utc ||
+                result.ExpiresAtUtc <= now ||
+                result.ExpiresAtUtc > now.AddMinutes(30) ||
                 string.IsNullOrWhiteSpace(result.Outcome))
             {
-                throw new InvalidDataException("The O-46 Issue routine returned a result that does not match the persisted operation.");
+                throw new InvalidDataException(
+                    "The O-46 Issue routine returned a challenge result outside the fixed ID, expiry or outcome contract.");
             }
 
             await _journal.AppendAsync(
                 payload with { Phase = O46BootstrapJournalPhase.Issued },
                 cancellationToken);
 
-            issued = new O46IssuedChallenge(
-                setupOperationId,
-                challengeId,
+            var issued = new O46IssuedChallenge(
+                payload.SetupOperationId,
+                payload.ChallengeId,
                 result.ExpiresAtUtc,
                 rawChallenge);
+            // Transfer ownership to the disposable response object.
             rawChallenge = Array.Empty<byte>();
             return issued;
         }
         finally
         {
-            if (rawChallenge.Length > 0)
-                CryptographicOperations.ZeroMemory(rawChallenge);
+            CryptographicOperations.ZeroMemory(rawChallenge);
             CryptographicOperations.ZeroMemory(challengeDigest);
-            if (issueFingerprintBytes.Length > 0)
+            if (issueFingerprintBytes is not null)
                 CryptographicOperations.ZeroMemory(issueFingerprintBytes);
-            _ = issued;
+        }
+    }
+
+    private static void ValidateNewOwnerInput(O46InitialProductOwnerInput input)
+    {
+        if (!PasswordPolicy.IsValid(input.Password))
+            throw new ArgumentException("The initial Product Owner password does not meet the IdentityAccess password policy.", nameof(input));
+        if (string.IsNullOrWhiteSpace(input.DisplayName) || input.DisplayName.Length > 200 ||
+            string.IsNullOrWhiteSpace(input.Email) || input.Email.Length > 320 ||
+            input.Email.Contains('\\r') || input.Email.Contains('\\n'))
+        {
+            throw new ArgumentException("The initial Product Owner display name and email are required and must be within their fixed bounds.", nameof(input));
         }
     }
 
@@ -541,17 +649,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
             throw new UnauthorizedAccessException("The O-46 Claim must come from the exact original Windows logon session.");
     }
 
-    private void ThrowExistingOperation(O46JournalPayload payload)
-    {
-        if (payload.ClientBinding.ServiceInstanceId != _serviceProcessIdentity.ServiceInstanceId)
-        {
-            throw new O46BootstrapSuspendedAfterServiceRestartException(
-                "An O-46 operation from a previous ServiceInstance exists. No new SetupOperationId or second Owner may be created.");
-        }
 
-        throw new InvalidOperationException(
-            "An O-46 initial-owner operation already exists for this installation; a second bootstrap operation is forbidden.");
-    }
 }
 
 public sealed class O46BootstrapSuspendedAfterServiceRestartException(string message)
