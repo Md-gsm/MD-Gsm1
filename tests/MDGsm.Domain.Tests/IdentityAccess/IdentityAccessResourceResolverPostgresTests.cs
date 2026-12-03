@@ -250,23 +250,36 @@ public sealed class IdentityAccessResourceResolverPostgresTests
                 INSERT INTO identity.account_roles
                     (account_id, role_id, assigned_at_utc, assignment_reason)
                 VALUES (@account, @role, @now, 'record-access integration test');
+                """, connection, seed))
+            {
+                assignment.Parameters.AddWithValue("account", actor);
+                assignment.Parameters.AddWithValue("role", role);
+                assignment.Parameters.AddWithValue("now", NpgsqlDbType.TimestampTz, now);
+                await assignment.ExecuteNonQueryAsync();
+            }
+            await using (var rolePermission = new NpgsqlCommand("""
                 INSERT INTO identity.role_permissions (role_id, permission_id)
                 VALUES (@role, @permission);
+                """, connection, seed))
+            {
+                rolePermission.Parameters.AddWithValue("role", role);
+                rolePermission.Parameters.AddWithValue("permission", permission);
+                await rolePermission.ExecuteNonQueryAsync();
+            }
+            await using (var sessionRow = new NpgsqlCommand("""
                 INSERT INTO identity.sessions
                     (session_id, account_id, token_digest, created_at_utc, last_seen_at_utc,
                      lease_expires_at_utc, credential_version_at_issue, client_instance_id)
                 VALUES (@session, @account, @digest, @now, @now, @lease, 1, @client);
                 """, connection, seed))
             {
-                assignment.Parameters.AddWithValue("account", actor);
-                assignment.Parameters.AddWithValue("role", role);
-                assignment.Parameters.AddWithValue("permission", permission);
-                assignment.Parameters.AddWithValue("session", session);
-                assignment.Parameters.AddWithValue("digest", NpgsqlDbType.Bytea, tokenDigest);
-                assignment.Parameters.AddWithValue("now", NpgsqlDbType.TimestampTz, now);
-                assignment.Parameters.AddWithValue("lease", NpgsqlDbType.TimestampTz, now.AddMinutes(5));
-                assignment.Parameters.AddWithValue("client", client);
-                await assignment.ExecuteNonQueryAsync();
+                sessionRow.Parameters.AddWithValue("session", session);
+                sessionRow.Parameters.AddWithValue("account", actor);
+                sessionRow.Parameters.AddWithValue("digest", NpgsqlDbType.Bytea, tokenDigest);
+                sessionRow.Parameters.AddWithValue("now", NpgsqlDbType.TimestampTz, now);
+                sessionRow.Parameters.AddWithValue("lease", NpgsqlDbType.TimestampTz, now.AddMinutes(5));
+                sessionRow.Parameters.AddWithValue("client", client);
+                await sessionRow.ExecuteNonQueryAsync();
             }
             await seed.CommitAsync();
         }
