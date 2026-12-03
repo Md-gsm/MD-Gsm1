@@ -198,7 +198,7 @@ public sealed class O46DurableJournalFileStoreTests
             Assert.Equal(1UL, fixture.Counter.Value);
             Assert.Equal(1, fixture.Counter.IncrementCallCount);
             Assert.False(File.Exists(Path.Combine(fixture.Root, "prepared", "pending.jrn")));
-            Assert.Single(Directory.EnumerateFiles(Path.Combine(fixture.Root, "committed")));
+            Assert.Equal(2, Directory.EnumerateFiles(Path.Combine(fixture.Root, "committed")).Count());
         }
         finally
         {
