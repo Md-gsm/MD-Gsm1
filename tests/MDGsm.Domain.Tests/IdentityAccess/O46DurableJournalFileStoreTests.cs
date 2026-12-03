@@ -36,6 +36,39 @@ public sealed class O46DurableJournalFileStoreTests
 
     [Fact]
     [Trait("Category", "Integration")]
+    public async Task Uninitialized_TPM_counter_does_not_create_a_zero_baseline_or_publish_genesis()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var fixture = CreateFixture();
+        try
+        {
+            await using var store = fixture.Store;
+            fixture.Counter.ReadFailure =
+                new InvalidOperationException("TPM_RC_NV_UNINITIALIZED");
+
+            var genesisPayload = CreatePayload(O46BootstrapJournalPhase.PreparedForIssue);
+            var proposedGenesis = fixture.Codec.Protect(
+                0, O46JournalRecordState.Committed, O46DurableJournalFileStore.GenesisPreviousHash,
+                genesisPayload);
+
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(
+                () => store.CreateGenesisAsync(proposedGenesis));
+
+            Assert.Contains("TPM_RC_NV_UNINITIALIZED", error.Message);
+            Assert.Empty(Directory.EnumerateFiles(Path.Combine(fixture.Root, "committed")));
+            Assert.Empty(Directory.EnumerateFiles(Path.Combine(fixture.Root, "prepared")));
+            Assert.Equal(0, fixture.Counter.IncrementCallCount);
+        }
+        finally
+        {
+            fixture.Delete();
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
     public async Task Genesis_prepared_increment_and_finalize_preserve_exact_monotonic_chain()
     {
         if (!OperatingSystem.IsWindows())
@@ -349,9 +382,13 @@ public sealed class O46DurableJournalFileStoreTests
         public bool ThrowBeforeIncrement { get; set; }
         public int IncrementCallCount { get; private set; }
 
+        public Exception? ReadFailure { get; set; }
+
         public Task<ulong> ReadAsync(CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (ReadFailure is not null)
+                return Task.FromException<ulong>(ReadFailure);
             return Task.FromResult(Value);
         }
 
