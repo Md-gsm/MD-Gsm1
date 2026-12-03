@@ -370,12 +370,19 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(rawChallenge);
-        clientBinding.Validate();
 
         byte[]? challengeDigest = null;
         byte[]? fingerprintBytes = null;
         try
         {
+            // Validate and derive the challenge proof before advancing the durable
+            // Journal. Invalid requests must not move Issued -> PreparedForClaim.
+            if (rawChallenge.Length != 32)
+                throw new UnauthorizedAccessException("The O-46 raw Challenge must be exactly 32 bytes.");
+
+            clientBinding.Validate();
+            challengeDigest = SHA256.HashData(rawChallenge);
+
             var committed = await _journal.ReadLatestCommittedAsync(cancellationToken)
                 ?? throw new InvalidOperationException("No O-46 initial-owner Issue operation exists for this installation.");
             var payload = committed.Payload;
@@ -384,23 +391,16 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
             if (challengeId == Guid.Empty || challengeId != payload.ChallengeId)
                 throw new UnauthorizedAccessException("The O-46 ChallengeId does not match the immutable installation operation.");
 
-            if (payload.Phase == O46BootstrapJournalPhase.Claimed)
-                return new O46ClaimOwnerResult("already_claimed", payload.AccountId, payload.ReceiptId!.Value);
-
+            var alreadyClaimed = payload.Phase == O46BootstrapJournalPhase.Claimed;
             if (payload.Phase == O46BootstrapJournalPhase.Issued)
             {
                 payload = payload with { Phase = O46BootstrapJournalPhase.PreparedForClaim };
                 await _journal.AppendAsync(payload, cancellationToken);
             }
-            else if (payload.Phase != O46BootstrapJournalPhase.PreparedForClaim)
+            else if (payload.Phase != O46BootstrapJournalPhase.PreparedForClaim && !alreadyClaimed)
             {
-                throw new InvalidOperationException("The O-46 operation is not in an Issued or exact PreparedForClaim state.");
+                throw new InvalidOperationException("The O-46 operation is not in an Issued, PreparedForClaim or Claimed state.");
             }
-
-            if (rawChallenge.Length != 32)
-                throw new UnauthorizedAccessException("The O-46 raw Challenge must be exactly 32 bytes.");
-
-            challengeDigest = SHA256.HashData(rawChallenge);
             fingerprintBytes = Convert.FromHexString(payload.ClaimRequestFingerprint);
             var request = new O46ClaimOwnerRequest(
                 payload.InstallationId,
@@ -434,13 +434,21 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
                 throw new InvalidDataException("The O-46 Claim routine returned a result that conflicts with the immutable owner operation.");
             }
 
-            await _journal.AppendAsync(
-                payload with
-                {
-                    Phase = O46BootstrapJournalPhase.Claimed,
-                    ReceiptId = result.ReceiptId
-                },
-                cancellationToken);
+            if (alreadyClaimed)
+            {
+                if (payload.ReceiptId != result.ReceiptId)
+                    throw new InvalidDataException("An exact replay of a claimed O-46 operation returned a different ReceiptId.");
+            }
+            else
+            {
+                await _journal.AppendAsync(
+                    payload with
+                    {
+                        Phase = O46BootstrapJournalPhase.Claimed,
+                        ReceiptId = result.ReceiptId
+                    },
+                    cancellationToken);
+            }
 
             return result;
         }

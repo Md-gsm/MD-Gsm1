@@ -58,6 +58,24 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
             Assert.Equal(O46BootstrapJournalPhase.Claimed, journal.Latest.Payload.Phase);
             Assert.Equal(claim.ReceiptId, journal.Latest.Payload.ReceiptId);
             Assert.All(rawForClaim, value => Assert.Equal(0, value));
+
+            var replayChallenge = issued.RawChallenge.ToArray();
+            try
+            {
+                var replayed = await coordinator.ClaimInitialOwnerAsync(
+                    issued.ChallengeId, replayChallenge, binding);
+                Assert.Equal(claim.AccountId, replayed.AccountId);
+                Assert.Equal(claim.ReceiptId, replayed.ReceiptId);
+                Assert.Equal(3, routines.ClaimRequests.Count);
+                AssertClaimRequestsAreIdentical(routines.ClaimRequests[1], routines.ClaimRequests[2]);
+                Assert.Equal(O46BootstrapJournalPhase.Claimed, journal.Latest!.Payload.Phase);
+                Assert.Equal(4, journal.Phases.Count);
+                Assert.All(replayChallenge, value => Assert.Equal(0, value));
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(replayChallenge);
+            }
         }
         finally
         {
@@ -242,6 +260,51 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
     }
 
     [Fact]
+    public async Task Invalid_length_challenge_does_not_advance_Issued_Journal_state()
+    {
+        var service = new O46ServiceProcessIdentity();
+        var binding = ValidBinding with { ServiceInstanceId = service.ServiceInstanceId };
+        var journal = new FakeJournal();
+        var routines = new FakeRoutinePort();
+        var coordinator = new O46InitialProductOwnerBootstrapCoordinator(
+            journal, routines, new FakePasswordHasher(), service, InstallationId);
+        using var issued = await coordinator.IssueInitialOwnerAsync(ValidInput, binding);
+        var invalidChallenge = new byte[31];
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => coordinator.ClaimInitialOwnerAsync(issued.ChallengeId, invalidChallenge, binding));
+
+        Assert.Equal(O46BootstrapJournalPhase.Issued, journal.Latest!.Payload.Phase);
+        Assert.Equal(2, journal.Phases.Count);
+        Assert.Empty(routines.ClaimRequests);
+        Assert.All(invalidChallenge, value => Assert.Equal(0, value));
+    }
+
+    [Fact]
+    public async Task Already_claimed_replay_still_requires_the_original_challenge_digest()
+    {
+        var service = new O46ServiceProcessIdentity();
+        var binding = ValidBinding with { ServiceInstanceId = service.ServiceInstanceId };
+        var journal = new FakeJournal();
+        var routines = new FakeRoutinePort();
+        var coordinator = new O46InitialProductOwnerBootstrapCoordinator(
+            journal, routines, new FakePasswordHasher(), service, InstallationId);
+        using var issued = await coordinator.IssueInitialOwnerAsync(ValidInput, binding);
+
+        var firstChallenge = issued.RawChallenge.ToArray();
+        await coordinator.ClaimInitialOwnerAsync(issued.ChallengeId, firstChallenge, binding);
+        Assert.All(firstChallenge, value => Assert.Equal(0, value));
+
+        var wrongChallenge = RandomNumberGenerator.GetBytes(32);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => coordinator.ClaimInitialOwnerAsync(issued.ChallengeId, wrongChallenge, binding));
+
+        Assert.Equal(O46BootstrapJournalPhase.Claimed, journal.Latest!.Payload.Phase);
+        Assert.Equal(3, routines.ClaimRequests.Count);
+        Assert.All(wrongChallenge, value => Assert.Equal(0, value));
+    }
+
+    [Fact]
     public async Task Claim_rejects_a_different_logon_session_and_clears_supplied_challenge()
     {
         var service = new O46ServiceProcessIdentity();
@@ -380,6 +443,9 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
 
     private sealed class FakeRoutinePort : IO46OwnerBootstrapRoutinePort
     {
+        private byte[]? _issuedVerifier;
+        private Guid? _receiptId;
+
         public bool ThrowUnknownOnFirstIssue { get; init; }
         public bool ThrowUnknownOnFirstClaim { get; init; }
         public List<O46IssueChallengeRequest> IssueRequests { get; } = [];
@@ -395,6 +461,10 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
                 Verifier = request.Verifier.ToArray(),
                 RequestFingerprint = request.RequestFingerprint.ToArray()
             });
+            if (_issuedVerifier is null)
+                _issuedVerifier = request.Verifier.ToArray();
+            else if (!CryptographicOperations.FixedTimeEquals(_issuedVerifier, request.Verifier))
+                throw new UnauthorizedAccessException("test-only Issue replay changed its verifier");
 
             if (ThrowUnknownOnFirstIssue && IssueRequests.Count == 1)
                 throw new O46CommitOutcomeUnknownException("test-only lost Issue commit acknowledgement");
@@ -414,11 +484,18 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
                 RequestFingerprint = request.RequestFingerprint.ToArray()
             });
 
+            if (_issuedVerifier is null ||
+                !CryptographicOperations.FixedTimeEquals(_issuedVerifier, request.ChallengeDigest))
+                throw new UnauthorizedAccessException("test-only Claim challenge proof mismatch");
+
+            _receiptId ??= Guid.CreateVersion7();
             if (ThrowUnknownOnFirstClaim && ClaimRequests.Count == 1)
                 throw new O46CommitOutcomeUnknownException("test-only lost Claim commit acknowledgement");
 
             return Task.FromResult(new O46ClaimOwnerResult(
-                "claimed", request.AccountId, Guid.CreateVersion7()));
+                ClaimRequests.Count > 2 ? "already_claimed" : "claimed",
+                request.AccountId,
+                _receiptId.Value));
         }
     }
 
