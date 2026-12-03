@@ -73,6 +73,13 @@ public static class O46JournalRecoveryClassifier
         }
 
         var committed = snapshot.CommittedRecords.OrderBy(x => x.Sequence).ToArray();
+        if (committed[0].Sequence != 0 ||
+            !string.Equals(committed[0].PreviousRecordHash,
+                O46DurableJournalFileStore.GenesisPreviousHash, StringComparison.Ordinal))
+        {
+            return Blocked("The committed Journal chain does not begin with the authenticated sequence-zero Genesis record.");
+        }
+
         var operationId = committed[0].SetupOperationId;
         if (committed.Any(x => x.SetupOperationId != operationId) ||
             snapshot.PreparedRecords.Any(x => x.SetupOperationId != operationId))
