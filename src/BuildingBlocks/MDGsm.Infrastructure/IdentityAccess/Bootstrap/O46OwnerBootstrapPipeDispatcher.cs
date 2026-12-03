@@ -159,9 +159,14 @@ public sealed class O46OwnerBootstrapPipeDispatcher(IO46OwnerBootstrapApplicatio
 
             var result = await _application.ClaimInitialOwnerAsync(
                 challengeId, rawChallenge, binding, cancellationToken);
+            var status = result.Outcome switch
+            {
+                "CLAIMED_NOW" or "COMMITTED_MATCH" => "claimed",
+                _ => throw new InvalidDataException("The O-46 Claim routine returned an unsupported success outcome.")
+            };
             return SerializeReply(new O46OwnerBootstrapPipeReply(
                 ProtocolVersion,
-                result.Outcome,
+                status,
                 AccountId: result.AccountId,
                 ReceiptId: result.ReceiptId));
         }
