@@ -231,8 +231,11 @@ public sealed class IdentityAccessRecoveryHandlerTests
 
     private static byte[] DecodeBase64Url(string value)
     {
-        var base64 = value.Replace('-', '+').Replace('_', '/') + "=";
-        return Convert.FromBase64String(base64);
+        var base64 = value.Replace('-', '+').Replace('_', '/');
+        var padding = (4 - (base64.Length % 4)) % 4;
+        if (base64.Length % 4 == 1)
+            throw new FormatException("Invalid Base64Url length.");
+        return Convert.FromBase64String(base64 + new string('=', padding));
     }
 
     private static string EncodeBase64Url(ReadOnlySpan<byte> bytes) =>
