@@ -1,3 +1,4 @@
+using MDGsm.IdentityAccess.Application;
 using System.Security.Cryptography;
 using MDGsm.Infrastructure.IdentityAccess;
 using MDGsm.Infrastructure.Persistence;
@@ -316,6 +317,20 @@ public sealed class IdentityAccessResourceResolverPostgresTests
         Assert.Equal(
             ProductOwnerBindingLookupStatus.NotBound,
             await lookup.GetStatusAsync(AccountId.From(ordinaryAccountId), CancellationToken.None));
+
+        var bindingReader = (IProductOwnerBindingReader)lookup;
+        var found = await bindingReader.FindByInstallationIdAsync(
+            installationId, CancellationToken.None);
+        Assert.Equal(ProductOwnerBindingReadStatus.Found, found.Status);
+        Assert.NotNull(found.Binding);
+        Assert.Equal(installationId, found.Binding!.InstallationId);
+        Assert.Equal(ownerAccountId, found.Binding.AccountId.Value);
+        Assert.Equal(setupOperationId, found.Binding.SetupOperationId);
+
+        var missing = await bindingReader.FindByInstallationIdAsync(
+            Guid.CreateVersion7(), CancellationToken.None);
+        Assert.Equal(ProductOwnerBindingReadStatus.NotFound, missing.Status);
+        Assert.Null(missing.Binding);
     }
 
     private static async Task<NpgsqlConnection> OpenAsync()

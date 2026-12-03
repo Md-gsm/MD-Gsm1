@@ -62,6 +62,34 @@ public enum ProductOwnerBindingLookupStatus
     Unavailable = 3
 }
 
+public sealed record ProductOwnerBinding(
+    Guid InstallationId,
+    AccountId AccountId,
+    Guid SetupOperationId,
+    DateTimeOffset BoundAtUtc);
+
+public enum ProductOwnerBindingReadStatus
+{
+    Found = 1,
+    NotFound = 2,
+    Unavailable = 3
+}
+
+public sealed record ProductOwnerBindingReadResult(
+    ProductOwnerBindingReadStatus Status,
+    ProductOwnerBinding? Binding);
+
+/// <summary>
+/// Read-only access to the immutable original InstallationId-to-AccountId
+/// binding. This port cannot create, replace, transfer or delete owner authority.
+/// </summary>
+public interface IProductOwnerBindingReader
+{
+    Task<ProductOwnerBindingReadResult> FindByInstallationIdAsync(
+        Guid installationId,
+        CancellationToken cancellationToken);
+}
+
 public interface IProductOwnerBindingLookup
 {
     Task<ProductOwnerBindingLookupStatus> GetStatusAsync(
