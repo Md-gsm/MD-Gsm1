@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
+using System.Globalization;
 using System.Text;
 
 namespace MDGsm.Infrastructure.IdentityAccess.Bootstrap;
@@ -120,9 +121,21 @@ public static class O46RequestFingerprint
     private static void ValidateSid(string sid)
     {
         if (string.IsNullOrWhiteSpace(sid) || sid.Length > 184 ||
-            !sid.StartsWith("S-1-5-", StringComparison.Ordinal) ||
-            sid.Any(character => !(char.IsAsciiDigit(character) || character == '-')))
+            !sid.StartsWith("S-1-5-", StringComparison.Ordinal))
             throw new ArgumentException("O-46 requires a canonical Windows SID.", nameof(sid));
+
+        var parts = sid.Split('-');
+        if (parts.Length is < 4 or > 18 || parts[0] != "S" || parts[1] != "1" || parts[2] != "5")
+            throw new ArgumentException("O-46 requires a canonical Windows SID.", nameof(sid));
+
+        // SECURITY_AUTHORITY_NT (5) with one to fifteen decimal sub-authorities.
+        // Reformatting each numeric component rejects signs, whitespace and leading-zero aliases.
+        for (var index = 3; index < parts.Length; index++)
+        {
+            if (!uint.TryParse(parts[index], NumberStyles.None, CultureInfo.InvariantCulture, out var value) ||
+                !string.Equals(value.ToString(CultureInfo.InvariantCulture), parts[index], StringComparison.Ordinal))
+                throw new ArgumentException("O-46 requires a canonical Windows SID.", nameof(sid));
+        }
     }
 
     private static void RequireText(string value, string name)

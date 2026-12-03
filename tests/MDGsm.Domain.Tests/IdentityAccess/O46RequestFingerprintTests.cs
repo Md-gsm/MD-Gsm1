@@ -51,6 +51,9 @@ public sealed class O46RequestFingerprintTests
         Assert.Throws<ArgumentException>(() => O46RequestFingerprint.CreateIssue(InstallationId, OperationId,
             ChallengeRequestId, ChallengeId, "owner", O46PostgresRoutineExecutor.BootstrapPurpose, verifier,
             O46JournalPayload.CurrentContractVersion));
+        Assert.Throws<ArgumentException>(() => O46RequestFingerprint.CreateIssue(InstallationId, OperationId,
+            ChallengeRequestId, ChallengeId, "S-1-5-21-0001-2-3-1001",
+            O46PostgresRoutineExecutor.BootstrapPurpose, verifier, O46JournalPayload.CurrentContractVersion));
         Assert.Throws<ArgumentOutOfRangeException>(() => O46RequestFingerprint.CreateClaim(InstallationId,
             OperationId, AccountId, "OWNER", "Initial Owner", "owner@example.invalid", "hash", 2));
     }
