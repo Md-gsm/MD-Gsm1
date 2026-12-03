@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+using System.Security.Principal;
 using System.Runtime.Versioning;
 using Microsoft.Win32.SafeHandles;
 
@@ -21,9 +22,6 @@ public sealed class O46LocalNamedPipeServer : IDisposable
     public const int DefaultMaximumPayloadBytes = 64 * 1024;
 
     private const string PipePath = @"\\.\pipe\" + PipeName;
-    // The Setup Service owns the server handle; only an elevated local
-    // administrator needs client access. Do not grant SYSTEM client access.
-    private const string PipeSecuritySddl = "D:P(A;;GA;;;BA)";
     // Dormant Service-lifetime reservation: deny every client SID until a separately approved activation path replaces it.
     private const string PipeLifecycleReservationSddl = "D:P";
     private const uint PipeAccessDuplex = 0x00000003;
@@ -49,8 +47,40 @@ public sealed class O46LocalNamedPipeServer : IDisposable
         _serviceProcessIdentity = serviceProcessIdentity;
     }
 
-    public static O46LocalNamedPipeServer Create(O46ServiceProcessIdentity serviceProcessIdentity) =>
-        CreateWithSecurityDescriptor(serviceProcessIdentity, PipeSecuritySddl);
+    /// <summary>
+    /// Creates an active-capable local endpoint for exactly one pre-authorized
+    /// interactive operator SID. Broad aliases (Administrators, Users, Everyone,
+    /// SYSTEM, service identities, and remote/interactive groups) are rejected.
+    /// The SID must come from protected server-side setup configuration, never
+    /// from a Named Pipe request payload.
+    /// </summary>
+    public static O46LocalNamedPipeServer Create(
+        O46ServiceProcessIdentity serviceProcessIdentity,
+        string authorizedOperatorSid)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(authorizedOperatorSid);
+        var sid = new SecurityIdentifier(authorizedOperatorSid);
+        if (IsBroadOrServiceSid(sid))
+            throw new ArgumentException(
+                "The O-46 Pipe ACL requires one exact operator user SID, not a group or service SID.",
+                nameof(authorizedOperatorSid));
+
+        return CreateWithSecurityDescriptor(
+            serviceProcessIdentity,
+            $"D:P(A;;GA;;;{sid.Value})");
+    }
+
+    private static bool IsBroadOrServiceSid(SecurityIdentifier sid) =>
+        sid.IsWellKnown(WellKnownSidType.WorldSid) ||
+        sid.IsWellKnown(WellKnownSidType.AuthenticatedUserSid) ||
+        sid.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid) ||
+        sid.IsWellKnown(WellKnownSidType.BuiltinUsersSid) ||
+        sid.IsWellKnown(WellKnownSidType.LocalSystemSid) ||
+        sid.IsWellKnown(WellKnownSidType.LocalServiceSid) ||
+        sid.IsWellKnown(WellKnownSidType.NetworkServiceSid) ||
+        sid.IsWellKnown(WellKnownSidType.InteractiveSid) ||
+        sid.IsWellKnown(WellKnownSidType.RemoteInteractiveLogonSid) ||
+        sid.IsWellKnown(WellKnownSidType.AnonymousSid);
 
     /// <summary>
     /// Creates a dormant lifecycle reservation for the Windows Service. Its

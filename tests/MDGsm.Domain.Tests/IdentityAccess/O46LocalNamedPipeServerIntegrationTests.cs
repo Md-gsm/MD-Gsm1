@@ -41,6 +41,29 @@ public sealed class O46LocalNamedPipeServerIntegrationTests
 
     [Fact]
     [Trait("Category", "Integration")]
+    public void Exact_operator_sid_acl_denies_another_local_user()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        using var server = O46LocalNamedPipeServer.Create(
+            new O46ServiceProcessIdentity(), "S-1-5-21-1-2-3-9999");
+
+        using var client = CreateFile(
+            @"\\.\pipe\\" + O46LocalNamedPipeServer.PipeName,
+            GenericRead | GenericWrite,
+            0,
+            IntPtr.Zero,
+            OpenExisting,
+            0,
+            IntPtr.Zero);
+
+        Assert.True(client.IsInvalid);
+        Assert.Equal(5, Marshal.GetLastWin32Error()); // ERROR_ACCESS_DENIED
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
     public async Task First_instance_blocks_pipe_squatting_and_captures_same_session_reconnect()
     {
         if (!OperatingSystem.IsWindows())
@@ -54,13 +77,15 @@ public sealed class O46LocalNamedPipeServerIntegrationTests
             O46LocalNamedPipeServer.PipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte))
         {
             var exception = Assert.Throws<Win32Exception>(() =>
-                O46LocalNamedPipeServer.Create(new O46ServiceProcessIdentity()));
+                O46LocalNamedPipeServer.Create(new O46ServiceProcessIdentity(), WindowsIdentity.GetCurrent().User?.Value
+                ?? throw new InvalidOperationException("The test process has no Windows user SID.")));
             Assert.True(exception.NativeErrorCode is 5 or 231,
                 $"Expected pipe-name collision to reject the first instance; Win32 error was {exception.NativeErrorCode}."); // ACCESS_DENIED / PIPE_BUSY
         }
 
         var serviceProcessIdentity = new O46ServiceProcessIdentity();
-        using var server = O46LocalNamedPipeServer.Create(serviceProcessIdentity);
+        using var server = O46LocalNamedPipeServer.Create(serviceProcessIdentity, WindowsIdentity.GetCurrent().User?.Value
+                ?? throw new InvalidOperationException("The test process has no Windows user SID."));
         var expectedSid = WindowsIdentity.GetCurrent().User?.Value;
         Assert.False(string.IsNullOrWhiteSpace(expectedSid));
 
@@ -110,7 +135,8 @@ public sealed class O46LocalNamedPipeServerIntegrationTests
             return;
 
         var serviceProcessIdentity = new O46ServiceProcessIdentity();
-        using var server = O46LocalNamedPipeServer.Create(serviceProcessIdentity);
+        using var server = O46LocalNamedPipeServer.Create(serviceProcessIdentity, WindowsIdentity.GetCurrent().User?.Value
+                ?? throw new InvalidOperationException("The test process has no Windows user SID."));
         var accept = Task.Run(server.WaitForClient);
 
         using var client = new NamedPipeClientStream(
@@ -151,7 +177,8 @@ public sealed class O46LocalNamedPipeServerIntegrationTests
         }
 
         var serviceProcessIdentity = new O46ServiceProcessIdentity();
-        using var server = O46LocalNamedPipeServer.Create(serviceProcessIdentity);
+        using var server = O46LocalNamedPipeServer.Create(serviceProcessIdentity, WindowsIdentity.GetCurrent().User?.Value
+                ?? throw new InvalidOperationException("The test process has no Windows user SID."));
         var accept = Task.Run(server.WaitForClient);
 
         using var client = new NamedPipeClientStream(
