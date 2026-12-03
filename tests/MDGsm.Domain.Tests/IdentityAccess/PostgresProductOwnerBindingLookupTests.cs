@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore;
+using MDGsm.Infrastructure.Persistence;
 using MDGsm.IdentityAccess.Application;
 using MDGsm.IdentityAccess.Domain;
 using MDGsm.Infrastructure.IdentityAccess;
@@ -30,6 +32,15 @@ public sealed class PostgresProductOwnerBindingLookupTests
             var comment = (string?)await marker.ExecuteScalarAsync();
             Assert.StartsWith("MDGSM_DISPOSABLE_TEST_DB; IdentityAccess integration test only", comment);
         }
+
+        // Keep this test independent of xUnit execution order. It provisions
+        // only the EF-owned base tables in the dedicated disposable database;
+        // it does not apply or alter reserved Migration 0010 or any production DDL.
+        var dbOptions = new DbContextOptionsBuilder<MdGsmDbContext>()
+            .UseNpgsql(dataSource)
+            .Options;
+        await using (var identityContext = new MdGsmDbContext(dbOptions))
+            await identityContext.Database.EnsureCreatedAsync();
 
         var lookup = new PostgresProductOwnerBindingLookup(dataSource);
         var unknown = AccountId.New();
