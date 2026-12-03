@@ -1,0 +1,49 @@
+using System.Runtime.Versioning;
+using MDGsm.Infrastructure.IdentityAccess.Bootstrap;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace MDGsm.Api;
+
+/// <summary>
+/// Registers the active O-46 Pipe path only when explicitly enabled by protected
+/// central-host configuration. It never creates credentials, keys, TPM state,
+/// PostgreSQL objects or the initial Owner itself.
+/// </summary>
+[SupportedOSPlatform("windows")]
+public static class O46OwnerBootstrapPipeRegistration
+{
+    public static IServiceCollection AddO46OwnerBootstrapPipe(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        if (!configuration.GetValue<bool>("IdentityAccess:O46Bootstrap:EnablePipe"))
+            return services;
+
+        if (!services.Any(descriptor =>
+            descriptor.ServiceType == typeof(IO46OwnerBootstrapApplication)))
+        {
+            throw new InvalidOperationException(
+                "O-46 Pipe activation requires a complete, separately approved IO46OwnerBootstrapApplication composition.");
+        }
+
+        var operatorSid = configuration["IdentityAccess:O46Bootstrap:AuthorizedOperatorSid"];
+        if (string.IsNullOrWhiteSpace(operatorSid))
+        {
+            throw new InvalidOperationException(
+                "O-46 Pipe activation requires the protected, pre-authorized local operator SID.");
+        }
+
+        services.AddSingleton<O46LocalNamedPipeServer>(provider =>
+            O46LocalNamedPipeServer.Create(
+                provider.GetRequiredService<O46ServiceProcessIdentity>(),
+                operatorSid));
+        services.AddSingleton<O46OwnerBootstrapPipeDispatcher>();
+        services.AddSingleton<O46OwnerBootstrapPipeWorker>();
+        services.AddHostedService<O46OwnerBootstrapPipeHostedService>();
+        return services;
+    }
+}

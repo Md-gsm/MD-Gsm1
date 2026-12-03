@@ -27,7 +27,17 @@ builder.Services.AddMdGsmPersistence(builder.Configuration);
 if (OperatingSystem.IsWindows() && WindowsServiceHelpers.IsWindowsService())
 {
     builder.Services.AddSingleton(new O46ServiceProcessIdentity());
-    builder.Services.AddHostedService<MDGsm.Api.O46PipeEndpointLifecycleService>();
+    if (builder.Configuration.GetValue<bool>("IdentityAccess:O46Bootstrap:EnablePipe"))
+    {
+        // Explicit activation is a separate deployment gate. The registration
+        // method refuses to start unless the full O-46 application composition
+        // and a protected exact-operator SID are already supplied.
+        builder.Services.AddO46OwnerBootstrapPipe(builder.Configuration);
+    }
+    else
+    {
+        builder.Services.AddHostedService<MDGsm.Api.O46PipeEndpointLifecycleService>();
+    }
 }
 
 if (args.Length > 0 && string.Equals(args[0], "--provision-persons-workflow-key", StringComparison.Ordinal))
