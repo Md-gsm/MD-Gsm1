@@ -26,6 +26,7 @@ psql -X -U postgres -d mdgsm -v ON_ERROR_STOP=1 -f "$setup_sql" | tee -a "$summa
 psql -X -U mdgsm_api_runtime -d mdgsm -v ON_ERROR_STOP=1 -f "$test_sql" | tee -a "$summary_file"
 
 export MDGSM_O46_TEST_CONNECTION_STRING="Host=127.0.0.1;Port=5432;Database=mdgsm;Username=mdgsm_api_runtime;Timeout=15;Command Timeout=30;Pooling=true"
+export MDGSM_O46_REQUIRE_POSTGRES_TESTS=true
 dotnet test "$test_project" --configuration Release \
   --filter "FullyQualifiedName~O46PostgresRoutineExecutorTests" \
   --logger "console;verbosity=normal" 2>&1 | tee -a "$summary_file"
@@ -36,12 +37,14 @@ dotnet test "$test_project" --configuration Release \
 
 sha256sum \
   .github/workflows/windows-preview-installer.yml \
-  .github/workflows/o46-postgres-lock-proof.yml \
+  .github/workflows/o46-postgres-executor-proof.yml \
   docs/security/MDG-SECURITY-O46-REPLAY-RECONCILIATION-PROPOSAL-001_v0.6.md \
   scripts/ci/o46_executor_invoker_setup.sql \
   scripts/ci/o46_executor_invoker_test.sql \
   scripts/ci/test_o46_executor_invoker_proof.sh \
   src/BuildingBlocks/MDGsm.Infrastructure/IdentityAccess/Bootstrap/O46PostgresRoutineExecutor.cs \
-  tests/MDGsm.Domain.Tests/IdentityAccess/O46PostgresRoutineExecutorTests.cs | tee -a "$summary_file"
+  src/BuildingBlocks/MDGsm.Infrastructure/IdentityAccess/Bootstrap/O46OwnerBootstrapCoordinator.cs \
+  tests/MDGsm.Domain.Tests/IdentityAccess/O46PostgresRoutineExecutorTests.cs \
+  tests/MDGsm.Domain.Tests/IdentityAccess/O46InitialProductOwnerBootstrapCoordinatorTests.cs | tee -a "$summary_file"
 
 printf 'PASS: disposable O-46 SQL invoker proof and C# dedicated routine executor integration tests complete\n' | tee -a "$summary_file"
