@@ -1,0 +1,375 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using MDGsm.IdentityAccess.Application;
+using MDGsm.IdentityAccess.Domain;
+using MDGsm.Infrastructure.IdentityAccess.Bootstrap;
+using Xunit;
+
+namespace MDGsm.Domain.Tests.IdentityAccess;
+
+public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
+{
+    private static readonly Guid InstallationId =
+        Guid.Parse("018f0000-0000-7000-8000-000000000046");
+    private static readonly WindowsLogonSessionBinding ValidBinding =
+        new("S-1-5-21-1-2-3-1001", 0x1234, 1, Guid.NewGuid());
+
+    private static readonly O46InitialProductOwnerInput ValidInput =
+        new("owner", "LongEnoughPassword!2026", "Initial Owner", "owner@example.invalid");
+
+    [Fact]
+    public async Task Issue_and_claim_replay_only_exact_requests_and_hash_password_once()
+    {
+        var service = new O46ServiceProcessIdentity();
+        var binding = ValidBinding with { ServiceInstanceId = service.ServiceInstanceId };
+        var journal = new FakeJournal();
+        var routines = new FakeRoutinePort
+        {
+            ThrowUnknownOnFirstIssue = true,
+            ThrowUnknownOnFirstClaim = true
+        };
+        var hasher = new FakePasswordHasher();
+        var coordinator = new O46InitialProductOwnerBootstrapCoordinator(
+            journal, routines, hasher, service, InstallationId);
+
+        using var issued = await coordinator.IssueInitialOwnerAsync(ValidInput, binding);
+
+        Assert.Equal(2, routines.IssueRequests.Count);
+        AssertIssueRequestsAreIdentical(routines.IssueRequests[0], routines.IssueRequests[1]);
+        Assert.Equal(1, hasher.HashCalls);
+        Assert.Equal(O46BootstrapJournalPhase.Issued, journal.Latest!.Payload.Phase);
+        Assert.Equal(issued.ChallengeId, routines.IssueRequests[0].ChallengeId);
+        Assert.Equal(32, issued.RawChallenge.Length);
+
+        var rawForClaim = issued.RawChallenge.ToArray();
+        var expectedDigest = SHA256.HashData(rawForClaim);
+        try
+        {
+            var claim = await coordinator.ClaimInitialOwnerAsync(
+                issued.ChallengeId, rawForClaim, binding);
+
+            Assert.Equal(2, routines.ClaimRequests.Count);
+            AssertClaimRequestsAreIdentical(routines.ClaimRequests[0], routines.ClaimRequests[1]);
+            Assert.Equal(expectedDigest, routines.ClaimRequests[0].ChallengeDigest);
+            Assert.Equal(1, hasher.HashCalls);
+            Assert.Equal(journal.Latest!.Payload.AccountId, claim.AccountId);
+            Assert.Equal(O46BootstrapJournalPhase.Claimed, journal.Latest.Payload.Phase);
+            Assert.Equal(claim.ReceiptId, journal.Latest.Payload.ReceiptId);
+            Assert.All(rawForClaim, value => Assert.Equal(0, value));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(expectedDigest);
+            CryptographicOperations.ZeroMemory(rawForClaim);
+        }
+
+        AssertJournalNeverContainsChallengeMaterial(journal.Latest!.Payload);
+        Assert.Equal(
+            new[]
+            {
+                O46BootstrapJournalPhase.PreparedForIssue,
+                O46BootstrapJournalPhase.Issued,
+                O46BootstrapJournalPhase.PreparedForClaim,
+                O46BootstrapJournalPhase.Claimed
+            },
+            journal.Phases);
+    }
+
+    [Fact]
+    public async Task Issue_rejects_an_existing_operation_without_hashing_or_creating_a_second_owner()
+    {
+        var service = new O46ServiceProcessIdentity();
+        var binding = ValidBinding with { ServiceInstanceId = service.ServiceInstanceId };
+        var journal = new FakeJournal();
+        var routines = new FakeRoutinePort();
+        var hasher = new FakePasswordHasher();
+        var coordinator = new O46InitialProductOwnerBootstrapCoordinator(
+            journal, routines, hasher, service, InstallationId);
+
+        var initial = CreatePayload(binding, O46BootstrapJournalPhase.PreparedForIssue);
+        await journal.InitializeAsync(initial);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => coordinator.IssueInitialOwnerAsync(ValidInput, binding));
+
+        Assert.Equal(0, hasher.HashCalls);
+        Assert.Empty(routines.IssueRequests);
+        Assert.Equal(1, journal.InitializeCalls);
+    }
+
+    [Fact]
+    public async Task Existing_operation_from_a_previous_service_process_is_suspended_not_reenrolled()
+    {
+        var priorService = new O46ServiceProcessIdentity();
+        var priorBinding = ValidBinding with { ServiceInstanceId = priorService.ServiceInstanceId };
+        var journal = new FakeJournal();
+        await journal.InitializeAsync(
+            CreatePayload(priorBinding, O46BootstrapJournalPhase.PreparedForIssue));
+
+        var currentService = new O46ServiceProcessIdentity();
+        Assert.NotEqual(priorService.ServiceInstanceId, currentService.ServiceInstanceId);
+        var currentBinding = priorBinding with { ServiceInstanceId = currentService.ServiceInstanceId };
+        var routines = new FakeRoutinePort();
+        var hasher = new FakePasswordHasher();
+        var coordinator = new O46InitialProductOwnerBootstrapCoordinator(
+            journal, routines, hasher, currentService, InstallationId);
+
+        await Assert.ThrowsAsync<O46BootstrapSuspendedAfterServiceRestartException>(
+            () => coordinator.IssueInitialOwnerAsync(ValidInput, currentBinding));
+
+        Assert.Equal(0, hasher.HashCalls);
+        Assert.Empty(routines.IssueRequests);
+        Assert.Equal(1, journal.InitializeCalls);
+    }
+
+    [Fact]
+    public async Task Claim_rejects_a_different_logon_session_and_clears_supplied_challenge()
+    {
+        var service = new O46ServiceProcessIdentity();
+        var originalBinding = ValidBinding with { ServiceInstanceId = service.ServiceInstanceId };
+        var journal = new FakeJournal();
+        var routines = new FakeRoutinePort();
+        var hasher = new FakePasswordHasher();
+        var coordinator = new O46InitialProductOwnerBootstrapCoordinator(
+            journal, routines, hasher, service, InstallationId);
+        var payload = CreatePayload(originalBinding, O46BootstrapJournalPhase.Issued);
+        await journal.InitializeAsync(payload);
+
+        var differentLogon = originalBinding with { AuthenticationId = originalBinding.AuthenticationId + 1 };
+        var suppliedChallenge = RandomNumberGenerator.GetBytes(32);
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => coordinator.ClaimInitialOwnerAsync(payload.ChallengeId, suppliedChallenge, differentLogon));
+
+        Assert.All(suppliedChallenge, value => Assert.Equal(0, value));
+        Assert.Empty(routines.ClaimRequests);
+    }
+
+    [Fact]
+    public void Issued_challenge_zeroes_raw_bytes_when_disposed()
+    {
+        var raw = Enumerable.Repeat((byte)0xA7, 32).ToArray();
+        var issued = new O46IssuedChallenge(
+            Guid.NewGuid(), Guid.NewGuid(), DateTime.UtcNow.AddMinutes(5), raw);
+
+        issued.Dispose();
+
+        Assert.All(raw, value => Assert.Equal(0, value));
+        Assert.Throws<ObjectDisposedException>(() => _ = issued.RawChallenge);
+    }
+
+    private static O46JournalPayload CreatePayload(
+        WindowsLogonSessionBinding binding,
+        O46BootstrapJournalPhase phase)
+    {
+        const string username = "OWNER";
+        const string hash = "fake-versioned-password-hash";
+        var operation = Guid.CreateVersion7();
+        var account = Guid.CreateVersion7();
+        var challengeRequest = Guid.CreateVersion7();
+        var challenge = Guid.CreateVersion7();
+        var digest = RandomNumberGenerator.GetBytes(32);
+        try
+        {
+            var issue = O46RequestFingerprint.CreateIssue(
+                InstallationId, operation, challengeRequest, challenge,
+                binding.UserSid, O46JournalPayload.CurrentPurpose, digest,
+                O46JournalPayload.CurrentContractVersion);
+            var claim = O46RequestFingerprint.CreateClaim(
+                InstallationId, operation, account, username, "Initial Owner",
+                "owner@example.invalid", hash, O46JournalPayload.CurrentPasswordHashVersion);
+            return new O46JournalPayload(
+                InstallationId, operation, challengeRequest, challenge,
+                O46JournalPayload.CurrentContractVersion, O46JournalPayload.CurrentPurpose,
+                issue, claim, account, username, hash,
+                O46JournalPayload.CurrentPasswordHashVersion,
+                "Initial Owner", "owner@example.invalid", binding, phase,
+                phase == O46BootstrapJournalPhase.Claimed ? Guid.NewGuid() : null);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(digest);
+        }
+    }
+
+    private static void AssertIssueRequestsAreIdentical(
+        O46IssueChallengeRequest first, O46IssueChallengeRequest second)
+    {
+        Assert.Equal(first.InstallationId, second.InstallationId);
+        Assert.Equal(first.SetupOperationId, second.SetupOperationId);
+        Assert.Equal(first.ChallengeRequestId, second.ChallengeRequestId);
+        Assert.Equal(first.ChallengeId, second.ChallengeId);
+        Assert.Equal(first.LocalSid, second.LocalSid);
+        Assert.Equal(first.Purpose, second.Purpose);
+        Assert.Equal(first.Verifier, second.Verifier);
+        Assert.Equal(first.RequestFingerprint, second.RequestFingerprint);
+    }
+
+    private static void AssertClaimRequestsAreIdentical(
+        O46ClaimOwnerRequest first, O46ClaimOwnerRequest second)
+    {
+        Assert.Equal(first.InstallationId, second.InstallationId);
+        Assert.Equal(first.SetupOperationId, second.SetupOperationId);
+        Assert.Equal(first.ChallengeId, second.ChallengeId);
+        Assert.Equal(first.LocalSid, second.LocalSid);
+        Assert.Equal(first.Purpose, second.Purpose);
+        Assert.Equal(first.ChallengeDigest, second.ChallengeDigest);
+        Assert.Equal(first.AccountId, second.AccountId);
+        Assert.Equal(first.Username, second.Username);
+        Assert.Equal(first.PasswordHash, second.PasswordHash);
+        Assert.Equal(first.DisplayName, second.DisplayName);
+        Assert.Equal(first.Email, second.Email);
+        Assert.Equal(first.RequestFingerprint, second.RequestFingerprint);
+    }
+
+    private static void AssertJournalNeverContainsChallengeMaterial(O46JournalPayload payload)
+    {
+        var properties = typeof(O46JournalPayload).GetProperties()
+            .Select(property => property.Name)
+            .ToHashSet(StringComparer.Ordinal);
+
+        Assert.DoesNotContain("RawChallenge", properties);
+        Assert.DoesNotContain("ChallengeVerifier", properties);
+        var json = JsonSerializer.Serialize(payload);
+        Assert.DoesNotContain("rawChallenge", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("challengeVerifier", json, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private sealed class FakePasswordHasher : IPasswordHasher
+    {
+        public short CurrentVersion => O46JournalPayload.CurrentPasswordHashVersion;
+        public string DummyHash => "fake-dummy-hash";
+        public int HashCalls { get; private set; }
+
+        public string Hash(string password)
+        {
+            HashCalls++;
+            return $"fake-hash-{HashCalls}-{password.Length}";
+        }
+
+        public bool Verify(string hash, string password) => false;
+    }
+
+    private sealed class FakeRoutinePort : IO46OwnerBootstrapRoutinePort
+    {
+        public bool ThrowUnknownOnFirstIssue { get; init; }
+        public bool ThrowUnknownOnFirstClaim { get; init; }
+        public List<O46IssueChallengeRequest> IssueRequests { get; } = [];
+        public List<O46ClaimOwnerRequest> ClaimRequests { get; } = [];
+
+        public Task<O46IssueChallengeResult> IssueAsync(
+            O46IssueChallengeRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            IssueRequests.Add(request with
+            {
+                Verifier = request.Verifier.ToArray(),
+                RequestFingerprint = request.RequestFingerprint.ToArray()
+            });
+
+            if (ThrowUnknownOnFirstIssue && IssueRequests.Count == 1)
+                throw new O46CommitOutcomeUnknownException("test-only lost Issue commit acknowledgement");
+
+            return Task.FromResult(new O46IssueChallengeResult(
+                "issued", request.ChallengeId, DateTime.UtcNow.AddMinutes(15)));
+        }
+
+        public Task<O46ClaimOwnerResult> ClaimAsync(
+            O46ClaimOwnerRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ClaimRequests.Add(request with
+            {
+                ChallengeDigest = request.ChallengeDigest.ToArray(),
+                RequestFingerprint = request.RequestFingerprint.ToArray()
+            });
+
+            if (ThrowUnknownOnFirstClaim && ClaimRequests.Count == 1)
+                throw new O46CommitOutcomeUnknownException("test-only lost Claim commit acknowledgement");
+
+            return Task.FromResult(new O46ClaimOwnerResult(
+                "claimed", request.AccountId, Guid.CreateVersion7()));
+        }
+    }
+
+    private sealed class FakeJournal : IO46OwnerBootstrapJournal
+    {
+        private O46DecodedJournalRecord? _latest;
+        private long _sequence = -1;
+        private string _previousHash = O46DurableJournalFileStore.GenesisPreviousHash;
+
+        public List<O46BootstrapJournalPhase> Phases { get; } = [];
+        public int InitializeCalls { get; private set; }
+        public O46DecodedJournalRecord? Latest => _latest;
+
+        public Task<O46DecodedJournalRecord?> ReadLatestCommittedAsync(
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(_latest);
+        }
+
+        public Task InitializeAsync(
+            O46JournalPayload initialPayload,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_latest is not null || initialPayload.Phase != O46BootstrapJournalPhase.PreparedForIssue)
+                throw new InvalidOperationException("test-only Journal already initialized or wrong Genesis phase");
+
+            InitializeCalls++;
+            _sequence = 0;
+            CommitPayload(initialPayload);
+            return Task.CompletedTask;
+        }
+
+        public Task AppendAsync(
+            O46JournalPayload payload,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_latest is null)
+                throw new InvalidOperationException("test-only Journal not initialized");
+
+            var previous = _latest.Payload;
+            var validTransition = (previous.Phase, payload.Phase) switch
+            {
+                (O46BootstrapJournalPhase.PreparedForIssue, O46BootstrapJournalPhase.Issued) => true,
+                (O46BootstrapJournalPhase.Issued, O46BootstrapJournalPhase.PreparedForClaim) => true,
+                (O46BootstrapJournalPhase.PreparedForClaim, O46BootstrapJournalPhase.Claimed) => true,
+                _ => false
+            };
+            if (!validTransition)
+                throw new InvalidDataException("test-only Journal transition rejected");
+
+            Assert.Equal(previous with { Phase = payload.Phase, ReceiptId = payload.ReceiptId }, payload);
+            _sequence++;
+            CommitPayload(payload);
+            return Task.CompletedTask;
+        }
+
+        private void CommitPayload(O46JournalPayload payload)
+        {
+            payload.Validate();
+            var hash = Convert.ToHexString(SHA256.HashData(
+                Encoding.UTF8.GetBytes($"{_sequence}:{payload.SetupOperationId}:{payload.Phase}")))
+                .ToLowerInvariant();
+            _latest = new O46DecodedJournalRecord(
+                new O46JournalRecord(
+                    payload.InstallationId,
+                    _sequence,
+                    O46JournalRecordState.Committed,
+                    hash,
+                    _previousHash,
+                    payload.SetupOperationId,
+                    payload.RequestFingerprint,
+                    true),
+                payload);
+            _previousHash = hash;
+            Phases.Add(payload.Phase);
+        }
+    }
+}
