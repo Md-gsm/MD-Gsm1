@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Security.Claims;
 using MDGsm.IdentityAccess.Application;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
 
 namespace MDGsm.Api.Security;
 
@@ -25,6 +26,17 @@ public sealed class SessionAuthenticationMiddleware(RequestDelegate next)
         var isPasswordChangeRequest = string.Equals(context.Request.Path.Value, PasswordChangePath, StringComparison.OrdinalIgnoreCase);
         var isHeartbeatRequest = string.Equals(context.Request.Path.Value, HeartbeatPath, StringComparison.OrdinalIgnoreCase);
         if (!isPersonsRequest && !isAccountManagementRequest && !isPasswordChangeRequest && !isHeartbeatRequest)
+        {
+            await next(context);
+            return;
+        }
+
+        // Preserve the endpoint's explicit disabled-by-default contract. A route
+        // whose feature flag is off (or whose persistence connection is absent)
+        // performs no operation and returns 503 itself; it need not authenticate
+        // a session first. Once enabled, the route is protected by this middleware
+        // exactly like every other account-management action.
+        if (isAccountManagementRequest && IsAccountManagementFeatureDisabled(context))
         {
             await next(context);
             return;
@@ -105,6 +117,28 @@ public sealed class SessionAuthenticationMiddleware(RequestDelegate next)
         };
         context.User = new ClaimsPrincipal(new ClaimsIdentity(claims, SessionAuthenticationType));
         await next(context);
+    }
+
+    private static bool IsAccountManagementFeatureDisabled(HttpContext context)
+    {
+        var path = context.Request.Path.Value;
+        var featureKey = string.Equals(
+            path, "/api/v1/identity/accounts/password/reset", StringComparison.OrdinalIgnoreCase)
+            ? "IdentityAccess:HttpAdminResetEnabled"
+            : string.Equals(
+                path, "/api/v1/identity/accounts/status", StringComparison.OrdinalIgnoreCase)
+                ? "IdentityAccess:HttpAccountManagementEnabled"
+                : null;
+
+        if (featureKey is null)
+            return false; // Unknown account paths remain protected.
+
+        var configuration = context.RequestServices.GetService<IConfiguration>();
+        if (configuration is null)
+            return false; // Missing configuration never weakens authentication.
+
+        return !configuration.GetValue<bool>(featureKey) ||
+               string.IsNullOrWhiteSpace(configuration.GetConnectionString("MDGsmDatabase"));
     }
 
     private static bool IsOpaqueTokenShape(string? token)

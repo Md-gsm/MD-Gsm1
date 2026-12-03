@@ -73,6 +73,89 @@ public sealed class SessionAuthenticationMiddlewareTests
         Assert.Equal(StatusCodes.Status401Unauthorized, context.Response.StatusCode);
     }
 
+    [Theory]
+    [InlineData("/api/v1/identity/accounts/password/reset", "IdentityAccess:HttpAdminResetEnabled")]
+    [InlineData("/api/v1/identity/accounts/status", "IdentityAccess:HttpAccountManagementEnabled")]
+    public async Task Disabled_account_management_feature_reaches_endpoint_gate_without_session(
+        string path, string featureKey)
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                [featureKey] = "false",
+                ["ConnectionStrings:MDGsmDatabase"] = "Host=127.0.0.1;Database=disposable"
+            })
+            .Build();
+        var services = new ServiceCollection();
+        services.AddSingleton<IConfiguration>(configuration);
+        var context = CreateContext(services.BuildServiceProvider(), path);
+        var called = false;
+
+        await new SessionAuthenticationMiddleware(_ =>
+        {
+            called = true;
+            return Task.CompletedTask;
+        }).InvokeAsync(context);
+
+        Assert.True(called);
+        Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
+        Assert.False(context.User.Identity?.IsAuthenticated ?? false);
+    }
+
+    [Theory]
+    [InlineData("/api/v1/identity/accounts/password/reset", "IdentityAccess:HttpAdminResetEnabled")]
+    [InlineData("/api/v1/identity/accounts/status", "IdentityAccess:HttpAccountManagementEnabled")]
+    public async Task Enabled_account_management_feature_still_requires_a_live_session(
+        string path, string featureKey)
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                [featureKey] = "true",
+                ["ConnectionStrings:MDGsmDatabase"] = "Host=127.0.0.1;Database=disposable"
+            })
+            .Build();
+        var services = new ServiceCollection();
+        services.AddSingleton<IConfiguration>(configuration);
+        var context = CreateContext(services.BuildServiceProvider(), path);
+        var called = false;
+
+        await new SessionAuthenticationMiddleware(_ =>
+        {
+            called = true;
+            return Task.CompletedTask;
+        }).InvokeAsync(context);
+
+        Assert.False(called);
+        Assert.Equal(StatusCodes.Status401Unauthorized, context.Response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Unknown_account_management_path_remains_protected_when_features_are_disabled()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["IdentityAccess:HttpAdminResetEnabled"] = "false",
+                ["IdentityAccess:HttpAccountManagementEnabled"] = "false",
+                ["ConnectionStrings:MDGsmDatabase"] = "Host=127.0.0.1;Database=disposable"
+            })
+            .Build();
+        var services = new ServiceCollection();
+        services.AddSingleton<IConfiguration>(configuration);
+        var context = CreateContext(services.BuildServiceProvider(), "/api/v1/identity/accounts/unknown");
+        var called = false;
+
+        await new SessionAuthenticationMiddleware(_ =>
+        {
+            called = true;
+            return Task.CompletedTask;
+        }).InvokeAsync(context);
+
+        Assert.False(called);
+        Assert.Equal(StatusCodes.Status401Unauthorized, context.Response.StatusCode);
+    }
+
     [Fact]
     public async Task Account_management_route_installs_only_the_database_resolved_actor()
     {
