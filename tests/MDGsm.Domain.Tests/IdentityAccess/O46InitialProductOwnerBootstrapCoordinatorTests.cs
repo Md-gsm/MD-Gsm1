@@ -45,7 +45,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         Assert.Equal(32, issued.RawChallenge.Length);
 
         var rawForClaim = issued.RawChallenge.ToArray();
-        var expectedDigest = SHA256.HashData(rawForClaim);
+        var expectedRawChallenge = rawForClaim.ToArray();
         try
         {
             var claim = await coordinator.ClaimInitialOwnerAsync(
@@ -53,7 +53,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
 
             Assert.Equal(2, routines.ClaimRequests.Count);
             AssertClaimRequestsAreIdentical(routines.ClaimRequests[0], routines.ClaimRequests[1]);
-            Assert.Equal(expectedDigest, routines.ClaimRequests[0].ChallengeDigest);
+            Assert.Equal(expectedRawChallenge, routines.ClaimRequests[0].RawChallenge);
             Assert.Equal(1, hasher.HashCalls);
             Assert.Equal(journal.Latest!.Payload.AccountId, claim.AccountId);
             Assert.Equal(O46BootstrapJournalPhase.Claimed, journal.Latest.Payload.Phase);
@@ -80,7 +80,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(expectedDigest);
+            CryptographicOperations.ZeroMemory(expectedRawChallenge);
             CryptographicOperations.ZeroMemory(rawForClaim);
         }
 
@@ -133,36 +133,28 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
             }
 
             var challengeId = routines.IssueRequests.Single().ChallengeId;
-            var expectedDigest = SHA256.HashData(challenge);
-            try
+            var claimObject = new
             {
-                var claimObject = new
-                {
-                    protocolVersion = O46OwnerBootstrapPipeDispatcher.ProtocolVersion,
-                    operation = "claim",
-                    challengeId = challengeId.ToString("D"),
-                    challenge = Convert.ToBase64String(challenge)
-                };
-                claimRequest = JsonSerializer.SerializeToUtf8Bytes(
-                    claimObject,
-                    new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+                protocolVersion = O46OwnerBootstrapPipeDispatcher.ProtocolVersion,
+                operation = "claim",
+                challengeId = challengeId.ToString("D"),
+                challenge = Convert.ToBase64String(challenge)
+            };
+            claimRequest = JsonSerializer.SerializeToUtf8Bytes(
+                claimObject,
+                new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
 
-                claimReply = await dispatcher.DispatchAsync(claimRequest, binding);
-                Assert.All(claimRequest, value => Assert.Equal(0, value));
+            claimReply = await dispatcher.DispatchAsync(claimRequest, binding);
+            Assert.All(claimRequest, value => Assert.Equal(0, value));
 
-                using var claimDocument = JsonDocument.Parse(claimReply);
-                var claimRoot = claimDocument.RootElement;
-                Assert.Equal("claimed", claimRoot.GetProperty("status").GetString());
-                Assert.Equal(O46BootstrapJournalPhase.Claimed, journal.Latest!.Payload.Phase);
-                Assert.Equal(expectedDigest, routines.ClaimRequests.Single().ChallengeDigest);
-                Assert.False(claimRoot.TryGetProperty("challenge", out _));
-                Assert.False(claimRoot.TryGetProperty("passwordHash", out _));
-                Assert.Equal(1, hasher.HashCalls);
-            }
-            finally
-            {
-                CryptographicOperations.ZeroMemory(expectedDigest);
-            }
+            using var claimDocument = JsonDocument.Parse(claimReply);
+            var claimRoot = claimDocument.RootElement;
+            Assert.Equal("claimed", claimRoot.GetProperty("status").GetString());
+            Assert.Equal(O46BootstrapJournalPhase.Claimed, journal.Latest!.Payload.Phase);
+            Assert.Equal(challenge, routines.ClaimRequests.Single().RawChallenge);
+            Assert.False(claimRoot.TryGetProperty("challenge", out _));
+            Assert.False(claimRoot.TryGetProperty("passwordHash", out _));
+            Assert.Equal(1, hasher.HashCalls);
         }
         finally
         {
@@ -567,7 +559,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         Assert.Equal(first.ChallengeId, second.ChallengeId);
         Assert.Equal(first.LocalSid, second.LocalSid);
         Assert.Equal(first.Purpose, second.Purpose);
-        Assert.Equal(first.ChallengeDigest, second.ChallengeDigest);
+        Assert.Equal(first.RawChallenge, second.RawChallenge);
         Assert.Equal(first.AccountId, second.AccountId);
         Assert.Equal(first.Username, second.Username);
         Assert.Equal(first.PasswordHash, second.PasswordHash);
@@ -705,13 +697,21 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
             cancellationToken.ThrowIfCancellationRequested();
             ClaimRequests.Add(request with
             {
-                ChallengeDigest = request.ChallengeDigest.ToArray(),
+                RawChallenge = request.RawChallenge.ToArray(),
                 RequestFingerprint = request.RequestFingerprint.ToArray()
             });
 
-            if (_issuedVerifier is null ||
-                !CryptographicOperations.FixedTimeEquals(_issuedVerifier, request.ChallengeDigest))
-                throw new UnauthorizedAccessException("test-only Claim challenge proof mismatch");
+            var computedVerifier = SHA256.HashData(request.RawChallenge);
+            try
+            {
+                if (_issuedVerifier is null ||
+                    !CryptographicOperations.FixedTimeEquals(_issuedVerifier, computedVerifier))
+                    throw new UnauthorizedAccessException("test-only Claim challenge proof mismatch");
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(computedVerifier);
+            }
 
             _receiptId ??= Guid.CreateVersion7();
             if (ThrowUnknownOnFirstClaim && ClaimRequests.Count == 1)
