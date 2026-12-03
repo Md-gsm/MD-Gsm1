@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -76,6 +77,12 @@ public sealed class O46OwnerBootstrapPipeDispatcher(IO46OwnerBootstrapApplicatio
         {
             return SerializeReply(new O46OwnerBootstrapPipeReply(
                 ProtocolVersion, "invalid-request"));
+        }
+        catch (Exception exception) when (
+            exception is DbException or TimeoutException)
+        {
+            return SerializeReply(new O46OwnerBootstrapPipeReply(
+                ProtocolVersion, "unavailable"));
         }
         catch (Exception exception) when (
             exception is IOException or InvalidOperationException or CryptographicException)

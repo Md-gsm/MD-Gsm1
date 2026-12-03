@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text.Json;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -170,6 +171,30 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
             if (challenge is not null) CryptographicOperations.ZeroMemory(challenge);
             if (claimRequest is not null) CryptographicOperations.ZeroMemory(claimRequest);
             if (claimReply is not null) CryptographicOperations.ZeroMemory(claimReply);
+        }
+    }
+
+    [Fact]
+    public async Task Pipe_dispatcher_maps_database_failures_to_sanitized_unavailable_and_clears_request()
+    {
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(new FailingDatabaseBootstrapApplication());
+        var binding = ValidBinding;
+        byte[] request = Encoding.UTF8.GetBytes(
+            """{"protocolVersion":1,"operation":"issue","username":"owner","password":"Sensitive-Password-Sentinel","displayName":"Initial Owner","email":"owner@example.invalid"}""");
+
+        var response = await dispatcher.DispatchAsync(request, binding);
+        try
+        {
+            Assert.All(request, value => Assert.Equal(0, value));
+            using var document = JsonDocument.Parse(response);
+            Assert.Equal("unavailable", document.RootElement.GetProperty("status").GetString());
+            var replyText = Encoding.UTF8.GetString(response);
+            Assert.DoesNotContain("database-secret-sentinel", replyText, StringComparison.Ordinal);
+            Assert.DoesNotContain("Sensitive-Password-Sentinel", replyText, StringComparison.Ordinal);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(response);
         }
     }
 
@@ -424,6 +449,28 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         var json = JsonSerializer.Serialize(payload);
         Assert.DoesNotContain("rawChallenge", json, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("challengeVerifier", json, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private sealed class FailingDatabaseBootstrapApplication : IO46OwnerBootstrapApplication
+    {
+        public Task<O46IssuedChallenge> IssueInitialOwnerAsync(
+            O46InitialProductOwnerInput input,
+            WindowsLogonSessionBinding clientBinding,
+            CancellationToken cancellationToken = default) =>
+            Task.FromException<O46IssuedChallenge>(
+                new SimulatedDatabaseException("database-secret-sentinel"));
+
+        public Task<O46ClaimOwnerResult> ClaimInitialOwnerAsync(
+            Guid challengeId,
+            byte[] rawChallenge,
+            WindowsLogonSessionBinding clientBinding,
+            CancellationToken cancellationToken = default) =>
+            Task.FromException<O46ClaimOwnerResult>(
+                new SimulatedDatabaseException("database-secret-sentinel"));
+    }
+
+    private sealed class SimulatedDatabaseException(string message) : DbException(message)
+    {
     }
 
     private sealed class FakePasswordHasher : IPasswordHasher
