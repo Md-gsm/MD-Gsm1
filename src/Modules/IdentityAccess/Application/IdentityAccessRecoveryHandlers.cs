@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Net.Mail;
 using System.Security.Cryptography;
 using MDGsm.IdentityAccess.Domain;
@@ -34,9 +33,7 @@ public sealed class RequestPasswordRecoveryHandler(
             return;
 
         PendingRecoveryDelivery? pending = null;
-        try
-        {
-            pending = await unitOfWork.ExecuteAsync(async token =>
+        pending = await unitOfWork.ExecuteAsync(async token =>
             {
                 Username parsed;
                 try { parsed = Username.Parse(username); }
@@ -56,6 +53,7 @@ public sealed class RequestPasswordRecoveryHandler(
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
+                    _ = exception;
                     return null;
                 }
 
@@ -94,13 +92,6 @@ public sealed class RequestPasswordRecoveryHandler(
                     throw;
                 }
             }, cancellationToken);
-        }
-        catch
-        {
-            // Do not turn recovery into an account-existence oracle. The Host
-            // reports a generic service failure only for global configuration.
-            throw;
-        }
 
         if (pending is null)
             return;
@@ -138,6 +129,7 @@ public sealed class RequestPasswordRecoveryHandler(
                     }
                     catch (Exception exception) when (exception is not OperationCanceledException)
                     {
+                        _ = exception;
                         // Failure to revoke is contained by the short expiry and
                         // one-time verifier; no challenge material is logged.
                     }
@@ -233,6 +225,7 @@ public sealed class CompletePasswordRecoveryHandler(
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
+                    _ = exception;
                     return false;
                 }
 
