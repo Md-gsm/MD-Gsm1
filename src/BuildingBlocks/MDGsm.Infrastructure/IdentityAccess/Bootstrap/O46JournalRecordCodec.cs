@@ -34,10 +34,12 @@ public sealed record O46JournalPayload(
     string Purpose,
     byte[] RawChallenge,
     byte[] ChallengeVerifier,
-    string RequestFingerprint,
+    string IssueRequestFingerprint,
+    string ClaimRequestFingerprint,
     Guid AccountId,
     string Username,
     string PasswordHash,
+    short PasswordHashVersion,
     string DisplayName,
     string Email,
     WindowsLogonSessionBinding ClientBinding,
@@ -46,6 +48,15 @@ public sealed record O46JournalPayload(
 {
     public const string CurrentContractVersion = "O46-OWNER-BOOTSTRAP-V1";
     public const string CurrentPurpose = "OWNER_BOOTSTRAP";
+    public const short CurrentPasswordHashVersion = 1;
+
+    [JsonIgnore]
+    public string RequestFingerprint => Phase switch
+    {
+        O46BootstrapJournalPhase.PreparedForIssue or O46BootstrapJournalPhase.Issued => IssueRequestFingerprint,
+        O46BootstrapJournalPhase.PreparedForClaim or O46BootstrapJournalPhase.Claimed => ClaimRequestFingerprint,
+        _ => throw new InvalidDataException("The O-46 Journal phase has no request fingerprint.")
+    };
 
     public void Validate()
     {
@@ -59,8 +70,12 @@ public sealed record O46JournalPayload(
 
         if (RawChallenge is null || RawChallenge.Length != 32 ||
             ChallengeVerifier is null || ChallengeVerifier.Length != 32 ||
-            !O46JournalRecordCodec.IsSha256Hex(RequestFingerprint))
-            throw new InvalidDataException("The O-46 Journal challenge or request-fingerprint material is malformed.");
+            !O46JournalRecordCodec.IsSha256Hex(IssueRequestFingerprint) ||
+            !O46JournalRecordCodec.IsSha256Hex(ClaimRequestFingerprint))
+            throw new InvalidDataException("The O-46 Journal challenge or operation-specific request-fingerprint material is malformed.");
+
+        if (PasswordHashVersion != CurrentPasswordHashVersion)
+            throw new InvalidDataException("The O-46 Journal password-hash version is not supported by the fixed v1 Claim contract.");
 
         if (string.IsNullOrWhiteSpace(Username) ||
             string.IsNullOrWhiteSpace(PasswordHash) ||
@@ -95,8 +110,8 @@ public sealed record O46DecodedJournalRecord(
 /// </summary>
 public sealed class O46JournalRecordCodec(IO46JournalProtector protector)
 {
-    private static readonly byte[] Magic = Encoding.ASCII.GetBytes("MDGSM-O46-JRN-V1");
-    private const int FormatVersion = 1;
+    private static readonly byte[] Magic = Encoding.ASCII.GetBytes("MDGSM-O46-JRN-V2");
+    private const int FormatVersion = 2;
     private const int MaximumProtectedRecordBytes = 3 * 1024 * 1024;
     private const int MaximumPlaintextRecordBytes = 2 * 1024 * 1024;
 

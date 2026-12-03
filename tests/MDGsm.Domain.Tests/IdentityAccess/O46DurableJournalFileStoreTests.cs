@@ -20,7 +20,8 @@ public sealed class O46DurableJournalFileStoreTests
         Guid.Parse("d78c81f6-06f4-4f27-ae3d-4cbd7d1b3c18");
     private static readonly Guid ServiceInstanceId =
         Guid.Parse("00000000-0000-7000-8000-000000000006");
-    private static readonly string Fingerprint = Digest("immutable-request-fingerprint");
+    private static readonly string IssueFingerprint = Digest("immutable-issue-request-fingerprint");
+    private static readonly string ClaimFingerprint = Digest("immutable-claim-payload-fingerprint");
 
     [Fact]
     [Trait("Category", "Integration")]
@@ -266,10 +267,12 @@ public sealed class O46DurableJournalFileStoreTests
             O46JournalPayload.CurrentPurpose,
             Enumerable.Repeat((byte)0x3A, 32).ToArray(),
             Enumerable.Repeat((byte)0x5C, 32).ToArray(),
-            Fingerprint,
+            IssueFingerprint,
+            ClaimFingerprint,
             Guid.Parse("00000000-0000-7000-8000-000000000005"),
-            "owner",
+            "OWNER",
             "versioned-final-password-hash",
+            O46JournalPayload.CurrentPasswordHashVersion,
             "Initial Owner",
             "owner@example.invalid",
             new WindowsLogonSessionBinding(

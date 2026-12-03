@@ -15,7 +15,8 @@ public sealed class O46JournalRecordCodecTests
         Guid.Parse("632c46e0-0d63-4b13-8765-44bc20c7e0a1");
     private static readonly Guid SetupOperationId =
         Guid.Parse("d78c81f6-06f4-4f27-ae3d-4cbd7d1b3c18");
-    private static readonly string Fingerprint = Digest("immutable-request-fingerprint");
+    private static readonly string IssueFingerprint = Digest("immutable-issue-request-fingerprint");
+    private static readonly string ClaimFingerprint = Digest("immutable-claim-payload-fingerprint");
     private static readonly string GenesisHash = new('0', 64);
 
     private static string Digest(string value) =>
@@ -31,10 +32,12 @@ public sealed class O46JournalRecordCodecTests
             O46JournalPayload.CurrentPurpose,
             Enumerable.Repeat((byte)0x3A, 32).ToArray(),
             Enumerable.Repeat((byte)0x5C, 32).ToArray(),
-            Fingerprint,
+            IssueFingerprint,
+            ClaimFingerprint,
             Guid.Parse("00000000-0000-7000-8000-000000000005"),
-            "owner",
+            "OWNER",
             "versioned-final-password-hash",
+            O46JournalPayload.CurrentPasswordHashVersion,
             "Initial Owner",
             "owner@example.invalid",
             new WindowsLogonSessionBinding(
@@ -56,7 +59,9 @@ public sealed class O46JournalRecordCodecTests
         Assert.True(decoded.Metadata.AuthenticationVerified);
         Assert.Equal(InstallationId, decoded.Metadata.InstallationId);
         Assert.Equal(SetupOperationId, decoded.Metadata.SetupOperationId);
-        Assert.Equal(Fingerprint, decoded.Metadata.RequestFingerprint);
+        Assert.Equal(IssueFingerprint, decoded.Metadata.RequestFingerprint);
+        Assert.Equal(IssueFingerprint, decoded.Payload.IssueRequestFingerprint);
+        Assert.Equal(ClaimFingerprint, decoded.Payload.ClaimRequestFingerprint);
         Assert.Equal(O46BootstrapJournalPhase.PreparedForIssue, decoded.Payload.Phase);
         Assert.Equal(32, decoded.Payload.RawChallenge.Length);
         Assert.Equal(32, decoded.Payload.ChallengeVerifier.Length);
@@ -96,6 +101,21 @@ public sealed class O46JournalRecordCodecTests
     }
 
     [Fact]
+    public void Journal_metadata_uses_issue_or_claim_fingerprint_according_to_the_business_phase()
+    {
+        var codec = new O46JournalRecordCodec(new TestOnlyAesGcmProtector());
+        var valid = CreatePayload();
+        var issue = codec.Protect(1, O46JournalRecordState.Prepared, GenesisHash, valid);
+        var claim = codec.Protect(2, O46JournalRecordState.Prepared, issue.Metadata.RecordHash,
+            valid with { Phase = O46BootstrapJournalPhase.PreparedForClaim });
+
+        Assert.Equal(IssueFingerprint, issue.Metadata.RequestFingerprint);
+        Assert.Equal(ClaimFingerprint, claim.Metadata.RequestFingerprint);
+        Assert.NotEqual(issue.Metadata.RequestFingerprint, claim.Metadata.RequestFingerprint);
+        Assert.Equal(ClaimFingerprint, codec.Unprotect(claim).Payload.RequestFingerprint);
+    }
+
+    [Fact]
     public void Changing_protected_payload_bytes_invalidates_the_record_hash()
     {
         var codec = new O46JournalRecordCodec(new TestOnlyAesGcmProtector());
@@ -119,7 +139,10 @@ public sealed class O46JournalRecordCodecTests
                 valid with { InstallationId = Guid.Empty }));
         Assert.Throws<InvalidDataException>(() =>
             codec.Protect(1, O46JournalRecordState.Prepared, GenesisHash,
-                valid with { RequestFingerprint = "not-a-digest" }));
+                valid with { IssueRequestFingerprint = "not-a-digest" }));
+        Assert.Throws<InvalidDataException>(() =>
+            codec.Protect(1, O46JournalRecordState.Prepared, GenesisHash,
+                valid with { ClaimRequestFingerprint = "not-a-digest" }));
         Assert.Throws<InvalidDataException>(() =>
             codec.Protect(1, O46JournalRecordState.Prepared, GenesisHash,
                 valid with { Phase = (O46BootstrapJournalPhase)99 }));

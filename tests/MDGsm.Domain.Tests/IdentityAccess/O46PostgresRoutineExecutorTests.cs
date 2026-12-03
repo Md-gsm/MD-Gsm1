@@ -21,7 +21,8 @@ public sealed class O46PostgresRoutineExecutorTests
         var challengeRequestId = Guid.Parse("00000000-0000-7000-8000-000000000003");
         var challengeId = Guid.Parse("00000000-0000-7000-8000-000000000004");
         var accountId = Guid.Parse("00000000-0000-7000-8000-000000000005");
-        var fingerprint = Enumerable.Repeat((byte)0xA5, 32).ToArray();
+        var issueFingerprint = Enumerable.Repeat((byte)0xA5, 32).ToArray();
+        var claimFingerprint = Enumerable.Repeat((byte)0xB6, 32).ToArray();
         var verifier = Enumerable.Repeat((byte)0x5A, 32).ToArray();
         var rawChallenge = Enumerable.Repeat((byte)0xC3, 32).ToArray();
 
@@ -35,7 +36,7 @@ public sealed class O46PostgresRoutineExecutorTests
             LocalSid,
             O46PostgresRoutineExecutor.BootstrapPurpose,
             verifier,
-            fingerprint));
+            issueFingerprint));
 
         Assert.Equal("mdgsm_api_runtime|mdgsm_identity_bootstrap_fn_owner", issue.Outcome);
         Assert.Equal(challengeId, issue.ChallengeId);
@@ -51,11 +52,11 @@ public sealed class O46PostgresRoutineExecutorTests
             O46PostgresRoutineExecutor.BootstrapPurpose,
             rawChallenge,
             accountId,
-            "owner",
+            "OWNER",
             "fixture-versioned-password-hash",
             "Initial Owner",
             "owner@example.invalid",
-            fingerprint));
+            claimFingerprint));
 
         Assert.Equal("mdgsm_api_runtime|mdgsm_identity_bootstrap_fn_owner", claim.Outcome);
         Assert.Equal(accountId, claim.AccountId);
