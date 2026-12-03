@@ -37,6 +37,24 @@ public sealed class IdentityAccessPostgresIntegrationTests
             Assert.StartsWith("MDGSM_DISPOSABLE_TEST_DB; IdentityAccess integration test only", comment);
         }
 
+        // This marked disposable database is shared by the serialized IdentityAccess
+        // PostgreSQL collection. Other HTTP proof tests may leave successful sessions
+        // behind, so the capacity assertion must begin from an explicitly empty active
+        // session set instead of assuming collection execution order.
+        await using (var isolation = new NpgsqlConnection(connectionString))
+        {
+            await isolation.OpenAsync();
+            await using var revokeLeftovers = new NpgsqlCommand(
+                """
+                UPDATE identity.sessions
+                SET revoked_at_utc = clock_timestamp(),
+                    revoke_reason = 'integration_test_cleanup'
+                WHERE revoked_at_utc IS NULL;
+                """,
+                isolation);
+            await revokeLeftovers.ExecuteNonQueryAsync();
+        }
+
         var clock = new ManualTimeProvider(new DateTimeOffset(2026, 11, 4, 12, 0, 0, TimeSpan.Zero));
         var services = new ServiceCollection();
         var configuration = new ConfigurationBuilder()
