@@ -278,7 +278,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
 
         Assert.Equal(O46BootstrapJournalPhase.PreparedForIssue, journal.Latest!.Payload.Phase);
         Assert.Equal(1, journal.InitializeCalls);
-        Assert.Equal(1, routines.IssueRequests.Count);
+        Assert.Single(routines.IssueRequests);
         Assert.Equal(1, hasher.HashCalls);
 
         // A subsequent Wizard attempt sees the already-persisted installation
@@ -287,7 +287,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
             () => coordinator.IssueInitialOwnerAsync(ValidInput, binding));
 
         Assert.Equal(1, journal.InitializeCalls);
-        Assert.Equal(1, routines.IssueRequests.Count);
+        Assert.Single(routines.IssueRequests);
         Assert.Equal(1, hasher.HashCalls);
     }
 
