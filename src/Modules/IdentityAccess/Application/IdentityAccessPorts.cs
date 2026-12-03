@@ -99,8 +99,43 @@ public interface IProductOwnerBindingLookup
 
 public interface IRecoveryStore
 {
-    Task CreateChallengeAsync(AccountId accountId, byte[] challengeDigest, string channel, DateTimeOffset expiresAt, CancellationToken ct);
-    Task<bool> ConsumeChallengeAsync(AccountId accountId, byte[] challengeDigest, string channel, DateTimeOffset now, CancellationToken ct);
+    /// <summary>
+    /// Atomically inserts an email-only challenge for the specified account.
+    /// Implementations must serialize per-account issuance, enforce the fixed
+    /// cooldown/hourly budget, revoke prior unused challenges, and store only
+    /// the SHA-256 digest.
+    /// </summary>
+    Task<bool> TryCreateChallengeAsync(
+        AccountId accountId,
+        byte[] challengeDigest,
+        string channel,
+        DateTimeOffset expiresAt,
+        DateTimeOffset now,
+        CancellationToken cancellationToken);
+
+    /// <summary>Consumes exactly one unexpired, unrevoked email challenge.</summary>
+    Task<bool> ConsumeChallengeAsync(AccountId accountId, byte[] challengeDigest, string channel,
+        DateTimeOffset now, CancellationToken ct);
+}
+
+/// <summary>Reads only the server-stored recovery destination; email is never a login identifier.</summary>
+public interface IRecoveryContactStore
+{
+    Task<string?> FindEmailAddressAsync(AccountId accountId, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Central software-owned email sender. Implementations must never accept
+/// customer SMTP settings or expose credentials to the caller.
+/// </summary>
+public interface IRecoveryEmailSender
+{
+    bool IsAvailable { get; }
+    Task SendOwnerRecoveryCodeAsync(
+        string recipientEmail,
+        string oneTimeCode,
+        DateTimeOffset expiresAtUtc,
+        CancellationToken cancellationToken);
 }
 
 

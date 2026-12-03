@@ -4,7 +4,7 @@ using MDGsm.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 namespace MDGsm.Infrastructure.IdentityAccess;
 public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
- IAccountStore, ISessionStore, ILoginAttemptStore, IRolePermissionStore, IRequestAuthorizationStore, IAuditWriter, ISystemPolicyStore, IRecoveryStore, IDatabaseClock
+ IAccountStore, ISessionStore, ILoginAttemptStore, IRolePermissionStore, IRequestAuthorizationStore, IAuditWriter, ISystemPolicyStore, IRecoveryStore, IRecoveryContactStore, IDatabaseClock
 {
  public Task<DateTimeOffset> GetUtcNowAsync(CancellationToken ct) =>
   db.Database.SqlQuery<DateTimeOffset>($"SELECT clock_timestamp() AS \"Value\"").SingleAsync(ct);
@@ -144,15 +144,32 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
   var row=await db.IdentitySystemSettings.AsNoTracking().SingleAsync(x=>x.SettingsId==1,ct);
   return new SessionPolicy(row.MaxActiveUsers,TimeSpan.FromSeconds(row.HeartbeatIntervalSeconds),TimeSpan.FromSeconds(row.SessionLeaseSeconds)).Validate();
  }
- public async Task CreateChallengeAsync(AccountId accountId,byte[] challengeDigest,string channel,DateTimeOffset expiresAt,CancellationToken ct)
+ public async Task<bool> TryCreateChallengeAsync(AccountId accountId,byte[] challengeDigest,string channel,DateTimeOffset expiresAt,DateTimeOffset now,CancellationToken ct)
  {
-  RequireDigest(challengeDigest,nameof(challengeDigest));if(channel != "email")throw new ArgumentOutOfRangeException(nameof(channel));
-  var now=await GetUtcNowAsync(ct);
-  await db.IdentityRecoveryChallenges.Where(x=>x.AccountId==accountId.Value&&x.Channel==channel&&x.ConsumedAtUtc==null&&x.RevokedAtUtc==null)
+  RequireDigest(challengeDigest,nameof(challengeDigest));
+  if(accountId.Value==Guid.Empty||channel!="email")return false;
+  if(expiresAt<=now||expiresAt>now.AddMinutes(10))return false;
+
+  // The account row is locked by FindByNormalizedUsernameAsync inside the
+  // same IdentityAccess unit of work. This serializes concurrent recovery
+  // requests for one account before applying the fixed issuance budget.
+  var recent=await db.IdentityRecoveryChallenges.CountAsync(
+   x=>x.AccountId==accountId.Value&&x.Channel=="email"&&x.CreatedAtUtc>now.AddHours(-1),ct);
+  if(recent>=3)return false;
+  var cooldown=await db.IdentityRecoveryChallenges.AnyAsync(
+   x=>x.AccountId==accountId.Value&&x.Channel=="email"&&x.CreatedAtUtc>now.AddMinutes(-1),ct);
+  if(cooldown)return false;
+
+  await db.IdentityRecoveryChallenges.Where(x=>x.AccountId==accountId.Value&&x.Channel=="email"&&x.ConsumedAtUtc==null&&x.RevokedAtUtc==null)
    .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.RevokedAtUtc,now),ct);
-  db.IdentityRecoveryChallenges.Add(new(){ChallengeId=Guid.CreateVersion7(),AccountId=accountId.Value,ChallengeDigest=challengeDigest.ToArray(),Channel=channel,CreatedAtUtc=now,ExpiresAtUtc=expiresAt});
+  db.IdentityRecoveryChallenges.Add(new(){ChallengeId=Guid.CreateVersion7(),AccountId=accountId.Value,ChallengeDigest=challengeDigest.ToArray(),Channel="email",CreatedAtUtc=now,ExpiresAtUtc=expiresAt});
   await db.SaveChangesAsync(ct);
+  return true;
  }
+
+ public Task<string?> FindEmailAddressAsync(AccountId accountId,CancellationToken ct) =>
+  db.IdentityAccounts.AsNoTracking().Where(x=>x.AccountId==accountId.Value)
+   .Select(x=>x.Email).SingleOrDefaultAsync(ct);
  public async Task<bool> ConsumeChallengeAsync(AccountId accountId,byte[] challengeDigest,string channel,DateTimeOffset now,CancellationToken ct)
  {
   if(challengeDigest is not {Length:32}||channel != "email")return false;

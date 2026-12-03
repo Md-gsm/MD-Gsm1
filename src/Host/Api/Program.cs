@@ -89,6 +89,8 @@ builder.Services.AddScoped<LoginHandler>();
 builder.Services.AddScoped<ChangeOwnPasswordHandler>();
 builder.Services.AddScoped<AdminResetPasswordHandler>();
 builder.Services.AddScoped<AdminSetAccountEnabledHandler>();
+builder.Services.AddScoped<RequestPasswordRecoveryHandler>();
+builder.Services.AddScoped<CompletePasswordRecoveryHandler>();
 builder.Services.AddScoped<LogoutHandler>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<IAuthenticatedActorContext, HttpAuthenticatedActorContext>();
@@ -310,6 +312,61 @@ app.MapPost("/api/v1/identity/accounts/status", async (
     return changed
         ? Results.NoContent()
         : Results.StatusCode(StatusCodes.Status403Forbidden);
+});
+
+// Email Recovery is disabled by default. It is limited to the immutable
+// Product Owner binding; ordinary employee resets remain an authenticated
+// administrative operation. The sender is the centrally-owned Google account.
+app.MapPost("/api/v1/identity/recovery/request", async (
+    PasswordRecoveryRequest request,
+    IConfiguration configuration,
+    IServiceProvider services,
+    HttpContext context,
+    CancellationToken cancellationToken) =>
+{
+    if (!configuration.GetValue<bool>("IdentityAccess:EmailRecoveryEnabled")
+        || string.IsNullOrWhiteSpace(configuration.GetConnectionString(PersistenceRegistration.ConnectionStringName)))
+    {
+        return Results.Json(new { error = "identity_recovery_unavailable" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
+    var sender = services.GetRequiredService<IRecoveryEmailSender>();
+    if (!sender.IsAvailable)
+    {
+        return Results.Json(new { error = "identity_recovery_unavailable" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
+    await services.GetRequiredService<RequestPasswordRecoveryHandler>().HandleAsync(
+        request.Username, context.TraceIdentifier, cancellationToken);
+
+    // Always return the same accepted response for unknown, unbound, disabled,
+    // rate-limited and successfully emailed usernames.
+    return Results.Accepted();
+});
+
+app.MapPost("/api/v1/identity/recovery/complete", async (
+    CompletePasswordRecoveryRequest request,
+    IConfiguration configuration,
+    IServiceProvider services,
+    HttpContext context,
+    CancellationToken cancellationToken) =>
+{
+    if (!configuration.GetValue<bool>("IdentityAccess:EmailRecoveryEnabled")
+        || string.IsNullOrWhiteSpace(configuration.GetConnectionString(PersistenceRegistration.ConnectionStringName)))
+    {
+        return Results.Json(new { error = "identity_recovery_unavailable" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
+    var completed = await services.GetRequiredService<CompletePasswordRecoveryHandler>()
+        .HandleAsync(request.Username, request.RecoveryCode, request.NewPassword,
+            context.TraceIdentifier, cancellationToken);
+
+    return completed
+        ? Results.NoContent()
+        : Results.BadRequest(new { error = "recovery_invalid_or_expired" });
 });
 
 app.MapPost("/api/v1/identity/heartbeat", () => Results.NoContent());
