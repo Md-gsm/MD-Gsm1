@@ -101,14 +101,14 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
     [Fact]
     public async Task Existing_operation_from_a_previous_service_process_is_suspended_not_reenrolled()
     {
-        var priorService = new O46ServiceProcessIdentity();
-        var priorBinding = ValidBinding with { ServiceInstanceId = priorService.ServiceInstanceId };
+        var priorServiceInstanceId = Guid.NewGuid();
+        var priorBinding = ValidBinding with { ServiceInstanceId = priorServiceInstanceId };
         var journal = new FakeJournal();
         await journal.InitializeAsync(
             CreatePayload(priorBinding, O46BootstrapJournalPhase.PreparedForIssue));
 
         var currentService = new O46ServiceProcessIdentity();
-        Assert.NotEqual(priorService.ServiceInstanceId, currentService.ServiceInstanceId);
+        Assert.NotEqual(priorServiceInstanceId, currentService.ServiceInstanceId);
         var currentBinding = priorBinding with { ServiceInstanceId = currentService.ServiceInstanceId };
         var routines = new FakeRoutinePort();
         var hasher = new FakePasswordHasher();
@@ -133,8 +133,10 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         var hasher = new FakePasswordHasher();
         var coordinator = new O46InitialProductOwnerBootstrapCoordinator(
             journal, routines, hasher, service, InstallationId);
-        var payload = CreatePayload(originalBinding, O46BootstrapJournalPhase.Issued);
+        var payload = CreatePayload(originalBinding, O46BootstrapJournalPhase.PreparedForIssue);
         await journal.InitializeAsync(payload);
+        payload = payload with { Phase = O46BootstrapJournalPhase.Issued };
+        await journal.AppendAsync(payload);
 
         var differentLogon = originalBinding with { AuthenticationId = originalBinding.AuthenticationId + 1 };
         var suppliedChallenge = RandomNumberGenerator.GetBytes(32);
