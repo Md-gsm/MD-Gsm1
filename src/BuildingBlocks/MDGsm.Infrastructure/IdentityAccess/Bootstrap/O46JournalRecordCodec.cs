@@ -84,6 +84,20 @@ public sealed record O46JournalPayload(
             throw new InvalidDataException("The O-46 Journal owner profile or final password hash is incomplete.");
 
         ClientBinding.Validate();
+
+        var expectedIssueFingerprint = O46RequestFingerprint.CreateIssue(
+            InstallationId, SetupOperationId, ChallengeRequestId, ChallengeId,
+            ClientBinding.UserSid, Purpose, ChallengeVerifier, ContractVersion);
+        if (!O46RequestFingerprint.MatchesHex(IssueRequestFingerprint, expectedIssueFingerprint))
+            throw new InvalidDataException("The O-46 Journal Issue fingerprint does not match its immutable request inputs.");
+
+        var expectedClaimFingerprint = O46RequestFingerprint.CreateClaim(
+            InstallationId, SetupOperationId, ChallengeId, ClientBinding.UserSid, Purpose,
+            RawChallenge, AccountId, Username, DisplayName, Email, PasswordHash,
+            PasswordHashVersion, ContractVersion);
+        if (!O46RequestFingerprint.MatchesHex(ClaimRequestFingerprint, expectedClaimFingerprint))
+            throw new InvalidDataException("The O-46 Journal Claim fingerprint does not match its complete immutable request inputs.");
+
         if (!Enum.IsDefined(Phase))
             throw new InvalidDataException("The O-46 Journal business phase is invalid.");
 

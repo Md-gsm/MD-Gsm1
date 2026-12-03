@@ -20,8 +20,21 @@ public sealed class O46DurableJournalFileStoreTests
         Guid.Parse("d78c81f6-06f4-4f27-ae3d-4cbd7d1b3c18");
     private static readonly Guid ServiceInstanceId =
         Guid.Parse("00000000-0000-7000-8000-000000000006");
-    private static readonly string IssueFingerprint = Digest("immutable-issue-request-fingerprint");
-    private static readonly string ClaimFingerprint = Digest("immutable-claim-payload-fingerprint");
+    private static readonly Guid ChallengeRequestId = Guid.Parse("00000000-0000-7000-8000-000000000003");
+    private static readonly Guid ChallengeId = Guid.Parse("00000000-0000-7000-8000-000000000004");
+    private static readonly Guid AccountId = Guid.Parse("00000000-0000-7000-8000-000000000005");
+    private const string OwnerSid = "S-1-5-21-1-2-3-1001";
+    private const string OwnerName = "OWNER";
+    private const string OwnerHash = "versioned-final-password-hash";
+    private static readonly byte[] RawChallenge = Enumerable.Repeat((byte)0x3A, 32).ToArray();
+    private static readonly byte[] ChallengeVerifier = Enumerable.Repeat((byte)0x5C, 32).ToArray();
+    private static readonly string IssueFingerprint = O46RequestFingerprint.CreateIssue(
+        InstallationId, SetupOperationId, ChallengeRequestId, ChallengeId, OwnerSid,
+        O46JournalPayload.CurrentPurpose, ChallengeVerifier, O46JournalPayload.CurrentContractVersion);
+    private static readonly string ClaimFingerprint = O46RequestFingerprint.CreateClaim(
+        InstallationId, SetupOperationId, ChallengeId, OwnerSid, O46JournalPayload.CurrentPurpose,
+        RawChallenge, AccountId, OwnerName, "Initial Owner", "owner@example.invalid", OwnerHash,
+        O46JournalPayload.CurrentPasswordHashVersion, O46JournalPayload.CurrentContractVersion);
 
     [Fact]
     [Trait("Category", "Integration")]
@@ -261,22 +274,22 @@ public sealed class O46DurableJournalFileStoreTests
         new(
             InstallationId,
             SetupOperationId,
-            Guid.Parse("00000000-0000-7000-8000-000000000003"),
-            Guid.Parse("00000000-0000-7000-8000-000000000004"),
+            ChallengeRequestId,
+            ChallengeId,
             O46JournalPayload.CurrentContractVersion,
             O46JournalPayload.CurrentPurpose,
-            Enumerable.Repeat((byte)0x3A, 32).ToArray(),
-            Enumerable.Repeat((byte)0x5C, 32).ToArray(),
+            RawChallenge.ToArray(),
+            ChallengeVerifier.ToArray(),
             IssueFingerprint,
             ClaimFingerprint,
-            Guid.Parse("00000000-0000-7000-8000-000000000005"),
-            "OWNER",
-            "versioned-final-password-hash",
+            AccountId,
+            OwnerName,
+            OwnerHash,
             O46JournalPayload.CurrentPasswordHashVersion,
             "Initial Owner",
             "owner@example.invalid",
             new WindowsLogonSessionBinding(
-                "S-1-5-21-1-2-3-1001", 0x1234, 1, ServiceInstanceId),
+                OwnerSid, 0x1234, 1, ServiceInstanceId),
             phase,
             null);
 

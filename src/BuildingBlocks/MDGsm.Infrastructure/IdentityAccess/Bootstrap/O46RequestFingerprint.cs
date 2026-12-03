@@ -13,7 +13,7 @@ public static class O46RequestFingerprint
 {
     public const ushort CanonicalizationVersion = 1;
     public const string IssueDomain = "MDGSM-O46-ISSUE-FP";
-    public const string ClaimDomain = "MDGSM-O46-OWNER-CLAIM-FP";
+    public const string ClaimDomain = "MDGSM-O46-CLAIM-REQUEST-FP";
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
     public static string CreateIssue(Guid installationId, Guid setupOperationId,
@@ -41,13 +41,21 @@ public static class O46RequestFingerprint
         return HashHex(buffer);
     }
 
-    public static string CreateClaim(Guid installationId, Guid setupOperationId, Guid accountId,
+    public static string CreateClaim(Guid installationId, Guid setupOperationId, Guid challengeId,
+        string localSid, string purpose, ReadOnlySpan<byte> rawChallenge, Guid accountId,
         string normalizedUsername, string displayName, string email, string finalPasswordHash,
-        short passwordHashVersion)
+        short passwordHashVersion, string contractVersion)
     {
-        ValidateIdentifiers(installationId, setupOperationId, accountId);
+        ValidateIdentifiers(installationId, setupOperationId, challengeId, accountId);
+        ValidateDigest(rawChallenge, nameof(rawChallenge));
+        ValidateSid(localSid);
+        if (!string.Equals(purpose, O46PostgresRoutineExecutor.BootstrapPurpose, StringComparison.Ordinal))
+            throw new ArgumentException("O-46 purpose is fixed.", nameof(purpose));
+        if (!string.Equals(contractVersion, O46JournalPayload.CurrentContractVersion, StringComparison.Ordinal))
+            throw new ArgumentException("O-46 contract version is unsupported.", nameof(contractVersion));
         if (passwordHashVersion != O46JournalPayload.CurrentPasswordHashVersion)
             throw new ArgumentOutOfRangeException(nameof(passwordHashVersion), "Only the fixed O-46 v1 password-hash version is accepted.");
+
         var parsed = MDGsm.IdentityAccess.Domain.Username.Parse(normalizedUsername);
         if (!string.Equals(parsed.NormalizedValue, normalizedUsername, StringComparison.Ordinal))
             throw new ArgumentException("The username supplied to O-46 Claim must already be IdentityAccess-normalized.", nameof(normalizedUsername));
@@ -55,19 +63,45 @@ public static class O46RequestFingerprint
         RequireText(email, nameof(email));
         RequireText(finalPasswordHash, nameof(finalPasswordHash));
 
+        // The fingerprint covers every fixed Claim routine input (except itself):
+        // operation scope, challenge/session context, raw challenge, owner identity,
+        // exact profile, final salted hash and versioned protocol contract.
         using var buffer = new MemoryStream();
         WriteDomain(buffer, ClaimDomain);
         WriteGuid(buffer, installationId);
         WriteGuid(buffer, setupOperationId);
+        WriteGuid(buffer, challengeId);
+        WriteString(buffer, localSid);
+        WriteString(buffer, purpose);
+        buffer.Write(rawChallenge);
         WriteGuid(buffer, accountId);
         WriteString(buffer, normalizedUsername);
         WriteString(buffer, displayName);
         WriteString(buffer, email);
         WriteString(buffer, finalPasswordHash);
+        WriteString(buffer, contractVersion);
         Span<byte> version = stackalloc byte[sizeof(ushort)];
         BinaryPrimitives.WriteUInt16BigEndian(version, checked((ushort)passwordHashVersion));
         buffer.Write(version);
         return HashHex(buffer);
+    }
+
+    public static bool Matches(ReadOnlySpan<byte> actualDigest, string expectedHex)
+    {
+        if (actualDigest.Length != 32 || !O46JournalRecordCodec.IsSha256Hex(expectedHex))
+            return false;
+        var expected = Convert.FromHexString(expectedHex);
+        try { return CryptographicOperations.FixedTimeEquals(actualDigest, expected); }
+        finally { CryptographicOperations.ZeroMemory(expected); }
+    }
+
+    public static bool MatchesHex(string actualHex, string expectedHex)
+    {
+        if (!O46JournalRecordCodec.IsSha256Hex(actualHex) || !O46JournalRecordCodec.IsSha256Hex(expectedHex))
+            return false;
+        var actual = Convert.FromHexString(actualHex);
+        try { return Matches(actual, expectedHex); }
+        finally { CryptographicOperations.ZeroMemory(actual); }
     }
 
     private static void WriteDomain(Stream stream, string domain)

@@ -21,10 +21,16 @@ public sealed class O46PostgresRoutineExecutorTests
         var challengeRequestId = Guid.Parse("00000000-0000-7000-8000-000000000003");
         var challengeId = Guid.Parse("00000000-0000-7000-8000-000000000004");
         var accountId = Guid.Parse("00000000-0000-7000-8000-000000000005");
-        var issueFingerprint = Enumerable.Repeat((byte)0xA5, 32).ToArray();
-        var claimFingerprint = Enumerable.Repeat((byte)0xB6, 32).ToArray();
         var verifier = Enumerable.Repeat((byte)0x5A, 32).ToArray();
         var rawChallenge = Enumerable.Repeat((byte)0xC3, 32).ToArray();
+        var issueFingerprint = Convert.FromHexString(O46RequestFingerprint.CreateIssue(
+            installationId, setupOperationId, challengeRequestId, challengeId, LocalSid,
+            O46PostgresRoutineExecutor.BootstrapPurpose, verifier, O46JournalPayload.CurrentContractVersion));
+        var claimFingerprint = Convert.FromHexString(O46RequestFingerprint.CreateClaim(
+            installationId, setupOperationId, challengeId, LocalSid, O46PostgresRoutineExecutor.BootstrapPurpose,
+            rawChallenge, accountId, "OWNER", "Initial Owner", "owner@example.invalid",
+            "fixture-versioned-password-hash", O46JournalPayload.CurrentPasswordHashVersion,
+            O46JournalPayload.CurrentContractVersion));
 
         await using var executor = O46PostgresRoutineExecutor.CreateDedicated(connectionString);
 
@@ -79,10 +85,17 @@ public sealed class O46PostgresRoutineExecutorTests
     [Fact]
     public void Issue_payload_requires_fixed_purpose_and_32_byte_verifier_and_fingerprint()
     {
+        var installationId = Guid.NewGuid();
+        var setupOperationId = Guid.NewGuid();
+        var challengeRequestId = Guid.NewGuid();
+        var challengeId = Guid.NewGuid();
+        var verifier = new byte[32];
+        var fingerprint = Convert.FromHexString(O46RequestFingerprint.CreateIssue(
+            installationId, setupOperationId, challengeRequestId, challengeId, LocalSid,
+            O46PostgresRoutineExecutor.BootstrapPurpose, verifier, O46JournalPayload.CurrentContractVersion));
         var request = new O46IssueChallengeRequest(
-            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
-            LocalSid, O46PostgresRoutineExecutor.BootstrapPurpose,
-            new byte[32], new byte[32]);
+            installationId, setupOperationId, challengeRequestId, challengeId,
+            LocalSid, O46PostgresRoutineExecutor.BootstrapPurpose, verifier, fingerprint);
 
         request.Validate();
 
@@ -95,11 +108,24 @@ public sealed class O46PostgresRoutineExecutorTests
     [Fact]
     public void Claim_payload_requires_persisted_challenge_and_final_credential_hash()
     {
+        var installationId = Guid.NewGuid();
+        var setupOperationId = Guid.NewGuid();
+        var challengeId = Guid.NewGuid();
+        var accountId = Guid.NewGuid();
+        var rawChallenge = new byte[32];
+        var username = "OWNER";
+        var passwordHash = "versioned-hash";
+        var displayName = "Owner";
+        var email = "owner@example.invalid";
+        var fingerprint = Convert.FromHexString(O46RequestFingerprint.CreateClaim(
+            installationId, setupOperationId, challengeId, LocalSid,
+            O46PostgresRoutineExecutor.BootstrapPurpose, rawChallenge, accountId,
+            username, displayName, email, passwordHash, O46JournalPayload.CurrentPasswordHashVersion,
+            O46JournalPayload.CurrentContractVersion));
         var request = new O46ClaimOwnerRequest(
-            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), LocalSid,
-            O46PostgresRoutineExecutor.BootstrapPurpose,
-            new byte[32], Guid.NewGuid(), "owner", "versioned-hash",
-            "Owner", "owner@example.invalid", new byte[32]);
+            installationId, setupOperationId, challengeId, LocalSid,
+            O46PostgresRoutineExecutor.BootstrapPurpose, rawChallenge, accountId,
+            username, passwordHash, displayName, email, fingerprint);
 
         request.Validate();
 

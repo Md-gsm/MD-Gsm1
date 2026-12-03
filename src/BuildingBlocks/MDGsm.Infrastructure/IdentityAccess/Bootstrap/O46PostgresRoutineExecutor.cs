@@ -30,6 +30,11 @@ public sealed record O46IssueChallengeRequest(
         O46PostgresRoutineExecutor.ValidatePurpose(Purpose);
         O46PostgresRoutineExecutor.ValidateDigest(Verifier, nameof(Verifier));
         O46PostgresRoutineExecutor.ValidateDigest(RequestFingerprint, nameof(RequestFingerprint));
+        var expectedFingerprint = O46RequestFingerprint.CreateIssue(
+            InstallationId, SetupOperationId, ChallengeRequestId, ChallengeId, LocalSid,
+            Purpose, Verifier, O46JournalPayload.CurrentContractVersion);
+        if (!O46RequestFingerprint.Matches(RequestFingerprint, expectedFingerprint))
+            throw new ArgumentException("The Issue fingerprint does not match the fixed Issue request inputs.", nameof(RequestFingerprint));
     }
 }
 
@@ -66,6 +71,12 @@ public sealed record O46ClaimOwnerRequest(
             string.IsNullOrWhiteSpace(DisplayName) ||
             string.IsNullOrWhiteSpace(Email))
             throw new ArgumentException("O-46 Claim profile and final password hash must be complete.");
+        var expectedFingerprint = O46RequestFingerprint.CreateClaim(
+            InstallationId, SetupOperationId, ChallengeId, LocalSid, Purpose, RawChallenge,
+            AccountId, Username, DisplayName, Email, PasswordHash,
+            O46JournalPayload.CurrentPasswordHashVersion, O46JournalPayload.CurrentContractVersion);
+        if (!O46RequestFingerprint.Matches(RequestFingerprint, expectedFingerprint))
+            throw new ArgumentException("The Claim fingerprint does not match the complete fixed Claim request inputs.", nameof(RequestFingerprint));
     }
 }
 
