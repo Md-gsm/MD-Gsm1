@@ -105,6 +105,12 @@ public sealed record O46TpmNvCounterBinding(
 
     internal bool TryDecodeExpectedName(out byte[] name)
     {
+        if (string.IsNullOrWhiteSpace(ExpectedNvNameHex))
+        {
+            name = Array.Empty<byte>();
+            return false;
+        }
+
         try
         {
             name = Convert.FromHexString(ExpectedNvNameHex);
@@ -266,7 +272,8 @@ public sealed class O46TssTpmNvCounterSessionFactory(
             var publicArea = tpm.NvReadPublic(nvHandle, out var actualName);
             try
             {
-                if (!binding.MatchesPublicArea(publicArea, actualName))
+                if (publicArea.nvIndex != nvHandle ||
+                    !binding.MatchesPublicArea(publicArea, actualName))
                     throw new CryptographicException(
                         "The existing TPM NV index does not match the pinned O-46 counter Name, SHA-256 public area, attributes or data size.");
 
@@ -335,7 +342,8 @@ public sealed class O46TssTpmNvCounterSessionFactory(
             }
             finally
             {
-                CryptographicOperations.ZeroMemory(bytes);
+                if (bytes is not null)
+                    CryptographicOperations.ZeroMemory(bytes);
             }
         }
 
