@@ -37,6 +37,7 @@ public sealed class O46LocalNamedPipeServer : IDisposable
     private readonly WindowsPipeWorkerState _workerState = new();
     private int _connected;
     private int _frameConsumed;
+    private int _requestAuthenticated;
     private int _responseWritten;
     private int _disposed;
 
@@ -133,6 +134,7 @@ public sealed class O46LocalNamedPipeServer : IDisposable
         }
 
         Interlocked.Exchange(ref _frameConsumed, 0);
+        Interlocked.Exchange(ref _requestAuthenticated, 0);
         Interlocked.Exchange(ref _responseWritten, 0);
 
         if (ConnectNamedPipe(_pipeHandle, IntPtr.Zero))
@@ -196,6 +198,9 @@ public sealed class O46LocalNamedPipeServer : IDisposable
         var binding = WindowsPipeClientIdentityCapture.Capture(
             _pipeHandle, _serviceProcessIdentity, _workerState);
 
+        // A consumed frame is not an authenticated request. Only publish the
+        // response capability after token capture and all validation succeeded.
+        Interlocked.Exchange(ref _requestAuthenticated, 1);
         return new O46AuthenticatedPipeRequest(payload, binding);
     }
 
@@ -213,7 +218,8 @@ public sealed class O46LocalNamedPipeServer : IDisposable
         _workerState.ThrowIfQuarantined();
 
         if (Volatile.Read(ref _connected) == 0 ||
-            Volatile.Read(ref _frameConsumed) == 0)
+            Volatile.Read(ref _frameConsumed) == 0 ||
+            Volatile.Read(ref _requestAuthenticated) == 0)
         {
             throw new InvalidOperationException(
                 "An O-46 response may be written only after one authenticated request has been consumed.");

@@ -165,6 +165,7 @@ public sealed class O46LocalNamedPipeServerIntegrationTests
         await client.FlushAsync();
 
         Assert.Throws<InvalidDataException>(() => server.ReadAuthenticatedRequest());
+        Assert.Throws<InvalidOperationException>(() => server.WriteResponse([0x4f, 0x34, 0x36]));
         server.DisconnectClient();
     }
 
