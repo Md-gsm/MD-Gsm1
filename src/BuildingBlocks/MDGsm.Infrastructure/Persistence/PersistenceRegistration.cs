@@ -23,15 +23,10 @@ public static class PersistenceRegistration
         ArgumentNullException.ThrowIfNull(configuration);
         services.AddPersonsKeyProvider(configuration);
 
-        // No trusted Product Owner binding table/reader is installed yet. Register
-        // an explicit unavailable adapter so the Host can build and every reset
-        // path fails closed rather than treating a missing DI service as a host
-        // startup failure or inferring ownership from a role.
-        services.TryAddSingleton<IProductOwnerBindingLookup, UnavailableProductOwnerBindingLookup>();
-
         var connectionString = configuration.GetConnectionString(ConnectionStringName);
         if (string.IsNullOrWhiteSpace(connectionString))
         {
+            services.TryAddSingleton<IProductOwnerBindingLookup, UnavailableProductOwnerBindingLookup>();
             services.AddScoped<IRequestAuthorizationStore, UnavailableRequestAuthorizationStore>();
             services.AddScoped<IIdentityAccessAuthorizationContract, IdentityAccessAuthorizationContractAdapter>();
             return services;
@@ -40,6 +35,10 @@ public static class PersistenceRegistration
         services.AddDbContext<MdGsmDbContext>(options =>
             options.UseNpgsql(connectionString, npgsql => npgsql.EnableRetryOnFailure(maxRetryCount: 3)));
         services.AddSingleton(_ => NpgsqlDataSource.Create(connectionString));
+        // The authoritative binding reader is source-connected, but returns
+        // Unavailable until reserved Migration 0010 is separately authorized
+        // and installed. It never infers NotBound from a missing schema.
+        services.Replace(ServiceDescriptor.Scoped<IProductOwnerBindingLookup, PostgresProductOwnerBindingLookup>());
         services.AddPersonsInfrastructure();
 
         // IdentityAccess owns the authorization contract and adapter; Persons owns its

@@ -1,0 +1,61 @@
+using System.Data.Common;
+using MDGsm.IdentityAccess.Application;
+using MDGsm.IdentityAccess.Domain;
+using Npgsql;
+using NpgsqlTypes;
+
+namespace MDGsm.Infrastructure.IdentityAccess;
+
+/// <summary>
+/// Reads the immutable InstallationId-to-Product-Owner binding from the
+/// owner-reserved IdentityAccess schema. Missing schema/table, denied access,
+/// or unavailable PostgreSQL is never interpreted as "not bound".
+/// </summary>
+public sealed class PostgresProductOwnerBindingLookup(NpgsqlDataSource dataSource)
+    : IProductOwnerBindingLookup
+{
+    private readonly NpgsqlDataSource _dataSource =
+        dataSource ?? throw new ArgumentNullException(nameof(dataSource));
+
+    public async Task<ProductOwnerBindingLookupStatus> GetStatusAsync(
+        AccountId accountId,
+        CancellationToken cancellationToken)
+    {
+        if (accountId.Value == Guid.Empty)
+            return ProductOwnerBindingLookupStatus.Unavailable;
+
+        try
+        {
+            await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken);
+            await using var command = new NpgsqlCommand(
+                """
+                SELECT EXISTS
+                (
+                    SELECT 1
+                    FROM identity.product_owner_bindings
+                    WHERE account_id = @account_id
+                );
+                """,
+                connection);
+            command.Parameters.Add("account_id", NpgsqlDbType.Uuid).Value = accountId.Value;
+
+            var result = await command.ExecuteScalarAsync(cancellationToken);
+            return result is true
+                ? ProductOwnerBindingLookupStatus.BoundOwner
+                : ProductOwnerBindingLookupStatus.NotBound;
+        }
+        catch (PostgresException exception) when (
+            exception.SqlState is "42P01" or "3F000" or "42501")
+        {
+            // Migration 0010 remains reserved and SQL is not authorized. The
+            // production schema may therefore legitimately be absent; never
+            // convert that state into NotBound and permit an administrative reset.
+            return ProductOwnerBindingLookupStatus.Unavailable;
+        }
+        catch (Exception exception) when (
+            exception is DbException or TimeoutException or NpgsqlException)
+        {
+            return ProductOwnerBindingLookupStatus.Unavailable;
+        }
+    }
+}
