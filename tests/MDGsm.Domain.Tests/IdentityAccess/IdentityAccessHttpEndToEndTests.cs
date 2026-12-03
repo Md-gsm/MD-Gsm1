@@ -689,8 +689,11 @@ public sealed class IdentityAccessHttpEndToEndTests
             new LoginRequest(username, "incorrect-password", Guid.CreateVersion7()));
         Assert.Equal(HttpStatusCode.Unauthorized, wrongPassword.StatusCode);
 
+        // The later administrator reset replaced changedPassword and the forced
+        // change above installed this final credential. A replay of the earlier
+        // password must not be accepted after the reset transaction.
         var finalLogin = await client.PostAsJsonAsync("/api/v1/identity/login",
-            new LoginRequest(username, changedPassword, Guid.CreateVersion7()));
+            new LoginRequest(username, "Post-Reset-Password-2026!", Guid.CreateVersion7()));
         Assert.Equal(HttpStatusCode.OK, finalLogin.StatusCode);
         var finalSession = await finalLogin.Content.ReadFromJsonAsync<LoginResponse>();
         Assert.NotNull(finalSession);
