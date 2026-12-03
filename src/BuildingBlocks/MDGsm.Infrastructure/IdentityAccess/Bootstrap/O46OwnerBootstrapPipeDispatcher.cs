@@ -113,7 +113,7 @@ public sealed class O46OwnerBootstrapPipeDispatcher(IO46OwnerBootstrapApplicatio
                 issued.SetupOperationId,
                 issued.ChallengeId,
                 issued.ExpiresAtUtc,
-                Convert.ToBase64String(rawChallenge)));
+                rawChallenge));
         }
         finally
         {
@@ -136,8 +136,13 @@ public sealed class O46OwnerBootstrapPipeDispatcher(IO46OwnerBootstrapApplicatio
             throw new FormatException("The O-46 ChallengeId is not a canonical GUID.");
         }
 
-        var encodedChallenge = ReadRequiredString(properties, "challenge", 64);
-        var rawChallenge = Convert.FromBase64String(encodedChallenge);
+        if (!properties.TryGetValue("challenge", out var challengeElement) ||
+            challengeElement.ValueKind != JsonValueKind.String)
+        {
+            throw new JsonException("The O-46 Pipe challenge property must be a Base64 string.");
+        }
+
+        var rawChallenge = challengeElement.GetBytesFromBase64();
         try
         {
             if (rawChallenge.Length != 32)
@@ -265,6 +270,6 @@ public sealed record O46OwnerBootstrapPipeReply(
     Guid? SetupOperationId = null,
     Guid? ChallengeId = null,
     DateTime? ExpiresAtUtc = null,
-    string? Challenge = null,
+    byte[]? Challenge = null,
     Guid? AccountId = null,
     Guid? ReceiptId = null);
