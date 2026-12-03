@@ -77,7 +77,7 @@ public sealed class O46OwnerBootstrapPipeDispatcher(IO46OwnerBootstrapApplicatio
                 ProtocolVersion, "invalid-request"));
         }
         catch (Exception exception) when (
-            exception is InvalidDataException or IOException or InvalidOperationException or CryptographicException)
+            exception is IOException or InvalidOperationException or CryptographicException)
         {
             return SerializeReply(new O46OwnerBootstrapPipeReply(
                 ProtocolVersion, "unavailable"));
