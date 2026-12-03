@@ -522,6 +522,23 @@ public sealed class O46DurableJournalFileStore : IAsyncDisposable
         var decodedCommitted = committed.Select(x => _codec.Unprotect(x)).OrderBy(x => x.Metadata.Sequence).ToArray();
         var decodedPrepared = prepared is null ? null : _codec.Unprotect(prepared);
 
+        if (decodedCommitted.Length > 0)
+        {
+            if (decodedCommitted[0].Payload.Phase != O46BootstrapJournalPhase.PreparedForIssue ||
+                decodedCommitted[0].Payload.ReceiptId is not null)
+            {
+                throw new InvalidDataException(
+                    "The authenticated O-46 Genesis payload is not a fresh PreparedForIssue operation.");
+            }
+
+            for (var index = 1; index < decodedCommitted.Length; index++)
+            {
+                ValidateBusinessTransition(
+                    decodedCommitted[index - 1].Payload,
+                    decodedCommitted[index].Payload);
+            }
+        }
+
         // Recover only the harmless case where COMMITTED was already fully
         // published and verified but deletion of the identical PREPARED source
         // was interrupted. The same TPM sequence and byte-identical plaintext
@@ -539,6 +556,14 @@ public sealed class O46DurableJournalFileStore : IAsyncDisposable
                 File.Delete(_preparedFile);
                 decodedPrepared = null;
                 prepared = null;
+            }
+            else
+            {
+                // A non-duplicate PREPARED record must be the one legal next
+                // business transition, including the narrowly-scoped reissue
+                // case. Authenticate and validate it before any caller can
+                // request a TPM increment.
+                ValidateBusinessTransition(latest.Payload, decodedPrepared.Payload);
             }
         }
 
@@ -736,15 +761,12 @@ public sealed class O46DurableJournalFileStore : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(previous);
         ArgumentNullException.ThrowIfNull(next);
 
-        var sameImmutableOperation =
+        var sameOwnerOperation =
             previous.InstallationId == next.InstallationId &&
             previous.SetupOperationId == next.SetupOperationId &&
-            previous.ChallengeRequestId == next.ChallengeRequestId &&
-            previous.ChallengeId == next.ChallengeId &&
             previous.AccountId == next.AccountId &&
             string.Equals(previous.ContractVersion, next.ContractVersion, StringComparison.Ordinal) &&
             string.Equals(previous.Purpose, next.Purpose, StringComparison.Ordinal) &&
-            string.Equals(previous.IssueRequestFingerprint, next.IssueRequestFingerprint, StringComparison.Ordinal) &&
             string.Equals(previous.ClaimRequestFingerprint, next.ClaimRequestFingerprint, StringComparison.Ordinal) &&
             string.Equals(previous.Username, next.Username, StringComparison.Ordinal) &&
             string.Equals(previous.PasswordHash, next.PasswordHash, StringComparison.Ordinal) &&
@@ -753,18 +775,37 @@ public sealed class O46DurableJournalFileStore : IAsyncDisposable
             string.Equals(previous.Email, next.Email, StringComparison.Ordinal) &&
             previous.ClientBinding == next.ClientBinding;
 
-        if (!sameImmutableOperation)
+        if (!sameOwnerOperation)
             throw new InvalidDataException(
-                "An O-46 Journal transition attempted to change immutable installation, challenge, owner, credential, profile, fingerprint or Windows-session data.");
+                "An O-46 Journal transition attempted to change immutable installation, setup operation, owner, credential, profile, claim fingerprint or Windows-session data.");
+
+        var sameChallengeAttempt =
+            previous.ChallengeRequestId == next.ChallengeRequestId &&
+            previous.ChallengeId == next.ChallengeId &&
+            string.Equals(previous.IssueRequestFingerprint, next.IssueRequestFingerprint, StringComparison.Ordinal);
+
+        var reissuesLostChallenge =
+            previous.Phase is O46BootstrapJournalPhase.PreparedForIssue or O46BootstrapJournalPhase.Issued &&
+            next.Phase == O46BootstrapJournalPhase.PreparedForIssue &&
+            previous.ReceiptId is null &&
+            next.ReceiptId is null &&
+            previous.ChallengeRequestId != next.ChallengeRequestId &&
+            previous.ChallengeId != next.ChallengeId &&
+            !string.Equals(previous.IssueRequestFingerprint, next.IssueRequestFingerprint, StringComparison.Ordinal);
+
+        if (!sameChallengeAttempt && !reissuesLostChallenge)
+            throw new InvalidDataException(
+                "An O-46 Journal transition changed challenge identifiers outside the one permitted lost-challenge reissue path.");
 
         var validPhaseTransition =
-            (previous.Phase, next.Phase) switch
+            reissuesLostChallenge ||
+            (sameChallengeAttempt && (previous.Phase, next.Phase) switch
             {
                 (O46BootstrapJournalPhase.PreparedForIssue, O46BootstrapJournalPhase.Issued) => true,
                 (O46BootstrapJournalPhase.Issued, O46BootstrapJournalPhase.PreparedForClaim) => true,
                 (O46BootstrapJournalPhase.PreparedForClaim, O46BootstrapJournalPhase.Claimed) => true,
                 _ => false
-            };
+            });
 
         if (!validPhaseTransition)
             throw new InvalidDataException(

@@ -238,6 +238,79 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
     }
 
     [Fact]
+    public async Task Lost_raw_challenge_is_reissued_with_new_challenge_ids_but_same_owner_and_final_hash()
+    {
+        var service = new O46ServiceProcessIdentity();
+        var binding = ValidBinding with { ServiceInstanceId = service.ServiceInstanceId };
+        var journal = new FakeJournal();
+        var routines = new FakeRoutinePort();
+        var hasher = new FakePasswordHasher();
+        var coordinator = new O46InitialProductOwnerBootstrapCoordinator(
+            journal, routines, hasher, service, InstallationId);
+
+        using var first = await coordinator.IssueInitialOwnerAsync(ValidInput, binding);
+        var firstPayload = journal.Latest!.Payload;
+        var firstRequest = routines.IssueRequests.Single();
+        first.Dispose(); // The first raw Challenge was not delivered/was lost.
+
+        using var second = await coordinator.IssueInitialOwnerAsync(ValidInput, binding);
+        var secondPayload = journal.Latest!.Payload;
+        var secondRequest = routines.IssueRequests.Last();
+
+        Assert.Equal(first.SetupOperationId, second.SetupOperationId);
+        Assert.NotEqual(first.ChallengeId, second.ChallengeId);
+        Assert.NotEqual(firstRequest.ChallengeRequestId, secondRequest.ChallengeRequestId);
+        Assert.NotEqual(firstRequest.ChallengeId, secondRequest.ChallengeId);
+        Assert.NotEqual(firstRequest.RequestFingerprint, secondRequest.RequestFingerprint);
+        Assert.NotEqual(firstRequest.Verifier, secondRequest.Verifier);
+
+        Assert.Equal(firstPayload.AccountId, secondPayload.AccountId);
+        Assert.Equal(firstPayload.Username, secondPayload.Username);
+        Assert.Equal(firstPayload.PasswordHash, secondPayload.PasswordHash);
+        Assert.Equal(firstPayload.PasswordHashVersion, secondPayload.PasswordHashVersion);
+        Assert.Equal(firstPayload.ClaimRequestFingerprint, secondPayload.ClaimRequestFingerprint);
+        Assert.Equal(firstPayload.SetupOperationId, secondPayload.SetupOperationId);
+        Assert.Equal(1, hasher.HashCalls);
+        Assert.Equal(1, hasher.VerifyCalls);
+        Assert.Equal(2, routines.IssueRequests.Count);
+        Assert.Equal(
+            new[]
+            {
+                O46BootstrapJournalPhase.PreparedForIssue,
+                O46BootstrapJournalPhase.Issued,
+                O46BootstrapJournalPhase.PreparedForIssue,
+                O46BootstrapJournalPhase.Issued
+            },
+            journal.Phases);
+    }
+
+    [Fact]
+    public async Task Lost_raw_challenge_reissue_rejects_wrong_password_and_changed_owner_profile()
+    {
+        var service = new O46ServiceProcessIdentity();
+        var binding = ValidBinding with { ServiceInstanceId = service.ServiceInstanceId };
+        var journal = new FakeJournal();
+        var routines = new FakeRoutinePort();
+        var hasher = new FakePasswordHasher();
+        var coordinator = new O46InitialProductOwnerBootstrapCoordinator(
+            journal, routines, hasher, service, InstallationId);
+        using var first = await coordinator.IssueInitialOwnerAsync(ValidInput, binding);
+        first.Dispose();
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            coordinator.IssueInitialOwnerAsync(
+                ValidInput with { Password = "DifferentPassword!2026" }, binding));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            coordinator.IssueInitialOwnerAsync(
+                ValidInput with { DisplayName = "Different Owner" }, binding));
+
+        Assert.Equal(1, hasher.HashCalls);
+        Assert.Equal(2, hasher.VerifyCalls);
+        Assert.Single(routines.IssueRequests);
+        Assert.Equal(O46BootstrapJournalPhase.Issued, journal.Latest!.Payload.Phase);
+    }
+
+    [Fact]
     public async Task Issue_rejects_an_existing_operation_without_hashing_or_creating_a_second_owner()
     {
         var service = new O46ServiceProcessIdentity();
@@ -251,7 +324,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         var initial = CreatePayload(binding, O46BootstrapJournalPhase.PreparedForIssue);
         await journal.InitializeAsync(initial);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
             () => coordinator.IssueInitialOwnerAsync(ValidInput, binding));
 
         Assert.Equal(0, hasher.HashCalls);
@@ -281,9 +354,9 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         Assert.Single(routines.IssueRequests);
         Assert.Equal(1, hasher.HashCalls);
 
-        // A subsequent Wizard attempt sees the already-persisted installation
-        // operation and fails closed before hashing, issuing or generating IDs.
-        await Assert.ThrowsAsync<InvalidOperationException>(
+        // A later attempt may rotate only the unconsumed Challenge, but the
+        // Journal write failure must stop it before issuing another DB request.
+        await Assert.ThrowsAsync<IOException>(
             () => coordinator.IssueInitialOwnerAsync(ValidInput, binding));
 
         Assert.Equal(1, journal.InitializeCalls);
@@ -507,22 +580,33 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
 
     private sealed class FakePasswordHasher : IPasswordHasher
     {
+        private readonly Dictionary<string, string> _knownPasswords = new(StringComparer.Ordinal);
+
         public short CurrentVersion => O46JournalPayload.CurrentPasswordHashVersion;
         public string DummyHash => "fake-dummy-hash";
         public int HashCalls { get; private set; }
+        public int VerifyCalls { get; private set; }
 
         public string Hash(string password)
         {
             HashCalls++;
-            return $"fake-hash-{HashCalls}-{password.Length}";
+            var hash = $"fake-hash-{HashCalls}-{password.Length}";
+            _knownPasswords.Add(hash, password);
+            return hash;
         }
 
-        public bool Verify(string hash, string password) => false;
+        public bool Verify(string hash, string password)
+        {
+            VerifyCalls++;
+            return _knownPasswords.TryGetValue(hash, out var original) &&
+                string.Equals(original, password, StringComparison.Ordinal);
+        }
     }
 
     private sealed class FakeRoutinePort : IO46OwnerBootstrapRoutinePort
     {
         private byte[]? _issuedVerifier;
+        private O46IssueChallengeRequest? _lastIssueRequest;
         private Guid? _receiptId;
 
         public bool ThrowUnknownOnFirstIssue { get; init; }
@@ -540,10 +624,38 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
                 Verifier = request.Verifier.ToArray(),
                 RequestFingerprint = request.RequestFingerprint.ToArray()
             });
-            if (_issuedVerifier is null)
+            if (_lastIssueRequest is null)
+            {
                 _issuedVerifier = request.Verifier.ToArray();
-            else if (!CryptographicOperations.FixedTimeEquals(_issuedVerifier, request.Verifier))
-                throw new UnauthorizedAccessException("test-only Issue replay changed its verifier");
+            }
+            else if (_lastIssueRequest.ChallengeRequestId == request.ChallengeRequestId)
+            {
+                if (_lastIssueRequest.ChallengeId != request.ChallengeId ||
+                    !_lastIssueRequest.RequestFingerprint.AsSpan().SequenceEqual(request.RequestFingerprint) ||
+                    !_lastIssueRequest.Verifier.AsSpan().SequenceEqual(request.Verifier))
+                {
+                    throw new UnauthorizedAccessException("test-only exact Issue replay changed immutable request inputs");
+                }
+            }
+            else
+            {
+                if (_lastIssueRequest.SetupOperationId != request.SetupOperationId ||
+                    _lastIssueRequest.ChallengeRequestId == request.ChallengeRequestId ||
+                    _lastIssueRequest.ChallengeId == request.ChallengeId ||
+                    CryptographicOperations.FixedTimeEquals(_lastIssueRequest.Verifier, request.Verifier))
+                {
+                    throw new UnauthorizedAccessException("test-only replacement Issue did not rotate only the challenge within the same setup operation");
+                }
+
+                CryptographicOperations.ZeroMemory(_issuedVerifier!);
+                _issuedVerifier = request.Verifier.ToArray();
+            }
+
+            _lastIssueRequest = request with
+            {
+                Verifier = request.Verifier.ToArray(),
+                RequestFingerprint = request.RequestFingerprint.ToArray()
+            };
 
             if (ThrowUnknownOnFirstIssue && IssueRequests.Count == 1)
                 throw new O46CommitOutcomeUnknownException("test-only lost Issue commit acknowledgement");
@@ -621,17 +733,62 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
                 throw new InvalidOperationException("test-only Journal not initialized");
 
             var previous = _latest.Payload;
-            var validTransition = (previous.Phase, payload.Phase) switch
-            {
-                (O46BootstrapJournalPhase.PreparedForIssue, O46BootstrapJournalPhase.Issued) => true,
-                (O46BootstrapJournalPhase.Issued, O46BootstrapJournalPhase.PreparedForClaim) => true,
-                (O46BootstrapJournalPhase.PreparedForClaim, O46BootstrapJournalPhase.Claimed) => true,
-                _ => false
-            };
+            var sameOwnerOperation =
+                previous.InstallationId == payload.InstallationId &&
+                previous.SetupOperationId == payload.SetupOperationId &&
+                previous.AccountId == payload.AccountId &&
+                previous.ClaimRequestFingerprint == payload.ClaimRequestFingerprint &&
+                previous.Username == payload.Username &&
+                previous.PasswordHash == payload.PasswordHash &&
+                previous.PasswordHashVersion == payload.PasswordHashVersion &&
+                previous.DisplayName == payload.DisplayName &&
+                previous.Email == payload.Email &&
+                previous.ClientBinding == payload.ClientBinding &&
+                previous.ContractVersion == payload.ContractVersion &&
+                previous.Purpose == payload.Purpose;
+            if (!sameOwnerOperation)
+                throw new InvalidDataException("test-only Journal owner operation mutation rejected");
+
+            var isReissue =
+                previous.Phase is O46BootstrapJournalPhase.PreparedForIssue or O46BootstrapJournalPhase.Issued &&
+                payload.Phase == O46BootstrapJournalPhase.PreparedForIssue &&
+                previous.ReceiptId is null &&
+                payload.ReceiptId is null &&
+                previous.ChallengeRequestId != payload.ChallengeRequestId &&
+                previous.ChallengeId != payload.ChallengeId &&
+                previous.IssueRequestFingerprint != payload.IssueRequestFingerprint;
+
+            var sameAttempt =
+                previous.ChallengeRequestId == payload.ChallengeRequestId &&
+                previous.ChallengeId == payload.ChallengeId &&
+                previous.IssueRequestFingerprint == payload.IssueRequestFingerprint;
+
+            var validTransition = isReissue ||
+                (sameAttempt && (previous.Phase, payload.Phase) switch
+                {
+                    (O46BootstrapJournalPhase.PreparedForIssue, O46BootstrapJournalPhase.Issued) => true,
+                    (O46BootstrapJournalPhase.Issued, O46BootstrapJournalPhase.PreparedForClaim) => true,
+                    (O46BootstrapJournalPhase.PreparedForClaim, O46BootstrapJournalPhase.Claimed) => true,
+                    _ => false
+                });
             if (!validTransition)
                 throw new InvalidDataException("test-only Journal transition rejected");
 
-            Assert.Equal(previous with { Phase = payload.Phase, ReceiptId = payload.ReceiptId }, payload);
+            if (isReissue)
+            {
+                Assert.Equal(previous with
+                {
+                    ChallengeRequestId = payload.ChallengeRequestId,
+                    ChallengeId = payload.ChallengeId,
+                    IssueRequestFingerprint = payload.IssueRequestFingerprint,
+                    Phase = payload.Phase,
+                    ReceiptId = null
+                }, payload);
+            }
+            else
+            {
+                Assert.Equal(previous with { Phase = payload.Phase, ReceiptId = payload.ReceiptId }, payload);
+            }
             _sequence++;
             CommitPayload(payload);
             return Task.CompletedTask;

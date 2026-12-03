@@ -251,6 +251,113 @@ public sealed class O46DurableJournalFileStoreTests
 
     [Fact]
     [Trait("Category", "Integration")]
+    public async Task Journal_accepts_only_narrow_challenge_reissue_with_same_owner_hash_and_setup_operation()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var fixture = CreateFixture();
+        var verifier = RandomNumberGenerator.GetBytes(32);
+        var nextRequestId = Guid.CreateVersion7();
+        var nextChallengeId = Guid.CreateVersion7();
+        try
+        {
+            await using var store = fixture.Store;
+            var originalPayload = CreatePayload(O46BootstrapJournalPhase.PreparedForIssue);
+            var genesis = await CreateGenesisAsync(fixture.Codec, store);
+            var replacementPayload = CreatePayload(
+                O46BootstrapJournalPhase.PreparedForIssue,
+                serviceInstanceId: ServiceInstanceId,
+                challengeRequestId: nextRequestId,
+                challengeId: nextChallengeId,
+                issueVerifier: verifier);
+
+            Assert.Equal(originalPayload.AccountId, replacementPayload.AccountId);
+            Assert.Equal(originalPayload.SetupOperationId, replacementPayload.SetupOperationId);
+            Assert.Equal(originalPayload.PasswordHash, replacementPayload.PasswordHash);
+            Assert.Equal(originalPayload.ClaimRequestFingerprint, replacementPayload.ClaimRequestFingerprint);
+            Assert.NotEqual(originalPayload.IssueRequestFingerprint, replacementPayload.IssueRequestFingerprint);
+
+            var prepared = fixture.Codec.Protect(
+                1, O46JournalRecordState.Prepared, genesis.RecordHash, replacementPayload);
+            await store.PublishPreparedAsync(prepared);
+            var increment = await store.IncrementPendingCounterOnceAsync();
+            Assert.Equal(O46JournalRecoveryDisposition.FinalizeExactPreparedRecord, increment.Disposition);
+            await store.FinalizePreparedAsync();
+
+            var snapshot = await store.ReadSnapshotAsync();
+            Assert.Equal(2, snapshot.Recovery.CommittedRecords.Count);
+            Assert.Equal(O46BootstrapJournalPhase.PreparedForIssue,
+                snapshot.LatestCommittedRecord!.Payload.Phase);
+            Assert.Equal(nextRequestId, snapshot.LatestCommittedRecord.Payload.ChallengeRequestId);
+            Assert.Equal(nextChallengeId, snapshot.LatestCommittedRecord.Payload.ChallengeId);
+            Assert.Equal(originalPayload.AccountId, snapshot.LatestCommittedRecord.Payload.AccountId);
+            Assert.Equal(originalPayload.PasswordHash, snapshot.LatestCommittedRecord.Payload.PasswordHash);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(verifier);
+            fixture.Delete();
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task Journal_rejects_reissue_that_reuses_request_id_or_changes_owner_hash()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var fixture = CreateFixture();
+        var verifier = RandomNumberGenerator.GetBytes(32);
+        try
+        {
+            await using var store = fixture.Store;
+            var originalPayload = CreatePayload(O46BootstrapJournalPhase.PreparedForIssue);
+            var genesis = await CreateGenesisAsync(fixture.Codec, store);
+            var reusedRequestId = CreatePayload(
+                O46BootstrapJournalPhase.PreparedForIssue,
+                serviceInstanceId: ServiceInstanceId,
+                challengeRequestId: ChallengeRequestId,
+                challengeId: Guid.CreateVersion7(),
+                issueVerifier: verifier);
+            var preparedReused = fixture.Codec.Protect(
+                1, O46JournalRecordState.Prepared, genesis.RecordHash, reusedRequestId);
+
+            await Assert.ThrowsAsync<InvalidDataException>(
+                () => store.PublishPreparedAsync(preparedReused));
+            Assert.False(File.Exists(Path.Combine(fixture.Root, "prepared", "pending.jrn")));
+
+            var changedHash = "changed-owner-final-hash";
+            var mutatedOwner = CreatePayload(
+                O46BootstrapJournalPhase.PreparedForIssue,
+                serviceInstanceId: ServiceInstanceId,
+                challengeRequestId: Guid.CreateVersion7(),
+                challengeId: Guid.CreateVersion7(),
+                issueVerifier: verifier) with
+            {
+                PasswordHash = changedHash,
+                ClaimRequestFingerprint = O46RequestFingerprint.CreateClaim(
+                    InstallationId, SetupOperationId, AccountId, OwnerName, "Initial Owner",
+                    "owner@example.invalid", changedHash, O46JournalPayload.CurrentPasswordHashVersion)
+            };
+            var preparedMutated = fixture.Codec.Protect(
+                1, O46JournalRecordState.Prepared, genesis.RecordHash, mutatedOwner);
+
+            await Assert.ThrowsAsync<InvalidDataException>(
+                () => store.PublishPreparedAsync(preparedMutated));
+            Assert.False(File.Exists(Path.Combine(fixture.Root, "prepared", "pending.jrn")));
+            Assert.Equal(0UL, (await store.ReadSnapshotAsync()).Recovery.AuthoritativeTpmCounter);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(verifier);
+            fixture.Delete();
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
     public async Task Genesis_prepared_increment_and_finalize_preserve_exact_monotonic_chain()
     {
         if (!OperatingSystem.IsWindows())
@@ -485,15 +592,25 @@ public sealed class O46DurableJournalFileStoreTests
 
     private static O46JournalPayload CreatePayload(
         O46BootstrapJournalPhase phase,
-        Guid? serviceInstanceId = null) =>
+        Guid? serviceInstanceId = null,
+        Guid? challengeRequestId = null,
+        Guid? challengeId = null,
+        byte[]? issueVerifier = null) =>
         new(
             InstallationId,
             SetupOperationId,
-            ChallengeRequestId,
-            ChallengeId,
+            challengeRequestId ?? ChallengeRequestId,
+            challengeId ?? ChallengeId,
             O46JournalPayload.CurrentContractVersion,
             O46JournalPayload.CurrentPurpose,
-            IssueFingerprint,
+            issueVerifier is null
+                ? IssueFingerprint
+                : O46RequestFingerprint.CreateIssue(
+                    InstallationId, SetupOperationId,
+                    challengeRequestId ?? ChallengeRequestId,
+                    challengeId ?? ChallengeId, OwnerSid,
+                    O46JournalPayload.CurrentPurpose, issueVerifier,
+                    O46JournalPayload.CurrentContractVersion),
             ClaimFingerprint,
             AccountId,
             OwnerName,
