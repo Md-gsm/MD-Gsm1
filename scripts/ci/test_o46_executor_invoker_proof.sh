@@ -87,6 +87,10 @@ dotnet test "$test_project" --configuration Release \
 psql -X -U postgres -d mdgsm -v ON_ERROR_STOP=1 -f "$verify_sql" | tee -a "$summary_file"
 
 dotnet test "$test_project" --configuration Release \
+  --filter "FullyQualifiedName~O46InitialProductOwnerBootstrapCoordinatorTests|FullyQualifiedName~O46OwnerBootstrapPipeDispatcherTests" \
+  --logger "console;verbosity=normal" 2>&1 | tee -a "$summary_file"
+
+dotnet test "$test_project" --configuration Release \
   --filter "FullyQualifiedName~O46JournalRecoveryClassifierTests|FullyQualifiedName~O46JournalRecordCodecTests" \
   --logger "console;verbosity=normal" 2>&1 | tee -a "$summary_file"
 
