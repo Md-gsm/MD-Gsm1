@@ -12,12 +12,21 @@ using System.Text;
 namespace MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 
 /// <summary>
+/// Read-only port for the DPAPI-protected O-46 TPM metadata payload. The
+/// implementation must enforce the actual service token and exact NTFS ACL.
+/// </summary>
+public interface IO46TpmMetadataSecretStore
+{
+    byte[] ReadMetadataForCurrentService();
+}
+
+/// <summary>
 /// One-time, installation-bound Windows DPAPI LocalMachine envelope for O-46
 /// TPM object/NV AuthValues. NTFS DACL is the primary access boundary; DPAPI
 /// LocalMachine is not a service-SID encryption scope.
 /// </summary>
 [SupportedOSPlatform("windows")]
-public sealed class O46WindowsDpapiMachineSecretStore
+public sealed class O46WindowsDpapiMachineSecretStore : IO46TpmMetadataSecretStore
 {
     private static readonly byte[] Magic = Encoding.ASCII.GetBytes("MDGO46DP");
     private static readonly SecurityIdentifier SystemSid =
