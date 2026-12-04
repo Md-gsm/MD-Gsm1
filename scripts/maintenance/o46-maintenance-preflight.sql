@@ -1,6 +1,11 @@
 \set ON_ERROR_STOP on
 \pset pager off
 \pset null '[NULL]'
+\if :{?o46_allow_disposable_remote}
+\else
+\set o46_allow_disposable_remote false
+\endif
+SELECT pg_catalog.set_config('o46.allow_disposable_remote', :'o46_allow_disposable_remote', false);
 
 -- Read-only O-46 Maintenance inventory. No DDL, role, ACL, key, credential,
 -- migration or owner operation is performed by this file.
@@ -8,6 +13,13 @@ DO $o46$
 DECLARE
     v_client inet := pg_catalog.inet_client_addr();
     v_server inet := pg_catalog.inet_server_addr();
+    v_allow_disposable_remote boolean := current_setting('o46.allow_disposable_remote')::boolean;
+    v_database_marker text := COALESCE(
+        pg_catalog.shobj_description(
+            (SELECT oid FROM pg_catalog.pg_database WHERE datname=current_database()),
+            'pg_database'
+        ), ''
+    );
     v_principal_count integer;
     v_routine_count integer;
 BEGIN
@@ -25,7 +37,11 @@ BEGIN
         RAISE EXCEPTION 'O-46 Maintenance preflight requires the local mdgsm cluster-superuser identity';
     END IF;
 
-    IF v_client IS NULL OR v_server IS NULL
+    IF v_allow_disposable_remote THEN
+        IF v_database_marker <> 'MDGSM_DISPOSABLE_TEST_DB' THEN
+            RAISE EXCEPTION 'The non-loopback preflight override is permitted only for an explicitly marked disposable database';
+        END IF;
+    ELSIF v_client IS NULL OR v_server IS NULL
        OR pg_catalog.host(v_client) NOT IN ('127.0.0.1','::1')
        OR pg_catalog.host(v_server) NOT IN ('127.0.0.1','::1') THEN
         RAISE EXCEPTION 'O-46 Maintenance preflight accepts only a TCP connection to a loopback PostgreSQL listener';
