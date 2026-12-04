@@ -151,8 +151,6 @@ public sealed class O46WindowsDpapiMachineSecretStore
 
             SetFileAcl(temporaryPath, serviceSid);
             MoveFileWriteThrough(temporaryPath, targetPath);
-            fileCreated = false;
-
             SetFinalDirectoryAcl(targetDirectory, serviceSid);
             // The final DACL intentionally excludes the interactive Setup SID.
             // The actual service token performs mandatory readback validation
@@ -213,7 +211,6 @@ public sealed class O46WindowsDpapiMachineSecretStore
 
         byte[]? fileBytes = null;
         byte[]? protectedBlob = null;
-        byte[]? entropy = null;
         byte[]? plaintext = null;
         try
         {
