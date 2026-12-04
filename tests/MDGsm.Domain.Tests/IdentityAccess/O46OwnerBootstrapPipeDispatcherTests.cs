@@ -79,6 +79,18 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
         CryptographicOperations.ZeroMemory(payload);
     }
 
+    [Theory]
+    [InlineData(O46BootstrapJournalPhase.Claimed, true)]
+    [InlineData(O46BootstrapJournalPhase.PreparedForClaim, false)]
+    [InlineData(O46BootstrapJournalPhase.Issued, false)]
+    [InlineData(O46BootstrapJournalPhase.PreparedForIssue, false)]
+    public void Only_a_committed_owner_journal_phase_is_terminal_for_the_one_time_endpoint(
+        O46BootstrapJournalPhase phase,
+        bool expected)
+    {
+        Assert.Equal(expected, O46OwnerBootstrapPipeDispatcher.IsTerminalOwnerJournalPhase(phase));
+    }
+
     [Fact]
     public void One_time_endpoint_does_not_close_for_malformed_or_empty_receipt_reply()
     {
