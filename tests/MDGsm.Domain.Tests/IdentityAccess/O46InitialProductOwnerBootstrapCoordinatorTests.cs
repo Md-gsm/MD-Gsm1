@@ -283,6 +283,77 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
     }
 
     [Fact]
+    public async Task Cold_resume_after_prepared_claim_revokes_old_challenge_and_reissues_same_owner_operation()
+    {
+        var service = new O46ServiceProcessIdentity();
+        var binding = ValidBinding with { ServiceInstanceId = service.ServiceInstanceId };
+        var journal = new FakeJournal();
+        var routines = new FakeRoutinePort();
+        var hasher = new FakePasswordHasher();
+        var coordinator = new O46InitialProductOwnerBootstrapCoordinator(
+            journal, routines, hasher, service, InstallationId);
+
+        using var first = await coordinator.IssueInitialOwnerAsync(ValidInput, binding);
+        var original = journal.Latest!.Payload;
+        await journal.AppendAsync(original with { Phase = O46BootstrapJournalPhase.PreparedForClaim });
+
+        var resumed = await coordinator.ResumeInitialOwnerAsync(ValidInput, binding);
+        Assert.NotNull(resumed.Challenge);
+        Assert.Null(resumed.Claim);
+        Assert.Equal(first.SetupOperationId, resumed.Challenge!.SetupOperationId);
+        Assert.NotEqual(first.ChallengeId, resumed.Challenge.ChallengeId);
+        Assert.Equal(original.AccountId, journal.Latest!.Payload.AccountId);
+        Assert.Equal(original.PasswordHash, journal.Latest.Payload.PasswordHash);
+        Assert.Equal(original.ClaimRequestFingerprint, journal.Latest.Payload.ClaimRequestFingerprint);
+        Assert.Equal(O46BootstrapJournalPhase.Issued, journal.Latest.Payload.Phase);
+        Assert.Null(routines.ClaimRequests[0].RawChallenge);
+        Assert.Equal(2, routines.IssueRequests.Count);
+        Assert.Equal(1, hasher.HashCalls);
+        Assert.Equal(1, hasher.VerifyCalls);
+        Assert.Equal(first.SetupOperationId, routines.IssueRequests[1].SetupOperationId);
+        Assert.NotEqual(first.ChallengeId, routines.IssueRequests[1].ChallengeId);
+        resumed.Challenge.Dispose();
+    }
+
+    [Fact]
+    public async Task Cold_resume_after_database_commit_returns_only_exact_committed_match()
+    {
+        var service = new O46ServiceProcessIdentity();
+        var binding = ValidBinding with { ServiceInstanceId = service.ServiceInstanceId };
+        var journal = new FakeJournal();
+        var routines = new FakeRoutinePort();
+        var hasher = new FakePasswordHasher();
+        var coordinator = new O46InitialProductOwnerBootstrapCoordinator(
+            journal, routines, hasher, service, InstallationId);
+
+        using var issued = await coordinator.IssueInitialOwnerAsync(ValidInput, binding);
+        var original = journal.Latest!.Payload;
+        await journal.AppendAsync(original with { Phase = O46BootstrapJournalPhase.PreparedForClaim });
+
+        var rawChallenge = issued.RawChallenge.ToArray();
+        await coordinator.ClaimInitialOwnerAsync(issued.ChallengeId, rawChallenge, binding);
+        var committedPayload = journal.Latest!.Payload;
+        await journal.AppendAsync(committedPayload with
+        {
+            Phase = O46BootstrapJournalPhase.PreparedForClaim,
+            ReceiptId = null
+        });
+
+        var resumed = await coordinator.ResumeInitialOwnerAsync(ValidInput, binding);
+        Assert.Null(resumed.Challenge);
+        Assert.NotNull(resumed.Claim);
+        Assert.Equal("COMMITTED_MATCH", resumed.Claim!.Outcome);
+        Assert.Equal(original.AccountId, resumed.Claim.AccountId);
+        Assert.Equal(original.SetupOperationId, resumed.Claim.ReceiptId);
+        Assert.Equal(O46BootstrapJournalPhase.Claimed, journal.Latest!.Payload.Phase);
+        Assert.Equal(resumed.Claim.ReceiptId, journal.Latest.Payload.ReceiptId);
+        Assert.Null(routines.ClaimRequests.Last().RawChallenge);
+        Assert.Equal(1, routines.IssueRequests.Count);
+        Assert.Equal(1, hasher.HashCalls);
+        Assert.Equal(2, hasher.VerifyCalls);
+    }
+
+    [Fact]
     public async Task Lost_raw_challenge_reissue_rejects_wrong_password_and_changed_owner_profile()
     {
         var service = new O46ServiceProcessIdentity();
