@@ -217,7 +217,7 @@ public sealed class O46TpmProvisioningIntentTests
         {
             var duplicatedAuth = encoded.ToArray();
             var signingAuthOffset =
-                8 + 1 + 16 + 16 + 1 + sizeof(uint) + sizeof(uint) +
+                8 + 1 + 16 + 16 + 1 + sizeof(uint) + sizeof(uint) + sizeof(ulong) +
                 (O46TpmProvisioningIntent.NameLength * 3);
             var wrappingAuthOffset = signingAuthOffset + O46TpmProvisioningIntent.AuthValueLength;
             duplicatedAuth.AsSpan(
