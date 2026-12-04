@@ -9,7 +9,8 @@ namespace MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 /// <summary>
 /// Reads the pre-provisioned NV-index authorization envelope from the protected
 /// O-46 Journal directory and unwraps it with the existing non-exportable TPM
-/// CNG wrapping key. Owner-hierarchy authorization is intentionally unsupported.
+/// CNG wrapping key. Runtime deliberately never exposes Owner authorization;
+/// the separate Windows TBS source is restricted to local provisioning only.
 /// </summary>
 [SupportedOSPlatform("windows")]
 public sealed class O46WindowsCngTpmNvAuthorizationProvider(
