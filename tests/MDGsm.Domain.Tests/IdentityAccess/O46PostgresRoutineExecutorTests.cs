@@ -12,7 +12,7 @@ public sealed class O46PostgresRoutineExecutorTests
 
     [Fact]
     [Trait("Category", "Integration")]
-    public async Task Dedicated_executor_calls_real_routines_and_concurrent_exact_replays_create_one_owner_binding()
+    public async Task Dedicated_executor_proves_cold_recovery_and_concurrent_exact_claim_replay()
     {
         var connectionString = GetRequiredConnectionString();
         if (string.IsNullOrEmpty(connectionString)) return;
@@ -22,11 +22,18 @@ public sealed class O46PostgresRoutineExecutorTests
         var challengeRequestId = Guid.Parse("00000000-0000-7000-8000-000000000003");
         var challengeId = Guid.Parse("00000000-0000-7000-8000-000000000004");
         var accountId = Guid.Parse("00000000-0000-7000-8000-000000000005");
+        var replacementChallengeRequestId = Guid.Parse("00000000-0000-7000-8000-000000000006");
+        var replacementChallengeId = Guid.Parse("00000000-0000-7000-8000-000000000007");
         var rawChallenge = Enumerable.Repeat((byte)0xC3, 32).ToArray();
+        var replacementRawChallenge = RandomNumberGenerator.GetBytes(32);
         var verifier = SHA256.HashData(rawChallenge);
+        var replacementVerifier = SHA256.HashData(replacementRawChallenge);
         var issueFingerprint = Convert.FromHexString(O46RequestFingerprint.CreateIssue(
             installationId, setupOperationId, challengeRequestId, challengeId, LocalSid,
             O46PostgresRoutineExecutor.BootstrapPurpose, verifier, O46JournalPayload.CurrentContractVersion));
+        var replacementIssueFingerprint = Convert.FromHexString(O46RequestFingerprint.CreateIssue(
+            installationId, setupOperationId, replacementChallengeRequestId, replacementChallengeId, LocalSid,
+            O46PostgresRoutineExecutor.BootstrapPurpose, replacementVerifier, O46JournalPayload.CurrentContractVersion));
         var claimFingerprint = Convert.FromHexString(O46RequestFingerprint.CreateClaim(
             installationId, setupOperationId, accountId, "OWNER", "Initial Owner",
             "owner@example.invalid", "fixture-versioned-password-hash",
@@ -56,10 +63,8 @@ public sealed class O46PostgresRoutineExecutorTests
                 CryptographicOperations.ZeroMemory(alteredIssueFingerprint);
             }
 
-            // Two independent one-connection pools contend on the same
-            // InstallationId/request identifier. The first DB call commits but
-            // its client acknowledgement is dropped; the second exact request
-            // races it and the subsequent retry must resolve the same Issue.
+            // First Issue has an unknown acknowledgement. Exact replay must
+            // recover the same persisted Challenge before cold-recovery testing.
             var lostIssueAckTask = CommitAndLoseAcknowledgementAsync(
                 () => executorA.IssueAsync(issueRequest));
             var concurrentIssueTask = executorB.IssueAsync(issueRequest);
@@ -76,16 +81,41 @@ public sealed class O46PostgresRoutineExecutorTests
             Assert.Equal(challengeId, recoveredIssue.ChallengeId);
             Assert.Equal(concurrentIssue.ExpiresAtUtc, recoveredIssue.ExpiresAtUtc);
 
-            var claimRequestA = new O46ClaimOwnerRequest(
+            var coldProbe = new O46ClaimOwnerRequest(
                 installationId, setupOperationId, challengeId, LocalSid,
-                O46PostgresRoutineExecutor.BootstrapPurpose, claimRawChallengeA = rawChallenge.ToArray(),
+                O46PostgresRoutineExecutor.BootstrapPurpose, null, accountId,
+                "OWNER", "fixture-versioned-password-hash",
+                "Initial Owner", "owner@example.invalid", claimFingerprint);
+
+            var notCommitted = await executorA.ClaimAsync(coldProbe);
+            Assert.Equal("NOT_COMMITTED_REVOKED", notCommitted.Outcome);
+            Assert.Equal(accountId, notCommitted.AccountId);
+            Assert.Null(notCommitted.ReceiptId);
+
+            // The same SetupOperationId and AccountId continue with a new,
+            // one-time Challenge after the previous Challenge is revoked.
+            var replacementIssue = await executorA.IssueAsync(new O46IssueChallengeRequest(
+                installationId, setupOperationId, replacementChallengeRequestId,
+                replacementChallengeId, LocalSid,
+                O46PostgresRoutineExecutor.BootstrapPurpose,
+                replacementVerifier, replacementIssueFingerprint));
+            Assert.Equal("ISSUED", replacementIssue.Outcome);
+            Assert.Equal(replacementChallengeId, replacementIssue.ChallengeId);
+
+            var claimRequestA = new O46ClaimOwnerRequest(
+                installationId, setupOperationId, replacementChallengeId, LocalSid,
+                O46PostgresRoutineExecutor.BootstrapPurpose,
+                claimRawChallengeA = replacementRawChallenge.ToArray(),
                 accountId, "OWNER", "fixture-versioned-password-hash",
                 "Initial Owner", "owner@example.invalid", claimFingerprint);
-            var claimRequestB = claimRequestA with { RawChallenge = claimRawChallengeB = rawChallenge.ToArray() };
+            var claimRequestB = claimRequestA with
+            {
+                RawChallenge = claimRawChallengeB = replacementRawChallenge.ToArray()
+            };
 
-            // One call really commits in PostgreSQL, but its acknowledgement
-            // is dropped at the client boundary. In parallel, a second executor
-            // attempts the same claim; serialization permits one immutable owner.
+            // One call commits in PostgreSQL while the client acknowledgement
+            // is dropped. A concurrent exact Claim and the later cold probe
+            // must resolve the same immutable Receipt and Binding.
             var lostAckTask = CommitAndLoseAcknowledgementAsync(
                 () => executorA.ClaimAsync(claimRequestA));
             var concurrentClaimTask = executorB.ClaimAsync(claimRequestB);
@@ -95,17 +125,20 @@ public sealed class O46PostgresRoutineExecutorTests
             var concurrentClaim = await concurrentClaimTask;
             Assert.Contains(concurrentClaim.Outcome, new[] { "CLAIMED_NOW", "COMMITTED_MATCH" });
 
-            // Reconcile the uncertain first call by the exact same immutable
-            // request. PostgreSQL must return COMMITTED_MATCH without a second
-            // Account or Owner Binding.
-            exactReplayChallenge = rawChallenge.ToArray();
+            exactReplayChallenge = replacementRawChallenge.ToArray();
             var exactReplay = await executorA.ClaimAsync(
                 claimRequestA with { RawChallenge = exactReplayChallenge });
             Assert.Equal("COMMITTED_MATCH", exactReplay.Outcome);
             Assert.Equal(accountId, exactReplay.AccountId);
             Assert.Equal(setupOperationId, exactReplay.ReceiptId);
 
-            var alteredChallenge = rawChallenge.ToArray();
+            var committedMatch = await executorA.ClaimAsync(
+                coldProbe with { ChallengeId = replacementChallengeId });
+            Assert.Equal("COMMITTED_MATCH", committedMatch.Outcome);
+            Assert.Equal(accountId, committedMatch.AccountId);
+            Assert.Equal(setupOperationId, committedMatch.ReceiptId);
+
+            var alteredChallenge = replacementRawChallenge.ToArray();
             alteredChallenge[0] ^= 0x01;
             try
             {
@@ -120,95 +153,15 @@ public sealed class O46PostgresRoutineExecutorTests
         finally
         {
             CryptographicOperations.ZeroMemory(rawChallenge);
+            CryptographicOperations.ZeroMemory(replacementRawChallenge);
+            CryptographicOperations.ZeroMemory(verifier);
+            CryptographicOperations.ZeroMemory(replacementVerifier);
+            CryptographicOperations.ZeroMemory(issueFingerprint);
+            CryptographicOperations.ZeroMemory(replacementIssueFingerprint);
+            CryptographicOperations.ZeroMemory(claimFingerprint);
             if (claimRawChallengeA is not null) CryptographicOperations.ZeroMemory(claimRawChallengeA);
             if (claimRawChallengeB is not null) CryptographicOperations.ZeroMemory(claimRawChallengeB);
             if (exactReplayChallenge is not null) CryptographicOperations.ZeroMemory(exactReplayChallenge);
-            CryptographicOperations.ZeroMemory(verifier);
-            CryptographicOperations.ZeroMemory(issueFingerprint);
-            CryptographicOperations.ZeroMemory(claimFingerprint);
-        }
-    }
-
-    [Fact]
-    [Trait("Category", "Integration")]
-    public async Task Cold_recovery_revokes_uncommitted_challenge_and_recognizes_exact_committed_binding()
-    {
-        var connectionString = GetRequiredConnectionString();
-        if (string.IsNullOrEmpty(connectionString)) return;
-
-        var installationId = Guid.CreateVersion7();
-        var setupOperationId = Guid.CreateVersion7();
-        var accountId = Guid.CreateVersion7();
-        var oldChallengeRequestId = Guid.CreateVersion7();
-        var oldChallengeId = Guid.CreateVersion7();
-        var newChallengeRequestId = Guid.CreateVersion7();
-        var newChallengeId = Guid.CreateVersion7();
-        var oldRawChallenge = RandomNumberGenerator.GetBytes(32);
-        var newRawChallenge = RandomNumberGenerator.GetBytes(32);
-        var oldVerifier = SHA256.HashData(oldRawChallenge);
-        var newVerifier = SHA256.HashData(newRawChallenge);
-        var claimFingerprint = Convert.FromHexString(O46RequestFingerprint.CreateClaim(
-            installationId, setupOperationId, accountId, "COLDOWNER",
-            "Cold Recovery Owner", "cold-owner@example.invalid",
-            "fixture-cold-recovery-password-hash",
-            O46JournalPayload.CurrentPasswordHashVersion));
-        var oldIssueFingerprint = Convert.FromHexString(O46RequestFingerprint.CreateIssue(
-            installationId, setupOperationId, oldChallengeRequestId, oldChallengeId,
-            LocalSid, O46PostgresRoutineExecutor.BootstrapPurpose, oldVerifier,
-            O46JournalPayload.CurrentContractVersion));
-        var newIssueFingerprint = Convert.FromHexString(O46RequestFingerprint.CreateIssue(
-            installationId, setupOperationId, newChallengeRequestId, newChallengeId,
-            LocalSid, O46PostgresRoutineExecutor.BootstrapPurpose, newVerifier,
-            O46JournalPayload.CurrentContractVersion));
-
-        try
-        {
-            await using var executor = O46PostgresRoutineExecutor.CreateDedicated(connectionString);
-            var oldIssue = await executor.IssueAsync(new O46IssueChallengeRequest(
-                installationId, setupOperationId, oldChallengeRequestId, oldChallengeId,
-                LocalSid, O46PostgresRoutineExecutor.BootstrapPurpose,
-                oldVerifier, oldIssueFingerprint));
-            Assert.Equal("ISSUED", oldIssue.Outcome);
-
-            var coldProbe = new O46ClaimOwnerRequest(
-                installationId, setupOperationId, oldChallengeId, LocalSid,
-                O46PostgresRoutineExecutor.BootstrapPurpose, null, accountId,
-                "COLDOWNER", "fixture-cold-recovery-password-hash",
-                "Cold Recovery Owner", "cold-owner@example.invalid", claimFingerprint);
-
-            var notCommitted = await executor.ClaimAsync(coldProbe);
-            Assert.Equal("NOT_COMMITTED_REVOKED", notCommitted.Outcome);
-            Assert.Equal(accountId, notCommitted.AccountId);
-            Assert.Null(notCommitted.ReceiptId);
-
-            var replacementIssue = await executor.IssueAsync(new O46IssueChallengeRequest(
-                installationId, setupOperationId, newChallengeRequestId, newChallengeId,
-                LocalSid, O46PostgresRoutineExecutor.BootstrapPurpose,
-                newVerifier, newIssueFingerprint));
-            Assert.Equal("ISSUED", replacementIssue.Outcome);
-
-            var committed = await executor.ClaimAsync(new O46ClaimOwnerRequest(
-                installationId, setupOperationId, newChallengeId, LocalSid,
-                O46PostgresRoutineExecutor.BootstrapPurpose, newRawChallenge, accountId,
-                "COLDOWNER", "fixture-cold-recovery-password-hash",
-                "Cold Recovery Owner", "cold-owner@example.invalid", claimFingerprint));
-            Assert.Equal("CLAIMED_NOW", committed.Outcome);
-            Assert.Equal(setupOperationId, committed.ReceiptId);
-
-            var committedMatch = await executor.ClaimAsync(coldProbe with { ChallengeId = newChallengeId });
-            Assert.Equal("COMMITTED_MATCH", committedMatch.Outcome);
-            Assert.Equal(accountId, committedMatch.AccountId);
-            Assert.Equal(setupOperationId, committedMatch.ReceiptId);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(oldRawChallenge);
-            CryptographicOperations.ZeroMemory(newRawChallenge);
-            CryptographicOperations.ZeroMemory(oldVerifier);
-            CryptographicOperations.ZeroMemory(newVerifier);
-            CryptographicOperations.ZeroMemory(claimFingerprint);
-            CryptographicOperations.ZeroMemory(oldIssueFingerprint);
-            CryptographicOperations.ZeroMemory(newIssueFingerprint);
         }
     }
 
