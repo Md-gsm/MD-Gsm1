@@ -322,9 +322,11 @@ public sealed class O46WindowsDpapiMachineSecretStore : IO46TpmMetadataSecretSto
         if (serviceRule is null || systemRule is null)
             throw new UnauthorizedAccessException("The O-46 TPM metadata DACL contains a principal outside the exact Service/SYSTEM boundary.");
 
-        var expectedServiceRights = isDirectory
+        // Windows ACL readback includes SYNCHRONIZE with file/directory
+        // read access. Require exactly that mapped mask; no additional rights.
+        var expectedServiceRights = (isDirectory
             ? FileSystemRights.ReadAndExecute
-            : FileSystemRights.Read;
+            : FileSystemRights.Read) | FileSystemRights.Synchronize;
         var expectedInheritance = isDirectory
             ? InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit
             : InheritanceFlags.None;
