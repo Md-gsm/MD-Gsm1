@@ -268,6 +268,129 @@ public sealed class O46WindowsDpapiMachineSecretStore : IO46TpmMetadataSecretSto
         }
     }
 
+    /// <summary>
+    /// Setup-only recovery verification for the crash window after the final
+    /// metadata file was atomically published but before Intent retirement.
+    /// The original exact SYSTEM/Service DACL is verified first. Setup access
+    /// is granted only for the bounded readback window, then the exact final
+    /// DACL is restored and validated in a finally block. The secret file is
+    /// never replaced or rewritten.
+    /// </summary>
+    internal static void VerifyExistingMetadataForProvisioner(
+        string directory,
+        Guid installationId,
+        string serviceName,
+        ReadOnlySpan<byte> expectedPlaintext)
+    {
+        EnsureWindows();
+        if (installationId == Guid.Empty)
+            throw new ArgumentException("The O-46 InstallationId is required.", nameof(installationId));
+        if (!string.Equals(serviceName, ApprovedServiceName, StringComparison.Ordinal))
+            throw new InvalidOperationException("O-46 metadata recovery is restricted to the approved MDGsmApi service.");
+
+        var serviceSid = new NTAccount("NT SERVICE", serviceName)
+            .Translate(typeof(SecurityIdentifier)) as SecurityIdentifier
+            ?? throw new InvalidOperationException("The MDGsmApi Service SID could not be resolved.");
+        var targetDirectory = ValidateDirectory(directory, installationId);
+        var targetPath = Path.Combine(targetDirectory, "tpm-auth.o46");
+        ValidateDirectoryAndFileAcl(targetDirectory, targetPath, serviceSid);
+
+        var setupSid = WindowsIdentity.GetCurrent().User
+            ?? throw new InvalidOperationException("The elevated Setup process has no Windows SID.");
+        if (setupSid.Equals(serviceSid))
+            throw new UnauthorizedAccessException("The API Service SID is not a valid provisioning Setup identity.");
+
+        var directoryTemporarilyOpened = false;
+        var fileTemporarilyOpened = false;
+        byte[]? fileBytes = null;
+        byte[]? protectedBlob = null;
+        byte[]? actualPlaintext = null;
+
+        try
+        {
+            // Validate the final DACL above before these tightly scoped changes.
+            SetTemporaryDirectoryAcl(targetDirectory, setupSid);
+            directoryTemporarilyOpened = true;
+            SetTemporaryFileAcl(targetPath, setupSid);
+            fileTemporarilyOpened = true;
+
+            EnsureNoReparsePath(targetDirectory);
+            EnsureNoReparsePath(targetPath);
+            var info = new FileInfo(targetPath);
+            if (!info.Exists || info.Length is < HeaderLength or > HeaderLength + MaximumProtectedBytes)
+                throw new InvalidDataException("The existing O-46 metadata file is missing or outside the fixed envelope bounds.");
+
+            using (var stream = new FileStream(
+                       targetPath, FileMode.Open, FileAccess.Read, FileShare.Read,
+                       4096, FileOptions.SequentialScan))
+            {
+                if (stream.Length is < HeaderLength or > HeaderLength + MaximumProtectedBytes)
+                    throw new InvalidDataException("The existing O-46 metadata file length changed while opening.");
+                fileBytes = new byte[checked((int)stream.Length)];
+                stream.ReadExactly(fileBytes);
+            }
+
+            if (!CryptographicOperations.FixedTimeEquals(fileBytes.AsSpan(0, Magic.Length), Magic) ||
+                fileBytes[8] != FormatVersion ||
+                new Guid(fileBytes.AsSpan(9, 16)) != installationId)
+            {
+                throw new CryptographicException("The existing O-46 metadata file magic, version or InstallationId binding is invalid.");
+            }
+
+            var protectedLength = BinaryPrimitives.ReadInt32LittleEndian(
+                fileBytes.AsSpan(25, sizeof(int)));
+            if (protectedLength is <= 0 or > MaximumProtectedBytes ||
+                fileBytes.Length != HeaderLength + protectedLength)
+            {
+                throw new InvalidDataException("The existing O-46 metadata envelope length is invalid.");
+            }
+
+            protectedBlob = fileBytes.AsSpan(HeaderLength, protectedLength).ToArray();
+            actualPlaintext = UnprotectMetadata(protectedBlob, installationId);
+            if (actualPlaintext.Length != expectedPlaintext.Length ||
+                !CryptographicOperations.FixedTimeEquals(actualPlaintext, expectedPlaintext))
+            {
+                throw new CryptographicException("The existing O-46 runtime metadata does not match the recoverable provisioning Intent.");
+            }
+        }
+        finally
+        {
+            if (actualPlaintext is not null) CryptographicOperations.ZeroMemory(actualPlaintext);
+            if (protectedBlob is not null) CryptographicOperations.ZeroMemory(protectedBlob);
+            if (fileBytes is not null) CryptographicOperations.ZeroMemory(fileBytes);
+
+            Exception? restoreFailure = null;
+            try
+            {
+                if (fileTemporarilyOpened && File.Exists(targetPath))
+                    SetFileAcl(targetPath, serviceSid);
+            }
+            catch (Exception exception)
+            {
+                restoreFailure = exception;
+            }
+
+            try
+            {
+                if (directoryTemporarilyOpened && Directory.Exists(targetDirectory))
+                    SetFinalDirectoryAcl(targetDirectory, serviceSid);
+            }
+            catch (Exception exception)
+            {
+                restoreFailure = restoreFailure is null
+                    ? exception
+                    : new AggregateException(restoreFailure, exception);
+            }
+
+            if (restoreFailure is not null)
+                throw new UnauthorizedAccessException(
+                    "The O-46 runtime metadata final DACL could not be restored after Setup readback; provisioning remains fail-closed.",
+                    restoreFailure);
+
+            ValidateDirectoryAndFileAcl(targetDirectory, targetPath, serviceSid);
+        }
+    }
+
     internal static void ValidateDirectoryAndFileAcl(
         string directory,
         string filePath,
