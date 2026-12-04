@@ -1,8 +1,10 @@
 using System.Security.Cryptography;
+using System.Runtime.Versioning;
 using MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 
 namespace MDGsm.Domain.Tests.IdentityAccess;
 
+[SupportedOSPlatform("windows")]
 public sealed class O46WindowsTbsOwnerHierarchyAuthorizationSourceTests
 {
     private const uint Success = 0;
