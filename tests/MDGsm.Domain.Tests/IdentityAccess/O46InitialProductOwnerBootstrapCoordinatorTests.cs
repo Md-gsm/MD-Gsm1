@@ -762,9 +762,20 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
             cancellationToken.ThrowIfCancellationRequested();
             ClaimRequests.Add(request with
             {
-                RawChallenge = request.RawChallenge.ToArray(),
+                RawChallenge = request.RawChallenge?.ToArray(),
                 RequestFingerprint = request.RequestFingerprint.ToArray()
             });
+
+            if (request.RawChallenge is null)
+            {
+                if (_receiptId is not null)
+                    return Task.FromResult(new O46ClaimOwnerResult(
+                        "COMMITTED_MATCH", request.AccountId, _receiptId.Value));
+
+                _issuedVerifier = null;
+                return Task.FromResult(new O46ClaimOwnerResult(
+                    "NOT_COMMITTED_REVOKED", request.AccountId, null));
+            }
 
             var computedVerifier = SHA256.HashData(request.RawChallenge);
             try
