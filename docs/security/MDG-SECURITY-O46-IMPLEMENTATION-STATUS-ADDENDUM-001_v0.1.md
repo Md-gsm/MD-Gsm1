@@ -122,3 +122,8 @@ The remaining hardware work is not blocked by coding effort alone; two security 
 - **Negative cases:** a pre-existing different NV Name, wrong attributes, duplicate index, wrong CNG provider, exportable key, unexpected ACE, inherited/broad file ACL, reparse-point file, corrupted envelope, lost TPM, TPM clear/reset, and power interruption must all fail closed. No auto-undefine, auto-recreate, key rotation, credential fallback or silent migration is allowed.
 
 These gates remain within the Product Owner's source-implementation authorization, but no production TPM action, live credential lookup, production key/index creation, or Go-Live is authorized by this record.
+## 9. CI result after the lifecycle/rollback changes
+
+On commit `1ace8c75d91c27739295d187bc7a3961fa1c08e6`, the O-46 PostgreSQL workflow failed at `scripts/ci/o46_executor_invoker_test.sql:226`. The server log reports `syntax error at or near "$"` for the post-Rollback role-restoration assertion because the generated block delimiter was truncated to `DO $ ... $;`. The provisioning, dormant-state assertion, separate ActivateExecutor step, real Issue rollback and full Claim-in-transaction rollback statements before that final assertion executed without a reported SQL failure. The failure is isolated to the SQL test harness delimiter, not the fixed routine definitions or the activation membership.
+
+The current candidate corrects that block to a named dollar-quote delimiter (`$claim_rollback$`). The exact-head PostgreSQL workflow must pass on the follow-up commit before the Claim rollback evidence is accepted. No CI pass is claimed for the corrected file yet.

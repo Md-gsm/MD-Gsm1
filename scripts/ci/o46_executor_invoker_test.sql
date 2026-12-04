@@ -220,12 +220,12 @@ END
 $o46$;
 ROLLBACK;
 
-DO $
+DO $claim_rollback$
 BEGIN
     IF session_user <> 'mdgsm_api_runtime' OR current_user <> 'mdgsm_api_runtime' THEN
         RAISE EXCEPTION 'Claim ROLLBACK did not restore the authenticated API identity';
     END IF;
 END
-$;
+$claim_rollback$;
 
 \echo 'PASS: real Issue and full Claim transaction rollback, transaction-local role reset, no inherited/direct privileges, no PUBLIC EXECUTE.'
