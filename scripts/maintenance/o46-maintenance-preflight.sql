@@ -193,8 +193,16 @@ SELECT COALESCE(
             'schema', n.nspname,
             'owner', pg_catalog.pg_get_userbyid(n.nspowner),
             'acl', n.nspacl::text,
-            'publicUsage', pg_catalog.has_schema_privilege('public',n.oid,'USAGE'),
-            'publicCreate', pg_catalog.has_schema_privilege('public',n.oid,'CREATE')
+            'publicUsage', EXISTS (
+                SELECT 1 FROM pg_catalog.aclexplode(
+                    COALESCE(n.nspacl,pg_catalog.acldefault('n',n.nspowner))
+                ) a WHERE a.grantee=0 AND a.privilege_type='USAGE'
+            ),
+            'publicCreate', EXISTS (
+                SELECT 1 FROM pg_catalog.aclexplode(
+                    COALESCE(n.nspacl,pg_catalog.acldefault('n',n.nspowner))
+                ) a WHERE a.grantee=0 AND a.privilege_type='CREATE'
+            )
         ) ORDER BY n.nspname
     ),
     '[]'::jsonb
