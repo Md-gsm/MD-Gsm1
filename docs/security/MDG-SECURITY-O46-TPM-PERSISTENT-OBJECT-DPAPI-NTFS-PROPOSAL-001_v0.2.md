@@ -107,7 +107,15 @@ DPAPI LocalMachine فقط روی همان نصب Windows قابل اتکاست. 
 
 ## 6. NV Counter و Owner Authorization
 
-NV Counter فعلی در این تغییر خودکار تعریف/بازنشانی نمی‌شود. اگر Counter روی TPM موجود باشد، فقط Name/Attributes/Installation Binding دقیق پذیرفته می‌شود. اگر Counter تعریف نشده باشد، Provisioner فقط پس از گیت مالک و دریافت معتبر Storage Owner Authorization می‌تواند آن را تعریف کند؛ هیچ fallback به مقدار صفر، index دیگر یا Name محاسبه‌شده مجاز نیست.
+NV Counter فقط در مسیر یک‌بارهٔ Provisioning تعریف می‌شود؛ Runtime هیچ‌گاه `NV_DefineSpace` یا `NV_UndefineSpace` اجرا نمی‌کند. اگر Counter روی TPM موجود باشد، فقط Name/Attributes/Installation Binding دقیق پذیرفته می‌شود. اگر تعریف نشده باشد، Provisioner فقط پس از گیت مالک و دریافت معتبر Storage Owner Authorization آن را تعریف می‌کند؛ هیچ fallback به index دیگر، Name غیرمنتظره یا baseline حدسی مجاز نیست.
+
+### مقداردهی و baseline غیرقابل‌تغییر Counter
+
+- Counter تازه‌تعریف‌شده قبل از اولین `NV_Increment` دارای `TPMA_NV_WRITTEN=0` است و خواندن آن ممکن است `TPM_RC_NV_UNINITIALIZED` برگرداند.
+- اولین `NV_Increment` مقدار Counter را مقداردهی می‌کند؛ مقدار raw آن **الزاماً 1 نیست** و TPM تضمین می‌کند از مقدار قبلی Counter با همان Name در طول عمر TPM بزرگ‌تر باشد. بنابراین مقدار خام هرگز hard-code یا حدس زده نمی‌شود.
+- پس از `NV_DefineSpace` یا در بازیابی مرحلهٔ `WrappingObjectPersisted`، Provisioner یک `NV_Increment` اجرا و سپس مقدار raw را می‌خواند. اگر پاسخ Increment نامعلوم باشد و مرحلهٔ `NvCounterBound` هنوز به‌صورت durable ثبت نشده باشد، بازیابی یک Increment دیگر انجام می‌دهد و مقدار raw جدید را baseline می‌گیرد. این Incrementهای پیش از آغاز Journal فقط در epoch مقداردهی مصرف می‌شوند؛ هیچ owner bootstrap یا Journal Genesis تا ثبت baseline شروع نمی‌شود.
+- baseline raw غیرصفر در Intent و metadata DPAPI ثبت می‌شود و بعد از `NvCounterBound` تغییرناپذیر است. Runtime مقدار منطقی Journal را فقط از رابطهٔ `logical = raw TPM counter - immutable baseline` محاسبه می‌کند. اگر raw از baseline کمتر باشد، تعویض/پاک‌سازی TPM یا rollback محتمل است و Runtime fail-closed می‌شود.
+- به این ترتیب، مقدار منطقی در Genesis برابر صفر است بدون اینکه فرض شود مقدار خام TPM از 1 آغاز شده است. پس از Commit شدن `NvCounterBound` هیچ Provisioning retry مجاز به Increment مجدد نیست.
 
 Owner-Hierarchy Authorization:
 - فقط از Windows TBS API مصوب خوانده می‌شود.
@@ -158,9 +166,10 @@ Provisioning metadata و TPM یک State Machine جدا از PostgreSQL Issue/Cla
 - Handle occupied, name mismatch, object missing, TPM clear/replace و restart fail closed بمانند.
 
 ### G3 — TPM NV و Recovery
-- NV Name/attributes exact و NV Read/Increment واقعی.
-- قطع برق/Restart در هر مرز Intent/Create/Evict/Metadata باعث ادامهٔ دقیق یا توقف بدون تخریب شود.
-- ambiguous TPM response بدون retry کور reconcile شود.
+- NV Name/attributes exact، تعریف یک‌باره، `TPMA_NV_WRITTEN` و `NV_Read/NV_Increment` روی TPM واقعی.
+- مقدار raw baseline غیرصفر با پاسخ واقعی TPM ثبت، در Intent/DPAPI حفظ و در Runtime به شمارندهٔ منطقی Genesis=0 تبدیل شود.
+- قطع برق/Restart در هر مرز Intent/Create/Evict/Define/Increment/Read/Metadata باعث ادامهٔ دقیق یا توقف بدون تخریب شود.
+- پاسخ نامعلوم Increment فقط با Increment جدید پیش از `NvCounterBound` و سپس ثبت baseline جدید reconcile شود؛ پس از ثبت baseline هیچ Increment پروویژنینگی تکرار نشود.
 
 ### G4 — Installer/Composition
 - InstallationId پایدار و SID اپراتور مجاز از Installer دریافت و ثبت شوند.
@@ -176,5 +185,7 @@ Provisioning metadata و TPM یک State Machine جدا از PostgreSQL Issue/Cla
 - Microsoft Learn — [SERVICE_SID_INFO](https://learn.microsoft.com/en-us/windows/win32/api/winsvc/ns-winsvc-service_sid_info): کنترل دسترسی مبتنی بر service SID.
 - Microsoft Research — [TSS.MSR](https://github.com/microsoft/TSS.MSR): TSS.Net و TBS TPM 2.0 abstraction.
 - Microsoft Learn / Windows TPM Base Services — `Tbsi_Get_OwnerAuth` و `TBS_E_OWNERAUTH_NOT_FOUND`.
+- Trusted Computing Group — TPM 2.0 Library Specification, Part 1 (NV counter initialization and monotonically increasing counter); [TPM Library Specification](https://trustedcomputinggroup.org/resource/tpm-library-specification/).
+- Microsoft Research — [TSS.MSR NV counter sample](https://github.com/microsoft/TSS.MSR/blob/master/TSS.NET/Samples/NV/Program.cs): initialize a fresh NV counter with `NV_Increment` before reading.
 
 **END**
