@@ -19,9 +19,9 @@ public sealed class O46Tpm2NvMonotonicCounterTests
             0x000123, ExpectedName, CounterOwnerAttributes,
             O46TpmNvAuthorizationMode.OwnerHierarchy);
         var factory = new FakeSessionFactory(42);
-        var counter = new O46Tpm2NvMonotonicCounter(binding, factory);
+        var counter = new O46Tpm2NvMonotonicCounter(binding, 40UL, factory);
 
-        Assert.Equal(42UL, await counter.ReadAsync(CancellationToken.None));
+        Assert.Equal(2UL, await counter.ReadAsync(CancellationToken.None));
         await counter.IncrementOnceAsync(CancellationToken.None);
 
         Assert.Equal(2, factory.OpenCount);
@@ -38,6 +38,7 @@ public sealed class O46Tpm2NvMonotonicCounterTests
         var counter = new O46Tpm2NvMonotonicCounter(
             new O46TpmNvCounterBinding(0x000123, ExpectedName, CounterOwnerAttributes,
                 O46TpmNvAuthorizationMode.OwnerHierarchy),
+            1UL,
             factory);
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(
@@ -57,6 +58,7 @@ public sealed class O46Tpm2NvMonotonicCounterTests
         var counter = new O46Tpm2NvMonotonicCounter(
             new O46TpmNvCounterBinding(0x000123, ExpectedName, CounterOwnerAttributes,
                 O46TpmNvAuthorizationMode.OwnerHierarchy),
+            1UL,
             factory);
 
         await Assert.ThrowsAsync<IOException>(() => counter.IncrementOnceAsync(CancellationToken.None));
@@ -64,6 +66,35 @@ public sealed class O46Tpm2NvMonotonicCounterTests
         Assert.Equal(1, factory.IncrementCount);
         Assert.Equal(1, factory.OpenCount);
         Assert.Equal(1, factory.DisposeCount);
+    }
+
+    [Fact]
+    public async Task Counter_below_immutable_baseline_is_reported_as_rollback_not_wrapped_or_zero()
+    {
+        var factory = new FakeSessionFactory(99);
+        var counter = new O46Tpm2NvMonotonicCounter(
+            new O46TpmNvCounterBinding(0x000123, ExpectedName, CounterOwnerAttributes,
+                O46TpmNvAuthorizationMode.OwnerHierarchy),
+            100UL,
+            factory);
+
+        await Assert.ThrowsAsync<CryptographicException>(
+            () => counter.ReadAsync(CancellationToken.None));
+
+        Assert.Equal(1, factory.OpenCount);
+        Assert.Equal(1, factory.DisposeCount);
+    }
+
+    [Fact]
+    public void Zero_baseline_is_rejected_when_constructing_runtime_counter()
+    {
+        var factory = new FakeSessionFactory(42);
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new O46Tpm2NvMonotonicCounter(
+                new O46TpmNvCounterBinding(0x000123, ExpectedName, CounterOwnerAttributes,
+                    O46TpmNvAuthorizationMode.OwnerHierarchy),
+                0UL,
+                factory));
     }
 
     [Fact]
