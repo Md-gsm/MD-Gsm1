@@ -235,6 +235,37 @@ public sealed class O46OwnerBootstrapPipeDispatcher(IO46OwnerBootstrapApplicatio
         return value;
     }
 
+    /// <summary>
+    /// Identifies only a complete successful initial-owner Claim response.
+    /// The Host uses this to close the one-time local endpoint after the reply
+    /// has been delivered; Issue and every failure/unknown response keep it open.
+    /// </summary>
+    public static bool IsSuccessfulOwnerClaimReply(ReadOnlySpan<byte> responsePayload)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(responsePayload);
+            var root = document.RootElement;
+            return root.ValueKind == JsonValueKind.Object &&
+                root.TryGetProperty("protocolVersion", out var version) &&
+                version.TryGetInt32(out var protocolVersion) &&
+                protocolVersion == ProtocolVersion &&
+                root.TryGetProperty("status", out var status) &&
+                status.ValueKind == JsonValueKind.String &&
+                string.Equals(status.GetString(), "claimed", StringComparison.Ordinal) &&
+                root.TryGetProperty("accountId", out var account) &&
+                account.TryGetGuid(out var accountId) &&
+                accountId != Guid.Empty &&
+                root.TryGetProperty("receiptId", out var receipt) &&
+                receipt.TryGetGuid(out var receiptId) &&
+                receiptId != Guid.Empty;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
     private static byte[] SerializeReply(O46OwnerBootstrapPipeReply reply) =>
         JsonSerializer.SerializeToUtf8Bytes(reply, ResponseOptions);
 }
@@ -253,7 +284,8 @@ public sealed class O46OwnerBootstrapPipeWorker(
     private readonly O46OwnerBootstrapPipeDispatcher _dispatcher =
         dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
 
-    public async Task ProcessOneClientAsync(CancellationToken cancellationToken = default)
+    /// <returns>True only after a successful immutable Owner claim response was delivered.</returns>
+    public async Task<bool> ProcessOneClientAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         _server.WaitForClient();
@@ -265,7 +297,10 @@ public sealed class O46OwnerBootstrapPipeWorker(
                 request.Payload, request.ClientBinding, cancellationToken);
             try
             {
+                var ownerClaimCompleted =
+                    O46OwnerBootstrapPipeDispatcher.IsSuccessfulOwnerClaimReply(response);
                 _server.WriteResponse(response);
+                return ownerClaimCompleted;
             }
             finally
             {
