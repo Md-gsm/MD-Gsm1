@@ -5,6 +5,9 @@ using System.Security.Principal;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 
 namespace MDGsm.Desktop;
 
@@ -99,6 +102,9 @@ internal sealed class O46OwnerBootstrapPipeClient
             TokenImpersonationLevel.Impersonation);
 
         await pipe.ConnectAsync(timeout.Token).ConfigureAwait(false);
+        // Do not disclose owner credentials or the one-time Challenge until the
+        // connected endpoint is proven to be the running MDGsmApi Windows Service.
+        O46NamedPipeServerIdentityVerifier.Verify(pipe.SafePipeHandle);
 
         var header = new byte[sizeof(uint)];
         BinaryPrimitives.WriteUInt32LittleEndian(header, checked((uint)request.Length));
@@ -138,3 +144,114 @@ internal sealed record O46PipeReply(
     byte[]? Challenge = null,
     Guid? AccountId = null,
     Guid? ReceiptId = null);
+
+
+/// <summary>
+/// Authenticates the connected Named Pipe server against the Windows Service
+/// Control Manager before the client sends any credential or Challenge bytes.
+/// A pipe-name match alone is insufficient because a local process could
+/// pre-create the pipe name and wait for a Wizard connection.
+/// </summary>
+internal static class O46NamedPipeServerIdentityVerifier
+{
+    private const string ApiServiceName = "MDGsmApi";
+    private const uint ScManagerConnect = 0x0001;
+    private const uint ServiceQueryStatus = 0x0004;
+    private const uint ServiceRunning = 0x00000004;
+    private const int ScStatusProcessInfo = 0;
+
+    public static void Verify(SafePipeHandle connectedPipe)
+    {
+        ArgumentNullException.ThrowIfNull(connectedPipe);
+        if (!OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("O-46 server authentication requires Windows.");
+
+        if (connectedPipe.IsInvalid || connectedPipe.IsClosed ||
+            !GetNamedPipeServerProcessId(connectedPipe, out var pipeServerProcessId) ||
+            pipeServerProcessId == 0)
+        {
+            throw Denied("The connected O-46 Pipe server process could not be established.");
+        }
+
+        using var scm = OpenSCManager(null, null, ScManagerConnect);
+        if (scm.IsInvalid)
+            throw Denied("The Windows Service Control Manager could not authenticate the O-46 Pipe server.");
+
+        using var service = OpenService(scm, ApiServiceName, ServiceQueryStatus);
+        if (service.IsInvalid)
+            throw Denied("The expected MDGsmApi Windows Service could not be queried.");
+
+        if (!QueryServiceStatusEx(
+                service,
+                ScStatusProcessInfo,
+                out var status,
+                checked((uint)Marshal.SizeOf<ServiceStatusProcess>()),
+                out _))
+        {
+            throw Denied("The MDGsmApi Windows Service process identity could not be queried.");
+        }
+
+        if (status.CurrentState != ServiceRunning ||
+            status.ProcessId == 0 ||
+            status.ProcessId != pipeServerProcessId)
+        {
+            throw new UnauthorizedAccessException(
+                "The connected Named Pipe is not owned by the currently running MDGsmApi Windows Service process.");
+        }
+    }
+
+    private static UnauthorizedAccessException Denied(string message) =>
+        new(message, new Win32Exception(Marshal.GetLastWin32Error()));
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetNamedPipeServerProcessId(
+        SafePipeHandle pipe,
+        out uint serverProcessId);
+
+    [DllImport("advapi32.dll", EntryPoint = "OpenSCManagerW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafeServiceHandle OpenSCManager(
+        string? machineName,
+        string? databaseName,
+        uint desiredAccess);
+
+    [DllImport("advapi32.dll", EntryPoint = "OpenServiceW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafeServiceHandle OpenService(
+        SafeServiceHandle serviceManager,
+        string serviceName,
+        uint desiredAccess);
+
+    [DllImport("advapi32.dll", EntryPoint = "QueryServiceStatusEx", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool QueryServiceStatusEx(
+        SafeServiceHandle service,
+        int infoLevel,
+        out ServiceStatusProcess serviceStatus,
+        uint bufferSize,
+        out uint bytesNeeded);
+
+    [DllImport("advapi32.dll", EntryPoint = "CloseServiceHandle", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseServiceHandle(IntPtr handle);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ServiceStatusProcess
+    {
+        public uint ServiceType;
+        public uint CurrentState;
+        public uint ControlsAccepted;
+        public uint Win32ExitCode;
+        public uint ServiceSpecificExitCode;
+        public uint CheckPoint;
+        public uint WaitHint;
+        public uint ProcessId;
+        public uint ServiceFlags;
+    }
+
+    private sealed class SafeServiceHandle : SafeHandleZeroOrMinusOneIsInvalid
+    {
+        public SafeServiceHandle() : base(ownsHandle: true) { }
+
+        protected override bool ReleaseHandle() => CloseServiceHandle(handle);
+    }
+}
