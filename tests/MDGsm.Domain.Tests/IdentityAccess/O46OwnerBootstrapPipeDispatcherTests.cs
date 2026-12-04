@@ -28,7 +28,13 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
         var application = new FakeApplication();
         var dispatcher = new O46OwnerBootstrapPipeDispatcher(application);
         var challenge = RandomNumberGenerator.GetBytes(32);
-        var request = Encoding.UTF8.GetBytes("{\\"protocolVersion\\":1,\\"status\\":\\"claimed\\",\\"accountId\\":\\"00000000-0000-0000-0000-000000000000\\",\\"receiptId\\":\\"00000000-0000-0000-0000-000000000000\\"}");
+        var request = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+        {
+            protocolVersion = O46OwnerBootstrapPipeDispatcher.ProtocolVersion,
+            operation = "claim",
+            challengeId = ChallengeId.ToString("D"),
+            challenge = Convert.ToBase64String(challenge)
+        }));
 
         var response = await dispatcher.DispatchAsync(request, Binding);
 
