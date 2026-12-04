@@ -29,7 +29,7 @@ public sealed class O46WindowsDpapiMachineSecretStore
     private const int HeaderLength = 29;
     private const int MaximumPlaintextBytes = 8192;
     private const int MaximumProtectedBytes = 16 * 1024;
-    private const uint MoveFileWriteThrough = 0x00000008;
+    private const uint MoveFileWriteThroughFlag = 0x00000008;
     private const uint TokenAdjustPrivileges = 0x0020;
     private const uint TokenQuery = 0x0008;
     private const uint SePrivilegeEnabled = 0x00000002;
@@ -494,7 +494,7 @@ public sealed class O46WindowsDpapiMachineSecretStore
 
     private static void MoveFileWriteThrough(string source, string destination)
     {
-        if (!Native.MoveFileEx(source, destination, MoveFileWriteThrough))
+        if (!Native.MoveFileEx(source, destination, MoveFileWriteThroughFlag))
             throw new Win32Exception(Marshal.GetLastWin32Error(), "The O-46 TPM metadata file could not be atomically published.");
     }
 
