@@ -109,7 +109,7 @@ public sealed class O46DurableOwnerBootstrapJournal(
             ?? throw new InvalidDataException("The O-46 Journal has no authenticated latest COMMITTED payload.");
     }
 
-old process-only journal helpers    public async Task InitializeAsync(
+    public async Task InitializeAsync(
         O46JournalPayload initialPayload,
         CancellationToken cancellationToken = default)
     {
