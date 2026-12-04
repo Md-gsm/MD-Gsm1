@@ -148,7 +148,10 @@ public sealed class O46WindowsDpapiNgSecretProtector
             if (descriptorInfo != IntPtr.Zero)
                 _ = Native.LocalFree(descriptorInfo);
             if (plaintextBuffer != IntPtr.Zero)
+            {
+                ZeroNativeBuffer(plaintextBuffer, MaximumPlaintextBytes);
                 _ = Native.LocalFree(plaintextBuffer);
+            }
             if (descriptor != IntPtr.Zero)
                 _ = Native.NCryptCloseProtectionDescriptor(descriptor);
         }
@@ -245,6 +248,15 @@ public sealed class O46WindowsDpapiNgSecretProtector
 
         throw new UnauthorizedAccessException(
             "The current Windows token is neither LocalSystem nor a member of the exact O-46 Service SID.");
+    }
+
+    private static void ZeroNativeBuffer(IntPtr buffer, int maximumBytes)
+    {
+        // NCryptUnprotectSecret allocates the plaintext with LocalAlloc.
+        // Wipe only the returned payload length; the caller owns the length
+        // validation and this method is called only after it has passed.
+        for (var index = 0; index < maximumBytes; index++)
+            Marshal.WriteByte(buffer, index, 0);
     }
 
     private static void EnsureWindows()
