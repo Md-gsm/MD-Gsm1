@@ -78,11 +78,15 @@ public static class O46OwnerBootstrapApplicationRegistration
                 installationId));
         services.AddSingleton<IO46TpmNvAuthorizationProvider>(provider =>
             provider.GetRequiredService<O46WindowsDpapiTpmAuthProvider>());
+        services.AddSingleton<IO46TpmNvCounterBaselineProvider>(provider =>
+            provider.GetRequiredService<O46WindowsDpapiTpmAuthProvider>());
         services.AddSingleton<IO46JournalProtector, O46WindowsTssJournalProtector>();
         services.AddSingleton<IO46TpmNvCounterSessionFactory, O46TssTpmNvCounterSessionFactory>();
         services.AddSingleton<IO46MonotonicCounter>(provider =>
             new O46Tpm2NvMonotonicCounter(
                 binding,
+                provider.GetRequiredService<IO46TpmNvCounterBaselineProvider>()
+                    .GetInitialCounterBaseline(binding.NvIndex),
                 provider.GetRequiredService<IO46TpmNvCounterSessionFactory>()));
         services.AddSingleton<IO46JournalDirectoryPolicy>(_ =>
             new O46WindowsJournalDirectoryPolicy(serviceSid));
