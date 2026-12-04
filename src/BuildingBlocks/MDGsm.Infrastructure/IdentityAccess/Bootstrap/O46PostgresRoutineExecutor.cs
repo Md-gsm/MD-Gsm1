@@ -40,8 +40,9 @@ public sealed record O46IssueChallengeRequest(
 
 /// <summary>
 /// Immutable payload for the single, fixed O-46 Claim routine.
-/// The one-time raw challenge is received from the verified Wizard/Dispatcher
-/// request and sent only to Claim; it is never persisted in the Journal.
+/// Normal claims carry the one-time raw challenge. Cold recovery uses a null
+/// RawChallenge marker; the routine can only reconcile or revoke, never create
+/// an Owner, when that marker is supplied. Neither form is persisted in Journal.
 /// </summary>
 public sealed record O46ClaimOwnerRequest(
     Guid InstallationId,
