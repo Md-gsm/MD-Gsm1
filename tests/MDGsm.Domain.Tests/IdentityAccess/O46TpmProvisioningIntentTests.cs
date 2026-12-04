@@ -75,8 +75,10 @@ public sealed class O46TpmProvisioningIntentTests
                 O46TpmProvisioningStage.SigningObjectPersisted, binding);
             using var wrappingPersisted = signingPersisted.Advance(
                 O46TpmProvisioningStage.WrappingObjectPersisted, binding);
+            const ulong rawCounterBaseline = 0x0000000000000065UL;
             using var counterBound = wrappingPersisted.Advance(
-                O46TpmProvisioningStage.NvCounterBound, binding, nvName);
+                O46TpmProvisioningStage.NvCounterBound, binding, nvName, rawCounterBaseline);
+            Assert.Equal(rawCounterBaseline, counterBound.NvCounterBaseline);
             using var metadataCommitted = counterBound.Advance(
                 O46TpmProvisioningStage.MetadataCommitted, binding);
 
@@ -90,6 +92,7 @@ public sealed class O46TpmProvisioningIntentTests
                 using var decoded = O46TpmProvisioningIntent.Decode(
                     finalBytes, installationId, binding);
                 Assert.Equal(O46TpmProvisioningStage.MetadataCommitted, decoded.Stage);
+                Assert.Equal(rawCounterBaseline, decoded.NvCounterBaseline);
                 Assert.Equal(prepared.ProvisioningId, decoded.ProvisioningId);
                 Assert.Equal(signingName, decoded.CopySigningName());
                 Assert.Equal(wrappingName, decoded.CopyWrappingName());
@@ -159,7 +162,9 @@ public sealed class O46TpmProvisioningIntentTests
             using var wrapping = signing.Advance(O46TpmProvisioningStage.WrappingObjectPersisted, binding);
 
             Assert.Throws<CryptographicException>(() =>
-                wrapping.Advance(O46TpmProvisioningStage.NvCounterBound, binding, wrongNvName));
+                wrapping.Advance(O46TpmProvisioningStage.NvCounterBound, binding, wrongNvName, 0x65UL));
+            Assert.Throws<CryptographicException>(() =>
+                wrapping.Advance(O46TpmProvisioningStage.NvCounterBound, binding, nvName, 0));
         }
         finally
         {
