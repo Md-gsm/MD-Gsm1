@@ -252,7 +252,7 @@ BEGIN
     END IF;
 
     IF p_purpose IS DISTINCT FROM 'OWNER_BOOTSTRAP' OR
-       p_challenge_digest IS NULL OR pg_catalog.octet_length(p_challenge_digest) <> 32 OR
+       (p_challenge_digest IS NOT NULL AND pg_catalog.octet_length(p_challenge_digest) <> 32) OR
        p_request_fingerprint IS NULL OR pg_catalog.octet_length(p_request_fingerprint) <> 32 THEN
         RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'O46_INVALID_CLAIM_PROOF';
     END IF;
@@ -325,9 +325,7 @@ BEGIN
 
     IF NOT FOUND OR
        v_challenge_operator_sid IS DISTINCT FROM p_local_sid OR
-       v_challenge_purpose IS DISTINCT FROM 'OWNER_BOOTSTRAP' OR
-       v_challenge_verifier IS DISTINCT FROM p_challenge_digest OR
-       v_challenge_revoked_at IS NOT NULL THEN
+       v_challenge_purpose IS DISTINCT FROM 'OWNER_BOOTSTRAP' THEN
         RAISE EXCEPTION USING ERRCODE = '28000', MESSAGE = 'O46_CHALLENGE_BINDING_INVALID';
     END IF;
 
@@ -345,6 +343,73 @@ BEGIN
         v_existing_receipt_fingerprint
     FROM identity.bootstrap_operations AS o
     WHERE o.setup_operation_id = p_setup_operation_id;
+
+    IF p_challenge_digest IS NULL THEN
+        -- A NULL digest is a recovery-only marker. It is never a challenge
+        -- proof and cannot create an Owner. This branch is serialized by the
+        -- same InstallationId advisory lock as Issue and normal Claim.
+        IF FOUND THEN
+            IF v_existing_receipt_installation_id IS DISTINCT FROM p_installation_id OR
+               v_existing_receipt_account_id IS DISTINCT FROM p_account_id OR
+               v_existing_receipt_challenge_id IS DISTINCT FROM p_challenge_id OR
+               v_existing_receipt_fingerprint_version IS DISTINCT FROM 1 OR
+               v_existing_receipt_fingerprint IS DISTINCT FROM v_computed_fingerprint OR
+               v_challenge_consumed_at IS NULL OR
+               v_challenge_revoked_at IS NOT NULL THEN
+                RAISE EXCEPTION USING ERRCODE = '23505', MESSAGE = 'O46_COLD_RECOVERY_RECEIPT_CONFLICT';
+            END IF;
+
+            IF NOT EXISTS (
+                SELECT 1 FROM identity.product_owner_bindings AS b
+                WHERE b.installation_id = p_installation_id
+                  AND b.account_id = p_account_id
+                  AND b.setup_operation_id = p_setup_operation_id
+            ) THEN
+                RAISE EXCEPTION USING ERRCODE = '23514', MESSAGE = 'O46_COLD_RECOVERY_BINDING_MISSING';
+            END IF;
+
+            RETURN QUERY
+            SELECT 'COMMITTED_MATCH'::text, p_account_id, p_setup_operation_id;
+            RETURN;
+        END IF;
+
+        -- Account, receipt, challenge consumption and binding are atomic.
+        -- Any partial trace is a conflict, never evidence of a safe retry.
+        IF v_challenge_consumed_at IS NOT NULL OR EXISTS (
+            SELECT 1 FROM identity.product_owner_bindings AS b
+            WHERE b.installation_id = p_installation_id
+               OR b.account_id = p_account_id
+               OR b.setup_operation_id = p_setup_operation_id
+        ) OR EXISTS (
+            SELECT 1 FROM identity.accounts AS a
+            WHERE a.is_bootstrap_account = TRUE
+        ) THEN
+            RAISE EXCEPTION USING ERRCODE = '23514', MESSAGE = 'O46_COLD_RECOVERY_PARTIAL_OR_CONFLICTING_STATE';
+        END IF;
+
+        UPDATE identity.bootstrap_challenges AS c
+           SET revoked_at_utc = COALESCE(c.revoked_at_utc, v_now)
+         WHERE c.challenge_id = p_challenge_id
+           AND c.installation_id = p_installation_id
+           AND c.setup_operation_id = p_setup_operation_id
+           AND c.operator_sid = p_local_sid
+           AND c.purpose = 'OWNER_BOOTSTRAP'
+           AND c.consumed_at_utc IS NULL;
+
+        GET DIAGNOSTICS v_rows = ROW_COUNT;
+        IF v_rows <> 1 THEN
+            RAISE EXCEPTION USING ERRCODE = '40001', MESSAGE = 'O46_COLD_RECOVERY_CHALLENGE_REVOCATION_RACE';
+        END IF;
+
+        RETURN QUERY
+        SELECT 'NOT_COMMITTED_REVOKED'::text, p_account_id, NULL::uuid;
+        RETURN;
+    END IF;
+
+    IF v_challenge_verifier IS DISTINCT FROM p_challenge_digest OR
+       v_challenge_revoked_at IS NOT NULL THEN
+        RAISE EXCEPTION USING ERRCODE = '28000', MESSAGE = 'O46_CHALLENGE_BINDING_INVALID';
+    END IF;
 
     IF FOUND THEN
         IF v_existing_receipt_installation_id IS DISTINCT FROM p_installation_id OR
