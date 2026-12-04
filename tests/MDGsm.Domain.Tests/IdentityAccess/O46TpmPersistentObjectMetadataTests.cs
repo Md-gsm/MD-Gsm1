@@ -49,7 +49,7 @@ public sealed class O46TpmPersistentObjectMetadataTests
         {
             using var created = O46TpmPersistentObjectMetadata.Create(
                 installationId, signingName, signingAuth,
-                wrappingName, wrappingAuth, binding, nvAuth);
+                wrappingName, wrappingAuth, binding, 0x0000000000000065UL, nvAuth);
             var encoded = created.EncodeForProvisioning();
             try
             {
@@ -62,6 +62,7 @@ public sealed class O46TpmPersistentObjectMetadataTests
                 Assert.Equal(O46TpmPersistentObjectMetadata.WrappingPersistentHandle, decoded.WrappingHandle);
                 Assert.Equal(binding.NvIndex, decoded.NvIndex);
                 Assert.Equal(binding.ExpectedAttributes, decoded.NvAttributes);
+                Assert.Equal(0x0000000000000065UL, decoded.NvCounterBaseline);
 
                 var actualSignName = decoded.SigningName.ToArray();
                 var actualWrapName = decoded.WrappingName.ToArray();
@@ -117,7 +118,7 @@ public sealed class O46TpmPersistentObjectMetadataTests
         try
         {
             using var metadata = O46TpmPersistentObjectMetadata.Create(
-                installationId, signName, signAuth, wrapName, wrapAuth, binding, nvAuth);
+                installationId, signName, signAuth, wrapName, wrapAuth, binding, 0x0000000000000065UL, nvAuth);
             var encoded = metadata.EncodeForProvisioning();
             try
             {
@@ -151,7 +152,7 @@ public sealed class O46TpmPersistentObjectMetadataTests
         try
         {
             using var metadata = O46TpmPersistentObjectMetadata.Create(
-                installationId, signName, signAuth, wrapName, wrapAuth, binding, nvAuth);
+                installationId, signName, signAuth, wrapName, wrapAuth, binding, 0x0000000000000065UL, nvAuth);
             var encoded = metadata.EncodeForProvisioning();
             try
             {
@@ -184,7 +185,7 @@ public sealed class O46TpmPersistentObjectMetadataTests
         try
         {
             using var metadata = O46TpmPersistentObjectMetadata.Create(
-                installationId, signName, signAuth, wrapName, wrapAuth, binding, nvAuth);
+                installationId, signName, signAuth, wrapName, wrapAuth, binding, 0x0000000000000065UL, nvAuth);
             var encoded = metadata.EncodeForProvisioning();
             try
             {
@@ -219,7 +220,7 @@ public sealed class O46TpmPersistentObjectMetadataTests
             Assert.Throws<CryptographicException>(() =>
             {
                 using var _ = O46TpmPersistentObjectMetadata.Create(
-                    installationId, signName, sharedAuth, wrapName, sharedAuth, binding, nvAuth);
+                    installationId, signName, sharedAuth, wrapName, sharedAuth, binding, 0x0000000000000065UL, nvAuth);
             });
         }
         finally
@@ -245,7 +246,7 @@ public sealed class O46TpmPersistentObjectMetadataTests
         try
         {
             using var metadata = O46TpmPersistentObjectMetadata.Create(
-                installationId, signName, signAuth, wrapName, wrapAuth, binding, nvAuth);
+                installationId, signName, signAuth, wrapName, wrapAuth, binding, 0x0000000000000065UL, nvAuth);
             var encoded = metadata.EncodeForProvisioning();
             try
             {
