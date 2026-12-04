@@ -26,7 +26,7 @@ public sealed class O46OwnerBootstrapPipeHostedService(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        // Read/verify the CNG+TPM protected Journal before constructing the
+        // Read/verify the TPM 2.0 + DPAPI/NTFS protected Journal before constructing the
         // Named Pipe server. Missing hardware, bad Journal state, or an unknown
         // PREPARED transition fails closed without exposing an IPC endpoint.
         var latest = await _journal.ReadLatestCommittedAsync(stoppingToken);
