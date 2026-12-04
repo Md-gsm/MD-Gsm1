@@ -269,6 +269,138 @@ public sealed class O46WindowsDpapiMachineSecretStore : IO46TpmMetadataSecretSto
     }
 
     /// <summary>
+    /// One-time metadata publication with recovery for crashes before the
+    /// atomic final rename. The DPAPI-protected .provisioning file is only a
+    /// temporary, uncommitted artifact; the durable TPM Provisioning Intent
+    /// remains its source of truth. If no final file exists, only a directory
+    /// with the exact temporary Setup/SYSTEM ACL and known temporary filename
+    /// may be discarded and recreated from the same Intent bytes.
+    /// </summary>
+    public static void ProvisionOrRecoverMetadataForService(
+        string directory,
+        Guid installationId,
+        string serviceName,
+        ReadOnlySpan<byte> plaintextMetadata)
+    {
+        EnsureWindows();
+        if (!string.Equals(serviceName, ApprovedServiceName, StringComparison.Ordinal))
+            throw new InvalidOperationException("O-46 metadata may only be provisioned for the approved MDGsmApi service.");
+
+        var targetDirectory = ValidateDirectory(directory, installationId);
+        var targetPath = Path.Combine(targetDirectory, "tpm-auth.o46");
+        var temporaryPath = Path.Combine(targetDirectory, "tpm-auth.o46.provisioning");
+
+        if (File.Exists(targetPath))
+        {
+            if (File.Exists(temporaryPath))
+                throw new IOException("Both final and temporary O-46 metadata files exist; automatic recovery refuses to choose between them.");
+
+            VerifyExistingMetadataForProvisioner(
+                targetDirectory, installationId, serviceName, plaintextMetadata);
+            return;
+        }
+
+        if (Directory.Exists(targetDirectory))
+        {
+            var serviceSid = new NTAccount("NT SERVICE", serviceName)
+                .Translate(typeof(SecurityIdentifier)) as SecurityIdentifier
+                ?? throw new InvalidOperationException("The MDGsmApi Service SID could not be resolved.");
+            var setupSid = WindowsIdentity.GetCurrent().User
+                ?? throw new InvalidOperationException("The elevated Setup process has no Windows SID.");
+
+            EnsureNoReparsePath(targetDirectory);
+            ValidateTemporaryDirectorySecurity(targetDirectory, setupSid);
+            var entries = Directory.EnumerateFileSystemEntries(targetDirectory)
+                .Select(Path.GetFileName)
+                .Where(name => !string.IsNullOrEmpty(name))
+                .ToArray();
+
+            if (entries.Any(name => !string.Equals(
+                    name, Path.GetFileName(temporaryPath), StringComparison.Ordinal)))
+            {
+                throw new UnauthorizedAccessException("The incomplete O-46 metadata directory contains an unrecognized entry.");
+            }
+
+            if (File.Exists(temporaryPath))
+            {
+                EnsureNoReparsePath(temporaryPath);
+                SetTemporaryFileAcl(temporaryPath, setupSid);
+                ValidateTemporaryFileSecurity(temporaryPath, setupSid);
+                File.Delete(temporaryPath);
+            }
+
+            // The final file does not exist. The temporary file is not a
+            // committed runtime secret and can be safely discarded because
+            // the same AuthValues and Names are still protected by the durable
+            // TPM Provisioning Intent. The directory is empty and its exact
+            // temporary ACL was validated before deletion.
+            if (Directory.EnumerateFileSystemEntries(targetDirectory).Any())
+                throw new IOException("The incomplete O-46 metadata directory is not empty after temporary-file cleanup.");
+            Directory.Delete(targetDirectory, recursive: false);
+        }
+
+        ProvisionNewMetadataForService(
+            targetDirectory, installationId, serviceName, plaintextMetadata);
+        VerifyExistingMetadataForProvisioner(
+            targetDirectory, installationId, serviceName, plaintextMetadata);
+    }
+
+    private static void ValidateTemporaryDirectorySecurity(
+        string directory,
+        SecurityIdentifier setupSid)
+    {
+        var security = new DirectoryInfo(directory).GetAccessControl(
+            AccessControlSections.Access | AccessControlSections.Owner);
+        ValidateTemporarySecurity(security, setupSid, isDirectory: true);
+    }
+
+    private static void ValidateTemporaryFileSecurity(
+        string path,
+        SecurityIdentifier setupSid)
+    {
+        var security = new FileInfo(path).GetAccessControl(
+            AccessControlSections.Access | AccessControlSections.Owner);
+        ValidateTemporarySecurity(security, setupSid, isDirectory: false);
+    }
+
+    private static void ValidateTemporarySecurity(
+        FileSystemSecurity security,
+        SecurityIdentifier setupSid,
+        bool isDirectory)
+    {
+        if (!security.AreAccessRulesProtected)
+            throw new UnauthorizedAccessException("The incomplete O-46 metadata DACL is not protected from inheritance.");
+
+        var owner = security.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
+        if (owner is null || !owner.Equals(setupSid))
+            throw new UnauthorizedAccessException("The incomplete O-46 metadata owner differs from the original Setup identity.");
+
+        var rules = security.GetAccessRules(true, true, typeof(SecurityIdentifier))
+            .Cast<FileSystemAccessRule>()
+            .ToArray();
+        var expectedCount = setupSid.Equals(SystemSid) ? 1 : 2;
+        if (rules.Length != expectedCount ||
+            rules.Any(rule => rule.IsInherited || rule.AccessControlType != AccessControlType.Allow))
+            throw new UnauthorizedAccessException("The incomplete O-46 metadata DACL contains unexpected principals or inherited entries.");
+
+        var setupRule = rules.SingleOrDefault(rule => rule.IdentityReference.Equals(setupSid));
+        var systemRule = rules.SingleOrDefault(rule => rule.IdentityReference.Equals(SystemSid));
+        if (setupRule is null || systemRule is null ||
+            setupRule.FileSystemRights != (isDirectory ? FileSystemRights.Modify : FileSystemRights.FullControl) ||
+            systemRule.FileSystemRights != FileSystemRights.FullControl)
+            throw new UnauthorizedAccessException("The incomplete O-46 metadata DACL differs from the fixed temporary Setup/SYSTEM contract.");
+
+        var expectedInheritance = isDirectory
+            ? InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit
+            : InheritanceFlags.None;
+        if (setupRule.InheritanceFlags != expectedInheritance ||
+            systemRule.InheritanceFlags != expectedInheritance ||
+            setupRule.PropagationFlags != PropagationFlags.None ||
+            systemRule.PropagationFlags != PropagationFlags.None)
+            throw new UnauthorizedAccessException("The incomplete O-46 metadata DACL inheritance or propagation flags differ from the fixed temporary contract.");
+    }
+
+    /// <summary>
     /// Setup-only recovery verification for the crash window after the final
     /// metadata file was atomically published but before Intent retirement.
     /// The original exact SYSTEM/Service DACL is verified first. Setup access
