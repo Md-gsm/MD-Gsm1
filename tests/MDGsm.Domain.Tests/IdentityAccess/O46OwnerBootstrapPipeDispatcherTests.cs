@@ -83,9 +83,9 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
     public void One_time_endpoint_does_not_close_for_malformed_or_empty_receipt_reply()
     {
         Assert.False(O46OwnerBootstrapPipeDispatcher.IsSuccessfulOwnerClaimReply(
-            Encoding.UTF8.GetBytes("""{"protocolVersion":1,"status":"claimed","accountId":"00000000-0000-0000-0000-000000000000","receiptId":"00000000-0000-0000-0000-000000000000"}""");
+            Encoding.UTF8.GetBytes("{")));
         Assert.False(O46OwnerBootstrapPipeDispatcher.IsSuccessfulOwnerClaimReply(
-            Encoding.UTF8.GetBytes("{\\"protocolVersion\\":1,\\"status\\":\\"claimed\\",\\"accountId\\":\\"00000000-0000-0000-0000-000000000000\\",\\"receiptId\\":\\"00000000-0000-0000-0000-000000000000\\"}")));
+            Encoding.UTF8.GetBytes("""{"protocolVersion":1,"status":"claimed","accountId":"00000000-0000-0000-0000-000000000000","receiptId":"00000000-0000-0000-0000-000000000000"}""")));
     }
 
     [Theory]
