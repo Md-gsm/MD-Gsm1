@@ -491,7 +491,13 @@ public sealed class O46WindowsDpapiProvisioningIntentStore : IO46TpmProvisioning
             CryptographicOperations.ZeroMemory(actualNv);
         }
 
-        // If both records have prepared Names, they must remain identical.
+        var allowObjectNamesToBeCommitted =
+            expected.Stage == O46TpmProvisioningStage.Prepared &&
+            actual.Stage == O46TpmProvisioningStage.ObjectsPrepared;
+        var allowNvNameToBeCommitted =
+            expected.Stage == O46TpmProvisioningStage.WrappingObjectPersisted &&
+            actual.Stage == O46TpmProvisioningStage.NvCounterBound;
+
         var expectedSigningName = expected.CopySigningName();
         var actualSigningName = actual.CopySigningName();
         var expectedWrappingName = expected.CopyWrappingName();
@@ -500,10 +506,15 @@ public sealed class O46WindowsDpapiProvisioningIntentStore : IO46TpmProvisioning
         var actualNvName = actual.CopyNvName();
         try
         {
-            if (!CryptographicOperations.FixedTimeEquals(expectedSigningName, actualSigningName) ||
-                !CryptographicOperations.FixedTimeEquals(expectedWrappingName, actualWrappingName) ||
-                !CryptographicOperations.FixedTimeEquals(expectedNvName, actualNvName))
-                throw new CryptographicException("O-46 provisioning Intent TPM Names changed between stages.");
+            if (!NamesMatchMonotonic(
+                    expectedSigningName, actualSigningName, allowObjectNamesToBeCommitted) ||
+                !NamesMatchMonotonic(
+                    expectedWrappingName, actualWrappingName, allowObjectNamesToBeCommitted) ||
+                !NamesMatchMonotonic(
+                    expectedNvName, actualNvName, allowNvNameToBeCommitted))
+            {
+                throw new CryptographicException("O-46 provisioning Intent TPM Names changed outside their single permitted commit transition.");
+            }
         }
         finally
         {
@@ -514,6 +525,21 @@ public sealed class O46WindowsDpapiProvisioningIntentStore : IO46TpmProvisioning
             CryptographicOperations.ZeroMemory(expectedNvName);
             CryptographicOperations.ZeroMemory(actualNvName);
         }
+    }
+
+    private static bool NamesMatchMonotonic(
+        ReadOnlySpan<byte> previous,
+        ReadOnlySpan<byte> next,
+        bool mayPopulate)
+    {
+        if (CryptographicOperations.FixedTimeEquals(previous, next))
+            return true;
+
+        var wasAbsent = previous.Length == O46TpmPersistentObjectMetadata.TpmSha256NameLength &&
+            previous.IndexOfAnyExcept((byte)0) < 0;
+        var isValidName = next.Length == O46TpmPersistentObjectMetadata.TpmSha256NameLength &&
+            next[0] == 0x00 && next[1] == 0x0B;
+        return mayPopulate && wasAbsent && isValidName;
     }
 
     private static byte[] ProtectIntent(ReadOnlySpan<byte> plaintext, Guid installationId)
