@@ -344,10 +344,11 @@ internal sealed class O46WindowsTssTpmProvisioningSession : IO46TpmProvisioningS
     {
         EnsureNvCounterExists(binding, nvAuthValue);
         var index = TpmHandle.NV(binding.NvIndex);
-        index.SetAuth(nvAuthValue.ToArray());
-
+        var authCopy = nvAuthValue.ToArray();
         try
         {
+            index.SetAuth(authCopy);
+
             // Provisioning has not exposed the Journal yet. If this command's
             // acknowledgement is lost, the next recovery attempt increments
             // again and captures a later raw baseline; no raw value is guessed.
@@ -356,6 +357,7 @@ internal sealed class O46WindowsTssTpmProvisioningSession : IO46TpmProvisioningS
         }
         finally
         {
+            CryptographicOperations.ZeroMemory(authCopy);
             ClearHandleAuth(index);
         }
     }
@@ -370,9 +372,10 @@ internal sealed class O46WindowsTssTpmProvisioningSession : IO46TpmProvisioningS
             throw new ArgumentOutOfRangeException(nameof(nvAuthValue));
 
         var index = TpmHandle.NV(binding.NvIndex);
-        index.SetAuth(nvAuthValue.ToArray());
+        var authCopy = nvAuthValue.ToArray();
         try
         {
+            index.SetAuth(authCopy);
             var name = ReadNvCounterName(binding)
                 ?? throw new CryptographicException("The O-46 NV counter is not defined.");
             CryptographicOperations.ZeroMemory(name);
@@ -392,6 +395,7 @@ internal sealed class O46WindowsTssTpmProvisioningSession : IO46TpmProvisioningS
         }
         finally
         {
+            CryptographicOperations.ZeroMemory(authCopy);
             ClearHandleAuth(index);
         }
     }
