@@ -153,6 +153,7 @@ public sealed class O46TpmProvisioningIntentTests
         var signingName = NewName();
         var wrappingName = NewName();
         var wrongNvName = NewName();
+        var nvName = binding.DecodeExpectedName();
 
         try
         {
@@ -171,6 +172,7 @@ public sealed class O46TpmProvisioningIntentTests
             CryptographicOperations.ZeroMemory(signingName);
             CryptographicOperations.ZeroMemory(wrappingName);
             CryptographicOperations.ZeroMemory(wrongNvName);
+            CryptographicOperations.ZeroMemory(nvName);
         }
     }
 
