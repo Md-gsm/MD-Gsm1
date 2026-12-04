@@ -332,9 +332,10 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
 
         var rawChallenge = issued.RawChallenge.ToArray();
         var claimFingerprint = Convert.FromHexString(original.ClaimRequestFingerprint);
+        O46ClaimOwnerResult simulatedCommit;
         try
         {
-            await routines.ClaimAsync(new O46ClaimOwnerRequest(
+            simulatedCommit = await routines.ClaimAsync(new O46ClaimOwnerRequest(
                 original.InstallationId,
                 original.SetupOperationId,
                 original.ChallengeId,
@@ -361,7 +362,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         Assert.NotNull(resumed.Claim);
         Assert.Equal("COMMITTED_MATCH", resumed.Claim!.Outcome);
         Assert.Equal(original.AccountId, resumed.Claim.AccountId);
-        Assert.Equal(original.SetupOperationId, resumed.Claim.ReceiptId);
+        Assert.Equal(simulatedCommit.ReceiptId, resumed.Claim.ReceiptId);
         Assert.Equal(O46BootstrapJournalPhase.Claimed, journal.Latest!.Payload.Phase);
         Assert.Equal(resumed.Claim.ReceiptId, journal.Latest.Payload.ReceiptId);
         Assert.Null(routines.ClaimRequests.Last().RawChallenge);
