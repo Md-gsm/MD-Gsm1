@@ -201,9 +201,17 @@ public sealed class O46TpmProvisioningIntent : IDisposable
                 wrappingAuthCopy,
                 nvAuthCopy);
 
-            ownershipTransferred = true;
-            result.Validate(binding, InstallationId);
-            return result;
+            try
+            {
+                result.Validate(binding, InstallationId);
+                ownershipTransferred = true;
+                return result;
+            }
+            catch
+            {
+                result.Dispose();
+                throw;
+            }
         }
         finally
         {
@@ -291,9 +299,17 @@ public sealed class O46TpmProvisioningIntent : IDisposable
                 wrappingAuth,
                 nvAuth);
 
-            ownershipTransferred = true;
-            result.Validate(binding, InstallationId);
-            return result;
+            try
+            {
+                result.Validate(binding, InstallationId);
+                ownershipTransferred = true;
+                return result;
+            }
+            catch
+            {
+                result.Dispose();
+                throw;
+            }
         }
         finally
         {
