@@ -47,8 +47,11 @@ public sealed class O46WindowsDpapiMachineSecretStoreTests
     {
         if (!OperatingSystem.IsWindows()) return;
 
+        var plaintext = RandomNumberGenerator.GetBytes(32);
+        var installationId = Guid.CreateVersion7();
         var protectedBlob = O46WindowsDpapiMachineSecretStore.ProtectMetadata(
-            RandomNumberGenerator.GetBytes(32), Guid.CreateVersion7());
+            plaintext, installationId);
+        CryptographicOperations.ZeroMemory(plaintext);
         try
         {
             Assert.Throws<CryptographicException>(() =>
@@ -89,12 +92,12 @@ public sealed class O46WindowsDpapiMachineSecretStoreTests
     {
         if (!OperatingSystem.IsWindows()) return;
 
-        Assert.Throws<ArgumentException>(() =>
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
             O46WindowsDpapiMachineSecretStore.ProtectMetadata([], Guid.CreateVersion7()));
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             O46WindowsDpapiMachineSecretStore.ProtectMetadata(
                 new byte[8193], Guid.CreateVersion7()));
-        Assert.Throws<ArgumentException>(() =>
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
             O46WindowsDpapiMachineSecretStore.UnprotectMetadata([], Guid.CreateVersion7()));
     }
 
