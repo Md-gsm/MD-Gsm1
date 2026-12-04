@@ -119,6 +119,30 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
             _status.Text = "در حال اتصال به سرویس محلی امن…";
             var issue = await _client.IssueAsync(
                 username, password, displayName, email, CancellationToken.None);
+            if (issue.Status == "claimed")
+            {
+                if (issue.AccountId is null || issue.AccountId == Guid.Empty ||
+                    issue.ReceiptId is null || issue.ReceiptId == Guid.Empty ||
+                    issue.Challenge is not null || issue.ChallengeId is not null)
+                {
+                    _status.Text = "پاسخ بازیابی مالک با شواهد کامل تطبیق داده نشد؛ عملیات متوقف شد.";
+                    return;
+                }
+
+                _completed = true;
+                ClearPendingChallenge();
+                _username.IsEnabled = false;
+                _displayName.IsEnabled = false;
+                _email.IsEnabled = false;
+                _password.Clear();
+                _submit.Content = "مالک قبلاً ثبت شده است";
+                _submit.IsEnabled = false;
+                _status.Text = "ثبت مالک قبلی با Receipt و Binding تغییرناپذیر تأیید شد. راه‌اندازی مجدد مالک انجام نمی‌شود.";
+                await Task.Delay(1200);
+                Application.Current.Shutdown();
+                return;
+            }
+
             if (issue.Status != "challenge-issued" ||
                 issue.ChallengeId is null || issue.Challenge is null ||
                 issue.ExpiresAtUtc is null || issue.ExpiresAtUtc <= DateTime.UtcNow)
