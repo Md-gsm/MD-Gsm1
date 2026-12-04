@@ -1,0 +1,564 @@
+using System.Buffers.Binary;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Cryptography;
+using System.Security.Principal;
+using System.Text;
+
+namespace MDGsm.Infrastructure.IdentityAccess.Bootstrap;
+
+/// <summary>
+/// One-time, installation-bound Windows DPAPI LocalMachine envelope for O-46
+/// TPM object/NV AuthValues. NTFS DACL is the primary access boundary; DPAPI
+/// LocalMachine is not a service-SID encryption scope.
+/// </summary>
+[SupportedOSPlatform("windows")]
+public sealed class O46WindowsDpapiMachineSecretStore
+{
+    private static readonly byte[] Magic = Encoding.ASCII.GetBytes("MDGO46DP");
+    private static readonly SecurityIdentifier SystemSid =
+        new(WellKnownSidType.LocalSystemSid, null);
+    private static readonly SecurityIdentifier LocalServiceSid =
+        new(WellKnownSidType.LocalServiceSid, null);
+
+    private const byte FormatVersion = 1;
+    private const int HeaderLength = 29;
+    private const int MaximumPlaintextBytes = 8192;
+    private const int MaximumProtectedBytes = 16 * 1024;
+    private const uint MoveFileWriteThrough = 0x00000008;
+    private const uint TokenAdjustPrivileges = 0x0020;
+    private const uint TokenQuery = 0x0008;
+    private const uint SePrivilegeEnabled = 0x00000002;
+    private const int ErrorNotAllAssigned = 1300;
+    private const string ApprovedServiceName = "MDGsmApi";
+
+    private readonly string _directory;
+    private readonly string _filePath;
+    private readonly Guid _installationId;
+    private readonly SecurityIdentifier _serviceSid;
+
+    public O46WindowsDpapiMachineSecretStore(
+        string directory,
+        Guid installationId,
+        SecurityIdentifier serviceSid)
+    {
+        EnsureWindows();
+        if (installationId == Guid.Empty)
+            throw new ArgumentException("The O-46 InstallationId is required.", nameof(installationId));
+        ArgumentNullException.ThrowIfNull(serviceSid);
+        ValidateServiceSid(serviceSid);
+
+        _installationId = installationId;
+        _serviceSid = serviceSid;
+        _directory = ValidateDirectory(directory, installationId);
+        _filePath = Path.Combine(_directory, "tpm-auth.o46");
+    }
+
+    /// <summary>
+    /// Explicit one-time setup operation. It never replaces an existing secret
+    /// directory or file. The Windows service must already exist and its service
+    /// SID must be enabled before this method is called.
+    /// </summary>
+    public static void ProvisionNewMetadataForService(
+        string directory,
+        Guid installationId,
+        string serviceName,
+        ReadOnlySpan<byte> plaintextMetadata)
+    {
+        EnsureWindows();
+        if (!string.Equals(serviceName, ApprovedServiceName, StringComparison.Ordinal))
+            throw new InvalidOperationException("O-46 metadata may only be provisioned for the approved MDGsmApi service.");
+
+        var serviceSid = new NTAccount("NT SERVICE", serviceName)
+            .Translate(typeof(SecurityIdentifier)) as SecurityIdentifier
+            ?? throw new InvalidOperationException("The MDGsmApi Service SID could not be resolved.");
+
+        ProvisionNewMetadata(directory, installationId, serviceSid, plaintextMetadata);
+    }
+
+    /// <summary>
+    /// Test seam. Production setup must call ProvisionNewMetadataForService,
+    /// which resolves the approved service SID from SCM by its canonical name.
+    /// </summary>
+    internal static void ProvisionNewMetadata(
+        string directory,
+        Guid installationId,
+        SecurityIdentifier serviceSid,
+        ReadOnlySpan<byte> plaintextMetadata)
+    {
+        EnsureWindows();
+        ValidateServiceSid(serviceSid);
+        if (installationId == Guid.Empty)
+            throw new ArgumentException("The O-46 InstallationId is required.", nameof(installationId));
+        if (plaintextMetadata.IsEmpty || plaintextMetadata.Length > MaximumPlaintextBytes)
+            throw new ArgumentOutOfRangeException(nameof(plaintextMetadata));
+
+        var targetDirectory = ValidateDirectory(directory, installationId);
+        var targetPath = Path.Combine(targetDirectory, "tpm-auth.o46");
+        var temporaryPath = Path.Combine(targetDirectory, "tpm-auth.o46.provisioning");
+        if (Directory.Exists(targetDirectory) || File.Exists(targetPath) || File.Exists(temporaryPath))
+            throw new IOException("O-46 TPM metadata already exists or a prior incomplete provisioning directory remains; it will not be overwritten.");
+
+        var setupSid = WindowsIdentity.GetCurrent().User
+            ?? throw new InvalidOperationException("The elevated Setup process has no Windows SID.");
+
+        var protectedPlaintext = plaintextMetadata.ToArray();
+        byte[]? entropy = null;
+        byte[]? protectedBlob = null;
+        byte[]? fileBytes = null;
+        byte[]? verify = null;
+        var directoryCreated = false;
+        var fileCreated = false;
+
+        try
+        {
+            entropy = CreateEntropy(installationId);
+            protectedBlob = ProtectedData.Protect(
+                protectedPlaintext, entropy, DataProtectionScope.LocalMachine);
+            if (protectedBlob.Length is 0 or > MaximumProtectedBytes)
+                throw new CryptographicException("DPAPI returned an invalid O-46 TPM metadata envelope length.");
+
+            fileBytes = new byte[checked(HeaderLength + protectedBlob.Length)];
+            Magic.CopyTo(fileBytes, 0);
+            fileBytes[8] = FormatVersion;
+            installationId.TryWriteBytes(fileBytes.AsSpan(9, 16));
+            BinaryPrimitives.WriteInt32LittleEndian(
+                fileBytes.AsSpan(25, sizeof(int)), protectedBlob.Length);
+            protectedBlob.CopyTo(fileBytes, HeaderLength);
+
+            Directory.CreateDirectory(targetDirectory);
+            directoryCreated = true;
+            SetTemporaryDirectoryAcl(targetDirectory, setupSid);
+
+            using (var stream = new FileStream(
+                       temporaryPath,
+                       FileMode.CreateNew,
+                       FileAccess.Write,
+                       FileShare.None,
+                       4096,
+                       FileOptions.WriteThrough))
+            {
+                fileCreated = true;
+                stream.Write(fileBytes);
+                stream.Flush(flushToDisk: true);
+            }
+
+            verify = ProtectedData.Unprotect(
+                protectedBlob, entropy, DataProtectionScope.LocalMachine);
+            if (verify.Length != plaintextMetadata.Length ||
+                !CryptographicOperations.FixedTimeEquals(verify, plaintextMetadata))
+            {
+                throw new CryptographicException("O-46 DPAPI provisioning readback did not match the original metadata.");
+            }
+
+            SetFileAcl(temporaryPath, serviceSid);
+            MoveFileWriteThrough(temporaryPath, targetPath);
+            fileCreated = false;
+
+            SetFinalDirectoryAcl(targetDirectory, serviceSid);
+            ValidateDirectoryAndFileAcl(targetDirectory, targetPath, serviceSid);
+        }
+        catch
+        {
+            // Only the newly-created per-installation directory is eligible for
+            // cleanup. Existing installations are never modified or replaced.
+            try
+            {
+                if (directoryCreated && Directory.Exists(targetDirectory))
+                {
+                    SetTemporaryDirectoryAcl(targetDirectory, setupSid);
+                    if (File.Exists(temporaryPath))
+                        File.Delete(temporaryPath);
+                    if (File.Exists(targetPath))
+                    {
+                        SetTemporaryFileAcl(targetPath, setupSid);
+                        File.Delete(targetPath);
+                    }
+                    Directory.Delete(targetDirectory, recursive: false);
+                }
+            }
+            catch
+            {
+                // Preserve the original error. A partial directory remains
+                // fail-closed and the next setup attempt refuses to overwrite it.
+            }
+            throw;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(protectedPlaintext);
+            if (entropy is not null) CryptographicOperations.ZeroMemory(entropy);
+            if (protectedBlob is not null) CryptographicOperations.ZeroMemory(protectedBlob);
+            if (fileBytes is not null) CryptographicOperations.ZeroMemory(fileBytes);
+            if (verify is not null) CryptographicOperations.ZeroMemory(verify);
+            _ = fileCreated;
+        }
+    }
+
+    /// <summary>
+    /// Opens and unprotects the existing O-46 metadata as the actual MDGsmApi
+    /// service token. It validates the installation binding and exact NTFS ACL
+    /// on every read. The returned byte[] is caller-owned sensitive plaintext.
+    /// </summary>
+    public byte[] ReadMetadataForCurrentService()
+    {
+        EnsureRuntimeServiceToken(_serviceSid);
+        ValidateDirectoryAndFileAcl(_directory, _filePath, _serviceSid);
+
+        var info = new FileInfo(_filePath);
+        if (!info.Exists ||
+            (info.Attributes & FileAttributes.ReparsePoint) != 0 ||
+            info.Length is < HeaderLength or > HeaderLength + MaximumProtectedBytes)
+        {
+            throw new CryptographicException("The O-46 TPM metadata file is missing, a reparse point, or outside the fixed size bounds.");
+        }
+
+        byte[]? fileBytes = null;
+        byte[]? protectedBlob = null;
+        byte[]? entropy = null;
+        byte[]? plaintext = null;
+        try
+        {
+            using (var stream = new FileStream(
+                       _filePath, FileMode.Open, FileAccess.Read, FileShare.Read,
+                       4096, FileOptions.SequentialScan))
+            {
+                if (stream.Length is < HeaderLength or > HeaderLength + MaximumProtectedBytes)
+                    throw new InvalidDataException("The O-46 TPM metadata file length changed during open.");
+                fileBytes = new byte[checked((int)stream.Length)];
+                stream.ReadExactly(fileBytes);
+            }
+
+            if (!CryptographicOperations.FixedTimeEquals(
+                    fileBytes.AsSpan(0, Magic.Length), Magic) ||
+                fileBytes[8] != FormatVersion)
+            {
+                throw new InvalidDataException("The O-46 TPM metadata magic or version is invalid.");
+            }
+
+            var storedInstallationId = new Guid(fileBytes.AsSpan(9, 16));
+            var protectedLength = BinaryPrimitives.ReadInt32LittleEndian(
+                fileBytes.AsSpan(25, sizeof(int)));
+            if (storedInstallationId != _installationId ||
+                protectedLength is <= 0 or > MaximumProtectedBytes ||
+                fileBytes.Length != HeaderLength + protectedLength)
+            {
+                throw new CryptographicException("The O-46 TPM metadata file is bound to another installation or has an invalid envelope length.");
+            }
+
+            protectedBlob = fileBytes.AsSpan(HeaderLength, protectedLength).ToArray();
+            entropy = CreateEntropy(_installationId);
+            plaintext = ProtectedData.Unprotect(
+                protectedBlob, entropy, DataProtectionScope.LocalMachine);
+
+            if (plaintext.Length is 0 or > MaximumPlaintextBytes)
+                throw new CryptographicException("The O-46 TPM metadata plaintext length is invalid.");
+
+            var result = plaintext;
+            plaintext = null;
+            return result;
+        }
+        finally
+        {
+            if (fileBytes is not null) CryptographicOperations.ZeroMemory(fileBytes);
+            if (protectedBlob is not null) CryptographicOperations.ZeroMemory(protectedBlob);
+            if (entropy is not null) CryptographicOperations.ZeroMemory(entropy);
+            if (plaintext is not null) CryptographicOperations.ZeroMemory(plaintext);
+        }
+    }
+
+    internal static void ValidateDirectoryAndFileAcl(
+        string directory,
+        string filePath,
+        SecurityIdentifier serviceSid)
+    {
+        ValidateServiceSid(serviceSid);
+        EnsureNoReparsePath(directory);
+        EnsureNoReparsePath(filePath);
+
+        var driveRoot = Path.GetPathRoot(directory)
+            ?? throw new UnauthorizedAccessException("The O-46 secret path has no volume root.");
+        if (!string.Equals(new DriveInfo(driveRoot).DriveFormat, "NTFS", StringComparison.OrdinalIgnoreCase))
+            throw new UnauthorizedAccessException("O-46 TPM metadata requires NTFS ACL enforcement.");
+
+        if (!Directory.Exists(directory) || !File.Exists(filePath))
+            throw new FileNotFoundException("The O-46 TPM metadata directory or file is missing.");
+
+        var directorySecurity = new DirectoryInfo(directory).GetAccessControl(
+            AccessControlSections.Access | AccessControlSections.Owner);
+        var fileSecurity = new FileInfo(filePath).GetAccessControl(
+            AccessControlSections.Access | AccessControlSections.Owner);
+
+        ValidateExactSecurity(directorySecurity, serviceSid, isDirectory: true);
+        ValidateExactSecurity(fileSecurity, serviceSid, isDirectory: false);
+    }
+
+    internal static void ValidateExactSecurity(
+        FileSystemSecurity security,
+        SecurityIdentifier serviceSid,
+        bool isDirectory)
+    {
+        ArgumentNullException.ThrowIfNull(security);
+        ValidateServiceSid(serviceSid);
+        if (!security.AreAccessRulesProtected)
+            throw new UnauthorizedAccessException("The O-46 TPM metadata DACL is not protected from inheritance.");
+
+        var owner = security.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
+        if (owner is null || !owner.Equals(SystemSid))
+            throw new UnauthorizedAccessException("The O-46 TPM metadata owner must be LocalSystem.");
+
+        var rules = security.GetAccessRules(true, true, typeof(SecurityIdentifier))
+            .Cast<FileSystemAccessRule>()
+            .ToArray();
+        if (rules.Length != 2 || rules.Any(rule =>
+                rule.IsInherited || rule.AccessControlType != AccessControlType.Allow))
+        {
+            throw new UnauthorizedAccessException("The O-46 TPM metadata DACL must contain exactly two explicit Allow ACEs.");
+        }
+
+        var serviceRule = rules.SingleOrDefault(rule => rule.IdentityReference.Equals(serviceSid));
+        var systemRule = rules.SingleOrDefault(rule => rule.IdentityReference.Equals(SystemSid));
+        if (serviceRule is null || systemRule is null)
+            throw new UnauthorizedAccessException("The O-46 TPM metadata DACL contains a principal outside the exact Service/SYSTEM boundary.");
+
+        var expectedServiceRights = isDirectory
+            ? FileSystemRights.ReadAndExecute
+            : FileSystemRights.Read;
+        var expectedInheritance = isDirectory
+            ? InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit
+            : InheritanceFlags.None;
+
+        if (serviceRule.FileSystemRights != expectedServiceRights ||
+            systemRule.FileSystemRights != FileSystemRights.FullControl ||
+            serviceRule.InheritanceFlags != expectedInheritance ||
+            systemRule.InheritanceFlags != expectedInheritance ||
+            serviceRule.PropagationFlags != PropagationFlags.None ||
+            systemRule.PropagationFlags != PropagationFlags.None)
+        {
+            throw new UnauthorizedAccessException("The O-46 TPM metadata DACL rights, inheritance or propagation flags differ from the fixed contract.");
+        }
+    }
+
+    private static void SetTemporaryDirectoryAcl(string directory, SecurityIdentifier setupSid)
+    {
+        var security = new DirectorySecurity();
+        security.SetAccessRuleProtection(true, false);
+        security.SetOwner(setupSid);
+        security.AddAccessRule(new FileSystemAccessRule(
+            setupSid, FileSystemRights.Modify,
+            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+            PropagationFlags.None, AccessControlType.Allow));
+        security.AddAccessRule(new FileSystemAccessRule(
+            SystemSid, FileSystemRights.FullControl,
+            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+            PropagationFlags.None, AccessControlType.Allow));
+        ApplyWithRestorePrivilege(() => new DirectoryInfo(directory).SetAccessControl(security));
+    }
+
+    private static void SetFinalDirectoryAcl(string directory, SecurityIdentifier serviceSid)
+    {
+        var security = new DirectorySecurity();
+        security.SetAccessRuleProtection(true, false);
+        security.SetOwner(SystemSid);
+        security.AddAccessRule(new FileSystemAccessRule(
+            serviceSid, FileSystemRights.ReadAndExecute,
+            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+            PropagationFlags.None, AccessControlType.Allow));
+        security.AddAccessRule(new FileSystemAccessRule(
+            SystemSid, FileSystemRights.FullControl,
+            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+            PropagationFlags.None, AccessControlType.Allow));
+        ApplyWithRestorePrivilege(() => new DirectoryInfo(directory).SetAccessControl(security));
+    }
+
+    private static void SetFileAcl(string path, SecurityIdentifier serviceSid)
+    {
+        var security = new FileSecurity();
+        security.SetAccessRuleProtection(true, false);
+        security.SetOwner(SystemSid);
+        security.AddAccessRule(new FileSystemAccessRule(
+            serviceSid, FileSystemRights.Read, AccessControlType.Allow));
+        security.AddAccessRule(new FileSystemAccessRule(
+            SystemSid, FileSystemRights.FullControl, AccessControlType.Allow));
+        ApplyWithRestorePrivilege(() => new FileInfo(path).SetAccessControl(security));
+    }
+
+    private static void SetTemporaryFileAcl(string path, SecurityIdentifier setupSid)
+    {
+        var security = new FileSecurity();
+        security.SetAccessRuleProtection(true, false);
+        security.SetOwner(setupSid);
+        security.AddAccessRule(new FileSystemAccessRule(setupSid, FileSystemRights.FullControl, AccessControlType.Allow));
+        security.AddAccessRule(new FileSystemAccessRule(SystemSid, FileSystemRights.FullControl, AccessControlType.Allow));
+        ApplyWithRestorePrivilege(() => new FileInfo(path).SetAccessControl(security));
+    }
+
+    private static byte[] CreateEntropy(Guid installationId)
+    {
+        var context = Encoding.UTF8.GetBytes(
+            $"MD-Gsm/O46/TPM-Authorization/DPAPI/LocalMachine/v1/{installationId:N}");
+        try { return SHA256.HashData(context); }
+        finally { CryptographicOperations.ZeroMemory(context); }
+    }
+
+    private static string ValidateDirectory(string directory, Guid installationId)
+    {
+        if (string.IsNullOrWhiteSpace(directory))
+            throw new ArgumentException("The O-46 TPM metadata directory is required.", nameof(directory));
+
+        var expected = Path.GetFullPath(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+            "MD-Gsm", "IdentityAccess", "O46", "Secrets", installationId.ToString("N")));
+        var actual = Path.GetFullPath(directory);
+        if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
+            throw new UnauthorizedAccessException("The O-46 TPM metadata directory is outside the fixed ProgramData installation path.");
+        return actual;
+    }
+
+    private static void EnsureRuntimeServiceToken(SecurityIdentifier serviceSid)
+    {
+        using var identity = WindowsIdentity.GetCurrent(TokenAccessLevels.Query);
+        if (identity.User is null || !identity.User.Equals(LocalServiceSid) ||
+            identity.Groups is null || !identity.Groups.Contains(serviceSid))
+        {
+            throw new UnauthorizedAccessException(
+                "O-46 TPM metadata can only be opened by LocalService with the exact MDGsmApi Service SID enabled in its token.");
+        }
+    }
+
+    private static void ValidateServiceSid(SecurityIdentifier serviceSid)
+    {
+        ArgumentNullException.ThrowIfNull(serviceSid);
+        if (!serviceSid.Value.StartsWith("S-1-5-80-", StringComparison.Ordinal))
+            throw new ArgumentException("The O-46 metadata ACL must bind to a Windows Service SID.", nameof(serviceSid));
+    }
+
+    private static void EnsureNoReparsePath(string path)
+    {
+        var full = Path.GetFullPath(path);
+        var current = new DirectoryInfo(full);
+        while (current is not null)
+        {
+            if (current.Exists && (current.Attributes & FileAttributes.ReparsePoint) != 0)
+                throw new UnauthorizedAccessException("The O-46 metadata path contains a reparse point.");
+            current = current.Parent;
+        }
+    }
+
+    private static void MoveFileWriteThrough(string source, string destination)
+    {
+        if (!Native.MoveFileEx(source, destination, MoveFileWriteThrough))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "The O-46 TPM metadata file could not be atomically published.");
+    }
+
+    private static void ApplyWithRestorePrivilege(Action apply)
+    {
+        ArgumentNullException.ThrowIfNull(apply);
+        using var process = Process.GetCurrentProcess();
+        if (!Native.OpenProcessToken(process.Handle, TokenAdjustPrivileges | TokenQuery, out var token))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not open Setup token for O-46 ACL provisioning.");
+
+        try
+        {
+            if (!Native.LookupPrivilegeValue(null, "SeRestorePrivilege", out var luid))
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not resolve SeRestorePrivilege for O-46 ACL provisioning.");
+
+            var requested = new TokenPrivileges
+            {
+                PrivilegeCount = 1,
+                Privileges = new LuidAndAttributes { Luid = luid, Attributes = SePrivilegeEnabled }
+            };
+            if (!Native.AdjustTokenPrivileges(
+                    token, false, ref requested, (uint)Marshal.SizeOf<TokenPrivileges>(),
+                    out var previous, out _) ||
+                Marshal.GetLastWin32Error() == ErrorNotAllAssigned)
+            {
+                throw new UnauthorizedAccessException(
+                    "The elevated Setup identity does not hold SeRestorePrivilege; refusing to assign LocalSystem ownership.");
+            }
+
+            Exception? applyFailure = null;
+            try { apply(); }
+            catch (Exception exception) { applyFailure = exception; }
+
+            var previousState = previous;
+            if (!Native.AdjustTokenPrivileges(
+                    token, false, ref previousState, (uint)Marshal.SizeOf<TokenPrivileges>(),
+                    out _, out _))
+            {
+                var restoreFailure = new Win32Exception(
+                    Marshal.GetLastWin32Error(), "Could not restore Setup token privileges after O-46 ACL provisioning.");
+                if (applyFailure is not null)
+                    throw new AggregateException("O-46 ACL update failed and SeRestorePrivilege could not be restored.", applyFailure, restoreFailure);
+                throw restoreFailure;
+            }
+
+            if (applyFailure is not null)
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(applyFailure).Throw();
+        }
+        finally
+        {
+            _ = Native.CloseHandle(token);
+        }
+    }
+
+    private static void EnsureWindows()
+    {
+        if (!OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("O-46 TPM metadata protection requires Windows DPAPI and NTFS.");
+    }
+
+    private static class Native
+    {
+        [DllImport("advapi32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out IntPtr tokenHandle);
+
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool LookupPrivilegeValue(string? systemName, string name, out Luid luid);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool AdjustTokenPrivileges(
+            IntPtr tokenHandle,
+            [MarshalAs(UnmanagedType.Bool)] bool disableAllPrivileges,
+            ref TokenPrivileges newState,
+            uint bufferLength,
+            out TokenPrivileges previousState,
+            out uint returnLength);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool CloseHandle(IntPtr handle);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, EntryPoint = "MoveFileExW")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool MoveFileEx(string existingFileName, string newFileName, uint flags);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Luid
+    {
+        public uint LowPart;
+        public int HighPart;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LuidAndAttributes
+    {
+        public Luid Luid;
+        public uint Attributes;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TokenPrivileges
+    {
+        public uint PrivilegeCount;
+        public LuidAndAttributes Privileges;
+    }
+}
