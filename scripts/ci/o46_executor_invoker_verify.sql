@@ -81,7 +81,7 @@ BEGIN
           AND a.is_enabled=TRUE
           AND b.installation_id='00000000-0000-7000-8000-000000000001'
           AND b.setup_operation_id='00000000-0000-7000-8000-000000000002'
-          AND o.challenge_id='00000000-0000-7000-8000-000000000004'
+          AND o.challenge_id='00000000-0000-7000-8000-000000000007'
           AND o.payload_fingerprint_version=1
           AND pg_catalog.octet_length(o.payload_fingerprint)=32
     ) THEN RAISE EXCEPTION 'The final Account/Binding/Receipt payload does not match the fixed bootstrap contract'; END IF;
