@@ -37,17 +37,7 @@ public sealed class O46WindowsDpapiRuntimeMetadataProvisioner : IO46TpmRuntimeMe
             "MD-Gsm", "IdentityAccess", "O46", "Secrets", installationId.ToString("N")));
         var file = Path.Combine(directory, "tpm-auth.o46");
 
-        if (File.Exists(file))
-        {
-            O46WindowsDpapiMachineSecretStore.VerifyExistingMetadataForProvisioner(
-                directory, installationId, _serviceName, expectedPlaintext);
-            return;
-        }
-
-        O46WindowsDpapiMachineSecretStore.ProvisionNewMetadataForService(
-            directory, installationId, _serviceName, expectedPlaintext);
-
-        O46WindowsDpapiMachineSecretStore.VerifyExistingMetadataForProvisioner(
+        O46WindowsDpapiMachineSecretStore.ProvisionOrRecoverMetadataForService(
             directory, installationId, _serviceName, expectedPlaintext);
     }
 }
