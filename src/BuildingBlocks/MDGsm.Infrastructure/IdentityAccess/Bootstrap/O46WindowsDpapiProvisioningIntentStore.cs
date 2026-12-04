@@ -473,11 +473,17 @@ public sealed class O46WindowsDpapiProvisioningIntentStore : IO46TpmProvisioning
         O46TpmProvisioningIntent expected,
         O46TpmProvisioningIntent actual)
     {
+        var baselineCanBeCommitted =
+            expected.Stage == O46TpmProvisioningStage.WrappingObjectPersisted &&
+            actual.Stage == O46TpmProvisioningStage.NvCounterBound &&
+            expected.NvCounterBaseline == 0 &&
+            actual.NvCounterBaseline > 0;
         if (expected.InstallationId != actual.InstallationId ||
             expected.ProvisioningId != actual.ProvisioningId ||
             expected.NvIndex != actual.NvIndex ||
-            expected.NvAttributes != actual.NvAttributes)
-            throw new CryptographicException("O-46 provisioning Intent identity or NV contract changed between stages.");
+            expected.NvAttributes != actual.NvAttributes ||
+            (expected.NvCounterBaseline != actual.NvCounterBaseline && !baselineCanBeCommitted))
+            throw new CryptographicException("O-46 provisioning Intent identity, NV contract or monotonic-counter baseline changed outside its single commit transition.");
 
         var expectedSigning = expected.CopySigningAuthValue();
         var expectedWrapping = expected.CopyWrappingAuthValue();
