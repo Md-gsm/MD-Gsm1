@@ -148,7 +148,7 @@ public sealed class O46PostgresRoutineExecutorTests
         var oldVerifier = SHA256.HashData(oldRawChallenge);
         var newVerifier = SHA256.HashData(newRawChallenge);
         var claimFingerprint = Convert.FromHexString(O46RequestFingerprint.CreateClaim(
-            installationId, setupOperationId, accountId, "COLD_OWNER",
+            installationId, setupOperationId, accountId, "COLDOWNER",
             "Cold Recovery Owner", "cold-owner@example.invalid",
             "fixture-cold-recovery-password-hash",
             O46JournalPayload.CurrentPasswordHashVersion));
@@ -173,7 +173,7 @@ public sealed class O46PostgresRoutineExecutorTests
             var coldProbe = new O46ClaimOwnerRequest(
                 installationId, setupOperationId, oldChallengeId, LocalSid,
                 O46PostgresRoutineExecutor.BootstrapPurpose, null, accountId,
-                "COLD_OWNER", "fixture-cold-recovery-password-hash",
+                "COLDOWNER", "fixture-cold-recovery-password-hash",
                 "Cold Recovery Owner", "cold-owner@example.invalid", claimFingerprint);
 
             var notCommitted = await executor.ClaimAsync(coldProbe);
@@ -190,7 +190,7 @@ public sealed class O46PostgresRoutineExecutorTests
             var committed = await executor.ClaimAsync(new O46ClaimOwnerRequest(
                 installationId, setupOperationId, newChallengeId, LocalSid,
                 O46PostgresRoutineExecutor.BootstrapPurpose, newRawChallenge, accountId,
-                "COLD_OWNER", "fixture-cold-recovery-password-hash",
+                "COLDOWNER", "fixture-cold-recovery-password-hash",
                 "Cold Recovery Owner", "cold-owner@example.invalid", claimFingerprint));
             Assert.Equal("CLAIMED_NOW", committed.Outcome);
             Assert.Equal(setupOperationId, committed.ReceiptId);
