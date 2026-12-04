@@ -110,8 +110,29 @@ public sealed class O46OwnerBootstrapPipeDispatcher(IO46OwnerBootstrapApplicatio
             ReadRequiredString(properties, "displayName", 200),
             ReadRequiredString(properties, "email", 320));
 
-        using var issued = await _application.IssueInitialOwnerAsync(
+        var start = await _application.ResumeInitialOwnerAsync(
             input, binding, cancellationToken);
+
+        if (start.Claim is not null)
+        {
+            if (start.Challenge is not null ||
+                start.Claim.Outcome != "COMMITTED_MATCH" ||
+                start.Claim.AccountId == Guid.Empty ||
+                start.Claim.ReceiptId is null ||
+                start.Claim.ReceiptId == Guid.Empty)
+            {
+                throw new InvalidDataException("The O-46 cold recovery result is inconsistent.");
+            }
+
+            return SerializeReply(new O46OwnerBootstrapPipeReply(
+                ProtocolVersion,
+                "claimed",
+                AccountId: start.Claim.AccountId,
+                ReceiptId: start.Claim.ReceiptId));
+        }
+
+        using var issued = start.Challenge
+            ?? throw new InvalidDataException("The O-46 start operation returned neither a challenge nor a committed claim.");
 
         var rawChallenge = issued.RawChallenge.ToArray();
         try
