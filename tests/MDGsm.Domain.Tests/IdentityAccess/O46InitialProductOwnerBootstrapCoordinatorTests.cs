@@ -390,13 +390,13 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
     }
 
     [Fact]
-    public async Task Existing_operation_from_a_previous_service_process_is_suspended_not_reenrolled()
+    public async Task Existing_issue_operation_resumes_after_service_restart_only_in_the_same_logon_session()
     {
         var priorServiceInstanceId = Guid.NewGuid();
         var priorBinding = ValidBinding with { ServiceInstanceId = priorServiceInstanceId };
         var journal = new FakeJournal();
-        await journal.InitializeAsync(
-            CreatePayload(priorBinding, O46BootstrapJournalPhase.PreparedForIssue));
+        var previous = CreatePayload(priorBinding, O46BootstrapJournalPhase.PreparedForIssue);
+        await journal.InitializeAsync(previous);
 
         var currentService = new O46ServiceProcessIdentity();
         Assert.NotEqual(priorServiceInstanceId, currentService.ServiceInstanceId);
@@ -406,12 +406,71 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         var coordinator = new O46InitialProductOwnerBootstrapCoordinator(
             journal, routines, hasher, currentService, InstallationId);
 
-        await Assert.ThrowsAsync<O46BootstrapSuspendedAfterServiceRestartException>(
-            () => coordinator.IssueInitialOwnerAsync(ValidInput, currentBinding));
+        using var reissued = await coordinator.IssueInitialOwnerAsync(ValidInput, currentBinding);
 
+        Assert.Equal(previous.SetupOperationId, reissued.SetupOperationId);
+        Assert.Equal(previous.AccountId, journal.Latest!.Payload.AccountId);
+        Assert.NotEqual(previous.ChallengeId, reissued.ChallengeId);
+        Assert.Equal(previous.PasswordHash, journal.Latest.Payload.PasswordHash);
+        Assert.Equal(previous.ClaimRequestFingerprint, journal.Latest.Payload.ClaimRequestFingerprint);
+        Assert.Equal(priorServiceInstanceId, journal.Latest.Payload.ClientBinding.ServiceInstanceId);
         Assert.Equal(0, hasher.HashCalls);
-        Assert.Empty(routines.IssueRequests);
+        Assert.Equal(1, hasher.VerifyCalls);
+        Assert.Single(routines.IssueRequests);
         Assert.Equal(1, journal.InitializeCalls);
+    }
+
+    [Fact]
+    public async Task Existing_issue_operation_does_not_resume_from_a_different_windows_logon_session_after_restart()
+    {
+        var priorBinding = ValidBinding with { ServiceInstanceId = Guid.NewGuid() };
+        var journal = new FakeJournal();
+        await journal.InitializeAsync(
+            CreatePayload(priorBinding, O46BootstrapJournalPhase.PreparedForIssue));
+
+        var currentService = new O46ServiceProcessIdentity();
+        var differentLogon = priorBinding with
+        {
+            AuthenticationId = priorBinding.AuthenticationId + 1,
+            ServiceInstanceId = currentService.ServiceInstanceId
+        };
+        var coordinator = new O46InitialProductOwnerBootstrapCoordinator(
+            journal, new FakeRoutinePort(), new FakePasswordHasher(), currentService, InstallationId);
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => coordinator.IssueInitialOwnerAsync(ValidInput, differentLogon));
+
+        Assert.Single(journal.Phases);
+        Assert.Equal(O46BootstrapJournalPhase.PreparedForIssue, journal.Latest!.Payload.Phase);
+    }
+
+    [Fact]
+    public async Task Claim_replays_the_same_prepared_challenge_after_service_restart_in_the_same_logon_session()
+    {
+        var priorBinding = ValidBinding with { ServiceInstanceId = Guid.NewGuid() };
+        var journal = new FakeJournal();
+        var payload = CreatePayload(priorBinding, O46BootstrapJournalPhase.PreparedForIssue);
+        await journal.InitializeAsync(payload);
+        payload = payload with { Phase = O46BootstrapJournalPhase.Issued };
+        await journal.AppendAsync(payload);
+        payload = payload with { Phase = O46BootstrapJournalPhase.PreparedForClaim };
+        await journal.AppendAsync(payload);
+
+        var currentService = new O46ServiceProcessIdentity();
+        var currentBinding = priorBinding with { ServiceInstanceId = currentService.ServiceInstanceId };
+        var routines = new FakeRoutinePort();
+        var coordinator = new O46InitialProductOwnerBootstrapCoordinator(
+            journal, routines, new FakePasswordHasher(), currentService, InstallationId);
+        var rawChallenge = RandomNumberGenerator.GetBytes(32);
+
+        var result = await coordinator.ClaimInitialOwnerAsync(
+            payload.ChallengeId, rawChallenge, currentBinding);
+
+        Assert.Equal(payload.AccountId, result.AccountId);
+        Assert.Equal(O46BootstrapJournalPhase.Claimed, journal.Latest!.Payload.Phase);
+        Assert.Single(routines.ClaimRequests);
+        Assert.All(rawChallenge, value => Assert.Equal(0, value));
+        Assert.Equal(priorBinding, journal.Latest.Payload.ClientBinding);
     }
 
     [Fact]

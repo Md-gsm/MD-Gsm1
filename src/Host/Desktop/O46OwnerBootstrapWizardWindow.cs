@@ -24,6 +24,8 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
     };
     private readonly Button _submit = new() { Content = "ثبت امن مالک اولیه", MinWidth = 160, Height = 40 };
     private readonly O46OwnerBootstrapPipeClient _client = new();
+    private Guid? _pendingChallengeId;
+    private byte[]? _pendingChallenge;
     private bool _completed;
 
     public O46OwnerBootstrapWizardWindow()
@@ -90,22 +92,31 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         if (_completed || _submit.IsEnabled == false)
             return;
 
-        var username = _username.Text.Trim();
-        var password = _password.Password;
-        var displayName = _displayName.Text.Trim();
-        var email = _email.Text.Trim();
-
-        if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password) ||
-            string.IsNullOrWhiteSpace(displayName) || string.IsNullOrWhiteSpace(email))
-        {
-            _status.Text = "تمام فیلدها الزامی هستند.";
-            return;
-        }
-
         _submit.IsEnabled = false;
-        _status.Text = "در حال اتصال به سرویس محلی امن…";
         try
         {
+            // If Issue succeeded but Claim lost its acknowledgement while the
+            // API service restarted, retry the same in-memory challenge. Do not
+            // issue a replacement challenge or create a new SetupOperationId.
+            if (_pendingChallenge is not null && _pendingChallengeId is not null)
+            {
+                await CompletePendingClaimAsync();
+                return;
+            }
+
+            var username = _username.Text.Trim();
+            var password = _password.Password;
+            var displayName = _displayName.Text.Trim();
+            var email = _email.Text.Trim();
+
+            if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password) ||
+                string.IsNullOrWhiteSpace(displayName) || string.IsNullOrWhiteSpace(email))
+            {
+                _status.Text = "تمام فیلدها الزامی هستند.";
+                return;
+            }
+
+            _status.Text = "در حال اتصال به سرویس محلی امن…";
             var issue = await _client.IssueAsync(
                 username, password, displayName, email, CancellationToken.None);
             if (issue.Status != "challenge-issued" ||
@@ -116,39 +127,30 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
                 return;
             }
 
-            var challenge = issue.Challenge;
-            if (challenge.Length != 32)
+            if (issue.Challenge.Length != 32)
             {
-                CryptographicOperations.ZeroMemory(challenge);
+                CryptographicOperations.ZeroMemory(issue.Challenge);
                 _status.Text = "پاسخ چالش سرویس معتبر نیست؛ عملیات متوقف شد.";
                 return;
             }
 
-            _status.Text = "چالش یک‌بارمصرف دریافت شد؛ در حال نهایی‌سازی مالکیت…";
-            var claim = await _client.ClaimAsync(issue.ChallengeId.Value, challenge, CancellationToken.None);
-            CryptographicOperations.ZeroMemory(challenge);
-
-            if (claim.Status != "claimed" || claim.AccountId is null ||
-                claim.AccountId == Guid.Empty || claim.ReceiptId is null || claim.ReceiptId == Guid.Empty)
-            {
-                _status.Text = DescribeFailure(claim.Status);
-                return;
-            }
-
-            _completed = true;
-            _password.Clear();
+            // The raw Challenge stays only in this Wizard process's memory.
+            // It is never written to the Journal, disk, command line or logs.
+            _pendingChallengeId = issue.ChallengeId.Value;
+            _pendingChallenge = issue.Challenge;
             _username.IsEnabled = false;
             _displayName.IsEnabled = false;
             _email.IsEnabled = false;
-            _status.Text = "مالک اولیه با موفقیت ثبت و به این نصب متصل شد. برای جلوگیری از اجرای مجدد Wizard، سرویس نصب باید مرحلهٔ راه‌اندازی اولیه را ببندد. برنامه اکنون بسته می‌شود.";
-            _submit.Content = "ثبت شد";
-            _submit.IsEnabled = false;
-            await Task.Delay(1800);
-            Application.Current.Shutdown();
+            _password.Clear();
+            _submit.Content = "تلاش مجدد برای نهایی‌سازی مالکیت";
+            _status.Text = "چالش یک‌بارمصرف دریافت شد؛ در حال نهایی‌سازی مالکیت…";
+            await CompletePendingClaimAsync();
         }
         catch (OperationCanceledException)
         {
-            _status.Text = "مهلت ارتباط با سرویس تمام شد. نتیجه نامشخص تلقی می‌شود؛ بدون بررسی Journal و پایگاه داده دوباره تلاش نکنید.";
+            _status.Text = _pendingChallenge is null
+                ? "مهلت ارتباط با سرویس در مرحلهٔ صدور چالش تمام شد. برای ادامه، همان مشخصات مالک را دوباره وارد کنید."
+                : "پاسخ Claim دریافت نشد و نتیجه ممکن است نامعلوم باشد. همان چالش فقط در حافظه نگهداری شده است؛ برای تطبیق دقیق، دوباره تلاش کنید.";
         }
         catch (UnauthorizedAccessException)
         {
@@ -156,7 +158,9 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or PlatformNotSupportedException)
         {
-            _status.Text = "سرویس راه‌اندازی در دسترس نیست یا کانال امن برقرار نشد. هیچ مسیر جایگزینی فعال نخواهد شد.";
+            _status.Text = _pendingChallenge is null
+                ? "سرویس راه‌اندازی در دسترس نیست یا کانال امن برقرار نشد. هیچ مسیر جایگزینی فعال نخواهد شد."
+                : "ارتباط هنگام Claim قطع شد. چالش قبلی حذف یا جایگزین نشده است؛ دکمه را برای ارسال دقیق همان Claim دوباره بزنید.";
         }
         finally
         {
@@ -166,11 +170,60 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         }
     }
 
+    private async Task CompletePendingClaimAsync()
+    {
+        var challenge = _pendingChallenge
+            ?? throw new InvalidOperationException("No volatile O-46 Challenge is available for exact retry.");
+        var challengeId = _pendingChallengeId
+            ?? throw new InvalidOperationException("The volatile O-46 ChallengeId is missing.");
+
+        var claim = await _client.ClaimAsync(
+            challengeId, challenge, CancellationToken.None);
+
+        if (claim.Status != "claimed" || claim.AccountId is null ||
+            claim.AccountId == Guid.Empty || claim.ReceiptId is null || claim.ReceiptId == Guid.Empty)
+        {
+            // Keep the exact Challenge in memory. A transport/database failure
+            // may have happened after PostgreSQL committed; the same Claim call
+            // is idempotent and can return COMMITTED_MATCH on exact replay.
+            _status.Text = DescribeFailure(claim.Status);
+            return;
+        }
+
+        ClearPendingChallenge();
+        _completed = true;
+        _password.Clear();
+        _username.IsEnabled = false;
+        _displayName.IsEnabled = false;
+        _email.IsEnabled = false;
+        _status.Text = "مالک اولیه با موفقیت ثبت و به این نصب متصل شد. برای جلوگیری از اجرای مجدد Wizard، سرویس نصب باید مرحلهٔ راه‌اندازی اولیه را ببندد. برنامه اکنون بسته می‌شود.";
+        _submit.Content = "ثبت شد";
+        _submit.IsEnabled = false;
+        await Task.Delay(1800);
+        Application.Current.Shutdown();
+    }
+
+    private void ClearPendingChallenge()
+    {
+        var challenge = Interlocked.Exchange(ref _pendingChallenge, null);
+        if (challenge is not null)
+            CryptographicOperations.ZeroMemory(challenge);
+        _pendingChallengeId = null;
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        // A closing Wizard intentionally drops the one-time Challenge. It is
+        // never persisted as a recovery substitute in the Journal or on disk.
+        ClearPendingChallenge();
+        base.OnClosed(e);
+    }
+
     private static string DescribeFailure(string status) => status switch
     {
         "denied" => "نشست Windows مجاز نیست.",
         "invalid-request" or "invalid-protocol" => "درخواست راه‌اندازی معتبر نیست.",
-        "suspended-after-service-restart" => "عملیات قبلی پس از راه‌اندازی مجدد سرویس معلق است؛ بازیابی خودکار مجاز نیست.",
+        "suspended-after-service-restart" => "عملیات قبلی به دلیل ناتوانی در اثبات همان نشست Windows معلق است؛ بازیابی خودکار مجاز نیست.",
         "outcome-unknown" => "نتیجه تراکنش نامشخص است؛ ابتدا باید همان عملیات از Journal و پایگاه داده تطبیق داده شود.",
         "unavailable" => "پیش‌نیاز پایگاه داده یا سرویس امن آماده نیست.",
         "challenge-issued" => "چالش دریافت شد.",

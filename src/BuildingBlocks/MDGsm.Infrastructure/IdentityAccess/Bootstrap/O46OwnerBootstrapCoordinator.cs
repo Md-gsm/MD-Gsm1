@@ -67,13 +67,15 @@ public sealed class O46DurableOwnerBootstrapJournal(
             return null;
         }
 
-        // A pending transition can be reconciled only inside the exact Service
-        // process that prepared it. Read the protected payload and check the
-        // ServiceInstanceId before any TPM increment or file finalization.
+        // ServiceInstanceId identifies a pipe/server process, not the durable
+        // Journal's authority. A restarted service may finish only the exact
+        // cryptographically authenticated PREPARED record after the TPM counter
+        // classifier proves whether its one increment is still required. The
+        // caller separately authenticates the current pipe token and proves the
+        // same SID/LUID/TerminalServicesSessionId before resuming the owner
+        // operation; no client-supplied identity is trusted here.
         if (snapshot.PreparedRecord is not null)
         {
-            EnsureCurrentServiceInstance(snapshot.PreparedRecord.Payload);
-
             var pendingDecision = O46JournalRecoveryClassifier.Classify(snapshot.Recovery);
             if (pendingDecision.Disposition == O46JournalRecoveryDisposition.RetryExactPendingTransition)
             {
@@ -107,25 +109,7 @@ public sealed class O46DurableOwnerBootstrapJournal(
             ?? throw new InvalidDataException("The O-46 Journal has no authenticated latest COMMITTED payload.");
     }
 
-    private void EnsureCurrentServiceInstance(O46JournalPayload payload)
-    {
-        if (payload.ClientBinding.ServiceInstanceId != _serviceProcessIdentity.ServiceInstanceId)
-        {
-            throw new O46BootstrapSuspendedAfterServiceRestartException(
-                "The pending O-46 Journal record belongs to a previous Windows Service process. It cannot be reconciled after restart.");
-        }
-    }
-
-    private void EnsureSameServiceInstance(O46JournalPayload payload)
-    {
-        if (payload.ClientBinding.ServiceInstanceId != _serviceProcessIdentity.ServiceInstanceId)
-        {
-            throw new O46BootstrapSuspendedAfterServiceRestartException(
-                "The O-46 Journal operation belongs to a previous Windows Service process. No transition may be appended after restart.");
-        }
-    }
-
-    public async Task InitializeAsync(
+old process-only journal helpers    public async Task InitializeAsync(
         O46JournalPayload initialPayload,
         CancellationToken cancellationToken = default)
     {
@@ -155,13 +139,14 @@ public sealed class O46DurableOwnerBootstrapJournal(
         payload.Validate();
         if (payload.InstallationId != _installationId)
             throw new InvalidDataException("The O-46 Journal transition belongs to another installation.");
-        EnsureCurrentServiceInstance(payload);
+
+        // Append is reached only from the Coordinator after it verifies a fresh
+        // server-captured Pipe token against the original Windows logon session.
+        // Keep the original ServiceInstanceId immutable as operation provenance;
+        // do not reject an exact transition merely because the service restarted.
+        payload.ClientBinding.Validate();
 
         var snapshot = await _store.ReadSnapshotAsync(cancellationToken);
-        if (snapshot.PreparedRecord is not null)
-            EnsureCurrentServiceInstance(snapshot.PreparedRecord.Payload);
-        if (snapshot.LatestCommittedRecord is not null)
-            EnsureSameServiceInstance(snapshot.LatestCommittedRecord.Payload);
         var decision = O46JournalRecoveryClassifier.Classify(snapshot.Recovery);
 
         if (decision.Disposition == O46JournalRecoveryDisposition.Healthy)
@@ -546,6 +531,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
                 throw new UnauthorizedAccessException("The O-46 raw Challenge must be exactly 32 bytes.");
 
             clientBinding.Validate();
+            ValidateCurrentProcessBinding(clientBinding);
 
             var committed = await _journal.ReadLatestCommittedAsync(cancellationToken)
                 ?? throw new InvalidOperationException("No O-46 initial-owner Issue operation exists for this installation.");
@@ -634,15 +620,14 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
         WindowsLogonSessionBinding current,
         WindowsLogonSessionBinding original)
     {
-        if (current.ServiceInstanceId != _serviceProcessIdentity.ServiceInstanceId ||
-            original.ServiceInstanceId != _serviceProcessIdentity.ServiceInstanceId)
-        {
-            throw new O46BootstrapSuspendedAfterServiceRestartException(
-                "The O-46 operation belongs to a previous Windows Service process. It cannot be resumed or re-enrolled automatically.");
-        }
+        // The current identity must be freshly captured from this service
+        // process. The original process identifier remains immutable Journal
+        // provenance, but it is not the Windows user's authentication session.
+        // Cross-process continuation requires exact SID + LUID + TS SessionId.
+        ValidateCurrentProcessBinding(current);
 
-        if (!current.IsExactContinuationOf(original))
-            throw new UnauthorizedAccessException("The O-46 Claim must come from the exact original Windows logon session.");
+        if (!current.IsSameWindowsLogonSession(original))
+            throw new UnauthorizedAccessException("The O-46 operation must continue from the exact original Windows logon session.");
     }
 
 

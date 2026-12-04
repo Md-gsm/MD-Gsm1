@@ -208,7 +208,7 @@ public sealed class O46DurableJournalFileStoreTests
 
     [Fact]
     [Trait("Category", "Integration")]
-    public async Task Journal_adapter_suspends_previous_service_pending_transition_before_any_TPM_mutation()
+    public async Task Journal_adapter_recovers_exact_prepared_claim_transition_after_service_restart()
     {
         if (!OperatingSystem.IsWindows())
             return;
@@ -227,21 +227,36 @@ public sealed class O46DurableJournalFileStoreTests
                 O46JournalConstants.GenesisPreviousHash, genesisPayload);
             await store.CreateGenesisAsync(genesis);
 
+            // Commit Issue under the previous service process.
             var issuedPayload = genesisPayload with { Phase = O46BootstrapJournalPhase.Issued };
-            var prepared = fixture.Codec.Protect(
+            var preparedIssue = fixture.Codec.Protect(
                 1, O46JournalRecordState.Prepared,
                 genesis.Metadata.RecordHash, issuedPayload);
-            await store.PublishPreparedAsync(prepared);
+            await store.PublishPreparedAsync(preparedIssue);
+            await store.IncrementPendingCounterOnceAsync();
+            await store.FinalizePreparedAsync();
+
+            // Simulate process termination after PREPARED-for-Claim publication
+            // but before its TPM increment/finalization.
+            var latest = await store.ReadSnapshotAsync();
+            var claimPayload = issuedPayload with { Phase = O46BootstrapJournalPhase.PreparedForClaim };
+            var preparedClaim = fixture.Codec.Protect(
+                2, O46JournalRecordState.Prepared,
+                latest.LatestCommittedRecord!.Metadata.RecordHash, claimPayload);
+            await store.PublishPreparedAsync(preparedClaim);
 
             var journal = new O46DurableOwnerBootstrapJournal(
                 store, fixture.Codec, serviceIdentity, InstallationId);
+            var recovered = await journal.ReadLatestCommittedAsync();
 
-            await Assert.ThrowsAsync<O46BootstrapSuspendedAfterServiceRestartException>(
-                () => journal.ReadLatestCommittedAsync());
-
-            Assert.Equal(0UL, fixture.Counter.Value);
-            Assert.Equal(0, fixture.Counter.IncrementCallCount);
-            Assert.True(File.Exists(Path.Combine(fixture.Root, "prepared", "pending.jrn")));
+            Assert.NotNull(recovered);
+            Assert.Equal(O46BootstrapJournalPhase.PreparedForClaim, recovered!.Payload.Phase);
+            Assert.Equal(previousServiceInstanceId, recovered.Payload.ClientBinding.ServiceInstanceId);
+            Assert.NotEqual(previousServiceInstanceId, serviceIdentity.ServiceInstanceId);
+            Assert.Equal(2UL, fixture.Counter.Value);
+            Assert.Equal(2, fixture.Counter.IncrementCallCount);
+            Assert.False(File.Exists(Path.Combine(fixture.Root, "prepared", "pending.jrn")));
+            Assert.Equal(3, Directory.EnumerateFiles(Path.Combine(fixture.Root, "committed")).Count());
         }
         finally
         {

@@ -57,6 +57,23 @@ public sealed class O46WindowsLogonSessionBindingTests
     }
 
     [Fact]
+    public void Same_windows_logon_session_may_continue_after_service_restart_but_not_across_logon_sessions()
+    {
+        var original = new WindowsLogonSessionBinding("S-1-5-21-100-200-300-1001",
+            0x0000000100000042, 3, ServiceInstance);
+        var restartedService = original with { ServiceInstanceId = Guid.NewGuid() };
+
+        Assert.False(restartedService.IsExactContinuationOf(original));
+        Assert.True(restartedService.IsSameWindowsLogonSession(original));
+
+        var differentLogon = restartedService with { AuthenticationId = original.AuthenticationId + 1 };
+        Assert.False(differentLogon.IsSameWindowsLogonSession(original));
+
+        var differentTerminalSession = restartedService with { TerminalServicesSessionId = original.TerminalServicesSessionId + 1 };
+        Assert.False(differentTerminalSession.IsSameWindowsLogonSession(original));
+    }
+
+    [Fact]
     public void Incomplete_or_uninitialized_binding_is_rejected()
     {
         Assert.Throws<InvalidOperationException>(() =>

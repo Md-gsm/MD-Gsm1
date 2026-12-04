@@ -29,28 +29,37 @@ public readonly record struct WindowsLogonSessionBinding(
     }
 
     /// <summary>
-    /// Continuation is allowed only for the exact same logon session and the same
-    /// service process lifetime. A matching SID alone is deliberately insufficient.
+    /// Strict continuation within the same service process and Windows logon session.
     /// </summary>
     public bool IsExactContinuationOf(WindowsLogonSessionBinding original)
     {
-        // A default/partially deserialized binding must never match another
-        // default value. Treat invalid evidence as a denial, not an exception
-        // and never use SID-only equality as a fallback.
+        return IsSameWindowsLogonSession(original) &&
+            ServiceInstanceId == original.ServiceInstanceId;
+    }
+
+    /// <summary>
+    /// Allows an already-journaled operation to continue after the API service
+    /// process restarts, but only when the server recaptures the exact same
+    /// Windows logon session. SID-only matching is deliberately insufficient:
+    /// AuthenticationId/LUID and Terminal Services SessionId must also match.
+    /// ServiceInstanceId is expected to change across the restart and is checked
+    /// separately against the current service process by the caller.
+    /// </summary>
+    public bool IsSameWindowsLogonSession(WindowsLogonSessionBinding other)
+    {
         try
         {
             Validate();
-            original.Validate();
+            other.Validate();
         }
         catch (InvalidOperationException)
         {
             return false;
         }
 
-        return string.Equals(UserSid, original.UserSid, StringComparison.Ordinal) &&
-            AuthenticationId == original.AuthenticationId &&
-            TerminalServicesSessionId == original.TerminalServicesSessionId &&
-            ServiceInstanceId == original.ServiceInstanceId;
+        return string.Equals(UserSid, other.UserSid, StringComparison.Ordinal) &&
+            AuthenticationId == other.AuthenticationId &&
+            TerminalServicesSessionId == other.TerminalServicesSessionId;
     }
 }
 
