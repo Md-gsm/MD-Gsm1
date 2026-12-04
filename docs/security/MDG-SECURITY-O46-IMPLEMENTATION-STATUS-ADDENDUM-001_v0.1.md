@@ -37,7 +37,7 @@ This candidate is bounded to the two owner-approved PostgreSQL principals, the t
 - O46PostgresRoutineExecutor derives SHA-256 of the in-memory raw Challenge and sends only the digest as p_challenge_digest; both raw and derived buffers are zeroed after use.
 - The executor retains the dedicated one-connection pool, loopback-only target, READ COMMITTED, transaction-local role switch, identity checks and fail-closed pool disposal on unknown/reset failures.
 - Disposable PostgreSQL tests now install the actual 0003/0010 schema and actual fixed-function Maintenance SQL source. Test source covers canonical Issue fingerprint rejection, concurrent Issue, concurrent Claim, exact committed replay, altered Challenge proof, server-clock expiry, role reset, API direct-call denial, and post-claim membership/ACL revocation.
-- A dedicated PostgreSQL 18.6 CI workflow is configured to run the disposable proof on the exact PR head. Its result is pending until GitHub Actions executes against the committed head.
+- The dedicated PostgreSQL 18.6 CI workflow passed on exact PR source commit `eb14bcb8001f8fb709d0969d7084541818347d1b`: the real-routine disposable proof and all five `O46PostgresRoutineExecutorTests` passed. Detailed run evidence is recorded in section 5 below.
 
 ## 2. Remaining blockers — explicitly not complete
 
@@ -61,7 +61,7 @@ This candidate is bounded to the two owner-approved PostgreSQL principals, the t
 
 ## 4. Required next evidence
 
-1. Run the exact-head PostgreSQL 18.6 CI workflow and remediate every failure before treating the SQL candidate as verified.
+1. Re-run the exact-head PostgreSQL 18.6 proof after subsequent source/documentation commits and preserve its final evidence. Resolve the separate Persons Gate D DR-04 expectation (the schema-only test expected 11 `identity` tables although migrations 0003+0010 create 14).
 2. Complete signed Maintenance package construction and independent ACL/function-definition review.
 3. Implement and test TPM/CNG/NV provisioning and protected-file lifecycle on the designated Windows/TPM hardware.
 4. Close restart-safe journal recovery with exact same-operation recovery and real unknown-commit fault injection.
@@ -69,3 +69,22 @@ This candidate is bounded to the two owner-approved PostgreSQL principals, the t
 6. Obtain independent Security/Architecture review and only then return to the Owner-controlled release gates.
 
 Disposition: the work represented here is a bounded implementation candidate, not a completed or releasable O-46 feature.
+
+## 5. CI evidence captured on 2026-12-04
+
+The following results belong to the exact PR source commit `eb14bcb8001f8fb709d0969d7084541818347d1b`; they are not claims about hardware production readiness.
+
+| Workflow / gate | Run / job | Result | Scope |
+|---|---|---|---|
+| O-46 PostgreSQL 18.6 Executor integration proof | Run `47345952872`, job `145085577802` | PASS | Real 0003/0010 schema + fixed O-46 Maintenance routines; five C# integration/validation tests; exact and altered replay; concurrent Issue/Claim; DB-clock expiry; Issue rollback; one immutable Account/Binding/Receipt/Audit; ACL/role verification; post-claim Executor revocation and verification |
+| O-46 Windows durable PREPARED Journal proof | Run `47345952889`, job `145085579317` | PASS | Fourteen Windows journal-file tests. This is not a TPM hardware test or full Wizard/Named Pipe/PostgreSQL E2E. A PREPARED operation from a previous service instance remains deliberately suspended. |
+| Project Charter Owner Gate | Run `47345952882` | PASS | Owner-gate workflow only |
+| Persons spec lint, API contract, consumer registry, CI enforcement, foundation build, security tests, retention, architecture boundary, E2E disposable and merge contract | Run `47345952934` | PASS | These jobs completed successfully on the same head |
+| Persons PostgreSQL migration/restore PoCs | Run `47345952934`, job `145085819543` | FAIL | DR-04 schema-only restore still asserted 11 `identity` base tables; current schema has 14 following Migration 0010. The restore job had passed DR-01 through DR-03. A narrowly scoped test expectation correction to 14 is included in the following source commit; it must pass in its rerun before the PR is green. |
+| Windows Installer/API Service integration and CodeQL | Runs `47345952897` and `47345952949` | IN PROGRESS at last status poll | No final conclusion was available at the time this addendum was written. |
+
+The PostgreSQL run log records five of five `O46PostgresRoutineExecutorTests` passing. The Windows journal log records fourteen of fourteen tests passing. Neither run provisions or validates a real TPM NV index, machine CNG key or encrypted NV authorization file, nor does either prove cross-process restart recovery.
+
+The source commit also corrected the DR-04 table-count expectation from 11 to 14. This is a test-harness correction, not a change to the IdentityAccess schema or business rules. Its CI outcome is pending on the following commit.
+
+**CI disposition:** the O-46 PostgreSQL integration proof and Windows journal unit proof passed. PR-wide CI was not green at this checkpoint, and full O-46 security/release acceptance remains blocked by the items in section 2.

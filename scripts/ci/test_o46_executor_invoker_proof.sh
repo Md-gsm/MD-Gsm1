@@ -20,7 +20,7 @@ server_version_num="$(psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 -Atqc '
 {
   printf 'Scope: CI_DISPOSABLE_POSTGRESQL_18_6_ONLY\n'
   printf 'Server: %s (%s)\n' "$server_version" "$server_version_num"
-  printf 'Setup: apply IdentityAccess 0003 + 0010 and the actual O-46 0017 function pair\n'
+  printf 'Setup: apply IdentityAccess 0003 + 0010 and the actual two-function O-46 Maintenance SQL source\n'
   printf 'Security: API-to-Executor SET-only edge; no direct relation privileges; no PUBLIC EXECUTE\n'
 } | tee "$summary_file"
 
