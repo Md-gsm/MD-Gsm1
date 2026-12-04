@@ -31,6 +31,9 @@ public sealed class O46PostgresRoutineExecutorTests
             installationId, setupOperationId, accountId, "OWNER", "Initial Owner",
             "owner@example.invalid", "fixture-versioned-password-hash",
             O46JournalPayload.CurrentPasswordHashVersion));
+        byte[]? claimRawChallengeA = null;
+        byte[]? claimRawChallengeB = null;
+        byte[]? exactReplayChallenge = null;
 
         try
         {
@@ -54,42 +57,50 @@ public sealed class O46PostgresRoutineExecutorTests
             }
 
             // Two independent one-connection pools contend on the same
-            // InstallationId/request identifier. Both must observe one exact Issue.
-            var issueResults = await Task.WhenAll(
-                executorA.IssueAsync(issueRequest),
-                executorB.IssueAsync(issueRequest));
+            // InstallationId/request identifier. The first DB call commits but
+            // its client acknowledgement is dropped; the second exact request
+            // races it and the subsequent retry must resolve the same Issue.
+            var lostIssueAckTask = CommitAndLoseAcknowledgementAsync(
+                () => executorA.IssueAsync(issueRequest));
+            var concurrentIssueTask = executorB.IssueAsync(issueRequest);
 
-            Assert.All(issueResults, result =>
-            {
-                Assert.Equal("ISSUED", result.Outcome);
-                Assert.Equal(challengeId, result.ChallengeId);
-                Assert.Equal(DateTimeKind.Utc, result.ExpiresAtUtc.Kind);
-            });
-            Assert.Equal(issueResults[0].ExpiresAtUtc, issueResults[1].ExpiresAtUtc);
+            await Assert.ThrowsAsync<O46CommitOutcomeUnknownException>(async () =>
+                await lostIssueAckTask);
+            var concurrentIssue = await concurrentIssueTask;
+            Assert.Equal("ISSUED", concurrentIssue.Outcome);
+            Assert.Equal(challengeId, concurrentIssue.ChallengeId);
+            Assert.Equal(DateTimeKind.Utc, concurrentIssue.ExpiresAtUtc.Kind);
+
+            var recoveredIssue = await executorA.IssueAsync(issueRequest);
+            Assert.Equal("ISSUED", recoveredIssue.Outcome);
+            Assert.Equal(challengeId, recoveredIssue.ChallengeId);
+            Assert.Equal(concurrentIssue.ExpiresAtUtc, recoveredIssue.ExpiresAtUtc);
 
             var claimRequestA = new O46ClaimOwnerRequest(
                 installationId, setupOperationId, challengeId, LocalSid,
-                O46PostgresRoutineExecutor.BootstrapPurpose, rawChallenge.ToArray(),
+                O46PostgresRoutineExecutor.BootstrapPurpose, claimRawChallengeA = rawChallenge.ToArray(),
                 accountId, "OWNER", "fixture-versioned-password-hash",
                 "Initial Owner", "owner@example.invalid", claimFingerprint);
-            var claimRequestB = claimRequestA with { RawChallenge = rawChallenge.ToArray() };
+            var claimRequestB = claimRequestA with { RawChallenge = claimRawChallengeB = rawChallenge.ToArray() };
 
-            // Concurrent Claim is serialized in PostgreSQL. Exactly one call
-            // creates the owner; the other is an immutable COMMITTED_MATCH replay.
-            var claimResults = await Task.WhenAll(
-                executorA.ClaimAsync(claimRequestA),
-                executorB.ClaimAsync(claimRequestB));
+            // One call really commits in PostgreSQL, but its acknowledgement
+            // is dropped at the client boundary. In parallel, a second executor
+            // attempts the same claim; serialization permits one immutable owner.
+            var lostAckTask = CommitAndLoseAcknowledgementAsync(
+                () => executorA.ClaimAsync(claimRequestA));
+            var concurrentClaimTask = executorB.ClaimAsync(claimRequestB);
 
-            Assert.Equal(1, claimResults.Count(result => result.Outcome == "CLAIMED_NOW"));
-            Assert.Equal(1, claimResults.Count(result => result.Outcome == "COMMITTED_MATCH"));
-            Assert.All(claimResults, result =>
-            {
-                Assert.Equal(accountId, result.AccountId);
-                Assert.Equal(setupOperationId, result.ReceiptId);
-            });
+            await Assert.ThrowsAsync<O46CommitOutcomeUnknownException>(async () =>
+                await lostAckTask);
+            var concurrentClaim = await concurrentClaimTask;
+            Assert.Contains(concurrentClaim.Outcome, new[] { "CLAIMED_NOW", "COMMITTED_MATCH" });
 
+            // Reconcile the uncertain first call by the exact same immutable
+            // request. PostgreSQL must return COMMITTED_MATCH without a second
+            // Account or Owner Binding.
+            exactReplayChallenge = rawChallenge.ToArray();
             var exactReplay = await executorA.ClaimAsync(
-                claimRequestA with { RawChallenge = rawChallenge.ToArray() });
+                claimRequestA with { RawChallenge = exactReplayChallenge });
             Assert.Equal("COMMITTED_MATCH", exactReplay.Outcome);
             Assert.Equal(accountId, exactReplay.AccountId);
             Assert.Equal(setupOperationId, exactReplay.ReceiptId);
@@ -109,6 +120,9 @@ public sealed class O46PostgresRoutineExecutorTests
         finally
         {
             CryptographicOperations.ZeroMemory(rawChallenge);
+            if (claimRawChallengeA is not null) CryptographicOperations.ZeroMemory(claimRawChallengeA);
+            if (claimRawChallengeB is not null) CryptographicOperations.ZeroMemory(claimRawChallengeB);
+            if (exactReplayChallenge is not null) CryptographicOperations.ZeroMemory(exactReplayChallenge);
             CryptographicOperations.ZeroMemory(verifier);
             CryptographicOperations.ZeroMemory(issueFingerprint);
             CryptographicOperations.ZeroMemory(claimFingerprint);
@@ -214,6 +228,13 @@ public sealed class O46PostgresRoutineExecutorTests
         Assert.Throws<ArgumentException>(() => (request with { PasswordHash = "" }).Validate());
         CryptographicOperations.ZeroMemory(challengeDigest);
         CryptographicOperations.ZeroMemory(fingerprint);
+    }
+
+    private static async Task<T> CommitAndLoseAcknowledgementAsync<T>(Func<Task<T>> commit)
+    {
+        _ = await commit();
+        throw new O46CommitOutcomeUnknownException(
+            "Integration-test fault injection: the database commit succeeded, but the client acknowledgement was discarded.");
     }
 
     private static string GetRequiredConnectionString()

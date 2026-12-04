@@ -101,15 +101,8 @@ BEGIN
     SELECT count(*) INTO v_api_membership_count
     FROM pg_catalog.pg_auth_members m WHERE m.member=v_api_oid;
 
-    IF v_api_membership_count NOT IN (1,2) THEN
-        RAISE EXCEPTION 'API role has unexpected direct membership edges';
-    END IF;
-    IF v_api_membership_count = 2 AND NOT EXISTS (
-        SELECT 1 FROM pg_catalog.pg_auth_members m
-        WHERE m.member=v_api_oid AND m.roleid=v_executor_oid
-          AND NOT m.inherit_option AND m.set_option AND NOT m.admin_option
-    ) THEN
-        RAISE EXCEPTION 'Existing API-to-Executor membership is not the approved SET-only edge';
+    IF v_api_membership_count <> 1 THEN
+        RAISE EXCEPTION 'Provision requires a dormant API membership graph with only the pre-existing Runtime edge';
     END IF;
 
     IF NOT EXISTS (

@@ -4,12 +4,16 @@ set -euo pipefail
 setup_sql="scripts/ci/o46_executor_invoker_setup.sql"
 test_sql="scripts/ci/o46_executor_invoker_test.sql"
 verify_sql="scripts/ci/o46_executor_invoker_verify.sql"
+dormant_sql="scripts/ci/o46_executor_dormant_test.sql"
+activate_sql="scripts/maintenance/o46-activate-executor.sql"
 test_project="tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj"
 summary_file="o46-executor-invoker-proof-summary.txt"
 
 test -f "$setup_sql"
 test -f "$test_sql"
 test -f "$verify_sql"
+test -f "$dormant_sql"
+test -f "$activate_sql"
 test -f "$test_project"
 
 server_version="$(psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 -Atqc 'SHOW server_version;')"
@@ -27,6 +31,8 @@ server_version_num="$(psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 -Atqc '
 psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'CREATE DATABASE mdgsm;' | tee -a "$summary_file"
 psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 -c "COMMENT ON DATABASE mdgsm IS 'MDGSM_DISPOSABLE_TEST_DB';" | tee -a "$summary_file"
 psql -X -U postgres -d mdgsm -v ON_ERROR_STOP=1 -f "$setup_sql" | tee -a "$summary_file"
+psql -X -U mdgsm_api_runtime -d mdgsm -v ON_ERROR_STOP=1 -f "$dormant_sql" | tee -a "$summary_file"
+psql -X -U postgres -d mdgsm -v ON_ERROR_STOP=1 -f "$activate_sql" | tee -a "$summary_file"
 psql -X -U mdgsm_api_runtime -d mdgsm -v ON_ERROR_STOP=1 -f "$test_sql" | tee -a "$summary_file"
 
 export MDGSM_O46_TEST_CONNECTION_STRING="Host=127.0.0.1;Port=5432;Database=mdgsm;Username=mdgsm_api_runtime;Timeout=15;Command Timeout=30;Pooling=true"
@@ -56,11 +62,12 @@ sha256sum \
   scripts/maintenance/o46-maintenance-preflight.sql \
   scripts/maintenance/o46-provision.sql \
   scripts/maintenance/o46-install-routines.sql \
+  scripts/maintenance/o46-activate-executor.sql \
+  scripts/ci/o46_executor_dormant_test.sql \
   scripts/maintenance/o46-verify-deployment.sql \
   scripts/maintenance/o46-reconcile-operation.sql \
   scripts/maintenance/o46-revoke-executor.sql \
   scripts/maintenance/o46-verify-revocation.sql \
-  docs/security/MDG-SECURITY-O46-EXECUTION-AUTHORIZATION-ADDENDUM-001_v0.1.md \
   src/BuildingBlocks/MDGsm.Infrastructure/MDGsm.Infrastructure.csproj \
   src/BuildingBlocks/MDGsm.Infrastructure/Persistence/DatabaseMigrationRunner.cs \
   scripts/maintenance/Invoke-O46Maintenance.ps1 \

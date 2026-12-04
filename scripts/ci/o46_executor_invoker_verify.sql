@@ -41,6 +41,30 @@ BEGIN
             v_bindings,v_operations,v_bootstrap_accounts,v_audit_events,v_challenges,v_consumed,v_expired,v_rolled_back;
     END IF;
 
+    -- The complete in-transaction Claim rollback proof must leave no partial
+    -- owner, challenge, binding, receipt or audit row behind.
+    IF EXISTS (
+        SELECT 1 FROM identity.accounts
+        WHERE account_id='00000000-0000-7000-8000-000000000305'
+    ) OR EXISTS (
+        SELECT 1 FROM identity.bootstrap_challenges
+        WHERE installation_id='00000000-0000-7000-8000-000000000301'
+           OR challenge_id='00000000-0000-7000-8000-000000000304'
+    ) OR EXISTS (
+        SELECT 1 FROM identity.product_owner_bindings
+        WHERE installation_id='00000000-0000-7000-8000-000000000301'
+           OR account_id='00000000-0000-7000-8000-000000000305'
+    ) OR EXISTS (
+        SELECT 1 FROM identity.bootstrap_operations
+        WHERE setup_operation_id='00000000-0000-7000-8000-000000000302'
+           OR account_id='00000000-0000-7000-8000-000000000305'
+    ) OR EXISTS (
+        SELECT 1 FROM identity.security_audit_events
+        WHERE correlation_id='00000000-0000-7000-8000-000000000302'::text
+    ) THEN
+        RAISE EXCEPTION 'Claim ROLLBACK left partial Account/Challenge/Binding/Receipt/Audit state';
+    END IF;
+
     IF NOT EXISTS (
         SELECT 1
         FROM identity.accounts a

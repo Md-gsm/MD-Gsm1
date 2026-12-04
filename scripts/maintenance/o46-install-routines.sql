@@ -75,15 +75,8 @@ BEGIN
 
     SELECT count(*) INTO v_memberships
     FROM pg_catalog.pg_auth_members m WHERE m.member=v_api;
-    IF v_memberships NOT IN (1,2) THEN
-        RAISE EXCEPTION 'API role has unexpected direct membership edges';
-    END IF;
-    IF v_memberships=2 AND NOT EXISTS (
-        SELECT 1 FROM pg_catalog.pg_auth_members m
-        WHERE m.member=v_api AND m.roleid=v_executor
-          AND NOT m.inherit_option AND m.set_option AND NOT m.admin_option
-    ) THEN
-        RAISE EXCEPTION 'Existing API-to-Executor membership is not the approved SET-only edge';
+    IF v_memberships<>1 THEN
+        RAISE EXCEPTION 'InstallRoutinePair requires the API-to-Executor membership to remain dormant';
     END IF;
 
     IF EXISTS (
@@ -184,16 +177,16 @@ DECLARE
     v_bad integer;
 BEGIN
     SELECT count(*) INTO v_memberships FROM pg_catalog.pg_auth_members WHERE member=v_api;
-    IF v_memberships=1 THEN
-        EXECUTE 'GRANT mdgsm_bootstrap_executor TO mdgsm_api_runtime WITH ADMIN FALSE, INHERIT FALSE, SET TRUE';
-    ELSIF v_memberships=2 AND EXISTS (
-        SELECT 1 FROM pg_catalog.pg_auth_members
-        WHERE member=v_api AND roleid=v_executor
-          AND NOT inherit_option AND set_option AND NOT admin_option
-    ) THEN
-        NULL;
-    ELSE
-        RAISE EXCEPTION 'API membership graph changed during routine installation';
+    IF v_memberships<>1
+       OR NOT EXISTS (
+           SELECT 1 FROM pg_catalog.pg_auth_members
+           WHERE member=v_api AND roleid=v_runtime
+             AND inherit_option AND NOT set_option AND NOT admin_option
+       )
+       OR pg_catalog.pg_has_role(v_api,v_executor,'SET')
+       OR pg_catalog.pg_has_role(v_api,v_executor,'USAGE')
+    THEN
+        RAISE EXCEPTION 'InstallRoutinePair must leave the single SET-only Executor membership absent';
     END IF;
 
     SELECT count(*) INTO v_bad
@@ -234,7 +227,7 @@ BEGIN
         WHERE n.nspname='identity_bootstrap')<>2 OR v_bad<>0
     THEN RAISE EXCEPTION 'The installed O-46 routine pair failed its atomic metadata/ACL postcondition'; END IF;
 
-    IF NOT pg_catalog.pg_has_role(v_api,v_executor,'SET')
+    IF pg_catalog.pg_has_role(v_api,v_executor,'SET')
        OR pg_catalog.pg_has_role(v_api,v_executor,'USAGE')
        OR pg_catalog.pg_has_role(v_api,v_runtime,'SET')
        OR NOT pg_catalog.pg_has_role(v_api,v_runtime,'USAGE')
@@ -248,9 +241,8 @@ BEGIN
     IF EXISTS (
         SELECT 1 FROM pg_catalog.pg_auth_members m
         WHERE m.member IN (v_executor,v_fn_owner)
-           OR m.roleid=v_fn_owner
-           OR (m.roleid=v_executor AND m.member<>v_api)
-    ) THEN RAISE EXCEPTION 'Unexpected O-46 membership graph after routine installation'; END IF;
+           OR m.roleid IN (v_executor,v_fn_owner)
+    ) THEN RAISE EXCEPTION 'InstallRoutinePair must leave both O-46 principals with zero membership edges'; END IF;
 
     IF EXISTS (SELECT 1 FROM pg_catalog.pg_class c WHERE c.relowner=v_executor)
        OR EXISTS (SELECT 1 FROM pg_catalog.pg_proc p WHERE p.proowner=v_executor)
@@ -281,4 +273,4 @@ $o46$;
 
 COMMIT;
 
-\echo 'PASS: exactly two fixed SECURITY DEFINER routines installed and exact SET-only API-to-Executor path activated atomically; Executor remains NOLOGIN.'
+\echo 'PASS: exactly two fixed SECURITY DEFINER routines installed atomically; Executor remains NOLOGIN and dormant with zero membership edges.'

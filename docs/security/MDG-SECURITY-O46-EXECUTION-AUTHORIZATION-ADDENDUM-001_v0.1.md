@@ -5,33 +5,34 @@
 | Record | MDG-SECURITY-O46-EXECUTION-AUTHORIZATION-ADDENDUM-001 |
 | Version / date | 0.1 / 2026-12-04 |
 | Authority | Explicit Product Owner approval in the current PR #92 implementation session, reconciling O46-DB-AUTHZ-002 |
-| Related baseline | \`MDG-SECURITY-O46-REPLAY-RECONCILIATION-PROPOSAL-001_v0.6.md\` |
-| Supersedes | Only the conflicting sentence in \`MDG-SECURITY-O46-IMPLEMENTATION-AUTHORIZATION-001_v0.1.md\` that prohibits a membership edge |
+| Related baseline | `MDG-SECURITY-O46-REPLAY-RECONCILIATION-PROPOSAL-001_v0.6.md` |
+| Supersedes | Only the conflicting sentence in `MDG-SECURITY-O46-IMPLEMENTATION-AUTHORIZATION-001_v0.1.md` that prohibits a membership edge |
 | Status | OWNER APPROVED — SOURCE AND DISPOSABLE VERIFICATION ONLY |
 
 ## 1. Decision recorded
 
 The Product Owner explicitly approved the one direct PostgreSQL membership required by the already-approved O-46 v0.6 execution contract:
 
-- member: \`mdgsm_api_runtime\`
-- granted role: \`mdgsm_bootstrap_executor\`
-- \`INHERIT FALSE\`
-- \`SET TRUE\`
-- \`ADMIN FALSE\`
+- member: `mdgsm_api_runtime`
+- granted role: `mdgsm_bootstrap_executor`
+- `INHERIT FALSE`
+- `SET TRUE`
+- `ADMIN FALSE`
 
-This is the only additional direct membership. The pre-existing \`mdgsm_api_runtime → mdgsm_runtime\` membership remains exactly \`INHERIT TRUE, SET FALSE, ADMIN FALSE\`. No other membership, nested role edge, additional principal, LOGIN, or role grant is approved.
+This is the only additional direct membership. The pre-existing `mdgsm_api_runtime → mdgsm_runtime` membership remains exactly `INHERIT TRUE, SET FALSE, ADMIN FALSE`. No other membership, nested role edge, additional principal, LOGIN, or role grant is approved.
 
 This addendum expressly supersedes the older "no membership edge" wording in the 2026-12-04 implementation authorization record **only for this one exact edge**. It does not supersede any other security boundary in that record or in O-46 v0.6.
 
 ## 2. Unchanged restrictions
 
-1. Exactly two new O-46 PostgreSQL principals remain permitted: \`mdgsm_identity_bootstrap_fn_owner\` and \`mdgsm_bootstrap_executor\`; both are NOLOGIN, NOINHERIT, non-elevated roles.
-2. Executor receives schema USAGE on \`identity_bootstrap\` and EXECUTE on exactly the two fixed-signature O-46 routines. No direct table, column, sequence, view, schema CREATE, ownership, or administrative privilege is granted.
-3. \`mdgsm_api_runtime\` receives no direct EXECUTE on either routine and no schema USAGE on \`identity_bootstrap\`. The SET-only edge does not confer inherited Executor privileges before the transaction-local role switch.
+1. Exactly two new O-46 PostgreSQL principals remain permitted: `mdgsm_identity_bootstrap_fn_owner` and `mdgsm_bootstrap_executor`; both are NOLOGIN, NOINHERIT, non-elevated roles.
+2. Executor receives schema USAGE on `identity_bootstrap` and EXECUTE on exactly the two fixed-signature O-46 routines. No direct table, column, sequence, view, schema CREATE, ownership, or administrative privilege is granted.
+3. `mdgsm_api_runtime` receives no direct EXECUTE on either routine and no schema USAGE on `identity_bootstrap`. The SET-only edge does not confer inherited Executor privileges before the transaction-local role switch.
 4. Only the authenticated local Named Pipe handler may invoke the two routines. The API-to-Executor membership is a database capability; it is not itself proof of Named Pipe provenance. API-process compromise and arbitrary SQL execution remain part of the independent threat review.
-5. The connection is dedicated to O-46, loopback-only, uses READ COMMITTED, switches only with \`SET LOCAL ROLE\`, validates \`session_user\` and \`current_user\`, and is discarded on any uncertain rollback/reset.
-6. No production membership, grant, role, DDL, credential or migration apply is authorized. Source implementation and explicitly disposable PostgreSQL 18 proof only.
-7. After an independently reconciled successful claim, the separate local Maintenance operation must revoke the API-to-Executor membership and verify that \`pg_has_role(..., 'SET')\` is false. No subsequent bootstrap operation is possible without a new, separately approved lifecycle decision.
+5. The connection is dedicated to O-46, loopback-only, uses READ COMMITTED, switches only with `SET LOCAL ROLE`, validates `session_user` and `current_user`, and is discarded on any uncertain rollback/reset.
+6. The approved membership is provisioned only by the separate, explicitly invoked local Maintenance operation `ActivateExecutor`, after the two fixed routines and their ACLs pass read-only verification, before any Owner binding exists, and only while all API database sessions are drained. It is not created by Provision, Install, DbMigrator, API startup or the Named Pipe handler.
+7. After an independently reconciled successful claim, the separate local Maintenance operation must revoke the API-to-Executor membership and verify that `pg_has_role(..., 'SET')` is false. No subsequent bootstrap operation is possible without a new, separately approved lifecycle decision.
+8. No production membership, grant, role, DDL, credential or migration apply is authorized. Source implementation and explicitly disposable PostgreSQL 18 proof only.
 
 ## 3. PostgreSQL SET semantic limitation
 

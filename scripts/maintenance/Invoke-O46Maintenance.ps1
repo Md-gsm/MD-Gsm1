@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)]
-    [ValidateSet('Preflight','Provision','Install','Verify','Reconcile','Revoke','VerifyRevocation')]
+    [ValidateSet('Preflight','Provision','Install','Activate','Verify','Reconcile','Revoke','VerifyRevocation')]
     [string]$Operation
 )
 
@@ -28,6 +28,7 @@ $scriptPath = switch ($Operation) {
     'Preflight' { Join-Path $PSScriptRoot 'o46-maintenance-preflight.sql' }
     'Provision' { Join-Path $PSScriptRoot 'o46-provision.sql' }
     'Install'   { Join-Path $PSScriptRoot 'o46-install-routines.sql' }
+    'Activate'  { Join-Path $PSScriptRoot 'o46-activate-executor.sql' }
     'Verify'    { Join-Path $PSScriptRoot 'o46-verify-deployment.sql' }
     'Reconcile' { Join-Path $PSScriptRoot 'o46-reconcile-operation.sql' }
     'Revoke'    { Join-Path $PSScriptRoot 'o46-revoke-executor.sql' }
