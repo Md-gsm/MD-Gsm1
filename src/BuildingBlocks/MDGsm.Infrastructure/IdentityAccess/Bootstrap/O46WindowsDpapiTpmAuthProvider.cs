@@ -10,11 +10,11 @@ namespace MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 /// </summary>
 [SupportedOSPlatform("windows")]
 public sealed class O46WindowsDpapiTpmAuthProvider(
-    O46WindowsDpapiMachineSecretStore secretStore,
+    IO46TpmMetadataSecretStore secretStore,
     O46TpmNvCounterBinding nvBinding,
     Guid installationId) : IO46TpmNvAuthorizationProvider
 {
-    private readonly O46WindowsDpapiMachineSecretStore _secretStore =
+    private readonly IO46TpmMetadataSecretStore _secretStore =
         secretStore ?? throw new ArgumentNullException(nameof(secretStore));
     private readonly O46TpmNvCounterBinding _nvBinding =
         (nvBinding ?? throw new ArgumentNullException(nameof(nvBinding))).Validate();
