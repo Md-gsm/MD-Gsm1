@@ -161,6 +161,17 @@ public interface IO46TpmNvAuthorizationProvider
     byte[] GetNvIndexAuthorization(uint nvIndex);
 }
 
+/// <summary>
+/// Supplies the immutable raw TPM NV counter value captured after the
+/// one-time initialization increment. Runtime exposes raw-minus-baseline to
+/// the Journal so its sequence-zero genesis is independent of TPM lifetime
+/// counter allocation history.
+/// </summary>
+public interface IO46TpmNvCounterBaselineProvider
+{
+    ulong GetInitialCounterBaseline(uint nvIndex);
+}
+
 public interface IO46TpmNvCounterSession : IDisposable
 {
     ulong ReadCounter();
@@ -179,10 +190,17 @@ public interface IO46TpmNvCounterSessionFactory
 /// </summary>
 public sealed class O46Tpm2NvMonotonicCounter(
     O46TpmNvCounterBinding binding,
+    ulong initialRawCounterBaseline,
     IO46TpmNvCounterSessionFactory sessionFactory) : IO46MonotonicCounter
 {
     private readonly O46TpmNvCounterBinding _binding =
         (binding ?? throw new ArgumentNullException(nameof(binding))).Validate();
+
+    private readonly ulong _initialRawCounterBaseline = initialRawCounterBaseline != 0
+        ? initialRawCounterBaseline
+        : throw new ArgumentOutOfRangeException(
+            nameof(initialRawCounterBaseline),
+            "O-46 Runtime requires the immutable non-zero raw TPM NV counter baseline captured during provisioning.");
 
     private readonly IO46TpmNvCounterSessionFactory _sessionFactory =
         sessionFactory ?? throw new ArgumentNullException(nameof(sessionFactory));
@@ -195,8 +213,13 @@ public sealed class O46Tpm2NvMonotonicCounter(
             using var session = _sessionFactory.Open(_binding)
                 ?? throw new InvalidOperationException("The O-46 TPM session factory returned no session.");
             // TPM_RC_NV_UNINITIALIZED and every other TPM error deliberately
-            // propagate. In particular, do not synthesize a zero baseline.
-            return session.ReadCounter();
+            // propagate. The persisted baseline is the exact raw value after
+            // first NV initialization; never hardcode 1 or synthesize zero.
+            var rawValue = session.ReadCounter();
+            if (rawValue < _initialRawCounterBaseline)
+                throw new CryptographicException(
+                    "The O-46 TPM NV counter is below its immutable provisioning baseline; TPM replacement, clear or rollback is suspected.");
+            return rawValue - _initialRawCounterBaseline;
         }, CancellationToken.None);
     }
 
