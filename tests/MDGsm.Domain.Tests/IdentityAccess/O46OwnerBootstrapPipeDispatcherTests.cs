@@ -57,6 +57,44 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
     }
 
     [Theory]
+    [InlineData(true, "claimed", true, true)]
+    [InlineData(false, "claimed", true, true)]
+    [InlineData(true, "challenge-issued", false, false)]
+    [InlineData(true, "outcome-unknown", false, false)]
+    [InlineData(true, "unavailable", false, false)]
+    public void One_time_endpoint_closes_only_for_a_complete_claim_receipt(
+        bool validVersion,
+        string status,
+        bool includeAccount,
+        bool includeReceipt)
+    {
+        var reply = new Dictionary<string, object?>
+        {
+            ["protocolVersion"] = validVersion ? 1 : 2,
+            ["status"] = status
+        };
+        if (includeAccount)
+            reply["accountId"] = AccountGuid;
+        if (includeReceipt)
+            reply["receiptId"] = ReceiptId;
+
+        var payload = JsonSerializer.SerializeToUtf8Bytes(reply);
+        Assert.Equal(
+            validVersion && status == "claimed" && includeAccount && includeReceipt,
+            O46OwnerBootstrapPipeDispatcher.IsSuccessfulOwnerClaimReply(payload));
+        CryptographicOperations.ZeroMemory(payload);
+    }
+
+    [Fact]
+    public void One_time_endpoint_does_not_close_for_malformed_or_empty_receipt_reply()
+    {
+        Assert.False(O46OwnerBootstrapPipeDispatcher.IsSuccessfulOwnerClaimReply(
+            Encoding.UTF8.GetBytes("{")));
+        Assert.False(O46OwnerBootstrapPipeDispatcher.IsSuccessfulOwnerClaimReply(
+            Encoding.UTF8.GetBytes("{\\"protocolVersion\\":1,\\"status\\":\\"claimed\\",\\"accountId\\":\\"00000000-0000-0000-0000-000000000000\\",\\"receiptId\\":\\"00000000-0000-0000-0000-000000000000\\"}")));
+    }
+
+    [Theory]
     [InlineData("{")]
     [InlineData("[]")]
     [InlineData("{\"protocolVersion\":1,\"operation\":\"claim\",\"operation\":\"claim\"}")]
