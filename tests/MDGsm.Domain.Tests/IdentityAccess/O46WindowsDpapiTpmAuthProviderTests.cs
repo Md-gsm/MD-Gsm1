@@ -29,7 +29,7 @@ public sealed class O46WindowsDpapiTpmAuthProviderTests
         try
         {
             using var metadata = O46TpmPersistentObjectMetadata.Create(
-                installationId, signName, signAuth, wrapName, wrapAuth, binding, nvAuth);
+                installationId, signName, signAuth, wrapName, wrapAuth, binding, 0x0000000000000065UL, nvAuth);
             encoded = metadata.EncodeForProvisioning();
 
             var fakeStore = new FakeSecretStore(encoded);
