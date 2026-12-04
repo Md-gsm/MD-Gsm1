@@ -24,6 +24,8 @@ jobs:
     steps:
       - name: Checkout exact PR head
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Verify SHA256SUMS against every tracked source file
+        run: python scripts/ci/verify_source_checksums.py
       - name: Setup .NET 10
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
         with:
