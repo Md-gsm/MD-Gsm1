@@ -333,7 +333,18 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
                     payload.Email,
                     fingerprint);
 
-                var recovery = await _routines.ClaimAsync(probe, cancellationToken);
+                O46ClaimOwnerResult recovery;
+                try
+                {
+                    recovery = await _routines.ClaimAsync(probe, cancellationToken);
+                }
+                catch (O46CommitOutcomeUnknownException)
+                {
+                    // Recovery itself is idempotent under the same InstallationId
+                    // lock. Retry the exact same null-proof request and fingerprint.
+                    recovery = await _routines.ClaimAsync(probe, cancellationToken);
+                }
+
                 if (recovery.AccountId != payload.AccountId)
                     throw new InvalidDataException("O-46 cold recovery returned a different AccountId.");
 
