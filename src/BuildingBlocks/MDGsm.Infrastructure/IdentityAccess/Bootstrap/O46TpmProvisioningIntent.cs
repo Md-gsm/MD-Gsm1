@@ -6,21 +6,24 @@ namespace MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 public enum O46TpmProvisioningStage : byte
 {
     Prepared = 1,
-    SigningObjectPersisted = 2,
-    WrappingObjectPersisted = 3,
-    NvCounterBound = 4,
-    MetadataCommitted = 5
+    ObjectsPrepared = 2,
+    SigningObjectPersisted = 3,
+    WrappingObjectPersisted = 4,
+    NvCounterBound = 5,
+    MetadataCommitted = 6
 }
 
 /// <summary>
 /// Durable, versioned intent for the one-time O-46 TPM provisioning state
-/// machine. Only TPM object and NV AuthValues are held here; Storage Owner
-/// hierarchy authorization is deliberately never part of this type.
+/// machine. Both transient object Names are committed before the first
+/// EvictControl, so a lost acknowledgement can be reconciled without guessing
+/// whether an occupied persistent handle belongs to this installation.
+/// Owner-hierarchy authorization is never represented by this type.
 /// </summary>
 public sealed class O46TpmProvisioningIntent : IDisposable
 {
     private static readonly byte[] Magic = "MDGO46PI"u8.ToArray();
-    public const byte CurrentVersion = 1;
+    public const byte CurrentVersion = 2;
     public const int NameLength = O46TpmPersistentObjectMetadata.TpmSha256NameLength;
     public const int AuthValueLength = O46TpmPersistentObjectMetadata.AuthValueLength;
     public const int EncodedLength =
@@ -84,6 +87,9 @@ public sealed class O46TpmProvisioningIntent : IDisposable
         var signingAuth = RandomNumberGenerator.GetBytes(AuthValueLength);
         var wrappingAuth = RandomNumberGenerator.GetBytes(AuthValueLength);
         var nvAuth = RandomNumberGenerator.GetBytes(AuthValueLength);
+        var signingName = new byte[NameLength];
+        var wrappingName = new byte[NameLength];
+        var nvName = new byte[NameLength];
         try
         {
             var intent = new O46TpmProvisioningIntent(
@@ -92,9 +98,9 @@ public sealed class O46TpmProvisioningIntent : IDisposable
                 O46TpmProvisioningStage.Prepared,
                 nvBinding.NvIndex,
                 nvBinding.ExpectedAttributes,
-                new byte[NameLength],
-                new byte[NameLength],
-                new byte[NameLength],
+                signingName,
+                wrappingName,
+                nvName,
                 signingAuth,
                 wrappingAuth,
                 nvAuth);
@@ -103,6 +109,9 @@ public sealed class O46TpmProvisioningIntent : IDisposable
         }
         catch
         {
+            CryptographicOperations.ZeroMemory(signingName);
+            CryptographicOperations.ZeroMemory(wrappingName);
+            CryptographicOperations.ZeroMemory(nvName);
             CryptographicOperations.ZeroMemory(signingAuth);
             CryptographicOperations.ZeroMemory(wrappingAuth);
             CryptographicOperations.ZeroMemory(nvAuth);
@@ -147,44 +156,128 @@ public sealed class O46TpmProvisioningIntent : IDisposable
     }
 
     /// <summary>
-    /// Advances exactly one monotonic provisioning phase. Names must be the
-    /// actual full Names returned by TPM2_ReadPublic/NvReadPublic.
+    /// Commits both names returned for the transient CreatePrimary objects
+    /// before either persistent handle is mutated. This closes the crash window
+    /// between TPM2_EvictControl and persistence of its acknowledgement.
+    /// </summary>
+    public O46TpmProvisioningIntent BindTransientObjectNames(
+        O46TpmNvCounterBinding binding,
+        ReadOnlySpan<byte> signingName,
+        ReadOnlySpan<byte> wrappingName)
+    {
+        ThrowIfDisposed();
+        ValidateBinding(binding);
+        if (Stage != O46TpmProvisioningStage.Prepared)
+            throw new InvalidOperationException("TPM object Names may only be bound to a fresh O-46 Prepared intent.");
+
+        ValidateTpmName(signingName, "signing");
+        ValidateTpmName(wrappingName, "wrapping");
+        if (CryptographicOperations.FixedTimeEquals(signingName, wrappingName))
+            throw new CryptographicException("O-46 signing and wrapping TPM objects must have distinct Names.");
+
+        var signingNameCopy = signingName.ToArray();
+        var wrappingNameCopy = wrappingName.ToArray();
+        var nvNameCopy = _nvName.ToArray();
+        byte[]? signingAuthCopy = null;
+        byte[]? wrappingAuthCopy = null;
+        byte[]? nvAuthCopy = null;
+        var ownershipTransferred = false;
+
+        try
+        {
+            signingAuthCopy = _signingAuth.ToArray();
+            wrappingAuthCopy = _wrappingAuth.ToArray();
+            nvAuthCopy = _nvAuth.ToArray();
+            var result = new O46TpmProvisioningIntent(
+                InstallationId,
+                ProvisioningId,
+                O46TpmProvisioningStage.ObjectsPrepared,
+                NvIndex,
+                NvAttributes,
+                signingNameCopy,
+                wrappingNameCopy,
+                nvNameCopy,
+                signingAuthCopy,
+                wrappingAuthCopy,
+                nvAuthCopy);
+
+            ownershipTransferred = true;
+            result.Validate(binding, InstallationId);
+            return result;
+        }
+        finally
+        {
+            if (!ownershipTransferred)
+            {
+                CryptographicOperations.ZeroMemory(signingNameCopy);
+                CryptographicOperations.ZeroMemory(wrappingNameCopy);
+                CryptographicOperations.ZeroMemory(nvNameCopy);
+                if (signingAuthCopy is not null) CryptographicOperations.ZeroMemory(signingAuthCopy);
+                if (wrappingAuthCopy is not null) CryptographicOperations.ZeroMemory(wrappingAuthCopy);
+                if (nvAuthCopy is not null) CryptographicOperations.ZeroMemory(nvAuthCopy);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Advances exactly one state after the corresponding physical TPM state
+    /// has been read back. Signing/wrapping acknowledgements carry no new Name:
+    /// their Names were durably committed in ObjectsPrepared before EvictControl.
     /// </summary>
     public O46TpmProvisioningIntent Advance(
         O46TpmProvisioningStage nextStage,
+        O46TpmNvCounterBinding binding,
         ReadOnlySpan<byte> actualTpmName = default)
     {
         ThrowIfDisposed();
+        ValidateBinding(binding);
         if ((byte)nextStage != (byte)Stage + 1)
             throw new InvalidOperationException("O-46 provisioning intent stages must advance exactly one step.");
 
         var signingName = _signingName.ToArray();
         var wrappingName = _wrappingName.ToArray();
         var nvName = _nvName.ToArray();
+        byte[]? signingAuth = null;
+        byte[]? wrappingAuth = null;
+        byte[]? nvAuth = null;
+        var ownershipTransferred = false;
+
         try
         {
             switch (nextStage)
             {
                 case O46TpmProvisioningStage.SigningObjectPersisted:
-                    ValidateTpmName(actualTpmName, "signing");
-                    actualTpmName.CopyTo(signingName);
+                    RequireNoName(actualTpmName);
+                    ValidateTpmName(signingName, "signing");
                     break;
                 case O46TpmProvisioningStage.WrappingObjectPersisted:
-                    ValidateTpmName(actualTpmName, "wrapping");
-                    actualTpmName.CopyTo(wrappingName);
+                    RequireNoName(actualTpmName);
+                    ValidateTpmName(wrappingName, "wrapping");
                     break;
                 case O46TpmProvisioningStage.NvCounterBound:
                     ValidateTpmName(actualTpmName, "NV counter");
+                    var expectedName = binding.DecodeExpectedName();
+                    try
+                    {
+                        if (!CryptographicOperations.FixedTimeEquals(actualTpmName, expectedName))
+                            throw new CryptographicException("The defined O-46 NV counter Name differs from the pre-pinned NV binding.");
+                    }
+                    finally
+                    {
+                        CryptographicOperations.ZeroMemory(expectedName);
+                    }
                     actualTpmName.CopyTo(nvName);
                     break;
                 case O46TpmProvisioningStage.MetadataCommitted:
-                    if (!actualTpmName.IsEmpty)
-                        throw new ArgumentException("MetadataCommitted does not accept a TPM Name.", nameof(actualTpmName));
+                    RequireNoName(actualTpmName);
                     break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(nextStage));
             }
 
+            signingAuth = _signingAuth.ToArray();
+            wrappingAuth = _wrappingAuth.ToArray();
+            nvAuth = _nvAuth.ToArray();
             var result = new O46TpmProvisioningIntent(
                 InstallationId,
                 ProvisioningId,
@@ -194,35 +287,35 @@ public sealed class O46TpmProvisioningIntent : IDisposable
                 signingName,
                 wrappingName,
                 nvName,
-                _signingAuth.ToArray(),
-                _wrappingAuth.ToArray(),
-                _nvAuth.ToArray());
-            result.ValidateShape();
+                signingAuth,
+                wrappingAuth,
+                nvAuth);
+
+            ownershipTransferred = true;
+            result.Validate(binding, InstallationId);
             return result;
         }
-        catch
+        finally
         {
-            CryptographicOperations.ZeroMemory(signingName);
-            CryptographicOperations.ZeroMemory(wrappingName);
-            CryptographicOperations.ZeroMemory(nvName);
-            throw;
+            if (!ownershipTransferred)
+            {
+                CryptographicOperations.ZeroMemory(signingName);
+                CryptographicOperations.ZeroMemory(wrappingName);
+                CryptographicOperations.ZeroMemory(nvName);
+                if (signingAuth is not null) CryptographicOperations.ZeroMemory(signingAuth);
+                if (wrappingAuth is not null) CryptographicOperations.ZeroMemory(wrappingAuth);
+                if (nvAuth is not null) CryptographicOperations.ZeroMemory(nvAuth);
+            }
         }
     }
 
     public void Validate(O46TpmNvCounterBinding binding, Guid expectedInstallationId)
     {
         ThrowIfDisposed();
-        ArgumentNullException.ThrowIfNull(binding);
-        binding.Validate();
+        ValidateBinding(binding);
 
-        if (InstallationId == Guid.Empty ||
-            InstallationId != expectedInstallationId ||
-            NvIndex != binding.NvIndex ||
-            NvAttributes != binding.ExpectedAttributes ||
-            binding.AuthorizationMode != O46TpmNvAuthorizationMode.NvIndexAuthValue)
-        {
-            throw new CryptographicException("O-46 provisioning intent is not bound to the exact InstallationId/NV contract.");
-        }
+        if (InstallationId != expectedInstallationId)
+            throw new CryptographicException("O-46 provisioning intent is not bound to the exact InstallationId.");
 
         ValidateShape();
 
@@ -287,7 +380,7 @@ public sealed class O46TpmProvisioningIntent : IDisposable
         O46TpmNvCounterBinding binding)
     {
         ArgumentNullException.ThrowIfNull(binding);
-        binding.Validate();
+        ValidateBinding(binding);
         if (expectedInstallationId == Guid.Empty)
             throw new ArgumentException("The O-46 InstallationId is required.", nameof(expectedInstallationId));
         if (encoded.Length != EncodedLength ||
@@ -362,20 +455,45 @@ public sealed class O46TpmProvisioningIntent : IDisposable
 
     private void ValidateShape()
     {
-        if (ProvisioningId == Guid.Empty ||
+        if (InstallationId == Guid.Empty ||
+            ProvisioningId == Guid.Empty ||
             !Enum.IsDefined(Stage) ||
             Stage is < O46TpmProvisioningStage.Prepared or > O46TpmProvisioningStage.MetadataCommitted ||
             NvIndex is 0 or > 0x00FFFFFF ||
-            NvAttributes == 0)
+            NvAttributes == 0 ||
+            _signingAuth.Length != AuthValueLength ||
+            _wrappingAuth.Length != AuthValueLength ||
+            _nvAuth.Length != AuthValueLength)
             throw new InvalidDataException("O-46 provisioning intent identity, stage or NV contract is invalid.");
 
-        ValidateOptionalName(_signingName, Stage >= O46TpmProvisioningStage.SigningObjectPersisted, "signing");
-        ValidateOptionalName(_wrappingName, Stage >= O46TpmProvisioningStage.WrappingObjectPersisted, "wrapping");
+        var objectsPrepared = Stage >= O46TpmProvisioningStage.ObjectsPrepared;
+        ValidateOptionalName(_signingName, objectsPrepared, "signing");
+        ValidateOptionalName(_wrappingName, objectsPrepared, "wrapping");
         ValidateOptionalName(_nvName, Stage >= O46TpmProvisioningStage.NvCounterBound, "NV");
+
+        if (objectsPrepared && CryptographicOperations.FixedTimeEquals(_signingName, _wrappingName))
+            throw new CryptographicException("O-46 signing and wrapping TPM object Names must be distinct.");
+
         if (CryptographicOperations.FixedTimeEquals(_signingAuth, _wrappingAuth) ||
             CryptographicOperations.FixedTimeEquals(_signingAuth, _nvAuth) ||
             CryptographicOperations.FixedTimeEquals(_wrappingAuth, _nvAuth))
             throw new CryptographicException("O-46 provisioned TPM AuthValues must be independent.");
+    }
+
+    private static void ValidateBinding(O46TpmNvCounterBinding binding)
+    {
+        ArgumentNullException.ThrowIfNull(binding);
+        binding.Validate();
+        if (binding.AuthorizationMode != O46TpmNvAuthorizationMode.NvIndexAuthValue)
+            throw new ArgumentException(
+                "O-46 TPM provisioning must bind a dedicated NV-index AuthValue.",
+                nameof(binding));
+    }
+
+    private static void RequireNoName(ReadOnlySpan<byte> actualTpmName)
+    {
+        if (!actualTpmName.IsEmpty)
+            throw new ArgumentException("This O-46 provisioning transition does not accept a TPM Name.", nameof(actualTpmName));
     }
 
     private static void ValidateOptionalName(ReadOnlySpan<byte> name, bool required, string label)
