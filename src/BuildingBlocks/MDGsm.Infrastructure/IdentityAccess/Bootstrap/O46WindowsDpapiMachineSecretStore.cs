@@ -336,7 +336,8 @@ public sealed class O46WindowsDpapiMachineSecretStore : IO46TpmMetadataSecretSto
             serviceRule.PropagationFlags != PropagationFlags.None ||
             systemRule.PropagationFlags != PropagationFlags.None)
         {
-            throw new UnauthorizedAccessException("The O-46 TPM metadata DACL rights, inheritance or propagation flags differ from the fixed contract.");
+            throw new UnauthorizedAccessException(
+                $"The O-46 TPM metadata DACL differs from the fixed contract: serviceRights=0x{(int)serviceRule.FileSystemRights:X8}, systemRights=0x{(int)systemRule.FileSystemRights:X8}, expectedServiceRights=0x{(int)expectedServiceRights:X8}, serviceInheritance={serviceRule.InheritanceFlags}, systemInheritance={systemRule.InheritanceFlags}, expectedInheritance={expectedInheritance}, servicePropagation={serviceRule.PropagationFlags}, systemPropagation={systemRule.PropagationFlags}.");
         }
     }
 
