@@ -35,7 +35,7 @@ BEGIN
      WHERE challenge_request_id='00000000-0000-7000-8000-000000000103';
 
     IF v_bindings <> 1 OR v_operations <> 1 OR v_bootstrap_accounts <> 1 OR
-       v_audit_events <> 1 OR v_challenges <> 2 OR v_consumed <> 1 OR
+       v_audit_events <> 1 OR v_challenges <> 3 OR v_consumed <> 1 OR
        v_expired <> 1 OR v_rolled_back <> 0 THEN
         RAISE EXCEPTION 'O-46 end-to-end cardinality check failed: bindings %, receipts %, bootstrap accounts %, audit %, challenges %, consumed %, expired %, rolled-back %',
             v_bindings,v_operations,v_bootstrap_accounts,v_audit_events,v_challenges,v_consumed,v_expired,v_rolled_back;
