@@ -168,58 +168,89 @@ public sealed class O46TpmPersistentObjectMetadata : IDisposable
             throw new InvalidDataException("The O-46 TPM metadata magic, version or exact payload length is invalid.");
         }
 
-        var offset = 9;
-        var installationId = new Guid(encoded.Slice(offset, 16));
-        offset += 16;
-        var signingHandle = BinaryPrimitives.ReadUInt32BigEndian(encoded.Slice(offset, sizeof(uint)));
-        offset += sizeof(uint);
-        var signingName = encoded.Slice(offset, TpmSha256NameLength).ToArray();
-        offset += TpmSha256NameLength;
-        var signingAuthLength = encoded[offset++];
-        if (signingAuthLength != AuthValueLength)
-            throw new InvalidDataException("The O-46 signing key AuthValue has an invalid length.");
-        var signingAuth = encoded.Slice(offset, signingAuthLength).ToArray();
-        offset += signingAuthLength;
+        byte[]? signingName = null;
+        byte[]? signingAuth = null;
+        byte[]? wrappingName = null;
+        byte[]? wrappingAuth = null;
+        byte[]? nvName = null;
+        byte[]? nvAuth = null;
+        var ownershipTransferred = false;
 
-        var wrappingHandle = BinaryPrimitives.ReadUInt32BigEndian(encoded.Slice(offset, sizeof(uint)));
-        offset += sizeof(uint);
-        var wrappingName = encoded.Slice(offset, TpmSha256NameLength).ToArray();
-        offset += TpmSha256NameLength;
-        var wrappingAuthLength = encoded[offset++];
-        if (wrappingAuthLength != AuthValueLength)
-            throw new InvalidDataException("The O-46 wrapping key AuthValue has an invalid length.");
-        var wrappingAuth = encoded.Slice(offset, wrappingAuthLength).ToArray();
-        offset += wrappingAuthLength;
-
-        var nvIndex = BinaryPrimitives.ReadUInt32BigEndian(encoded.Slice(offset, sizeof(uint)));
-        offset += sizeof(uint);
-        var nvName = encoded.Slice(offset, TpmSha256NameLength).ToArray();
-        offset += TpmSha256NameLength;
-        var nvAttributes = BinaryPrimitives.ReadUInt32BigEndian(encoded.Slice(offset, sizeof(uint)));
-        offset += sizeof(uint);
-        var nvAuthLength = encoded[offset++];
-        if (nvAuthLength != AuthValueLength)
-            throw new InvalidDataException("The O-46 NV-index AuthValue has an invalid length.");
-        var nvAuth = encoded.Slice(offset, nvAuthLength).ToArray();
-
-        var result = new O46TpmPersistentObjectMetadata(
-            installationId, signingName, signingAuth, wrappingName, wrappingAuth,
-            nvIndex, nvName, nvAttributes, nvAuth);
         try
         {
-            if (signingHandle != SigningPersistentHandle ||
-                wrappingHandle != WrappingPersistentHandle)
-            {
-                throw new InvalidDataException("The O-46 TPM metadata uses persistent handles outside the fixed reserved pair.");
-            }
+            var offset = 9;
+            var installationId = new Guid(encoded.Slice(offset, 16));
+            offset += 16;
+            var signingHandle = BinaryPrimitives.ReadUInt32BigEndian(encoded.Slice(offset, sizeof(uint)));
+            offset += sizeof(uint);
+            signingName = encoded.Slice(offset, TpmSha256NameLength).ToArray();
+            offset += TpmSha256NameLength;
+            var signingAuthLength = encoded[offset++];
+            if (signingAuthLength != AuthValueLength)
+                throw new InvalidDataException("The O-46 signing key AuthValue has an invalid length.");
+            signingAuth = encoded.Slice(offset, signingAuthLength).ToArray();
+            offset += signingAuthLength;
 
-            result.Validate(nvBinding, expectedInstallationId);
-            return result;
+            var wrappingHandle = BinaryPrimitives.ReadUInt32BigEndian(encoded.Slice(offset, sizeof(uint)));
+            offset += sizeof(uint);
+            wrappingName = encoded.Slice(offset, TpmSha256NameLength).ToArray();
+            offset += TpmSha256NameLength;
+            var wrappingAuthLength = encoded[offset++];
+            if (wrappingAuthLength != AuthValueLength)
+                throw new InvalidDataException("The O-46 wrapping key AuthValue has an invalid length.");
+            wrappingAuth = encoded.Slice(offset, wrappingAuthLength).ToArray();
+            offset += wrappingAuthLength;
+
+            var nvIndex = BinaryPrimitives.ReadUInt32BigEndian(encoded.Slice(offset, sizeof(uint)));
+            offset += sizeof(uint);
+            nvName = encoded.Slice(offset, TpmSha256NameLength).ToArray();
+            offset += TpmSha256NameLength;
+            var nvAttributes = BinaryPrimitives.ReadUInt32BigEndian(encoded.Slice(offset, sizeof(uint)));
+            offset += sizeof(uint);
+            var nvAuthLength = encoded[offset++];
+            if (nvAuthLength != AuthValueLength)
+                throw new InvalidDataException("The O-46 NV-index AuthValue has an invalid length.");
+            nvAuth = encoded.Slice(offset, nvAuthLength).ToArray();
+            offset += nvAuthLength;
+
+            if (offset != encoded.Length)
+                throw new InvalidDataException("The O-46 TPM metadata decoder did not consume the exact payload.");
+
+            var result = new O46TpmPersistentObjectMetadata(
+                installationId, signingName, signingAuth, wrappingName, wrappingAuth,
+                nvIndex, nvName, nvAttributes, nvAuth);
+            ownershipTransferred = true;
+
+            try
+            {
+                if (signingHandle != SigningPersistentHandle ||
+                    wrappingHandle != WrappingPersistentHandle)
+                {
+                    throw new InvalidDataException("The O-46 TPM metadata uses persistent handles outside the fixed reserved pair.");
+                }
+
+                result.Validate(nvBinding, expectedInstallationId);
+                return result;
+            }
+            catch
+            {
+                result.Dispose();
+                throw;
+            }
         }
-        catch
+        finally
         {
-            result.Dispose();
-            throw;
+            // Before ownership transfer, malformed payloads can still contain
+            // copied AuthValues. Clear every allocated copy on every failure.
+            if (!ownershipTransferred)
+            {
+                if (signingName is not null) CryptographicOperations.ZeroMemory(signingName);
+                if (signingAuth is not null) CryptographicOperations.ZeroMemory(signingAuth);
+                if (wrappingName is not null) CryptographicOperations.ZeroMemory(wrappingName);
+                if (wrappingAuth is not null) CryptographicOperations.ZeroMemory(wrappingAuth);
+                if (nvName is not null) CryptographicOperations.ZeroMemory(nvName);
+                if (nvAuth is not null) CryptographicOperations.ZeroMemory(nvAuth);
+            }
         }
     }
 
