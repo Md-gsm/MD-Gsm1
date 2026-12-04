@@ -106,6 +106,7 @@ public sealed class O46Tpm2NvMonotonicCounterTests
         var counter = new O46Tpm2NvMonotonicCounter(
             new O46TpmNvCounterBinding(0x000123, ExpectedName, CounterOwnerAttributes,
                 O46TpmNvAuthorizationMode.OwnerHierarchy),
+            1UL,
             factory);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
