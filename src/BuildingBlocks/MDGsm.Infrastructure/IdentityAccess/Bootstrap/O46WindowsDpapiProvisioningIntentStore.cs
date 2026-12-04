@@ -228,7 +228,7 @@ public sealed class O46WindowsDpapiProvisioningIntentStore : IO46TpmProvisioning
         if (!File.Exists(finalSecretPath))
             throw new FileNotFoundException("The final O-46 runtime TPM metadata file must exist before the provisioning Intent can be retired.");
 
-        ValidateNoReparse(finalSecretDirectory);
+        EnsureNoReparse(finalSecretDirectory);
         File.Delete(_intentPath);
         if (File.Exists(_nextPath))
             throw new IOException("An O-46 next Intent file unexpectedly remains after stage recovery.");
@@ -240,7 +240,7 @@ public sealed class O46WindowsDpapiProvisioningIntentStore : IO46TpmProvisioning
         O46TpmNvCounterBinding binding)
     {
         ValidateFileSecurity(path);
-        ValidateNoReparse(path);
+        EnsureNoReparse(path);
 
         var info = new FileInfo(path);
         if (!info.Exists || info.Length is < HeaderLength or > HeaderLength + MaximumProtectedBytes)
@@ -337,7 +337,7 @@ public sealed class O46WindowsDpapiProvisioningIntentStore : IO46TpmProvisioning
 
     private void EnsureProvisioningRoot()
     {
-        ValidateNoReparse(_rootDirectory);
+        EnsureNoReparse(_rootDirectory);
         if (!Directory.Exists(_rootDirectory))
         {
             Directory.CreateDirectory(_rootDirectory);
@@ -357,7 +357,7 @@ public sealed class O46WindowsDpapiProvisioningIntentStore : IO46TpmProvisioning
 
     private void ValidateInstallationDirectory()
     {
-        ValidateNoReparse(_directory);
+        EnsureNoReparse(_directory);
         if (!Directory.Exists(_directory))
             throw new DirectoryNotFoundException("The O-46 provisioning Intent directory is missing.");
         ValidateDirectorySecurity(_directory);
