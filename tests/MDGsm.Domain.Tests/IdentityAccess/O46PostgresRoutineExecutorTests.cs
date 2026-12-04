@@ -92,12 +92,20 @@ public sealed class O46PostgresRoutineExecutorTests
             Assert.Equal(accountId, notCommitted.AccountId);
             Assert.Null(notCommitted.ReceiptId);
 
-            var staleClaim = new O46ClaimOwnerRequest(
-                installationId, setupOperationId, challengeId, LocalSid,
-                O46PostgresRoutineExecutor.BootstrapPurpose, rawChallenge.ToArray(),
-                accountId, "OWNER", "fixture-versioned-password-hash",
-                "Initial Owner", "owner@example.invalid", claimFingerprint);
-            await Assert.ThrowsAnyAsync<Exception>(() => executorA.ClaimAsync(staleClaim));
+            var staleClaimChallenge = rawChallenge.ToArray();
+            try
+            {
+                var staleClaim = new O46ClaimOwnerRequest(
+                    installationId, setupOperationId, challengeId, LocalSid,
+                    O46PostgresRoutineExecutor.BootstrapPurpose, staleClaimChallenge,
+                    accountId, "OWNER", "fixture-versioned-password-hash",
+                    "Initial Owner", "owner@example.invalid", claimFingerprint);
+                await Assert.ThrowsAnyAsync<Exception>(() => executorA.ClaimAsync(staleClaim));
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(staleClaimChallenge);
+            }
 
             // The same SetupOperationId and AccountId continue with a new,
             // one-time Challenge after the previous Challenge is revoked.
