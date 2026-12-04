@@ -195,6 +195,17 @@ public sealed class O46WindowsDpapiProvisioningIntentStore : IO46TpmProvisioning
             throw new CryptographicException("The O-46 provisioning Intent failed durable stage readback verification.");
     }
 
+    internal void WritePendingReplacementForTesting(
+        O46TpmProvisioningIntent next,
+        O46TpmNvCounterBinding binding)
+    {
+        EnsureAuthorizedSetupToken();
+        ArgumentNullException.ThrowIfNull(next);
+        ValidateBinding(binding);
+        next.Validate(binding, _installationId);
+        WriteNextFile(next);
+    }
+
     public void Retire(Guid provisioningId, O46TpmNvCounterBinding binding)
     {
         EnsureAuthorizedSetupToken();
