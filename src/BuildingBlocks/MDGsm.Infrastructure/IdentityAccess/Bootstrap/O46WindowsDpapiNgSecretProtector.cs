@@ -102,6 +102,7 @@ public sealed class O46WindowsDpapiNgSecretProtector
         IntPtr descriptor = IntPtr.Zero;
         IntPtr plaintextBuffer = IntPtr.Zero;
         IntPtr descriptorInfo = IntPtr.Zero;
+        uint plaintextLength = 0;
         try
         {
             CheckStatus(
@@ -113,7 +114,7 @@ public sealed class O46WindowsDpapiNgSecretProtector
                     IntPtr.Zero,
                     IntPtr.Zero,
                     out plaintextBuffer,
-                    out var plaintextLength),
+                    out plaintextLength),
                 "NCryptUnprotectSecret");
 
             if (descriptor == IntPtr.Zero ||
@@ -149,7 +150,8 @@ public sealed class O46WindowsDpapiNgSecretProtector
                 _ = Native.LocalFree(descriptorInfo);
             if (plaintextBuffer != IntPtr.Zero)
             {
-                ZeroNativeBuffer(plaintextBuffer, MaximumPlaintextBytes);
+                if (plaintextLength is > 0 and <= MaximumPlaintextBytes)
+                    ZeroNativeBuffer(plaintextBuffer, checked((int)plaintextLength));
                 _ = Native.LocalFree(plaintextBuffer);
             }
             if (descriptor != IntPtr.Zero)
@@ -250,12 +252,11 @@ public sealed class O46WindowsDpapiNgSecretProtector
             "The current Windows token is neither LocalSystem nor a member of the exact O-46 Service SID.");
     }
 
-    private static void ZeroNativeBuffer(IntPtr buffer, int maximumBytes)
+    private static void ZeroNativeBuffer(IntPtr buffer, int length)
     {
         // NCryptUnprotectSecret allocates the plaintext with LocalAlloc.
-        // Wipe only the returned payload length; the caller owns the length
-        // validation and this method is called only after it has passed.
-        for (var index = 0; index < maximumBytes; index++)
+        // Wipe only the returned payload length before LocalFree.
+        for (var index = 0; index < length; index++)
             Marshal.WriteByte(buffer, index, 0);
     }
 
