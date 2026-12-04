@@ -331,14 +331,31 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         await journal.AppendAsync(original with { Phase = O46BootstrapJournalPhase.PreparedForClaim });
 
         var rawChallenge = issued.RawChallenge.ToArray();
-        await coordinator.ClaimInitialOwnerAsync(issued.ChallengeId, rawChallenge, binding);
-        var committedPayload = journal.Latest!.Payload;
-        await journal.AppendAsync(committedPayload with
+        var claimFingerprint = Convert.FromHexString(original.ClaimRequestFingerprint);
+        try
         {
-            Phase = O46BootstrapJournalPhase.PreparedForClaim,
-            ReceiptId = null
-        });
+            await routines.ClaimAsync(new O46ClaimOwnerRequest(
+                original.InstallationId,
+                original.SetupOperationId,
+                original.ChallengeId,
+                binding.UserSid,
+                original.Purpose,
+                rawChallenge,
+                original.AccountId,
+                original.Username,
+                original.PasswordHash,
+                original.DisplayName,
+                original.Email,
+                claimFingerprint));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(rawChallenge);
+            CryptographicOperations.ZeroMemory(claimFingerprint);
+        }
 
+        // Simulate the durable Journal still ending at PREPARED_FOR_CLAIM
+        // after PostgreSQL committed but before the local COMMITTED append.
         var resumed = await coordinator.ResumeInitialOwnerAsync(ValidInput, binding);
         Assert.Null(resumed.Challenge);
         Assert.NotNull(resumed.Claim);
@@ -949,7 +966,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
                 throw new InvalidDataException("test-only Journal owner operation mutation rejected");
 
             var isReissue =
-                (previous.Phase is O46BootstrapJournalPhase.PreparedForIssue or O46BootstrapJournalPhase.Issued) &&
+                (previous.Phase is O46BootstrapJournalPhase.PreparedForIssue or O46BootstrapJournalPhase.Issued or O46BootstrapJournalPhase.PreparedForClaim) &&
                 payload.Phase == O46BootstrapJournalPhase.PreparedForIssue &&
                 previous.ReceiptId is null &&
                 payload.ReceiptId is null &&
