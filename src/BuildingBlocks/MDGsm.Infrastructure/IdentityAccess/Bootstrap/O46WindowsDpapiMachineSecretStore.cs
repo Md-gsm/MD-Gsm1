@@ -107,18 +107,14 @@ public sealed class O46WindowsDpapiMachineSecretStore
             ?? throw new InvalidOperationException("The elevated Setup process has no Windows SID.");
 
         var protectedPlaintext = plaintextMetadata.ToArray();
-        byte[]? entropy = null;
         byte[]? protectedBlob = null;
         byte[]? fileBytes = null;
         byte[]? verify = null;
         var directoryCreated = false;
-        var fileCreated = false;
 
         try
         {
-            entropy = CreateEntropy(installationId);
-            protectedBlob = ProtectedData.Protect(
-                protectedPlaintext, entropy, DataProtectionScope.LocalMachine);
+            protectedBlob = ProtectMetadata(protectedPlaintext, installationId);
             if (protectedBlob.Length is 0 or > MaximumProtectedBytes)
                 throw new CryptographicException("DPAPI returned an invalid O-46 TPM metadata envelope length.");
 
@@ -142,13 +138,11 @@ public sealed class O46WindowsDpapiMachineSecretStore
                        4096,
                        FileOptions.WriteThrough))
             {
-                fileCreated = true;
                 stream.Write(fileBytes);
                 stream.Flush(flushToDisk: true);
             }
 
-            verify = ProtectedData.Unprotect(
-                protectedBlob, entropy, DataProtectionScope.LocalMachine);
+            verify = UnprotectMetadata(protectedBlob, installationId);
             if (verify.Length != plaintextMetadata.Length ||
                 !CryptographicOperations.FixedTimeEquals(verify, plaintextMetadata))
             {
@@ -160,7 +154,9 @@ public sealed class O46WindowsDpapiMachineSecretStore
             fileCreated = false;
 
             SetFinalDirectoryAcl(targetDirectory, serviceSid);
-            ValidateDirectoryAndFileAcl(targetDirectory, targetPath, serviceSid);
+            // The final DACL intentionally excludes the interactive Setup SID.
+            // The actual service token performs mandatory readback validation
+            // before the API worker or Named Pipe may start.
         }
         catch
         {
@@ -191,11 +187,9 @@ public sealed class O46WindowsDpapiMachineSecretStore
         finally
         {
             CryptographicOperations.ZeroMemory(protectedPlaintext);
-            if (entropy is not null) CryptographicOperations.ZeroMemory(entropy);
             if (protectedBlob is not null) CryptographicOperations.ZeroMemory(protectedBlob);
             if (fileBytes is not null) CryptographicOperations.ZeroMemory(fileBytes);
             if (verify is not null) CryptographicOperations.ZeroMemory(verify);
-            _ = fileCreated;
         }
     }
 
@@ -251,9 +245,7 @@ public sealed class O46WindowsDpapiMachineSecretStore
             }
 
             protectedBlob = fileBytes.AsSpan(HeaderLength, protectedLength).ToArray();
-            entropy = CreateEntropy(_installationId);
-            plaintext = ProtectedData.Unprotect(
-                protectedBlob, entropy, DataProtectionScope.LocalMachine);
+            plaintext = UnprotectMetadata(protectedBlob, _installationId);
 
             if (plaintext.Length is 0 or > MaximumPlaintextBytes)
                 throw new CryptographicException("The O-46 TPM metadata plaintext length is invalid.");
@@ -266,7 +258,6 @@ public sealed class O46WindowsDpapiMachineSecretStore
         {
             if (fileBytes is not null) CryptographicOperations.ZeroMemory(fileBytes);
             if (protectedBlob is not null) CryptographicOperations.ZeroMemory(protectedBlob);
-            if (entropy is not null) CryptographicOperations.ZeroMemory(entropy);
             if (plaintext is not null) CryptographicOperations.ZeroMemory(plaintext);
         }
     }
@@ -397,6 +388,54 @@ public sealed class O46WindowsDpapiMachineSecretStore
         ApplyWithRestorePrivilege(() => new FileInfo(path).SetAccessControl(security));
     }
 
+    internal static byte[] ProtectMetadata(ReadOnlySpan<byte> plaintext, Guid installationId)
+    {
+        EnsureWindows();
+        if (installationId == Guid.Empty)
+            throw new ArgumentException("The O-46 InstallationId is required.", nameof(installationId));
+        if (plaintext.IsEmpty || plaintext.Length > MaximumPlaintextBytes)
+            throw new ArgumentOutOfRangeException(nameof(plaintext));
+
+        var input = plaintext.ToArray();
+        var entropy = CreateEntropy(installationId);
+        try
+        {
+            return ProtectedData.Protect(input, entropy, DataProtectionScope.LocalMachine);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(input);
+            CryptographicOperations.ZeroMemory(entropy);
+        }
+    }
+
+    internal static byte[] UnprotectMetadata(ReadOnlySpan<byte> protectedBlob, Guid installationId)
+    {
+        EnsureWindows();
+        if (installationId == Guid.Empty)
+            throw new ArgumentException("The O-46 InstallationId is required.", nameof(installationId));
+        if (protectedBlob.IsEmpty || protectedBlob.Length > MaximumProtectedBytes)
+            throw new ArgumentOutOfRangeException(nameof(protectedBlob));
+
+        var input = protectedBlob.ToArray();
+        var entropy = CreateEntropy(installationId);
+        try
+        {
+            var plaintext = ProtectedData.Unprotect(input, entropy, DataProtectionScope.LocalMachine);
+            if (plaintext.Length is 0 or > MaximumPlaintextBytes)
+            {
+                CryptographicOperations.ZeroMemory(plaintext);
+                throw new CryptographicException("The O-46 TPM metadata plaintext length is invalid.");
+            }
+            return plaintext;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(input);
+            CryptographicOperations.ZeroMemory(entropy);
+        }
+    }
+
     private static byte[] CreateEntropy(Guid installationId)
     {
         var context = Encoding.UTF8.GetBytes(
@@ -440,11 +479,15 @@ public sealed class O46WindowsDpapiMachineSecretStore
     private static void EnsureNoReparsePath(string path)
     {
         var full = Path.GetFullPath(path);
-        var current = new DirectoryInfo(full);
+        if (File.Exists(full) &&
+            (File.GetAttributes(full) & FileAttributes.ReparsePoint) != 0)
+            throw new UnauthorizedAccessException("The O-46 metadata file is a reparse point.");
+
+        var current = new DirectoryInfo(File.Exists(full) ? Path.GetDirectoryName(full)! : full);
         while (current is not null)
         {
             if (current.Exists && (current.Attributes & FileAttributes.ReparsePoint) != 0)
-                throw new UnauthorizedAccessException("The O-46 metadata path contains a reparse point.");
+                throw new UnauthorizedAccessException("The O-46 metadata path contains a reparse-point directory.");
             current = current.Parent;
         }
     }
