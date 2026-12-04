@@ -165,14 +165,9 @@ BEGIN
 END
 $o46$;
 
--- O-46 roles are dedicated. Remove table/sequence-level grants and apply only
--- the exact function-owner column ACLs. Other principals are never modified.
-REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA identity, identity_bootstrap
-    FROM mdgsm_identity_bootstrap_fn_owner, mdgsm_bootstrap_executor;
-REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA identity, identity_bootstrap
-    FROM mdgsm_identity_bootstrap_fn_owner, mdgsm_bootstrap_executor;
-REVOKE ALL PRIVILEGES ON SCHEMA identity_bootstrap
-    FROM PUBLIC, mdgsm_api_runtime, mdgsm_runtime, mdgsm_bootstrap_executor;
+-- O-46 roles are dedicated. Apply the exact function-owner column ACLs;
+-- postconditions reject any pre-existing unexpected table/sequence/schema ACL.
+-- No privilege is silently revoked or repaired by ProvisionPrincipals.
 GRANT USAGE ON SCHEMA identity TO mdgsm_identity_bootstrap_fn_owner;
 
 GRANT SELECT (
@@ -322,8 +317,7 @@ BEGIN
         ) acl
         WHERE n.nspname='identity_bootstrap'
           AND (acl.grantee=0 OR
-               (acl.grantee<>n.nspowner AND acl.grantee<>v_executor) OR
-               (acl.grantee=v_executor AND (acl.privilege_type<>'USAGE' OR acl.is_grantable)) OR
+               acl.grantee<>n.nspowner OR
                (acl.grantee=n.nspowner AND (acl.privilege_type NOT IN ('USAGE','CREATE') OR acl.is_grantable)))
     ) THEN RAISE EXCEPTION 'Provision stage must leave the isolated schema accessible only to its function owner'; END IF;
 

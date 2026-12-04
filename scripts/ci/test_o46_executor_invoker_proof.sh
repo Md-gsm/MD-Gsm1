@@ -14,6 +14,7 @@ test -f "$test_sql"
 test -f "$verify_sql"
 test -f "$dormant_sql"
 test -f "$activate_sql"
+test -f "scripts/ci/o46_executor_expired_challenge_seed.sql"
 test -f "$test_project"
 
 server_version="$(psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 -Atqc 'SHOW server_version;')"
@@ -31,6 +32,36 @@ server_version_num="$(psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 -Atqc '
 psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'CREATE DATABASE mdgsm;' | tee -a "$summary_file"
 psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 -c "COMMENT ON DATABASE mdgsm IS 'MDGSM_DISPOSABLE_TEST_DB';" | tee -a "$summary_file"
 psql -X -U postgres -d mdgsm -v ON_ERROR_STOP=1 -f "$setup_sql" | tee -a "$summary_file"
+
+# Security-negative proof: Provision must reject ACL drift rather than REVOKE it.
+psql -X -U postgres -d mdgsm -v ON_ERROR_STOP=1 -c \
+  "GRANT SELECT ON identity.accounts TO mdgsm_identity_bootstrap_fn_owner;" | tee -a "$summary_file"
+if psql -X -U postgres -d mdgsm -v ON_ERROR_STOP=1 -f scripts/maintenance/o46-provision.sql >> "$summary_file" 2>&1; then
+  printf 'FAIL: Provision silently accepted/repaired an unexpected table ACL.\\n' | tee -a "$summary_file"
+  exit 1
+fi
+table_drift="$(psql -X -U postgres -d mdgsm -v ON_ERROR_STOP=1 -Atqc \
+  "SELECT has_table_privilege('mdgsm_identity_bootstrap_fn_owner','identity.accounts','SELECT');")"
+[[ "$table_drift" == "t" ]]
+psql -X -U postgres -d mdgsm -v ON_ERROR_STOP=1 -c \
+  "REVOKE SELECT ON identity.accounts FROM mdgsm_identity_bootstrap_fn_owner;" | tee -a "$summary_file"
+printf 'PASS: Provision hard-stops on unexpected table ACL and does not mutate/repair the drift.\\n' | tee -a "$summary_file"
+
+psql -X -U postgres -d mdgsm -v ON_ERROR_STOP=1 -c \
+  "GRANT USAGE ON SCHEMA identity_bootstrap TO mdgsm_bootstrap_executor;" | tee -a "$summary_file"
+if psql -X -U postgres -d mdgsm -v ON_ERROR_STOP=1 -f scripts/maintenance/o46-provision.sql >> "$summary_file" 2>&1; then
+  printf 'FAIL: Provision silently accepted/repaired premature Executor schema USAGE.\\n' | tee -a "$summary_file"
+  exit 1
+fi
+executor_schema_drift="$(psql -X -U postgres -d mdgsm -v ON_ERROR_STOP=1 -Atqc \
+  "SELECT has_schema_privilege('mdgsm_bootstrap_executor','identity_bootstrap','USAGE');")"
+[[ "$executor_schema_drift" == "t" ]]
+psql -X -U postgres -d mdgsm -v ON_ERROR_STOP=1 -c \
+  "REVOKE USAGE ON SCHEMA identity_bootstrap FROM mdgsm_bootstrap_executor;" | tee -a "$summary_file"
+printf 'PASS: Provision hard-stops on premature Executor schema USAGE and preserves the pre-state.\\n' | tee -a "$summary_file"
+
+psql -X -U postgres -d mdgsm -v ON_ERROR_STOP=1 -f scripts/maintenance/o46-install-routines.sql | tee -a "$summary_file"
+psql -X -U postgres -d mdgsm -v ON_ERROR_STOP=1 -f scripts/ci/o46_executor_expired_challenge_seed.sql | tee -a "$summary_file"
 psql -X -U mdgsm_api_runtime -d mdgsm -v ON_ERROR_STOP=1 -f "$dormant_sql" | tee -a "$summary_file"
 psql -X -U postgres -d mdgsm -v ON_ERROR_STOP=1 -f "$activate_sql" | tee -a "$summary_file"
 psql -X -U mdgsm_api_runtime -d mdgsm -v ON_ERROR_STOP=1 -f "$test_sql" | tee -a "$summary_file"
@@ -58,6 +89,7 @@ sha256sum \
   scripts/ci/o46_executor_invoker_setup.sql \
   scripts/ci/o46_executor_invoker_test.sql \
   scripts/ci/o46_executor_invoker_verify.sql \
+  scripts/ci/o46_executor_expired_challenge_seed.sql \
   scripts/ci/test_o46_executor_invoker_proof.sh \
   scripts/maintenance/o46-maintenance-preflight.sql \
   scripts/maintenance/o46-provision.sql \
