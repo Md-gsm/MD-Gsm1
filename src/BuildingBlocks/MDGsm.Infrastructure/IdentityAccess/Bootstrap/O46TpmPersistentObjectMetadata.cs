@@ -11,7 +11,7 @@ namespace MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 public sealed class O46TpmPersistentObjectMetadata : IDisposable
 {
     private static readonly byte[] Magic = "MDGO46TM"u8.ToArray();
-    public const byte CurrentVersion = 1;
+    public const byte CurrentVersion = 2;
     public const uint SigningPersistentHandle = 0x81004610;
     public const uint WrappingPersistentHandle = 0x81004611;
     public const int TpmSha256NameLength = 34;
@@ -34,6 +34,7 @@ public sealed class O46TpmPersistentObjectMetadata : IDisposable
         uint nvIndex,
         byte[] nvName,
         uint nvAttributes,
+        ulong nvCounterBaseline,
         byte[] nvAuthValue)
     {
         InstallationId = installationId;
@@ -44,6 +45,7 @@ public sealed class O46TpmPersistentObjectMetadata : IDisposable
         NvIndex = nvIndex;
         _nvName = nvName;
         NvAttributes = nvAttributes;
+        NvCounterBaseline = nvCounterBaseline;
         _nvAuthValue = nvAuthValue;
     }
 
@@ -55,6 +57,7 @@ public sealed class O46TpmPersistentObjectMetadata : IDisposable
     public uint NvIndex { get; }
     internal ReadOnlySpan<byte> NvName => _nvName;
     public uint NvAttributes { get; }
+    public ulong NvCounterBaseline { get; }
 
     /// <summary>
     /// Creates a validated in-memory metadata object from Provisioner output.
@@ -67,6 +70,7 @@ public sealed class O46TpmPersistentObjectMetadata : IDisposable
         ReadOnlySpan<byte> wrappingName,
         ReadOnlySpan<byte> wrappingAuthValue,
         O46TpmNvCounterBinding nvBinding,
+        ulong nvCounterBaseline,
         ReadOnlySpan<byte> nvAuthValue)
     {
         ArgumentNullException.ThrowIfNull(nvBinding);
@@ -100,6 +104,7 @@ public sealed class O46TpmPersistentObjectMetadata : IDisposable
                 nvBinding.NvIndex,
                 nvName,
                 nvBinding.ExpectedAttributes,
+                nvCounterBaseline,
                 nvAuthCopy);
 
             ownershipTransferred = true;
@@ -141,7 +146,7 @@ public sealed class O46TpmPersistentObjectMetadata : IDisposable
         var length = 9 + 16 +
             sizeof(uint) + TpmSha256NameLength + 1 + AuthValueLength +
             sizeof(uint) + TpmSha256NameLength + 1 + AuthValueLength +
-            sizeof(uint) + TpmSha256NameLength + sizeof(uint) + 1 + AuthValueLength;
+            sizeof(uint) + TpmSha256NameLength + sizeof(uint) + sizeof(ulong) + 1 + AuthValueLength;
         var encoded = new byte[length];
         var offset = 0;
 
@@ -175,6 +180,8 @@ public sealed class O46TpmPersistentObjectMetadata : IDisposable
         offset += TpmSha256NameLength;
         BinaryPrimitives.WriteUInt32BigEndian(encoded.AsSpan(offset, sizeof(uint)), NvAttributes);
         offset += sizeof(uint);
+        BinaryPrimitives.WriteUInt64BigEndian(encoded.AsSpan(offset, sizeof(ulong)), NvCounterBaseline);
+        offset += sizeof(ulong);
         encoded[offset++] = AuthValueLength;
         (_nvAuthValue ?? throw new ObjectDisposedException(nameof(O46TpmPersistentObjectMetadata)))
             .AsSpan().CopyTo(encoded.AsSpan(offset, AuthValueLength));
@@ -242,6 +249,8 @@ public sealed class O46TpmPersistentObjectMetadata : IDisposable
             offset += TpmSha256NameLength;
             var nvAttributes = BinaryPrimitives.ReadUInt32BigEndian(encoded.Slice(offset, sizeof(uint)));
             offset += sizeof(uint);
+            var nvCounterBaseline = BinaryPrimitives.ReadUInt64BigEndian(encoded.Slice(offset, sizeof(ulong)));
+            offset += sizeof(ulong);
             var nvAuthLength = encoded[offset++];
             if (nvAuthLength != AuthValueLength)
                 throw new InvalidDataException("The O-46 NV-index AuthValue has an invalid length.");
@@ -253,7 +262,7 @@ public sealed class O46TpmPersistentObjectMetadata : IDisposable
 
             var result = new O46TpmPersistentObjectMetadata(
                 installationId, signingName, signingAuth, wrappingName, wrappingAuth,
-                nvIndex, nvName, nvAttributes, nvAuth);
+                nvIndex, nvName, nvAttributes, nvCounterBaseline, nvAuth);
             ownershipTransferred = true;
 
             try
@@ -305,6 +314,7 @@ public sealed class O46TpmPersistentObjectMetadata : IDisposable
             if (InstallationId == Guid.Empty || InstallationId != expectedInstallationId ||
                 NvIndex != nvBinding.NvIndex ||
                 NvAttributes != nvBinding.ExpectedAttributes ||
+                NvCounterBaseline == 0 ||
                 !CryptographicOperations.FixedTimeEquals(_nvName, expectedNvName))
             {
                 throw new CryptographicException(
@@ -342,8 +352,8 @@ public sealed class O46TpmPersistentObjectMetadata : IDisposable
 
     private void ValidateShape()
     {
-        if (InstallationId == Guid.Empty)
-            throw new CryptographicException("The O-46 TPM metadata InstallationId is empty.");
+        if (InstallationId == Guid.Empty || NvCounterBaseline == 0)
+            throw new CryptographicException("The O-46 TPM metadata InstallationId or monotonic-counter baseline is invalid.");
         ValidateName(_signingName, nameof(SigningName));
         ValidateName(_wrappingName, nameof(WrappingName));
         ValidateName(_nvName, nameof(NvName));
@@ -382,7 +392,7 @@ public sealed class O46TpmPersistentObjectMetadata : IDisposable
         9 + 16 +
         sizeof(uint) + TpmSha256NameLength + 1 + AuthValueLength +
         sizeof(uint) + TpmSha256NameLength + 1 + AuthValueLength +
-        sizeof(uint) + TpmSha256NameLength + sizeof(uint) + 1 + AuthValueLength;
+        sizeof(uint) + TpmSha256NameLength + sizeof(uint) + sizeof(ulong) + 1 + AuthValueLength;
 
     public void Dispose()
     {
