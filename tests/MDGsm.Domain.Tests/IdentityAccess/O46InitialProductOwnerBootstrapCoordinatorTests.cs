@@ -365,7 +365,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         Assert.Equal(O46BootstrapJournalPhase.Claimed, journal.Latest!.Payload.Phase);
         Assert.Equal(resumed.Claim.ReceiptId, journal.Latest.Payload.ReceiptId);
         Assert.Null(routines.ClaimRequests.Last().RawChallenge);
-        Assert.Equal(1, routines.IssueRequests.Count);
+        Assert.Single(routines.IssueRequests);
         Assert.Equal(1, hasher.HashCalls);
         Assert.Equal(1, hasher.VerifyCalls);
     }
