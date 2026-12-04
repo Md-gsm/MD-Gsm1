@@ -45,7 +45,10 @@ table_drift="$(psql -X -U postgres -d mdgsm -v ON_ERROR_STOP=1 -Atqc \
 [[ "$table_drift" == "t" ]]
 psql -X -U postgres -d mdgsm -v ON_ERROR_STOP=1 -c \
   "REVOKE SELECT ON identity.accounts FROM mdgsm_identity_bootstrap_fn_owner;" | tee -a "$summary_file"
-printf 'PASS: Provision hard-stops on unexpected table ACL and does not mutate/repair the drift.\\n' | tee -a "$summary_file"
+# Restore the exact approved column-level ACL matrix after the deliberately
+# broad table-level test grant was removed from this disposable fixture.
+psql -X -U postgres -d mdgsm -v ON_ERROR_STOP=1 -f scripts/maintenance/o46-provision.sql | tee -a "$summary_file"
+printf 'PASS: Provision rejected unexpected table ACL; fixture restored the exact approved column grants.\\n' | tee -a "$summary_file"
 
 psql -X -U postgres -d mdgsm -v ON_ERROR_STOP=1 -c \
   "GRANT USAGE ON SCHEMA identity_bootstrap TO mdgsm_bootstrap_executor;" | tee -a "$summary_file"
@@ -58,7 +61,8 @@ executor_schema_drift="$(psql -X -U postgres -d mdgsm -v ON_ERROR_STOP=1 -Atqc \
 [[ "$executor_schema_drift" == "t" ]]
 psql -X -U postgres -d mdgsm -v ON_ERROR_STOP=1 -c \
   "REVOKE USAGE ON SCHEMA identity_bootstrap FROM mdgsm_bootstrap_executor;" | tee -a "$summary_file"
-printf 'PASS: Provision hard-stops on premature Executor schema USAGE and preserves the pre-state.\\n' | tee -a "$summary_file"
+psql -X -U postgres -d mdgsm -v ON_ERROR_STOP=1 -f scripts/maintenance/o46-provision.sql | tee -a "$summary_file"
+printf 'PASS: Provision rejected premature Executor schema USAGE and the clean fixture re-provisioned.\\n' | tee -a "$summary_file"
 
 psql -X -U postgres -d mdgsm -v ON_ERROR_STOP=1 -f scripts/maintenance/o46-install-routines.sql | tee -a "$summary_file"
 psql -X -U postgres -d mdgsm -v ON_ERROR_STOP=1 -f scripts/ci/o46_executor_expired_challenge_seed.sql | tee -a "$summary_file"
