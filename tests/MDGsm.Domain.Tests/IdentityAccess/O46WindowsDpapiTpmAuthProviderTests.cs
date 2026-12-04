@@ -38,6 +38,8 @@ public sealed class O46WindowsDpapiTpmAuthProviderTests
 
             actual = provider.GetNvIndexAuthorization(binding.NvIndex);
             Assert.Equal(nvAuth, actual);
+            Assert.Equal(0x0000000000000065UL,
+                provider.GetInitialCounterBaseline(binding.NvIndex));
             Assert.NotNull(fakeStore.LastReturnedPayload);
             Assert.All(fakeStore.LastReturnedPayload!, value => Assert.Equal((byte)0, value));
 
