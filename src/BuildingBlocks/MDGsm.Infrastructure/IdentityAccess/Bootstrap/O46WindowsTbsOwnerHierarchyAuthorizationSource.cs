@@ -23,21 +23,24 @@ public sealed class O46WindowsTbsOwnerHierarchyAuthorizationSource
     private const int MaximumTpm2AuthBytes = 64;
 
     private readonly IO46TbsOwnerAuthNativeApi _native;
+    private readonly bool _requiresWindows;
 
     public O46WindowsTbsOwnerHierarchyAuthorizationSource()
-        : this(new TbsOwnerAuthNativeApi())
     {
+        _native = new TbsOwnerAuthNativeApi();
+        _requiresWindows = true;
     }
 
     internal O46WindowsTbsOwnerHierarchyAuthorizationSource(
         IO46TbsOwnerAuthNativeApi native)
     {
         _native = native ?? throw new ArgumentNullException(nameof(native));
+        _requiresWindows = false;
     }
 
     public byte[] GetOwnerHierarchyAuthorization()
     {
-        if (!OperatingSystem.IsWindows())
+        if (_requiresWindows && !OperatingSystem.IsWindows())
             throw new PlatformNotSupportedException("TPM Owner authorization retrieval requires Windows TPM Base Services.");
 
         var createStatus = _native.CreateTpm20Context(out var context);
