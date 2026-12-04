@@ -15,12 +15,12 @@ This candidate is bounded to the two owner-approved PostgreSQL principals, the t
 
 ### 1.1 PostgreSQL
 
-- Migration resource 0017_identityaccess_o46_bootstrap_routines.sql contains exactly two fixed-signature functions: identity_bootstrap.issue_initial_owner_challenge_v1(...) and identity_bootstrap.claim_initial_product_owner_v1(...).
+- Standalone Maintenance SQL resource `scripts/maintenance/o46-fixed-routines.sql` (associated with the reserved logical slot 0017, but not a migration file) contains exactly two fixed-signature functions: identity_bootstrap.issue_initial_owner_challenge_v1(...) and identity_bootstrap.claim_initial_product_owner_v1(...).
 - Both functions are SECURITY DEFINER, VOLATILE, owned by mdgsm_identity_bootstrap_fn_owner, use fixed search_path = pg_catalog, pg_temp, fully qualify non-catalog relations, and contain no dynamic SQL or caller-selected identifiers.
 - Issue recomputes canonical Issue fingerprint v1 inside PostgreSQL, serializes operations by InstallationId, enforces an exact request replay, revokes a prior pending Challenge before replacement, and persists only the 32-byte verifier digest.
 - Claim receives only the Challenge digest, recomputes Claim fingerprint v1 in PostgreSQL, serializes by InstallationId, checks exact SID/purpose/Challenge binding and DB-clock expiry, and atomically writes Account, consumed Challenge, immutable Owner binding, append-only receipt and secret-free audit event.
 - Exact committed retry returns COMMITTED_MATCH; changed payload or Challenge proof is rejected.
-- The ordinary application DbMigrator explicitly excludes migration resource 0017. It is installed only through the separate Maintenance operation, never from API startup or the normal migration runner.
+- The canonical Migration 0017 registry row remains `RESERVED — SQL NOT AUTHORIZED`, and no file exists under `database/migrations/0017_...sql`. The standalone routine resource is installed only through the separate Maintenance operation, never from API startup or the normal migration runner.
 
 ### 1.2 Role and ACL boundary
 
@@ -36,7 +36,7 @@ This candidate is bounded to the two owner-approved PostgreSQL principals, the t
 
 - O46PostgresRoutineExecutor derives SHA-256 of the in-memory raw Challenge and sends only the digest as p_challenge_digest; both raw and derived buffers are zeroed after use.
 - The executor retains the dedicated one-connection pool, loopback-only target, READ COMMITTED, transaction-local role switch, identity checks and fail-closed pool disposal on unknown/reset failures.
-- Disposable PostgreSQL tests now install the actual 0003/0010 schema and actual 0017 function bodies. Test source covers canonical Issue fingerprint rejection, concurrent Issue, concurrent Claim, exact committed replay, altered Challenge proof, server-clock expiry, role reset, API direct-call denial, and post-claim membership/ACL revocation.
+- Disposable PostgreSQL tests now install the actual 0003/0010 schema and actual fixed-function Maintenance SQL source. Test source covers canonical Issue fingerprint rejection, concurrent Issue, concurrent Claim, exact committed replay, altered Challenge proof, server-clock expiry, role reset, API direct-call denial, and post-claim membership/ACL revocation.
 - A dedicated PostgreSQL 18.6 CI workflow is configured to run the disposable proof on the exact PR head. Its result is pending until GitHub Actions executes against the committed head.
 
 ## 2. Remaining blockers — explicitly not complete

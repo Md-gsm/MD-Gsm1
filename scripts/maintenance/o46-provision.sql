@@ -296,14 +296,14 @@ BEGIN
         JOIN pg_catalog.pg_class c ON c.oid=a.attrelid
         JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
         CROSS JOIN LATERAL pg_catalog.aclexplode(
-            COALESCE(a.attacl, ARRAY[]::pg_catalog.aclitem[])
+            a.attacl
         ) acl
         WHERE n.nspname='identity'
           AND a.attnum > 0 AND NOT a.attisdropped
           AND acl.grantee=v_fn_owner
     )
-    SELECT EXISTS (SELECT 1 FROM actual EXCEPT SELECT 1 FROM expected)
-        OR EXISTS (SELECT 1 FROM expected EXCEPT SELECT 1 FROM actual)
+    SELECT EXISTS (SELECT relname,attname,privilege_type FROM actual EXCEPT SELECT relname,attname,privilege_type FROM expected)
+        OR EXISTS (SELECT relname,attname,privilege_type FROM expected EXCEPT SELECT relname,attname,privilege_type FROM actual)
     INTO v_bad_columns;
 
     IF v_bad_columns THEN
@@ -315,7 +315,7 @@ BEGIN
         JOIN pg_catalog.pg_class c ON c.oid=a.attrelid
         JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
         CROSS JOIN LATERAL pg_catalog.aclexplode(
-            COALESCE(a.attacl, ARRAY[]::pg_catalog.aclitem[])
+            a.attacl
         ) acl
         WHERE n.nspname='identity'
           AND a.attnum>0 AND NOT a.attisdropped
@@ -339,7 +339,7 @@ BEGIN
         JOIN pg_catalog.pg_class c ON c.oid=a.attrelid
         JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
         CROSS JOIN LATERAL pg_catalog.aclexplode(
-            COALESCE(a.attacl, ARRAY[]::pg_catalog.aclitem[])
+            a.attacl
         ) acl
         WHERE n.nspname IN ('identity','identity_bootstrap')
           AND a.attnum > 0 AND NOT a.attisdropped
@@ -351,7 +351,7 @@ BEGIN
         JOIN pg_catalog.pg_class c ON c.oid=a.attrelid
         JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
         CROSS JOIN LATERAL pg_catalog.aclexplode(
-            COALESCE(a.attacl, ARRAY[]::pg_catalog.aclitem[])
+            a.attacl
         ) acl
         WHERE n.nspname='identity'
           AND a.attnum > 0 AND NOT a.attisdropped

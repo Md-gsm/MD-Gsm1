@@ -39,7 +39,7 @@ PostgreSQL membership option SET TRUE permits both session-level SET ROLE and tr
 
 ## 4. Maintenance and migration boundary
 
-The two Issue/Claim function definitions in Migration slot 0017 are installed only by the separately invoked local Maintenance operation, under the existing cluster-administrator root and an atomic transaction that assumes the NOLOGIN function-owner. The normal application DbMigrator must never execute this file. The signed Maintenance package—not the Named Pipe, Wizard, Setup Service, API startup or normal migration runner—owns provisioning and ACL installation/verification.
+The two Issue/Claim function definitions are maintained as the standalone source resource `scripts/maintenance/o46-fixed-routines.sql`, associated with—but not placed in—the reserved logical slot 0017. This preserves the canonical WG-0 registry state: `database/migrations/0017_...sql` remains absent, and no general-purpose migration is created. The standalone resource is installed only by the separately invoked local Maintenance operation, under the existing cluster-administrator root and an atomic transaction that assumes the NOLOGIN function-owner. The signed Maintenance package—not the Named Pipe, Wizard, Setup Service, API startup or normal migration runner—owns provisioning and ACL installation/verification.
 
 This addendum does not create a third routine or helper, does not alter Migration 0010, and does not authorize applying either migration to a live/production database. WG-0 must reconcile the canonical Migration registry status and final SHA after the source and disposable verification are complete.
 

@@ -46,7 +46,7 @@ sha256sum \
   .github/workflows/o46-windows-journal-recovery-proof.yml \
   database/migrations/0003_identityaccess_core.sql \
   database/migrations/0010_identityaccess_owner_bootstrap.sql \
-  database/migrations/0017_identityaccess_o46_bootstrap_routines.sql \
+  scripts/maintenance/o46-fixed-routines.sql \
   docs/security/MDG-SECURITY-O46-EXECUTION-AUTHORIZATION-ADDENDUM-001_v0.1.md \
   docs/security/MDG-SECURITY-O46-IMPLEMENTATION-STATUS-ADDENDUM-001_v0.1.md \
   scripts/ci/o46_executor_invoker_setup.sql \

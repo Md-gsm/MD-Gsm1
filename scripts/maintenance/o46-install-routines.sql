@@ -153,7 +153,7 @@ $o46$;
 -- Install/upgrade the pair and activate only the reviewed, SET-only route in
 -- the same transaction. ProvisionPrincipals alone never grants this capability.
 SET LOCAL ROLE mdgsm_identity_bootstrap_fn_owner;
-\ir ../../database/migrations/0017_identityaccess_o46_bootstrap_routines.sql
+\ir o46-fixed-routines.sql
 RESET ROLE;
 
 REVOKE ALL ON SCHEMA identity_bootstrap

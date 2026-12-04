@@ -93,12 +93,6 @@ public sealed class DatabaseMigrationRunner
         {
             if (!byVersion.TryGetValue(row.Key, out var migration))
             {
-                if (row.Key == 17)
-                {
-                    throw new InvalidOperationException(
-                        "Migration 0017 is an O-46 Maintenance-only routine resource. It must not be recorded or applied by the normal application DbMigrator.");
-                }
-
                 throw new InvalidOperationException(
                     $"Database contains migration version {row.Key}, but this application build does not include it.");
             }
