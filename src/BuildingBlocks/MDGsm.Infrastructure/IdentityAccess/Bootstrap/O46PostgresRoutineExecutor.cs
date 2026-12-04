@@ -49,7 +49,7 @@ public sealed record O46ClaimOwnerRequest(
     Guid ChallengeId,
     string LocalSid,
     string Purpose,
-    byte[] RawChallenge,
+    byte[]? RawChallenge,
     Guid AccountId,
     string Username,
     string PasswordHash,
@@ -64,7 +64,8 @@ public sealed record O46ClaimOwnerRequest(
             throw new ArgumentException("O-46 Claim identifiers must be non-empty.");
         O46PostgresRoutineExecutor.ValidateSid(LocalSid);
         O46PostgresRoutineExecutor.ValidatePurpose(Purpose);
-        O46PostgresRoutineExecutor.ValidateDigest(RawChallenge, nameof(RawChallenge));
+        if (RawChallenge is not null)
+            O46PostgresRoutineExecutor.ValidateDigest(RawChallenge, nameof(RawChallenge));
         O46PostgresRoutineExecutor.ValidateDigest(RequestFingerprint, nameof(RequestFingerprint));
         if (string.IsNullOrWhiteSpace(Username) ||
             string.IsNullOrWhiteSpace(PasswordHash) ||
@@ -87,7 +88,7 @@ public sealed record O46IssueChallengeResult(
 public sealed record O46ClaimOwnerResult(
     string Outcome,
     Guid AccountId,
-    Guid ReceiptId);
+    Guid? ReceiptId);
 
 /// <summary>
 /// Signals that a routine result may have committed but the client did not
@@ -541,8 +542,8 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable, IO46OwnerBoot
         ArgumentNullException.ThrowIfNull(request);
         request.Validate();
 
-        var rawChallenge = request.RawChallenge.ToArray();
-        var challengeDigest = SHA256.HashData(rawChallenge);
+        var rawChallenge = request.RawChallenge?.ToArray();
+        var challengeDigest = rawChallenge is null ? null : SHA256.HashData(rawChallenge);
         var fingerprint = request.RequestFingerprint.ToArray();
         try
         {
@@ -563,7 +564,7 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable, IO46OwnerBoot
             command.Parameters.Add(new NpgsqlParameter("p_purpose", NpgsqlDbType.Text)
                 { Value = request.Purpose });
             command.Parameters.Add(new NpgsqlParameter("p_challenge_digest", NpgsqlDbType.Bytea)
-                { Value = challengeDigest });
+                { Value = (object?)challengeDigest ?? DBNull.Value });
             command.Parameters.Add(new NpgsqlParameter("p_account_id", NpgsqlDbType.Uuid)
                 { Value = request.AccountId });
             command.Parameters.Add(new NpgsqlParameter("p_username", NpgsqlDbType.Text)
@@ -583,10 +584,16 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable, IO46OwnerBoot
 
             var outcome = reader.GetString(0);
             var accountId = reader.GetGuid(1);
-            var receiptId = reader.GetGuid(2);
+            Guid? receiptId = reader.IsDBNull(2) ? null : reader.GetGuid(2);
             if (await reader.ReadAsync(token))
                 throw new InvalidOperationException("The O-46 Claim routine returned more than one result row.");
-            if (string.IsNullOrWhiteSpace(outcome) || accountId == Guid.Empty || receiptId == Guid.Empty)
+            var validOutcome = outcome switch
+            {
+                "CLAIMED_NOW" or "COMMITTED_MATCH" => receiptId is not null && receiptId != Guid.Empty,
+                "NOT_COMMITTED_REVOKED" => receiptId is null,
+                _ => false
+            };
+            if (string.IsNullOrWhiteSpace(outcome) || accountId == Guid.Empty || !validOutcome)
                 throw new InvalidOperationException("The O-46 Claim routine returned an invalid result.");
 
             return new O46ClaimOwnerResult(outcome, accountId, receiptId);
@@ -594,8 +601,8 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable, IO46OwnerBoot
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(rawChallenge);
-            CryptographicOperations.ZeroMemory(challengeDigest);
+            if (rawChallenge is not null) CryptographicOperations.ZeroMemory(rawChallenge);
+            if (challengeDigest is not null) CryptographicOperations.ZeroMemory(challengeDigest);
             CryptographicOperations.ZeroMemory(fingerprint);
         }
     }
