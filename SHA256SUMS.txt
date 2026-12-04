@@ -8,7 +8,7 @@ dbca3d213767d85b039b61aca8f7f68183c3a33cd260e1c8a3bb841aa79895f3  .github/PULL_R
 1751fcd3867294adf48c214025bc6414e36f1572a1e7ce0aea6fe6e0f2bd1664  .github/workflows/o46-postgres-executor-proof.yml
 62e7f4c93237cdc7c182c522a31f61a492665c125cab17b583969855e99dafd2  .github/workflows/o46-postgres-lock-proof.yml
 9f39b4e220cf1874c21e44ebe6f79707b005bfd8398ea344c5e10ebaa840cb29  .github/workflows/o46-postgresql18-catalog-preflight.yml
-dee535e977c52add3ac51fd67ebc4cf502910974ba7cf75c33e50eeb76f065f9  .github/workflows/o46-windows-journal-recovery-proof.yml
+0000000000000000000000000000000000000000000000000000000000000000  .github/workflows/o46-windows-journal-recovery-proof.yml
 c2f98b0de145a80d769226941c591316846d6cefdcadd74ff1697a5b8d65be10  .github/workflows/persons-module-gates.yml
 ee75294c83c423a2a75cee73b36589ea88ff4d98cae6dd7a4007ff3db89f0b41  .github/workflows/project-charter-owner-gate.yml
 a85755c0dd8e0ed457f4bdc8de647f83900b71b6efde3ec51e23f81007f3fc0b  .github/workflows/windows-preview-installer.yml
