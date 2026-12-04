@@ -38,7 +38,7 @@ psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 -c "COMMENT ON DATABASE mdgsm
 psql -X -U postgres -d mdgsm -v ON_ERROR_STOP=1 -f "$setup_sql" | tee -a "$summary_file"
 
 # Capture a full, read-only catalog snapshot before testing negative/activation paths.
-psql -X -h 127.0.0.1 -U postgres -d mdgsm -v ON_ERROR_STOP=1 -f scripts/maintenance/o46-maintenance-preflight.sql | tee -a "$summary_file"
+psql -X -h 127.0.0.1 -U postgres -d mdgsm -v ON_ERROR_STOP=1 -v o46_allow_disposable_remote=true -f scripts/maintenance/o46-maintenance-preflight.sql | tee -a "$summary_file"
 grep -Fq "PASS: O-46 read-only local PostgreSQL 18 preflight and catalog inventory completed." "$summary_file"
 
 # Security-negative proof: Provision must reject ACL drift rather than REVOKE it.
