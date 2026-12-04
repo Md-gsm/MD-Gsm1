@@ -70,26 +70,61 @@ public sealed class O46TpmPersistentObjectMetadata : IDisposable
         ReadOnlySpan<byte> nvAuthValue)
     {
         ArgumentNullException.ThrowIfNull(nvBinding);
-        var value = new O46TpmPersistentObjectMetadata(
-            installationId,
-            signingName.ToArray(),
-            signingAuthValue.ToArray(),
-            wrappingName.ToArray(),
-            wrappingAuthValue.ToArray(),
-            nvBinding.NvIndex,
-            nvBinding.DecodeExpectedName(),
-            nvBinding.ExpectedAttributes,
-            nvAuthValue.ToArray());
+        nvBinding.Validate();
+
+        // Resolve and validate the binding before copying any AuthValue. Every
+        // allocated copy below is either transferred to the disposable metadata
+        // owner or zeroed in this method's finally block.
+        var nvName = nvBinding.DecodeExpectedName();
+        byte[]? signingNameCopy = null;
+        byte[]? signingAuthCopy = null;
+        byte[]? wrappingNameCopy = null;
+        byte[]? wrappingAuthCopy = null;
+        byte[]? nvAuthCopy = null;
+        var ownershipTransferred = false;
 
         try
         {
-            value.Validate(nvBinding, installationId);
-            return value;
+            signingNameCopy = signingName.ToArray();
+            signingAuthCopy = signingAuthValue.ToArray();
+            wrappingNameCopy = wrappingName.ToArray();
+            wrappingAuthCopy = wrappingAuthValue.ToArray();
+            nvAuthCopy = nvAuthValue.ToArray();
+
+            var value = new O46TpmPersistentObjectMetadata(
+                installationId,
+                signingNameCopy,
+                signingAuthCopy,
+                wrappingNameCopy,
+                wrappingAuthCopy,
+                nvBinding.NvIndex,
+                nvName,
+                nvBinding.ExpectedAttributes,
+                nvAuthCopy);
+
+            ownershipTransferred = true;
+            try
+            {
+                value.Validate(nvBinding, installationId);
+                return value;
+            }
+            catch
+            {
+                value.Dispose();
+                throw;
+            }
         }
-        catch
+        finally
         {
-            value.Dispose();
-            throw;
+            if (!ownershipTransferred)
+            {
+                if (signingNameCopy is not null) CryptographicOperations.ZeroMemory(signingNameCopy);
+                if (signingAuthCopy is not null) CryptographicOperations.ZeroMemory(signingAuthCopy);
+                if (wrappingNameCopy is not null) CryptographicOperations.ZeroMemory(wrappingNameCopy);
+                if (wrappingAuthCopy is not null) CryptographicOperations.ZeroMemory(wrappingAuthCopy);
+                if (nvAuthCopy is not null) CryptographicOperations.ZeroMemory(nvAuthCopy);
+                CryptographicOperations.ZeroMemory(nvName);
+            }
         }
     }
 
