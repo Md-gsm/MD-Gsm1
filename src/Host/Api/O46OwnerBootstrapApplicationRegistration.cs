@@ -46,6 +46,9 @@ public static class O46OwnerBootstrapApplicationRegistration
             expectedName,
             expectedAttributes,
             O46TpmNvAuthorizationMode.NvIndexAuthValue).Validate();
+        if (binding.AuthorizationMode != O46TpmNvAuthorizationMode.NvIndexAuthValue)
+            throw new InvalidOperationException(
+                "O-46 Runtime requires the pinned NV-index AuthValue; Owner-Hierarchy Authorization is provisioning-only.");
 
         var serviceSid = new NTAccount("NT SERVICE", PersonsApiServiceIdentity.ApiServiceName)
             .Translate(typeof(SecurityIdentifier)) as SecurityIdentifier
@@ -59,18 +62,23 @@ public static class O46OwnerBootstrapApplicationRegistration
         if (string.IsNullOrWhiteSpace(connectionString))
             throw new InvalidOperationException("O-46 requires the server-owned API PostgreSQL connection string.");
 
+        var tpmSecretDirectory = Path.GetFullPath(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+            "MD-Gsm", "IdentityAccess", "O46", "Secrets", installationId.ToString("N")));
+
         services.AddSingleton(binding);
         services.AddSingleton(serviceSid);
-        services.AddSingleton<O46WindowsCngJournalProtector>(_ =>
-            O46WindowsCngJournalProtector.OpenExistingMachineKeys(serviceSid));
-        services.AddSingleton<IO46JournalProtector>(provider =>
-            provider.GetRequiredService<O46WindowsCngJournalProtector>());
-        services.AddSingleton<IO46TpmNvAuthorizationProvider>(provider =>
-            new O46WindowsCngTpmNvAuthorizationProvider(
-                provider.GetRequiredService<O46WindowsCngJournalProtector>(),
+        services.AddSingleton<IO46TpmMetadataSecretStore>(_ =>
+            new O46WindowsDpapiMachineSecretStore(
+                tpmSecretDirectory, installationId, serviceSid));
+        services.AddSingleton<O46WindowsDpapiTpmAuthProvider>(provider =>
+            new O46WindowsDpapiTpmAuthProvider(
+                provider.GetRequiredService<IO46TpmMetadataSecretStore>(),
                 binding,
-                journalDirectory,
                 installationId));
+        services.AddSingleton<IO46TpmNvAuthorizationProvider>(provider =>
+            provider.GetRequiredService<O46WindowsDpapiTpmAuthProvider>());
+        services.AddSingleton<IO46JournalProtector, O46WindowsTssJournalProtector>();
         services.AddSingleton<IO46TpmNvCounterSessionFactory, O46TssTpmNvCounterSessionFactory>();
         services.AddSingleton<IO46MonotonicCounter>(provider =>
             new O46Tpm2NvMonotonicCounter(
