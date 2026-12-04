@@ -233,6 +233,33 @@ public sealed class O46TpmPersistentObjectMetadataTests
     }
 
     [Fact]
+    public void Metadata_rejects_a_missing_raw_counter_baseline()
+    {
+        var installationId = Guid.CreateVersion7();
+        var binding = CreateNvBinding();
+        var signName = CreateName();
+        var wrapName = CreateName();
+        var signAuth = RandomNumberGenerator.GetBytes(32);
+        var wrapAuth = RandomNumberGenerator.GetBytes(32);
+        var nvAuth = RandomNumberGenerator.GetBytes(32);
+        try
+        {
+            Assert.Throws<CryptographicException>(() =>
+                O46TpmPersistentObjectMetadata.Create(
+                    installationId, signName, signAuth, wrapName, wrapAuth,
+                    binding, 0UL, nvAuth));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(signName);
+            CryptographicOperations.ZeroMemory(wrapName);
+            CryptographicOperations.ZeroMemory(signAuth);
+            CryptographicOperations.ZeroMemory(wrapAuth);
+            CryptographicOperations.ZeroMemory(nvAuth);
+        }
+    }
+
+    [Fact]
     public void Decoder_rejects_trailing_or_truncated_bytes()
     {
         var installationId = Guid.CreateVersion7();
