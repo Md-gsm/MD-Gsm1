@@ -28,7 +28,7 @@ public sealed class O46TpmProvisioningIntent : IDisposable
     public const int AuthValueLength = O46TpmPersistentObjectMetadata.AuthValueLength;
     public const int EncodedLength =
         8 + 1 + 16 + 16 + 1 + sizeof(uint) + sizeof(uint) +
-        NameLength + NameLength + NameLength +
+        sizeof(ulong) + NameLength + NameLength + NameLength +
         AuthValueLength + AuthValueLength + AuthValueLength;
 
     private readonly byte[] _signingAuth;
@@ -45,6 +45,7 @@ public sealed class O46TpmProvisioningIntent : IDisposable
         O46TpmProvisioningStage stage,
         uint nvIndex,
         uint nvAttributes,
+        ulong nvCounterBaseline,
         byte[] signingName,
         byte[] wrappingName,
         byte[] nvName,
@@ -57,6 +58,7 @@ public sealed class O46TpmProvisioningIntent : IDisposable
         Stage = stage;
         NvIndex = nvIndex;
         NvAttributes = nvAttributes;
+        NvCounterBaseline = nvCounterBaseline;
         _signingName = signingName;
         _wrappingName = wrappingName;
         _nvName = nvName;
@@ -70,6 +72,7 @@ public sealed class O46TpmProvisioningIntent : IDisposable
     public O46TpmProvisioningStage Stage { get; }
     public uint NvIndex { get; }
     public uint NvAttributes { get; }
+    public ulong NvCounterBaseline { get; }
 
     public static O46TpmProvisioningIntent Create(
         Guid installationId,
@@ -98,6 +101,7 @@ public sealed class O46TpmProvisioningIntent : IDisposable
                 O46TpmProvisioningStage.Prepared,
                 nvBinding.NvIndex,
                 nvBinding.ExpectedAttributes,
+                0,
                 signingName,
                 wrappingName,
                 nvName,
@@ -194,6 +198,7 @@ public sealed class O46TpmProvisioningIntent : IDisposable
                 O46TpmProvisioningStage.ObjectsPrepared,
                 NvIndex,
                 NvAttributes,
+                0,
                 signingNameCopy,
                 wrappingNameCopy,
                 nvNameCopy,
@@ -235,7 +240,8 @@ public sealed class O46TpmProvisioningIntent : IDisposable
     public O46TpmProvisioningIntent Advance(
         O46TpmProvisioningStage nextStage,
         O46TpmNvCounterBinding binding,
-        ReadOnlySpan<byte> actualTpmName = default)
+        ReadOnlySpan<byte> actualTpmName = default,
+        ulong nvCounterBaseline = 0)
     {
         ThrowIfDisposed();
         ValidateBinding(binding);
@@ -264,6 +270,8 @@ public sealed class O46TpmProvisioningIntent : IDisposable
                     break;
                 case O46TpmProvisioningStage.NvCounterBound:
                     ValidateTpmName(actualTpmName, "NV counter");
+                    if (nvCounterBaseline == 0)
+                        throw new CryptographicException("The O-46 NV counter baseline must be the actual non-zero raw TPM value after initialization.");
                     var expectedName = binding.DecodeExpectedName();
                     try
                     {
@@ -278,6 +286,8 @@ public sealed class O46TpmProvisioningIntent : IDisposable
                     break;
                 case O46TpmProvisioningStage.MetadataCommitted:
                     RequireNoName(actualTpmName);
+                    if (nvCounterBaseline != 0)
+                        throw new ArgumentException("MetadataCommitted preserves the previous NV baseline and does not accept a replacement.", nameof(nvCounterBaseline));
                     break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(nextStage));
@@ -292,6 +302,9 @@ public sealed class O46TpmProvisioningIntent : IDisposable
                 nextStage,
                 NvIndex,
                 NvAttributes,
+                nextStage == O46TpmProvisioningStage.NvCounterBound
+                    ? nvCounterBaseline
+                    : NvCounterBaseline,
                 signingName,
                 wrappingName,
                 nvName,
@@ -369,6 +382,8 @@ public sealed class O46TpmProvisioningIntent : IDisposable
         offset += sizeof(uint);
         BinaryPrimitives.WriteUInt32BigEndian(encoded.AsSpan(offset, sizeof(uint)), NvAttributes);
         offset += sizeof(uint);
+        BinaryPrimitives.WriteUInt64BigEndian(encoded.AsSpan(offset, sizeof(ulong)), NvCounterBaseline);
+        offset += sizeof(ulong);
         _signingName.CopyTo(encoded, offset);
         offset += NameLength;
         _wrappingName.CopyTo(encoded, offset);
@@ -424,6 +439,8 @@ public sealed class O46TpmProvisioningIntent : IDisposable
             offset += sizeof(uint);
             var nvAttributes = BinaryPrimitives.ReadUInt32BigEndian(encoded.Slice(offset, sizeof(uint)));
             offset += sizeof(uint);
+            var nvCounterBaseline = BinaryPrimitives.ReadUInt64BigEndian(encoded.Slice(offset, sizeof(ulong)));
+            offset += sizeof(ulong);
             signingName = encoded.Slice(offset, NameLength).ToArray();
             offset += NameLength;
             wrappingName = encoded.Slice(offset, NameLength).ToArray();
@@ -442,6 +459,7 @@ public sealed class O46TpmProvisioningIntent : IDisposable
 
             var result = new O46TpmProvisioningIntent(
                 installationId, provisioningId, stage, nvIndex, nvAttributes,
+                nvCounterBaseline,
                 signingName, wrappingName, nvName, signingAuth, wrappingAuth, nvAuth);
             ownershipTransferred = true;
             try
@@ -477,6 +495,8 @@ public sealed class O46TpmProvisioningIntent : IDisposable
             Stage is < O46TpmProvisioningStage.Prepared or > O46TpmProvisioningStage.MetadataCommitted ||
             NvIndex is 0 or > 0x00FFFFFF ||
             NvAttributes == 0 ||
+            (Stage < O46TpmProvisioningStage.NvCounterBound && NvCounterBaseline != 0) ||
+            (Stage >= O46TpmProvisioningStage.NvCounterBound && NvCounterBaseline == 0) ||
             _signingAuth.Length != AuthValueLength ||
             _wrappingAuth.Length != AuthValueLength ||
             _nvAuth.Length != AuthValueLength)
