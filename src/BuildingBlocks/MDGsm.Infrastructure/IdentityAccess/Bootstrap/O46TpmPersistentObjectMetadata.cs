@@ -17,6 +17,9 @@ public sealed class O46TpmPersistentObjectMetadata : IDisposable
     public const int TpmSha256NameLength = 34;
     public const int AuthValueLength = 32;
 
+    private readonly byte[] _signingName;
+    private readonly byte[] _wrappingName;
+    private readonly byte[] _nvName;
     private byte[]? _signingAuthValue;
     private byte[]? _wrappingAuthValue;
     private byte[]? _nvAuthValue;
@@ -34,23 +37,23 @@ public sealed class O46TpmPersistentObjectMetadata : IDisposable
         byte[] nvAuthValue)
     {
         InstallationId = installationId;
-        SigningName = signingName;
+        _signingName = signingName;
         _signingAuthValue = signingAuthValue;
-        WrappingName = wrappingName;
+        _wrappingName = wrappingName;
         _wrappingAuthValue = wrappingAuthValue;
         NvIndex = nvIndex;
-        NvName = nvName;
+        _nvName = nvName;
         NvAttributes = nvAttributes;
         _nvAuthValue = nvAuthValue;
     }
 
     public Guid InstallationId { get; }
     public uint SigningHandle => SigningPersistentHandle;
-    public byte[] SigningName { get; }
+    internal ReadOnlySpan<byte> SigningName => _signingName;
     public uint WrappingHandle => WrappingPersistentHandle;
-    public byte[] WrappingName { get; }
+    internal ReadOnlySpan<byte> WrappingName => _wrappingName;
     public uint NvIndex { get; }
-    public byte[] NvName { get; }
+    internal ReadOnlySpan<byte> NvName => _nvName;
     public uint NvAttributes { get; }
 
     /// <summary>
@@ -118,7 +121,8 @@ public sealed class O46TpmPersistentObjectMetadata : IDisposable
         SigningName.CopyTo(encoded, offset);
         offset += TpmSha256NameLength;
         encoded[offset++] = AuthValueLength;
-        CopySecret(_signingAuthValue).CopyTo(encoded, offset);
+        (_signingAuthValue ?? throw new ObjectDisposedException(nameof(O46TpmPersistentObjectMetadata)))
+            .AsSpan().CopyTo(encoded.AsSpan(offset, AuthValueLength));
         offset += AuthValueLength;
 
         BinaryPrimitives.WriteUInt32BigEndian(encoded.AsSpan(offset, sizeof(uint)), WrappingHandle);
@@ -126,7 +130,8 @@ public sealed class O46TpmPersistentObjectMetadata : IDisposable
         WrappingName.CopyTo(encoded, offset);
         offset += TpmSha256NameLength;
         encoded[offset++] = AuthValueLength;
-        CopySecret(_wrappingAuthValue).CopyTo(encoded, offset);
+        (_wrappingAuthValue ?? throw new ObjectDisposedException(nameof(O46TpmPersistentObjectMetadata)))
+            .AsSpan().CopyTo(encoded.AsSpan(offset, AuthValueLength));
         offset += AuthValueLength;
 
         BinaryPrimitives.WriteUInt32BigEndian(encoded.AsSpan(offset, sizeof(uint)), NvIndex);
@@ -136,7 +141,8 @@ public sealed class O46TpmPersistentObjectMetadata : IDisposable
         BinaryPrimitives.WriteUInt32BigEndian(encoded.AsSpan(offset, sizeof(uint)), NvAttributes);
         offset += sizeof(uint);
         encoded[offset++] = AuthValueLength;
-        CopySecret(_nvAuthValue).CopyTo(encoded, offset);
+        (_nvAuthValue ?? throw new ObjectDisposedException(nameof(O46TpmPersistentObjectMetadata)))
+            .AsSpan().CopyTo(encoded.AsSpan(offset, AuthValueLength));
 
         return encoded;
     }
@@ -227,19 +233,26 @@ public sealed class O46TpmPersistentObjectMetadata : IDisposable
         ArgumentNullException.ThrowIfNull(nvBinding);
         nvBinding.Validate();
 
-        if (InstallationId == Guid.Empty || InstallationId != expectedInstallationId ||
-            NvIndex != nvBinding.NvIndex ||
-            NvAttributes != nvBinding.ExpectedAttributes ||
-            !CryptographicOperations.FixedTimeEquals(
-                NvName, nvBinding.DecodeExpectedName()))
+        var expectedNvName = nvBinding.DecodeExpectedName();
+        try
         {
-            throw new CryptographicException(
-                "The O-46 TPM metadata InstallationId or NV Name/Attributes do not match the pinned installation binding.");
+            if (InstallationId == Guid.Empty || InstallationId != expectedInstallationId ||
+                NvIndex != nvBinding.NvIndex ||
+                NvAttributes != nvBinding.ExpectedAttributes ||
+                !CryptographicOperations.FixedTimeEquals(_nvName, expectedNvName))
+            {
+                throw new CryptographicException(
+                    "The O-46 TPM metadata InstallationId or NV Name/Attributes do not match the pinned installation binding.");
+            }
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(expectedNvName);
         }
 
-        ValidateName(SigningName, nameof(SigningName));
-        ValidateName(WrappingName, nameof(WrappingName));
-        ValidateName(NvName, nameof(NvName));
+        ValidateName(_signingName, nameof(SigningName));
+        ValidateName(_wrappingName, nameof(WrappingName));
+        ValidateName(_nvName, nameof(NvName));
 
         var signingAuth = CopySecret(_signingAuthValue);
         var wrappingAuth = CopySecret(_wrappingAuthValue);
@@ -265,9 +278,9 @@ public sealed class O46TpmPersistentObjectMetadata : IDisposable
     {
         if (InstallationId == Guid.Empty)
             throw new CryptographicException("The O-46 TPM metadata InstallationId is empty.");
-        ValidateName(SigningName, nameof(SigningName));
-        ValidateName(WrappingName, nameof(WrappingName));
-        ValidateName(NvName, nameof(NvName));
+        ValidateName(_signingName, nameof(SigningName));
+        ValidateName(_wrappingName, nameof(WrappingName));
+        ValidateName(_nvName, nameof(NvName));
         EnsureAuthLength(_signingAuthValue, nameof(_signingAuthValue));
         EnsureAuthLength(_wrappingAuthValue, nameof(_wrappingAuthValue));
         EnsureAuthLength(_nvAuthValue, nameof(_nvAuthValue));
@@ -309,9 +322,9 @@ public sealed class O46TpmPersistentObjectMetadata : IDisposable
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
             return;
-        CryptographicOperations.ZeroMemory(SigningName);
-        CryptographicOperations.ZeroMemory(WrappingName);
-        CryptographicOperations.ZeroMemory(NvName);
+        CryptographicOperations.ZeroMemory(_signingName);
+        CryptographicOperations.ZeroMemory(_wrappingName);
+        CryptographicOperations.ZeroMemory(_nvName);
         if (_signingAuthValue is not null) CryptographicOperations.ZeroMemory(_signingAuthValue);
         if (_wrappingAuthValue is not null) CryptographicOperations.ZeroMemory(_wrappingAuthValue);
         if (_nvAuthValue is not null) CryptographicOperations.ZeroMemory(_nvAuthValue);
