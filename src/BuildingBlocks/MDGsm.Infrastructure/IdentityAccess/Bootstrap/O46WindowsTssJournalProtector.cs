@@ -345,7 +345,7 @@ public sealed class O46WindowsTssJournalProtector(
             publicArea.nameAlg != TpmAlgId.Sha256 ||
             publicArea.objectAttributes != SigningAttributes ||
             publicArea.parameters is not EccParms ecc ||
-            ecc.curveID != EccCurve.NistP256 ||
+            ecc.curveID != (EccCurve)0x0003 ||
             ecc.scheme is not SchemeEcdsa scheme ||
             scheme.hashAlg != TpmAlgId.Sha256 ||
             publicArea.unique is not EccPoint point ||
