@@ -12,7 +12,7 @@ namespace MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 public sealed class O46WindowsDpapiTpmAuthProvider(
     IO46TpmMetadataSecretStore secretStore,
     O46TpmNvCounterBinding nvBinding,
-    Guid installationId) : IO46TpmNvAuthorizationProvider
+    Guid installationId) : IO46TpmNvAuthorizationProvider, IO46TpmNvCounterBaselineProvider
 {
     private readonly IO46TpmMetadataSecretStore _secretStore =
         secretStore ?? throw new ArgumentNullException(nameof(secretStore));
@@ -36,6 +36,20 @@ public sealed class O46WindowsDpapiTpmAuthProvider(
 
         using var metadata = LoadMetadata();
         return metadata.CopyNvAuthValue();
+    }
+
+    public ulong GetInitialCounterBaseline(uint nvIndex)
+    {
+        if (!OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("O-46 TPM counter baseline retrieval requires Windows DPAPI and NTFS.");
+
+        if (nvIndex != _nvBinding.NvIndex)
+            throw new UnauthorizedAccessException("The requested TPM NV index does not match the fixed O-46 binding.");
+
+        using var metadata = LoadMetadata();
+        if (metadata.NvCounterBaseline == 0)
+            throw new CryptographicException("The O-46 runtime TPM NV counter baseline is absent.");
+        return metadata.NvCounterBaseline;
     }
 
     /// <summary>
