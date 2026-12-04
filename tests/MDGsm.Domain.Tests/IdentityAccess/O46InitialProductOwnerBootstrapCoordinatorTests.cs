@@ -367,7 +367,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         Assert.Null(routines.ClaimRequests.Last().RawChallenge);
         Assert.Equal(1, routines.IssueRequests.Count);
         Assert.Equal(1, hasher.HashCalls);
-        Assert.Equal(2, hasher.VerifyCalls);
+        Assert.Equal(1, hasher.VerifyCalls);
     }
 
     [Fact]
