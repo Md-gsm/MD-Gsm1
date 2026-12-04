@@ -12,22 +12,10 @@ public sealed class O46PostgresRoutineExecutorTests
 
     [Fact]
     [Trait("Category", "Integration")]
-    public async Task Dedicated_executor_calls_only_the_two_fixed_routines_and_resets_role_between_transactions()
+    public async Task Dedicated_executor_calls_real_routines_and_concurrent_exact_replays_create_one_owner_binding()
     {
-        var connectionString = Environment.GetEnvironmentVariable(ConnectionStringVariable);
-        if (string.IsNullOrWhiteSpace(connectionString))
-        {
-            if (string.Equals(
-                    Environment.GetEnvironmentVariable(RequireConnectionVariable),
-                    "true",
-                    StringComparison.OrdinalIgnoreCase))
-            {
-                throw new InvalidOperationException(
-                    $"{ConnectionStringVariable} is required when {RequireConnectionVariable}=true.");
-            }
-
-            return; // Local runs do not silently connect to a developer or production database.
-        }
+        var connectionString = GetRequiredConnectionString();
+        if (string.IsNullOrEmpty(connectionString)) return;
 
         var installationId = Guid.Parse("00000000-0000-7000-8000-000000000001");
         var setupOperationId = Guid.Parse("00000000-0000-7000-8000-000000000002");
@@ -46,41 +34,77 @@ public sealed class O46PostgresRoutineExecutorTests
 
         try
         {
-            await using var executor = O46PostgresRoutineExecutor.CreateDedicated(connectionString);
+            await using var executorA = O46PostgresRoutineExecutor.CreateDedicated(connectionString);
+            await using var executorB = O46PostgresRoutineExecutor.CreateDedicated(connectionString);
 
-            var issue = await executor.IssueAsync(new O46IssueChallengeRequest(
-                installationId,
-                setupOperationId,
-                challengeRequestId,
-                challengeId,
-                LocalSid,
-                O46PostgresRoutineExecutor.BootstrapPurpose,
-                verifier,
-                issueFingerprint));
+            var issueRequest = new O46IssueChallengeRequest(
+                installationId, setupOperationId, challengeRequestId, challengeId,
+                LocalSid, O46PostgresRoutineExecutor.BootstrapPurpose, verifier, issueFingerprint);
 
-            Assert.Equal("mdgsm_api_runtime|mdgsm_identity_bootstrap_fn_owner", issue.Outcome);
-            Assert.Equal(challengeId, issue.ChallengeId);
-            Assert.Equal(DateTimeKind.Utc, issue.ExpiresAtUtc.Kind);
+            var alteredIssueFingerprint = issueFingerprint.ToArray();
+            alteredIssueFingerprint[0] ^= 0x01;
+            try
+            {
+                await Assert.ThrowsAnyAsync<Exception>(() =>
+                    executorA.IssueAsync(issueRequest with { RequestFingerprint = alteredIssueFingerprint }));
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(alteredIssueFingerprint);
+            }
 
-            // Claim receives the exact raw challenge; only Issue receives its verifier.
-            // A second transaction on the isolated pool proves SET LOCAL ROLE reset.
-            var claim = await executor.ClaimAsync(new O46ClaimOwnerRequest(
-                installationId,
-                setupOperationId,
-                challengeId,
-                LocalSid,
-                O46PostgresRoutineExecutor.BootstrapPurpose,
-                rawChallenge,
-                accountId,
-                "OWNER",
-                "fixture-versioned-password-hash",
-                "Initial Owner",
-                "owner@example.invalid",
-                claimFingerprint));
+            // Two independent one-connection pools contend on the same
+            // InstallationId/request identifier. Both must observe one exact Issue.
+            var issueResults = await Task.WhenAll(
+                executorA.IssueAsync(issueRequest),
+                executorB.IssueAsync(issueRequest));
 
-            Assert.Equal("mdgsm_api_runtime|mdgsm_identity_bootstrap_fn_owner", claim.Outcome);
-            Assert.Equal(accountId, claim.AccountId);
-            Assert.Equal(setupOperationId, claim.ReceiptId);
+            Assert.All(issueResults, result =>
+            {
+                Assert.Equal("ISSUED", result.Outcome);
+                Assert.Equal(challengeId, result.ChallengeId);
+                Assert.Equal(DateTimeKind.Utc, result.ExpiresAtUtc.Kind);
+            });
+            Assert.Equal(issueResults[0].ExpiresAtUtc, issueResults[1].ExpiresAtUtc);
+
+            var claimRequestA = new O46ClaimOwnerRequest(
+                installationId, setupOperationId, challengeId, LocalSid,
+                O46PostgresRoutineExecutor.BootstrapPurpose, rawChallenge.ToArray(),
+                accountId, "OWNER", "fixture-versioned-password-hash",
+                "Initial Owner", "owner@example.invalid", claimFingerprint);
+            var claimRequestB = claimRequestA with { RawChallenge = rawChallenge.ToArray() };
+
+            // Concurrent Claim is serialized in PostgreSQL. Exactly one call
+            // creates the owner; the other is an immutable COMMITTED_MATCH replay.
+            var claimResults = await Task.WhenAll(
+                executorA.ClaimAsync(claimRequestA),
+                executorB.ClaimAsync(claimRequestB));
+
+            Assert.Equal(1, claimResults.Count(result => result.Outcome == "CLAIMED_NOW"));
+            Assert.Equal(1, claimResults.Count(result => result.Outcome == "COMMITTED_MATCH"));
+            Assert.All(claimResults, result =>
+            {
+                Assert.Equal(accountId, result.AccountId);
+                Assert.Equal(setupOperationId, result.ReceiptId);
+            });
+
+            var exactReplay = await executorA.ClaimAsync(
+                claimRequestA with { RawChallenge = rawChallenge.ToArray() });
+            Assert.Equal("COMMITTED_MATCH", exactReplay.Outcome);
+            Assert.Equal(accountId, exactReplay.AccountId);
+            Assert.Equal(setupOperationId, exactReplay.ReceiptId);
+
+            var alteredChallenge = rawChallenge.ToArray();
+            alteredChallenge[0] ^= 0x01;
+            try
+            {
+                await Assert.ThrowsAnyAsync<Exception>(() =>
+                    executorA.ClaimAsync(claimRequestA with { RawChallenge = alteredChallenge }));
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(alteredChallenge);
+            }
         }
         finally
         {
@@ -88,6 +112,41 @@ public sealed class O46PostgresRoutineExecutorTests
             CryptographicOperations.ZeroMemory(verifier);
             CryptographicOperations.ZeroMemory(issueFingerprint);
             CryptographicOperations.ZeroMemory(claimFingerprint);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task Claim_rejects_a_database_seeded_expired_challenge_using_the_server_clock()
+    {
+        var connectionString = GetRequiredConnectionString();
+        if (string.IsNullOrEmpty(connectionString)) return;
+
+        var installationId = Guid.Parse("00000000-0000-7000-8000-000000000201");
+        var setupOperationId = Guid.Parse("00000000-0000-7000-8000-000000000202");
+        var challengeId = Guid.Parse("00000000-0000-7000-8000-000000000204");
+        var accountId = Guid.Parse("00000000-0000-7000-8000-000000000205");
+        var rawChallenge = Enumerable.Repeat((byte)0x66, 32).ToArray();
+        var fingerprint = Convert.FromHexString(O46RequestFingerprint.CreateClaim(
+            installationId, setupOperationId, accountId, "EXPIRED", "Expired Fixture",
+            "expired@example.invalid", "fixture-expired-password-hash",
+            O46JournalPayload.CurrentPasswordHashVersion));
+
+        try
+        {
+            await using var executor = O46PostgresRoutineExecutor.CreateDedicated(connectionString);
+            var request = new O46ClaimOwnerRequest(
+                installationId, setupOperationId, challengeId, LocalSid,
+                O46PostgresRoutineExecutor.BootstrapPurpose, rawChallenge,
+                accountId, "EXPIRED", "fixture-expired-password-hash",
+                "Expired Fixture", "expired@example.invalid", fingerprint);
+
+            await Assert.ThrowsAnyAsync<Exception>(() => executor.ClaimAsync(request));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(rawChallenge);
+            CryptographicOperations.ZeroMemory(fingerprint);
         }
     }
 
@@ -125,16 +184,18 @@ public sealed class O46PostgresRoutineExecutorTests
         Assert.Throws<ArgumentException>(() => (request with { Verifier = new byte[31] }).Validate());
         Assert.Throws<ArgumentException>(() => (request with { RequestFingerprint = new byte[33] }).Validate());
         Assert.Throws<ArgumentException>(() => (request with { LocalSid = "owner" }).Validate());
+        CryptographicOperations.ZeroMemory(verifier);
+        CryptographicOperations.ZeroMemory(fingerprint);
     }
 
     [Fact]
-    public void Claim_payload_requires_ephemeral_32_byte_raw_challenge_and_final_credential_hash()
+    public void Claim_payload_requires_ephemeral_32_byte_challenge_and_final_credential_hash()
     {
         var installationId = Guid.NewGuid();
         var setupOperationId = Guid.NewGuid();
         var challengeId = Guid.NewGuid();
         var accountId = Guid.NewGuid();
-        var rawChallenge = new byte[32];
+        var challengeDigest = new byte[32];
         var username = "OWNER";
         var passwordHash = "versioned-hash";
         var displayName = "Owner";
@@ -144,12 +205,33 @@ public sealed class O46PostgresRoutineExecutorTests
             passwordHash, O46JournalPayload.CurrentPasswordHashVersion));
         var request = new O46ClaimOwnerRequest(
             installationId, setupOperationId, challengeId, LocalSid,
-            O46PostgresRoutineExecutor.BootstrapPurpose, rawChallenge, accountId,
+            O46PostgresRoutineExecutor.BootstrapPurpose, challengeDigest, accountId,
             username, passwordHash, displayName, email, fingerprint);
 
         request.Validate();
 
         Assert.Throws<ArgumentException>(() => (request with { RawChallenge = new byte[31] }).Validate());
         Assert.Throws<ArgumentException>(() => (request with { PasswordHash = "" }).Validate());
+        CryptographicOperations.ZeroMemory(challengeDigest);
+        CryptographicOperations.ZeroMemory(fingerprint);
+    }
+
+    private static string GetRequiredConnectionString()
+    {
+        var connectionString = Environment.GetEnvironmentVariable(ConnectionStringVariable);
+        if (!string.IsNullOrWhiteSpace(connectionString))
+            return connectionString;
+
+        if (string.Equals(
+                Environment.GetEnvironmentVariable(RequireConnectionVariable),
+                "true",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                $"{ConnectionStringVariable} is required when {RequireConnectionVariable}=true.");
+        }
+
+        // Local runs do not silently connect to a developer or production database.
+        return string.Empty;
     }
 }

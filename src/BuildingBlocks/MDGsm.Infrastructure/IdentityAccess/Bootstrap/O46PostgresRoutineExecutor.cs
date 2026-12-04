@@ -130,7 +130,7 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable, IO46OwnerBoot
         SELECT outcome, account_id, receipt_id
         FROM identity_bootstrap.claim_initial_product_owner_v1(
             @p_installation_id, @p_setup_operation_id, @p_challenge_id,
-            @p_local_sid, @p_purpose, @p_raw_challenge, @p_account_id,
+            @p_local_sid, @p_purpose, @p_challenge_digest, @p_account_id,
             @p_username, @p_password_hash, @p_display_name, @p_email,
             @p_request_fingerprint)
         """;
@@ -249,7 +249,7 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable, IO46OwnerBoot
                     SELECT 1
                     FROM pg_catalog.pg_class c
                     JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-                    WHERE n.nspname = 'identity_bootstrap'
+                    WHERE n.nspname IN ('identity_bootstrap','identity')
                       AND c.relkind IN ('r','p','v','m','f')
                       AND (
                         pg_catalog.has_table_privilege(
@@ -284,7 +284,7 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable, IO46OwnerBoot
                     SELECT 1
                     FROM pg_catalog.pg_class c
                     JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-                    WHERE n.nspname = 'identity_bootstrap' AND c.relkind = 'S'
+                    WHERE n.nspname IN ('identity_bootstrap','identity') AND c.relkind = 'S'
                       AND (
                         pg_catalog.has_sequence_privilege(
                             'mdgsm_bootstrap_executor', c.oid, 'USAGE') OR
@@ -422,7 +422,11 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable, IO46OwnerBoot
             pg_catalog.has_schema_privilege(
                 current_user, 'identity_bootstrap', 'USAGE'),
             NOT pg_catalog.has_schema_privilege(
-                current_user, 'identity_bootstrap', 'CREATE')
+                current_user, 'identity_bootstrap', 'CREATE'),
+            NOT pg_catalog.has_schema_privilege(
+                current_user, 'identity', 'USAGE'),
+            NOT pg_catalog.pg_has_role(
+                current_user, 'mdgsm_runtime', 'USAGE')
         """;
 
     private const string ResetProofSql = """
@@ -538,6 +542,7 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable, IO46OwnerBoot
         request.Validate();
 
         var rawChallenge = request.RawChallenge.ToArray();
+        var challengeDigest = SHA256.HashData(rawChallenge);
         var fingerprint = request.RequestFingerprint.ToArray();
         try
         {
@@ -557,8 +562,8 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable, IO46OwnerBoot
                 { Value = request.LocalSid });
             command.Parameters.Add(new NpgsqlParameter("p_purpose", NpgsqlDbType.Text)
                 { Value = request.Purpose });
-            command.Parameters.Add(new NpgsqlParameter("p_raw_challenge", NpgsqlDbType.Bytea)
-                { Value = rawChallenge });
+            command.Parameters.Add(new NpgsqlParameter("p_challenge_digest", NpgsqlDbType.Bytea)
+                { Value = challengeDigest });
             command.Parameters.Add(new NpgsqlParameter("p_account_id", NpgsqlDbType.Uuid)
                 { Value = request.AccountId });
             command.Parameters.Add(new NpgsqlParameter("p_username", NpgsqlDbType.Text)
@@ -590,6 +595,7 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable, IO46OwnerBoot
         finally
         {
             CryptographicOperations.ZeroMemory(rawChallenge);
+            CryptographicOperations.ZeroMemory(challengeDigest);
             CryptographicOperations.ZeroMemory(fingerprint);
         }
     }
@@ -757,7 +763,9 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable, IO46OwnerBoot
             reader.GetString(1) != ExecutorRole ||
             reader.GetString(2) != "read committed" ||
             !reader.GetBoolean(3) ||
-            !reader.GetBoolean(4))
+            !reader.GetBoolean(4) ||
+            !reader.GetBoolean(5) ||
+            !reader.GetBoolean(6))
         {
             throw new UnauthorizedAccessException(
                 "The transaction-local O-46 Executor role switch did not establish the exact session/current identity and USAGE-only schema boundary.");
