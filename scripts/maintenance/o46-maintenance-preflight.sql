@@ -7,6 +7,7 @@
 DO $o46$
 DECLARE
     v_client inet := pg_catalog.inet_client_addr();
+    v_server inet := pg_catalog.inet_server_addr();
     v_principal_count integer;
     v_routine_count integer;
 BEGIN
@@ -24,12 +25,10 @@ BEGIN
         RAISE EXCEPTION 'O-46 Maintenance preflight requires the local mdgsm cluster-superuser identity';
     END IF;
 
-    IF v_client IS NULL
-       OR NOT (
-            v_client <<= '127.0.0.0/8'::inet
-            OR v_client <<= '::1/128'::inet
-       ) THEN
-        RAISE EXCEPTION 'O-46 Maintenance preflight accepts only a loopback TCP connection';
+    IF v_client IS NULL OR v_server IS NULL
+       OR pg_catalog.host(v_client) NOT IN ('127.0.0.1','::1')
+       OR pg_catalog.host(v_server) NOT IN ('127.0.0.1','::1') THEN
+        RAISE EXCEPTION 'O-46 Maintenance preflight accepts only a TCP connection to a loopback PostgreSQL listener';
     END IF;
 
     IF pg_catalog.pg_is_in_recovery() THEN
