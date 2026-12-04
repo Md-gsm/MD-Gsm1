@@ -26,9 +26,20 @@ public sealed class O46OwnerBootstrapPipeHostedService(
         {
             try
             {
-                await Task.Run(
+                var ownerClaimCompleted = await Task.Run(
                     () => _worker.ProcessOneClientAsync(stoppingToken),
                     stoppingToken);
+                if (ownerClaimCompleted)
+                {
+                    // The initial Product Owner operation is one-time. Close the
+                    // local IPC endpoint after the successful receipt is sent.
+                    // A service restart remains safe because the durable Journal
+                    // and fixed database routines reject a second Owner operation.
+                    _server.Dispose();
+                    logger.LogInformation(
+                        "O-46 initial Product Owner claim completed; the one-time local Pipe endpoint is closed.");
+                    break;
+                }
             }
             catch (Exception) when (stoppingToken.IsCancellationRequested)
             {
