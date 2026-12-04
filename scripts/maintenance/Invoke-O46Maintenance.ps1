@@ -22,6 +22,15 @@ if (-not [string]::IsNullOrWhiteSpace($env:PGSERVICE)) {
     throw 'PGSERVICE must be unset; connection service indirection is not accepted.'
 }
 
+# Schema/role mutation must never race the live API process. The service
+# name is the same fixed installer identity used by Program.cs.
+if ($Operation -in @('Provision','Install','Activate','Revoke')) {
+    $apiService = Get-Service -Name 'MDGsmApi' -ErrorAction Stop
+    if ($apiService.Status -ne 'Stopped') {
+        throw "Stop the MDGsmApi Windows Service before O-46 $Operation."
+    }
+}
+
 $psql = Get-Command 'psql.exe' -ErrorAction Stop
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $scriptPath = switch ($Operation) {

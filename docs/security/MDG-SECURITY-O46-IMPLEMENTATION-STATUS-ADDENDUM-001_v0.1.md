@@ -35,6 +35,7 @@ The source implements a staged lifecycle:
 1. ProvisionPrincipals creates or exact-match verifies only mdgsm_identity_bootstrap_fn_owner and mdgsm_bootstrap_executor. Both start NOLOGIN / NOINHERIT / non-elevated. The function-owner receives the fixed column-level ACL matrix; Executor receives no table, column, sequence, ownership, or membership privilege.
 2. InstallRoutinePair installs the exact two fixed routines atomically under transaction-local SET LOCAL ROLE mdgsm_identity_bootstrap_fn_owner. It grants Executor schema USAGE and EXECUTE on exactly those two signatures, but leaves Executor with zero memberships and leaves the API membership graph unchanged.
 3. ActivateExecutor is a separate local Maintenance operation. It verifies the routine pair and ACL state, absence of an Owner claim, and drained API database sessions, then creates the one Owner-approved direct membership: mdgsm_api_runtime to mdgsm_bootstrap_executor with INHERIT FALSE, SET TRUE, ADMIN FALSE.
+   The PowerShell Maintenance dispatcher rejects Provision, Install, Activate and Revoke while the installed `MDGsmApi` Windows Service is running; the activation/revocation SQL independently checks that API database sessions are drained.
 4. VerifyDeployment performs catalog/effective-privilege assertions. ReconcileOperation is read-only. RevokeExecutor is a separate post-claim operation that requires exactly one reconciled immutable Binding and receipt, no unconsumed Challenge, and drained API sessions; it removes membership, schema USAGE, and exact routine EXECUTE. VerifyRevocation proves cleanup.
 
 The existing mdgsm_api_runtime to mdgsm_runtime membership remains INHERIT TRUE, SET FALSE, ADMIN FALSE. No third PostgreSQL principal is introduced.
@@ -48,18 +49,20 @@ Important PostgreSQL semantic limitation: SET TRUE permits both SET ROLE and SET
 - Named Pipe code captures the Windows client token server-side and binds SID, AuthenticationId/LUID, TokenSessionId, and ServiceInstanceId. Client-supplied identity assertions are not trusted.
 - Windows Wizard and Pipe components exist. API registration keeps active Pipe dispatch gated by protected configuration; the default is inactive.
 
-## 3. Exact-head CI evidence — commit a34a2b13cbeacd57936a52039d29014d17a5f738
+## 3. Exact-head CI evidence — commit 4b70d3344ab080c54dadaefe1a8a882097b50c0a
 
-| Workflow | Run / job | Result at snapshot | Evidence and limits |
+At this exact PR head, all 34 GitHub check runs completed successfully.
+
+| Workflow | Run / job | Result | Evidence and limits |
 |---|---|---|---|
-| O-46 PostgreSQL 18.6 Executor integration proof | Run 47361147673 / job 145138687658 | PASS | Real 0003/0010 schema and actual routines. Provision ACL-drift negative tests passed. Dormant state, separate ActivateExecutor, Issue rollback, complete Claim rollback, five C# integration/validation tests, 26 Journal classifier/codec tests, VerifyDeployment, one immutable Owner state, Revoke and VerifyRevocation passed. |
-| O-46 Windows durable PREPARED Journal proof | Run 47361147679 / job 145138690451 | PASS | 14/14 Windows Journal-file tests. Does not provision a real TPM index or CNG keys. PREPARED state belonging to a previous service instance remains suspended by design. |
-| Project Charter Owner Gate | Run 47361147655 | PASS | Owner-gate workflow only. |
-| Windows Installer + API Service Integration | Run 47361147654 / job 145138689594 | IN PROGRESS | No final conclusion at the last poll. |
-| CodeQL | Run 47361147879 / job 145138689897 | IN PROGRESS | Build step had completed; CodeQL analysis was still running. |
-| Persons Module Gates | Run 47361147645 | IN PROGRESS | Ten of twelve jobs passed. Foundation build and the listed API/spec/security/architecture/consumer/E2E/merge/retention jobs passed. Linux and Windows PostgreSQL migration jobs were still running; no failure observed at the last poll. |
+| O-46 PostgreSQL 18.6 Executor integration proof | Run 47362285191 / job 145142748875 | PASS | Real 0003/0010 schema and actual routines. Provision ACL-drift negative tests; dormant Executor after Install; explicit ActivateExecutor; real Issue and full Claim rollback; five C# integration/validation tests; 26 Journal classifier/codec tests; VerifyDeployment, one immutable Owner state, Revoke and VerifyRevocation. |
+| O-46 Windows durable PREPARED Journal proof | Run 47362285181 / job 145142748650 | PASS | 14/14 Windows Journal-file tests. Does not provision a real TPM index or CNG keys. PREPARED state belonging to a previous service instance remains suspended by design. |
+| Windows Installer + API Service Integration | Run 47362285184 / job 145142748854 | PASS | 527 .NET tests passed; installer initial-install, repair, rollback restoration, uninstall and reinstall checks passed. This is not a TPM provisioning or O-46 full hardware E2E proof. |
+| CodeQL | Run 47362285360 | PASS | Static analysis completed. |
+| Project Charter Owner Gate | Run 47362285194 | PASS | Owner-gate workflow only. |
+| Persons Module Gates | Run 47362285252 / evidence job 145150553152 | PASS | All required jobs passed. Windows application migration runner applied 15 migrations on first run, 0 on second run, and the PostgreSQL 18 migration/restore proofs passed. |
 
-The O-46 PostgreSQL log specifically records the two injected ACL-drift cases as failures of Provision, with the injected grants still present after the failed transactions. The disposable fixture then removed only its own injected grant, reran Provision to restore the exact approved column ACLs, installed the routines, and completed the full proof. The log also records the intended negative Claim exceptions for invalid Challenge binding and expired/consumed Challenge; the assertions caught them and the workflow passed.
+The O-46 PostgreSQL log records the injected ACL-drift cases as expected fail-closed rejections by Provision; the disposable fixture removed only its test-injected grants, restored the exact approved column ACLs, and completed the proof. The invalid-Challenge and expired/consumed-Challenge exceptions were also expected negative cases caught by the assertions.
 
 The client-side lost-ACK test calls the real routine adapter, waits for the database call to return, then deliberately discards the acknowledgement and retries the exact same request. It proves deterministic exact replay after a completed database operation. It is not a network proxy fault, a server-side dropped COMMIT response, a process crash, or a Windows Service restart test.
 
