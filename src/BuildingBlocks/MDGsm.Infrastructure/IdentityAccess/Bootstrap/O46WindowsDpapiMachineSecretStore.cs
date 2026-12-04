@@ -302,7 +302,7 @@ public sealed class O46WindowsDpapiMachineSecretStore : IO46TpmMetadataSecretSto
 
         if (Directory.Exists(targetDirectory))
         {
-            var serviceSid = new NTAccount("NT SERVICE", serviceName)
+            _ = new NTAccount("NT SERVICE", serviceName)
                 .Translate(typeof(SecurityIdentifier)) as SecurityIdentifier
                 ?? throw new InvalidOperationException("The MDGsmApi Service SID could not be resolved.");
             var setupSid = WindowsIdentity.GetCurrent().User
