@@ -131,6 +131,89 @@ public sealed class O46PostgresRoutineExecutorTests
 
     [Fact]
     [Trait("Category", "Integration")]
+    public async Task Cold_recovery_revokes_uncommitted_challenge_and_recognizes_exact_committed_binding()
+    {
+        var connectionString = GetRequiredConnectionString();
+        if (string.IsNullOrEmpty(connectionString)) return;
+
+        var installationId = Guid.CreateVersion7();
+        var setupOperationId = Guid.CreateVersion7();
+        var accountId = Guid.CreateVersion7();
+        var oldChallengeRequestId = Guid.CreateVersion7();
+        var oldChallengeId = Guid.CreateVersion7();
+        var newChallengeRequestId = Guid.CreateVersion7();
+        var newChallengeId = Guid.CreateVersion7();
+        var oldRawChallenge = RandomNumberGenerator.GetBytes(32);
+        var newRawChallenge = RandomNumberGenerator.GetBytes(32);
+        var oldVerifier = SHA256.HashData(oldRawChallenge);
+        var newVerifier = SHA256.HashData(newRawChallenge);
+        var claimFingerprint = Convert.FromHexString(O46RequestFingerprint.CreateClaim(
+            installationId, setupOperationId, accountId, "COLD_OWNER",
+            "Cold Recovery Owner", "cold-owner@example.invalid",
+            "fixture-cold-recovery-password-hash",
+            O46JournalPayload.CurrentPasswordHashVersion));
+        var oldIssueFingerprint = Convert.FromHexString(O46RequestFingerprint.CreateIssue(
+            installationId, setupOperationId, oldChallengeRequestId, oldChallengeId,
+            LocalSid, O46PostgresRoutineExecutor.BootstrapPurpose, oldVerifier,
+            O46JournalPayload.CurrentContractVersion));
+        var newIssueFingerprint = Convert.FromHexString(O46RequestFingerprint.CreateIssue(
+            installationId, setupOperationId, newChallengeRequestId, newChallengeId,
+            LocalSid, O46PostgresRoutineExecutor.BootstrapPurpose, newVerifier,
+            O46JournalPayload.CurrentContractVersion));
+
+        try
+        {
+            await using var executor = O46PostgresRoutineExecutor.CreateDedicated(connectionString);
+            var oldIssue = await executor.IssueAsync(new O46IssueChallengeRequest(
+                installationId, setupOperationId, oldChallengeRequestId, oldChallengeId,
+                LocalSid, O46PostgresRoutineExecutor.BootstrapPurpose,
+                oldVerifier, oldIssueFingerprint));
+            Assert.Equal("ISSUED", oldIssue.Outcome);
+
+            var coldProbe = new O46ClaimOwnerRequest(
+                installationId, setupOperationId, oldChallengeId, LocalSid,
+                O46PostgresRoutineExecutor.BootstrapPurpose, null, accountId,
+                "COLD_OWNER", "fixture-cold-recovery-password-hash",
+                "Cold Recovery Owner", "cold-owner@example.invalid", claimFingerprint);
+
+            var notCommitted = await executor.ClaimAsync(coldProbe);
+            Assert.Equal("NOT_COMMITTED_REVOKED", notCommitted.Outcome);
+            Assert.Equal(accountId, notCommitted.AccountId);
+            Assert.Null(notCommitted.ReceiptId);
+
+            var replacementIssue = await executor.IssueAsync(new O46IssueChallengeRequest(
+                installationId, setupOperationId, newChallengeRequestId, newChallengeId,
+                LocalSid, O46PostgresRoutineExecutor.BootstrapPurpose,
+                newVerifier, newIssueFingerprint));
+            Assert.Equal("ISSUED", replacementIssue.Outcome);
+
+            var committed = await executor.ClaimAsync(new O46ClaimOwnerRequest(
+                installationId, setupOperationId, newChallengeId, LocalSid,
+                O46PostgresRoutineExecutor.BootstrapPurpose, newRawChallenge, accountId,
+                "COLD_OWNER", "fixture-cold-recovery-password-hash",
+                "Cold Recovery Owner", "cold-owner@example.invalid", claimFingerprint));
+            Assert.Equal("CLAIMED_NOW", committed.Outcome);
+            Assert.Equal(setupOperationId, committed.ReceiptId);
+
+            var committedMatch = await executor.ClaimAsync(coldProbe with { ChallengeId = newChallengeId });
+            Assert.Equal("COMMITTED_MATCH", committedMatch.Outcome);
+            Assert.Equal(accountId, committedMatch.AccountId);
+            Assert.Equal(setupOperationId, committedMatch.ReceiptId);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(oldRawChallenge);
+            CryptographicOperations.ZeroMemory(newRawChallenge);
+            CryptographicOperations.ZeroMemory(oldVerifier);
+            CryptographicOperations.ZeroMemory(newVerifier);
+            CryptographicOperations.ZeroMemory(claimFingerprint);
+            CryptographicOperations.ZeroMemory(oldIssueFingerprint);
+            CryptographicOperations.ZeroMemory(newIssueFingerprint);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
     public async Task Claim_rejects_a_database_seeded_expired_challenge_using_the_server_clock()
     {
         var connectionString = GetRequiredConnectionString();
@@ -223,6 +306,7 @@ public sealed class O46PostgresRoutineExecutorTests
             username, passwordHash, displayName, email, fingerprint);
 
         request.Validate();
+        (request with { RawChallenge = null }).Validate();
 
         Assert.Throws<ArgumentException>(() => (request with { RawChallenge = new byte[31] }).Validate());
         Assert.Throws<ArgumentException>(() => (request with { PasswordHash = "" }).Validate());
