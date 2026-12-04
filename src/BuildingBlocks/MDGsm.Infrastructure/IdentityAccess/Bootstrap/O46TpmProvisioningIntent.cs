@@ -247,6 +247,8 @@ public sealed class O46TpmProvisioningIntent : IDisposable
         ValidateBinding(binding);
         if ((byte)nextStage != (byte)Stage + 1)
             throw new InvalidOperationException("O-46 provisioning intent stages must advance exactly one step.");
+        if (nextStage != O46TpmProvisioningStage.NvCounterBound && nvCounterBaseline != 0)
+            throw new ArgumentException("Only the NvCounterBound transition can commit a raw TPM counter baseline.", nameof(nvCounterBaseline));
 
         var signingName = _signingName.ToArray();
         var wrappingName = _wrappingName.ToArray();
