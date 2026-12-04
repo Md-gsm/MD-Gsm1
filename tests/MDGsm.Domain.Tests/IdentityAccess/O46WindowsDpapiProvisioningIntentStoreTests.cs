@@ -155,8 +155,11 @@ public sealed class O46WindowsDpapiProvisioningIntentStoreTests
             store.Advance(objects, signing, binding);
             using var wrapping = signing.Advance(O46TpmProvisioningStage.WrappingObjectPersisted, binding);
             store.Advance(signing, wrapping, binding);
-            using var counter = wrapping.Advance(O46TpmProvisioningStage.NvCounterBound, binding, nvName);
+            const ulong rawCounterBaseline = 0x0000000000000065UL;
+            using var counter = wrapping.Advance(
+                O46TpmProvisioningStage.NvCounterBound, binding, nvName, rawCounterBaseline);
             store.Advance(wrapping, counter, binding);
+            Assert.Equal(rawCounterBaseline, counter.NvCounterBaseline);
             using var committed = counter.Advance(O46TpmProvisioningStage.MetadataCommitted, binding);
             store.Advance(counter, committed, binding);
 
