@@ -392,20 +392,22 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
     [Fact]
     public async Task Existing_issue_operation_resumes_after_service_restart_only_in_the_same_logon_session()
     {
-        var priorServiceInstanceId = Guid.NewGuid();
-        var priorBinding = ValidBinding with { ServiceInstanceId = priorServiceInstanceId };
-        var journal = new FakeJournal();
-        var previous = CreatePayload(priorBinding, O46BootstrapJournalPhase.PreparedForIssue);
-        await journal.InitializeAsync(previous);
-
         var currentService = new O46ServiceProcessIdentity();
+        var currentBinding = ValidBinding with { ServiceInstanceId = currentService.ServiceInstanceId };
+        var priorServiceInstanceId = Guid.NewGuid();
         Assert.NotEqual(priorServiceInstanceId, currentService.ServiceInstanceId);
-        var currentBinding = priorBinding with { ServiceInstanceId = currentService.ServiceInstanceId };
+
+        var journal = new FakeJournal();
         var routines = new FakeRoutinePort();
         var hasher = new FakePasswordHasher();
         var coordinator = new O46InitialProductOwnerBootstrapCoordinator(
             journal, routines, hasher, currentService, InstallationId);
 
+        using var firstChallenge = await coordinator.IssueInitialOwnerAsync(ValidInput, currentBinding);
+        var previous = journal.Latest!.Payload;
+        firstChallenge.Dispose(); // The first one-time Challenge was lost with the old Wizard process.
+
+        journal.SimulateServiceRestartForTest(priorServiceInstanceId);
         using var reissued = await coordinator.IssueInitialOwnerAsync(ValidInput, currentBinding);
 
         Assert.Equal(previous.SetupOperationId, reissued.SetupOperationId);
@@ -414,9 +416,9 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         Assert.Equal(previous.PasswordHash, journal.Latest.Payload.PasswordHash);
         Assert.Equal(previous.ClaimRequestFingerprint, journal.Latest.Payload.ClaimRequestFingerprint);
         Assert.Equal(priorServiceInstanceId, journal.Latest.Payload.ClientBinding.ServiceInstanceId);
-        Assert.Equal(0, hasher.HashCalls);
+        Assert.Equal(1, hasher.HashCalls);
         Assert.Equal(1, hasher.VerifyCalls);
-        Assert.Single(routines.IssueRequests);
+        Assert.Equal(2, routines.IssueRequests.Count);
         Assert.Equal(1, journal.InitializeCalls);
     }
 
@@ -447,30 +449,34 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
     [Fact]
     public async Task Claim_replays_the_same_prepared_challenge_after_service_restart_in_the_same_logon_session()
     {
-        var priorBinding = ValidBinding with { ServiceInstanceId = Guid.NewGuid() };
-        var journal = new FakeJournal();
-        var payload = CreatePayload(priorBinding, O46BootstrapJournalPhase.PreparedForIssue);
-        await journal.InitializeAsync(payload);
-        payload = payload with { Phase = O46BootstrapJournalPhase.Issued };
-        await journal.AppendAsync(payload);
-        payload = payload with { Phase = O46BootstrapJournalPhase.PreparedForClaim };
-        await journal.AppendAsync(payload);
-
         var currentService = new O46ServiceProcessIdentity();
-        var currentBinding = priorBinding with { ServiceInstanceId = currentService.ServiceInstanceId };
+        var currentBinding = ValidBinding with { ServiceInstanceId = currentService.ServiceInstanceId };
+        var priorServiceInstanceId = Guid.NewGuid();
+        Assert.NotEqual(priorServiceInstanceId, currentService.ServiceInstanceId);
+
+        var journal = new FakeJournal();
         var routines = new FakeRoutinePort();
+        var hasher = new FakePasswordHasher();
         var coordinator = new O46InitialProductOwnerBootstrapCoordinator(
-            journal, routines, new FakePasswordHasher(), currentService, InstallationId);
-        var rawChallenge = RandomNumberGenerator.GetBytes(32);
+            journal, routines, hasher, currentService, InstallationId);
+        using var issued = await coordinator.IssueInitialOwnerAsync(ValidInput, currentBinding);
+        journal.SimulateServiceRestartForTest(priorServiceInstanceId);
+        var preparedClaim = journal.Latest!.Payload with { Phase = O46BootstrapJournalPhase.PreparedForClaim };
+        await journal.AppendAsync(preparedClaim);
 
+        // Claim uses the exact raw Challenge returned by the real Issue path.
+        var rawChallenge = issued.RawChallenge.ToArray();
         var result = await coordinator.ClaimInitialOwnerAsync(
-            payload.ChallengeId, rawChallenge, currentBinding);
+            issued.ChallengeId, rawChallenge, currentBinding);
 
-        Assert.Equal(payload.AccountId, result.AccountId);
+        Assert.Equal(preparedClaim.AccountId, result.AccountId);
         Assert.Equal(O46BootstrapJournalPhase.Claimed, journal.Latest!.Payload.Phase);
+        Assert.Single(routines.IssueRequests);
         Assert.Single(routines.ClaimRequests);
         Assert.All(rawChallenge, value => Assert.Equal(0, value));
-        Assert.Equal(priorBinding, journal.Latest.Payload.ClientBinding);
+        Assert.Equal(priorServiceInstanceId, journal.Latest.Payload.ClientBinding.ServiceInstanceId);
+        Assert.Equal(1, hasher.HashCalls);
+        Assert.Equal(0, hasher.VerifyCalls);
     }
 
     [Fact]
@@ -793,6 +799,24 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         public List<O46BootstrapJournalPhase> Phases { get; } = [];
         public int InitializeCalls { get; private set; }
         public O46DecodedJournalRecord? Latest => _latest;
+
+        public void SimulateServiceRestartForTest(Guid previousServiceInstanceId)
+        {
+            if (_latest is null || previousServiceInstanceId == Guid.Empty ||
+                previousServiceInstanceId == _latest.Payload.ClientBinding.ServiceInstanceId)
+                throw new InvalidOperationException("test-only service restart fixture is invalid");
+
+            _latest = _latest with
+            {
+                Payload = _latest.Payload with
+                {
+                    ClientBinding = _latest.Payload.ClientBinding with
+                    {
+                        ServiceInstanceId = previousServiceInstanceId
+                    }
+                }
+            };
+        }
 
         public Task<O46DecodedJournalRecord?> ReadLatestCommittedAsync(
             CancellationToken cancellationToken = default)
