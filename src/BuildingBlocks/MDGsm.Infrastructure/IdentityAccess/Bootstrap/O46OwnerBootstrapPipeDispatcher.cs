@@ -240,7 +240,7 @@ public sealed class O46OwnerBootstrapPipeDispatcher(IO46OwnerBootstrapApplicatio
     /// The Host uses this to close the one-time local endpoint after the reply
     /// has been delivered; Issue and every failure/unknown response keep it open.
     /// </summary>
-    public static bool IsSuccessfulOwnerClaimReply(ReadOnlySpan<byte> responsePayload)
+    public static bool IsSuccessfulOwnerClaimReply(byte[] responsePayload)
     {
         try
         {
