@@ -118,7 +118,7 @@ public sealed class O46TpmPersistentObjectMetadata : IDisposable
 
         BinaryPrimitives.WriteUInt32BigEndian(encoded.AsSpan(offset, sizeof(uint)), SigningHandle);
         offset += sizeof(uint);
-        SigningName.CopyTo(encoded, offset);
+        SigningName.CopyTo(encoded.AsSpan(offset, TpmSha256NameLength));
         offset += TpmSha256NameLength;
         encoded[offset++] = AuthValueLength;
         (_signingAuthValue ?? throw new ObjectDisposedException(nameof(O46TpmPersistentObjectMetadata)))
@@ -127,7 +127,7 @@ public sealed class O46TpmPersistentObjectMetadata : IDisposable
 
         BinaryPrimitives.WriteUInt32BigEndian(encoded.AsSpan(offset, sizeof(uint)), WrappingHandle);
         offset += sizeof(uint);
-        WrappingName.CopyTo(encoded, offset);
+        WrappingName.CopyTo(encoded.AsSpan(offset, TpmSha256NameLength));
         offset += TpmSha256NameLength;
         encoded[offset++] = AuthValueLength;
         (_wrappingAuthValue ?? throw new ObjectDisposedException(nameof(O46TpmPersistentObjectMetadata)))
@@ -136,7 +136,7 @@ public sealed class O46TpmPersistentObjectMetadata : IDisposable
 
         BinaryPrimitives.WriteUInt32BigEndian(encoded.AsSpan(offset, sizeof(uint)), NvIndex);
         offset += sizeof(uint);
-        NvName.CopyTo(encoded, offset);
+        NvName.CopyTo(encoded.AsSpan(offset, TpmSha256NameLength));
         offset += TpmSha256NameLength;
         BinaryPrimitives.WriteUInt32BigEndian(encoded.AsSpan(offset, sizeof(uint)), NvAttributes);
         offset += sizeof(uint);
