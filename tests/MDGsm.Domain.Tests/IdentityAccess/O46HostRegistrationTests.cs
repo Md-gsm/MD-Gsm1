@@ -80,7 +80,7 @@ public sealed class O46HostRegistrationTests
             () => provision!.Invoke(null, new object[] { "00000000-0000-7000-8000-000000000001", "S-1-5-21-1-2-3-1001" }));
 
         Assert.IsType<InvalidOperationException>(invocation.InnerException);
-        Assert.Contains("No TPM or NV command was issued", invocation.InnerException!.Message, StringComparison.Ordinal);
+        Assert.Contains("No TPM or NV command was issued", invocation.InnerException!.Message);
     }
 
 }
