@@ -81,7 +81,24 @@ try {
     $ps51ProbeText = $ps51ProbeOutput -join [Environment]::NewLine
     if ($ps51ProbeExitCode -ne 0 -or $ps51ProbeText -notmatch ('PS51_PARSE_PASS_COUNT=' + $resolvedPs51Targets.Count)) {
         $safeProbeLines = @($ps51ProbeOutput | ForEach-Object {
-            if ($_ -is [string] -and $_ -match '^PS51_PARSE_ERROR=[^\r\n]{1,300}
+            if ($_ -is [string] -and $_.StartsWith('PS51_PARSE_ERROR=', [System.StringComparison]::Ordinal)) {
+                if ($_.Length -le 400) { $_ } else { $_.Substring(0, 400) }
+            }
+            elseif ($_ -is [System.Management.Automation.ErrorRecord]) {
+                'PS51_HOST_ERROR=' + $_.Exception.GetType().Name
+            }
+        })
+        throw ('Windows PowerShell 5.1 source parsing failed. ExitCode=' + [string]$ps51ProbeExitCode +
+            '; SafeDiagnostics=' + ($safeProbeLines -join ' | '))
+    }
+    Write-Host ("PASS: Windows PowerShell 5.1 parsed " + $resolvedPs51Targets.Count + " installer/runtime scripts.")
+}
+finally {
+    if (Test-Path -LiteralPath $ps51SyntaxProbePath -PathType Leaf) {
+        Remove-Item -LiteralPath $ps51SyntaxProbePath -Force -ErrorAction SilentlyContinue
+    }
+}
+
 $certificateBootstrapPath = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\installer\Initialize-MDGsmCertificateProvider.ps1'))
 if (-not (Test-Path -LiteralPath $certificateBootstrapPath -PathType Leaf)) {
     throw 'The certificate-provider bootstrap script is missing from the source checkout.'
