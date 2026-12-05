@@ -284,6 +284,7 @@ def run_architecture(root: Path) -> None:
         # explicitly enumerated references; this is an inward dependency only.
         "BuildingBlocks/MDGsm.Infrastructure/MDGsm.Infrastructure.csproj": {
             "MDGsm.Application", "MDGsm.IdentityAccess.Application",
+            "MDGsm.AuditSecurity.Application", "MDGsm.AuditSecurity.Contracts",
             "MDGsm.Persons.Application", "MDGsm.Persons.Infrastructure"
         },
         "BuildingBlocks/MDGsm.Client/MDGsm.Client.csproj": set(),
@@ -297,7 +298,7 @@ def run_architecture(root: Path) -> None:
         },
         "Host/Desktop/MDGsm.Desktop.csproj": {"MDGsm.Client", "MDGsm.Host.Client"},
     }
-    modules = ("Persons", "IdentityAccess", "RepairOperations", "Finance", "Accounting")
+    modules = ("Persons", "IdentityAccess", "RepairOperations", "Finance", "Accounting", "AuditSecurity")
     for module in modules:
         expected_projects[f"Modules/{module}/Contracts/MDGsm.{module}.Contracts.csproj"] = set()
     expected_projects["Modules/Finance/MDGsm.Finance.csproj"] = {"MDGsm.Finance.Contracts", "MDGsm.Persons.Contracts"}
@@ -319,6 +320,11 @@ def run_architecture(root: Path) -> None:
     expected_projects["Modules/IdentityAccess/Domain/MDGsm.IdentityAccess.Domain.csproj"] = set()
     expected_projects["Modules/IdentityAccess/Application/MDGsm.IdentityAccess.Application.csproj"] = {
         "MDGsm.IdentityAccess.Domain", "MDGsm.IdentityAccess.Contracts"
+    }
+
+    expected_projects["Modules/AuditSecurity/Domain/MDGsm.AuditSecurity.Domain.csproj"] = set()
+    expected_projects["Modules/AuditSecurity/Application/MDGsm.AuditSecurity.Application.csproj"] = {
+        "MDGsm.AuditSecurity.Domain", "MDGsm.AuditSecurity.Contracts"
     }
 
     project_root = root / "src"

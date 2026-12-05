@@ -19,6 +19,8 @@ public sealed class ArchitectureBoundaryTests
             "src/BuildingBlocks/MDGsm.Infrastructure/MDGsm.Infrastructure.csproj",
             "..\\MDGsm.Application\\MDGsm.Application.csproj",
             "..\\..\\Modules\\IdentityAccess\\Application\\MDGsm.IdentityAccess.Application.csproj",
+            "..\\..\\Modules\\AuditSecurity\\Application\\MDGsm.AuditSecurity.Application.csproj",
+            "..\\..\\Modules\\AuditSecurity\\Contracts\\MDGsm.AuditSecurity.Contracts.csproj",
             "..\\..\\Modules\\Persons\\Application\\MDGsm.Persons.Application.csproj",
             "..\\..\\Modules\\Persons\\Infrastructure\\MDGsm.Persons.Infrastructure.csproj");
         AssertReferences(root, "src/BuildingBlocks/MDGsm.Client/MDGsm.Client.csproj");
@@ -39,6 +41,12 @@ public sealed class ArchitectureBoundaryTests
             "..\\..\\Modules\\RepairOperations\\Contracts\\MDGsm.RepairOperations.Contracts.csproj",
             "..\\..\\Modules\\Finance\\Contracts\\MDGsm.Finance.Contracts.csproj",
             "..\\..\\Modules\\Finance\\MDGsm.Finance.csproj");
+        AssertReferences(root, "src/Modules/AuditSecurity/Domain/MDGsm.AuditSecurity.Domain.csproj");
+        AssertReferences(
+            root,
+            "src/Modules/AuditSecurity/Application/MDGsm.AuditSecurity.Application.csproj",
+            "..\\Domain\\MDGsm.AuditSecurity.Domain.csproj",
+            "..\\Contracts\\MDGsm.AuditSecurity.Contracts.csproj");
         AssertReferences(root, "src/Modules/Accounting/Domain/MDGsm.Accounting.Domain.csproj");
         AssertReferences(
             root,
@@ -64,7 +72,7 @@ public sealed class ArchitectureBoundaryTests
         var root = FindSolutionRoot();
         var solution = File.ReadAllText(Path.Combine(root, "MDGsm.sln"));
         Assert.Contains("src\\Host\\Client\\MDGsm.Host.Client.csproj", solution);
-        foreach (var module in new[] { "Persons", "IdentityAccess", "RepairOperations", "Finance", "Accounting" })
+        foreach (var module in new[] { "Persons", "IdentityAccess", "RepairOperations", "Finance", "Accounting", "AuditSecurity" })
         {
             var relative = $"src/Modules/{module}/Contracts/MDGsm.{module}.Contracts.csproj";
             var project = Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
