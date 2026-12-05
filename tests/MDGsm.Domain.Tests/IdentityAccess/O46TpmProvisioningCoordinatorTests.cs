@@ -80,7 +80,7 @@ public sealed class O46TpmProvisioningCoordinatorTests
         var coordinator = new O46TpmProvisioningCoordinator(
             installationId, binding, intentStore, sessionFactory, metadataProvisioner);
 
-        Assert.Throws<IOException>(coordinator.RunToCompletion);
+        Assert.Throws<IOException>(() => coordinator.RunToCompletion());
         using (var afterUnknown = intentStore.TryLoad(binding))
         {
             Assert.NotNull(afterUnknown);
@@ -114,7 +114,7 @@ public sealed class O46TpmProvisioningCoordinatorTests
         var coordinator = new O46TpmProvisioningCoordinator(
             installationId, binding, intentStore, sessionFactory, metadataProvisioner);
 
-        Assert.Throws<IOException>(coordinator.RunToCompletion);
+        Assert.Throws<IOException>(() => coordinator.RunToCompletion());
         using (var afterUnknown = intentStore.TryLoad(binding))
         {
             Assert.NotNull(afterUnknown);
