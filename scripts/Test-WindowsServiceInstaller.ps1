@@ -1798,46 +1798,261 @@ if ($LASTEXITCODE -eq 0) {
     throw 'The O-46 DBA initializer accepted an incorrect typed target-host confirmation.'
 }
 
-$o46DbaOutput = & $windowsPowerShell -NoProfile -ExecutionPolicy Bypass -File $o46DbaTool -OperatorConfirmsDesignatedCentralHost -ExpectedSystemIdentifier ([string]$initialClusterState.PostgreSqlSystemIdentifier) -TypedHostConfirmation $o46Confirmation -Confirm:$false 2>&1
-$o46DbaExitCode = $LASTEXITCODE
+function Invoke-WindowsPowerShellCapture(
+    [string] $Executable,
+    [string[]] $Arguments
+) {
+    $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
+    $startInfo.FileName = $Executable
+    $startInfo.UseShellExecute = $false
+    $startInfo.CreateNoWindow = $true
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
+    foreach ($argument in $Arguments) {
+        [void]$startInfo.ArgumentList.Add([string]$argument)
+    }
+
+    $process = [System.Diagnostics.Process]::new()
+    try {
+        $process.StartInfo = $startInfo
+        if (-not $process.Start()) {
+            throw 'The Windows PowerShell fixture process could not be started.'
+        }
+        $stdoutTask = $process.StandardOutput.ReadToEndAsync()
+        $stderrTask = $process.StandardError.ReadToEndAsync()
+        $process.WaitForExit()
+        [pscustomobject]@{
+            ExitCode = [int]$process.ExitCode
+            StdOut = [string]$stdoutTask.GetAwaiter().GetResult()
+            StdErr = [string]$stderrTask.GetAwaiter().GetResult()
+        }
+    }
+    finally {
+        $process.Dispose()
+    }
+}
+
+$expectedClusterIdentifier = [string]$initialClusterState.PostgreSqlSystemIdentifier
+$o46Arguments = @(
+    '-NoProfile',
+    '-ExecutionPolicy','Bypass',
+    '-File',$o46DbaTool,
+    '-OperatorConfirmsDesignatedCentralHost',
+    '-ExpectedSystemIdentifier',$expectedClusterIdentifier,
+    '-TypedHostConfirmation',$o46Confirmation,
+    '-Confirm:$false'
+)
+$o46DbaResult = Invoke-WindowsPowerShellCapture $windowsPowerShell $o46Arguments
+$o46DbaExitCode = $o46DbaResult.ExitCode
+$o46DbaCombined = $o46DbaResult.StdOut + [Environment]::NewLine + $o46DbaResult.StdErr
+$o46DbaSafeLines = @()
+$allowedO46DiagnosticKeys = @(
+    'O46_STATE',
+    'O46_STAGE',
+    'POSTGRESQL_SYSTEM_IDENTIFIER',
+    'O46_CHANGE',
+    'MIGRATIONS_0010_0017',
+    'ROUTINES',
+    'PRODUCT_RUNTIME',
+    'O46_ERROR_TYPE',
+    'O46_SQLSTATE',
+    'O46_ERROR_CATEGORY',
+    'O46_STDERR_LINES',
+    'O46_STDERR_SHA256'
+)
+foreach ($line in ($o46DbaCombined -split '\r?\n')) {
+    if ([string]::IsNullOrWhiteSpace($line)) { continue }
+    $separator = $line.IndexOf('=')
+    if ($separator -le 0) { continue }
+    $key = $line.Substring(0, $separator)
+    $value = $line.Substring($separator + 1)
+    if ($key -in $allowedO46DiagnosticKeys -and $value.Length -le 256 -and
+        $value -match '^[A-Za-z0-9_.:/+-]{1,256}$') {
+        $o46DbaSafeLines += ($key + '=' + $value)
+    }
+}
+$o46DbaSafeLines = @($o46DbaSafeLines | Select-Object -Unique)
+
 if ($o46DbaExitCode -ne 0 -or
-    -not (($o46DbaOutput -join [Environment]::NewLine) -match 'O46_STATE=EXACT') -or
-    -not (($o46DbaOutput -join [Environment]::NewLine) -match 'O46_CHANGE=APPLIED_BY_EXPLICIT_LOCAL_DBA_OPERATION') -or
-    -not (($o46DbaOutput -join [Environment]::NewLine) -match 'MIGRATIONS_0010_0017=NOT_APPLIED')) {
-    $safeO46Diagnostics = @($o46DbaOutput | ForEach-Object {
-        if ($_ -is [System.Management.Automation.ErrorRecord]) {
-            $safeMessage = [string]$_.Exception.Message
-            $sqlStateMatch = [regex]::Match(
-                $safeMessage,
-                '(?im)(?:SQL\s*STATE|SQLSTATE)\s*[:=]?\s*([0-9A-Z]{5})|^\s*(?:ERROR|FATAL|PANIC):\s*([0-9A-Z]{5})\b')
-            $sqlState = if ($sqlStateMatch.Success) {
-                if ($sqlStateMatch.Groups[1].Success) { $sqlStateMatch.Groups[1].Value.ToUpperInvariant() }
-                else { $sqlStateMatch.Groups[2].Value.ToUpperInvariant() }
-            } else { 'UNAVAILABLE' }
-            $categoryMatch = [regex]::Match($safeMessage, '(?i)category=([A-Z_]+)')
-            $category = if ($categoryMatch.Success) { $categoryMatch.Groups[1].Value } else { 'UNCLASSIFIED' }
-            $stageMatch = [regex]::Match($safeMessage, '(?i)O46_STAGE=([A-Z0-9_]{1,64})')
-            $stage = if ($stageMatch.Success) { $stageMatch.Groups[1].Value.ToUpperInvariant() } else { 'UNAVAILABLE' }
-            'CHILD_ERROR_RECORD=' + $_.Exception.GetType().Name +
-                ';FQID=' + [string]$_.FullyQualifiedErrorId +
-                ';STAGE=' + $stage + ';SQLSTATE=' + $sqlState + ';CATEGORY=' + $category
-        }
-        elseif ($_ -is [string] -and $_ -match '^(O46_STATE=|O46_STAGE=|POSTGRESQL_SYSTEM_IDENTIFIER=|O46_CHANGE=|MIGRATIONS_0010_0017=|ROUTINES=|PRODUCT_RUNTIME=|O46_ERROR_TYPE=|O46_SQLSTATE=|O46_ERROR_CATEGORY=|O46_STDERR_LINES=|O46_STDERR_SHA256=|NOTE=)') {
-            [string]$_
-        }
-        elseif ($null -ne $_) {
-            'CHILD_OUTPUT_TYPE=' + $_.GetType().FullName
-        }
-    })
+    -not ($o46DbaSafeLines -contains 'O46_STATE=EXACT') -or
+    -not ($o46DbaSafeLines -contains 'O46_CHANGE=APPLIED_BY_EXPLICIT_LOCAL_DBA_OPERATION') -or
+    -not ($o46DbaSafeLines -contains 'MIGRATIONS_0010_0017=NOT_APPLIED')) {
     throw ('The explicit O-46 local DBA operation failed or returned an unexpected result in the disposable PostgreSQL cluster. ExitCode=' +
-        [string]$o46DbaExitCode + '; OutputCount=' + [string]@($o46DbaOutput).Count +
-        '; SafeDiagnostics=' + ($safeO46Diagnostics -join ' | '))
+        [string]$o46DbaExitCode + '; SafeDiagnostics=' + ($o46DbaSafeLines -join ' | '))
 }
 Write-Host 'PASS: explicit O-46 DBA operation created only the two NOLOGIN roles, schema, USAGE and SET-only API membership in disposable PostgreSQL.'
 Assert-DatabaseProvisioning 'after-o46-local-dba-operation'
 
-$o46RepeatOutput = & $windowsPowerShell -NoProfile -ExecutionPolicy Bypass -File $o46DbaTool -OperatorConfirmsDesignatedCentralHost -ExpectedSystemIdentifier ([string]$initialClusterState.PostgreSqlSystemIdentifier) -TypedHostConfirmation $o46Confirmation -Confirm:$false 2>&1
-if ($LASTEXITCODE -ne 0 -or -not (($o46RepeatOutput -join [Environment]::NewLine) -match 'O46_CHANGE=NO_OP_ALREADY_EXACT')) {
+$o46RepeatResult = Invoke-WindowsPowerShellCapture $windowsPowerShell $o46Arguments
+$o46RepeatSafeLines = @(
+    (($o46RepeatResult.StdOut + [Environment]::NewLine + $o46RepeatResult.StdErr) -split '\r?\n') |
+        Where-Object { $_ -match '^O46_CHANGE=NO_OP_ALREADY_EXACT
+Write-Host 'PASS: repeated O-46 DBA invocation performed no role, schema or ACL mutation.'
+
+Write-Host '== Exercise the explicit O-46 protected Journal directory preparer on a disposable InstallationId =='
+if (-not (Test-Path -LiteralPath $o46JournalDirectoryTool -PathType Leaf)) {
+    throw 'The packaged O-46 Journal directory preparer is missing from the installed application directory.'
+}
+$journalTestInstallationId = [Guid]::NewGuid()
+$journalTestRoot = Join-Path (Join-Path $env:ProgramData 'MD-Gsm\IdentityAccess\O46\Journal') $journalTestInstallationId.ToString('N')
+$journalConfirmation = 'CREATE O46 JOURNAL DIRECTORY ON ' + $env:COMPUTERNAME +
+    ' FOR ' + $journalTestInstallationId.ToString('D')
+try {
+    $wrongJournalArgs = @(
+        '-NoProfile','-ExecutionPolicy','Bypass','-File',$o46JournalDirectoryTool,
+        '-InstallationId',$journalTestInstallationId.ToString('D'),
+        '-OperatorConfirmsDesignatedHost',
+        '-TypedHostConfirmation','WRONG JOURNAL HOST CONFIRMATION','-Confirm:$false'
+    )
+    $wrongJournalOutput = & $windowsPowerShell @wrongJournalArgs 2>&1
+    if ($LASTEXITCODE -eq 0 -or (Test-Path -LiteralPath $journalTestRoot)) {
+        throw 'The O-46 Journal directory preparer accepted an incorrect host confirmation or created a directory before confirmation.'
+    }
+
+    $journalArgs = @(
+        '-NoProfile','-ExecutionPolicy','Bypass','-File',$o46JournalDirectoryTool,
+        '-InstallationId',$journalTestInstallationId.ToString('D'),
+        '-OperatorConfirmsDesignatedHost',
+        '-TypedHostConfirmation',$journalConfirmation,'-Confirm:$false'
+    )
+    $journalDirectoryOutput = & $windowsPowerShell @journalArgs 2>&1
+    $journalDirectoryExit = $LASTEXITCODE
+    if ($journalDirectoryExit -ne 0 -or
+        -not (($journalDirectoryOutput -join [Environment]::NewLine) -match 'O46_JOURNAL_DIRECTORY=CREATED_AND_VERIFIED') -or
+        -not (Test-Path -LiteralPath (Join-Path $journalTestRoot 'committed') -PathType Container) -or
+        -not (Test-Path -LiteralPath (Join-Path $journalTestRoot 'prepared') -PathType Container)) {
+        $safeJournalOutput = @($journalDirectoryOutput | ForEach-Object {
+            if ($_ -is [System.Management.Automation.ErrorRecord]) {
+                'CHILD_ERROR_TYPE=' + $_.Exception.GetType().Name
+            }
+            elseif ($_ -is [string] -and $_ -match '^(O46_JOURNAL_DIRECTORY=|O46_INSTALLATION_ID=|O46_SERVICE_SID=|O46_CNG_KEYS=|O46_TPM_NV=|O46_RUNTIME=|O46_JOURNAL_ERROR_TYPE=|O46_JOURNAL_ERROR_MESSAGE=)') {
+                [string]$_
+            }
+        })
+        throw ('The O-46 Journal directory preparer failed in disposable Windows CI. ExitCode=' +
+            [string]$journalDirectoryExit + '; SafeDiagnostics=' + ($safeJournalOutput -join ' | '))
+    }
+
+    $repeatJournalOutput = & $windowsPowerShell @journalArgs 2>&1
+    if ($LASTEXITCODE -ne 0 -or
+        -not (($repeatJournalOutput -join [Environment]::NewLine) -match 'O46_JOURNAL_DIRECTORY=ALREADY_EXACT')) {
+        throw 'The O-46 Journal directory preparer did not verify an already-exact directory without repair.'
+    }
+
+    Write-Host 'PASS: explicit O-46 Journal directory preparer enforced typed confirmation, exact Service/SYSTEM DACL, inherited committed/prepared ACLs and idempotent read-only revalidation.'
+}
+finally {
+    if (Test-Path -LiteralPath $journalTestRoot -PathType Container) {
+        $adminSidForCleanup = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        & takeown.exe /F $journalTestRoot /R /D Y | Out-Null
+        & icacls.exe $journalTestRoot /grant ("*{0}:(OI)(CI)F" -f $adminSidForCleanup) /T /C | Out-Null
+        Remove-Item -LiteralPath $journalTestRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+Write-Host '== Verify Production refuses to start without HTTPS network configuration ==' 
+Assert-ProductionRequiresHttpsConfiguration
+
+$centralDesktopSettings = Get-Content -LiteralPath (Join-Path $installDirectory 'appsettings.json') -Raw | ConvertFrom-Json
+$initialNetwork = (Get-Content -LiteralPath (Join-Path $env:ProgramData 'MD-Gsm\Network\api-network.json') -Raw | ConvertFrom-Json).Network
+if ($centralDesktopSettings.Api.BaseUrl -ne [string]$initialNetwork.ApiBaseUrl -or
+    $centralDesktopSettings.Api.BaseUrl -notlike 'https://*:5081/*') {
+    throw 'The central Desktop shell did not receive the exact verified HTTPS API endpoint.'
+}
+Write-Host 'PASS: central Desktop shell and API service use the same verified HTTPS endpoint.'
+
+Write-Host '== Verify automatic client discovery, CA trust and client-only installation =='
+Invoke-ClientOnlyInstallerTest
+Assert-ServiceReady 'after-client-install'
+Write-Host '== Prove Public-profile fail-closed behavior and Private-profile recovery =='
+Invoke-PublicNetworkFallbackTest
+$unexpectedKeyRead = $false
+$keyBytes = $null
+try {
+    $keyBytes = [System.IO.File]::ReadAllBytes($keyFile)
+    $unexpectedKeyRead = $true
+}
+catch [System.UnauthorizedAccessException] {
+    # Expected: the test identity is not NT SERVICE\MDGsmApi or LocalSystem.
+}
+finally {
+    if ($null -ne $keyBytes) {
+        [System.Array]::Clear($keyBytes, 0, $keyBytes.Length)
+    }
+}
+if ($unexpectedKeyRead) {
+    throw 'The non-service installer/test identity can read the protected Persons key file.'
+}
+
+Write-Host '== Verify explicit Prepare/Restore preserves the prior Running state =='
+Invoke-ServiceSetupPhase 'Prepare'
+$preparedService = Get-CimInstance Win32_Service -Filter "Name='$serviceName'"
+if ($null -eq $preparedService -or $preparedService.State -ne 'Stopped') {
+    throw 'Prepare did not stop the running service before file replacement.'
+}
+Invoke-ServiceSetupPhase 'Restore'
+Assert-ServiceReady 'rollback-restored-running'
+
+Write-Host '== Verify explicit Prepare/Restore preserves a deliberately Stopped service =='
+$scExe = Join-Path $env:windir 'System32\sc.exe'
+& $scExe stop $serviceName | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Could not stop MDGsmApi for the stopped-state rollback test.' }
+$stopDeadline = (Get-Date).AddSeconds(30)
+do {
+    Start-Sleep -Milliseconds 500
+    $stoppedService = Get-CimInstance Win32_Service -Filter "Name='$serviceName'"
+} while ($stoppedService.State -ne 'Stopped' -and (Get-Date) -lt $stopDeadline)
+if ($stoppedService.State -ne 'Stopped') { throw 'MDGsmApi did not stop for the stopped-state rollback test.' }
+Invoke-ServiceSetupPhase 'Prepare'
+Invoke-ServiceSetupPhase 'Restore'
+$restoredService = Get-CimInstance Win32_Service -Filter "Name='$serviceName'"
+if ($null -eq $restoredService -or $restoredService.State -ne 'Stopped') {
+    throw 'Rollback did not preserve the pre-install Stopped service state.'
+}
+& $scExe start $serviceName | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Could not restart MDGsmApi after the stopped-state rollback test.' }
+Assert-ServiceReady 'rollback-restored-stopped'
+
+Write-Host '== Repair by rerunning the actual system-wide installer =='
+Invoke-SystemInstaller 'repair'
+Assert-ServiceReady 'repair'
+Assert-KeyProvisionedMarker 'repair'
+Assert-DatabaseProvisioning 'repair'
+
+Write-Host '== Uninstall and verify key-directory preservation =='
+Invoke-SystemUninstaller 'first-uninstall'
+Assert-KeyProvisionedMarker 'first-uninstall'
+$pgServiceAfterUninstall = Get-Service -Name 'MDGsmPostgreSQL18' -ErrorAction SilentlyContinue
+$connectionFileAfterUninstall = Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api\database-connection.dpapi'
+if ($null -eq $pgServiceAfterUninstall -or $pgServiceAfterUninstall.Status -ne 'Running' -or
+    -not (Test-Path -LiteralPath $connectionFileAfterUninstall -PathType Leaf) -or
+    (Get-FileHash -LiteralPath $connectionFileAfterUninstall -Algorithm SHA256).Hash -ne $script:initialRuntimeConnectionHash) {
+    throw 'API uninstall removed or changed the central PostgreSQL cluster or protected runtime credential.'
+}
+
+Write-Host '== Reinstall after uninstall to prove the existing DPAPI key was preserved =='
+# If the key file was deleted, Install-MDGsmApiService.ps1 sees the existing
+# directory and fails closed instead of silently provisioning a replacement.
+Invoke-SystemInstaller 'post-uninstall-reinstall'
+Assert-ServiceReady 'post-uninstall-reinstall'
+Assert-KeyProvisionedMarker 'post-uninstall-reinstall'
+Assert-DatabaseProvisioning 'post-uninstall-reinstall'
+$setupLogAfterReinstall = Join-Path $env:TEMP 'MD-Gsm-ApiServiceSetup.log'
+if (-not (Test-Path -LiteralPath $setupLogAfterReinstall -PathType Leaf) -or
+    -not (Get-Content -LiteralPath $setupLogAfterReinstall -Raw).Contains('Existing DPAPI key-provisioned marker found; one-time provisioning skipped.')) {
+    throw 'Reinstall did not prove that the existing ProgramData key was reused without provisioning.'
+}
+
+Write-Host '== Final cleanup of the disposable Windows runner =='
+Invoke-SystemUninstaller 'final-cleanup'
+foreach ($originalProfile in $script:originalNetworkCategories) {
+    Set-NetConnectionProfile -InterfaceIndex $originalProfile.InterfaceIndex -NetworkCategory $originalProfile.NetworkCategory -ErrorAction SilentlyContinue
+}
+Write-Host 'PASS: Program Files install, service-token owner/DACL/DPAPI validation, scoped HTTPS and certificate trust, concurrent clients, HTTP downgrade rejection, no PostgreSQL network exposure, Running and Stopped rollback restoration, repair, uninstall marker preservation, and post-uninstall reinstall without reprovisioning.'
+ }
+)
+if ($o46RepeatResult.ExitCode -ne 0 -or
+    -not ($o46RepeatSafeLines -contains 'O46_CHANGE=NO_OP_ALREADY_EXACT')) {
     throw 'The O-46 DBA initializer is not idempotent for an already-exact state.'
 }
 Write-Host 'PASS: repeated O-46 DBA invocation performed no role, schema or ACL mutation.'
