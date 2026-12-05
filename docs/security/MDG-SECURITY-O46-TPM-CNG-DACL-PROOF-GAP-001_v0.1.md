@@ -46,3 +46,15 @@ O-46 برای دو کلید TPM-backed CNG به DACL دقیق محدود به SY
 - Installer/Wizard: تا اثبات DACL و Provisioning واقعی، Pipe/Wizard فعال نمی‌شوند.
 
 **END**
+
+
+## 5. مرجع‌های فنی و محدودهٔ استنتاج
+
+- Microsoft Learn — [Key Storage Property Identifiers](https://learn.microsoft.com/en-us/windows/win32/seccng/key-storage-property-identifiers): `NCRYPT_SECURITY_DESCR_PROPERTY` را برای کلیدهای persistent تعریف می‌کند و پشتیبانی Provider را با `NCRYPT_SECURITY_DESCR_SUPPORT_PROPERTY` جداگانه گزارش می‌دهد.
+- Microsoft Learn — [NCryptGetProperty](https://learn.microsoft.com/en-us/windows/win32/api/ncrypt/nf-ncrypt-ncryptgetproperty): برای خواندن Security Descriptor فقط selectorهای OWNER، GROUP، DACL و SACL را فهرست می‌کند؛ selector مستقلی برای query کردن Protected DACL ارائه نشده است.
+- Microsoft Learn — [NCryptSetProperty](https://learn.microsoft.com/en-us/windows/win32/api/ncrypt/nf-ncrypt-ncryptsetproperty): selectorهای مجاز مستندشده برای Security Descriptor را فهرست می‌کند؛ تضمین provider-specific دربارهٔ حفظ و readback شدن protected-DACL برای PCP نمی‌دهد.
+- Microsoft Q&A — پاسخ Microsoft External Staff مورخ 2026-10-19: رفتار مشاهده‌شده و نبود قرارداد مستند PCP برای readback شدن `SE_DACL_PROTECTED` را توضیح می‌دهد. این پاسخ منبع راهنمایی فنی است، نه جایگزین قرارداد رسمی API.
+
+**مرز نتیجه:** نبود selector مستند برای query کردن Protected DACL به‌تنهایی ثابت نمی‌کند که PCP در هیچ پیکربندی‌ای DACL را محافظت نمی‌کند؛ اما یعنی کد فعلی نمی‌تواند این شرط امنیتی را با قرارداد مستند NCrypt اثبات کند. بنابراین رفتار fail-closed حفظ می‌شود و هیچ ادعای موفقیت یا فعال‌سازی از روی صرف `NCryptSetProperty` پذیرفته نیست.
+
+**آزمون لازم برای هر Provider candidate:** ساخت کلید persisted واقعی، تنظیم ACL فقط با API مستند Provider، بستن و بازگشایی handle، خواندن Owner و DACL، بررسی ACEهای دقیق SYSTEM و Service SID، اثبات عدم inheritance با روش قابل‌اتکا، سپس Restart سرویس و امضای واقعی تحت Service SID. هر نتیجهٔ نامعلوم یا غیرقابل‌اثبات باید شکست محسوب شود.
