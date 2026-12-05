@@ -2,7 +2,7 @@ using MDGsm.IdentityAccess.Application;
 using Microsoft.EntityFrameworkCore;
 namespace MDGsm.Infrastructure.Persistence;
 
-/// <summary>Owns one transaction and serializes capacity decisions with a row lock on the singleton policy row.</summary>
+/// <summary>Owns one READ COMMITTED transaction and serializes login-capacity decisions with a singleton policy-row lock.</summary>
 public sealed class IdentityAccessUnitOfWork(MdGsmDbContext db) : IIdentityAccessUnitOfWork
 {
  private bool _running;

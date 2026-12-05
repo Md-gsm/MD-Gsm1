@@ -92,8 +92,14 @@ public sealed class LoginHandler(
 
             var policy = (await policies.GetSessionPolicyAsync(ct)).Validate();
             var alreadyActive = await sessions.HasActiveSessionAsync(account.Id, now, ct);
+            if (alreadyActive)
+            {
+                await attempts.RecordAsync(loginDigest, command.SourceDigest, "capacity_rejected", now, ct);
+                return LoginOutcome.Fail(LoginFailure.SessionCapacityReached);
+            }
+
             var activeAccounts = await sessions.CountDistinctActiveAccountsAsync(now, ct);
-            if (!alreadyActive && activeAccounts >= policy.MaxActiveUsers)
+            if (activeAccounts >= policy.MaxActiveUsers)
             {
                 await attempts.RecordAsync(loginDigest, command.SourceDigest, "capacity_rejected", now, ct);
                 return LoginOutcome.Fail(LoginFailure.SessionCapacityReached);
@@ -123,8 +129,12 @@ public sealed class ChangeOwnPasswordHandler(
     ISessionStore sessions, IAuditWriter audit, IDatabaseClock databaseClock)
 {
     public Task<bool> HandleAsync(AccountId accountId, string currentPassword, string newPassword,
-        string correlationId, CancellationToken ct) =>
-        unitOfWork.ExecuteAsync(async token =>
+        string correlationId, CancellationToken ct)
+    {
+        if (!PasswordPolicy.IsValidChange(currentPassword, newPassword))
+            return Task.FromResult(false);
+
+        return unitOfWork.ExecuteAsync(async token =>
         {
             var account = await accounts.FindByIdAsync(accountId, token);
             if (account is null || !hasher.Verify(account.PasswordHash, currentPassword)) return false;
@@ -135,15 +145,30 @@ public sealed class ChangeOwnPasswordHandler(
             await audit.AppendAsync("identity.password.changed", accountId, accountId, "success", correlationId, token);
             return true;
         }, ct);
+    }
 }
 
 public sealed class AdminResetPasswordHandler(
-    IIdentityAccessUnitOfWork unitOfWork, IAccountStore accounts, IPasswordHasher hasher,
-    IRolePermissionStore permissions, ISessionStore sessions, IAuditWriter audit, IDatabaseClock databaseClock)
+    IIdentityAccessUnitOfWork unitOfWork,
+    IAccountStore accounts,
+    IPasswordHasher hasher,
+    IRolePermissionStore permissions,
+    IProductOwnerBindingLookup productOwnerBindings,
+    ISessionStore sessions,
+    IAuditWriter audit,
+    IDatabaseClock databaseClock)
 {
-    public Task<bool> HandleAsync(AccountId administratorId, AccountId targetId, string temporaryPassword,
-        string correlationId, CancellationToken ct) =>
-        unitOfWork.ExecuteAsync(async token =>
+    public Task<bool> HandleAsync(
+        AccountId administratorId,
+        AccountId targetId,
+        string temporaryPassword,
+        string correlationId,
+        CancellationToken ct)
+    {
+        if (!PasswordPolicy.IsValid(temporaryPassword))
+            return Task.FromResult(false);
+
+        return unitOfWork.ExecuteAsync(async token =>
         {
             if (!await permissions.HasPermissionAsync(administratorId, "identity.credentials.reset", token))
             {
@@ -151,6 +176,29 @@ public sealed class AdminResetPasswordHandler(
                     "denied_missing_permission", correlationId, token);
                 return false;
             }
+
+            ProductOwnerBindingLookupStatus ownerBindingStatus;
+            try
+            {
+                ownerBindingStatus = await productOwnerBindings.GetStatusAsync(targetId, token);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                await audit.AppendAsync("identity.password.admin_reset", administratorId, targetId,
+                    "denied_owner_binding_unavailable", correlationId, token);
+                return false;
+            }
+
+            if (ownerBindingStatus != ProductOwnerBindingLookupStatus.NotBound)
+            {
+                await audit.AppendAsync("identity.password.admin_reset", administratorId, targetId,
+                    ownerBindingStatus == ProductOwnerBindingLookupStatus.BoundOwner
+                        ? "denied_product_owner_binding"
+                        : "denied_owner_binding_unavailable",
+                    correlationId, token);
+                return false;
+            }
+
             var target = await accounts.FindByIdAsync(targetId, token);
             if (target is null) return false;
             if (await permissions.HasRoleAsync(targetId, RoleCatalog.SuperAdmin, token))
@@ -159,14 +207,120 @@ public sealed class AdminResetPasswordHandler(
                     "denied_super_admin_recovery_required", correlationId, token);
                 return false;
             }
+
             target.ChangePassword(hasher.Hash(temporaryPassword),
                 hasher.CurrentVersion, mustChangePassword: true);
             await accounts.SaveAsync(target, token);
-            await sessions.RevokeAllForAccountAsync(targetId, await databaseClock.GetUtcNowAsync(token), "administrator_password_reset", token);
-            await audit.AppendAsync("identity.password.admin_reset", administratorId, targetId, "success", correlationId, token);
+            await sessions.RevokeAllForAccountAsync(targetId,
+                await databaseClock.GetUtcNowAsync(token),
+                "administrator_password_reset",
+                token);
+            await audit.AppendAsync("identity.password.admin_reset", administratorId, targetId,
+                "success", correlationId, token);
             return true;
         }, ct);
+    }
 }
+
+/// <summary>
+/// Enables or disables an ordinary account under one IdentityAccess unit of work.
+/// State transitions increment CredentialVersion, revoke all sessions and append
+/// the audit record atomically. Product Owner binding is checked independently of
+/// role membership and a caller cannot change their own account state.
+/// </summary>
+public sealed class AdminSetAccountEnabledHandler(
+    IIdentityAccessUnitOfWork unitOfWork,
+    IAccountStore accounts,
+    IRolePermissionStore permissions,
+    IProductOwnerBindingLookup productOwnerBindings,
+    ISessionStore sessions,
+    IAuditWriter audit,
+    IDatabaseClock databaseClock)
+{
+    public Task<bool> HandleAsync(
+        AccountId administratorId,
+        AccountId targetId,
+        bool enabled,
+        string correlationId,
+        CancellationToken cancellationToken)
+    {
+        if (administratorId.Value == Guid.Empty || targetId.Value == Guid.Empty)
+            return Task.FromResult(false);
+
+        return unitOfWork.ExecuteAsync(async token =>
+        {
+            if (!await permissions.HasPermissionAsync(
+                    administratorId, "identity.accounts.update", token))
+            {
+                await audit.AppendAsync("identity.account.set_enabled", administratorId, targetId,
+                    "denied_missing_permission", correlationId, token);
+                return false;
+            }
+
+            if (administratorId == targetId)
+            {
+                await audit.AppendAsync("identity.account.set_enabled", administratorId, targetId,
+                    "denied_self_account_state_change", correlationId, token);
+                return false;
+            }
+
+            ProductOwnerBindingLookupStatus ownerBindingStatus;
+            try
+            {
+                ownerBindingStatus = await productOwnerBindings.GetStatusAsync(targetId, token);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                await audit.AppendAsync("identity.account.set_enabled", administratorId, targetId,
+                    "denied_owner_binding_unavailable", correlationId, token);
+                return false;
+            }
+
+            if (ownerBindingStatus != ProductOwnerBindingLookupStatus.NotBound)
+            {
+                await audit.AppendAsync("identity.account.set_enabled", administratorId, targetId,
+                    ownerBindingStatus == ProductOwnerBindingLookupStatus.BoundOwner
+                        ? "denied_product_owner_binding"
+                        : "denied_owner_binding_unavailable",
+                    correlationId, token);
+                return false;
+            }
+
+            var target = await accounts.FindByIdAsync(targetId, token);
+            if (target is null)
+                return false;
+
+            if (await permissions.HasRoleAsync(targetId, RoleCatalog.SuperAdmin, token))
+            {
+                await audit.AppendAsync("identity.account.set_enabled", administratorId, targetId,
+                    "denied_super_admin_account_state_change", correlationId, token);
+                return false;
+            }
+
+            if (target.IsEnabled == enabled)
+            {
+                await audit.AppendAsync("identity.account.set_enabled", administratorId, targetId,
+                    "no_change", correlationId, token);
+                return true;
+            }
+
+            target.SetEnabled(enabled);
+            await accounts.SaveAsync(target, token);
+
+            var now = await databaseClock.GetUtcNowAsync(token);
+            await sessions.RevokeAllForAccountAsync(
+                targetId,
+                now,
+                enabled ? "administrator_account_enabled" : "administrator_account_disabled",
+                token);
+
+            await audit.AppendAsync("identity.account.set_enabled", administratorId, targetId,
+                enabled ? "enabled" : "disabled", correlationId, token);
+            return true;
+        }, cancellationToken);
+    }
+}
+
 
 
 public sealed class LogoutHandler(

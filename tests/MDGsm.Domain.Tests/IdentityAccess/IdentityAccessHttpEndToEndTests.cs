@@ -1,8 +1,10 @@
+using MDGsm.IdentityAccess.Application;
 using System.Net;
 using System.Text.Json;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using MDGsm.IdentityAccess.Contracts;
+using MDGsm.Domain.Tests;
 using MDGsm.Persons.Contracts;
 using MDGsm.IdentityAccess.Domain;
 using MDGsm.Infrastructure.IdentityAccess;
@@ -59,6 +61,7 @@ public sealed class IdentityAccessHttpEndToEndTests
         const string initialPassword = "Initial-Password-2026!";
         const string changedPassword = "Changed-Password-2026!";
         var accountId = Guid.CreateVersion7();
+        var protectedProductOwnerAccountId = Guid.CreateVersion7();
         var roleId = Guid.CreateVersion7();
         var managerAccountId = Guid.CreateVersion7();
         var managerRoleId = Guid.CreateVersion7();
@@ -79,10 +82,9 @@ public sealed class IdentityAccessHttpEndToEndTests
                 "Migration 0003 must seed the required singleton session-policy row.");
 
             var recoveryStore = new PostgresIdentityAccessStores(db);
-            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-                recoveryStore.CreateChallengeAsync(
-                    AccountId.From(Guid.CreateVersion7()), new byte[32], "mobile",
-                    DateTimeOffset.UtcNow.AddMinutes(10), CancellationToken.None));
+            Assert.False(await recoveryStore.TryCreateChallengeAsync(
+                AccountId.From(Guid.CreateVersion7()), new byte[32], "mobile",
+                DateTimeOffset.UtcNow.AddMinutes(10), now, CancellationToken.None));
 
             var hasher = new PlatformPasswordHasher();
             var parsedUsername = Username.Parse(username);
@@ -132,6 +134,46 @@ public sealed class IdentityAccessHttpEndToEndTests
             else
             {
                 readPermission.IsActive = true;
+            }
+
+            var resetPermission = await db.IdentityPermissions
+                .SingleOrDefaultAsync(x => x.PermissionKey == "identity.credentials.reset");
+            if (resetPermission is null)
+            {
+                resetPermission = new IdentityPermissionRow
+                {
+                    PermissionId = Guid.CreateVersion7(),
+                    PermissionKey = "identity.credentials.reset",
+                    DisplayName = "Reset employee credentials",
+                    Description = "Disposable HTTP integration test credential-reset permission",
+                    RiskLevel = "critical",
+                    IsActive = true
+                };
+                db.IdentityPermissions.Add(resetPermission);
+            }
+            else
+            {
+                resetPermission.IsActive = true;
+            }
+
+            var updatePermission = await db.IdentityPermissions
+                .SingleOrDefaultAsync(x => x.PermissionKey == "identity.accounts.update");
+            if (updatePermission is null)
+            {
+                updatePermission = new IdentityPermissionRow
+                {
+                    PermissionId = Guid.CreateVersion7(),
+                    PermissionKey = "identity.accounts.update",
+                    DisplayName = "Update employee account state",
+                    Description = "Disposable HTTP integration test account-state permission",
+                    RiskLevel = "critical",
+                    IsActive = true
+                };
+                db.IdentityPermissions.Add(updatePermission);
+            }
+            else
+            {
+                updatePermission.IsActive = true;
             }
 
             // The technician deliberately has the broad persons.read permission.
@@ -187,6 +229,16 @@ public sealed class IdentityAccessHttpEndToEndTests
             {
                 RoleId = managerRoleId,
                 PermissionId = readPermission.PermissionId
+            });
+            db.IdentityRolePermissions.Add(new IdentityRolePermissionRow
+            {
+                RoleId = managerRoleId,
+                PermissionId = resetPermission.PermissionId
+            });
+            db.IdentityRolePermissions.Add(new IdentityRolePermissionRow
+            {
+                RoleId = managerRoleId,
+                PermissionId = updatePermission.PermissionId
             });
             await db.SaveChangesAsync();
         }
@@ -328,6 +380,11 @@ public sealed class IdentityAccessHttpEndToEndTests
         Assert.True(issued.MustChangePassword);
 
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", issued.AccessToken);
+        var disabledAdminReset = await client.PostAsJsonAsync(
+            "/api/v1/identity/accounts/password/reset",
+            new AdminResetPasswordRequest(managerAccountId, "Temporary-Reset-Password-2026!"));
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, disabledAdminReset.StatusCode);
+
         var blockedUntilPasswordChange = await client.GetAsync(partyUrl);
         Assert.Equal(HttpStatusCode.Forbidden, blockedUntilPasswordChange.StatusCode);
 
@@ -362,6 +419,8 @@ public sealed class IdentityAccessHttpEndToEndTests
                         ["ConnectionStrings:MDGsmDatabase"] = connectionString,
                         ["IdentityAccess:PrivacyHmacKey"] = privacyKey,
                         ["IdentityAccess:HttpLoginEnabled"] = "true",
+                        ["IdentityAccess:HttpAdminResetEnabled"] = "true",
+                        ["IdentityAccess:HttpAccountManagementEnabled"] = "true",
                         ["Persons:SearchApiEnabled"] = "true"
                     }));
                 // As in the primary host, bind both EF and raw Npgsql to this
@@ -374,13 +433,28 @@ public sealed class IdentityAccessHttpEndToEndTests
                     services.AddDbContext<MdGsmDbContext>(options => options.UseNpgsql(connectionString));
                     services.RemoveAll<NpgsqlDataSource>();
                     services.AddSingleton(_ => NpgsqlDataSource.Create(connectionString));
+                    // A test-only authoritative lookup. Production has no registered
+                    // implementation until the immutable O-46 binding schema/resolver
+                    // has been independently reviewed and reserved.
+                    services.AddSingleton<IProductOwnerBindingLookup>(
+                        new TestProductOwnerBindingLookup(protectedProductOwnerAccountId));
                 });
             });
         using var searchClient = searchFactory.CreateClient();
 
-        // Authenticate on the Search host itself. Reusing a token issued by the
-        // separately configured runtime_app host made this cross-host test depend on
-        // session-store connection/heartbeat behavior rather than Search authorization.
+        // The owner-approved default is one active session per employee. A second
+        // host must not bypass that account-wide limit while the first session is live.
+        var blockedConcurrentLogin = await searchClient.PostAsJsonAsync("/api/v1/identity/login",
+            new LoginRequest(username, changedPassword, Guid.CreateVersion7()));
+        Assert.Equal(HttpStatusCode.Conflict, blockedConcurrentLogin.StatusCode);
+
+        // Logout the first host's session, then authenticate on the Search host itself.
+        // This keeps the test focused on Search authorization without weakening the
+        // session-capacity rule or reusing a token across independently built hosts.
+        var releasedFirstSession = await client.PostAsync("/api/v1/identity/logout", content: null);
+        Assert.Equal(HttpStatusCode.NoContent, releasedFirstSession.StatusCode);
+        client.DefaultRequestHeaders.Authorization = null;
+
         var searchHostLogin = await searchClient.PostAsJsonAsync("/api/v1/identity/login",
             new LoginRequest(username, changedPassword, Guid.CreateVersion7()));
         Assert.Equal(HttpStatusCode.OK, searchHostLogin.StatusCode);
@@ -391,6 +465,33 @@ public sealed class IdentityAccessHttpEndToEndTests
             new AuthenticationHeaderValue("Bearer", searchHostSession.AccessToken);
         var searchHostHeartbeat = await searchClient.PostAsync("/api/v1/identity/heartbeat", content: null);
         Assert.Equal(HttpStatusCode.NoContent, searchHostHeartbeat.StatusCode);
+
+        // A valid session is not sufficient: the current Technician has no
+        // identity.credentials.reset grant and cannot reset the Manager account.
+        var unauthorizedCredentialReset = await searchClient.PostAsJsonAsync(
+            "/api/v1/identity/accounts/password/reset",
+            new AdminResetPasswordRequest(managerAccountId, "Temporary-Reset-Password-2026!"));
+        Assert.Equal(HttpStatusCode.Forbidden, unauthorizedCredentialReset.StatusCode);
+
+        var unauthorizedAccountStateChange = await searchClient.PostAsJsonAsync(
+            "/api/v1/identity/accounts/status",
+            new SetAccountEnabledRequest(managerAccountId, false));
+        Assert.Equal(HttpStatusCode.Forbidden, unauthorizedAccountStateChange.StatusCode);
+
+        // A Manager who does have identity.credentials.reset still cannot reset
+        // the immutable Product Owner binding, even though no SuperAdmin role is
+        // implied by the O-46 initial Owner claim.
+        var protectedOwnerReset = await searchClient.PostAsJsonAsync(
+            "/api/v1/identity/accounts/password/reset",
+            new AdminResetPasswordRequest(
+                protectedProductOwnerAccountId,
+                "Temporary-Reset-Password-2026!"));
+        Assert.Equal(HttpStatusCode.Forbidden, protectedOwnerReset.StatusCode);
+
+        var protectedOwnerStateChange = await searchClient.PostAsJsonAsync(
+            "/api/v1/identity/accounts/status",
+            new SetAccountEnabledRequest(protectedProductOwnerAccountId, false));
+        Assert.Equal(HttpStatusCode.Forbidden, protectedOwnerStateChange.StatusCode);
 
         var technicianSearch = await searchClient.GetAsync("/api/v2/persons/search?term=SearchGuard");
         Assert.Equal(HttpStatusCode.Forbidden, technicianSearch.StatusCode);
@@ -423,6 +524,10 @@ public sealed class IdentityAccessHttpEndToEndTests
             Assert.Equal(0L, verifyReader.GetInt64(2)); // Search/Details never read or audit a Party row.
         }
 
+        // Release the technician account's Search-host session before switching to
+        // the manager account. One live session per employee applies across hosts.
+        var technicianSearchLogout = await searchClient.PostAsync("/api/v1/identity/logout", content: null);
+        Assert.Equal(HttpStatusCode.NoContent, technicianSearchLogout.StatusCode);
         searchClient.DefaultRequestHeaders.Authorization = null;
         var managerLogin = await searchClient.PostAsJsonAsync("/api/v1/identity/login",
             new LoginRequest(managerUsername, managerPassword, Guid.CreateVersion7()));
@@ -431,6 +536,83 @@ public sealed class IdentityAccessHttpEndToEndTests
         Assert.NotNull(managerSession);
         searchClient.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", managerSession!.AccessToken);
+
+        // A separate technician client holds a live session while the Manager
+        // uses the explicitly enabled administrative reset route.
+        using var resetTargetClient = searchFactory.CreateClient();
+        var resetTargetLogin = await resetTargetClient.PostAsJsonAsync("/api/v1/identity/login",
+            new LoginRequest(username, changedPassword, Guid.CreateVersion7()));
+        Assert.Equal(HttpStatusCode.OK, resetTargetLogin.StatusCode);
+        var resetTargetSession = await resetTargetLogin.Content.ReadFromJsonAsync<LoginResponse>();
+        Assert.NotNull(resetTargetSession);
+        Assert.False(resetTargetSession!.MustChangePassword);
+        resetTargetClient.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", resetTargetSession.AccessToken);
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await resetTargetClient.PostAsync("/api/v1/identity/heartbeat", content: null)).StatusCode);
+
+        var disabledAccount = await searchClient.PostAsJsonAsync(
+            "/api/v1/identity/accounts/status",
+            new SetAccountEnabledRequest(accountId, false));
+        Assert.Equal(HttpStatusCode.NoContent, disabledAccount.StatusCode);
+
+        // Disabling an account immediately invalidates its active bearer session
+        // and prevents a fresh login until an authorized re-enable occurs.
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await resetTargetClient.PostAsync("/api/v1/identity/heartbeat", content: null)).StatusCode);
+        resetTargetClient.DefaultRequestHeaders.Authorization = null;
+
+        var disabledAccountLogin = await resetTargetClient.PostAsJsonAsync("/api/v1/identity/login",
+            new LoginRequest(username, changedPassword, Guid.CreateVersion7()));
+        Assert.Equal(HttpStatusCode.Unauthorized, disabledAccountLogin.StatusCode);
+
+        var enabledAccount = await searchClient.PostAsJsonAsync(
+            "/api/v1/identity/accounts/status",
+            new SetAccountEnabledRequest(accountId, true));
+        Assert.Equal(HttpStatusCode.NoContent, enabledAccount.StatusCode);
+
+        var reenabledAccountLogin = await resetTargetClient.PostAsJsonAsync("/api/v1/identity/login",
+            new LoginRequest(username, changedPassword, Guid.CreateVersion7()));
+        Assert.Equal(HttpStatusCode.OK, reenabledAccountLogin.StatusCode);
+        var reenabledSession = await reenabledAccountLogin.Content.ReadFromJsonAsync<LoginResponse>();
+        Assert.NotNull(reenabledSession);
+        Assert.False(reenabledSession!.MustChangePassword);
+        resetTargetClient.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", reenabledSession.AccessToken);
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await resetTargetClient.PostAsync("/api/v1/identity/heartbeat", content: null)).StatusCode);
+
+        const string temporaryPassword = "Manager-Temporary-Password-2026!";
+        var administrativeReset = await searchClient.PostAsJsonAsync(
+            "/api/v1/identity/accounts/password/reset",
+            new AdminResetPasswordRequest(accountId, temporaryPassword));
+        Assert.Equal(HttpStatusCode.NoContent, administrativeReset.StatusCode);
+
+        // Reset revokes every existing session before the temporary password can be
+        // used. The next login is forced through the ordinary password-change flow.
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await resetTargetClient.PostAsync("/api/v1/identity/heartbeat", content: null)).StatusCode);
+        resetTargetClient.DefaultRequestHeaders.Authorization = null;
+
+        var oldPasswordAfterReset = await resetTargetClient.PostAsJsonAsync("/api/v1/identity/login",
+            new LoginRequest(username, changedPassword, Guid.CreateVersion7()));
+        Assert.Equal(HttpStatusCode.Unauthorized, oldPasswordAfterReset.StatusCode);
+
+        var temporaryLogin = await resetTargetClient.PostAsJsonAsync("/api/v1/identity/login",
+            new LoginRequest(username, temporaryPassword, Guid.CreateVersion7()));
+        Assert.Equal(HttpStatusCode.OK, temporaryLogin.StatusCode);
+        var temporarySession = await temporaryLogin.Content.ReadFromJsonAsync<LoginResponse>();
+        Assert.NotNull(temporarySession);
+        Assert.True(temporarySession!.MustChangePassword);
+
+        resetTargetClient.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", temporarySession.AccessToken);
+        var forcedChange = await resetTargetClient.PostAsJsonAsync("/api/v1/identity/password/change",
+            new ChangePasswordRequest(temporaryPassword, "Post-Reset-Password-2026!"));
+        Assert.Equal(HttpStatusCode.NoContent, forcedChange.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await resetTargetClient.PostAsync("/api/v1/identity/heartbeat", content: null)).StatusCode);
+        resetTargetClient.DefaultRequestHeaders.Authorization = null;
 
         var managerSearch = await searchClient.GetAsync("/api/v2/persons/search?term=SearchGuard");
         Assert.Equal(HttpStatusCode.OK, managerSearch.StatusCode);
@@ -450,13 +632,9 @@ public sealed class IdentityAccessHttpEndToEndTests
             Assert.Equal(1L, (long)(await verifyManager.ExecuteScalarAsync())!);
         }
 
-        // Return to the original host/client so the existing logout/session test
-        // continues to validate the independently issued session.
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", active.AccessToken);
-
-        // The natural/legal Persons write routes must be reachable through the real
-        // session middleware but remain closed by default. This test deliberately does
-        // not enable the flag or exercise a business write/production permission path.
+        // The natural/legal Persons write routes must be reachable through a live
+        // IdentityAccess session but remain closed by default. Exercise them on the
+        // Search host whose session is currently active; do not reuse a revoked token.
         var naturalParty = new CreateNaturalPartyRequest(
             "آزمایشی", "طبیعی", ["Customer"], null, null, null, null, null, null,
             new PartyCommunicationPreferencesContract(true, true, false), "Unknown", null);
@@ -465,7 +643,7 @@ public sealed class IdentityAccessHttpEndToEndTests
             Content = JsonContent.Create(new QuickRegisterNaturalPartyRequest(naturalParty))
         };
         naturalWrite.Headers.TryAddWithoutValidation("Idempotency-Key", Guid.CreateVersion7().ToString("D"));
-        var naturalWriteDisabled = await client.SendAsync(naturalWrite);
+        var naturalWriteDisabled = await searchClient.SendAsync(naturalWrite);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, naturalWriteDisabled.StatusCode);
         var naturalWriteError = await naturalWriteDisabled.Content.ReadFromJsonAsync<Dictionary<string, string>>();
         Assert.Equal("persons_write_api_disabled", naturalWriteError!["error"]);
@@ -478,7 +656,7 @@ public sealed class IdentityAccessHttpEndToEndTests
             Content = JsonContent.Create(new QuickRegisterLegalPartyRequest(legalParty))
         };
         legalWrite.Headers.TryAddWithoutValidation("Idempotency-Key", Guid.CreateVersion7().ToString("D"));
-        var legalWriteDisabled = await client.SendAsync(legalWrite);
+        var legalWriteDisabled = await searchClient.SendAsync(legalWrite);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, legalWriteDisabled.StatusCode);
         var legalWriteError = await legalWriteDisabled.Content.ReadFromJsonAsync<Dictionary<string, string>>();
         Assert.Equal("persons_write_api_disabled", legalWriteError!["error"]);
@@ -486,35 +664,49 @@ public sealed class IdentityAccessHttpEndToEndTests
         // This proof is intentionally scoped to IdentityAccess. Persons/Finance grants
         // are not inferred from the current IdentityAccess-only runtime grant script.
 
+        // The Search client was switched to the manager token above. End each account's
+        // session explicitly so the employee's one-session capacity is actually released.
+        using (var managerLogoutRequest = new HttpRequestMessage(HttpMethod.Post, "/api/v1/identity/logout"))
+        {
+            managerLogoutRequest.Headers.Authorization =
+                new AuthenticationHeaderValue("Bearer", managerSession!.AccessToken);
+            var managerLogout = await searchClient.SendAsync(managerLogoutRequest);
+            Assert.Equal(HttpStatusCode.NoContent, managerLogout.StatusCode);
+        }
+
+        using (var employeeLogoutRequest = new HttpRequestMessage(HttpMethod.Post, "/api/v1/identity/logout"))
+        {
+            employeeLogoutRequest.Headers.Authorization =
+                new AuthenticationHeaderValue("Bearer", searchHostSession!.AccessToken);
+            var employeeLogout = await searchClient.SendAsync(employeeLogoutRequest);
+            Assert.Equal(HttpStatusCode.NoContent, employeeLogout.StatusCode);
+        }
+
+        searchClient.DefaultRequestHeaders.Authorization = null;
         client.DefaultRequestHeaders.Authorization = null;
         var wrongPassword = await client.PostAsJsonAsync("/api/v1/identity/login",
             new LoginRequest(username, "incorrect-password", Guid.CreateVersion7()));
         Assert.Equal(HttpStatusCode.Unauthorized, wrongPassword.StatusCode);
 
-        client.DefaultRequestHeaders.Authorization = null;
-        var secondLogin = await client.PostAsJsonAsync("/api/v1/identity/login",
-            new LoginRequest(username, changedPassword, Guid.CreateVersion7()));
-        Assert.Equal(HttpStatusCode.OK, secondLogin.StatusCode);
-        var secondSession = await secondLogin.Content.ReadFromJsonAsync<LoginResponse>();
-        Assert.NotNull(secondSession);
-        Assert.False(secondSession!.MustChangePassword);
+        // The later administrator reset replaced changedPassword and the forced
+        // change above installed this final credential. A replay of the earlier
+        // password must not be accepted after the reset transaction.
+        var finalLogin = await client.PostAsJsonAsync("/api/v1/identity/login",
+            new LoginRequest(username, "Post-Reset-Password-2026!", Guid.CreateVersion7()));
+        Assert.Equal(HttpStatusCode.OK, finalLogin.StatusCode);
+        var finalSession = await finalLogin.Content.ReadFromJsonAsync<LoginResponse>();
+        Assert.NotNull(finalSession);
+        Assert.False(finalSession!.MustChangePassword);
 
-        // Logout must revoke only the presented session, not every session for the account.
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", active.AccessToken);
-        var logout = await client.PostAsync("/api/v1/identity/logout", content: null);
-        Assert.Equal(HttpStatusCode.NoContent, logout.StatusCode);
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", finalSession.AccessToken);
+        var finalHeartbeat = await client.PostAsync("/api/v1/identity/heartbeat", content: null);
+        Assert.Equal(HttpStatusCode.NoContent, finalHeartbeat.StatusCode);
 
-        var revokedAfterLogout = await client.GetAsync(partyUrl);
-        Assert.Equal(HttpStatusCode.Unauthorized, revokedAfterLogout.StatusCode);
-
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", secondSession.AccessToken);
-        var secondSessionStillValid = await client.PostAsync("/api/v1/identity/heartbeat", content: null);
-        Assert.Equal(HttpStatusCode.NoContent, secondSessionStillValid.StatusCode);
-
-        var secondLogout = await client.PostAsync("/api/v1/identity/logout", content: null);
-        Assert.Equal(HttpStatusCode.NoContent, secondLogout.StatusCode);
-        var secondSessionRevoked = await client.PostAsync("/api/v1/identity/heartbeat", content: null);
-        Assert.Equal(HttpStatusCode.Unauthorized, secondSessionRevoked.StatusCode);
+        var finalLogout = await client.PostAsync("/api/v1/identity/logout", content: null);
+        Assert.Equal(HttpStatusCode.NoContent, finalLogout.StatusCode);
+        var finalSessionRevoked = await client.PostAsync("/api/v1/identity/heartbeat", content: null);
+        Assert.Equal(HttpStatusCode.Unauthorized, finalSessionRevoked.StatusCode);
 
         var repeatedLogout = await client.PostAsync("/api/v1/identity/logout", content: null);
         Assert.Equal(HttpStatusCode.NoContent, repeatedLogout.StatusCode);
@@ -569,14 +761,16 @@ public sealed class IdentityAccessHttpEndToEndTests
             await applyGrants.ExecuteNonQueryAsync();
         }
 
-        var runtimeBuilder = new NpgsqlConnectionStringBuilder(adminConnectionString)
+        // Windows PostgreSQL uses password authentication. The test-only LOGIN
+        // receives a cryptographically random in-memory secret for this run only.
+        var runtimePassword = DisposablePostgresLogin.CreatePassword();
+        await DisposablePostgresLogin.SetPasswordAsync(adminConnectionString, "runtime_app", runtimePassword);
+        var runtimeConnectionString = new NpgsqlConnectionStringBuilder(
+            DisposablePostgresLogin.WithUser(adminConnectionString, "runtime_app", runtimePassword))
         {
-            Username = "runtime_app",
-            Password = null,
             ApplicationName = "MDGsm.Api.F03.HttpE2E",
             IncludeErrorDetail = false
-        };
-        var runtimeConnectionString = runtimeBuilder.ConnectionString;
+        }.ConnectionString;
 
         await using var runtime = new NpgsqlConnection(runtimeConnectionString);
         await runtime.OpenAsync();
@@ -851,6 +1045,20 @@ public sealed class IdentityAccessHttpEndToEndTests
 
         throw new DirectoryNotFoundException(
             "Could not locate repository root from the IdentityAccess integration-test output directory.");
+    }
+
+    private sealed class TestProductOwnerBindingLookup(Guid boundOwnerAccountId)
+        : IProductOwnerBindingLookup
+    {
+        public Task<ProductOwnerBindingLookupStatus> GetStatusAsync(
+            AccountId accountId,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(accountId.Value == boundOwnerAccountId
+                ? ProductOwnerBindingLookupStatus.BoundOwner
+                : ProductOwnerBindingLookupStatus.NotBound);
+        }
     }
 
     private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
