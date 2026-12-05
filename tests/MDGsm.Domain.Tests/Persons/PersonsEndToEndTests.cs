@@ -145,7 +145,7 @@ public sealed class PersonsEndToEndTests
     public async Task Quick_registration_same_mobile_and_same_name_reuses_party_and_adds_role()
     {
         await using var scope = await TestScope.OpenAsync();
-        var mobile = "09125550123";
+        var mobile = "0912" + Random.Shared.Next(1_000_000, 10_000_000).ToString(System.Globalization.CultureInfo.InvariantCulture);
         var first = await scope.Repository.AddNaturalAsync(
             NewNatural(mobile, NewNationalId()), Actor, Guid.CreateVersion7(), scope.Transaction, default);
 
@@ -161,8 +161,12 @@ public sealed class PersonsEndToEndTests
         Assert.False(matchedCandidate.IsMerged);
         Assert.Equal(3L, await ScalarAsync(scope,
             "SELECT business_roles::bigint FROM persons WHERE party_id = @id", Guid.Parse(first.PartyId)));
-        Assert.Equal(1L, await ScalarAsync(scope,
-            "SELECT count(*) FROM persons_contact_points WHERE kind = 1 AND value = '+989125550123' AND is_active AND @id = @id", Guid.Empty));
+        var normalizedMobile = $"+98{mobile[1..]}";
+        await using var contactCount = new NpgsqlCommand(
+            "SELECT count(*) FROM persons_contact_points WHERE kind = 1 AND value = @mobile AND is_active",
+            scope.Connection, scope.Transaction);
+        contactCount.Parameters.AddWithValue("mobile", normalizedMobile);
+        Assert.Equal(1L, (long)(await contactCount.ExecuteScalarAsync())!);
     }
 
     [Fact]

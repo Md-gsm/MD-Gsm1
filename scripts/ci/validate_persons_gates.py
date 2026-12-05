@@ -268,6 +268,9 @@ def run_spec(root: Path) -> None:
         raise GateFailure("Windows PostgreSQL installer credentials must not be passed as process command-line arguments.")
     if "SetAccessRuleProtection" not in windows_text or "superpassword=$databasePassword" not in windows_text or "servicepassword=$servicePassword" not in windows_text:
         raise GateFailure("Windows PostgreSQL installer option file must be restricted to the runner identity and contain separate per-run credentials.")
+
+    if "-TimeoutSec 240" not in windows_text or "WaitForExit(900000)" not in windows_text or "Kill($true)" not in windows_text:
+        raise GateFailure("Windows PostgreSQL installer download and unattended process must have bounded timeouts and terminate on deadline.")
     if manifest.get("windowsPostgres18CiIntegrationConfigured") is not True:
         raise GateFailure("Manifest must declare PostgreSQL 18 Windows integration configuration.")
 
@@ -284,7 +287,9 @@ def run_architecture(root: Path) -> None:
         # explicitly enumerated references; this is an inward dependency only.
         "BuildingBlocks/MDGsm.Infrastructure/MDGsm.Infrastructure.csproj": {
             "MDGsm.Application", "MDGsm.IdentityAccess.Application",
-            "MDGsm.Persons.Application", "MDGsm.Persons.Infrastructure"
+            "MDGsm.AuditSecurity.Application", "MDGsm.AuditSecurity.Contracts",
+            "MDGsm.Persons.Contracts", "MDGsm.Persons.Application",
+            "MDGsm.Persons.Infrastructure"
         },
         "BuildingBlocks/MDGsm.Client/MDGsm.Client.csproj": set(),
         "Host/Api/MDGsm.Api.csproj": {
@@ -297,11 +302,23 @@ def run_architecture(root: Path) -> None:
         },
         "Host/Desktop/MDGsm.Desktop.csproj": {"MDGsm.Client", "MDGsm.Host.Client"},
     }
-    modules = ("Persons", "IdentityAccess", "RepairOperations", "Finance", "Accounting")
+    modules = ("Persons", "IdentityAccess", "RepairOperations", "Finance", "Accounting", "AuditSecurity")
     for module in modules:
         expected_projects[f"Modules/{module}/Contracts/MDGsm.{module}.Contracts.csproj"] = set()
+    expected_projects["Modules/AuditSecurity/Domain/MDGsm.AuditSecurity.Domain.csproj"] = set()
+    expected_projects["Modules/AuditSecurity/Application/MDGsm.AuditSecurity.Application.csproj"] = {
+        "MDGsm.AuditSecurity.Domain", "MDGsm.AuditSecurity.Contracts"
+    }
     expected_projects["Modules/Finance/MDGsm.Finance.csproj"] = {"MDGsm.Finance.Contracts", "MDGsm.Persons.Contracts"}
     expected_projects["Modules/Persons/Domain/MDGsm.Persons.Domain.csproj"] = set()
+    expected_projects["Modules/Organization/Domain/MDGsm.Organization.Domain.csproj"] = set()
+    expected_projects["Modules/Organization/Application/MDGsm.Organization.Application.csproj"] = {
+        "MDGsm.Organization.Domain"
+    }
+    # Pre-G1 Organization Infrastructure is isolated to its own Application and Domain.
+    expected_projects["Modules/Organization/Infrastructure/MDGsm.Organization.Infrastructure.csproj"] = {
+        "MDGsm.Organization.Application", "MDGsm.Organization.Domain"
+    }
     expected_projects["Modules/Persons/Application/MDGsm.Persons.Application.csproj"] = {
         "MDGsm.Persons.Domain", "MDGsm.Persons.Contracts"
     }
@@ -392,6 +409,7 @@ def run_architecture(root: Path) -> None:
         root / "src/Modules/RepairOperations/Contracts/README.md",
         root / "src/Modules/Finance/Contracts/README.md",
         root / "src/Modules/Accounting/Contracts/README.md",
+        root / "src/Modules/Organization/Application/README.md",
     ]
     if not target.exists() or any(not path.exists() for path in required_readmes):
         raise GateFailure("Modular target specification or required Host/Contracts boundary documentation is missing.")
@@ -404,7 +422,7 @@ def run_architecture(root: Path) -> None:
         solution_path = f"src\\Modules\\{module}\\Contracts\\MDGsm.{module}.Contracts.csproj"
         if not project.exists() or solution_path not in solution:
             raise GateFailure(f"{module} Contracts project is missing from MDGsm.sln.")
-        expected_version = "1.1" if module == "Finance" else "1.0"
+        expected_version = {"Finance": "1.1", "IdentityAccess": "1.2"}.get(module, "1.0")
         if not marker.exists() or f'Current = "{expected_version}"' not in marker.read_text(encoding="utf-8"):
             raise GateFailure(f"{module} Contracts version marker is missing or invalid.")
 

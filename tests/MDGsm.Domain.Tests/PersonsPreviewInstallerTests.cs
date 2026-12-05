@@ -150,6 +150,7 @@ public sealed class PersonsPreviewInstallerTests
         var serviceScript = File.ReadAllText(Path.Combine(root, "installer", "Install-MDGsmApiService.ps1"));
         var apiProject = File.ReadAllText(Path.Combine(root, "src", "Host", "Api", "MDGsm.Api.csproj"));
         var apiProgram = File.ReadAllText(Path.Combine(root, "src", "Host", "Api", "Program.cs"));
+        var o46ProvisioningCli = File.ReadAllText(Path.Combine(root, "src", "Host", "Api", "O46TpmProvisioningCli.cs"));
 
         Assert.Contains("--runtime win-x64 --self-contained true", buildScript);
         Assert.Contains("dotnet publish $apiProject", buildScript);
@@ -187,6 +188,18 @@ public sealed class PersonsPreviewInstallerTests
         Assert.Contains("identity.Groups.Contains(serviceSid)", keyProvider);
         Assert.Contains("GetAccessRules(", keyProvider);
         Assert.Contains("ProvisionNewKeyForService", apiProgram);
+        Assert.Contains("--describe-o46-tpm-binding", apiProgram);
+        Assert.Contains("--provision-o46-tpm", apiProgram);
+        Assert.Contains("SOFTWARE\\MD-Gsm\\IdentityAccess\\O46", o46ProvisioningCli);
+        Assert.Contains("[SupportedOSPlatform(\"windows\")]", o46ProvisioningCli);
+        Assert.Contains("Get-O46ProvisioningState", serviceScript);
+        Assert.Contains("Invoke-O46TpmProvisioning", serviceScript);
+        Assert.Contains("MDGSM_SKIP_O46_TPM_PROVISIONING", serviceScript);
+        Assert.Contains("TpmNvExpectedNameHex", serviceScript);
+        Assert.Contains("Set-JsonUInt32IfMissingOrEqual", serviceScript);
+        Assert.Contains("File]::Replace($temporaryPath, $configPath", serviceScript);
+        Assert.Contains("EnablePipe must remain", serviceScript);
+        Assert.Contains("-SkipO46TpmProvisioning", File.ReadAllText(Path.Combine(root, ".github", "workflows", "windows-preview-installer.yml")));
         var keyStartupValidator = File.ReadAllText(Path.Combine(root, "src", "Modules", "Persons", "Infrastructure", "TemporaryWorkflowKeyStartupValidator.cs"));
         Assert.Contains("ValidateKeyStorageForCurrentService", keyStartupValidator);
         Assert.Contains("[SupportedOSPlatform(\"windows\")]", keyStartupValidator);

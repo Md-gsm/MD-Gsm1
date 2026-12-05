@@ -73,6 +73,24 @@
       "purpose": "Transaction-bound idempotent provisioning of Finance-owned Party account identity.",
       "mergeClassification": "PERSISTED_ACTIVE_REFERENCE",
       "mergeParticipant": false
+    },
+    {
+      "module": "Organization",
+      "path": "src/Modules/Organization/Application/OrganizationApplicationContracts.cs",
+      "contractVersion": "Organization.Application/1.0; Organization.Domain/1.0",
+      "mergeProtocolVersion": "1.0",
+      "purpose": "Organization employee command carries an opaque PartyId reference only; Organization does not own or rewrite Persons records.",
+      "mergeClassification": "CONTRACT_ONLY_REFERENCE",
+      "mergeParticipant": false
+    },
+    {
+      "module": "Finance",
+      "path": "src/Modules/Finance/Infrastructure/Accounts/PostgresPartyAccountResourceResolver.cs",
+      "contractVersion": "Finance.Contracts/1.1; Persons.Contracts/2.0",
+      "mergeProtocolVersion": "1.0",
+      "purpose": "Read-only resolver of the Finance-owned Party subaccount link. It validates the active Party through the Persons contract in the caller transaction, does not mutate or own Party data, and does not create an additional merge participant; persisted-link transfer remains handled by PostgresPartyAccountMergeParticipant.",
+      "mergeClassification": "PERSISTED_ACTIVE_REFERENCE",
+      "mergeParticipant": false
     }
   ],
   "registryPolicy": {
@@ -105,11 +123,6 @@
       "module": "RepairWorkflow",
       "status": "PLANNED",
       "condition": "Register only when implemented and stores or transports PartyId."
-    },
-    {
-      "module": "Finance",
-      "status": "PLANNED",
-      "condition": "Register only when a reviewed Finance contract stores or transports PartyId."
     },
     {
       "module": "PurchasingSales",

@@ -539,7 +539,7 @@ db="$(new_target dr04)"
 pg_restore --exit-on-error --dbname "$db" "$tmp/schema.custom"
 schema_tables="$(psql -d "$db" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM information_schema.tables WHERE table_schema='identity' AND table_type='BASE TABLE';")"
 settings_rows="$(psql -d "$db" -At -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM identity.system_settings;')"
-[[ "$schema_tables" == "11" && "$settings_rows" == "0" ]]
+[[ "$schema_tables" == "14" && "$settings_rows" == "0" ]]
 check_equal "schema catalog $db" "$source_schema_fingerprint" "$(schema_fingerprint "$db")"
 check_equal "security catalog $db" "$source_security_fingerprint" "$(security_catalog_fingerprint "$db")"
 check_identityaccess_constraints "$db" DR04

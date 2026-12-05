@@ -19,15 +19,22 @@
     <ProjectReference Include="..\..\src\Host\Client\MDGsm.Host.Client.csproj" />
     <ProjectReference Include="..\..\src\BuildingBlocks\MDGsm.Infrastructure\MDGsm.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Modules\Persons\Domain\MDGsm.Persons.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Organization\Domain\MDGsm.Organization.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Organization\Application\MDGsm.Organization.Application.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Organization\Infrastructure\MDGsm.Organization.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Modules\Persons\Application\MDGsm.Persons.Application.csproj" />
     <ProjectReference Include="..\..\src\Modules\Persons\Infrastructure\MDGsm.Persons.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Host\Api\MDGsm.Api.csproj" />
     <ProjectReference Include="..\..\src\Modules\IdentityAccess\Domain\MDGsm.IdentityAccess.Domain.csproj" />
     <ProjectReference Include="..\..\src\Modules\IdentityAccess\Application\MDGsm.IdentityAccess.Application.csproj" />
     <ProjectReference Include="..\..\src\Modules\IdentityAccess\Contracts\MDGsm.IdentityAccess.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Modules\AuditSecurity\Domain\MDGsm.AuditSecurity.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Modules\AuditSecurity\Application\MDGsm.AuditSecurity.Application.csproj" />
+    <ProjectReference Include="..\..\src\Modules\AuditSecurity\Contracts\MDGsm.AuditSecurity.Contracts.csproj" />
     <ProjectReference Include="..\..\src\Modules\Finance\MDGsm.Finance.csproj" />
     <ProjectReference Include="..\..\src\Modules\Accounting\Contracts\MDGsm.Accounting.Contracts.csproj" />
     <ProjectReference Include="..\..\src\Modules\Accounting\Domain\MDGsm.Accounting.Domain.csproj" />
     <ProjectReference Include="..\..\src\Modules\Accounting\Application\MDGsm.Accounting.Application.csproj" />
+    <EmbeddedResource Include="Fixtures\OrganizationResourceScopeFixture.sql"><LogicalName>MDGsm.TestFixtures.Organization.ResourceScope.sql</LogicalName></EmbeddedResource>
   </ItemGroup>
 </Project>

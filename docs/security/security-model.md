@@ -11,7 +11,7 @@
 
 - IdentityAccess has server-side account/session/security runtime backed by PostgreSQL.
 - Opaque session tokens are validated at the API boundary; the raw token must not be persisted or logged.
-- Protected Persons detail reads use the IdentityAccess session boundary; sensitive fields require the explicit `persons.sensitive.read` permission.
+- Protected Persons detail reads use the IdentityAccess session boundary. The legacy code-only key `persons.sensitive.read` is not in owner-approved Permission Matrix v2.0 and is denied as unknown; sensitive values remain masked/unavailable until the exact category keys and gates are approved.
 - HTTP login and password-change paths are implemented and covered by API/PostgreSQL disposable integration tests.
 - HTTP login is guarded by `IdentityAccess:HttpLoginEnabled` and defaults to disabled.
 - The current main CI includes security tests and CodeQL; green CI is not a substitute for an independent threat-model/security review.

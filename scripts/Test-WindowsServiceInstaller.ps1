@@ -1,7 +1,16 @@
 [CmdletBinding()]
-param([Parameter(Mandatory = $true)][string] $InstallerPath)
+param(
+    [Parameter(Mandatory = $true)][string] $InstallerPath,
+    [switch] $SkipO46TpmProvisioning
+)
 
 $ErrorActionPreference = 'Stop'
+if ($SkipO46TpmProvisioning) {
+    # GitHub-hosted Windows runners do not provide the physical TPM proof
+    # required by O-46. This flag skips only the one-shot TPM provisioning;
+    # all service install/repair/uninstall checks still execute.
+    $env:MDGSM_SKIP_O46_TPM_PROVISIONING = '1'
+}
 $serviceName = 'MDGsmApi'
 $installDirectory = Join-Path $env:ProgramFiles 'MD-Gsm'
 $keyFile = Join-Path (Join-Path $env:ProgramData 'MD-Gsm\Keys\Persons\MDGsmApi') 'workflow-key.dpapi'

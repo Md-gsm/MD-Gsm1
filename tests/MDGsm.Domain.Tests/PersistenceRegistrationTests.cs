@@ -1,5 +1,10 @@
 using MDGsm.Persons.Application;
 using MDGsm.Persons.Infrastructure;
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using MDGsm.IdentityAccess.Application;
+using MDGsm.IdentityAccess.Contracts;
 using MDGsm.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -21,6 +26,49 @@ public sealed class PersistenceRegistrationTests
 
         Assert.DoesNotContain(services, descriptor => descriptor.ServiceType == typeof(MdGsmDbContext));
         Assert.DoesNotContain(services, descriptor => descriptor.ServiceType == typeof(DbContextOptions<MdGsmDbContext>));
+    }
+
+
+    [Fact]
+    public async Task Product_owner_binding_lookup_and_reader_fail_closed_without_database()
+    {
+        var configuration = new ConfigurationBuilder().Build();
+        var services = new ServiceCollection();
+        services.AddMdGsmPersistence(configuration);
+
+        await using var provider = services.BuildServiceProvider();
+        var lookup = provider.GetRequiredService<IProductOwnerBindingLookup>();
+        var reader = provider.GetRequiredService<IProductOwnerBindingReader>();
+
+        Assert.Equal(
+            ProductOwnerBindingLookupStatus.Unavailable,
+            await lookup.GetStatusAsync(
+                MDGsm.IdentityAccess.Domain.AccountId.New(), CancellationToken.None));
+
+        var result = await reader.FindByInstallationIdAsync(
+            Guid.CreateVersion7(), CancellationToken.None);
+        Assert.Equal(ProductOwnerBindingReadStatus.Unavailable, result.Status);
+        Assert.Null(result.Binding);
+    }
+
+    [Fact]
+    public async Task Public_authorization_contract_is_registered_and_fails_closed_without_database()
+    {
+        var configuration = new ConfigurationBuilder().Build();
+        var services = new ServiceCollection();
+        services.AddScoped<IValidatedRequestPrincipalAccessor>(_ => new TestPrincipal());
+        services.AddMdGsmPersistence(configuration);
+
+        await using var provider = services.BuildServiceProvider();
+        var contract = provider.GetRequiredService<IIdentityAccessAuthorizationContract>();
+
+        var permission = await contract.EvaluateCurrentPermissionAsync("reports.read", CancellationToken.None);
+        var owner = await contract.ResolveCurrentProductOwnerAuthorityAsync(CancellationToken.None);
+
+        Assert.Equal(PermissionDecisionStatus.Unavailable, permission.Status);
+        Assert.False(permission.IsAllowed);
+        Assert.Equal(ProductOwnerAuthorityStatus.Unavailable, owner.Status);
+        Assert.False(owner.IsBoundOwner);
     }
 
     [Fact]
@@ -63,6 +111,9 @@ public sealed class PersistenceRegistrationTests
         Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(MDGsm.Persons.Application.IPartySensitiveDataAuthorizer));
         Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(MDGsm.IdentityAccess.Application.ISessionIdentityResolver));
         Assert.Contains(services, descriptor =>
+            descriptor.ServiceType == typeof(IProductOwnerBindingReader) &&
+            descriptor.Lifetime == ServiceLifetime.Scoped);
+        Assert.Contains(services, descriptor =>
             descriptor.ServiceType == typeof(PostgresTemporaryWorkflowStore) &&
             descriptor.Lifetime == ServiceLifetime.Singleton);
         Assert.Contains(services, descriptor =>
@@ -72,4 +123,13 @@ public sealed class PersistenceRegistrationTests
             descriptor.ServiceType == typeof(IHostedService) &&
             descriptor.ImplementationType == typeof(TemporaryWorkflowRetentionWorker));
     }
+    
+    private sealed class TestPrincipal : IValidatedRequestPrincipalAccessor
+    {
+        public Guid AccountId => Guid.Parse("60000000-0000-7000-8000-000000000001");
+        public Guid SessionId => Guid.Parse("60000000-0000-7000-8000-000000000002");
+        public long CredentialVersion => 1;
+        public DateTimeOffset AuthenticatedAtUtc => DateTimeOffset.UnixEpoch;
+    }
+
 }

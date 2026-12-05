@@ -1,0 +1,71 @@
+name: O-46 PostgreSQL 18.6 Executor integration proof
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - security/o20-o21-final-closure
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: o46-postgresql18-executor-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  o46-postgresql-executor-proof:
+    name: o46-postgresql-executor-proof
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18.6-bookworm@sha256:5c4783a8cc3f0074912164f94dfa1be4e043438f0f707cf968d7af9a0d31a2c8
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_USER: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGDATABASE: postgres
+    steps:
+      - name: Checkout exact PR head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: 10.0.x
+      - name: Verify pinned PostgreSQL 18.6
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(psql -XAtqc 'SHOW server_version;')"
+          version_num="$(psql -XAtqc 'SHOW server_version_num;')"
+          [[ "$version" == 18.6* ]]
+          [[ "$version_num" == 180006 ]]
+          printf 'PostgreSQL verified: %s (%s)\\n' "$version" "$version_num"
+      - name: Restore test project
+        run: dotnet restore tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj
+      - name: Run O-46 disposable PostgreSQL 18.6 proof and mandatory adapter test
+        shell: bash
+        run: bash scripts/ci/test_o46_executor_invoker_proof.sh
+      - name: Upload redacted O-46 PostgreSQL evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: o46-postgresql18-executor-proof-${{ github.run_id }}-${{ github.run_attempt }}
+          path: o46-executor-invoker-proof-summary.txt
+          if-no-files-found: warn
+          retention-days: 14

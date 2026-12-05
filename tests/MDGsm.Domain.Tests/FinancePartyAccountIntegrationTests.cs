@@ -188,6 +188,86 @@ public sealed class FinancePartyAccountIntegrationTests
         Assert.Equal(0L, (long)(await command.ExecuteScalarAsync())!);
     }
 
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task Resource_resolver_returns_only_the_exact_subaccount_for_an_active_party()
+    {
+        var cs = GetConnectionString();
+        await using var dataSource = NpgsqlDataSource.Create(cs);
+        var partyId = Guid.CreateVersion7();
+        await using var connection = await dataSource.OpenConnectionAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        await InsertActivePartyAsync(partyId, connection, transaction);
+        var validator = new PostgresPartyReferenceValidator();
+        var created = await new PostgresPartyAccountProvisioner(validator, new FixedFinanceActorContext("finance-resolver-test"))
+            .GetOrCreateAsync(new PartyReference(partyId), connection, transaction);
+        var resolution = await new PostgresPartyAccountResourceResolver(validator).ResolveAsync(partyId, connection, transaction);
+        Assert.Equal(PartyAccountResourceResolutionStatus.Resolved, resolution.Status);
+        Assert.NotNull(resolution.Reference);
+        Assert.Equal(created.AccountId, resolution.Reference.AccountId);
+        Assert.Equal(partyId, resolution.Reference.PartyId);
+        Assert.Equal(created.CreatedAtUtc, resolution.Reference.CreatedAtUtc);
+        await transaction.RollbackAsync();
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task Resource_resolver_denies_missing_subaccount_and_inactive_party_without_disclosing_identifiers()
+    {
+        var cs = GetConnectionString();
+        await using var dataSource = NpgsqlDataSource.Create(cs);
+        var missingId = Guid.CreateVersion7();
+        var inactiveId = Guid.CreateVersion7();
+        await using var connection = await dataSource.OpenConnectionAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        await InsertActivePartyAsync(missingId, connection, transaction);
+        await InsertActivePartyAsync(inactiveId, connection, transaction);
+        var validator = new PostgresPartyReferenceValidator();
+        var resolver = new PostgresPartyAccountResourceResolver(validator);
+        var missing = await resolver.ResolveAsync(missingId, connection, transaction);
+        Assert.Equal(PartyAccountResourceResolutionStatus.Denied, missing.Status);
+        Assert.Null(missing.Reference);
+        await new PostgresPartyAccountProvisioner(validator, new FixedFinanceActorContext("finance-resolver-inactive-test"))
+            .GetOrCreateAsync(new PartyReference(inactiveId), connection, transaction);
+        await using (var deactivate = new NpgsqlCommand("UPDATE persons SET is_active = false WHERE party_id = @party_id;", connection, transaction))
+        {
+            deactivate.Parameters.AddWithValue("party_id", inactiveId);
+            await deactivate.ExecuteNonQueryAsync();
+        }
+        var inactive = await resolver.ResolveAsync(inactiveId, connection, transaction);
+        Assert.Equal(PartyAccountResourceResolutionStatus.Denied, inactive.Status);
+        Assert.Null(inactive.Reference);
+        await transaction.RollbackAsync();
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task Resource_resolver_rejects_a_transaction_owned_by_another_connection()
+    {
+        var cs = GetConnectionString();
+        await using var dataSource = NpgsqlDataSource.Create(cs);
+        await using var connection = await dataSource.OpenConnectionAsync();
+        await using var otherConnection = await dataSource.OpenConnectionAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        await using var otherTransaction = await otherConnection.BeginTransactionAsync();
+        var result = await new PostgresPartyAccountResourceResolver(new PostgresPartyReferenceValidator())
+            .ResolveAsync(Guid.CreateVersion7(), otherConnection, transaction);
+        Assert.Equal(PartyAccountResourceResolutionStatus.Unavailable, result.Status);
+        Assert.Null(result.Reference);
+        await transaction.RollbackAsync();
+        await otherTransaction.RollbackAsync();
+    }
+
+    private static async Task InsertActivePartyAsync(Guid partyId, NpgsqlConnection connection, NpgsqlTransaction transaction)
+    {
+        await using var insert = new NpgsqlCommand("""
+            INSERT INTO persons (party_id, party_type, business_roles, given_name, family_name, created_by, updated_by)
+            VALUES (@party_id, 1, 1, 'Finance', 'Resolver', 'finance-resolver-test', 'finance-resolver-test');
+            """, connection, transaction);
+        insert.Parameters.AddWithValue("party_id", partyId);
+        await insert.ExecuteNonQueryAsync();
+    }
+
     private static string GetConnectionString()
     {
         var value = Environment.GetEnvironmentVariable("ConnectionStrings__MDGsmDatabase");

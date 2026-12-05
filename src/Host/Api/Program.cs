@@ -1,4 +1,6 @@
+using MDGsm.Api;
 using System.Net.Http.Headers;
+using System.Text.Json;
 using Microsoft.Extensions.Hosting;
 using Npgsql;
 using MDGsm.Api.Security;
@@ -8,6 +10,8 @@ using MDGsm.IdentityAccess.Application;
 using MDGsm.IdentityAccess.Contracts;
 using MDGsm.IdentityAccess.Domain;
 using MDGsm.Infrastructure.IdentityAccess;
+using MDGsm.Infrastructure.IdentityAccess.Bootstrap;
+using Microsoft.Extensions.Hosting.WindowsServices;
 using MDGsm.Finance.Contracts;
 using MDGsm.Finance.Infrastructure.Accounts;
 using MDGsm.Persons.Contracts;
@@ -16,8 +20,64 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 
+// O-46 binding discovery is read-only and lets Setup persist the exact
+// NV public contract into the protected API configuration before the service
+// starts. It does not open a TPM context or read owner authorization.
+if (args.Length > 0 &&
+    string.Equals(args[0], "--describe-o46-tpm-binding", StringComparison.Ordinal))
+{
+    if (args.Length != 1)
+        throw new ArgumentException("--describe-o46-tpm-binding takes no additional arguments.");
+    if (!OperatingSystem.IsWindows())
+        throw new PlatformNotSupportedException("O-46 TPM binding discovery is Windows-installer-only.");
+
+    var binding = O46TpmNvProvisioningContract.CreateDefaultBinding();
+    Console.WriteLine(JsonSerializer.Serialize(new
+    {
+        TpmNvIndex = binding.NvIndex,
+        TpmNvExpectedNameHex = binding.ExpectedNvNameHex,
+        TpmNvExpectedAttributes = binding.ExpectedAttributes
+    }));
+    return;
+}
+
+// This one-shot path is invoked only by elevated Setup after the MDGsmApi
+// service and its Service SID have been registered. OwnerAuth stays inside the
+// Windows-only CLI and is never registered in the API Runtime container.
+if (args.Length > 0 &&
+    string.Equals(args[0], "--provision-o46-tpm", StringComparison.Ordinal))
+{
+    if (args.Length != 3)
+        throw new ArgumentException("Expected InstallationId and the exact pre-authorized Setup SID.");
+    if (!OperatingSystem.IsWindows())
+        throw new PlatformNotSupportedException("O-46 TPM provisioning is Windows-only.");
+
+    O46TpmProvisioningCli.Provision(args[1], args[2]);
+    return;
+}
+
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddMdGsmPersistence(builder.Configuration);
+
+// Register the O-46 endpoint lifecycle only inside the actual Windows Service process.
+// This creates a protected, client-denied lifecycle reservation; it does not enable
+// client connections, bootstrap dispatch, database routines, Owner binding or Runtime.
+if (OperatingSystem.IsWindows() && WindowsServiceHelpers.IsWindowsService())
+{
+    builder.Services.AddSingleton(new O46ServiceProcessIdentity());
+    if (builder.Configuration.GetValue<bool>("IdentityAccess:O46Bootstrap:EnablePipe"))
+    {
+        // Explicit activation is a separate deployment gate. Compose the
+        // durable Journal, CNG/TPM counter and fixed PostgreSQL routine executor
+        // first; the Pipe registration then verifies the exact operator SID.
+        builder.Services.AddO46OwnerBootstrapApplication(builder.Configuration);
+        builder.Services.AddO46OwnerBootstrapPipe(builder.Configuration);
+    }
+    else
+    {
+        builder.Services.AddHostedService<MDGsm.Api.O46PipeEndpointLifecycleService>();
+    }
+}
 
 if (args.Length > 0 && string.Equals(args[0], "--provision-persons-workflow-key", StringComparison.Ordinal))
 {
@@ -65,9 +125,14 @@ builder.Services.AddSingleton<IPrivacyDigest>(sp =>
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<LoginHandler>();
 builder.Services.AddScoped<ChangeOwnPasswordHandler>();
+builder.Services.AddScoped<AdminResetPasswordHandler>();
+builder.Services.AddScoped<AdminSetAccountEnabledHandler>();
+builder.Services.AddScoped<RequestPasswordRecoveryHandler>();
+builder.Services.AddScoped<CompletePasswordRecoveryHandler>();
 builder.Services.AddScoped<LogoutHandler>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<IAuthenticatedActorContext, HttpAuthenticatedActorContext>();
+builder.Services.AddScoped<IValidatedRequestPrincipalAccessor>(sp => sp.GetRequiredService<IAuthenticatedActorContext>());
 builder.Services.AddScoped<IFinanceActorContext, AuthenticatedFinanceActorContext>();
 builder.Services.AddScoped<PostgresPartyAccountProvisioner>();
 builder.Services.AddScoped<IPartyMergeParticipant, PostgresPartyAccountMergeParticipant>();
@@ -80,7 +145,8 @@ builder.Services.AddScoped<IPartyMergeParticipant, PostgresPartyAccountMergePart
 var personsPersistenceAvailable =
     builder.Services.Any(descriptor => descriptor.ServiceType == typeof(NpgsqlDataSource)) &&
     builder.Services.Any(descriptor => descriptor.ServiceType == typeof(IRolePermissionStore)) &&
-    builder.Services.Any(descriptor => descriptor.ServiceType == typeof(IPartyRepository));
+    builder.Services.Any(descriptor => descriptor.ServiceType == typeof(IPartyRepository)) &&
+    builder.Services.Any(descriptor => descriptor.ServiceType == typeof(IPartyResourceResolver));
 
 var app = builder.Build();
 app.UseExceptionHandler();
@@ -167,9 +233,7 @@ app.MapPost("/api/v1/identity/password/change", async (
     HttpContext context,
     CancellationToken cancellationToken) =>
 {
-    if (string.IsNullOrEmpty(request.NewPassword) || request.NewPassword.Length < 12
-        || request.NewPassword.Length > 128
-        || string.Equals(request.CurrentPassword, request.NewPassword, StringComparison.Ordinal))
+    if (!PasswordPolicy.IsValidChange(request.CurrentPassword, request.NewPassword))
         return Results.BadRequest(new { error = "password_policy_failed" });
 
     var changed = await handler.HandleAsync(AccountId.From(actor.AccountId),
@@ -177,6 +241,170 @@ app.MapPost("/api/v1/identity/password/change", async (
     return changed
         ? Results.NoContent()
         : Results.Json(new { error = "invalid_credentials" }, statusCode: StatusCodes.Status401Unauthorized);
+});
+
+// Administrative password reset is a separate, explicitly disabled-by-default
+// capability. It never resets the Product Owner/SuperAdmin account; that identity
+// requires the separately gated email Recovery design.
+app.MapPost("/api/v1/identity/accounts/password/reset", async (
+    AdminResetPasswordRequest request,
+    IAuthenticatedActorContext actor,
+    HttpContext context,
+    IConfiguration configuration,
+    IProductOwnerBindingLookup ownerBindingLookup,
+    AdminResetPasswordHandler handler,
+    CancellationToken cancellationToken) =>
+{
+    if (!configuration.GetValue<bool>("IdentityAccess:HttpAdminResetEnabled")
+        || string.IsNullOrWhiteSpace(configuration.GetConnectionString(PersistenceRegistration.ConnectionStringName)))
+    {
+        return Results.Json(new { error = "identity_admin_reset_disabled" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
+    if (request.AccountId == Guid.Empty)
+        return Results.BadRequest(new { error = "account_id_required" });
+    if (!PasswordPolicy.IsValid(request.TemporaryPassword))
+        return Results.BadRequest(new { error = "password_policy_failed" });
+
+    // The immutable Product Owner installation binding is not a role. Until
+    // an authoritative binding reader is registered, administrative reset is
+    // unavailable even when the feature flag is set. Never infer owner status
+    // from username, email, AccountId shape or SuperAdmin role membership.
+    ProductOwnerBindingLookupStatus ownerBindingStatus;
+    try
+    {
+        ownerBindingStatus = await ownerBindingLookup.GetStatusAsync(
+            AccountId.From(request.AccountId), cancellationToken);
+    }
+    catch (Exception exception) when (exception is not OperationCanceledException)
+    {
+        return Results.Json(new { error = "identity_owner_binding_unavailable" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
+    if (ownerBindingStatus == ProductOwnerBindingLookupStatus.BoundOwner)
+        return Results.StatusCode(StatusCodes.Status403Forbidden);
+    if (ownerBindingStatus != ProductOwnerBindingLookupStatus.NotBound)
+        return Results.Json(new { error = "identity_owner_binding_unavailable" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+
+    var reset = await handler.HandleAsync(
+        AccountId.From(actor.AccountId),
+        AccountId.From(request.AccountId),
+        request.TemporaryPassword,
+        context.TraceIdentifier,
+        cancellationToken);
+
+    // Keep missing targets, missing permission and protected SuperAdmin targets
+    // indistinguishable to the caller.
+    return reset
+        ? Results.NoContent()
+        : Results.StatusCode(StatusCodes.Status403Forbidden);
+});
+
+app.MapPost("/api/v1/identity/accounts/status", async (
+    SetAccountEnabledRequest request,
+    IAuthenticatedActorContext actor,
+    HttpContext context,
+    IConfiguration configuration,
+    IProductOwnerBindingLookup ownerBindingLookup,
+    AdminSetAccountEnabledHandler handler,
+    CancellationToken cancellationToken) =>
+{
+    if (!configuration.GetValue<bool>("IdentityAccess:HttpAccountManagementEnabled")
+        || string.IsNullOrWhiteSpace(configuration.GetConnectionString(PersistenceRegistration.ConnectionStringName)))
+    {
+        return Results.Json(new { error = "identity_account_management_disabled" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
+    if (request.AccountId == Guid.Empty)
+        return Results.BadRequest(new { error = "account_id_required" });
+
+    ProductOwnerBindingLookupStatus ownerBindingStatus;
+    try
+    {
+        ownerBindingStatus = await ownerBindingLookup.GetStatusAsync(
+            AccountId.From(request.AccountId), cancellationToken);
+    }
+    catch (Exception exception) when (exception is not OperationCanceledException)
+    {
+        return Results.Json(new { error = "identity_owner_binding_unavailable" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
+    if (ownerBindingStatus == ProductOwnerBindingLookupStatus.BoundOwner)
+        return Results.StatusCode(StatusCodes.Status403Forbidden);
+    if (ownerBindingStatus != ProductOwnerBindingLookupStatus.NotBound)
+        return Results.Json(new { error = "identity_owner_binding_unavailable" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+
+    var changed = await handler.HandleAsync(
+        AccountId.From(actor.AccountId),
+        AccountId.From(request.AccountId),
+        request.IsEnabled,
+        context.TraceIdentifier,
+        cancellationToken);
+
+    return changed
+        ? Results.NoContent()
+        : Results.StatusCode(StatusCodes.Status403Forbidden);
+});
+
+// Email Recovery is disabled by default. It is limited to the immutable
+// Product Owner binding; ordinary employee resets remain an authenticated
+// administrative operation. The sender is the centrally-owned Google account.
+app.MapPost("/api/v1/identity/recovery/request", async (
+    PasswordRecoveryRequest request,
+    IConfiguration configuration,
+    IServiceProvider services,
+    HttpContext context,
+    CancellationToken cancellationToken) =>
+{
+    if (!configuration.GetValue<bool>("IdentityAccess:EmailRecoveryEnabled")
+        || string.IsNullOrWhiteSpace(configuration.GetConnectionString(PersistenceRegistration.ConnectionStringName)))
+    {
+        return Results.Json(new { error = "identity_recovery_unavailable" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
+    var sender = services.GetRequiredService<IRecoveryEmailSender>();
+    if (!sender.IsAvailable)
+    {
+        return Results.Json(new { error = "identity_recovery_unavailable" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
+    await services.GetRequiredService<RequestPasswordRecoveryHandler>().HandleAsync(
+        request.Username, context.TraceIdentifier, cancellationToken);
+
+    // Always return the same accepted response for unknown, unbound, disabled,
+    // rate-limited and successfully emailed usernames.
+    return Results.Accepted();
+});
+
+app.MapPost("/api/v1/identity/recovery/complete", async (
+    CompletePasswordRecoveryRequest request,
+    IConfiguration configuration,
+    IServiceProvider services,
+    HttpContext context,
+    CancellationToken cancellationToken) =>
+{
+    if (!configuration.GetValue<bool>("IdentityAccess:EmailRecoveryEnabled")
+        || string.IsNullOrWhiteSpace(configuration.GetConnectionString(PersistenceRegistration.ConnectionStringName)))
+    {
+        return Results.Json(new { error = "identity_recovery_unavailable" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
+    var completed = await services.GetRequiredService<CompletePasswordRecoveryHandler>()
+        .HandleAsync(request.Username, request.RecoveryCode, request.NewPassword,
+            context.TraceIdentifier, cancellationToken);
+
+    return completed
+        ? Results.NoContent()
+        : Results.BadRequest(new { error = "recovery_invalid_or_expired" });
 });
 
 app.MapPost("/api/v1/identity/heartbeat", () => Results.NoContent());
@@ -307,22 +535,65 @@ app.MapGet("/api/v2/persons/{partyId}", async (
     [FromServices] IPartyRepository parties,
     IAuthenticatedActorContext actor,
     [FromServices] IRolePermissionStore permissions,
+    [FromServices] IIdentityAccessAuthorizationContract authorization,
+    [FromServices] IPartyResourceResolver resourceResolver,
+    [FromServices] NpgsqlDataSource dataSource,
     CancellationToken cancellationToken) =>
 {
     var accountId = AccountId.From(actor.AccountId);
-    // Party detail is a global/rowless read until authoritative assignment scope exists.
-    if (!await PersonsGlobalReadAuthorization.CanReadAsync(permissions, accountId, cancellationToken))
+
+    // Repair-assignment scope is not available yet. Keep Technician denied until
+    // RepairOperations publishes an accepted source contract and authoritative resolver.
+    if (await permissions.HasRoleAsync(accountId, RoleCatalog.Technician, cancellationToken))
         return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+    if (!Guid.TryParseExact(partyId, "D", out var partyGuid) || partyGuid == Guid.Empty)
+        return Results.NotFound();
 
     try
     {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+
+        // Permission, active resource resolution, and materialization share one transaction.
+        // IdentityAccess locks the current session/grant facts; Persons locks the exact Party row.
+        var permission = await authorization.EvaluateCurrentPermissionInTransactionAsync(
+            "persons.read", connection, transaction, cancellationToken);
+        if (permission.Status == PermissionDecisionStatus.Unavailable)
+            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        if (!permission.IsAllowed
+            || permission.PermissionKey != "persons.read"
+            || permission.ContractVersion != MDGsm.IdentityAccess.Contracts.ModuleContractVersion.Current
+            || permission.PrincipalAccountId != actor.AccountId
+            || permission.PrincipalSessionId != actor.SessionId
+            || permission.PrincipalVersion != actor.CredentialVersion)
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+        var resource = await resourceResolver.ResolveAsync(
+            partyGuid, connection, transaction, cancellationToken);
+        if (resource.Status == PartyResourceResolutionStatus.Unavailable)
+            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        if (resource.Status == PartyResourceResolutionStatus.Denied)
+            return Results.NotFound();
+        if (!resource.IsResolved || resource.ResourceId != partyGuid)
+            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+
         var details = await parties.GetAsync(
-            partyId, actor.AccountId.ToString("D"), includeSensitive ?? false, null, cancellationToken);
-        return details is null ? Results.NotFound() : Results.Ok(PersonsRegistrationMapper.Map(details));
+            partyGuid.ToString("D"), actor.AccountId.ToString("D"),
+            includeSensitive ?? false, transaction, cancellationToken);
+        if (details is null)
+            return Results.NotFound();
+
+        await transaction.CommitAsync(cancellationToken);
+        return Results.Ok(PersonsRegistrationMapper.Map(details));
     }
     catch (UnauthorizedAccessException)
     {
         return Results.StatusCode(StatusCodes.Status403Forbidden);
+    }
+    catch (NpgsqlException)
+    {
+        return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
     }
 });
 
