@@ -40,4 +40,18 @@ public sealed class O46HostRegistrationTests
         Assert.DoesNotContain(services, descriptor =>
             descriptor.ServiceType == typeof(O46OwnerBootstrapPipeHostedService));
     }
+    [Fact]
+    public void Public_runtime_Journal_protector_surface_uses_the_owner_selected_CNG_implementation()
+    {
+        var implementations = typeof(O46WindowsCngJournalProtector).Assembly
+            .GetExportedTypes()
+            .Where(type => type.IsClass && !type.IsAbstract &&
+                typeof(IO46JournalProtector).IsAssignableFrom(type))
+            .Select(type => type.Name)
+            .ToArray();
+
+        Assert.Contains(nameof(O46WindowsCngJournalProtector), implementations);
+        Assert.DoesNotContain("O46WindowsTssJournalProtector", implementations);
+    }
+
 }
