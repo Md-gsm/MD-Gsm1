@@ -79,11 +79,19 @@ function Invoke-Psql([string] $Database, [string] $Sql) {
         $stderr = $stderrTask.GetAwaiter().GetResult()
 
         if ($process.ExitCode -ne 0) {
+            # PostgreSQL verbose diagnostics commonly render SQLSTATE as
+            # "ERROR: 42501: ..." rather than a literal "SQLSTATE=42501".
+            # Accept both forms while never emitting raw server diagnostics.
             $sqlStateMatch = [regex]::Match(
                 $stderr,
-                '(?i)(?:SQL\s*STATE|SQLSTATE)\s*[:=]\s*([0-9A-Z]{5})')
+                '(?im)(?:SQL\s*STATE|SQLSTATE)\s*[:=]?\s*([0-9A-Z]{5})|^\s*(?:ERROR|FATAL|PANIC):\s*([0-9A-Z]{5})\b')
             $sqlState = if ($sqlStateMatch.Success) {
-                $sqlStateMatch.Groups[1].Value.ToUpperInvariant()
+                $capturedSqlState = if ($sqlStateMatch.Groups[1].Success) {
+                    $sqlStateMatch.Groups[1].Value
+                } else {
+                    $sqlStateMatch.Groups[2].Value
+                }
+                $capturedSqlState.ToUpperInvariant()
             } else {
                 'UNAVAILABLE'
             }
@@ -560,12 +568,24 @@ COMMIT;
     Write-Output 'NOTE=This local DBA operation does not apply Migration 0010 or 0017 and does not create Issue/Claim routines, bind Product Owner, enable Wizard, G1, Runtime, API routes or Go-Live.'
 }
 catch {
-    # These messages are deliberately limited to an exception type and the
-    # script's own redacted message. PostgreSQL stderr, credentials and SQL are
-    # never copied to the transcript.
+    # Emit only a fixed, machine-readable diagnostic envelope. Raw psql stderr,
+    # SQL text, credentials, file contents and arbitrary exception messages are
+    # never copied into the parent installer transcript.
+    $safeMessage = [string]$_.Exception.Message
+    $safeSqlStateMatch = [regex]::Match($safeMessage, '(?i)SQLSTATE=([0-9A-Z]{5}|UNAVAILABLE)')
+    $safeCategoryMatch = [regex]::Match($safeMessage, '(?i)category=([A-Z_]+)')
+    $safeLineCountMatch = [regex]::Match($safeMessage, '(?i)stderr_lines=(\d{1,6})')
+    $safeDigestMatch = [regex]::Match($safeMessage, '(?i)stderr_sha256=([0-9a-f]{64})')
+    $safeSqlState = if ($safeSqlStateMatch.Success) { $safeSqlStateMatch.Groups[1].Value.ToUpperInvariant() } else { 'UNAVAILABLE' }
+    $safeCategory = if ($safeCategoryMatch.Success) { $safeCategoryMatch.Groups[1].Value.ToUpperInvariant() } else { 'UNCLASSIFIED' }
+    $safeLineCount = if ($safeLineCountMatch.Success) { $safeLineCountMatch.Groups[1].Value } else { '0' }
+    $safeDigest = if ($safeDigestMatch.Success) { $safeDigestMatch.Groups[1].Value.ToLowerInvariant() } else { 'UNAVAILABLE' }
     Write-Output ('O46_ERROR_TYPE=' + $_.Exception.GetType().Name)
-    Write-Output ('O46_ERROR_MESSAGE=' + $_.Exception.Message)
-    throw
+    Write-Output ('O46_SQLSTATE=' + $safeSqlState)
+    Write-Output ('O46_ERROR_CATEGORY=' + $safeCategory)
+    Write-Output ('O46_STDERR_LINES=' + $safeLineCount)
+    Write-Output ('O46_STDERR_SHA256=' + $safeDigest)
+    exit 1
 }
 finally {
     $adminPassword = $null
