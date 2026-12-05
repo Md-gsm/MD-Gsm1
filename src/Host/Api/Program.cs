@@ -12,6 +12,9 @@ using MDGsm.IdentityAccess.Application;
 using MDGsm.IdentityAccess.Contracts;
 using MDGsm.IdentityAccess.Domain;
 using MDGsm.Infrastructure.IdentityAccess;
+using Microsoft.Extensions.Hosting.WindowsServices;
+using MDGsm.Infrastructure.IdentityAccess.Bootstrap;
+using System.Text.Json;
 using MDGsm.Finance.Contracts;
 using MDGsm.Finance.Infrastructure.Accounts;
 using MDGsm.Persons.Contracts;
@@ -19,6 +22,42 @@ using MDGsm.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
+
+// O-46 binding discovery is read-only and lets Setup persist the exact
+// NV public contract into the protected API configuration before the service
+// starts. It does not open a TPM context or read owner authorization.
+if (args.Length > 0 &&
+    string.Equals(args[0], "--describe-o46-tpm-binding", StringComparison.Ordinal))
+{
+    if (args.Length != 1)
+        throw new ArgumentException("--describe-o46-tpm-binding takes no additional arguments.");
+    if (!OperatingSystem.IsWindows())
+        throw new PlatformNotSupportedException("O-46 TPM binding discovery is Windows-installer-only.");
+
+    var binding = O46TpmNvProvisioningContract.CreateDefaultBinding();
+    Console.WriteLine(JsonSerializer.Serialize(new
+    {
+        TpmNvIndex = binding.NvIndex,
+        TpmNvExpectedNameHex = binding.ExpectedNvNameHex,
+        TpmNvExpectedAttributes = binding.ExpectedAttributes
+    }));
+    return;
+}
+
+// This one-shot path is invoked only by elevated Setup after the MDGsmApi
+// service and its Service SID have been registered. OwnerAuth stays inside the
+// Windows-only CLI and is never registered in the API Runtime container.
+if (args.Length > 0 &&
+    string.Equals(args[0], "--provision-o46-tpm", StringComparison.Ordinal))
+{
+    if (args.Length != 3)
+        throw new ArgumentException("Expected InstallationId and the exact pre-authorized Setup SID.");
+    if (!OperatingSystem.IsWindows())
+        throw new PlatformNotSupportedException("O-46 TPM provisioning is Windows-only.");
+
+    O46TpmProvisioningCli.Provision(args[1], args[2]);
+    return;
+}
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -83,6 +122,27 @@ else if (!isLocalWorkflowKeyProvisioningCommand && !string.IsNullOrWhiteSpace(ne
 if (isLocalWorkflowKeyProvisioningCommand)
 {
     builder.Services.AddMdGsmPersistence(builder.Configuration);
+
+// Register the O-46 endpoint lifecycle only inside the actual Windows Service process.
+// This creates a protected, client-denied lifecycle reservation; it does not enable
+// client connections, bootstrap dispatch, database routines, Owner binding or Runtime.
+if (OperatingSystem.IsWindows() && WindowsServiceHelpers.IsWindowsService())
+{
+    builder.Services.AddSingleton(new O46ServiceProcessIdentity());
+    if (builder.Configuration.GetValue<bool>("IdentityAccess:O46Bootstrap:EnablePipe"))
+    {
+        // Explicit activation is a separate deployment gate. Compose the
+        // durable Journal, CNG/TPM counter and fixed PostgreSQL routine executor
+        // first; the Pipe registration then verifies the exact operator SID.
+        builder.Services.AddO46OwnerBootstrapApplication(builder.Configuration);
+        builder.Services.AddO46OwnerBootstrapPipe(builder.Configuration);
+    }
+    else
+    {
+        builder.Services.AddHostedService<MDGsm.Api.O46PipeEndpointLifecycleService>();
+    }
+}
+
     if (args.Length != 3)
         throw new ArgumentException("Expected the protected key path and service name for one-time provisioning.");
     if (!OperatingSystem.IsWindows())
