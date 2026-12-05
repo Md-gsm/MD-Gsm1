@@ -809,7 +809,7 @@
       ],
       "recordAccessPolicy": "Finance owns canonical Party subaccount and account link. Persons supplies only PartyId; it does not create/provision the subaccount or own its balance.",
       "r1Disposition": "FOUNDATION_PARTIAL",
-      "resolverStatus": "TESTED_DISPOSABLE_ONLY",
+      "resolverStatus": "SOURCE_PRESENT_NO_RESOLVER",
       "sourceReferences": [
         "docs/architecture/data-ownership-registry.json",
         "identityaccess-permissions.json",
@@ -823,12 +823,11 @@
         "docs/persons/consumer-registry.json"
       ],
       "blockingReasons": [
-        "The Resolver has PostgreSQL integration proof only in a marker-verified disposable database; it is not registered as a production Finance RecordAccess consumer or host service.",
+        "Finance-owned Party subaccount schema/provisioner and read-only PartyId reference validator are present, but no PostgresPartyAccountResourceResolver or PostgreSQL Resolver integration proof is present.",
         "The read-only PartyId consumer is registered in docs/persons/consumer-registry.json. The finance.read Permission resource/scope/Resolver projection remains UNRESOLVED in identityaccess-permissions.json; no Permission mapping, role grant or permission evaluation is added.",
-        "The result resolves only Finance-owned Party subaccount identity. It does not resolve or read balances, general ledger, voucher, posting, fiscal period or other Finance records."
+        "The available source facts describe only Finance-owned Party subaccount identity. They do not resolve or read balances, general ledger, voucher, posting, fiscal period or other Finance records."
       ],
-      "runtimeEligible": false,
-      "scopeResolver": "MDGsm.Finance.Infrastructure.Accounts.PostgresPartyAccountResourceResolver.ResolveAsync"
+      "runtimeEligible": false
     },
     {
       "resourceKey": "identity.account",
