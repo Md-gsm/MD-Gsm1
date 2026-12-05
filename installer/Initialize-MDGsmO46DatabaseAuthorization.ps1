@@ -25,6 +25,7 @@ $psqlPath = Join-Path $pgRoot 'bin\psql.exe'
 $pgControlDataPath = Join-Path $pgRoot 'bin\pg_controldata.exe'
 $adminPassword = $null
 $sqlPath = $null
+$scriptExitCode = 0
 
 function Assert-LocalAdministrator {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -585,11 +586,14 @@ catch {
     Write-Output ('O46_ERROR_CATEGORY=' + $safeCategory)
     Write-Output ('O46_STDERR_LINES=' + $safeLineCount)
     Write-Output ('O46_STDERR_SHA256=' + $safeDigest)
-    exit 1
+    $scriptExitCode = 1
 }
 finally {
     $adminPassword = $null
     if (-not [string]::IsNullOrWhiteSpace($sqlPath) -and (Test-Path -LiteralPath $sqlPath)) {
         Remove-Item -LiteralPath $sqlPath -Force -ErrorAction SilentlyContinue
     }
+}
+if ($scriptExitCode -ne 0) {
+    exit 1
 }
