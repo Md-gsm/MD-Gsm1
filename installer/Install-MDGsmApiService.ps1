@@ -194,7 +194,12 @@ function Get-O46ProvisioningState {
     }
 }
 
-function Set-JsonPropertyIfMissingOrEqual($Object, [string] $Name, [string] $Expected, [bool] $IgnoreCase = $false) {
+function Set-JsonPropertyIfMissingOrEqual(
+    $Object,
+    [string] $Name,
+    [string] $Expected,
+    [bool] $IgnoreCase = $false,
+    [string[]] $EmptyValues = @()) {
     $property = $Object.PSObject.Properties[$Name]
     if ($null -eq $property) {
         $Object | Add-Member -NotePropertyName $Name -NotePropertyValue $Expected
@@ -202,7 +207,9 @@ function Set-JsonPropertyIfMissingOrEqual($Object, [string] $Name, [string] $Exp
     }
 
     $existing = [string]$property.Value
-    if (-not [string]::IsNullOrWhiteSpace($existing)) {
+    $isPlaceholder = [string]::IsNullOrWhiteSpace($existing) -or
+        ($EmptyValues -contains $existing)
+    if (-not $isPlaceholder) {
         $comparison = if ($IgnoreCase) {
             [System.StringComparison]::OrdinalIgnoreCase
         } else {
@@ -235,16 +242,16 @@ function Update-O46ApiConfiguration($State, $Binding) {
     }
     Set-JsonPropertyIfMissingOrEqual $bootstrap 'InstallationId' $State.InstallationId $true
     Set-JsonPropertyIfMissingOrEqual $bootstrap 'AuthorizedOperatorSid' $State.AuthorizedOperatorSid
-    Set-JsonPropertyIfMissingOrEqual $bootstrap 'TpmNvIndex' ([string]$Binding.TpmNvIndex)
+    Set-JsonPropertyIfMissingOrEqual $bootstrap 'TpmNvIndex' ([string]$Binding.TpmNvIndex) -EmptyValues @('0')
     Set-JsonPropertyIfMissingOrEqual $bootstrap 'TpmNvExpectedNameHex' ([string]$Binding.TpmNvExpectedNameHex) $true
-    Set-JsonPropertyIfMissingOrEqual $bootstrap 'TpmNvExpectedAttributes' ([string]$Binding.TpmNvExpectedAttributes)
+    Set-JsonPropertyIfMissingOrEqual $bootstrap 'TpmNvExpectedAttributes' ([string]$Binding.TpmNvExpectedAttributes) -EmptyValues @('0')
 
     # EnablePipe must remain a JSON boolean false and must not be activated by Setup.
     $enablePipe = $bootstrap.PSObject.Properties['EnablePipe']
     if ($null -eq $enablePipe) {
         $bootstrap | Add-Member -NotePropertyName EnablePipe -NotePropertyValue $false
-    } else {
-        $enablePipe.Value = $false
+    } elseif ($enablePipe.Value -isnot [bool] -or $enablePipe.Value -ne $false) {
+        throw 'O-46 EnablePipe must remain the literal JSON boolean false.'
     }
 
     $temporaryPath = $configPath + '.o46.tmp'
