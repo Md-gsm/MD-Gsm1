@@ -1846,6 +1846,50 @@ $o46DbaResult = Invoke-WindowsPowerShellCapture $windowsPowerShell $o46Arguments
 $o46DbaExitCode = $o46DbaResult.ExitCode
 $o46DbaCombined = $o46DbaResult.StdOut + [Environment]::NewLine + $o46DbaResult.StdErr
 $o46DbaSafeLines = @()
+$childStdout = [string]$o46DbaResult.StdOut
+$childStderr = [string]$o46DbaResult.StdErr
+$childCombined = $childStdout + [Environment]::NewLine + $childStderr
+function Get-SafeChildStreamDiagnostics([string] $Value) {
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes($Value)
+    $algorithm = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $digest = [System.BitConverter]::ToString($algorithm.ComputeHash($bytes)).Replace('-', '').ToLowerInvariant()
+        $lineCount = if ($Value.Length -eq 0) { 0 } else { @($Value -split '\r?\n').Count }
+        [pscustomobject]@{
+            Bytes = [System.Text.Encoding]::UTF8.GetByteCount($Value)
+            Lines = [int]$lineCount
+            Sha256 = $digest
+        }
+    }
+    finally {
+        [System.Array]::Clear($bytes, 0, $bytes.Length)
+        $algorithm.Dispose()
+    }
+}
+$stdoutDiagnostics = Get-SafeChildStreamDiagnostics $childStdout
+$stderrDiagnostics = Get-SafeChildStreamDiagnostics $childStderr
+$childFailureClass = if ($childCombined -match '(?i)A parameter cannot be found that matches parameter name|ParameterBindingException') {
+    'PARAMETER_BINDING'
+} elseif ($childCombined -match '(?i)Cannot validate argument on parameter|ParameterArgumentValidationException') {
+    'PARAMETER_VALIDATION'
+} elseif ($childCombined -match '(?i)The term .+ is not recognized as the name of a cmdlet|CommandNotFoundException') {
+    'COMMAND_NOT_FOUND'
+} elseif ($childCombined -match '(?i)Access is denied|UnauthorizedAccessException|SecurityException') {
+    'ACCESS_DENIED'
+} elseif ($childCombined -match '(?i)At .*Initialize-MDGsmO46DatabaseAuthorization\.ps1:\d+') {
+    'SCRIPT_EXCEPTION'
+} elseif ($childCombined -match '(?i)The argument .* to the -File parameter') {
+    'FILE_ARGUMENT_INVALID'
+} elseif ($stdoutDiagnostics.Bytes -eq 0 -and $stderrDiagnostics.Bytes -eq 0) {
+    'NO_CHILD_OUTPUT'
+} else {
+    'UNCLASSIFIED_CHILD_FAILURE'
+}
+$childLocation = 'UNAVAILABLE'
+$locationMatch = [regex]::Match($childCombined, '(?im)At .*Initialize-MDGsmO46DatabaseAuthorization\.ps1:(\d+)\s+char:\s*(\d+)')
+if ($locationMatch.Success) {
+    $childLocation = $locationMatch.Groups[1].Value + ':' + $locationMatch.Groups[2].Value
+}
 $allowedO46DiagnosticKeys = @(
     'O46_STATE',
     'O46_STAGE',
@@ -1858,7 +1902,15 @@ $allowedO46DiagnosticKeys = @(
     'O46_SQLSTATE',
     'O46_ERROR_CATEGORY',
     'O46_STDERR_LINES',
-    'O46_STDERR_SHA256'
+    'O46_STDERR_SHA256',
+    'CHILD_STDOUT_BYTES',
+    'CHILD_STDOUT_LINES',
+    'CHILD_STDOUT_SHA256',
+    'CHILD_STDERR_BYTES',
+    'CHILD_STDERR_LINES',
+    'CHILD_STDERR_SHA256',
+    'CHILD_FAILURE_CLASS',
+    'CHILD_SCRIPT_LOCATION'
 )
 foreach ($line in ($o46DbaCombined -split '\r?\n')) {
     if ([string]::IsNullOrWhiteSpace($line)) { continue }
@@ -1871,6 +1923,14 @@ foreach ($line in ($o46DbaCombined -split '\r?\n')) {
         $o46DbaSafeLines += ($key + '=' + $value)
     }
 }
+$o46DbaSafeLines += ('CHILD_STDOUT_BYTES=' + [string]$stdoutDiagnostics.Bytes)
+$o46DbaSafeLines += ('CHILD_STDOUT_LINES=' + [string]$stdoutDiagnostics.Lines)
+$o46DbaSafeLines += ('CHILD_STDOUT_SHA256=' + [string]$stdoutDiagnostics.Sha256)
+$o46DbaSafeLines += ('CHILD_STDERR_BYTES=' + [string]$stderrDiagnostics.Bytes)
+$o46DbaSafeLines += ('CHILD_STDERR_LINES=' + [string]$stderrDiagnostics.Lines)
+$o46DbaSafeLines += ('CHILD_STDERR_SHA256=' + [string]$stderrDiagnostics.Sha256)
+$o46DbaSafeLines += ('CHILD_FAILURE_CLASS=' + $childFailureClass)
+$o46DbaSafeLines += ('CHILD_SCRIPT_LOCATION=' + $childLocation)
 $o46DbaSafeLines = @($o46DbaSafeLines | Select-Object -Unique)
 
 if ($o46DbaExitCode -ne 0 -or
