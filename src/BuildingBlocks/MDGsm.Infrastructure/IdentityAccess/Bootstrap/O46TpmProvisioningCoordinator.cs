@@ -293,6 +293,13 @@ public sealed class O46TpmProvisioningCoordinator(
                 throw new CryptographicException(
                     "The O-46 TPM NV counter changed after NvCounterBound but before Journal Genesis; refusing to publish a mismatched baseline.");
 
+            // TPM Names prove the public object templates, not their secret AuthValues.
+            // Execute a read-only signing/decryption challenge with each persisted
+            // object before publishing metadata, so a wrong or stale authorization
+            // cannot be sealed as the runtime contract.
+            session.VerifySigningAuthorization(signingAuth);
+            session.VerifyWrappingAuthorization(wrappingAuth);
+
             using var metadata = O46TpmPersistentObjectMetadata.Create(
                 _installationId,
                 signingName,
