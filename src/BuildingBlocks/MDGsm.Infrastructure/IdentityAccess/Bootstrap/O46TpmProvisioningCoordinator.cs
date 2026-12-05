@@ -243,8 +243,23 @@ public sealed class O46TpmProvisioningCoordinator(
         IO46TpmProvisioningSession session,
         ref O46TpmProvisioningIntent current)
     {
-        EnsurePersistentSigningObject(session, current);
-        EnsurePersistentWrappingObject(session, current);
+        // At NvCounterBound and MetadataCommitted, both persistent handles
+        // must already exist. Verify them read-only; never recreate a key after
+        // the immutable NV baseline has been committed.
+        var expectedSigningName = current.CopySigningName();
+        var expectedWrappingName = current.CopyWrappingName();
+        var actualSigningName = session.ReadPersistentObjectName(
+            O46TpmPersistentObjectMetadata.SigningPersistentHandle);
+        var actualWrappingName = session.ReadPersistentObjectName(
+            O46TpmPersistentObjectMetadata.WrappingPersistentHandle);
+        if (actualSigningName is null || actualWrappingName is null)
+        {
+            if (actualSigningName is not null) CryptographicOperations.ZeroMemory(actualSigningName);
+            if (actualWrappingName is not null) CryptographicOperations.ZeroMemory(actualWrappingName);
+            CryptographicOperations.ZeroMemory(expectedSigningName);
+            CryptographicOperations.ZeroMemory(expectedWrappingName);
+            throw new CryptographicException("An O-46 persistent TPM object is missing after NvCounterBound; replacement/recreation is forbidden.");
+        }
 
         var expectedNvName = _binding.DecodeExpectedName();
         var actualNvName = session.ReadNvCounterName(_binding)
@@ -257,11 +272,15 @@ public sealed class O46TpmProvisioningCoordinator(
         byte[]? rawMetadata = null;
         try
         {
+            if (!CryptographicOperations.FixedTimeEquals(actualSigningName, expectedSigningName) ||
+                !CryptographicOperations.FixedTimeEquals(actualWrappingName, expectedWrappingName))
+                throw new CryptographicException("An O-46 persistent TPM object Name changed after NvCounterBound.");
+
             if (!CryptographicOperations.FixedTimeEquals(actualNvName, expectedNvName))
                 throw new CryptographicException("The O-46 TPM NV Name changed after its durable binding.");
 
-            signingName = current.CopySigningName();
-            wrappingName = current.CopyWrappingName();
+            signingName = expectedSigningName.ToArray();
+            wrappingName = expectedWrappingName.ToArray();
             signingAuth = current.CopySigningAuthValue();
             wrappingAuth = current.CopyWrappingAuthValue();
             nvAuth = current.CopyNvAuthValue();
@@ -293,6 +312,10 @@ public sealed class O46TpmProvisioningCoordinator(
         }
         finally
         {
+            CryptographicOperations.ZeroMemory(expectedSigningName);
+            CryptographicOperations.ZeroMemory(expectedWrappingName);
+            CryptographicOperations.ZeroMemory(actualSigningName);
+            CryptographicOperations.ZeroMemory(actualWrappingName);
             CryptographicOperations.ZeroMemory(expectedNvName);
             CryptographicOperations.ZeroMemory(actualNvName);
             if (signingName is not null) CryptographicOperations.ZeroMemory(signingName);
