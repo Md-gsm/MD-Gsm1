@@ -57,4 +57,6 @@ O-46 برای دو کلید TPM-backed CNG به DACL دقیق محدود به SY
 
 **مرز نتیجه:** نبود selector مستند برای query کردن Protected DACL به‌تنهایی ثابت نمی‌کند که PCP در هیچ پیکربندی‌ای DACL را محافظت نمی‌کند؛ اما یعنی کد فعلی نمی‌تواند این شرط امنیتی را با قرارداد مستند NCrypt اثبات کند. بنابراین رفتار fail-closed حفظ می‌شود و هیچ ادعای موفقیت یا فعال‌سازی از روی صرف `NCryptSetProperty` پذیرفته نیست.
 
+**وضعیت پوشش CI در Head فعلی:** Workflow بازیابی Windows، آزمون‌های Durable Journal، TBS/TPM metadata، Named Pipe و session binding را اجرا می‌کند؛ اما در فهرست آزمون‌های آن، آزمونی برای بازکردن کلید واقعی PCP از طریق `O46WindowsCngJournalProtector` و اثبات DACL آن وجود ندارد. بنابراین سبز شدن این Workflow، اثبات TPM/CNG یا Protected DACL محسوب نمی‌شود.
+
 **آزمون لازم برای هر Provider candidate:** ساخت کلید persisted واقعی، تنظیم ACL فقط با API مستند Provider، بستن و بازگشایی handle، خواندن Owner و DACL، بررسی ACEهای دقیق SYSTEM و Service SID، اثبات عدم inheritance با روش قابل‌اتکا، سپس Restart سرویس و امضای واقعی تحت Service SID. هر نتیجهٔ نامعلوم یا غیرقابل‌اثبات باید شکست محسوب شود.
