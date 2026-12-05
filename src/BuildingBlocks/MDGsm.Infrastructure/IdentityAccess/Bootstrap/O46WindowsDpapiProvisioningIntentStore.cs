@@ -365,36 +365,20 @@ public sealed class O46WindowsDpapiProvisioningIntentStore : IO46TpmProvisioning
 
     private void SetDirectorySecurity(string directory)
     {
-        var security = new DirectorySecurity();
-        security.SetAccessRuleProtection(true, false);
-        security.SetOwner(SystemSid);
-        security.AddAccessRule(new FileSystemAccessRule(
-            SystemSid, FileSystemRights.FullControl,
-            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
-            PropagationFlags.None, AccessControlType.Allow));
-        if (!_setupSid.Equals(SystemSid))
-        {
-            security.AddAccessRule(new FileSystemAccessRule(
-                _setupSid, FileSystemRights.FullControl,
-                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
-                PropagationFlags.None, AccessControlType.Allow));
-        }
-        ApplyWithRestorePrivilege(() => new DirectoryInfo(directory).SetAccessControl(security));
+        var entries = _setupSid.Equals(SystemSid)
+            ? new[] { (SystemSid, FileSystemRights.FullControl) }
+            : new[] { (SystemSid, FileSystemRights.FullControl), (_setupSid, FileSystemRights.FullControl) };
+        ApplyWithRestorePrivilege(() =>
+            O46WindowsDpapiNtfsSecurity.SetSystemOwnedDirectoryAcl(directory, entries));
     }
 
     private void SetFileSecurity(string path)
     {
-        var security = new FileSecurity();
-        security.SetAccessRuleProtection(true, false);
-        security.SetOwner(SystemSid);
-        security.AddAccessRule(new FileSystemAccessRule(
-            SystemSid, FileSystemRights.FullControl, AccessControlType.Allow));
-        if (!_setupSid.Equals(SystemSid))
-        {
-            security.AddAccessRule(new FileSystemAccessRule(
-                _setupSid, FileSystemRights.FullControl, AccessControlType.Allow));
-        }
-        ApplyWithRestorePrivilege(() => new FileInfo(path).SetAccessControl(security));
+        var entries = _setupSid.Equals(SystemSid)
+            ? new[] { (SystemSid, FileSystemRights.FullControl) }
+            : new[] { (SystemSid, FileSystemRights.FullControl), (_setupSid, FileSystemRights.FullControl) };
+        ApplyWithRestorePrivilege(() =>
+            O46WindowsDpapiNtfsSecurity.SetSystemOwnedFileAcl(path, entries));
     }
 
     private void ValidateDirectorySecurity(string directory)
