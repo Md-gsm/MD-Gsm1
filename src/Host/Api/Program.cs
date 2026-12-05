@@ -44,9 +44,10 @@ if (args.Length > 0 &&
     return;
 }
 
-// Elevated Setup invokes this one-shot TPM provisioning command only after
-// the exact service identity and Setup SID have been established. It exits
-// before API host construction and never registers runtime bootstrap services.
+// The command name remains reserved for Setup compatibility, but the
+// implementation is deliberately fail-closed. The available TSS persistent-object
+// provisioner is not compatible with the selected PCP/CNG Journal runtime; no
+// TPM or NV command may run until the approved CNG key/DACL gate is closed.
 if (args.Length > 0 &&
     string.Equals(args[0], "--provision-o46-tpm", StringComparison.Ordinal))
 {
