@@ -89,43 +89,26 @@ public sealed class O46WindowsTssTpmProvisioningSessionFactory(
         if (!OperatingSystem.IsWindows())
             throw new PlatformNotSupportedException("O-46 TPM provisioning requires Windows TPM Base Services.");
 
-        byte[]? ownerAuth = null;
         TbsDevice? device = new();
         Tpm2? tpm = null;
 
         try
         {
-            ownerAuth = _ownerAuthorizationSource.GetOwnerHierarchyAuthorization()
-                ?? throw new CryptographicException("The O-46 provisioning Owner authorization source returned null.");
-            if (ownerAuth.Length is 0 or > O46TpmPersistentObjectMetadata.AuthValueLength * 2)
-                throw new CryptographicException("The O-46 provisioning Owner authorization length is invalid.");
-
             device.Connect();
             tpm = new Tpm2(device);
             device = null; // Tpm2 owns its TBS transport.
-            tpm.OwnerAuth = new AuthValue(ownerAuth);
 
-            return new O46WindowsTssTpmProvisioningSession(tpm);
+            // Do not retrieve Storage Owner authorization merely to perform
+            // read-only Name/Counter verification or terminal Intent recovery.
+            // The session retrieves it lazily only at the first owner-authorized
+            // CreatePrimary, EvictControl or NV_DefineSpace command.
+            return new O46WindowsTssTpmProvisioningSession(tpm, _ownerAuthorizationSource);
         }
         catch
         {
-            if (tpm is not null)
-            {
-                if (tpm.OwnerAuth?.AuthVal is { Length: > 0 } boundOwnerAuth)
-                    CryptographicOperations.ZeroMemory(boundOwnerAuth);
-                tpm.OwnerAuth = new AuthValue();
-                tpm.Dispose();
-            }
-            else
-            {
-                device?.Dispose();
-            }
+            tpm?.Dispose();
+            device?.Dispose();
             throw;
-        }
-        finally
-        {
-            if (ownerAuth is not null)
-                CryptographicOperations.ZeroMemory(ownerAuth);
         }
     }
 }
@@ -150,10 +133,41 @@ internal sealed class O46WindowsTssTpmProvisioningSession : IO46TpmProvisioningS
         ObjectAttr.Decrypt;
 
     private readonly Dictionary<uint, (TpmHandle Handle, byte[] Name)> _transientObjects = [];
+    private readonly IO46TpmNvProvisioningAuthorizationSource _ownerAuthorizationSource;
     private Tpm2? _tpm;
+    private bool _ownerAuthorizationBound;
 
-    public O46WindowsTssTpmProvisioningSession(Tpm2 tpm) =>
+    public O46WindowsTssTpmProvisioningSession(
+        Tpm2 tpm,
+        IO46TpmNvProvisioningAuthorizationSource ownerAuthorizationSource)
+    {
         _tpm = tpm ?? throw new ArgumentNullException(nameof(tpm));
+        _ownerAuthorizationSource = ownerAuthorizationSource
+            ?? throw new ArgumentNullException(nameof(ownerAuthorizationSource));
+    }
+
+    private void EnsureOwnerAuthorization()
+    {
+        if (_ownerAuthorizationBound)
+            return;
+
+        byte[]? ownerAuth = null;
+        try
+        {
+            ownerAuth = _ownerAuthorizationSource.GetOwnerHierarchyAuthorization()
+                ?? throw new CryptographicException("The O-46 provisioning Owner authorization source returned null.");
+            if (ownerAuth.Length is 0 or > O46TpmPersistentObjectMetadata.AuthValueLength * 2)
+                throw new CryptographicException("The O-46 provisioning Owner authorization length is invalid.");
+
+            GetTpm().OwnerAuth = new AuthValue(ownerAuth);
+            _ownerAuthorizationBound = true;
+        }
+        finally
+        {
+            if (ownerAuth is not null)
+                CryptographicOperations.ZeroMemory(ownerAuth);
+        }
+    }
 
     public byte[] CreateSigningObjectName(ReadOnlySpan<byte> signingAuthValue)
     {
@@ -299,6 +313,7 @@ internal sealed class O46WindowsTssTpmProvisioningSession : IO46TpmProvisioningS
             {
                 try
                 {
+                    EnsureOwnerAuthorization();
                     GetTpm().NvDefineSpace(
                         TpmHandle.RhOwner,
                         authCopy,
@@ -417,6 +432,7 @@ internal sealed class O46WindowsTssTpmProvisioningSession : IO46TpmProvisioningS
         byte[]? name = null;
         try
         {
+            EnsureOwnerAuthorization();
             transient = GetTpm().CreatePrimary(
                 TpmHandle.RhOwner,
                 new SensitiveCreate(authCopy, null),
@@ -511,6 +527,7 @@ internal sealed class O46WindowsTssTpmProvisioningSession : IO46TpmProvisioningS
         {
             try
             {
+                EnsureOwnerAuthorization();
                 GetTpm().EvictControl(TpmHandle.RhOwner, transient.Handle, persistentHandle);
             }
             catch (Exception persistError)
