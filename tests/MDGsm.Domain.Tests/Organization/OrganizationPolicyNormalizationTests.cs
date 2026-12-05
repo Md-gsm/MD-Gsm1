@@ -65,6 +65,6 @@ public sealed class OrganizationPolicyNormalizationTests
 
         Assert.Equal("organization.branches.read",candidate.Value);
         Assert.False(PermissionCatalog.IsKnown(candidate.Value));
-        Assert.True(PermissionCatalog.IsKnown("reports.read"));
+        Assert.True(PermissionCatalog.IsKnown("persons.read"));
     }
 }
