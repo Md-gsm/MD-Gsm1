@@ -27,6 +27,7 @@ public sealed class O46WindowsCngJournalProtector : IO46JournalProtector, IDispo
     public const string ProviderName = "Microsoft Platform Crypto Provider";
     public const int MaximumPlaintextBytes = 2 * 1024 * 1024;
     public const int MaximumAssociatedDataBytes = 4096;
+    internal const int SecurityDescriptorReadFlags = 0x00000045;
 
     private const int EnvelopeVersion = 1;
     private const int AesKeyBytes = 32;
@@ -307,7 +308,7 @@ public sealed class O46WindowsCngJournalProtector : IO46JournalProtector, IDispo
         {
             descriptorBytes = key.GetProperty(
                 "Security Descr",
-                (CngPropertyOptions)(0x00000040 | 0x00000001 | 0x00000004)).GetValue()
+                (CngPropertyOptions)SecurityDescriptorReadFlags).GetValue()
                 ?? throw new CryptographicException("The O-46 TPM key returned no security descriptor.");
         }
         catch (Exception exception) when (exception is CryptographicException or NotSupportedException)
