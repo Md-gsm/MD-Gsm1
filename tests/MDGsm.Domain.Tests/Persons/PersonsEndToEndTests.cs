@@ -153,7 +153,13 @@ public sealed class PersonsEndToEndTests
             NewNatural(mobile, NewNationalId()) with { Roles = PartyBusinessRoles.Customer | PartyBusinessRoles.Colleague },
             Actor, Guid.CreateVersion7(), forceNew: false, selectedPartyId: null, scope.Transaction, default);
 
-        Assert.Equal(PartyQuickRegistrationOutcome.ExistingPartyMatched, quick.Outcome);
+        Assert.True(
+            quick.Outcome == PartyQuickRegistrationOutcome.ExistingPartyMatched,
+            $"Expected one exact active match for mobile {PartyContactPoint.Mobile(mobile).Value}; " +
+            $"actual={quick.Outcome}; candidateCount={quick.Candidates.Count}; " +
+            $"candidates=[{string.Join(\";\", quick.Candidates.Select(candidate =>
+                $\"id={candidate.PartyId},type={candidate.Type},name='{candidate.DisplayName}',\" +
+                $\"active={candidate.PartyIsActive},merged={candidate.IsMerged},mobile={candidate.HasActiveMobile}\"))}]");
         Assert.Equal(first.PartyId, quick.PartyId);
         Assert.False(quick.Created);
         var matchedCandidate = Assert.Single(quick.Candidates);
