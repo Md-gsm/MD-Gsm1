@@ -438,10 +438,10 @@ public sealed class O46WindowsDpapiMachineSecretStore : IO46TpmMetadataSecretSto
         try
         {
             // Validate the final DACL above before these tightly scoped changes.
-            SetTemporaryDirectoryAcl(targetDirectory, setupSid);
             directoryTemporarilyOpened = true;
-            SetTemporaryFileAcl(targetPath, setupSid);
+            SetTemporaryDirectoryAcl(targetDirectory, setupSid);
             fileTemporarilyOpened = true;
+            SetTemporaryFileAcl(targetPath, setupSid);
 
             EnsureNoReparsePath(targetDirectory);
             EnsureNoReparsePath(targetPath);
