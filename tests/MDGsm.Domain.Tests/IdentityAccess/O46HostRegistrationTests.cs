@@ -63,6 +63,19 @@ public sealed class O46HostRegistrationTests
         Assert.False(legacyTssAlternative.IsPublic);
     }
 
+
+    [Fact]
+    public void Cng_security_descriptor_query_uses_silent_owner_and_dacl_selectors_only()
+    {
+        const int flags = O46WindowsCngJournalProtector.SecurityDescriptorReadFlags;
+
+        Assert.Equal(0x00000045, flags);
+        Assert.NotEqual(0, flags & 0x00000040);
+        Assert.NotEqual(0, flags & 0x00000001);
+        Assert.NotEqual(0, flags & 0x00000004);
+        Assert.Equal(0, flags & unchecked((int)0x80000000));
+    }
+
     [Fact]
     public void Tpm_provisioning_cli_fails_closed_before_any_hardware_command()
     {
