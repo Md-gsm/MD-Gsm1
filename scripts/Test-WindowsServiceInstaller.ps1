@@ -1842,6 +1842,61 @@ $o46Arguments = @(
     '-TypedHostConfirmation',$o46Confirmation,
     '-Confirm:$false'
 )
+
+# Side-effect-free proof that the exact named argument vector binds in Windows PowerShell 5.1.
+$o46ArgumentProbePath = Join-Path $env:TEMP ('MDGsm-O46-ArgumentProbe-' + [Guid]::NewGuid().ToString('N') + '.ps1')
+$o46ArgumentProbe = @'
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)]
+    [switch] $OperatorConfirmsDesignatedCentralHost,
+    [Parameter(Mandatory = $true)]
+    [ValidateLength(10, 20)]
+    [string] $ExpectedSystemIdentifier,
+    [Parameter(Mandatory = $true)]
+    [ValidateLength(20, 128)]
+    [string] $TypedHostConfirmation
+)
+if ($OperatorConfirmsDesignatedCentralHost -and
+    $ExpectedSystemIdentifier -match '^[0-9]+$' -and
+    $TypedHostConfirmation.Length -ge 20) {
+    [Console]::Out.WriteLine('O46_ARGUMENT_BINDING=EXACT')
+    exit 0
+}
+[Console]::Error.WriteLine('O46_ARGUMENT_BINDING=UNEXPECTED')
+exit 2
+'@
+try {
+    [System.IO.File]::WriteAllText(
+        $o46ArgumentProbePath,
+        $o46ArgumentProbe,
+        [System.Text.UTF8Encoding]::new($false))
+    $probeArguments = @(
+        '-NoProfile',
+        '-ExecutionPolicy','Bypass',
+        '-File',$o46ArgumentProbePath,
+        '-OperatorConfirmsDesignatedCentralHost',
+        '-ExpectedSystemIdentifier',$expectedClusterIdentifier,
+        '-TypedHostConfirmation',$o46Confirmation,
+        '-Confirm:$false'
+    )
+    $probeResult = Invoke-WindowsPowerShellCapture $windowsPowerShell $probeArguments
+    if ($probeResult.ExitCode -ne 0 -or
+        $probeResult.StdOut -notmatch 'O46_ARGUMENT_BINDING=EXACT') {
+        $probeStdoutBytes = [System.Text.Encoding]::UTF8.GetByteCount([string]$probeResult.StdOut)
+        $probeStderrBytes = [System.Text.Encoding]::UTF8.GetByteCount([string]$probeResult.StdErr)
+        throw ('Windows PowerShell 5.1 named-argument probe failed. ExitCode=' +
+            [string]$probeResult.ExitCode + '; StdOutBytes=' + [string]$probeStdoutBytes +
+            '; StdErrBytes=' + [string]$probeStderrBytes)
+    }
+    Write-Host 'PASS: Windows PowerShell 5.1 bound the exact O-46 DBA named-argument vector.'
+}
+finally {
+    if (Test-Path -LiteralPath $o46ArgumentProbePath -PathType Leaf) {
+        Remove-Item -LiteralPath $o46ArgumentProbePath -Force -ErrorAction SilentlyContinue
+    }
+}
+
 $o46DbaResult = Invoke-WindowsPowerShellCapture $windowsPowerShell $o46Arguments
 $o46DbaExitCode = $o46DbaResult.ExitCode
 $o46DbaCombined = $o46DbaResult.StdOut + [Environment]::NewLine + $o46DbaResult.StdErr
@@ -1904,6 +1959,7 @@ if ($errorCategoryMatch.Success) {
 }
 $allowedO46DiagnosticKeys = @(
     'O46_STATE',
+    'O46_SCRIPT_ENTRY',
     'O46_STAGE',
     'POSTGRESQL_SYSTEM_IDENTIFIER',
     'O46_CHANGE',
