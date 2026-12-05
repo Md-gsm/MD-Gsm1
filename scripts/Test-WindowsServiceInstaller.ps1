@@ -1789,15 +1789,6 @@ $initialClusterState = Get-Content -LiteralPath (Join-Path $env:ProgramData 'MD-
 $o46Confirmation = 'APPLY O46 AUTHORIZATION ON ' + $env:COMPUTERNAME
 $windowsPowerShell = Join-Path $env:windir 'System32\WindowsPowerShell\v1.0\powershell.exe'
 
-$wrongHostOutput = & $windowsPowerShell -NoProfile -ExecutionPolicy Bypass -File $o46DbaTool -OperatorConfirmsDesignatedCentralHost -ExpectedSystemIdentifier '0000000000' -TypedHostConfirmation $o46Confirmation -Confirm:False 2>&1
-if ($LASTEXITCODE -eq 0) {
-    throw 'The O-46 DBA initializer accepted an unexpected PostgreSQL system identifier.'
-}
-$wrongConfirmationOutput = & $windowsPowerShell -NoProfile -ExecutionPolicy Bypass -File $o46DbaTool -OperatorConfirmsDesignatedCentralHost -ExpectedSystemIdentifier ([string]$initialClusterState.PostgreSqlSystemIdentifier) -TypedHostConfirmation 'WRONG HOST CONFIRMATION PHRASE' -Confirm:False 2>&1
-if ($LASTEXITCODE -eq 0) {
-    throw 'The O-46 DBA initializer accepted an incorrect typed target-host confirmation.'
-}
-
 function Invoke-WindowsPowerShellCapture(
     [string] $Executable,
     [string[]] $Arguments
@@ -1832,16 +1823,69 @@ function Invoke-WindowsPowerShellCapture(
     }
 }
 
+function ConvertTo-PowerShellSingleQuotedLiteral([string] $Value) {
+    if ($null -eq $Value) { throw 'A required Windows PowerShell launcher value is null.' }
+    return ("'" + $Value.Replace("'", "''") + "'")
+}
+
+function Invoke-WindowsPowerShellWithConfirmDisabled(
+    [string] $TargetScriptPath,
+    [string] $ArgumentExpression
+) {
+    # Windows PowerShell 5.1 -File cannot carry an explicit Boolean value for a
+    # [switch]. Execute the target from a temporary wrapper parsed by PS 5.1,
+    # so the confirmation switch receives a Boolean expression, not argv text.
+    $launcherPath = Join-Path $env:TEMP ('MDGsm-PS51-Launcher-' + [Guid]::NewGuid().ToString('N') + '.ps1')
+    $escapedTargetPath = ConvertTo-PowerShellSingleQuotedLiteral ([System.IO.Path]::GetFullPath($TargetScriptPath))
+    $launcherTemplate = @'
+$ErrorActionPreference = 'Stop'
+try {
+    & __TARGET_PATH__ __ARGUMENT_EXPRESSION__ -Confirm:$false
+    exit 0
+}
+catch {
+    [Console]::Error.WriteLine('PS51_LAUNCHER_ERROR=' + $_.Exception.GetType().Name)
+    exit 1
+}
+'@
+    $launcherContent = $launcherTemplate.Replace('__TARGET_PATH__', $escapedTargetPath)
+    $launcherContent = $launcherContent.Replace('__ARGUMENT_EXPRESSION__', $ArgumentExpression)
+    try {
+        [System.IO.File]::WriteAllText(
+            $launcherPath,
+            $launcherContent,
+            [System.Text.UTF8Encoding]::new($false))
+        $result = Invoke-WindowsPowerShellCapture $windowsPowerShell @(
+            '-NoProfile','-ExecutionPolicy','Bypass','-File',$launcherPath)
+        return $result
+    }
+    finally {
+        if (Test-Path -LiteralPath $launcherPath -PathType Leaf) {
+            Remove-Item -LiteralPath $launcherPath -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+$wrongHostArguments = '-OperatorConfirmsDesignatedCentralHost -ExpectedSystemIdentifier ' +
+    (ConvertTo-PowerShellSingleQuotedLiteral '0000000000') +
+    ' -TypedHostConfirmation ' + (ConvertTo-PowerShellSingleQuotedLiteral $o46Confirmation)
+$wrongHostResult = Invoke-WindowsPowerShellWithConfirmDisabled $o46DbaTool $wrongHostArguments
+if ($wrongHostResult.ExitCode -eq 0) {
+    throw 'The O-46 DBA initializer accepted an unexpected PostgreSQL system identifier.'
+}
+$wrongConfirmationArguments = '-OperatorConfirmsDesignatedCentralHost -ExpectedSystemIdentifier ' +
+    (ConvertTo-PowerShellSingleQuotedLiteral ([string]$initialClusterState.PostgreSqlSystemIdentifier)) +
+    ' -TypedHostConfirmation ' + (ConvertTo-PowerShellSingleQuotedLiteral 'WRONG HOST CONFIRMATION PHRASE')
+$wrongConfirmationResult = Invoke-WindowsPowerShellWithConfirmDisabled $o46DbaTool $wrongConfirmationArguments
+if ($wrongConfirmationResult.ExitCode -eq 0) {
+    throw 'The O-46 DBA initializer accepted an incorrect typed target-host confirmation.'
+}
+
+
 $expectedClusterIdentifier = [string]$initialClusterState.PostgreSqlSystemIdentifier
-$o46Arguments = @(
-    '-NoProfile',
-    '-ExecutionPolicy','Bypass',
-    '-File',$o46DbaTool,
-    '-OperatorConfirmsDesignatedCentralHost',
-    '-ExpectedSystemIdentifier',$expectedClusterIdentifier,
-    '-TypedHostConfirmation',$o46Confirmation,
-    '-Confirm:False'
-)
+$o46ArgumentExpression = '-OperatorConfirmsDesignatedCentralHost -ExpectedSystemIdentifier ' +
+    (ConvertTo-PowerShellSingleQuotedLiteral $expectedClusterIdentifier) +
+    ' -TypedHostConfirmation ' + (ConvertTo-PowerShellSingleQuotedLiteral $o46Confirmation)
 
 # Side-effect-free proof that the exact named argument vector binds in Windows PowerShell 5.1.
 $o46ArgumentProbePath = Join-Path $env:TEMP ('MDGsm-O46-ArgumentProbe-' + [Guid]::NewGuid().ToString('N') + '.ps1')
@@ -1871,16 +1915,7 @@ try {
         $o46ArgumentProbePath,
         $o46ArgumentProbe,
         [System.Text.UTF8Encoding]::new($false))
-    $probeArguments = @(
-        '-NoProfile',
-        '-ExecutionPolicy','Bypass',
-        '-File',$o46ArgumentProbePath,
-        '-OperatorConfirmsDesignatedCentralHost',
-        '-ExpectedSystemIdentifier',$expectedClusterIdentifier,
-        '-TypedHostConfirmation',$o46Confirmation,
-        '-Confirm:False'
-    )
-    $probeResult = Invoke-WindowsPowerShellCapture $windowsPowerShell $probeArguments
+    $probeResult = Invoke-WindowsPowerShellWithConfirmDisabled $o46ArgumentProbePath $o46ArgumentExpression
     if ($probeResult.ExitCode -ne 0 -or
         $probeResult.StdOut -notmatch 'O46_ARGUMENT_BINDING=EXACT') {
         $probeStdoutBytes = [System.Text.Encoding]::UTF8.GetByteCount([string]$probeResult.StdOut)
@@ -1930,7 +1965,7 @@ finally {
     }
 }
 
-$o46DbaResult = Invoke-WindowsPowerShellCapture $windowsPowerShell $o46Arguments
+$o46DbaResult = Invoke-WindowsPowerShellWithConfirmDisabled $o46DbaTool $o46ArgumentExpression
 $o46DbaExitCode = $o46DbaResult.ExitCode
 $o46DbaCombined = $o46DbaResult.StdOut + [Environment]::NewLine + $o46DbaResult.StdErr
 $o46DbaSafeLines = @()
@@ -2048,7 +2083,7 @@ if ($o46DbaExitCode -ne 0 -or
 Write-Host 'PASS: explicit O-46 DBA operation created only the two NOLOGIN roles, schema, USAGE and SET-only API membership in disposable PostgreSQL.'
 Assert-DatabaseProvisioning 'after-o46-local-dba-operation'
 
-$o46RepeatResult = Invoke-WindowsPowerShellCapture $windowsPowerShell $o46Arguments
+$o46RepeatResult = Invoke-WindowsPowerShellWithConfirmDisabled $o46DbaTool $o46ArgumentExpression
 if ($o46RepeatResult.ExitCode -ne 0 -or
     $o46RepeatResult.StdOut -notmatch '(?m)^O46_CHANGE=NO_OP_ALREADY_EXACT$') {
     throw 'The O-46 DBA initializer is not idempotent for an already-exact state.'
@@ -2064,25 +2099,22 @@ $journalTestRoot = Join-Path (Join-Path $env:ProgramData 'MD-Gsm\IdentityAccess\
 $journalConfirmation = 'CREATE O46 JOURNAL DIRECTORY ON ' + $env:COMPUTERNAME +
     ' FOR ' + $journalTestInstallationId.ToString('D')
 try {
-    $wrongJournalArgs = @(
-        '-NoProfile','-ExecutionPolicy','Bypass','-File',$o46JournalDirectoryTool,
-        '-InstallationId',$journalTestInstallationId.ToString('D'),
-        '-OperatorConfirmsDesignatedHost',
-        '-TypedHostConfirmation','WRONG JOURNAL HOST CONFIRMATION','-Confirm:False'
-    )
-    $wrongJournalOutput = & $windowsPowerShell @wrongJournalArgs 2>&1
-    if ($LASTEXITCODE -eq 0 -or (Test-Path -LiteralPath $journalTestRoot)) {
+    $journalInstallationLiteral = ConvertTo-PowerShellSingleQuotedLiteral ($journalTestInstallationId.ToString('D'))
+    $wrongJournalArguments = '-InstallationId ' + $journalInstallationLiteral +
+        ' -OperatorConfirmsDesignatedHost -TypedHostConfirmation ' +
+        (ConvertTo-PowerShellSingleQuotedLiteral 'WRONG JOURNAL HOST CONFIRMATION')
+    $wrongJournalResult = Invoke-WindowsPowerShellWithConfirmDisabled $o46JournalDirectoryTool $wrongJournalArguments
+    if ($wrongJournalResult.ExitCode -eq 0 -or (Test-Path -LiteralPath $journalTestRoot)) {
         throw 'The O-46 Journal directory preparer accepted an incorrect host confirmation or created a directory before confirmation.'
     }
 
-    $journalArgs = @(
-        '-NoProfile','-ExecutionPolicy','Bypass','-File',$o46JournalDirectoryTool,
-        '-InstallationId',$journalTestInstallationId.ToString('D'),
-        '-OperatorConfirmsDesignatedHost',
-        '-TypedHostConfirmation',$journalConfirmation,'-Confirm:False'
-    )
-    $journalDirectoryOutput = & $windowsPowerShell @journalArgs 2>&1
-    $journalDirectoryExit = $LASTEXITCODE
+    $journalArguments = '-InstallationId ' + $journalInstallationLiteral +
+        ' -OperatorConfirmsDesignatedHost -TypedHostConfirmation ' +
+        (ConvertTo-PowerShellSingleQuotedLiteral $journalConfirmation)
+    $journalDirectoryResult = Invoke-WindowsPowerShellWithConfirmDisabled $o46JournalDirectoryTool $journalArguments
+    $journalDirectoryOutput = @($journalDirectoryResult.StdOut -split '\r?\n') +
+        @($journalDirectoryResult.StdErr -split '\r?\n')
+    $journalDirectoryExit = $journalDirectoryResult.ExitCode
     if ($journalDirectoryExit -ne 0 -or
         -not (($journalDirectoryOutput -join [Environment]::NewLine) -match 'O46_JOURNAL_DIRECTORY=CREATED_AND_VERIFIED') -or
         -not (Test-Path -LiteralPath (Join-Path $journalTestRoot 'committed') -PathType Container) -or
@@ -2099,8 +2131,10 @@ try {
             [string]$journalDirectoryExit + '; SafeDiagnostics=' + ($safeJournalOutput -join ' | '))
     }
 
-    $repeatJournalOutput = & $windowsPowerShell @journalArgs 2>&1
-    if ($LASTEXITCODE -ne 0 -or
+    $repeatJournalResult = Invoke-WindowsPowerShellWithConfirmDisabled $o46JournalDirectoryTool $journalArguments
+    $repeatJournalOutput = @($repeatJournalResult.StdOut -split '\r?\n') +
+        @($repeatJournalResult.StdErr -split '\r?\n')
+    if ($repeatJournalResult.ExitCode -ne 0 -or
         -not (($repeatJournalOutput -join [Environment]::NewLine) -match 'O46_JOURNAL_DIRECTORY=ALREADY_EXACT')) {
         throw 'The O-46 Journal directory preparer did not verify an already-exact directory without repair.'
     }
