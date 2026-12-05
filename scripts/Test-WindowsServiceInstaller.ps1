@@ -1884,9 +1884,10 @@ Write-Host 'PASS: explicit O-46 DBA operation created only the two NOLOGIN roles
 Assert-DatabaseProvisioning 'after-o46-local-dba-operation'
 
 $o46RepeatResult = Invoke-WindowsPowerShellCapture $windowsPowerShell $o46Arguments
-$o46RepeatSafeLines = @(
-    (($o46RepeatResult.StdOut + [Environment]::NewLine + $o46RepeatResult.StdErr) -split '\r?\n') |
-        Where-Object { $_ -match '^O46_CHANGE=NO_OP_ALREADY_EXACT
+if ($o46RepeatResult.ExitCode -ne 0 -or
+    $o46RepeatResult.StdOut -notmatch '(?m)^O46_CHANGE=NO_OP_ALREADY_EXACT$') {
+    throw 'The O-46 DBA initializer is not idempotent for an already-exact state.'
+}
 Write-Host 'PASS: repeated O-46 DBA invocation performed no role, schema or ACL mutation.'
 
 Write-Host '== Exercise the explicit O-46 protected Journal directory preparer on a disposable InstallationId =='
