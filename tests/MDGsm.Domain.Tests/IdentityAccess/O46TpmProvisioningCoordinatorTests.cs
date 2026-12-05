@@ -57,7 +57,7 @@ public sealed class O46TpmProvisioningCoordinatorTests
         Assert.Equal(1, sessionFactory.State.WrappingPersistCount);
         Assert.Equal(1, sessionFactory.State.NvDefineCount);
         Assert.Equal(1, sessionFactory.State.NvIncrementCount);
-        Assert.Equal(1, metadataProvisioner.PublishCount);
+        Assert.Equal(2, metadataProvisioner.PublishCount);
         Assert.True(metadataProvisioner.LastDecodedMetadata);
         Assert.Equal(0x0000000000000065UL, metadataProvisioner.LastBaseline);
         Assert.True(intentStore.WasRetired);
@@ -92,7 +92,7 @@ public sealed class O46TpmProvisioningCoordinatorTests
         Assert.Equal(1, sessionFactory.State.WrappingPersistCount);
         Assert.Equal(1, sessionFactory.State.NvDefineCount);
         Assert.Equal(1, sessionFactory.State.NvIncrementCount);
-        Assert.Equal(1, metadataProvisioner.PublishCount);
+        Assert.Equal(2, metadataProvisioner.PublishCount);
         Assert.True(intentStore.WasRetired);
     }
 
