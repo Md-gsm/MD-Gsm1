@@ -13,7 +13,7 @@ namespace MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 /// DPAPI LocalMachine metadata bound to this installation.
 /// </summary>
 [SupportedOSPlatform("windows")]
-public sealed class O46WindowsTssJournalProtector(
+internal sealed class O46WindowsTssJournalProtector(
     O46WindowsDpapiTpmAuthProvider authProvider) : IO46JournalProtector
 {
     private const int EnvelopeVersion = 2;
