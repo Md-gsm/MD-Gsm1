@@ -1789,11 +1789,11 @@ $initialClusterState = Get-Content -LiteralPath (Join-Path $env:ProgramData 'MD-
 $o46Confirmation = 'APPLY O46 AUTHORIZATION ON ' + $env:COMPUTERNAME
 $windowsPowerShell = Join-Path $env:windir 'System32\WindowsPowerShell\v1.0\powershell.exe'
 
-$wrongHostOutput = & $windowsPowerShell -NoProfile -ExecutionPolicy Bypass -File $o46DbaTool -OperatorConfirmsDesignatedCentralHost -ExpectedSystemIdentifier '0000000000' -TypedHostConfirmation $o46Confirmation -Confirm:$false 2>&1
+$wrongHostOutput = & $windowsPowerShell -NoProfile -ExecutionPolicy Bypass -File $o46DbaTool -OperatorConfirmsDesignatedCentralHost -ExpectedSystemIdentifier '0000000000' -TypedHostConfirmation $o46Confirmation -Confirm:False 2>&1
 if ($LASTEXITCODE -eq 0) {
     throw 'The O-46 DBA initializer accepted an unexpected PostgreSQL system identifier.'
 }
-$wrongConfirmationOutput = & $windowsPowerShell -NoProfile -ExecutionPolicy Bypass -File $o46DbaTool -OperatorConfirmsDesignatedCentralHost -ExpectedSystemIdentifier ([string]$initialClusterState.PostgreSqlSystemIdentifier) -TypedHostConfirmation 'WRONG HOST CONFIRMATION PHRASE' -Confirm:$false 2>&1
+$wrongConfirmationOutput = & $windowsPowerShell -NoProfile -ExecutionPolicy Bypass -File $o46DbaTool -OperatorConfirmsDesignatedCentralHost -ExpectedSystemIdentifier ([string]$initialClusterState.PostgreSqlSystemIdentifier) -TypedHostConfirmation 'WRONG HOST CONFIRMATION PHRASE' -Confirm:False 2>&1
 if ($LASTEXITCODE -eq 0) {
     throw 'The O-46 DBA initializer accepted an incorrect typed target-host confirmation.'
 }
@@ -1840,7 +1840,7 @@ $o46Arguments = @(
     '-OperatorConfirmsDesignatedCentralHost',
     '-ExpectedSystemIdentifier',$expectedClusterIdentifier,
     '-TypedHostConfirmation',$o46Confirmation,
-    '-Confirm:$false'
+    '-Confirm:False'
 )
 
 # Side-effect-free proof that the exact named argument vector binds in Windows PowerShell 5.1.
@@ -1878,7 +1878,7 @@ try {
         '-OperatorConfirmsDesignatedCentralHost',
         '-ExpectedSystemIdentifier',$expectedClusterIdentifier,
         '-TypedHostConfirmation',$o46Confirmation,
-        '-Confirm:$false'
+        '-Confirm:False'
     )
     $probeResult = Invoke-WindowsPowerShellCapture $windowsPowerShell $probeArguments
     if ($probeResult.ExitCode -ne 0 -or
@@ -2068,7 +2068,7 @@ try {
         '-NoProfile','-ExecutionPolicy','Bypass','-File',$o46JournalDirectoryTool,
         '-InstallationId',$journalTestInstallationId.ToString('D'),
         '-OperatorConfirmsDesignatedHost',
-        '-TypedHostConfirmation','WRONG JOURNAL HOST CONFIRMATION','-Confirm:$false'
+        '-TypedHostConfirmation','WRONG JOURNAL HOST CONFIRMATION','-Confirm:False'
     )
     $wrongJournalOutput = & $windowsPowerShell @wrongJournalArgs 2>&1
     if ($LASTEXITCODE -eq 0 -or (Test-Path -LiteralPath $journalTestRoot)) {
@@ -2079,7 +2079,7 @@ try {
         '-NoProfile','-ExecutionPolicy','Bypass','-File',$o46JournalDirectoryTool,
         '-InstallationId',$journalTestInstallationId.ToString('D'),
         '-OperatorConfirmsDesignatedHost',
-        '-TypedHostConfirmation',$journalConfirmation,'-Confirm:$false'
+        '-TypedHostConfirmation',$journalConfirmation,'-Confirm:False'
     )
     $journalDirectoryOutput = & $windowsPowerShell @journalArgs 2>&1
     $journalDirectoryExit = $LASTEXITCODE
