@@ -1,6 +1,7 @@
 using MDGsm.Api;
 using System.Net.Http.Headers;
 using System.Security.Principal;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Win32;
 using Microsoft.Extensions.Hosting;
@@ -62,7 +63,7 @@ if (args.Length > 0 &&
     var expectedSetupSid = new SecurityIdentifier(args[2]);
     if (!setupSid.Equals(expectedSetupSid))
         throw new UnauthorizedAccessException("O-46 TPM provisioning must run under the exact Setup identity recorded for this installation.");
-    using var principal = new WindowsPrincipal(setupIdentity);
+    var principal = new WindowsPrincipal(setupIdentity);
     if (!principal.IsInRole(WindowsBuiltInRole.Administrator))
         throw new UnauthorizedAccessException("O-46 TPM provisioning requires an elevated local Administrator Setup process.");
 
