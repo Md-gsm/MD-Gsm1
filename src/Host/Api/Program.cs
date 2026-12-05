@@ -1,5 +1,8 @@
 using MDGsm.Api;
 using System.Net.Http.Headers;
+using System.Security.Principal;
+using System.Text.Json;
+using Microsoft.Win32;
 using Microsoft.Extensions.Hosting;
 using Npgsql;
 using MDGsm.Api.Security;
@@ -18,6 +21,121 @@ using MDGsm.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
+
+// O-46 binding discovery is read-only and lets Setup persist the exact
+// NV public contract into the protected API configuration before the service
+// starts. It does not open a TPM context or read owner authorization.
+if (args.Length > 0 &&
+    string.Equals(args[0], "--describe-o46-tpm-binding", StringComparison.Ordinal))
+{
+    if (args.Length != 1)
+        throw new ArgumentException("--describe-o46-tpm-binding takes no additional arguments.");
+    if (!OperatingSystem.IsWindows())
+        throw new PlatformNotSupportedException("O-46 TPM binding discovery is Windows-installer-only.");
+
+    var binding = O46TpmNvProvisioningContract.CreateDefaultBinding();
+    Console.WriteLine(JsonSerializer.Serialize(new
+    {
+        TpmNvIndex = binding.NvIndex,
+        TpmNvExpectedNameHex = binding.ExpectedNvNameHex,
+        TpmNvExpectedAttributes = binding.ExpectedAttributes
+    }));
+    return;
+}
+
+// This one-shot path is invoked only by elevated Setup after the MDGsmApi
+// service and its Service SID have been registered. OwnerAuth is retrieved
+// locally through TBS and is never registered in the API Runtime container.
+if (args.Length > 0 &&
+    string.Equals(args[0], "--provision-o46-tpm", StringComparison.Ordinal))
+{
+    if (args.Length != 3)
+        throw new ArgumentException("Expected InstallationId and the exact pre-authorized Setup SID.");
+    if (!OperatingSystem.IsWindows())
+        throw new PlatformNotSupportedException("O-46 TPM provisioning is Windows-only.");
+    if (!Guid.TryParseExact(args[1], "D", out var installationId) || installationId == Guid.Empty)
+        throw new ArgumentException("O-46 Setup requires a canonical non-empty InstallationId.");
+
+    using var setupIdentity = WindowsIdentity.GetCurrent(TokenAccessLevels.Query);
+    var setupSid = setupIdentity.User
+        ?? throw new UnauthorizedAccessException("The O-46 Setup process has no Windows SID.");
+    var expectedSetupSid = new SecurityIdentifier(args[2]);
+    if (!setupSid.Equals(expectedSetupSid))
+        throw new UnauthorizedAccessException("O-46 TPM provisioning must run under the exact Setup identity recorded for this installation.");
+    using var principal = new WindowsPrincipal(setupIdentity);
+    if (!principal.IsInRole(WindowsBuiltInRole.Administrator))
+        throw new UnauthorizedAccessException("O-46 TPM provisioning requires an elevated local Administrator Setup process.");
+
+    const string o46RegistryPath = @"SOFTWARE\MD-Gsm\IdentityAccess\O46";
+    using var registry = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+    using var state = registry.OpenSubKey(o46RegistryPath, writable: true)
+        ?? throw new InvalidOperationException("The installer-owned O-46 registry state was not prepared.");
+
+    var storedInstallationId = state.GetValue("InstallationId") as string;
+    var storedOperatorSid = state.GetValue("AuthorizedOperatorSid") as string;
+    if (!string.Equals(storedInstallationId, installationId.ToString("D"), StringComparison.OrdinalIgnoreCase) ||
+        !string.Equals(storedOperatorSid, setupSid.Value, StringComparison.Ordinal))
+    {
+        throw new CryptographicException("The installer-owned O-46 InstallationId or authorized Setup SID changed.");
+    }
+
+    var markerValue = state.GetValue("Provisioned");
+    var provisioned = markerValue is null
+        ? 0
+        : Convert.ToInt32(markerValue, System.Globalization.CultureInfo.InvariantCulture);
+    if (provisioned is not 0 and not 1)
+        throw new InvalidDataException("The O-46 provisioning completion marker is invalid.");
+
+    var binding = O46TpmNvProvisioningContract.CreateDefaultBinding();
+    var intentStore = new O46WindowsDpapiProvisioningIntentStore(installationId, setupSid);
+    using var pendingIntent = intentStore.TryLoad(binding);
+
+    if (provisioned == 1 && pendingIntent is null)
+    {
+        var existingMetadataPath = Path.GetFullPath(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+            "MD-Gsm", "IdentityAccess", "O46", "Secrets", installationId.ToString("N"),
+            "tpm-auth.o46"));
+        if (!File.Exists(existingMetadataPath) ||
+            (File.GetAttributes(existingMetadataPath) & FileAttributes.ReparsePoint) != 0)
+        {
+            throw new CryptographicException("The O-46 completion marker exists but its immutable runtime metadata file is missing or unsafe.");
+        }
+
+        Console.WriteLine("O46_TPM_ALREADY_PROVISIONED");
+        return;
+    }
+
+    var coordinator = new O46TpmProvisioningCoordinator(
+        installationId,
+        binding,
+        intentStore,
+        new O46WindowsTssTpmProvisioningSessionFactory(
+            new O46WindowsTbsOwnerHierarchyAuthorizationSource()),
+        new O46WindowsDpapiRuntimeMetadataProvisioner());
+
+    coordinator.RunToCompletion(() =>
+    {
+        // This marker is committed only after final DPAPI metadata readback
+        // succeeded, but before the recoverable Intent is retired. A crash
+        // between this write and retirement leaves an Intent that Setup can
+        // resume; a later repair never creates a second random TPM identity.
+        using var marker = registry.OpenSubKey(o46RegistryPath, writable: true)
+            ?? throw new InvalidOperationException("The O-46 registry state disappeared before completion.");
+        if (!string.Equals(marker.GetValue("InstallationId") as string,
+                installationId.ToString("D"), StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(marker.GetValue("AuthorizedOperatorSid") as string,
+                setupSid.Value, StringComparison.Ordinal))
+        {
+            throw new CryptographicException("The O-46 installer identity changed before the completion marker could be committed.");
+        }
+        marker.SetValue("Provisioned", 1, RegistryValueKind.DWord);
+        marker.Flush();
+    });
+
+    Console.WriteLine("O46_TPM_PROVISIONING_COMPLETE");
+    return;
+}
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddMdGsmPersistence(builder.Configuration);
