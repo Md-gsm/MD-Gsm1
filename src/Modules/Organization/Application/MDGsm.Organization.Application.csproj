@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>MDGsm.Organization.Application</AssemblyName>
+    <RootNamespace>MDGsm.Organization.Application</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Domain\MDGsm.Organization.Domain.csproj" />
+  </ItemGroup>
+</Project>
