@@ -327,6 +327,12 @@ def run_architecture(root: Path) -> None:
         "MDGsm.AuditSecurity.Domain", "MDGsm.AuditSecurity.Contracts"
     }
 
+    expected_projects["Modules/Organization/Domain/MDGsm.Organization.Domain.csproj"] = set()
+    expected_projects["Modules/Organization/Application/MDGsm.Organization.Application.csproj"] = {"MDGsm.Organization.Domain"}
+    expected_projects["Modules/Organization/Infrastructure/MDGsm.Organization.Infrastructure.csproj"] = {
+        "MDGsm.Organization.Application", "MDGsm.Organization.Domain"
+    }
+
     project_root = root / "src"
     projects = {
         path.relative_to(project_root).as_posix(): path
