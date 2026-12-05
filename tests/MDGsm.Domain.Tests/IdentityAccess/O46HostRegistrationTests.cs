@@ -67,6 +67,9 @@ public sealed class O46HostRegistrationTests
     [Fact]
     public void Cng_security_descriptor_query_uses_silent_owner_and_dacl_selectors_only()
     {
+        if (!OperatingSystem.IsWindows())
+            return;
+
         const int flags = O46WindowsCngJournalProtector.SecurityDescriptorReadFlags;
 
         Assert.Equal(0x00000045, flags);
