@@ -163,9 +163,13 @@ public sealed class O46TpmProvisioningIntentTests
             using var wrapping = signing.Advance(O46TpmProvisioningStage.WrappingObjectPersisted, binding);
 
             Assert.Throws<CryptographicException>(() =>
-                wrapping.Advance(O46TpmProvisioningStage.NvCounterBound, binding, wrongNvName, 0x65UL));
+            {
+                _ = wrapping.Advance(O46TpmProvisioningStage.NvCounterBound, binding, wrongNvName, 0x65UL);
+            });
             Assert.Throws<CryptographicException>(() =>
-                wrapping.Advance(O46TpmProvisioningStage.NvCounterBound, binding, nvName, 0));
+            {
+                _ = wrapping.Advance(O46TpmProvisioningStage.NvCounterBound, binding, nvName, 0);
+            });
         }
         finally
         {
