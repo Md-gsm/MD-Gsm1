@@ -8,7 +8,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $serviceName = 'MDGsmApi'
 $installDirectory = Join-Path $env:ProgramFiles 'MD-Gsm'
-$o46DbaTool = Join-Path $installDirectory 'Initialize-MDGsmO46DatabaseAuthorization.ps1'
+$o46DbaTool = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\installer\Initialize-MDGsmO46DatabaseAuthorization.ps1'))
 $o46JournalDirectoryTool = Join-Path $installDirectory 'Initialize-MDGsmO46JournalDirectory.ps1'
 $keyFile = Join-Path (Join-Path $env:ProgramData 'MD-Gsm\Keys\Persons\MDGsmApi') 'workflow-key.dpapi'
 $keyMarkerPath = 'HKLM:\SOFTWARE\MD-Gsm\Persons\WorkflowEncryption'
@@ -1726,7 +1726,7 @@ Assert-DatabaseProvisioning 'initial-install'
 
 Write-Host '== Exercise the explicit O-46 DBA initializer against the disposable installer cluster =='
 if (-not (Test-Path -LiteralPath $o46DbaTool -PathType Leaf)) {
-    throw 'The packaged O-46 local DBA initializer is missing from the installed application directory.'
+    throw 'The CI-only O-46 local DBA initializer source is missing; the privileged helper must not be packaged with the product installer.'
 }
 $initialClusterState = Get-Content -LiteralPath (Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-state.json') -Raw | ConvertFrom-Json
 $o46Confirmation = 'APPLY O46 AUTHORIZATION ON ' + $env:COMPUTERNAME
@@ -1750,13 +1750,20 @@ if ($o46DbaExitCode -ne 0 -or
     $safeO46Diagnostics = @($o46DbaOutput | ForEach-Object {
         if ($_ -is [System.Management.Automation.ErrorRecord]) {
             $safeMessage = [string]$_.Exception.Message
-            $sqlStateMatch = [regex]::Match($safeMessage, '(?i)SQLSTATE=([0-9A-Z]{5})')
-            $sqlState = if ($sqlStateMatch.Success) { $sqlStateMatch.Groups[1].Value.ToUpperInvariant() } else { 'UNAVAILABLE' }
+            $sqlStateMatch = [regex]::Match(
+                $safeMessage,
+                '(?im)(?:SQL\\s*STATE|SQLSTATE)\\s*[:=]?\\s*([0-9A-Z]{5})|^\\s*(?:ERROR|FATAL|PANIC):\\s*([0-9A-Z]{5})\\b')
+            $sqlState = if ($sqlStateMatch.Success) {
+                if ($sqlStateMatch.Groups[1].Success) { $sqlStateMatch.Groups[1].Value.ToUpperInvariant() }
+                else { $sqlStateMatch.Groups[2].Value.ToUpperInvariant() }
+            } else { 'UNAVAILABLE' }
             $categoryMatch = [regex]::Match($safeMessage, '(?i)category=([A-Z_]+)')
             $category = if ($categoryMatch.Success) { $categoryMatch.Groups[1].Value } else { 'UNCLASSIFIED' }
+            $stageMatch = [regex]::Match($safeMessage, '(?i)O46_STAGE=([A-Z0-9_]{1,64})')
+            $stage = if ($stageMatch.Success) { $stageMatch.Groups[1].Value.ToUpperInvariant() } else { 'UNAVAILABLE' }
             'CHILD_ERROR_RECORD=' + $_.Exception.GetType().Name +
                 ';FQID=' + [string]$_.FullyQualifiedErrorId +
-                ';SQLSTATE=' + $sqlState + ';CATEGORY=' + $category
+                ';STAGE=' + $stage + ';SQLSTATE=' + $sqlState + ';CATEGORY=' + $category
         }
         elseif ($_ -is [string] -and $_ -match '^(O46_STATE=|O46_STAGE=|POSTGRESQL_SYSTEM_IDENTIFIER=|O46_CHANGE=|MIGRATIONS_0010_0017=|ROUTINES=|PRODUCT_RUNTIME=|O46_ERROR_TYPE=|O46_SQLSTATE=|O46_ERROR_CATEGORY=|O46_STDERR_LINES=|O46_STDERR_SHA256=|NOTE=)') {
             [string]$_
