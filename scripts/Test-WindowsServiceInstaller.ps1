@@ -2013,20 +2013,6 @@ foreach ($originalProfile in $script:originalNetworkCategories) {
     Set-NetConnectionProfile -InterfaceIndex $originalProfile.InterfaceIndex -NetworkCategory $originalProfile.NetworkCategory -ErrorAction SilentlyContinue
 }
 Write-Host 'PASS: Program Files install, service-token owner/DACL/DPAPI validation, scoped HTTPS and certificate trust, concurrent clients, HTTP downgrade rejection, no PostgreSQL network exposure, Running and Stopped rollback restoration, repair, uninstall marker preservation, and post-uninstall reinstall without reprovisioning.'
-) { $_ }
-            elseif ($_ -is [System.Management.Automation.ErrorRecord]) { 'PS51_HOST_ERROR=' + $_.Exception.GetType().Name }
-        })
-        throw ('Windows PowerShell 5.1 source parsing failed. ExitCode=' + [string]$ps51ProbeExitCode +
-            '; SafeDiagnostics=' + ($safeProbeLines -join ' | '))
-    }
-    Write-Host ("PASS: Windows PowerShell 5.1 parsed " + $resolvedPs51Targets.Count + " installer/runtime scripts.")
-}
-finally {
-    if (Test-Path -LiteralPath $ps51SyntaxProbePath -PathType Leaf) {
-        Remove-Item -LiteralPath $ps51SyntaxProbePath -Force -ErrorAction SilentlyContinue
-    }
-}
-
 $certificateBootstrapPath = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\installer\Initialize-MDGsmCertificateProvider.ps1'))
 if (-not (Test-Path -LiteralPath $certificateBootstrapPath -PathType Leaf)) {
     throw 'The certificate-provider bootstrap script is missing from the source checkout.'
