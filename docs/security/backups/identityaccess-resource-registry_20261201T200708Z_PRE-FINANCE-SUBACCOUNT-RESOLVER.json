@@ -1,0 +1,1140 @@
+{
+  "registryId": "MDG-IDENTITYACCESS-RESOURCE-REGISTRY-001",
+  "version": "1.2.0-ia-g3-resolver-progress",
+  "status": "OWNER_DIRECTED_IMPLEMENTATION_PENDING",
+  "resources": [
+    {
+      "resourceKey": "persons.party",
+      "ownerModule": "Persons",
+      "accessRelationshipOwner": "Persons",
+      "scopeResolver": "MDGsm.Persons.Infrastructure.PostgresPartyResourceResolver",
+      "permissionKeys": [
+        "persons.read"
+      ],
+      "allowedScopeTypes": [
+        "BUSINESS"
+      ],
+      "recordAccessPolicy": "Evaluate exact persons.read first. Resolve the exact active Party row from Persons-owned PostgreSQL in the same caller transaction before materialization. Current source path is BUSINESS-only; Technician remains denied until an actual RepairOperations assignment source exists. Sensitive fields remain excluded/denied; persons.sensitive.read is not active.",
+      "failurePolicy": "DEFAULT_DENY",
+      "auditPolicy": "Persons-owned append-only persons_access_audit evidence. This local record is not a canonical AuditSecurity ledger event or durable central ACK.",
+      "sourceContract": "src/Modules/Persons/Contracts/PartyResourceResolver.cs",
+      "testReferences": [
+        "tests/MDGsm.Domain.Tests/Persons/PartyResourceResolverPostgresTests.cs",
+        "tests/MDGsm.Domain.Tests/IdentityAccess/IdentityAccessResourceRegistryContractTests.cs"
+      ],
+      "decisionStatus": "MAPPED",
+      "runtimeEligible": false
+    }
+  ],
+  "r1Inventory": [
+    {
+      "resourceKey": "persons.party",
+      "ownerModule": "Persons",
+      "accessRelationshipOwner": "Persons",
+      "permissionKeys": [
+        "persons.read",
+        "persons.create",
+        "persons.update",
+        "persons.archive",
+        "persons.merge",
+        "persons.export"
+      ],
+      "allowedScopeTypes": [
+        "BUSINESS"
+      ],
+      "recordAccessPolicy": "Evaluate exact Permission first. Resolve the exact active Party in the caller's PostgreSQL transaction before materialization. Current source path is BUSINESS-only; Technician access stays denied until an actual RepairOperations assignment source exists. Sensitive fields remain excluded/denied; persons.sensitive.read is not active.",
+      "r1Disposition": "FOUNDATION_IMPLEMENTED",
+      "resolverStatus": "IMPLEMENTED_TESTED",
+      "sourceReferences": [
+        "src/Modules/Persons/Contracts/PartyResourceResolver.cs",
+        "src/Modules/Persons/Infrastructure/PostgresPartyResourceResolver.cs",
+        "tests/MDGsm.Domain.Tests/Persons/PartyResourceResolverPostgresTests.cs",
+        "tests/MDGsm.Domain.Tests/IdentityAccess/IdentityAccessResourceRegistryContractTests.cs"
+      ],
+      "blockingReasons": [],
+      "runtimeEligible": false
+    },
+    {
+      "resourceKey": "organization.organization",
+      "ownerModule": "Organization",
+      "accessRelationshipOwner": "Organization",
+      "permissionKeys": [],
+      "allowedScopeTypes": [
+        "BUSINESS"
+      ],
+      "recordAccessPolicy": "Resolve only the installation's canonical Organization root; caller identifiers cannot select another organization or create a tenant boundary.",
+      "r1Disposition": "REQUIRED_SCHEMA_GATED",
+      "resolverStatus": "BLOCKED_SCHEMA_AUTHORIZATION",
+      "sourceReferences": [
+        "src/Modules/Organization/Domain/OrganizationDomainModel.cs",
+        "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-DESIGN-001_v0.7.md",
+        "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-PHYSICAL-DESIGN-001_v1.5.md",
+        "docs/organization/MDG-ORGANIZATION-PERSISTENCE-ADAPTER-GATES-001_v0.1.md",
+        "docs/architecture/data-ownership-registry.json"
+      ],
+      "blockingReasons": [
+        "Migration 0019 covers only Branch/Warehouse masters and the two Account assignment relations; it does not reserve schema for this aggregate.",
+        "A dedicated owner-approved physical contract, product migration reservation/SQL authorization, production persistence adapter and source-backed Resolver are not present.",
+        "No approved IdentityAccess Permission/role mapping or production host consumer exists; access remains fail-closed."
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "resourceKey": "organization.organization_unit",
+      "ownerModule": "Organization",
+      "accessRelationshipOwner": "Organization",
+      "permissionKeys": [],
+      "allowedScopeTypes": [
+        "BUSINESS"
+      ],
+      "recordAccessPolicy": "Resolve an existing OrganizationUnit within the canonical Organization; validate parent chain and reject cycles/inactive ancestry.",
+      "r1Disposition": "REQUIRED_SCHEMA_GATED",
+      "resolverStatus": "BLOCKED_SCHEMA_AUTHORIZATION",
+      "sourceReferences": [
+        "src/Modules/Organization/Domain/OrganizationDomainModel.cs",
+        "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-DESIGN-001_v0.7.md",
+        "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-PHYSICAL-DESIGN-001_v1.5.md",
+        "docs/organization/MDG-ORGANIZATION-PERSISTENCE-ADAPTER-GATES-001_v0.1.md",
+        "docs/architecture/data-ownership-registry.json"
+      ],
+      "blockingReasons": [
+        "Migration 0019 covers only Branch/Warehouse masters and the two Account assignment relations; it does not reserve schema for this aggregate.",
+        "A dedicated owner-approved physical contract, product migration reservation/SQL authorization, production persistence adapter and source-backed Resolver are not present.",
+        "No approved IdentityAccess Permission/role mapping or production host consumer exists; access remains fail-closed."
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "resourceKey": "organization.employee",
+      "ownerModule": "Organization",
+      "accessRelationshipOwner": "Organization; Persons for opaque Party reference",
+      "permissionKeys": [],
+      "allowedScopeTypes": [
+        "BUSINESS",
+        "SELF"
+      ],
+      "recordAccessPolicy": "Resolve exact Organization-owned Employee. Party identity remains Persons-owned. Employment/employee status never creates an IdentityAccess role or Permission.",
+      "r1Disposition": "REQUIRED_SCHEMA_GATED",
+      "resolverStatus": "BLOCKED_SCHEMA_AUTHORIZATION",
+      "sourceReferences": [
+        "src/Modules/Organization/Domain/OrganizationDomainModel.cs",
+        "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-DESIGN-001_v0.7.md",
+        "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-PHYSICAL-DESIGN-001_v1.5.md",
+        "docs/organization/MDG-ORGANIZATION-PERSISTENCE-ADAPTER-GATES-001_v0.1.md",
+        "docs/architecture/data-ownership-registry.json"
+      ],
+      "blockingReasons": [
+        "Migration 0019 covers only Branch/Warehouse masters and the two Account assignment relations; it does not reserve schema for this aggregate.",
+        "A dedicated owner-approved physical contract, product migration reservation/SQL authorization, production persistence adapter and source-backed Resolver are not present.",
+        "No approved IdentityAccess Permission/role mapping or production host consumer exists; access remains fail-closed."
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "resourceKey": "organization.employment",
+      "ownerModule": "Organization",
+      "accessRelationshipOwner": "Organization",
+      "permissionKeys": [],
+      "allowedScopeTypes": [
+        "BUSINESS",
+        "SELF"
+      ],
+      "recordAccessPolicy": "Resolve exact Employment and Employee relationship. Employment alone never authorizes application access.",
+      "r1Disposition": "REQUIRED_SCHEMA_GATED",
+      "resolverStatus": "BLOCKED_SCHEMA_AUTHORIZATION",
+      "sourceReferences": [
+        "src/Modules/Organization/Domain/OrganizationDomainModel.cs",
+        "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-DESIGN-001_v0.7.md",
+        "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-PHYSICAL-DESIGN-001_v1.5.md",
+        "docs/organization/MDG-ORGANIZATION-PERSISTENCE-ADAPTER-GATES-001_v0.1.md",
+        "docs/architecture/data-ownership-registry.json"
+      ],
+      "blockingReasons": [
+        "Migration 0019 covers only Branch/Warehouse masters and the two Account assignment relations; it does not reserve schema for this aggregate.",
+        "A dedicated owner-approved physical contract, product migration reservation/SQL authorization, production persistence adapter and source-backed Resolver are not present.",
+        "No approved IdentityAccess Permission/role mapping or production host consumer exists; access remains fail-closed."
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "resourceKey": "organization.branch",
+      "ownerModule": "Organization",
+      "accessRelationshipOwner": "Organization",
+      "permissionKeys": [],
+      "allowedScopeTypes": [
+        "BUSINESS",
+        "SITE"
+      ],
+      "recordAccessPolicy": "Resolve canonical active Branch and lifecycle state. Client BranchId is only a selector and cannot create scope; R1 single-branch policy is not expanded into multi-branch access.",
+      "r1Disposition": "REQUIRED_SCHEMA_GATED",
+      "resolverStatus": "TESTED_DISPOSABLE_ONLY",
+      "sourceReferences": [
+        "src/Modules/Organization/Domain/OrganizationDomainModel.cs",
+        "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-DESIGN-001_v0.7.md",
+        "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-PHYSICAL-DESIGN-001_v1.5.md",
+        "docs/organization/MDG-ORGANIZATION-PERSISTENCE-ADAPTER-GATES-001_v0.1.md",
+        "docs/architecture/data-ownership-registry.json",
+        "src/Modules/Organization/Application/OrganizationScopeResolver.cs",
+        "src/Modules/Organization/Infrastructure/PostgresOrganizationScopeResolver.cs",
+        "tests/MDGsm.Domain.Tests/Fixtures/OrganizationResourceScopeFixture.sql",
+        "tests/MDGsm.Domain.Tests/Organization/OrganizationScopeResolverPostgresTests.cs",
+        "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-PHYSICAL-DESIGN-001_v1.6.md",
+        "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md",
+        "docs/security/MDG-IDENTITYACCESS-IA-G3-ORGANIZATION-SCOPE-RESOLVER-IMPLEMENTATION-001_v0.2.md"
+      ],
+      "blockingReasons": [
+        "Migration 0019 is canonical on main but remains RESERVED — SQL NOT AUTHORIZED; no product SQL/DDL authoring or application is authorized.",
+        "The Npgsql adapter is exercised only against the database-marker-verified MDGSM_DISPOSABLE_TEST_DB fixture. It is not registered in API/Desktop/Worker and is not a production Organization persistence/UnitOfWork implementation.",
+        "No Organization PermissionKey/role grant or production consumer is approved. This tested scope adapter does not grant Permission or establish EffectiveAccess; production requests remain fail-closed."
+      ],
+      "runtimeEligible": false,
+      "scopeResolver": "MDGsm.Organization.Infrastructure.PostgresOrganizationScopeResolver.ResolveBranchAsync"
+    },
+    {
+      "resourceKey": "organization.warehouse",
+      "ownerModule": "Organization",
+      "accessRelationshipOwner": "Organization",
+      "permissionKeys": [],
+      "allowedScopeTypes": [
+        "WAREHOUSE"
+      ],
+      "recordAccessPolicy": "Resolve exact active Warehouse and its one authoritative current Branch. Access requires explicit active AccountWarehouseAssignment; Branch membership alone never grants Warehouse access.",
+      "r1Disposition": "REQUIRED_SCHEMA_GATED",
+      "resolverStatus": "TESTED_DISPOSABLE_ONLY",
+      "sourceReferences": [
+        "src/Modules/Organization/Domain/OrganizationDomainModel.cs",
+        "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-DESIGN-001_v0.7.md",
+        "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-PHYSICAL-DESIGN-001_v1.5.md",
+        "docs/organization/MDG-ORGANIZATION-PERSISTENCE-ADAPTER-GATES-001_v0.1.md",
+        "docs/architecture/data-ownership-registry.json",
+        "src/Modules/Organization/Application/OrganizationScopeResolver.cs",
+        "src/Modules/Organization/Infrastructure/PostgresOrganizationScopeResolver.cs",
+        "tests/MDGsm.Domain.Tests/Fixtures/OrganizationResourceScopeFixture.sql",
+        "tests/MDGsm.Domain.Tests/Organization/OrganizationScopeResolverPostgresTests.cs",
+        "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-PHYSICAL-DESIGN-001_v1.6.md",
+        "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md",
+        "docs/security/MDG-IDENTITYACCESS-IA-G3-ORGANIZATION-SCOPE-RESOLVER-IMPLEMENTATION-001_v0.2.md"
+      ],
+      "blockingReasons": [
+        "Migration 0019 is canonical on main but remains RESERVED — SQL NOT AUTHORIZED; no product SQL/DDL authoring or application is authorized.",
+        "The Npgsql adapter is exercised only against the database-marker-verified MDGSM_DISPOSABLE_TEST_DB fixture. It is not registered in API/Desktop/Worker and is not a production Organization persistence/UnitOfWork implementation.",
+        "No Organization PermissionKey/role grant or production consumer is approved. This tested scope adapter does not grant Permission or establish EffectiveAccess; production requests remain fail-closed."
+      ],
+      "runtimeEligible": false,
+      "scopeResolver": "MDGsm.Organization.Infrastructure.PostgresOrganizationScopeResolver.ResolveWarehouseAsync"
+    },
+    {
+      "resourceKey": "organization.storage_location",
+      "ownerModule": "Organization",
+      "accessRelationshipOwner": "Organization",
+      "permissionKeys": [],
+      "allowedScopeTypes": [
+        "WAREHOUSE"
+      ],
+      "recordAccessPolicy": "Resolve exact StorageLocation through authoritative parent hierarchy and active Warehouse; access cannot exceed Warehouse assignment.",
+      "r1Disposition": "REQUIRED_SCHEMA_GATED",
+      "resolverStatus": "BLOCKED_SCHEMA_AUTHORIZATION",
+      "sourceReferences": [
+        "src/Modules/Organization/Domain/OrganizationDomainModel.cs",
+        "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-DESIGN-001_v0.7.md",
+        "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-PHYSICAL-DESIGN-001_v1.5.md",
+        "docs/organization/MDG-ORGANIZATION-PERSISTENCE-ADAPTER-GATES-001_v0.1.md",
+        "docs/architecture/data-ownership-registry.json"
+      ],
+      "blockingReasons": [
+        "Migration 0019 covers only Branch/Warehouse masters and the two Account assignment relations; it does not reserve schema for this aggregate.",
+        "A dedicated owner-approved physical contract, product migration reservation/SQL authorization, production persistence adapter and source-backed Resolver are not present.",
+        "No approved IdentityAccess Permission/role mapping or production host consumer exists; access remains fail-closed."
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "resourceKey": "organization.account_branch_assignment",
+      "ownerModule": "Organization",
+      "accessRelationshipOwner": "Organization; IdentityAccess validates opaque subject AccountId",
+      "permissionKeys": [],
+      "allowedScopeTypes": [
+        "BUSINESS"
+      ],
+      "recordAccessPolicy": "Assignment is authoritative only when active, exact, explicitly granted and not revoked. Payload AccountId is never actor proof.",
+      "r1Disposition": "REQUIRED_SCHEMA_GATED",
+      "resolverStatus": "TESTED_DISPOSABLE_ONLY",
+      "sourceReferences": [
+        "src/Modules/Organization/Domain/OrganizationDomainModel.cs",
+        "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-DESIGN-001_v0.7.md",
+        "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-PHYSICAL-DESIGN-001_v1.5.md",
+        "docs/organization/MDG-ORGANIZATION-PERSISTENCE-ADAPTER-GATES-001_v0.1.md",
+        "docs/architecture/data-ownership-registry.json",
+        "src/Modules/Organization/Application/OrganizationScopeResolver.cs",
+        "src/Modules/Organization/Infrastructure/PostgresOrganizationScopeResolver.cs",
+        "tests/MDGsm.Domain.Tests/Fixtures/OrganizationResourceScopeFixture.sql",
+        "tests/MDGsm.Domain.Tests/Organization/OrganizationScopeResolverPostgresTests.cs",
+        "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-PHYSICAL-DESIGN-001_v1.6.md",
+        "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md",
+        "docs/security/MDG-IDENTITYACCESS-IA-G3-ORGANIZATION-SCOPE-RESOLVER-IMPLEMENTATION-001_v0.2.md"
+      ],
+      "blockingReasons": [
+        "Migration 0019 is canonical on main but remains RESERVED — SQL NOT AUTHORIZED; no product SQL/DDL authoring or application is authorized.",
+        "The Npgsql adapter is exercised only against the database-marker-verified MDGSM_DISPOSABLE_TEST_DB fixture. It is not registered in API/Desktop/Worker and is not a production Organization persistence/UnitOfWork implementation.",
+        "No Organization PermissionKey/role grant or production consumer is approved. This tested scope adapter does not grant Permission or establish EffectiveAccess; production requests remain fail-closed."
+      ],
+      "runtimeEligible": false,
+      "scopeResolver": "MDGsm.Organization.Infrastructure.PostgresOrganizationScopeResolver.ResolveBranchAsync"
+    },
+    {
+      "resourceKey": "organization.account_warehouse_assignment",
+      "ownerModule": "Organization",
+      "accessRelationshipOwner": "Organization; IdentityAccess validates opaque subject AccountId",
+      "permissionKeys": [],
+      "allowedScopeTypes": [
+        "WAREHOUSE"
+      ],
+      "recordAccessPolicy": "Assignment is authoritative only for exact WarehouseId and AccountId, with active Warehouse/current Branch. Never infer from Branch, Employment, Role or cache.",
+      "r1Disposition": "REQUIRED_SCHEMA_GATED",
+      "resolverStatus": "TESTED_DISPOSABLE_ONLY",
+      "sourceReferences": [
+        "src/Modules/Organization/Domain/OrganizationDomainModel.cs",
+        "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-DESIGN-001_v0.7.md",
+        "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-PHYSICAL-DESIGN-001_v1.5.md",
+        "docs/organization/MDG-ORGANIZATION-PERSISTENCE-ADAPTER-GATES-001_v0.1.md",
+        "docs/architecture/data-ownership-registry.json",
+        "src/Modules/Organization/Application/OrganizationScopeResolver.cs",
+        "src/Modules/Organization/Infrastructure/PostgresOrganizationScopeResolver.cs",
+        "tests/MDGsm.Domain.Tests/Fixtures/OrganizationResourceScopeFixture.sql",
+        "tests/MDGsm.Domain.Tests/Organization/OrganizationScopeResolverPostgresTests.cs",
+        "docs/architecture/MDG-ORGANIZATION-ASSIGNMENT-SCOPE-PHYSICAL-DESIGN-001_v1.6.md",
+        "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md",
+        "docs/security/MDG-IDENTITYACCESS-IA-G3-ORGANIZATION-SCOPE-RESOLVER-IMPLEMENTATION-001_v0.2.md"
+      ],
+      "blockingReasons": [
+        "Migration 0019 is canonical on main but remains RESERVED — SQL NOT AUTHORIZED; no product SQL/DDL authoring or application is authorized.",
+        "The Npgsql adapter is exercised only against the database-marker-verified MDGSM_DISPOSABLE_TEST_DB fixture. It is not registered in API/Desktop/Worker and is not a production Organization persistence/UnitOfWork implementation.",
+        "No Organization PermissionKey/role grant or production consumer is approved. This tested scope adapter does not grant Permission or establish EffectiveAccess; production requests remain fail-closed."
+      ],
+      "runtimeEligible": false,
+      "scopeResolver": "MDGsm.Organization.Infrastructure.PostgresOrganizationScopeResolver.ResolveWarehouseAsync"
+    },
+    {
+      "resourceKey": "repairs.case",
+      "ownerModule": "RepairOperations",
+      "accessRelationshipOwner": "RepairOperations",
+      "permissionKeys": [
+        "repairs.read",
+        "repairs.create",
+        "repairs.update",
+        "repairs.complete",
+        "repairs.parts.consume",
+        "repairs.deliver",
+        "repairs.cancel",
+        "repairs.export"
+      ],
+      "allowedScopeTypes": [
+        "ASSIGNED",
+        "BUSINESS"
+      ],
+      "recordAccessPolicy": "R1 intake is disabled. No new or synthetic case resolves. Any future enabled release must resolve exact source-owned case, active lifecycle and actor-to-case assignment; Inventory separately authorizes stock movement.",
+      "r1Disposition": "DISABLED_BY_R1_POLICY",
+      "resolverStatus": "DISABLED_R1",
+      "sourceReferences": [
+        "src/Modules/RepairOperations/Contracts/README.md",
+        "docs/modules/repairoperations/REPAIROPERATIONS-SOURCE-EVENT-CONTRACT-PROPOSAL-001_v0.2.md",
+        "docs/architecture/data-ownership-registry.json"
+      ],
+      "blockingReasons": [
+        "R1 repair intake/acceptance is disabled; exact customer message: «پذیرش تعمیر در نسخهٔ بعدی فعال می‌شود.»",
+        "RepairOperations source-event document is a proposal, not a published runtime contract or source of authoritative R1 assignments.",
+        "No synthetic RepairCase, client-supplied RepairCaseId, Employment, PartyId, Role or fixture may substitute for an authoritative assignment source."
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "resourceKey": "repairs.technician_assignment",
+      "ownerModule": "RepairOperations",
+      "accessRelationshipOwner": "RepairOperations",
+      "permissionKeys": [
+        "repairs.assign"
+      ],
+      "allowedScopeTypes": [
+        "ASSIGNED"
+      ],
+      "recordAccessPolicy": "Only a source-owned active assignment for the exact authenticated technician Account/Party binding and exact case can satisfy ASSIGNED. No Role, Employment, PartyId or request identifier substitutes. No R1 assignment is resolvable while intake is disabled.",
+      "r1Disposition": "DISABLED_BY_R1_POLICY",
+      "resolverStatus": "DISABLED_R1",
+      "sourceReferences": [
+        "src/Modules/RepairOperations/Contracts/README.md",
+        "docs/modules/repairoperations/REPAIROPERATIONS-SOURCE-EVENT-CONTRACT-PROPOSAL-001_v0.2.md",
+        "docs/architecture/data-ownership-registry.json"
+      ],
+      "blockingReasons": [
+        "R1 repair intake/acceptance is disabled; exact customer message: «پذیرش تعمیر در نسخهٔ بعدی فعال می‌شود.»",
+        "RepairOperations source-event document is a proposal, not a published runtime contract or source of authoritative R1 assignments.",
+        "No synthetic RepairCase, client-supplied RepairCaseId, Employment, PartyId, Role or fixture may substitute for an authoritative assignment source."
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "resourceKey": "repairs.worklog",
+      "ownerModule": "RepairOperations",
+      "accessRelationshipOwner": "RepairOperations",
+      "permissionKeys": [
+        "repairs.worklog.write"
+      ],
+      "allowedScopeTypes": [
+        "ASSIGNED"
+      ],
+      "recordAccessPolicy": "A worklog must belong to an exact source-owned case and authorized active assignment. It never grants access to the Party, invoice or stock movement independently.",
+      "r1Disposition": "DISABLED_BY_R1_POLICY",
+      "resolverStatus": "DISABLED_R1",
+      "sourceReferences": [
+        "src/Modules/RepairOperations/Contracts/README.md",
+        "docs/modules/repairoperations/REPAIROPERATIONS-SOURCE-EVENT-CONTRACT-PROPOSAL-001_v0.2.md",
+        "docs/architecture/data-ownership-registry.json"
+      ],
+      "blockingReasons": [
+        "R1 repair intake/acceptance is disabled; exact customer message: «پذیرش تعمیر در نسخهٔ بعدی فعال می‌شود.»",
+        "RepairOperations source-event document is a proposal, not a published runtime contract or source of authoritative R1 assignments.",
+        "No synthetic RepairCase, client-supplied RepairCaseId, Employment, PartyId, Role or fixture may substitute for an authoritative assignment source."
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "resourceKey": "catalog.item",
+      "ownerModule": "Catalog",
+      "accessRelationshipOwner": "Catalog",
+      "permissionKeys": [
+        "inventory.item.create",
+        "inventory.item.update"
+      ],
+      "allowedScopeTypes": [
+        "BUSINESS"
+      ],
+      "recordAccessPolicy": "Resolve canonical Catalog item/variant and lifecycle. Inventory references Catalog identity; it cannot create a competing item master.",
+      "r1Disposition": "REQUIRED_SOURCE_MODULE_MISSING",
+      "resolverStatus": "NOT_IMPLEMENTED",
+      "sourceReferences": [
+        "docs/architecture/data-ownership-registry.json",
+        "identityaccess-permissions.json"
+      ],
+      "blockingReasons": [
+        "The owning module's authoritative persistence and source contract are absent from this branch.",
+        "No source-backed Resolver or exact-row negative/concurrency evidence exists."
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "resourceKey": "pricing.price_rule",
+      "ownerModule": "Pricing",
+      "accessRelationshipOwner": "Pricing; Sales/Billing owns invoice-line snapshot",
+      "permissionKeys": [
+        "sales.price.override"
+      ],
+      "allowedScopeTypes": [
+        "BUSINESS"
+      ],
+      "recordAccessPolicy": "Resolve exact active price list/rule version and applicable transaction context. An override on a Sales line cannot mutate/bypass authoritative Pricing policy.",
+      "r1Disposition": "REQUIRED_SOURCE_MODULE_MISSING",
+      "resolverStatus": "NOT_IMPLEMENTED",
+      "sourceReferences": [
+        "docs/architecture/data-ownership-registry.json",
+        "identityaccess-permissions.json"
+      ],
+      "blockingReasons": [
+        "The owning module's authoritative persistence and source contract are absent from this branch.",
+        "No source-backed Resolver or exact-row negative/concurrency evidence exists."
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "resourceKey": "inventory.stock_position",
+      "ownerModule": "Inventory",
+      "accessRelationshipOwner": "Inventory; Organization owns Warehouse scope",
+      "permissionKeys": [
+        "inventory.read",
+        "inventory.export"
+      ],
+      "allowedScopeTypes": [
+        "WAREHOUSE"
+      ],
+      "recordAccessPolicy": "Resolve stock position from Inventory-owned ledger/projection for exact active Warehouse and Catalog item. Organization independently confirms requester's exact Warehouse assignment before rows/totals/aggregates.",
+      "r1Disposition": "REQUIRED_SOURCE_MODULE_MISSING",
+      "resolverStatus": "NOT_IMPLEMENTED",
+      "sourceReferences": [
+        "docs/architecture/data-ownership-registry.json",
+        "identityaccess-permissions.json",
+        "docs/modules/inventory/MDG-INVENTORY-POSTGRESQL-PHYSICAL-DESIGN-001_v0.5.md"
+      ],
+      "blockingReasons": [
+        "The owning module's authoritative persistence and source contract are absent from this branch.",
+        "No source-backed Resolver or exact-row negative/concurrency evidence exists."
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "resourceKey": "inventory.stock_movement",
+      "ownerModule": "Inventory",
+      "accessRelationshipOwner": "Inventory; origin references remain owned by Sales, Purchasing, RepairOperations or Treasury",
+      "permissionKeys": [
+        "inventory.receipt.create",
+        "inventory.issue.create",
+        "inventory.transfer.create"
+      ],
+      "allowedScopeTypes": [
+        "WAREHOUSE"
+      ],
+      "recordAccessPolicy": "Resolve immutable committed movement and exact source, Warehouse, item and quantity. Source references are opaque. Transfer requires authorization for source and destination Warehouses; repair part consumption is disabled in R1.",
+      "r1Disposition": "REQUIRED_SOURCE_MODULE_MISSING",
+      "resolverStatus": "NOT_IMPLEMENTED",
+      "sourceReferences": [
+        "docs/architecture/data-ownership-registry.json",
+        "identityaccess-permissions.json",
+        "docs/modules/inventory/MDG-INVENTORY-POSTGRESQL-PHYSICAL-DESIGN-001_v0.5.md"
+      ],
+      "blockingReasons": [
+        "The owning module's authoritative persistence and source contract are absent from this branch.",
+        "No source-backed Resolver or exact-row negative/concurrency evidence exists."
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "resourceKey": "inventory.stock_count",
+      "ownerModule": "Inventory",
+      "accessRelationshipOwner": "Inventory; Organization owns Warehouse scope",
+      "permissionKeys": [
+        "inventory.count.execute"
+      ],
+      "allowedScopeTypes": [
+        "WAREHOUSE"
+      ],
+      "recordAccessPolicy": "Resolve exact count session and Warehouse; enforce lifecycle, count owner, expected version and commit-time Warehouse assignment. Count Permission does not approve an adjustment.",
+      "r1Disposition": "REQUIRED_SOURCE_MODULE_MISSING",
+      "resolverStatus": "NOT_IMPLEMENTED",
+      "sourceReferences": [
+        "docs/architecture/data-ownership-registry.json",
+        "identityaccess-permissions.json",
+        "docs/modules/inventory/MDG-INVENTORY-POSTGRESQL-PHYSICAL-DESIGN-001_v0.5.md"
+      ],
+      "blockingReasons": [
+        "The owning module's authoritative persistence and source contract are absent from this branch.",
+        "No source-backed Resolver or exact-row negative/concurrency evidence exists."
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "resourceKey": "inventory.stock_adjustment",
+      "ownerModule": "Inventory",
+      "accessRelationshipOwner": "Inventory; Organization owns Warehouse scope",
+      "permissionKeys": [
+        "inventory.adjust.approve"
+      ],
+      "allowedScopeTypes": [
+        "WAREHOUSE"
+      ],
+      "recordAccessPolicy": "Resolve exact adjustment and source count/reason. Require exact approval/SoD policy and active Warehouse assignment at commit; read/count Permission is not approval.",
+      "r1Disposition": "REQUIRED_SOURCE_MODULE_MISSING",
+      "resolverStatus": "NOT_IMPLEMENTED",
+      "sourceReferences": [
+        "docs/architecture/data-ownership-registry.json",
+        "identityaccess-permissions.json",
+        "docs/modules/inventory/MDG-INVENTORY-POSTGRESQL-PHYSICAL-DESIGN-001_v0.5.md"
+      ],
+      "blockingReasons": [
+        "The owning module's authoritative persistence and source contract are absent from this branch.",
+        "No source-backed Resolver or exact-row negative/concurrency evidence exists."
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "resourceKey": "sales.invoice",
+      "ownerModule": "Sales/Billing",
+      "accessRelationshipOwner": "Sales/Billing; Persons for Party; Pricing for quote/rule; Organization for Warehouse context",
+      "permissionKeys": [
+        "sales.read",
+        "sales.create",
+        "sales.discount.approve"
+      ],
+      "allowedScopeTypes": [
+        "BUSINESS"
+      ],
+      "recordAccessPolicy": "Resolve exact Sales-owned invoice/document and lifecycle. Party, price, tax, inventory movement and payment references are validated by their owners. Finalized invoices are immutable.",
+      "r1Disposition": "REQUIRED_SOURCE_MODULE_MISSING",
+      "resolverStatus": "NOT_IMPLEMENTED",
+      "sourceReferences": [
+        "docs/architecture/data-ownership-registry.json",
+        "identityaccess-permissions.json"
+      ],
+      "blockingReasons": [
+        "The owning module's authoritative persistence and source contract are absent from this branch.",
+        "No source-backed Resolver or exact-row negative/concurrency evidence exists."
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "resourceKey": "sales.return",
+      "ownerModule": "Sales/Billing (source operation owner)",
+      "accessRelationshipOwner": "Sales/Billing; Treasury for refund; Inventory for returned stock",
+      "permissionKeys": [
+        "sales.refund.approve"
+      ],
+      "allowedScopeTypes": [
+        "BUSINESS"
+      ],
+      "recordAccessPolicy": "Resolve exact return/refund linked to immutable source invoice. Approval does not itself execute Treasury payment or Inventory receipt; each source module validates its own side effect.",
+      "r1Disposition": "REQUIRED_SOURCE_MODULE_MISSING",
+      "resolverStatus": "NOT_IMPLEMENTED",
+      "sourceReferences": [
+        "docs/architecture/data-ownership-registry.json",
+        "identityaccess-permissions.json"
+      ],
+      "blockingReasons": [
+        "The owning module's authoritative persistence and source contract are absent from this branch.",
+        "No source-backed Resolver or exact-row negative/concurrency evidence exists."
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "resourceKey": "purchasing.document",
+      "ownerModule": "Purchasing",
+      "accessRelationshipOwner": "Purchasing; Persons for supplier Party; Inventory for receipt; Treasury for settlement",
+      "permissionKeys": [
+        "purchasing.read",
+        "purchasing.create",
+        "purchasing.approve"
+      ],
+      "allowedScopeTypes": [
+        "BUSINESS",
+        "WAREHOUSE"
+      ],
+      "recordAccessPolicy": "Resolve exact purchase document, supplier Party and lifecycle. Approval does not grant Warehouse access or create stock; Inventory and Treasury references are separately authorized.",
+      "r1Disposition": "REQUIRED_SOURCE_MODULE_MISSING",
+      "resolverStatus": "NOT_IMPLEMENTED",
+      "sourceReferences": [
+        "docs/architecture/data-ownership-registry.json",
+        "identityaccess-permissions.json"
+      ],
+      "blockingReasons": [
+        "The owning module's authoritative persistence and source contract are absent from this branch.",
+        "No source-backed Resolver or exact-row negative/concurrency evidence exists."
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "resourceKey": "treasury.cash_account",
+      "ownerModule": "Treasury",
+      "accessRelationshipOwner": "Treasury",
+      "permissionKeys": [
+        "cash.read"
+      ],
+      "allowedScopeTypes": [
+        "BUSINESS"
+      ],
+      "recordAccessPolicy": "Resolve only exact active cash/bank/payment instrument. Payment credentials and secret material are never included in the resolved projection.",
+      "r1Disposition": "REQUIRED_SOURCE_MODULE_MISSING",
+      "resolverStatus": "NOT_IMPLEMENTED",
+      "sourceReferences": [
+        "docs/architecture/data-ownership-registry.json",
+        "identityaccess-permissions.json"
+      ],
+      "blockingReasons": [
+        "The owning module's authoritative persistence and source contract are absent from this branch.",
+        "No source-backed Resolver or exact-row negative/concurrency evidence exists."
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "resourceKey": "treasury.receipt",
+      "ownerModule": "Treasury",
+      "accessRelationshipOwner": "Treasury; source Party/document references stay source-owned",
+      "permissionKeys": [
+        "cash.read",
+        "cash.receipt.create"
+      ],
+      "allowedScopeTypes": [
+        "BUSINESS"
+      ],
+      "recordAccessPolicy": "Resolve exact receipt and allocation set. Duplicate/replayed receipt references are idempotent; settlement never changes source invoice or Party identity.",
+      "r1Disposition": "REQUIRED_SOURCE_MODULE_MISSING",
+      "resolverStatus": "NOT_IMPLEMENTED",
+      "sourceReferences": [
+        "docs/architecture/data-ownership-registry.json",
+        "identityaccess-permissions.json"
+      ],
+      "blockingReasons": [
+        "The owning module's authoritative persistence and source contract are absent from this branch.",
+        "No source-backed Resolver or exact-row negative/concurrency evidence exists."
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "resourceKey": "treasury.payment",
+      "ownerModule": "Treasury",
+      "accessRelationshipOwner": "Treasury; source Party/document references stay source-owned",
+      "permissionKeys": [
+        "cash.read",
+        "cash.payment.create"
+      ],
+      "allowedScopeTypes": [
+        "BUSINESS"
+      ],
+      "recordAccessPolicy": "Resolve exact payment, beneficiary and source obligation. Revalidate permission, source relationship and transaction state at commit; no client-supplied Account/Party is authoritative.",
+      "r1Disposition": "REQUIRED_SOURCE_MODULE_MISSING",
+      "resolverStatus": "NOT_IMPLEMENTED",
+      "sourceReferences": [
+        "docs/architecture/data-ownership-registry.json",
+        "identityaccess-permissions.json"
+      ],
+      "blockingReasons": [
+        "The owning module's authoritative persistence and source contract are absent from this branch.",
+        "No source-backed Resolver or exact-row negative/concurrency evidence exists."
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "resourceKey": "treasury.reconciliation",
+      "ownerModule": "Treasury",
+      "accessRelationshipOwner": "Treasury",
+      "permissionKeys": [
+        "cash.read",
+        "cash.reconcile"
+      ],
+      "allowedScopeTypes": [
+        "BUSINESS"
+      ],
+      "recordAccessPolicy": "Resolve exact reconciliation period and account. Reconciliation cannot mutate finalized source documents; conflicts remain visible and auditable.",
+      "r1Disposition": "REQUIRED_SOURCE_MODULE_MISSING",
+      "resolverStatus": "NOT_IMPLEMENTED",
+      "sourceReferences": [
+        "docs/architecture/data-ownership-registry.json",
+        "identityaccess-permissions.json"
+      ],
+      "blockingReasons": [
+        "The owning module's authoritative persistence and source contract are absent from this branch.",
+        "No source-backed Resolver or exact-row negative/concurrency evidence exists."
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "resourceKey": "treasury.cheque",
+      "ownerModule": "Treasury",
+      "accessRelationshipOwner": "Treasury",
+      "permissionKeys": [
+        "cash.read"
+      ],
+      "allowedScopeTypes": [
+        "BUSINESS"
+      ],
+      "recordAccessPolicy": "Resolve exact cheque and status history from Treasury. Lifecycle is not duplicated in Purchasing or Sales; read scope is constrained by owning account and source obligation.",
+      "r1Disposition": "REQUIRED_SOURCE_MODULE_MISSING",
+      "resolverStatus": "NOT_IMPLEMENTED",
+      "sourceReferences": [
+        "docs/architecture/data-ownership-registry.json",
+        "identityaccess-permissions.json"
+      ],
+      "blockingReasons": [
+        "The owning module's authoritative persistence and source contract are absent from this branch.",
+        "No source-backed Resolver or exact-row negative/concurrency evidence exists."
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "resourceKey": "finance.ledger",
+      "ownerModule": "Finance/Accounting",
+      "accessRelationshipOwner": "Finance/Accounting",
+      "permissionKeys": [
+        "finance.read",
+        "finance.export"
+      ],
+      "allowedScopeTypes": [
+        "BUSINESS"
+      ],
+      "recordAccessPolicy": "Resolve ledger rows/balances from authoritative Finance facts. Report/export uses same source row predicates; derived totals cannot widen access.",
+      "r1Disposition": "FOUNDATION_PARTIAL",
+      "resolverStatus": "SOURCE_PRESENT_NO_RESOLVER",
+      "sourceReferences": [
+        "docs/architecture/data-ownership-registry.json",
+        "identityaccess-permissions.json",
+        "src/Modules/Finance/Contracts/README.md"
+      ],
+      "blockingReasons": [
+        "Some source artifacts exist, but this resource has no complete executable Resolver and exact-row security tests yet."
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "resourceKey": "finance.voucher",
+      "ownerModule": "Finance/Accounting",
+      "accessRelationshipOwner": "Finance/Accounting; source document references stay with origin modules",
+      "permissionKeys": [
+        "finance.read",
+        "finance.voucher.create",
+        "finance.voucher.post",
+        "finance.voucher.reverse"
+      ],
+      "allowedScopeTypes": [
+        "BUSINESS"
+      ],
+      "recordAccessPolicy": "Resolve exact voucher and immutable lines/status. Posted vouchers are not edited; correction uses reversal/correction documents. Posting validates source references and financial period in same commit boundary.",
+      "r1Disposition": "FOUNDATION_PARTIAL",
+      "resolverStatus": "SOURCE_PRESENT_NO_RESOLVER",
+      "sourceReferences": [
+        "docs/architecture/data-ownership-registry.json",
+        "identityaccess-permissions.json",
+        "src/Modules/Finance/Contracts/README.md"
+      ],
+      "blockingReasons": [
+        "Some source artifacts exist, but this resource has no complete executable Resolver and exact-row security tests yet."
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "resourceKey": "finance.fiscal_period",
+      "ownerModule": "Finance/Accounting",
+      "accessRelationshipOwner": "Finance/Accounting",
+      "permissionKeys": [
+        "finance.read",
+        "finance.period.close",
+        "finance.period.reopen"
+      ],
+      "allowedScopeTypes": [
+        "BUSINESS"
+      ],
+      "recordAccessPolicy": "Resolve exact financial period and open/closed state. Close/reopen requires exact permission, policy checks and audited concurrency control.",
+      "r1Disposition": "FOUNDATION_PARTIAL",
+      "resolverStatus": "SOURCE_PRESENT_NO_RESOLVER",
+      "sourceReferences": [
+        "docs/architecture/data-ownership-registry.json",
+        "identityaccess-permissions.json",
+        "src/Modules/Finance/Contracts/README.md"
+      ],
+      "blockingReasons": [
+        "Some source artifacts exist, but this resource has no complete executable Resolver and exact-row security tests yet."
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "resourceKey": "finance.party_subaccount",
+      "ownerModule": "Finance/Accounting",
+      "accessRelationshipOwner": "Finance/Accounting; Persons owns referenced PartyId",
+      "permissionKeys": [
+        "finance.read"
+      ],
+      "allowedScopeTypes": [
+        "BUSINESS"
+      ],
+      "recordAccessPolicy": "Finance owns canonical Party subaccount and account link. Persons supplies only PartyId; it does not create/provision the subaccount or own its balance.",
+      "r1Disposition": "FOUNDATION_PARTIAL",
+      "resolverStatus": "SOURCE_PRESENT_NO_RESOLVER",
+      "sourceReferences": [
+        "docs/architecture/data-ownership-registry.json",
+        "identityaccess-permissions.json",
+        "src/Modules/Finance/Contracts/README.md"
+      ],
+      "blockingReasons": [
+        "Some source artifacts exist, but this resource has no complete executable Resolver and exact-row security tests yet."
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "resourceKey": "identity.account",
+      "ownerModule": "IdentityAccess",
+      "accessRelationshipOwner": "IdentityAccess",
+      "permissionKeys": [
+        "identity.accounts.read",
+        "identity.accounts.create",
+        "identity.accounts.update"
+      ],
+      "allowedScopeTypes": [
+        "BUSINESS",
+        "SELF"
+      ],
+      "recordAccessPolicy": "Resolve exact Account from live IdentityAccess persistence. Actor AccountId comes only from validated session; target AccountId is a target selector. Disabled account/session and grants are checked per request.",
+      "r1Disposition": "FOUNDATION_PARTIAL",
+      "resolverStatus": "SOURCE_PRESENT_NO_RESOLVER",
+      "sourceReferences": [
+        "docs/architecture/data-ownership-registry.json",
+        "identityaccess-permissions.json",
+        "src/Modules/IdentityAccess/Contracts/README.md"
+      ],
+      "blockingReasons": [
+        "Some source artifacts exist, but this resource has no complete executable Resolver and exact-row security tests yet."
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "resourceKey": "identity.credential_recovery",
+      "ownerModule": "IdentityAccess",
+      "accessRelationshipOwner": "IdentityAccess",
+      "permissionKeys": [
+        "identity.credentials.reset",
+        "identity.recovery.execute"
+      ],
+      "allowedScopeTypes": [
+        "SELF",
+        "BUSINESS"
+      ],
+      "recordAccessPolicy": "Resolve exact account recovery/reset state. Owner-only employee reset and self-service recovery are separate flows. Secrets, tokens and hashes are never readable.",
+      "r1Disposition": "FOUNDATION_PARTIAL",
+      "resolverStatus": "SOURCE_PRESENT_NO_RESOLVER",
+      "sourceReferences": [
+        "docs/architecture/data-ownership-registry.json",
+        "identityaccess-permissions.json",
+        "src/Modules/IdentityAccess/Contracts/README.md"
+      ],
+      "blockingReasons": [
+        "Some source artifacts exist, but this resource has no complete executable Resolver and exact-row security tests yet."
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "resourceKey": "identity.role_assignment",
+      "ownerModule": "IdentityAccess",
+      "accessRelationshipOwner": "IdentityAccess",
+      "permissionKeys": [
+        "identity.roles.assign"
+      ],
+      "allowedScopeTypes": [
+        "BUSINESS"
+      ],
+      "recordAccessPolicy": "Resolve current role assignment and effective status. A Role is not a resource scope and never implies Branch, Warehouse or RepairAssignment access.",
+      "r1Disposition": "FOUNDATION_PARTIAL",
+      "resolverStatus": "SOURCE_PRESENT_NO_RESOLVER",
+      "sourceReferences": [
+        "docs/architecture/data-ownership-registry.json",
+        "identityaccess-permissions.json",
+        "src/Modules/IdentityAccess/Contracts/README.md"
+      ],
+      "blockingReasons": [
+        "Some source artifacts exist, but this resource has no complete executable Resolver and exact-row security tests yet."
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "resourceKey": "identity.permission_policy",
+      "ownerModule": "IdentityAccess",
+      "accessRelationshipOwner": "IdentityAccess",
+      "permissionKeys": [
+        "identity.permissions.manage"
+      ],
+      "allowedScopeTypes": [
+        "BUSINESS"
+      ],
+      "recordAccessPolicy": "Resolve exact permission/grant policy version. Unknown keys fail closed; grant changes are re-evaluated immediately and cannot override hard denies.",
+      "r1Disposition": "FOUNDATION_PARTIAL",
+      "resolverStatus": "SOURCE_PRESENT_NO_RESOLVER",
+      "sourceReferences": [
+        "docs/architecture/data-ownership-registry.json",
+        "identityaccess-permissions.json",
+        "src/Modules/IdentityAccess/Contracts/README.md"
+      ],
+      "blockingReasons": [
+        "Some source artifacts exist, but this resource has no complete executable Resolver and exact-row security tests yet."
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "resourceKey": "identity.session",
+      "ownerModule": "IdentityAccess",
+      "accessRelationshipOwner": "IdentityAccess",
+      "permissionKeys": [
+        "identity.sessions.revoke"
+      ],
+      "allowedScopeTypes": [
+        "SELF",
+        "BUSINESS"
+      ],
+      "recordAccessPolicy": "Resolve exact session bound to authenticated AccountId. Revoked, expired, disabled or mismatched sessions deny; stale claims cannot preserve grants.",
+      "r1Disposition": "FOUNDATION_PARTIAL",
+      "resolverStatus": "SOURCE_PRESENT_NO_RESOLVER",
+      "sourceReferences": [
+        "docs/architecture/data-ownership-registry.json",
+        "identityaccess-permissions.json",
+        "src/Modules/IdentityAccess/Contracts/README.md"
+      ],
+      "blockingReasons": [
+        "Some source artifacts exist, but this resource has no complete executable Resolver and exact-row security tests yet."
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "resourceKey": "identity.session_policy",
+      "ownerModule": "IdentityAccess",
+      "accessRelationshipOwner": "IdentityAccess",
+      "permissionKeys": [
+        "identity.sessions.settings.manage"
+      ],
+      "allowedScopeTypes": [
+        "BUSINESS"
+      ],
+      "recordAccessPolicy": "Resolve current versioned session policy and account-specific limit. Only Owner changes security settings; updates are atomic, audited and effective on subsequent requests.",
+      "r1Disposition": "FOUNDATION_PARTIAL",
+      "resolverStatus": "SOURCE_PRESENT_NO_RESOLVER",
+      "sourceReferences": [
+        "docs/architecture/data-ownership-registry.json",
+        "identityaccess-permissions.json",
+        "src/Modules/IdentityAccess/Contracts/README.md"
+      ],
+      "blockingReasons": [
+        "Some source artifacts exist, but this resource has no complete executable Resolver and exact-row security tests yet."
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "resourceKey": "platform.settings",
+      "ownerModule": "Platform",
+      "accessRelationshipOwner": "Platform",
+      "permissionKeys": [
+        "system.settings.read",
+        "system.settings.manage"
+      ],
+      "allowedScopeTypes": [
+        "BUSINESS"
+      ],
+      "recordAccessPolicy": "Resolve only allow-listed Platform settings. Secrets/infrastructure credentials are never materialized; changes require Owner authority and immutable audit evidence.",
+      "r1Disposition": "REQUIRED_SOURCE_MODULE_MISSING",
+      "resolverStatus": "NOT_IMPLEMENTED",
+      "sourceReferences": [
+        "docs/architecture/data-ownership-registry.json",
+        "identityaccess-permissions.json"
+      ],
+      "blockingReasons": [
+        "The owning module's authoritative persistence and source contract are absent from this branch.",
+        "No source-backed Resolver or exact-row negative/concurrency evidence exists."
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "resourceKey": "audit.event",
+      "ownerModule": "AuditSecurity",
+      "accessRelationshipOwner": "AuditSecurity",
+      "permissionKeys": [
+        "audit.read"
+      ],
+      "allowedScopeTypes": [
+        "BUSINESS"
+      ],
+      "recordAccessPolicy": "Resolve append-only canonical audit events under event-class visibility. Read access never grants update/delete; a local source audit row is not a canonical ledger ACK.",
+      "r1Disposition": "HOST_INTEGRATION_PENDING",
+      "resolverStatus": "HOST_INTEGRATION_PENDING",
+      "sourceReferences": [
+        "docs/architecture/data-ownership-registry.json",
+        "identityaccess-permissions.json",
+        "src/Modules/AuditSecurity/Contracts/README.md"
+      ],
+      "blockingReasons": [
+        "AuditSecurity contracts/domain/application exist, but host ingestion/read authorization integration and durable central ACK remain incomplete."
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "resourceKey": "audit.security_event",
+      "ownerModule": "AuditSecurity",
+      "accessRelationshipOwner": "AuditSecurity",
+      "permissionKeys": [
+        "audit.security.read"
+      ],
+      "allowedScopeTypes": [
+        "BUSINESS"
+      ],
+      "recordAccessPolicy": "Resolve security events under classification/least privilege. Secrets, bearer tokens and credential material must be redacted; event ledger remains append-only.",
+      "r1Disposition": "HOST_INTEGRATION_PENDING",
+      "resolverStatus": "HOST_INTEGRATION_PENDING",
+      "sourceReferences": [
+        "docs/architecture/data-ownership-registry.json",
+        "identityaccess-permissions.json",
+        "src/Modules/AuditSecurity/Contracts/README.md"
+      ],
+      "blockingReasons": [
+        "AuditSecurity host integration and complete read/ACK evidence are not established."
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "resourceKey": "dashboard.preference",
+      "ownerModule": "Dashboard",
+      "accessRelationshipOwner": "Dashboard; IdentityAccess validates account subject",
+      "permissionKeys": [
+        "dashboard.configure.self"
+      ],
+      "allowedScopeTypes": [
+        "SELF"
+      ],
+      "recordAccessPolicy": "Resolve only authenticated account's own widget/layout preferences. Request AccountId cannot select another user's preference record.",
+      "r1Disposition": "REQUIRED_SOURCE_MODULE_MISSING",
+      "resolverStatus": "NOT_IMPLEMENTED",
+      "sourceReferences": [
+        "docs/architecture/data-ownership-registry.json",
+        "identityaccess-permissions.json"
+      ],
+      "blockingReasons": [
+        "The owning module's authoritative persistence and source contract are absent from this branch.",
+        "No source-backed Resolver or exact-row negative/concurrency evidence exists."
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "resourceKey": "dashboard.assignment",
+      "ownerModule": "Dashboard",
+      "accessRelationshipOwner": "Dashboard; IdentityAccess validates target account",
+      "permissionKeys": [
+        "dashboard.assign"
+      ],
+      "allowedScopeTypes": [
+        "BUSINESS"
+      ],
+      "recordAccessPolicy": "Resolve exact Dashboard assignment and target AccountId from trusted IdentityAccess context. Assignment does not grant access to data displayed; each source dataset is independently authorized.",
+      "r1Disposition": "REQUIRED_SOURCE_MODULE_MISSING",
+      "resolverStatus": "NOT_IMPLEMENTED",
+      "sourceReferences": [
+        "docs/architecture/data-ownership-registry.json",
+        "identityaccess-permissions.json"
+      ],
+      "blockingReasons": [
+        "The owning module's authoritative persistence and source contract are absent from this branch.",
+        "No source-backed Resolver or exact-row negative/concurrency evidence exists."
+      ],
+      "runtimeEligible": false
+    }
+  ],
+  "crossCuttingPermissionPolicies": [
+    {
+      "permissionKeys": [
+        "dashboard.read"
+      ],
+      "appliesTo": "Every dashboard widget and every source dataset.",
+      "policy": "dashboard.read is operation-level only. Every row, counter, aggregate and drill-down must independently pass the owning source Resource's Permission, Resolver, Scope and RecordAccess before materialization. Dashboard cannot widen source access."
+    },
+    {
+      "permissionKeys": [
+        "reports.read",
+        "reports.export",
+        "reports.print"
+      ],
+      "appliesTo": "Every report, print/PDF and export path.",
+      "policy": "These are operation-level only. They never grant row visibility by themselves. Every underlying dataset must pass its own source Permission, Resolver and RecordAccess in the database query before list, count, pagination, aggregate, print or export. Reporting is a consumer, never the source owner; post-materialization/client-only filtering is prohibited."
+    }
+  ],
+  "requiredFields": [
+    "resourceKey",
+    "ownerModule",
+    "accessRelationshipOwner",
+    "scopeResolver",
+    "permissionKeys",
+    "allowedScopeTypes",
+    "recordAccessPolicy",
+    "failurePolicy",
+    "auditPolicy",
+    "sourceContract",
+    "testReferences",
+    "decisionStatus",
+    "runtimeEligible"
+  ],
+  "rule": "r1Inventory is the Owner-directed inventory of Permission-bearing R1 resource families and required scope/reference resources. Only resources[] lists an existing executable source-backed Resolver. Inventory does not imply implementation or runtime authorization. Dashboard/report permissions are cross-cutting operation gates and never replace source-resource authorization. All resources remain runtimeEligible=false.",
+  "ownerDirection": {
+    "authority": "Product Owner — sole final project acceptance authority",
+    "decisionReference": "Explicit Owner instruction dated 2026-12-01",
+    "decisionStatus": "OWNER_DIRECTED_PREPARED_PENDING_OWNER_SIGNOFF",
+    "preparedScope": "R1 Resource inventory, canonical data owner, access-relationship owner, Permission mapping, Scope and RecordAccess boundaries",
+    "reviewerRole": "Independent reviewer provides review findings only; reviewer does not accept or reject project deliverables",
+    "nonAuthorizations": "This prepared inventory does not approve missing resolvers, schema, SQL/DDL, Migration, Seed, grant, production identity, API/worker, G1, Runtime, merge or Go-Live.",
+    "continuationAuthorization": "PRODUCT_OWNER_APPROVED_TO_COMPLETE_IA_G3_STAGES_1_TO_4; scoped implementation and verification only. Not final acceptance of incomplete resource families, technical concurrence by Organization/Platform/AuditSecurity, SQL/DDL authorization, production host registration, G1, Runtime, merge or Go-Live."
+  }
+}

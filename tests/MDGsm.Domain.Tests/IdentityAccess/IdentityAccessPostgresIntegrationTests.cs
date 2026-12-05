@@ -37,6 +37,24 @@ public sealed class IdentityAccessPostgresIntegrationTests
             Assert.StartsWith("MDGSM_DISPOSABLE_TEST_DB; IdentityAccess integration test only", comment);
         }
 
+        // This marked disposable database is shared by the serialized IdentityAccess
+        // PostgreSQL collection. Other HTTP proof tests may leave successful sessions
+        // behind, so the capacity assertion must begin from an explicitly empty active
+        // session set instead of assuming collection execution order.
+        await using (var isolation = new NpgsqlConnection(connectionString))
+        {
+            await isolation.OpenAsync();
+            await using var revokeLeftovers = new NpgsqlCommand(
+                """
+                UPDATE identity.sessions
+                SET revoked_at_utc = clock_timestamp(),
+                    revoke_reason = 'integration_test_cleanup'
+                WHERE revoked_at_utc IS NULL;
+                """,
+                isolation);
+            await revokeLeftovers.ExecuteNonQueryAsync();
+        }
+
         var clock = new ManualTimeProvider(new DateTimeOffset(2026, 11, 4, 12, 0, 0, TimeSpan.Zero));
         var services = new ServiceCollection();
         var configuration = new ConfigurationBuilder()
@@ -119,6 +137,7 @@ public sealed class IdentityAccessPostgresIntegrationTests
         var accountId = await ReadAccountId(provider, "LOCKOUTUSER");
         var token = successful.AccessToken!;
         var tokenDigest = tokenFactory.ComputeDigest(token);
+        clock.Advance(TimeSpan.FromMinutes(1));
         using (var scope = provider.CreateScope())
         {
             var heartbeat = scope.ServiceProvider.GetRequiredService<SessionHeartbeatHandler>();
@@ -130,6 +149,19 @@ public sealed class IdentityAccessPostgresIntegrationTests
             var db = verifyHeartbeat.ServiceProvider.GetRequiredService<MdGsmDbContext>();
             var session = await db.IdentitySessions.SingleAsync(x => x.TokenDigest == tokenDigest);
             Assert.Equal(clock.GetUtcNow().Add(TimeSpan.FromSeconds(180)), session.LeaseExpiresAtUtc);
+            Assert.Equal(session.CreatedAtUtc, session.LastSeenAtUtc);
+        }
+
+        using (var scope = provider.CreateScope())
+        {
+            var sessions = scope.ServiceProvider.GetRequiredService<ISessionStore>();
+            Assert.True(await sessions.TryRecordActivityAsync(
+                tokenDigest, 1, clock.GetUtcNow(), clock.GetUtcNow().Add(TimeSpan.FromSeconds(180)), CancellationToken.None));
+        }
+        await using (var verifyActivity = provider.CreateAsyncScope())
+        {
+            var db = verifyActivity.ServiceProvider.GetRequiredService<MdGsmDbContext>();
+            var session = await db.IdentitySessions.SingleAsync(x => x.TokenDigest == tokenDigest);
             Assert.Equal(clock.GetUtcNow(), session.LastSeenAtUtc);
         }
 
@@ -192,8 +224,8 @@ public sealed class IdentityAccessPostgresIntegrationTests
                 .HandleAsync(new LoginCommand(activeUsername, "Correct-Password-2026!", Guid.CreateVersion7(),
                     Digest(digest, "same-account-second-client"), "same-account-second-client"),
                     CancellationToken.None);
-            Assert.True(result.Succeeded,
-                "A second session for an already-active account must not consume another distinct-user slot.");
+            Assert.False(result.Succeeded);
+            Assert.Equal(LoginFailure.SessionCapacityReached, result.Failure);
         }
 
         await using (var finalCheck = provider.CreateAsyncScope())
@@ -290,6 +322,98 @@ public sealed class IdentityAccessPostgresIntegrationTests
 
     [Fact]
     [Trait("Category", "Integration")]
+    public async Task Login_capacity_ignores_sessions_with_disabled_accounts_or_stale_credential_versions()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("IdentityAccessTestConnectionString");
+        Assert.False(string.IsNullOrWhiteSpace(connectionString),
+            "Session-capacity integration test requires a dedicated disposable PostgreSQL database.");
+        var builder = new NpgsqlConnectionStringBuilder(connectionString);
+        Assert.Contains(builder.Host, new[] { "127.0.0.1", "localhost", "::1" });
+        Assert.Matches("^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+$", builder.Database);
+
+        await using (var guard = new NpgsqlConnection(connectionString))
+        {
+            await guard.OpenAsync();
+            await using var marker = new NpgsqlCommand(
+                "SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = current_database();",
+                guard);
+            var comment = (string?)await marker.ExecuteScalarAsync();
+            Assert.StartsWith("MDGSM_DISPOSABLE_TEST_DB; IdentityAccess integration test only", comment);
+        }
+
+        var options = new DbContextOptionsBuilder<MdGsmDbContext>()
+            .UseNpgsql(connectionString)
+            .Options;
+        await using var db = new MdGsmDbContext(options);
+        await db.Database.EnsureCreatedAsync();
+
+        var now = DateTimeOffset.UtcNow;
+        var accountId = Guid.CreateVersion7();
+        var account = CreateAccount(
+            "capacityversion" + Guid.CreateVersion7().ToString("N")[..10],
+            "integration-only-placeholder",
+            now);
+        account.AccountId = accountId;
+        account.CredentialVersion = 2;
+
+        var session = new IdentitySessionRow
+        {
+            SessionId = Guid.CreateVersion7(),
+            AccountId = accountId,
+            TokenDigest = SHA256.HashData(Guid.CreateVersion7().ToByteArray()),
+            CreatedAtUtc = now,
+            LastSeenAtUtc = now,
+            LeaseExpiresAtUtc = now.AddMinutes(3),
+            CredentialVersionAtIssue = 1,
+            ClientInstanceId = Guid.CreateVersion7()
+        };
+
+        var store = new PostgresIdentityAccessStores(db);
+        var baselineActiveAccounts = await store.CountDistinctActiveAccountsAsync(
+            now, CancellationToken.None);
+
+        try
+        {
+            db.IdentityAccounts.Add(account);
+            db.IdentitySessions.Add(session);
+            await db.SaveChangesAsync();
+
+            // The token still has a future lease and recent activity, but its credential
+            // version predates the account's current password/credential version.
+            Assert.False(await store.HasActiveSessionAsync(
+                AccountId.From(accountId), now, CancellationToken.None));
+            Assert.Equal(baselineActiveAccounts,
+                await store.CountDistinctActiveAccountsAsync(now, CancellationToken.None));
+
+            // A session issued under the current credential version is counted normally.
+            session.CredentialVersionAtIssue = account.CredentialVersion;
+            await db.SaveChangesAsync();
+            Assert.True(await store.HasActiveSessionAsync(
+                AccountId.From(accountId), now, CancellationToken.None));
+            Assert.Equal(baselineActiveAccounts + 1,
+                await store.CountDistinctActiveAccountsAsync(now, CancellationToken.None));
+
+            // A disabled account cannot consume either per-account or global capacity.
+            account.IsEnabled = false;
+            await db.SaveChangesAsync();
+            Assert.False(await store.HasActiveSessionAsync(
+                AccountId.From(accountId), now, CancellationToken.None));
+            Assert.Equal(baselineActiveAccounts,
+                await store.CountDistinctActiveAccountsAsync(now, CancellationToken.None));
+        }
+        finally
+        {
+            await db.IdentitySessions
+                .Where(x => x.SessionId == session.SessionId)
+                .ExecuteDeleteAsync();
+            await db.IdentityAccounts
+                .Where(x => x.AccountId == accountId)
+                .ExecuteDeleteAsync();
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
     public async Task Session_identity_resolution_rejects_expired_revoked_disabled_stale_credentials_and_mandatory_password_change()
     {
         var connectionString = Environment.GetEnvironmentVariable("IdentityAccessTestConnectionString");
@@ -341,6 +465,28 @@ public sealed class IdentityAccessPostgresIntegrationTests
         Assert.NotNull(valid);
         Assert.Equal(AccountId.From(accountId), valid!.AccountId);
         Assert.Equal(1L, valid!.CredentialVersion);
+
+        // A live transport lease cannot keep a user-idle session alive beyond 15 minutes.
+        session.LeaseExpiresAtUtc = now.AddHours(1);
+        session.LastSeenAtUtc = now.AddMinutes(-15);
+        await db.SaveChangesAsync();
+        Assert.Null(await resolver.ResolveAsync(digest, now, CancellationToken.None));
+
+        session.LastSeenAtUtc = now.AddMinutes(-14);
+        session.CreatedAtUtc = now;
+        await db.SaveChangesAsync();
+        Assert.NotNull(await resolver.ResolveAsync(digest, now, CancellationToken.None));
+
+        // Activity does not override the 12-hour absolute session lifetime.
+        session.CreatedAtUtc = now.AddHours(-12);
+        session.LastSeenAtUtc = now;
+        await db.SaveChangesAsync();
+        Assert.Null(await resolver.ResolveAsync(digest, now, CancellationToken.None));
+
+        session.CreatedAtUtc = now;
+        session.LastSeenAtUtc = now;
+        session.LeaseExpiresAtUtc = now.AddMinutes(3);
+        await db.SaveChangesAsync();
 
         session.LeaseExpiresAtUtc = now.AddSeconds(-1);
         await db.SaveChangesAsync();
@@ -409,6 +555,10 @@ public sealed class IdentityAccessPostgresIntegrationTests
         var account = CreateAccount(username, "integration-only-placeholder", now);
         var roleId = Guid.CreateVersion7();
         var permissionId = Guid.Empty;
+        var unapprovedPermissionId = Guid.Empty;
+        var createdReadPermission = false;
+        var readPermissionWasActive = true;
+        var createdUnapprovedPermission = false;
         await using (var setup = provider.CreateAsyncScope())
         {
             var db = setup.ServiceProvider.GetRequiredService<MdGsmDbContext>();
@@ -430,6 +580,7 @@ public sealed class IdentityAccessPostgresIntegrationTests
             if (readPermission is null)
             {
                 permissionId = Guid.CreateVersion7();
+                createdReadPermission = true;
                 readPermission = new IdentityPermissionRow
                 {
                     PermissionId = permissionId,
@@ -444,6 +595,7 @@ public sealed class IdentityAccessPostgresIntegrationTests
             else
             {
                 permissionId = readPermission.PermissionId;
+                readPermissionWasActive = readPermission.IsActive;
                 readPermission.IsActive = true;
             }
             db.IdentityAccountRoles.Add(new IdentityAccountRoleRow
@@ -458,6 +610,34 @@ public sealed class IdentityAccessPostgresIntegrationTests
                 RoleId = roleId,
                 PermissionId = permissionId
             });
+
+            var unapprovedPermission = await db.IdentityPermissions
+                .SingleOrDefaultAsync(x => x.PermissionKey == "persons.workflow.promote");
+            if (unapprovedPermission is null)
+            {
+                unapprovedPermissionId = Guid.CreateVersion7();
+                createdUnapprovedPermission = true;
+                unapprovedPermission = new IdentityPermissionRow
+                {
+                    PermissionId = unapprovedPermissionId,
+                    PermissionKey = "persons.workflow.promote",
+                    DisplayName = "Unapproved workflow promotion",
+                    Description = "Negative test only; not an approved catalog key",
+                    RiskLevel = "standard",
+                    IsActive = true
+                };
+                db.IdentityPermissions.Add(unapprovedPermission);
+            }
+            else
+            {
+                unapprovedPermissionId = unapprovedPermission.PermissionId;
+                unapprovedPermission.IsActive = true;
+            }
+            db.IdentityRolePermissions.Add(new IdentityRolePermissionRow
+            {
+                RoleId = roleId,
+                PermissionId = unapprovedPermissionId
+            });
             await db.SaveChangesAsync();
         }
 
@@ -466,6 +646,9 @@ public sealed class IdentityAccessPostgresIntegrationTests
             var permissions = scope.ServiceProvider.GetRequiredService<IRolePermissionStore>();
             Assert.True(await permissions.HasPermissionAsync(
                 AccountId.From(account.AccountId), "persons.read", CancellationToken.None));
+            Assert.False(await permissions.HasPermissionAsync(
+                AccountId.From(account.AccountId), "persons.workflow.promote", CancellationToken.None),
+                "An active database grant for a key outside the owner-approved catalog must still deny.");
         }
 
         await using (var revoke = provider.CreateAsyncScope())
@@ -494,6 +677,19 @@ public sealed class IdentityAccessPostgresIntegrationTests
             var permissions = scope.ServiceProvider.GetRequiredService<IRolePermissionStore>();
             Assert.False(await permissions.HasPermissionAsync(
                 AccountId.From(account.AccountId), "persons.read", CancellationToken.None));
+        }
+
+        await using (var cleanup = provider.CreateAsyncScope())
+        {
+            var db = cleanup.ServiceProvider.GetRequiredService<MdGsmDbContext>();
+            await db.IdentityRolePermissions.Where(x => x.RoleId == roleId).ExecuteDeleteAsync();
+            if (createdUnapprovedPermission)
+                await db.IdentityPermissions.Where(x => x.PermissionId == unapprovedPermissionId).ExecuteDeleteAsync();
+            if (createdReadPermission)
+                await db.IdentityPermissions.Where(x => x.PermissionId == permissionId).ExecuteDeleteAsync();
+            else
+                await db.IdentityPermissions.Where(x => x.PermissionId == permissionId)
+                    .ExecuteUpdateAsync(s => s.SetProperty(x => x.IsActive, readPermissionWasActive));
         }
     }
 
