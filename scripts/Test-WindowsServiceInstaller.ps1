@@ -1724,7 +1724,14 @@ Assert-KeyProvisionedMarker 'initial-install'
 Assert-ServiceReady 'initial-install'
 Assert-DatabaseProvisioning 'initial-install'
 
-Write-Host '== Exercise the explicit O-46 DBA initializer against the disposable installer cluster =='
+Write-Host '== Verify the privileged O-46 DBA initializer is not shipped with the product =='
+$packagedO46DbaTool = Join-Path $installDirectory 'Initialize-MDGsmO46DatabaseAuthorization.ps1'
+if (Test-Path -LiteralPath $packagedO46DbaTool) {
+    throw 'The product installer must not ship the privileged O-46 DBA initializer; its role/membership mutation is CI-only.'
+}
+Write-Host 'PASS: no privileged O-46 DBA helper was installed under Program Files.'
+
+Write-Host '== Exercise the O-46 DBA initializer source only against the disposable installer cluster =='
 if (-not (Test-Path -LiteralPath $o46DbaTool -PathType Leaf)) {
     throw 'The CI-only O-46 local DBA initializer source is missing; the privileged helper must not be packaged with the product installer.'
 }
