@@ -105,7 +105,13 @@ public sealed class O46WindowsTbsOwnerHierarchyAuthorizationSource
             ?? throw new CryptographicException("Windows TBS returned no TPM 2.0 Storage Owner authorization.");
     }
 
-    internal interface IO46TbsOwnerAuthNativeApi
+    /// <summary>
+    /// Narrow native-call seam used by the local provisioning source and its
+    /// deterministic platform tests. The production constructor always binds
+    /// the Windows TBS implementation; callers cannot replace it through the
+    /// public API because the injectable constructor remains internal.
+    /// </summary>
+    public interface IO46TbsOwnerAuthNativeApi
     {
         uint CreateTpm20Context(out IntPtr context);
         uint GetStorageOwnerAuthorization(IntPtr context, byte[] outputBuffer, ref uint outputBufferLength);
