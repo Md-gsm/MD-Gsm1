@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
@@ -12,6 +13,7 @@ namespace MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 /// owner-assignment path is honored; effective ACLs are always reopened/read back
 /// by the owning store before any protected data is accepted.
 /// </summary>
+[SupportedOSPlatform("windows")]
 internal static class O46WindowsDpapiNtfsSecurity
 {
     private const uint SeFileObject = 1;
