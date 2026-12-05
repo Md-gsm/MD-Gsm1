@@ -1759,7 +1759,7 @@ if ($o46DbaExitCode -ne 0 -or
             $safeMessage = [string]$_.Exception.Message
             $sqlStateMatch = [regex]::Match(
                 $safeMessage,
-                '(?im)(?:SQL\\s*STATE|SQLSTATE)\\s*[:=]?\\s*([0-9A-Z]{5})|^\\s*(?:ERROR|FATAL|PANIC):\\s*([0-9A-Z]{5})\\b')
+                '(?im)(?:SQL\s*STATE|SQLSTATE)\s*[:=]?\s*([0-9A-Z]{5})|^\s*(?:ERROR|FATAL|PANIC):\s*([0-9A-Z]{5})\b')
             $sqlState = if ($sqlStateMatch.Success) {
                 if ($sqlStateMatch.Groups[1].Success) { $sqlStateMatch.Groups[1].Value.ToUpperInvariant() }
                 else { $sqlStateMatch.Groups[2].Value.ToUpperInvariant() }
