@@ -43,15 +43,24 @@ public sealed class O46HostRegistrationTests
     [Fact]
     public void Public_runtime_Journal_protector_surface_uses_the_owner_selected_CNG_implementation()
     {
-        var implementations = typeof(O46WindowsCngJournalProtector).Assembly
+        var infrastructureAssembly = typeof(O46WindowsCngJournalProtector).Assembly;
+        var publicImplementations = infrastructureAssembly
             .GetExportedTypes()
             .Where(type => type.IsClass && !type.IsAbstract &&
                 typeof(IO46JournalProtector).IsAssignableFrom(type))
             .Select(type => type.Name)
             .ToArray();
 
-        Assert.Contains(nameof(O46WindowsCngJournalProtector), implementations);
-        Assert.DoesNotContain("O46WindowsTssJournalProtector", implementations);
+        Assert.Equal(
+            new[] { nameof(O46WindowsCngJournalProtector) },
+            publicImplementations);
+
+        var legacyTssAlternative = infrastructureAssembly.GetType(
+            "MDGsm.Infrastructure.IdentityAccess.Bootstrap.O46WindowsTssJournalProtector",
+            throwOnError: false);
+        Assert.NotNull(legacyTssAlternative);
+        Assert.True(typeof(IO46JournalProtector).IsAssignableFrom(legacyTssAlternative));
+        Assert.False(legacyTssAlternative.IsPublic);
     }
 
 }
