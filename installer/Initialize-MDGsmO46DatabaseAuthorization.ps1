@@ -13,7 +13,6 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Security -ErrorAction Stop
 
 $stateDirectory = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL'
 $statePath = Join-Path $stateDirectory 'cluster-state.json'
@@ -26,6 +25,7 @@ $pgControlDataPath = Join-Path $pgRoot 'bin\pg_controldata.exe'
 $adminPassword = $null
 $sqlPath = $null
 $scriptExitCode = 0
+$stage = 'STARTUP'
 
 function Assert-LocalAdministrator {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -160,6 +160,9 @@ function Invoke-Psql([string] $Database, [string] $Sql) {
 
 $state = $null
 try {
+    $stage = 'LOAD_SYSTEM_SECURITY_ASSEMBLY'
+    Add-Type -AssemblyName System.Security -ErrorAction Stop
+    $stage = 'VALIDATE_LOCAL_ADMINISTRATOR'
     $currentAdminSid = Assert-LocalAdministrator
     if (-not $OperatorConfirmsDesignatedCentralHost) {
         throw 'This operation requires -OperatorConfirmsDesignatedCentralHost and an explicit typed confirmation.'
@@ -167,6 +170,7 @@ try {
     if (-not (Test-Path -LiteralPath $statePath -PathType Leaf)) {
         throw 'The immutable central PostgreSQL installer state is missing.'
     }
+    $stage = 'READ_INSTALLER_STATE'
     $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
     if ($state.Status -ne 'ready' -or
         $state.DatabaseName -ne 'mdgsm' -or
@@ -187,6 +191,7 @@ try {
         throw 'The protected provisioning credential or managed PostgreSQL client binaries are missing.'
     }
 
+    $stage = 'VERIFY_POSTGRESQL_SERVICE'
     $postgresService = Get-CimInstance -ClassName Win32_Service -Filter "Name='$pgServiceName'" -ErrorAction Stop
     $expectedPgCtl = [System.IO.Path]::GetFullPath((Join-Path $pgRoot 'bin\pg_ctl.exe'))
     if ($postgresService.State -ne 'Running' -or
@@ -196,6 +201,7 @@ try {
         throw 'The managed PostgreSQL service is not running from the exact product binaries/data directory under LocalService.'
     }
 
+    $stage = 'VERIFY_ON_DISK_SYSTEM_IDENTIFIER'
     $controlOutput = & $pgControlDataPath $pgDataDirectory 2>$null
     $controlExitCode = $LASTEXITCODE
     $systemMatch = [regex]::Match((@($controlOutput) -join [Environment]::NewLine), '(?m)^\s*Database system identifier:\s*(\d{10,20})\s*$')
@@ -203,6 +209,7 @@ try {
         throw 'The on-disk PostgreSQL system identifier does not match the explicitly confirmed target.'
     }
 
+    $stage = 'UNPROTECT_LOCAL_CLUSTER_CREDENTIAL'
     $adminBundle = (Unprotect-ClusterCredential $adminSecretPath) | ConvertFrom-Json
     $adminPassword = [string]$adminBundle.SuperuserPassword
     if ([string]::IsNullOrWhiteSpace($adminPassword)) {
@@ -221,6 +228,7 @@ SELECT session_user || '|' || current_user || '|' || current_database() || '|' |
        pg_catalog.host(pg_catalog.inet_server_addr()) || '|' ||
        (SELECT system_identifier::text FROM pg_catalog.pg_control_system())
 '@
+    $stage = 'VERIFY_TARGET_DATABASE_IDENTITY'
     $targetIdentity = Invoke-Psql 'mdgsm' $targetIdentitySql
     $expectedTarget = 'postgres|postgres|mdgsm|18.7|127.0.0.1|' + $ExpectedSystemIdentifier
     if ($targetIdentity -cne $expectedTarget) {
@@ -439,6 +447,7 @@ SELECT CASE
     ELSE 'BLOCKED'
 END
 '@
+    $stage = 'READ_EXISTING_O46_AUTHORIZATION_STATE'
     $o46State = Invoke-Psql 'mdgsm' $stateQuery
 
     if ($o46State -eq 'UNINITIALIZED') {
@@ -540,7 +549,9 @@ COMMIT;
         if ($PSCmdlet.ShouldProcess(
             ("PostgreSQL 18.7 system identifier " + $ExpectedSystemIdentifier + " on " + $env:COMPUTERNAME),
             'Create the two NOLOGIN O-46 roles, identity_bootstrap schema, exact schema USAGE, and the single SET-only API membership')) {
+            $stage = 'APPLY_EXPLICIT_O46_AUTHORIZATION'
             $applied = Invoke-Psql 'mdgsm' $applySql
+            $stage = 'VERIFY_POST_APPLY_O46_AUTHORIZATION_STATE'
             $verifiedState = Invoke-Psql 'mdgsm' $stateQuery
             if ($verifiedState -ne 'EXACT') {
                 throw 'The post-change O-46 authorization state did not match the exact expected contract; do not retry or repair automatically.'
@@ -581,6 +592,7 @@ catch {
     $safeCategory = if ($safeCategoryMatch.Success) { $safeCategoryMatch.Groups[1].Value.ToUpperInvariant() } else { 'UNCLASSIFIED' }
     $safeLineCount = if ($safeLineCountMatch.Success) { $safeLineCountMatch.Groups[1].Value } else { '0' }
     $safeDigest = if ($safeDigestMatch.Success) { $safeDigestMatch.Groups[1].Value.ToLowerInvariant() } else { 'UNAVAILABLE' }
+    Write-Output ('O46_STAGE=' + $stage)
     Write-Output ('O46_ERROR_TYPE=' + $_.Exception.GetType().Name)
     Write-Output ('O46_SQLSTATE=' + $safeSqlState)
     Write-Output ('O46_ERROR_CATEGORY=' + $safeCategory)
