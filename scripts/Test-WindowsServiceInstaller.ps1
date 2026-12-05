@@ -1758,7 +1758,7 @@ if ($o46DbaExitCode -ne 0 -or
                 ';FQID=' + [string]$_.FullyQualifiedErrorId +
                 ';SQLSTATE=' + $sqlState + ';CATEGORY=' + $category
         }
-        elseif ($_ -is [string] -and $_ -match '^(O46_STATE=|POSTGRESQL_SYSTEM_IDENTIFIER=|O46_CHANGE=|MIGRATIONS_0010_0017=|ROUTINES=|PRODUCT_RUNTIME=|O46_ERROR_TYPE=|O46_ERROR_MESSAGE=|NOTE=)') {
+        elseif ($_ -is [string] -and $_ -match '^(O46_STATE=|POSTGRESQL_SYSTEM_IDENTIFIER=|O46_CHANGE=|MIGRATIONS_0010_0017=|ROUTINES=|PRODUCT_RUNTIME=|O46_ERROR_TYPE=|O46_SQLSTATE=|O46_ERROR_CATEGORY=|O46_STDERR_LINES=|O46_STDERR_SHA256=|NOTE=)') {
             [string]$_
         }
         elseif ($null -ne $_) {
