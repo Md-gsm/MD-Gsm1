@@ -80,7 +80,7 @@ internal static class O46WindowsDpapiNtfsSecurity
 
             // The protected-DACL flag is intentionally supplied together with
             // DACL_SECURITY_INFORMATION. No inherited or extra ACE is accepted.
-            var result = Native.SetNamedSecurityInfo(
+            var result = Native.SetNamedSecurityInfoW(
                 normalizedPath,
                 SeFileObject,
                 OwnerSecurityInformation |
@@ -108,7 +108,7 @@ internal static class O46WindowsDpapiNtfsSecurity
     private static class Native
     {
         [DllImport("advapi32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
-        internal static extern uint SetNamedSecurityInfo(
+        internal static extern uint SetNamedSecurityInfoW(
             string objectName,
             uint objectType,
             uint securityInfo,
