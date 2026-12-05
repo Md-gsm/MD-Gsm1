@@ -223,7 +223,7 @@ public sealed class O46TpmProvisioningCoordinatorTests
     {
         public byte[] SigningName { get; } = CreateName(0x31);
         public byte[] WrappingName { get; } = CreateName(0x71);
-        public byte[] NvName { get; private set; } = [];
+        public byte[] NvName { get; set; } = [];
         public bool SigningPersisted { get; set; }
         public bool WrappingPersisted { get; set; }
         public bool NvDefined { get; set; }
