@@ -80,7 +80,12 @@ public static class O46OwnerBootstrapApplicationRegistration
             provider.GetRequiredService<O46WindowsDpapiTpmAuthProvider>());
         services.AddSingleton<IO46TpmNvCounterBaselineProvider>(provider =>
             provider.GetRequiredService<O46WindowsDpapiTpmAuthProvider>());
-        services.AddSingleton<IO46JournalProtector, O46WindowsTssJournalProtector>();
+        // Owner-approved JRN-SEC-01: the local Bootstrap Journal is protected by
+        // TPM-backed CNG keys from Microsoft Platform Crypto Provider. OpenExisting
+        // validates both persisted keys and their exact Service-SID DACLs. Missing
+        // keys or an unprovable DACL fail closed; there is no TSS/DPAPI/software fallback.
+        services.AddSingleton<IO46JournalProtector>(_ =>
+            O46WindowsCngJournalProtector.OpenExistingMachineKeys(serviceSid));
         services.AddSingleton<IO46TpmNvCounterSessionFactory, O46TssTpmNvCounterSessionFactory>();
         services.AddSingleton<IO46MonotonicCounter>(provider =>
             new O46Tpm2NvMonotonicCounter(
