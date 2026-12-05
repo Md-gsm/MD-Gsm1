@@ -55,6 +55,8 @@ public sealed class O46TpmProvisioningCoordinatorTests
         Assert.Equal(1, sessionFactory.OpenCount);
         Assert.Equal(1, sessionFactory.State.SigningPersistCount);
         Assert.Equal(1, sessionFactory.State.WrappingPersistCount);
+        Assert.Equal(1, sessionFactory.State.SigningEnsureCount);
+        Assert.Equal(1, sessionFactory.State.WrappingEnsureCount);
         Assert.Equal(1, sessionFactory.State.NvDefineCount);
         Assert.Equal(1, sessionFactory.State.NvIncrementCount);
         Assert.Equal(2, metadataProvisioner.PublishCount);
@@ -90,6 +92,8 @@ public sealed class O46TpmProvisioningCoordinatorTests
         Assert.Equal(2, sessionFactory.OpenCount);
         Assert.Equal(1, sessionFactory.State.SigningPersistCount);
         Assert.Equal(1, sessionFactory.State.WrappingPersistCount);
+        Assert.Equal(2, sessionFactory.State.SigningEnsureCount);
+        Assert.Equal(1, sessionFactory.State.WrappingEnsureCount);
         Assert.Equal(1, sessionFactory.State.NvDefineCount);
         Assert.Equal(1, sessionFactory.State.NvIncrementCount);
         Assert.Equal(2, metadataProvisioner.PublishCount);
@@ -123,6 +127,8 @@ public sealed class O46TpmProvisioningCoordinatorTests
         Assert.Equal(2, sessionFactory.OpenCount);
         Assert.Equal(2, sessionFactory.State.NvIncrementCount);
         Assert.Equal(1, sessionFactory.State.NvDefineCount);
+        Assert.Equal(1, sessionFactory.State.SigningEnsureCount);
+        Assert.Equal(1, sessionFactory.State.WrappingEnsureCount);
         Assert.Equal(0x0000000000000066UL, metadataProvisioner.LastBaseline);
         Assert.True(metadataProvisioner.LastDecodedMetadata);
         Assert.True(intentStore.WasRetired);
@@ -154,6 +160,9 @@ public sealed class O46TpmProvisioningCoordinatorTests
         coordinator.RunToCompletion(() => markerWrites++);
 
         Assert.Equal(1, markerWrites);
+        Assert.Equal(1, sessionFactory.State.SigningEnsureCount);
+        Assert.Equal(1, sessionFactory.State.WrappingEnsureCount);
+        Assert.Equal(1, sessionFactory.State.NvIncrementCount);
         Assert.True(intentStore.WasRetired);
     }
 
@@ -260,6 +269,8 @@ public sealed class O46TpmProvisioningCoordinatorTests
         public bool LoseFirstNvIncrementAcknowledgement { get; set; }
         public int SigningPersistCount { get; set; }
         public int WrappingPersistCount { get; set; }
+        public int SigningEnsureCount { get; set; }
+        public int WrappingEnsureCount { get; set; }
         public int NvDefineCount { get; set; }
         public int NvIncrementCount { get; set; }
         public ulong RawCounter { get; set; } = 0x0000000000000064UL;
@@ -304,6 +315,7 @@ public sealed class O46TpmProvisioningCoordinatorTests
             ReadOnlySpan<byte> signingAuthValue,
             ReadOnlySpan<byte> expectedName)
         {
+            state.SigningEnsureCount++;
             Assert.Equal(O46TpmPersistentObjectMetadata.AuthValueLength, signingAuthValue.Length);
             Assert.Equal(state.SigningName, expectedName.ToArray());
             if (!state.SigningPersisted)
@@ -323,6 +335,7 @@ public sealed class O46TpmProvisioningCoordinatorTests
             ReadOnlySpan<byte> wrappingAuthValue,
             ReadOnlySpan<byte> expectedName)
         {
+            state.WrappingEnsureCount++;
             Assert.Equal(O46TpmPersistentObjectMetadata.AuthValueLength, wrappingAuthValue.Length);
             Assert.Equal(state.WrappingName, expectedName.ToArray());
             if (!state.WrappingPersisted)
