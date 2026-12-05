@@ -128,6 +128,35 @@ public sealed class O46TpmProvisioningCoordinatorTests
         Assert.True(intentStore.WasRetired);
     }
 
+    [Fact]
+    public void Coordinator_keeps_terminal_intent_when_durable_installer_marker_callback_fails()
+    {
+        var installationId = Guid.CreateVersion7();
+        var binding = CreateBinding();
+        var sessionFactory = new FakeSessionFactory();
+        var intentStore = new InMemoryIntentStore(installationId, binding);
+        var metadataProvisioner = new FakeRuntimeMetadataProvisioner(installationId, binding);
+        var coordinator = new O46TpmProvisioningCoordinator(
+            installationId, binding, intentStore, sessionFactory, metadataProvisioner);
+
+        Assert.Throws<IOException>(() =>
+            coordinator.RunToCompletion(() =>
+                throw new IOException("Simulated registry flush failure before Intent retirement.")));
+
+        using (var pending = intentStore.TryLoad(binding))
+        {
+            Assert.NotNull(pending);
+            Assert.Equal(O46TpmProvisioningStage.MetadataCommitted, pending!.Stage);
+        }
+        Assert.False(intentStore.WasRetired);
+
+        var markerWrites = 0;
+        coordinator.RunToCompletion(() => markerWrites++);
+
+        Assert.Equal(1, markerWrites);
+        Assert.True(intentStore.WasRetired);
+    }
+
     private sealed class InMemoryIntentStore(
         Guid installationId,
         O46TpmNvCounterBinding binding) : IO46TpmProvisioningIntentStore
