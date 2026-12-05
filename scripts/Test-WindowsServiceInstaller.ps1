@@ -1789,21 +1789,6 @@ $initialClusterState = Get-Content -LiteralPath (Join-Path $env:ProgramData 'MD-
 $o46Confirmation = 'APPLY O46 AUTHORIZATION ON ' + $env:COMPUTERNAME
 $windowsPowerShell = Join-Path $env:windir 'System32\WindowsPowerShell\v1.0\powershell.exe'
 
-$wrongHostArguments = '-OperatorConfirmsDesignatedCentralHost -ExpectedSystemIdentifier ' +
-    (ConvertTo-PowerShellSingleQuotedLiteral '0000000000') +
-    ' -TypedHostConfirmation ' + (ConvertTo-PowerShellSingleQuotedLiteral $o46Confirmation)
-$wrongHostResult = Invoke-WindowsPowerShellWithConfirmDisabled $o46DbaTool $wrongHostArguments
-if ($wrongHostResult.ExitCode -eq 0) {
-    throw 'The O-46 DBA initializer accepted an unexpected PostgreSQL system identifier.'
-}
-$wrongConfirmationArguments = '-OperatorConfirmsDesignatedCentralHost -ExpectedSystemIdentifier ' +
-    (ConvertTo-PowerShellSingleQuotedLiteral ([string]$initialClusterState.PostgreSqlSystemIdentifier)) +
-    ' -TypedHostConfirmation ' + (ConvertTo-PowerShellSingleQuotedLiteral 'WRONG HOST CONFIRMATION PHRASE')
-$wrongConfirmationResult = Invoke-WindowsPowerShellWithConfirmDisabled $o46DbaTool $wrongConfirmationArguments
-if ($wrongConfirmationResult.ExitCode -eq 0) {
-    throw 'The O-46 DBA initializer accepted an incorrect typed target-host confirmation.'
-}
-
 function Invoke-WindowsPowerShellCapture(
     [string] $Executable,
     [string[]] $Arguments
@@ -1879,6 +1864,22 @@ catch {
         }
     }
 }
+
+$wrongHostArguments = '-OperatorConfirmsDesignatedCentralHost -ExpectedSystemIdentifier ' +
+    (ConvertTo-PowerShellSingleQuotedLiteral '0000000000') +
+    ' -TypedHostConfirmation ' + (ConvertTo-PowerShellSingleQuotedLiteral $o46Confirmation)
+$wrongHostResult = Invoke-WindowsPowerShellWithConfirmDisabled $o46DbaTool $wrongHostArguments
+if ($wrongHostResult.ExitCode -eq 0) {
+    throw 'The O-46 DBA initializer accepted an unexpected PostgreSQL system identifier.'
+}
+$wrongConfirmationArguments = '-OperatorConfirmsDesignatedCentralHost -ExpectedSystemIdentifier ' +
+    (ConvertTo-PowerShellSingleQuotedLiteral ([string]$initialClusterState.PostgreSqlSystemIdentifier)) +
+    ' -TypedHostConfirmation ' + (ConvertTo-PowerShellSingleQuotedLiteral 'WRONG HOST CONFIRMATION PHRASE')
+$wrongConfirmationResult = Invoke-WindowsPowerShellWithConfirmDisabled $o46DbaTool $wrongConfirmationArguments
+if ($wrongConfirmationResult.ExitCode -eq 0) {
+    throw 'The O-46 DBA initializer accepted an incorrect typed target-host confirmation.'
+}
+
 
 $expectedClusterIdentifier = [string]$initialClusterState.PostgreSqlSystemIdentifier
 $o46ArgumentExpression = '-OperatorConfirmsDesignatedCentralHost -ExpectedSystemIdentifier ' +
