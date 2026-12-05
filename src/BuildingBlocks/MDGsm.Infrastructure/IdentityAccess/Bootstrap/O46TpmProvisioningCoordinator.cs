@@ -67,7 +67,13 @@ public sealed class O46TpmProvisioningCoordinator(
     private readonly IO46TpmRuntimeMetadataProvisioner _metadataProvisioner =
         metadataProvisioner ?? throw new ArgumentNullException(nameof(metadataProvisioner));
 
-    public void RunToCompletion()
+    /// <summary>
+    /// Runs provisioning to the exact terminal metadata state, then executes
+    /// the supplied durable completion-marker callback before retiring the
+    /// DPAPI-protected Intent. If the callback or process fails, the terminal
+    /// Intent remains available for an idempotent Setup retry.
+    /// </summary>
+    public void RunToCompletion(Action? markCommittedBeforeIntentRetirement = null)
     {
         if (_binding.AuthorizationMode != O46TpmNvAuthorizationMode.NvIndexAuthValue)
             throw new InvalidOperationException("O-46 provisioning requires a dedicated NV-index AuthValue binding.");
@@ -125,6 +131,9 @@ public sealed class O46TpmProvisioningCoordinator(
             // and Intent retirement. It verifies the final on-disk bytes again
             // before deleting only the exact terminal Intent.
             CommitRuntimeMetadata(session, ref current);
+            // The Setup marker is durable before the recovery Intent is
+            // removed. A crash here leaves MetadataCommitted for the next run.
+            markCommittedBeforeIntentRetirement?.Invoke();
             _intentStore.Retire(current.ProvisioningId, _binding);
         }
         finally
