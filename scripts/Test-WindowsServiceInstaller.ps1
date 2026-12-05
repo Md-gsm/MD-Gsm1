@@ -67,7 +67,7 @@ $probeLines = @(
     '    [System.Management.Automation.Language.Parser]::ParseFile($target, [ref]$tokens, [ref]$parseErrors) | Out-Null'
     '    if ($parseErrors.Count -gt 0) {'
     '        foreach ($parseError in $parseErrors) {'
-    '            [Console]::Error.WriteLine(("PS51_PARSE_ERROR=" + [System.IO.Path]::GetFileName($target) + ":" + $parseError.Extent.StartLineNumber + ":" + $parseError.Extent.StartColumnNumber + ":" + $parseError.Message))'
+    '            Write-Output ("PS51_PARSE_ERROR=" + [System.IO.Path]::GetFileName($target) + ":" + $parseError.Extent.StartLineNumber + ":" + $parseError.Extent.StartColumnNumber + ":" + $parseError.Message)'
     '        }'
     '        exit 1'
     '    }'
