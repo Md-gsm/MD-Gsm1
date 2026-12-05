@@ -816,6 +816,7 @@
         "src/Modules/Finance/Contracts/README.md",
         "database/migrations/0006_finance_party_accounts.sql",
         "src/Modules/Finance/Infrastructure/Accounts/PostgresPartyAccountProvisioner.cs",
+        "src/Modules/Finance/Infrastructure/Accounts/PostgresPartyAccountResourceResolver.cs",
         "src/Modules/Persons/Infrastructure/PostgresPartyReferenceValidator.cs",
         "src/Modules/Finance/Contracts/PartyAccountReference.cs",
         "tests/MDGsm.Domain.Tests/FinancePartyAccountIntegrationTests.cs",
