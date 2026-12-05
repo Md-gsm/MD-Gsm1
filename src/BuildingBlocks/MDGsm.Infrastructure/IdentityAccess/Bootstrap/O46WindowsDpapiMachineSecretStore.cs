@@ -613,30 +613,20 @@ public sealed class O46WindowsDpapiMachineSecretStore : IO46TpmMetadataSecretSto
 
     private static void SetFinalDirectoryAcl(string directory, SecurityIdentifier serviceSid)
     {
-        var security = new DirectorySecurity();
-        security.SetAccessRuleProtection(true, false);
-        security.SetOwner(SystemSid);
-        security.AddAccessRule(new FileSystemAccessRule(
-            serviceSid, FileSystemRights.ReadAndExecute,
-            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
-            PropagationFlags.None, AccessControlType.Allow));
-        security.AddAccessRule(new FileSystemAccessRule(
-            SystemSid, FileSystemRights.FullControl,
-            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
-            PropagationFlags.None, AccessControlType.Allow));
-        ApplyWithRestorePrivilege(() => new DirectoryInfo(directory).SetAccessControl(security));
+        ApplyWithRestorePrivilege(() =>
+            O46WindowsDpapiNtfsSecurity.SetSystemOwnedDirectoryAcl(
+                directory,
+                (serviceSid, FileSystemRights.ReadAndExecute),
+                (SystemSid, FileSystemRights.FullControl)));
     }
 
     private static void SetFileAcl(string path, SecurityIdentifier serviceSid)
     {
-        var security = new FileSecurity();
-        security.SetAccessRuleProtection(true, false);
-        security.SetOwner(SystemSid);
-        security.AddAccessRule(new FileSystemAccessRule(
-            serviceSid, FileSystemRights.Read, AccessControlType.Allow));
-        security.AddAccessRule(new FileSystemAccessRule(
-            SystemSid, FileSystemRights.FullControl, AccessControlType.Allow));
-        ApplyWithRestorePrivilege(() => new FileInfo(path).SetAccessControl(security));
+        ApplyWithRestorePrivilege(() =>
+            O46WindowsDpapiNtfsSecurity.SetSystemOwnedFileAcl(
+                path,
+                (serviceSid, FileSystemRights.Read),
+                (SystemSid, FileSystemRights.FullControl)));
     }
 
     private static void SetTemporaryFileAcl(string path, SecurityIdentifier setupSid)
