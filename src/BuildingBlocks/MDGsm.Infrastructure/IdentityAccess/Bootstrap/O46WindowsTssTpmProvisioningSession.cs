@@ -17,6 +17,8 @@ public interface IO46TpmProvisioningSession : IDisposable
     byte[]? ReadPersistentObjectName(uint persistentHandle);
     void EnsurePersistentSigningObject(ReadOnlySpan<byte> signingAuthValue, ReadOnlySpan<byte> expectedName);
     void EnsurePersistentWrappingObject(ReadOnlySpan<byte> wrappingAuthValue, ReadOnlySpan<byte> expectedName);
+    void VerifySigningAuthorization(ReadOnlySpan<byte> signingAuthValue);
+    void VerifyWrappingAuthorization(ReadOnlySpan<byte> wrappingAuthValue);
     byte[]? ReadNvCounterName(O46TpmNvCounterBinding binding);
     void EnsureNvCounterExists(O46TpmNvCounterBinding binding, ReadOnlySpan<byte> nvAuthValue);
     ulong IncrementAndReadNvCounter(O46TpmNvCounterBinding binding, ReadOnlySpan<byte> nvAuthValue);
@@ -239,6 +241,115 @@ internal sealed class O46WindowsTssTpmProvisioningSession : IO46TpmProvisioningS
             expectedName,
             CreateWrappingTemplate(),
             ValidateWrappingPublicArea);
+
+    public void VerifySigningAuthorization(ReadOnlySpan<byte> signingAuthValue)
+    {
+        if (signingAuthValue.Length != O46TpmPersistentObjectMetadata.AuthValueLength)
+            throw new ArgumentOutOfRangeException(nameof(signingAuthValue));
+
+        var tpm = GetTpm();
+        var handle = CreatePersistentHandle(O46TpmPersistentObjectMetadata.SigningPersistentHandle);
+        var authCopy = signingAuthValue.ToArray();
+        byte[]? actualName = null;
+        byte[]? qualifiedName = null;
+        var probeMessage = RandomNumberGenerator.GetBytes(32);
+
+        try
+        {
+            var publicArea = tpm.ReadPublic(handle, out actualName, out qualifiedName);
+            ValidateSigningPublicArea(publicArea);
+            handle.SetName(actualName);
+            handle.SetAuth(authCopy);
+
+            var digest = TpmHash.FromData(TpmAlgId.Sha256, probeMessage);
+            var signature = tpm.Sign(
+                handle,
+                digest,
+                null,
+                TpmHashCheck.Null());
+
+            if (!publicArea.VerifySignatureOverHash(digest, signature))
+                throw new CryptographicException("The O-46 persistent signing object did not verify its own ECDSA proof.");
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(authCopy);
+            CryptographicOperations.ZeroMemory(probeMessage);
+            if (actualName is not null) CryptographicOperations.ZeroMemory(actualName);
+            if (qualifiedName is not null) CryptographicOperations.ZeroMemory(qualifiedName);
+            ClearHandleAuth(handle);
+        }
+    }
+
+    public void VerifyWrappingAuthorization(ReadOnlySpan<byte> wrappingAuthValue)
+    {
+        if (wrappingAuthValue.Length != O46TpmPersistentObjectMetadata.AuthValueLength)
+            throw new ArgumentOutOfRangeException(nameof(wrappingAuthValue));
+
+        var tpm = GetTpm();
+        var handle = CreatePersistentHandle(O46TpmPersistentObjectMetadata.WrappingPersistentHandle);
+        var authCopy = wrappingAuthValue.ToArray();
+        byte[]? actualName = null;
+        byte[]? qualifiedName = null;
+        byte[]? plaintext = null;
+        byte[]? ciphertext = null;
+        byte[]? decrypted = null;
+        byte[]? modulus = null;
+        byte[]? exponent = null;
+
+        try
+        {
+            var publicArea = tpm.ReadPublic(handle, out actualName, out qualifiedName);
+            ValidateWrappingPublicArea(publicArea);
+            handle.SetName(actualName);
+            handle.SetAuth(authCopy);
+
+            var rsaParameters = (RsaParms)publicArea.parameters;
+            var rsaPublicKey = (Tpm2bPublicKeyRsa)publicArea.unique;
+            modulus = rsaPublicKey.buffer.ToArray();
+            exponent = rsaParameters.exponent == 0
+                ? new byte[] { 0x01, 0x00, 0x01 }
+                : new byte[]
+                {
+                    (byte)(rsaParameters.exponent >> 16),
+                    (byte)(rsaParameters.exponent >> 8),
+                    (byte)rsaParameters.exponent
+                };
+
+            using var softwareRsa = RSA.Create();
+            softwareRsa.ImportParameters(new RSAParameters
+            {
+                Modulus = modulus,
+                Exponent = exponent
+            });
+
+            plaintext = RandomNumberGenerator.GetBytes(32);
+            ciphertext = softwareRsa.Encrypt(plaintext, RSAEncryptionPadding.OaepSHA256);
+            decrypted = tpm.RsaDecrypt(
+                handle,
+                ciphertext,
+                new SchemeOaep(TpmAlgId.Sha256),
+                null);
+
+            if (decrypted.Length != plaintext.Length ||
+                !CryptographicOperations.FixedTimeEquals(decrypted, plaintext))
+            {
+                throw new CryptographicException("The O-46 persistent wrapping object did not decrypt its OAEP-SHA256 authorization proof.");
+            }
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(authCopy);
+            if (actualName is not null) CryptographicOperations.ZeroMemory(actualName);
+            if (qualifiedName is not null) CryptographicOperations.ZeroMemory(qualifiedName);
+            if (plaintext is not null) CryptographicOperations.ZeroMemory(plaintext);
+            if (ciphertext is not null) CryptographicOperations.ZeroMemory(ciphertext);
+            if (decrypted is not null) CryptographicOperations.ZeroMemory(decrypted);
+            if (modulus is not null) CryptographicOperations.ZeroMemory(modulus);
+            if (exponent is not null) CryptographicOperations.ZeroMemory(exponent);
+            ClearHandleAuth(handle);
+        }
+    }
 
     public byte[]? ReadNvCounterName(O46TpmNvCounterBinding binding)
     {
