@@ -27,3 +27,18 @@ public sealed class UnavailableProductOwnerBindingLookup : IProductOwnerBindingL
             ProductOwnerBindingReadStatus.Unavailable, null));
     }
 }
+
+/// <summary>
+/// Fail-closed recovery-contact adapter for hosts that have not configured PostgreSQL.
+/// It never invents or accepts a recovery destination.
+/// </summary>
+public sealed class UnavailableRecoveryContactStore : IRecoveryContactStore
+{
+    public Task<string?> FindEmailAddressAsync(
+        AccountId accountId,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult<string?>(null);
+    }
+}
