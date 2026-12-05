@@ -245,37 +245,40 @@ public sealed class O46TpmProvisioningCoordinator(
     {
         // At NvCounterBound and MetadataCommitted, both persistent handles
         // must already exist. Verify them read-only; never recreate a key after
-        // the immutable NV baseline has been committed.
-        var expectedSigningName = current.CopySigningName();
-        var expectedWrappingName = current.CopyWrappingName();
-        var actualSigningName = session.ReadPersistentObjectName(
-            O46TpmPersistentObjectMetadata.SigningPersistentHandle);
-        var actualWrappingName = session.ReadPersistentObjectName(
-            O46TpmPersistentObjectMetadata.WrappingPersistentHandle);
-        if (actualSigningName is null || actualWrappingName is null)
-        {
-            if (actualSigningName is not null) CryptographicOperations.ZeroMemory(actualSigningName);
-            if (actualWrappingName is not null) CryptographicOperations.ZeroMemory(actualWrappingName);
-            CryptographicOperations.ZeroMemory(expectedSigningName);
-            CryptographicOperations.ZeroMemory(expectedWrappingName);
-            throw new CryptographicException("An O-46 persistent TPM object is missing after NvCounterBound; replacement/recreation is forbidden.");
-        }
-
-        var expectedNvName = _binding.DecodeExpectedName();
-        var actualNvName = session.ReadNvCounterName(_binding)
-            ?? throw new CryptographicException("The O-46 TPM NV counter disappeared after its durable binding.");
+        // the immutable NV baseline has been committed and never request OwnerAuth.
+        byte[]? expectedSigningName = null;
+        byte[]? expectedWrappingName = null;
+        byte[]? actualSigningName = null;
+        byte[]? actualWrappingName = null;
+        byte[]? expectedNvName = null;
+        byte[]? actualNvName = null;
         byte[]? signingName = null;
         byte[]? wrappingName = null;
         byte[]? signingAuth = null;
         byte[]? wrappingAuth = null;
         byte[]? nvAuth = null;
         byte[]? rawMetadata = null;
+
         try
         {
+            expectedSigningName = current.CopySigningName();
+            expectedWrappingName = current.CopyWrappingName();
+            actualSigningName = session.ReadPersistentObjectName(
+                O46TpmPersistentObjectMetadata.SigningPersistentHandle)
+                ?? throw new CryptographicException("The O-46 signing object is missing after NvCounterBound; replacement/recreation is forbidden.");
+            actualWrappingName = session.ReadPersistentObjectName(
+                O46TpmPersistentObjectMetadata.WrappingPersistentHandle)
+                ?? throw new CryptographicException("The O-46 wrapping object is missing after NvCounterBound; replacement/recreation is forbidden.");
+
             if (!CryptographicOperations.FixedTimeEquals(actualSigningName, expectedSigningName) ||
                 !CryptographicOperations.FixedTimeEquals(actualWrappingName, expectedWrappingName))
+            {
                 throw new CryptographicException("An O-46 persistent TPM object Name changed after NvCounterBound.");
+            }
 
+            expectedNvName = _binding.DecodeExpectedName();
+            actualNvName = session.ReadNvCounterName(_binding)
+                ?? throw new CryptographicException("The O-46 TPM NV counter disappeared after its durable binding.");
             if (!CryptographicOperations.FixedTimeEquals(actualNvName, expectedNvName))
                 throw new CryptographicException("The O-46 TPM NV Name changed after its durable binding.");
 
@@ -312,12 +315,12 @@ public sealed class O46TpmProvisioningCoordinator(
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(expectedSigningName);
-            CryptographicOperations.ZeroMemory(expectedWrappingName);
-            CryptographicOperations.ZeroMemory(actualSigningName);
-            CryptographicOperations.ZeroMemory(actualWrappingName);
-            CryptographicOperations.ZeroMemory(expectedNvName);
-            CryptographicOperations.ZeroMemory(actualNvName);
+            if (expectedSigningName is not null) CryptographicOperations.ZeroMemory(expectedSigningName);
+            if (expectedWrappingName is not null) CryptographicOperations.ZeroMemory(expectedWrappingName);
+            if (actualSigningName is not null) CryptographicOperations.ZeroMemory(actualSigningName);
+            if (actualWrappingName is not null) CryptographicOperations.ZeroMemory(actualWrappingName);
+            if (expectedNvName is not null) CryptographicOperations.ZeroMemory(expectedNvName);
+            if (actualNvName is not null) CryptographicOperations.ZeroMemory(actualNvName);
             if (signingName is not null) CryptographicOperations.ZeroMemory(signingName);
             if (wrappingName is not null) CryptographicOperations.ZeroMemory(wrappingName);
             if (signingAuth is not null) CryptographicOperations.ZeroMemory(signingAuth);
