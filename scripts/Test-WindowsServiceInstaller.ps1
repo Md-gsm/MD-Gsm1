@@ -1841,10 +1841,24 @@ function Invoke-WindowsPowerShellWithConfirmDisabled(
 $ErrorActionPreference = 'Stop'
 try {
     $global:LASTEXITCODE = 0
-    & __TARGET_PATH__ __ARGUMENT_EXPRESSION__ -Confirm:$false
+    $targetOutput = @(& __TARGET_PATH__ __ARGUMENT_EXPRESSION__ -Confirm:$false)
     $targetExitCode = [int]$global:LASTEXITCODE
-    if ($targetExitCode -ne 0) {
-        exit $targetExitCode
+
+    foreach ($item in $targetOutput) {
+        if ($item -is [System.Management.Automation.ErrorRecord]) {
+            [Console]::Error.WriteLine('PS51_CHILD_ERROR_TYPE=' + $item.Exception.GetType().Name)
+        }
+        else {
+            [Console]::Out.WriteLine([string]$item)
+        }
+    }
+
+    $targetFailureMarkers = @($targetOutput | Where-Object {
+        $_ -is [string] -and
+        ($_ -match '^O46_ERROR_TYPE=' -or $_ -match '^O46_JOURNAL_ERROR_TYPE=')
+    })
+    if ($targetExitCode -ne 0 -or $targetFailureMarkers.Count -gt 0) {
+        exit 1
     }
     exit 0
 }
