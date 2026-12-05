@@ -1855,8 +1855,9 @@ catch {
             $launcherPath,
             $launcherContent,
             [System.Text.UTF8Encoding]::new($false))
-        return Invoke-WindowsPowerShellCapture $windowsPowerShell @(
+        $result = Invoke-WindowsPowerShellCapture $windowsPowerShell @(
             '-NoProfile','-ExecutionPolicy','Bypass','-File',$launcherPath)
+        return $result
     }
     finally {
         if (Test-Path -LiteralPath $launcherPath -PathType Leaf) {
