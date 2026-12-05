@@ -1880,6 +1880,8 @@ $childFailureClass = if ($childCombined -match '(?i)A parameter cannot be found 
     'SCRIPT_EXCEPTION'
 } elseif ($childCombined -match '(?i)The argument .* to the -File parameter') {
     'FILE_ARGUMENT_INVALID'
+} elseif ($childCombined -match '(?i)FullyQualifiedErrorId\s*:\s*ParserError|ParserError') {
+    'CHILD_PARSE_ERROR'
 } elseif ($stdoutDiagnostics.Bytes -eq 0 -and $stderrDiagnostics.Bytes -eq 0) {
     'NO_CHILD_OUTPUT'
 } else {
@@ -1889,6 +1891,16 @@ $childLocation = 'UNAVAILABLE'
 $locationMatch = [regex]::Match($childCombined, '(?im)At .*Initialize-MDGsmO46DatabaseAuthorization\.ps1:(\d+)\s+char:\s*(\d+)')
 if ($locationMatch.Success) {
     $childLocation = $locationMatch.Groups[1].Value + ':' + $locationMatch.Groups[2].Value
+}
+$childErrorId = 'UNAVAILABLE'
+$errorIdMatch = [regex]::Match($childCombined, '(?im)^\s*FullyQualifiedErrorId\s*:\s*([A-Za-z][A-Za-z0-9_.-]{0,95})')
+if ($errorIdMatch.Success) {
+    $childErrorId = $errorIdMatch.Groups[1].Value
+}
+$childErrorCategory = 'UNAVAILABLE'
+$errorCategoryMatch = [regex]::Match($childCombined, '(?im)^\s*CategoryInfo\s*:\s*([A-Za-z][A-Za-z0-9_.-]{0,95})')
+if ($errorCategoryMatch.Success) {
+    $childErrorCategory = $errorCategoryMatch.Groups[1].Value
 }
 $allowedO46DiagnosticKeys = @(
     'O46_STATE',
@@ -1910,7 +1922,9 @@ $allowedO46DiagnosticKeys = @(
     'CHILD_STDERR_LINES',
     'CHILD_STDERR_SHA256',
     'CHILD_FAILURE_CLASS',
-    'CHILD_SCRIPT_LOCATION'
+    'CHILD_SCRIPT_LOCATION',
+    'CHILD_ERROR_ID',
+    'CHILD_ERROR_CATEGORY'
 )
 foreach ($line in ($o46DbaCombined -split '\r?\n')) {
     if ([string]::IsNullOrWhiteSpace($line)) { continue }
@@ -1931,6 +1945,8 @@ $o46DbaSafeLines += ('CHILD_STDERR_LINES=' + [string]$stderrDiagnostics.Lines)
 $o46DbaSafeLines += ('CHILD_STDERR_SHA256=' + [string]$stderrDiagnostics.Sha256)
 $o46DbaSafeLines += ('CHILD_FAILURE_CLASS=' + $childFailureClass)
 $o46DbaSafeLines += ('CHILD_SCRIPT_LOCATION=' + $childLocation)
+$o46DbaSafeLines += ('CHILD_ERROR_ID=' + $childErrorId)
+$o46DbaSafeLines += ('CHILD_ERROR_CATEGORY=' + $childErrorCategory)
 $o46DbaSafeLines = @($o46DbaSafeLines | Select-Object -Unique)
 
 if ($o46DbaExitCode -ne 0 -or
