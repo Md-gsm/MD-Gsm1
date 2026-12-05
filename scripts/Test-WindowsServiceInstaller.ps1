@@ -1885,9 +1885,24 @@ try {
         $probeResult.StdOut -notmatch 'O46_ARGUMENT_BINDING=EXACT') {
         $probeStdoutBytes = [System.Text.Encoding]::UTF8.GetByteCount([string]$probeResult.StdOut)
         $probeStderrBytes = [System.Text.Encoding]::UTF8.GetByteCount([string]$probeResult.StdErr)
+        $probeErrorId = 'UNAVAILABLE'
+        $probeErrorIdMatch = [regex]::Match(
+            [string]$probeResult.StdErr,
+            '(?im)^\s*FullyQualifiedErrorId\s*:\s*([A-Za-z][A-Za-z0-9_.-]{0,95})')
+        if ($probeErrorIdMatch.Success) {
+            $probeErrorId = $probeErrorIdMatch.Groups[1].Value
+        }
+        $probeCategory = 'UNAVAILABLE'
+        $probeCategoryMatch = [regex]::Match(
+            [string]$probeResult.StdErr,
+            '(?im)^\s*CategoryInfo\s*:\s*([A-Za-z][A-Za-z0-9_.-]{0,95})')
+        if ($probeCategoryMatch.Success) {
+            $probeCategory = $probeCategoryMatch.Groups[1].Value
+        }
         throw ('Windows PowerShell 5.1 named-argument probe failed. ExitCode=' +
             [string]$probeResult.ExitCode + '; StdOutBytes=' + [string]$probeStdoutBytes +
-            '; StdErrBytes=' + [string]$probeStderrBytes)
+            '; StdErrBytes=' + [string]$probeStderrBytes + '; ErrorId=' + $probeErrorId +
+            '; Category=' + $probeCategory)
     }
     Write-Host 'PASS: Windows PowerShell 5.1 bound the exact O-46 DBA named-argument vector.'
 }
