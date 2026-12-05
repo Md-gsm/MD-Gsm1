@@ -55,6 +55,8 @@ public sealed class O46TpmProvisioningCoordinatorTests
         Assert.Equal(1, sessionFactory.OpenCount);
         Assert.Equal(1, sessionFactory.State.SigningPersistCount);
         Assert.Equal(1, sessionFactory.State.WrappingPersistCount);
+        Assert.Equal(2, sessionFactory.State.SigningAuthorizationVerifyCount);
+        Assert.Equal(2, sessionFactory.State.WrappingAuthorizationVerifyCount);
         Assert.Equal(1, sessionFactory.State.SigningEnsureCount);
         Assert.Equal(1, sessionFactory.State.WrappingEnsureCount);
         Assert.Equal(1, sessionFactory.State.NvDefineCount);
@@ -269,6 +271,10 @@ public sealed class O46TpmProvisioningCoordinatorTests
         public bool LoseFirstNvIncrementAcknowledgement { get; set; }
         public int SigningPersistCount { get; set; }
         public int WrappingPersistCount { get; set; }
+        public int SigningAuthorizationVerifyCount { get; set; }
+        public int WrappingAuthorizationVerifyCount { get; set; }
+        public byte[]? SigningAuthorizationDigest { get; set; }
+        public byte[]? WrappingAuthorizationDigest { get; set; }
         public int SigningEnsureCount { get; set; }
         public int WrappingEnsureCount { get; set; }
         public int NvDefineCount { get; set; }
@@ -318,10 +324,25 @@ public sealed class O46TpmProvisioningCoordinatorTests
             state.SigningEnsureCount++;
             Assert.Equal(O46TpmPersistentObjectMetadata.AuthValueLength, signingAuthValue.Length);
             Assert.Equal(state.SigningName, expectedName.ToArray());
-            if (!state.SigningPersisted)
+            var authorizationDigest = SHA256.HashData(signingAuthValue);
+            try
             {
-                state.SigningPersisted = true;
-                state.SigningPersistCount++;
+                if (!state.SigningPersisted)
+                {
+                    state.SigningPersisted = true;
+                    state.SigningPersistCount++;
+                    state.SigningAuthorizationDigest = authorizationDigest.ToArray();
+                }
+                else
+                {
+                    Assert.NotNull(state.SigningAuthorizationDigest);
+                    Assert.True(CryptographicOperations.FixedTimeEquals(
+                        authorizationDigest, state.SigningAuthorizationDigest));
+                }
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(authorizationDigest);
             }
 
             if (state.LoseFirstSigningPersistAcknowledgement)
@@ -338,10 +359,59 @@ public sealed class O46TpmProvisioningCoordinatorTests
             state.WrappingEnsureCount++;
             Assert.Equal(O46TpmPersistentObjectMetadata.AuthValueLength, wrappingAuthValue.Length);
             Assert.Equal(state.WrappingName, expectedName.ToArray());
-            if (!state.WrappingPersisted)
+            var authorizationDigest = SHA256.HashData(wrappingAuthValue);
+            try
             {
-                state.WrappingPersisted = true;
-                state.WrappingPersistCount++;
+                if (!state.WrappingPersisted)
+                {
+                    state.WrappingPersisted = true;
+                    state.WrappingPersistCount++;
+                    state.WrappingAuthorizationDigest = authorizationDigest.ToArray();
+                }
+                else
+                {
+                    Assert.NotNull(state.WrappingAuthorizationDigest);
+                    Assert.True(CryptographicOperations.FixedTimeEquals(
+                        authorizationDigest, state.WrappingAuthorizationDigest));
+                }
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(authorizationDigest);
+            }
+        }
+
+        public void VerifySigningAuthorization(ReadOnlySpan<byte> signingAuthValue)
+        {
+            Assert.Equal(O46TpmPersistentObjectMetadata.AuthValueLength, signingAuthValue.Length);
+            Assert.True(state.SigningPersisted, "The signing AuthValue cannot be verified before persistence.");
+            var digest = SHA256.HashData(signingAuthValue);
+            try
+            {
+                Assert.NotNull(state.SigningAuthorizationDigest);
+                Assert.True(CryptographicOperations.FixedTimeEquals(digest, state.SigningAuthorizationDigest));
+                state.SigningAuthorizationVerifyCount++;
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(digest);
+            }
+        }
+
+        public void VerifyWrappingAuthorization(ReadOnlySpan<byte> wrappingAuthValue)
+        {
+            Assert.Equal(O46TpmPersistentObjectMetadata.AuthValueLength, wrappingAuthValue.Length);
+            Assert.True(state.WrappingPersisted, "The wrapping AuthValue cannot be verified before persistence.");
+            var digest = SHA256.HashData(wrappingAuthValue);
+            try
+            {
+                Assert.NotNull(state.WrappingAuthorizationDigest);
+                Assert.True(CryptographicOperations.FixedTimeEquals(digest, state.WrappingAuthorizationDigest));
+                state.WrappingAuthorizationVerifyCount++;
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(digest);
             }
         }
 
