@@ -63,4 +63,24 @@ public sealed class O46HostRegistrationTests
         Assert.False(legacyTssAlternative.IsPublic);
     }
 
+    [Fact]
+    public void Tpm_provisioning_cli_fails_closed_before_any_hardware_command()
+    {
+        var cliType = typeof(O46OwnerBootstrapApplicationRegistration).Assembly.GetType(
+            "MDGsm.Api.O46TpmProvisioningCli",
+            throwOnError: true)!;
+        var provision = cliType.GetMethod(
+            "Provision",
+            System.Reflection.BindingFlags.Public |
+            System.Reflection.BindingFlags.NonPublic |
+            System.Reflection.BindingFlags.Static);
+
+        Assert.NotNull(provision);
+        var invocation = Assert.Throws<System.Reflection.TargetInvocationException>(
+            () => provision!.Invoke(null, new object[] { "00000000-0000-7000-8000-000000000001", "S-1-5-21-1-2-3-1001" }));
+
+        Assert.IsType<InvalidOperationException>(invocation.InnerException);
+        Assert.Contains("No TPM or NV command was issued", invocation.InnerException!.Message, StringComparison.Ordinal);
+    }
+
 }
