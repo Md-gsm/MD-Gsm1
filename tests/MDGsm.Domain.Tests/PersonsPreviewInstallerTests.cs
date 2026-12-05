@@ -170,7 +170,15 @@ public sealed class PersonsPreviewInstallerTests
         Assert.Contains("--provision-persons-workflow-key", serviceScript);
         Assert.DoesNotContain("Get-Acl", serviceScript);
         Assert.DoesNotContain("Test-Path -LiteralPath $keyFile", serviceScript);
-        Assert.Contains("[ValidateSet('Prepare', 'Install', 'Restore')]", serviceScript);
+        Assert.Contains("[ValidateSet('Prepare', 'Database', 'Install', 'Restore')]", serviceScript);
+        Assert.Contains("Invoke-DatabasePhase", serviceScript);
+        Assert.Contains("PostgreSqlArchivePath", serviceScript);
+        Assert.Contains("ProvisioningSqlDirectory", serviceScript);
+        Assert.Contains("Database phase did not prove", serviceScript);
+        Assert.Contains("RunApiServicePhase('Database')", iss);
+        Assert.Contains("postgresql-18.7-2-windows-x64-binaries.zip", iss);
+        Assert.Contains("0000-create-database.sql", iss);
+        Assert.Contains("0003-grant-connect.sql", iss);
         Assert.Contains("Test-KeyProvisionedMarker", serviceScript);
         Assert.Contains("Set-KeyProvisionedMarker", serviceScript);
         Assert.Contains("Restore-ServiceState", serviceScript);
