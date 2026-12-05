@@ -1911,6 +1911,7 @@ if ($errorCategoryMatch.Success) {
 }
 $allowedO46DiagnosticKeys = @(
     'O46_STATE',
+    'O46_SCRIPT_ENTRY',
     'O46_STAGE',
     'POSTGRESQL_SYSTEM_IDENTIFIER',
     'O46_CHANGE',
