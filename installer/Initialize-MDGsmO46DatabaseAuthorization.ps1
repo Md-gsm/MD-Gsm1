@@ -12,6 +12,7 @@ param(
     [string] $TypedHostConfirmation
 )
 
+[Console]::Out.WriteLine('O46_SCRIPT_ENTRY=BOUND_PARAMETERS')
 $ErrorActionPreference = 'Stop'
 
 $stateDirectory = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL'
