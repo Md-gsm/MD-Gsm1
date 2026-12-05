@@ -1895,14 +1895,32 @@ try {
         $probeCategory = 'UNAVAILABLE'
         $probeCategoryMatch = [regex]::Match(
             [string]$probeResult.StdErr,
-            '(?im)^\s*CategoryInfo\s*:\s*([A-Za-z][A-Za-z0-9_.-]{0,95})')
+            '(?im)CategoryInfo\s*:\s*([A-Za-z][A-Za-z0-9_.-]{0,95})')
         if ($probeCategoryMatch.Success) {
             $probeCategory = $probeCategoryMatch.Groups[1].Value
+        }
+
+        # The probe contains only non-secret test arguments. Preserve a bounded,
+        # redacted PowerShell diagnostic so a binding failure can be diagnosed
+        # without writing the cluster identifier, confirmation phrase or temp
+        # paths into the Actions log.
+        $probeSafeStderr = [string]$probeResult.StdErr
+        if (-not [string]::IsNullOrWhiteSpace($expectedClusterIdentifier)) {
+            $probeSafeStderr = $probeSafeStderr.Replace($expectedClusterIdentifier, '[REDACTED_CLUSTER_ID]')
+        }
+        if (-not [string]::IsNullOrWhiteSpace($o46Confirmation)) {
+            $probeSafeStderr = $probeSafeStderr.Replace($o46Confirmation, '[REDACTED_CONFIRMATION]')
+        }
+        $probeSafeStderr = [regex]::Replace(
+            $probeSafeStderr, '(?i)[A-Z]:\\[^\r\n]+', '[REDACTED_PATH]')
+        $probeSafeStderr = [regex]::Replace($probeSafeStderr, '[\r\n\t]+', ' | ')
+        if ($probeSafeStderr.Length -gt 900) {
+            $probeSafeStderr = $probeSafeStderr.Substring(0, 900)
         }
         throw ('Windows PowerShell 5.1 named-argument probe failed. ExitCode=' +
             [string]$probeResult.ExitCode + '; StdOutBytes=' + [string]$probeStdoutBytes +
             '; StdErrBytes=' + [string]$probeStderrBytes + '; ErrorId=' + $probeErrorId +
-            '; Category=' + $probeCategory)
+            '; Category=' + $probeCategory + '; SafeDiagnostic=' + $probeSafeStderr)
     }
     Write-Host 'PASS: Windows PowerShell 5.1 bound the exact O-46 DBA named-argument vector.'
 }
