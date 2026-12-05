@@ -1840,7 +1840,12 @@ function Invoke-WindowsPowerShellWithConfirmDisabled(
     $launcherTemplate = @'
 $ErrorActionPreference = 'Stop'
 try {
+    $global:LASTEXITCODE = 0
     & __TARGET_PATH__ __ARGUMENT_EXPRESSION__ -Confirm:$false
+    $targetExitCode = [int]$global:LASTEXITCODE
+    if ($targetExitCode -ne 0) {
+        exit $targetExitCode
+    }
     exit 0
 }
 catch {
