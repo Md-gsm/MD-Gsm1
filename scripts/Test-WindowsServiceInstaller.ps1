@@ -28,7 +28,9 @@ $syntaxTargets = @(
     (Join-Path $PSScriptRoot '..\installer\Install-MDGsmApiService.ps1'),
     (Join-Path $PSScriptRoot '..\installer\Uninstall-MDGsmApiService.ps1'),
     (Join-Path $PSScriptRoot '..\installer\Configure-MDGsmNetwork.ps1'),
-    (Join-Path $PSScriptRoot '..\installer\Initialize-MDGsmCertificateProvider.ps1')
+    (Join-Path $PSScriptRoot '..\installer\Initialize-MDGsmCertificateProvider.ps1'),
+    (Join-Path $PSScriptRoot '..\installer\Initialize-MDGsmO46DatabaseAuthorization.ps1'),
+    (Join-Path $PSScriptRoot '..\installer\Initialize-MDGsmO46JournalDirectory.ps1')
 )
 foreach ($syntaxTarget in $syntaxTargets) {
     $resolvedSyntaxTarget = [System.IO.Path]::GetFullPath($syntaxTarget)
