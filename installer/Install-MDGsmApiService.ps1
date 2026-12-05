@@ -222,6 +222,24 @@ function Set-JsonPropertyIfMissingOrEqual(
     $property.Value = $Expected
 }
 
+function Set-JsonUInt32IfMissingOrEqual($Object, [string] $Name, [uint32] $Expected) {
+    $property = $Object.PSObject.Properties[$Name]
+    if ($null -eq $property) {
+        $Object | Add-Member -NotePropertyName $Name -NotePropertyValue $Expected
+        return
+    }
+
+    $existingText = [string]$property.Value
+    if (-not [string]::IsNullOrWhiteSpace($existingText) -and $existingText -ne '0') {
+        $existingNumber = [uint32]0
+        if (-not [uint32]::TryParse($existingText, [ref]$existingNumber) -or
+            $existingNumber -ne $Expected) {
+            throw "The existing API configuration value '$Name' differs from the immutable O-46 TPM public contract."
+        }
+    }
+    $property.Value = $Expected
+}
+
 function Update-O46ApiConfiguration($State, $Binding) {
     $configPath = Join-Path $InstallDirectory 'Api\appsettings.json'
     if (-not (Test-Path -LiteralPath $configPath -PathType Leaf)) {
@@ -242,9 +260,9 @@ function Update-O46ApiConfiguration($State, $Binding) {
     }
     Set-JsonPropertyIfMissingOrEqual $bootstrap 'InstallationId' $State.InstallationId $true
     Set-JsonPropertyIfMissingOrEqual $bootstrap 'AuthorizedOperatorSid' $State.AuthorizedOperatorSid
-    Set-JsonPropertyIfMissingOrEqual $bootstrap 'TpmNvIndex' ([string]$Binding.TpmNvIndex) -EmptyValues @('0')
+    Set-JsonUInt32IfMissingOrEqual $bootstrap 'TpmNvIndex' ([uint32]$Binding.TpmNvIndex)
     Set-JsonPropertyIfMissingOrEqual $bootstrap 'TpmNvExpectedNameHex' ([string]$Binding.TpmNvExpectedNameHex) $true
-    Set-JsonPropertyIfMissingOrEqual $bootstrap 'TpmNvExpectedAttributes' ([string]$Binding.TpmNvExpectedAttributes) -EmptyValues @('0')
+    Set-JsonUInt32IfMissingOrEqual $bootstrap 'TpmNvExpectedAttributes' ([uint32]$Binding.TpmNvExpectedAttributes)
 
     # EnablePipe must remain a JSON boolean false and must not be activated by Setup.
     $enablePipe = $bootstrap.PSObject.Properties['EnablePipe']
