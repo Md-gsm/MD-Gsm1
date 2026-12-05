@@ -297,10 +297,16 @@ public sealed class O46WindowsCngJournalProtector : IO46JournalProtector, IDispo
 
     private static void ValidateServiceOnlyKeyDacl(CngKey key, SecurityIdentifier serviceSid)
     {
+        // NCryptGetProperty requires an explicit SECURITY_INFORMATION selector
+        // for NCRYPT_SECURITY_DESCR_PROPERTY. Request only Owner and DACL.
+        // PROTECTED_DACL_SECURITY_INFORMATION is not a documented query flag;
+        // the strict SE_DACL_PROTECTED check below therefore remains fail-closed.
         byte[] descriptorBytes;
         try
         {
-            descriptorBytes = key.GetProperty("Security Descr", CngPropertyOptions.None).GetValue()
+            descriptorBytes = key.GetProperty(
+                "Security Descr",
+                (CngPropertyOptions)(0x00000001 | 0x00000004)).GetValue()
                 ?? throw new CryptographicException("The O-46 TPM key returned no security descriptor.");
         }
         catch (Exception exception) when (exception is CryptographicException or NotSupportedException)
