@@ -57,8 +57,8 @@ public sealed class O46TpmProvisioningCoordinatorTests
         Assert.Equal(1, sessionFactory.State.WrappingPersistCount);
         Assert.Equal(2, sessionFactory.State.SigningAuthorizationVerifyCount);
         Assert.Equal(2, sessionFactory.State.WrappingAuthorizationVerifyCount);
-        Assert.Equal(1, sessionFactory.State.SigningEnsureCount);
-        Assert.Equal(1, sessionFactory.State.WrappingEnsureCount);
+        Assert.Equal(3, sessionFactory.State.SigningEnsureCalls);
+        Assert.Equal(2, sessionFactory.State.WrappingEnsureCalls);
         Assert.Equal(1, sessionFactory.State.NvDefineCount);
         Assert.Equal(1, sessionFactory.State.NvIncrementCount);
         Assert.Equal(2, metadataProvisioner.PublishCount);
@@ -94,10 +94,12 @@ public sealed class O46TpmProvisioningCoordinatorTests
         Assert.Equal(2, sessionFactory.OpenCount);
         Assert.Equal(1, sessionFactory.State.SigningPersistCount);
         Assert.Equal(1, sessionFactory.State.WrappingPersistCount);
-        Assert.Equal(2, sessionFactory.State.SigningEnsureCount);
-        Assert.Equal(1, sessionFactory.State.WrappingEnsureCount);
+        Assert.Equal(4, sessionFactory.State.SigningEnsureCalls);
+        Assert.Equal(2, sessionFactory.State.WrappingEnsureCalls);
         Assert.Equal(1, sessionFactory.State.NvDefineCount);
         Assert.Equal(1, sessionFactory.State.NvIncrementCount);
+        Assert.Equal(2, sessionFactory.State.SigningAuthorizationVerifyCount);
+        Assert.Equal(2, sessionFactory.State.WrappingAuthorizationVerifyCount);
         Assert.Equal(2, metadataProvisioner.PublishCount);
         Assert.True(intentStore.WasRetired);
     }
@@ -129,8 +131,10 @@ public sealed class O46TpmProvisioningCoordinatorTests
         Assert.Equal(2, sessionFactory.OpenCount);
         Assert.Equal(2, sessionFactory.State.NvIncrementCount);
         Assert.Equal(1, sessionFactory.State.NvDefineCount);
-        Assert.Equal(1, sessionFactory.State.SigningEnsureCount);
-        Assert.Equal(1, sessionFactory.State.WrappingEnsureCount);
+        Assert.Equal(4, sessionFactory.State.SigningEnsureCalls);
+        Assert.Equal(3, sessionFactory.State.WrappingEnsureCalls);
+        Assert.Equal(2, sessionFactory.State.SigningAuthorizationVerifyCount);
+        Assert.Equal(2, sessionFactory.State.WrappingAuthorizationVerifyCount);
         Assert.Equal(0x0000000000000066UL, metadataProvisioner.LastBaseline);
         Assert.True(metadataProvisioner.LastDecodedMetadata);
         Assert.True(intentStore.WasRetired);
@@ -162,8 +166,10 @@ public sealed class O46TpmProvisioningCoordinatorTests
         coordinator.RunToCompletion(() => markerWrites++);
 
         Assert.Equal(1, markerWrites);
-        Assert.Equal(1, sessionFactory.State.SigningEnsureCount);
-        Assert.Equal(1, sessionFactory.State.WrappingEnsureCount);
+        Assert.Equal(3, sessionFactory.State.SigningEnsureCalls);
+        Assert.Equal(2, sessionFactory.State.WrappingEnsureCalls);
+        Assert.Equal(3, sessionFactory.State.SigningAuthorizationVerifyCount);
+        Assert.Equal(3, sessionFactory.State.WrappingAuthorizationVerifyCount);
         Assert.Equal(1, sessionFactory.State.NvIncrementCount);
         Assert.True(intentStore.WasRetired);
     }
@@ -275,8 +281,8 @@ public sealed class O46TpmProvisioningCoordinatorTests
         public int WrappingAuthorizationVerifyCount { get; set; }
         public byte[]? SigningAuthorizationDigest { get; set; }
         public byte[]? WrappingAuthorizationDigest { get; set; }
-        public int SigningEnsureCount { get; set; }
-        public int WrappingEnsureCount { get; set; }
+        public int SigningEnsureCalls { get; set; }
+        public int WrappingEnsureCalls { get; set; }
         public int NvDefineCount { get; set; }
         public int NvIncrementCount { get; set; }
         public ulong RawCounter { get; set; } = 0x0000000000000064UL;
@@ -321,7 +327,7 @@ public sealed class O46TpmProvisioningCoordinatorTests
             ReadOnlySpan<byte> signingAuthValue,
             ReadOnlySpan<byte> expectedName)
         {
-            state.SigningEnsureCount++;
+            state.SigningEnsureCalls++;
             Assert.Equal(O46TpmPersistentObjectMetadata.AuthValueLength, signingAuthValue.Length);
             Assert.Equal(state.SigningName, expectedName.ToArray());
             var authorizationDigest = SHA256.HashData(signingAuthValue);
@@ -356,7 +362,7 @@ public sealed class O46TpmProvisioningCoordinatorTests
             ReadOnlySpan<byte> wrappingAuthValue,
             ReadOnlySpan<byte> expectedName)
         {
-            state.WrappingEnsureCount++;
+            state.WrappingEnsureCalls++;
             Assert.Equal(O46TpmPersistentObjectMetadata.AuthValueLength, wrappingAuthValue.Length);
             Assert.Equal(state.WrappingName, expectedName.ToArray());
             var authorizationDigest = SHA256.HashData(wrappingAuthValue);
