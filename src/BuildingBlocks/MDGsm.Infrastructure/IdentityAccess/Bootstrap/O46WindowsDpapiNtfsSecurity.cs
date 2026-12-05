@@ -96,7 +96,9 @@ internal static class O46WindowsDpapiNtfsSecurity
             if (result != 0)
                 throw new Win32Exception(
                     unchecked((int)result),
-                    "The exact O-46 SYSTEM-owned protected NTFS security descriptor could not be applied.");
+                    "The exact O-46 SYSTEM-owned protected NTFS security descriptor could not be applied. " +
+                    "SetNamedSecurityInfoW Win32ErrorCode=" + result.ToString(System.Globalization.CultureInfo.InvariantCulture) +
+                    "; Win32ErrorHex=0x" + result.ToString("X8", System.Globalization.CultureInfo.InvariantCulture) + ".");
         }
         finally
         {
