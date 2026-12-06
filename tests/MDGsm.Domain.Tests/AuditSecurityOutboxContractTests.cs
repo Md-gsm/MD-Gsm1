@@ -29,6 +29,16 @@ public sealed class AuditSecurityOutboxContractTests
     }
 
     [Fact]
+    public void Worker_options_reject_retry_delay_above_the_persistence_limit()
+    {
+        var options = new AuditOutboxWorkerOptions(
+            10, TimeSpan.FromMinutes(1), 3, TimeSpan.FromDays(7),
+            TimeSpan.FromSeconds(1), TimeSpan.FromHours(24).Add(TimeSpan.FromTicks(1)));
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => options.Validate());
+    }
+
+    [Fact]
     public async Task Dispatcher_requires_matching_durable_receipt_and_retries_or_quarantines_by_failure_class()
     {
         var submission = CreateSubmission();
