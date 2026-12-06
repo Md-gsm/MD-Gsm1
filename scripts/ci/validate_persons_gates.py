@@ -268,6 +268,10 @@ def run_spec(root: Path) -> None:
         raise GateFailure("Windows PostgreSQL installer credentials must not be passed as process command-line arguments.")
     if "SetAccessRuleProtection" not in windows_text or "superpassword=$databasePassword" not in windows_text or "servicepassword=$servicePassword" not in windows_text:
         raise GateFailure("Windows PostgreSQL installer option file must be restricted to the runner identity and contain separate per-run credentials.")
+    if ("FullyQualifiedName~AuditSecurityPostgresAdapterTests" not in windows_text
+            or "IdentityAccessTestConnectionString" not in windows_text
+            or "mdgsm_identityaccess_disposable_" not in windows_text):
+        raise GateFailure("Windows PostgreSQL 18 job must execute the AuditSecurity adapter/Outbox integration proof in its own marked disposable database.")
     if manifest.get("windowsPostgres18CiIntegrationConfigured") is not True:
         raise GateFailure("Manifest must declare PostgreSQL 18 Windows integration configuration.")
 
