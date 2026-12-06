@@ -15,7 +15,9 @@ $installerPath = Join-Path $downloadDirectory 'postgresql-18.6-5-windows-x64.exe
 $runId = if ($env:GITHUB_RUN_ID -match '^[0-9]+$') { $env:GITHUB_RUN_ID } else { '1' }
 $runAttempt = if ($env:GITHUB_RUN_ATTEMPT -match '^[0-9]+$') { $env:GITHUB_RUN_ATTEMPT } else { '1' }
 $databaseName = "mdgsm_ci_disposable_{0}_{1}" -f $runId, $runAttempt
+$auditDatabaseName = "mdgsm_identityaccess_disposable_{0}_{1}" -f $runId, $runAttempt
 if ($databaseName -notmatch '^mdgsm_ci_disposable_[0-9]+_[0-9]+$') { throw 'Disposable database name guard failed.' }
+if ($auditDatabaseName -notmatch '^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+$') { throw 'AuditSecurity disposable database name guard failed.' }
 
 # Independent credentials for this isolated hosted-runner instance.
 # The EDB installer receives them through a temporary ACL-restricted option file,
@@ -26,9 +28,11 @@ $servicePassword = 'MdGsmSvc' + [Guid]::NewGuid().ToString('N')
 $optionFilePath = Join-Path $downloadDirectory 'postgresql-installer-options.txt'
 $previousPgPassword = $env:PGPASSWORD
 $previousConnectionString = $env:ConnectionStrings__MDGsmDatabase
+$previousAuditConnectionString = $env:IdentityAccessTestConnectionString
 $previousMigrationLoginRole = $env:MDGSM_MIGRATION_LOGIN_ROLE
 $previousMigrationOwnerRole = $env:MDGSM_MIGRATION_OWNER_ROLE
 $databaseCreated = $false
+$auditDatabaseCreated = $false
 $psqlPath = Join-Path $installRoot 'bin\psql.exe'
 $pgIsReadyPath = Join-Path $installRoot 'bin\pg_isready.exe'
 
@@ -162,9 +166,43 @@ try {
     & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~PersonsFinancialFieldArchiveMigrationTests" --logger "console;verbosity=normal"
     if ($LASTEXITCODE -ne 0) { throw 'Seeded Migration 0016 archive integration proof failed on Windows PostgreSQL 18.' }
 
-    Write-Host 'PASS: PostgreSQL 18 on Windows, EDB installer checksum, disposable database marker, app-owned migrations, checksum history and second-run idempotence.' -ForegroundColor Green
+    Write-Host 'Running the bounded Organization Migration 0018 schema and invariant proof on Windows PostgreSQL 18...'
+    $organizationProofPath = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Organization\PostgreSQL\organization_migration_0018_proof.sql'
+    if (-not (Test-Path -LiteralPath $organizationProofPath)) { throw "Organization Migration 0018 SQL proof was not found: $organizationProofPath" }
+    & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -f $organizationProofPath
+    if ($LASTEXITCODE -ne 0) { throw 'Organization Migration 0018 schema, lifecycle, append-only, authority evidence, retention evidence and rollback proof failed on Windows PostgreSQL 18.' }
+
+    # The migration LOGIN is deliberately least-privileged. Adapter proofs use the
+    # runner-created, marker-verified disposable database with its local CI superuser.
+    $env:ConnectionStrings__MDGsmDatabase = "Host=127.0.0.1;Port=$port;Database=$databaseName;Username=postgres;Password=$databasePassword;Timeout=15;Command Timeout=120"
+    Write-Host 'Running Organization PostgreSQL history, Legal Hold, retention and atomic-operation adapter integration tests on Windows...'
+    & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~PostgresOrganizationAdaptersIntegrationTests" --logger "console;verbosity=normal"
+    if ($LASTEXITCODE -ne 0) { throw 'Organization PostgreSQL persistence adapter integration proof failed on Windows PostgreSQL 18.' }
+
+    Write-Host 'Creating a separate marker-verified PostgreSQL 18 database for the AuditSecurity adapter parity proof...'
+    & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE $auditDatabaseName;"
+    if ($LASTEXITCODE -ne 0) { throw 'Could not create the AuditSecurity disposable PostgreSQL database.' }
+    $auditDatabaseCreated = $true
+    & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "COMMENT ON DATABASE $auditDatabaseName IS 'MDGSM_DISPOSABLE_TEST_DB; AuditSecurity PostgreSQL 18 Windows proof';"
+    if ($LASTEXITCODE -ne 0) { throw 'Could not apply the AuditSecurity disposable database marker.' }
+
+    $env:IdentityAccessTestConnectionString = "Host=127.0.0.1;Port=$port;Database=$auditDatabaseName;Username=postgres;Password=$databasePassword;Timeout=15;Command Timeout=120"
+    Write-Host 'Running the AuditSecurity PostgreSQL adapter, source Outbox and least-privilege integration proof on Windows...'
+    & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~AuditSecurityPostgresAdapterTests" --logger "console;verbosity=normal"
+    if ($LASTEXITCODE -ne 0) { throw 'AuditSecurity PostgreSQL adapter/Outbox integration proof failed on Windows PostgreSQL 18.' }
+
+    Write-Host 'PASS: PostgreSQL 18 on Windows, migration replay/idempotence, Persons Migration 0016, Organization Migration 0018 SQL and adapter proofs, and AuditSecurity adapter/Outbox parity proof.' -ForegroundColor Green
 }
 finally {
+    if ($auditDatabaseCreated -and (Test-Path -LiteralPath $psqlPath) -and $auditDatabaseName -match '^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+$') {
+        try {
+            & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$auditDatabaseName' AND pid <> pg_backend_pid();" | Out-Null
+            & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS $auditDatabaseName;" | Out-Null
+        } catch {
+            Write-Warning 'AuditSecurity disposable PostgreSQL database cleanup did not complete; the hosted runner VM is temporary.'
+        }
+    }
+
     if ($databaseCreated -and (Test-Path -LiteralPath $psqlPath) -and $databaseName -match '^mdgsm_ci_disposable_[0-9]+_[0-9]+$') {
         try {
             & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$databaseName' AND pid <> pg_backend_pid();" | Out-Null
@@ -179,6 +217,8 @@ finally {
     else { $env:PGPASSWORD = $previousPgPassword }
     if ($null -eq $previousConnectionString) { Remove-Item Env:ConnectionStrings__MDGsmDatabase -ErrorAction SilentlyContinue }
     else { $env:ConnectionStrings__MDGsmDatabase = $previousConnectionString }
+    if ($null -eq $previousAuditConnectionString) { Remove-Item Env:IdentityAccessTestConnectionString -ErrorAction SilentlyContinue }
+    else { $env:IdentityAccessTestConnectionString = $previousAuditConnectionString }
     if ($null -eq $previousMigrationLoginRole) { Remove-Item Env:MDGSM_MIGRATION_LOGIN_ROLE -ErrorAction SilentlyContinue }
     else { $env:MDGSM_MIGRATION_LOGIN_ROLE = $previousMigrationLoginRole }
     if ($null -eq $previousMigrationOwnerRole) { Remove-Item Env:MDGSM_MIGRATION_OWNER_ROLE -ErrorAction SilentlyContinue }

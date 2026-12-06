@@ -79,6 +79,9 @@ public sealed record AuditEventIntent(
         var normalized = value.Normalize(NormalizationForm.FormC);
         if (!string.Equals(normalized, normalized.Trim(), StringComparison.Ordinal))
             throw new ArgumentException("Audit code values cannot have leading or trailing whitespace.", parameterName);
+        if (normalized.Length > 128 || normalized.Any(char.IsControl))
+            throw new ArgumentException("Audit code values are invalid.", parameterName);
+        _ = new UTF8Encoding(false, true).GetByteCount(normalized);
         return normalized;
     }
 }

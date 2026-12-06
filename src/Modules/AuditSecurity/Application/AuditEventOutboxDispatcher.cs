@@ -21,8 +21,10 @@ public sealed record AuditOutboxWorkerOptions(
             throw new ArgumentOutOfRangeException(nameof(MaximumAttempts));
         if (MaximumEventAge <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(MaximumEventAge));
-        if (InitialRetryDelay <= TimeSpan.Zero || MaximumRetryDelay < InitialRetryDelay)
-            throw new ArgumentOutOfRangeException(nameof(InitialRetryDelay));
+        if (InitialRetryDelay <= TimeSpan.Zero || MaximumRetryDelay < InitialRetryDelay
+            || MaximumRetryDelay > TimeSpan.FromHours(24))
+            throw new ArgumentOutOfRangeException(nameof(MaximumRetryDelay),
+                "Retry delays must be positive, ordered and no greater than the persistence limit of 24 hours.");
     }
 }
 

@@ -40,6 +40,12 @@ public sealed class AuditEventAppender(
         var existing = await transaction.FindByEventIdAsync(intent.EventId, cancellationToken);
         if (existing is not null)
         {
+            // A matching digest is not enough to prove that the stored record is intact.
+            // Revalidate the canonical payload and event hash before returning a replay receipt.
+            if (!AuditEventCanonicalizer.VerifyRecord(existing))
+                throw new InvalidOperationException(
+                    "Stored audit event failed canonical integrity verification on idempotent replay.");
+
             if (CryptographicOperations.FixedTimeEquals(existing.IntentDigest.Span, intentDigest))
             {
                 return new AuditAppendReceipt(
