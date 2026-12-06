@@ -536,6 +536,41 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
     }
 
     [Fact]
+    public async Task Prepared_claim_recovery_rejects_a_different_logon_session_before_routine_access()
+    {
+        var currentService = new O46ServiceProcessIdentity();
+        var originalBinding = ValidBinding with { ServiceInstanceId = Guid.NewGuid() };
+        var journal = new FakeJournal();
+        var routines = new FakeRoutinePort();
+        var hasher = new FakePasswordHasher();
+        var coordinator = new O46InitialProductOwnerBootstrapCoordinator(
+            journal, routines, hasher, currentService, InstallationId);
+
+        await journal.InitializeAsync(
+            CreatePayload(originalBinding, O46BootstrapJournalPhase.PreparedForIssue));
+        await journal.AppendAsync(
+            journal.Latest!.Payload with { Phase = O46BootstrapJournalPhase.Issued });
+        await journal.AppendAsync(
+            journal.Latest!.Payload with { Phase = O46BootstrapJournalPhase.PreparedForClaim });
+
+        var otherLogon = originalBinding with
+        {
+            AuthenticationId = originalBinding.AuthenticationId + 1,
+            ServiceInstanceId = currentService.ServiceInstanceId
+        };
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => coordinator.ResumeInitialOwnerAsync(ValidInput, otherLogon));
+
+        Assert.Equal(O46BootstrapJournalPhase.PreparedForClaim, journal.Latest!.Payload.Phase);
+        Assert.Equal(3, journal.Phases.Count);
+        Assert.Empty(routines.ClaimRequests);
+        Assert.Empty(routines.IssueRequests);
+        Assert.Equal(0, hasher.VerifyCalls);
+        Assert.Equal(0, hasher.HashCalls);
+    }
+
+    [Fact]
     public async Task Claim_replays_the_same_prepared_challenge_after_service_restart_in_the_same_logon_session()
     {
         var currentService = new O46ServiceProcessIdentity();
@@ -919,9 +954,18 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         }
 
         public Task<O46DecodedJournalRecord?> ReadLatestCommittedAsync(
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            WindowsLogonSessionBinding? authenticatedClientBinding = null)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (_latest is not null &&
+                authenticatedClientBinding is { } currentBinding &&
+                !currentBinding.IsSameWindowsLogonSession(_latest.Payload.ClientBinding))
+            {
+                return Task.FromException<O46DecodedJournalRecord?>(
+                    new UnauthorizedAccessException("test-only Journal recovery session mismatch"));
+            }
+
             return Task.FromResult(_latest);
         }
 
