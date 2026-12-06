@@ -401,9 +401,12 @@ try {
             $script:journalStage = 'VERIFY_NEW_CHILD_DACLS'
             Assert-InheritedChildAcl $committedDirectory
             Assert-InheritedChildAcl $preparedDirectory
-            Write-Output 'O46_JOURNAL_DIRECTORY=CREATED_AND_VERIFIED'
         }
         [MDGsm.O46JournalRestorePrivilege]::Run($createAndVerifyJournal)
+        # Emit the success marker in the parent PowerShell scope only after the
+        # delegate has returned successfully; Action delegates do not forward
+        # PowerShell success-stream output to the caller.
+        Write-Output 'O46_JOURNAL_DIRECTORY=CREATED_AND_VERIFIED'
     }
     else {
         Write-Output 'O46_JOURNAL_DIRECTORY=NOT_CREATED'
