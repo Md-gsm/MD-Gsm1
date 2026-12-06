@@ -1843,14 +1843,24 @@ $wrongHostResult = Invoke-WindowsPowerShell51Script -ScriptPath $o46DbaTool -Scr
     TypedHostConfirmation = $o46Confirmation
     Confirm = $false
 }
-if ($wrongHostResult.ExitCode -eq 0) { throw 'The O-46 DBA initializer accepted an unexpected PostgreSQL system identifier.' }
+$wrongHostOutput = @($wrongHostResult.StdOut -split '\r?\n' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+if ($wrongHostResult.ExitCode -eq 0 -or
+    -not (($wrongHostOutput -join [Environment]::NewLine) -match 'O46_STAGE=READ_INSTALLER_STATE')) {
+    throw ('The O-46 DBA initializer did not reject the mismatched PostgreSQL system identifier at the installer-state identity gate. ExitCode=' +
+        [string]$wrongHostResult.ExitCode + '; SafeDiagnostics=' + ($wrongHostOutput -join ' | '))
+}
 $wrongConfirmationResult = Invoke-WindowsPowerShell51Script -ScriptPath $o46DbaTool -ScriptParameters @{
     OperatorConfirmsDesignatedCentralHost = $true
     ExpectedSystemIdentifier = [string]$initialClusterState.PostgreSqlSystemIdentifier
     TypedHostConfirmation = 'WRONG HOST CONFIRMATION PHRASE'
     Confirm = $false
 }
-if ($wrongConfirmationResult.ExitCode -eq 0) { throw 'The O-46 DBA initializer accepted an incorrect typed target-host confirmation.' }
+$wrongConfirmationOutput = @($wrongConfirmationResult.StdOut -split '\r?\n' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+if ($wrongConfirmationResult.ExitCode -eq 0 -or
+    -not (($wrongConfirmationOutput -join [Environment]::NewLine) -match 'O46_STAGE=READ_EXISTING_O46_AUTHORIZATION_STATE')) {
+    throw ('The O-46 DBA initializer did not reject the incorrect typed target-host confirmation at the authorization-state gate. ExitCode=' +
+        [string]$wrongConfirmationResult.ExitCode + '; SafeDiagnostics=' + ($wrongConfirmationOutput -join ' | '))
+}
 $o46DbaResult = Invoke-WindowsPowerShell51Script -ScriptPath $o46DbaTool -ScriptParameters @{
     OperatorConfirmsDesignatedCentralHost = $true
     ExpectedSystemIdentifier = [string]$initialClusterState.PostgreSqlSystemIdentifier
