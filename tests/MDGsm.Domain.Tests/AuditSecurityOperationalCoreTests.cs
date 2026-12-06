@@ -34,7 +34,7 @@ public sealed class AuditSecurityOperationalCoreTests
         var streamId = Guid.NewGuid();
         var intent = CreateIntent(streamId, Guid.NewGuid(), "audit.created");
         var submission = ToSubmission(intent);
-        const string decomposed = "audit.cre\\u0301ated";
+        const string decomposed = "audit.cre\u0301ated";
 
         var normalizedDomain = (intent with { EventTypeCode = decomposed }).NormalizeAndValidate();
         var normalizedContract = AuditEventSubmissionCanonicalizer.NormalizeAndValidate(
@@ -49,7 +49,7 @@ public sealed class AuditSecurityOperationalCoreTests
         [
             " audit.created",
             "audit.created ",
-            "audit\\u0000created",
+            "audit\u0000created",
             new string('x', 129)
         ];
 
