@@ -5,7 +5,7 @@
 | Record | MDG-SECURITY-AUDITSECURITY-BASE-PACKAGE-REVIEW-001 |
 | Version / date | 0.1 / 2026-12-06 |
 | Repository / PR | `Md-gsm/MD-Gsm1` / #145 |
-| Review basis | #145 source head `c910eb149065e8cd16dbd48ce1f0d69b78e66a9c` before this report/manifest commit |
+| Review basis | #145 source head `5154cce3adc00134c175e62d1e77824eb79fbf80` after code/test/Windows-script corrections and before this report/manifest checksum commit |
 | Base | `main` at `784e5caf78eac0e112b3941374d8f49ac10180df` |
 | Review type | Internal source/contract/architecture technical pre-review |
 | Independent review | NOT SUBMITTED — requested separately from `mrdeljoe4` |
