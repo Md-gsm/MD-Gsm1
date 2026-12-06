@@ -9,6 +9,7 @@ $ErrorActionPreference = 'Stop'
 $serviceName = 'MDGsmApi'
 $systemSid = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-18')
 $serviceSid = $null
+$journalStage = 'VALIDATE_INPUT'
 
 function Assert-Administrator {
     $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
@@ -152,7 +153,9 @@ try {
         throw 'This operation requires explicit designated-host confirmation.'
     }
 
+    $journalStage = 'VERIFY_ADMINISTRATOR'
     $adminSid = Assert-Administrator
+    $journalStage = 'READ_INSTALLER_STATE'
     $statePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-state.json'
     if (-not (Test-Path -LiteralPath $statePath -PathType Leaf)) {
         throw 'The immutable central PostgreSQL installer state is missing.'
@@ -164,9 +167,11 @@ try {
         throw 'The original provisioning administrator or approved service identity could not be established.'
     }
 
+    $journalStage = 'RESOLVE_SERVICE_SID'
     $serviceSid = Get-ProductServiceSid
     $journalBase = Join-Path $env:ProgramData 'MD-Gsm\IdentityAccess\O46\Journal'
     $journalRoot = [System.IO.Path]::GetFullPath((Join-Path $journalBase $InstallationId.ToString('N')))
+    $journalStage = 'VERIFY_NTFS_VOLUME'
     $volumeRoot = [System.IO.Path]::GetPathRoot($journalRoot)
     $volume = New-Object -TypeName System.IO.DriveInfo -ArgumentList $volumeRoot
     if (-not [string]::Equals($volume.DriveFormat, 'NTFS', [System.StringComparison]::OrdinalIgnoreCase)) {
@@ -178,13 +183,16 @@ try {
         throw 'The typed target-host/InstallationId confirmation did not match.'
     }
 
+    $journalStage = 'VERIFY_JOURNAL_PATH'
     Assert-NoReparsePath $journalBase
     if (Test-Path -LiteralPath $journalRoot) {
         if (-not (Test-Path -LiteralPath $journalRoot -PathType Container)) {
             throw 'The O-46 Journal root exists but is not a directory.'
         }
         # Existing state is verification-only; never repair partial state.
+        $journalStage = 'VERIFY_ROOT_DACL'
         Assert-RootAcl $journalRoot
+        $journalStage = 'VERIFY_EXISTING_CHILD_DACLS'
         Assert-InheritedChildAcl (Join-Path $journalRoot 'committed')
         Assert-InheritedChildAcl (Join-Path $journalRoot 'prepared')
         Write-Output 'O46_JOURNAL_DIRECTORY=ALREADY_EXACT'
@@ -194,6 +202,7 @@ try {
         'Create protected O-46 Journal root and committed/prepared directories')) {
         # Supply the protected DACL at directory creation time; do not expose
         # a default-ACL Journal root between CreateDirectory and Set-Acl.
+        $journalStage = 'CREATE_PROTECTED_ROOT'
         $rootSecurity = New-Object System.Security.AccessControl.DirectorySecurity
         $rootSecurity.SetAccessRuleProtection($true, $false)
         $rootSecurity.SetOwner($systemSid)
@@ -210,12 +219,15 @@ try {
         $rootSecurity.AddAccessRule($systemRule)
         $rootSecurity.AddAccessRule($serviceRule)
         [System.IO.Directory]::CreateDirectory($journalRoot, $rootSecurity) | Out-Null
+        $journalStage = 'VERIFY_ROOT_DACL'
         Assert-RootAcl $journalRoot
 
+        $journalStage = 'CREATE_CHILD_DIRECTORIES'
         $committedDirectory = Join-Path $journalRoot 'committed'
         $preparedDirectory = Join-Path $journalRoot 'prepared'
         [System.IO.Directory]::CreateDirectory($committedDirectory) | Out-Null
         [System.IO.Directory]::CreateDirectory($preparedDirectory) | Out-Null
+        $journalStage = 'VERIFY_NEW_CHILD_DACLS'
         Assert-InheritedChildAcl $committedDirectory
         Assert-InheritedChildAcl $preparedDirectory
         Write-Output 'O46_JOURNAL_DIRECTORY=CREATED_AND_VERIFIED'
@@ -224,6 +236,7 @@ try {
         Write-Output 'O46_JOURNAL_DIRECTORY=NOT_CREATED'
     }
 
+    $journalStage = 'COMPLETE'
     Write-Output ('O46_INSTALLATION_ID=' + $InstallationId.ToString('D'))
     Write-Output ('O46_SERVICE_SID=' + $serviceSid.Value)
     Write-Output 'O46_CNG_KEYS=NOT_CREATED'
@@ -231,6 +244,7 @@ try {
     Write-Output 'O46_RUNTIME=NOT_ACTIVATED'
 }
 catch {
+    Write-Output ('O46_JOURNAL_STAGE=' + $journalStage)
     Write-Output ('O46_JOURNAL_ERROR_TYPE=' + $_.Exception.GetType().Name)
     Write-Output ('O46_JOURNAL_ERROR_MESSAGE=' + $_.Exception.Message)
     throw
