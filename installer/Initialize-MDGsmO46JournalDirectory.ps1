@@ -244,8 +244,12 @@ try {
     Write-Output 'O46_RUNTIME=NOT_ACTIVATED'
 }
 catch {
+    $journalException = $_.Exception
+    $journalRootCause = $journalException
+    while ($null -ne $journalRootCause.InnerException) { $journalRootCause = $journalRootCause.InnerException }
     Write-Output ('O46_JOURNAL_STAGE=' + $journalStage)
-    Write-Output ('O46_JOURNAL_ERROR_TYPE=' + $_.Exception.GetType().Name)
-    Write-Output ('O46_JOURNAL_ERROR_MESSAGE=' + $_.Exception.Message)
+    Write-Output ('O46_JOURNAL_ERROR_TYPE=' + $journalException.GetType().Name)
+    Write-Output ('O46_JOURNAL_ROOT_CAUSE_TYPE=' + $journalRootCause.GetType().Name)
+    Write-Output ('O46_JOURNAL_ROOT_CAUSE_HRESULT=0x' + ([int]$journalRootCause.HResult).ToString('X8'))
     throw
 }
