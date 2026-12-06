@@ -395,16 +395,12 @@ catch {
     Write-Output ('O46_JOURNAL_ROOT_CAUSE_TYPE=' + $journalRootCause.GetType().Name)
     Write-Output ('O46_JOURNAL_ROOT_CAUSE_HRESULT=0x' + ([int]$journalRootCause.HResult).ToString('X8'))
     $journalErrorId = [string]$journalErrorRecord.FullyQualifiedErrorId
-    if ($journalErrorId -match '^[A-Za-z0-9_.-]{1,128}
-) { Write-Output ('O46_JOURNAL_ERROR_ID=' + $journalErrorId) }
+    if ($journalErrorId.Length -le 128 -and $journalErrorId -notmatch '[^A-Za-z0-9_.-]') { Write-Output ('O46_JOURNAL_ERROR_ID=' + $journalErrorId) }
     $journalErrorCategory = [string]$journalErrorRecord.CategoryInfo.Category
-    if ($journalErrorCategory -match '^[A-Za-z0-9_.-]{1,64}
-) { Write-Output ('O46_JOURNAL_ERROR_CATEGORY=' + $journalErrorCategory) }
+    if ($journalErrorCategory.Length -le 64 -and $journalErrorCategory -notmatch '[^A-Za-z0-9_.-]') { Write-Output ('O46_JOURNAL_ERROR_CATEGORY=' + $journalErrorCategory) }
     $journalErrorReason = [string]$journalErrorRecord.CategoryInfo.Reason
-    if ($journalErrorReason -match '^[A-Za-z0-9_.-]{1,128}
-) { Write-Output ('O46_JOURNAL_ERROR_REASON=' + $journalErrorReason) }
+    if ($journalErrorReason.Length -le 128 -and $journalErrorReason -notmatch '[^A-Za-z0-9_.-]') { Write-Output ('O46_JOURNAL_ERROR_REASON=' + $journalErrorReason) }
     $journalCommandName = [string]$journalErrorRecord.InvocationInfo.MyCommand.Name
-    if ($journalCommandName -match '^[A-Za-z0-9_.-]{1,128}
-) { Write-Output ('O46_JOURNAL_COMMAND=' + $journalCommandName) }
+    if ($journalCommandName.Length -le 128 -and $journalCommandName -notmatch '[^A-Za-z0-9_.-]') { Write-Output ('O46_JOURNAL_COMMAND=' + $journalCommandName) }
     throw
 }
