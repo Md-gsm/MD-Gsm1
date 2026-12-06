@@ -11,6 +11,137 @@ $systemSid = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-18')
 $serviceSid = $null
 $journalStage = 'VALIDATE_INPUT'
 
+$restorePrivilegeSource = @'
+using System;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices;
+
+namespace MDGsm
+{
+    public static class O46JournalRestorePrivilege
+    {
+        private const uint TokenAdjustPrivileges = 0x0020;
+        private const uint TokenQuery = 0x0008;
+        private const uint SePrivilegeEnabled = 0x00000002;
+        private const int ErrorNotAllAssigned = 1300;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Luid
+        {
+            public uint LowPart;
+            public int HighPart;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct LuidAndAttributes
+        {
+            public Luid Luid;
+            public uint Attributes;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct TokenPrivileges
+        {
+            public uint PrivilegeCount;
+            public LuidAndAttributes Privileges;
+        }
+
+        private static class Native
+        {
+            [DllImport("advapi32.dll", SetLastError = true)]
+            [return: MarshalAs(UnmanagedType.Bool)]
+            internal static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out IntPtr tokenHandle);
+
+            [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+            [return: MarshalAs(UnmanagedType.Bool)]
+            internal static extern bool LookupPrivilegeValue(string systemName, string name, out Luid luid);
+
+            [DllImport("advapi32.dll", SetLastError = true)]
+            [return: MarshalAs(UnmanagedType.Bool)]
+            internal static extern bool AdjustTokenPrivileges(
+                IntPtr tokenHandle,
+                [MarshalAs(UnmanagedType.Bool)] bool disableAllPrivileges,
+                ref TokenPrivileges newState,
+                uint bufferLength,
+                out TokenPrivileges previousState,
+                out uint returnLength);
+
+            [DllImport("kernel32.dll", SetLastError = true)]
+            [return: MarshalAs(UnmanagedType.Bool)]
+            internal static extern bool CloseHandle(IntPtr handle);
+        }
+
+        public static void Run(Action action)
+        {
+            if (action == null)
+                throw new ArgumentNullException("action");
+
+            using (Process process = Process.GetCurrentProcess())
+            {
+                IntPtr token;
+                if (!Native.OpenProcessToken(process.Handle, TokenAdjustPrivileges | TokenQuery, out token))
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not open the Setup token for O-46 Journal owner assignment.");
+
+                try
+                {
+                    Luid luid;
+                    if (!Native.LookupPrivilegeValue(null, "SeRestorePrivilege", out luid))
+                        throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not resolve SeRestorePrivilege for O-46 Journal owner assignment.");
+
+                    TokenPrivileges requested = new TokenPrivileges();
+                    requested.PrivilegeCount = 1;
+                    requested.Privileges.Luid = luid;
+                    requested.Privileges.Attributes = SePrivilegeEnabled;
+
+                    TokenPrivileges previous;
+                    uint returnLength;
+                    if (!Native.AdjustTokenPrivileges(
+                            token, false, ref requested, (uint)Marshal.SizeOf(typeof(TokenPrivileges)),
+                            out previous, out returnLength))
+                        throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not enable SeRestorePrivilege for O-46 Journal owner assignment.");
+
+                    if (Marshal.GetLastWin32Error() == ErrorNotAllAssigned)
+                        throw new UnauthorizedAccessException("The Setup identity does not hold SeRestorePrivilege; refusing to assign SYSTEM ownership.");
+
+                    Exception applyFailure = null;
+                    try
+                    {
+                        action();
+                    }
+                    catch (Exception exception)
+                    {
+                        applyFailure = exception;
+                    }
+
+                    TokenPrivileges previousState = previous;
+                    TokenPrivileges ignoredPrevious;
+                    uint ignoredLength;
+                    if (!Native.AdjustTokenPrivileges(
+                            token, false, ref previousState, (uint)Marshal.SizeOf(typeof(TokenPrivileges)),
+                            out ignoredPrevious, out ignoredLength))
+                    {
+                        Win32Exception restoreFailure = new Win32Exception(
+                            Marshal.GetLastWin32Error(), "Could not restore the Setup token privilege state after O-46 Journal owner assignment.");
+                        if (applyFailure != null)
+                            throw new AggregateException("O-46 Journal owner assignment failed and SeRestorePrivilege could not be restored.", applyFailure, restoreFailure);
+                        throw restoreFailure;
+                    }
+
+                    if (applyFailure != null)
+                        ExceptionDispatchInfo.Capture(applyFailure).Throw();
+                }
+                finally
+                {
+                    Native.CloseHandle(token);
+                }
+            }
+        }
+    }
+}
+'@
+
 function Assert-Administrator {
     $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
     $principal = New-Object System.Security.Principal.WindowsPrincipal($identity)
@@ -143,6 +274,11 @@ function Assert-InheritedChildAcl([string] $Path) {
 }
 
 try {
+    $journalStage = 'LOAD_RESTORE_PRIVILEGE_HELPER'
+    if (-not ('MDGsm.O46JournalRestorePrivilege' -as [type])) {
+        Add-Type -TypeDefinition $restorePrivilegeSource -Language CSharp -ErrorAction Stop
+    }
+    $journalStage = 'VALIDATE_INPUT'
     if ($env:OS -ne 'Windows_NT') {
         throw 'O-46 Journal directory preparation is Windows-only.'
     }
@@ -218,7 +354,10 @@ try {
             [System.Security.AccessControl.PropagationFlags]::None, $allow)
         $rootSecurity.AddAccessRule($systemRule)
         $rootSecurity.AddAccessRule($serviceRule)
-        [System.IO.Directory]::CreateDirectory($journalRoot, $rootSecurity) | Out-Null
+        $createJournalRoot = [System.Action] {
+            [System.IO.Directory]::CreateDirectory($journalRoot, $rootSecurity) | Out-Null
+        }
+        [MDGsm.O46JournalRestorePrivilege]::Run($createJournalRoot)
         $journalStage = 'VERIFY_ROOT_DACL'
         Assert-RootAcl $journalRoot
 
