@@ -93,6 +93,16 @@ namespace MDGsm
 
         public static void Run(Action action)
         {
+            RunWithPrivileges(action, true);
+        }
+
+        public static void RunBackup(Action action)
+        {
+            RunWithPrivileges(action, false);
+        }
+
+        private static void RunWithPrivileges(Action action, bool includeRestorePrivilege)
+        {
             if (action == null)
                 throw new ArgumentNullException("action");
 
@@ -104,8 +114,9 @@ namespace MDGsm
 
                 try
                 {
-                    Luid restoreLuid;
-                    if (!Native.LookupPrivilegeValue(null, "SeRestorePrivilege", out restoreLuid))
+                    Luid restoreLuid = new Luid();
+                    if (includeRestorePrivilege &&
+                        !Native.LookupPrivilegeValue(null, "SeRestorePrivilege", out restoreLuid))
                         throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not resolve SeRestorePrivilege for O-46 Journal owner assignment.");
 
                     Luid backupLuid;
@@ -113,11 +124,19 @@ namespace MDGsm
                         throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not resolve SeBackupPrivilege for O-46 Journal ACL verification.");
 
                     TokenPrivileges requested = new TokenPrivileges();
-                    requested.PrivilegeCount = 2;
-                    requested.Privilege0.Luid = restoreLuid;
-                    requested.Privilege0.Attributes = SePrivilegeEnabled;
-                    requested.Privilege1.Luid = backupLuid;
-                    requested.Privilege1.Attributes = SePrivilegeEnabled;
+                    requested.PrivilegeCount = includeRestorePrivilege ? 2u : 1u;
+                    if (includeRestorePrivilege)
+                    {
+                        requested.Privilege0.Luid = restoreLuid;
+                        requested.Privilege0.Attributes = SePrivilegeEnabled;
+                        requested.Privilege1.Luid = backupLuid;
+                        requested.Privilege1.Attributes = SePrivilegeEnabled;
+                    }
+                    else
+                    {
+                        requested.Privilege0.Luid = backupLuid;
+                        requested.Privilege0.Attributes = SePrivilegeEnabled;
+                    }
 
                     TokenPrivileges previous;
                     uint returnLength;
@@ -146,7 +165,10 @@ namespace MDGsm
                                 new UnauthorizedAccessException("Both SeRestorePrivilege and SeBackupPrivilege are required for the bounded Journal operation."),
                                 new Win32Exception(partialRestoreError, "Could not restore partially assigned O-46 Journal privileges."));
                         }
-                        throw new UnauthorizedAccessException("The Setup identity must hold both SeRestorePrivilege and SeBackupPrivilege; refusing to continue with incomplete Journal ownership/ACL verification privileges.");
+                        throw new UnauthorizedAccessException(
+                            includeRestorePrivilege
+                                ? "The Setup identity must hold both SeRestorePrivilege and SeBackupPrivilege for Journal creation."
+                                : "The Setup identity must hold SeBackupPrivilege for read-only Journal ACL verification.");
                     }
 
                     Exception applyFailure = null;
@@ -451,8 +473,8 @@ try {
         }
         # Existing state is verification-only; never repair partial state.
         # The protected DACL intentionally excludes the Setup identity, so use
-        # the same bounded backup/restore privilege window for read-only
-        # verification and restore the token before returning.
+        # only the bounded SeBackupPrivilege window for read-only verification
+        # and restore the original token state before returning.
         $verifyExistingJournal = [System.Action] {
             $script:journalStage = 'VERIFY_ROOT_DACL'
             Assert-RootAcl $journalRoot
@@ -460,7 +482,7 @@ try {
             Assert-InheritedChildAcl (Join-Path $journalRoot 'committed')
             Assert-InheritedChildAcl (Join-Path $journalRoot 'prepared')
         }
-        [MDGsm.O46JournalRestorePrivilege]::Run($verifyExistingJournal)
+        [MDGsm.O46JournalRestorePrivilege]::RunBackup($verifyExistingJournal)
         Write-Output 'O46_JOURNAL_DIRECTORY=ALREADY_EXACT'
     }
     elseif ($PSCmdlet.ShouldProcess(
