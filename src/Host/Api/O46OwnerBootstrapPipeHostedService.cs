@@ -26,10 +26,11 @@ public sealed class O46OwnerBootstrapPipeHostedService(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        // Read/verify the TPM-backed CNG and protected-NTFS Journal before constructing the
-        // Named Pipe server. DPAPI protects only ancillary TPM authorization metadata.
-        // Missing hardware, bad Journal state, or an unknown
-        // PREPARED transition fails closed without exposing an IPC endpoint.
+        // Inspect the TPM-backed CNG and protected-NTFS Journal before constructing the
+        // Named Pipe server. This startup read is non-mutating: a valid PREPARED transition
+        // stays pending until the first Pipe request proves the original SID/LUID/TS session.
+        // Missing hardware, corrupt Journal state, or an unclassifiable transition fails closed.
+        // DPAPI protects only ancillary TPM authorization metadata.
         var latest = await _journal.ReadLatestCommittedAsync(stoppingToken);
         if (latest is not null &&
             O46OwnerBootstrapPipeDispatcher.IsTerminalOwnerJournalPhase(latest.Payload.Phase))
