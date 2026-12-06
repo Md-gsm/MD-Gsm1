@@ -347,14 +347,18 @@ function Assert-NoReparsePath([string] $Path) {
     $current = $fullPath
     while ($true) {
         $snapshot = [MDGsm.O46JournalRestorePrivilege]::ReadDirectorySnapshot($current, $false)
-        if (-not $snapshot.Exists) {
-            throw 'An O-46 Journal ancestor directory is missing.'
-        }
-        if (-not $snapshot.IsDirectory) {
-            throw 'An O-46 Journal path component is not a directory.'
-        }
-        if ($snapshot.IsReparsePoint) {
-            throw 'The O-46 Journal path contains a reparse-point directory.'
+        # Directory.CreateDirectory may have to create one or more missing
+        # ancestors on the first installation. Missing (native error 2/3) is
+        # therefore allowed while walking upward; access denied and all other
+        # errors still throw from ReadDirectorySnapshot. Existing components
+        # must all be directories and must not be reparse points.
+        if ($snapshot.Exists) {
+            if (-not $snapshot.IsDirectory) {
+                throw 'An O-46 Journal path component is not a directory.'
+            }
+            if ($snapshot.IsReparsePoint) {
+                throw 'The O-46 Journal path contains a reparse-point directory.'
+            }
         }
 
         if ([string]::Equals($current, $volumeRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
