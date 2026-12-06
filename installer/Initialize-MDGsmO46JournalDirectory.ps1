@@ -69,6 +69,23 @@ namespace MDGsm
                 out TokenPrivileges previousState,
                 out uint returnLength);
 
+            [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+            internal static extern IntPtr CreateFile(
+                string fileName, uint desiredAccess, uint shareMode, IntPtr securityAttributes,
+                uint creationDisposition, uint flagsAndAttributes, IntPtr templateFile);
+
+            [DllImport("advapi32.dll", SetLastError = true)]
+            internal static extern uint GetSecurityInfo(
+                IntPtr handle, int objectType, uint securityInformation,
+                out IntPtr owner, out IntPtr group, out IntPtr dacl, out IntPtr sacl,
+                out IntPtr securityDescriptor);
+
+            [DllImport("advapi32.dll", SetLastError = true)]
+            internal static extern uint GetSecurityDescriptorLength(IntPtr securityDescriptor);
+
+            [DllImport("kernel32.dll", SetLastError = true)]
+            internal static extern IntPtr LocalFree(IntPtr memory);
+
             [DllImport("kernel32.dll", SetLastError = true)]
             [return: MarshalAs(UnmanagedType.Bool)]
             internal static extern bool CloseHandle(IntPtr handle);
@@ -165,6 +182,71 @@ namespace MDGsm
                 }
             }
         }
+
+        // GetAccessControl/GetFileSecurity opens a path without backup intent.
+        // That path is denied by the deliberately SYSTEM/Service-only DACL even
+        // when SeBackupPrivilege is enabled. Open the directory with
+        // FILE_FLAG_BACKUP_SEMANTICS, then read its owner+DACL from that handle.
+        // The caller must keep the bounded SeBackupPrivilege window active.
+        public static byte[] ReadDirectorySecurityDescriptor(string path)
+        {
+            if (String.IsNullOrWhiteSpace(path))
+                throw new ArgumentException("A Journal directory path is required.", "path");
+
+            const uint ReadControl = 0x00020000;
+            const uint ShareRead = 0x00000001;
+            const uint ShareWrite = 0x00000002;
+            const uint ShareDelete = 0x00000004;
+            const uint OpenExisting = 3;
+            const uint FileFlagBackupSemantics = 0x02000000;
+            const uint OwnerSecurityInformation = 0x00000001;
+            const uint DaclSecurityInformation = 0x00000004;
+            const int SeFileObject = 1;
+
+            IntPtr handle = Native.CreateFile(
+                path, ReadControl, ShareRead | ShareWrite | ShareDelete,
+                IntPtr.Zero, OpenExisting, FileFlagBackupSemantics, IntPtr.Zero);
+            if (handle == new IntPtr(-1))
+                throw new Win32Exception(
+                    Marshal.GetLastWin32Error(),
+                    "Could not open the protected O-46 Journal directory with backup intent for read-only ACL verification.");
+
+            try
+            {
+                IntPtr owner;
+                IntPtr group;
+                IntPtr dacl;
+                IntPtr sacl;
+                IntPtr securityDescriptor;
+                uint status = Native.GetSecurityInfo(
+                    handle, SeFileObject, OwnerSecurityInformation | DaclSecurityInformation,
+                    out owner, out group, out dacl, out sacl, out securityDescriptor);
+                if (status != 0)
+                    throw new Win32Exception(
+                        unchecked((int)status),
+                        "Could not read the protected O-46 Journal owner and DACL from its backup-intent handle.");
+
+                try
+                {
+                    uint length = Native.GetSecurityDescriptorLength(securityDescriptor);
+                    if (length < 20 || length > 65536)
+                        throw new InvalidOperationException("The O-46 Journal security descriptor length is invalid.");
+
+                    byte[] descriptor = new byte[(int)length];
+                    Marshal.Copy(securityDescriptor, descriptor, 0, descriptor.Length);
+                    return descriptor;
+                }
+                finally
+                {
+                    if (securityDescriptor != IntPtr.Zero)
+                        Native.LocalFree(securityDescriptor);
+                }
+            }
+            finally
+            {
+                Native.CloseHandle(handle);
+            }
+        }
     }
 }
 '@
@@ -216,8 +298,20 @@ function Get-ProductServiceSid {
     return $sid
 }
 
+function Get-DirectoryAcl([string] $Path) {
+    # Use a native backup-intent handle so SeBackupPrivilege can bypass the
+    # Journal's intentionally restrictive DACL without granting the operator
+    # an ACE or changing the protected security descriptor.
+    $descriptor = [MDGsm.O46JournalRestorePrivilege]::ReadDirectorySecurityDescriptor($Path)
+    $acl = New-Object System.Security.AccessControl.DirectorySecurity
+    $sections = [System.Security.AccessControl.AccessControlSections]::Owner -bor
+        [System.Security.AccessControl.AccessControlSections]::Access
+    $acl.SetSecurityDescriptorBinaryForm($descriptor, $sections)
+    return $acl
+}
+
 function Assert-RootAcl([string] $Path) {
-    $acl = [System.IO.Directory]::GetAccessControl($Path)
+    $acl = Get-DirectoryAcl $Path
     if (-not $acl.AreAccessRulesProtected) {
         throw 'The O-46 Journal root DACL is not protected from inheritance.'
     }
@@ -265,7 +359,7 @@ function Assert-InheritedChildAcl([string] $Path) {
         throw 'An O-46 Journal child directory is missing.'
     }
 
-    $acl = [System.IO.Directory]::GetAccessControl($Path)
+    $acl = Get-DirectoryAcl $Path
     if ($acl.AreAccessRulesProtected) {
         throw 'An O-46 Journal child directory must inherit the protected root DACL.'
     }
