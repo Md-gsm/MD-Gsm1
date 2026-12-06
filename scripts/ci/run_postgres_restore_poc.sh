@@ -549,7 +549,9 @@ record DR-04 "$db" "schema-only restore; 11 IdentityAccess tables present and da
 pg_dump --data-only --format=custom --file "$tmp/data.custom" "$MDGSM_TEST_DB"
 db="$(new_target dr05)"
 pg_restore --exit-on-error --dbname "$db" "$tmp/schema.custom"
-pg_restore --data-only --exit-on-error --dbname "$db" "$tmp/data.custom"
+# The schema-only target already contains deferred Organization invariants.
+# Load all interdependent data rows in one transaction before those checks fire.
+pg_restore --single-transaction --data-only --exit-on-error --dbname "$db" "$tmp/data.custom"
 check_equal "snapshot $db" "$source_snapshot" "$(snapshot "$db")"
 check_equal "schema catalog $db" "$source_schema_fingerprint" "$(schema_fingerprint "$db")"
 check_equal "security catalog $db" "$source_security_fingerprint" "$(security_catalog_fingerprint "$db")"
