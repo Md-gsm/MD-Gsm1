@@ -128,8 +128,8 @@ public static class AuditEventSubmissionCanonicalizer
         if (string.IsNullOrWhiteSpace(value))
             throw new ArgumentException("Audit code values are required.", parameterName);
         var normalized = value.Normalize(NormalizationForm.FormC);
-        if (!string.Equals(value, normalized, StringComparison.Ordinal))
-            throw new ArgumentException("Audit code values must already be NFC-normalized.", parameterName);
+        if (!string.Equals(normalized, normalized.Trim(), StringComparison.Ordinal))
+            throw new ArgumentException("Audit code values cannot have leading or trailing whitespace.", parameterName);
         if (normalized.Length > 128 || normalized.Any(char.IsControl))
             throw new ArgumentException("Audit code values are invalid.", parameterName);
         _ = StrictUtf8.GetByteCount(normalized);
