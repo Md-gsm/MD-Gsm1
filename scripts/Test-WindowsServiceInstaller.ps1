@@ -1898,43 +1898,42 @@ $journalTestRoot = Join-Path (Join-Path $env:ProgramData 'MD-Gsm\IdentityAccess\
 $journalConfirmation = 'CREATE O46 JOURNAL DIRECTORY ON ' + $env:COMPUTERNAME +
     ' FOR ' + $journalTestInstallationId.ToString('D')
 try {
-    $wrongJournalArgs = @(
-        '-NoProfile','-ExecutionPolicy','Bypass','-File',$o46JournalDirectoryTool,
-        '-InstallationId',$journalTestInstallationId.ToString('D'),
-        '-OperatorConfirmsDesignatedHost',
-        '-TypedHostConfirmation','WRONG JOURNAL HOST CONFIRMATION','-Confirm:$false'
-    )
-    $wrongJournalOutput = & $windowsPowerShell @wrongJournalArgs 2>&1
-    if ($LASTEXITCODE -eq 0 -or (Test-Path -LiteralPath $journalTestRoot)) {
+    $wrongJournalResult = Invoke-WindowsPowerShell51Script -ScriptPath $o46JournalDirectoryTool -ScriptParameters @{
+        InstallationId = $journalTestInstallationId.ToString('D')
+        OperatorConfirmsDesignatedHost = $true
+        TypedHostConfirmation = 'WRONG JOURNAL HOST CONFIRMATION'
+        Confirm = $false
+    }
+    if ($wrongJournalResult.ExitCode -eq 0 -or (Test-Path -LiteralPath $journalTestRoot)) {
         throw 'The O-46 Journal directory preparer accepted an incorrect host confirmation or created a directory before confirmation.'
     }
 
-    $journalArgs = @(
-        '-NoProfile','-ExecutionPolicy','Bypass','-File',$o46JournalDirectoryTool,
-        '-InstallationId',$journalTestInstallationId.ToString('D'),
-        '-OperatorConfirmsDesignatedHost',
-        '-TypedHostConfirmation',$journalConfirmation,'-Confirm:$false'
-    )
-    $journalDirectoryOutput = & $windowsPowerShell @journalArgs 2>&1
-    $journalDirectoryExit = $LASTEXITCODE
+    $journalParameters = @{
+        InstallationId = $journalTestInstallationId.ToString('D')
+        OperatorConfirmsDesignatedHost = $true
+        TypedHostConfirmation = $journalConfirmation
+        Confirm = $false
+    }
+    $journalDirectoryResult = Invoke-WindowsPowerShell51Script -ScriptPath $o46JournalDirectoryTool -ScriptParameters $journalParameters
+    $journalDirectoryOutput = @($journalDirectoryResult.StdOut -split '\r?\n' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    $journalDirectoryExit = [int]$journalDirectoryResult.ExitCode
     if ($journalDirectoryExit -ne 0 -or
         -not (($journalDirectoryOutput -join [Environment]::NewLine) -match 'O46_JOURNAL_DIRECTORY=CREATED_AND_VERIFIED') -or
         -not (Test-Path -LiteralPath (Join-Path $journalTestRoot 'committed') -PathType Container) -or
         -not (Test-Path -LiteralPath (Join-Path $journalTestRoot 'prepared') -PathType Container)) {
         $safeJournalOutput = @($journalDirectoryOutput | ForEach-Object {
-            if ($_ -is [System.Management.Automation.ErrorRecord]) {
-                'CHILD_ERROR_TYPE=' + $_.Exception.GetType().Name
-            }
-            elseif ($_ -is [string] -and $_ -match '^(O46_JOURNAL_DIRECTORY=|O46_INSTALLATION_ID=|O46_SERVICE_SID=|O46_CNG_KEYS=|O46_TPM_NV=|O46_RUNTIME=|O46_JOURNAL_ERROR_TYPE=|O46_JOURNAL_ERROR_MESSAGE=)') {
-                [string]$_
-            }
+            $line = [string]$_
+            if ($line -match '^(O46_JOURNAL_DIRECTORY=|O46_INSTALLATION_ID=|O46_SERVICE_SID=|O46_CNG_KEYS=|O46_TPM_NV=|O46_RUNTIME=|O46_JOURNAL_ERROR_TYPE=|O46_JOURNAL_ERROR_MESSAGE=)') { $line }
         })
+        $journalStderrLines = @(([string]$journalDirectoryResult.StdErr -split '\r?\n') | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }).Count
         throw ('The O-46 Journal directory preparer failed in disposable Windows CI. ExitCode=' +
-            [string]$journalDirectoryExit + '; SafeDiagnostics=' + ($safeJournalOutput -join ' | '))
+            [string]$journalDirectoryExit + '; SafeDiagnostics=' + ($safeJournalOutput -join ' | ') +
+            '; StderrLines=' + [string]$journalStderrLines)
     }
 
-    $repeatJournalOutput = & $windowsPowerShell @journalArgs 2>&1
-    if ($LASTEXITCODE -ne 0 -or
+    $repeatJournalResult = Invoke-WindowsPowerShell51Script -ScriptPath $o46JournalDirectoryTool -ScriptParameters $journalParameters
+    $repeatJournalOutput = @($repeatJournalResult.StdOut -split '\r?\n' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    if ($repeatJournalResult.ExitCode -ne 0 -or
         -not (($repeatJournalOutput -join [Environment]::NewLine) -match 'O46_JOURNAL_DIRECTORY=ALREADY_EXACT')) {
         throw 'The O-46 Journal directory preparer did not verify an already-exact directory without repair.'
     }
