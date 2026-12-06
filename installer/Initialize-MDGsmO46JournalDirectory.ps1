@@ -356,11 +356,17 @@ try {
             throw 'The O-46 Journal root exists but is not a directory.'
         }
         # Existing state is verification-only; never repair partial state.
-        $journalStage = 'VERIFY_ROOT_DACL'
-        Assert-RootAcl $journalRoot
-        $journalStage = 'VERIFY_EXISTING_CHILD_DACLS'
-        Assert-InheritedChildAcl (Join-Path $journalRoot 'committed')
-        Assert-InheritedChildAcl (Join-Path $journalRoot 'prepared')
+        # The protected DACL intentionally excludes the Setup identity, so use
+        # the same bounded backup/restore privilege window for read-only
+        # verification and restore the token before returning.
+        $verifyExistingJournal = [System.Action] {
+            $script:journalStage = 'VERIFY_ROOT_DACL'
+            Assert-RootAcl $journalRoot
+            $script:journalStage = 'VERIFY_EXISTING_CHILD_DACLS'
+            Assert-InheritedChildAcl (Join-Path $journalRoot 'committed')
+            Assert-InheritedChildAcl (Join-Path $journalRoot 'prepared')
+        }
+        [MDGsm.O46JournalRestorePrivilege]::Run($verifyExistingJournal)
         Write-Output 'O46_JOURNAL_DIRECTORY=ALREADY_EXACT'
     }
     elseif ($PSCmdlet.ShouldProcess(
