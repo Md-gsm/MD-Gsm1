@@ -1795,7 +1795,7 @@ function Invoke-WindowsPowerShell51Script {
     $launcherPath = Join-Path $env:TEMP ('MDGsm-Ps51-' + [Guid]::NewGuid().ToString('N') + '.ps1')
     $lines = [System.Collections.Generic.List[string]]::new()
     $lines.Add('$ErrorActionPreference = ''Stop''')
-    $lines.Add('trap { [Console]::Out.WriteLine(''O46_LAUNCHER_ERROR_TYPE='' + $_.Exception.GetType().Name); [Console]::Out.WriteLine(''O46_LAUNCHER_HRESULT=0x'' + ([uint32]$_.Exception.HResult).ToString(''X8'')); exit 1 }')
+    $lines.Add('trap { [Console]::Out.WriteLine(''O46_LAUNCHER_ERROR_TYPE='' + $_.Exception.GetType().Name); [Console]::Out.WriteLine(''O46_LAUNCHER_HRESULT=0x'' + ([int]$_.Exception.HResult).ToString(''X8'')); exit 1 }')
     $lines.Add('$targetParameters = @{}')
     $lines.Add('$targetScript = ' + ("'" + $resolvedScriptPath.Replace("'", "''") + "'"))
     foreach ($entry in $ScriptParameters.GetEnumerator()) {
@@ -1812,14 +1812,14 @@ function Invoke-WindowsPowerShell51Script {
     $lines.Add('        $item = $_')
     $lines.Add('        $line = [string]$item')
     $lines.Add('        if ($line -match ''^(O46_STAGE=|O46_ERROR_TYPE=|O46_JOURNAL_ERROR_TYPE=|O46_JOURNAL_STAGE=)'' -or $item -is [System.Management.Automation.ErrorRecord]) { $script:targetFailed = $true }')
-    $lines.Add('        if ($line -match ''^(O46_SCRIPT_ENTRY=BOUND_PARAMETERS|O46_STATE=(EXACT|UNINITIALIZED)|POSTGRESQL_SYSTEM_IDENTIFIER=\d{10,20}|O46_CHANGE=(APPLIED_BY_EXPLICIT_LOCAL_DBA_OPERATION|NO_OP_ALREADY_EXACT|NOT_APPLIED)|MIGRATIONS_0010_0017=(NOT_APPLIED|APPLIED)|ROUTINES=(NOT_CREATED|CREATED)|PRODUCT_RUNTIME=(NOT_ACTIVATED|ACTIVATED)|O46_STAGE=[A-Z0-9_]+|O46_ERROR_TYPE=[A-Za-z0-9_.]+|O46_SQLSTATE=[A-Z0-9_]+|O46_ERROR_CATEGORY=[A-Z_]+|O46_STDERR_LINES=\d{1,6}|O46_STDERR_SHA256=[0-9a-f]{64}|O46_JOURNAL_DIRECTORY=(CREATED_AND_VERIFIED|ALREADY_EXACT|NOT_CREATED)|O46_JOURNAL_ERROR_TYPE=[A-Za-z0-9_.]+|O46_JOURNAL_STAGE=[A-Z0-9_]+|TARGET_SCRIPT_ERROR=[A-Za-z0-9_.]+|O46_LAUNCHER_ERROR_TYPE=[A-Za-z0-9_.]+|O46_LAUNCHER_HRESULT=0x[0-9A-Fa-f]{8}|O46_INSTALLATION_ID=[0-9a-fA-F-]{36}|O46_SERVICE_SID=S-1-[0-9-]+|O46_CNG_KEYS=[A-Z_]+|O46_TPM_NV=[A-Z_]+|O46_RUNTIME=[A-Z_]+|NOTE=)'' ) { [Console]::Out.WriteLine($line) }')
+    $lines.Add('        if ($line -match ''^(O46_SCRIPT_ENTRY=BOUND_PARAMETERS|O46_STATE=(EXACT|UNINITIALIZED)|POSTGRESQL_SYSTEM_IDENTIFIER=\d{10,20}|O46_CHANGE=(APPLIED_BY_EXPLICIT_LOCAL_DBA_OPERATION|NO_OP_ALREADY_EXACT|NOT_APPLIED)|MIGRATIONS_0010_0017=(NOT_APPLIED|APPLIED)|ROUTINES=(NOT_CREATED|CREATED)|PRODUCT_RUNTIME=(NOT_ACTIVATED|ACTIVATED)|O46_STAGE=[A-Z0-9_]+|O46_ERROR_TYPE=[A-Za-z0-9_.]+|O46_SQLSTATE=[A-Z0-9_]+|O46_ERROR_CATEGORY=[A-Z_]+|O46_STDERR_LINES=\d{1,6}|O46_STDERR_SHA256=[0-9a-f]{64}|O46_JOURNAL_DIRECTORY=(CREATED_AND_VERIFIED|ALREADY_EXACT|NOT_CREATED)|O46_JOURNAL_ERROR_TYPE=[A-Za-z0-9_.]+|O46_JOURNAL_STAGE=[A-Z0-9_]+|O46_JOURNAL_ROOT_CAUSE_TYPE=[A-Za-z0-9_.]+|O46_JOURNAL_ROOT_CAUSE_HRESULT=0x[0-9A-Fa-f]{8}|TARGET_SCRIPT_ERROR=[A-Za-z0-9_.]+|O46_LAUNCHER_ERROR_TYPE=[A-Za-z0-9_.]+|O46_LAUNCHER_HRESULT=0x[0-9A-Fa-f]{8}|O46_INSTALLATION_ID=[0-9a-fA-F-]{36}|O46_SERVICE_SID=S-1-[0-9-]+|O46_CNG_KEYS=[A-Z_]+|O46_TPM_NV=[A-Z_]+|O46_RUNTIME=[A-Z_]+|NOTE=)'' ) { [Console]::Out.WriteLine($line) }')
     $lines.Add('        elseif ($item -is [System.Management.Automation.ErrorRecord]) { [Console]::Out.WriteLine(''TARGET_SCRIPT_ERROR='' + $item.Exception.GetType().Name) }')
     $lines.Add('    }')
     $lines.Add('    $script:targetExitCode = [int]$LASTEXITCODE')
     $lines.Add('}')
     $lines.Add('catch {')
     $lines.Add('    [Console]::Out.WriteLine(''O46_LAUNCHER_ERROR_TYPE='' + $_.Exception.GetType().Name)')
-    $lines.Add('    [Console]::Out.WriteLine(''O46_LAUNCHER_HRESULT=0x'' + ([uint32]$_.Exception.HResult).ToString(''X8''))')
+    $lines.Add('    [Console]::Out.WriteLine(''O46_LAUNCHER_HRESULT=0x'' + ([int]$_.Exception.HResult).ToString(''X8''))')
     $lines.Add('    $script:targetFailed = $true')
     $lines.Add('}')
     $lines.Add('if ($script:targetFailed -or $script:targetExitCode -ne 0) { exit 1 }')
@@ -1952,7 +1952,7 @@ try {
         -not (Test-Path -LiteralPath (Join-Path $journalTestRoot 'prepared') -PathType Container)) {
         $safeJournalOutput = @($journalDirectoryOutput | ForEach-Object {
             $line = [string]$_
-            if ($line -match '^(O46_JOURNAL_DIRECTORY=|O46_INSTALLATION_ID=|O46_SERVICE_SID=|O46_CNG_KEYS=|O46_TPM_NV=|O46_RUNTIME=|O46_JOURNAL_ERROR_TYPE=|O46_JOURNAL_ERROR_MESSAGE=|O46_JOURNAL_STAGE=|TARGET_SCRIPT_ERROR=|O46_LAUNCHER_ERROR_TYPE=|O46_LAUNCHER_HRESULT=)') { $line }
+            if ($line -match '^(O46_JOURNAL_DIRECTORY=|O46_INSTALLATION_ID=|O46_SERVICE_SID=|O46_CNG_KEYS=|O46_TPM_NV=|O46_RUNTIME=|O46_JOURNAL_ERROR_TYPE=|O46_JOURNAL_ERROR_MESSAGE=|O46_JOURNAL_STAGE=|O46_JOURNAL_ROOT_CAUSE_TYPE=|O46_JOURNAL_ROOT_CAUSE_HRESULT=|TARGET_SCRIPT_ERROR=|O46_LAUNCHER_ERROR_TYPE=|O46_LAUNCHER_HRESULT=)') { $line }
         })
         $journalStderrLines = @(([string]$journalDirectoryResult.StdErr -split '\r?\n') | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }).Count
         throw ('The O-46 Journal directory preparer failed in disposable Windows CI. ExitCode=' +
@@ -3867,7 +3867,7 @@ try {
             if ($_ -is [System.Management.Automation.ErrorRecord]) {
                 'CHILD_ERROR_TYPE=' + $_.Exception.GetType().Name
             }
-            elseif ($_ -is [string] -and $_ -match '^(O46_JOURNAL_DIRECTORY=|O46_INSTALLATION_ID=|O46_SERVICE_SID=|O46_CNG_KEYS=|O46_TPM_NV=|O46_RUNTIME=|O46_JOURNAL_ERROR_TYPE=|O46_JOURNAL_ERROR_MESSAGE=|O46_JOURNAL_STAGE=|TARGET_SCRIPT_ERROR=|O46_LAUNCHER_ERROR_TYPE=|O46_LAUNCHER_HRESULT=)') {
+            elseif ($_ -is [string] -and $_ -match '^(O46_JOURNAL_DIRECTORY=|O46_INSTALLATION_ID=|O46_SERVICE_SID=|O46_CNG_KEYS=|O46_TPM_NV=|O46_RUNTIME=|O46_JOURNAL_ERROR_TYPE=|O46_JOURNAL_ERROR_MESSAGE=|O46_JOURNAL_STAGE=|O46_JOURNAL_ROOT_CAUSE_TYPE=|O46_JOURNAL_ROOT_CAUSE_HRESULT=|TARGET_SCRIPT_ERROR=|O46_LAUNCHER_ERROR_TYPE=|O46_LAUNCHER_HRESULT=)') {
                 [string]$_
             }
         })
