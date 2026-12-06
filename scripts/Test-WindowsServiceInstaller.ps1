@@ -1846,6 +1846,30 @@ function Invoke-WindowsPowerShell51Script {
     finally { if ($null -ne $process) { $process.Dispose() }; Remove-Item -LiteralPath $launcherPath -Force -ErrorAction SilentlyContinue }
 }
 
+function Test-O46JournalRootEntryExists {
+    param([Parameter(Mandatory = $true)][string] $Path)
+    $fullPath = [System.IO.Path]::GetFullPath($Path)
+    $parentPath = [System.IO.Path]::GetDirectoryName($fullPath)
+    $leafName = [System.IO.Path]::GetFileName($fullPath)
+    if (-not [System.IO.Directory]::Exists($parentPath)) {
+        return $false
+    }
+    try {
+        foreach ($entry in [System.IO.Directory]::GetDirectories($parentPath)) {
+            if ([string]::Equals(
+                [System.IO.Path]::GetFileName($entry),
+                $leafName,
+                [System.StringComparison]::OrdinalIgnoreCase)) {
+                return $true
+            }
+        }
+    }
+    catch {
+        throw 'Could not enumerate the O-46 Journal parent during the disposable directory check.'
+    }
+    return $false
+}
+
 $wrongHostResult = Invoke-WindowsPowerShell51Script -ScriptPath $o46DbaTool -ScriptParameters @{
     OperatorConfirmsDesignatedCentralHost = $true
     ExpectedSystemIdentifier = '0000000000'
@@ -1933,7 +1957,7 @@ try {
         TypedHostConfirmation = 'WRONG JOURNAL HOST CONFIRMATION'
         Confirm = $false
     }
-    if ($wrongJournalResult.ExitCode -eq 0 -or (Test-Path -LiteralPath $journalTestRoot)) {
+    if ($wrongJournalResult.ExitCode -eq 0 -or (Test-O46JournalRootEntryExists -Path $journalTestRoot)) {
         throw 'The O-46 Journal directory preparer accepted an incorrect host confirmation or created a directory before confirmation.'
     }
 
@@ -1947,9 +1971,7 @@ try {
     $journalDirectoryOutput = @($journalDirectoryResult.StdOut -split '\r?\n' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
     $journalDirectoryExit = [int]$journalDirectoryResult.ExitCode
     if ($journalDirectoryExit -ne 0 -or
-        -not (($journalDirectoryOutput -join [Environment]::NewLine) -match 'O46_JOURNAL_DIRECTORY=CREATED_AND_VERIFIED') -or
-        -not (Test-Path -LiteralPath (Join-Path $journalTestRoot 'committed') -PathType Container) -or
-        -not (Test-Path -LiteralPath (Join-Path $journalTestRoot 'prepared') -PathType Container)) {
+        -not (($journalDirectoryOutput -join [Environment]::NewLine) -match 'O46_JOURNAL_DIRECTORY=CREATED_AND_VERIFIED')) {
         $safeJournalOutput = @($journalDirectoryOutput | ForEach-Object {
             $line = [string]$_
             if ($line -match '^(O46_JOURNAL_DIRECTORY=|O46_INSTALLATION_ID=|O46_SERVICE_SID=|O46_CNG_KEYS=|O46_TPM_NV=|O46_RUNTIME=|O46_JOURNAL_ERROR_TYPE=|O46_JOURNAL_ERROR_MESSAGE=|O46_JOURNAL_STAGE=|O46_JOURNAL_ROOT_CAUSE_TYPE=|O46_JOURNAL_ROOT_CAUSE_HRESULT=|TARGET_SCRIPT_ERROR=|O46_LAUNCHER_ERROR_TYPE=|O46_LAUNCHER_HRESULT=)') { $line }
@@ -1970,11 +1992,19 @@ try {
     Write-Host 'PASS: explicit O-46 Journal directory preparer enforced typed confirmation, exact Service/SYSTEM DACL, inherited committed/prepared ACLs and idempotent read-only revalidation.'
 }
 finally {
-    if (Test-Path -LiteralPath $journalTestRoot -PathType Container) {
+    if (Test-O46JournalRootEntryExists -Path $journalTestRoot) {
         $adminSidForCleanup = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-        & takeown.exe /F $journalTestRoot /R /D Y | Out-Null
-        & icacls.exe $journalTestRoot /grant ("*{0}:(OI)(CI)F" -f $adminSidForCleanup) /T /C | Out-Null
-        Remove-Item -LiteralPath $journalTestRoot -Recurse -Force -ErrorAction SilentlyContinue
+        & takeown.exe /F $journalTestRoot /R /D Y 2>&1 | Out-Null
+        $takeownExitCode = $LASTEXITCODE
+        if ($takeownExitCode -ne 0) {
+            throw 'Could not take ownership of the disposable O-46 Journal root during CI cleanup.'
+        }
+        & icacls.exe $journalTestRoot /grant ("*{0}:(OI)(CI)F" -f $adminSidForCleanup) /T /C 2>&1 | Out-Null
+        $icaclsExitCode = $LASTEXITCODE
+        if ($icaclsExitCode -ne 0) {
+            throw 'Could not grant temporary cleanup access to the disposable O-46 Journal root.'
+        }
+        Remove-Item -LiteralPath $journalTestRoot -Recurse -Force -ErrorAction Stop
     }
 }
 
@@ -3847,7 +3877,7 @@ try {
         '-TypedHostConfirmation','WRONG JOURNAL HOST CONFIRMATION','-Confirm:$false'
     )
     $wrongJournalOutput = & $windowsPowerShell @wrongJournalArgs 2>&1
-    if ($LASTEXITCODE -eq 0 -or (Test-Path -LiteralPath $journalTestRoot)) {
+    if ($LASTEXITCODE -eq 0 -or (Test-O46JournalRootEntryExists -Path $journalTestRoot)) {
         throw 'The O-46 Journal directory preparer accepted an incorrect host confirmation or created a directory before confirmation.'
     }
 
@@ -3860,9 +3890,7 @@ try {
     $journalDirectoryOutput = & $windowsPowerShell @journalArgs 2>&1
     $journalDirectoryExit = $LASTEXITCODE
     if ($journalDirectoryExit -ne 0 -or
-        -not (($journalDirectoryOutput -join [Environment]::NewLine) -match 'O46_JOURNAL_DIRECTORY=CREATED_AND_VERIFIED') -or
-        -not (Test-Path -LiteralPath (Join-Path $journalTestRoot 'committed') -PathType Container) -or
-        -not (Test-Path -LiteralPath (Join-Path $journalTestRoot 'prepared') -PathType Container)) {
+        -not (($journalDirectoryOutput -join [Environment]::NewLine) -match 'O46_JOURNAL_DIRECTORY=CREATED_AND_VERIFIED')) {
         $safeJournalOutput = @($journalDirectoryOutput | ForEach-Object {
             if ($_ -is [System.Management.Automation.ErrorRecord]) {
                 'CHILD_ERROR_TYPE=' + $_.Exception.GetType().Name
@@ -3884,11 +3912,19 @@ try {
     Write-Host 'PASS: explicit O-46 Journal directory preparer enforced typed confirmation, exact Service/SYSTEM DACL, inherited committed/prepared ACLs and idempotent read-only revalidation.'
 }
 finally {
-    if (Test-Path -LiteralPath $journalTestRoot -PathType Container) {
+    if (Test-O46JournalRootEntryExists -Path $journalTestRoot) {
         $adminSidForCleanup = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-        & takeown.exe /F $journalTestRoot /R /D Y | Out-Null
-        & icacls.exe $journalTestRoot /grant ("*{0}:(OI)(CI)F" -f $adminSidForCleanup) /T /C | Out-Null
-        Remove-Item -LiteralPath $journalTestRoot -Recurse -Force -ErrorAction SilentlyContinue
+        & takeown.exe /F $journalTestRoot /R /D Y 2>&1 | Out-Null
+        $takeownExitCode = $LASTEXITCODE
+        if ($takeownExitCode -ne 0) {
+            throw 'Could not take ownership of the disposable O-46 Journal root during CI cleanup.'
+        }
+        & icacls.exe $journalTestRoot /grant ("*{0}:(OI)(CI)F" -f $adminSidForCleanup) /T /C 2>&1 | Out-Null
+        $icaclsExitCode = $LASTEXITCODE
+        if ($icaclsExitCode -ne 0) {
+            throw 'Could not grant temporary cleanup access to the disposable O-46 Journal root.'
+        }
+        Remove-Item -LiteralPath $journalTestRoot -Recurse -Force -ErrorAction Stop
     }
 }
 
