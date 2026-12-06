@@ -191,7 +191,8 @@ public sealed class O46DurableJournalFileStoreTests
                 genesis.Metadata.RecordHash, issuedPayload);
             await store.PublishPreparedAsync(prepared);
 
-            var recovered = await journal.ReadLatestCommittedAsync();
+            var recovered = await journal.ReadLatestCommittedAsync(
+                authenticatedClientBinding: genesisPayload.ClientBinding);
 
             Assert.NotNull(recovered);
             Assert.Equal(O46BootstrapJournalPhase.Issued, recovered!.Payload.Phase);
@@ -247,7 +248,12 @@ public sealed class O46DurableJournalFileStoreTests
 
             var journal = new O46DurableOwnerBootstrapJournal(
                 store, fixture.Codec, serviceIdentity, InstallationId);
-            var recovered = await journal.ReadLatestCommittedAsync();
+            var authenticatedRestartBinding = genesisPayload.ClientBinding with
+            {
+                ServiceInstanceId = serviceIdentity.ServiceInstanceId
+            };
+            var recovered = await journal.ReadLatestCommittedAsync(
+                authenticatedClientBinding: authenticatedRestartBinding);
 
             Assert.NotNull(recovered);
             Assert.Equal(O46BootstrapJournalPhase.PreparedForClaim, recovered!.Payload.Phase);
@@ -257,6 +263,86 @@ public sealed class O46DurableJournalFileStoreTests
             Assert.Equal(2, fixture.Counter.IncrementCallCount);
             Assert.False(File.Exists(Path.Combine(fixture.Root, "prepared", "pending.jrn")));
             Assert.Equal(3, Directory.EnumerateFiles(Path.Combine(fixture.Root, "committed")).Count());
+        }
+        finally
+        {
+            fixture.Delete();
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task Startup_inspection_and_wrong_logon_do_not_advance_a_pending_claim()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var fixture = CreateFixture();
+        var serviceIdentity = new O46ServiceProcessIdentity();
+        var previousServiceInstanceId = Guid.NewGuid();
+        try
+        {
+            await using var store = fixture.Store;
+            var genesisPayload = CreatePayload(
+                O46BootstrapJournalPhase.PreparedForIssue,
+                previousServiceInstanceId);
+            var genesis = fixture.Codec.Protect(
+                0, O46JournalRecordState.Committed,
+                O46JournalConstants.GenesisPreviousHash, genesisPayload);
+            await store.CreateGenesisAsync(genesis);
+
+            var issuedPayload = genesisPayload with { Phase = O46BootstrapJournalPhase.Issued };
+            var preparedIssue = fixture.Codec.Protect(
+                1, O46JournalRecordState.Prepared,
+                genesis.Metadata.RecordHash, issuedPayload);
+            await store.PublishPreparedAsync(preparedIssue);
+            await store.IncrementPendingCounterOnceAsync();
+            await store.FinalizePreparedAsync();
+
+            var latest = await store.ReadSnapshotAsync();
+            var preparedClaimPayload = issuedPayload with
+            {
+                Phase = O46BootstrapJournalPhase.PreparedForClaim
+            };
+            var preparedClaim = fixture.Codec.Protect(
+                2, O46JournalRecordState.Prepared,
+                latest.LatestCommittedRecord!.Metadata.RecordHash, preparedClaimPayload);
+            await store.PublishPreparedAsync(preparedClaim);
+
+            var journal = new O46DurableOwnerBootstrapJournal(
+                store, fixture.Codec, serviceIdentity, InstallationId);
+
+            // Service startup may inspect a valid pending record, but this
+            // unauthenticated read must not advance TPM or finalize the file.
+            var startupView = await journal.ReadLatestCommittedAsync();
+            Assert.Equal(O46BootstrapJournalPhase.Issued, startupView!.Payload.Phase);
+            Assert.Equal(1UL, fixture.Counter.Value);
+            Assert.Equal(1, fixture.Counter.IncrementCallCount);
+            Assert.True(File.Exists(Path.Combine(fixture.Root, "prepared", "pending.jrn")));
+
+            var matchingSession = preparedClaimPayload.ClientBinding with
+            {
+                ServiceInstanceId = serviceIdentity.ServiceInstanceId
+            };
+            var wrongSession = matchingSession with
+            {
+                AuthenticationId = matchingSession.AuthenticationId + 1
+            };
+
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(
+                () => journal.ReadLatestCommittedAsync(authenticatedClientBinding: wrongSession));
+
+            // A rejected SID/LUID/Terminal-Services binding is side-effect free.
+            Assert.Equal(1UL, fixture.Counter.Value);
+            Assert.Equal(1, fixture.Counter.IncrementCallCount);
+            Assert.True(File.Exists(Path.Combine(fixture.Root, "prepared", "pending.jrn")));
+
+            var recovered = await journal.ReadLatestCommittedAsync(
+                authenticatedClientBinding: matchingSession);
+            Assert.Equal(O46BootstrapJournalPhase.PreparedForClaim, recovered!.Payload.Phase);
+            Assert.Equal(2UL, fixture.Counter.Value);
+            Assert.Equal(2, fixture.Counter.IncrementCallCount);
+            Assert.False(File.Exists(Path.Combine(fixture.Root, "prepared", "pending.jrn")));
         }
         finally
         {
