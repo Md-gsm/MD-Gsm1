@@ -8,6 +8,7 @@ using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
+using System.Threading;
 
 namespace MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 
@@ -43,6 +44,7 @@ public sealed class O46WindowsDpapiMachineSecretStore : IO46TpmMetadataSecretSto
     private const uint TokenQuery = 0x0008;
     private const uint SePrivilegeEnabled = 0x00000002;
     private const int ErrorNotAllAssigned = 1300;
+    private const string RestorePrivilegeMutexName = @"Local\MDGsm.SeRestorePrivilege.ProcessToken";
     private const string ApprovedServiceName = "MDGsmApi";
 
     private readonly string _directory;
@@ -750,6 +752,30 @@ public sealed class O46WindowsDpapiMachineSecretStore : IO46TpmMetadataSecretSto
     }
 
     private static void ApplyWithRestorePrivilege(Action apply)
+    {
+        ArgumentNullException.ThrowIfNull(apply);
+        using var privilegeMutex = new Mutex(false, RestorePrivilegeMutexName);
+        try
+        {
+            privilegeMutex.WaitOne();
+        }
+        catch (AbandonedMutexException)
+        {
+            // WaitOne grants ownership when the prior owner abandoned the mutex.
+            // Continue so the process-token privilege state can be restored.
+        }
+
+        try
+        {
+            ApplyWithRestorePrivilegeCore(apply);
+        }
+        finally
+        {
+            privilegeMutex.ReleaseMutex();
+        }
+    }
+
+    private static void ApplyWithRestorePrivilegeCore(Action apply)
     {
         ArgumentNullException.ThrowIfNull(apply);
         using var process = Process.GetCurrentProcess();
