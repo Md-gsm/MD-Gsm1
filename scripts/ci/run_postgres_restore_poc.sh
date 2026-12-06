@@ -568,8 +568,11 @@ check_identityaccess_constraints "$db" DR06
 record DR-06 "$db" "selective system settings restore; session policy values preserved"
 
 # DR-07: Restore without source ownership/ACL dependencies.
+# Organization Migration 0018 has deferred cross-row Legal Hold/Decision and
+# classification/evidence checks. A single restore transaction ensures these
+# invariants are evaluated only after the complete related row graph is loaded.
 db="$(new_target dr07)"
-pg_restore --no-owner --no-privileges --exit-on-error --dbname "$db" "$tmp/full.custom"
+pg_restore --single-transaction --no-owner --no-privileges --exit-on-error --dbname "$db" "$tmp/full.custom"
 check_equal "snapshot $db" "$source_snapshot" "$(snapshot "$db")"
 # DR-07 intentionally omits owner/ACL; structural schema must still match.
 check_equal "schema catalog $db" "$source_schema_fingerprint" "$(schema_fingerprint "$db")"
