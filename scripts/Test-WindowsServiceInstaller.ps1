@@ -1848,26 +1848,13 @@ function Invoke-WindowsPowerShell51Script {
 
 function Test-O46JournalRootEntryExists {
     param([Parameter(Mandatory = $true)][string] $Path)
+    # Query the exact child path rather than enumerating its parent. The Journal
+    # parent is intentionally protected and grants no directory-list access to
+    # the interactive administrator; enumeration would fail even when the
+    # target does not exist. Directory.Exists performs an exact path lookup and
+    # does not require listing sibling entries.
     $fullPath = [System.IO.Path]::GetFullPath($Path)
-    $parentPath = [System.IO.Path]::GetDirectoryName($fullPath)
-    $leafName = [System.IO.Path]::GetFileName($fullPath)
-    if (-not [System.IO.Directory]::Exists($parentPath)) {
-        return $false
-    }
-    try {
-        foreach ($entry in [System.IO.Directory]::GetDirectories($parentPath)) {
-            if ([string]::Equals(
-                [System.IO.Path]::GetFileName($entry),
-                $leafName,
-                [System.StringComparison]::OrdinalIgnoreCase)) {
-                return $true
-            }
-        }
-    }
-    catch {
-        throw 'Could not enumerate the O-46 Journal parent during the disposable directory check.'
-    }
-    return $false
+    return [System.IO.Directory]::Exists($fullPath)
 }
 
 $wrongHostResult = Invoke-WindowsPowerShell51Script -ScriptPath $o46DbaTool -ScriptParameters @{
