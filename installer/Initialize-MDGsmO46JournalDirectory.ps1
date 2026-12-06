@@ -190,7 +190,7 @@ function Get-ProductServiceSid {
 }
 
 function Assert-RootAcl([string] $Path) {
-    $acl = Get-Acl -LiteralPath $Path
+    $acl = [System.IO.Directory]::GetAccessControl($Path)
     if (-not $acl.AreAccessRulesProtected) {
         throw 'The O-46 Journal root DACL is not protected from inheritance.'
     }
@@ -238,7 +238,7 @@ function Assert-InheritedChildAcl([string] $Path) {
         throw 'An O-46 Journal child directory is missing.'
     }
 
-    $acl = Get-Acl -LiteralPath $Path
+    $acl = [System.IO.Directory]::GetAccessControl($Path)
     if ($acl.AreAccessRulesProtected) {
         throw 'An O-46 Journal child directory must inherit the protected root DACL.'
     }
@@ -282,11 +282,8 @@ try {
     if ($env:OS -ne 'Windows_NT') {
         throw 'O-46 Journal directory preparation is Windows-only.'
     }
-    # Get-Acl is provided by Microsoft.PowerShell.Security. Explicitly load
-    # the module because the installer invokes Windows PowerShell 5.1 with
-    # -NoProfile and must not depend on profile-driven module imports.
-    $journalStage = 'LOAD_SECURITY_MODULE'
-    Import-Module Microsoft.PowerShell.Security -ErrorAction Stop
+    # Use the .NET NTFS ACL API directly. The installer invokes Windows
+    # PowerShell 5.1 with -NoProfile, and must not depend on optional shell modules.
     $journalStage = 'VALIDATE_INPUT'
     if ($InstallationId -eq [Guid]::Empty) {
         throw 'The O-46 InstallationId cannot be empty.'
