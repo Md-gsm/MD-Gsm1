@@ -12,7 +12,9 @@ namespace MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 /// </summary>
 public interface IO46OwnerBootstrapJournal
 {
-    Task<O46DecodedJournalRecord?> ReadLatestCommittedAsync(CancellationToken cancellationToken = default);
+    Task<O46DecodedJournalRecord?> ReadLatestCommittedAsync(
+        CancellationToken cancellationToken = default,
+        WindowsLogonSessionBinding? authenticatedClientBinding = null);
     Task InitializeAsync(O46JournalPayload initialPayload, CancellationToken cancellationToken = default);
     Task AppendAsync(O46JournalPayload payload, CancellationToken cancellationToken = default);
 }
@@ -39,7 +41,8 @@ public sealed class O46DurableOwnerBootstrapJournal(
         : throw new ArgumentException("The O-46 installation identifier is required.", nameof(installationId));
 
     public async Task<O46DecodedJournalRecord?> ReadLatestCommittedAsync(
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        WindowsLogonSessionBinding? authenticatedClientBinding = null)
     {
         var snapshot = await _store.ReadSnapshotAsync(cancellationToken);
         if (snapshot.Recovery.InstallationId != _installationId)
@@ -53,16 +56,40 @@ public sealed class O46DurableOwnerBootstrapJournal(
             return null;
         }
 
-        // ServiceInstanceId identifies a pipe/server process, not the durable
-        // Journal's authority. A restarted service may finish only the exact
-        // cryptographically authenticated PREPARED record after the TPM counter
-        // classifier proves whether its one increment is still required. The
-        // caller separately authenticates the current pipe token and proves the
-        // same SID/LUID/TerminalServicesSessionId before resuming the owner
-        // operation; no client-supplied identity is trusted here.
         if (snapshot.PreparedRecord is not null)
         {
             var pendingDecision = O46JournalRecoveryClassifier.Classify(snapshot.Recovery);
+            if (pendingDecision.Disposition is not (
+                O46JournalRecoveryDisposition.RetryExactPendingTransition or
+                O46JournalRecoveryDisposition.FinalizeExactPreparedRecord))
+            {
+                throw new InvalidDataException(
+                    $"The O-46 pending Journal transition cannot be reconciled safely: {pendingDecision.Reason}");
+            }
+
+            // Host startup may inspect a valid PREPARED record to decide whether
+            // the one-time endpoint is terminal, but it must not advance/finalize
+            // that record before a fresh Pipe token proves the original logon
+            // session. The service process ID is provenance, not user identity.
+            if (authenticatedClientBinding is null)
+            {
+                return snapshot.LatestCommittedRecord
+                    ?? throw new InvalidDataException(
+                        "The O-46 Journal has a PREPARED transition without a committed anchor.");
+            }
+
+            var currentBinding = authenticatedClientBinding.Value.Validate();
+            if (currentBinding.ServiceInstanceId != _serviceProcessIdentity.ServiceInstanceId)
+                throw new UnauthorizedAccessException(
+                    "The O-46 recovery request is not bound to the current Windows Service process.");
+
+            if (!currentBinding.IsSameWindowsLogonSession(snapshot.PreparedRecord.Payload.ClientBinding))
+                throw new UnauthorizedAccessException(
+                    "The O-46 PREPARED transition can be recovered only by the exact original Windows logon session.");
+
+            // Only after the server-captured SID + AuthenticationId/LUID +
+            // Terminal Services SessionId match may recovery touch the TPM counter
+            // or finalize the durable PREPARED Journal file.
             if (pendingDecision.Disposition == O46JournalRecoveryDisposition.RetryExactPendingTransition)
             {
                 for (var attempt = 0; attempt < 2; attempt++)
@@ -289,7 +316,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
         clientBinding.Validate();
         ValidateCurrentProcessBinding(clientBinding);
 
-        var existing = await _journal.ReadLatestCommittedAsync(cancellationToken);
+        var existing = await _journal.ReadLatestCommittedAsync(cancellationToken, clientBinding);
         if (existing is null)
         {
             var firstChallenge = await IssueInitialOwnerAsync(input, clientBinding, cancellationToken);
@@ -457,7 +484,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
         clientBinding.Validate();
         ValidateCurrentProcessBinding(clientBinding);
 
-        var existing = await _journal.ReadLatestCommittedAsync(cancellationToken);
+        var existing = await _journal.ReadLatestCommittedAsync(cancellationToken, clientBinding);
         if (existing is not null)
         {
             return await ReissueExistingOwnerChallengeAsync(
@@ -700,7 +727,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
             clientBinding.Validate();
             ValidateCurrentProcessBinding(clientBinding);
 
-            var committed = await _journal.ReadLatestCommittedAsync(cancellationToken)
+            var committed = await _journal.ReadLatestCommittedAsync(cancellationToken, clientBinding)
                 ?? throw new InvalidOperationException("No O-46 initial-owner Issue operation exists for this installation.");
             var payload = committed.Payload;
 
