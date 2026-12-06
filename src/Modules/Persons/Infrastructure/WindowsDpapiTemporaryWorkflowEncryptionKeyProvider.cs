@@ -6,6 +6,7 @@ using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
+using System.Threading;
 using MDGsm.Persons.Application;
 
 namespace MDGsm.Persons.Infrastructure;
@@ -25,6 +26,7 @@ public sealed class WindowsDpapiTemporaryWorkflowEncryptionKeyProvider : ITempor
     private const uint TokenQuery = 0x0008;
     private const uint SePrivilegeEnabled = 0x0002;
     private const int ErrorNotAllAssigned = 1300;
+    private const string RestorePrivilegeMutexName = @"Local\MDGsm.SeRestorePrivilege.ProcessToken";
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Luid
@@ -375,6 +377,30 @@ public sealed class WindowsDpapiTemporaryWorkflowEncryptionKeyProvider : ITempor
     /// </summary>
     [SupportedOSPlatform("windows")]
     private static void ApplyWithRestorePrivilege(Action apply)
+    {
+        ArgumentNullException.ThrowIfNull(apply);
+        using var privilegeMutex = new Mutex(false, RestorePrivilegeMutexName);
+        try
+        {
+            privilegeMutex.WaitOne();
+        }
+        catch (AbandonedMutexException)
+        {
+            // WaitOne grants ownership when the prior owner abandoned the mutex.
+            // Continue so the process-token privilege state can be restored.
+        }
+
+        try
+        {
+            ApplyWithRestorePrivilegeCore(apply);
+        }
+        finally
+        {
+            privilegeMutex.ReleaseMutex();
+        }
+    }
+
+    private static void ApplyWithRestorePrivilegeCore(Action apply)
     {
         ArgumentNullException.ThrowIfNull(apply);
         using var process = Process.GetCurrentProcess();
