@@ -109,8 +109,28 @@ namespace MDGsm
                             out previous, out returnLength))
                         throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not enable the bounded O-46 Journal restore/backup privilege set.");
 
-                    if (Marshal.GetLastWin32Error() == ErrorNotAllAssigned)
+                    int privilegeAssignmentError = Marshal.GetLastWin32Error();
+                    if (privilegeAssignmentError == ErrorNotAllAssigned)
+                    {
+                        // AdjustTokenPrivileges may have enabled a subset of the
+                        // requested privileges. Restore that partial state before
+                        // refusing to continue.
+                        TokenPrivileges partiallyAssignedPrevious = previous;
+                        TokenPrivileges ignoredPartialPrevious;
+                        uint ignoredPartialLength;
+                        if (!Native.AdjustTokenPrivileges(
+                                token, false, ref partiallyAssignedPrevious,
+                                (uint)Marshal.SizeOf(typeof(TokenPrivileges)),
+                                out ignoredPartialPrevious, out ignoredPartialLength))
+                        {
+                            int partialRestoreError = Marshal.GetLastWin32Error();
+                            throw new AggregateException(
+                                "The Setup identity lacks the complete O-46 Journal privilege set and the partially changed token state could not be restored.",
+                                new UnauthorizedAccessException("Both SeRestorePrivilege and SeBackupPrivilege are required for the bounded Journal operation."),
+                                new Win32Exception(partialRestoreError, "Could not restore partially assigned O-46 Journal privileges."));
+                        }
                         throw new UnauthorizedAccessException("The Setup identity must hold both SeRestorePrivilege and SeBackupPrivilege; refusing to continue with incomplete Journal ownership/ACL verification privileges.");
+                    }
 
                     Exception applyFailure = null;
                     try
