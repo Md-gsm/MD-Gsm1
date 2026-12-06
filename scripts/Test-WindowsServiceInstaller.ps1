@@ -1973,7 +1973,14 @@ try {
     $repeatJournalOutput = @($repeatJournalResult.StdOut -split '\r?\n' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
     if ($repeatJournalResult.ExitCode -ne 0 -or
         -not (($repeatJournalOutput -join [Environment]::NewLine) -match 'O46_JOURNAL_DIRECTORY=ALREADY_EXACT')) {
-        throw 'The O-46 Journal directory preparer did not verify an already-exact directory without repair.'
+        $safeRepeatJournalOutput = @($repeatJournalOutput | ForEach-Object {
+            $line = [string]$_
+            if ($line -match '^(O46_JOURNAL_DIRECTORY=|O46_INSTALLATION_ID=|O46_SERVICE_SID=|O46_JOURNAL_ERROR_TYPE=|O46_JOURNAL_STAGE=|O46_JOURNAL_ROOT_CAUSE_TYPE=|O46_JOURNAL_ROOT_CAUSE_HRESULT=|O46_JOURNAL_ERROR_ID=|O46_JOURNAL_ERROR_CATEGORY=|O46_JOURNAL_ERROR_REASON=|TARGET_SCRIPT_ERROR=|O46_LAUNCHER_ERROR_TYPE=|O46_LAUNCHER_HRESULT=)') { $line }
+        })
+        $repeatJournalStderrLines = @(([string]$repeatJournalResult.StdErr -split '\\r?\\n') | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }).Count
+        throw ('The O-46 Journal directory preparer did not verify an already-exact directory without repair. ExitCode=' +
+            [string]$repeatJournalResult.ExitCode + '; SafeDiagnostics=' + ($safeRepeatJournalOutput -join ' | ') +
+            '; StderrLines=' + [string]$repeatJournalStderrLines)
     }
 
     Write-Host 'PASS: explicit O-46 Journal directory preparer enforced typed confirmation, exact Service/SYSTEM DACL, inherited committed/prepared ACLs and idempotent read-only revalidation.'
