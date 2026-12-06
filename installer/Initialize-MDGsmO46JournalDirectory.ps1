@@ -45,7 +45,8 @@ namespace MDGsm
         private struct TokenPrivileges
         {
             public uint PrivilegeCount;
-            public LuidAndAttributes Privileges;
+            public LuidAndAttributes Privilege0;
+            public LuidAndAttributes Privilege1;
         }
 
         private static class Native
@@ -86,24 +87,30 @@ namespace MDGsm
 
                 try
                 {
-                    Luid luid;
-                    if (!Native.LookupPrivilegeValue(null, "SeRestorePrivilege", out luid))
+                    Luid restoreLuid;
+                    if (!Native.LookupPrivilegeValue(null, "SeRestorePrivilege", out restoreLuid))
                         throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not resolve SeRestorePrivilege for O-46 Journal owner assignment.");
 
+                    Luid backupLuid;
+                    if (!Native.LookupPrivilegeValue(null, "SeBackupPrivilege", out backupLuid))
+                        throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not resolve SeBackupPrivilege for O-46 Journal ACL verification.");
+
                     TokenPrivileges requested = new TokenPrivileges();
-                    requested.PrivilegeCount = 1;
-                    requested.Privileges.Luid = luid;
-                    requested.Privileges.Attributes = SePrivilegeEnabled;
+                    requested.PrivilegeCount = 2;
+                    requested.Privilege0.Luid = restoreLuid;
+                    requested.Privilege0.Attributes = SePrivilegeEnabled;
+                    requested.Privilege1.Luid = backupLuid;
+                    requested.Privilege1.Attributes = SePrivilegeEnabled;
 
                     TokenPrivileges previous;
                     uint returnLength;
                     if (!Native.AdjustTokenPrivileges(
                             token, false, ref requested, (uint)Marshal.SizeOf(typeof(TokenPrivileges)),
                             out previous, out returnLength))
-                        throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not enable SeRestorePrivilege for O-46 Journal owner assignment.");
+                        throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not enable the bounded O-46 Journal restore/backup privilege set.");
 
                     if (Marshal.GetLastWin32Error() == ErrorNotAllAssigned)
-                        throw new UnauthorizedAccessException("The Setup identity does not hold SeRestorePrivilege; refusing to assign SYSTEM ownership.");
+                        throw new UnauthorizedAccessException("The Setup identity must hold both SeRestorePrivilege and SeBackupPrivilege; refusing to continue with incomplete Journal ownership/ACL verification privileges.");
 
                     Exception applyFailure = null;
                     try
@@ -123,9 +130,9 @@ namespace MDGsm
                             out ignoredPrevious, out ignoredLength))
                     {
                         Win32Exception restoreFailure = new Win32Exception(
-                            Marshal.GetLastWin32Error(), "Could not restore the Setup token privilege state after O-46 Journal owner assignment.");
+                            Marshal.GetLastWin32Error(), "Could not restore the Setup token privilege state after O-46 Journal create/verify.");
                         if (applyFailure != null)
-                            throw new AggregateException("O-46 Journal owner assignment failed and SeRestorePrivilege could not be restored.", applyFailure, restoreFailure);
+                            throw new AggregateException("O-46 Journal create/verify failed and its original token privilege state could not be restored.", applyFailure, restoreFailure);
                         throw restoreFailure;
                     }
 
