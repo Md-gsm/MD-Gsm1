@@ -1789,84 +1789,100 @@ $initialClusterState = Get-Content -LiteralPath (Join-Path $env:ProgramData 'MD-
 $o46Confirmation = 'APPLY O46 AUTHORIZATION ON ' + $env:COMPUTERNAME
 $windowsPowerShell = Join-Path $env:windir 'System32\WindowsPowerShell\v1.0\powershell.exe'
 
-$wrongHostArguments = @(
-    '-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$o46DbaTool,
-    '-OperatorConfirmsDesignatedCentralHost','-ExpectedSystemIdentifier','0000000000',
-    '-TypedHostConfirmation',$o46Confirmation,'-Confirm:$false'
-)
-$wrongHostOutput = & $windowsPowerShell @wrongHostArguments 2>&1
-if ($LASTEXITCODE -eq 0) {
-    throw 'The O-46 DBA initializer accepted an unexpected PostgreSQL system identifier.'
-}
-$wrongConfirmationArguments = @(
-    '-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$o46DbaTool,
-    '-OperatorConfirmsDesignatedCentralHost','-ExpectedSystemIdentifier',[string]$initialClusterState.PostgreSqlSystemIdentifier,
-    '-TypedHostConfirmation','WRONG HOST CONFIRMATION PHRASE','-Confirm:$false'
-)
-$wrongConfirmationOutput = & $windowsPowerShell @wrongConfirmationArguments 2>&1
-if ($LASTEXITCODE -eq 0) {
-    throw 'The O-46 DBA initializer accepted an incorrect typed target-host confirmation.'
+function Invoke-WindowsPowerShell51Script {
+    param([Parameter(Mandatory = $true)][string] $ScriptPath,[Parameter(Mandatory = $true)][hashtable] $ScriptParameters)
+    $resolvedScriptPath = (Resolve-Path -LiteralPath $ScriptPath -ErrorAction Stop).Path
+    $launcherPath = Join-Path $env:TEMP ('MDGsm-Ps51-' + [Guid]::NewGuid().ToString('N') + '.ps1')
+    $lines = [System.Collections.Generic.List[string]]::new()
+    $lines.Add('$ErrorActionPreference = ''Stop''')
+    $lines.Add('$targetParameters = @{}')
+    $lines.Add('$targetScript = ' + ("'" + $resolvedScriptPath.Replace("'", "''") + "'"))
+    foreach ($entry in $ScriptParameters.GetEnumerator()) {
+        $key = "'" + ([string]$entry.Key).Replace("'", "''") + "'"
+        if ($entry.Value -is [bool]) { $value = if ($entry.Value) { '$true' } else { '$false' } }
+        else { $value = "'" + ([string]$entry.Value).Replace("'", "''") + "'" }
+        $lines.Add('$targetParameters[' + $key + '] = ' + $value)
+    }
+    $lines.Add('try { & $targetScript @targetParameters; exit 0 }')
+    $lines.Add('catch { [Console]::Error.WriteLine(''LAUNCHER_ERROR='' + $_.Exception.GetType().Name); exit 1 }')
+    [System.IO.File]::WriteAllText($launcherPath, ($lines -join [Environment]::NewLine), [System.Text.UTF8Encoding]::new($true))
+    $process = $null
+    try {
+        $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
+        $startInfo.FileName = $windowsPowerShell
+        $startInfo.UseShellExecute = $false
+        $startInfo.CreateNoWindow = $true
+        $startInfo.RedirectStandardOutput = $true
+        $startInfo.RedirectStandardError = $true
+        foreach ($arg in @('-NoLogo','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$launcherPath)) { $startInfo.ArgumentList.Add([string]$arg) }
+        $process = [System.Diagnostics.Process]::new()
+        $process.StartInfo = $startInfo
+        if (-not $process.Start()) { throw 'Windows PowerShell 5.1 launcher could not be started.' }
+        $stdoutTask = $process.StandardOutput.ReadToEndAsync()
+        $stderrTask = $process.StandardError.ReadToEndAsync()
+        if (-not $process.WaitForExit(120000)) { $process.Kill(); throw 'Windows PowerShell 5.1 launcher timed out.' }
+        $process.WaitForExit()
+        [pscustomobject]@{ ExitCode=$process.ExitCode; StdOut=$stdoutTask.GetAwaiter().GetResult(); StdErr=$stderrTask.GetAwaiter().GetResult() }
+    }
+    finally { if ($null -ne $process) { $process.Dispose() }; Remove-Item -LiteralPath $launcherPath -Force -ErrorAction SilentlyContinue }
 }
 
-$o46DbaArguments = @(
-    '-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$o46DbaTool,
-    '-OperatorConfirmsDesignatedCentralHost','-ExpectedSystemIdentifier',[string]$initialClusterState.PostgreSqlSystemIdentifier,
-    '-TypedHostConfirmation',$o46Confirmation,'-Confirm:$false'
-)
-$o46DbaOutput = & $windowsPowerShell @o46DbaArguments 2>&1
-$o46DbaExitCode = $LASTEXITCODE
+$wrongHostResult = Invoke-WindowsPowerShell51Script -ScriptPath $o46DbaTool -ScriptParameters @{
+    OperatorConfirmsDesignatedCentralHost = $true
+    ExpectedSystemIdentifier = '0000000000'
+    TypedHostConfirmation = $o46Confirmation
+    Confirm = $false
+}
+if ($wrongHostResult.ExitCode -eq 0) { throw 'The O-46 DBA initializer accepted an unexpected PostgreSQL system identifier.' }
+$wrongConfirmationResult = Invoke-WindowsPowerShell51Script -ScriptPath $o46DbaTool -ScriptParameters @{
+    OperatorConfirmsDesignatedCentralHost = $true
+    ExpectedSystemIdentifier = [string]$initialClusterState.PostgreSqlSystemIdentifier
+    TypedHostConfirmation = 'WRONG HOST CONFIRMATION PHRASE'
+    Confirm = $false
+}
+if ($wrongConfirmationResult.ExitCode -eq 0) { throw 'The O-46 DBA initializer accepted an incorrect typed target-host confirmation.' }
+$o46DbaResult = Invoke-WindowsPowerShell51Script -ScriptPath $o46DbaTool -ScriptParameters @{
+    OperatorConfirmsDesignatedCentralHost = $true
+    ExpectedSystemIdentifier = [string]$initialClusterState.PostgreSqlSystemIdentifier
+    TypedHostConfirmation = $o46Confirmation
+    Confirm = $false
+}
+$o46DbaOutput = @($o46DbaResult.StdOut -split '\r?\n' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+$o46DbaExitCode = [int]$o46DbaResult.ExitCode
 if ($o46DbaExitCode -ne 0 -or
     -not (($o46DbaOutput -join [Environment]::NewLine) -match 'O46_STATE=EXACT') -or
     -not (($o46DbaOutput -join [Environment]::NewLine) -match 'O46_CHANGE=APPLIED_BY_EXPLICIT_LOCAL_DBA_OPERATION') -or
     -not (($o46DbaOutput -join [Environment]::NewLine) -match 'MIGRATIONS_0010_0017=NOT_APPLIED')) {
     $safeO46Diagnostics = @($o46DbaOutput | ForEach-Object {
-        if ($_ -is [System.Management.Automation.ErrorRecord]) {
-            $safeMessage = [string]$_.Exception.Message
-            $sqlStateMatch = [regex]::Match(
-                $safeMessage,
-                '(?im)(?:SQL\s*STATE|SQLSTATE)\s*[:=]?\s*([0-9A-Z]{5})|^\s*(?:ERROR|FATAL|PANIC):\s*([0-9A-Z]{5})\b')
-            $sqlState = if ($sqlStateMatch.Success) {
-                if ($sqlStateMatch.Groups[1].Success) { $sqlStateMatch.Groups[1].Value.ToUpperInvariant() }
-                else { $sqlStateMatch.Groups[2].Value.ToUpperInvariant() }
-            } else { 'UNAVAILABLE' }
-            $categoryMatch = [regex]::Match($safeMessage, '(?i)category=([A-Z_]+)')
-            $category = if ($categoryMatch.Success) { $categoryMatch.Groups[1].Value } else { 'UNCLASSIFIED' }
-            $stageMatch = [regex]::Match($safeMessage, '(?i)O46_STAGE=([A-Z0-9_]{1,64})')
-            $stage = if ($stageMatch.Success) { $stageMatch.Groups[1].Value.ToUpperInvariant() } else { 'UNAVAILABLE' }
-            'CHILD_ERROR_RECORD=' + $_.Exception.GetType().Name +
-                ';FQID=' + [string]$_.FullyQualifiedErrorId +
-                ';STAGE=' + $stage + ';SQLSTATE=' + $sqlState + ';CATEGORY=' + $category
-        }
-        elseif ($_ -is [string] -and $_ -match '^(O46_STATE=|O46_STAGE=|POSTGRESQL_SYSTEM_IDENTIFIER=|O46_CHANGE=|MIGRATIONS_0010_0017=|ROUTINES=|PRODUCT_RUNTIME=|O46_ERROR_TYPE=|O46_SQLSTATE=|O46_ERROR_CATEGORY=|O46_STDERR_LINES=|O46_STDERR_SHA256=|NOTE=)') {
-            [string]$_
-        }
-        elseif ($null -ne $_) {
-            'CHILD_OUTPUT_TYPE=' + $_.GetType().FullName
-        }
+        $line = [string]$_
+        if ($line -match '^(O46_SCRIPT_ENTRY=|O46_STATE=|O46_STAGE=|POSTGRESQL_SYSTEM_IDENTIFIER=|O46_CHANGE=|MIGRATIONS_0010_0017=|ROUTINES=|PRODUCT_RUNTIME=|O46_ERROR_TYPE=|O46_SQLSTATE=|O46_ERROR_CATEGORY=|O46_STDERR_LINES=|O46_STDERR_SHA256=|NOTE=)') { $line }
     })
+    $stderrBytes = [System.Text.Encoding]::UTF8.GetBytes([string]$o46DbaResult.StdErr)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { $stderrDigest = [System.BitConverter]::ToString($sha.ComputeHash($stderrBytes)).Replace('-', '').ToLowerInvariant() }
+    finally { [System.Array]::Clear($stderrBytes, 0, $stderrBytes.Length); $sha.Dispose() }
+    $stderrLineCount = @(([string]$o46DbaResult.StdErr -split '\r?\n') | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }).Count
     throw ('The explicit O-46 local DBA operation failed or returned an unexpected result in the disposable PostgreSQL cluster. ExitCode=' +
-        [string]$o46DbaExitCode + '; OutputCount=' + [string]@($o46DbaOutput).Count +
-        '; SafeDiagnostics=' + ($safeO46Diagnostics -join ' | '))
+        [string]$o46DbaExitCode + '; SafeStdoutMarkers=' + ($safeO46Diagnostics -join ' | ') +
+        '; StderrLines=' + [string]$stderrLineCount + '; StderrSha256=' + $stderrDigest)
 }
 Write-Host 'PASS: explicit O-46 DBA operation created only the two NOLOGIN roles, schema, USAGE and SET-only API membership in disposable PostgreSQL.'
 Assert-DatabaseProvisioning 'after-o46-local-dba-operation'
-
-$o46RepeatArguments = @(
-    '-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$o46DbaTool,
-    '-OperatorConfirmsDesignatedCentralHost','-ExpectedSystemIdentifier',[string]$initialClusterState.PostgreSqlSystemIdentifier,
-    '-TypedHostConfirmation',$o46Confirmation,'-Confirm:$false'
-)
-$o46RepeatOutput = & $windowsPowerShell @o46RepeatArguments 2>&1
-$o46RepeatExitCode = $LASTEXITCODE
+$o46RepeatResult = Invoke-WindowsPowerShell51Script -ScriptPath $o46DbaTool -ScriptParameters @{
+    OperatorConfirmsDesignatedCentralHost = $true
+    ExpectedSystemIdentifier = [string]$initialClusterState.PostgreSqlSystemIdentifier
+    TypedHostConfirmation = $o46Confirmation
+    Confirm = $false
+}
+$o46RepeatOutput = @($o46RepeatResult.StdOut -split '\r?\n' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+$o46RepeatExitCode = [int]$o46RepeatResult.ExitCode
 if ($o46RepeatExitCode -ne 0 -or -not (($o46RepeatOutput -join [Environment]::NewLine) -match 'O46_CHANGE=NO_OP_ALREADY_EXACT')) {
     $repeatSafeDiagnostics = @($o46RepeatOutput | ForEach-Object {
         $line = [string]$_
         if ($line -match '^O46_(STATE|CHANGE|STAGE|ERROR_TYPE|SQLSTATE|ERROR_CATEGORY)=[A-Za-z0-9_.:/+-]{1,128}$' -or
             $line -match '^MIGRATIONS_0010_0017=(NOT_APPLIED|APPLIED)$' -or
             $line -match '^ROUTINES=(NOT_CREATED|CREATED)$' -or
-            $line -match '^PRODUCT_RUNTIME=(NOT_ACTIVATED|ACTIVATED)$') {
-            $line
-        }
+            $line -match '^PRODUCT_RUNTIME=(NOT_ACTIVATED|ACTIVATED)$') { $line }
     })
     throw ('The O-46 DBA initializer is not idempotent for an already-exact state. ExitCode=' +
         [string]$o46RepeatExitCode + '; SafeDiagnostics=' + ($repeatSafeDiagnostics -join ' | '))
