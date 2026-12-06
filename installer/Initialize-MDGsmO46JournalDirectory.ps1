@@ -389,12 +389,25 @@ try {
     Write-Output 'O46_RUNTIME=NOT_ACTIVATED'
 }
 catch {
-    $journalException = $_.Exception
+    $journalErrorRecord = $_
+    $journalException = $journalErrorRecord.Exception
     $journalRootCause = $journalException
     while ($null -ne $journalRootCause.InnerException) { $journalRootCause = $journalRootCause.InnerException }
     Write-Output ('O46_JOURNAL_STAGE=' + $journalStage)
     Write-Output ('O46_JOURNAL_ERROR_TYPE=' + $journalException.GetType().Name)
     Write-Output ('O46_JOURNAL_ROOT_CAUSE_TYPE=' + $journalRootCause.GetType().Name)
     Write-Output ('O46_JOURNAL_ROOT_CAUSE_HRESULT=0x' + ([int]$journalRootCause.HResult).ToString('X8'))
+    $journalErrorId = [string]$journalErrorRecord.FullyQualifiedErrorId
+    if ($journalErrorId -match '^[A-Za-z0-9_.-]{1,128}
+) { Write-Output ('O46_JOURNAL_ERROR_ID=' + $journalErrorId) }
+    $journalErrorCategory = [string]$journalErrorRecord.CategoryInfo.Category
+    if ($journalErrorCategory -match '^[A-Za-z0-9_.-]{1,64}
+) { Write-Output ('O46_JOURNAL_ERROR_CATEGORY=' + $journalErrorCategory) }
+    $journalErrorReason = [string]$journalErrorRecord.CategoryInfo.Reason
+    if ($journalErrorReason -match '^[A-Za-z0-9_.-]{1,128}
+) { Write-Output ('O46_JOURNAL_ERROR_REASON=' + $journalErrorReason) }
+    $journalCommandName = [string]$journalErrorRecord.InvocationInfo.MyCommand.Name
+    if ($journalCommandName -match '^[A-Za-z0-9_.-]{1,128}
+) { Write-Output ('O46_JOURNAL_COMMAND=' + $journalCommandName) }
     throw
 }
