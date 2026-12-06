@@ -1,0 +1,222 @@
+using System.IO.Pipes;
+using System.Security.Principal;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Runtime.Versioning;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+using MDGsm.Infrastructure.IdentityAccess.Bootstrap;
+using Xunit;
+
+namespace MDGsm.Domain.Tests.IdentityAccess;
+
+[SupportedOSPlatform("windows")]
+public sealed class O46LocalNamedPipeServerIntegrationTests
+{
+    [Fact]
+    [Trait("Category", "Integration")]
+    public void Dormant_lifecycle_reservation_denies_client_opens_for_every_sid()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using var reservation = O46LocalNamedPipeServer.CreateLifecycleReservation(
+            new O46ServiceProcessIdentity());
+
+        using var client = CreateFile(
+            @"\\.\pipe\" + O46LocalNamedPipeServer.PipeName,
+            GenericRead | GenericWrite,
+            0,
+            IntPtr.Zero,
+            OpenExisting,
+            0,
+            IntPtr.Zero);
+
+        Assert.True(client.IsInvalid,
+            "The dormant lifecycle reservation must not grant client access before separately authorized activation.");
+        Assert.Equal(5, Marshal.GetLastWin32Error()); // ERROR_ACCESS_DENIED
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public void Exact_operator_sid_acl_denies_another_local_user()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        using var server = O46LocalNamedPipeServer.Create(
+            new O46ServiceProcessIdentity(), "S-1-5-21-1-2-3-9999");
+
+        using var client = CreateFile(
+            @"\\.\pipe\" + O46LocalNamedPipeServer.PipeName,
+            GenericRead | GenericWrite,
+            0,
+            IntPtr.Zero,
+            OpenExisting,
+            0,
+            IntPtr.Zero);
+
+        Assert.True(client.IsInvalid);
+        Assert.Equal(5, Marshal.GetLastWin32Error()); // ERROR_ACCESS_DENIED
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task First_instance_blocks_pipe_squatting_and_captures_same_session_reconnect()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        // Simulate an untrusted process pre-creating the well-known pipe name.
+        // FILE_FLAG_FIRST_PIPE_INSTANCE must make the production server fail closed.
+        using (var squattedPipe = new NamedPipeServerStream(
+            O46LocalNamedPipeServer.PipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte))
+        {
+            var exception = Assert.Throws<Win32Exception>(() =>
+                O46LocalNamedPipeServer.Create(new O46ServiceProcessIdentity(), WindowsIdentity.GetCurrent().User?.Value
+                ?? throw new InvalidOperationException("The test process has no Windows user SID.")));
+            Assert.True(exception.NativeErrorCode is 5 or 231,
+                $"Expected pipe-name collision to reject the first instance; Win32 error was {exception.NativeErrorCode}."); // ACCESS_DENIED / PIPE_BUSY
+        }
+
+        var serviceProcessIdentity = new O46ServiceProcessIdentity();
+        using var server = O46LocalNamedPipeServer.Create(serviceProcessIdentity, WindowsIdentity.GetCurrent().User?.Value
+                ?? throw new InvalidOperationException("The test process has no Windows user SID."));
+        var expectedSid = WindowsIdentity.GetCurrent().User?.Value;
+        Assert.False(string.IsNullOrWhiteSpace(expectedSid));
+
+        WindowsLogonSessionBinding firstBinding;
+        var acceptFirst = Task.Run(server.WaitForClient);
+        using (var firstClient = new NamedPipeClientStream(
+            ".", O46LocalNamedPipeServer.PipeName, PipeDirection.Out, PipeOptions.None))
+        {
+            firstClient.Connect(10_000);
+            await acceptFirst.WaitAsync(TimeSpan.FromSeconds(10));
+            await WriteFrameAsync(firstClient, [0x4f, 0x34, 0x36, 0x01]);
+
+            var request = server.ReadAuthenticatedRequest();
+            Assert.Equal(new byte[] { 0x4f, 0x34, 0x36, 0x01 }, request.Payload);
+            firstBinding = request.ClientBinding;
+            Assert.Throws<InvalidOperationException>(() => server.ReadAuthenticatedRequest());
+        }
+
+        Assert.Equal(expectedSid, firstBinding.UserSid);
+        Assert.NotEqual(0UL, firstBinding.AuthenticationId);
+        Assert.Equal((uint)Process.GetCurrentProcess().SessionId, firstBinding.TerminalServicesSessionId);
+        Assert.Equal(serviceProcessIdentity.ServiceInstanceId, firstBinding.ServiceInstanceId);
+
+        server.DisconnectClient();
+
+        var acceptReconnect = Task.Run(server.WaitForClient);
+        using (var reconnectClient = new NamedPipeClientStream(
+            ".", O46LocalNamedPipeServer.PipeName, PipeDirection.Out, PipeOptions.None))
+        {
+            reconnectClient.Connect(10_000);
+            await acceptReconnect.WaitAsync(TimeSpan.FromSeconds(10));
+            await WriteFrameAsync(reconnectClient, [0x4f, 0x34, 0x36, 0x02]);
+
+            var reconnect = server.ReadAuthenticatedRequest();
+            Assert.Equal(new byte[] { 0x4f, 0x34, 0x36, 0x02 }, reconnect.Payload);
+            Assert.True(reconnect.ClientBinding.IsExactContinuationOf(firstBinding));
+        }
+
+        server.DisconnectClient();
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task One_authenticated_request_receives_one_bounded_response_frame()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var serviceProcessIdentity = new O46ServiceProcessIdentity();
+        using var server = O46LocalNamedPipeServer.Create(serviceProcessIdentity, WindowsIdentity.GetCurrent().User?.Value
+                ?? throw new InvalidOperationException("The test process has no Windows user SID."));
+        var accept = Task.Run(server.WaitForClient);
+
+        using var client = new NamedPipeClientStream(
+            ".", O46LocalNamedPipeServer.PipeName, PipeDirection.InOut, PipeOptions.None);
+        client.Connect(10_000);
+        await accept.WaitAsync(TimeSpan.FromSeconds(10));
+        await WriteFrameAsync(client, [0x4f, 0x34, 0x36, 0x52]);
+
+        var request = server.ReadAuthenticatedRequest();
+        Assert.Equal(new byte[] { 0x4f, 0x34, 0x36, 0x52 }, request.Payload);
+        Assert.Equal(serviceProcessIdentity.ServiceInstanceId, request.ClientBinding.ServiceInstanceId);
+
+        byte[] response = [0x4f, 0x34, 0x36, 0x53, 0x01, 0x02];
+        server.WriteResponse(response);
+
+        var header = new byte[sizeof(uint)];
+        await client.ReadExactlyAsync(header);
+        var length = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(header);
+        Assert.Equal((uint)response.Length, length);
+
+        var received = new byte[checked((int)length)];
+        await client.ReadExactlyAsync(received);
+        Assert.Equal(response, received);
+
+        Assert.Throws<InvalidOperationException>(() => server.WriteResponse(response));
+        server.DisconnectClient();
+    }
+
+    [Theory]
+    [InlineData(0u)]
+    [InlineData((uint)(O46LocalNamedPipeServer.DefaultMaximumPayloadBytes + 1))]
+    [Trait("Category", "Integration")]
+    public async Task Invalid_frame_lengths_are_rejected_before_client_identity_is_accepted(uint payloadLength)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var serviceProcessIdentity = new O46ServiceProcessIdentity();
+        using var server = O46LocalNamedPipeServer.Create(serviceProcessIdentity, WindowsIdentity.GetCurrent().User?.Value
+                ?? throw new InvalidOperationException("The test process has no Windows user SID."));
+        var accept = Task.Run(server.WaitForClient);
+
+        using var client = new NamedPipeClientStream(
+            ".", O46LocalNamedPipeServer.PipeName, PipeDirection.Out, PipeOptions.None);
+        client.Connect(10_000);
+        await accept.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var header = new byte[sizeof(uint)];
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(header, payloadLength);
+        await client.WriteAsync(header);
+        await client.FlushAsync();
+
+        Assert.Throws<InvalidDataException>(() => server.ReadAuthenticatedRequest());
+        Assert.Throws<InvalidOperationException>(() => server.WriteResponse([0x4f, 0x34, 0x36]));
+        server.DisconnectClient();
+    }
+
+
+    private const uint GenericRead = 0x80000000;
+    private const uint GenericWrite = 0x40000000;
+    private const uint OpenExisting = 3;
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, EntryPoint = "CreateFileW")]
+    private static extern SafeFileHandle CreateFile(
+        string fileName,
+        uint desiredAccess,
+        uint shareMode,
+        IntPtr securityAttributes,
+        uint creationDisposition,
+        uint flagsAndAttributes,
+        IntPtr templateFile);
+
+    private static async Task WriteFrameAsync(Stream client, byte[] payload)
+    {
+        var header = new byte[sizeof(uint)];
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(header, (uint)payload.Length);
+        await client.WriteAsync(header);
+        await client.WriteAsync(payload);
+        await client.FlushAsync();
+    }
+}
