@@ -45,7 +45,11 @@ public sealed class O46WindowsDpapiProvisioningIntentStore : IO46TpmProvisioning
     private const uint TokenQuery = 0x0008;
     private const uint SePrivilegeEnabled = 0x00000002;
     private const int ErrorNotAllAssigned = 1300;
-    private const string RestorePrivilegeMutexName = @"Local\MDGsm.SeRestorePrivilege.ProcessToken";
+    // The privilege is process-token state. Share the gate across assemblies
+    // in this process without coupling unrelated processes or user sessions.
+    private static readonly string RestorePrivilegeMutexName =
+        @"Local\MDGsm.SeRestorePrivilege.ProcessToken." +
+        Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture);
     private const string IntentFileName = "intent.o46";
     private const string NextFileName = "intent.o46.next";
 
