@@ -357,22 +357,26 @@ try {
             [System.Security.AccessControl.PropagationFlags]::None, $allow)
         $rootSecurity.AddAccessRule($systemRule)
         $rootSecurity.AddAccessRule($serviceRule)
-        $createJournalRoot = [System.Action] {
+        $createAndVerifyJournal = [System.Action] {
             [System.IO.Directory]::CreateDirectory($journalRoot, $rootSecurity) | Out-Null
-        }
-        [MDGsm.O46JournalRestorePrivilege]::Run($createJournalRoot)
-        $journalStage = 'VERIFY_ROOT_DACL'
-        Assert-RootAcl $journalRoot
 
-        $journalStage = 'CREATE_CHILD_DIRECTORIES'
-        $committedDirectory = Join-Path $journalRoot 'committed'
-        $preparedDirectory = Join-Path $journalRoot 'prepared'
-        [System.IO.Directory]::CreateDirectory($committedDirectory) | Out-Null
-        [System.IO.Directory]::CreateDirectory($preparedDirectory) | Out-Null
-        $journalStage = 'VERIFY_NEW_CHILD_DACLS'
-        Assert-InheritedChildAcl $committedDirectory
-        Assert-InheritedChildAcl $preparedDirectory
-        Write-Output 'O46_JOURNAL_DIRECTORY=CREATED_AND_VERIFIED'
+            # SeRestorePrivilege remains enabled only for this bounded
+            # create/verify transaction so Setup can finish child creation and
+            # read back the final SYSTEM/Service-only security descriptors.
+            $script:journalStage = 'VERIFY_ROOT_DACL'
+            Assert-RootAcl $journalRoot
+
+            $script:journalStage = 'CREATE_CHILD_DIRECTORIES'
+            $committedDirectory = Join-Path $journalRoot 'committed'
+            $preparedDirectory = Join-Path $journalRoot 'prepared'
+            [System.IO.Directory]::CreateDirectory($committedDirectory) | Out-Null
+            [System.IO.Directory]::CreateDirectory($preparedDirectory) | Out-Null
+            $script:journalStage = 'VERIFY_NEW_CHILD_DACLS'
+            Assert-InheritedChildAcl $committedDirectory
+            Assert-InheritedChildAcl $preparedDirectory
+            Write-Output 'O46_JOURNAL_DIRECTORY=CREATED_AND_VERIFIED'
+        }
+        [MDGsm.O46JournalRestorePrivilege]::Run($createAndVerifyJournal)
     }
     else {
         Write-Output 'O46_JOURNAL_DIRECTORY=NOT_CREATED'
