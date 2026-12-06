@@ -282,6 +282,12 @@ try {
     if ($env:OS -ne 'Windows_NT') {
         throw 'O-46 Journal directory preparation is Windows-only.'
     }
+    # Get-Acl is provided by Microsoft.PowerShell.Security. Explicitly load
+    # the module because the installer invokes Windows PowerShell 5.1 with
+    # -NoProfile and must not depend on profile-driven module imports.
+    $journalStage = 'LOAD_SECURITY_MODULE'
+    Import-Module Microsoft.PowerShell.Security -ErrorAction Stop
+    $journalStage = 'VALIDATE_INPUT'
     if ($InstallationId -eq [Guid]::Empty) {
         throw 'The O-46 InstallationId cannot be empty.'
     }
