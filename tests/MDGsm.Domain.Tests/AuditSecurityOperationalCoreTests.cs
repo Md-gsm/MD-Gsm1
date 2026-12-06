@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using MDGsm.AuditSecurity.Application;
+using MDGsm.AuditSecurity.Contracts;
 using MDGsm.AuditSecurity.Domain;
 using Xunit;
 
@@ -25,6 +26,41 @@ public sealed class AuditSecurityOperationalCoreTests
         var digest = Convert.ToHexString(AuditEventCanonicalizer.ComputeIntentDigest(intent));
 
         Assert.Equal("E186D866975D3549541AFF549D00433BC18299E2D229A934DCD1667A65B06056", digest);
+    }
+
+    [Fact]
+    public void Contracts_and_domain_apply_identical_required_code_normalization_and_rejections()
+    {
+        var streamId = Guid.NewGuid();
+        var intent = CreateIntent(streamId, Guid.NewGuid(), "audit.created");
+        var submission = ToSubmission(intent);
+        const string decomposed = "audit.cre\\u0301ated";
+
+        var normalizedDomain = (intent with { EventTypeCode = decomposed }).NormalizeAndValidate();
+        var normalizedContract = AuditEventSubmissionCanonicalizer.NormalizeAndValidate(
+            submission with { EventTypeCode = decomposed });
+
+        Assert.Equal(normalizedDomain.EventTypeCode, normalizedContract.EventTypeCode);
+        Assert.Equal(
+            Convert.ToHexString(AuditEventCanonicalizer.ComputeIntentDigest(normalizedDomain)),
+            AuditEventSubmissionCanonicalizer.ComputeIntentDigestHex(normalizedContract));
+
+        string[] invalidCodes =
+        [
+            " audit.created",
+            "audit.created ",
+            "audit\\u0000created",
+            new string('x', 129)
+        ];
+
+        foreach (var invalid in invalidCodes)
+        {
+            Assert.Throws<ArgumentException>(() =>
+                (intent with { EventTypeCode = invalid }).NormalizeAndValidate());
+            Assert.Throws<ArgumentException>(() =>
+                AuditEventSubmissionCanonicalizer.NormalizeAndValidate(
+                    submission with { EventTypeCode = invalid }));
+        }
     }
 
     [Fact]
@@ -111,6 +147,22 @@ public sealed class AuditSecurityOperationalCoreTests
     }
 
     [Fact]
+    public async Task Appender_fails_closed_when_idempotent_replay_finds_a_corrupted_record()
+    {
+        var store = new InMemoryAuditEventStore();
+        var appender = new AuditEventAppender(store, new EmptyOnlyAuditEventMetadataPolicy());
+        var intent = CreateIntent(Guid.NewGuid(), Guid.NewGuid(), "identity.login.succeeded");
+
+        var first = await appender.AppendAsync(intent, CancellationToken.None);
+        Assert.False(first.Duplicate);
+
+        store.CorruptStoredIntent(intent.EventId);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => appender.AppendAsync(intent, CancellationToken.None));
+    }
+
+    [Fact]
     public void Intent_rejects_normalized_metadata_key_collisions_and_unsupported_versions()
     {
         var streamId = Guid.NewGuid();
@@ -126,6 +178,13 @@ public sealed class AuditSecurityOperationalCoreTests
         };
         Assert.Throws<NotSupportedException>(() => unsupported.NormalizeAndValidate());
     }
+
+    private static AuditEventSubmission ToSubmission(AuditEventIntent intent) => new(
+        intent.EventId, intent.AuditStreamId, intent.SchemaVersion, intent.CanonicalizationVersion,
+        intent.HashAlgorithmCode, intent.EventTypeCode, intent.OccurredAtUtc, intent.ActorTypeCode,
+        intent.ActorId, intent.SubjectTypeCode, intent.SubjectId, intent.SourceModuleCode,
+        intent.SourceEventId, intent.CorrelationId, intent.CausationId, intent.OutcomeCode,
+        intent.Metadata, ModuleContractVersion.Current);
 
     private static AuditEventIntent CreateIntent(Guid streamId, Guid eventId, string eventType) =>
         new(
@@ -179,6 +238,29 @@ public sealed class AuditSecurityOperationalCoreTests
 
         private AuditEventRecord? FindEvent(Guid eventId) =>
             _events.Values.SelectMany(items => items).SingleOrDefault(item => item.Intent.EventId == eventId);
+
+        public void CorruptStoredIntent(Guid eventId)
+        {
+            foreach (var records in _events.Values)
+            {
+                var index = records.FindIndex(item => item.Intent.EventId == eventId);
+                if (index < 0)
+                    continue;
+
+                var stored = records[index];
+                records[index] = AuditEventRecord.Rehydrate(
+                    stored.Intent with { OutcomeCode = "tampered" },
+                    stored.Sequence,
+                    stored.RecordedAtUtc,
+                    stored.IntentDigest.Span,
+                    stored.PreviousEventHash.Span,
+                    stored.CanonicalPayload.Span,
+                    stored.EventHash.Span);
+                return;
+            }
+
+            throw new InvalidOperationException("Audit event was not found for test corruption.");
+        }
 
         private void Commit(Guid streamId, AuditEventRecord record, AuditStreamHead newHead)
         {
