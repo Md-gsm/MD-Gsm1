@@ -67,6 +67,9 @@ public sealed class IdentityAccessHttpEndToEndTests
         var managerRoleId = Guid.CreateVersion7();
         var managerUsername = "searchmgr" + Guid.NewGuid().ToString("N")[..12];
         const string managerPassword = "Search-Manager-Password-2026!";
+        var ownerUsername = "storeowner" + Guid.NewGuid().ToString("N")[..12];
+        const string ownerPassword = "Store-Owner-Password-2026!";
+        var ownerRoleId = Guid.CreateVersion7();
         var searchPartyId = Guid.CreateVersion7();
         var now = DateTimeOffset.UtcNow;
 
@@ -191,6 +194,41 @@ public sealed class IdentityAccessHttpEndToEndTests
                 PermissionId = readPermission.PermissionId
             });
 
+            var ownerUsernameValue = Username.Parse(ownerUsername);
+            db.IdentityAccounts.Add(new IdentityAccountRow
+            {
+                AccountId = protectedProductOwnerAccountId,
+                LoginName = ownerUsernameValue.DisplayValue,
+                LoginNameNormalized = ownerUsernameValue.NormalizedValue,
+                PasswordHash = hasher.Hash(ownerPassword),
+                PasswordHashVersion = hasher.CurrentVersion,
+                MustChangePassword = false,
+                IsEnabled = true,
+                IsBootstrapAccount = true,
+                CredentialVersion = 1,
+                FailedAttemptCount = 0,
+                CreatedAtUtc = now,
+                UpdatedAtUtc = now
+            });
+            db.IdentityRoles.Add(new IdentityRoleRow
+            {
+                RoleId = ownerRoleId,
+                RoleKey = RoleCatalog.SuperAdmin,
+                DisplayName = "Product Owner",
+                Description = "Disposable test-only immutable Product Owner account role",
+                IsSystemRole = true,
+                IsAssignable = false,
+                CreatedAtUtc = now,
+                UpdatedAtUtc = now
+            });
+            db.IdentityAccountRoles.Add(new IdentityAccountRoleRow
+            {
+                AccountId = protectedProductOwnerAccountId,
+                RoleId = ownerRoleId,
+                AssignedAtUtc = now,
+                AssignmentReason = "http-e2e-bound-product-owner"
+            });
+
             var managerUsernameValue = Username.Parse(managerUsername);
             db.IdentityAccounts.Add(new IdentityAccountRow
             {
@@ -232,12 +270,12 @@ public sealed class IdentityAccessHttpEndToEndTests
             });
             db.IdentityRolePermissions.Add(new IdentityRolePermissionRow
             {
-                RoleId = managerRoleId,
+                RoleId = ownerRoleId,
                 PermissionId = resetPermission.PermissionId
             });
             db.IdentityRolePermissions.Add(new IdentityRolePermissionRow
             {
-                RoleId = managerRoleId,
+                RoleId = ownerRoleId,
                 PermissionId = updatePermission.PermissionId
             });
             await db.SaveChangesAsync();
@@ -535,8 +573,8 @@ public sealed class IdentityAccessHttpEndToEndTests
         searchClient.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", managerSession!.AccessToken);
 
-        // A separate technician client holds a live session while the Manager
-        // uses the explicitly enabled administrative reset route.
+        // A separate employee client holds a live session while the bound Product
+        // Owner uses the explicitly enabled administrative reset route.
         using var resetTargetClient = searchFactory.CreateClient();
         var resetTargetLogin = await resetTargetClient.PostAsJsonAsync("/api/v1/identity/login",
             new LoginRequest(username, changedPassword, Guid.CreateVersion7()));
@@ -549,7 +587,23 @@ public sealed class IdentityAccessHttpEndToEndTests
         Assert.Equal(HttpStatusCode.NoContent,
             (await resetTargetClient.PostAsync("/api/v1/identity/heartbeat", content: null)).StatusCode);
 
-        var disabledAccount = await searchClient.PostAsJsonAsync(
+        // Manager must not be able to administer an employee account. The separate
+        // immutable Product Owner account carries the approved owner-only permissions.
+        var managerDisableAttempt = await searchClient.PostAsJsonAsync(
+            "/api/v1/identity/accounts/status",
+            new SetAccountEnabledRequest(accountId, false));
+        Assert.Equal(HttpStatusCode.Forbidden, managerDisableAttempt.StatusCode);
+
+        using var ownerClient = searchFactory.CreateClient();
+        var ownerLogin = await ownerClient.PostAsJsonAsync("/api/v1/identity/login",
+            new LoginRequest(ownerUsername, ownerPassword, Guid.CreateVersion7()));
+        Assert.Equal(HttpStatusCode.OK, ownerLogin.StatusCode);
+        var ownerSession = await ownerLogin.Content.ReadFromJsonAsync<LoginResponse>();
+        Assert.NotNull(ownerSession);
+        ownerClient.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", ownerSession!.AccessToken);
+
+        var disabledAccount = await ownerClient.PostAsJsonAsync(
             "/api/v1/identity/accounts/status",
             new SetAccountEnabledRequest(accountId, false));
         Assert.Equal(HttpStatusCode.NoContent, disabledAccount.StatusCode);
@@ -564,7 +618,7 @@ public sealed class IdentityAccessHttpEndToEndTests
             new LoginRequest(username, changedPassword, Guid.CreateVersion7()));
         Assert.Equal(HttpStatusCode.Unauthorized, disabledAccountLogin.StatusCode);
 
-        var enabledAccount = await searchClient.PostAsJsonAsync(
+        var enabledAccount = await ownerClient.PostAsJsonAsync(
             "/api/v1/identity/accounts/status",
             new SetAccountEnabledRequest(accountId, true));
         Assert.Equal(HttpStatusCode.NoContent, enabledAccount.StatusCode);
@@ -580,8 +634,13 @@ public sealed class IdentityAccessHttpEndToEndTests
         Assert.Equal(HttpStatusCode.NoContent,
             (await resetTargetClient.PostAsync("/api/v1/identity/heartbeat", content: null)).StatusCode);
 
-        const string temporaryPassword = "Manager-Temporary-Password-2026!";
-        var administrativeReset = await searchClient.PostAsJsonAsync(
+        const string temporaryPassword = "Owner-Temporary-Password-2026!";
+        var managerResetAttempt = await searchClient.PostAsJsonAsync(
+            "/api/v1/identity/accounts/password/reset",
+            new AdminResetPasswordRequest(accountId, temporaryPassword));
+        Assert.Equal(HttpStatusCode.Forbidden, managerResetAttempt.StatusCode);
+
+        var administrativeReset = await ownerClient.PostAsJsonAsync(
             "/api/v1/identity/accounts/password/reset",
             new AdminResetPasswordRequest(accountId, temporaryPassword));
         Assert.Equal(HttpStatusCode.NoContent, administrativeReset.StatusCode);
@@ -661,6 +720,10 @@ public sealed class IdentityAccessHttpEndToEndTests
 
         // This proof is intentionally scoped to IdentityAccess. Persons/Finance grants
         // are not inferred from the current IdentityAccess-only runtime grant script.
+
+        var ownerLogout = await ownerClient.PostAsync("/api/v1/identity/logout", content: null);
+        Assert.Equal(HttpStatusCode.NoContent, ownerLogout.StatusCode);
+        ownerClient.DefaultRequestHeaders.Authorization = null;
 
         // The Search client was switched to the manager token above. End each account's
         // session explicitly so the employee's one-session capacity is actually released.
