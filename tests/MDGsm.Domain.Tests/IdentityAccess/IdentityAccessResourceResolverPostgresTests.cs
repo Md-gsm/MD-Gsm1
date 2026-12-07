@@ -387,13 +387,14 @@ public sealed class IdentityAccessResourceResolverPostgresTests
                 INSERT INTO identity.sessions
                     (session_id, account_id, token_digest, created_at_utc, last_seen_at_utc,
                      lease_expires_at_utc, credential_version_at_issue, client_instance_id)
-                VALUES (@session, @account, @digest, @now, @now, @lease, 1, @client);
+                VALUES (@session, @account, @digest, @created, @lastSeen, @lease, 1, @client);
                 """, connection, seed))
             {
                 sessionRow.Parameters.AddWithValue("session", session);
                 sessionRow.Parameters.AddWithValue("account", actor);
                 sessionRow.Parameters.AddWithValue("digest", NpgsqlDbType.Bytea, tokenDigest);
-                sessionRow.Parameters.AddWithValue("now", NpgsqlDbType.TimestampTz, now);
+                sessionRow.Parameters.AddWithValue("created", NpgsqlDbType.TimestampTz, now.AddHours(-13));
+                sessionRow.Parameters.AddWithValue("lastSeen", NpgsqlDbType.TimestampTz, now.AddMinutes(-20));
                 sessionRow.Parameters.AddWithValue("lease", NpgsqlDbType.TimestampTz, now.AddMinutes(5));
                 sessionRow.Parameters.AddWithValue("client", client);
                 await sessionRow.ExecuteNonQueryAsync();
@@ -410,6 +411,8 @@ public sealed class IdentityAccessResourceResolverPostgresTests
                 authorization, new PostgresIdentityAccessResourceResolver());
 
             await using var transaction = await connection.BeginTransactionAsync();
+            // The account session is 13 hours old with user activity 20 minutes ago;
+            // current database lease + credential version still authorize the Permission query.
             var decision = await recordAccess.ResolveAccountAsync(
                 target, IdentityAccessResourceScope.Business, connection, transaction);
 
