@@ -76,6 +76,7 @@ public sealed class Account
     public static readonly TimeSpan LockDuration = TimeSpan.FromMinutes(15);
 
     public AccountId Id { get; }
+    public bool IsBootstrapAccount { get; private set; }
     public Username Username { get; }
     public string PasswordHash { get; private set; }
     public short PasswordHashVersion { get; private set; }
@@ -86,7 +87,8 @@ public sealed class Account
     public DateTimeOffset? FailureWindowStartedAt { get; private set; }
     public DateTimeOffset? LockedUntil { get; private set; }
 
-    public Account(AccountId id, Username username, string passwordHash, short passwordHashVersion, bool mustChangePassword = false)
+    public Account(AccountId id, Username username, string passwordHash, short passwordHashVersion,
+        bool mustChangePassword = false, bool isBootstrapAccount = false)
     {
         if (string.IsNullOrWhiteSpace(passwordHash)) throw new ArgumentException("Password hash is required.", nameof(passwordHash));
         if (passwordHashVersion < 1) throw new ArgumentOutOfRangeException(nameof(passwordHashVersion));
@@ -95,17 +97,19 @@ public sealed class Account
         PasswordHash = passwordHash;
         PasswordHashVersion = passwordHashVersion;
         MustChangePassword = mustChangePassword;
+        IsBootstrapAccount = isBootstrapAccount;
     }
 
     public static Account Rehydrate(AccountId id, Username username, string passwordHash, short passwordHashVersion,
         bool isEnabled, bool mustChangePassword, long credentialVersion, int failedAttemptCount,
-        DateTimeOffset? failureWindowStartedAt, DateTimeOffset? lockedUntil)
+        DateTimeOffset? failureWindowStartedAt, DateTimeOffset? lockedUntil, bool isBootstrapAccount = false)
     {
         if (credentialVersion < 1) throw new ArgumentOutOfRangeException(nameof(credentialVersion));
         if (failedAttemptCount < 0) throw new ArgumentOutOfRangeException(nameof(failedAttemptCount));
         var account = new Account(id, username, passwordHash, passwordHashVersion, mustChangePassword)
         {
             IsEnabled = isEnabled,
+            IsBootstrapAccount = isBootstrapAccount,
             CredentialVersion = credentialVersion,
             FailedAttemptCount = failedAttemptCount,
             FailureWindowStartedAt = failureWindowStartedAt,
@@ -161,6 +165,11 @@ public sealed record SessionPolicy(
     TimeSpan HeartbeatInterval,
     TimeSpan LeaseDuration)
 {
+    // Owner-approved Permission Matrix v2.0 defaults; transport lease is separate.
+    public const int DefaultMaxSessionsPerEmployee = 1;
+    public static readonly TimeSpan InactivityTimeout = TimeSpan.FromMinutes(15);
+    public static readonly TimeSpan AbsoluteLifetime = TimeSpan.FromHours(12);
+
     public static SessionPolicy Initial => new(5, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(180));
 
     public SessionPolicy Validate()
