@@ -606,6 +606,46 @@ public sealed class IdentityAccessResourceResolverPostgresTests
         await tx.RollbackAsync();
     }
 
+
+    [Fact, Trait("Category", "Integration")]
+    public async Task Session_resolver_does_not_impose_an_unapproved_absolute_lifetime()
+    {
+        await using var connection = await OpenAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        var actor = Guid.CreateVersion7();
+        var target = Guid.CreateVersion7();
+        var sessionId = Guid.CreateVersion7();
+        await InsertAccount(connection, transaction, actor, "old-session-actor");
+        await InsertAccount(connection, transaction, target, "old-session-target", version: 3);
+        var now = DateTimeOffset.UtcNow;
+
+        await using (var command = new NpgsqlCommand("""
+            INSERT INTO identity.sessions
+              (session_id, account_id, token_digest, created_at_utc, last_seen_at_utc,
+               lease_expires_at_utc, credential_version_at_issue, client_instance_id)
+            VALUES (@sid, @aid, @digest, @created, @lastSeen, @lease, 3, @client);
+            """, connection, transaction))
+        {
+            command.Parameters.AddWithValue("sid", sessionId);
+            command.Parameters.AddWithValue("aid", target);
+            command.Parameters.AddWithValue("digest", NpgsqlDbType.Bytea, RandomNumberGenerator.GetBytes(32));
+            command.Parameters.AddWithValue("created", NpgsqlDbType.TimestampTz, now.AddHours(-13));
+            command.Parameters.AddWithValue("lastSeen", NpgsqlDbType.TimestampTz, now.AddMinutes(-1));
+            command.Parameters.AddWithValue("lease", NpgsqlDbType.TimestampTz, now.AddMinutes(2));
+            command.Parameters.AddWithValue("client", Guid.CreateVersion7());
+            await command.ExecuteNonQueryAsync();
+        }
+
+        var decision = await new PostgresIdentityAccessResourceResolver().ResolveSessionAsync(
+            actor, target, sessionId, IdentityAccessResourceScope.Business, connection, transaction);
+
+        Assert.Equal(IdentityAccessResourceResolutionStatus.Resolved, decision.Status);
+        Assert.Equal(sessionId, decision.Resource!.SessionId);
+        Assert.True(decision.Resource.CreatedAtUtc < now.AddHours(-12));
+        Assert.True(decision.Resource.LeaseExpiresAtUtc > now);
+        await transaction.RollbackAsync();
+    }
+
     [Fact, Trait("Category", "Integration")]
     public async Task Recovery_resolver_returns_challenge_and_code_state_without_secret_digests()
     {
