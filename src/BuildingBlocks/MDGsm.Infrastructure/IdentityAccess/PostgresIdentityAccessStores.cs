@@ -296,8 +296,10 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
  private Task<int> CountRecoveryEventsAsync(
   AccountId? accountId,byte[] marker,byte[]? sourceDigest,string outcome,DateTimeOffset since,CancellationToken ct)
  {
-  var query=db.IdentityLoginAttempts.Where(x=>x.AccountId==accountId&&
+  var query=db.IdentityLoginAttempts.Where(x=>
    x.LoginNameDigest==marker&&x.Outcome==outcome&&x.OccurredAtUtc>since);
+  if(accountId is { } account)query=query.Where(x=>x.AccountId==account.Value);
+  else query=query.Where(x=>x.AccountId==null);
   if(sourceDigest is not null)query=query.Where(x=>x.SourceKeyDigest==sourceDigest);
   return query.CountAsync(ct);
  }
@@ -325,5 +327,5 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
  private static byte[] RecoveryMarker(string scope)=>
   SHA256.HashData(Encoding.UTF8.GetBytes("MDGsm.IdentityAccess.Recovery.v1:"+scope));
  private static Account Map(IdentityAccountRow row)=>Account.Rehydrate(AccountId.From(row.AccountId),Username.Parse(row.LoginName),row.PasswordHash,row.PasswordHashVersion,row.IsEnabled,row.MustChangePassword,row.CredentialVersion,row.FailedAttemptCount,row.FailureWindowStartedAt,row.LockedUntil);
- private static void RequireDigest(byte[]? digest,string name){if(digest is not {Length:32})throw new ArgumentException("A SHA-256 digest of exactly 32 bytes is required.",name);}
+ private static void RequireDigest(byte[]? digest,string name){if(digest is not {Length:32})throw new ArgumentException("A 32-byte cryptographic digest is required.",name);}
 }
