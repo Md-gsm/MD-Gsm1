@@ -123,8 +123,8 @@ public interface IRecoveryStore
         DateTimeOffset now,
         CancellationToken cancellationToken);
 
-    /// <summary>Consumes a delivery-failed challenge without counting a user proof attempt.</summary>
-    Task<bool> ConsumeChallengeAsync(AccountId accountId, byte[] challengeDigest, string channel,
+    /// <summary>Revokes a delivery-failed challenge without counting a user proof attempt.</summary>
+    Task<bool> RevokeChallengeAsync(AccountId accountId, byte[] challengeDigest, string channel,
         DateTimeOffset now, CancellationToken ct);
 
     /// <summary>

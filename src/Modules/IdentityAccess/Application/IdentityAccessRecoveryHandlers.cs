@@ -135,7 +135,7 @@ public sealed class RequestPasswordRecoveryHandler(
                         await unitOfWork.ExecuteAsync(async token =>
                         {
                             var now = await databaseClock.GetUtcNowAsync(token);
-                            await recoveryStore.ConsumeChallengeAsync(
+                            await recoveryStore.RevokeChallengeAsync(
                                 pending.AccountId, pending.Digest, Channel, now, token);
                             await audit.AppendAsync(
                                 "identity.recovery.delivery_failed",
