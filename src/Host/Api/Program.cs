@@ -320,7 +320,17 @@ app.MapPost("/api/v1/identity/recovery/request", async (
     }
 
     var source = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-    var sourceDigest = services.GetRequiredService<IPrivacyDigest>().ComputeSha256(source);
+    byte[] sourceDigest;
+    try
+    {
+        sourceDigest = services.GetRequiredService<IPrivacyDigest>().ComputeSha256(source);
+    }
+    catch (InvalidOperationException)
+    {
+        return Results.Json(new { error = "identity_recovery_unavailable" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
     try
     {
         await services.GetRequiredService<RequestPasswordRecoveryHandler>().HandleAsync(
@@ -359,7 +369,17 @@ app.MapPost("/api/v1/identity/recovery/complete", async (
     }
 
     var source = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-    var sourceDigest = services.GetRequiredService<IPrivacyDigest>().ComputeSha256(source);
+    byte[] sourceDigest;
+    try
+    {
+        sourceDigest = services.GetRequiredService<IPrivacyDigest>().ComputeSha256(source);
+    }
+    catch (InvalidOperationException)
+    {
+        return Results.Json(new { error = "identity_recovery_unavailable" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
     try
     {
         var completed = await services.GetRequiredService<CompletePasswordRecoveryHandler>()
