@@ -366,8 +366,8 @@ public sealed class IdentityAccessPostgresIntegrationTests
             SessionId = Guid.CreateVersion7(),
             AccountId = accountId,
             TokenDigest = SHA256.HashData(Guid.CreateVersion7().ToByteArray()),
-            CreatedAtUtc = now,
-            LastSeenAtUtc = now,
+            CreatedAtUtc = now.AddHours(-13),
+            LastSeenAtUtc = now.AddMinutes(-20),
             LeaseExpiresAtUtc = now.AddMinutes(3),
             CredentialVersionAtIssue = 1,
             ClientInstanceId = Guid.CreateVersion7()
@@ -390,13 +390,19 @@ public sealed class IdentityAccessPostgresIntegrationTests
             Assert.Equal(baselineActiveAccounts,
                 await store.CountDistinctActiveAccountsAsync(now, CancellationToken.None));
 
-            // A session issued under the current credential version is counted normally.
+            // The account is represented by an old session (13 hours since creation,
+            // 20 minutes since user activity) whose PostgreSQL lease is still valid.
+            // Neither age nor LastSeenAtUtc is an independent expiration policy.
             session.CredentialVersionAtIssue = account.CredentialVersion;
             await db.SaveChangesAsync();
             Assert.True(await store.HasActiveSessionAsync(
                 AccountId.From(accountId), now, CancellationToken.None));
             Assert.Equal(baselineActiveAccounts + 1,
                 await store.CountDistinctActiveAccountsAsync(now, CancellationToken.None));
+            Assert.True(await store.TryHeartbeatAsync(
+                session.TokenDigest, account.CredentialVersion, now, now.AddMinutes(3), CancellationToken.None));
+            Assert.True(await store.TryRecordActivityAsync(
+                session.TokenDigest, account.CredentialVersion, now, now.AddMinutes(3), CancellationToken.None));
 
             // A disabled account cannot consume either per-account or global capacity.
             account.IsEnabled = false;
@@ -455,8 +461,8 @@ public sealed class IdentityAccessPostgresIntegrationTests
             SessionId = Guid.CreateVersion7(),
             AccountId = accountId,
             TokenDigest = digest,
-            CreatedAtUtc = now,
-            LastSeenAtUtc = now,
+            CreatedAtUtc = now.AddHours(-13),
+            LastSeenAtUtc = now.AddMinutes(-20),
             LeaseExpiresAtUtc = now.AddMinutes(3),
             CredentialVersionAtIssue = 1,
             ClientInstanceId = Guid.CreateVersion7()
@@ -471,25 +477,15 @@ public sealed class IdentityAccessPostgresIntegrationTests
         Assert.Equal(AccountId.From(accountId), valid!.AccountId);
         Assert.Equal(1L, valid!.CredentialVersion);
 
-        // A live transport lease cannot keep a user-idle session alive beyond 15 minutes.
-        session.LeaseExpiresAtUtc = now.AddHours(1);
-        session.LastSeenAtUtc = now.AddMinutes(-15);
-        await db.SaveChangesAsync();
-        Assert.Null(await resolver.ResolveAsync(digest, now, CancellationToken.None));
-
-        session.LastSeenAtUtc = now.AddMinutes(-14);
-        session.CreatedAtUtc = now;
-        await db.SaveChangesAsync();
+        // The session was created 13 hours ago and last saw user activity 20 minutes ago.
+        // Its current database lease is still valid, so neither age nor LastSeenAtUtc expires it.
         Assert.NotNull(await resolver.ResolveAsync(digest, now, CancellationToken.None));
 
-        // Activity does not override the 12-hour absolute session lifetime.
-        session.CreatedAtUtc = now.AddHours(-12);
-        session.LastSeenAtUtc = now;
+        // Expiration is determined by the PostgreSQL lease itself.
+        session.LeaseExpiresAtUtc = now.AddSeconds(-1);
         await db.SaveChangesAsync();
         Assert.Null(await resolver.ResolveAsync(digest, now, CancellationToken.None));
 
-        session.CreatedAtUtc = now;
-        session.LastSeenAtUtc = now;
         session.LeaseExpiresAtUtc = now.AddMinutes(3);
         await db.SaveChangesAsync();
 
