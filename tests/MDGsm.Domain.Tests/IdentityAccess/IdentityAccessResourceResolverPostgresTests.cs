@@ -112,16 +112,85 @@ public sealed class IdentityAccessResourceResolverPostgresTests
         var recovery = await recordAccess.ResolveRecoveryChallengeAsync(
             Guid.CreateVersion7(), Guid.CreateVersion7(), IdentityAccessResourceScope.Business,
             connection, transaction);
+        var selfRecovery = await recordAccess.ResolveRecoveryChallengeAsync(
+            actor, Guid.CreateVersion7(), IdentityAccessResourceScope.Self,
+            connection, transaction);
         var policy = await recordAccess.ResolveSessionPolicyAsync(
             IdentityAccessResourceScope.Business, connection, transaction);
 
         Assert.Equal(IdentityAccessRecordAccessStatus.Unavailable, recovery.Status);
+        Assert.Equal(IdentityAccessRecordAccessStatus.Unavailable, selfRecovery.Status);
         Assert.Equal(IdentityAccessRecordAccessStatus.Unavailable, policy.Status);
         Assert.Null(recovery.Resource);
+        Assert.Null(selfRecovery.Resource);
         Assert.Null(policy.Resource);
-        Assert.Equal(2, authorization.PermissionChecks);
+        Assert.Equal(3, authorization.PermissionChecks);
         Assert.Equal("identity.sessions.settings.manage", authorization.LastPermissionKey);
         await transaction.RollbackAsync();
+    }
+
+
+    [Fact, Trait("Category", "Integration")]
+    public async Task Record_access_requires_immutable_owner_binding_for_every_owner_only_identity_resource()
+    {
+        await using var connection = await OpenAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        var actor = Guid.CreateVersion7();
+        var session = Guid.CreateVersion7();
+        var target = Guid.CreateVersion7();
+        var role = Guid.CreateVersion7();
+        var principal = new CurrentPrincipalDecision(
+            PrincipalDecisionStatus.Authenticated,
+            actor,
+            session,
+            1,
+            "ENABLED",
+            "ACTIVE",
+            DateTimeOffset.UtcNow,
+            ModuleContractVersion.Current,
+            "test-server-session");
+        var authorization = new FakeAuthorizationContract(
+            principal,
+            PermissionDecisionStatus.Allowed,
+            ProductOwnerAuthorityStatus.NotOwner);
+        var recordAccess = new IdentityAccessRecordAccessResolver(
+            authorization, new PostgresIdentityAccessResourceResolver());
+
+        var sessionDecision = await recordAccess.ResolveSessionAsync(
+            target, Guid.CreateVersion7(), IdentityAccessResourceScope.Business, connection, transaction);
+        var selfRecoveryDecision = await recordAccess.ResolveRecoveryChallengeAsync(
+            actor, Guid.CreateVersion7(), IdentityAccessResourceScope.Self, connection, transaction);
+        var businessRecoveryDecision = await recordAccess.ResolveRecoveryChallengeAsync(
+            target, Guid.CreateVersion7(), IdentityAccessResourceScope.Business, connection, transaction);
+        var roleAssignmentDecision = await recordAccess.ResolveRoleAssignmentAsync(
+            target, role, IdentityAccessResourceScope.Business, connection, transaction);
+        var permissionPolicyDecision = await recordAccess.ResolvePermissionPolicyAsync(
+            role, "identity.accounts.read", IdentityAccessResourceScope.Business, connection, transaction);
+        var sessionPolicyDecision = await recordAccess.ResolveSessionPolicyAsync(
+            IdentityAccessResourceScope.Business, connection, transaction);
+
+        AssertOwnerDenied(sessionDecision);
+        AssertOwnerDenied(selfRecoveryDecision);
+        AssertOwnerDenied(businessRecoveryDecision);
+        AssertOwnerDenied(roleAssignmentDecision);
+        AssertOwnerDenied(permissionPolicyDecision);
+        AssertOwnerDenied(sessionPolicyDecision);
+
+        Assert.Equal("identity.sessions.revoke", sessionDecision.PermissionKey);
+        Assert.Equal("identity.recovery.execute", selfRecoveryDecision.PermissionKey);
+        Assert.Equal("identity.credentials.reset", businessRecoveryDecision.PermissionKey);
+        Assert.Equal("identity.roles.assign", roleAssignmentDecision.PermissionKey);
+        Assert.Equal("identity.permissions.manage", permissionPolicyDecision.PermissionKey);
+        Assert.Equal("identity.sessions.settings.manage", sessionPolicyDecision.PermissionKey);
+
+        await transaction.RollbackAsync();
+
+        static void AssertOwnerDenied<T>(IdentityAccessRecordAccessDecision<T> decision) where T : class
+        {
+            Assert.Equal(IdentityAccessRecordAccessStatus.Denied, decision.Status);
+            Assert.Equal("BOUND_PRODUCT_OWNER_REQUIRED", decision.ReasonCode);
+            Assert.Null(decision.Resource);
+        }
     }
 
     [Fact, Trait("Category", "Integration")]
