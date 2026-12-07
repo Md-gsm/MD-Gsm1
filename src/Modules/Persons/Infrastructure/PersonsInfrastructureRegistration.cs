@@ -58,7 +58,6 @@ public static class PersonsInfrastructureRegistration
         services.AddScoped<IPartyMergeParticipant, PostgresPersonsPartyMergeParticipant>();
         services.AddScoped<IPersonsSearchControl, PostgresPersonsSearchControl>();
         services.AddScoped<IPartyReferenceValidator, PostgresPartyReferenceValidator>();
-        services.AddScoped<IPartyResourceResolver, PostgresPartyResourceResolver>();
         services.AddScoped<IPartyMergeCoordinator, PostgresPartyMergeService>();
         services.AddSingleton<PostgresTemporaryWorkflowStore>();
         services.AddSingleton<ITemporaryWorkflowRetentionStore>(
