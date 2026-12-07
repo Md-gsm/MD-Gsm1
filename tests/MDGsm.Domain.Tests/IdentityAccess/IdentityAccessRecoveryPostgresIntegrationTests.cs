@@ -60,6 +60,20 @@ public sealed class IdentityAccessRecoveryPostgresIntegrationTests
         for (var i = 0; i < sourceProofAccounts.Length; i++)
             await SeedAccount(connection, npgsqlTransaction, sourceProofAccounts[i], "recovery-source-proof-" + i);
 
+        // A delivery failure must revoke the unsent challenge, not mark it as a
+        // successful proof consumption in the persisted PostgreSQL lifecycle state.
+        var undeliveredAccount = AccountId.From(sourceProofAccounts[0]);
+        var undeliveredDigest = RandomNumberGenerator.GetBytes(32);
+        Assert.True(await stores.TryCreateChallengeAsync(
+            undeliveredAccount, undeliveredDigest, RandomNumberGenerator.GetBytes(32),
+            "email", now.AddMinutes(10), now, CancellationToken.None));
+        Assert.True(await stores.RevokeChallengeAsync(
+            undeliveredAccount, undeliveredDigest, "email", now.AddSeconds(1), CancellationToken.None));
+        var revokedChallenge = await db.IdentityRecoveryChallenges.AsNoTracking()
+            .SingleAsync(x => x.AccountId == undeliveredAccount.Value && x.ChallengeDigest == undeliveredDigest);
+        Assert.NotNull(revokedChallenge.RevokedAtUtc);
+        Assert.Null(revokedChallenge.ConsumedAtUtc);
+
         async Task<bool> Send(AccountId account, byte[] source, DateTimeOffset at) =>
             await stores.TryCreateChallengeAsync(
                 account,
