@@ -237,7 +237,7 @@ public sealed class IdentityAccessPostgresIntegrationTests
             var distinct = await db.IdentitySessions.Where(x => x.RevokedAtUtc == null && x.LeaseExpiresAtUtc > now)
                 .Select(x => x.AccountId).Distinct().CountAsync();
             var sameAccountSessions = await db.IdentitySessions
-                .CountAsync(x => x.AccountId == activeAccountId && x.RevokedAtUtc == null && x.LeaseExpiresAtUtc > now);
+                .CountAsync(x => x.AccountId == activeAccountId.Value && x.RevokedAtUtc == null && x.LeaseExpiresAtUtc > now);
             Assert.Equal(5, distinct);
             Assert.Equal(2, sameAccountSessions);
         }
