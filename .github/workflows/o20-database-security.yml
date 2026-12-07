@@ -1,6 +1,9 @@
 name: O-20 Database Security Gates
 
 on:
+  push:
+    branches:
+      - "slice/e-o20-database-security-*"
   pull_request:
     paths:
       - ".github/workflows/o20-database-security.yml"
