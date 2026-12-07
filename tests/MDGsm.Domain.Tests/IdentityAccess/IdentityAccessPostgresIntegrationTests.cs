@@ -218,7 +218,7 @@ public sealed class IdentityAccessPostgresIntegrationTests
             .Select(x => x.Username)
             .OrderBy(x => x, StringComparer.Ordinal)
             .First();
-        var activeAccountId = await ReadAccountId(provider, activeUsername);
+        var activeAccountId = await ReadAccountId(provider, activeUsername.ToUpperInvariant());
         using (var secondClient = provider.CreateScope())
         {
             var result = await secondClient.ServiceProvider.GetRequiredService<LoginHandler>()
