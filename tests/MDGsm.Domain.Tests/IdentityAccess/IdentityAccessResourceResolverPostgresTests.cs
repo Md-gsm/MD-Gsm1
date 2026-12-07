@@ -241,6 +241,173 @@ public sealed class IdentityAccessResourceResolverPostgresTests
         await transaction.RollbackAsync();
     }
 
+
+    [Fact, Trait("Category", "Integration")]
+    public async Task Record_access_allows_bound_owner_for_every_owner_only_resource_in_the_same_transaction()
+    {
+        await using var connection = await OpenAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+
+        var actor = Guid.CreateVersion7();
+        var ownerSession = Guid.CreateVersion7();
+        var target = Guid.CreateVersion7();
+        var targetSession = Guid.CreateVersion7();
+        var role = Guid.CreateVersion7();
+        var permissionId = Guid.CreateVersion7();
+        var selfChallengeId = Guid.CreateVersion7();
+        var businessChallengeId = Guid.CreateVersion7();
+        var client = Guid.CreateVersion7();
+        var now = DateTimeOffset.UtcNow;
+
+        await InsertAccount(connection, transaction, actor, "record-access-bound-owner");
+        await InsertAccount(connection, transaction, target, "record-access-managed-account");
+        await InsertRole(connection, transaction, role);
+
+        await using (var sessionSeed = new NpgsqlCommand("""
+            INSERT INTO identity.sessions
+              (session_id, account_id, token_digest, created_at_utc, last_seen_at_utc,
+               lease_expires_at_utc, credential_version_at_issue, client_instance_id)
+            VALUES (@sid, @aid, @digest, @created, @lastSeen, @lease, 1, @client);
+            """, connection, transaction))
+        {
+            sessionSeed.Parameters.AddWithValue("sid", targetSession);
+            sessionSeed.Parameters.AddWithValue("aid", target);
+            sessionSeed.Parameters.AddWithValue("digest", NpgsqlDbType.Bytea, RandomNumberGenerator.GetBytes(32));
+            sessionSeed.Parameters.AddWithValue("created", NpgsqlDbType.TimestampTz, now.AddHours(-13));
+            sessionSeed.Parameters.AddWithValue("lastSeen", NpgsqlDbType.TimestampTz, now.AddMinutes(-20));
+            sessionSeed.Parameters.AddWithValue("lease", NpgsqlDbType.TimestampTz, now.AddMinutes(2));
+            sessionSeed.Parameters.AddWithValue("client", client);
+            await sessionSeed.ExecuteNonQueryAsync();
+        }
+
+        foreach (var (challengeId, accountId) in new[]
+                 {
+                     (selfChallengeId, actor),
+                     (businessChallengeId, target)
+                 })
+        {
+            await using var challengeSeed = new NpgsqlCommand("""
+                INSERT INTO identity.recovery_challenges
+                    (challenge_id, account_id, challenge_digest, channel, created_at_utc, expires_at_utc)
+                VALUES (@id, @account, @digest, 'email', @created, @expires);
+                """, connection, transaction);
+            challengeSeed.Parameters.AddWithValue("id", challengeId);
+            challengeSeed.Parameters.AddWithValue("account", accountId);
+            challengeSeed.Parameters.AddWithValue("digest", NpgsqlDbType.Bytea, RandomNumberGenerator.GetBytes(32));
+            challengeSeed.Parameters.AddWithValue("created", NpgsqlDbType.TimestampTz, now);
+            challengeSeed.Parameters.AddWithValue("expires", NpgsqlDbType.TimestampTz, now.AddMinutes(10));
+            await challengeSeed.ExecuteNonQueryAsync();
+        }
+
+        await using (var roleAssignmentSeed = new NpgsqlCommand("""
+            INSERT INTO identity.account_roles
+                (account_id, role_id, assignment_reason, assigned_at_utc)
+            VALUES (@account, @role, 'bound-owner RecordAccess integration test', @assigned);
+            """, connection, transaction))
+        {
+            roleAssignmentSeed.Parameters.AddWithValue("account", target);
+            roleAssignmentSeed.Parameters.AddWithValue("role", role);
+            roleAssignmentSeed.Parameters.AddWithValue("assigned", NpgsqlDbType.TimestampTz, now);
+            await roleAssignmentSeed.ExecuteNonQueryAsync();
+        }
+
+        await using (var permissionSeed = new NpgsqlCommand("""
+            INSERT INTO identity.permissions
+                (permission_id, permission_key, display_name, risk_level, is_active)
+            VALUES (@id, 'identity.accounts.read', 'Read identity accounts', 'standard', true);
+            """, connection, transaction))
+        {
+            permissionSeed.Parameters.AddWithValue("id", permissionId);
+            await permissionSeed.ExecuteNonQueryAsync();
+        }
+
+        await using (var rolePermissionSeed = new NpgsqlCommand("""
+            INSERT INTO identity.role_permissions (role_id, permission_id)
+            VALUES (@role, @permission);
+            """, connection, transaction))
+        {
+            rolePermissionSeed.Parameters.AddWithValue("role", role);
+            rolePermissionSeed.Parameters.AddWithValue("permission", permissionId);
+            await rolePermissionSeed.ExecuteNonQueryAsync();
+        }
+
+        await using (var settingsSeed = new NpgsqlCommand("""
+            INSERT INTO identity.system_settings
+                (settings_id, max_active_users, heartbeat_interval_seconds, session_lease_seconds, updated_at_utc)
+            VALUES (1, 5, 30, 180, @now)
+            ON CONFLICT (settings_id) DO UPDATE SET
+                max_active_users = EXCLUDED.max_active_users,
+                heartbeat_interval_seconds = EXCLUDED.heartbeat_interval_seconds,
+                session_lease_seconds = EXCLUDED.session_lease_seconds,
+                updated_at_utc = EXCLUDED.updated_at_utc;
+            """, connection, transaction))
+        {
+            settingsSeed.Parameters.AddWithValue("now", NpgsqlDbType.TimestampTz, now);
+            await settingsSeed.ExecuteNonQueryAsync();
+        }
+
+        var principal = new CurrentPrincipalDecision(
+            PrincipalDecisionStatus.Authenticated,
+            actor,
+            ownerSession,
+            1,
+            "ENABLED",
+            "ACTIVE",
+            now,
+            ModuleContractVersion.Current,
+            "test-server-session");
+        var authorization = new FakeAuthorizationContract(
+            principal,
+            PermissionDecisionStatus.Allowed,
+            ProductOwnerAuthorityStatus.BoundOwner);
+        var recordAccess = new IdentityAccessRecordAccessResolver(
+            authorization, new PostgresIdentityAccessResourceResolver());
+
+        var sessionDecision = await recordAccess.ResolveSessionAsync(
+            target, targetSession, IdentityAccessResourceScope.Business, connection, transaction);
+        var selfRecoveryDecision = await recordAccess.ResolveRecoveryChallengeAsync(
+            actor, selfChallengeId, IdentityAccessResourceScope.Self, connection, transaction);
+        var businessRecoveryDecision = await recordAccess.ResolveRecoveryChallengeAsync(
+            target, businessChallengeId, IdentityAccessResourceScope.Business, connection, transaction);
+        var roleAssignmentDecision = await recordAccess.ResolveRoleAssignmentAsync(
+            target, role, IdentityAccessResourceScope.Business, connection, transaction);
+        var permissionPolicyDecision = await recordAccess.ResolvePermissionPolicyAsync(
+            role, "identity.accounts.read", IdentityAccessResourceScope.Business, connection, transaction);
+        var sessionPolicyDecision = await recordAccess.ResolveSessionPolicyAsync(
+            IdentityAccessResourceScope.Business, connection, transaction);
+
+        Assert.Equal(IdentityAccessRecordAccessStatus.Allowed, sessionDecision.Status);
+        Assert.Equal(targetSession, sessionDecision.Resource!.SessionId);
+        Assert.Equal("identity.sessions.revoke", sessionDecision.PermissionKey);
+
+        Assert.Equal(IdentityAccessRecordAccessStatus.Allowed, selfRecoveryDecision.Status);
+        Assert.Equal(selfChallengeId, selfRecoveryDecision.Resource!.ChallengeId);
+        Assert.Equal("identity.recovery.execute", selfRecoveryDecision.PermissionKey);
+
+        Assert.Equal(IdentityAccessRecordAccessStatus.Allowed, businessRecoveryDecision.Status);
+        Assert.Equal(businessChallengeId, businessRecoveryDecision.Resource!.ChallengeId);
+        Assert.Equal("identity.credentials.reset", businessRecoveryDecision.PermissionKey);
+
+        Assert.Equal(IdentityAccessRecordAccessStatus.Allowed, roleAssignmentDecision.Status);
+        Assert.Equal(role, roleAssignmentDecision.Resource!.RoleId);
+        Assert.Equal("identity.roles.assign", roleAssignmentDecision.PermissionKey);
+
+        Assert.Equal(IdentityAccessRecordAccessStatus.Allowed, permissionPolicyDecision.Status);
+        Assert.Equal("identity.accounts.read", permissionPolicyDecision.Resource!.PermissionKey);
+        Assert.Equal("identity.permissions.manage", permissionPolicyDecision.PermissionKey);
+
+        Assert.Equal(IdentityAccessRecordAccessStatus.Allowed, sessionPolicyDecision.Status);
+        Assert.Equal(5, sessionPolicyDecision.Resource!.MaxActiveUsers);
+        Assert.Equal(30, sessionPolicyDecision.Resource.HeartbeatIntervalSeconds);
+        Assert.Equal(180, sessionPolicyDecision.Resource.SessionLeaseSeconds);
+        Assert.Equal("identity.sessions.settings.manage", sessionPolicyDecision.PermissionKey);
+
+        Assert.Equal(6, authorization.PermissionChecks);
+        Assert.Same(connection, authorization.LastConnection);
+        Assert.Same(transaction, authorization.LastTransaction);
+        await transaction.RollbackAsync();
+    }
+
     [Fact, Trait("Category", "Integration")]
     public async Task Record_access_rejects_owner_decision_for_another_account_or_session()
     {
@@ -273,6 +440,22 @@ public sealed class IdentityAccessResourceResolverPostgresTests
         Assert.Equal(IdentityAccessRecordAccessStatus.Unavailable, decision.Status);
         Assert.Null(decision.Resource);
         Assert.Equal("OWNER_BINDING_UNAVAILABLE_OR_MISMATCHED", decision.ReasonCode);
+
+        var wrongSessionAuthorization = new FakeAuthorizationContract(
+            principal,
+            PermissionDecisionStatus.Allowed,
+            ProductOwnerAuthorityStatus.BoundOwner,
+            ownerAccountId: actor,
+            ownerSessionId: Guid.CreateVersion7());
+        var wrongSessionRecordAccess = new IdentityAccessRecordAccessResolver(
+            wrongSessionAuthorization, new PostgresIdentityAccessResourceResolver());
+        var wrongSessionDecision = await wrongSessionRecordAccess.ResolveSessionPolicyAsync(
+            IdentityAccessResourceScope.Business, connection, transaction);
+
+        Assert.Equal(IdentityAccessRecordAccessStatus.Unavailable, wrongSessionDecision.Status);
+        Assert.Null(wrongSessionDecision.Resource);
+        Assert.Equal("OWNER_BINDING_UNAVAILABLE_OR_MISMATCHED", wrongSessionDecision.ReasonCode);
+        Assert.Equal(1, wrongSessionAuthorization.PermissionChecks);
         await transaction.RollbackAsync();
     }
 
