@@ -90,8 +90,9 @@ public sealed class IdentityAccessRecoveryHandlerTests
             "owner", fixture.SourceDigest, "recovery-delivery-failed", CancellationToken.None);
 
         Assert.Equal(1, fixture.RecoveryStore.CreateCalls);
-        Assert.Equal(1, fixture.RecoveryStore.ConsumeCalls);
-        Assert.True(fixture.RecoveryStore.Consumed);
+        Assert.Equal(1, fixture.RecoveryStore.RevokeCalls);
+        Assert.True(fixture.RecoveryStore.Revoked);
+        Assert.False(fixture.RecoveryStore.Consumed);
     }
 
     [Fact]
@@ -365,7 +366,9 @@ public sealed class IdentityAccessRecoveryHandlerTests
         public bool AllowCreate { get; set; } = true;
         public int CreateCalls { get; private set; }
         public int ConsumeCalls { get; private set; }
+        public int RevokeCalls { get; private set; }
         public bool Consumed { get; private set; }
+        public bool Revoked { get; private set; }
         public byte[]? StoredDigest { get; private set; }
         public AccountId StoredAccountId { get; private set; }
         public string? StoredChannel { get; private set; }
@@ -390,10 +393,19 @@ public sealed class IdentityAccessRecoveryHandlerTests
             return Task.FromResult(true);
         }
 
-        public Task<bool> ConsumeChallengeAsync(
+        public Task<bool> RevokeChallengeAsync(
             AccountId accountId, byte[] challengeDigest, string channel,
-            DateTimeOffset now, CancellationToken ct) =>
-            ConsumeCoreAsync(accountId, challengeDigest, channel);
+            DateTimeOffset now, CancellationToken ct)
+        {
+            RevokeCalls++;
+            if (Consumed || Revoked || StoredDigest is null || accountId != StoredAccountId ||
+                channel != StoredChannel ||
+                !CryptographicOperations.FixedTimeEquals(challengeDigest, StoredDigest))
+                return Task.FromResult(false);
+
+            Revoked = true;
+            return Task.FromResult(true);
+        }
 
         public Task<bool> TryConsumeChallengeAsync(
             AccountId accountId, byte[] challengeDigest, byte[] sourceDigest, string channel,
@@ -406,7 +418,7 @@ public sealed class IdentityAccessRecoveryHandlerTests
         private Task<bool> ConsumeCoreAsync(AccountId accountId, byte[] challengeDigest, string channel)
         {
             ConsumeCalls++;
-            if (Consumed || StoredDigest is null || accountId != StoredAccountId ||
+            if (Consumed || Revoked || StoredDigest is null || accountId != StoredAccountId ||
                 channel != StoredChannel ||
                 !CryptographicOperations.FixedTimeEquals(challengeDigest, StoredDigest))
                 return Task.FromResult(false);

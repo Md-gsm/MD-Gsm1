@@ -202,12 +202,12 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
   db.IdentityAccounts.AsNoTracking().Where(x=>x.AccountId==accountId.Value)
    .Select(x=>x.Email).SingleOrDefaultAsync(ct);
 
- public async Task<bool> ConsumeChallengeAsync(AccountId accountId,byte[] challengeDigest,string channel,DateTimeOffset now,CancellationToken ct)
+ public async Task<bool> RevokeChallengeAsync(AccountId accountId,byte[] challengeDigest,string channel,DateTimeOffset now,CancellationToken ct)
  {
-  if(challengeDigest is not {Length:32}||channel != "email")return false;
+  if(challengeDigest is not {Length:32}||accountId.Value==Guid.Empty||channel != "email")return false;
   return await db.IdentityRecoveryChallenges
-   .Where(x=>x.AccountId==accountId.Value&&x.ChallengeDigest==challengeDigest&&x.Channel==channel&&x.ConsumedAtUtc==null&&x.RevokedAtUtc==null&&x.ExpiresAtUtc>now)
-   .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.ConsumedAtUtc,now),ct)==1;
+   .Where(x=>x.AccountId==accountId.Value&&x.ChallengeDigest==challengeDigest&&x.Channel==channel&&x.ConsumedAtUtc==null&&x.RevokedAtUtc==null)
+   .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.RevokedAtUtc,now),ct)==1;
  }
 
  public async Task<bool> TryConsumeChallengeAsync(
