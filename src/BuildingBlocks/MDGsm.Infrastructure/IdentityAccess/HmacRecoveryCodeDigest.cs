@@ -13,6 +13,7 @@ public sealed class HmacRecoveryCodeDigest : IRecoveryCodeDigest, IDisposable
     public const string ConfigurationKey = "IdentityAccess:Recovery:CodeHmacKey";
 
     private readonly byte[]? _key;
+    private bool _disposed;
 
     public HmacRecoveryCodeDigest(IConfiguration configuration)
     {
@@ -40,11 +41,11 @@ public sealed class HmacRecoveryCodeDigest : IRecoveryCodeDigest, IDisposable
         }
     }
 
-    public bool IsAvailable => _key is { Length: >= 32 };
+    public bool IsAvailable => !_disposed && _key is { Length: >= 32 };
 
     public byte[] ComputeCodeDigest(ReadOnlySpan<byte> rawCode)
     {
-        if (_key is not { Length: >= 32 })
+        if (!IsAvailable || _key is not { Length: >= 32 })
             throw new InvalidOperationException("The dedicated recovery-code HMAC key is unavailable.");
 
         if (rawCode.Length != 32)
@@ -55,7 +56,9 @@ public sealed class HmacRecoveryCodeDigest : IRecoveryCodeDigest, IDisposable
 
     public void Dispose()
     {
+        if (_disposed) return;
         if (_key is not null)
             CryptographicOperations.ZeroMemory(_key);
+        _disposed = true;
     }
 }
