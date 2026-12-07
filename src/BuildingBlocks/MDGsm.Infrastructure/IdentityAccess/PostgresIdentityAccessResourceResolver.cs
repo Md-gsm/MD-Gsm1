@@ -105,8 +105,6 @@ public sealed class PostgresIdentityAccessResourceResolver
                 WHERE s.session_id = @session AND s.account_id = @target
                   AND s.revoked_at_utc IS NULL
                   AND s.lease_expires_at_utc > clock_timestamp()
-                  AND s.last_seen_at_utc > clock_timestamp() - interval '15 minutes'
-                  AND s.created_at_utc > clock_timestamp() - interval '12 hours'
                   AND a.is_enabled
                   AND s.credential_version_at_issue = a.credential_version
                 FOR SHARE OF s, a;
