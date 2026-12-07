@@ -156,13 +156,13 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
   await LockRecoveryAccountAndSourceAsync(accountId,sourceDigest,ct);
   if(!await db.IdentityAccounts.AnyAsync(x=>x.AccountId==accountId.Value&&x.IsEnabled,ct))return false;
 
-  var accountSendLocked=await HasRecoveryLockAsync(accountId,RecoverySendAccountMarker,sourceDigest,now,ct);
+  var accountSendLocked=await HasRecoveryAccountLockAsync(accountId,RecoverySendAccountMarker,now,ct);
   if(accountSendLocked)return false;
-  var sourceSendLocked=await HasRecoveryLockAsync(null,RecoverySendSourceMarker,sourceDigest,now,ct);
+  var sourceSendLocked=await HasRecoverySourceLockAsync(RecoverySendSourceMarker,sourceDigest,now,ct);
   if(sourceSendLocked)return false;
 
-  var accountHour=await CountRecoveryEventsAsync(accountId,RecoverySendAccountMarker,sourceDigest,"success",now.AddHours(-1),ct);
-  var accountDay=await CountRecoveryEventsAsync(accountId,RecoverySendAccountMarker,sourceDigest,"success",now.AddHours(-24),ct);
+  var accountHour=await CountRecoveryEventsAsync(accountId,RecoverySendAccountMarker,null,"success",now.AddHours(-1),ct);
+  var accountDay=await CountRecoveryEventsAsync(accountId,RecoverySendAccountMarker,null,"success",now.AddHours(-24),ct);
   if(accountHour>=1||accountDay>=5)
   {
    AddRecoveryAttempt(accountId,RecoverySendAccountMarker,sourceDigest,"locked",now);
@@ -219,8 +219,8 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
 
   await LockRecoveryAccountAndSourceAsync(accountId,sourceDigest,ct);
   if(!await db.IdentityAccounts.AnyAsync(x=>x.AccountId==accountId.Value&&x.IsEnabled,ct))return false;
-  if(await HasRecoveryLockAsync(accountId,RecoveryVerifyAccountMarker,sourceDigest,now,ct)||
-     await HasRecoveryLockAsync(null,RecoveryVerifySourceMarker,sourceDigest,now,ct))
+  if(await HasRecoveryAccountLockAsync(accountId,RecoveryVerifyAccountMarker,now,ct)||
+     await HasRecoverySourceLockAsync(RecoveryVerifySourceMarker,sourceDigest,now,ct))
    return false;
 
   var latest=await db.IdentityRecoveryChallenges
@@ -232,7 +232,7 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
    ? RecoveryMarker("verify:challenge:none")
    : RecoveryMarker("verify:challenge:"+latest.ChallengeId.ToString("N"));
 
-  if(latest is not null&&await HasRecoveryLockAsync(accountId,challengeMarker,sourceDigest,now,ct))
+  if(latest is not null&&await HasRecoveryAccountLockAsync(accountId,challengeMarker,now,ct))
    return false;
 
   var valid=latest is not null&&latest.ConsumedAtUtc is null&&latest.RevokedAtUtc is null&&
@@ -264,8 +264,8 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
  private async Task RecordFailedRecoveryProofAsync(
   AccountId accountId,byte[] challengeMarker,byte[] sourceDigest,DateTimeOffset now,CancellationToken ct)
  {
-  var accountFailures=await CountRecoveryEventsAsync(accountId,RecoveryVerifyAccountMarker,sourceDigest,"failure",now.AddHours(-24),ct);
-  var challengeFailures=await CountRecoveryEventsAsync(accountId,challengeMarker,sourceDigest,"failure",now.AddHours(-24),ct);
+  var accountFailures=await CountRecoveryEventsAsync(accountId,RecoveryVerifyAccountMarker,null,"failure",now.AddHours(-24),ct);
+  var challengeFailures=await CountRecoveryEventsAsync(accountId,challengeMarker,null,"failure",now.AddHours(-24),ct);
   var sourceFailures=await CountRecoveryEventsAsync(null,RecoveryVerifySourceMarker,sourceDigest,"failure",now.AddHours(-24),ct);
 
   AddRecoveryAttempt(accountId,RecoveryVerifyAccountMarker,sourceDigest,"failure",now);
@@ -282,17 +282,25 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
   await db.SaveChangesAsync(ct);
  }
 
- private Task<bool> HasRecoveryLockAsync(
-  AccountId? accountId,byte[] marker,byte[] sourceDigest,DateTimeOffset now,CancellationToken ct)=>
-  db.IdentityLoginAttempts.AnyAsync(x=>x.AccountId==accountId&&
+ private Task<bool> HasRecoveryAccountLockAsync(
+  AccountId accountId,byte[] marker,DateTimeOffset now,CancellationToken ct)=>
+  db.IdentityLoginAttempts.AnyAsync(x=>x.AccountId==accountId.Value&&
+   x.LoginNameDigest==marker&&x.Outcome=="locked"&&x.OccurredAtUtc>now.AddHours(-24),ct);
+
+ private Task<bool> HasRecoverySourceLockAsync(
+  byte[] marker,byte[] sourceDigest,DateTimeOffset now,CancellationToken ct)=>
+  db.IdentityLoginAttempts.AnyAsync(x=>x.AccountId==null&&
    x.LoginNameDigest==marker&&x.SourceKeyDigest==sourceDigest&&
    x.Outcome=="locked"&&x.OccurredAtUtc>now.AddHours(-24),ct);
 
  private Task<int> CountRecoveryEventsAsync(
-  AccountId? accountId,byte[] marker,byte[] sourceDigest,string outcome,DateTimeOffset since,CancellationToken ct)=>
-  db.IdentityLoginAttempts.CountAsync(x=>x.AccountId==accountId&&
-   x.LoginNameDigest==marker&&x.SourceKeyDigest==sourceDigest&&
-   x.Outcome==outcome&&x.OccurredAtUtc>since,ct);
+  AccountId? accountId,byte[] marker,byte[]? sourceDigest,string outcome,DateTimeOffset since,CancellationToken ct)
+ {
+  var query=db.IdentityLoginAttempts.Where(x=>x.AccountId==accountId&&
+   x.LoginNameDigest==marker&&x.Outcome==outcome&&x.OccurredAtUtc>since);
+  if(sourceDigest is not null)query=query.Where(x=>x.SourceKeyDigest==sourceDigest);
+  return query.CountAsync(ct);
+ }
 
  private void AddRecoveryAttempt(
   AccountId? accountId,byte[] marker,byte[] sourceDigest,string outcome,DateTimeOffset now)=>
