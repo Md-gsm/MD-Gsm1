@@ -159,32 +159,17 @@ public sealed class Account
 public sealed record SessionPolicy(
     int MaxActiveUsers,
     TimeSpan HeartbeatInterval,
-    TimeSpan LeaseDuration,
-    int MaxSessionsPerAccount = 1,
-    TimeSpan InactivityTimeout = default,
-    TimeSpan AbsoluteLifetime = default)
+    TimeSpan LeaseDuration)
 {
-    public static readonly TimeSpan DefaultInactivityTimeout = TimeSpan.FromMinutes(15);
-    public static readonly TimeSpan DefaultAbsoluteLifetime = TimeSpan.FromHours(12);
-
     public static SessionPolicy Initial => new(5, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(180));
 
     public SessionPolicy Validate()
     {
-        var normalized = this with
-        {
-            InactivityTimeout = InactivityTimeout == default ? DefaultInactivityTimeout : InactivityTimeout,
-            AbsoluteLifetime = AbsoluteLifetime == default ? DefaultAbsoluteLifetime : AbsoluteLifetime
-        };
-        if (normalized.MaxActiveUsers < 1) throw new ArgumentOutOfRangeException(nameof(MaxActiveUsers));
-        if (normalized.MaxSessionsPerAccount < 1) throw new ArgumentOutOfRangeException(nameof(MaxSessionsPerAccount));
-        if (normalized.HeartbeatInterval <= TimeSpan.Zero || normalized.LeaseDuration <= normalized.HeartbeatInterval)
+        if (MaxActiveUsers < 1)
+            throw new ArgumentOutOfRangeException(nameof(MaxActiveUsers));
+        if (HeartbeatInterval <= TimeSpan.Zero || LeaseDuration <= HeartbeatInterval)
             throw new ArgumentException("Lease duration must exceed a positive heartbeat interval.");
-        if (normalized.InactivityTimeout <= TimeSpan.Zero || normalized.LeaseDuration >= normalized.InactivityTimeout)
-            throw new ArgumentException("Session inactivity timeout must exceed the technical lease duration.");
-        if (normalized.AbsoluteLifetime <= normalized.InactivityTimeout)
-            throw new ArgumentException("Absolute session lifetime must exceed the inactivity timeout.");
-        return normalized;
+        return this;
     }
 }
 
