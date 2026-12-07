@@ -273,8 +273,8 @@ public sealed class IdentityAccessResourceResolverPostgresTests
             sessionSeed.Parameters.AddWithValue("sid", targetSession);
             sessionSeed.Parameters.AddWithValue("aid", target);
             sessionSeed.Parameters.AddWithValue("digest", NpgsqlDbType.Bytea, RandomNumberGenerator.GetBytes(32));
-            sessionSeed.Parameters.AddWithValue("created", NpgsqlDbType.TimestampTz, now.AddHours(-13));
-            sessionSeed.Parameters.AddWithValue("lastSeen", NpgsqlDbType.TimestampTz, now.AddMinutes(-20));
+            sessionSeed.Parameters.AddWithValue("created", NpgsqlDbType.TimestampTz, now);
+            sessionSeed.Parameters.AddWithValue("lastSeen", NpgsqlDbType.TimestampTz, now);
             sessionSeed.Parameters.AddWithValue("lease", NpgsqlDbType.TimestampTz, now.AddMinutes(2));
             sessionSeed.Parameters.AddWithValue("client", client);
             await sessionSeed.ExecuteNonQueryAsync();
