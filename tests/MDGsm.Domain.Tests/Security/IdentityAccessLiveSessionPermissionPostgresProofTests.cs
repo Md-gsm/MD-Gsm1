@@ -115,6 +115,24 @@ public sealed class IdentityAccessLiveSessionPermissionPostgresProofTests
                 account, sessionId, 2, permissionKey, default));
 
             await ExecuteAsync(cs,
+                "UPDATE identity.sessions SET last_seen_at_utc=clock_timestamp()-interval '16 minutes' WHERE session_id=@session;",
+                ("session", sessionId));
+            Assert.False(await store.HasPermissionForLiveSessionAsync(
+                account, sessionId, 2, permissionKey, default));
+
+            await ExecuteAsync(cs,
+                "UPDATE identity.sessions SET last_seen_at_utc=clock_timestamp(),created_at_utc=clock_timestamp()-interval '13 hours' WHERE session_id=@session;",
+                ("session", sessionId));
+            Assert.False(await store.HasPermissionForLiveSessionAsync(
+                account, sessionId, 2, permissionKey, default));
+
+            await ExecuteAsync(cs,
+                "UPDATE identity.sessions SET created_at_utc=clock_timestamp(),last_seen_at_utc=clock_timestamp() WHERE session_id=@session;",
+                ("session", sessionId));
+            Assert.True(await store.HasPermissionForLiveSessionAsync(
+                account, sessionId, 2, permissionKey, default));
+
+            await ExecuteAsync(cs,
                 "UPDATE identity.sessions SET revoked_at_utc=clock_timestamp(),revoke_reason='proof' WHERE session_id=@session;",
                 ("session", sessionId));
             Assert.False(await store.HasPermissionForLiveSessionAsync(

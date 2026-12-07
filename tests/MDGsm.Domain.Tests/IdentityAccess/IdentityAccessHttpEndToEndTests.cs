@@ -442,18 +442,11 @@ public sealed class IdentityAccessHttpEndToEndTests
             });
         using var searchClient = searchFactory.CreateClient();
 
-        // Ordinary accounts may have multiple sessions. The five-account system cap
-        // counts distinct AccountIds, so a second host can log in as this same account.
-        var concurrentLogin = await searchClient.PostAsJsonAsync("/api/v1/identity/login",
+        // Matrix v2.0 defaults each employee to one live session. A second host is
+        // rejected until the original session is explicitly logged out.
+        var blockedConcurrentLogin = await searchClient.PostAsJsonAsync("/api/v1/identity/login",
             new LoginRequest(username, changedPassword, Guid.CreateVersion7()));
-        Assert.Equal(HttpStatusCode.OK, concurrentLogin.StatusCode);
-        var concurrentSession = await concurrentLogin.Content.ReadFromJsonAsync<LoginResponse>();
-        Assert.NotNull(concurrentSession);
-        searchClient.DefaultRequestHeaders.Authorization =
-            new AuthenticationHeaderValue("Bearer", concurrentSession!.AccessToken);
-        var concurrentLogout = await searchClient.PostAsync("/api/v1/identity/logout", content: null);
-        Assert.Equal(HttpStatusCode.NoContent, concurrentLogout.StatusCode);
-        searchClient.DefaultRequestHeaders.Authorization = null;
+        Assert.Equal(HttpStatusCode.Conflict, blockedConcurrentLogin.StatusCode);
 
         // Release the first host's session, then authenticate on the Search host itself.
         var releasedFirstSession = await client.PostAsync("/api/v1/identity/logout", content: null);

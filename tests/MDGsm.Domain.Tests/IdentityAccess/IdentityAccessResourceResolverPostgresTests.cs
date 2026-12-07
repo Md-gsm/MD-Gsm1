@@ -576,8 +576,8 @@ public sealed class IdentityAccessResourceResolverPostgresTests
                 sessionRow.Parameters.AddWithValue("session", session);
                 sessionRow.Parameters.AddWithValue("account", actor);
                 sessionRow.Parameters.AddWithValue("digest", NpgsqlDbType.Bytea, tokenDigest);
-                sessionRow.Parameters.AddWithValue("created", NpgsqlDbType.TimestampTz, now.AddHours(-13));
-                sessionRow.Parameters.AddWithValue("lastSeen", NpgsqlDbType.TimestampTz, now.AddMinutes(-20));
+                sessionRow.Parameters.AddWithValue("created", NpgsqlDbType.TimestampTz, now);
+                sessionRow.Parameters.AddWithValue("lastSeen", NpgsqlDbType.TimestampTz, now);
                 sessionRow.Parameters.AddWithValue("lease", NpgsqlDbType.TimestampTz, now.AddMinutes(5));
                 sessionRow.Parameters.AddWithValue("client", client);
                 await sessionRow.ExecuteNonQueryAsync();
@@ -594,14 +594,42 @@ public sealed class IdentityAccessResourceResolverPostgresTests
                 authorization, new PostgresIdentityAccessResourceResolver());
 
             await using var transaction = await connection.BeginTransactionAsync();
-            // The account session is 13 hours old with user activity 20 minutes ago;
-            // current database lease + credential version still authorize the Permission query.
+            // A recent session, caller transaction and exact grant authorize the source lookup.
             var decision = await recordAccess.ResolveAccountAsync(
                 target, IdentityAccessResourceScope.Business, connection, transaction);
 
             Assert.Equal(IdentityAccessRecordAccessStatus.Allowed, decision.Status);
             Assert.Equal("identity.accounts.read", decision.PermissionKey);
             Assert.Equal(target, decision.Resource!.AccountId);
+
+            await using (var age = new NpgsqlCommand("""
+                UPDATE identity.sessions
+                SET last_seen_at_utc = clock_timestamp() - interval '16 minutes'
+                WHERE session_id = @session;
+                """, connection, transaction))
+            {
+                age.Parameters.AddWithValue("session", session);
+                await age.ExecuteNonQueryAsync();
+            }
+            var idleDenied = await recordAccess.ResolveAccountAsync(
+                target, IdentityAccessResourceScope.Business, connection, transaction);
+            Assert.Equal(IdentityAccessRecordAccessStatus.Denied, idleDenied.Status);
+            Assert.Null(idleDenied.Resource);
+
+            await using (var age = new NpgsqlCommand("""
+                UPDATE identity.sessions
+                SET last_seen_at_utc = clock_timestamp(),
+                    created_at_utc = clock_timestamp() - interval '13 hours'
+                WHERE session_id = @session;
+                """, connection, transaction))
+            {
+                age.Parameters.AddWithValue("session", session);
+                await age.ExecuteNonQueryAsync();
+            }
+            var absoluteDenied = await recordAccess.ResolveAccountAsync(
+                target, IdentityAccessResourceScope.Business, connection, transaction);
+            Assert.Equal(IdentityAccessRecordAccessStatus.Denied, absoluteDenied.Status);
+            Assert.Null(absoluteDenied.Resource);
 
             await using var competing = await OpenAsync();
             await using var competingTransaction = await competing.BeginTransactionAsync();
@@ -794,15 +822,15 @@ public sealed class IdentityAccessResourceResolverPostgresTests
 
 
     [Fact, Trait("Category", "Integration")]
-    public async Task Session_resolver_does_not_impose_an_unapproved_absolute_lifetime()
+    public async Task Session_resolver_enforces_inactivity_and_absolute_lifetime_even_with_a_live_lease()
     {
         await using var connection = await OpenAsync();
         await using var transaction = await connection.BeginTransactionAsync();
         var actor = Guid.CreateVersion7();
         var target = Guid.CreateVersion7();
         var sessionId = Guid.CreateVersion7();
-        await InsertAccount(connection, transaction, actor, "old-session-actor");
-        await InsertAccount(connection, transaction, target, "old-session-target", version: 3);
+        await InsertAccount(connection, transaction, actor, "session-policy-actor");
+        await InsertAccount(connection, transaction, target, "session-policy-target", version: 3);
         var now = DateTimeOffset.UtcNow;
 
         await using (var command = new NpgsqlCommand("""
@@ -815,20 +843,46 @@ public sealed class IdentityAccessResourceResolverPostgresTests
             command.Parameters.AddWithValue("sid", sessionId);
             command.Parameters.AddWithValue("aid", target);
             command.Parameters.AddWithValue("digest", NpgsqlDbType.Bytea, RandomNumberGenerator.GetBytes(32));
-            command.Parameters.AddWithValue("created", NpgsqlDbType.TimestampTz, now.AddHours(-13));
-            command.Parameters.AddWithValue("lastSeen", NpgsqlDbType.TimestampTz, now.AddMinutes(-1));
+            command.Parameters.AddWithValue("created", NpgsqlDbType.TimestampTz, now);
+            command.Parameters.AddWithValue("lastSeen", NpgsqlDbType.TimestampTz, now);
             command.Parameters.AddWithValue("lease", NpgsqlDbType.TimestampTz, now.AddMinutes(2));
             command.Parameters.AddWithValue("client", Guid.CreateVersion7());
             await command.ExecuteNonQueryAsync();
         }
 
-        var decision = await new PostgresIdentityAccessResourceResolver().ResolveSessionAsync(
+        var resolver = new PostgresIdentityAccessResourceResolver();
+        var live = await resolver.ResolveSessionAsync(
             actor, target, sessionId, IdentityAccessResourceScope.Business, connection, transaction);
+        Assert.Equal(IdentityAccessResourceResolutionStatus.Resolved, live.Status);
 
-        Assert.Equal(IdentityAccessResourceResolutionStatus.Resolved, decision.Status);
-        Assert.Equal(sessionId, decision.Resource!.SessionId);
-        Assert.True(decision.Resource.CreatedAtUtc < now.AddHours(-12));
-        Assert.True(decision.Resource.LeaseExpiresAtUtc > now);
+        await using (var idle = new NpgsqlCommand("""
+            UPDATE identity.sessions SET last_seen_at_utc = clock_timestamp() - interval '16 minutes'
+            WHERE session_id = @sid;
+            """, connection, transaction))
+        {
+            idle.Parameters.AddWithValue("sid", sessionId);
+            await idle.ExecuteNonQueryAsync();
+        }
+        var inactivityExpired = await resolver.ResolveSessionAsync(
+            actor, target, sessionId, IdentityAccessResourceScope.Business, connection, transaction);
+        Assert.Equal(IdentityAccessResourceResolutionStatus.Denied, inactivityExpired.Status);
+        Assert.Null(inactivityExpired.Resource);
+
+        await using (var absolute = new NpgsqlCommand("""
+            UPDATE identity.sessions
+            SET last_seen_at_utc = clock_timestamp(),
+                created_at_utc = clock_timestamp() - interval '13 hours'
+            WHERE session_id = @sid;
+            """, connection, transaction))
+        {
+            absolute.Parameters.AddWithValue("sid", sessionId);
+            await absolute.ExecuteNonQueryAsync();
+        }
+        var absoluteExpired = await resolver.ResolveSessionAsync(
+            actor, target, sessionId, IdentityAccessResourceScope.Business, connection, transaction);
+        Assert.Equal(IdentityAccessResourceResolutionStatus.Denied, absoluteExpired.Status);
+        Assert.Null(absoluteExpired.Resource);
+
         await transaction.RollbackAsync();
     }
 
