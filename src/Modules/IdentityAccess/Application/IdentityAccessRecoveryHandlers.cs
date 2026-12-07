@@ -18,6 +18,7 @@ public sealed class RequestPasswordRecoveryHandler(
     IRecoveryContactStore contacts,
     IRecoveryStore recoveryStore,
     IProductOwnerBindingLookup ownerBindingLookup,
+    IRecoveryCodeDigest recoveryCodeDigest,
     IRecoveryEmailSender emailSender,
     IAuditWriter audit,
     IDatabaseClock databaseClock)
@@ -27,10 +28,13 @@ public sealed class RequestPasswordRecoveryHandler(
 
     public async Task HandleAsync(
         string username,
+        byte[] sourceDigest,
         string correlationId,
         CancellationToken cancellationToken)
     {
-        if (!emailSender.IsAvailable || string.IsNullOrWhiteSpace(username) || username.Length > 256)
+        if (!emailSender.IsAvailable || !recoveryCodeDigest.IsAvailable ||
+            sourceDigest is not { Length: 32 } ||
+            string.IsNullOrWhiteSpace(username) || username.Length > 256)
             return;
 
         PendingRecoveryDelivery? pending = null;
@@ -69,13 +73,13 @@ public sealed class RequestPasswordRecoveryHandler(
 
                 var now = await databaseClock.GetUtcNowAsync(token);
                 var rawCode = RandomNumberGenerator.GetBytes(32);
-                var digest = SHA256.HashData(rawCode);
+                var digest = recoveryCodeDigest.ComputeCodeDigest(rawCode);
                 var expiresAt = now.Add(ChallengeLifetime);
 
                 try
                 {
                     var inserted = await recoveryStore.TryCreateChallengeAsync(
-                        account.Id, digest, Channel, expiresAt, now, token);
+                        account.Id, digest, sourceDigest, Channel, expiresAt, now, token);
                     if (!inserted)
                     {
                         CryptographicOperations.ZeroMemory(rawCode);
@@ -198,6 +202,7 @@ public sealed class CompletePasswordRecoveryHandler(
     IAccountStore accounts,
     IRecoveryStore recoveryStore,
     IProductOwnerBindingLookup ownerBindingLookup,
+    IRecoveryCodeDigest recoveryCodeDigest,
     IPasswordHasher passwordHasher,
     ISessionStore sessions,
     IAuditWriter audit,
@@ -209,10 +214,13 @@ public sealed class CompletePasswordRecoveryHandler(
         string username,
         string recoveryCode,
         string newPassword,
+        byte[] sourceDigest,
         string correlationId,
         CancellationToken cancellationToken)
     {
-        if (!PasswordPolicy.IsValid(newPassword) ||
+        if (!recoveryCodeDigest.IsAvailable ||
+            sourceDigest is not { Length: 32 } ||
+            !PasswordPolicy.IsValid(newPassword) ||
             string.IsNullOrWhiteSpace(username) || username.Length > 256 ||
             !TryDecodeRecoveryCode(recoveryCode, out var rawCode))
             return false;
@@ -220,7 +228,7 @@ public sealed class CompletePasswordRecoveryHandler(
         byte[]? digest = null;
         try
         {
-            digest = SHA256.HashData(rawCode);
+            digest = recoveryCodeDigest.ComputeCodeDigest(rawCode);
             return await unitOfWork.ExecuteAsync(async token =>
             {
                 Username parsed;
@@ -253,8 +261,8 @@ public sealed class CompletePasswordRecoveryHandler(
                     return false;
 
                 var now = await databaseClock.GetUtcNowAsync(token);
-                if (!await recoveryStore.ConsumeChallengeAsync(
-                        account.Id, digest, Channel, now, token))
+                if (!await recoveryStore.TryConsumeChallengeAsync(
+                        account.Id, digest, sourceDigest, Channel, now, token))
                     return false;
 
                 var newHash = passwordHasher.Hash(newPassword);
