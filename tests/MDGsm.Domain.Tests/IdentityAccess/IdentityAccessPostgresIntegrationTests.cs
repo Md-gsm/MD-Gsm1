@@ -383,7 +383,7 @@ public sealed class IdentityAccessPostgresIntegrationTests
             db.IdentitySessions.Add(session);
             await db.SaveChangesAsync();
 
-            // The token still has a future lease and recent activity, but its credential
+            // The token has a future lease despite old activity, but its credential
             // version predates the account's current password/credential version.
             Assert.False(await store.HasActiveSessionAsync(
                 AccountId.From(accountId), now, CancellationToken.None));
@@ -403,6 +403,21 @@ public sealed class IdentityAccessPostgresIntegrationTests
                 session.TokenDigest, account.CredentialVersion, now, now.AddMinutes(3), CancellationToken.None));
             Assert.True(await store.TryRecordActivityAsync(
                 session.TokenDigest, account.CredentialVersion, now, now.AddMinutes(3), CancellationToken.None));
+
+            // A lease that has already expired cannot be resurrected by heartbeat/activity.
+            session.LeaseExpiresAtUtc = now.AddSeconds(-1);
+            await db.SaveChangesAsync();
+            Assert.False(await store.TryHeartbeatAsync(
+                session.TokenDigest, account.CredentialVersion, now, now.AddMinutes(3), CancellationToken.None));
+            Assert.False(await store.TryRecordActivityAsync(
+                session.TokenDigest, account.CredentialVersion, now, now.AddMinutes(3), CancellationToken.None));
+            Assert.False(await store.HasActiveSessionAsync(
+                AccountId.From(accountId), now, CancellationToken.None));
+            Assert.Equal(baselineActiveAccounts,
+                await store.CountDistinctActiveAccountsAsync(now, CancellationToken.None));
+
+            session.LeaseExpiresAtUtc = now.AddMinutes(3);
+            await db.SaveChangesAsync();
 
             // A disabled account cannot consume either per-account or global capacity.
             account.IsEnabled = false;
@@ -482,13 +497,6 @@ public sealed class IdentityAccessPostgresIntegrationTests
         Assert.NotNull(await resolver.ResolveAsync(digest, now, CancellationToken.None));
 
         // Expiration is determined by the PostgreSQL lease itself.
-        session.LeaseExpiresAtUtc = now.AddSeconds(-1);
-        await db.SaveChangesAsync();
-        Assert.Null(await resolver.ResolveAsync(digest, now, CancellationToken.None));
-
-        session.LeaseExpiresAtUtc = now.AddMinutes(3);
-        await db.SaveChangesAsync();
-
         session.LeaseExpiresAtUtc = now.AddSeconds(-1);
         await db.SaveChangesAsync();
         Assert.Null(await resolver.ResolveAsync(digest, now, CancellationToken.None));
