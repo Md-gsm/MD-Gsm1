@@ -166,6 +166,28 @@ public sealed class AdminResetPasswordHandler(
 
         return unitOfWork.ExecuteAsync(async token =>
         {
+            ProductOwnerBindingLookupStatus actorBindingStatus;
+            try
+            {
+                actorBindingStatus = await productOwnerBindings.GetStatusAsync(administratorId, token);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                await audit.AppendAsync("identity.password.admin_reset", administratorId, targetId,
+                    "denied_actor_owner_binding_unavailable", correlationId, token);
+                return false;
+            }
+
+            if (actorBindingStatus != ProductOwnerBindingLookupStatus.BoundOwner)
+            {
+                await audit.AppendAsync("identity.password.admin_reset", administratorId, targetId,
+                    actorBindingStatus == ProductOwnerBindingLookupStatus.NotBound
+                        ? "denied_actor_not_product_owner"
+                        : "denied_actor_owner_binding_unavailable",
+                    correlationId, token);
+                return false;
+            }
+
             if (!await permissions.HasPermissionAsync(administratorId, "identity.credentials.reset", token))
             {
                 await audit.AppendAsync("identity.password.admin_reset", administratorId, targetId,
@@ -245,6 +267,28 @@ public sealed class AdminSetAccountEnabledHandler(
 
         return unitOfWork.ExecuteAsync(async token =>
         {
+            ProductOwnerBindingLookupStatus actorBindingStatus;
+            try
+            {
+                actorBindingStatus = await productOwnerBindings.GetStatusAsync(administratorId, token);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                await audit.AppendAsync("identity.account.set_enabled", administratorId, targetId,
+                    "denied_actor_owner_binding_unavailable", correlationId, token);
+                return false;
+            }
+
+            if (actorBindingStatus != ProductOwnerBindingLookupStatus.BoundOwner)
+            {
+                await audit.AppendAsync("identity.account.set_enabled", administratorId, targetId,
+                    actorBindingStatus == ProductOwnerBindingStatus.NotBound
+                        ? "denied_actor_not_product_owner"
+                        : "denied_actor_owner_binding_unavailable",
+                    correlationId, token);
+                return false;
+            }
+
             if (!await permissions.HasPermissionAsync(
                     administratorId, "identity.accounts.update", token))
             {
