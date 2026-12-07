@@ -17,6 +17,9 @@ public sealed class PersonsSearchApiContractTests
         Assert.Contains("PersonsGlobalReadAuthorization.CanReadAsync", program, StringComparison.Ordinal);
         Assert.Contains("var items = results.Select(item => new", program, StringComparison.Ordinal);
         Assert.Contains("maskedMobile = item.MaskedPrimaryMobile", program, StringComparison.Ordinal);
+        Assert.Contains("bool? includeInactive", program, StringComparison.Ordinal);
+        Assert.Contains("HasPermissionAsync(accountId, \"persons.update\"", program, StringComparison.Ordinal);
+        Assert.Contains("isActive = item.IsActive", program, StringComparison.Ordinal);
         Assert.DoesNotContain("new { items = results,", program, StringComparison.Ordinal);
         Assert.Contains("RoleCatalog.SuperAdmin", program, StringComparison.Ordinal);
         Assert.Contains("AdminUnlockAsync", program, StringComparison.Ordinal);

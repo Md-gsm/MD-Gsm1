@@ -767,8 +767,38 @@
               </Border>
 
               <Border Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="10" Padding="13" Margin="0,0,0,15">
-                <TextBlock Text="ثبت سریع از API انجام می‌شود. سرور هویت، مجوزها و تشخیص موارد تکراری را کنترل می‌کند. جست‌وجوی فهرست اشخاص هنوز در API فعال نشده است؛ بنابراین این صفحه رکورد ساختگی یا نتیجه محلی تولید نمی‌کند."
+                <TextBlock Text="ثبت، جست‌وجو و مشاهده از API انجام می‌شود. سرور هویت و مجوزها را کنترل می‌کند؛ اگر قابلیت جست‌وجو در سرور فعال نباشد، برنامه خطای کنترل‌شده نمایش می‌دهد."
                            Foreground="#1E40AF" FontSize="13.7" TextWrapping="Wrap"/>
+              </Border>
+
+              <Border Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,15">
+                <StackPanel>
+                  <TextBlock Text="جست‌وجو و انتخاب شخص ثبت‌شده" Foreground="#1C2E49" FontSize="16" FontWeight="Bold"/>
+                  <TextBlock Text="جست‌وجو فقط از API و با مجوز سمت سرور انجام می‌شود؛ نتایج صرفاً شامل شناسه، نام و شماره پوشانده‌شده هستند."
+                             Foreground="#64748B" Margin="0,5,0,10" TextWrapping="Wrap"/>
+                  <DockPanel LastChildFill="True">
+                    <Button x:Name="SearchPersonsButton" DockPanel.Dock="Left" Content="جست‌وجو"
+                            Click="SearchPersonsButton_Click" Padding="16,7" Margin="8,0,0,0"
+                            Background="#0F766E" Foreground="#FFFFFF" BorderBrush="#0F766E"/>
+                    <TextBox x:Name="PersonsSearchTermBox" Height="36" Padding="9,6"
+                             MaxLength="160" ToolTip="نام، شماره موبایل یا شناسه شخص"/>
+                  </DockPanel>
+                  <CheckBox x:Name="PersonsIncludeInactiveSearchCheckBox" Content="شامل اشخاص غیرفعال (نیازمند مجوز به‌روزرسانی)"
+                            Margin="0,8,0,0"/>
+                  <DataGrid x:Name="PersonsSearchResultsGrid" ItemsSource="{Binding PersonsSearchResults}"
+                            AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="True"
+                            SelectionMode="Single" SelectionChanged="PersonsSearchResultsGrid_SelectionChanged"
+                            HeadersVisibility="Column" Height="190" Margin="0,10,0,0"
+                            FlowDirection="RightToLeft">
+                    <DataGrid.Columns>
+                      <DataGridTextColumn Header="نام" Binding="{Binding DisplayName}" Width="2*"/>
+                      <DataGridTextColumn Header="نوع" Binding="{Binding PartyType}" Width="*"/>
+                      <DataGridTextColumn Header="موبایل پوشانده‌شده" Binding="{Binding MaskedMobile}" Width="*"/>
+                      <DataGridCheckBoxColumn Header="فعال" Binding="{Binding IsActive}" Width="*"/>
+                    </DataGrid.Columns>
+                  </DataGrid>
+                  <TextBlock x:Name="PersonsSearchMessageText" Foreground="#475569" Margin="0,8,0,0" TextWrapping="Wrap"/>
+                </StackPanel>
               </Border>
 
               <TabControl x:Name="PersonsRegistrationTabs" FontSize="14.3" Margin="0,0,0,15">
@@ -911,6 +941,114 @@
                             Background="#2563EB" Foreground="#FFFFFF" BorderBrush="#2563EB" Padding="14,7"/>
                     <TextBlock Text="برای جلوگیری از ثبت تکراری، درخواست معلق با همان Idempotency-Key تکرار می‌شود." Foreground="#64748B" VerticalAlignment="Center" Margin="10,0,0,0"/>
                   </StackPanel>
+                </StackPanel>
+              </Border>
+
+              <Border x:Name="PersonsDetailsManagementPanel" Visibility="Collapsed" Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,15">
+                <StackPanel>
+                  <TextBlock Text="مدیریت اطلاعات شخص انتخاب‌شده" Foreground="#1C2E49" FontSize="16" FontWeight="Bold"/>
+                  <TextBlock Text="ویرایش با RowVersion انجام می‌شود و دلیل تغییر الزامی است. مقادیر حساس قبلی در فرم ویرایش بازنمایی نمی‌شوند." Foreground="#64748B" Margin="0,5,0,10" TextWrapping="Wrap"/>
+                  <Border Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="7" Padding="10" Margin="0,0,0,10">
+                    <StackPanel>
+                      <DockPanel>
+                        <TextBlock x:Name="PersonsPartyStatusText" Foreground="#334155" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <Button x:Name="SetPartyActiveButton" DockPanel.Dock="Left" Content="تغییر وضعیت شخص"
+                                Click="SetPartyActiveButton_Click" Background="#B45309" Foreground="#FFFFFF"
+                                BorderBrush="#B45309" Padding="12,6"/>
+                      </DockPanel>
+                      <TextBox x:Name="PersonsPartyReasonBox" Height="34" Padding="8,5" MaxLength="500"
+                               Margin="0,7,0,0" ToolTip="دلیل فعال‌سازی یا غیرفعال‌سازی شخص"/>
+                    </StackPanel>
+                  </Border>
+                  <DockPanel Margin="0,4,0,6">
+                    <TextBlock Text="راه‌های ارتباطی" Foreground="#334155" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <Button x:Name="ToggleInactivePartyRowsButton" DockPanel.Dock="Left" Content="نمایش رکوردهای غیرفعال"
+                            Click="ToggleInactivePartyRowsButton_Click" Background="#334155" Foreground="#FFFFFF"
+                            BorderBrush="#334155" Padding="10,5"/>
+                  </DockPanel>
+                  <DataGrid x:Name="PersonsContactsGrid" ItemsSource="{Binding PersonsContactRows}" AutoGenerateColumns="False"
+                            CanUserAddRows="False" IsReadOnly="True" SelectionMode="Single" Height="125"
+                            HeadersVisibility="Column" FlowDirection="RightToLeft">
+                    <DataGrid.Columns>
+                      <DataGridTextColumn Header="نوع" Binding="{Binding Kind}" Width="*"/>
+                      <DataGridTextColumn Header="مقدار پوشانده‌شده" Binding="{Binding Value}" Width="2*"/>
+                      <DataGridTextColumn Header="نسخه" Binding="{Binding RowVersion}" Width="*"/>
+                      <DataGridCheckBoxColumn Header="فعال" Binding="{Binding IsActive}" Width="*"/>
+                    </DataGrid.Columns>
+                  </DataGrid>
+                  <Grid Margin="0,8,0,0">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0">
+                      <TextBlock Text="مقدار جایگزین راه ارتباطی" Foreground="#475569" Margin="0,0,0,4"/>
+                      <TextBox x:Name="PersonsContactNewValueBox" Height="36" Padding="9,6" MaxLength="256"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                      <TextBlock Text="دلیل تغییر / غیرفعال‌سازی" Foreground="#475569" Margin="0,0,0,4"/>
+                      <TextBox x:Name="PersonsContactReasonBox" Height="36" Padding="9,6" MaxLength="500"/>
+                    </StackPanel>
+                  </Grid>
+                  <StackPanel Orientation="Horizontal" Margin="0,8,0,12">
+                    <Button x:Name="UpdateSelectedContactButton" Content="ثبت مقدار جدید" Click="UpdateSelectedContactButton_Click"
+                            Background="#0F766E" Foreground="#FFFFFF" BorderBrush="#0F766E" Padding="13,7" Margin="0,0,7,0"/>
+                    <Button x:Name="DeactivateSelectedContactButton" Content="غیرفعال‌سازی راه ارتباطی" Click="DeactivateSelectedContactButton_Click"
+                            Background="#B45309" Foreground="#FFFFFF" BorderBrush="#B45309" Padding="13,7" Margin="0,0,7,0"/>
+                    <Button x:Name="ReactivateSelectedContactButton" Content="فعال‌سازی مجدد راه ارتباطی" Click="ReactivateSelectedContactButton_Click"
+                            Background="#0F766E" Foreground="#FFFFFF" BorderBrush="#0F766E" Padding="13,7"/>
+                  </StackPanel>
+
+                  <Border x:Name="PersonsAddressManagementPanel" Visibility="Collapsed" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="0,12,0,0">
+                    <StackPanel>
+                      <TextBlock Text="نشانی فعال" Foreground="#334155" FontWeight="SemiBold"/>
+                      <TextBlock x:Name="PersonsAddressSummaryText" Foreground="#64748B" Margin="0,4,0,8" TextWrapping="Wrap"/>
+                      <UniformGrid Columns="2">
+                        <StackPanel Margin="0,0,8,8"><TextBlock Text="استان جدید" Foreground="#475569" Margin="0,0,0,4"/><TextBox x:Name="PersonsAddressProvinceBox" Height="34" Padding="8,5" MaxLength="100"/></StackPanel>
+                        <StackPanel Margin="0,0,0,8"><TextBlock Text="شهر جدید" Foreground="#475569" Margin="0,0,0,4"/><TextBox x:Name="PersonsAddressCityBox" Height="34" Padding="8,5" MaxLength="100"/></StackPanel>
+                        <StackPanel Margin="0,0,8,8"><TextBlock Text="کدپستی جدید" Foreground="#475569" Margin="0,0,0,4"/><TextBox x:Name="PersonsAddressPostalCodeBox" Height="34" Padding="8,5" MaxLength="20"/></StackPanel>
+                        <StackPanel Margin="0,0,0,8"><TextBlock Text="کشور" Foreground="#475569" Margin="0,0,0,4"/><TextBox x:Name="PersonsAddressCountryBox" Height="34" Padding="8,5" IsReadOnly="True"/></StackPanel>
+                      </UniformGrid>
+                      <TextBlock Text="نشانی کامل جدید" Foreground="#475569" Margin="0,0,0,4"/>
+                      <TextBox x:Name="PersonsAddressLineBox" Height="55" Padding="8,5" MaxLength="1000" TextWrapping="Wrap" AcceptsReturn="True"/>
+                      <TextBlock Text="دلیل تغییر / غیرفعال‌سازی نشانی" Foreground="#475569" Margin="0,8,0,4"/>
+                      <TextBox x:Name="PersonsAddressReasonBox" Height="36" Padding="9,6" MaxLength="500"/>
+                      <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                        <Button x:Name="UpdatePartyAddressButton" Content="به‌روزرسانی نشانی" Click="UpdatePartyAddressButton_Click"
+                                Background="#0F766E" Foreground="#FFFFFF" BorderBrush="#0F766E" Padding="13,7" Margin="0,0,7,0"/>
+                        <Button x:Name="DeactivatePartyAddressButton" Content="غیرفعال‌سازی نشانی" Click="DeactivatePartyAddressButton_Click"
+                                Background="#B45309" Foreground="#FFFFFF" BorderBrush="#B45309" Padding="13,7" Margin="0,0,7,0"/>
+                        <Button x:Name="ReactivatePartyAddressButton" Content="فعال‌سازی مجدد نشانی" Click="ReactivatePartyAddressButton_Click"
+                                Background="#0F766E" Foreground="#FFFFFF" BorderBrush="#0F766E" Padding="13,7"/>
+                      </StackPanel>
+                    </StackPanel>
+                  </Border>
+
+                  <Border BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="0,12,0,0" Margin="0,12,0,0">
+                    <StackPanel>
+                      <DockPanel>
+                        <TextBlock Text="تاریخچه تغییرات غیرقابل‌ویرایش" Foreground="#334155" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <Button x:Name="LoadPersonsHistoryButton" DockPanel.Dock="Left" Content="دریافت تاریخچه"
+                                Click="LoadPersonsHistoryButton_Click" Background="#334155" Foreground="#FFFFFF"
+                                BorderBrush="#334155" Padding="12,6"/>
+                      </DockPanel>
+                      <DataGrid x:Name="PersonsHistoryGrid" ItemsSource="{Binding PersonsHistoryItems}" AutoGenerateColumns="False"
+                                CanUserAddRows="False" IsReadOnly="True" SelectionMode="Single" Height="190"
+                                HeadersVisibility="Column" Margin="0,8,0,0" FlowDirection="RightToLeft">
+                        <DataGrid.Columns>
+                          <DataGridTextColumn Header="زمان" Binding="{Binding OccurredAt}" Width="1.5*"/>
+                          <DataGridTextColumn Header="موجودیت" Binding="{Binding EntityType}" Width="*"/>
+                          <DataGridTextColumn Header="نوع تغییر" Binding="{Binding ChangeType}" Width="*"/>
+                          <DataGridTextColumn Header="نسخه" Binding="{Binding RowVersion}" Width="*"/>
+                          <DataGridTextColumn Header="دلیل" Binding="{Binding Reason}" Width="2*"/>
+                          <DataGridTextColumn Header="شناسه عامل" Binding="{Binding ActorId}" Width="2*"/>
+                        </DataGrid.Columns>
+                      </DataGrid>
+                      <StackPanel Orientation="Horizontal" Margin="0,7,0,0">
+                        <Button x:Name="LoadOlderPersonsHistoryButton" Content="سوابق قدیمی‌تر" Click="LoadOlderPersonsHistoryButton_Click"
+                                IsEnabled="False" Background="#F1F5F9" Foreground="#334155" BorderBrush="#CBD5E1" Padding="12,6"/>
+                        <TextBlock x:Name="PersonsHistoryMessageText" Foreground="#64748B" VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap"/>
+                      </StackPanel>
+                    </StackPanel>
+                  </Border>
+                  <TextBlock x:Name="PersonsDetailsOperationMessageText" Foreground="#0F766E" Margin="0,10,0,0" TextWrapping="Wrap"/>
                 </StackPanel>
               </Border>
 

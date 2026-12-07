@@ -86,6 +86,8 @@ public sealed class PersonsRegistrationMapperTests
     public void Party_details_mapping_preserves_safe_masks_and_omits_sensitive_fields()
     {
         var created = DateTimeOffset.Parse("2026-11-24T18:00:00Z");
+        var contactPointId = Guid.CreateVersion7();
+        var addressId = Guid.CreateVersion7();
         var details = new PartyDetails(
             Guid.CreateVersion7().ToString("D"),
             PartyType.LegalPerson,
@@ -94,8 +96,8 @@ public sealed class PersonsRegistrationMapperTests
             "*********01",
             null,
             "***",
-            [new ContactPointDto("Mobile", "0912•••1234", true, false)],
-            new AddressDto("IR", "تهران", "تهران", "********90", "***"),
+            [new ContactPointDto("Mobile", "0912•••1234", true, false, contactPointId, 7)],
+            new AddressDto("IR", "تهران", "تهران", "********90", "***", addressId, 4),
             null,
             null,
             null,
@@ -105,13 +107,19 @@ public sealed class PersonsRegistrationMapperTests
 
         var response = PersonsRegistrationMapper.Map(details);
 
+        Assert.Equal("2.2", PartyContractVersion.Current);
         Assert.Equal("LegalEntity", response.PartyType);
         Assert.Equal(new[] { "Customer", "Colleague" }, response.Roles);
         Assert.Equal("*********01", response.NationalIdentifier);
         Assert.Null(response.EconomicCode);
         Assert.Equal("***", response.ResponsiblePersonName);
-        Assert.Equal("0912•••1234", Assert.Single(response.Contacts).Value);
-        Assert.Equal("********90", response.PrimaryAddress!.PostalCode);
+        var contact = Assert.Single(response.Contacts);
+        Assert.Equal("0912•••1234", contact.Value);
+        Assert.Equal(contactPointId.ToString("D"), contact.ContactPointId);
+        Assert.Equal(7L, contact.RowVersion);
+        Assert.Equal(addressId.ToString("D"), response.PrimaryAddress!.AddressId);
+        Assert.Equal(4L, response.PrimaryAddress.RowVersion);
+        Assert.Equal("********90", response.PrimaryAddress.PostalCode);
         Assert.Equal("***", response.PrimaryAddress.AddressLine);
         Assert.Null(response.Communication);
         Assert.Null(response.AcquaintanceSource);

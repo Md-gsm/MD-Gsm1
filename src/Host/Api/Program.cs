@@ -304,6 +304,7 @@ app.MapPost("/api/v2/persons/legal", async (
 app.MapGet("/api/v2/persons/{partyId}", async (
     string partyId,
     bool? includeSensitive,
+    bool? includeInactive,
     [FromServices] IPartyRepository parties,
     IAuthenticatedActorContext actor,
     [FromServices] IRolePermissionStore permissions,
@@ -314,10 +315,16 @@ app.MapGet("/api/v2/persons/{partyId}", async (
     if (!await PersonsGlobalReadAuthorization.CanReadAsync(permissions, accountId, cancellationToken))
         return Results.StatusCode(StatusCodes.Status403Forbidden);
 
+    // Inactive Party/contact/address rows are exposed only to actors allowed to change lifecycle state.
+    if (includeInactive == true &&
+        !await permissions.HasPermissionAsync(accountId, "persons.update", cancellationToken))
+        return Results.StatusCode(StatusCodes.Status403Forbidden);
+
     try
     {
         var details = await parties.GetAsync(
-            partyId, actor.AccountId.ToString("D"), includeSensitive ?? false, null, cancellationToken);
+            partyId, actor.AccountId.ToString("D"), includeSensitive ?? false, null, cancellationToken,
+            includeInactive ?? false);
         return details is null ? Results.NotFound() : Results.Ok(PersonsRegistrationMapper.Map(details));
     }
     catch (UnauthorizedAccessException)
@@ -333,7 +340,7 @@ if (builder.Configuration.GetValue<bool>("Persons:SearchApiEnabled") &&
     builder.Services.Any(descriptor => descriptor.ServiceType == typeof(IPersonsSearchControl)))
 {
     app.MapGet("/api/v2/persons/search", async (
-        string term, int? limit, HttpContext context, IAuthenticatedActorContext actor,
+        string term, int? limit, bool? includeInactive, HttpContext context, IAuthenticatedActorContext actor,
         [FromServices] IRolePermissionStore permissions, [FromServices] IPartyRepository parties,
         [FromServices] IPersonsSearchControl searchControl, CancellationToken cancellationToken) =>
     {
@@ -345,6 +352,9 @@ if (builder.Configuration.GetValue<bool>("Persons:SearchApiEnabled") &&
                 PersonsSearchSecurityViolation.PermissionDenied, context.TraceIdentifier, cancellationToken);
             return (IResult)Results.StatusCode(StatusCodes.Status403Forbidden);
         }
+        if (includeInactive == true &&
+            !await permissions.HasPermissionAsync(accountId, "persons.update", cancellationToken))
+            return (IResult)Results.StatusCode(StatusCodes.Status403Forbidden);
 
         var control = await searchControl.TryConsumeAsync(actor.AccountId.ToString("D"), "persons.search", cancellationToken);
         if (!control.Allowed)
@@ -359,7 +369,7 @@ if (builder.Configuration.GetValue<bool>("Persons:SearchApiEnabled") &&
         try
         {
             var results = await parties.SearchAsync(term, limit ?? PartySearchLimits.MaxResults,
-                actor.AccountId.ToString("D"), cancellationToken);
+                actor.AccountId.ToString("D"), cancellationToken, includeInactive ?? false);
             // Search returns only the fields needed to identify a candidate.
             // Do not serialize the internal list DTO (roles, city, or creation timestamp).
             var items = results.Select(item => new
@@ -367,7 +377,8 @@ if (builder.Configuration.GetValue<bool>("Persons:SearchApiEnabled") &&
                 partyId = item.PartyId,
                 partyType = item.Type.ToString(),
                 displayName = item.DisplayName,
-                maskedMobile = item.MaskedPrimaryMobile
+                maskedMobile = item.MaskedPrimaryMobile,
+                isActive = item.IsActive
             });
             return (IResult)Results.Ok(new { items, requestId = context.TraceIdentifier });
         }

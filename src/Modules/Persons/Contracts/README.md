@@ -1,8 +1,8 @@
 # Persons Contracts
 
-## Public party contract version 2.0
+## Public party contract version 2.2
 
-The public Party contract no longer accepts or returns Finance-, Pricing-, or Treasury-owned fields. Primary mobile is optional; when supplied, it must be a valid normalized mobile. These wire-contract changes are reflected in `PartyContractVersion.Current`.
+The public Party contract no longer accepts or returns Finance-, Pricing-, or Treasury-owned fields. Primary mobile is optional; when supplied, it must be a valid normalized mobile. Party-detail responses expose opaque contact/address identifiers and current row versions for optimistic-concurrency writes; registration request address fields remain unchanged. Party and child active states plus the Party row version are now included; inactive rows are returned only through an explicit `includeInactive` read requiring `persons.update`. These additive response fields are reflected in `PartyContractVersion.Current`.
 
 Reserved for versioned public contracts owned by Persons. The shared identity identifier is PartyId (UUIDv7), for natural and legal persons.
 
