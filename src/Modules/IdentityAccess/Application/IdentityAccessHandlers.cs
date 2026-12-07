@@ -282,7 +282,7 @@ public sealed class AdminSetAccountEnabledHandler(
             if (actorBindingStatus != ProductOwnerBindingLookupStatus.BoundOwner)
             {
                 await audit.AppendAsync("identity.account.set_enabled", administratorId, targetId,
-                    actorBindingStatus == ProductOwnerBindingStatus.NotBound
+                    actorBindingStatus == ProductOwnerBindingLookupStatus.NotBound
                         ? "denied_actor_not_product_owner"
                         : "denied_actor_owner_binding_unavailable",
                     correlationId, token);
