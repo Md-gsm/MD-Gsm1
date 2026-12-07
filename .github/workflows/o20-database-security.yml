@@ -1,0 +1,119 @@
+name: O-20 Database Security Gates
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/o20-database-security.yml"
+      - ".github/workflows/persons-module-gates.yml"
+      - "database/operations/identityaccess-runtime-role-grants.sql"
+      - "scripts/ci/o20*"
+      - "scripts/ci/test_o20*"
+      - "scripts/ci/run_postgres_restore_poc.sh"
+      - "tests/MDGsm.Domain.Tests/Security/O20SupportIdentityPostgresProofTests.cs"
+      - "tests/MDGsm.Domain.Tests/Security/O20RuntimeLoginMappingPostgresProofTests.cs"
+      - "tests/MDGsm.Domain.Tests/Security/O20EmergencyAccessPostgresProofTests.cs"
+      - "tests/MDGsm.Domain.Tests/Security/O20OutboxWorkerLeastPrivilegePostgresProofTests.cs"
+      - "docs/security/MDG-SECURITY-O20*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: o20-database-security-${{ github.event.pull_request.head.sha || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  o20-postgresql-18-security-proofs:
+    name: o20-postgresql-18-security-proofs
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18.6-bookworm@sha256:5c4783a8cc3f0074912164f94dfa1be4e043438f0f707cf968d7af9a0d31a2c8
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_USER: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: "5432"
+      PGUSER: postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: 10.0.x
+      - name: Restore migrator and security proof tests
+        run: |
+          dotnet restore tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj
+          dotnet restore tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj
+      - name: Create marked disposable databases and migration identities
+        shell: bash
+        run: |
+          set -euo pipefail
+          db="mdgsm_ci_disposable_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+          identity_db="mdgsm_identityaccess_disposable_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+          [[ "$db" =~ ^mdgsm_ci_disposable_[0-9]+_[0-9]+$ ]]
+          [[ "$identity_db" =~ ^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+$ ]]
+          psql -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE mdgsm_schema_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT;"
+          psql -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE migration_runner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT;"
+          psql -d postgres -v ON_ERROR_STOP=1 -c "GRANT mdgsm_schema_owner TO migration_runner WITH ADMIN FALSE, INHERIT FALSE, SET TRUE;"
+          psql -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"$db\";"
+          psql -d postgres -v ON_ERROR_STOP=1 -c "COMMENT ON DATABASE \"$db\" IS 'MDGSM_DISPOSABLE_TEST_DB; O-20 database security CI';"
+          psql -d "$db" -v ON_ERROR_STOP=1 -c "GRANT CREATE ON DATABASE \"$db\" TO mdgsm_schema_owner;"
+          psql -d "$db" -v ON_ERROR_STOP=1 -c "GRANT CREATE ON SCHEMA public TO mdgsm_schema_owner;"
+          psql -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"$identity_db\";"
+          psql -d postgres -v ON_ERROR_STOP=1 -c "COMMENT ON DATABASE \"$identity_db\" IS 'MDGSM_DISPOSABLE_TEST_DB; O-20 identity proof CI';"
+          echo "MDGSM_TEST_DB=$db" >> "$GITHUB_ENV"
+          echo "ConnectionStrings__MDGsmDatabase=Host=127.0.0.1;Port=5432;Database=$db;Username=postgres;Timeout=15;Command Timeout=120" >> "$GITHUB_ENV"
+          echo "IdentityAccessTestConnectionString=Host=127.0.0.1;Port=5432;Database=$identity_db;Username=postgres;Timeout=15;Command Timeout=120" >> "$GITHUB_ENV"
+      - name: Apply source migrations through the application-owned runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ConnectionStrings__MDGsmDatabase="Host=127.0.0.1;Port=5432;Database=$MDGSM_TEST_DB;Username=migration_runner;Timeout=15;Command Timeout=120"
+          export MDGSM_MIGRATION_LOGIN_ROLE=migration_runner
+          export MDGSM_MIGRATION_OWNER_ROLE=mdgsm_schema_owner
+          dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-restore
+          dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-build
+          history="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;")"
+          test "$history" = '14|18'
+          schema_version="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(version)::text FROM mdgsm_schema_version;")"
+          test "$schema_version" = '1|1'
+          psql -d "$MDGSM_TEST_DB" -v ON_ERROR_STOP=1 -c "CREATE ROLE mdgsm_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;"
+          psql -d "$MDGSM_TEST_DB" -v ON_ERROR_STOP=1 -f database/operations/identityaccess-runtime-role-grants.sql
+      - name: Run O-20 source identity, runtime mapping, emergency and worker proofs
+        run: >
+          dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj
+          --configuration Release --no-restore
+          --filter "FullyQualifiedName~O20SupportIdentityPostgresProofTests|FullyQualifiedName~O20RuntimeLoginMappingPostgresProofTests|FullyQualifiedName~O20EmergencyAccessPostgresProofTests|FullyQualifiedName~O20OutboxWorkerLeastPrivilegePostgresProofTests"
+          --logger "console;verbosity=normal"
+      - name: Prove O-20-D logical backup and isolated restore under backup_operator
+        shell: bash
+        run: bash scripts/ci/test_o20_backup_restore.sh
+      - name: Prove O-20-G complete catalog inventory and effective privilege digest
+        shell: bash
+        run: bash scripts/ci/test_o20_catalog_inventory.sh
+      - name: Execute isolated logical restore PoCs
+        shell: bash
+        run: bash scripts/ci/run_postgres_restore_poc.sh
+      - name: Upload O-20 catalog and restore evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: o20-database-security-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/o20-g-catalog-inventory.json
+            artifacts/restore-poc-evidence.json
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Verify source checksum manifest
+        run: python scripts/ci/verify_source_checksums.py
