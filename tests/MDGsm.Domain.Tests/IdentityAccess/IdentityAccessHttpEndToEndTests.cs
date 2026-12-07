@@ -83,7 +83,7 @@ public sealed class IdentityAccessHttpEndToEndTests
 
             var recoveryStore = new PostgresIdentityAccessStores(db);
             Assert.False(await recoveryStore.TryCreateChallengeAsync(
-                AccountId.From(Guid.CreateVersion7()), new byte[32], "mobile",
+                AccountId.From(Guid.CreateVersion7()), new byte[32], new byte[32], "mobile",
                 DateTimeOffset.UtcNow.AddMinutes(10), now, CancellationToken.None));
 
             var hasher = new PlatformPasswordHasher();
