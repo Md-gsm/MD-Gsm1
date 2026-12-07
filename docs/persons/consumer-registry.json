@@ -12,29 +12,11 @@
   ],
   "registeredConsumers": [
     {
-      "module": "Finance",
-      "path": "database/migrations/0006_finance_party_accounts.sql",
-      "contractVersion": "Finance.Schema/1.0; Persons.Contracts/2.0",
-      "mergeProtocolVersion": "1.0",
-      "purpose": "Finance-owned one-to-one Party subledger account identity; no balance or ledger data.",
-      "mergeClassification": "PERSISTED_ACTIVE_REFERENCE",
-      "mergeParticipant": false
-    },
-    {
       "module": "ApiHost",
       "path": "src/Host/Api/Program.cs",
       "contractVersion": "Persons.Contracts/2.0",
       "mergeProtocolVersion": "1.0",
       "purpose": "Protected GET Party details and canonical feature-gated natural/legal registration routes. All writes perform duplicate resolution, require persons.read and persons.create, and derive actor from a validated IdentityAccess session.",
-      "mergeClassification": "NON_PERSISTENT_TRANSPORT",
-      "mergeParticipant": false
-    },
-    {
-      "module": "HostClient",
-      "path": "src/Host/Client/PersonsApiClient.cs",
-      "contractVersion": "Persons.Contracts/2.0",
-      "mergeProtocolVersion": "1.0",
-      "purpose": "Authenticated HTTP adapter transports opaque PartyId path/query values and versioned masked Party detail/quick-registration contracts; it does not own Party data or authorize sensitive reads.",
       "mergeClassification": "NON_PERSISTENT_TRANSPORT",
       "mergeParticipant": false
     },
@@ -45,6 +27,15 @@
       "mergeProtocolVersion": "1.0",
       "purpose": "WPF client uses opaque PartyId only to present authenticated quick-registration outcomes and masked duplicate candidates; it does not own Party records or perform persistence.",
       "mergeClassification": "NON_PERSISTENT_TRANSPORT",
+      "mergeParticipant": false
+    },
+    {
+      "module": "Finance",
+      "path": "database/migrations/0006_finance_party_accounts.sql",
+      "contractVersion": "Finance.Schema/1.0; Persons.Contracts/2.0",
+      "mergeProtocolVersion": "1.0",
+      "purpose": "Finance-owned one-to-one Party subledger account identity; no balance or ledger data.",
+      "mergeClassification": "PERSISTED_ACTIVE_REFERENCE",
       "mergeParticipant": false
     },
     {
@@ -72,6 +63,24 @@
       "mergeProtocolVersion": "1.0",
       "purpose": "Transaction-bound idempotent provisioning of Finance-owned Party account identity.",
       "mergeClassification": "PERSISTED_ACTIVE_REFERENCE",
+      "mergeParticipant": false
+    },
+    {
+      "module": "HostClient",
+      "path": "src/Host/Client/PersonsApiClient.cs",
+      "contractVersion": "Persons.Contracts/2.0",
+      "mergeProtocolVersion": "1.0",
+      "purpose": "Authenticated HTTP adapter transports opaque PartyId path/query values and versioned masked Party detail/quick-registration contracts; it does not own Party data or authorize sensitive reads.",
+      "mergeClassification": "NON_PERSISTENT_TRANSPORT",
+      "mergeParticipant": false
+    },
+    {
+      "module": "Organization",
+      "path": "src/Modules/Organization/Application/OrganizationApplicationContracts.cs",
+      "contractVersion": "Organization.Application/1.0; Organization.Domain/1.0",
+      "mergeProtocolVersion": "1.0",
+      "purpose": "Organization employee command carries an opaque PartyId reference only; Organization does not own or rewrite Persons records.",
+      "mergeClassification": "CONTRACT_ONLY_REFERENCE",
       "mergeParticipant": false
     }
   ],

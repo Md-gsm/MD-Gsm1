@@ -271,7 +271,15 @@ def run_spec(root: Path) -> None:
     if ("FullyQualifiedName~AuditSecurityPostgresAdapterTests" not in windows_text
             or "IdentityAccessTestConnectionString" not in windows_text
             or "mdgsm_identityaccess_disposable_" not in windows_text):
-        raise GateFailure("Windows PostgreSQL 18 job must execute the AuditSecurity adapter/Outbox integration proof in its own marked disposable database.")
+        raise GateFailure("Windows PostgreSQL 18 job must retain the AuditSecurity adapter/Outbox integration proof in its own marked disposable database.")
+    if ("organization_migration_0018_proof.sql" not in windows_text
+            or "FullyQualifiedName~PostgresOrganizationAdaptersIntegrationTests" not in windows_text):
+        raise GateFailure("Windows PostgreSQL 18 job must execute both the Organization Migration 0018 SQL and persistence adapter proofs.")
+    linux_job = re.search(r"(?ms)^  persons-postgres-migrations:\s*\n(?P<body>.*?)(?=^  [A-Za-z0-9_-]+:\s*$|\Z)", workflow_text)
+    if (not linux_job
+            or "scripts/ci/test_organization_migration_0018.sh" not in linux_job.group("body")
+            or "FullyQualifiedName~PostgresOrganizationAdaptersIntegrationTests" not in linux_job.group("body")):
+        raise GateFailure("Linux PostgreSQL 18 job must execute the marked Migration 0018 SQL proof and Organization adapter integration tests.")
     if manifest.get("windowsPostgres18CiIntegrationConfigured") is not True:
         raise GateFailure("Manifest must declare PostgreSQL 18 Windows integration configuration.")
 
@@ -329,6 +337,12 @@ def run_architecture(root: Path) -> None:
     expected_projects["Modules/AuditSecurity/Domain/MDGsm.AuditSecurity.Domain.csproj"] = set()
     expected_projects["Modules/AuditSecurity/Application/MDGsm.AuditSecurity.Application.csproj"] = {
         "MDGsm.AuditSecurity.Domain", "MDGsm.AuditSecurity.Contracts"
+    }
+
+    expected_projects["Modules/Organization/Domain/MDGsm.Organization.Domain.csproj"] = set()
+    expected_projects["Modules/Organization/Application/MDGsm.Organization.Application.csproj"] = {"MDGsm.Organization.Domain"}
+    expected_projects["Modules/Organization/Infrastructure/MDGsm.Organization.Infrastructure.csproj"] = {
+        "MDGsm.Organization.Application", "MDGsm.Organization.Domain"
     }
 
     project_root = root / "src"

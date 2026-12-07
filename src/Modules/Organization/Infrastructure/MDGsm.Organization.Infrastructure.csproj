@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net10.0</TargetFramework><IsPackable>false</IsPackable><AssemblyName>MDGsm.Organization.Infrastructure</AssemblyName><RootNamespace>MDGsm.Organization.Infrastructure</RootNamespace></PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\Application\MDGsm.Organization.Application.csproj" />
+    <ProjectReference Include="..\Domain\MDGsm.Organization.Domain.csproj" />
+    <PackageReference Include="Npgsql" Version="10.0.3" />
+  </ItemGroup>
+</Project>

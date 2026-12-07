@@ -138,8 +138,8 @@ try {
     $firstRun = @(& dotnet run --project $migratorProject --configuration Release 2>&1)
     $firstExitCode = $LASTEXITCODE
     $firstRun | ForEach-Object { Write-Host $_ }
-    if ($firstExitCode -ne 0 -or (($firstRun -join "`n") -notmatch 'newlyApplied=13')) {
-        throw 'The first application migration run did not apply all thirteen registered migrations.'
+    if ($firstExitCode -ne 0 -or (($firstRun -join "`n") -notmatch 'newlyApplied=14')) {
+        throw 'The first application migration run did not apply all fourteen registered migrations.'
     }
 
     Write-Host 'Re-running the application-owned migration runner to verify idempotence and checksum validation...'
@@ -151,7 +151,7 @@ try {
     }
 
     $history = & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
-    if ($LASTEXITCODE -ne 0 -or "$history".Trim() -ne '13|16') { throw "Migration history verification failed: '$history'." }
+    if ($LASTEXITCODE -ne 0 -or "$history".Trim() -ne '14|18') { throw "Migration history verification failed: '$history'." }
     $schemaVersion = & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(version)::text FROM mdgsm_schema_version;"
     if ($LASTEXITCODE -ne 0 -or "$schemaVersion".Trim() -ne '1|1') { throw "Infrastructure schema version verification failed: '$schemaVersion'." }
 
@@ -166,6 +166,19 @@ try {
     & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~PersonsFinancialFieldArchiveMigrationTests" --logger "console;verbosity=normal"
     if ($LASTEXITCODE -ne 0) { throw 'Seeded Migration 0016 archive integration proof failed on Windows PostgreSQL 18.' }
 
+    Write-Host 'Running the bounded Organization Migration 0018 schema and invariant proof on Windows PostgreSQL 18...'
+    $organizationProofPath = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Organization\PostgreSQL\organization_migration_0018_proof.sql'
+    if (-not (Test-Path -LiteralPath $organizationProofPath)) { throw "Organization Migration 0018 SQL proof was not found: $organizationProofPath" }
+    & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -f $organizationProofPath
+    if ($LASTEXITCODE -ne 0) { throw 'Organization Migration 0018 schema, lifecycle, append-only, authority evidence, retention evidence and rollback proof failed on Windows PostgreSQL 18.' }
+
+    # The migration LOGIN is deliberately least-privileged. Adapter proofs use the
+    # runner-created, marker-verified disposable database with its local CI superuser.
+    $env:ConnectionStrings__MDGsmDatabase = "Host=127.0.0.1;Port=$port;Database=$databaseName;Username=postgres;Password=$databasePassword;Timeout=15;Command Timeout=120"
+    Write-Host 'Running Organization PostgreSQL history, Legal Hold, retention and atomic-operation adapter integration tests on Windows...'
+    & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~PostgresOrganizationAdaptersIntegrationTests" --logger "console;verbosity=normal"
+    if ($LASTEXITCODE -ne 0) { throw 'Organization PostgreSQL persistence adapter integration proof failed on Windows PostgreSQL 18.' }
+
     Write-Host 'Creating a separate marker-verified PostgreSQL 18 database for the AuditSecurity adapter parity proof...'
     & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE $auditDatabaseName;"
     if ($LASTEXITCODE -ne 0) { throw 'Could not create the AuditSecurity disposable PostgreSQL database.' }
@@ -178,7 +191,7 @@ try {
     & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~AuditSecurityPostgresAdapterTests" --logger "console;verbosity=normal"
     if ($LASTEXITCODE -ne 0) { throw 'AuditSecurity PostgreSQL adapter/Outbox integration proof failed on Windows PostgreSQL 18.' }
 
-    Write-Host 'PASS: PostgreSQL 18 on Windows, migration replay and idempotence, Persons migration proof, and AuditSecurity adapter/Outbox parity proof.' -ForegroundColor Green
+    Write-Host 'PASS: PostgreSQL 18 on Windows, migration replay/idempotence, Persons Migration 0016, Organization Migration 0018 SQL and adapter proofs, and AuditSecurity adapter/Outbox parity proof.' -ForegroundColor Green
 }
 finally {
     if ($auditDatabaseCreated -and (Test-Path -LiteralPath $psqlPath) -and $auditDatabaseName -match '^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+$') {

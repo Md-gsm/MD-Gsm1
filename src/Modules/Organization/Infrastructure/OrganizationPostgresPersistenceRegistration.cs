@@ -1,0 +1,50 @@
+using MDGsm.Organization.Application;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+
+namespace MDGsm.Organization.Infrastructure;
+
+/// <summary>
+/// Registers Organization PostgreSQL adapters in a composition root. This is not
+/// called by the API or another host until its separate runtime gate is accepted.
+/// </summary>
+public static class OrganizationPostgresPersistenceRegistration
+{
+    public static IServiceCollection AddOrganizationPostgresPersistence(
+        this IServiceCollection services,
+        NpgsqlDataSource dataSource)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(dataSource);
+
+        services.AddSingleton(dataSource);
+        services.AddScoped<PostgresOrganizationUnitOfWork>();
+        services.AddScoped<IOrganizationUnitOfWork>(
+            provider => provider.GetRequiredService<PostgresOrganizationUnitOfWork>());
+
+        services.AddScoped<PostgresOrganizationHistoryStore>();
+        services.AddScoped<IOrganizationHistoryWriter>(
+            provider => provider.GetRequiredService<PostgresOrganizationHistoryStore>());
+        services.AddScoped<IOrganizationHistoryReader>(
+            provider => provider.GetRequiredService<PostgresOrganizationHistoryStore>());
+
+        services.AddScoped<PostgresOrganizationLegalHoldStore>();
+        services.AddScoped<IOrganizationLegalHoldCaseRepository>(
+            provider => provider.GetRequiredService<PostgresOrganizationLegalHoldStore>());
+        services.AddScoped<IOrganizationLegalHoldCaseQueryRepository>(
+            provider => provider.GetRequiredService<PostgresOrganizationLegalHoldStore>());
+        services.AddScoped<IOrganizationLegalHoldIdempotencyStore>(
+            provider => provider.GetRequiredService<PostgresOrganizationLegalHoldStore>());
+        services.AddScoped<IOrganizationResourceIdempotencyStore>(
+            provider => provider.GetRequiredService<PostgresOrganizationLegalHoldStore>());
+        services.AddScoped<IOrganizationLegalHoldCoverageReader>(
+            provider => provider.GetRequiredService<PostgresOrganizationLegalHoldStore>());
+        services.AddScoped<IOrganizationLegalHoldPolicy>(
+            provider => provider.GetRequiredService<PostgresOrganizationLegalHoldStore>());
+
+        services.AddScoped<IOrganizationRetentionEvidenceReader, PostgresOrganizationRetentionEvidenceReader>();
+        services.AddScoped<IOrganizationRetentionPolicy, OrganizationRetentionPolicyService>();
+        services.AddScoped<OrganizationAtomicOperationService>();
+        return services;
+    }
+}
