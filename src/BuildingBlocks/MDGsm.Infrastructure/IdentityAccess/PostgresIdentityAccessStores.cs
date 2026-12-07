@@ -1,3 +1,6 @@
+using System.Buffers.Binary;
+using System.Security.Cryptography;
+using System.Text;
 using MDGsm.IdentityAccess.Application;
 using MDGsm.IdentityAccess.Domain;
 using MDGsm.Infrastructure.Persistence;
@@ -136,29 +139,61 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
   var row=await db.IdentitySystemSettings.AsNoTracking().SingleAsync(x=>x.SettingsId==1,ct);
   return new SessionPolicy(row.MaxActiveUsers,TimeSpan.FromSeconds(row.HeartbeatIntervalSeconds),TimeSpan.FromSeconds(row.SessionLeaseSeconds)).Validate();
  }
- public async Task<bool> TryCreateChallengeAsync(AccountId accountId,byte[] challengeDigest,string channel,DateTimeOffset expiresAt,DateTimeOffset now,CancellationToken ct)
+ private static readonly byte[] RecoverySendAccountMarker = RecoveryMarker("send:account");
+ private static readonly byte[] RecoverySendSourceMarker = RecoveryMarker("send:source");
+ private static readonly byte[] RecoveryVerifyAccountMarker = RecoveryMarker("verify:account");
+ private static readonly byte[] RecoveryVerifySourceMarker = RecoveryMarker("verify:source");
+
+ public async Task<bool> TryCreateChallengeAsync(
+  AccountId accountId,byte[] challengeDigest,byte[] sourceDigest,string channel,
+  DateTimeOffset expiresAt,DateTimeOffset now,CancellationToken ct)
  {
   RequireDigest(challengeDigest,nameof(challengeDigest));
+  RequireDigest(sourceDigest,nameof(sourceDigest));
   if(accountId.Value==Guid.Empty||channel!="email")return false;
   if(expiresAt<=now||expiresAt>now.AddMinutes(10))return false;
 
-  // Lock the account row inside the caller's IdentityAccess transaction so
-  // concurrent recovery requests serialize even when the caller did not
-  // previously resolve the username through FindByNormalizedUsernameAsync.
-  await db.Database.ExecuteSqlInterpolatedAsync(
-   $"SELECT account_id FROM identity.accounts WHERE account_id = {accountId.Value} FOR UPDATE",ct);
-  if(!await db.IdentityAccounts.AnyAsync(x=>x.AccountId==accountId.Value,ct))return false;
+  await LockRecoveryAccountAndSourceAsync(accountId,sourceDigest,ct);
+  if(!await db.IdentityAccounts.AnyAsync(x=>x.AccountId==accountId.Value&&x.IsEnabled,ct))return false;
 
-  var recent=await db.IdentityRecoveryChallenges.CountAsync(
-   x=>x.AccountId==accountId.Value&&x.Channel=="email"&&x.CreatedAtUtc>now.AddHours(-1),ct);
-  if(recent>=3)return false;
-  var cooldown=await db.IdentityRecoveryChallenges.AnyAsync(
-   x=>x.AccountId==accountId.Value&&x.Channel=="email"&&x.CreatedAtUtc>now.AddMinutes(-1),ct);
-  if(cooldown)return false;
+  var accountSendLocked=await HasRecoveryLockAsync(accountId,RecoverySendAccountMarker,sourceDigest,now,ct);
+  if(accountSendLocked)return false;
+  var sourceSendLocked=await HasRecoveryLockAsync(null,RecoverySendSourceMarker,sourceDigest,now,ct);
+  if(sourceSendLocked)return false;
 
-  await db.IdentityRecoveryChallenges.Where(x=>x.AccountId==accountId.Value&&x.Channel=="email"&&x.ConsumedAtUtc==null&&x.RevokedAtUtc==null)
+  var accountHour=await CountRecoveryEventsAsync(accountId,RecoverySendAccountMarker,sourceDigest,"success",now.AddHours(-1),ct);
+  var accountDay=await CountRecoveryEventsAsync(accountId,RecoverySendAccountMarker,sourceDigest,"success",now.AddHours(-24),ct);
+  if(accountHour>=1||accountDay>=5)
+  {
+   AddRecoveryAttempt(accountId,RecoverySendAccountMarker,sourceDigest,"locked",now);
+   await db.SaveChangesAsync(ct);
+   return false;
+  }
+
+  var sourceHour=await CountRecoveryEventsAsync(null,RecoverySendSourceMarker,sourceDigest,"success",now.AddHours(-1),ct);
+  var sourceDay=await CountRecoveryEventsAsync(null,RecoverySendSourceMarker,sourceDigest,"success",now.AddHours(-24),ct);
+  if(sourceHour>=1||sourceDay>=5)
+  {
+   // A source-only lock cannot lock the target account and is scoped to the
+   // HMACed source digest for 24 hours.
+   AddRecoveryAttempt(null,RecoverySendSourceMarker,sourceDigest,"locked",now);
+   await db.SaveChangesAsync(ct);
+   return false;
+  }
+
+  await db.IdentityRecoveryChallenges
+   .Where(x=>x.AccountId==accountId.Value&&x.Channel=="email"&&x.ConsumedAtUtc==null&&x.RevokedAtUtc==null)
    .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.RevokedAtUtc,now),ct);
-  db.IdentityRecoveryChallenges.Add(new(){ChallengeId=Guid.CreateVersion7(),AccountId=accountId.Value,ChallengeDigest=challengeDigest.ToArray(),Channel="email",CreatedAtUtc=now,ExpiresAtUtc=expiresAt});
+  db.IdentityRecoveryChallenges.Add(new()
+  {
+   ChallengeId=Guid.CreateVersion7(),AccountId=accountId.Value,
+   ChallengeDigest=challengeDigest.ToArray(),Channel="email",
+   CreatedAtUtc=now,ExpiresAtUtc=expiresAt
+  });
+  // Record issuance admission (not the delivery result) in the append-only
+  // attempt ledger. The two markers support independent account/source budgets.
+  AddRecoveryAttempt(accountId,RecoverySendAccountMarker,sourceDigest,"success",now);
+  AddRecoveryAttempt(null,RecoverySendSourceMarker,sourceDigest,"success",now);
   await db.SaveChangesAsync(ct);
   return true;
  }
@@ -166,12 +201,121 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
  public Task<string?> FindEmailAddressAsync(AccountId accountId,CancellationToken ct) =>
   db.IdentityAccounts.AsNoTracking().Where(x=>x.AccountId==accountId.Value)
    .Select(x=>x.Email).SingleOrDefaultAsync(ct);
+
  public async Task<bool> ConsumeChallengeAsync(AccountId accountId,byte[] challengeDigest,string channel,DateTimeOffset now,CancellationToken ct)
  {
   if(challengeDigest is not {Length:32}||channel != "email")return false;
-  return await db.IdentityRecoveryChallenges.Where(x=>x.AccountId==accountId.Value&&x.ChallengeDigest==challengeDigest&&x.Channel==channel&&x.ConsumedAtUtc==null&&x.RevokedAtUtc==null&&x.ExpiresAtUtc>now)
+  return await db.IdentityRecoveryChallenges
+   .Where(x=>x.AccountId==accountId.Value&&x.ChallengeDigest==challengeDigest&&x.Channel==channel&&x.ConsumedAtUtc==null&&x.RevokedAtUtc==null&&x.ExpiresAtUtc>now)
    .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.ConsumedAtUtc,now),ct)==1;
  }
+
+ public async Task<bool> TryConsumeChallengeAsync(
+  AccountId accountId,byte[] challengeDigest,byte[] sourceDigest,string channel,
+  DateTimeOffset now,CancellationToken ct)
+ {
+  if(challengeDigest is not {Length:32}||sourceDigest is not {Length:32}||
+     accountId.Value==Guid.Empty||channel!="email")return false;
+
+  await LockRecoveryAccountAndSourceAsync(accountId,sourceDigest,ct);
+  if(!await db.IdentityAccounts.AnyAsync(x=>x.AccountId==accountId.Value&&x.IsEnabled,ct))return false;
+  if(await HasRecoveryLockAsync(accountId,RecoveryVerifyAccountMarker,sourceDigest,now,ct)||
+     await HasRecoveryLockAsync(null,RecoveryVerifySourceMarker,sourceDigest,now,ct))
+   return false;
+
+  var latest=await db.IdentityRecoveryChallenges
+   .Where(x=>x.AccountId==accountId.Value&&x.Channel=="email")
+   .OrderByDescending(x=>x.CreatedAtUtc)
+   .ThenByDescending(x=>x.ChallengeId)
+   .FirstOrDefaultAsync(ct);
+  var challengeMarker=latest is null
+   ? RecoveryMarker("verify:challenge:none")
+   : RecoveryMarker("verify:challenge:"+latest.ChallengeId.ToString("N"));
+
+  if(latest is not null&&await HasRecoveryLockAsync(accountId,challengeMarker,sourceDigest,now,ct))
+   return false;
+
+  var valid=latest is not null&&latest.ConsumedAtUtc is null&&latest.RevokedAtUtc is null&&
+   latest.ExpiresAtUtc>now&&CryptographicOperations.FixedTimeEquals(latest.ChallengeDigest,challengeDigest);
+  if(!valid)
+  {
+   await RecordFailedRecoveryProofAsync(accountId,challengeMarker,sourceDigest,now,ct);
+   return false;
+  }
+
+  var consumed=await db.IdentityRecoveryChallenges
+   .Where(x=>x.ChallengeId==latest!.ChallengeId&&x.AccountId==accountId.Value&&
+    x.ChallengeDigest==challengeDigest&&x.Channel=="email"&&
+    x.ConsumedAtUtc==null&&x.RevokedAtUtc==null&&x.ExpiresAtUtc>now)
+   .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.ConsumedAtUtc,now),ct);
+  if(consumed!=1)
+  {
+   await RecordFailedRecoveryProofAsync(accountId,challengeMarker,sourceDigest,now,ct);
+   return false;
+  }
+
+  AddRecoveryAttempt(accountId,RecoveryVerifyAccountMarker,sourceDigest,"success",now);
+  AddRecoveryAttempt(accountId,challengeMarker,sourceDigest,"success",now);
+  AddRecoveryAttempt(null,RecoveryVerifySourceMarker,sourceDigest,"success",now);
+  await db.SaveChangesAsync(ct);
+  return true;
+ }
+
+ private async Task RecordFailedRecoveryProofAsync(
+  AccountId accountId,byte[] challengeMarker,byte[] sourceDigest,DateTimeOffset now,CancellationToken ct)
+ {
+  var accountFailures=await CountRecoveryEventsAsync(accountId,RecoveryVerifyAccountMarker,sourceDigest,"failure",now.AddHours(-24),ct);
+  var challengeFailures=await CountRecoveryEventsAsync(accountId,challengeMarker,sourceDigest,"failure",now.AddHours(-24),ct);
+  var sourceFailures=await CountRecoveryEventsAsync(null,RecoveryVerifySourceMarker,sourceDigest,"failure",now.AddHours(-24),ct);
+
+  AddRecoveryAttempt(accountId,RecoveryVerifyAccountMarker,sourceDigest,"failure",now);
+  AddRecoveryAttempt(accountId,challengeMarker,sourceDigest,"failure",now);
+  AddRecoveryAttempt(null,RecoveryVerifySourceMarker,sourceDigest,"failure",now);
+
+  if(accountFailures+1>=5)
+   AddRecoveryAttempt(accountId,RecoveryVerifyAccountMarker,sourceDigest,"locked",now);
+  if(challengeFailures+1>=5)
+   AddRecoveryAttempt(accountId,challengeMarker,sourceDigest,"locked",now);
+  if(sourceFailures+1>=5)
+   AddRecoveryAttempt(null,RecoveryVerifySourceMarker,sourceDigest,"locked",now);
+
+  await db.SaveChangesAsync(ct);
+ }
+
+ private Task<bool> HasRecoveryLockAsync(
+  AccountId? accountId,byte[] marker,byte[] sourceDigest,DateTimeOffset now,CancellationToken ct)=>
+  db.IdentityLoginAttempts.AnyAsync(x=>x.AccountId==accountId&&
+   x.LoginNameDigest==marker&&x.SourceKeyDigest==sourceDigest&&
+   x.Outcome=="locked"&&x.OccurredAtUtc>now.AddHours(-24),ct);
+
+ private Task<int> CountRecoveryEventsAsync(
+  AccountId? accountId,byte[] marker,byte[] sourceDigest,string outcome,DateTimeOffset since,CancellationToken ct)=>
+  db.IdentityLoginAttempts.CountAsync(x=>x.AccountId==accountId&&
+   x.LoginNameDigest==marker&&x.SourceKeyDigest==sourceDigest&&
+   x.Outcome==outcome&&x.OccurredAtUtc>since,ct);
+
+ private void AddRecoveryAttempt(
+  AccountId? accountId,byte[] marker,byte[] sourceDigest,string outcome,DateTimeOffset now)=>
+  db.IdentityLoginAttempts.Add(new()
+  {
+   AttemptId=Guid.CreateVersion7(),AccountId=accountId?.Value,
+   LoginNameDigest=marker.ToArray(),SourceKeyDigest=sourceDigest.ToArray(),
+   Outcome=outcome,OccurredAtUtc=now
+  });
+
+ private async Task LockRecoveryAccountAndSourceAsync(
+  AccountId accountId,byte[] sourceDigest,CancellationToken ct)
+ {
+  // Consistent lock order: account row first, then a transaction-scoped source lock.
+  await db.Database.ExecuteSqlInterpolatedAsync(
+   $"SELECT account_id FROM identity.accounts WHERE account_id = {accountId.Value} FOR UPDATE",ct);
+  var sourceLock=BinaryPrimitives.ReadInt64BigEndian(sourceDigest.AsSpan(0,8))^unchecked((long)0x5245434F56455259);
+  await db.Database.ExecuteSqlInterpolatedAsync(
+   $"SELECT pg_advisory_xact_lock({sourceLock})",ct);
+ }
+
+ private static byte[] RecoveryMarker(string scope)=>
+  SHA256.HashData(Encoding.UTF8.GetBytes("MDGsm.IdentityAccess.Recovery.v1:"+scope));
  private static Account Map(IdentityAccountRow row)=>Account.Rehydrate(AccountId.From(row.AccountId),Username.Parse(row.LoginName),row.PasswordHash,row.PasswordHashVersion,row.IsEnabled,row.MustChangePassword,row.CredentialVersion,row.FailedAttemptCount,row.FailureWindowStartedAt,row.LockedUntil);
  private static void RequireDigest(byte[]? digest,string name){if(digest is not {Length:32})throw new ArgumentException("A SHA-256 digest of exactly 32 bytes is required.",name);}
 }
