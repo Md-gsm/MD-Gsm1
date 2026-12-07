@@ -179,6 +179,43 @@ public sealed class IdentityAccessRecoveryHandlerTests
     }
 
     [Fact]
+    public void Recovery_code_digest_requires_a_dedicated_independent_hmac_key()
+    {
+        using var missing = new HmacRecoveryCodeDigest(new ConfigurationBuilder().Build());
+        Assert.False(missing.IsAvailable);
+        Assert.Throws<InvalidOperationException>(() =>
+            missing.ComputeCodeDigest(new byte[32]));
+
+        var shortKey = Convert.ToBase64String(new byte[16]);
+        using var shortKeyDigest = new HmacRecoveryCodeDigest(
+            new ConfigurationBuilder().AddInMemoryCollection(
+                new Dictionary<string, string?> { [HmacRecoveryCodeDigest.ConfigurationKey] = shortKey }).Build());
+        Assert.False(shortKeyDigest.IsAvailable);
+
+        var recoveryKey = Enumerable.Range(1, 32).Select(value => (byte)value).ToArray();
+        var privacyKey = Enumerable.Range(65, 32).Select(value => (byte)value).ToArray();
+        using var digest = new HmacRecoveryCodeDigest(
+            new ConfigurationBuilder().AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    [HmacRecoveryCodeDigest.ConfigurationKey] = Convert.ToBase64String(recoveryKey),
+                    [HmacPrivacyDigest.ConfigurationKey] = Convert.ToBase64String(privacyKey)
+                }).Build());
+        Assert.True(digest.IsAvailable);
+
+        var rawCode = RandomNumberGenerator.GetBytes(32);
+        var actual = digest.ComputeCodeDigest(rawCode);
+        Assert.Equal(HMACSHA256.HashData(recoveryKey, rawCode), actual);
+        Assert.NotEqual(SHA256.HashData(rawCode), actual);
+        Assert.NotEqual(HMACSHA256.HashData(privacyKey, rawCode), actual);
+        CryptographicOperations.ZeroMemory(rawCode);
+
+        digest.Dispose();
+        Assert.False(digest.IsAvailable);
+        Assert.Throws<InvalidOperationException>(() => digest.ComputeCodeDigest(new byte[32]));
+    }
+
+    [Fact]
     public async Task Gmail_sender_uses_central_oauth_and_gmail_api_without_customer_smtp_settings()
     {
         var handler = new FakeHttpHandler();
