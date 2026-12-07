@@ -53,6 +53,7 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
  {
   if(tokenDigest is not {Length:32})return false;
   var count=await db.IdentitySessions.Where(x=>x.TokenDigest==tokenDigest&&x.RevokedAtUtc==null
+    &&x.LeaseExpiresAtUtc>now
     &&x.CredentialVersionAtIssue==credentialVersion
     &&db.IdentityAccounts.Any(a=>a.AccountId==x.AccountId&&a.IsEnabled&&a.CredentialVersion==credentialVersion))
    .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.LeaseExpiresAtUtc,newLeaseExpiry),ct);
@@ -62,6 +63,7 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
  {
   if(tokenDigest is not {Length:32})return false;
   var count=await db.IdentitySessions.Where(x=>x.TokenDigest==tokenDigest&&x.RevokedAtUtc==null
+    &&x.LeaseExpiresAtUtc>now
     &&x.CredentialVersionAtIssue==credentialVersion
     &&db.IdentityAccounts.Any(a=>a.AccountId==x.AccountId&&a.IsEnabled&&a.CredentialVersion==credentialVersion))
    .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.LastSeenAtUtc,now).SetProperty(x=>x.LeaseExpiresAtUtc,newLeaseExpiry),ct);
