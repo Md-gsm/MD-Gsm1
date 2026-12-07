@@ -304,21 +304,32 @@ app.MapPost("/api/v1/identity/recovery/request", async (
     CancellationToken cancellationToken) =>
 {
     if (!configuration.GetValue<bool>("IdentityAccess:EmailRecoveryEnabled")
-        || string.IsNullOrWhiteSpace(configuration.GetConnectionString(PersistenceRegistration.ConnectionStringName)))
+        || string.IsNullOrWhiteSpace(configuration.GetConnectionString(PersistenceRegistration.ConnectionStringName))
+        || string.IsNullOrWhiteSpace(configuration[HmacPrivacyDigest.ConfigurationKey]))
     {
         return Results.Json(new { error = "identity_recovery_unavailable" },
             statusCode: StatusCodes.Status503ServiceUnavailable);
     }
 
     var sender = services.GetRequiredService<IRecoveryEmailSender>();
-    if (!sender.IsAvailable)
+    var recoveryDigest = services.GetRequiredService<IRecoveryCodeDigest>();
+    if (!sender.IsAvailable || !recoveryDigest.IsAvailable)
     {
         return Results.Json(new { error = "identity_recovery_unavailable" },
             statusCode: StatusCodes.Status503ServiceUnavailable);
     }
 
-    await services.GetRequiredService<RequestPasswordRecoveryHandler>().HandleAsync(
-        request.Username, context.TraceIdentifier, cancellationToken);
+    var source = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+    var sourceDigest = services.GetRequiredService<IPrivacyDigest>().ComputeSha256(source);
+    try
+    {
+        await services.GetRequiredService<RequestPasswordRecoveryHandler>().HandleAsync(
+            request.Username, sourceDigest, context.TraceIdentifier, cancellationToken);
+    }
+    finally
+    {
+        System.Security.Cryptography.CryptographicOperations.ZeroMemory(sourceDigest);
+    }
 
     // Always return the same accepted response for unknown, unbound, disabled,
     // rate-limited and successfully emailed usernames.
@@ -333,19 +344,36 @@ app.MapPost("/api/v1/identity/recovery/complete", async (
     CancellationToken cancellationToken) =>
 {
     if (!configuration.GetValue<bool>("IdentityAccess:EmailRecoveryEnabled")
-        || string.IsNullOrWhiteSpace(configuration.GetConnectionString(PersistenceRegistration.ConnectionStringName)))
+        || string.IsNullOrWhiteSpace(configuration.GetConnectionString(PersistenceRegistration.ConnectionStringName))
+        || string.IsNullOrWhiteSpace(configuration[HmacPrivacyDigest.ConfigurationKey]))
     {
         return Results.Json(new { error = "identity_recovery_unavailable" },
             statusCode: StatusCodes.Status503ServiceUnavailable);
     }
 
-    var completed = await services.GetRequiredService<CompletePasswordRecoveryHandler>()
-        .HandleAsync(request.Username, request.RecoveryCode, request.NewPassword,
-            context.TraceIdentifier, cancellationToken);
+    var recoveryDigest = services.GetRequiredService<IRecoveryCodeDigest>();
+    if (!recoveryDigest.IsAvailable)
+    {
+        return Results.Json(new { error = "identity_recovery_unavailable" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
 
-    return completed
-        ? Results.NoContent()
-        : Results.BadRequest(new { error = "recovery_invalid_or_expired" });
+    var source = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+    var sourceDigest = services.GetRequiredService<IPrivacyDigest>().ComputeSha256(source);
+    try
+    {
+        var completed = await services.GetRequiredService<CompletePasswordRecoveryHandler>()
+            .HandleAsync(request.Username, request.RecoveryCode, request.NewPassword,
+                sourceDigest, context.TraceIdentifier, cancellationToken);
+
+        return completed
+            ? Results.NoContent()
+            : Results.BadRequest(new { error = "recovery_invalid_or_expired" });
+    }
+    finally
+    {
+        System.Security.Cryptography.CryptographicOperations.ZeroMemory(sourceDigest);
+    }
 });
 
 app.MapPost("/api/v1/identity/heartbeat", () => Results.NoContent());
