@@ -4,7 +4,7 @@ using MDGsm.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 namespace MDGsm.Infrastructure.IdentityAccess;
 public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
- IAccountStore, ISessionStore, ILoginAttemptStore, IRolePermissionStore, IAuditWriter, ISystemPolicyStore, IRecoveryStore, IDatabaseClock
+ IAccountStore, ISessionStore, ILoginAttemptStore, IRolePermissionStore, IRequestAuthorizationStore, IAuditWriter, ISystemPolicyStore, IRecoveryStore, IRecoveryContactStore, IDatabaseClock
 {
  public Task<DateTimeOffset> GetUtcNowAsync(CancellationToken ct) =>
   db.Database.SqlQuery<DateTimeOffset>($"SELECT clock_timestamp() AS \"Value\"").SingleAsync(ct);
@@ -33,9 +33,18 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
   row.UpdatedAtUtc=await GetUtcNowAsync(ct);await db.SaveChangesAsync(ct);
  }
  public Task<bool> HasActiveSessionAsync(AccountId id,DateTimeOffset now,CancellationToken ct)=>
-  db.IdentitySessions.AnyAsync(x=>x.AccountId==id.Value&&x.RevokedAtUtc==null&&x.LeaseExpiresAtUtc>now,ct);
+  db.IdentitySessions.AnyAsync(x=>x.AccountId==id.Value&&x.RevokedAtUtc==null&&x.LeaseExpiresAtUtc>now
+   &&x.LastSeenAtUtc>now.Subtract(SessionPolicy.DefaultInactivityTimeout)
+   &&x.CreatedAtUtc>now.Subtract(SessionPolicy.DefaultAbsoluteLifetime)
+   &&db.IdentityAccounts.Any(a=>a.AccountId==x.AccountId&&a.IsEnabled&&a.CredentialVersion==x.CredentialVersionAtIssue),ct);
  public Task<int> CountDistinctActiveAccountsAsync(DateTimeOffset now,CancellationToken ct)=>
-  db.IdentitySessions.Where(x=>x.RevokedAtUtc==null&&x.LeaseExpiresAtUtc>now).Select(x=>x.AccountId).Distinct().CountAsync(ct);
+  (from session in db.IdentitySessions
+   join account in db.IdentityAccounts on session.AccountId equals account.AccountId
+   where session.RevokedAtUtc==null&&session.LeaseExpiresAtUtc>now
+    &&session.LastSeenAtUtc>now.Subtract(SessionPolicy.DefaultInactivityTimeout)
+    &&session.CreatedAtUtc>now.Subtract(SessionPolicy.DefaultAbsoluteLifetime)
+    &&account.IsEnabled&&session.CredentialVersionAtIssue==account.CredentialVersion
+   select session.AccountId).Distinct().CountAsync(ct);
  public async Task CreateAsync(AccountId id,byte[] tokenDigest,long credentialVersion,Guid clientInstanceId,DateTimeOffset createdAt,DateTimeOffset leaseExpiresAt,CancellationToken ct)
  {
   RequireDigest(tokenDigest,nameof(tokenDigest));
@@ -47,7 +56,22 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
  public async Task<bool> TryHeartbeatAsync(byte[] tokenDigest,long credentialVersion,DateTimeOffset now,DateTimeOffset newLeaseExpiry,CancellationToken ct)
  {
   if(tokenDigest is not {Length:32})return false;
-  var count=await db.IdentitySessions.Where(x=>x.TokenDigest==tokenDigest&&x.RevokedAtUtc==null&&x.LeaseExpiresAtUtc>now&&x.CredentialVersionAtIssue==credentialVersion&&db.IdentityAccounts.Any(a=>a.AccountId==x.AccountId&&a.IsEnabled&&a.CredentialVersion==credentialVersion))
+  var count=await db.IdentitySessions.Where(x=>x.TokenDigest==tokenDigest&&x.RevokedAtUtc==null
+    &&x.LeaseExpiresAtUtc>now&&x.LastSeenAtUtc>now.Subtract(SessionPolicy.DefaultInactivityTimeout)
+    &&x.CreatedAtUtc>now.Subtract(SessionPolicy.DefaultAbsoluteLifetime)
+    &&x.CredentialVersionAtIssue==credentialVersion
+    &&db.IdentityAccounts.Any(a=>a.AccountId==x.AccountId&&a.IsEnabled&&a.CredentialVersion==credentialVersion))
+   .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.LeaseExpiresAtUtc,newLeaseExpiry),ct);
+  return count==1;
+ }
+ public async Task<bool> TryRecordActivityAsync(byte[] tokenDigest,long credentialVersion,DateTimeOffset now,DateTimeOffset newLeaseExpiry,CancellationToken ct)
+ {
+  if(tokenDigest is not {Length:32})return false;
+  var count=await db.IdentitySessions.Where(x=>x.TokenDigest==tokenDigest&&x.RevokedAtUtc==null
+    &&x.LeaseExpiresAtUtc>now&&x.LastSeenAtUtc>now.Subtract(SessionPolicy.DefaultInactivityTimeout)
+    &&x.CreatedAtUtc>now.Subtract(SessionPolicy.DefaultAbsoluteLifetime)
+    &&x.CredentialVersionAtIssue==credentialVersion
+    &&db.IdentityAccounts.Any(a=>a.AccountId==x.AccountId&&a.IsEnabled&&a.CredentialVersion==credentialVersion))
    .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.LastSeenAtUtc,now).SetProperty(x=>x.LeaseExpiresAtUtc,newLeaseExpiry),ct);
   return count==1;
  }
@@ -69,13 +93,45 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
   var digest=Convert.FromHexString(sourceDigest);RequireDigest(digest,nameof(sourceDigest));
   return await db.IdentityLoginAttempts.CountAsync(x=>x.SourceKeyDigest==digest&&x.Outcome!="success"&&x.OccurredAtUtc>now.AddMinutes(-5),ct)>=20;
  }
- public Task<bool> HasPermissionAsync(AccountId id,string permissionKey,CancellationToken ct)=>
-  (from account in db.IdentityAccounts
+ public Task<bool> HasPermissionAsync(AccountId id,string permissionKey,CancellationToken ct)
+ {
+  ct.ThrowIfCancellationRequested();
+  if(!PermissionCatalog.IsKnown(permissionKey)) return Task.FromResult(false);
+  return (from account in db.IdentityAccounts
    join ar in db.IdentityAccountRoles on account.AccountId equals ar.AccountId
    join rp in db.IdentityRolePermissions on ar.RoleId equals rp.RoleId
    join p in db.IdentityPermissions on rp.PermissionId equals p.PermissionId
    where account.AccountId==id.Value && account.IsEnabled && p.PermissionKey==permissionKey && p.IsActive
    select p.PermissionId).AnyAsync(ct);
+ }
+ public Task<bool> HasPermissionForLiveSessionAsync(
+  AccountId accountId,Guid sessionId,long credentialVersion,string permissionKey,CancellationToken ct)
+ {
+  ct.ThrowIfCancellationRequested();
+  if(!PermissionCatalog.IsKnown(permissionKey)) return Task.FromResult(false);
+  return db.Database.SqlQuery<bool>($"""
+   SELECT EXISTS
+   (
+     SELECT 1
+     FROM identity.sessions s
+     JOIN identity.accounts a ON a.account_id=s.account_id
+     JOIN identity.account_roles ar ON ar.account_id=a.account_id
+     JOIN identity.role_permissions rp ON rp.role_id=ar.role_id
+     JOIN identity.permissions p ON p.permission_id=rp.permission_id
+     WHERE s.session_id={sessionId}
+       AND s.account_id={accountId.Value}
+       AND s.revoked_at_utc IS NULL
+       AND s.lease_expires_at_utc>clock_timestamp()
+       AND s.last_seen_at_utc>clock_timestamp()-interval '15 minutes'
+       AND s.created_at_utc>clock_timestamp()-interval '12 hours'
+       AND s.credential_version_at_issue={credentialVersion}
+       AND a.is_enabled
+       AND a.credential_version={credentialVersion}
+       AND p.permission_key={permissionKey}
+       AND p.is_active
+   ) AS "Value"
+   """).SingleAsync(ct);
+ }
  public Task<bool> HasRoleAsync(AccountId id,string roleKey,CancellationToken ct)=>
   (from ar in db.IdentityAccountRoles join role in db.IdentityRoles on ar.RoleId equals role.RoleId where ar.AccountId==id.Value&&role.RoleKey==roleKey select role.RoleId).AnyAsync(ct);
  public async Task AppendAsync(string eventType,AccountId? actor,AccountId? subject,string outcome,string correlationId,CancellationToken ct)
@@ -88,15 +144,36 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
   var row=await db.IdentitySystemSettings.AsNoTracking().SingleAsync(x=>x.SettingsId==1,ct);
   return new SessionPolicy(row.MaxActiveUsers,TimeSpan.FromSeconds(row.HeartbeatIntervalSeconds),TimeSpan.FromSeconds(row.SessionLeaseSeconds)).Validate();
  }
- public async Task CreateChallengeAsync(AccountId accountId,byte[] challengeDigest,string channel,DateTimeOffset expiresAt,CancellationToken ct)
+ public async Task<bool> TryCreateChallengeAsync(AccountId accountId,byte[] challengeDigest,string channel,DateTimeOffset expiresAt,DateTimeOffset now,CancellationToken ct)
  {
-  RequireDigest(challengeDigest,nameof(challengeDigest));if(channel != "email")throw new ArgumentOutOfRangeException(nameof(channel));
-  var now=await GetUtcNowAsync(ct);
-  await db.IdentityRecoveryChallenges.Where(x=>x.AccountId==accountId.Value&&x.Channel==channel&&x.ConsumedAtUtc==null&&x.RevokedAtUtc==null)
+  RequireDigest(challengeDigest,nameof(challengeDigest));
+  if(accountId.Value==Guid.Empty||channel!="email")return false;
+  if(expiresAt<=now||expiresAt>now.AddMinutes(10))return false;
+
+  // Lock the account row inside the caller's IdentityAccess transaction so
+  // concurrent recovery requests serialize even when the caller did not
+  // previously resolve the username through FindByNormalizedUsernameAsync.
+  await db.Database.ExecuteSqlInterpolatedAsync(
+   $"SELECT account_id FROM identity.accounts WHERE account_id = {accountId.Value} FOR UPDATE",ct);
+  if(!await db.IdentityAccounts.AnyAsync(x=>x.AccountId==accountId.Value,ct))return false;
+
+  var recent=await db.IdentityRecoveryChallenges.CountAsync(
+   x=>x.AccountId==accountId.Value&&x.Channel=="email"&&x.CreatedAtUtc>now.AddHours(-1),ct);
+  if(recent>=3)return false;
+  var cooldown=await db.IdentityRecoveryChallenges.AnyAsync(
+   x=>x.AccountId==accountId.Value&&x.Channel=="email"&&x.CreatedAtUtc>now.AddMinutes(-1),ct);
+  if(cooldown)return false;
+
+  await db.IdentityRecoveryChallenges.Where(x=>x.AccountId==accountId.Value&&x.Channel=="email"&&x.ConsumedAtUtc==null&&x.RevokedAtUtc==null)
    .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.RevokedAtUtc,now),ct);
-  db.IdentityRecoveryChallenges.Add(new(){ChallengeId=Guid.CreateVersion7(),AccountId=accountId.Value,ChallengeDigest=challengeDigest.ToArray(),Channel=channel,CreatedAtUtc=now,ExpiresAtUtc=expiresAt});
+  db.IdentityRecoveryChallenges.Add(new(){ChallengeId=Guid.CreateVersion7(),AccountId=accountId.Value,ChallengeDigest=challengeDigest.ToArray(),Channel="email",CreatedAtUtc=now,ExpiresAtUtc=expiresAt});
   await db.SaveChangesAsync(ct);
+  return true;
  }
+
+ public Task<string?> FindEmailAddressAsync(AccountId accountId,CancellationToken ct) =>
+  db.IdentityAccounts.AsNoTracking().Where(x=>x.AccountId==accountId.Value)
+   .Select(x=>x.Email).SingleOrDefaultAsync(ct);
  public async Task<bool> ConsumeChallengeAsync(AccountId accountId,byte[] challengeDigest,string channel,DateTimeOffset now,CancellationToken ct)
  {
   if(challengeDigest is not {Length:32}||channel != "email")return false;

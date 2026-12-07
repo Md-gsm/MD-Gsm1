@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Globalization;
 using System.Text;
 
@@ -145,19 +146,45 @@ public sealed class Account
     }
 
     public void CompleteRequiredPasswordChange() => MustChangePassword = false;
-    public void SetEnabled(bool enabled) => IsEnabled = enabled;
+    public void SetEnabled(bool enabled)
+    {
+        if (IsEnabled == enabled)
+            return;
+
+        IsEnabled = enabled;
+        CredentialVersion = checked(CredentialVersion + 1);
+    }
 }
 
-public sealed record SessionPolicy(int MaxActiveUsers, TimeSpan HeartbeatInterval, TimeSpan LeaseDuration)
+public sealed record SessionPolicy(
+    int MaxActiveUsers,
+    TimeSpan HeartbeatInterval,
+    TimeSpan LeaseDuration,
+    int MaxSessionsPerAccount = 1,
+    TimeSpan InactivityTimeout = default,
+    TimeSpan AbsoluteLifetime = default)
 {
+    public static readonly TimeSpan DefaultInactivityTimeout = TimeSpan.FromMinutes(15);
+    public static readonly TimeSpan DefaultAbsoluteLifetime = TimeSpan.FromHours(12);
+
     public static SessionPolicy Initial => new(5, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(180));
 
     public SessionPolicy Validate()
     {
-        if (MaxActiveUsers < 1) throw new ArgumentOutOfRangeException(nameof(MaxActiveUsers));
-        if (HeartbeatInterval <= TimeSpan.Zero || LeaseDuration <= HeartbeatInterval)
+        var normalized = this with
+        {
+            InactivityTimeout = InactivityTimeout == default ? DefaultInactivityTimeout : InactivityTimeout,
+            AbsoluteLifetime = AbsoluteLifetime == default ? DefaultAbsoluteLifetime : AbsoluteLifetime
+        };
+        if (normalized.MaxActiveUsers < 1) throw new ArgumentOutOfRangeException(nameof(MaxActiveUsers));
+        if (normalized.MaxSessionsPerAccount < 1) throw new ArgumentOutOfRangeException(nameof(MaxSessionsPerAccount));
+        if (normalized.HeartbeatInterval <= TimeSpan.Zero || normalized.LeaseDuration <= normalized.HeartbeatInterval)
             throw new ArgumentException("Lease duration must exceed a positive heartbeat interval.");
-        return this;
+        if (normalized.InactivityTimeout <= TimeSpan.Zero || normalized.LeaseDuration >= normalized.InactivityTimeout)
+            throw new ArgumentException("Session inactivity timeout must exceed the technical lease duration.");
+        if (normalized.AbsoluteLifetime <= normalized.InactivityTimeout)
+            throw new ArgumentException("Absolute session lifetime must exceed the inactivity timeout.");
+        return normalized;
     }
 }
 
@@ -174,9 +201,19 @@ public static class RoleCatalog
     public const string Accountant = "accountant";
     public const string Viewer = "viewer";
 
-    public static IReadOnlySet<string> All { get; } = new HashSet<string>(StringComparer.Ordinal)
+    /// <summary>Assignable employee roles. The single-owner super_admin authority is excluded.</summary>
+    public static IReadOnlySet<string> EmployeeRoles { get; } = new[]
+    {
+        Manager, Receptionist, Technician, Warehouse,
+        Salesperson, Purchaser, Cashier, Accountant, Viewer
+    }.ToFrozenSet(StringComparer.Ordinal);
+
+    /// <summary>All policy keys, including the owner-only super_admin projection.</summary>
+    public static IReadOnlySet<string> All { get; } = new[]
     {
         SuperAdmin, Manager, Receptionist, Technician, Warehouse,
         Salesperson, Purchaser, Cashier, Accountant, Viewer
-    };
+    }.ToFrozenSet(StringComparer.Ordinal);
+
+    public static bool IsAssignableEmployeeRole(string role) => EmployeeRoles.Contains(role);
 }

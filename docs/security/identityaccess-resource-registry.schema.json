@@ -1,0 +1,313 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://md-gsm.invalid/schemas/identityaccess-resource-registry.schema.json",
+  "title": "MD-Gsm IdentityAccess Resource Registry",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "registryId",
+    "version",
+    "status",
+    "ownerDirection",
+    "resources",
+    "r1Inventory",
+    "crossCuttingPermissionPolicies",
+    "requiredFields",
+    "rule"
+  ],
+  "properties": {
+    "registryId": {
+      "const": "MDG-IDENTITYACCESS-RESOURCE-REGISTRY-001"
+    },
+    "version": {
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "EMPTY_TEMPLATE_NOT_RUNTIME_AUTHORIZED",
+        "IMPLEMENTATION_PENDING",
+        "OWNER_ACCEPTED_IMPLEMENTATION_PENDING",
+        "OWNER_ACCEPTED",
+        "OWNER_DIRECTED_IMPLEMENTATION_PENDING"
+      ]
+    },
+    "resources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "resourceKey",
+          "ownerModule",
+          "accessRelationshipOwner",
+          "scopeResolver",
+          "permissionKeys",
+          "allowedScopeTypes",
+          "recordAccessPolicy",
+          "failurePolicy",
+          "auditPolicy",
+          "sourceContract",
+          "testReferences",
+          "decisionStatus",
+          "runtimeEligible"
+        ],
+        "properties": {
+          "resourceKey": {
+            "type": "string",
+            "minLength": 1
+          },
+          "ownerModule": {
+            "type": "string",
+            "minLength": 1
+          },
+          "accessRelationshipOwner": {
+            "type": "string",
+            "minLength": 1
+          },
+          "scopeResolver": {
+            "type": "string",
+            "minLength": 1
+          },
+          "permissionKeys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "uniqueItems": true
+          },
+          "allowedScopeTypes": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "SELF",
+                "ASSIGNED",
+                "SITE",
+                "WAREHOUSE",
+                "BUSINESS"
+              ]
+            },
+            "uniqueItems": true
+          },
+          "recordAccessPolicy": {
+            "type": "string",
+            "minLength": 1
+          },
+          "failurePolicy": {
+            "const": "DEFAULT_DENY"
+          },
+          "auditPolicy": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sourceContract": {
+            "type": "string",
+            "minLength": 1
+          },
+          "testReferences": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1
+          },
+          "decisionStatus": {
+            "enum": [
+              "UNRESOLVED",
+              "MAPPED",
+              "OWNER_ACCEPTED",
+              "TESTED"
+            ]
+          },
+          "runtimeEligible": {
+            "const": false
+          }
+        }
+      }
+    },
+    "r1Inventory": {
+      "type": "array",
+      "minItems": 40,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "resourceKey",
+          "ownerModule",
+          "accessRelationshipOwner",
+          "permissionKeys",
+          "allowedScopeTypes",
+          "recordAccessPolicy",
+          "r1Disposition",
+          "resolverStatus",
+          "sourceReferences",
+          "blockingReasons",
+          "runtimeEligible"
+        ],
+        "properties": {
+          "resourceKey": {
+            "type": "string",
+            "minLength": 1
+          },
+          "ownerModule": {
+            "type": "string",
+            "minLength": 1
+          },
+          "accessRelationshipOwner": {
+            "type": "string",
+            "minLength": 1
+          },
+          "permissionKeys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true
+          },
+          "allowedScopeTypes": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "SELF",
+                "ASSIGNED",
+                "SITE",
+                "WAREHOUSE",
+                "BUSINESS"
+              ]
+            },
+            "uniqueItems": true
+          },
+          "recordAccessPolicy": {
+            "type": "string",
+            "minLength": 1
+          },
+          "r1Disposition": {
+            "enum": [
+              "FOUNDATION_IMPLEMENTED",
+              "REQUIRED_SCHEMA_GATED",
+              "DISABLED_BY_R1_POLICY",
+              "REQUIRED_SOURCE_MODULE_MISSING",
+              "FOUNDATION_PARTIAL",
+              "HOST_INTEGRATION_PENDING"
+            ]
+          },
+          "resolverStatus": {
+            "enum": [
+              "IMPLEMENTED_TESTED",
+              "BLOCKED_SCHEMA_AUTHORIZATION",
+              "DISABLED_R1",
+              "NOT_IMPLEMENTED",
+              "SOURCE_PRESENT_NO_RESOLVER",
+              "HOST_INTEGRATION_PENDING",
+              "TESTED_DISPOSABLE_ONLY",
+              "IMPLEMENTED_TEST_PENDING"
+            ]
+          },
+          "sourceReferences": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1
+          },
+          "blockingReasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "runtimeEligible": {
+            "const": false
+          },
+          "scopeResolver": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "crossCuttingPermissionPolicies": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "permissionKeys",
+          "appliesTo",
+          "policy"
+        ],
+        "properties": {
+          "permissionKeys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "uniqueItems": true
+          },
+          "appliesTo": {
+            "type": "string",
+            "minLength": 1
+          },
+          "policy": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "requiredFields": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true
+    },
+    "rule": {
+      "type": "string",
+      "minLength": 1
+    },
+    "ownerDirection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "authority",
+        "decisionReference",
+        "decisionStatus",
+        "preparedScope",
+        "reviewerRole",
+        "nonAuthorizations"
+      ],
+      "properties": {
+        "authority": {
+          "type": "string",
+          "minLength": 1
+        },
+        "decisionReference": {
+          "type": "string",
+          "minLength": 1
+        },
+        "decisionStatus": {
+          "const": "OWNER_DIRECTED_PREPARED_PENDING_OWNER_SIGNOFF"
+        },
+        "preparedScope": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reviewerRole": {
+          "type": "string",
+          "minLength": 1
+        },
+        "nonAuthorizations": {
+          "type": "string",
+          "minLength": 1
+        },
+        "continuationAuthorization": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

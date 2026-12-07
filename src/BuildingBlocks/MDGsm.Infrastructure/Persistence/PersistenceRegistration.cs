@@ -1,6 +1,7 @@
 using MDGsm.Persons.Application;
 using MDGsm.Persons.Infrastructure;
 using MDGsm.IdentityAccess.Application;
+using MDGsm.IdentityAccess.Contracts;
 using MDGsm.Infrastructure.IdentityAccess;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -20,6 +21,19 @@ public static class PersistenceRegistration
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
         services.AddPersonsKeyProvider(configuration);
+
+        // The API maps disabled-by-default IdentityAccess endpoints even before a
+        // database is configured. Register fail-closed ports so Minimal API can
+        // build its route table and the host can expose process liveness.
+        services.AddScoped<UnavailableProductOwnerBindingLookup>();
+        services.AddScoped<IProductOwnerBindingLookup>(provider =>
+            provider.GetRequiredService<UnavailableProductOwnerBindingLookup>());
+        services.AddScoped<IProductOwnerBindingReader>(provider =>
+            provider.GetRequiredService<UnavailableProductOwnerBindingLookup>());
+        services.AddScoped<IRequestAuthorizationStore, UnavailableRequestAuthorizationStore>();
+        services.AddScoped<IRecoveryContactStore, UnavailableRecoveryContactStore>();
+        services.AddScoped<IIdentityAccessAuthorizationContract, IdentityAccessAuthorizationContractAdapter>();
+        services.AddHttpClient<IRecoveryEmailSender, GoogleGmailRecoveryEmailSender>();
 
         var connectionString = configuration.GetConnectionString(ConnectionStringName);
         if (string.IsNullOrWhiteSpace(connectionString))
@@ -45,6 +59,14 @@ public static class PersistenceRegistration
         services.AddScoped<ISystemPolicyStore>(provider => provider.GetRequiredService<PostgresIdentityAccessStores>());
         services.AddScoped<IDatabaseClock>(provider => provider.GetRequiredService<PostgresIdentityAccessStores>());
         services.AddScoped<IRecoveryStore>(provider => provider.GetRequiredService<PostgresIdentityAccessStores>());
+        services.AddScoped<IRecoveryContactStore>(provider => provider.GetRequiredService<PostgresIdentityAccessStores>());
+        services.AddScoped<IRequestAuthorizationStore>(provider => provider.GetRequiredService<PostgresIdentityAccessStores>());
+
+        services.AddScoped<PostgresProductOwnerBindingLookup>();
+        services.AddScoped<IProductOwnerBindingLookup>(provider =>
+            provider.GetRequiredService<PostgresProductOwnerBindingLookup>());
+        services.AddScoped<IProductOwnerBindingReader>(provider =>
+            provider.GetRequiredService<PostgresProductOwnerBindingLookup>());
         services.AddScoped<IIdentityAccessUnitOfWork, IdentityAccessUnitOfWork>();
         return services;
     }
