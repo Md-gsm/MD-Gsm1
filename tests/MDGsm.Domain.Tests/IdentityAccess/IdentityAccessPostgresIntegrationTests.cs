@@ -218,14 +218,16 @@ public sealed class IdentityAccessPostgresIntegrationTests
             .Select(x => x.Username)
             .OrderBy(x => x, StringComparer.Ordinal)
             .First();
+        var activeAccountId = await ReadAccountId(provider, activeUsername);
         using (var secondClient = provider.CreateScope())
         {
             var result = await secondClient.ServiceProvider.GetRequiredService<LoginHandler>()
                 .HandleAsync(new LoginCommand(activeUsername, "Correct-Password-2026!", Guid.CreateVersion7(),
                     Digest(digest, "same-account-second-client"), "same-account-second-client"),
                     CancellationToken.None);
-            Assert.False(result.Succeeded);
-            Assert.Equal(LoginFailure.SessionCapacityReached, result.Failure);
+            Assert.True(result.Succeeded);
+            Assert.Equal(LoginFailure.None, result.Failure);
+            Assert.NotNull(result.AccessToken);
         }
 
         await using (var finalCheck = provider.CreateAsyncScope())
@@ -234,7 +236,10 @@ public sealed class IdentityAccessPostgresIntegrationTests
             var now = clock.GetUtcNow();
             var distinct = await db.IdentitySessions.Where(x => x.RevokedAtUtc == null && x.LeaseExpiresAtUtc > now)
                 .Select(x => x.AccountId).Distinct().CountAsync();
+            var sameAccountSessions = await db.IdentitySessions
+                .CountAsync(x => x.AccountId == activeAccountId && x.RevokedAtUtc == null && x.LeaseExpiresAtUtc > now);
             Assert.Equal(5, distinct);
+            Assert.Equal(2, sameAccountSessions);
         }
 
         // Keep this shared disposable database deterministic for the other integration tests.

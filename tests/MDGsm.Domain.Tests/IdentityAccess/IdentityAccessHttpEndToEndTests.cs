@@ -442,15 +442,20 @@ public sealed class IdentityAccessHttpEndToEndTests
             });
         using var searchClient = searchFactory.CreateClient();
 
-        // The owner-approved default is one active session per employee. A second
-        // host must not bypass that account-wide limit while the first session is live.
-        var blockedConcurrentLogin = await searchClient.PostAsJsonAsync("/api/v1/identity/login",
+        // Ordinary accounts may have multiple sessions. The five-account system cap
+        // counts distinct AccountIds, so a second host can log in as this same account.
+        var concurrentLogin = await searchClient.PostAsJsonAsync("/api/v1/identity/login",
             new LoginRequest(username, changedPassword, Guid.CreateVersion7()));
-        Assert.Equal(HttpStatusCode.Conflict, blockedConcurrentLogin.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, concurrentLogin.StatusCode);
+        var concurrentSession = await concurrentLogin.Content.ReadFromJsonAsync<LoginResponse>();
+        Assert.NotNull(concurrentSession);
+        searchClient.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", concurrentSession!.AccessToken);
+        var concurrentLogout = await searchClient.PostAsync("/api/v1/identity/logout", content: null);
+        Assert.Equal(HttpStatusCode.NoContent, concurrentLogout.StatusCode);
+        searchClient.DefaultRequestHeaders.Authorization = null;
 
-        // Logout the first host's session, then authenticate on the Search host itself.
-        // This keeps the test focused on Search authorization without weakening the
-        // session-capacity rule or reusing a token across independently built hosts.
+        // Release the first host's session, then authenticate on the Search host itself.
         var releasedFirstSession = await client.PostAsync("/api/v1/identity/logout", content: null);
         Assert.Equal(HttpStatusCode.NoContent, releasedFirstSession.StatusCode);
         client.DefaultRequestHeaders.Authorization = null;
