@@ -193,6 +193,54 @@ public sealed class IdentityAccessResourceResolverPostgresTests
         }
     }
 
+
+    [Fact, Trait("Category", "Integration")]
+    public async Task Record_access_allows_only_the_exact_session_bound_product_owner()
+    {
+        await using var connection = await OpenAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        var actor = Guid.CreateVersion7();
+        var session = Guid.CreateVersion7();
+        var principal = new CurrentPrincipalDecision(
+            PrincipalDecisionStatus.Authenticated,
+            actor,
+            session,
+            1,
+            "ENABLED",
+            "ACTIVE",
+            DateTimeOffset.UtcNow,
+            ModuleContractVersion.Current,
+            "test-server-session");
+        await InsertAccount(connection, transaction, actor, "bound-owner-session-policy");
+        await using (var seed = new NpgsqlCommand("""
+            INSERT INTO identity.system_settings
+                (settings_id, max_active_users, heartbeat_interval_seconds, session_lease_seconds, updated_at_utc)
+            VALUES (1, 5, 30, 180, now())
+            ON CONFLICT (settings_id) DO UPDATE SET updated_at_utc = EXCLUDED.updated_at_utc;
+            """, connection, transaction))
+            await seed.ExecuteNonQueryAsync();
+
+        var authorization = new FakeAuthorizationContract(
+            principal,
+            PermissionDecisionStatus.Allowed,
+            ProductOwnerAuthorityStatus.BoundOwner);
+        var recordAccess = new IdentityAccessRecordAccessResolver(
+            authorization, new PostgresIdentityAccessResourceResolver());
+
+        var decision = await recordAccess.ResolveSessionPolicyAsync(
+            IdentityAccessResourceScope.Business, connection, transaction);
+
+        Assert.Equal(IdentityAccessRecordAccessStatus.Allowed, decision.Status);
+        Assert.Equal("identity.sessions.settings.manage", decision.PermissionKey);
+        Assert.Equal(5, decision.Resource!.MaxActiveUsers);
+        Assert.Equal(30, decision.Resource.HeartbeatIntervalSeconds);
+        Assert.Equal(180, decision.Resource.SessionLeaseSeconds);
+        Assert.Equal(1, authorization.PermissionChecks);
+        Assert.Same(connection, authorization.LastConnection);
+        Assert.Same(transaction, authorization.LastTransaction);
+        await transaction.RollbackAsync();
+    }
+
     [Fact, Trait("Category", "Integration")]
     public async Task Record_access_rejects_owner_decision_for_another_account_or_session()
     {
