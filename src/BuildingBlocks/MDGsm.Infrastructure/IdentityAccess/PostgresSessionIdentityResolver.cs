@@ -25,14 +25,16 @@ public sealed class PostgresSessionIdentityResolver(MdGsmDbContext db) : ISessio
             where session.TokenDigest == tokenDigest
                 && session.RevokedAtUtc == null
                 && session.LeaseExpiresAtUtc > now
+                && session.LastSeenAtUtc > now.Subtract(SessionPolicy.DefaultInactivityTimeout)
+                && session.CreatedAtUtc > now.Subtract(SessionPolicy.DefaultAbsoluteLifetime)
                 && session.CredentialVersionAtIssue == account.CredentialVersion
                 && account.IsEnabled
-            select new { account.AccountId, account.CredentialVersion, account.MustChangePassword })
+            select new { session.SessionId, account.AccountId, account.CredentialVersion, account.MustChangePassword })
             .SingleOrDefaultAsync(ct);
 
         return match is null
             ? null
             : new ValidatedSessionIdentity(
-                AccountId.From(match.AccountId), match.CredentialVersion, match.MustChangePassword);
+                AccountId.From(match.AccountId), match.CredentialVersion, match.MustChangePassword, match.SessionId);
     }
 }
