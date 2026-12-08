@@ -28,6 +28,15 @@ public sealed class MaintenancePackageVerifierTests
     }
 
     [Fact]
+    public void Rsa2048Signer_IsRejectedEvenWhenSignatureAndTrustChainAreValid()
+    {
+        using var fixture = new PackageFixture(signerKeySize: 2048);
+
+        Assert.Throws<PackageVerificationException>(() =>
+            fixture.CreateVerifier().Verify(fixture.ArchivePath, fixture.ExecutablePath));
+    }
+
+    [Fact]
     public void AlteredSqlResource_IsRejectedBeforeOperationExecution()
     {
         using var fixture = new PackageFixture();
@@ -303,7 +312,7 @@ public sealed class MaintenancePackageVerifierTests
         private readonly X509Certificate2 _signerCertificate;
         private Dictionary<string, byte[]> _files;
 
-        internal PackageFixture(bool expiredSigner = false)
+        internal PackageFixture(bool expiredSigner = false, int signerKeySize = 3072)
         {
             RootDirectory = Path.Combine(Path.GetTempPath(), "o46-package-tests", Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(RootDirectory);
@@ -313,7 +322,7 @@ public sealed class MaintenancePackageVerifierTests
             _rootKey = RSA.Create(2048);
             _rootCertificate = CreateRootCertificate(_rootKey);
 
-            _signerKey = RSA.Create(2048);
+            _signerKey = RSA.Create(signerKeySize);
             _signerCertificate = CreateSignerCertificate(_rootCertificate, _signerKey, expiredSigner);
             SourceCommit = new string('a', 40);
 
