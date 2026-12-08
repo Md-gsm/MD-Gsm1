@@ -320,59 +320,94 @@ public sealed class O46WindowsCngJournalProtector : IO46JournalProtector, IDispo
 
         try
         {
-            var descriptor = new RawSecurityDescriptor(descriptorBytes, 0);
-            if (!descriptor.ControlFlags.HasFlag(ControlFlags.DiscretionaryAclPresent) ||
-                !descriptor.ControlFlags.HasFlag(ControlFlags.DiscretionaryAclProtected) ||
-                descriptor.DiscretionaryAcl is null ||
-                descriptor.DiscretionaryAcl.Count != 2)
-            {
-                throw new CryptographicException(
-                    "The O-46 TPM key DACL must be present, protected from inheritance, and contain exactly two explicit ACEs.");
-            }
-
-            var systemIdentity = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
-            var descriptorOwner = descriptor.Owner;
-            if (descriptorOwner is null ||
-                (!descriptorOwner.Equals(systemIdentity) && !descriptorOwner.Equals(serviceSid)))
-            {
-                throw new CryptographicException(
-                    "The O-46 TPM key owner must be SYSTEM or the product Service SID.");
-            }
-
-            var systemSid = systemIdentity.Value;
-            var serviceAceCount = 0;
-            var systemAceCount = 0;
-
-            foreach (GenericAce ace in descriptor.DiscretionaryAcl)
-            {
-                if (ace is not KnownAce knownAce ||
-                    ace is not QualifiedAce qualifiedAce ||
-                    qualifiedAce.AceQualifier != AceQualifier.AccessAllowed ||
-                    qualifiedAce.IsInherited ||
-                    knownAce.AccessMask == 0)
-                {
-                    throw new CryptographicException(
-                        "The O-46 TPM key DACL contains an unsupported, inherited, deny, or empty ACE.");
-                }
-
-                var aceSid = knownAce.SecurityIdentifier.Value;
-                if (string.Equals(aceSid, serviceSid.Value, StringComparison.Ordinal))
-                    serviceAceCount++;
-                else if (string.Equals(aceSid, systemSid, StringComparison.Ordinal))
-                    systemAceCount++;
-                else
-                    throw new CryptographicException(
-                        "The O-46 TPM key DACL grants access to a SID outside the exact Service/SYSTEM boundary.");
-            }
-
-            if (serviceAceCount != 1 || systemAceCount != 1)
-                throw new CryptographicException(
-                    "The O-46 TPM key DACL must grant exactly one explicit access ACE to the product Service SID and SYSTEM.");
+            ValidateServiceOnlyKeySecurityDescriptor(descriptorBytes, serviceSid);
         }
         finally
         {
             CryptographicOperations.ZeroMemory(descriptorBytes);
         }
+    }
+
+    /// <summary>
+    /// Validates only a plain, protected two-entry Windows DACL. This parser is
+    /// deliberately stricter than accepting any QualifiedAce: callback,
+    /// object-specific, inherited, flagged, opaque and non-Allow ACE variants
+    /// are rejected. The PCP-specific access-mask contract still requires
+    /// hardware/provider proof; a non-zero mask is not claimed to be minimal.
+    /// </summary>
+    internal static void ValidateServiceOnlyKeySecurityDescriptor(
+        byte[] descriptorBytes,
+        SecurityIdentifier serviceSid)
+    {
+        ArgumentNullException.ThrowIfNull(descriptorBytes);
+        ArgumentNullException.ThrowIfNull(serviceSid);
+        if (descriptorBytes.Length == 0)
+            throw new CryptographicException("The O-46 TPM key security descriptor is empty.");
+
+        RawSecurityDescriptor descriptor;
+        try
+        {
+            descriptor = new RawSecurityDescriptor(descriptorBytes, 0);
+        }
+        catch (ArgumentException exception)
+        {
+            throw new CryptographicException(
+                "The O-46 TPM key security descriptor is malformed.",
+                exception);
+        }
+
+        if (!descriptor.ControlFlags.HasFlag(ControlFlags.DiscretionaryAclPresent) ||
+            !descriptor.ControlFlags.HasFlag(ControlFlags.DiscretionaryAclProtected) ||
+            descriptor.DiscretionaryAcl is null ||
+            descriptor.DiscretionaryAcl.Count != 2)
+        {
+            throw new CryptographicException(
+                "The O-46 TPM key DACL must be present, protected from inheritance, and contain exactly two explicit ACEs.");
+        }
+
+        var systemIdentity = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+        var descriptorOwner = descriptor.Owner;
+        if (descriptorOwner is null ||
+            (!descriptorOwner.Equals(systemIdentity) && !descriptorOwner.Equals(serviceSid)))
+        {
+            throw new CryptographicException(
+                "The O-46 TPM key owner must be SYSTEM or the product Service SID.");
+        }
+
+        var systemSid = systemIdentity.Value;
+        var serviceAceCount = 0;
+        var systemAceCount = 0;
+
+        foreach (GenericAce ace in descriptor.DiscretionaryAcl)
+        {
+            // The PCP proof boundary accepts only ordinary ACCESS_ALLOWED
+            // CommonAce entries with no callback payload or inheritance flags.
+            // QualifiedAce alone is too broad: callback and object ACEs also
+            // derive from it and could encode additional access conditions.
+            if (ace is not CommonAce commonAce ||
+                commonAce.IsCallback ||
+                commonAce.OpaqueLength != 0 ||
+                commonAce.AceFlags != AceFlags.None ||
+                commonAce.AceQualifier != AceQualifier.AccessAllowed ||
+                commonAce.AccessMask == 0)
+            {
+                throw new CryptographicException(
+                    "The O-46 TPM key DACL contains an unsupported, conditional, inherited, non-Allow, or empty ACE.");
+            }
+
+            var aceSid = commonAce.SecurityIdentifier.Value;
+            if (string.Equals(aceSid, serviceSid.Value, StringComparison.Ordinal))
+                serviceAceCount++;
+            else if (string.Equals(aceSid, systemSid, StringComparison.Ordinal))
+                systemAceCount++;
+            else
+                throw new CryptographicException(
+                    "The O-46 TPM key DACL grants access to a SID outside the exact Service/SYSTEM boundary.");
+        }
+
+        if (serviceAceCount != 1 || systemAceCount != 1)
+            throw new CryptographicException(
+                "The O-46 TPM key DACL must grant exactly one explicit access ACE to the product Service SID and SYSTEM.");
     }
 
     private static void ValidateHeader(O46CngJournalHeader header, int expectedAssociatedDataLength)
