@@ -1,0 +1,87 @@
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)]
+    [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')]
+    [string] $PackageVersion,
+
+    [Parameter(Mandatory = $true)]
+    [ValidateNotNullOrEmpty()]
+    [string] $BuildProvenanceUri,
+
+    [Parameter(Mandatory = $true)]
+    [ValidatePattern('^[0-9A-Fa-f :]{40,80}$')]
+    [string] $SignerThumbprint,
+
+    [Parameter(Mandatory = $true)]
+    [ValidateLength(1, 16384)]
+    [string] $ReleaseNotes,
+
+    [Parameter(Mandatory = $true)]
+    [string] $OutputDirectory,
+
+    [string] $SourceCommitSha
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+if ($PSVersionTable.PSVersion.Major -lt 7) {
+    throw 'O-46 package release requires PowerShell 7 or later.'
+}
+$provenance = $null
+if (-not [Uri]::TryCreate($BuildProvenanceUri, [UriKind]::Absolute, [ref]$provenance) -or
+    -not $BuildProvenanceUri.StartsWith('https://github.com/Md-gsm/MD-Gsm1/actions/runs/', [StringComparison]::OrdinalIgnoreCase)) {
+    throw 'Build provenance must be the exact HTTPS GitHub Actions run URL for Md-gsm/MD-Gsm1.'
+}
+
+$repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$resolvedSourceSha = (& git -C $repositoryRoot rev-parse HEAD).Trim()
+if ($LASTEXITCODE -ne 0 -or $resolvedSourceSha -notmatch '^(?:[0-9a-f]{40}|[0-9a-f]{64})$') {
+    throw 'Unable to resolve the exact Git source commit.'
+}
+if ([string]::IsNullOrWhiteSpace($SourceCommitSha)) {
+    $SourceCommitSha = $resolvedSourceSha
+}
+elseif ($SourceCommitSha -cne $resolvedSourceSha) {
+    throw "Source commit mismatch. Requested $SourceCommitSha but the checked-out tree is $resolvedSourceSha."
+}
+
+$project = Join-Path $repositoryRoot 'tools\MDGsm.O46Maintenance\MDGsm.O46Maintenance.csproj'
+$packager = Join-Path $repositoryRoot 'tools\MDGsm.O46Maintenance.Packager\MDGsm.O46Maintenance.Packager.csproj'
+$publishDirectory = Join-Path ([System.IO.Path]::GetTempPath()) ('o46-maintenance-publish-' + [Guid]::NewGuid().ToString('N'))
+$resolvedOutput = [System.IO.Path]::GetFullPath($OutputDirectory)
+
+if (Test-Path -LiteralPath $resolvedOutput) {
+    if (-not (Test-Path -LiteralPath $resolvedOutput -PathType Container) -or
+        (Get-ChildItem -LiteralPath $resolvedOutput -Force | Measure-Object).Count -ne 0) {
+        throw 'Package output directory must be absent or an empty directory.'
+    }
+}
+else {
+    New-Item -ItemType Directory -Path $resolvedOutput -Force | Out-Null
+}
+
+try {
+    & dotnet publish $project --configuration Release --runtime win-x64 --self-contained true --output $publishDirectory -p:PublishSingleFile=true -p:DebugType=none -p:DebugSymbols=false -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
+    if ($LASTEXITCODE -ne 0) {
+        throw "The fixed O-46 host publish failed with exit code $LASTEXITCODE."
+    }
+
+    & dotnet run --project $packager --configuration Release -- --build $publishDirectory $resolvedOutput $PackageVersion $SourceCommitSha $BuildProvenanceUri $SignerThumbprint $ReleaseNotes
+    if ($LASTEXITCODE -ne 0) {
+        throw "The O-46 signed package builder failed with exit code $LASTEXITCODE."
+    }
+
+    $archive = Join-Path $resolvedOutput 'O46-Maintenance.package.zip'
+    if (-not (Test-Path -LiteralPath $archive -PathType Leaf)) {
+        throw 'The signed O-46 package archive was not produced.'
+    }
+
+    Write-Host "PASS: O-46 signed Maintenance package built from $SourceCommitSha."
+    Write-Host "Output directory: $resolvedOutput"
+}
+finally {
+    if (Test-Path -LiteralPath $publishDirectory) {
+        Remove-Item -LiteralPath $publishDirectory -Recurse -Force
+    }
+}
