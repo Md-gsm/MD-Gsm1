@@ -8,6 +8,7 @@ DECLARE
     v_bootstrap_accounts integer;
     v_audit_events integer;
     v_challenges integer;
+    v_active_challenges integer;
     v_consumed integer;
     v_expired integer;
     v_rolled_back integer;
@@ -26,6 +27,11 @@ BEGIN
       FROM identity.security_audit_events
      WHERE event_type='ProductOwnerBootstrapClaimed';
     SELECT count(*) INTO v_challenges FROM identity.bootstrap_challenges;
+    SELECT count(*) INTO v_active_challenges
+      FROM identity.bootstrap_challenges
+     WHERE revoked_at_utc IS NULL
+       AND consumed_at_utc IS NULL
+       AND expires_at_utc > pg_catalog.clock_timestamp();
     SELECT count(*) INTO v_consumed FROM identity.bootstrap_challenges WHERE consumed_at_utc IS NOT NULL;
     SELECT count(*) INTO v_expired FROM identity.bootstrap_challenges
      WHERE challenge_id='00000000-0000-7000-8000-000000000204'
@@ -35,10 +41,10 @@ BEGIN
      WHERE challenge_request_id='00000000-0000-7000-8000-000000000103';
 
     IF v_bindings <> 1 OR v_operations <> 1 OR v_bootstrap_accounts <> 1 OR
-       v_audit_events <> 1 OR v_challenges <> 3 OR v_consumed <> 1 OR
+       v_audit_events <> 1 OR v_challenges <> 4 OR v_active_challenges <> 1 OR v_consumed <> 1 OR
        v_expired <> 1 OR v_rolled_back <> 0 THEN
-        RAISE EXCEPTION 'O-46 end-to-end cardinality check failed: bindings %, receipts %, bootstrap accounts %, audit %, challenges %, consumed %, expired %, rolled-back %',
-            v_bindings,v_operations,v_bootstrap_accounts,v_audit_events,v_challenges,v_consumed,v_expired,v_rolled_back;
+        RAISE EXCEPTION 'O-46 end-to-end cardinality check failed: bindings %, receipts %, bootstrap accounts %, audit %, challenges %, active %, consumed %, expired %, rolled-back %',
+            v_bindings,v_operations,v_bootstrap_accounts,v_audit_events,v_challenges,v_active_challenges,v_consumed,v_expired,v_rolled_back;
     END IF;
 
     -- The complete in-transaction Claim rollback proof must leave no partial
