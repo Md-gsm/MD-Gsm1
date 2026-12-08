@@ -16,6 +16,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="MDGsm.O46Maintenance.Tests" />
+    <InternalsVisibleTo Include="MDGsm.O46Maintenance.Packager" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="..\\..\\scripts\\maintenance\\o46-maintenance-preflight.sql">
