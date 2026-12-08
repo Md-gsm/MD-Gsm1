@@ -33,6 +33,11 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
+    <Content Include="..\\..\\scripts\\maintenance\\o46-fixed-routines.sql">
+      <Link>sql\\o46-fixed-routines.sql</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
     <Content Include="..\\..\\scripts\\maintenance\\o46-activate-executor.sql">
       <Link>sql\\o46-activate-executor.sql</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
