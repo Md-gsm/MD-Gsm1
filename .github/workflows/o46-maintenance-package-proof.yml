@@ -1,0 +1,50 @@
+name: O-46 Signed Maintenance Package Proof
+
+on:
+  pull_request:
+  push:
+    branches:
+      - feature/o46-signed-maintenance-issue154
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: o46-maintenance-package-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  signed-maintenance-package-proof:
+    name: signed-maintenance-package-proof
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout exact commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: 10.0.x
+      - name: Restore package verifier tests
+        run: dotnet restore tests/MDGsm.O46Maintenance.Tests/MDGsm.O46Maintenance.Tests.csproj
+      - name: Run CMS, trust-chain and tamper-resistance tests
+        run: dotnet test tests/MDGsm.O46Maintenance.Tests/MDGsm.O46Maintenance.Tests.csproj --configuration Release --no-restore --logger "trx;LogFileName=o46-maintenance-package.trx"
+      - name: Publish x64 self-contained Windows Maintenance host
+        run: dotnet publish tools/MDGsm.O46Maintenance/MDGsm.O46Maintenance.csproj --configuration Release --runtime win-x64 --self-contained true --output artifacts/o46-maintenance-host
+      - name: Verify published executable exists
+        shell: pwsh
+        run: |
+          $exe = "artifacts/o46-maintenance-host/O46Maintenance.exe"
+          if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
+            throw "The fixed O46Maintenance.exe was not published."
+          }
+          Write-Host "PASS: x64 self-contained Maintenance host published."
+      - name: Upload test results only
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: o46-maintenance-package-test-results-${{ github.run_id }}-${{ github.run_attempt }}
+          path: tests/MDGsm.O46Maintenance.Tests/TestResults/*.trx
+          if-no-files-found: warn
+          retention-days: 7
