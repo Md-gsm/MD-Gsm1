@@ -119,7 +119,7 @@ public sealed class O46CngJournalSecurityDescriptorTests
         var systemSid = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
         var descriptor = CreateDescriptor(systemSid,
             new CommonAce(AceFlags.None, AceQualifier.AccessAllowed,
-                0x00000001, serviceSid, isCallback: true, opaque: new byte[] { 0x41 }),
+                0x00000001, serviceSid, isCallback: true, opaque: new byte[] { 0x41, 0x42, 0x43, 0x44 }),
             Allow(systemSid, 0x00000002));
 
         Assert.Throws<CryptographicException>(() =>
