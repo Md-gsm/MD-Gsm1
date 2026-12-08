@@ -462,15 +462,23 @@ public sealed class WindowsDpapiTemporaryWorkflowEncryptionKeyProvider : ITempor
     [SupportedOSPlatform("windows")]
     private static string ValidatePath(string value)
     {
-        if (string.IsNullOrWhiteSpace(value) || !Path.IsPathFullyQualified(value))
+        if (string.IsNullOrWhiteSpace(value))
             throw new InvalidOperationException("A fully qualified DPAPI key path is required.");
 
-        var programData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
-        var approvedRoot = Path.GetFullPath(Path.Combine(programData, "MD-Gsm", "Keys", "Persons")) +
+        // appsettings stores the Windows ProgramFiles environment token so the
+        // protected data root follows the machine's actual Program Files volume.
+        var expandedPath = Environment.ExpandEnvironmentVariables(value);
+        if (!Path.IsPathFullyQualified(expandedPath))
+            throw new InvalidOperationException("A fully qualified DPAPI key path is required.");
+
+        var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        if (string.IsNullOrWhiteSpace(programFiles))
+            throw new InvalidOperationException("The Windows Program Files directory is unavailable.");
+        var approvedRoot = Path.GetFullPath(Path.Combine(programFiles, "MD-Gsm-Data", "Keys", "Persons")) +
                            Path.DirectorySeparatorChar;
-        var fullPath = Path.GetFullPath(value);
+        var fullPath = Path.GetFullPath(expandedPath);
         if (!fullPath.StartsWith(approvedRoot, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("The DPAPI key path must be under the approved ProgramData Persons key directory.");
+            throw new InvalidOperationException("The DPAPI key path must be under the approved Program Files MD-Gsm-Data Persons key directory.");
         return fullPath;
     }
 }
