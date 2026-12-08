@@ -30,10 +30,29 @@ if ($PSVersionTable.PSVersion.Major -lt 7) {
 }
 $provenance = $null
 if (-not [Uri]::TryCreate($BuildProvenanceUri, [UriKind]::Absolute, [ref]$provenance) -or
-    -not $BuildProvenanceUri.StartsWith('https://github.com/Md-gsm/MD-Gsm1/actions/runs/', [StringComparison]::OrdinalIgnoreCase)) {
+    $provenance.Scheme -cne 'https' -or
+    $provenance.Host -cne 'github.com' -or
+    $provenance.AbsolutePath -notmatch '^/Md-Gsm/MD-Gsm1/actions/runs/([0-9]+)/?$') {
     throw 'Build provenance must be the exact HTTPS GitHub Actions run URL for Md-gsm/MD-Gsm1.'
 }
-
+$provenanceRunId = $Matches[1]
+if (-not (Get-Command gh -ErrorAction SilentlyContinue)) {
+    throw 'GitHub CLI (gh) is required to verify release build provenance.'
+}
+$provenanceJson = & gh run view $provenanceRunId --repo Md-gsm/MD-Gsm1 --json conclusion,headSha,workflowName
+if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace(($provenanceJson -join ''))) {
+    throw 'GitHub Actions build provenance could not be retrieved.'
+}
+try {
+    $provenanceRun = ($provenanceJson -join [Environment]::NewLine) | ConvertFrom-Json -ErrorAction Stop
+}
+catch {
+    throw 'GitHub Actions build provenance response was not valid JSON.'
+}
+if ($provenanceRun.conclusion -cne 'success' -or
+    $provenanceRun.workflowName -cne 'O-46 Signed Maintenance Package Proof') {
+    throw 'The referenced GitHub Actions run is not a successful O-46 Maintenance package proof run.'
+}
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $resolvedSourceSha = (& git -C $repositoryRoot rev-parse HEAD).Trim()
 if ($LASTEXITCODE -ne 0 -or $resolvedSourceSha -notmatch '^(?:[0-9a-f]{40}|[0-9a-f]{64})$') {
@@ -44,6 +63,9 @@ if ([string]::IsNullOrWhiteSpace($SourceCommitSha)) {
 }
 elseif ($SourceCommitSha -cne $resolvedSourceSha) {
     throw "Source commit mismatch. Requested $SourceCommitSha but the checked-out tree is $resolvedSourceSha."
+}
+if ($provenanceRun.headSha -cne $SourceCommitSha) {
+    throw "Build provenance SHA '$($provenanceRun.headSha)' does not match release source SHA '$SourceCommitSha'."
 }
 
 $project = Join-Path $repositoryRoot 'tools\MDGsm.O46Maintenance\MDGsm.O46Maintenance.csproj'
