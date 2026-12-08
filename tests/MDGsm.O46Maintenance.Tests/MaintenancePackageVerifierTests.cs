@@ -126,6 +126,23 @@ public sealed class MaintenancePackageVerifierTests
     }
 
     [Fact]
+    public void MissingOnlineRevocationEvidence_IsRejectedFailClosed()
+    {
+        using var fixture = new PackageFixture();
+        var verifier = new MaintenancePackageVerifier(new StaticTrustProvider(
+            fixture.RootCertificate,
+            new HashSet<string>(StringComparer.Ordinal)
+            {
+                CertificateFingerprint.Sha256(fixture.SignerCertificate)
+            },
+            new Version(1, 0, 0),
+            X509RevocationMode.Online));
+
+        Assert.Throws<PackageVerificationException>(() =>
+            verifier.Verify(fixture.ArchivePath, fixture.ExecutablePath));
+    }
+
+    [Fact]
     public void WrongIndependentRoot_IsRejected()
     {
         using var fixture = new PackageFixture();
@@ -224,7 +241,7 @@ public sealed class MaintenancePackageVerifierTests
             var signerPin = CertificateFingerprint.Sha256(_signerCertificate);
             var allowed = allowedSignerSha256 ?? new HashSet<string>(StringComparer.Ordinal) { signerPin };
             var provider = new StaticTrustProvider(root, allowed,
-                minimumVersion ?? new Version(1, 0, 0));
+                minimumVersion ?? new Version(1, 0, 0), X509RevocationMode.NoCheck);
             return new MaintenancePackageVerifier(provider);
         }
 
@@ -349,7 +366,7 @@ public sealed class MaintenancePackageVerifierTests
             request.CertificateExtensions.Add(new X509KeyUsageExtension(
                 X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, critical: true));
             request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
-            return request.CreateSelfSigned(now.AddDays(-2), now.AddDays(30));
+            return request.CreateSelfSigned(now.AddDays(-30), now.AddDays(30));
         }
 
         private static X509Certificate2 CreateSignerCertificate(
@@ -390,7 +407,8 @@ public sealed class MaintenancePackageVerifierTests
     private sealed class StaticTrustProvider(
         X509Certificate2 root,
         IReadOnlySet<string> allowedSignerSha256,
-        Version minimumVersion) : IPackageTrustPolicyProvider
+        Version minimumVersion,
+        X509RevocationMode revocationMode) : IPackageTrustPolicyProvider
     {
         public PackageTrustPolicy Load() =>
             new(
@@ -398,6 +416,6 @@ public sealed class MaintenancePackageVerifierTests
                 minimumVersion,
                 X509CertificateLoader.LoadCertificate(root.RawData),
                 allowedSignerSha256,
-                X509RevocationMode.NoCheck);
+                revocationMode);
     }
 }
