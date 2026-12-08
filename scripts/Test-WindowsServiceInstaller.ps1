@@ -10,7 +10,7 @@ $serviceName = 'MDGsmApi'
 $installDirectory = Join-Path $env:ProgramFiles 'MD-Gsm'
 $o46DbaTool = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\installer\Initialize-MDGsmO46DatabaseAuthorization.ps1'))
 $o46JournalDirectoryTool = Join-Path $installDirectory 'Initialize-MDGsmO46JournalDirectory.ps1'
-$keyFile = Join-Path (Join-Path $env:ProgramData 'MD-Gsm\Keys\Persons\MDGsmApi') 'workflow-key.dpapi'
+$keyFile = Join-Path (Join-Path $env:ProgramFiles 'MD-Gsm-Data\Keys\Persons\MDGsmApi') 'workflow-key.dpapi'
 $keyMarkerPath = 'HKLM:\SOFTWARE\MD-Gsm\Persons\WorkflowEncryption'
 $keyMarkerName = 'Provisioned'
 $serviceSetupScript = Join-Path $installDirectory 'Install-MDGsmApiService.ps1'
@@ -2124,7 +2124,7 @@ Assert-DatabaseProvisioning 'post-uninstall-reinstall'
 $setupLogAfterReinstall = Join-Path $env:TEMP 'MD-Gsm-ApiServiceSetup.log'
 if (-not (Test-Path -LiteralPath $setupLogAfterReinstall -PathType Leaf) -or
     -not (Get-Content -LiteralPath $setupLogAfterReinstall -Raw).Contains('Existing DPAPI key-provisioned marker found; one-time provisioning skipped.')) {
-    throw 'Reinstall did not prove that the existing ProgramData key was reused without provisioning.'
+    throw 'Reinstall did not prove that the existing Program Files MD-Gsm-Data key was reused without provisioning.'
 }
 
 Write-Host '== Final cleanup of the disposable Windows runner =='
