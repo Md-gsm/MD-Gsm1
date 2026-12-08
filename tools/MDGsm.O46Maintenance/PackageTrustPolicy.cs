@@ -90,7 +90,7 @@ internal sealed class WindowsRegistryTrustPolicyProvider : IPackageTrustPolicyPr
         rootStore.Open(OpenFlags.ReadOnly | OpenFlags.OpenExistingOnly);
         var roots = rootStore.Certificates
             .Cast<X509Certificate2>()
-            .Where(certificate => string.Equals(CertificateSha256(certificate), rootSha256, StringComparison.Ordinal))
+            .Where(certificate => string.Equals(CertificateFingerprint.Sha256(certificate), rootSha256, StringComparison.Ordinal))
             .ToArray();
 
         if (roots.Length != 1)
