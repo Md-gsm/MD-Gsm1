@@ -59,6 +59,9 @@ public sealed class O20SupportIdentityPostgresProofTests
                     CREATE ROLE {Q(owner)} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT;
                     {string.Join(Environment.NewLine, identities.Select(name =>
                         $"CREATE ROLE {Q(name)} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT;"))}
+                    -- O-20 may revoke PUBLIC CONNECT on the marked disposable database.
+                    -- Grant only CONNECT so these isolated logins can exercise object-level deny proofs.
+                    GRANT CONNECT ON DATABASE {Q(builder.Database)} TO {string.Join(", ", identities.Select(Q))};
                     GRANT {Q(owner)} TO {Q(identities[0])} WITH ADMIN FALSE, INHERIT FALSE, SET TRUE;
                     CREATE SCHEMA {Q(schema)} AUTHORIZATION {Q(owner)};
                     CREATE TABLE {Q(schema)}.scope_probe(id integer PRIMARY KEY, payload text NOT NULL);
@@ -182,6 +185,7 @@ public sealed class O20SupportIdentityPostgresProofTests
             await using var cleanup = new NpgsqlConnection(adminConnectionString);
             await cleanup.OpenAsync();
             await using var command = new NpgsqlCommand($"""
+                REVOKE CONNECT ON DATABASE {Q(builder.Database)} FROM {string.Join(", ", identities.Select(Q))};
                 DROP SCHEMA IF EXISTS {Q(schema)} CASCADE;
                 DROP ROLE IF EXISTS {string.Join(", ", identities.Select(Q))}, {Q(owner)};
                 """, cleanup);
