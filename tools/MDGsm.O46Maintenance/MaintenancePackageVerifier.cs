@@ -290,6 +290,24 @@ internal sealed class MaintenancePackageVerifier(IPackageTrustPolicyProvider tru
             throw new PackageVerificationException("The O-46 installation directory is missing or is a reparse point.");
         }
 
+        var expectedDirectories = new HashSet<string>(["sql"], StringComparer.OrdinalIgnoreCase);
+        var actualDirectories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var directory in EnumerateInstalledDirectories(root))
+        {
+            var relativeDirectory = Path.GetRelativePath(root.FullName, directory.FullName)
+                .Replace(Path.DirectorySeparatorChar, '/');
+            PackageManifestCodec.ValidateRelativePath(relativeDirectory);
+            if (!actualDirectories.Add(relativeDirectory) || !expectedDirectories.Contains(relativeDirectory))
+            {
+                throw new PackageVerificationException("The installed O-46 directory contains an unexpected or duplicate directory.");
+            }
+        }
+
+        if (!actualDirectories.SetEquals(expectedDirectories))
+        {
+            throw new PackageVerificationException("The installed O-46 directory structure differs from the signed package layout.");
+        }
+
         var expected = new HashSet<string>(files.Select(file => file.Path), StringComparer.OrdinalIgnoreCase);
         var actual = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var file in EnumerateInstalledFiles(root))
@@ -332,6 +350,23 @@ internal sealed class MaintenancePackageVerifier(IPackageTrustPolicyProvider tru
             if (!string.Equals(HashFile(fullPath), expectedFile.Sha256, StringComparison.Ordinal))
             {
                 throw new PackageVerificationException($"Installed package resource '{expectedFile.Path}' differs from its signed hash.");
+            }
+        }
+    }
+
+    private static IEnumerable<DirectoryInfo> EnumerateInstalledDirectories(DirectoryInfo directory)
+    {
+        foreach (var childDirectory in directory.EnumerateDirectories())
+        {
+            if ((childDirectory.Attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                throw new PackageVerificationException("Reparse-point directories are not permitted in the O-46 installation.");
+            }
+
+            yield return childDirectory;
+            foreach (var nested in EnumerateInstalledDirectories(childDirectory))
+            {
+                yield return nested;
             }
         }
     }
