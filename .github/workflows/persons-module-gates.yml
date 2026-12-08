@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - security/*
+      - slice/i-o46-windows-bootstrap-20261205
   pull_request:
   workflow_dispatch:
 

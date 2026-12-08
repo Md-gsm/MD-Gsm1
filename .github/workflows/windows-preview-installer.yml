@@ -18,6 +18,7 @@ on:
       - 'scripts/Test-WindowsServiceInstaller.ps1'
       - 'MDGsm.sln'
       - '.github/workflows/windows-preview-installer.yml'
+      - '.github/workflows/o46-postgresql18-windows-proof.yml'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
