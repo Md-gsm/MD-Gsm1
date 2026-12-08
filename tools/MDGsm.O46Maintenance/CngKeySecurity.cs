@@ -167,7 +167,8 @@ internal static class CngKeySecurity
             signerSid.IsWellKnown(WellKnownSidType.InteractiveSid) ||
             signerSid.IsWellKnown(WellKnownSidType.NetworkSid) ||
             signerSid.IsWellKnown(WellKnownSidType.AnonymousSid) ||
-            signerSid.IsWellKnown(WellKnownSidType.BuiltinGuestsSid))
+            signerSid.IsWellKnown(WellKnownSidType.BuiltinGuestsSid) ||
+            signerSid.Value is "S-1-5-6" or "S-1-5-19" or "S-1-5-20")
         {
             throw new PackageVerificationException("The release signer SID must not be a broad built-in principal.");
         }
