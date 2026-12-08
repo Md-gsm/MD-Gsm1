@@ -184,7 +184,9 @@ internal static class Program
     private static string ExecuteServiceIdentityProbe(ProbeConfiguration configuration)
     {
         using var identity = WindowsIdentity.GetCurrent();
-        if (!string.Equals(identity.User?.Value, "S-1-5-19", StringComparison.Ordinal))
+        var userSid = identity.User?.Value
+            ?? throw new UnauthorizedAccessException("The O-46 service process token has no user SID.");
+        if (!string.Equals(userSid, "S-1-5-19", StringComparison.Ordinal))
             throw new UnauthorizedAccessException("The probe service is not running as NT AUTHORITY\\LocalService.");
 
         var serviceSid = new SecurityIdentifier(configuration.ServiceSid);
@@ -251,7 +253,7 @@ internal static class Program
             }
         }
 
-        return $"PASS|{identity.User.Value}|{serviceSid.Value}";
+        return $"PASS|{userSid}|{serviceSid.Value}";
     }
 
     private static bool IsSidEnabledInCurrentToken(SecurityIdentifier sid)
