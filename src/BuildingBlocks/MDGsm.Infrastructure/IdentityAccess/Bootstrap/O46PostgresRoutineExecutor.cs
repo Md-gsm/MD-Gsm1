@@ -473,12 +473,18 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable, IO46OwnerBoot
     // The test assembly alone receives access to this factory. A non-loopback
     // PostgreSQL service is accepted only when its current database carries the
     // explicit disposable marker; the production factory can never opt in.
-    internal static O46PostgresRoutineExecutor CreateDedicatedForDisposableTests(string connectionString)
-        => CreateDedicatedCore(connectionString, allowMarkedDisposableServerForTesting: true);
+    internal static O46PostgresRoutineExecutor CreateDedicatedForDisposableTests(
+        string connectionString,
+        int? expectedServerPort = null)
+        => CreateDedicatedCore(
+            connectionString,
+            allowMarkedDisposableServerForTesting: true,
+            expectedServerPort: expectedServerPort);
 
     private static O46PostgresRoutineExecutor CreateDedicatedCore(
         string connectionString,
-        bool allowMarkedDisposableServerForTesting)
+        bool allowMarkedDisposableServerForTesting,
+        int? expectedServerPort = null)
     {
         if (string.IsNullOrWhiteSpace(connectionString))
             throw new ArgumentException("The server-owned O-46 connection string is required.", nameof(connectionString));
@@ -494,6 +500,9 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable, IO46OwnerBoot
                 nameof(connectionString));
         }
 
+        if (expectedServerPort is < 1 or > 65535)
+            throw new ArgumentOutOfRangeException(nameof(expectedServerPort));
+
         settings.ApplicationName = "MDGsm.O46.Bootstrap";
         settings.MaxPoolSize = 1;
         settings.MinPoolSize = 0;
@@ -501,7 +510,10 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable, IO46OwnerBoot
         settings.CommandTimeout = 30;
 
         var source = NpgsqlDataSource.Create(settings.ConnectionString);
-        return new O46PostgresRoutineExecutor(source, settings.Port, allowMarkedDisposableServerForTesting);
+        return new O46PostgresRoutineExecutor(
+            source,
+            expectedServerPort ?? settings.Port,
+            allowMarkedDisposableServerForTesting);
     }
 
     public async Task<O46IssueChallengeResult> IssueAsync(

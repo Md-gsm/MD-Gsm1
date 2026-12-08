@@ -1,5 +1,8 @@
+using System.Buffers.Binary;
 using System.Net;
+using System.Net.Sockets;
 using System.Security.Cryptography;
+using System.Text;
 using Npgsql;
 using MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 using Xunit;
@@ -265,6 +268,95 @@ public sealed class O46PostgresRoutineExecutorTests
     }
 
     [Fact]
+    [Trait("Category", "Integration")]
+    public async Task Claim_commit_acknowledgement_loss_over_tcp_is_reconciled_by_exact_replay()
+    {
+        var connectionString = GetRequiredConnectionString();
+        if (string.IsNullOrEmpty(connectionString)) return;
+
+        var directSettings = new NpgsqlConnectionStringBuilder(connectionString)
+        {
+            SslMode = SslMode.Disable
+        };
+        var upstreamPort = directSettings.Port;
+        var installationId = Guid.CreateVersion7();
+        var setupOperationId = Guid.CreateVersion7();
+        var challengeRequestId = Guid.CreateVersion7();
+        var challengeId = Guid.CreateVersion7();
+        var accountId = Guid.CreateVersion7();
+        var rawChallenge = RandomNumberGenerator.GetBytes(32);
+        var verifier = SHA256.HashData(rawChallenge);
+        var issueFingerprint = Convert.FromHexString(O46RequestFingerprint.CreateIssue(
+            installationId, setupOperationId, challengeRequestId, challengeId,
+            LocalSid, O46PostgresRoutineExecutor.BootstrapPurpose,
+            verifier, O46JournalPayload.CurrentContractVersion));
+        var displayName = "Proxy Commit Owner";
+        var email = $"proxy-{setupOperationId:N}@example.invalid";
+        var passwordHash = "fixture-proxy-commit-password-hash";
+        var claimFingerprint = Convert.FromHexString(O46RequestFingerprint.CreateClaim(
+            installationId, setupOperationId, accountId, "PROXY",
+            displayName, email, passwordHash,
+            O46JournalPayload.CurrentPasswordHashVersion));
+        var claimChallenge = rawChallenge.ToArray();
+
+        try
+        {
+            await using (var issuer = O46PostgresRoutineExecutor.CreateDedicatedForDisposableTests(
+                directSettings.ConnectionString))
+            {
+                var issue = await issuer.IssueAsync(new O46IssueChallengeRequest(
+                    installationId, setupOperationId, challengeRequestId, challengeId,
+                    LocalSid, O46PostgresRoutineExecutor.BootstrapPurpose,
+                    verifier, issueFingerprint));
+
+                Assert.Equal("ISSUED", issue.Outcome);
+                Assert.Equal(challengeId, issue.ChallengeId);
+            }
+
+            await using var proxy = new PostgresCommitAckDroppingProxy(upstreamPort);
+            var proxiedSettings = new NpgsqlConnectionStringBuilder(directSettings.ConnectionString)
+            {
+                Port = proxy.Port
+            };
+
+            var claimRequest = new O46ClaimOwnerRequest(
+                installationId, setupOperationId, challengeId, LocalSid,
+                O46PostgresRoutineExecutor.BootstrapPurpose, claimChallenge,
+                accountId, "PROXY", passwordHash, displayName, email, claimFingerprint);
+
+            await using (var proxiedExecutor =
+                O46PostgresRoutineExecutor.CreateDedicatedForDisposableTests(
+                    proxiedSettings.ConnectionString,
+                    expectedServerPort: upstreamPort))
+            {
+                await Assert.ThrowsAsync<O46CommitOutcomeUnknownException>(
+                    () => proxiedExecutor.ClaimAsync(claimRequest));
+            }
+
+            Assert.True(proxy.CommitAcknowledgementDropped,
+                "The TCP proxy did not intercept a PostgreSQL CommandComplete(COMMIT) response.");
+
+            await using var recoveryExecutor =
+                O46PostgresRoutineExecutor.CreateDedicatedForDisposableTests(
+                    directSettings.ConnectionString);
+            var recovered = await recoveryExecutor.ClaimAsync(
+                claimRequest with { RawChallenge = rawChallenge.ToArray() });
+
+            Assert.Equal("COMMITTED_MATCH", recovered.Outcome);
+            Assert.Equal(accountId, recovered.AccountId);
+            Assert.Equal(setupOperationId, recovered.ReceiptId);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(rawChallenge);
+            CryptographicOperations.ZeroMemory(verifier);
+            CryptographicOperations.ZeroMemory(issueFingerprint);
+            CryptographicOperations.ZeroMemory(claimFingerprint);
+            CryptographicOperations.ZeroMemory(claimChallenge);
+        }
+    }
+
+    [Fact]
     public void Executor_rejects_non_local_or_non_api_connection_strings()
     {
         Assert.Throws<ArgumentException>(() => O46PostgresRoutineExecutor.CreateDedicated(
@@ -336,6 +428,110 @@ public sealed class O46PostgresRoutineExecutorTests
         _ = await commit();
         throw new O46CommitOutcomeUnknownException(
             "Integration-test fault injection: the database commit succeeded, but the client acknowledgement was discarded.");
+    }
+
+    private sealed class PostgresCommitAckDroppingProxy : IAsyncDisposable
+    {
+        private readonly TcpListener _listener;
+        private readonly CancellationTokenSource _stop = new();
+        private readonly Task _runTask;
+        private int _commitAcknowledgementDropped;
+
+        public PostgresCommitAckDroppingProxy(int upstreamPort)
+        {
+            if (upstreamPort is < 1 or > 65535)
+                throw new ArgumentOutOfRangeException(nameof(upstreamPort));
+
+            _listener = new TcpListener(IPAddress.Loopback, 0);
+            _listener.Start();
+            Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
+            _runTask = RunAsync(upstreamPort, _stop.Token);
+        }
+
+        public int Port { get; }
+
+        public bool CommitAcknowledgementDropped =>
+            Volatile.Read(ref _commitAcknowledgementDropped) != 0;
+
+        private async Task RunAsync(int upstreamPort, CancellationToken cancellationToken)
+        {
+            try
+            {
+                using var client = await _listener.AcceptTcpClientAsync(cancellationToken);
+                using var upstream = new TcpClient();
+                await upstream.ConnectAsync(IPAddress.Loopback, upstreamPort, cancellationToken);
+
+                var clientStream = client.GetStream();
+                var upstreamStream = upstream.GetStream();
+                var clientToServer = clientStream.CopyToAsync(upstreamStream, cancellationToken);
+
+                try
+                {
+                    await ForwardBackendMessagesUntilCommitAsync(
+                        upstreamStream, clientStream, cancellationToken);
+                }
+                finally
+                {
+                    client.Close();
+                    upstream.Close();
+                }
+
+                try { await clientToServer; }
+                catch (Exception) when (cancellationToken.IsCancellationRequested || CommitAcknowledgementDropped) { }
+                catch (IOException) when (CommitAcknowledgementDropped) { }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+            finally
+            {
+                _listener.Stop();
+            }
+        }
+
+        private async Task ForwardBackendMessagesUntilCommitAsync(
+            NetworkStream backend,
+            NetworkStream frontend,
+            CancellationToken cancellationToken)
+        {
+            var header = new byte[5];
+            while (true)
+            {
+                await backend.ReadExactlyAsync(header.AsMemory(), cancellationToken);
+                var length = BinaryPrimitives.ReadInt32BigEndian(header.AsSpan(1, sizeof(int)));
+                if (length is < sizeof(int) or > 16 * 1024 * 1024)
+                    throw new InvalidDataException("PostgreSQL backend sent an invalid protocol message length.");
+
+                var payload = new byte[length - sizeof(int)];
+                if (payload.Length > 0)
+                    await backend.ReadExactlyAsync(payload.AsMemory(), cancellationToken);
+
+                if (header[0] == (byte)'C' &&
+                    payload.Length > 0 &&
+                    payload[^1] == 0 &&
+                    string.Equals(
+                        Encoding.ASCII.GetString(payload, 0, payload.Length - 1),
+                        "COMMIT",
+                        StringComparison.Ordinal))
+                {
+                    // PostgreSQL emits CommandComplete(COMMIT) only after the
+                    // transaction has committed. Drop this response and close
+                    // the TCP stream so Npgsql must report an unknown outcome.
+                    Interlocked.Exchange(ref _commitAcknowledgementDropped, 1);
+                    return;
+                }
+
+                await frontend.WriteAsync(header.AsMemory(), cancellationToken);
+                if (payload.Length > 0)
+                    await frontend.WriteAsync(payload.AsMemory(), cancellationToken);
+            }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            _listener.Stop();
+            _stop.Cancel();
+            try { await _runTask; }
+            finally { _stop.Dispose(); }
+        }
     }
 
     private static string GetRequiredConnectionString()
