@@ -1,5 +1,5 @@
-using System.ComponentModel;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
@@ -12,6 +12,7 @@ namespace MDGsm.O46Maintenance;
 /// GenericAll only to LOCAL SYSTEM and the exact release-signing identity.
 /// Providers that cannot expose this descriptor are rejected.
 /// </summary>
+[SupportedOSPlatform("windows")]
 internal static class CngKeySecurity
 {
     private const int DaclSecurityInformation = 0x00000004;
