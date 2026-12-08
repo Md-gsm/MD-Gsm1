@@ -50,6 +50,17 @@ jobs:
             }
             Write-Host "PASS: $scriptPath parses without errors."
           }
+          $trustScript = Get-Content -LiteralPath "scripts/maintenance/Install-O46MaintenanceTrust.ps1" -Raw
+          $aclWriteIndex = $trustScript.IndexOf("Set-Acl -LiteralPath $providerPath -AclObject $acl", [StringComparison]::Ordinal)
+          $policyValueIndex = $trustScript.IndexOf("$writable.SetValue('AllowedSignerSha256'", [StringComparison]::Ordinal)
+          if ($aclWriteIndex -lt 0 -or $policyValueIndex -lt 0 -or $aclWriteIndex -ge $policyValueIndex) {
+            throw "Independent O-46 registry trust ACL must be applied and verified before writing any trust pins."
+          }
+          if (-not $trustScript.Contains("[System.Security.AccessControl.RegistryRights]::ReadKey") -or
+              -not $trustScript.Contains("ReleaseSignerSid")) {
+            throw "The O-46 release signer read-only trust policy is missing."
+          }
+          Write-Host "PASS: trust ACL is applied before policy values and signer access is ReadKey-only."
       - name: Restore package verifier tests
         run: dotnet restore tests/MDGsm.O46Maintenance.Tests/MDGsm.O46Maintenance.Tests.csproj
       - name: Run CMS, trust-chain and tamper-resistance tests
