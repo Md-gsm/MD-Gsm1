@@ -108,6 +108,26 @@ public sealed class MaintenancePackageVerifierTests
     }
 
     [Fact]
+    public void UnexpectedInstalledFile_IsRejected()
+    {
+        using var fixture = new PackageFixture();
+        File.WriteAllText(Path.Combine(fixture.RootDirectory, "unexpected.txt"), "not in package");
+
+        Assert.Throws<PackageVerificationException>(() =>
+            fixture.CreateVerifier().Verify(fixture.ArchivePath, fixture.ExecutablePath));
+    }
+
+    [Fact]
+    public void UnexpectedEmptyInstalledDirectory_IsRejected()
+    {
+        using var fixture = new PackageFixture();
+        Directory.CreateDirectory(Path.Combine(fixture.RootDirectory, "unexpected-empty"));
+
+        Assert.Throws<PackageVerificationException>(() =>
+            fixture.CreateVerifier().Verify(fixture.ArchivePath, fixture.ExecutablePath));
+    }
+
+    [Fact]
     public void ModifiedInstalledExecutable_IsRejectedAgainstSignedArchiveHash()
     {
         using var fixture = new PackageFixture();
