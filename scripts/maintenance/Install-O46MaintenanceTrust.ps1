@@ -6,6 +6,8 @@ param(
     [Parameter(Mandatory = $true)][ValidatePattern('^[0-9A-Fa-f: ]{64,96}$')][string[]] $ExpectedSignerSha256,
     [Parameter(Mandatory = $true)][ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')][string] $MinimumPackageVersion,
     [string[]] $IntermediateCertificatePath = @(),
+    [string] $ReleaseSignerIdentitySid,
+    [switch] $ClearReleaseSignerIdentity,
     [switch] $ReplaceRootPin,
     [switch] $ReplaceSignerAllowList
 )
@@ -164,11 +166,13 @@ try {
             $existingRootHash = $null
             $existingMinimum = $null
             $existingSigners = @()
+            $existingReleaseSignerSid = $null
             if ($null -ne $existingTrust) {
                 try {
                     $existingRootHash = [string]$existingTrust.GetValue('RootCertificateSha256', $null)
                     $existingMinimum = [string]$existingTrust.GetValue('MinimumPackageVersion', $null)
                     $existingSigners = @($existingTrust.GetValue('AllowedSignerSha256', @()))
+                    $existingReleaseSignerSid = [string]$existingTrust.GetValue('ReleaseSignerSid', $null)
                 }
                 finally { $existingTrust.Dispose() }
             }
@@ -180,6 +184,40 @@ try {
                 $currentMinimum = [Version]::Parse($existingMinimum)
                 if ($minimumVersion -lt $currentMinimum) {
                     throw "The minimum package version cannot be lowered from $currentMinimum to $minimumVersion."
+                }
+            }
+
+            if ($ClearReleaseSignerIdentity -and -not [string]::IsNullOrWhiteSpace($ReleaseSignerIdentitySid)) {
+                throw 'Specify either -ReleaseSignerIdentitySid or -ClearReleaseSignerIdentity, not both.'
+            }
+
+            $finalReleaseSignerSid = $null
+            if (-not $ClearReleaseSignerIdentity) {
+                $sidInput = if (-not [string]::IsNullOrWhiteSpace($ReleaseSignerIdentitySid)) {
+                    $ReleaseSignerIdentitySid
+                }
+                else {
+                    $existingReleaseSignerSid
+                }
+
+                if (-not [string]::IsNullOrWhiteSpace($sidInput)) {
+                    try {
+                        $releaseSid = [System.Security.Principal.SecurityIdentifier]::new($sidInput)
+                        $releaseAccount = $releaseSid.Translate([System.Security.Principal.NTAccount]).Value
+                    }
+                    catch {
+                        throw 'ReleaseSignerIdentitySid must resolve to one existing dedicated Windows user or service identity.'
+                    }
+
+                    $forbiddenReleaseSids = @(
+                        'S-1-1-0', 'S-1-5-7', 'S-1-5-2', 'S-1-5-4', 'S-1-5-6',
+                        'S-1-5-11', 'S-1-5-18', 'S-1-5-19', 'S-1-5-20',
+                        'S-1-5-32-544', 'S-1-5-32-545'
+                    )
+                    if ($releaseSid.Value -in $forbiddenReleaseSids) {
+                        throw 'ReleaseSignerIdentitySid must be a dedicated identity, not a broad built-in principal.'
+                    }
+                    $finalReleaseSignerSid = $releaseSid.Value
                 }
             }
 
@@ -236,6 +274,12 @@ try {
                         $writable.SetValue('MinimumPackageVersion', $MinimumPackageVersion, [Microsoft.Win32.RegistryValueKind]::String)
                         $writable.SetValue('RootCertificateSha256', $rootHash, [Microsoft.Win32.RegistryValueKind]::String)
                         $writable.SetValue('AllowedSignerSha256', [string[]]$finalSignerHashes.ToArray(), [Microsoft.Win32.RegistryValueKind]::MultiString)
+                        if ($null -ne $finalReleaseSignerSid) {
+                            $writable.SetValue('ReleaseSignerSid', $finalReleaseSignerSid, [Microsoft.Win32.RegistryValueKind]::String)
+                        }
+                        else {
+                            $writable.DeleteValue('ReleaseSignerSid', $false)
+                        }
                     }
                     finally { $writable.Dispose() }
                 }
@@ -252,16 +296,35 @@ try {
                 $adminsSid = [System.Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')
                 $acl.AddAccessRule([System.Security.AccessControl.RegistryAccessRule]::new($systemSid, $rights, $inheritance, $propagation, $allow))
                 $acl.AddAccessRule([System.Security.AccessControl.RegistryAccessRule]::new($adminsSid, $rights, $inheritance, $propagation, $allow))
+                if ($null -ne $finalReleaseSignerSid) {
+                    $releaseSidForAcl = [System.Security.Principal.SecurityIdentifier]::new($finalReleaseSignerSid)
+                    $acl.AddAccessRule([System.Security.AccessControl.RegistryAccessRule]::new(
+                        $releaseSidForAcl,
+                        [System.Security.AccessControl.RegistryRights]::ReadKey,
+                        $inheritance,
+                        $propagation,
+                        $allow))
+                }
                 Set-Acl -LiteralPath $providerPath -AclObject $acl
                 $verifiedAcl = Get-Acl -LiteralPath $providerPath
-                if (-not $verifiedAcl.AreAccessRulesProtected -or $verifiedAcl.Access.Count -ne 2) {
-                    throw 'The persisted O-46 trust policy ACL did not match the exact two-principal policy.'
+                $expectedAclRuleCount = if ($null -ne $finalReleaseSignerSid) { 3 } else { 2 }
+                if (-not $verifiedAcl.AreAccessRulesProtected -or $verifiedAcl.Access.Count -ne $expectedAclRuleCount) {
+                    throw 'The persisted O-46 trust policy ACL did not match the exact approved writer/read-only principal set.'
                 }
                 foreach ($rule in $verifiedAcl.Access) {
                     $sid = $rule.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value
+                    $expectedRights = if ($sid -in @('S-1-5-18', 'S-1-5-32-544')) {
+                        [System.Security.AccessControl.RegistryRights]::FullControl
+                    }
+                    elseif ($null -ne $finalReleaseSignerSid -and $sid -ceq $finalReleaseSignerSid) {
+                        [System.Security.AccessControl.RegistryRights]::ReadKey
+                    }
+                    else {
+                        throw 'The persisted O-46 trust policy ACL contains an unexpected principal.'
+                    }
+
                     if ($rule.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow -or
-                        $sid -notin @('S-1-5-18', 'S-1-5-32-544') -or
-                        $rule.RegistryRights -ne [System.Security.AccessControl.RegistryRights]::FullControl -or
+                        $rule.RegistryRights -ne $expectedRights -or
                         $rule.InheritanceFlags -ne [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -or
                         $rule.PropagationFlags -ne [System.Security.AccessControl.PropagationFlags]::None -or
                         $rule.IsInherited) {
@@ -274,7 +337,10 @@ try {
                 Write-Host 'Allowed signer certificate SHA-256:'
                 $finalSignerHashes | Sort-Object | ForEach-Object { Write-Host "  $_" }
                 Write-Host "Minimum package version: $MinimumPackageVersion"
-                Write-Host 'Registry ACL: only LOCAL SYSTEM and BUILTIN Administrators receive FullControl.'
+                Write-Host 'Registry ACL writers: LOCAL SYSTEM and BUILTIN Administrators receive FullControl.'
+                if ($null -ne $finalReleaseSignerSid) {
+                    Write-Host "Registry ACL reader: $releaseAccount ($finalReleaseSignerSid) receives ReadKey only."
+                }
                 Write-Host 'No private key was imported or exported.'
             }
         }
