@@ -146,6 +146,18 @@ DO $o46$
 DECLARE
     v_rows integer;
 BEGIN
+    -- The preceding assertion proves the concurrency test left exactly one
+    -- live Challenge. Retire that disposable proof row before executor revoke.
+    UPDATE identity.bootstrap_challenges
+       SET revoked_at_utc=pg_catalog.clock_timestamp()
+     WHERE revoked_at_utc IS NULL
+       AND consumed_at_utc IS NULL
+       AND expires_at_utc > pg_catalog.clock_timestamp();
+    GET DIAGNOSTICS v_rows=ROW_COUNT;
+    IF v_rows<>1 THEN RAISE EXCEPTION 'The single live race-proof Challenge could not be retired exactly once'; END IF;
+
+    -- The expired seed is retained through the assertions above, then retired
+    -- here so the strict executor-revocation gate sees no unconsumed Challenge.
     UPDATE identity.bootstrap_challenges
        SET revoked_at_utc=pg_catalog.clock_timestamp()
      WHERE challenge_id='00000000-0000-7000-8000-000000000204'
