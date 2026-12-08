@@ -6,6 +6,7 @@ using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Runtime.Versioning;
+using System.Security.Principal;
 using MDGsm.O46Maintenance;
 
 namespace MDGsm.O46Maintenance.Packager;
@@ -423,10 +424,16 @@ internal static class Program
         using var privateKey = matches[0].GetRSAPrivateKey();
         if (privateKey is not RSACng cngKey ||
             cngKey.Key.ExportPolicy != CngExportPolicies.None ||
-            cngKey.Key.KeySize < 3072)
+            cngKey.Key.KeySize < 3072 ||
+            !cngKey.Key.IsMachineKey ||
+            cngKey.Key.IsEphemeral)
         {
-            throw new PackageVerificationException("The package signer must use a non-exportable CNG RSA key of at least 3072 bits.");
+            throw new PackageVerificationException("The package signer must use a persistent non-exportable machine CNG RSA key of at least 3072 bits.");
         }
+
+        var signerIdentitySid = WindowsIdentity.GetCurrent().User?.Value
+            ?? throw new PackageVerificationException("The current release-signing identity has no Windows SID.");
+        CngKeySecurity.ValidateKeyAccess(cngKey, signerIdentitySid);
 
         var publicCertificate = X509CertificateLoader.LoadCertificate(matches[0].RawData);
         try
