@@ -89,7 +89,7 @@ try {
         throw "The fixed O-46 host publish failed with exit code $LASTEXITCODE."
     }
 
-    & dotnet run --project $packager --configuration Release -- --build $publishDirectory $resolvedOutput $PackageVersion $SourceCommitSha $BuildProvenanceUri $SignerThumbprint $ReleaseNotes
+    & dotnet run --project $packager --configuration Release -- --build $publishDirectory $resolvedOutput $PackageVersion $SourceCommitSha $BuildProvenanceUri $SignerThumbprint $ReleaseNotes $repositoryRoot
     if ($LASTEXITCODE -ne 0) {
         throw "The O-46 signed package builder failed with exit code $LASTEXITCODE."
     }
