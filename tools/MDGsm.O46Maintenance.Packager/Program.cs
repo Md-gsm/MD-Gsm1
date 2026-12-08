@@ -48,7 +48,8 @@ internal static class Program
         catch (Exception ex) when (ex is PackageVerificationException or
                                    IOException or UnauthorizedAccessException or
                                    CryptographicException or ArgumentException or
-                                   InvalidOperationException or OverflowException)
+                                   InvalidOperationException or OverflowException or
+                                   System.ComponentModel.Win32Exception)
         {
             Console.Error.WriteLine($"FAILED CLOSED: {ex.Message}");
             return 1;
