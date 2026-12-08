@@ -50,6 +50,10 @@ if ($signerSid.Value -in $forbiddenSignerSids) {
 }
 
 $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
+$currentSid = $identity.User?.Value
+if ($currentSid -cne $signerSid.Value) {
+    throw 'Generate the CSR as the exact dedicated release-signing identity whose SID owns the CNG key. Administrator membership by another account is not sufficient.'
+}
 $principal = [System.Security.Principal.WindowsPrincipal]::new($identity)
 if (-not $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw 'O-46 signer CSR generation requires an elevated local Administrator token.'
