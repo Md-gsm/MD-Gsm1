@@ -107,6 +107,8 @@ public sealed class IdentityAccessPostgresIntegrationTests
             if (!await db.IdentityAccounts.AnyAsync(x => x.IsBootstrapAccount))
             {
                 var owner = CreateAccount("capacityowner", sharedPasswordHash, clock.GetUtcNow());
+                owner.DisplayName = "Product Owner";
+                owner.Email = "owner@mdgsm.invalid";
                 owner.IsBootstrapAccount = true;
                 db.IdentityAccounts.Add(owner);
                 createdBootstrapOwner = true;

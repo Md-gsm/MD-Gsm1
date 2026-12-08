@@ -200,6 +200,8 @@ public sealed class IdentityAccessHttpEndToEndTests
                 AccountId = protectedProductOwnerAccountId,
                 LoginName = ownerUsernameValue.DisplayValue,
                 LoginNameNormalized = ownerUsernameValue.NormalizedValue,
+                DisplayName = "Product Owner",
+                Email = "owner@mdgsm.invalid",
                 PasswordHash = hasher.Hash(ownerPassword),
                 PasswordHashVersion = hasher.CurrentVersion,
                 MustChangePassword = false,
