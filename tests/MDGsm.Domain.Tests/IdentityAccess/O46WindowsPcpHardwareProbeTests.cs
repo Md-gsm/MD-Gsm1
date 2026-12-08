@@ -10,11 +10,35 @@ using Xunit;
 
 namespace MDGsm.Domain.Tests.IdentityAccess;
 
+[AttributeUsage(AttributeTargets.Method)]
+public sealed class O46PcpHardwareFactAttribute : FactAttribute
+{
+    public O46PcpHardwareFactAttribute()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Skip = "Requires the isolated Windows TPM 2.0 hardware runner.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("O46_PCP_PROBE_SERVICE_SID")) ||
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("O46_PCP_PROBE_ID")))
+        {
+            Skip = "Requires the dedicated O-46 PCP hardware harness and its disposable Service SID.";
+            return;
+        }
+
+        using var identity = WindowsIdentity.GetCurrent();
+        if (identity.User?.Value != "S-1-5-18")
+            Skip = "The O-46 PCP hardware probe must execute as LocalSystem.";
+    }
+}
+
 [SupportedOSPlatform("windows")]
 [Trait("Category", "O46PcpHardware")]
 public sealed class O46WindowsPcpHardwareProbeTests
 {
-    [Fact]
+    [O46PcpHardwareFact]
     public void Pcp_persists_non_exportable_journal_keys_and_round_trips_protected_dacl()
     {
         Assert.True(OperatingSystem.IsWindows());
