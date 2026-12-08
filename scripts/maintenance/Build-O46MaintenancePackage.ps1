@@ -9,7 +9,6 @@ param(
     [string] $BuildProvenanceUri,
 
     [Parameter(Mandatory = $true)]
-    [Parameter(Mandatory = $true)]
     [string] $SignerStoreThumbprintSha1,
 
     [Parameter(Mandatory = $true)]
@@ -25,7 +24,9 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $normalizedSignerStoreThumbprintSha1 = ($SignerStoreThumbprintSha1 -replace '[: ]', '').ToUpperInvariant()
-if ($normalizedSignerStoreThumbprintSha1 -notmatch '^[0-9A-F]{40}
+if ($normalizedSignerStoreThumbprintSha1 -notmatch '^[0-9A-F]{40}\z') {
+    throw 'SignerStoreThumbprintSha1 must be a 40-character Windows certificate-store SHA-1 thumbprint.'
+}
 if ($PSVersionTable.PSVersion.Major -lt 7) {
     throw 'O-46 package release requires PowerShell 7 or later.'
 }
