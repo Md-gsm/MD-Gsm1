@@ -91,6 +91,7 @@ internal static class PackageManifestCodec
         "sql/o46-maintenance-preflight.sql",
         "sql/o46-provision.sql",
         "sql/o46-install-routines.sql",
+        "sql/o46-fixed-routines.sql",
         "sql/o46-activate-executor.sql",
         "sql/o46-verify-deployment.sql",
         "sql/o46-reconcile-operation.sql",
