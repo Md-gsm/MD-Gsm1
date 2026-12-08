@@ -136,6 +136,32 @@ public sealed class MaintenancePackageVerifierTests
             verifier.Verify(fixture.ArchivePath, fixture.ExecutablePath));
     }
 
+    [Fact]
+    public void NullFilesCollection_IsRejectedAsInvalidManifest()
+    {
+        var manifest = new MaintenancePackageManifest
+        {
+            ManifestVersion = PackageManifestCodec.ManifestVersion,
+            PackageId = PackageManifestCodec.PackageId,
+            Files = null!
+        };
+
+        Assert.Throws<PackageVerificationException>(() => PackageManifestCodec.Validate(manifest));
+    }
+
+    [Fact]
+    public void NullOperationAllowList_IsRejectedAsInvalidManifest()
+    {
+        var manifest = new MaintenancePackageManifest
+        {
+            ManifestVersion = PackageManifestCodec.ManifestVersion,
+            PackageId = PackageManifestCodec.PackageId,
+            Operations = null!
+        };
+
+        Assert.Throws<PackageVerificationException>(() => PackageManifestCodec.Validate(manifest));
+    }
+
     [Theory]
     [InlineData("../outside.sql")]
     [InlineData("sql/../../outside.sql")]
@@ -305,7 +331,7 @@ public sealed class MaintenancePackageVerifierTests
             return cms.Encode();
         }
 
-        private static X509Certificate2 CreateRootCertificate(RSA key)
+        internal static X509Certificate2 CreateRootCertificate(RSA key)
         {
             var now = DateTimeOffset.UtcNow;
             var request = new CertificateRequest(
@@ -364,7 +390,7 @@ public sealed class MaintenancePackageVerifierTests
             new(
                 PackageManifestCodec.PackageId,
                 minimumVersion,
-                new X509Certificate2(root.RawData),
+                X509CertificateLoader.LoadCertificate(root.RawData),
                 allowedSignerSha256,
                 X509RevocationMode.NoCheck);
     }
