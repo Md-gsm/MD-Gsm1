@@ -55,6 +55,15 @@ function Assert-CodeSigningLeaf {
     if ($eku.Count -eq 0 -or @($eku[0].EnhancedKeyUsages | Where-Object { $_.Value -ceq $codeSigningEkuOid }).Count -eq 0) {
         throw 'The package signer lacks the Code Signing EKU.'
     }
+    $publicKey = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPublicKey($Certificate)
+    try {
+        if ($null -eq $publicKey -or $publicKey.KeySize -lt 3072) {
+            throw 'The package signer must use an RSA public key of at least 3072 bits.'
+        }
+    }
+    finally {
+        if ($null -ne $publicKey) { $publicKey.Dispose() }
+    }
     Assert-CurrentCertificate -Certificate $Certificate
 }
 function Assert-SignerChain {
