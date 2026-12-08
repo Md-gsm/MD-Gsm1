@@ -43,6 +43,35 @@ try {
             if (@($signerHashes | Sort-Object -Unique).Count -ne $signerHashes.Count) { throw 'The signer allow-list contains duplicates.' }
             $releaseSignerSid = $null
             try {
+                $releaseSignerKind = $trust.GetValueKind('ReleaseSignerSid')
+            }
+            catch [ArgumentException] {
+                $releaseSignerKind = $null
+            }
+
+            if ($null -ne $releaseSignerKind) {
+                if ($releaseSignerKind -ne [Microsoft.Win32.RegistryValueKind]::String) {
+                    throw 'ReleaseSignerSid has the wrong registry type.'
+                }
+                $releaseSignerSid = [string]$trust.GetValue('ReleaseSignerSid')
+                if ([string]::IsNullOrWhiteSpace($releaseSignerSid)) {
+                    throw 'ReleaseSignerSid is empty.'
+                }
+                $releaseSid = [System.Security.Principal.SecurityIdentifier]::new($releaseSignerSid)
+                if ($releaseSid.IsWellKnown([System.Security.Principal.WellKnownSidType]::LocalSystemSid) -or
+                    $releaseSid.IsWellKnown([System.Security.Principal.WellKnownSidType]::BuiltinAdministratorsSid) -or
+                    $releaseSid.IsWellKnown([System.Security.Principal.WellKnownSidType]::BuiltinUsersSid) -or
+                    $releaseSid.IsWellKnown([System.Security.Principal.WellKnownSidType]::WorldSid) -or
+                    $releaseSid.IsWellKnown([System.Security.Principal.WellKnownSidType]::AuthenticatedUserSid) -or
+                    $releaseSid.IsWellKnown([System.Security.Principal.WellKnownSidType]::InteractiveSid) -or
+                    $releaseSid.IsWellKnown([System.Security.Principal.WellKnownSidType]::NetworkSid) -or
+                    $releaseSid.IsWellKnown([System.Security.Principal.WellKnownSidType]::AnonymousSid)) {
+                    throw 'ReleaseSignerSid must be a dedicated identity, not a broad built-in principal.'
+                }
+                $releaseSignerSid = $releaseSid.Value
+            }
+            $releaseSignerSid = $null
+            try {
                 if ($trust.GetValueKind('ReleaseSignerSid') -ne [Microsoft.Win32.RegistryValueKind]::String) {
                     throw 'ReleaseSignerSid has the wrong registry type.'
                 }
