@@ -180,7 +180,7 @@ public sealed class MaintenancePackageVerifierTests
     {
         var security = CreateApprovedTrustAcl();
 
-        PackageTrustPolicy.ValidateRegistrySecurity(security);
+        WindowsRegistryTrustPolicyProvider.ValidateRegistrySecurity(security);
     }
 
     [Fact]
@@ -189,7 +189,7 @@ public sealed class MaintenancePackageVerifierTests
         var security = new RegistrySecurity();
         security.SetAccessRuleProtection(false, true);
 
-        Assert.Throws<PackageVerificationException>(() => PackageTrustPolicy.ValidateRegistrySecurity(security));
+        Assert.Throws<PackageVerificationException>(() => WindowsRegistryTrustPolicyProvider.ValidateRegistrySecurity(security));
     }
 
     [Fact]
@@ -203,7 +203,7 @@ public sealed class MaintenancePackageVerifierTests
             PropagationFlags.None,
             AccessControlType.Allow));
 
-        Assert.Throws<PackageVerificationException>(() => PackageTrustPolicy.ValidateRegistrySecurity(security));
+        Assert.Throws<PackageVerificationException>(() => WindowsRegistryTrustPolicyProvider.ValidateRegistrySecurity(security));
     }
 
     [Fact]
@@ -224,7 +224,7 @@ public sealed class MaintenancePackageVerifierTests
             PropagationFlags.None,
             AccessControlType.Allow));
 
-        Assert.Throws<PackageVerificationException>(() => PackageTrustPolicy.ValidateRegistrySecurity(readOnly));
+        Assert.Throws<PackageVerificationException>(() => WindowsRegistryTrustPolicyProvider.ValidateRegistrySecurity(readOnly));
 
         var denied = CreateApprovedTrustAcl();
         denied.AddAccessRule(new RegistryAccessRule(
@@ -234,7 +234,7 @@ public sealed class MaintenancePackageVerifierTests
             PropagationFlags.None,
             AccessControlType.Deny));
 
-        Assert.Throws<PackageVerificationException>(() => PackageTrustPolicy.ValidateRegistrySecurity(denied));
+        Assert.Throws<PackageVerificationException>(() => WindowsRegistryTrustPolicyProvider.ValidateRegistrySecurity(denied));
     }
 
     private static RegistrySecurity CreateApprovedTrustAcl()
