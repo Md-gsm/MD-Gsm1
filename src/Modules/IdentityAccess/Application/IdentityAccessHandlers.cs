@@ -92,14 +92,10 @@ public sealed class LoginHandler(
 
             var policy = (await policies.GetSessionPolicyAsync(ct)).Validate();
             var alreadyActive = await sessions.HasActiveSessionAsync(account.Id, now, ct);
-            if (alreadyActive)
-            {
-                await attempts.RecordAsync(loginDigest, command.SourceDigest, "capacity_rejected", now, ct);
-                return LoginOutcome.Fail(LoginFailure.SessionCapacityReached);
-            }
-
             var activeAccounts = await sessions.CountDistinctActiveAccountsAsync(now, ct);
-            if (activeAccounts >= policy.MaxActiveUsers)
+            // The employee default is one live session. The bootstrap account is not an
+            // operational employee seat; the immutable Product Owner authority is a separate binding.
+            if (alreadyActive || (!account.IsBootstrapAccount && activeAccounts >= policy.MaxActiveUsers))
             {
                 await attempts.RecordAsync(loginDigest, command.SourceDigest, "capacity_rejected", now, ct);
                 return LoginOutcome.Fail(LoginFailure.SessionCapacityReached);
@@ -225,8 +221,9 @@ public sealed class AdminResetPasswordHandler(
 /// <summary>
 /// Enables or disables an ordinary account under one IdentityAccess unit of work.
 /// State transitions increment CredentialVersion, revoke all sessions and append
-/// the audit record atomically. Product Owner binding is checked independently of
-/// role membership and a caller cannot change their own account state.
+/// the audit record atomically. The acting principal is authorized by the exact
+/// IdentityAccess Permission; the immutable Product Owner is independently protected
+/// as a target and a caller cannot change their own account state.
 /// </summary>
 public sealed class AdminSetAccountEnabledHandler(
     IIdentityAccessUnitOfWork unitOfWork,

@@ -96,6 +96,19 @@ jobs:
           --configuration Release --no-restore
           --filter "FullyQualifiedName~O20SupportIdentityPostgresProofTests|FullyQualifiedName~O20RuntimeLoginMappingPostgresProofTests|FullyQualifiedName~O20EmergencyAccessPostgresProofTests|FullyQualifiedName~O20OutboxWorkerLeastPrivilegePostgresProofTests"
           --logger "console;verbosity=normal"
+      - name: Restrict default database CONNECT to the disposable backup source
+        shell: bash
+        run: |
+          set -euo pipefail
+          identity_db="${IdentityAccessTestConnectionString#*Database=}"
+          identity_db="${identity_db%%;*}"
+          [[ "$identity_db" =~ ^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+$ ]]
+          # This runner owns only disposable databases; postgres/template1 are isolated to this job.
+          # Revoke PostgreSQL's default PUBLIC CONNECT so backup_operator can reach only its source.
+          psql -d postgres -v ON_ERROR_STOP=1 -c "REVOKE CONNECT ON DATABASE postgres FROM PUBLIC;"
+          psql -d postgres -v ON_ERROR_STOP=1 -c "REVOKE CONNECT ON DATABASE template1 FROM PUBLIC;"
+          psql -d postgres -v ON_ERROR_STOP=1 -c "REVOKE CONNECT ON DATABASE \"$identity_db\" FROM PUBLIC;"
+          psql -d postgres -v ON_ERROR_STOP=1 -c "REVOKE CONNECT ON DATABASE \"$MDGSM_TEST_DB\" FROM PUBLIC;"
       - name: Prove O-20-D logical backup and isolated restore under backup_operator
         shell: bash
         run: bash scripts/ci/test_o20_backup_restore.sh
@@ -117,4 +130,3 @@ jobs:
           retention-days: 14
       - name: Verify source checksum manifest
         run: python scripts/ci/verify_source_checksums.py
-

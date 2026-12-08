@@ -108,6 +108,10 @@ public sealed class IdentityAccessRecordAccessResolver(
         if (gate.Status != IdentityAccessRecordAccessStatus.Allowed)
             return Decision<IdentitySessionResource>(gate, permission);
 
+        var owner = await RequireBoundOwnerAsync(gate, cancellationToken);
+        if (owner.Status != IdentityAccessRecordAccessStatus.Allowed)
+            return Decision<IdentitySessionResource>(owner, permission);
+
         var result = await _source.ResolveSessionAsync(
             gate.ActorAccountId!.Value, targetAccountId, sessionId, scope,
             connection, transaction, cancellationToken);
@@ -125,12 +129,11 @@ public sealed class IdentityAccessRecordAccessResolver(
         if (gate.Status != IdentityAccessRecordAccessStatus.Allowed)
             return Decision<IdentityRecoveryChallengeResource>(gate, permission);
 
-        if (scope == IdentityAccessResourceScope.Business)
-        {
-            var owner = await RequireBoundOwnerAsync(gate, cancellationToken);
-            if (owner.Status != IdentityAccessRecordAccessStatus.Allowed)
-                return Decision<IdentityRecoveryChallengeResource>(owner, permission);
-        }
+        // Both approved recovery permissions are Product-Owner-only. SELF narrows
+        // the target selector; it does not replace immutable owner binding.
+        var owner = await RequireBoundOwnerAsync(gate, cancellationToken);
+        if (owner.Status != IdentityAccessRecordAccessStatus.Allowed)
+            return Decision<IdentityRecoveryChallengeResource>(owner, permission);
 
         var result = await _source.ResolveRecoveryChallengeAsync(
             gate.ActorAccountId!.Value, targetAccountId, challengeId, scope,
@@ -164,6 +167,10 @@ public sealed class IdentityAccessRecordAccessResolver(
         if (gate.Status != IdentityAccessRecordAccessStatus.Allowed)
             return Decision<IdentityRoleAssignmentResource>(gate, permission);
 
+        var owner = await RequireBoundOwnerAsync(gate, cancellationToken);
+        if (owner.Status != IdentityAccessRecordAccessStatus.Allowed)
+            return Decision<IdentityRoleAssignmentResource>(owner, permission);
+
         var result = await _source.ResolveRoleAssignmentAsync(
             gate.ActorAccountId!.Value, targetAccountId, roleId,
             connection, transaction, cancellationToken);
@@ -181,6 +188,10 @@ public sealed class IdentityAccessRecordAccessResolver(
         var gate = await AuthorizeAsync(permission, connection, transaction, cancellationToken);
         if (gate.Status != IdentityAccessRecordAccessStatus.Allowed)
             return Decision<IdentityPermissionPolicyResource>(gate, permission);
+
+        var owner = await RequireBoundOwnerAsync(gate, cancellationToken);
+        if (owner.Status != IdentityAccessRecordAccessStatus.Allowed)
+            return Decision<IdentityPermissionPolicyResource>(owner, permission);
 
         var result = await _source.ResolvePermissionPolicyAsync(
             gate.ActorAccountId!.Value, roleId, permissionKey,

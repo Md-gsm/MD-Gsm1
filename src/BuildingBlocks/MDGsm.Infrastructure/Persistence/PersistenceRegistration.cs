@@ -34,6 +34,7 @@ public static class PersistenceRegistration
         services.AddScoped<IRecoveryContactStore, UnavailableRecoveryContactStore>();
         services.AddScoped<IIdentityAccessAuthorizationContract, IdentityAccessAuthorizationContractAdapter>();
         services.AddHttpClient<IRecoveryEmailSender, GoogleGmailRecoveryEmailSender>();
+        services.AddSingleton<IRecoveryCodeDigest, HmacRecoveryCodeDigest>();
 
         var connectionString = configuration.GetConnectionString(ConnectionStringName);
         if (string.IsNullOrWhiteSpace(connectionString))

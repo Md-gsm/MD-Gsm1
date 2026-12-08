@@ -78,6 +78,7 @@ public sealed class IdentityAccessPostgresIntegrationTests
         var tokenFactory = provider.GetRequiredService<IAccessTokenFactory>();
         var digest = provider.GetRequiredService<IPrivacyDigest>();
         var sharedPasswordHash = hasher.Hash("Correct-Password-2026!");
+        var createdBootstrapOwner = false;
 
         await using (var setup = provider.CreateAsyncScope())
         {
@@ -102,6 +103,15 @@ public sealed class IdentityAccessPostgresIntegrationTests
                 var normalized = $"CAPACITY{i}";
                 if (!await db.IdentityAccounts.AnyAsync(x => x.LoginNameNormalized == normalized))
                     db.IdentityAccounts.Add(CreateAccount($"capacity{i}", sharedPasswordHash, clock.GetUtcNow()));
+            }
+            if (!await db.IdentityAccounts.AnyAsync(x => x.IsBootstrapAccount))
+            {
+                var owner = CreateAccount("capacityowner", sharedPasswordHash, clock.GetUtcNow());
+                owner.DisplayName = "Product Owner";
+                owner.Email = "owner@mdgsm.invalid";
+                owner.IsBootstrapAccount = true;
+                db.IdentityAccounts.Add(owner);
+                createdBootstrapOwner = true;
             }
             await db.SaveChangesAsync();
         }
@@ -205,19 +215,30 @@ public sealed class IdentityAccessPostgresIntegrationTests
         var activeDistinctAccounts = 0;
         await using (var verifyCapacity = provider.CreateAsyncScope())
         {
-            var db = verifyCapacity.ServiceProvider.GetRequiredService<MdGsmDbContext>();
-            var now = clock.GetUtcNow();
-            activeDistinctAccounts = await db.IdentitySessions
-                .Where(x => x.RevokedAtUtc == null && x.LeaseExpiresAtUtc > now)
-                .Select(x => x.AccountId).Distinct().CountAsync();
+            var sessions = verifyCapacity.ServiceProvider.GetRequiredService<ISessionStore>();
+            activeDistinctAccounts = await sessions.CountDistinctActiveAccountsAsync(
+                clock.GetUtcNow(), CancellationToken.None);
         }
         Assert.Equal(5, activeDistinctAccounts);
+
+        if (createdBootstrapOwner)
+        {
+            using var ownerScope = provider.CreateScope();
+            var ownerLogin = await ownerScope.ServiceProvider.GetRequiredService<LoginHandler>()
+                .HandleAsync(new LoginCommand("capacityowner", "Correct-Password-2026!", Guid.CreateVersion7(),
+                    Digest(digest, "bootstrap-owner-at-capacity"), "bootstrap-owner-at-capacity"), CancellationToken.None);
+            Assert.True(ownerLogin.Succeeded);
+            await using var verifyOwnerSeat = provider.CreateAsyncScope();
+            var sessions = verifyOwnerSeat.ServiceProvider.GetRequiredService<ISessionStore>();
+            Assert.Equal(5, await sessions.CountDistinctActiveAccountsAsync(clock.GetUtcNow(), CancellationToken.None));
+        }
 
         var activeUsername = outcomes
             .Where(x => x.Outcome.Succeeded)
             .Select(x => x.Username)
             .OrderBy(x => x, StringComparer.Ordinal)
             .First();
+        var activeAccountId = await ReadAccountId(provider, activeUsername.ToUpperInvariant());
         using (var secondClient = provider.CreateScope())
         {
             var result = await secondClient.ServiceProvider.GetRequiredService<LoginHandler>()
@@ -232,9 +253,11 @@ public sealed class IdentityAccessPostgresIntegrationTests
         {
             var db = finalCheck.ServiceProvider.GetRequiredService<MdGsmDbContext>();
             var now = clock.GetUtcNow();
-            var distinct = await db.IdentitySessions.Where(x => x.RevokedAtUtc == null && x.LeaseExpiresAtUtc > now)
-                .Select(x => x.AccountId).Distinct().CountAsync();
-            Assert.Equal(5, distinct);
+            var sessions = finalCheck.ServiceProvider.GetRequiredService<ISessionStore>();
+            var sameAccountSessions = await db.IdentitySessions
+                .CountAsync(x => x.AccountId == activeAccountId.Value && x.RevokedAtUtc == null && x.LeaseExpiresAtUtc > now);
+            Assert.Equal(5, await sessions.CountDistinctActiveAccountsAsync(now, CancellationToken.None));
+            Assert.Equal(1, sameAccountSessions);
         }
 
         // Keep this shared disposable database deterministic for the other integration tests.
@@ -378,20 +401,68 @@ public sealed class IdentityAccessPostgresIntegrationTests
             db.IdentitySessions.Add(session);
             await db.SaveChangesAsync();
 
-            // The token still has a future lease and recent activity, but its credential
-            // version predates the account's current password/credential version.
+            // The token has a future lease, but its credential version predates the
+            // account's current password/credential version.
             Assert.False(await store.HasActiveSessionAsync(
                 AccountId.From(accountId), now, CancellationToken.None));
             Assert.Equal(baselineActiveAccounts,
                 await store.CountDistinctActiveAccountsAsync(now, CancellationToken.None));
 
-            // A session issued under the current credential version is counted normally.
+            // The account is represented by an old session (13 hours since creation,
+            // 20 minutes since user activity) whose PostgreSQL lease is still valid.
+            // Neither age nor LastSeenAtUtc is an independent expiration policy.
             session.CredentialVersionAtIssue = account.CredentialVersion;
             await db.SaveChangesAsync();
             Assert.True(await store.HasActiveSessionAsync(
                 AccountId.From(accountId), now, CancellationToken.None));
             Assert.Equal(baselineActiveAccounts + 1,
                 await store.CountDistinctActiveAccountsAsync(now, CancellationToken.None));
+            Assert.True(await store.TryHeartbeatAsync(
+                session.TokenDigest, account.CredentialVersion, now, now.AddMinutes(3), CancellationToken.None));
+            Assert.True(await store.TryRecordActivityAsync(
+                session.TokenDigest, account.CredentialVersion, now, now.AddMinutes(3), CancellationToken.None));
+
+            // More than fifteen minutes without user activity expires a session even
+            // when its transport lease has been renewed by background heartbeat.
+            session.LastSeenAtUtc = now.AddMinutes(-16);
+            await db.SaveChangesAsync();
+            Assert.False(await store.HasActiveSessionAsync(AccountId.From(accountId), now, CancellationToken.None));
+            Assert.False(await store.TryHeartbeatAsync(
+                session.TokenDigest, account.CredentialVersion, now, now.AddMinutes(3), CancellationToken.None));
+            Assert.False(await store.TryRecordActivityAsync(
+                session.TokenDigest, account.CredentialVersion, now, now.AddMinutes(3), CancellationToken.None));
+            Assert.Equal(baselineActiveAccounts,
+                await store.CountDistinctActiveAccountsAsync(now, CancellationToken.None));
+
+            // Recent user activity cannot extend the twelve-hour absolute session lifetime.
+            session.LastSeenAtUtc = now;
+            session.CreatedAtUtc = now.AddHours(-13);
+            await db.SaveChangesAsync();
+            Assert.False(await store.HasActiveSessionAsync(AccountId.From(accountId), now, CancellationToken.None));
+            Assert.False(await store.TryHeartbeatAsync(
+                session.TokenDigest, account.CredentialVersion, now, now.AddMinutes(3), CancellationToken.None));
+            Assert.False(await store.TryRecordActivityAsync(
+                session.TokenDigest, account.CredentialVersion, now, now.AddMinutes(3), CancellationToken.None));
+            Assert.Equal(baselineActiveAccounts,
+                await store.CountDistinctActiveAccountsAsync(now, CancellationToken.None));
+
+            session.CreatedAtUtc = now;
+            await db.SaveChangesAsync();
+
+            // A lease that has already expired cannot be resurrected by heartbeat/activity.
+            session.LeaseExpiresAtUtc = now.AddSeconds(-1);
+            await db.SaveChangesAsync();
+            Assert.False(await store.TryHeartbeatAsync(
+                session.TokenDigest, account.CredentialVersion, now, now.AddMinutes(3), CancellationToken.None));
+            Assert.False(await store.TryRecordActivityAsync(
+                session.TokenDigest, account.CredentialVersion, now, now.AddMinutes(3), CancellationToken.None));
+            Assert.False(await store.HasActiveSessionAsync(
+                AccountId.From(accountId), now, CancellationToken.None));
+            Assert.Equal(baselineActiveAccounts,
+                await store.CountDistinctActiveAccountsAsync(now, CancellationToken.None));
+
+            session.LeaseExpiresAtUtc = now.AddMinutes(3);
+            await db.SaveChangesAsync();
 
             // A disabled account cannot consume either per-account or global capacity.
             account.IsEnabled = false;
@@ -466,28 +537,22 @@ public sealed class IdentityAccessPostgresIntegrationTests
         Assert.Equal(AccountId.From(accountId), valid!.AccountId);
         Assert.Equal(1L, valid!.CredentialVersion);
 
-        // A live transport lease cannot keep a user-idle session alive beyond 15 minutes.
-        session.LeaseExpiresAtUtc = now.AddHours(1);
-        session.LastSeenAtUtc = now.AddMinutes(-15);
+        // Idle sessions expire even when their transport lease is still valid.
+        session.LastSeenAtUtc = now.AddMinutes(-16);
         await db.SaveChangesAsync();
         Assert.Null(await resolver.ResolveAsync(digest, now, CancellationToken.None));
 
-        session.LastSeenAtUtc = now.AddMinutes(-14);
+        // User activity cannot extend the absolute twelve-hour lifetime.
+        session.LastSeenAtUtc = now;
+        session.CreatedAtUtc = now.AddHours(-13);
+        await db.SaveChangesAsync();
+        Assert.Null(await resolver.ResolveAsync(digest, now, CancellationToken.None));
+
         session.CreatedAtUtc = now;
         await db.SaveChangesAsync();
         Assert.NotNull(await resolver.ResolveAsync(digest, now, CancellationToken.None));
 
-        // Activity does not override the 12-hour absolute session lifetime.
-        session.CreatedAtUtc = now.AddHours(-12);
-        session.LastSeenAtUtc = now;
-        await db.SaveChangesAsync();
-        Assert.Null(await resolver.ResolveAsync(digest, now, CancellationToken.None));
-
-        session.CreatedAtUtc = now;
-        session.LastSeenAtUtc = now;
-        session.LeaseExpiresAtUtc = now.AddMinutes(3);
-        await db.SaveChangesAsync();
-
+        // Expiration is also determined by the PostgreSQL transport lease.
         session.LeaseExpiresAtUtc = now.AddSeconds(-1);
         await db.SaveChangesAsync();
         Assert.Null(await resolver.ResolveAsync(digest, now, CancellationToken.None));

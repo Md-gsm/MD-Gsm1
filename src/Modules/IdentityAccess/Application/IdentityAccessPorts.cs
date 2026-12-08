@@ -97,25 +97,48 @@ public interface IProductOwnerBindingLookup
         CancellationToken cancellationToken);
 }
 
+public interface IRecoveryCodeDigest
+{
+    /// <summary>True only when the separate recovery-code HMAC key is valid and available.</summary>
+    bool IsAvailable { get; }
+
+    /// <summary>Returns HMAC-SHA-256 of the raw one-time code using the recovery-only key.</summary>
+    byte[] ComputeCodeDigest(ReadOnlySpan<byte> rawCode);
+}
+
 public interface IRecoveryStore
 {
     /// <summary>
-    /// Atomically inserts an email-only challenge for the specified account.
-    /// Implementations must serialize per-account issuance, enforce the fixed
-    /// cooldown/hourly budget, revoke prior unused challenges, and store only
-    /// the SHA-256 digest.
+    /// Atomically issues an email-only challenge under account and source limits.
+    /// Both digests must be 32 bytes. The code digest is already HMACed with the
+    /// dedicated recovery key; the source digest is keyed by the privacy HMAC.
+    /// Implementations store neither raw code nor source address.
     /// </summary>
     Task<bool> TryCreateChallengeAsync(
         AccountId accountId,
         byte[] challengeDigest,
+        byte[] sourceDigest,
         string channel,
         DateTimeOffset expiresAt,
         DateTimeOffset now,
         CancellationToken cancellationToken);
 
-    /// <summary>Consumes exactly one unexpired, unrevoked email challenge.</summary>
-    Task<bool> ConsumeChallengeAsync(AccountId accountId, byte[] challengeDigest, string channel,
+    /// <summary>Revokes a delivery-failed challenge without counting a user proof attempt.</summary>
+    Task<bool> RevokeChallengeAsync(AccountId accountId, byte[] challengeDigest, string channel,
         DateTimeOffset now, CancellationToken ct);
+
+    /// <summary>
+    /// Verifies and consumes the latest account-bound email challenge atomically.
+    /// Failed proofs are counted per account, challenge and source; crossing the
+    /// approved attempt threshold creates a 24-hour lock in append-only attempt evidence.
+    /// </summary>
+    Task<bool> TryConsumeChallengeAsync(
+        AccountId accountId,
+        byte[] challengeDigest,
+        byte[] sourceDigest,
+        string channel,
+        DateTimeOffset now,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>Reads only the server-stored recovery destination; email is never a login identifier.</summary>

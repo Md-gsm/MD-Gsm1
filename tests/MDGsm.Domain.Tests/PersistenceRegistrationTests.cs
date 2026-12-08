@@ -27,6 +27,21 @@ public sealed class PersistenceRegistrationTests
         Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(MDGsm.IdentityAccess.Application.IRecoveryContactStore));
     }
 
+
+    [Fact]
+    public void Identityaccess_record_access_is_not_registered_as_a_production_consumer_before_release_gates()
+    {
+        var configuration = new ConfigurationBuilder().Build();
+        var services = new ServiceCollection();
+
+        services.AddMdGsmPersistence(configuration);
+
+        Assert.DoesNotContain(services, descriptor =>
+            descriptor.ServiceType == typeof(MDGsm.Infrastructure.IdentityAccess.IIdentityAccessRecordAccess));
+        Assert.DoesNotContain(services, descriptor =>
+            descriptor.ServiceType == typeof(MDGsm.Infrastructure.IdentityAccess.PostgresIdentityAccessResourceResolver));
+    }
+
     [Fact]
     public void Windows_key_configuration_registers_provider_and_startup_validation_without_database()
     {
