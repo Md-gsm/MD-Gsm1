@@ -147,20 +147,21 @@ def main() -> None:
             "organization.employment", "organization.storage_location")):
         fail("Migration 0019 must not be generalized to Organization aggregates outside its reserved Branch/Warehouse slice")
     finance_subaccount = by_key["finance.party_subaccount"]
-    if finance_subaccount["resolverStatus"] != "TESTED_DISPOSABLE_ONLY":
-        fail("Finance Party subaccount Resolver must remain TESTED_DISPOSABLE_ONLY")
-    if finance_subaccount.get("scopeResolver") != "MDGsm.Finance.Infrastructure.Accounts.PostgresPartyAccountResourceResolver.ResolveAsync":
-        fail("Finance Party subaccount must identify the exact tested source Resolver")
+    if finance_subaccount["resolverStatus"] != "SOURCE_PRESENT_NO_RESOLVER":
+        fail("Finance Party subaccount must not claim a Resolver that is absent from source")
+    if finance_subaccount.get("scopeResolver") is not None:
+        fail("Finance Party subaccount must not publish a missing Resolver as a source contract")
     if finance_subaccount.get("runtimeEligible") is not False or not finance_subaccount.get("blockingReasons"):
         fail("Finance Party subaccount must retain production blockers and runtimeEligible=false")
     finance_proof_refs = {
         "database/migrations/0006_finance_party_accounts.sql",
-        "src/Modules/Finance/Infrastructure/Accounts/PostgresPartyAccountResourceResolver.cs",
+        "src/Modules/Finance/Infrastructure/Accounts/PostgresPartyAccountProvisioner.cs",
+        "src/Modules/Persons/Infrastructure/PostgresPartyReferenceValidator.cs",
         "tests/MDGsm.Domain.Tests/FinancePartyAccountIntegrationTests.cs",
         "docs/persons/consumer-registry.json",
     }
     if not finance_proof_refs.issubset(set(finance_subaccount["sourceReferences"])):
-        fail("Finance Party subaccount must cite its exact schema, Resolver and PostgreSQL integration tests")
+        fail("Finance Party subaccount must cite its exact schema, provisioner, PartyId validator and integration tests")
     identity_resolvers = {
         "identity.account": "ResolveAccountAsync",
         "identity.credential_recovery": "ResolveRecoveryChallengeAsync",

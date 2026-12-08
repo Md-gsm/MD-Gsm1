@@ -59,9 +59,21 @@ fi
 createdb "$restore_db"
 restore_created=1
 psql -X -v ON_ERROR_STOP=1 -d postgres -c "COMMENT ON DATABASE \"$restore_db\" IS 'MDGSM_DISPOSABLE_TEST_DB; O20-D isolated restore';"
-psql -X -v ON_ERROR_STOP=1 -d postgres -c "REVOKE CONNECT ON DATABASE \"$restore_db\" FROM PUBLIC;"
-other_db_connects="$(psql -X -d postgres -Atqc "SELECT count(*) FROM pg_database d WHERE d.datallowconn AND d.datname <> '$MDGSM_TEST_DB' AND has_database_privilege('backup_operator', d.datname, 'CONNECT')")"
-test "$other_db_connects" = "0"
+# PostgreSQL grants CONNECT on databases to PUBLIC by default. The CI PostgreSQL
+# service is disposable; remove that inherited path from every non-source database
+# (including postgres, template1, the separate IdentityAccess test DB, and this
+# restore target) before proving backup_operator can connect only to the source.
+psql -X -v ON_ERROR_STOP=1 -v source_db="$MDGSM_TEST_DB" -d postgres <<'SQL'
+SELECT format('REVOKE CONNECT ON DATABASE %I FROM PUBLIC', datname)
+FROM pg_database
+WHERE datallowconn AND datname <> :'source_db'
+\gexec
+SQL
+unexpected_db_connects="$(psql -X -d postgres -Atqc "SELECT COALESCE(string_agg(d.datname, ',' ORDER BY d.datname), '') FROM pg_database d WHERE d.datallowconn AND d.datname <> '$MDGSM_TEST_DB' AND has_database_privilege('backup_operator', d.datname, 'CONNECT')")"
+if [[ -n "$unexpected_db_connects" ]]; then
+  echo "backup_operator retains CONNECT on non-source databases: $unexpected_db_connects" >&2
+  exit 1
+fi
 pg_restore --exit-on-error --no-owner --no-acl --dbname "$restore_db" "$backup_file"
 source_state="$(psql -X -d "$MDGSM_TEST_DB" -Atqc "SELECT (SELECT count(*)::text FROM mdgsm_migration_history) || '|' || (SELECT max(migration_version)::text FROM mdgsm_migration_history) || '|' || (SELECT count(*)::text FROM information_schema.tables WHERE table_schema='identity' AND table_type='BASE TABLE') || '|' || (SELECT count(*)::text FROM identity.accounts)")"
 restored_state="$(psql -X -d "$restore_db" -Atqc "SELECT (SELECT count(*)::text FROM mdgsm_migration_history) || '|' || (SELECT max(migration_version)::text FROM mdgsm_migration_history) || '|' || (SELECT count(*)::text FROM information_schema.tables WHERE table_schema='identity' AND table_type='BASE TABLE') || '|' || (SELECT count(*)::text FROM identity.accounts)")"

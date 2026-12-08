@@ -2,7 +2,11 @@
 param(
     [Parameter(Mandatory = $true)][string] $InstallDirectory,
     [Parameter(Mandatory = $true)][string] $ServiceStatePath,
-    [ValidateSet('Prepare', 'Install', 'Restore')][string] $Phase = 'Install'
+    [string] $SetupLogPath = (Join-Path $env:TEMP 'MD-Gsm-ApiServiceSetup.log'),
+    [string] $PostgreSqlArchivePath,
+    [string] $ProvisionerPath,
+    [string] $ProvisioningSqlDirectory,
+    [ValidateSet('Prepare', 'Database', 'Install', 'Restore')][string] $Phase = 'Install'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -11,11 +15,15 @@ $serviceAccount = 'NT AUTHORITY\LocalService'
 $apiExe = Join-Path $InstallDirectory 'Api\MDGsm.Api.exe'
 $scExe = Join-Path $env:windir 'System32\sc.exe'
 $quotedApiExe = [string]([char]34) + $apiExe + [char]34
-$keyFile = Join-Path (Join-Path $env:ProgramData 'MD-Gsm\Keys\Persons\MDGsmApi') 'workflow-key.dpapi'
+$keyFile = Join-Path (Join-Path $env:ProgramFiles 'MD-Gsm-Data\Keys\Persons\MDGsmApi') 'workflow-key.dpapi'
 $keyMarkerPath = 'HKLM:\SOFTWARE\MD-Gsm\Persons\WorkflowEncryption'
 $keyMarkerName = 'Provisioned'
 
-$script:setupLogPath = Join-Path $env:TEMP 'MD-Gsm-ApiServiceSetup.log'
+$script:setupLogPath = [System.IO.Path]::GetFullPath($SetupLogPath)
+$setupLogDirectory = [System.IO.Path]::GetDirectoryName($script:setupLogPath)
+if (-not [System.IO.Directory]::Exists($setupLogDirectory)) {
+    [System.IO.Directory]::CreateDirectory($setupLogDirectory) | Out-Null
+}
 $script:setupStage = 'initializing'
 try {
     Set-Content -LiteralPath $script:setupLogPath -Value ("{0:o} setup script started; phase={1}" -f (Get-Date), $Phase) -Encoding UTF8
@@ -116,22 +124,73 @@ function Test-KeyProvisionedMarker {
 function Set-KeyProvisionedMarker {
     New-Item -Path $keyMarkerPath -Force | Out-Null
     New-ItemProperty -LiteralPath $keyMarkerPath -Name $keyMarkerName -PropertyType DWord -Value 1 -Force | Out-Null
-    Write-SetupLog 'Non-secret HKLM key-provisioned marker was committed. The DPAPI blob remains under ProgramData and is never read by Setup.'
+    Write-SetupLog 'Non-secret HKLM key-provisioned marker was committed. The DPAPI blob remains in the separate Program Files MD-Gsm-Data key root and is never read by Setup.'
+}
+
+function Get-ConfiguredApiBaseUrl {
+    $networkConfigPath = Join-Path $env:ProgramData 'MD-Gsm\Network\api-network.json'
+    if (-not (Test-Path -LiteralPath $networkConfigPath -PathType Leaf)) {
+        throw 'The machine-local HTTPS network configuration is missing; HTTP compatibility fallback is disabled.'
+    }
+    $networkConfig = Get-Content -LiteralPath $networkConfigPath -Raw | ConvertFrom-Json
+    $network = $networkConfig.Network
+    $rootThumbprint = ([string]$network.RootCaThumbprint -replace '[^0-9A-Fa-f]', '')
+    if ($network.Mode -ne 'Https' -or
+        [int]$network.Port -ne 5081 -or
+        [string]::IsNullOrWhiteSpace([string]$network.ApiBaseUrl) -or
+        [string]::IsNullOrWhiteSpace([string]$network.CertificateThumbprint) -or
+        $rootThumbprint.Length -ne 40) {
+        throw 'The installed API network configuration is incomplete or does not pin HTTPS and its Root CA.'
+    }
+
+    $apiUri = $null
+    if (-not [Uri]::TryCreate([string]$network.ApiBaseUrl, [UriKind]::Absolute, [ref]$apiUri) -or
+        $apiUri.Scheme -ne 'https' -or $apiUri.Port -ne 5081 -or
+        $apiUri.Host -ne [string]$network.ServerName -or
+        $apiUri.AbsolutePath -ne '/') {
+        throw 'The configured API endpoint does not match the pinned HTTPS server name and port.'
+    }
+    return $apiUri.AbsoluteUri
 }
 
 function Wait-ApiLiveness {
-    $healthUri = 'http://127.0.0.1:5080/health/live'
-    $deadline = (Get-Date).AddSeconds(30)
+    $baseUri = [Uri](Get-ConfiguredApiBaseUrl)
+    $healthUri = [Uri]::new($baseUri, 'health/live').AbsoluteUri
+    $deadline = (Get-Date).AddSeconds(40)
     $healthy = $false
     while (-not $healthy -and (Get-Date) -lt $deadline) {
         try {
-            $response = Invoke-WebRequest -UseBasicParsing -Uri $healthUri -TimeoutSec 3
+            $response = Invoke-WebRequest -UseBasicParsing -Uri $healthUri -TimeoutSec 4
             $healthy = ($response.StatusCode -eq 200)
         } catch {
             Start-Sleep -Milliseconds 500
         }
     }
-    if (-not $healthy) { throw "MDGsmApi did not return HTTP 200 from its loopback liveness endpoint." }
+    if (-not $healthy) { throw 'MDGsmApi did not return HTTP 200 from its configured API liveness endpoint.' }
+}
+
+function Wait-ApiReadiness {
+    $baseUri = [Uri](Get-ConfiguredApiBaseUrl)
+    $healthUri = [Uri]::new($baseUri, 'health/ready').AbsoluteUri
+    $deadline = (Get-Date).AddSeconds(90)
+    $healthy = $false
+    while (-not $healthy -and (Get-Date) -lt $deadline) {
+        try {
+            $response = Invoke-WebRequest -UseBasicParsing -Uri $healthUri -TimeoutSec 5
+            if ($response.StatusCode -eq 200) {
+                $payload = $response.Content | ConvertFrom-Json
+                $healthy = ($payload.status -eq 'ready' -and
+                    $payload.dependency -eq 'postgresql' -and
+                    $payload.identity -eq 'verified' -and
+                    $payload.serverMajor -eq 18)
+            }
+        } catch {
+            Start-Sleep -Milliseconds 1000
+        }
+    }
+    if (-not $healthy) {
+        throw 'MDGsmApi did not prove PostgreSQL 18 readiness over the configured HTTPS listener within 90 seconds.'
+    }
 }
 
 function Restore-ServiceState {
@@ -253,6 +312,121 @@ function Invoke-PreparePhase {
     Write-SetupLog 'Prepare phase completed; MDGsmApi is stopped before Inno Setup replaces Program Files files.'
 }
 
+function Remove-NetworkExposureAfterFailedInstall {
+    # A failed first install or Repair must not leave a partially configured
+    # remote endpoint. Remove firewall, trust publication and machine network config;
+    # Production then refuses to start. Preserve non-exportable machine keys and DB data.
+    try {
+        Get-NetFirewallRule -Name 'MDGsmApiHttps5081' -ErrorAction SilentlyContinue |
+            Remove-NetFirewallRule -ErrorAction SilentlyContinue
+        Unregister-ScheduledTask -TaskName 'MD-Gsm API TLS Certificate Renewal' -Confirm:$false -ErrorAction SilentlyContinue
+
+        $networkRoot = Join-Path $env:ProgramData 'MD-Gsm\Network'
+        Remove-Item -LiteralPath (Join-Path $networkRoot 'api-network.json') -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath (Join-Path $networkRoot 'MD-Gsm-Client-Connection.mdgsm.json') -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath (Join-Path $env:PUBLIC 'Documents\MD-Gsm-Client-Connection.mdgsm.json') -Force -ErrorAction SilentlyContinue
+
+        $machineStore = [System.Security.Cryptography.X509Certificates.X509Store]::new(
+            [System.Security.Cryptography.X509Certificates.StoreName]::My,
+            [System.Security.Cryptography.X509Certificates.StoreLocation]::LocalMachine)
+        $rootStore = [System.Security.Cryptography.X509Certificates.X509Store]::new(
+            [System.Security.Cryptography.X509Certificates.StoreName]::Root,
+            [System.Security.Cryptography.X509Certificates.StoreLocation]::LocalMachine)
+        $machineStoreOpened = $false
+        $rootStoreOpened = $false
+        try {
+            $machineStore.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadOnly)
+            $machineStoreOpened = $true
+            $rootStore.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
+            $rootStoreOpened = $true
+            $machineRoots = @($machineStore.Certificates |
+                Where-Object { $_.Subject -eq 'CN=MD-Gsm Internal API Root CA' -and $_.HasPrivateKey })
+            foreach ($machineRoot in $machineRoots) {
+                $trusted = $rootStore.Certificates.Find(
+                    [System.Security.Cryptography.X509Certificates.X509FindType]::FindByThumbprint,
+                    $machineRoot.Thumbprint, $false)
+                foreach ($certificate in $trusted) { $rootStore.Remove($certificate) }
+            }
+        } finally {
+            if ($rootStoreOpened) { $rootStore.Close() }
+            if ($machineStoreOpened) { $machineStore.Close() }
+            $rootStore.Dispose()
+            $machineStore.Dispose()
+        }
+        Write-SetupLog 'Failed-install/Repair rollback removed HTTPS firewall exposure, renewal task, client bundle, network config and public root trust. Non-exportable machine keys and PostgreSQL data were preserved.'
+    } catch {
+        Write-SetupLog ('WARNING: first-install network cleanup was incomplete: ' + $_.Exception.Message)
+    }
+}
+
+function Invoke-DatabasePhase {
+    $script:setupStage = 'provision embedded PostgreSQL 18.7 and API LOGIN'
+    if ([string]::IsNullOrWhiteSpace($PostgreSqlArchivePath) -or
+        -not (Test-Path -LiteralPath $PostgreSqlArchivePath -PathType Leaf)) {
+        throw 'The bundled PostgreSQL binaries archive was not extracted; the target host must not download database dependencies.'
+    }
+    if ([string]::IsNullOrWhiteSpace($ProvisionerPath) -or
+        -not (Test-Path -LiteralPath $ProvisionerPath -PathType Leaf)) {
+        throw 'The embedded PostgreSQL provisioning script is missing from Setup temporary files.'
+    }
+    if ([string]::IsNullOrWhiteSpace($ProvisioningSqlDirectory) -or
+        -not (Test-Path -LiteralPath $ProvisioningSqlDirectory -PathType Container)) {
+        throw 'The bundled SQL provisioning directory is missing from Setup temporary files.'
+    }
+
+    Write-SetupLog 'Running offline PostgreSQL 18.7 provisioning from the archive embedded in the signed Setup package. No target-host download or application schema migration is performed.'
+    $stdoutPath = Join-Path $env:TEMP ('MDGsm-Postgres-Provision-' + [Guid]::NewGuid().ToString('N') + '.out.log')
+    $stderrPath = Join-Path $env:TEMP ('MDGsm-Postgres-Provision-' + [Guid]::NewGuid().ToString('N') + '.err.log')
+    $powerShellPath = Join-Path $PSHOME 'powershell.exe'
+    $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $ProvisionerPath +
+        '" -InstallDirectory "' + $InstallDirectory +
+        '" -PostgreSqlArchivePath "' + $PostgreSqlArchivePath +
+        '" -ProvisioningSqlDirectory "' + $ProvisioningSqlDirectory + '"'
+    $startInfo = @{
+        FilePath = $powerShellPath
+        ArgumentList = $arguments
+        Wait = $true
+        PassThru = $true
+        NoNewWindow = $true
+        RedirectStandardOutput = $stdoutPath
+        RedirectStandardError = $stderrPath
+    }
+    try {
+        $process = Start-Process @startInfo
+        $exitCode = $process.ExitCode
+    }
+    finally {
+        foreach ($logPath in @($stdoutPath, $stderrPath)) {
+            if (Test-Path -LiteralPath $logPath -PathType Leaf) {
+                foreach ($line in Get-Content -LiteralPath $logPath) {
+                    Write-SetupLog ('PostgreSQL offline provisioner: ' + [string]$line)
+                }
+                Remove-Item -LiteralPath $logPath -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
+    if ($exitCode -ne 0) {
+        throw "Offline PostgreSQL provisioning failed (exit $exitCode); API installation and startup remain blocked."
+    }
+
+    $statePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-state.json'
+    $connectionPath = Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api\database-connection.dpapi'
+    if (-not (Test-Path -LiteralPath $statePath -PathType Leaf) -or
+        -not (Test-Path -LiteralPath $connectionPath -PathType Leaf)) {
+        throw 'PostgreSQL provisioning returned success without the protected installation state and API connection credential.'
+    }
+    $dbState = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
+    $dbService = Get-CimInstance Win32_Service -Filter "Name='MDGsmPostgreSQL18'" -ErrorAction SilentlyContinue
+    if ($dbState.Status -ne 'ready' -or
+        [int]$dbState.PostgreSqlMajor -ne 18 -or
+        [string]$dbState.PostgreSqlFullVersion -ne '18.7' -or
+        $null -eq $dbService -or $dbService.State -ne 'Running' -or
+        -not [string]::Equals(([string]$dbService.StartName).Trim(), 'NT AUTHORITY\LocalService', [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'The PostgreSQL provisioning postconditions did not prove a running 18.7 LocalService cluster and ready API LOGIN.'
+    }
+    Write-SetupLog 'PASS: offline PostgreSQL archive, managed Windows service, cluster state and protected API LOGIN are ready.'
+}
+
 function Invoke-InstallPhase {
     $state = Read-ServiceState
     $serviceExistedAtStart = [bool]$state.ServiceExisted
@@ -329,6 +503,97 @@ function Invoke-InstallPhase {
             Write-SetupLog 'Application Event Log source was created by elevated Setup.'
         }
 
+        $script:setupStage = 'verify pre-provisioned PostgreSQL and API LOGIN'
+        $databaseStatePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-state.json'
+        $databaseConnectionPath = Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api\database-connection.dpapi'
+        if (-not (Test-Path -LiteralPath $databaseStatePath -PathType Leaf) -or
+            -not (Test-Path -LiteralPath $databaseConnectionPath -PathType Leaf)) {
+            throw 'The offline PostgreSQL Database phase did not leave its protected ready state; API service start is blocked.'
+        }
+        $databaseState = Get-Content -LiteralPath $databaseStatePath -Raw | ConvertFrom-Json
+        $postgresService = Get-CimInstance Win32_Service -Filter "Name='MDGsmPostgreSQL18'" -ErrorAction SilentlyContinue
+        if ($databaseState.Status -ne 'ready' -or
+            [string]$databaseState.PostgreSqlFullVersion -ne '18.7' -or
+            $null -eq $postgresService -or $postgresService.State -ne 'Running' -or
+            -not [string]::Equals(([string]$postgresService.StartName).Trim(), 'NT AUTHORITY\LocalService', [StringComparison]::OrdinalIgnoreCase)) {
+            throw 'The Database phase did not prove the expected ready PostgreSQL 18.7 service and API LOGIN.'
+        }
+        Write-SetupLog 'PASS: offline PostgreSQL 18.7 and API LOGIN preconditions verified before API startup.'
+
+        $script:setupStage = 'discover private network and provision API HTTPS'
+        $networkScriptPath = Join-Path $InstallDirectory 'Configure-MDGsmNetwork.ps1'
+        if (-not (Test-Path -LiteralPath $networkScriptPath -PathType Leaf)) {
+            throw 'The central HTTPS network configuration script is missing from the installation package.'
+        }
+        Write-SetupLog 'Automatically inspecting Windows network profiles, selecting the lowest-metric private network, provisioning a machine-local TLS certificate and scoping Windows Firewall. Public profiles and ambiguous interfaces remain loopback-only.'
+        $networkStdout = Join-Path $env:TEMP ('MDGsm-Network-Provision-' + [Guid]::NewGuid().ToString('N') + '.out.log')
+        $networkStderr = Join-Path $env:TEMP ('MDGsm-Network-Provision-' + [Guid]::NewGuid().ToString('N') + '.err.log')
+        # Resolve the inbox Windows PowerShell executable in this scope.
+        # $powerShellPath inside Invoke-DatabasePhase is function-local and must
+        # not be referenced here; an unset variable made Start-Process fail.
+        $networkPowerShellPath = Join-Path $PSHOME 'powershell.exe'
+        if (-not (Test-Path -LiteralPath $networkPowerShellPath -PathType Leaf)) {
+            throw 'The Windows PowerShell executable required for network provisioning was not found.'
+        }
+        $networkArguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
+            $networkScriptPath + '" -InstallDirectory "' + $InstallDirectory + '"'
+        $networkStart = @{
+            FilePath = $networkPowerShellPath
+            ArgumentList = $networkArguments
+            Wait = $true
+            PassThru = $true
+            NoNewWindow = $true
+            RedirectStandardOutput = $networkStdout
+            RedirectStandardError = $networkStderr
+        }
+        $networkOutput = [System.Collections.Generic.List[string]]::new()
+        try {
+            $networkProcess = Start-Process @networkStart
+            $networkExitCode = $networkProcess.ExitCode
+        }
+        finally {
+            foreach ($networkLog in @($networkStdout, $networkStderr)) {
+                if (Test-Path -LiteralPath $networkLog -PathType Leaf) {
+                    foreach ($line in Get-Content -LiteralPath $networkLog) {
+                        $networkOutput.Add([string]$line)
+                    }
+                    Remove-Item -LiteralPath $networkLog -Force -ErrorAction SilentlyContinue
+                }
+            }
+        }
+        $insideNetworkFatal = $false
+        foreach ($line in $networkOutput) {
+            $text = [string]$line
+            if ($text -eq 'NETWORK_SCRIPT_FATAL_BEGIN') {
+                $insideNetworkFatal = $true
+                Write-SetupLog 'Network provisioner emitted a structured fatal diagnostic:'
+                continue
+            } elseif ($text -eq 'NETWORK_SCRIPT_FATAL_END') {
+                $insideNetworkFatal = $false
+                Write-SetupLog 'Network provisioner structured fatal diagnostic ended.'
+                continue
+            } elseif ($insideNetworkFatal) {
+                Write-SetupLog ('Network provisioner FATAL: ' + $text)
+                continue
+            } elseif ($text -match '^MDGSM_CLIENT_CONNECTION_BUNDLE=') {
+                Write-SetupLog ('Client connection bundle created: ' + ($text -replace '^MDGSM_CLIENT_CONNECTION_BUNDLE=', ''))
+            } elseif ($text -match '^MDGSM_REMOTE_API_URL=') {
+                Write-SetupLog ('API network endpoint: ' + ($text -replace '^MDGSM_REMOTE_API_URL=', ''))
+            } else {
+                Write-SetupLog ('Network provisioner: ' + $text)
+            }
+        }
+        if ($networkExitCode -ne 0) {
+            $networkSetupLog = Join-Path $env:ProgramData 'MD-Gsm\Network\network-setup.log'
+            if (Test-Path -LiteralPath $networkSetupLog -PathType Leaf) {
+                Write-SetupLog 'Network provisioner persistent diagnostic log (tail):'
+                foreach ($line in Get-Content -LiteralPath $networkSetupLog -Tail 100) {
+                    Write-SetupLog ('Network setup log: ' + [string]$line)
+                }
+            }
+            throw "Central API HTTPS network provisioning failed (exit $networkExitCode); the service will not be started."
+        }
+
         $script:setupStage = 'validate service account and start service'
         $service = Get-ServiceRecord
         if ($service.StartName -ne $serviceAccount) {
@@ -340,15 +605,18 @@ function Invoke-InstallPhase {
 
         $script:setupStage = 'verify loopback API liveness'
         Wait-ApiLiveness
-        Write-SetupLog 'Installation completed successfully; service running and loopback liveness verified.'
+        $script:setupStage = 'verify actual PostgreSQL runtime readiness'
+        Wait-ApiReadiness
+        Write-SetupLog 'Installation completed successfully; API liveness and PostgreSQL 18 runtime identity/readiness verified.'
         Remove-Item -LiteralPath $ServiceStatePath -Force -ErrorAction Stop
         Write-Host 'MD-Gsm API service is running as LocalService with the MDGsmApi service SID.'
-        Write-Host 'The DPAPI key remains under ProgramData; Setup did not read the protected key file.'
+        Write-Host 'The DPAPI key remains under the separate Program Files MD-Gsm-Data key root; Setup did not read the protected key file.'
     } catch {
         $originalFailure = $_
         Write-SetupLog ("FATAL: " + $originalFailure.Exception.ToString())
         Write-SetupLog ("FATAL category: " + [string]$originalFailure.CategoryInfo)
         Write-SetupLog ("FATAL script stack: " + [string]$originalFailure.ScriptStackTrace)
+        Remove-NetworkExposureAfterFailedInstall
         try {
             $script:setupStage = 'restore pre-install service state'
             Restore-ServiceState
@@ -361,6 +629,15 @@ function Invoke-InstallPhase {
 
 try {
     switch ($Phase) {
+        'Database' {
+            try {
+                Invoke-DatabasePhase
+                exit 0
+            } catch {
+                Write-SetupLog ("DATABASE FATAL: " + $_.Exception.ToString())
+                throw
+            }
+        }
         'Prepare' {
             try {
                 Invoke-PreparePhase

@@ -6,6 +6,7 @@ using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
+using System.Threading;
 using MDGsm.Persons.Application;
 
 namespace MDGsm.Persons.Infrastructure;
@@ -25,6 +26,11 @@ public sealed class WindowsDpapiTemporaryWorkflowEncryptionKeyProvider : ITempor
     private const uint TokenQuery = 0x0008;
     private const uint SePrivilegeEnabled = 0x0002;
     private const int ErrorNotAllAssigned = 1300;
+    // The privilege is process-token state. Share the gate across assemblies
+    // in this process without coupling unrelated processes or user sessions.
+    private static readonly string RestorePrivilegeMutexName =
+        @"Local\MDGsm.SeRestorePrivilege.ProcessToken." +
+        Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Luid
@@ -164,7 +170,7 @@ public sealed class WindowsDpapiTemporaryWorkflowEncryptionKeyProvider : ITempor
             throw new IOException("A Persons workflow key already exists; provisioning never overwrites it.");
 
         // Restrict the directory before the protected blob is written. This closes
-        // the inherited-ProgramData-ACL window during first-time provisioning.
+        // the inherited parent-directory ACL window during first-time provisioning.
         SetDirectoryAcl(directory, setupSid, systemSid, FileSystemRights.Modify, setupSid);
 
         var key = RandomNumberGenerator.GetBytes(32);
@@ -377,6 +383,30 @@ public sealed class WindowsDpapiTemporaryWorkflowEncryptionKeyProvider : ITempor
     private static void ApplyWithRestorePrivilege(Action apply)
     {
         ArgumentNullException.ThrowIfNull(apply);
+        using var privilegeMutex = new Mutex(false, RestorePrivilegeMutexName);
+        try
+        {
+            privilegeMutex.WaitOne();
+        }
+        catch (AbandonedMutexException)
+        {
+            // WaitOne grants ownership when the prior owner abandoned the mutex.
+            // Continue so the process-token privilege state can be restored.
+        }
+
+        try
+        {
+            ApplyWithRestorePrivilegeCore(apply);
+        }
+        finally
+        {
+            privilegeMutex.ReleaseMutex();
+        }
+    }
+
+    private static void ApplyWithRestorePrivilegeCore(Action apply)
+    {
+        ArgumentNullException.ThrowIfNull(apply);
         using var process = Process.GetCurrentProcess();
         if (!OpenProcessToken(process.Handle, TokenAdjustPrivileges | TokenQuery, out var token))
             throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not open the setup process token to set key-storage ownership.");
@@ -432,15 +462,23 @@ public sealed class WindowsDpapiTemporaryWorkflowEncryptionKeyProvider : ITempor
     [SupportedOSPlatform("windows")]
     private static string ValidatePath(string value)
     {
-        if (string.IsNullOrWhiteSpace(value) || !Path.IsPathFullyQualified(value))
+        if (string.IsNullOrWhiteSpace(value))
             throw new InvalidOperationException("A fully qualified DPAPI key path is required.");
 
-        var programData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
-        var approvedRoot = Path.GetFullPath(Path.Combine(programData, "MD-Gsm", "Keys", "Persons")) +
+        // appsettings stores the Windows ProgramFiles environment token so the
+        // protected data root follows the machine's actual Program Files volume.
+        var expandedPath = Environment.ExpandEnvironmentVariables(value);
+        if (!Path.IsPathFullyQualified(expandedPath))
+            throw new InvalidOperationException("A fully qualified DPAPI key path is required.");
+
+        var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        if (string.IsNullOrWhiteSpace(programFiles))
+            throw new InvalidOperationException("The Windows Program Files directory is unavailable.");
+        var approvedRoot = Path.GetFullPath(Path.Combine(programFiles, "MD-Gsm-Data", "Keys", "Persons")) +
                            Path.DirectorySeparatorChar;
-        var fullPath = Path.GetFullPath(value);
+        var fullPath = Path.GetFullPath(expandedPath);
         if (!fullPath.StartsWith(approvedRoot, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("The DPAPI key path must be under the approved ProgramData Persons key directory.");
+            throw new InvalidOperationException("The DPAPI key path must be under the approved Program Files MD-Gsm-Data Persons key directory.");
         return fullPath;
     }
 }
