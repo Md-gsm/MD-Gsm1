@@ -9,9 +9,55 @@
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="MDGsm.O46Maintenance.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="..\\..\\scripts\\maintenance\\o46-maintenance-preflight.sql">
+      <Link>sql\\o46-maintenance-preflight.sql</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <Content Include="..\\..\\scripts\\maintenance\\o46-provision.sql">
+      <Link>sql\\o46-provision.sql</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <Content Include="..\\..\\scripts\\maintenance\\o46-install-routines.sql">
+      <Link>sql\\o46-install-routines.sql</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <Content Include="..\\..\\scripts\\maintenance\\o46-activate-executor.sql">
+      <Link>sql\\o46-activate-executor.sql</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <Content Include="..\\..\\scripts\\maintenance\\o46-verify-deployment.sql">
+      <Link>sql\\o46-verify-deployment.sql</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <Content Include="..\\..\\scripts\\maintenance\\o46-reconcile-operation.sql">
+      <Link>sql\\o46-reconcile-operation.sql</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <Content Include="..\\..\\scripts\\maintenance\\o46-revoke-executor.sql">
+      <Link>sql\\o46-revoke-executor.sql</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <Content Include="..\\..\\scripts\\maintenance\\o46-verify-revocation.sql">
+      <Link>sql\\o46-verify-revocation.sql</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.13" />
