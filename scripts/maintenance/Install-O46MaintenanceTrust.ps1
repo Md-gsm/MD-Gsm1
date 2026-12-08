@@ -311,9 +311,14 @@ try {
                 if (-not $verifiedAcl.AreAccessRulesProtected -or $verifiedAcl.Access.Count -ne $expectedAclRuleCount) {
                     throw 'The persisted O-46 trust policy ACL did not match the exact approved writer/read-only principal set.'
                 }
+                $observedAclSids = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
                 foreach ($rule in $verifiedAcl.Access) {
                     $sid = $rule.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value
-                    $expectedRights = if ($sid -in @('S-1-5-18', 'S-1-5-32-544')) {
+                    if (-not $observedAclSids.Add($sid)) {
+                        throw "The persisted O-46 trust policy ACL contains a duplicate SID: $sid."
+                    }
+
+                    $expectedRights = if ($sid -ceq 'S-1-5-18' -or $sid -ceq 'S-1-5-32-544') {
                         [System.Security.AccessControl.RegistryRights]::FullControl
                     }
                     elseif ($null -ne $finalReleaseSignerSid -and $sid -ceq $finalReleaseSignerSid) {
@@ -330,6 +335,13 @@ try {
                         $rule.IsInherited) {
                         throw 'The persisted O-46 trust policy ACL contains an unexpected permission.'
                     }
+                }
+
+                $expectedAclSids = @('S-1-5-18', 'S-1-5-32-544')
+                if ($null -ne $finalReleaseSignerSid) { $expectedAclSids += $finalReleaseSignerSid }
+                if ($observedAclSids.Count -ne $expectedAclSids.Count -or
+                    @($expectedAclSids | Where-Object { -not $observedAclSids.Contains($_) }).Count -ne 0) {
+                    throw 'The persisted O-46 trust policy ACL does not contain the exact SYSTEM/Administrators writer and optional release-signer reader SID set.'
                 }
 
                 Write-Host 'PASS: independent O-46 trust policy provisioned.'
