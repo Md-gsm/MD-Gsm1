@@ -1862,7 +1862,10 @@ function Invoke-WindowsPowerShell51Script {
 }
 
 function Test-O46JournalRootEntryExists {
-    param([Parameter(Mandatory = $true)][string] $Path)
+    param(
+        [Parameter(Mandatory = $true)][string] $Path,
+        [switch] $AllowRecordedServiceSid
+    )
 
     # The Journal root intentionally grants access only to SYSTEM and the API
     # service SID. Directory.Exists maps access denied to false for the
@@ -1895,39 +1898,57 @@ function Test-O46JournalRootEntryExists {
         return $false
     }
 
-    # The Journal persists across API uninstall, but Uninstall removes the
-    # MDGsmApi service registration. Reuse only the exact service SID attested
-    # by the successful integrated Central Setup log for this read-only probe.
-    # The helper accepts this override only together with WhatIf.
-    $setupEvidencePath = Join-Path $env:TEMP 'MD-Gsm-ApiServiceSetup.log'
-    if (-not (Test-Path -LiteralPath $setupEvidencePath -PathType Leaf)) {
-        return $false
-    }
-    $setupEvidenceText = Get-Content -LiteralPath $setupEvidencePath -Raw
-    $serviceSidMatches = [regex]::Matches(
-        $setupEvidenceText,
-        '(?m)^.*Central Setup Journal evidence: O46_SERVICE_SID=(S-1-5-80-(?:[0-9]+-){4}[0-9]+).*$')
-    if ($serviceSidMatches.Count -ne 1) {
-        return $false
-    }
-    $expectedServiceSid = [System.Security.Principal.SecurityIdentifier]::new(
-        $serviceSidMatches[0].Groups[1].Value)
-
-    # WhatIf prevents creation or repair if the requested Journal is absent.
-    # Existing state is fully read back and checked without changing any ACL.
-    $probe = Invoke-WindowsPowerShell51Script -ScriptPath $journalProbeScript -ScriptParameters @{
+    # Prefer the live Service SID whenever MDGsmApi is registered: the helper
+    # itself verifies LocalService + UNRESTRICTED and resolves the service SID
+    # from SCM. A log-derived SID is only a fallback after the API uninstall
+    # has deliberately removed that registration.
+    $probeParameters = @{
         InstallationId = $installationId.ToString('D')
         OperatorConfirmsDesignatedHost = $true
         TypedHostConfirmation = $confirmation
-        ExpectedServiceSid = $expectedServiceSid.Value
         Confirm = $false
         WhatIf = $true
     }
+    $liveService = Get-CimInstance -ClassName Win32_Service -Filter "Name='$serviceName'" -ErrorAction SilentlyContinue
+    if ($null -eq $liveService) {
+        if (-not $AllowRecordedServiceSid) {
+            return $false
+        }
+
+        $setupEvidencePath = Join-Path $env:TEMP 'MD-Gsm-ApiServiceSetup.log'
+        if (-not (Test-Path -LiteralPath $setupEvidencePath -PathType Leaf)) {
+            throw 'The post-uninstall Journal probe has no successful Central Setup evidence log.'
+        }
+        $setupEvidenceText = Get-Content -LiteralPath $setupEvidencePath -Raw
+        $serviceSidMatches = [regex]::Matches(
+            $setupEvidenceText,
+            '(?m)^.*Central Setup Journal evidence: O46_SERVICE_SID=(S-1-5-80-(?:[0-9]+-){4}[0-9]+).*$')
+        if ($serviceSidMatches.Count -ne 1) {
+            throw 'The post-uninstall Journal probe could not identify exactly one previously attested MDGsmApi Service SID.'
+        }
+        $expectedServiceSid = [System.Security.Principal.SecurityIdentifier]::new(
+            $serviceSidMatches[0].Groups[1].Value)
+        $probeParameters.ExpectedServiceSid = $expectedServiceSid.Value
+    }
+
+    # WhatIf prevents creation or repair if the requested Journal is absent.
+    # Existing state is fully read back and checked without changing any ACL.
+    $probe = Invoke-WindowsPowerShell51Script -ScriptPath $journalProbeScript -ScriptParameters $probeParameters
     $output = @($probe.StdOut -split '\r?\n' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
     $outputText = $output -join [Environment]::NewLine
-    if ([int]$probe.ExitCode -ne 0 -or
-        $outputText -notmatch '(?m)^O46_JOURNAL_DIRECTORY=ALREADY_EXACT$') {
-        return $false
+
+    $safeProbeDiagnostics = @($output | Where-Object {
+        $_ -match '^(O46_JOURNAL_DIRECTORY=|O46_JOURNAL_STAGE=|O46_JOURNAL_ERROR_TYPE=|O46_JOURNAL_ROOT_CAUSE_TYPE=|O46_JOURNAL_ROOT_CAUSE_HRESULT=|O46_JOURNAL_WIN32_ERROR_CODE=|O46_JOURNAL_ERROR_ID=|O46_JOURNAL_ERROR_CATEGORY=|O46_JOURNAL_ERROR_REASON=|O46_JOURNAL_COMMAND=|O46_INSTALLATION_ID=|O46_SERVICE_SID=|O46_CNG_KEYS=|O46_TPM_NV=|O46_RUNTIME=|TARGET_SCRIPT_ERROR=|O46_LAUNCHER_ERROR_TYPE=|O46_LAUNCHER_HRESULT=)'
+    })
+    $stderrLineCount = @(([string]$probe.StdErr -split '\r?\n') | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }).Count
+    if ([int]$probe.ExitCode -ne 0) {
+        throw ('The read-only O-46 Journal probe failed. ExitCode=' + [string]$probe.ExitCode +
+            '; SafeDiagnostics=' + ($safeProbeDiagnostics -join ' | ') +
+            '; StderrLines=' + [string]$stderrLineCount)
+    }
+    if ($outputText -notmatch '(?m)^O46_JOURNAL_DIRECTORY=ALREADY_EXACT$') {
+        throw ('The read-only O-46 Journal probe did not attest an existing exact directory. ' +
+            'SafeDiagnostics=' + ($safeProbeDiagnostics -join ' | '))
     }
 
     if ($outputText -notmatch ('O46_INSTALLATION_ID=' + [regex]::Escape($installationId.ToString('D'))) -or
@@ -1942,7 +1963,8 @@ function Test-O46JournalRootEntryExists {
             $_ -match ('^O46_JOURNAL_' + $descriptorName + '_SECURITY_SHA256=[0-9a-f]{64}$')
         })
         if ($descriptorMarkers.Count -ne 1) {
-            return $false
+            throw ('The read-only O-46 Journal probe did not return exactly one ' + $descriptorName + ' Owner+DACL fingerprint. ' +
+                'SafeDiagnostics=' + ($safeProbeDiagnostics -join ' | '))
         }
     }
     return $true
@@ -2234,7 +2256,7 @@ Write-Host '== Uninstall and verify all persistent server state is preserved =='
 Invoke-SystemUninstaller 'first-uninstall'
 Assert-KeyProvisionedMarker 'first-uninstall'
 $journalRootAfterUninstall = Join-Path (Join-Path $env:ProgramData 'MD-Gsm\IdentityAccess\O46\Journal') ([Guid]::ParseExact([string]$script:initialInstallationId, 'D').ToString('N'))
-if (-not (Test-O46JournalRootEntryExists -Path $journalRootAfterUninstall)) {
+if (-not (Test-O46JournalRootEntryExists -Path $journalRootAfterUninstall -AllowRecordedServiceSid)) {
     throw 'API uninstall removed the protected O-46 Journal bound to the persistent InstallationId.'
 }
 $stateAfterUninstall = Get-Content -LiteralPath (Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-state.json') -Raw | ConvertFrom-Json
