@@ -216,6 +216,21 @@ try {
                 $acl.AddAccessRule([System.Security.AccessControl.RegistryAccessRule]::new($systemSid, $rights, $inheritance, $propagation, $allow))
                 $acl.AddAccessRule([System.Security.AccessControl.RegistryAccessRule]::new($adminsSid, $rights, $inheritance, $propagation, $allow))
                 Set-Acl -LiteralPath $providerPath -AclObject $acl
+                $verifiedAcl = Get-Acl -LiteralPath $providerPath
+                if (-not $verifiedAcl.AreAccessRulesProtected -or $verifiedAcl.Access.Count -ne 2) {
+                    throw 'The persisted O-46 trust policy ACL did not match the exact two-principal policy.'
+                }
+                foreach ($rule in $verifiedAcl.Access) {
+                    $sid = $rule.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value
+                    if ($rule.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow -or
+                        $sid -notin @('S-1-5-18', 'S-1-5-32-544') -or
+                        $rule.RegistryRights -ne [System.Security.AccessControl.RegistryRights]::FullControl -or
+                        $rule.InheritanceFlags -ne [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -or
+                        $rule.PropagationFlags -ne [System.Security.AccessControl.PropagationFlags]::None -or
+                        $rule.IsInherited) {
+                        throw 'The persisted O-46 trust policy ACL contains an unexpected permission.'
+                    }
+                }
 
                 Write-Host 'PASS: independent O-46 trust policy provisioned.'
                 Write-Host "Root certificate SHA-256: $rootHash"
