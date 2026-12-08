@@ -65,7 +65,9 @@ try {
                     $releaseSid.IsWellKnown([System.Security.Principal.WellKnownSidType]::AuthenticatedUserSid) -or
                     $releaseSid.IsWellKnown([System.Security.Principal.WellKnownSidType]::InteractiveSid) -or
                     $releaseSid.IsWellKnown([System.Security.Principal.WellKnownSidType]::NetworkSid) -or
-                    $releaseSid.IsWellKnown([System.Security.Principal.WellKnownSidType]::AnonymousSid)) {
+                    $releaseSid.IsWellKnown([System.Security.Principal.WellKnownSidType]::AnonymousSid) -or
+                    $releaseSid.IsWellKnown([System.Security.Principal.WellKnownSidType]::BuiltinGuestsSid) -or
+                    $releaseSid.Value -in @('S-1-5-6', 'S-1-5-19', 'S-1-5-20')) {
                     throw 'ReleaseSignerSid must be a dedicated identity, not a broad built-in principal.'
                 }
                 $releaseSignerSid = $releaseSid.Value
