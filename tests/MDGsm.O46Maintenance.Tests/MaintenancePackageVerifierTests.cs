@@ -118,6 +118,14 @@ public sealed class MaintenancePackageVerifierTests
     }
 
     [Fact]
+    public void ExpiredSignerCertificate_IsRejected()
+    {
+        using var fixture = new PackageFixture(expiredSigner: true);
+        Assert.Throws<PackageVerificationException>(() =>
+            fixture.CreateVerifier().Verify(fixture.ArchivePath, fixture.ExecutablePath));
+    }
+
+    [Fact]
     public void WrongIndependentRoot_IsRejected()
     {
         using var fixture = new PackageFixture();
