@@ -24,7 +24,8 @@ if ($null -ne $service) {
 }
 
 # Remove only the network exposure owned by this product. Preserve PostgreSQL, DPAPI
-# secrets, the non-exportable root CA private key and service data for a safe reinstall.
+# secrets (including the separate Program Files MD-Gsm-Data Persons key root), the
+# non-exportable root CA private key and service data for a safe reinstall.
 try {
     Get-NetFirewallRule -Name 'MDGsmApiHttps5081' -ErrorAction SilentlyContinue |
         Remove-NetFirewallRule -ErrorAction Stop
