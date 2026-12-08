@@ -51,8 +51,8 @@ jobs:
             Write-Host "PASS: $scriptPath parses without errors."
           }
           $trustScript = Get-Content -LiteralPath "scripts/maintenance/Install-O46MaintenanceTrust.ps1" -Raw
-          $aclWriteIndex = $trustScript.IndexOf("Set-Acl -LiteralPath $providerPath -AclObject $acl", [StringComparison]::Ordinal)
-          $policyValueIndex = $trustScript.IndexOf("$writable.SetValue('AllowedSignerSha256'", [StringComparison]::Ordinal)
+          $aclWriteIndex = $trustScript.IndexOf('Set-Acl -LiteralPath $providerPath -AclObject $acl', [StringComparison]::Ordinal)
+          $policyValueIndex = $trustScript.IndexOf('$writable.SetValue(''AllowedSignerSha256''', [StringComparison]::Ordinal)
           if ($aclWriteIndex -lt 0 -or $policyValueIndex -lt 0 -or $aclWriteIndex -ge $policyValueIndex) {
             throw "Independent O-46 registry trust ACL must be applied and verified before writing any trust pins."
           }
