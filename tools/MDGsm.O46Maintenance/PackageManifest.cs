@@ -266,7 +266,7 @@ internal static class PackageManifestCodec
     {
         if (string.IsNullOrWhiteSpace(path) || path.Length > 240 ||
             path.StartsWith('/') ||
-            path.Contains('\\', StringComparison.Ordinal) ||
+            path.Contains('\\') ||
             path.Contains(':') ||
             path.Contains('%') ||
             !Regex.IsMatch(path, "^[A-Za-z0-9][A-Za-z0-9._/-]*$", RegexOptions.CultureInvariant))
