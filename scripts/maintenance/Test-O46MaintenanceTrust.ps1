@@ -50,13 +50,20 @@ try {
     if (-not $acl.AreAccessRulesProtected) { throw 'The O-46 trust policy ACL is inheriting permissions.' }
     $allowedSids = @('S-1-5-18', 'S-1-5-32-544')
     foreach ($rule in $acl.Access) {
-        if ($rule.AccessControlType -eq [System.Security.AccessControl.AccessControlType]::Allow) {
-            $sid = $rule.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value
-            if ($sid -notin $allowedSids -or
-                -not $rule.RegistryRights.HasFlag([System.Security.AccessControl.RegistryRights]::ReadKey)) {
-                throw "The trust policy ACL includes an unapproved or non-readable allow rule for $sid."
-            }
+        if ($rule.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow) {
+            throw 'The trust policy ACL contains a deny rule and is not in the exact approved state.'
         }
+        $sid = $rule.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value
+        if ($sid -notin $allowedSids -or
+            $rule.RegistryRights -ne [System.Security.AccessControl.RegistryRights]::FullControl -or
+            $rule.InheritanceFlags -ne [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -or
+            $rule.PropagationFlags -ne [System.Security.AccessControl.PropagationFlags]::None -or
+            $rule.IsInherited) {
+            throw "The trust policy ACL includes an unapproved or non-exact permission rule for $sid."
+        }
+    }
+    if ($acl.Access.Count -ne 2) {
+        throw 'The trust policy ACL must contain exactly two explicit FullControl rules.'
     }
     foreach ($sid in $allowedSids) {
         $rules = @($acl.Access | Where-Object {
