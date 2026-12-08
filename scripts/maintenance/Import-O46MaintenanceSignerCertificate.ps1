@@ -1,6 +1,7 @@
 [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
 param(
     [Parameter(Mandatory = $true)][string] $IssuedCertificatePath,
+    [Parameter(Mandatory = $true)][ValidateNotNullOrEmpty()][string] $SignerIdentitySid,
     [Parameter(Mandatory = $true)][ValidatePattern('^[0-9A-Fa-f: ]{64,96}$')][string] $ExpectedSignerSha256,
     [Parameter(Mandatory = $true)][ValidatePattern('^[0-9A-Fa-f: ]{64,96}$')][string] $ExpectedRootSha256,
     [string[]] $IntermediateCertificatePath = @()
@@ -11,7 +12,18 @@ $ErrorActionPreference = 'Stop'
 if (-not $IsWindows -or -not [Environment]::Is64BitOperatingSystem -or -not [Environment]::Is64BitProcess) {
     throw 'Signer certificate acceptance requires 64-bit Windows PowerShell 7.'
 }
+$signerSid = $null
+try {
+    $signerSid = [System.Security.Principal.SecurityIdentifier]::new($SignerIdentitySid)
+    [void] $signerSid.Translate([System.Security.Principal.NTAccount])
+}
+catch {
+    throw 'SignerIdentitySid must resolve to one existing Windows release-signing identity.'
+}
 $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
+if ($identity.User?.Value -cne $signerSid.Value) {
+    throw 'Accept the issued certificate as the exact dedicated release-signing identity whose SID owns the CNG key. Administrator membership by another account is not sufficient.'
+}
 $principal = [System.Security.Principal.WindowsPrincipal]::new($identity)
 if (-not $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw 'Signer certificate acceptance requires an elevated local Administrator token.'
@@ -133,6 +145,7 @@ try {
 
         Write-Host 'PASS: CA-issued signer certificate is bound to the local non-exportable CNG key.'
         Write-Host "Signer certificate SHA-256: $signerHash"
+        Write-Host "Release identity SID: $($signerSid.Value)"
         Write-Host 'The private key remained in the LocalMachine CNG provider and was not exported.'
         Write-Host "Next, run Test-O46MaintenanceTrust.ps1 -RequireSigningKey -SignerCertificateSha256 $signerHash. This parameter is the SHA-256 pin, not the Windows SHA-1 store thumbprint."
     Write-Host 'The release builder separately accepts the SHA-1 thumbprint shown by certutil for LocalMachine\My.'
