@@ -180,7 +180,8 @@ internal sealed class WindowsRegistryTrustPolicyProvider : IPackageTrustPolicyPr
                 sid.IsWellKnown(WellKnownSidType.InteractiveSid) ||
                 sid.IsWellKnown(WellKnownSidType.NetworkSid) ||
                 sid.IsWellKnown(WellKnownSidType.AnonymousSid) ||
-                sid.IsWellKnown(WellKnownSidType.BuiltinGuestsSid))
+                sid.IsWellKnown(WellKnownSidType.BuiltinGuestsSid) ||
+                sid.Value is "S-1-5-6" or "S-1-5-19" or "S-1-5-20")
             {
                 throw new PackageVerificationException("The independent O-46 release signer SID must be a dedicated identity, not a broad built-in principal.");
             }
