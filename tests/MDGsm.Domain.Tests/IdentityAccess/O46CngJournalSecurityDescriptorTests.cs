@@ -14,6 +14,22 @@ public sealed class O46CngJournalSecurityDescriptorTests
     private const string OtherUserSidText = "S-1-5-21-1-2-3-1001";
 
     [Fact]
+    public void Accepts_only_the_exact_single_purpose_for_each_cng_key()
+    {
+        Assert.True(O46WindowsCngJournalProtector.HasExactKeyUsage(
+            CngKeyUsages.Signing, CngKeyUsages.Signing));
+        Assert.True(O46WindowsCngJournalProtector.HasExactKeyUsage(
+            CngKeyUsages.Decryption, CngKeyUsages.Decryption));
+
+        Assert.False(O46WindowsCngJournalProtector.HasExactKeyUsage(
+            CngKeyUsages.Signing | CngKeyUsages.Decryption, CngKeyUsages.Signing));
+        Assert.False(O46WindowsCngJournalProtector.HasExactKeyUsage(
+            CngKeyUsages.AllUsages, CngKeyUsages.Decryption));
+        Assert.False(O46WindowsCngJournalProtector.HasExactKeyUsage(
+            CngKeyUsages.Decryption, CngKeyUsages.Signing));
+    }
+
+    [Fact]
     public void Accepts_exactly_two_plain_allow_aces_for_service_and_system()
     {
         if (!OperatingSystem.IsWindows()) return;
