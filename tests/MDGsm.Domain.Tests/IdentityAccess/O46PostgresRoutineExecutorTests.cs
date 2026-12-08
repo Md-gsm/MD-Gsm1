@@ -15,6 +15,103 @@ public sealed class O46PostgresRoutineExecutorTests
     private const string RequireConnectionVariable = "MDGSM_O46_REQUIRE_POSTGRES_TESTS";
     private const string LocalSid = "S-1-5-21-1-2-3-1001";
 
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task Issue_serializes_concurrent_setup_operations_for_the_same_installation()
+    {
+        var connectionString = GetRequiredConnectionString();
+        if (string.IsNullOrEmpty(connectionString)) return;
+
+        var installationId = Guid.NewGuid();
+        var setupOperationA = Guid.NewGuid();
+        var setupOperationB = Guid.NewGuid();
+        var challengeRequestA = Guid.NewGuid();
+        var challengeRequestB = Guid.NewGuid();
+        var challengeIdA = Guid.NewGuid();
+        var challengeIdB = Guid.NewGuid();
+        var verifierA = RandomNumberGenerator.GetBytes(32);
+        var verifierB = RandomNumberGenerator.GetBytes(32);
+        var fingerprintA = Convert.FromHexString(O46RequestFingerprint.CreateIssue(
+            installationId, setupOperationA, challengeRequestA, challengeIdA,
+            LocalSid, O46PostgresRoutineExecutor.BootstrapPurpose,
+            verifierA, O46JournalPayload.CurrentContractVersion));
+        var fingerprintB = Convert.FromHexString(O46RequestFingerprint.CreateIssue(
+            installationId, setupOperationB, challengeRequestB, challengeIdB,
+            LocalSid, O46PostgresRoutineExecutor.BootstrapPurpose,
+            verifierB, O46JournalPayload.CurrentContractVersion));
+
+        try
+        {
+            await using var executorA = O46PostgresRoutineExecutor.CreateDedicatedForDisposableTests(connectionString);
+            await using var executorB = O46PostgresRoutineExecutor.CreateDedicatedForDisposableTests(connectionString);
+
+            var requestA = new O46IssueChallengeRequest(
+                installationId, setupOperationA, challengeRequestA, challengeIdA,
+                LocalSid, O46PostgresRoutineExecutor.BootstrapPurpose, verifierA, fingerprintA);
+            var requestB = new O46IssueChallengeRequest(
+                installationId, setupOperationB, challengeRequestB, challengeIdB,
+                LocalSid, O46PostgresRoutineExecutor.BootstrapPurpose, verifierB, fingerprintB);
+
+            async Task<(Guid? ChallengeId, Exception? Error)> AttemptIssueAsync(
+                O46PostgresRoutineExecutor executor,
+                O46IssueChallengeRequest request)
+            {
+                try
+                {
+                    var issued = await executor.IssueAsync(request);
+                    return (issued.ChallengeId, null);
+                }
+                catch (Exception exception)
+                {
+                    return (null, exception);
+                }
+            }
+
+            // Both requests target one installation but carry different
+            // SetupOperationIds. The shared transaction lock must serialize
+            // them so one Issue wins and the other fails closed.
+            var attempts = await Task.WhenAll(
+                AttemptIssueAsync(executorA, requestA),
+                AttemptIssueAsync(executorB, requestB));
+
+            Assert.Single(attempts.Where(attempt => attempt.Error is null));
+            Assert.Single(attempts.Where(attempt => attempt.Error is not null));
+
+            var winnerIndex = attempts[0].Error is null ? 0 : 1;
+            var winner = attempts[winnerIndex];
+            var loser = attempts[1 - winnerIndex];
+            var winnerExecutor = winnerIndex == 0 ? executorA : executorB;
+            var loserExecutor = winnerIndex == 0 ? executorB : executorA;
+            var winnerRequest = winnerIndex == 0 ? requestA : requestB;
+            var loserRequest = winnerIndex == 0 ? requestB : requestA;
+
+            Assert.NotNull(winner.ChallengeId);
+            Assert.NotNull(loser.Error);
+            Assert.Contains(
+                "O46_ACTIVE_CHALLENGE_SETUP_OPERATION_CONFLICT",
+                loser.Error!.ToString());
+
+            // Exact replay of the winner remains idempotent; retrying the
+            // losing SetupOperationId remains blocked while that Challenge lives.
+            var replay = await winnerExecutor.IssueAsync(winnerRequest);
+            Assert.Equal(winner.ChallengeId, replay.ChallengeId);
+
+            var repeatedConflict = await Assert.ThrowsAnyAsync<Exception>(
+                () => loserExecutor.IssueAsync(loserRequest));
+            Assert.Contains(
+                "O46_ACTIVE_CHALLENGE_SETUP_OPERATION_CONFLICT",
+                repeatedConflict.ToString());
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(verifierA);
+            CryptographicOperations.ZeroMemory(verifierB);
+            CryptographicOperations.ZeroMemory(fingerprintA);
+            CryptographicOperations.ZeroMemory(fingerprintB);
+        }
+    }
+
     [Fact]
     [Trait("Category", "Integration")]
     public async Task Dedicated_executor_proves_cold_recovery_and_concurrent_exact_claim_replay()

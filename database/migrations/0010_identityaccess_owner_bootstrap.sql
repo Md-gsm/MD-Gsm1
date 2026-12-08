@@ -72,9 +72,12 @@ CREATE TABLE identity.bootstrap_challenges (
         UNIQUE (challenge_id, installation_id, setup_operation_id)
 );
 
-CREATE UNIQUE INDEX ux_identity_bootstrap_challenges_one_active_operation
-    ON identity.bootstrap_challenges (installation_id, setup_operation_id, purpose)
+CREATE UNIQUE INDEX ux_identity_bootstrap_challenges_one_active_installation
+    ON identity.bootstrap_challenges (installation_id, purpose)
     WHERE revoked_at_utc IS NULL AND consumed_at_utc IS NULL;
+
+COMMENT ON INDEX identity.ux_identity_bootstrap_challenges_one_active_installation IS
+    'At most one unrevoked, unconsumed O-46 Challenge per installation and purpose, regardless of SetupOperationId.';
 
 CREATE INDEX ix_identity_bootstrap_challenges_installation_expiry
     ON identity.bootstrap_challenges (installation_id, expires_at_utc);

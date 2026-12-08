@@ -38,6 +38,7 @@ DECLARE
     v_existing_revoked_at timestamptz;
     v_existing_consumed_at timestamptz;
     v_existing_expires_at timestamptz;
+    v_active_setup_operation_id uuid;
 BEGIN
     IF p_installation_id IS NULL OR
        p_installation_id = '00000000-0000-0000-0000-000000000000'::uuid OR
@@ -91,6 +92,26 @@ BEGIN
         )
     );
 
+    v_now := pg_catalog.clock_timestamp();
+
+    -- SetupOperationId is part of the Challenge binding, not the uniqueness
+    -- boundary. A live Challenge for this installation must block a second
+    -- setup operation instead of allowing parallel bootstrap attempts.
+    SELECT c.setup_operation_id
+      INTO v_active_setup_operation_id
+      FROM identity.bootstrap_challenges AS c
+     WHERE c.installation_id = p_installation_id
+       AND c.purpose = p_purpose
+       AND c.revoked_at_utc IS NULL
+       AND c.consumed_at_utc IS NULL
+       AND c.expires_at_utc > v_now
+     FOR UPDATE;
+
+    IF FOUND AND v_active_setup_operation_id IS DISTINCT FROM p_setup_operation_id THEN
+        RAISE EXCEPTION USING ERRCODE = '23505',
+            MESSAGE = 'O46_ACTIVE_CHALLENGE_SETUP_OPERATION_CONFLICT';
+    END IF;
+
     IF EXISTS (
         SELECT 1
         FROM identity.product_owner_bindings AS b
@@ -132,8 +153,6 @@ BEGIN
       AND c.challenge_request_id = p_challenge_request_id
     FOR UPDATE;
 
-    v_now := pg_catalog.clock_timestamp();
-
     IF FOUND THEN
         IF v_existing_challenge_id IS DISTINCT FROM p_challenge_id OR
            v_existing_local_sid IS DISTINCT FROM p_local_sid OR
@@ -161,10 +180,13 @@ BEGIN
     UPDATE identity.bootstrap_challenges AS c
        SET revoked_at_utc = v_now
      WHERE c.installation_id = p_installation_id
-       AND c.setup_operation_id = p_setup_operation_id
        AND c.purpose = 'OWNER_BOOTSTRAP'
        AND c.revoked_at_utc IS NULL
-       AND c.consumed_at_utc IS NULL;
+       AND c.consumed_at_utc IS NULL
+       AND (
+           c.setup_operation_id = p_setup_operation_id
+           OR c.expires_at_utc <= v_now
+       );
 
     INSERT INTO identity.bootstrap_challenges (
         challenge_id,
