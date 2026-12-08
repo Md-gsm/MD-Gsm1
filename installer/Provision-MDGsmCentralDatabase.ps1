@@ -209,6 +209,91 @@ function Write-State($State) {
     }
 }
 
+function New-InstallationIdV7 {
+    $randomBytes = New-Object byte[] 16
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $rng.GetBytes($randomBytes) }
+    finally { $rng.Dispose() }
+
+    $timestamp = [long][DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    if ($timestamp -lt 0 -or $timestamp -gt 281474976710655) {
+        throw 'The current UTC timestamp cannot be represented in a UUIDv7 InstallationId.'
+    }
+
+    # UUIDv7 stores the Unix timestamp in the first 48 RFC-order bits.
+    $rfcBytes = New-Object byte[] 16
+    [System.Array]::Copy($randomBytes, $rfcBytes, 16)
+    $rfcBytes[0] = [byte](($timestamp -shr 40) -band 0xFF)
+    $rfcBytes[1] = [byte](($timestamp -shr 32) -band 0xFF)
+    $rfcBytes[2] = [byte](($timestamp -shr 24) -band 0xFF)
+    $rfcBytes[3] = [byte](($timestamp -shr 16) -band 0xFF)
+    $rfcBytes[4] = [byte](($timestamp -shr 8) -band 0xFF)
+    $rfcBytes[5] = [byte]($timestamp -band 0xFF)
+    $rfcBytes[6] = [byte](($rfcBytes[6] -band 0x0F) -bor 0x70)
+    $rfcBytes[8] = [byte](($rfcBytes[8] -band 0x3F) -bor 0x80)
+
+    # System.Guid(byte[]) uses mixed-endian fields for the first 8 bytes.
+    $guidBytes = [byte[]]@(
+        $rfcBytes[3], $rfcBytes[2], $rfcBytes[1], $rfcBytes[0],
+        $rfcBytes[5], $rfcBytes[4], $rfcBytes[7], $rfcBytes[6],
+        $rfcBytes[8], $rfcBytes[9], $rfcBytes[10], $rfcBytes[11],
+        $rfcBytes[12], $rfcBytes[13], $rfcBytes[14], $rfcBytes[15]
+    )
+    $value = ([Guid]::new($guidBytes)).ToString('D').ToLowerInvariant()
+    if (-not (Test-InstallationIdV7 $value)) {
+        throw 'The UUIDv7 InstallationId generator produced an invalid RFC 9562 value.'
+    }
+    return $value
+}
+
+function Test-InstallationIdV7([string] $Value) {
+    if ([string]::IsNullOrWhiteSpace($Value) -or
+        $Value -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$') {
+        return $false
+    }
+    try {
+        $parsed = [Guid]::ParseExact($Value, 'D')
+        return ($parsed -ne [Guid]::Empty)
+    }
+    catch {
+        return $false
+    }
+}
+
+function Ensure-InstallationId($State) {
+    $hasProperty = $false
+    $value = $null
+    if ($State -is [System.Collections.IDictionary]) {
+        $hasProperty = $State.Contains('InstallationId')
+        if ($hasProperty) { $value = [string]$State['InstallationId'] }
+    }
+    else {
+        $property = $State.PSObject.Properties['InstallationId']
+        $hasProperty = ($null -ne $property)
+        if ($hasProperty) { $value = [string]$property.Value }
+    }
+
+    # A missing property identifies a legacy state created before InstallationId
+    # existed. Add it once and atomically persist it. An existing empty or
+    # malformed value is corruption and must never be silently replaced.
+    if (-not $hasProperty) {
+        $value = New-InstallationIdV7
+        if ($State -is [System.Collections.IDictionary]) {
+            $State['InstallationId'] = $value
+        }
+        else {
+            $State | Add-Member -MemberType NoteProperty -Name InstallationId -Value $value
+        }
+        Write-State $State
+        return $value
+    }
+
+    if (-not (Test-InstallationIdV7 $value)) {
+        throw 'The existing central InstallationId is empty or invalid; refusing to replace or adopt a different installation identity.'
+    }
+    return $value
+}
+
 function New-RandomPassword {
     $bytes = [byte[]]::new(48)
     $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
@@ -668,6 +753,7 @@ try {
             PostgreSqlFullVersion = $expectedPostgreSqlVersion
             PostgreSqlArchiveSha256 = $expectedArchiveSha256
             PostgreSqlSystemIdentifier = $null
+            InstallationId = New-InstallationIdV7
             RuntimeIdentityVerifiedAtUtc = $null
             ProvisioningAdminSid = [string](Get-CurrentAdminSid)
             CreatedAtUtc = [DateTime]::UtcNow.ToString('o')
@@ -676,6 +762,8 @@ try {
         Protect-Text ($script:clusterSecrets | ConvertTo-Json -Compress) $adminSecretPath $false
         Write-State $state
     }
+
+    $installationId = Ensure-InstallationId $state
 
     # For Repair/resume these operations are deliberately after state identity
     # and DPAPI secret validation. First install has already passed the

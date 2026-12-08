@@ -15,7 +15,7 @@ $keyMarkerPath = 'HKLM:\SOFTWARE\MD-Gsm\Persons\WorkflowEncryption'
 $keyMarkerName = 'Provisioned'
 $serviceSetupScript = Join-Path $installDirectory 'Install-MDGsmApiService.ps1'
 $serviceStatePath = Join-Path $env:TEMP 'MD-Gsm-Service-Rollback-Test.json'
-
+$script:initialInstallationId = $null
 
 $powerShell51 = Join-Path $env:windir 'System32\WindowsPowerShell\v1.0\powershell.exe'
 
@@ -880,8 +880,16 @@ function Assert-DatabaseProvisioning([string] $Phase) {
         [string]$state.ServiceStartName -ne 'NT AUTHORITY\LocalService' -or
         $state.DatabaseName -ne 'mdgsm' -or $state.RuntimeLogin -ne 'mdgsm_api_runtime' -or
         [string]::IsNullOrWhiteSpace([string]$state.PostgreSqlSystemIdentifier) -or
-        [string]$state.PostgreSqlSystemIdentifier -notmatch '^\d{10,20}$') {
-        throw "The central PostgreSQL state does not record the approved ready identity and immutable cluster system identifier after '$Phase'."
+        [string]$state.PostgreSqlSystemIdentifier -notmatch '^\d{10,20}$' -or
+        [string]::IsNullOrWhiteSpace([string]$state.InstallationId) -or
+        [string]$state.InstallationId -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$') {
+        throw "The central PostgreSQL state does not record the approved ready identity, immutable cluster ID and UUIDv7 InstallationId after '$Phase'."
+    }
+    if ($null -eq $script:initialInstallationId) {
+        $script:initialInstallationId = [string]$state.InstallationId
+    }
+    elseif ([string]$state.InstallationId -cne [string]$script:initialInstallationId) {
+        throw "The stable InstallationId changed during '$Phase'; Repair/reinstall must preserve it."
     }
     # Hash the protected connection blob itself; never hash the uninitialized local variable.
     $connectionHash = (Get-FileHash -LiteralPath $connectionFile -Algorithm SHA256).Hash
@@ -1675,14 +1683,16 @@ function Invoke-LegacyStateResumeRegression {
         $legacyState = [ordered]@{}
         foreach ($property in $state.PSObject.Properties) {
             if ($property.Name -cne 'PostgreSqlSystemIdentifier' -and
-                $property.Name -cne 'RuntimeIdentityVerifiedAtUtc') {
+                $property.Name -cne 'RuntimeIdentityVerifiedAtUtc' -and
+                $property.Name -cne 'InstallationId') {
                 $legacyState[$property.Name] = $property.Value
             }
         }
         [System.IO.File]::WriteAllText($statePath, ($legacyState | ConvertTo-Json -Depth 6), [System.Text.UTF8Encoding]::new($false))
         $legacyRoundTrip = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
         if ($null -ne $legacyRoundTrip.PSObject.Properties['PostgreSqlSystemIdentifier'] -or
-            $null -ne $legacyRoundTrip.PSObject.Properties['RuntimeIdentityVerifiedAtUtc']) {
+            $null -ne $legacyRoundTrip.PSObject.Properties['RuntimeIdentityVerifiedAtUtc'] -or
+            $null -ne $legacyRoundTrip.PSObject.Properties['InstallationId']) {
             throw 'The regression fixture still contains a field added after the legacy State shape was created.'
         }
         $resumeArguments = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$provisionerPath,
@@ -1695,15 +1705,17 @@ function Invoke-LegacyStateResumeRegression {
         }
         $resumedState = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
         $systemIdentifierAfter = Get-TestPostgreSqlSystemIdentifier $dataDirectory
+        $resumedInstallationId = [string]$resumedState.InstallationId
         if ($resumedState.Status -ne 'ready' -or [string]$resumedState.PostgreSqlSystemIdentifier -cne $systemIdentifierBefore -or
             [string]::IsNullOrWhiteSpace([string]$resumedState.RuntimeIdentityVerifiedAtUtc) -or
-            $systemIdentifierAfter -cne $systemIdentifierBefore) {
-            throw 'Legacy State resume did not preserve and persist the exact original on-disk PostgreSQL cluster identity.'
+            $systemIdentifierAfter -cne $systemIdentifierBefore -or
+            $resumedInstallationId -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$') {
+            throw 'Legacy State resume did not preserve the exact PostgreSQL cluster identity and create/persist one valid UUIDv7 InstallationId.'
         }
         if (-not (Test-Path -LiteralPath (Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api\database-connection.dpapi') -PathType Leaf)) {
             throw 'Legacy State resume did not complete the protected API database connection credential.'
         }
-        Write-Host ('PASS: legacy State missing PostgreSqlSystemIdentifier resumed the existing cluster; pg_controldata ID remained ' + $systemIdentifierBefore + '; initdb was not rerun.')
+        Write-Host ('PASS: legacy State missing PostgreSqlSystemIdentifier/InstallationId resumed the existing cluster; pg_controldata ID remained ' + $systemIdentifierBefore + '; one UUIDv7 InstallationId was persisted and initdb was not rerun.')
     }
     finally { Remove-Item -LiteralPath $interruptedSqlDirectory -Recurse -Force -ErrorAction SilentlyContinue }
 }
@@ -1719,8 +1731,10 @@ function Invoke-DatabasePhaseFailureRegression {
     $beforeState = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
     $systemIdentifierBefore = Get-TestPostgreSqlSystemIdentifier $dataDirectory
     $connectionHashBefore = (Get-FileHash -LiteralPath $connectionFile -Algorithm SHA256).Hash
-    if ($beforeState.Status -ne 'ready' -or [string]$beforeState.PostgreSqlSystemIdentifier -cne $systemIdentifierBefore) {
-        throw 'Database-phase failure precondition is not a complete, identity-bound PostgreSQL cluster.'
+    $installationIdBefore = [string]$beforeState.InstallationId
+    if ($beforeState.Status -ne 'ready' -or [string]$beforeState.PostgreSqlSystemIdentifier -cne $systemIdentifierBefore -or
+        $installationIdBefore -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$') {
+        throw 'Database-phase failure precondition is not a complete PostgreSQL cluster with a persistent UUIDv7 InstallationId.'
     }
     $arguments = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /DIR="' + $installDirectory + '" /LOG="' + $log + '"'
     $process = Start-Process -FilePath $resolvedFailureInstaller -ArgumentList $arguments -Wait -PassThru
@@ -1749,8 +1763,9 @@ function Invoke-DatabasePhaseFailureRegression {
     $connectionHashAfter = (Get-FileHash -LiteralPath $connectionFile -Algorithm SHA256).Hash
     if ($null -eq $postgresService -or $postgresService.Status -ne 'Running' -or $afterState.Status -ne 'ready' -or
         [string]$afterState.PostgreSqlSystemIdentifier -cne $systemIdentifierBefore -or
+        [string]$afterState.InstallationId -cne $installationIdBefore -or
         $systemIdentifierAfter -cne $systemIdentifierBefore -or $connectionHashAfter -cne $connectionHashBefore) {
-        throw 'Database-phase rollback did not preserve the PostgreSQL service, cluster identity, ready State and protected API credential for retry.'
+        throw 'Database-phase rollback did not preserve the PostgreSQL service, cluster identity, InstallationId, ready State and protected API credential for retry.'
     }
     Write-Host 'PASS: injected Database phase failure returned nonzero, copied no Desktop/API/uninstaller files, left no API service, and preserved the ready PostgreSQL cluster and secret for retry.'
 }
@@ -1933,8 +1948,21 @@ Write-Host '== Exercise the explicit O-46 protected Journal directory preparer o
 if (-not (Test-Path -LiteralPath $o46JournalDirectoryTool -PathType Leaf)) {
     throw 'The packaged O-46 Journal directory preparer is missing from the installed application directory.'
 }
-$journalTestInstallationId = [Guid]::NewGuid()
+$journalStatePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-state.json'
+$journalState = Get-Content -LiteralPath $journalStatePath -Raw | ConvertFrom-Json
+$journalTestInstallationId = [Guid]::ParseExact([string]$journalState.InstallationId, 'D')
+if ($journalTestInstallationId -ne [Guid]::ParseExact([string]$script:initialInstallationId, 'D')) {
+    throw 'The integrated Journal regression did not receive the exact persisted InstallationId from the first Central Setup.'
+}
 $journalTestRoot = Join-Path (Join-Path $env:ProgramData 'MD-Gsm\IdentityAccess\O46\Journal') $journalTestInstallationId.ToString('N')
+if (-not (Test-O46JournalRootEntryExists -Path $journalTestRoot)) {
+    throw 'Central Server Setup completed without creating the protected Journal directory for its persisted InstallationId.'
+}
+foreach ($childName in @('committed', 'prepared')) {
+    if (-not (Test-O46JournalRootEntryExists -Path (Join-Path $journalTestRoot $childName))) {
+        throw ('Central Server Setup did not create the required protected Journal child directory: ' + $childName)
+    }
+}
 $journalConfirmation = 'CREATE O46 JOURNAL DIRECTORY ON ' + $env:COMPUTERNAME +
     ' FOR ' + $journalTestInstallationId.ToString('D')
 try {
@@ -1944,8 +1972,8 @@ try {
         TypedHostConfirmation = 'WRONG JOURNAL HOST CONFIRMATION'
         Confirm = $false
     }
-    if ($wrongJournalResult.ExitCode -eq 0 -or (Test-O46JournalRootEntryExists -Path $journalTestRoot)) {
-        throw 'The O-46 Journal directory preparer accepted an incorrect host confirmation or created a directory before confirmation.'
+    if ($wrongJournalResult.ExitCode -eq 0 -or -not (Test-O46JournalRootEntryExists -Path $journalTestRoot)) {
+        throw 'The O-46 Journal directory preparer accepted an incorrect host confirmation or removed the already-created persistent Journal.'
     }
 
     $journalParameters = @{
@@ -2018,19 +2046,11 @@ try {
     Write-Host 'PASS: explicit O-46 Journal directory preparer enforced typed confirmation, exact Service/SYSTEM DACL, inherited committed/prepared ACLs and idempotent read-only revalidation.'
 }
 finally {
-    if (Test-O46JournalRootEntryExists -Path $journalTestRoot) {
-        $adminSidForCleanup = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-        & takeown.exe /F $journalTestRoot /R /D Y 2>&1 | Out-Null
-        $takeownExitCode = $LASTEXITCODE
-        if ($takeownExitCode -ne 0) {
-            throw 'Could not take ownership of the disposable O-46 Journal root during CI cleanup.'
-        }
-        & icacls.exe $journalTestRoot /grant ("*{0}:(OI)(CI)F" -f $adminSidForCleanup) /T /C 2>&1 | Out-Null
-        $icaclsExitCode = $LASTEXITCODE
-        if ($icaclsExitCode -ne 0) {
-            throw 'Could not grant temporary cleanup access to the disposable O-46 Journal root.'
-        }
-        Remove-Item -LiteralPath $journalTestRoot -Recurse -Force -ErrorAction Stop
+    # This Journal belongs to the persistent InstallationId and must survive
+    # test completion, Repair, uninstall and reinstall. Never take ownership,
+    # broaden its ACL or delete it as part of CI cleanup.
+    if (-not (Test-O46JournalRootEntryExists -Path $journalTestRoot)) {
+        throw 'The persistent O-46 Journal directory disappeared during read-only verification.'
     }
 }
 
@@ -2103,9 +2123,17 @@ Assert-ServiceReady 'repair'
 Assert-KeyProvisionedMarker 'repair'
 Assert-DatabaseProvisioning 'repair'
 
-Write-Host '== Uninstall and verify key-directory preservation =='
+Write-Host '== Uninstall and verify all persistent server state is preserved =='
 Invoke-SystemUninstaller 'first-uninstall'
 Assert-KeyProvisionedMarker 'first-uninstall'
+$journalRootAfterUninstall = Join-Path (Join-Path $env:ProgramData 'MD-Gsm\IdentityAccess\O46\Journal') ([Guid]::ParseExact([string]$script:initialInstallationId, 'D').ToString('N'))
+if (-not (Test-O46JournalRootEntryExists -Path $journalRootAfterUninstall)) {
+    throw 'API uninstall removed the protected O-46 Journal bound to the persistent InstallationId.'
+}
+$stateAfterUninstall = Get-Content -LiteralPath (Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-state.json') -Raw | ConvertFrom-Json
+if ([string]$stateAfterUninstall.InstallationId -cne [string]$script:initialInstallationId) {
+    throw 'API uninstall changed the persistent InstallationId.'
+}
 $pgServiceAfterUninstall = Get-Service -Name 'MDGsmPostgreSQL18' -ErrorAction SilentlyContinue
 $connectionFileAfterUninstall = Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api\database-connection.dpapi'
 if ($null -eq $pgServiceAfterUninstall -or $pgServiceAfterUninstall.Status -ne 'Running' -or
@@ -2121,10 +2149,14 @@ Invoke-SystemInstaller 'post-uninstall-reinstall'
 Assert-ServiceReady 'post-uninstall-reinstall'
 Assert-KeyProvisionedMarker 'post-uninstall-reinstall'
 Assert-DatabaseProvisioning 'post-uninstall-reinstall'
+if (-not (Test-O46JournalRootEntryExists -Path $journalRootAfterUninstall)) {
+    throw 'Post-uninstall Central Setup did not preserve and re-verify the existing O-46 Journal.'
+}
 $setupLogAfterReinstall = Join-Path $env:TEMP 'MD-Gsm-ApiServiceSetup.log'
 if (-not (Test-Path -LiteralPath $setupLogAfterReinstall -PathType Leaf) -or
-    -not (Get-Content -LiteralPath $setupLogAfterReinstall -Raw).Contains('Existing DPAPI key-provisioned marker found; one-time provisioning skipped.')) {
-    throw 'Reinstall did not prove that the existing Program Files MD-Gsm-Data key was reused without provisioning.'
+    -not (Get-Content -LiteralPath $setupLogAfterReinstall -Raw).Contains('Existing DPAPI key-provisioned marker found; one-time provisioning skipped.') -or
+    -not (Get-Content -LiteralPath $setupLogAfterReinstall -Raw).Contains('O46_JOURNAL_DIRECTORY=ALREADY_EXACT')) {
+    throw 'Reinstall did not prove preservation of the existing protected Persons key and exact O-46 Journal without reprovisioning.'
 }
 
 Write-Host '== Final cleanup of the disposable Windows runner =='

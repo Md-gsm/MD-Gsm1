@@ -542,8 +542,10 @@ try {
     # Use the .NET NTFS ACL API directly. The installer invokes Windows
     # PowerShell 5.1 with -NoProfile, and must not depend on optional shell modules.
     $journalStage = 'VALIDATE_INPUT'
-    if ($InstallationId -eq [Guid]::Empty) {
-        throw 'The O-46 InstallationId cannot be empty.'
+    $installationIdText = $InstallationId.ToString('D')
+    if ($InstallationId -eq [Guid]::Empty -or
+        $installationIdText -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$') {
+        throw 'The O-46 InstallationId must be a non-empty RFC 9562 UUIDv7 value.'
     }
     if (-not $OperatorConfirmsDesignatedHost) {
         throw 'This operation requires explicit designated-host confirmation.'
@@ -561,6 +563,11 @@ try {
         [string]$state.ProvisioningAdminSid -cne $adminSid -or
         [string]$state.ServiceStartName -cne 'NT AUTHORITY\LocalService') {
         throw 'The original provisioning administrator or approved service identity could not be established.'
+    }
+    $storedInstallationId = [string]$state.InstallationId
+    if ($storedInstallationId -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$' -or
+        [Guid]::ParseExact($storedInstallationId, 'D') -ne $InstallationId) {
+        throw 'The requested Journal InstallationId does not match the immutable UUIDv7 stored by Central Server Setup.'
     }
 
     $journalStage = 'RESOLVE_SERVICE_SID'
