@@ -133,22 +133,40 @@ public sealed class O46PostgresRoutineExecutorTests
                 RawChallenge = claimRawChallengeB = replacementRawChallenge.ToArray()
             };
 
-            // One call commits in PostgreSQL while the client acknowledgement
-            // is dropped. A concurrent exact Claim and the later cold probe
-            // must resolve the same immutable Receipt and Binding.
-            var lostAckTask = CommitAndLoseAcknowledgementAsync(
-                () => executorA.ClaimAsync(claimRequestA));
-            var concurrentClaimTask = executorB.ClaimAsync(claimRequestB);
+            // Force a real transport loss after PostgreSQL has emitted
+            // CommandComplete(COMMIT). The proxy drops that server response,
+            // so the executor cannot know whether the atomic Claim committed.
+            var directSettings = new NpgsqlConnectionStringBuilder(connectionString)
+            {
+                SslMode = SslMode.Disable
+            };
+            var upstreamPort = directSettings.Port;
+            await using var commitAckProxy = new PostgresCommitAckDroppingProxy(upstreamPort);
+            var proxiedSettings = new NpgsqlConnectionStringBuilder(directSettings.ConnectionString)
+            {
+                Port = commitAckProxy.Port
+            };
 
-            await Assert.ThrowsAsync<O46CommitOutcomeUnknownException>(async () =>
-                await lostAckTask);
-            var concurrentClaim = await concurrentClaimTask;
-            Assert.Contains(concurrentClaim.Outcome, new[] { "CLAIMED_NOW", "COMMITTED_MATCH" });
+            await using (var proxiedExecutor =
+                O46PostgresRoutineExecutor.CreateDedicatedForDisposableTests(
+                    proxiedSettings.ConnectionString,
+                    expectedServerPort: upstreamPort))
+            {
+                await Assert.ThrowsAsync<O46CommitOutcomeUnknownException>(
+                    () => proxiedExecutor.ClaimAsync(claimRequestA));
+            }
 
+            Assert.True(commitAckProxy.CommitAcknowledgementDropped,
+                "The TCP proxy did not intercept the PostgreSQL CommandComplete(COMMIT) response.");
+
+            // Exact concurrent replay through the normal direct connection must
+            // reconcile the already-committed Account/Binding/Receipt unchanged.
             exactReplayChallenge = replacementRawChallenge.ToArray();
-            var exactReplay = await executorA.ClaimAsync(
-                claimRequestA with { RawChallenge = exactReplayChallenge });
-            Assert.Equal("COMMITTED_MATCH", exactReplay.Outcome);
+            var replayResults = await Task.WhenAll(
+                executorA.ClaimAsync(claimRequestA with { RawChallenge = exactReplayChallenge }),
+                executorB.ClaimAsync(claimRequestB));
+            Assert.All(replayResults, result => Assert.Equal("COMMITTED_MATCH", result.Outcome));
+            var exactReplay = replayResults[0];
             Assert.Equal(accountId, exactReplay.AccountId);
             Assert.Equal(setupOperationId, exactReplay.ReceiptId);
 
@@ -264,95 +282,6 @@ public sealed class O46PostgresRoutineExecutorTests
         {
             CryptographicOperations.ZeroMemory(verifier);
             CryptographicOperations.ZeroMemory(fingerprint);
-        }
-    }
-
-    [Fact]
-    [Trait("Category", "Integration")]
-    public async Task Claim_commit_acknowledgement_loss_over_tcp_is_reconciled_by_exact_replay()
-    {
-        var connectionString = GetRequiredConnectionString();
-        if (string.IsNullOrEmpty(connectionString)) return;
-
-        var directSettings = new NpgsqlConnectionStringBuilder(connectionString)
-        {
-            SslMode = SslMode.Disable
-        };
-        var upstreamPort = directSettings.Port;
-        var installationId = Guid.CreateVersion7();
-        var setupOperationId = Guid.CreateVersion7();
-        var challengeRequestId = Guid.CreateVersion7();
-        var challengeId = Guid.CreateVersion7();
-        var accountId = Guid.CreateVersion7();
-        var rawChallenge = RandomNumberGenerator.GetBytes(32);
-        var verifier = SHA256.HashData(rawChallenge);
-        var issueFingerprint = Convert.FromHexString(O46RequestFingerprint.CreateIssue(
-            installationId, setupOperationId, challengeRequestId, challengeId,
-            LocalSid, O46PostgresRoutineExecutor.BootstrapPurpose,
-            verifier, O46JournalPayload.CurrentContractVersion));
-        var displayName = "Proxy Commit Owner";
-        var email = $"proxy-{setupOperationId:N}@example.invalid";
-        var passwordHash = "fixture-proxy-commit-password-hash";
-        var claimFingerprint = Convert.FromHexString(O46RequestFingerprint.CreateClaim(
-            installationId, setupOperationId, accountId, "PROXY",
-            displayName, email, passwordHash,
-            O46JournalPayload.CurrentPasswordHashVersion));
-        var claimChallenge = rawChallenge.ToArray();
-
-        try
-        {
-            await using (var issuer = O46PostgresRoutineExecutor.CreateDedicatedForDisposableTests(
-                directSettings.ConnectionString))
-            {
-                var issue = await issuer.IssueAsync(new O46IssueChallengeRequest(
-                    installationId, setupOperationId, challengeRequestId, challengeId,
-                    LocalSid, O46PostgresRoutineExecutor.BootstrapPurpose,
-                    verifier, issueFingerprint));
-
-                Assert.Equal("ISSUED", issue.Outcome);
-                Assert.Equal(challengeId, issue.ChallengeId);
-            }
-
-            await using var proxy = new PostgresCommitAckDroppingProxy(upstreamPort);
-            var proxiedSettings = new NpgsqlConnectionStringBuilder(directSettings.ConnectionString)
-            {
-                Port = proxy.Port
-            };
-
-            var claimRequest = new O46ClaimOwnerRequest(
-                installationId, setupOperationId, challengeId, LocalSid,
-                O46PostgresRoutineExecutor.BootstrapPurpose, claimChallenge,
-                accountId, "PROXY", passwordHash, displayName, email, claimFingerprint);
-
-            await using (var proxiedExecutor =
-                O46PostgresRoutineExecutor.CreateDedicatedForDisposableTests(
-                    proxiedSettings.ConnectionString,
-                    expectedServerPort: upstreamPort))
-            {
-                await Assert.ThrowsAsync<O46CommitOutcomeUnknownException>(
-                    () => proxiedExecutor.ClaimAsync(claimRequest));
-            }
-
-            Assert.True(proxy.CommitAcknowledgementDropped,
-                "The TCP proxy did not intercept a PostgreSQL CommandComplete(COMMIT) response.");
-
-            await using var recoveryExecutor =
-                O46PostgresRoutineExecutor.CreateDedicatedForDisposableTests(
-                    directSettings.ConnectionString);
-            var recovered = await recoveryExecutor.ClaimAsync(
-                claimRequest with { RawChallenge = rawChallenge.ToArray() });
-
-            Assert.Equal("COMMITTED_MATCH", recovered.Outcome);
-            Assert.Equal(accountId, recovered.AccountId);
-            Assert.Equal(setupOperationId, recovered.ReceiptId);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(rawChallenge);
-            CryptographicOperations.ZeroMemory(verifier);
-            CryptographicOperations.ZeroMemory(issueFingerprint);
-            CryptographicOperations.ZeroMemory(claimFingerprint);
-            CryptographicOperations.ZeroMemory(claimChallenge);
         }
     }
 
