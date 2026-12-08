@@ -56,7 +56,7 @@ public static class O46RequestFingerprint
         RequireText(email, nameof(email));
         RequireText(finalPasswordHash, nameof(finalPasswordHash));
 
-        // O-46 Claim Fingerprint v1 proposal. This binds the exact persisted
+        // O-46 Claim Fingerprint v1, owner-approved as a canonical payload contract. This binds the exact persisted
         // credential/profile tuple. ChallengeId, SID, purpose and raw challenge
         // are independently verified by the fixed Claim routine and are not
         // part of this credential-payload fingerprint.
