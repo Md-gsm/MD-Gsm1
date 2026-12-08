@@ -56,7 +56,9 @@ jobs:
           $actual = @(Get-ChildItem -LiteralPath "artifacts/o46-maintenance-host" -File -Recurse | ForEach-Object {
             [System.IO.Path]::GetRelativePath((Resolve-Path "artifacts/o46-maintenance-host").Path, $_.FullName).Replace('\', '/')
           })
-          if (($actual | Sort-Object) -join '|' -ne ($expected | Sort-Object) -join '|') {
+          $actualSet = ($actual | Sort-Object) -join '|'
+          $expectedSet = ($expected | Sort-Object) -join '|'
+          if ($actualSet -cne $expectedSet) {
             throw "Published file set differs from fixed O-46 allow-list. Actual: $($actual -join ', ')"
           }
           Write-Host "PASS: x64 self-contained Maintenance host published with exact EXE and SQL file allow-list."
