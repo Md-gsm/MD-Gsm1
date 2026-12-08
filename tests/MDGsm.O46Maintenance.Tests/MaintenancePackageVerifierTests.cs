@@ -266,6 +266,71 @@ public sealed class MaintenancePackageVerifierTests
     }
 
     [Fact]
+    public void TrustPolicyAcl_AllowsReadOnlyForExactReleaseSigner()
+    {
+        const string releaseSignerSid = "S-1-5-21-111-222-333-1001";
+        var security = CreateApprovedTrustAcl();
+        security.AddAccessRule(new RegistryAccessRule(
+            new SecurityIdentifier(releaseSignerSid),
+            RegistryRights.ReadKey,
+            InheritanceFlags.ContainerInherit,
+            PropagationFlags.None,
+            AccessControlType.Allow));
+
+        WindowsRegistryTrustPolicyProvider.ValidateRegistrySecurity(security, releaseSignerSid);
+    }
+
+    [Fact]
+    public void TrustPolicyAcl_RejectsReleaseSignerWriteAccess()
+    {
+        const string releaseSignerSid = "S-1-5-21-111-222-333-1001";
+        var security = CreateApprovedTrustAcl();
+        security.AddAccessRule(new RegistryAccessRule(
+            new SecurityIdentifier(releaseSignerSid),
+            RegistryRights.FullControl,
+            InheritanceFlags.ContainerInherit,
+            PropagationFlags.None,
+            AccessControlType.Allow));
+
+        Assert.Throws<PackageVerificationException>(() =>
+            WindowsRegistryTrustPolicyProvider.ValidateRegistrySecurity(security, releaseSignerSid));
+    }
+
+    [Fact]
+    public void TrustPolicyAcl_RejectsReadOnlyAccessForUnboundOrDifferentSigner()
+    {
+        const string configuredSignerSid = "S-1-5-21-111-222-333-1001";
+        const string otherSignerSid = "S-1-5-21-111-222-333-1002";
+        var security = CreateApprovedTrustAcl();
+        security.AddAccessRule(new RegistryAccessRule(
+            new SecurityIdentifier(configuredSignerSid),
+            RegistryRights.ReadKey,
+            InheritanceFlags.ContainerInherit,
+            PropagationFlags.None,
+            AccessControlType.Allow));
+
+        Assert.Throws<PackageVerificationException>(() =>
+            WindowsRegistryTrustPolicyProvider.ValidateRegistrySecurity(security));
+        Assert.Throws<PackageVerificationException>(() =>
+            WindowsRegistryTrustPolicyProvider.ValidateRegistrySecurity(security, otherSignerSid));
+    }
+
+    [Fact]
+    public void TrustPolicyAcl_RejectsBroadReleaseSignerSid()
+    {
+        var security = CreateApprovedTrustAcl();
+        security.AddAccessRule(new RegistryAccessRule(
+            new SecurityIdentifier("S-1-5-18"),
+            RegistryRights.ReadKey,
+            InheritanceFlags.ContainerInherit,
+            PropagationFlags.None,
+            AccessControlType.Allow));
+
+        Assert.Throws<PackageVerificationException>(() =>
+            WindowsRegistryTrustPolicyProvider.ValidateRegistrySecurity(security, "S-1-5-18"));
+    }
+
+    [Fact]
     public void CngSignerKeyAcl_AcceptsOnlySystemAndExactSigningIdentity()
     {
         const string signerSid = "S-1-5-21-111-222-333-1001";
