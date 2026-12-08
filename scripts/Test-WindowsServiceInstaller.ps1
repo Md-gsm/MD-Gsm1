@@ -1872,8 +1872,46 @@ function Test-O46JournalRootEntryExists {
     # or repairs a missing/partial Journal.
     $fullPath = [System.IO.Path]::GetFullPath($Path)
     $installationLeaf = Split-Path -Path $fullPath -Leaf
-    if ($installationLeaf -notmatch '^[0-9a-fA-F]{32}$') {
-        throw 'The Journal verification path does not end in a canonical UUIDv7 InstallationId.'
+    if ($installationLeaf -in @('committed', 'prepared')) {
+        # Resolve either child to its common InstallationId root. The helper
+        # validates the root plus both inherited child ACLs in one safe probe.
+        $fullPath = Split-Path -Path $fullPath -Parent
+        $installationLeaf = Split-Path -Path $fullPath -Leaf
+    }
+    if ($installationLeaf -notmatch '^[0-9a-fA-F]{32}    $installationId = [Guid]::ParseExact($installationLeaf, 'N')
+    $confirmation = 'CREATE O46 JOURNAL DIRECTORY ON ' + $env:COMPUTERNAME +
+        ' FOR ' + $installationId.ToString('D')
+    $probe = Invoke-WindowsPowerShell51Script -ScriptPath $o46JournalDirectoryTool -ScriptParameters @{
+        InstallationId = $installationId.ToString('D')
+        OperatorConfirmsDesignatedHost = $true
+        TypedHostConfirmation = $confirmation
+        Confirm = $false
+        WhatIf = $true
+    }
+    $output = @($probe.StdOut -split '\r?\n' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    $outputText = $output -join [Environment]::NewLine
+    if ([int]$probe.ExitCode -ne 0 -or
+        $outputText -notmatch '(?m)^O46_JOURNAL_DIRECTORY=ALREADY_EXACT$') {
+        return $false
+    }
+    if ($outputText -notmatch ('O46_INSTALLATION_ID=' + [regex]::Escape($installationId.ToString('D'))) -or
+        $outputText -notmatch 'O46_CNG_KEYS=NOT_CREATED' -or
+        $outputText -notmatch 'O46_TPM_NV=NOT_CREATED' -or
+        $outputText -notmatch 'O46_RUNTIME=NOT_ACTIVATED') {
+        return $false
+    }
+    foreach ($descriptorName in @('ROOT', 'COMMITTED', 'PREPARED')) {
+        if (@($output | Where-Object {
+            $_ -match ('^O46_JOURNAL_' + $descriptorName + '_SECURITY_SHA256=[0-9a-f]{64}$')
+        }).Count -ne 1) {
+            return $false
+        }
+    }
+    return $true
+}
+
+) {
+        throw 'The Journal verification path does not resolve to a canonical UUIDv7 InstallationId root.'
     }
     $installationId = [Guid]::ParseExact($installationLeaf, 'N')
     $confirmation = 'CREATE O46 JOURNAL DIRECTORY ON ' + $env:COMPUTERNAME +
