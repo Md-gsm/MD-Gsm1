@@ -41,6 +41,33 @@ try {
                 if ([string]$hash -notmatch '^[0-9a-f]{64}$') { throw 'A signer SHA-256 is malformed.' }
             }
             if (@($signerHashes | Sort-Object -Unique).Count -ne $signerHashes.Count) { throw 'The signer allow-list contains duplicates.' }
+            $releaseSignerSid = $null
+            try {
+                if ($trust.GetValueKind('ReleaseSignerSid') -ne [Microsoft.Win32.RegistryValueKind]::String) {
+                    throw 'ReleaseSignerSid has the wrong registry type.'
+                }
+                $releaseSignerSid = [string]$trust.GetValue('ReleaseSignerSid')
+            }
+            catch [ArgumentException] {
+                $releaseSignerSid = $null
+            }
+            if ($null -ne $releaseSignerSid) {
+                if ([string]::IsNullOrWhiteSpace($releaseSignerSid)) {
+                    throw 'ReleaseSignerSid is empty.'
+                }
+                $sid = [System.Security.Principal.SecurityIdentifier]::new($releaseSignerSid)
+                if ($sid.IsWellKnown([System.Security.Principal.WellKnownSidType]::LocalSystemSid) -or
+                    $sid.IsWellKnown([System.Security.Principal.WellKnownSidType]::BuiltinAdministratorsSid) -or
+                    $sid.IsWellKnown([System.Security.Principal.WellKnownSidType]::BuiltinUsersSid) -or
+                    $sid.IsWellKnown([System.Security.Principal.WellKnownSidType]::WorldSid) -or
+                    $sid.IsWellKnown([System.Security.Principal.WellKnownSidType]::AuthenticatedUserSid) -or
+                    $sid.IsWellKnown([System.Security.Principal.WellKnownSidType]::InteractiveSid) -or
+                    $sid.IsWellKnown([System.Security.Principal.WellKnownSidType]::NetworkSid) -or
+                    $sid.IsWellKnown([System.Security.Principal.WellKnownSidType]::AnonymousSid)) {
+                    throw 'ReleaseSignerSid must be a dedicated identity, not a broad built-in principal.'
+                }
+                $releaseSignerSid = $sid.Value
+            }
         }
         finally { $trust.Dispose() }
     }
