@@ -48,29 +48,39 @@ try {
 
     $acl = Get-Acl -LiteralPath $providerPath
     if (-not $acl.AreAccessRulesProtected) { throw 'The O-46 trust policy ACL is inheriting permissions.' }
-    $allowedSids = @('S-1-5-18', 'S-1-5-32-544')
+    $writerSids = @('S-1-5-18', 'S-1-5-32-544')
+    $expectedRuleCount = if ($null -ne $releaseSignerSid) { 3 } else { 2 }
+    if ($acl.Access.Count -ne $expectedRuleCount) {
+        throw 'The O-46 trust policy ACL has an unexpected number of principals.'
+    }
+    $observedSids = @()
     foreach ($rule in $acl.Access) {
-        if ($rule.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow) {
-            throw 'The trust policy ACL contains a deny rule and is not in the exact approved state.'
-        }
         $sid = $rule.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value
-        if ($sid -notin $allowedSids -or
-            $rule.RegistryRights -ne [System.Security.AccessControl.RegistryRights]::FullControl -or
+        if ($rule.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow -or
             $rule.InheritanceFlags -ne [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -or
             $rule.PropagationFlags -ne [System.Security.AccessControl.PropagationFlags]::None -or
             $rule.IsInherited) {
-            throw "The trust policy ACL includes an unapproved or non-exact permission rule for $sid."
+            throw 'The trust policy ACL contains a deny, inherited or non-canonical permission rule.'
         }
+        if ($sid -in $writerSids) {
+            $expectedRights = [System.Security.AccessControl.RegistryRights]::FullControl
+        }
+        elseif ($null -ne $releaseSignerSid -and $sid -ceq $releaseSignerSid) {
+            $expectedRights = [System.Security.AccessControl.RegistryRights]::ReadKey
+        }
+        else {
+            throw "The trust policy ACL includes an unapproved principal $sid."
+        }
+        if ($rule.RegistryRights -ne $expectedRights) {
+            throw "The trust policy ACL grants incorrect rights to $sid."
+        }
+        $observedSids += $sid
     }
-    if ($acl.Access.Count -ne 2) {
-        throw 'The trust policy ACL must contain exactly two explicit FullControl rules.'
-    }
-    foreach ($sid in $allowedSids) {
-        $rules = @($acl.Access | Where-Object {
-            $_.AccessControlType -eq [System.Security.AccessControl.AccessControlType]::Allow -and
-            $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -ceq $sid
-        })
-        if ($rules.Count -eq 0) { throw "Required trust policy principal $sid has no allow rule." }
+    $expectedSids = @($writerSids)
+    if ($null -ne $releaseSignerSid) { $expectedSids += $releaseSignerSid }
+    if (@($observedSids | Sort-Object -Unique).Count -ne $expectedSids.Count -or
+        @($expectedSids | Where-Object { $_ -notin $observedSids }).Count -ne 0) {
+        throw 'The trust policy ACL does not match the exact SYSTEM/Administrators writer and optional release-signer reader set.'
     }
 
     $rootStore.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadOnly)
