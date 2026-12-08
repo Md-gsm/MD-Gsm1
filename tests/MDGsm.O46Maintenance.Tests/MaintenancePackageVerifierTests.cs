@@ -315,19 +315,39 @@ public sealed class MaintenancePackageVerifierTests
             WindowsRegistryTrustPolicyProvider.ValidateRegistrySecurity(security, otherSignerSid));
     }
 
-    [Fact]
-    public void TrustPolicyAcl_RejectsBroadReleaseSignerSid()
+    [Theory]
+    [InlineData("S-1-5-1")]
+    [InlineData("S-1-5-6")]
+    [InlineData("S-1-5-18")]
+    [InlineData("S-1-5-19")]
+    [InlineData("S-1-5-20")]
+    [InlineData("S-1-5-32-544")]
+    [InlineData("S-1-5-32-545")]
+    public void TrustPolicyAcl_RejectsBroadOrServiceReleaseSignerSid(string releaseSignerSid)
     {
         var security = CreateApprovedTrustAcl();
         security.AddAccessRule(new RegistryAccessRule(
-            new SecurityIdentifier("S-1-5-18"),
+            new SecurityIdentifier(releaseSignerSid),
             RegistryRights.ReadKey,
             InheritanceFlags.ContainerInherit,
             PropagationFlags.None,
             AccessControlType.Allow));
 
         Assert.Throws<PackageVerificationException>(() =>
-            WindowsRegistryTrustPolicyProvider.ValidateRegistrySecurity(security, "S-1-5-18"));
+            WindowsRegistryTrustPolicyProvider.ValidateRegistrySecurity(security, releaseSignerSid));
+    }
+
+    [Theory]
+    [InlineData("S-1-5-6")]
+    [InlineData("S-1-5-19")]
+    [InlineData("S-1-5-20")]
+    public void CngSignerKeyAcl_RejectsServiceClassSids(string signerSid)
+    {
+        var descriptor = new RawSecurityDescriptor(
+            $"O:{signerSid}D:P(A;;GA;;;SY)(A;;GA;;;{signerSid})");
+
+        Assert.Throws<PackageVerificationException>(() =>
+            CngKeySecurity.ValidateSecurityDescriptor(descriptor, signerSid));
     }
 
     [Fact]
