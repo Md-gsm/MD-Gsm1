@@ -18,6 +18,7 @@ maintenance_dispatcher="scripts/maintenance/Invoke-O46Maintenance.ps1"
 test -f "$maintenance_dispatcher"
 grep -Fq "Get-Service -Name 'MDGsmApi'" "$maintenance_dispatcher"
 grep -Fq "Stop the MDGsmApi Windows Service before O-46" "$maintenance_dispatcher"
+grep -Fq "O-46 Maintenance source dispatcher is unsigned and disabled" "$maintenance_dispatcher"
 test -f "scripts/ci/o46_executor_expired_challenge_seed.sql"
 test -f "$test_project"
 

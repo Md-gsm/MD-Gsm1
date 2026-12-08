@@ -8,6 +8,9 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
+# This repository file is source scaffolding, not a signed release package.
+throw 'O-46 Maintenance source dispatcher is unsigned and disabled. Only the independently verified signed release may be used; see GitHub issue #154. Do not execute this source tree against any production or designated central database.'
+
 # This package deliberately accepts no DSN, host, port, database, role name,
 # SQL text, password or file path from the caller. It targets only local
 # PostgreSQL on loopback and the fixed mdgsm database.
