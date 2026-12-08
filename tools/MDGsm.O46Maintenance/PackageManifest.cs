@@ -164,6 +164,22 @@ internal static class PackageManifestCodec
     {
         ArgumentNullException.ThrowIfNull(manifest);
 
+        if (manifest.PackageVersion is null ||
+            manifest.CreatedUtc is null ||
+            manifest.SourceCommitSha is null ||
+            manifest.BuildProvenance is null ||
+            manifest.TargetArchitecture is null ||
+            manifest.ContractVersion is null ||
+            manifest.Operations is null ||
+            manifest.ExpectedCatalogPostconditions is null ||
+            manifest.CompatibilityMatrix is null ||
+            manifest.SupportedWindowsServerBuilds is null ||
+            manifest.Files is null ||
+            manifest.ReleaseNotes is null)
+        {
+            throw new PackageVerificationException("The manifest contains a missing or explicit-null required field.");
+        }
+
         if (manifest.ManifestVersion != ManifestVersion ||
             !string.Equals(manifest.PackageId, PackageId, StringComparison.Ordinal))
         {
@@ -177,11 +193,12 @@ internal static class PackageManifestCodec
             throw new PackageVerificationException("The package version must be a canonical three-part numeric version.");
         }
 
-        if (!DateTimeOffset.TryParse(manifest.CreatedUtc, System.Globalization.CultureInfo.InvariantCulture,
+        if (!Regex.IsMatch(manifest.CreatedUtc, "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$", RegexOptions.CultureInvariant) ||
+            !DateTimeOffset.TryParse(manifest.CreatedUtc, System.Globalization.CultureInfo.InvariantCulture,
                 System.Globalization.DateTimeStyles.RoundtripKind, out var created) ||
             created.Offset != TimeSpan.Zero)
         {
-            throw new PackageVerificationException("The manifest creation timestamp must be an explicit UTC timestamp.");
+            throw new PackageVerificationException("The manifest creation timestamp must be a millisecond-precision UTC timestamp.");
         }
 
         if (!Regex.IsMatch(manifest.SourceCommitSha, "^(?:[0-9a-f]{40}|[0-9a-f]{64})$", RegexOptions.CultureInvariant))
@@ -189,7 +206,8 @@ internal static class PackageManifestCodec
             throw new PackageVerificationException("The source commit must be a lowercase 40- or 64-character Git SHA.");
         }
 
-        if (string.IsNullOrWhiteSpace(manifest.BuildProvenance) ||
+        if (!Uri.TryCreate(manifest.BuildProvenance, UriKind.Absolute, out var provenance) ||
+            provenance.Scheme != Uri.UriSchemeHttps ||
             manifest.BuildProvenance.Length > 2048 ||
             manifest.TargetArchitecture != "win-x64" ||
             manifest.PostgresMajorVersion != PostgresMajorVersion ||
@@ -202,7 +220,7 @@ internal static class PackageManifestCodec
         if (manifest.MinimumWindowsServerBuild < 20348 ||
             manifest.SupportedWindowsServerBuilds.Length is 0 or > 8 ||
             manifest.SupportedWindowsServerBuilds.Any(build => build < manifest.MinimumWindowsServerBuild) ||
-            !manifest.SupportedWindowsServerBuilds.SequenceEqual(manifest.SupportedWindowsServerBuilds.Order()))
+            !manifest.SupportedWindowsServerBuilds.SequenceEqual(manifest.SupportedWindowsServerBuilds.Distinct().Order()))
         {
             throw new PackageVerificationException("The supported Windows Server build declaration is invalid.");
         }
@@ -232,6 +250,7 @@ internal static class PackageManifestCodec
         }
 
         if (manifest.Files.Length != RequiredFiles.Length ||
+            manifest.Files.Any(file => file is null) ||
             !manifest.Files.Select(file => file.Path).SequenceEqual(RequiredFiles, StringComparer.Ordinal))
         {
             throw new PackageVerificationException("The package file allow-list differs from the fixed O-46 package layout.");
@@ -241,6 +260,11 @@ internal static class PackageManifestCodec
         long totalSize = 0;
         foreach (var file in manifest.Files)
         {
+            if (file.Path is null || file.Sha256 is null)
+            {
+                throw new PackageVerificationException("A package file record has a missing path or SHA-256 value.");
+            }
+
             ValidateRelativePath(file.Path);
             if (!windowsPaths.Add(file.Path))
             {
