@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([switch] $RequireSigningKey, [string] $SignerThumbprint)
+param([switch] $RequireSigningKey, [string] $SignerCertificateSha256)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -90,8 +90,8 @@ try {
     finally { $rootStore.Close() }
 
     if ($RequireSigningKey) {
-        if ([string]::IsNullOrWhiteSpace($SignerThumbprint)) { throw '-SignerThumbprint is required with -RequireSigningKey.' }
-        $normalized = ($SignerThumbprint -replace '[: ]', '').ToLowerInvariant()
+        if ([string]::IsNullOrWhiteSpace($SignerCertificateSha256)) { throw '-SignerCertificateSha256 is required with -RequireSigningKey.' }
+        $normalized = ($SignerCertificateSha256 -replace '[: ]', '').ToLowerInvariant()
         if (@($signerHashes | Where-Object { $_ -ceq $normalized }).Count -ne 1) { throw 'The requested local signing certificate is not independently pinned.' }
         $myStore = [System.Security.Cryptography.X509Certificates.X509Store]::new(
             [System.Security.Cryptography.X509Certificates.StoreName]::My,
