@@ -58,6 +58,15 @@ try {
     if ($eku.Count -eq 0 -or @($eku[0].EnhancedKeyUsages | Where-Object { $_.Value -ceq '1.3.6.1.5.5.7.3.3' }).Count -eq 0) {
         throw 'The issued signer certificate lacks Code Signing EKU.'
     }
+    $publicKey = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPublicKey($issued)
+    try {
+        if ($null -eq $publicKey -or $publicKey.KeySize -lt 3072) {
+            throw 'The issued package signer must use an RSA public key of at least 3072 bits.'
+        }
+    }
+    finally {
+        if ($null -ne $publicKey) { $publicKey.Dispose() }
+    }
 
     foreach ($path in $IntermediateCertificatePath) {
         $intermediatePath = (Resolve-Path -LiteralPath $path -ErrorAction Stop).Path
