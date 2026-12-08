@@ -67,11 +67,20 @@ elseif ($SourceCommitSha -cne $resolvedSourceSha) {
 if ($provenanceRun.headSha -cne $SourceCommitSha) {
     throw "Build provenance SHA '$($provenanceRun.headSha)' does not match release source SHA '$SourceCommitSha'."
 }
+$gitStatus = & git -C $repositoryRoot status --porcelain --untracked-files=all --ignore-submodules=none
+if ($LASTEXITCODE -ne 0 -or -not [string]::IsNullOrWhiteSpace(($gitStatus -join ''))) {
+    throw 'The source checkout must be completely clean (including untracked files and submodules) before release signing.'
+}
 
 $project = Join-Path $repositoryRoot 'tools\MDGsm.O46Maintenance\MDGsm.O46Maintenance.csproj'
 $packager = Join-Path $repositoryRoot 'tools\MDGsm.O46Maintenance.Packager\MDGsm.O46Maintenance.Packager.csproj'
 $publishDirectory = Join-Path ([System.IO.Path]::GetTempPath()) ('o46-maintenance-publish-' + [Guid]::NewGuid().ToString('N'))
 $resolvedOutput = [System.IO.Path]::GetFullPath($OutputDirectory)
+$repositoryPrefix = $repositoryRoot.TrimEnd([System.IO.Path]::DirectorySeparatorChar) + [System.IO.Path]::DirectorySeparatorChar
+if ($resolvedOutput.Equals($repositoryRoot, [StringComparison]::OrdinalIgnoreCase) -or
+    $resolvedOutput.StartsWith($repositoryPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+    throw 'The package output directory must be outside the source repository.'
+}
 
 if (Test-Path -LiteralPath $resolvedOutput) {
     if (-not (Test-Path -LiteralPath $resolvedOutput -PathType Container) -or
