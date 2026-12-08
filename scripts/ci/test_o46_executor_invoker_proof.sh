@@ -108,6 +108,7 @@ sha256sum \
   scripts/maintenance/o46-revoke-executor.sql \
   scripts/maintenance/o46-verify-revocation.sql \
   src/BuildingBlocks/MDGsm.Infrastructure/MDGsm.Infrastructure.csproj \
+  src/BuildingBlocks/MDGsm.Infrastructure/Properties/AssemblyInfo.cs \
   src/BuildingBlocks/MDGsm.Infrastructure/Persistence/DatabaseMigrationRunner.cs \
   scripts/maintenance/Invoke-O46Maintenance.ps1 \
   src/BuildingBlocks/MDGsm.Infrastructure/IdentityAccess/Bootstrap/O46PostgresRoutineExecutor.cs \

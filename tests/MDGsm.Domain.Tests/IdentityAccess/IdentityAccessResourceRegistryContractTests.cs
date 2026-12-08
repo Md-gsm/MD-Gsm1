@@ -128,13 +128,12 @@ public sealed class IdentityAccessResourceRegistryContractTests
             Assert.Equal("TESTED_DISPOSABLE_ONLY",
                 inventory.Single(x => x.GetProperty("resourceKey").GetString() == key).GetProperty("resolverStatus").GetString());
         var financeSubaccount = inventory.Single(x => x.GetProperty("resourceKey").GetString() == "finance.party_subaccount");
-        Assert.Equal("SOURCE_PRESENT_NO_RESOLVER", financeSubaccount.GetProperty("resolverStatus").GetString());
-        Assert.False(financeSubaccount.TryGetProperty("scopeResolver", out _));
+        Assert.Equal("TESTED_DISPOSABLE_ONLY", financeSubaccount.GetProperty("resolverStatus").GetString());
+        Assert.Equal("MDGsm.Finance.Infrastructure.Accounts.PostgresPartyAccountResourceResolver.ResolveAsync",
+            financeSubaccount.GetProperty("scopeResolver").GetString());
         Assert.False(financeSubaccount.GetProperty("runtimeEligible").GetBoolean());
         var financeReferences = financeSubaccount.GetProperty("sourceReferences").EnumerateArray().Select(x => x.GetString()).ToArray();
         Assert.Contains("database/migrations/0006_finance_party_accounts.sql", financeReferences);
-        Assert.Contains("src/Modules/Finance/Infrastructure/Accounts/PostgresPartyAccountProvisioner.cs", financeReferences);
-        Assert.Contains("src/Modules/Persons/Infrastructure/PostgresPartyReferenceValidator.cs", financeReferences);
         Assert.Contains("tests/MDGsm.Domain.Tests/FinancePartyAccountIntegrationTests.cs", financeReferences);
         Assert.Contains("docs/persons/consumer-registry.json", financeReferences);
 

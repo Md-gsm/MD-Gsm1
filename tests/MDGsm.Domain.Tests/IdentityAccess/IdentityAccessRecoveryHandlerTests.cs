@@ -17,12 +17,12 @@ public sealed class IdentityAccessRecoveryHandlerTests
         AccountId.From(Guid.Parse("018f0000-0000-7000-8000-000000000046"));
 
     [Fact]
-    public async Task Request_sends_only_to_saved_owner_email_and_stores_only_sha256_digest()
+    public async Task Request_sends_only_to_saved_owner_email_and_stores_only_dedicated_hmac_digest()
     {
         var fixture = new Fixture();
         var handler = fixture.CreateRequestHandler();
 
-        await handler.HandleAsync("owner", "recovery-request-1", CancellationToken.None);
+        await handler.HandleAsync("owner", fixture.SourceDigest, "recovery-request-1", CancellationToken.None);
 
         Assert.Equal("owner@example.invalid", fixture.Sender.Recipient);
         Assert.NotNull(fixture.Sender.Code);
@@ -35,8 +35,10 @@ public sealed class IdentityAccessRecoveryHandlerTests
         try
         {
             Assert.Equal(
-                SHA256.HashData(rawCode),
+                fixture.RecoveryCodeDigest.ComputeCodeDigest(rawCode),
                 fixture.RecoveryStore.StoredDigest);
+            Assert.NotEqual(SHA256.HashData(rawCode), fixture.RecoveryStore.StoredDigest);
+            Assert.Equal(fixture.SourceDigest, fixture.RecoveryStore.StoredSourceDigest);
             Assert.Equal(OwnerId, fixture.RecoveryStore.StoredAccountId);
             Assert.Equal("email", fixture.RecoveryStore.StoredChannel);
             Assert.Equal(
@@ -59,7 +61,7 @@ public sealed class IdentityAccessRecoveryHandlerTests
         fixture.Binding.Status = bindingStatus;
 
         await fixture.CreateRequestHandler().HandleAsync(
-            "owner", "recovery-request-denied", CancellationToken.None);
+            "owner", fixture.SourceDigest, "recovery-request-denied", CancellationToken.None);
 
         Assert.Equal(0, fixture.RecoveryStore.CreateCalls);
         Assert.Null(fixture.Sender.Code);
@@ -72,7 +74,7 @@ public sealed class IdentityAccessRecoveryHandlerTests
         fixture.Sender.IsAvailable = false;
 
         await fixture.CreateRequestHandler().HandleAsync(
-            "owner", "recovery-sender-unavailable", CancellationToken.None);
+            "owner", fixture.SourceDigest, "recovery-sender-unavailable", CancellationToken.None);
 
         Assert.Equal(0, fixture.Accounts.FindCalls);
         Assert.Equal(0, fixture.RecoveryStore.CreateCalls);
@@ -85,11 +87,12 @@ public sealed class IdentityAccessRecoveryHandlerTests
         fixture.Sender.ThrowOnSend = true;
 
         await fixture.CreateRequestHandler().HandleAsync(
-            "owner", "recovery-delivery-failed", CancellationToken.None);
+            "owner", fixture.SourceDigest, "recovery-delivery-failed", CancellationToken.None);
 
         Assert.Equal(1, fixture.RecoveryStore.CreateCalls);
-        Assert.Equal(1, fixture.RecoveryStore.ConsumeCalls);
-        Assert.True(fixture.RecoveryStore.Consumed);
+        Assert.Equal(1, fixture.RecoveryStore.RevokeCalls);
+        Assert.True(fixture.RecoveryStore.Revoked);
+        Assert.False(fixture.RecoveryStore.Consumed);
     }
 
     [Fact]
@@ -99,7 +102,7 @@ public sealed class IdentityAccessRecoveryHandlerTests
         fixture.RecoveryStore.AllowCreate = false;
 
         await fixture.CreateRequestHandler().HandleAsync(
-            "owner", "recovery-rate-limited", CancellationToken.None);
+            "owner", fixture.SourceDigest, "recovery-rate-limited", CancellationToken.None);
 
         Assert.Equal(1, fixture.RecoveryStore.CreateCalls);
         Assert.Null(fixture.Sender.Code);
@@ -110,7 +113,7 @@ public sealed class IdentityAccessRecoveryHandlerTests
     {
         var fixture = new Fixture();
         await fixture.CreateRequestHandler().HandleAsync(
-            "owner", "recovery-request-2", CancellationToken.None);
+            "owner", fixture.SourceDigest, "recovery-request-2", CancellationToken.None);
 
         var code = fixture.Sender.Code!;
         var previousAccountId = fixture.Accounts.Account!.Id;
@@ -118,7 +121,7 @@ public sealed class IdentityAccessRecoveryHandlerTests
 
         var handler = fixture.CreateCompleteHandler();
         var completed = await handler.HandleAsync(
-            "owner", code, "New-Owner-Password-2026!", "recovery-complete-1", CancellationToken.None);
+            "owner", code, "New-Owner-Password-2026!", fixture.SourceDigest, "recovery-complete-1", CancellationToken.None);
 
         Assert.True(completed);
         Assert.Equal(previousAccountId, fixture.Accounts.Account.Id);
@@ -136,7 +139,7 @@ public sealed class IdentityAccessRecoveryHandlerTests
         Assert.True(fixture.RecoveryStore.Consumed);
 
         var replay = await handler.HandleAsync(
-            "owner", code, "Another-Owner-Password-2026!", "recovery-complete-replay", CancellationToken.None);
+            "owner", code, "Another-Owner-Password-2026!", fixture.SourceDigest, "recovery-complete-replay", CancellationToken.None);
 
         Assert.False(replay);
         Assert.Equal(1, fixture.Accounts.SaveCalls);
@@ -148,11 +151,11 @@ public sealed class IdentityAccessRecoveryHandlerTests
     {
         var fixture = new Fixture();
         await fixture.CreateRequestHandler().HandleAsync(
-            "owner", "recovery-request-3", CancellationToken.None);
+            "owner", fixture.SourceDigest, "recovery-request-3", CancellationToken.None);
         fixture.Binding.Status = ProductOwnerBindingLookupStatus.Unavailable;
 
         var completed = await fixture.CreateCompleteHandler().HandleAsync(
-            "owner", fixture.Sender.Code!, "New-Owner-Password-2026!",
+            "owner", fixture.Sender.Code!, "New-Owner-Password-2026!", fixture.SourceDigest,
             "recovery-complete-unavailable", CancellationToken.None);
 
         Assert.False(completed);
@@ -168,12 +171,49 @@ public sealed class IdentityAccessRecoveryHandlerTests
         var handler = fixture.CreateCompleteHandler();
 
         Assert.False(await handler.HandleAsync(
-            "owner", "not-a-code", "New-Owner-Password-2026!", "bad-code", CancellationToken.None));
+            "owner", "not-a-code", "New-Owner-Password-2026!", fixture.SourceDigest, "bad-code", CancellationToken.None));
         Assert.False(await handler.HandleAsync(
-            "owner", new string('A', 42) + "!", "New-Owner-Password-2026!", "bad-code-2", CancellationToken.None));
+            "owner", new string('A', 42) + "!", "New-Owner-Password-2026!", fixture.SourceDigest, "bad-code-2", CancellationToken.None));
 
         Assert.Equal(0, fixture.RecoveryStore.ConsumeCalls);
         Assert.Equal(0, fixture.Accounts.SaveCalls);
+    }
+
+    [Fact]
+    public void Recovery_code_digest_requires_a_dedicated_independent_hmac_key()
+    {
+        using var missing = new HmacRecoveryCodeDigest(new ConfigurationBuilder().Build());
+        Assert.False(missing.IsAvailable);
+        Assert.Throws<InvalidOperationException>(() =>
+            missing.ComputeCodeDigest(new byte[32]));
+
+        var shortKey = Convert.ToBase64String(new byte[16]);
+        using var shortKeyDigest = new HmacRecoveryCodeDigest(
+            new ConfigurationBuilder().AddInMemoryCollection(
+                new Dictionary<string, string?> { [HmacRecoveryCodeDigest.ConfigurationKey] = shortKey }).Build());
+        Assert.False(shortKeyDigest.IsAvailable);
+
+        var recoveryKey = Enumerable.Range(1, 32).Select(value => (byte)value).ToArray();
+        var privacyKey = Enumerable.Range(65, 32).Select(value => (byte)value).ToArray();
+        using var digest = new HmacRecoveryCodeDigest(
+            new ConfigurationBuilder().AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    [HmacRecoveryCodeDigest.ConfigurationKey] = Convert.ToBase64String(recoveryKey),
+                    [HmacPrivacyDigest.ConfigurationKey] = Convert.ToBase64String(privacyKey)
+                }).Build());
+        Assert.True(digest.IsAvailable);
+
+        var rawCode = RandomNumberGenerator.GetBytes(32);
+        var actual = digest.ComputeCodeDigest(rawCode);
+        Assert.Equal(HMACSHA256.HashData(recoveryKey, rawCode), actual);
+        Assert.NotEqual(SHA256.HashData(rawCode), actual);
+        Assert.NotEqual(HMACSHA256.HashData(privacyKey, rawCode), actual);
+        CryptographicOperations.ZeroMemory(rawCode);
+
+        digest.Dispose();
+        Assert.False(digest.IsAvailable);
+        Assert.Throws<InvalidOperationException>(() => digest.ComputeCodeDigest(new byte[32]));
     }
 
     [Fact]
@@ -254,6 +294,10 @@ public sealed class IdentityAccessRecoveryHandlerTests
         public FakeAccounts Accounts { get; } = new();
         public FakeContacts Contacts { get; } = new();
         public FakeRecoveryStore RecoveryStore { get; } = new();
+        public FakeRecoveryCodeDigest RecoveryCodeDigest { get; } = new();
+        public byte[] SourceDigest { get; } = HMACSHA256.HashData(
+            Enumerable.Range(1, 32).Select(value => (byte)value).ToArray(),
+            Encoding.UTF8.GetBytes("test-source"));
         public FakeBinding Binding { get; } = new();
         public FakeSender Sender { get; } = new();
         public FakeHasher Hasher { get; } = new();
@@ -262,10 +306,10 @@ public sealed class IdentityAccessRecoveryHandlerTests
         public FakeClock Clock { get; } = new();
 
         public RequestPasswordRecoveryHandler CreateRequestHandler() =>
-            new(UnitOfWork, Accounts, Contacts, RecoveryStore, Binding, Sender, Audit, Clock);
+            new(UnitOfWork, Accounts, Contacts, RecoveryStore, Binding, RecoveryCodeDigest, Sender, Audit, Clock);
 
         public CompletePasswordRecoveryHandler CreateCompleteHandler() =>
-            new(UnitOfWork, Accounts, RecoveryStore, Binding, Hasher, Sessions, Audit, Clock);
+            new(UnitOfWork, Accounts, RecoveryStore, Binding, RecoveryCodeDigest, Hasher, Sessions, Audit, Clock);
     }
 
     private sealed class FakeUnitOfWork : IIdentityAccessUnitOfWork
@@ -322,18 +366,22 @@ public sealed class IdentityAccessRecoveryHandlerTests
         public bool AllowCreate { get; set; } = true;
         public int CreateCalls { get; private set; }
         public int ConsumeCalls { get; private set; }
+        public int RevokeCalls { get; private set; }
         public bool Consumed { get; private set; }
+        public bool Revoked { get; private set; }
         public byte[]? StoredDigest { get; private set; }
         public AccountId StoredAccountId { get; private set; }
         public string? StoredChannel { get; private set; }
         public DateTimeOffset StoredExpiresAt { get; private set; }
+        public byte[]? StoredSourceDigest { get; private set; }
 
         public Task<bool> TryCreateChallengeAsync(
-            AccountId accountId, byte[] challengeDigest, string channel,
+            AccountId accountId, byte[] challengeDigest, byte[] sourceDigest, string channel,
             DateTimeOffset expiresAt, DateTimeOffset now, CancellationToken cancellationToken)
         {
             CreateCalls++;
             Assert.Equal(32, challengeDigest.Length);
+            Assert.Equal(32, sourceDigest.Length);
             if (!AllowCreate)
                 return Task.FromResult(false);
 
@@ -341,15 +389,36 @@ public sealed class IdentityAccessRecoveryHandlerTests
             StoredChannel = channel;
             StoredExpiresAt = expiresAt;
             StoredDigest = challengeDigest.ToArray();
+            StoredSourceDigest = sourceDigest.ToArray();
             return Task.FromResult(true);
         }
 
-        public Task<bool> ConsumeChallengeAsync(
+        public Task<bool> RevokeChallengeAsync(
             AccountId accountId, byte[] challengeDigest, string channel,
             DateTimeOffset now, CancellationToken ct)
         {
+            RevokeCalls++;
+            if (Consumed || Revoked || StoredDigest is null || accountId != StoredAccountId ||
+                channel != StoredChannel ||
+                !CryptographicOperations.FixedTimeEquals(challengeDigest, StoredDigest))
+                return Task.FromResult(false);
+
+            Revoked = true;
+            return Task.FromResult(true);
+        }
+
+        public Task<bool> TryConsumeChallengeAsync(
+            AccountId accountId, byte[] challengeDigest, byte[] sourceDigest, string channel,
+            DateTimeOffset now, CancellationToken ct)
+        {
+            Assert.Equal(32, sourceDigest.Length);
+            return ConsumeCoreAsync(accountId, challengeDigest, channel);
+        }
+
+        private Task<bool> ConsumeCoreAsync(AccountId accountId, byte[] challengeDigest, string channel)
+        {
             ConsumeCalls++;
-            if (Consumed || StoredDigest is null || accountId != StoredAccountId ||
+            if (Consumed || Revoked || StoredDigest is null || accountId != StoredAccountId ||
                 channel != StoredChannel ||
                 !CryptographicOperations.FixedTimeEquals(challengeDigest, StoredDigest))
                 return Task.FromResult(false);
@@ -367,6 +436,17 @@ public sealed class IdentityAccessRecoveryHandlerTests
         public Task<ProductOwnerBindingLookupStatus> GetStatusAsync(
             AccountId accountId, CancellationToken cancellationToken) =>
             Task.FromResult(accountId == OwnerId ? Status : ProductOwnerBindingLookupStatus.NotBound);
+    }
+
+    private sealed class FakeRecoveryCodeDigest : IRecoveryCodeDigest
+    {
+        private readonly byte[] _key = Enumerable.Range(101, 32).Select(value => (byte)value).ToArray();
+        public bool IsAvailable { get; set; } = true;
+        public byte[] ComputeCodeDigest(ReadOnlySpan<byte> rawCode)
+        {
+            if (!IsAvailable) throw new InvalidOperationException("test recovery HMAC key unavailable");
+            return HMACSHA256.HashData(_key, rawCode);
+        }
     }
 
     private sealed class FakeSender : IRecoveryEmailSender
