@@ -2,8 +2,6 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
-using System.Security.Cryptography.Xml;
-using System.Security.Principal;
 using System.Text;
 
 namespace MDGsm.O46Maintenance;
@@ -13,7 +11,9 @@ internal sealed record VerifiedMaintenancePackage(
     string PackageVersion,
     string SourceCommitSha,
     string SignerCertificateSha256,
-    string PackageSha256);
+    string PackageSha256,
+    MaintenancePackageManifest Manifest,
+    string InstallDirectory);
 
 internal sealed class MaintenancePackageVerifier(IPackageTrustPolicyProvider trustPolicyProvider)
 {
@@ -146,6 +146,12 @@ internal sealed class MaintenancePackageVerifier(IPackageTrustPolicyProvider tru
             }
         }
 
+        var installDirectory = Path.GetFullPath(Path.GetDirectoryName(runningExecutablePath ?? archiveInfo.FullName)!);
+        if (runningExecutablePath is not null)
+        {
+            VerifyInstalledFileMirror(installDirectory, manifest.Files);
+        }
+
         archiveStream.Position = 0;
         var packageHash = Convert.ToHexString(SHA256.HashData(archiveStream)).ToLowerInvariant();
         return new VerifiedMaintenancePackage(
@@ -153,7 +159,9 @@ internal sealed class MaintenancePackageVerifier(IPackageTrustPolicyProvider tru
             manifest.PackageVersion,
             manifest.SourceCommitSha,
             signerSha256,
-            packageHash);
+            packageHash,
+            manifest,
+            installDirectory);
     }
 
     private static void VerifyDetachedSignature(
@@ -270,9 +278,92 @@ internal sealed class MaintenancePackageVerifier(IPackageTrustPolicyProvider tru
         }
     }
 
+
+    private static void VerifyInstalledFileMirror(
+        string installDirectory,
+        IReadOnlyList<MaintenancePackageFile> files)
+    {
+        var root = new DirectoryInfo(installDirectory);
+        if (!root.Exists || (root.Attributes & FileAttributes.ReparsePoint) != 0)
+        {
+            throw new PackageVerificationException("The O-46 installation directory is missing or is a reparse point.");
+        }
+
+        var expected = new HashSet<string>(files.Select(file => file.Path), StringComparer.OrdinalIgnoreCase);
+        var actual = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in EnumerateInstalledFiles(root))
+        {
+            var relative = Path.GetRelativePath(root.FullName, file.FullName)
+                .Replace(Path.DirectorySeparatorChar, '/');
+            if (string.Equals(relative, "O46-Maintenance.package.zip", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            PackageManifestCodec.ValidateRelativePath(relative);
+            if (!actual.Add(relative) || !expected.Contains(relative))
+            {
+                throw new PackageVerificationException("The installed O-46 directory contains a duplicate or unexpected file.");
+            }
+        }
+
+        if (!actual.SetEquals(expected))
+        {
+            throw new PackageVerificationException("The installed O-46 files do not exactly match the signed package allow-list.");
+        }
+
+        foreach (var expectedFile in files)
+        {
+            var fullPath = Path.GetFullPath(Path.Combine(root.FullName,
+                expectedFile.Path.Replace('/', Path.DirectorySeparatorChar)));
+            if (!fullPath.StartsWith(root.FullName + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new PackageVerificationException("An installed package path escapes the fixed installation directory.");
+            }
+
+            var info = new FileInfo(fullPath);
+            if (!info.Exists || (info.Attributes & FileAttributes.ReparsePoint) != 0 ||
+                info.Length != expectedFile.SizeBytes || info.Length > MaximumEntryBytes)
+            {
+                throw new PackageVerificationException($"Installed package resource '{expectedFile.Path}' is missing or has an invalid type/size.");
+            }
+
+            if (!string.Equals(HashFile(fullPath), expectedFile.Sha256, StringComparison.Ordinal))
+            {
+                throw new PackageVerificationException($"Installed package resource '{expectedFile.Path}' differs from its signed hash.");
+            }
+        }
+    }
+
+    private static IEnumerable<FileInfo> EnumerateInstalledFiles(DirectoryInfo directory)
+    {
+        foreach (var childDirectory in directory.EnumerateDirectories())
+        {
+            if ((childDirectory.Attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                throw new PackageVerificationException("Reparse-point directories are not permitted in the O-46 installation.");
+            }
+
+            foreach (var nested in EnumerateInstalledFiles(childDirectory))
+            {
+                yield return nested;
+            }
+        }
+
+        foreach (var file in directory.EnumerateFiles())
+        {
+            if ((file.Attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                throw new PackageVerificationException("Reparse-point files are not permitted in the O-46 installation.");
+            }
+
+            yield return file;
+        }
+    }
+
     private static void ValidateArchiveEntry(ZipArchiveEntry entry)
     {
-        if (entry.FullName.EndsWith('/', StringComparison.Ordinal) ||
+        if (entry.FullName.EndsWith('/') ||
             entry.FullName.Contains('\\', StringComparison.Ordinal))
         {
             throw new PackageVerificationException("Directory records and backslash paths are not permitted in the O-46 package.");
