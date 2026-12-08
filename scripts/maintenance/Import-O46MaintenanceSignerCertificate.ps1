@@ -125,7 +125,8 @@ try {
         Write-Host 'PASS: CA-issued signer certificate is bound to the local non-exportable CNG key.'
         Write-Host "Signer certificate SHA-256: $signerHash"
         Write-Host 'The private key remained in the LocalMachine CNG provider and was not exported.'
-        Write-Host 'Next, run Test-O46MaintenanceTrust.ps1 -RequireSigningKey -SignerThumbprint with the certificate thumbprint.'
+        Write-Host "Next, run Test-O46MaintenanceTrust.ps1 -RequireSigningKey -SignerCertificateSha256 $signerHash. This parameter is the SHA-256 pin, not the Windows SHA-1 store thumbprint."
+    Write-Host 'The release builder separately accepts the SHA-1 thumbprint shown by certutil for LocalMachine\My.'
     }
 }
 finally {
