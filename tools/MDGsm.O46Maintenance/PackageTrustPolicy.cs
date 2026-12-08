@@ -147,6 +147,12 @@ internal sealed class WindowsRegistryTrustPolicyProvider : IPackageTrustPolicyPr
             throw new PackageVerificationException("The independent O-46 trust policy ACL could not be read.", ex);
         }
 
+        ValidateRegistrySecurity(security);
+    }
+
+    internal static void ValidateRegistrySecurity(RegistrySecurity security)
+    {
+        ArgumentNullException.ThrowIfNull(security);
         if (!security.AreAccessRulesProtected)
         {
             throw new PackageVerificationException("The independent O-46 trust policy inherits registry permissions.");
