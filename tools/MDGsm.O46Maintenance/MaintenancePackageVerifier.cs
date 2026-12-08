@@ -187,8 +187,7 @@ internal sealed class MaintenancePackageVerifier(IPackageTrustPolicyProvider tru
         if (signerInfo.SignatureAlgorithm.Value is not (
             "1.2.840.113549.1.1.1" or
             "1.2.840.113549.1.1.11" or
-            "1.2.840.113549.1.1.10" or
-            "1.2.840.10045.4.3.2"))
+            "1.2.840.113549.1.1.10"))
         {
             throw new PackageVerificationException("The detached manifest signature algorithm is not in the approved SHA-256 allow-list.");
         }
@@ -207,6 +206,19 @@ internal sealed class MaintenancePackageVerifier(IPackageTrustPolicyProvider tru
         if (basicConstraints?.CertificateAuthority == true)
         {
             throw new PackageVerificationException("A CA certificate cannot be used directly as the O-46 package signer.");
+        }
+
+        var signerKeyUsage = signer.Extensions.OfType<X509KeyUsageExtension>().SingleOrDefault();
+        if (signerKeyUsage is null ||
+            !signerKeyUsage.KeyUsages.HasFlag(X509KeyUsageFlags.DigitalSignature))
+        {
+            throw new PackageVerificationException("The package signer certificate lacks DigitalSignature KeyUsage.");
+        }
+
+        using var signerPublicKey = signer.GetRSAPublicKey();
+        if (signerPublicKey is null || signerPublicKey.KeySize < 3072)
+        {
+            throw new PackageVerificationException("The package signer must use an RSA public key of at least 3072 bits.");
         }
 
         var eku = signer.Extensions.OfType<X509EnhancedKeyUsageExtension>().SingleOrDefault();
