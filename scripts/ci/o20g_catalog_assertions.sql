@@ -78,8 +78,71 @@ BEGIN
     IF EXISTS (SELECT 1 FROM pg_default_acl d WHERE d.defaclrole IN (runtime_oid, migration_oid)) THEN
         RAISE EXCEPTION 'O20-G runtime or migration LOGIN has unexpected default ACL ownership';
     END IF;
-    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname IN ('backup_operator', 'reporting_ro', 'emergency_operator')) THEN
-        RAISE EXCEPTION 'O20-G found a support LOGIN that should not persist in disposable CI';
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname IN (
+        'backup_operator', 'reporting_ro', 'emergency_operator',
+        'audit_delivery_worker', 'mdgsm_audit_delivery_worker',
+        'mdgsm_bootstrap_executor', 'mdgsm_identity_bootstrap_fn_owner'
+    )) THEN
+        RAISE EXCEPTION 'O20-G found an unapproved support, worker or bootstrap principal in disposable CI';
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'identity_bootstrap')
+       OR EXISTS (
+            SELECT 1
+              FROM pg_proc p
+              JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE n.nspname = 'identity_bootstrap'
+               AND p.proname IN ('issue_initial_owner_challenge_v1', 'claim_initial_product_owner_v1')
+       ) THEN
+        RAISE EXCEPTION 'O20-G found bootstrap schema/routines before their separate implementation and deployment gates';
+    END IF;
+
+    -- PUBLIC must not have a usable route into IdentityAccess schema objects.
+    IF EXISTS (
+        SELECT 1
+          FROM pg_namespace n
+          CROSS JOIN LATERAL aclexplode(COALESCE(n.nspacl, acldefault('n', n.nspowner))) acl
+         WHERE n.nspname = 'identity'
+           AND acl.grantee = 0
+    ) THEN
+        RAISE EXCEPTION 'O20-G found PUBLIC schema privileges on IdentityAccess';
+    END IF;
+    IF EXISTS (
+        SELECT 1
+          FROM pg_class c
+          JOIN pg_namespace n ON n.oid = c.relnamespace
+          CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl, acldefault('r', c.relowner))) acl
+         WHERE n.nspname = 'identity'
+           AND c.relkind <> 'S'
+           AND acl.grantee = 0
+    ) OR EXISTS (
+        SELECT 1
+          FROM pg_class c
+          JOIN pg_namespace n ON n.oid = c.relnamespace
+          CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl, acldefault('S', c.relowner))) acl
+         WHERE n.nspname = 'identity'
+           AND c.relkind = 'S'
+           AND acl.grantee = 0
+    ) THEN
+        RAISE EXCEPTION 'O20-G found PUBLIC table or sequence privileges on IdentityAccess';
+    END IF;
+    IF EXISTS (
+        SELECT 1
+          FROM pg_proc p
+          JOIN pg_namespace n ON n.oid = p.pronamespace
+          CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) acl
+         WHERE n.nspname = 'identity'
+           AND acl.grantee = 0
+    ) THEN
+        RAISE EXCEPTION 'O20-G found PUBLIC routine EXECUTE on IdentityAccess';
+    END IF;
+    IF EXISTS (
+        SELECT 1
+          FROM pg_default_acl d
+          CROSS JOIN LATERAL aclexplode(d.defaclacl) acl
+         WHERE (d.defaclnamespace = 0 OR d.defaclnamespace = 'identity'::regnamespace)
+           AND acl.grantee = 0
+    ) THEN
+        RAISE EXCEPTION 'O20-G found PUBLIC default privileges that could expose IdentityAccess objects';
     END IF;
 END
 $o20g$;

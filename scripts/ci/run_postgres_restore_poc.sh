@@ -534,24 +534,52 @@ check_identityaccess_constraints "$db" DR03
 record DR-03 "$db" "directory archive parallel restore; schema/data snapshot matches"
 
 # DR-04: Schema-only restore creates the same IdentityAccess table set without row data.
-pg_dump --schema-only --format=custom --file "$tmp/schema.custom" "$MDGSM_TEST_DB"
+echo "START DR-04 schema-only restore"
+if ! pg_dump --schema-only --format=custom --file "$tmp/schema.custom" "$MDGSM_TEST_DB"; then
+  echo "FAIL DR-04: schema-only pg_dump failed." >&2
+  exit 1
+fi
+source_tables="$(psql -d "$MDGSM_TEST_DB" -At -v ON_ERROR_STOP=1 -c "SELECT table_name FROM information_schema.tables WHERE table_schema='identity' AND table_type='BASE TABLE' ORDER BY table_name;")"
+archive_identity_tables="$(pg_restore --list "$tmp/schema.custom" | grep -E '; [0-9]+ [0-9]+ TABLE identity ' || true)"
 db="$(new_target dr04)"
-pg_restore --exit-on-error --dbname "$db" "$tmp/schema.custom"
+echo "DR-04 target database: $db"
+if ! pg_restore --verbose --exit-on-error --dbname "$db" "$tmp/schema.custom" >"$tmp/dr04.pg_restore.log" 2>&1; then
+  cat "$tmp/dr04.pg_restore.log" >&2
+  echo "FAIL DR-04: schema-only pg_restore failed for $db." >&2
+  exit 1
+fi
+target_tables="$(psql -d "$db" -At -v ON_ERROR_STOP=1 -c "SELECT table_name FROM information_schema.tables WHERE table_schema='identity' AND table_type='BASE TABLE' ORDER BY table_name;")"
 schema_tables="$(psql -d "$db" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM information_schema.tables WHERE table_schema='identity' AND table_type='BASE TABLE';")"
+source_table_count="$(printf '%s\n' "$source_tables" | sed '/^$/d' | wc -l | tr -d ' ')"
+target_table_count="$(printf '%s\n' "$target_tables" | sed '/^$/d' | wc -l | tr -d ' ')"
 settings_rows="$(psql -d "$db" -At -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM identity.system_settings;')"
-[[ "$schema_tables" == "11" && "$settings_rows" == "0" ]]
+missing_tables="$(comm -23 <(printf '%s\n' "$source_tables" | sed '/^$/d' | sort) <(printf '%s\n' "$target_tables" | sed '/^$/d' | sort) || true)"
+unexpected_tables="$(comm -13 <(printf '%s\n' "$source_tables" | sed '/^$/d' | sort) <(printf '%s\n' "$target_tables" | sed '/^$/d' | sort) || true)"
+echo "DR-04 observed IdentityAccess tables=$schema_tables; source=$source_table_count; target=$target_table_count; system_settings rows=$settings_rows; expected source/target parity; expected rows=0"
+echo "DR-04 source table names: $(printf '%s' "$source_tables" | paste -sd, -)"
+echo "DR-04 archive identity TABLE entries:"
+printf '%s\n' "$archive_identity_tables"
+echo "DR-04 target table names: $(printf '%s' "$target_tables" | paste -sd, -)"
+echo "DR-04 missing from target: $(printf '%s' "$missing_tables" | paste -sd, -)"
+echo "DR-04 unexpected in target: $(printf '%s' "$unexpected_tables" | paste -sd, -)"
+echo "DR-04 pg_restore trace (last 35 lines):"
+tail -n 35 "$tmp/dr04.pg_restore.log"
+if [[ "$schema_tables" != "$source_table_count" || "$target_table_count" != "$source_table_count" ||
+      "$target_tables" != "$source_tables" || -n "$missing_tables" || -n "$unexpected_tables" ||
+      "$settings_rows" != "0" ]]; then
+  echo "FAIL DR-04: schema-only restore must reproduce the exact source IdentityAccess table set and zero system_settings rows." >&2
+  exit 1
+fi
 check_equal "schema catalog $db" "$source_schema_fingerprint" "$(schema_fingerprint "$db")"
 check_equal "security catalog $db" "$source_security_fingerprint" "$(security_catalog_fingerprint "$db")"
 check_identityaccess_constraints "$db" DR04
-record DR-04 "$db" "schema-only restore; 11 IdentityAccess tables present and data absent"
+record DR-04 "$db" "schema-only restore; exact IdentityAccess table set matches source and data is absent"
 
 # DR-05: Data-only restore into a schema-only target.
 pg_dump --data-only --format=custom --file "$tmp/data.custom" "$MDGSM_TEST_DB"
 db="$(new_target dr05)"
 pg_restore --exit-on-error --dbname "$db" "$tmp/schema.custom"
-# The schema-only target already contains deferred Organization invariants.
-# Load all interdependent data rows in one transaction before those checks fire.
-pg_restore --single-transaction --data-only --exit-on-error --dbname "$db" "$tmp/data.custom"
+pg_restore --data-only --exit-on-error --dbname "$db" "$tmp/data.custom"
 check_equal "snapshot $db" "$source_snapshot" "$(snapshot "$db")"
 check_equal "schema catalog $db" "$source_schema_fingerprint" "$(schema_fingerprint "$db")"
 check_equal "security catalog $db" "$source_security_fingerprint" "$(security_catalog_fingerprint "$db")"
@@ -570,11 +598,8 @@ check_identityaccess_constraints "$db" DR06
 record DR-06 "$db" "selective system settings restore; session policy values preserved"
 
 # DR-07: Restore without source ownership/ACL dependencies.
-# Organization Migration 0018 has deferred cross-row Legal Hold/Decision and
-# classification/evidence checks. A single restore transaction ensures these
-# invariants are evaluated only after the complete related row graph is loaded.
 db="$(new_target dr07)"
-pg_restore --single-transaction --no-owner --no-privileges --exit-on-error --dbname "$db" "$tmp/full.custom"
+pg_restore --no-owner --no-privileges --exit-on-error --dbname "$db" "$tmp/full.custom"
 check_equal "snapshot $db" "$source_snapshot" "$(snapshot "$db")"
 # DR-07 intentionally omits owner/ACL; structural schema must still match.
 check_equal "schema catalog $db" "$source_schema_fingerprint" "$(schema_fingerprint "$db")"
