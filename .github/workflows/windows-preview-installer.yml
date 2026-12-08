@@ -40,12 +40,57 @@ jobs:
       - name: Build and package self-contained system-wide installer
         shell: pwsh
         run: .\scripts\Build-Windows-Installer.ps1
+      - name: Emit exact O-46 installer and attestation SHA-256 values
+        shell: pwsh
+        run: |
+          $paths = @(
+            'installer/Initialize-MDGsmO46DatabaseAuthorization.ps1',
+            'installer/Initialize-MDGsmO46JournalDirectory.ps1',
+            'installer/Provision-MDGsmCentralDatabase.ps1',
+            'installer/Export-MDGsmCentralPostgreSqlReadOnlyAttestation.ps1',
+            'installer/MDGsm-Setup.iss',
+            'scripts/Build-Windows-Installer.ps1',
+            'scripts/Test-WindowsServiceInstaller.ps1',
+            '.github/workflows/windows-preview-installer.yml'
+          )
+          foreach ($path in $paths) {
+            $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+            Write-Host ("SOURCE_SHA256 " + $hash + "  " + $path)
+          }
+      - name: Parse installer and integration PowerShell scripts before execution
+        shell: pwsh
+        run: |
+          $scripts = @(
+            'installer/Provision-MDGsmCentralDatabase.ps1',
+            'installer/Initialize-MDGsmO46DatabaseAuthorization.ps1',
+            'installer/Export-MDGsmCentralPostgreSqlReadOnlyAttestation.ps1',
+            'installer/Install-MDGsmApiService.ps1',
+            'installer/Uninstall-MDGsmApiService.ps1',
+            'installer/Configure-MDGsmNetwork.ps1',
+            'installer/Initialize-MDGsmCertificateProvider.ps1',
+            'scripts/Test-WindowsServiceInstaller.ps1'
+          )
+          foreach ($scriptPath in $scripts) {
+            $resolvedPath = (Resolve-Path -LiteralPath $scriptPath -ErrorAction Stop).Path
+            $tokens = $null
+            $parseErrors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($resolvedPath, [ref]$tokens, [ref]$parseErrors) | Out-Null
+            if ($parseErrors.Count -gt 0) {
+              $details = ($parseErrors | ForEach-Object {
+                '{0}:{1}: {2}' -f $_.Extent.StartLineNumber, $_.Extent.StartColumnNumber, $_.Message
+              }) -join [Environment]::NewLine
+              throw ("PowerShell Parse failed for " + $scriptPath + ":" + [Environment]::NewLine + $details)
+            }
+            Write-Host ("PASS: PowerShell syntax: " + $scriptPath)
+          }
       - name: Exercise actual service install, repair, and uninstall
         shell: pwsh
-        run: .\scripts\Test-WindowsServiceInstaller.ps1 -InstallerPath artifacts/installer/MD-Gsm-Setup-v0.3.0.exe
+        run: .\scripts\Test-WindowsServiceInstaller.ps1 -InstallerPath artifacts/installer/MD-Gsm-Setup-v0.3.1.exe -ClientInstallerPath artifacts/installer/MD-Gsm-Client-Setup-v0.3.1.exe -DatabaseFailureInstallerPath artifacts/installer/failure-test/MD-Gsm-DatabaseFailure-Test.exe
       - name: Upload Windows installer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: MD-Gsm-Windows-Installer-v0.3.0
-          path: artifacts/installer/MD-Gsm-Setup-v0.3.0.exe*
+          name: MD-Gsm-Windows-Installer-v0.3.1
+          path: |
+            artifacts/installer/MD-Gsm-Setup-v0.3.1.exe*
+            artifacts/installer/MD-Gsm-Client-Setup-v0.3.1.exe*
           if-no-files-found: error
