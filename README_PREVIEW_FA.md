@@ -30,8 +30,8 @@
 - فایل‌های SQL مخصوص ایجاد دیتابیس و LOGIN API در بسته قرار دارند؛ دانلود PostgreSQL در رایانه مقصد انجام نمی‌شود.
 - برنامه و API با .NET self-contained منتشر می‌شوند و به نصب جداگانهٔ Runtime در مقصد نیاز ندارند.
 - Migrationهای کاربردی و Bootstrap مالک اولیه عمداً در این مرحله اجرا نمی‌شوند.
-- فقط کلید رمز‌شدهٔ Persons در `C:\ProgramData\MD-Gsm\Keys\Persons\MDGsmApi\` نگهداری می‌شود؛ این مسیر محل نصب برنامه نیست.
-- Repair کلید موجود را جایگزین نمی‌کند و Uninstall سرویس و فایل‌های Program Files را حذف می‌کند ولی کلید ProgramData را حفظ می‌کند.
+- فقط blob رمز‌شدهٔ کلید موقت Persons در `C:\Program Files\MD-Gsm-Data\Keys\Persons\MDGsmApi\` نگهداری می‌شود؛ این ریشه از پوشهٔ اجرایی برنامه جداست و زیر Program Files قرار دارد.
+- Repair کلید موجود را جایگزین نمی‌کند و Uninstall سرویس و پوشهٔ اجرایی `C:\Program Files\MD-Gsm` را حذف می‌کند ولی ریشهٔ مستقل کلید در `C:\Program Files\MD-Gsm-Data` را حفظ می‌کند.
 - دیتابیس مرکزی و LOGIN مخصوص API در نصب آماده می‌شوند، اما جداول کاربردی و Migrationها اجرا نمی‌شوند؛ ثبت اشخاص، ورود IdentityAccess و Promotion همچنان تا پذیرش مراحل جداگانه غیرفعال‌اند. داده‌های داشبورد همچنان نمایشی‌اند.
 
 ## محدودیت
