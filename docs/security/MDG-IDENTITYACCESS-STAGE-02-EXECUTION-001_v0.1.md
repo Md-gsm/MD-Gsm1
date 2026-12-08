@@ -42,6 +42,14 @@ The test uses \`GENERIC_ALL\` only on these uniquely named disposable probe keys
 
 The hardware workflow is not part of ordinary hosted CI. It targets only a dedicated, isolated, ephemeral self-hosted Windows runner labelled \`o46-pcp-tpm-lab\`, running as LocalSystem, without production data or credentials. Hosted \`windows-latest\` is not accepted as physical TPM evidence. The workflow is branch/path restricted, actor-restricted to the repository owner, and uploads a TRX artifact.
 
+## 2.1 Full-suite isolation correction — 2026-12-09
+
+The first exact-head full-suite execution exposed that the physical PCP test was registered as an ordinary `[Fact]` and therefore ran on standard Windows-hosted CI under the hosted runner's non-SYSTEM account. This is not a PCP hardware failure; it is a test-discovery isolation defect. The test stopped at the LocalSystem precondition before creating a key, and consequently blocked both Foundation tests and installer packaging.
+
+The test now uses `O46PcpHardwareFactAttribute`. At xUnit v2 discovery it marks the test skipped unless the dedicated harness has supplied both `O46_PCP_PROBE_SERVICE_SID` and `O46_PCP_PROBE_ID`, and the discovery process is LocalSystem on Windows. The existing PowerShell harness sets the two values only after it verifies LocalSystem, a ready TPM 2.0 and creates the disposable service SID. Standard full-suite, installer and hosted Windows runs discover the hardware test as skipped; only the isolated hardware job can satisfy the gate and execute it.
+
+The initial failing execution passed compilation but failed the generic suite at the LocalSystem precondition; 596 other tests passed. It did not create either disposable PCP key. The follow-up exact-head runs must confirm the hardware test is skipped in ordinary suites and still executes on the explicitly isolated TPM runner. No PCP hardware outcome is inferred from this isolation correction.
+
 ## 3. What S2-01 does not authorize or prove
 
 The probe does not:
