@@ -71,8 +71,20 @@ internal static class Program
         Directory.CreateDirectory(outputRoot);
         VerifyExactPublishedFileSet(sourceRoot);
 
+        using var trustPolicy = new WindowsRegistryTrustPolicyProvider().Load();
+        if (!Version.TryParse(packageVersion, out var parsedPackageVersion) ||
+            parsedPackageVersion < trustPolicy.MinimumPackageVersion)
+        {
+            throw new PackageVerificationException("The requested release is below the independently provisioned minimum package version.");
+        }
+
         using var signerCertificate = LoadNonExportableSigner(signerThumbprint);
-        VerifySignerCertificate(signerCertificate);
+        var signerCertificateSha256 = CertificateFingerprint.Sha256(signerCertificate);
+        if (!trustPolicy.AllowedSignerSha256.Contains(signerCertificateSha256))
+        {
+            throw new PackageVerificationException("The selected release signer is not in the independent machine signer allow-list.");
+        }
+        VerifySignerCertificate(signerCertificate, trustPolicy.RootCertificate);
 
         foreach (var relativePath in PackageManifestCodec.RequiredFiles)
         {
@@ -150,6 +162,12 @@ internal static class Program
         // Re-open the finished archive and validate its exact top-level entries
         // and manifest/signature content before the caller can install it.
         VerifyBuiltArchiveHasExactEntrySet(archivePath, manifest.Files);
+        var verified = new MaintenancePackageVerifier(new WindowsRegistryTrustPolicyProvider())
+            .Verify(archivePath, Path.Combine(outputRoot, "O46Maintenance.exe"));
+        if (!string.Equals(verified.SignerCertificateSha256, signerCertificateSha256, StringComparison.Ordinal))
+        {
+            throw new PackageVerificationException("The finished package signer differs from the selected independent machine signer pin.");
+        }
         Console.WriteLine($"PASS: O-46 Maintenance package {manifest.PackageVersion} created.");
         Console.WriteLine($"Archive: {archivePath}");
         Console.WriteLine($"Signer certificate SHA-256: {CertificateFingerprint.Sha256(signerCertificate)}");
@@ -253,7 +271,9 @@ internal static class Program
         }
     }
 
-    private static void VerifySignerCertificate(X509Certificate2 certificate)
+    private static void VerifySignerCertificate(
+        X509Certificate2 certificate,
+        X509Certificate2 independentRoot)
     {
         var now = DateTime.UtcNow;
         if (now < certificate.NotBefore.ToUniversalTime() ||
@@ -275,11 +295,14 @@ internal static class Program
         }
 
         using var chain = new X509Chain();
+        chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+        chain.ChainPolicy.CustomTrustStore.Add(independentRoot);
         chain.ChainPolicy.RevocationMode = X509RevocationMode.Online;
         chain.ChainPolicy.RevocationFlag = X509RevocationFlag.ExcludeRoot;
         chain.ChainPolicy.VerificationFlags = X509VerificationFlags.NoFlag;
         chain.ChainPolicy.VerificationTime = now;
         chain.ChainPolicy.UrlRetrievalTimeout = TimeSpan.FromSeconds(15);
+        chain.ChainPolicy.DisableCertificateDownloads = true;
         chain.ChainPolicy.ApplicationPolicy.Add(new Oid(CodeSigningEkuOid));
         if (!chain.Build(certificate))
         {
