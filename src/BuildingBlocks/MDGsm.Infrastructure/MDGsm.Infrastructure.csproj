@@ -10,7 +10,7 @@
     <ProjectReference Include="..\..\Modules\AuditSecurity\Contracts\MDGsm.AuditSecurity.Contracts.csproj" />
     <ProjectReference Include="..\..\Modules\Persons\Application\MDGsm.Persons.Application.csproj" />
     <ProjectReference Include="..\..\Modules\Persons\Infrastructure\MDGsm.Persons.Infrastructure.csproj" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.4" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.16" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
     <PackageReference Include="Npgsql" Version="10.0.3" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.4" />
