@@ -33,6 +33,7 @@ jobs:
             "scripts/maintenance/Build-O46MaintenancePackage.ps1",
             "scripts/maintenance/Install-O46MaintenanceTrust.ps1",
             "scripts/maintenance/New-O46MaintenanceSignerRequest.ps1",
+            "scripts/maintenance/Import-O46MaintenanceSignerCertificate.ps1",
             "scripts/maintenance/Test-O46MaintenanceTrust.ps1"
           )
           foreach ($scriptPath in $paths) {
