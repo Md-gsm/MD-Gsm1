@@ -1946,16 +1946,31 @@ function Test-O46JournalRootEntryExists {
             '; SafeDiagnostics=' + ($safeProbeDiagnostics -join ' | ') +
             '; StderrLines=' + [string]$stderrLineCount)
     }
-    if ($outputText -notmatch '(?m)^O46_JOURNAL_DIRECTORY=ALREADY_EXACT$') {
-        throw ('The read-only O-46 Journal probe did not attest an existing exact directory. ' +
+    # Validate stdout as individual exact marker records. Do not regex-match the
+    # concatenated host output: PowerShell 5.1/.NET stdout normalization can
+    # vary between Windows runners even when the marker record is present.
+    $exactDirectoryMarkers = @($output | Where-Object {
+        [string]::Equals([string]$_, 'O46_JOURNAL_DIRECTORY=ALREADY_EXACT', [System.StringComparison]::Ordinal)
+    })
+    if ($exactDirectoryMarkers.Count -ne 1) {
+        throw ('The read-only O-46 Journal probe did not emit exactly one ALREADY_EXACT marker. ' +
             'SafeDiagnostics=' + ($safeProbeDiagnostics -join ' | '))
     }
 
-    if ($outputText -notmatch ('O46_INSTALLATION_ID=' + [regex]::Escape($installationId.ToString('D'))) -or
-        $outputText -notmatch 'O46_CNG_KEYS=NOT_CREATED' -or
-        $outputText -notmatch 'O46_TPM_NV=NOT_CREATED' -or
-        $outputText -notmatch 'O46_RUNTIME=NOT_ACTIVATED') {
-        return $false
+    $requiredExactMarkers = @(
+        ('O46_INSTALLATION_ID=' + $installationId.ToString('D'))
+        'O46_CNG_KEYS=NOT_CREATED'
+        'O46_TPM_NV=NOT_CREATED'
+        'O46_RUNTIME=NOT_ACTIVATED'
+    )
+    foreach ($requiredMarker in $requiredExactMarkers) {
+        $markerMatches = @($output | Where-Object {
+            [string]::Equals([string]$_, $requiredMarker, [System.StringComparison]::Ordinal)
+        })
+        if ($markerMatches.Count -ne 1) {
+            throw ('The read-only O-46 Journal probe did not emit exactly one required marker: ' +
+                $requiredMarker + '; SafeDiagnostics=' + ($safeProbeDiagnostics -join ' | '))
+        }
     }
 
     foreach ($descriptorName in @('ROOT', 'COMMITTED', 'PREPARED')) {
