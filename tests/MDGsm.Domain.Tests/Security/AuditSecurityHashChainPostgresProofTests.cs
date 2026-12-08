@@ -218,12 +218,18 @@ public sealed class AuditSecurityHashChainPostgresProofTests
     {
         await using var connection = new NpgsqlConnection(adminConnectionString);
         await connection.OpenAsync();
+        var databaseName = new NpgsqlConnectionStringBuilder(adminConnectionString).Database;
+        if (string.IsNullOrWhiteSpace(databaseName))
+            throw new InvalidOperationException("The disposable PostgreSQL database name is required.");
         var sql = $"""
             CREATE ROLE {Q(owner)} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
             CREATE ROLE {Q(writerGroup)} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
             CREATE ROLE {Q(writerA)} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT;
             CREATE ROLE {Q(writerB)} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT;
             CREATE ROLE {Q(verifier)} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
+            -- O-20-D removes default PUBLIC CONNECT from this isolated database.
+            -- Grant CONNECT only to the ephemeral logins used by this proof.
+            GRANT CONNECT ON DATABASE {Q(databaseName)} TO {Q(writerA)}, {Q(writerB)}, {Q(verifier)};
             GRANT {Q(writerGroup)} TO {Q(writerA)};
             GRANT {Q(writerGroup)} TO {Q(writerB)};
             CREATE SCHEMA {Q(schema)} AUTHORIZATION {Q(owner)};
