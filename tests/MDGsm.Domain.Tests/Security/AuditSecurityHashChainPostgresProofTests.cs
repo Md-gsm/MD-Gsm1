@@ -361,8 +361,12 @@ public sealed class AuditSecurityHashChainPostgresProofTests
     {
         await using var connection = new NpgsqlConnection(adminConnectionString);
         await connection.OpenAsync();
+        var databaseName = new NpgsqlConnectionStringBuilder(adminConnectionString).Database;
+        if (string.IsNullOrWhiteSpace(databaseName))
+            throw new InvalidOperationException("The disposable PostgreSQL database name is required.");
         var sql = $"""
             DROP SCHEMA IF EXISTS {Q(schema)} CASCADE;
+            REVOKE CONNECT ON DATABASE {Q(databaseName)} FROM {Q(writerA)}, {Q(writerB)}, {Q(verifier)};
             REVOKE {Q(writerGroup)} FROM {Q(writerA)};
             REVOKE {Q(writerGroup)} FROM {Q(writerB)};
             DROP ROLE IF EXISTS {Q(writerA)}, {Q(writerB)}, {Q(verifier)}, {Q(writerGroup)}, {Q(owner)};
