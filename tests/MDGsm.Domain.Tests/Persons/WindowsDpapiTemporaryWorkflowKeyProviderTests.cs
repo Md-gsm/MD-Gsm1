@@ -140,6 +140,16 @@ public sealed class WindowsDpapiTemporaryWorkflowKeyProviderTests
     }
 
     [Fact]
+    public void Programfiles_environment_token_is_expanded_before_key_root_validation()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        var path = Path.Combine(
+            "%ProgramFiles%", "MD-Gsm-Data", "Keys", "Persons", "test-token", "workflow-key.dpapi");
+        Assert.NotNull(new WindowsDpapiTemporaryWorkflowEncryptionKeyProvider(path));
+    }
+
+    [Fact]
     public void Path_outside_programfiles_md_gsm_data_persons_key_root_is_rejected()
     {
         if (!OperatingSystem.IsWindows()) return;
