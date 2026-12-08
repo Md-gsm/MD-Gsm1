@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
-using System.Security.Cryptography.X509Certificates;\nusing System.Runtime.Versioning;
+using System.Security.Cryptography.X509Certificates;
+using System.Runtime.Versioning;
 using Microsoft.Win32;
 
 namespace MDGsm.O46Maintenance;
@@ -38,7 +39,8 @@ internal interface IPackageTrustPolicyProvider
 /// Production trust is provisioned outside the package. The package itself
 /// never supplies a root certificate, signer pin or revocation policy.
 /// </summary>
-[SupportedOSPlatform("windows")]\ninternal sealed class WindowsRegistryTrustPolicyProvider : IPackageTrustPolicyProvider
+[SupportedOSPlatform("windows")]
+internal sealed class WindowsRegistryTrustPolicyProvider : IPackageTrustPolicyProvider
 {
     private const string TrustRegistryPath = @"SOFTWARE\MD-Gsm\O46Maintenance\Trust";
 
