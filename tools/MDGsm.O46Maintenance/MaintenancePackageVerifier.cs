@@ -365,7 +365,7 @@ internal sealed class MaintenancePackageVerifier(IPackageTrustPolicyProvider tru
     private static void ValidateArchiveEntry(ZipArchiveEntry entry)
     {
         if (entry.FullName.EndsWith('/') ||
-            entry.FullName.Contains('\\', StringComparison.Ordinal))
+            entry.FullName.Contains('\\'))
         {
             throw new PackageVerificationException("Directory records and backslash paths are not permitted in the O-46 package.");
         }
