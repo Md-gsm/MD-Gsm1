@@ -413,7 +413,18 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable, IO46OwnerBoot
             current_database()::text,
             current_setting('server_version_num')::integer,
             COALESCE(pg_catalog.host(pg_catalog.inet_server_addr()), ''),
-            pg_catalog.inet_server_port()
+            pg_catalog.inet_server_port(),
+            COALESCE(
+                pg_catalog.host(pg_catalog.inet_server_addr()) IN ('127.0.0.1','::1'),
+                false
+            ),
+            COALESCE(
+                pg_catalog.shobj_description(
+                    (SELECT oid FROM pg_catalog.pg_database WHERE datname=current_database()),
+                    'pg_database'
+                ) = 'MDGSM_DISPOSABLE_TEST_DB',
+                false
+            )
         """;
 
     private const string ExecutorContextProofSql = """
@@ -437,13 +448,18 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable, IO46OwnerBoot
 
     private readonly NpgsqlDataSource _dataSource;
     private readonly int _expectedPort;
+    private readonly bool _allowMarkedDisposableServerForTesting;
     private readonly SemaphoreSlim _operationGate = new(1, 1);
     private int _disposed;
 
-    private O46PostgresRoutineExecutor(NpgsqlDataSource dataSource, int expectedPort)
+    private O46PostgresRoutineExecutor(
+        NpgsqlDataSource dataSource,
+        int expectedPort,
+        bool allowMarkedDisposableServerForTesting)
     {
         _dataSource = dataSource;
         _expectedPort = expectedPort;
+        _allowMarkedDisposableServerForTesting = allowMarkedDisposableServerForTesting;
     }
 
     /// <summary>
@@ -452,6 +468,17 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable, IO46OwnerBoot
     /// connection string may be supplied; no caller-controlled DSN is accepted.
     /// </summary>
     public static O46PostgresRoutineExecutor CreateDedicated(string connectionString)
+        => CreateDedicatedCore(connectionString, allowMarkedDisposableServerForTesting: false);
+
+    // The test assembly alone receives access to this factory. A non-loopback
+    // PostgreSQL service is accepted only when its current database carries the
+    // explicit disposable marker; the production factory can never opt in.
+    internal static O46PostgresRoutineExecutor CreateDedicatedForDisposableTests(string connectionString)
+        => CreateDedicatedCore(connectionString, allowMarkedDisposableServerForTesting: true);
+
+    private static O46PostgresRoutineExecutor CreateDedicatedCore(
+        string connectionString,
+        bool allowMarkedDisposableServerForTesting)
     {
         if (string.IsNullOrWhiteSpace(connectionString))
             throw new ArgumentException("The server-owned O-46 connection string is required.", nameof(connectionString));
@@ -474,7 +501,7 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable, IO46OwnerBoot
         settings.CommandTimeout = 30;
 
         var source = NpgsqlDataSource.Create(settings.ConnectionString);
-        return new O46PostgresRoutineExecutor(source, settings.Port);
+        return new O46PostgresRoutineExecutor(source, settings.Port, allowMarkedDisposableServerForTesting);
     }
 
     public async Task<O46IssueChallengeResult> IssueAsync(
@@ -632,7 +659,9 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable, IO46OwnerBoot
             var commitAttempted = false;
             try
             {
-                await AssertPreRoleContextAsync(connection, transaction, _expectedPort, cancellationToken);
+                await AssertPreRoleContextAsync(
+                    connection, transaction, _expectedPort,
+                    _allowMarkedDisposableServerForTesting, cancellationToken);
 
                 await using (var setRole = new NpgsqlCommand(
                     "SET LOCAL ROLE mdgsm_bootstrap_executor", connection, transaction))
@@ -713,6 +742,7 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable, IO46OwnerBoot
         NpgsqlConnection connection,
         NpgsqlTransaction transaction,
         int expectedPort,
+        bool allowMarkedDisposableServerForTesting,
         CancellationToken cancellationToken)
     {
         await using var command = new NpgsqlCommand(PreRoleProofSql, connection, transaction);
@@ -744,7 +774,9 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable, IO46OwnerBoot
             ("database_is_mdgsm", reader.GetString(19) == "mdgsm"),
             ("postgresql_major_version_is_18", reader.GetInt32(20) is >= 180000 and < 190000),
             ("server_address_is_a_valid_ip", System.Net.IPAddress.TryParse(reader.GetString(21), out _)),
-            ("server_port_matches_connection_string", reader.GetInt32(22) == expectedPort)
+            ("server_port_matches_connection_string", reader.GetInt32(22) == expectedPort),
+            ("database_server_is_loopback_or_marked_disposable_for_tests",
+                Flag(23) || (allowMarkedDisposableServerForTesting && Flag(24)))
         };
 
         var failedChecks = checks.Where(check => !check.Passed).Select(check => check.Name).ToArray();

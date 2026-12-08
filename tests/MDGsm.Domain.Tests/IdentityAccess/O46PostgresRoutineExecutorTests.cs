@@ -1,4 +1,6 @@
+using System.Net;
 using System.Security.Cryptography;
+using Npgsql;
 using MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 using Xunit;
 
@@ -44,8 +46,8 @@ public sealed class O46PostgresRoutineExecutorTests
 
         try
         {
-            await using var executorA = O46PostgresRoutineExecutor.CreateDedicated(connectionString);
-            await using var executorB = O46PostgresRoutineExecutor.CreateDedicated(connectionString);
+            await using var executorA = O46PostgresRoutineExecutor.CreateDedicatedForDisposableTests(connectionString);
+            await using var executorB = O46PostgresRoutineExecutor.CreateDedicatedForDisposableTests(connectionString);
 
             var issueRequest = new O46IssueChallengeRequest(
                 installationId, setupOperationId, challengeRequestId, challengeId,
@@ -199,7 +201,7 @@ public sealed class O46PostgresRoutineExecutorTests
 
         try
         {
-            await using var executor = O46PostgresRoutineExecutor.CreateDedicated(connectionString);
+            await using var executor = O46PostgresRoutineExecutor.CreateDedicatedForDisposableTests(connectionString);
             var request = new O46ClaimOwnerRequest(
                 installationId, setupOperationId, challengeId, LocalSid,
                 O46PostgresRoutineExecutor.BootstrapPurpose, rawChallenge,
@@ -211,6 +213,53 @@ public sealed class O46PostgresRoutineExecutorTests
         finally
         {
             CryptographicOperations.ZeroMemory(rawChallenge);
+            CryptographicOperations.ZeroMemory(fingerprint);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task Production_executor_rejects_loopback_proxy_to_a_non_loopback_PostgreSql_server()
+    {
+        var connectionString = GetRequiredConnectionString();
+        if (string.IsNullOrEmpty(connectionString)) return;
+
+        // A genuine local PostgreSQL installation resolves to a loopback server
+        // address. The hosted disposable PostgreSQL service resolves to its
+        // container address even though the runner connects through 127.0.0.1.
+        await using (var probe = new NpgsqlConnection(connectionString))
+        {
+            await probe.OpenAsync();
+            await using var addressCommand = new NpgsqlCommand(
+                "SELECT pg_catalog.host(pg_catalog.inet_server_addr())", probe);
+            var serverAddress = IPAddress.Parse((string)(await addressCommand.ExecuteScalarAsync())!);
+            if (IPAddress.IsLoopback(serverAddress)) return;
+        }
+
+        var installationId = Guid.NewGuid();
+        var setupOperationId = Guid.NewGuid();
+        var challengeRequestId = Guid.NewGuid();
+        var challengeId = Guid.NewGuid();
+        var verifier = RandomNumberGenerator.GetBytes(32);
+        var fingerprint = Convert.FromHexString(O46RequestFingerprint.CreateIssue(
+            installationId, setupOperationId, challengeRequestId, challengeId,
+            LocalSid, O46PostgresRoutineExecutor.BootstrapPurpose,
+            verifier, O46JournalPayload.CurrentContractVersion));
+
+        try
+        {
+            await using var productionExecutor = O46PostgresRoutineExecutor.CreateDedicated(connectionString);
+            var request = new O46IssueChallengeRequest(
+                installationId, setupOperationId, challengeRequestId, challengeId,
+                LocalSid, O46PostgresRoutineExecutor.BootstrapPurpose, verifier, fingerprint);
+
+            var exception = await Assert.ThrowsAsync<UnauthorizedAccessException>(
+                () => productionExecutor.IssueAsync(request));
+            Assert.Contains("database_server_is_loopback_or_marked_disposable_for_tests", exception.Message);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(verifier);
             CryptographicOperations.ZeroMemory(fingerprint);
         }
     }
