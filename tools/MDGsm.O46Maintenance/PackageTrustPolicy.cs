@@ -216,7 +216,8 @@ internal sealed class WindowsRegistryTrustPolicyProvider : IPackageTrustPolicyPr
                 throw new PackageVerificationException("The independent O-46 trust policy ACL contains an inherited, deny, duplicate or malformed rule.");
             }
 
-            if (sid.Value is systemSid or administratorsSid)
+            if (string.Equals(sid.Value, systemSid, StringComparison.Ordinal) ||
+                string.Equals(sid.Value, administratorsSid, StringComparison.Ordinal))
             {
                 if (rule.RegistryRights != RegistryRights.FullControl)
                 {
