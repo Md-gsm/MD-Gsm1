@@ -81,7 +81,7 @@ public sealed class MaintenancePackageVerifierTests
     {
         using var fixture = new PackageFixture();
         var wrongPin = new string('0', 64);
-        var verifier = fixture.CreateVerifier(allowedSignerSha256: [wrongPin]);
+        var verifier = fixture.CreateVerifier(allowedSignerSha256: new HashSet<string>(StringComparer.Ordinal) { wrongPin });
 
         Assert.Throws<PackageVerificationException>(() =>
             verifier.Verify(fixture.ArchivePath, fixture.ExecutablePath));
@@ -329,6 +329,12 @@ public sealed class MaintenancePackageVerifierTests
             };
             cms.ComputeSignature(signer);
             return cms.Encode();
+        }
+
+        internal static X509Certificate2 CreateRootCertificate()
+        {
+            using var key = RSA.Create(2048);
+            return CreateRootCertificate(key);
         }
 
         internal static X509Certificate2 CreateRootCertificate(RSA key)
