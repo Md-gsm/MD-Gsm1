@@ -264,27 +264,6 @@ try {
                 }
 
                 [void] (New-Item -Path $providerPath -Force)
-                $policyKey = [Microsoft.Win32.RegistryKey]::OpenBaseKey(
-                    [Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
-                try {
-                    $writable = $policyKey.CreateSubKey($trustPath, $true)
-                    try {
-                        $writable.SetValue('TrustPolicyVersion', $policyVersion, [Microsoft.Win32.RegistryValueKind]::String)
-                        $writable.SetValue('PackageId', $packageId, [Microsoft.Win32.RegistryValueKind]::String)
-                        $writable.SetValue('MinimumPackageVersion', $MinimumPackageVersion, [Microsoft.Win32.RegistryValueKind]::String)
-                        $writable.SetValue('RootCertificateSha256', $rootHash, [Microsoft.Win32.RegistryValueKind]::String)
-                        $writable.SetValue('AllowedSignerSha256', [string[]]$finalSignerHashes.ToArray(), [Microsoft.Win32.RegistryValueKind]::MultiString)
-                        if ($null -ne $finalReleaseSignerSid) {
-                            $writable.SetValue('ReleaseSignerSid', $finalReleaseSignerSid, [Microsoft.Win32.RegistryValueKind]::String)
-                        }
-                        else {
-                            $writable.DeleteValue('ReleaseSignerSid', $false)
-                        }
-                    }
-                    finally { $writable.Dispose() }
-                }
-                finally { $policyKey.Dispose() }
-
                 $acl = Get-Acl -LiteralPath $providerPath
                 $acl.SetAccessRuleProtection($true, $false)
                 foreach ($rule in @($acl.Access)) { $acl.RemoveAccessRuleSpecific($rule) }
@@ -343,6 +322,27 @@ try {
                     @($expectedAclSids | Where-Object { -not $observedAclSids.Contains($_) }).Count -ne 0) {
                     throw 'The persisted O-46 trust policy ACL does not contain the exact SYSTEM/Administrators writer and optional release-signer reader SID set.'
                 }
+
+                $policyKey = [Microsoft.Win32.RegistryKey]::OpenBaseKey(
+                    [Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+                try {
+                    $writable = $policyKey.CreateSubKey($trustPath, $true)
+                    try {
+                        $writable.SetValue('TrustPolicyVersion', $policyVersion, [Microsoft.Win32.RegistryValueKind]::String)
+                        $writable.SetValue('PackageId', $packageId, [Microsoft.Win32.RegistryValueKind]::String)
+                        $writable.SetValue('MinimumPackageVersion', $MinimumPackageVersion, [Microsoft.Win32.RegistryValueKind]::String)
+                        $writable.SetValue('RootCertificateSha256', $rootHash, [Microsoft.Win32.RegistryValueKind]::String)
+                        $writable.SetValue('AllowedSignerSha256', [string[]]$finalSignerHashes.ToArray(), [Microsoft.Win32.RegistryValueKind]::MultiString)
+                        if ($null -ne $finalReleaseSignerSid) {
+                            $writable.SetValue('ReleaseSignerSid', $finalReleaseSignerSid, [Microsoft.Win32.RegistryValueKind]::String)
+                        }
+                        else {
+                            $writable.DeleteValue('ReleaseSignerSid', $false)
+                        }
+                    }
+                    finally { $writable.Dispose() }
+                }
+                finally { $policyKey.Dispose() }
 
                 Write-Host 'PASS: independent O-46 trust policy provisioned.'
                 Write-Host "Root certificate SHA-256: $rootHash"
