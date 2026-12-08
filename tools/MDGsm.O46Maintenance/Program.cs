@@ -122,13 +122,13 @@ internal static class Program
     {
         public async Task RunAsync(string operation, VerifiedMaintenancePackage package)
         {
-            EnsureNoCallerSuppliedPostgreSqlEnvironment();
             var psqlPath = GetFixedPsqlPath();
             await VerifyPsqlClientVersionAsync(psqlPath).ConfigureAwait(false);
 
             if (operation is "Provision" or "Install" or "Activate" or "Revoke")
             {
                 EnsureApiServiceStopped();
+                RequireExplicitConfirmation(operation);
             }
 
             var sqlFileName = OperationSqlFiles[operation];
@@ -141,7 +141,10 @@ internal static class Program
                 throw new PackageVerificationException("The fixed signed SQL resource is missing or has an invalid path.");
             }
 
-            Console.WriteLine($"O-46 package {package.PackageVersion} verified; signer SHA-256 {package.SignerCertificateSha256}.");
+            Console.WriteLine($"O-46 package {package.PackageVersion} verified.");
+            Console.WriteLine($"Source commit: {package.SourceCommitSha}");
+            Console.WriteLine($"Package SHA-256: {package.PackageSha256}");
+            Console.WriteLine($"Signer certificate SHA-256: {package.SignerCertificateSha256}");
             Console.WriteLine($"Starting fixed operation {operation} against local PostgreSQL 18.");
             Console.WriteLine("The PostgreSQL cluster-superuser password is entered only in the interactive psql prompt and is not passed as an argument or environment value.");
 
@@ -255,12 +258,17 @@ internal static class Program
             }
         }
 
-        private static void EnsureNoCallerSuppliedPostgreSqlEnvironment()
+        private static void RequireExplicitConfirmation(string operation)
         {
-            // The child process gets no caller-controlled PG* values. This
-            // prevents PGOPTIONS, PGHOST, PGSERVICE, PGPASSWORD and related
-            // environment-based overrides from changing the fixed target.
-            // Values are removed only from the child process environment.
+            var expected = $"CONFIRM {operation.ToUpperInvariant()} mdgsm";
+            Console.WriteLine("This operation may change the central O-46 PostgreSQL security state.");
+            Console.WriteLine($"Type exactly '{expected}' to continue. Any other input aborts.");
+            Console.Write("> ");
+            var supplied = Console.ReadLine();
+            if (!string.Equals(supplied, expected, StringComparison.Ordinal))
+            {
+                throw new PackageVerificationException("The explicit local maintenance confirmation was not supplied.");
+            }
         }
     }
 }
