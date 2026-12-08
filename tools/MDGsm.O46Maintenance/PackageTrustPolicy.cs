@@ -56,7 +56,8 @@ internal sealed class WindowsRegistryTrustPolicyProvider : IPackageTrustPolicyPr
         using var key = Registry.LocalMachine.OpenSubKey(TrustRegistryPath, writable: false)
             ?? throw new PackageVerificationException("The independent O-46 Maintenance trust policy has not been provisioned.");
 
-        ValidateRegistryAcl(key);
+        var releaseSignerSid = ReadOptionalSignerSid(key, "ReleaseSignerSid");
+        ValidateRegistryAcl(key, releaseSignerSid);
         var policyVersion = ReadString(key, "TrustPolicyVersion");
         if (!string.Equals(policyVersion, "1", StringComparison.Ordinal))
         {
@@ -135,7 +136,7 @@ internal sealed class WindowsRegistryTrustPolicyProvider : IPackageTrustPolicyPr
             X509RevocationMode.Online);
     }
 
-    private static void ValidateRegistryAcl(RegistryKey key)
+    private static void ValidateRegistryAcl(RegistryKey key, string? releaseSignerSid)
     {
         RegistrySecurity security;
         try
@@ -147,10 +148,10 @@ internal sealed class WindowsRegistryTrustPolicyProvider : IPackageTrustPolicyPr
             throw new PackageVerificationException("The independent O-46 trust policy ACL could not be read.", ex);
         }
 
-        ValidateRegistrySecurity(security);
+        ValidateRegistrySecurity(security, releaseSignerSid);
     }
 
-    internal static void ValidateRegistrySecurity(RegistrySecurity security)
+    internal static void ValidateRegistrySecurity(RegistrySecurity security, string? releaseSignerSid = null)
     {
         ArgumentNullException.ThrowIfNull(security);
         if (!security.AreAccessRulesProtected)
@@ -158,11 +159,37 @@ internal sealed class WindowsRegistryTrustPolicyProvider : IPackageTrustPolicyPr
             throw new PackageVerificationException("The independent O-46 trust policy inherits registry permissions.");
         }
 
-        var allowedSids = new HashSet<string>(StringComparer.Ordinal)
+        string? normalizedReleaseSignerSid = null;
+        if (releaseSignerSid is not null)
         {
-            "S-1-5-18",
-            "S-1-5-32-544"
-        };
+            SecurityIdentifier sid;
+            try
+            {
+                sid = new SecurityIdentifier(releaseSignerSid);
+            }
+            catch (ArgumentException ex)
+            {
+                throw new PackageVerificationException("The independent O-46 release signer SID is malformed.", ex);
+            }
+
+            if (sid.IsWellKnown(WellKnownSidType.LocalSystemSid) ||
+                sid.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid) ||
+                sid.IsWellKnown(WellKnownSidType.BuiltinUsersSid) ||
+                sid.IsWellKnown(WellKnownSidType.WorldSid) ||
+                sid.IsWellKnown(WellKnownSidType.AuthenticatedUserSid) ||
+                sid.IsWellKnown(WellKnownSidType.InteractiveSid) ||
+                sid.IsWellKnown(WellKnownSidType.NetworkSid) ||
+                sid.IsWellKnown(WellKnownSidType.AnonymousSid) ||
+                sid.IsWellKnown(WellKnownSidType.BuiltinGuestsSid))
+            {
+                throw new PackageVerificationException("The independent O-46 release signer SID must be a dedicated identity, not a broad built-in principal.");
+            }
+
+            normalizedReleaseSignerSid = sid.Value;
+        }
+
+        var systemSid = "S-1-5-18";
+        var administratorsSid = "S-1-5-32-544";
         var rules = security.GetAccessRules(
                 includeExplicit: true,
                 includeInherited: true,
@@ -170,9 +197,10 @@ internal sealed class WindowsRegistryTrustPolicyProvider : IPackageTrustPolicyPr
             .Cast<RegistryAccessRule>()
             .ToArray();
 
-        if (rules.Length != 2)
+        var expectedRuleCount = normalizedReleaseSignerSid is null ? 2 : 3;
+        if (rules.Length != expectedRuleCount)
         {
-            throw new PackageVerificationException("The independent O-46 trust policy ACL must contain exactly two explicit allow rules.");
+            throw new PackageVerificationException("The independent O-46 trust policy ACL has an unexpected number of principals.");
         }
 
         var observed = new HashSet<string>(StringComparer.Ordinal);
@@ -180,21 +208,72 @@ internal sealed class WindowsRegistryTrustPolicyProvider : IPackageTrustPolicyPr
         {
             if (rule.IsInherited ||
                 rule.AccessControlType != AccessControlType.Allow ||
-                rule.RegistryRights != RegistryRights.FullControl ||
                 rule.InheritanceFlags != InheritanceFlags.ContainerInherit ||
                 rule.PropagationFlags != PropagationFlags.None ||
                 rule.IdentityReference is not SecurityIdentifier sid ||
-                !allowedSids.Contains(sid.Value) ||
                 !observed.Add(sid.Value))
             {
-                throw new PackageVerificationException("The independent O-46 trust policy ACL contains an unapproved, duplicate or non-exact permission rule.");
+                throw new PackageVerificationException("The independent O-46 trust policy ACL contains an inherited, deny, duplicate or malformed rule.");
+            }
+
+            if (sid.Value is systemSid or administratorsSid)
+            {
+                if (rule.RegistryRights != RegistryRights.FullControl)
+                {
+                    throw new PackageVerificationException("LOCAL SYSTEM and BUILTIN Administrators must be the only trust-policy writers.");
+                }
+            }
+            else if (normalizedReleaseSignerSid is not null &&
+                     string.Equals(sid.Value, normalizedReleaseSignerSid, StringComparison.Ordinal))
+            {
+                if (rule.RegistryRights != RegistryRights.ReadKey)
+                {
+                    throw new PackageVerificationException("The dedicated release signer may read, but must never write, the machine trust policy.");
+                }
+            }
+            else
+            {
+                throw new PackageVerificationException("The independent O-46 trust policy ACL contains an unapproved principal.");
             }
         }
 
-        if (!observed.SetEquals(allowedSids))
+        var expectedSids = new HashSet<string>(StringComparer.Ordinal)
         {
-            throw new PackageVerificationException("The independent O-46 trust policy ACL must grant FullControl only to LOCAL SYSTEM and BUILTIN Administrators.");
+            systemSid,
+            administratorsSid
+        };
+        if (normalizedReleaseSignerSid is not null)
+        {
+            expectedSids.Add(normalizedReleaseSignerSid);
         }
+
+        if (!observed.SetEquals(expectedSids))
+        {
+            throw new PackageVerificationException("The independent O-46 trust policy ACL must grant FullControl only to SYSTEM/Administrators and optional ReadKey only to the exact release signer SID.");
+        }
+    }
+
+    private static string? ReadOptionalSignerSid(RegistryKey key, string name)
+    {
+        try
+        {
+            if (key.GetValueKind(name) != RegistryValueKind.String)
+            {
+                throw new PackageVerificationException("The independent O-46 release signer SID has the wrong registry type.");
+            }
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+
+        if (key.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames) is not string value ||
+            string.IsNullOrWhiteSpace(value))
+        {
+            throw new PackageVerificationException("The independent O-46 release signer SID is empty or invalid.");
+        }
+
+        return value.Trim();
     }
 
     private static string ReadString(RegistryKey key, string name)
