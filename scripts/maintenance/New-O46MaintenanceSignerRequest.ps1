@@ -1,19 +1,54 @@
 [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
 param(
-    [Parameter(Mandatory = $true)][string] $OutputDirectory,
-    [ValidatePattern('^[A-Za-z0-9 ._-]{3,80}$')][string] $SubjectCommonName = 'MD-Gsm O46 Maintenance Package Signer',
-    [Parameter()][string] $ProviderName = 'Microsoft Software Key Storage Provider',
-    [ValidateRange(3072, 8192)][int] $KeyLength = 3072
+    [Parameter(Mandatory = $true)]
+    [string] $OutputDirectory,
+
+    [Parameter(Mandatory = $true)]
+    [ValidateNotNullOrEmpty()]
+    [string] $SignerIdentitySid,
+
+    [ValidatePattern('^[A-Za-z0-9 ._-]{3,80}$')]
+    [string] $SubjectCommonName = 'MD-Gsm O46 Maintenance Package Signer',
+
+    [ValidatePattern('^[A-Za-z0-9 .()_-]{3,128}$')]
+    [string] $ProviderName = 'Microsoft Software Key Storage Provider',
+
+    [ValidateRange(3072, 8192)]
+    [int] $KeyLength = 3072
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+
 if (-not $IsWindows -or -not [Environment]::Is64BitProcess) {
     throw 'O-46 signer CSR generation requires 64-bit Windows PowerShell 7.'
 }
-if ($ProviderName -notmatch '^[A-Za-z0-9 .()_-]{3,128}$') {
-    throw 'The CNG Key Storage Provider name contains unsupported characters.'
+
+try {
+    $signerSid = [System.Security.Principal.SecurityIdentifier]::new($SignerIdentitySid)
+    $signerAccount = $signerSid.Translate([System.Security.Principal.NTAccount]).Value
 }
+catch {
+    throw 'SignerIdentitySid must resolve to one existing Windows user or service identity.'
+}
+
+$forbiddenSignerSids = @(
+    'S-1-1-0',       # Everyone
+    'S-1-5-7',       # Anonymous
+    'S-1-5-2',       # Network
+    'S-1-5-4',       # Interactive
+    'S-1-5-6',       # Service
+    'S-1-5-11',      # Authenticated Users
+    'S-1-5-18',      # LOCAL SYSTEM
+    'S-1-5-19',      # LOCAL SERVICE
+    'S-1-5-20',      # NETWORK SERVICE
+    'S-1-5-32-544',  # BUILTIN Administrators
+    'S-1-5-32-545'   # BUILTIN Users
+)
+if ($signerSid.Value -in $forbiddenSignerSids) {
+    throw 'The signing identity must be a dedicated user or service SID, not a broad built-in principal.'
+}
+
 $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = [System.Security.Principal.WindowsPrincipal]::new($identity)
 if (-not $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)) {
@@ -27,12 +62,16 @@ if (Test-Path -LiteralPath $output) {
         throw 'The CSR output directory must be absent or empty.'
     }
 }
-else { New-Item -ItemType Directory -Path $output -Force | Out-Null }
+else {
+    New-Item -ItemType Directory -Path $output -Force | Out-Null
+}
 
 $signature = '$' + 'Windows NT' + '$'
 $subject = "CN=$SubjectCommonName"
+$securityDescriptor = 'O:' + $signerSid.Value + 'D:P(A;;GA;;;SY)(A;;GA;;;' + $signerSid.Value + ')'
 $infPath = Join-Path $output 'O46-Maintenance-Signer.inf'
 $requestPath = Join-Path $output 'O46-Maintenance-Signer.req'
+
 $lines = @(
     '[Version]',
     ('Signature="' + $signature + '"'),
@@ -48,6 +87,7 @@ $lines = @(
     ('KeyLength = ' + $KeyLength),
     'HashAlgorithm = sha256',
     'KeyUsage = 0x80',
+    ('SecurityDescriptor = "' + $securityDescriptor + '"'),
     'RequestType = PKCS10',
     '',
     '[Extensions]',
@@ -56,7 +96,8 @@ $lines = @(
 )
 $inf = $lines -join [Environment]::NewLine
 
-if (-not $PSCmdlet.ShouldProcess("LocalMachine CNG provider '$ProviderName'", "Create a non-exportable RSA $KeyLength code-signing key and CSR")) {
+$description = "Create an RSA $KeyLength non-exportable machine CNG key. Its DACL grants GenericAll only to LOCAL SYSTEM and $signerAccount ($($signerSid.Value))."
+if (-not $PSCmdlet.ShouldProcess("LocalMachine CNG provider '$ProviderName'", $description)) {
     return
 }
 
@@ -72,10 +113,12 @@ try {
     Write-Host "Request file: $requestPath"
     Write-Host "Provider: $ProviderName"
     Write-Host "Key length: $KeyLength"
+    Write-Host "Key DACL: LOCAL SYSTEM and $signerAccount ($($signerSid.Value)) only."
     Write-Host 'Submit the CSR to the approved CA. Do not copy, export or archive the private key.'
-    Write-Host 'After issuance, accept the public certificate on this same host with:'
-    Write-Host '  certreq.exe -accept -machine <issued-signer.cer>'
+    Write-Host 'Accept the issued public certificate on this same host using the approved release identity.'
 }
 finally {
-    if (Test-Path -LiteralPath $infPath) { Remove-Item -LiteralPath $infPath -Force }
+    if (Test-Path -LiteralPath $infPath) {
+        Remove-Item -LiteralPath $infPath -Force
+    }
 }
