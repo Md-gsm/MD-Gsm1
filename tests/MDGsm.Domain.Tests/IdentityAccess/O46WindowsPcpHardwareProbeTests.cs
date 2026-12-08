@@ -48,8 +48,9 @@ public sealed class O46WindowsPcpHardwareProbeTests
         using var identity = WindowsIdentity.GetCurrent();
         Assert.Equal("S-1-5-18", identity.User?.Value);
 
-        var id = Environment.GetEnvironmentVariable("O46_PCP_PROBE_ID");
-        Assert.Matches("^[A-Za-z0-9-]{1,32}$", id ?? string.Empty);
+        var id = Environment.GetEnvironmentVariable("O46_PCP_PROBE_ID")
+            ?? throw new InvalidOperationException("The O-46 hardware probe ID was not provided by the isolated harness.");
+        Assert.Matches("^[A-Za-z0-9-]{1,32}$", id);
 
         const string serviceName = "MDGsmApi";
         Assert.False(IsServiceRegistered(serviceName),
