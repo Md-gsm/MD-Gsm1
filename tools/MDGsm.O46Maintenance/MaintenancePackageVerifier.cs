@@ -380,7 +380,7 @@ internal sealed class MaintenancePackageVerifier(IPackageTrustPolicyProvider tru
 
         if (entry.Length < 0 || entry.Length > MaximumEntryBytes ||
             (entry.Length > 0 && entry.CompressedLength == 0) ||
-            (entry.CompressedLength > 0 && entry.Length / Math.Max(1, entry.CompressedLength) > 500))
+            (entry.CompressedLength > 0 && entry.Length > entry.CompressedLength * 500L))
         {
             throw new PackageVerificationException("A package entry exceeds a bounded size or compression-ratio limit.");
         }
