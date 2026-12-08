@@ -1865,11 +1865,9 @@ function Test-O46JournalRootEntryExists {
     param([Parameter(Mandatory = $true)][string] $Path)
 
     # The Journal root intentionally grants access only to SYSTEM and the API
-    # service SID. Directory.Exists therefore cannot be used with the
-    # interactive CI administrator: Windows reports access-denied as False.
-    # Ask the product helper to inspect the exact path with its bounded
-    # SeBackupPrivilege read path. WhatIf guarantees this probe never creates
-    # or repairs a missing/partial Journal.
+    # service SID. Directory.Exists maps access denied to false for the
+    # interactive administrator. Use the product helper's bounded
+    # SeBackupPrivilege read path instead.
     $fullPath = [System.IO.Path]::GetFullPath($Path)
     $installationLeaf = Split-Path -Path $fullPath -Leaf
     if ($installationLeaf -in @('committed', 'prepared')) {
@@ -1878,10 +1876,28 @@ function Test-O46JournalRootEntryExists {
         $fullPath = Split-Path -Path $fullPath -Parent
         $installationLeaf = Split-Path -Path $fullPath -Leaf
     }
-    if ($installationLeaf -notmatch '^[0-9a-fA-F]{32}    $installationId = [Guid]::ParseExact($installationLeaf, 'N')
+    if ($installationLeaf -notmatch '^[0-9a-fA-F]{32}$') {
+        throw 'The Journal verification path does not resolve to a canonical UUIDv7 InstallationId root.'
+    }
+
+    $installationId = [Guid]::ParseExact($installationLeaf, 'N')
     $confirmation = 'CREATE O46 JOURNAL DIRECTORY ON ' + $env:COMPUTERNAME +
         ' FOR ' + $installationId.ToString('D')
-    $probe = Invoke-WindowsPowerShell51Script -ScriptPath $o46JournalDirectoryTool -ScriptParameters @{
+
+    # Inno Uninstall removes the installed helper together with Program Files.
+    # After uninstall, use the same verified repository source as a read-only
+    # probe; never copy it back into the customer's application directory.
+    $journalProbeScript = $o46JournalDirectoryTool
+    if (-not (Test-Path -LiteralPath $journalProbeScript -PathType Leaf)) {
+        $journalProbeScript = Join-Path $PSScriptRoot '..\installer\Initialize-MDGsmO46JournalDirectory.ps1'
+    }
+    if (-not (Test-Path -LiteralPath $journalProbeScript -PathType Leaf)) {
+        return $false
+    }
+
+    # WhatIf prevents creation or repair if the requested Journal is absent.
+    # Existing state is fully read back and checked without changing any ACL.
+    $probe = Invoke-WindowsPowerShell51Script -ScriptPath $journalProbeScript -ScriptParameters @{
         InstallationId = $installationId.ToString('D')
         OperatorConfirmsDesignatedHost = $true
         TypedHostConfirmation = $confirmation
@@ -1894,52 +1910,19 @@ function Test-O46JournalRootEntryExists {
         $outputText -notmatch '(?m)^O46_JOURNAL_DIRECTORY=ALREADY_EXACT$') {
         return $false
     }
-    if ($outputText -notmatch ('O46_INSTALLATION_ID=' + [regex]::Escape($installationId.ToString('D'))) -or
-        $outputText -notmatch 'O46_CNG_KEYS=NOT_CREATED' -or
-        $outputText -notmatch 'O46_TPM_NV=NOT_CREATED' -or
-        $outputText -notmatch 'O46_RUNTIME=NOT_ACTIVATED') {
-        return $false
-    }
-    foreach ($descriptorName in @('ROOT', 'COMMITTED', 'PREPARED')) {
-        if (@($output | Where-Object {
-            $_ -match ('^O46_JOURNAL_' + $descriptorName + '_SECURITY_SHA256=[0-9a-f]{64}$')
-        }).Count -ne 1) {
-            return $false
-        }
-    }
-    return $true
-}
 
-) {
-        throw 'The Journal verification path does not resolve to a canonical UUIDv7 InstallationId root.'
-    }
-    $installationId = [Guid]::ParseExact($installationLeaf, 'N')
-    $confirmation = 'CREATE O46 JOURNAL DIRECTORY ON ' + $env:COMPUTERNAME +
-        ' FOR ' + $installationId.ToString('D')
-    $probe = Invoke-WindowsPowerShell51Script -ScriptPath $o46JournalDirectoryTool -ScriptParameters @{
-        InstallationId = $installationId.ToString('D')
-        OperatorConfirmsDesignatedHost = $true
-        TypedHostConfirmation = $confirmation
-        Confirm = $false
-        WhatIf = $true
-    }
-    $output = @($probe.StdOut -split '\r?\n' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
-    if ([int]$probe.ExitCode -ne 0 -or
-        -not (($output -join [Environment]::NewLine) -match '^O46_JOURNAL_DIRECTORY=ALREADY_EXACT$' -or
-              ($output -join [Environment]::NewLine) -match '(?m)^O46_JOURNAL_DIRECTORY=ALREADY_EXACT$')) {
-        return $false
-    }
-    $outputText = $output -join [Environment]::NewLine
     if ($outputText -notmatch ('O46_INSTALLATION_ID=' + [regex]::Escape($installationId.ToString('D'))) -or
         $outputText -notmatch 'O46_CNG_KEYS=NOT_CREATED' -or
         $outputText -notmatch 'O46_TPM_NV=NOT_CREATED' -or
         $outputText -notmatch 'O46_RUNTIME=NOT_ACTIVATED') {
         return $false
     }
+
     foreach ($descriptorName in @('ROOT', 'COMMITTED', 'PREPARED')) {
-        if (@($output | Where-Object {
+        $descriptorMarkers = @($output | Where-Object {
             $_ -match ('^O46_JOURNAL_' + $descriptorName + '_SECURITY_SHA256=[0-9a-f]{64}$')
-        }).Count -ne 1) {
+        })
+        if ($descriptorMarkers.Count -ne 1) {
             return $false
         }
     }
