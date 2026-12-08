@@ -9,6 +9,7 @@ using MDGsm.O46Maintenance;
 
 namespace MDGsm.O46Maintenance.Packager;
 
+[SupportedOSPlatform("windows")]
 internal static class Program
 {
     private const string ArchiveName = "O46-Maintenance.package.zip";
@@ -233,23 +234,24 @@ internal static class Program
             throw new PackageVerificationException("The requested package-signing certificate is missing or ambiguous in LocalMachine\\My.");
         }
 
-        var certificate = X509CertificateLoader.LoadCertificate(matches[0].RawData);
-        if (!certificate.HasPrivateKey)
-        {
-            certificate.Dispose();
-            throw new PackageVerificationException("The package-signing certificate has no private key.");
-        }
-
-        using var privateKey = certificate.GetRSAPrivateKey();
+        using var privateKey = matches[0].GetRSAPrivateKey();
         if (privateKey is not RSACng cngKey ||
             cngKey.Key.ExportPolicy != CngExportPolicies.None ||
             cngKey.Key.KeySize < 3072)
         {
-            certificate.Dispose();
             throw new PackageVerificationException("The package signer must use a non-exportable CNG RSA key of at least 3072 bits.");
         }
 
-        return certificate;
+        var publicCertificate = X509CertificateLoader.LoadCertificate(matches[0].RawData);
+        try
+        {
+            return publicCertificate.CopyWithPrivateKey(privateKey);
+        }
+        catch
+        {
+            publicCertificate.Dispose();
+            throw;
+        }
     }
 
     private static void VerifySignerCertificate(X509Certificate2 certificate)
@@ -314,7 +316,7 @@ internal static class Program
         using var stream = new FileStream(archivePath, FileMode.Open, FileAccess.Read, FileShare.Read);
         using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
         var expected = new HashSet<string>(
-            ["manifest.json", "manifest.p7s", .. files.Select(file => file.Path)],
+            new[] { "manifest.json", "manifest.p7s" }.Concat(files.Select(file => file.Path)),
             StringComparer.OrdinalIgnoreCase);
         var actual = new HashSet<string>(archive.Entries.Select(entry => entry.FullName), StringComparer.OrdinalIgnoreCase);
         if (archive.Entries.Count != expected.Count || !actual.SetEquals(expected))
