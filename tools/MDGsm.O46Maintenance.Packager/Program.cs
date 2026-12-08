@@ -71,6 +71,12 @@ internal static class Program
         VerifyExactGitSource(repositoryRoot, sourceCommitSha);
         VerifyReleaseProvenance(buildProvenance, sourceCommitSha);
         var outputRoot = Path.GetFullPath(outputDirectory);
+        var repositoryPrefix = repositoryRoot.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        if (string.Equals(outputRoot, repositoryRoot, StringComparison.OrdinalIgnoreCase) ||
+            outputRoot.StartsWith(repositoryPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new PackageVerificationException("The release package output directory must be outside the source repository.");
+        }
         ValidateOutputDirectoryPath(outputRoot);
         if (Directory.Exists(outputRoot) && Directory.EnumerateFileSystemEntries(outputRoot).Any())
         {
@@ -216,6 +222,35 @@ internal static class Program
         if (process.ExitCode != 0 || !string.Equals(actualCommit, expectedCommit, StringComparison.Ordinal))
         {
             throw new PackageVerificationException("The Packager source commit does not match the requested release source SHA.");
+        }
+
+        var statusInfo = new ProcessStartInfo
+        {
+            FileName = "git",
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true
+        };
+        statusInfo.ArgumentList.Add("-C");
+        statusInfo.ArgumentList.Add(repositoryRoot);
+        statusInfo.ArgumentList.Add("status");
+        statusInfo.ArgumentList.Add("--porcelain");
+        statusInfo.ArgumentList.Add("--untracked-files=all");
+        statusInfo.ArgumentList.Add("--ignore-submodules=none");
+
+        using var statusProcess = Process.Start(statusInfo)
+            ?? throw new PackageVerificationException("Git could not be started to verify a clean release tree.");
+        if (!statusProcess.WaitForExit(10_000))
+        {
+            statusProcess.Kill(entireProcessTree: true);
+            throw new PackageVerificationException("Git clean-tree verification timed out.");
+        }
+
+        var status = statusProcess.StandardOutput.ReadToEnd();
+        if (statusProcess.ExitCode != 0 || !string.IsNullOrWhiteSpace(status))
+        {
+            throw new PackageVerificationException("The source repository must be completely clean before release signing.");
         }
     }
 
