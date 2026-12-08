@@ -69,5 +69,5 @@ Remove-Item -LiteralPath (Join-Path $networkRoot 'api-network.json') -Force -Err
 Remove-Item -LiteralPath (Join-Path $networkRoot 'MD-Gsm-Client-Connection.mdgsm.json') -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath (Join-Path $env:PUBLIC 'Documents\MD-Gsm-Client-Connection.mdgsm.json') -Force -ErrorAction SilentlyContinue
 
-# Intentionally preserve ProgramData key material and all user/database data.
-Write-Host 'MD-Gsm API service removed. The protected Persons workflow key was preserved.'
+# Intentionally preserve the separate Program Files MD-Gsm-Data key root and all user/database data.
+Write-Host 'MD-Gsm API service removed. The protected Persons workflow key under Program Files MD-Gsm-Data was preserved.'
