@@ -21,7 +21,7 @@ public sealed class MaintenancePackageVerifierTests
         Assert.Equal(PackageManifestCodec.PackageId, verified.PackageId);
         Assert.Equal("1.0.0", verified.PackageVersion);
         Assert.Equal(fixture.SourceCommit, verified.SourceCommitSha);
-        Assert.Equal(WindowsRegistryTrustPolicyProvider.CertificateSha256(fixture.SignerCertificate), verified.SignerCertificateSha256);
+        Assert.Equal(CertificateFingerprint.Sha256(fixture.SignerCertificate), verified.SignerCertificateSha256);
         Assert.Matches("^[0-9a-f]{64}$", verified.PackageSha256);
     }
 
@@ -195,7 +195,7 @@ public sealed class MaintenancePackageVerifierTests
             X509Certificate2? rootCertificate = null)
         {
             var root = rootCertificate ?? _rootCertificate;
-            var signerPin = WindowsRegistryTrustPolicyProvider.CertificateSha256(_signerCertificate);
+            var signerPin = CertificateFingerprint.Sha256(_signerCertificate);
             var allowed = allowedSignerSha256 ?? new HashSet<string>(StringComparer.Ordinal) { signerPin };
             var provider = new StaticTrustProvider(root, allowed,
                 minimumVersion ?? new Version(1, 0, 0));
