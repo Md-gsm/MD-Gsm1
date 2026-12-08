@@ -96,8 +96,10 @@ if ($SignerCertificatePath.Count -lt 1 -or $SignerCertificatePath.Count -gt 16 -
     throw 'Supply one to sixteen signer certificates and the same number of independently verified SHA-256 fingerprints.'
 }
 $minimumVersion = [Version]::new(0, 0, 0)
-if (-not [Version]::TryParse($MinimumPackageVersion, [ref]$minimumVersion) -or $minimumVersion.Revision -ge 0) {
-    throw 'The minimum package version must have exactly three numeric components.'
+if (-not [Version]::TryParse($MinimumPackageVersion, [ref]$minimumVersion) -or
+    $minimumVersion.Revision -ge 0 -or
+    $minimumVersion.ToString(3) -cne $MinimumPackageVersion) {
+    throw 'The minimum package version must be canonical three-part numeric text.'
 }
 
 $root = Import-PublicCertificate -Path $RootCertificatePath
@@ -185,8 +187,34 @@ try {
             if ($finalSignerHashes.Count -gt 16) { throw 'The resulting signer allow-list exceeds sixteen entries.' }
 
             $description = "Provision root $rootHash, $($newSignerHashes.Count) verified signer(s), and minimum package version $MinimumPackageVersion."
-            if ($PSCmdlet.ShouldProcess('LocalMachine Trusted Root and HKLM O-46 Maintenance trust policy', $description)) {
+            if ($PSCmdlet.ShouldProcess('LocalMachine Trusted Root, Intermediate CA store and HKLM O-46 Maintenance trust policy', $description)) {
                 if ($matchingRoots.Count -eq 0) { [void] $store.Add($root) }
+
+                $intermediateStore = [System.Security.Cryptography.X509Certificates.X509Store]::new(
+                    [System.Security.Cryptography.X509Certificates.StoreName]::CertificateAuthority,
+                    [System.Security.Cryptography.X509Certificates.StoreLocation]::LocalMachine)
+                try {
+                    $intermediateStore.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
+                    foreach ($intermediate in $intermediates) {
+                        $intermediateBasic = @($intermediate.Extensions | Where-Object { $_ -is [System.Security.Cryptography.X509Certificates.X509BasicConstraintsExtension] } | Select-Object -First 1)
+                        $intermediateUsage = @($intermediate.Extensions | Where-Object { $_ -is [System.Security.Cryptography.X509Certificates.X509KeyUsageExtension] } | Select-Object -First 1)
+                        if ($intermediateBasic.Count -eq 0 -or -not $intermediateBasic[0].CertificateAuthority -or
+                            $intermediateUsage.Count -eq 0 -or
+                            -not $intermediateUsage[0].KeyUsages.HasFlag([System.Security.Cryptography.X509Certificates.X509KeyUsageFlags]::KeyCertSign)) {
+                            throw 'An intermediate certificate must be a valid CA with KeyCertSign before it can be installed.'
+                        }
+                        $intermediateHash = Get-CertificateSha256 -Certificate $intermediate
+                        $existingIntermediates = @($intermediateStore.Certificates | Where-Object { (Get-CertificateSha256 $_) -ceq $intermediateHash })
+                        if ($existingIntermediates.Count -gt 1) {
+                            throw "Intermediate certificate $intermediateHash appears more than once in LocalMachine CA store."
+                        }
+                        if ($existingIntermediates.Count -eq 0) { [void] $intermediateStore.Add($intermediate) }
+                    }
+                }
+                finally {
+                    $intermediateStore.Close()
+                    $intermediateStore.Dispose()
+                }
 
                 [void] (New-Item -Path $providerPath -Force)
                 $policyKey = [Microsoft.Win32.RegistryKey]::OpenBaseKey(
