@@ -316,13 +316,18 @@ public sealed class MaintenancePackageVerifierTests
     }
 
     [Theory]
-    [InlineData("S-1-5-1")]
+    [InlineData("S-1-1-0")]
+    [InlineData("S-1-5-7")]
+    [InlineData("S-1-5-2")]
+    [InlineData("S-1-5-4")]
     [InlineData("S-1-5-6")]
+    [InlineData("S-1-5-11")]
     [InlineData("S-1-5-18")]
     [InlineData("S-1-5-19")]
     [InlineData("S-1-5-20")]
     [InlineData("S-1-5-32-544")]
     [InlineData("S-1-5-32-545")]
+    [InlineData("S-1-5-32-546")]
     public void TrustPolicyAcl_RejectsBroadOrServiceReleaseSignerSid(string releaseSignerSid)
     {
         var security = CreateApprovedTrustAcl();
