@@ -1,10 +1,10 @@
 using System.Diagnostics;
 using System.ServiceProcess;
-using Microsoft.Win32;
+using Microsoft.Win32;\nusing System.Runtime.Versioning;
 
 namespace MDGsm.O46Maintenance;
 
-internal static class Program
+[SupportedOSPlatform("windows")]\ninternal static class Program
 {
     private const string ArchiveFileName = "O46-Maintenance.package.zip";
     private const string ApiServiceName = "MDGsmApi";
