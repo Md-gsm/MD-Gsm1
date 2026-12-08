@@ -24,7 +24,9 @@ public sealed class O20RuntimeLoginMappingPostgresProofTests
         Assert.False(string.IsNullOrWhiteSpace(adminConnectionString));
         var builder = new NpgsqlConnectionStringBuilder(adminConnectionString);
         Assert.Contains(builder.Host, new[] { "127.0.0.1", "localhost", "::1" });
-        Assert.Matches("^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+$", builder.Database);
+        var databaseName = builder.Database ??
+            throw new InvalidOperationException("The disposable IdentityAccess database name is required.");
+        Assert.Matches("^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+$", databaseName);
 
         await using (var guard = new NpgsqlConnection(adminConnectionString))
         {
@@ -67,6 +69,9 @@ public sealed class O20RuntimeLoginMappingPostgresProofTests
                     CREATE ROLE {Q(emergencyOperator)}
                         LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT;
 
+                    -- O-20 removes PUBLIC CONNECT; give only runtime_app the minimum
+                    -- database entry needed to prove the explicit SET ROLE contract.
+                    GRANT CONNECT ON DATABASE {Q(databaseName)} TO {Q(runtimeLogin)};
                     GRANT {Q(runtimeRole)} TO {Q(runtimeLogin)}
                         WITH ADMIN FALSE, INHERIT FALSE, SET TRUE;
 
@@ -165,6 +170,7 @@ public sealed class O20RuntimeLoginMappingPostgresProofTests
             await using var cleanup = new NpgsqlConnection(adminConnectionString);
             await cleanup.OpenAsync();
             await using var drop = new NpgsqlCommand($"""
+                REVOKE CONNECT ON DATABASE {Q(databaseName)} FROM {Q(runtimeLogin)};
                 DROP SCHEMA IF EXISTS {Q(schema)} CASCADE;
                 DROP ROLE IF EXISTS {Q(runtimeLogin)}, {Q(runtimeRole)}, {Q(migrationRunner)},
                     {Q(backupOperator)}, {Q(reportingObserver)}, {Q(emergencyOperator)}, {Q(owner)};

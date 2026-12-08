@@ -22,7 +22,9 @@ public sealed class O20OutboxWorkerLeastPrivilegePostgresProofTests
         Assert.False(string.IsNullOrWhiteSpace(cs));
         var builder = new NpgsqlConnectionStringBuilder(cs);
         Assert.Contains(builder.Host, new[] { "127.0.0.1", "localhost", "::1" });
-        Assert.Matches("^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+$", builder.Database);
+        var databaseName = builder.Database ??
+            throw new InvalidOperationException("The disposable IdentityAccess database name is required.");
+        Assert.Matches("^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+$", databaseName);
 
         await using (var guard = new NpgsqlConnection(cs))
         {
@@ -72,6 +74,9 @@ public sealed class O20OutboxWorkerLeastPrivilegePostgresProofTests
                     CREATE ROLE {Q(emergencyOperator)}
                         LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT;
 
+                    -- The marked O-20 disposable database can revoke PUBLIC CONNECT.
+                    -- Only the temporary worker login gets the minimum connection privilege.
+                    GRANT CONNECT ON DATABASE {Q(databaseName)} TO {Q(workerLogin)};
                     GRANT {Q(workerRole)} TO {Q(workerLogin)}
                         WITH ADMIN FALSE, INHERIT FALSE, SET TRUE;
 
@@ -227,6 +232,7 @@ public sealed class O20OutboxWorkerLeastPrivilegePostgresProofTests
             await using var cleanup = new NpgsqlConnection(cs);
             await cleanup.OpenAsync();
             await using var drop = new NpgsqlCommand($"""
+                REVOKE CONNECT ON DATABASE {Q(databaseName)} FROM {Q(workerLogin)};
                 DROP SCHEMA IF EXISTS {Q(schema)} CASCADE;
                 DROP ROLE IF EXISTS {Q(workerLogin)}, {Q(workerRole)}, {Q(runtimeRole)},
                     {Q(migrationRunner)}, {Q(backupOperator)}, {Q(reportingObserver)},
