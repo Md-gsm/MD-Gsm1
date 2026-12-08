@@ -266,6 +266,69 @@ public sealed class MaintenancePackageVerifierTests
     }
 
     [Fact]
+    public void CngSignerKeyAcl_AcceptsOnlySystemAndExactSigningIdentity()
+    {
+        const string signerSid = "S-1-5-21-111-222-333-1001";
+        var descriptor = new RawSecurityDescriptor(
+            $"O:{signerSid}D:P(A;;GA;;;SY)(A;;GA;;;{signerSid})");
+
+        CngKeySecurity.ValidateSecurityDescriptor(descriptor, signerSid);
+    }
+
+    [Fact]
+    public void CngSignerKeyAcl_RejectsAdministratorsAndAdditionalPrincipals()
+    {
+        const string signerSid = "S-1-5-21-111-222-333-1001";
+        var descriptor = new RawSecurityDescriptor(
+            $"O:{signerSid}D:P(A;;GA;;;SY)(A;;GA;;;{signerSid})(A;;GA;;;BA)");
+
+        Assert.Throws<PackageVerificationException>(() =>
+            CngKeySecurity.ValidateSecurityDescriptor(descriptor, signerSid));
+    }
+
+    [Fact]
+    public void CngSignerKeyAcl_RejectsUnprotectedDacl()
+    {
+        const string signerSid = "S-1-5-21-111-222-333-1001";
+        var descriptor = new RawSecurityDescriptor(
+            $"O:{signerSid}D:(A;;GA;;;SY)(A;;GA;;;{signerSid})");
+
+        Assert.Throws<PackageVerificationException>(() =>
+            CngKeySecurity.ValidateSecurityDescriptor(descriptor, signerSid));
+    }
+
+    [Fact]
+    public void CngSignerKeyAcl_RejectsNonFullControlAndDenyEntries()
+    {
+        const string signerSid = "S-1-5-21-111-222-333-1001";
+        var readOnly = new RawSecurityDescriptor(
+            $"O:{signerSid}D:P(A;;GA;;;SY)(A;;GR;;;{signerSid})");
+        Assert.Throws<PackageVerificationException>(() =>
+            CngKeySecurity.ValidateSecurityDescriptor(readOnly, signerSid));
+
+        var denied = new RawSecurityDescriptor(
+            $"O:{signerSid}D:P(A;;GA;;;SY)(A;;GA;;;{signerSid})(D;;GA;;;{signerSid})");
+        Assert.Throws<PackageVerificationException>(() =>
+            CngKeySecurity.ValidateSecurityDescriptor(denied, signerSid));
+    }
+
+    [Fact]
+    public void CngSignerKeyAcl_RejectsWrongOwnerAndBroadSignerSid()
+    {
+        const string signerSid = "S-1-5-21-111-222-333-1001";
+        const string differentOwnerSid = "S-1-5-21-111-222-333-1002";
+        var wrongOwner = new RawSecurityDescriptor(
+            $"O:{differentOwnerSid}D:P(A;;GA;;;SY)(A;;GA;;;{signerSid})");
+        Assert.Throws<PackageVerificationException>(() =>
+            CngKeySecurity.ValidateSecurityDescriptor(wrongOwner, signerSid));
+
+        var validDescriptor = new RawSecurityDescriptor(
+            $"O:{signerSid}D:P(A;;GA;;;SY)(A;;GA;;;{signerSid})");
+        Assert.Throws<PackageVerificationException>(() =>
+            CngKeySecurity.ValidateSecurityDescriptor(validDescriptor, "S-1-5-32-544"));
+    }
+
+    [Fact]
     public void NullFilesCollection_IsRejectedAsInvalidManifest()
     {
         var manifest = new MaintenancePackageManifest
