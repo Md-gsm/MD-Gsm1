@@ -2,9 +2,8 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
-using System.Security.Cryptography;
-using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using System.Runtime.Versioning;
 using MDGsm.O46Maintenance;
 
 namespace MDGsm.O46Maintenance.Packager;
