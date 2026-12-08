@@ -290,7 +290,7 @@ internal sealed class MaintenancePackageVerifier(IPackageTrustPolicyProvider tru
             throw new PackageVerificationException("The O-46 installation directory is missing or is a reparse point.");
         }
 
-        var expectedDirectories = new HashSet<string>(["sql"], StringComparer.OrdinalIgnoreCase);
+        var expectedDirectories = new HashSet<string>(new[] { "sql" }, StringComparer.OrdinalIgnoreCase);
         var actualDirectories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var directory in EnumerateInstalledDirectories(root))
         {
