@@ -28,7 +28,7 @@ internal static class Program
         if (args.Length != 9 || args[0] != "--build")
         {
             Console.Error.WriteLine(
-                "Usage: MDGsm.O46Maintenance.Packager --build <published-host-dir> <output-dir> <version> <source-commit-sha> <build-provenance-https-uri> <signer-thumbprint> <release-notes> <source-repository-dir>");
+                "Usage: MDGsm.O46Maintenance.Packager --build <published-host-dir> <output-dir> <version> <source-commit-sha> <build-provenance-https-uri> <signer-store-thumbprint-sha1> <release-notes> <source-repository-dir>");
             return 64;
         }
 
@@ -62,7 +62,7 @@ internal static class Program
         string packageVersion,
         string sourceCommitSha,
         string buildProvenance,
-        string signerThumbprint,
+        string signerStoreThumbprintSha1,
         string releaseNotes,
         string sourceRepositoryDirectory)
     {
@@ -93,7 +93,7 @@ internal static class Program
             throw new PackageVerificationException("The requested release is below the independently provisioned minimum package version.");
         }
 
-        using var signerCertificate = LoadNonExportableSigner(signerThumbprint);
+        using var signerCertificate = LoadNonExportableSigner(signerStoreThumbprintSha1);
         var signerCertificateSha256 = CertificateFingerprint.Sha256(signerCertificate);
         if (!trustPolicy.AllowedSignerSha256.Contains(signerCertificateSha256))
         {
@@ -530,7 +530,7 @@ internal static class Program
             .ToUpperInvariant();
         if (normalized.Length != 40 || normalized.Any(character => !Uri.IsHexDigit(character)))
         {
-            throw new PackageVerificationException("The release signer thumbprint must be a 40-character SHA-1 certificate thumbprint.");
+            throw new PackageVerificationException("The release signer store thumbprint must be a 40-character SHA-1 certificate thumbprint.");
         }
 
         return normalized;
