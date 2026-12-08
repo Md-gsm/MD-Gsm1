@@ -119,9 +119,6 @@ internal sealed class WindowsRegistryTrustPolicyProvider : IPackageTrustPolicyPr
             X509RevocationMode.Online);
     }
 
-    internal static string CertificateSha256(X509Certificate2 certificate) =>
-        Convert.ToHexString(SHA256.HashData(certificate.RawData)).ToLowerInvariant();
-
     private static string ReadString(RegistryKey key, string name)
     {
         if (key.GetValueKind(name) != RegistryValueKind.String ||
