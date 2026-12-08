@@ -1,5 +1,9 @@
 using System.Buffers.Binary;
 using System.Runtime.Versioning;
+using System.Diagnostics;
+using System.IO;
+using System.Text.RegularExpressions;
+using System.Threading;
 using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
@@ -21,10 +25,9 @@ public sealed class O46PcpHardwareFactAttribute : FactAttribute
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("O46_PCP_PROBE_SERVICE_SID")) ||
-            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("O46_PCP_PROBE_ID")))
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("O46_PCP_PROBE_ID")))
         {
-            Skip = "Requires the dedicated O-46 PCP hardware harness and its disposable Service SID.";
+            Skip = "Requires the isolated O-46 PCP TPM hardware harness.";
             return;
         }
 
@@ -39,26 +42,72 @@ public sealed class O46PcpHardwareFactAttribute : FactAttribute
 public sealed class O46WindowsPcpHardwareProbeTests
 {
     [O46PcpHardwareFact]
-    public void Pcp_persists_non_exportable_journal_keys_and_round_trips_protected_dacl()
+    public void Pcp_keys_are_usable_by_the_real_LocalService_MDGsmApi_service_sid_after_restart()
     {
         Assert.True(OperatingSystem.IsWindows());
         using var identity = WindowsIdentity.GetCurrent();
         Assert.Equal("S-1-5-18", identity.User?.Value);
 
-        var sidText = Environment.GetEnvironmentVariable("O46_PCP_PROBE_SERVICE_SID");
-        Assert.False(string.IsNullOrWhiteSpace(sidText));
-        var serviceSid = new SecurityIdentifier(sidText!);
-        Assert.StartsWith("S-1-5-80-", serviceSid.Value);
-
         var id = Environment.GetEnvironmentVariable("O46_PCP_PROBE_ID");
         Assert.Matches("^[A-Za-z0-9-]{1,32}$", id ?? string.Empty);
+
+        const string serviceName = "MDGsmApi";
+        Assert.False(IsServiceRegistered(serviceName),
+            "The isolated TPM proof runner already has an MDGsmApi service. Refusing to modify or replace it.");
+
+        var root = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+            "MDGsm-O46-PcpProbe-" + id);
+        Assert.False(Directory.Exists(root), "The disposable O-46 probe directory already exists.");
+        var hostDirectory = Path.Combine(root, "service-host");
+        var resultDirectory = Path.Combine(root, "service-result");
+        var helperDll = Path.Combine(hostDirectory, "MDGsm.O46PcpProbeServiceHost.dll");
+        var resultFile = Path.Combine(resultDirectory, "service-probe.txt");
         var signingName = "MDGsm.O46.PcpProbe." + id + ".Sign";
         var wrappingName = "MDGsm.O46.PcpProbe." + id + ".Wrap";
+        var placeholderSid = "S-1-5-80-0-0-0-0-0";
         var signingCreated = false;
         var wrappingCreated = false;
+        var serviceCreated = false;
 
         try
         {
+            Directory.CreateDirectory(root);
+            SetDirectoryAcl(root, FileSystemRights.ReadAndExecute);
+            Directory.CreateDirectory(hostDirectory);
+            Directory.CreateDirectory(resultDirectory);
+            SetDirectoryAcl(hostDirectory, FileSystemRights.ReadAndExecute);
+            SetDirectoryAcl(resultDirectory, FileSystemRights.Modify);
+
+            var helperSourceDirectory = Path.Combine(AppContext.BaseDirectory, "O46PcpProbeServiceHost");
+            Assert.True(Directory.Exists(helperSourceDirectory),
+                "The disposable LocalService probe host was not copied beside the test assembly.");
+            foreach (var file in Directory.GetFiles(helperSourceDirectory, "MDGsm.O46PcpProbeServiceHost.*"))
+                File.Copy(file, Path.Combine(hostDirectory, Path.GetFileName(file)), overwrite: true);
+
+            Assert.True(File.Exists(helperDll), "The O-46 LocalService probe host assembly is missing.");
+            var dotnetHost = ResolveDotNetHost();
+
+            RunSc("create", serviceName,
+                "binPath=", BuildServiceCommand(dotnetHost, helperDll, serviceName, id,
+                    resultFile, placeholderSid, signingName, wrappingName),
+                "start=", "demand",
+                "obj=", "NT AUTHORITY\\LocalService",
+                "DisplayName=", "MDGsm O-46 Disposable PCP Service-SID Proof");
+            serviceCreated = true;
+
+            RunSc("sidtype", serviceName, "unrestricted");
+            var serviceSid = new NTAccount("NT SERVICE", serviceName)
+                .Translate(typeof(SecurityIdentifier)) as SecurityIdentifier
+                ?? throw new InvalidOperationException("The disposable MDGsmApi Service SID could not be resolved.");
+            Assert.StartsWith("S-1-5-80-", serviceSid.Value);
+
+            // Replace the placeholder SID only after SCM has registered the
+            // exact service name and Windows has made its Service SID resolvable.
+            RunSc("config", serviceName,
+                "binPath=", BuildServiceCommand(dotnetHost, helperDll, serviceName, id,
+                    resultFile, serviceSid.Value, signingName, wrappingName));
+
             using (Create(signingName, CngAlgorithm.ECDsaP256, CngKeyUsages.Signing, serviceSid)) { }
             signingCreated = true;
             using (Create(wrappingName, CngAlgorithm.Rsa, CngKeyUsages.Decryption, serviceSid)) { }
@@ -78,10 +127,14 @@ public sealed class O46WindowsPcpHardwareProbeTests
 
             using (var signer = new ECDsaCng(signing))
             {
-                var data = "O-46 PCP disposable probe"u8.ToArray();
+                var data = "O-46 PCP disposable LocalSystem preflight"u8.ToArray();
                 var signature = signer.SignData(data, HashAlgorithmName.SHA256);
                 try { Assert.True(signer.VerifyData(data, signature, HashAlgorithmName.SHA256)); }
-                finally { CryptographicOperations.ZeroMemory(signature); }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(data);
+                    CryptographicOperations.ZeroMemory(signature);
+                }
             }
 
             using (var rsa = new RSACng(wrapping))
@@ -101,13 +154,154 @@ public sealed class O46WindowsPcpHardwareProbeTests
                 }
             }
 
-            Console.WriteLine("PCP probe passed for disposable machine keys under LocalSystem.");
+            // Two separate SCM launches prove that the real Service SID token
+            // can reopen and use the exact same persisted PCP keys after restart.
+            for (var attempt = 1; attempt <= 2; attempt++)
+            {
+                if (File.Exists(resultFile))
+                    File.Delete(resultFile);
+
+                RunSc("start", serviceName);
+                WaitForServiceProbe(serviceName, resultFile);
+
+                var result = File.ReadAllText(resultFile).Trim();
+                Assert.Equal("PASS|S-1-5-19|" + serviceSid.Value, result);
+            }
+
+            Console.WriteLine(
+                $"PCP S2-02 service-use probe passed twice: service={serviceName}; account=NT AUTHORITY\\LocalService; serviceSid={serviceSid.Value}; persistedKeys={signingName}/{wrappingName}; no NV commands issued.");
         }
         finally
         {
-            try { if (signingCreated) Delete(signingName); }
-            finally { if (wrappingCreated) Delete(wrappingName); }
+            if (serviceCreated || IsServiceRegistered(serviceName))
+                RemoveDisposableService(serviceName);
+
+            if (signingCreated)
+                Delete(signingName);
+            if (wrappingCreated)
+                Delete(wrappingName);
+
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
         }
+    }
+
+    private static void SetDirectoryAcl(string path, FileSystemRights localServiceRights)
+    {
+        var systemSid = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+        var localServiceSid = new SecurityIdentifier(WellKnownSidType.LocalServiceSid, null);
+        var security = new DirectorySecurity();
+        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        var inheritance = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
+        security.AddAccessRule(new FileSystemAccessRule(
+            systemSid, FileSystemRights.FullControl, inheritance, PropagationFlags.None, AccessControlType.Allow));
+        security.AddAccessRule(new FileSystemAccessRule(
+            localServiceSid, localServiceRights, inheritance, PropagationFlags.None, AccessControlType.Allow));
+        new DirectoryInfo(path).SetAccessControl(security);
+    }
+
+    private static string ResolveDotNetHost()
+    {
+        var root = Environment.GetEnvironmentVariable("DOTNET_ROOT");
+        if (string.IsNullOrWhiteSpace(root))
+            root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "dotnet");
+
+        var host = Path.Combine(root, "dotnet.exe");
+        if (!File.Exists(host))
+            throw new FileNotFoundException("The .NET host required by the disposable LocalService probe was not found.", host);
+
+        return host;
+    }
+
+    private static string BuildServiceCommand(
+        string dotnetHost,
+        string helperDll,
+        string serviceName,
+        string probeId,
+        string resultFile,
+        string serviceSid,
+        string signingKeyName,
+        string wrappingKeyName) =>
+        $"\"{dotnetHost}\" \"{helperDll}\" " +
+        $"--service-name {serviceName} --probe-id {probeId} " +
+        $"--result-file \"{resultFile}\" --service-sid {serviceSid} " +
+        $"--signing-key {signingKeyName} --wrapping-key {wrappingKeyName}";
+
+    private static void RunSc(params string[] arguments)
+    {
+        var (exitCode, output) = InvokeSc(arguments);
+        Assert.True(exitCode == 0,
+            $"sc.exe {string.Join(' ', arguments)} failed with exit code {exitCode}: {output}");
+    }
+
+    private static (int ExitCode, string Output) InvokeSc(params string[] arguments)
+    {
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = Path.Combine(Environment.SystemDirectory, "sc.exe"),
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true
+        };
+        foreach (var argument in arguments)
+            startInfo.ArgumentList.Add(argument);
+
+        using var process = Process.Start(startInfo)
+            ?? throw new InvalidOperationException("Could not start sc.exe.");
+        var outputTask = process.StandardOutput.ReadToEndAsync();
+        var errorTask = process.StandardError.ReadToEndAsync();
+        if (!process.WaitForExit(30_000))
+        {
+            process.Kill(entireProcessTree: true);
+            throw new TimeoutException("sc.exe did not complete within 30 seconds.");
+        }
+
+        Task.WaitAll(outputTask, errorTask);
+        return (process.ExitCode, outputTask.Result + errorTask.Result);
+    }
+
+    private static bool IsServiceRegistered(string serviceName)
+    {
+        var (exitCode, _) = InvokeSc("query", serviceName);
+        return exitCode == 0;
+    }
+
+    private static void WaitForServiceProbe(string serviceName, string resultFile)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(45);
+        while (DateTime.UtcNow < deadline)
+        {
+            var (_, status) = InvokeSc("query", serviceName);
+            if (File.Exists(resultFile) &&
+                Regex.IsMatch(status, @"STATE\s*:\s*1\s+STOPPED", RegexOptions.IgnoreCase))
+            {
+                return;
+            }
+
+            Thread.Sleep(250);
+        }
+
+        var (_, finalState) = InvokeSc("query", serviceName);
+        throw new TimeoutException(
+            $"The disposable MDGsmApi LocalService probe did not reach STOPPED with a result file. SCM: {finalState}");
+    }
+
+    private static void RemoveDisposableService(string serviceName)
+    {
+        _ = InvokeSc("stop", serviceName);
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (DateTime.UtcNow < deadline)
+        {
+            var (_, status) = InvokeSc("query", serviceName);
+            if (Regex.IsMatch(status, @"STATE\s*:\s*1\s+STOPPED", RegexOptions.IgnoreCase))
+                break;
+            Thread.Sleep(250);
+        }
+
+        var (exitCode, output) = InvokeSc("delete", serviceName);
+        if (exitCode != 0 && !output.Contains("marked for deletion", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Could not remove the disposable MDGsmApi service: " + output);
     }
 
     private static CngKey Create(string name, CngAlgorithm algorithm, CngKeyUsages usage,

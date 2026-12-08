@@ -2,8 +2,6 @@
 param()
 
 $ErrorActionPreference = 'Stop'
-$serviceName = 'MDGsmO46PcpProbe'
-$serviceCreated = $false
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $results = Join-Path $root 'TestResults'
 New-Item -ItemType Directory -Path $results -Force | Out-Null
@@ -20,23 +18,8 @@ try {
         throw "A ready TPM 2.0 is required. Present=$($tpm.TpmPresent); Ready=$($tpm.TpmReady); Spec=$($tpm.SpecVersion)."
     }
 
-    if (Get-Service -Name $serviceName -ErrorAction SilentlyContinue) {
-        throw "The disposable service identity '$serviceName' already exists; refusing to reuse it."
-    }
-
-    $binary = Join-Path $env:SystemRoot 'System32\cmd.exe'
-    $binaryCommand = '"' + $binary + '" /c exit 0'
-    & sc.exe create $serviceName "binPath= $binaryCommand" 'start= demand' 'obj= LocalSystem' | Out-Host
-    if ($LASTEXITCODE -ne 0) { throw "sc.exe create failed: $LASTEXITCODE" }
-    $serviceCreated = $true
-
-    & sc.exe sidtype $serviceName unrestricted | Out-Host
-    if ($LASTEXITCODE -ne 0) { throw "sc.exe sidtype failed: $LASTEXITCODE" }
-
-    $account = [System.Security.Principal.NTAccount]::new('NT SERVICE', $serviceName)
-    $serviceSid = $account.Translate([System.Security.Principal.SecurityIdentifier])
-    if ($serviceSid.Value -notlike 'S-1-5-80-*') {
-        throw "Resolved SID is not a Windows Service SID: $($serviceSid.Value)"
+    if (Get-Service -Name 'MDGsmApi' -ErrorAction SilentlyContinue) {
+        throw 'The isolated TPM proof runner already has an MDGsmApi service. Refusing to modify or replace it.'
     }
 
     $runId = "$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
@@ -46,14 +29,12 @@ try {
     $runId = ($runId -replace '[^A-Za-z0-9-]', '')
     if ($runId.Length -gt 32) { $runId = $runId.Substring(0, 32) }
 
-    $env:O46_PCP_PROBE_SERVICE_SID = $serviceSid.Value
     $env:O46_PCP_PROBE_ID = $runId
 
     Write-Output "Runner: $($identity.Name) / $($identity.User.Value)"
     Write-Output "Windows: $((Get-CimInstance Win32_OperatingSystem).Caption)"
     Write-Output "TPM: present=$($tpm.TpmPresent); ready=$($tpm.TpmReady); spec=$($tpm.SpecVersion)"
-    Write-Output "Disposable Service SID: $($serviceSid.Value)"
-    Write-Output 'The test creates and removes only two uniquely named PCP machine keys; it issues no TPM NV commands.'
+    Write-Output 'The test creates and removes only a disposable MDGsmApi LocalService service and two PCP machine keys; it issues no TPM NV commands.'
 
     Push-Location $root
     try {
@@ -77,12 +58,6 @@ try {
     finally {
         Pop-Location
     }
-}
-finally {
-    if ($serviceCreated) {
-        & sc.exe delete $serviceName | Out-Host
-        if ($LASTEXITCODE -ne 0) {
-            Write-Error "Could not remove disposable service identity '$serviceName'."
-        }
-    }
+} catch {
+    throw
 }
