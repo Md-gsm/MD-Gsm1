@@ -265,10 +265,10 @@ internal static class PackageManifestCodec
     internal static void ValidateRelativePath(string path)
     {
         if (string.IsNullOrWhiteSpace(path) || path.Length > 240 ||
-            path.StartsWith('/', StringComparison.Ordinal) ||
+            path.StartsWith('/') ||
             path.Contains('\\', StringComparison.Ordinal) ||
-            path.Contains(':', StringComparison.Ordinal) ||
-            path.Contains('%', StringComparison.Ordinal) ||
+            path.Contains(':') ||
+            path.Contains('%') ||
             !Regex.IsMatch(path, "^[A-Za-z0-9][A-Za-z0-9._/-]*$", RegexOptions.CultureInvariant))
         {
             throw new PackageVerificationException("The package contains an invalid relative path.");
@@ -276,8 +276,8 @@ internal static class PackageManifestCodec
 
         var segments = path.Split('/');
         if (segments.Any(segment => segment.Length == 0 || segment is "." or "..") ||
-            segments.Any(segment => segment.EndsWith('.', StringComparison.Ordinal) ||
-                                    segment.EndsWith(' ', StringComparison.Ordinal)) ||
+            segments.Any(segment => segment.EndsWith('.') ||
+                                    segment.EndsWith(' ')) ||
             segments.Any(segment => IsReservedWindowsName(segment)))
         {
             throw new PackageVerificationException("The package contains a path traversal or reserved Windows path.");
