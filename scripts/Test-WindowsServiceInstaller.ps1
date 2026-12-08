@@ -1863,13 +1863,49 @@ function Invoke-WindowsPowerShell51Script {
 
 function Test-O46JournalRootEntryExists {
     param([Parameter(Mandatory = $true)][string] $Path)
-    # Query the exact child path rather than enumerating its parent. The Journal
-    # parent is intentionally protected and grants no directory-list access to
-    # the interactive administrator; enumeration would fail even when the
-    # target does not exist. Directory.Exists performs an exact path lookup and
-    # does not require listing sibling entries.
+
+    # The Journal root intentionally grants access only to SYSTEM and the API
+    # service SID. Directory.Exists therefore cannot be used with the
+    # interactive CI administrator: Windows reports access-denied as False.
+    # Ask the product helper to inspect the exact path with its bounded
+    # SeBackupPrivilege read path. WhatIf guarantees this probe never creates
+    # or repairs a missing/partial Journal.
     $fullPath = [System.IO.Path]::GetFullPath($Path)
-    return [System.IO.Directory]::Exists($fullPath)
+    $installationLeaf = Split-Path -Path $fullPath -Leaf
+    if ($installationLeaf -notmatch '^[0-9a-fA-F]{32}$') {
+        throw 'The Journal verification path does not end in a canonical UUIDv7 InstallationId.'
+    }
+    $installationId = [Guid]::ParseExact($installationLeaf, 'N')
+    $confirmation = 'CREATE O46 JOURNAL DIRECTORY ON ' + $env:COMPUTERNAME +
+        ' FOR ' + $installationId.ToString('D')
+    $probe = Invoke-WindowsPowerShell51Script -ScriptPath $o46JournalDirectoryTool -ScriptParameters @{
+        InstallationId = $installationId.ToString('D')
+        OperatorConfirmsDesignatedHost = $true
+        TypedHostConfirmation = $confirmation
+        Confirm = $false
+        WhatIf = $true
+    }
+    $output = @($probe.StdOut -split '\r?\n' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    if ([int]$probe.ExitCode -ne 0 -or
+        -not (($output -join [Environment]::NewLine) -match '^O46_JOURNAL_DIRECTORY=ALREADY_EXACT$' -or
+              ($output -join [Environment]::NewLine) -match '(?m)^O46_JOURNAL_DIRECTORY=ALREADY_EXACT$')) {
+        return $false
+    }
+    $outputText = $output -join [Environment]::NewLine
+    if ($outputText -notmatch ('O46_INSTALLATION_ID=' + [regex]::Escape($installationId.ToString('D'))) -or
+        $outputText -notmatch 'O46_CNG_KEYS=NOT_CREATED' -or
+        $outputText -notmatch 'O46_TPM_NV=NOT_CREATED' -or
+        $outputText -notmatch 'O46_RUNTIME=NOT_ACTIVATED') {
+        return $false
+    }
+    foreach ($descriptorName in @('ROOT', 'COMMITTED', 'PREPARED')) {
+        if (@($output | Where-Object {
+            $_ -match ('^O46_JOURNAL_' + $descriptorName + '_SECURITY_SHA256=[0-9a-f]{64}$')
+        }).Count -ne 1) {
+            return $false
+        }
+    }
+    return $true
 }
 
 $wrongHostResult = Invoke-WindowsPowerShell51Script -ScriptPath $o46DbaTool -ScriptParameters @{
@@ -1955,6 +1991,29 @@ if ($journalTestInstallationId -ne [Guid]::ParseExact([string]$script:initialIns
     throw 'The integrated Journal regression did not receive the exact persisted InstallationId from the first Central Setup.'
 }
 $journalTestRoot = Join-Path (Join-Path $env:ProgramData 'MD-Gsm\IdentityAccess\O46\Journal') $journalTestInstallationId.ToString('N')
+$initialSetupLog = Join-Path $env:TEMP 'MD-Gsm-ApiServiceSetup.log'
+if (-not (Test-Path -LiteralPath $initialSetupLog -PathType Leaf)) {
+    throw 'Central Server Setup did not leave its service orchestration evidence log.'
+}
+$initialSetupEvidence = Get-Content -LiteralPath $initialSetupLog -Raw
+$requiredInitialJournalEvidence = @(
+    'Central Setup Journal evidence: O46_JOURNAL_DIRECTORY=CREATED_AND_VERIFIED',
+    ('Central Setup Journal evidence: O46_INSTALLATION_ID=' + $journalTestInstallationId.ToString('D')),
+    'Central Setup Journal evidence: O46_CNG_KEYS=NOT_CREATED',
+    'Central Setup Journal evidence: O46_TPM_NV=NOT_CREATED',
+    'Central Setup Journal evidence: O46_RUNTIME=NOT_ACTIVATED'
+)
+foreach ($requiredEvidence in $requiredInitialJournalEvidence) {
+    if (-not $initialSetupEvidence.Contains($requiredEvidence)) {
+        throw ('The single Central Server Setup did not emit required Journal evidence: ' + $requiredEvidence)
+    }
+}
+foreach ($descriptorName in @('ROOT', 'COMMITTED', 'PREPARED')) {
+    if ($initialSetupEvidence -notmatch ('(?m)^.*Central Setup Journal evidence: O46_JOURNAL_' +
+        $descriptorName + '_SECURITY_SHA256=[0-9a-f]{64}.*$')) {
+        throw ('Central Server Setup did not record the exact protected Journal descriptor fingerprint: ' + $descriptorName)
+    }
+}
 if (-not (Test-O46JournalRootEntryExists -Path $journalTestRoot)) {
     throw 'Central Server Setup completed without creating the protected Journal directory for its persisted InstallationId.'
 }
