@@ -170,7 +170,7 @@ public sealed class WindowsDpapiTemporaryWorkflowEncryptionKeyProvider : ITempor
             throw new IOException("A Persons workflow key already exists; provisioning never overwrites it.");
 
         // Restrict the directory before the protected blob is written. This closes
-        // the inherited-ProgramData-ACL window during first-time provisioning.
+        // the inherited parent-directory ACL window during first-time provisioning.
         SetDirectoryAcl(directory, setupSid, systemSid, FileSystemRights.Modify, setupSid);
 
         var key = RandomNumberGenerator.GetBytes(32);
