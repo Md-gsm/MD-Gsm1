@@ -1,4 +1,6 @@
 using System.IO.Compression;
+using System.Diagnostics;
+using System.Text.Json;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
@@ -23,10 +25,10 @@ internal static class Program
             return 64;
         }
 
-        if (args.Length != 8 || args[0] != "--build")
+        if (args.Length != 9 || args[0] != "--build")
         {
             Console.Error.WriteLine(
-                "Usage: MDGsm.O46Maintenance.Packager --build <published-host-dir> <output-dir> <version> <source-commit-sha> <build-provenance-https-uri> <signer-thumbprint> <release-notes>");
+                "Usage: MDGsm.O46Maintenance.Packager --build <published-host-dir> <output-dir> <version> <source-commit-sha> <build-provenance-https-uri> <signer-thumbprint> <release-notes> <source-repository-dir>");
             return 64;
         }
 
@@ -39,7 +41,8 @@ internal static class Program
                 args[4],
                 args[5],
                 args[6],
-                args[7]);
+                args[7],
+                args[8]);
             return 0;
         }
         catch (Exception ex) when (ex is PackageVerificationException or
@@ -59,10 +62,15 @@ internal static class Program
         string sourceCommitSha,
         string buildProvenance,
         string signerThumbprint,
-        string releaseNotes)
+        string releaseNotes,
+        string sourceRepositoryDirectory)
     {
         var sourceRoot = ValidateDirectory(publishedHostDirectory, "published host");
+        var repositoryRoot = ValidateDirectory(sourceRepositoryDirectory, "source repository");
+        VerifyExactGitSource(repositoryRoot, sourceCommitSha);
+        VerifyReleaseProvenance(buildProvenance, sourceCommitSha);
         var outputRoot = Path.GetFullPath(outputDirectory);
+        ValidateOutputDirectoryPath(outputRoot);
         if (Directory.Exists(outputRoot) && Directory.EnumerateFileSystemEntries(outputRoot).Any())
         {
             throw new PackageVerificationException("The O-46 package output directory must be empty.");
@@ -172,6 +180,131 @@ internal static class Program
         Console.WriteLine($"Archive: {archivePath}");
         Console.WriteLine($"Signer certificate SHA-256: {CertificateFingerprint.Sha256(signerCertificate)}");
         Console.WriteLine("The private signing key remained in the Windows CNG key provider and was not exported.");
+    }
+
+    private static void VerifyExactGitSource(string repositoryRoot, string expectedCommit)
+    {
+        if (!System.Text.RegularExpressions.Regex.IsMatch(
+                expectedCommit, "^(?:[0-9a-f]{40}|[0-9a-f]{64})$", System.Text.RegularExpressions.RegexOptions.CultureInvariant))
+        {
+            throw new PackageVerificationException("The source commit SHA is malformed.");
+        }
+
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = "git",
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true
+        };
+        startInfo.ArgumentList.Add("-C");
+        startInfo.ArgumentList.Add(repositoryRoot);
+        startInfo.ArgumentList.Add("rev-parse");
+        startInfo.ArgumentList.Add("HEAD");
+
+        using var process = Process.Start(startInfo)
+            ?? throw new PackageVerificationException("Git could not be started to verify the source checkout.");
+        if (!process.WaitForExit(10_000))
+        {
+            process.Kill(entireProcessTree: true);
+            throw new PackageVerificationException("Git source SHA verification timed out.");
+        }
+
+        var actualCommit = process.StandardOutput.ReadToEnd().Trim();
+        if (process.ExitCode != 0 || !string.Equals(actualCommit, expectedCommit, StringComparison.Ordinal))
+        {
+            throw new PackageVerificationException("The Packager source commit does not match the requested release source SHA.");
+        }
+    }
+
+    private static void VerifyReleaseProvenance(string provenanceUri, string sourceCommitSha)
+    {
+        if (!Uri.TryCreate(provenanceUri, UriKind.Absolute, out var uri) ||
+            uri.Scheme != Uri.UriSchemeHttps ||
+            !string.Equals(uri.Host, "github.com", StringComparison.Ordinal) ||
+            !System.Text.RegularExpressions.Regex.IsMatch(
+                uri.AbsolutePath,
+                "^/Md-Gsm/MD-Gsm1/actions/runs/([0-9]+)/?$",
+                System.Text.RegularExpressions.RegexOptions.CultureInvariant))
+        {
+            throw new PackageVerificationException("Build provenance must be the exact HTTPS GitHub Actions run URL for Md-gsm/MD-Gsm1.");
+        }
+
+        var match = System.Text.RegularExpressions.Regex.Match(
+            uri.AbsolutePath,
+            "^/Md-Gsm/MD-Gsm1/actions/runs/([0-9]+)/?$",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        var runId = match.Groups[1].Value;
+
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = "gh",
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true
+        };
+        startInfo.ArgumentList.Add("run");
+        startInfo.ArgumentList.Add("view");
+        startInfo.ArgumentList.Add(runId);
+        startInfo.ArgumentList.Add("--repo");
+        startInfo.ArgumentList.Add("Md-gsm/MD-Gsm1");
+        startInfo.ArgumentList.Add("--json");
+        startInfo.ArgumentList.Add("conclusion,headSha,workflowName");
+
+        using var process = Process.Start(startInfo)
+            ?? throw new PackageVerificationException("GitHub CLI could not be started to verify build provenance.");
+        if (!process.WaitForExit(20_000))
+        {
+            process.Kill(entireProcessTree: true);
+            throw new PackageVerificationException("GitHub Actions build provenance lookup timed out.");
+        }
+
+        var output = process.StandardOutput.ReadToEnd();
+        if (process.ExitCode != 0 || string.IsNullOrWhiteSpace(output))
+        {
+            throw new PackageVerificationException("The referenced GitHub Actions build provenance could not be retrieved.");
+        }
+
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(output);
+        }
+        catch (JsonException ex)
+        {
+            throw new PackageVerificationException("The GitHub Actions build provenance response is invalid JSON.", ex);
+        }
+
+        using (document)
+        {
+            var root = document.RootElement;
+            var conclusion = root.GetProperty("conclusion").GetString();
+            var headSha = root.GetProperty("headSha").GetString();
+            var workflowName = root.GetProperty("workflowName").GetString();
+
+            if (!string.Equals(conclusion, "success", StringComparison.Ordinal) ||
+                !string.Equals(workflowName, "O-46 Signed Maintenance Package Proof", StringComparison.Ordinal) ||
+                !string.Equals(headSha, sourceCommitSha, StringComparison.Ordinal))
+            {
+                throw new PackageVerificationException("The referenced O-46 proof run is not successful for this exact source commit.");
+            }
+        }
+    }
+
+    private static void ValidateOutputDirectoryPath(string outputRoot)
+    {
+        var current = new DirectoryInfo(outputRoot);
+        while (current is not null)
+        {
+            if (current.Exists && (current.Attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                throw new PackageVerificationException("The O-46 release output path cannot contain reparse-point directories.");
+            }
+
+            current = current.Parent;
+        }
     }
 
     private static string ValidateDirectory(string path, string description)
