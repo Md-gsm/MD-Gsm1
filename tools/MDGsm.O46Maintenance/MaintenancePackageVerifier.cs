@@ -197,7 +197,7 @@ internal sealed class MaintenancePackageVerifier(IPackageTrustPolicyProvider tru
         var signer = signerInfo.Certificate
             ?? throw new PackageVerificationException("The detached signature does not contain its signer certificate.");
 
-        signerSha256 = WindowsRegistryTrustPolicyProvider.CertificateSha256(signer);
+        signerSha256 = CertificateFingerprint.Sha256(signer);
         if (!trustPolicy.AllowedSignerSha256.Contains(signerSha256))
         {
             throw new PackageVerificationException("The signer certificate is not in the independently provisioned signer allow-list.");
@@ -236,7 +236,7 @@ internal sealed class MaintenancePackageVerifier(IPackageTrustPolicyProvider tru
         foreach (var certificate in cms.Certificates.Cast<X509Certificate2>())
         {
             if (!string.Equals(
-                    WindowsRegistryTrustPolicyProvider.CertificateSha256(certificate),
+                    CertificateFingerprint.Sha256(certificate),
                     signerSha256, StringComparison.Ordinal))
             {
                 chain.ChainPolicy.ExtraStore.Add(certificate);
