@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using Microsoft.Win32;
 
 namespace MDGsm.O46Maintenance;
@@ -54,6 +56,13 @@ internal sealed class WindowsRegistryTrustPolicyProvider : IPackageTrustPolicyPr
         using var key = Registry.LocalMachine.OpenSubKey(TrustRegistryPath, writable: false)
             ?? throw new PackageVerificationException("The independent O-46 Maintenance trust policy has not been provisioned.");
 
+        ValidateRegistryAcl(key);
+        var policyVersion = ReadString(key, "TrustPolicyVersion");
+        if (!string.Equals(policyVersion, "1", StringComparison.Ordinal))
+        {
+            throw new PackageVerificationException("The independent O-46 trust policy version is missing or unsupported.");
+        }
+
         var packageId = ReadString(key, "PackageId");
         var minimumVersionText = ReadString(key, "MinimumPackageVersion");
         var rootSha256 = NormalizeSha256(ReadString(key, "RootCertificateSha256"));
@@ -99,6 +108,13 @@ internal sealed class WindowsRegistryTrustPolicyProvider : IPackageTrustPolicyPr
         }
 
         var root = X509CertificateLoader.LoadCertificate(roots[0].RawData);
+        var now = DateTime.UtcNow;
+        if (now < root.NotBefore.ToUniversalTime() || now >= root.NotAfter.ToUniversalTime())
+        {
+            root.Dispose();
+            throw new PackageVerificationException("The pinned O-46 trust anchor is outside its validity interval.");
+        }
+
         var basicConstraints = root.Extensions.OfType<X509BasicConstraintsExtension>().SingleOrDefault();
         var keyUsage = root.Extensions.OfType<X509KeyUsageExtension>().SingleOrDefault();
         if (basicConstraints?.CertificateAuthority != true ||
@@ -117,6 +133,62 @@ internal sealed class WindowsRegistryTrustPolicyProvider : IPackageTrustPolicyPr
             root,
             allowedSigners,
             X509RevocationMode.Online);
+    }
+
+    private static void ValidateRegistryAcl(RegistryKey key)
+    {
+        RegistrySecurity security;
+        try
+        {
+            security = key.GetAccessControl(AccessControlSections.Access);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or PlatformNotSupportedException)
+        {
+            throw new PackageVerificationException("The independent O-46 trust policy ACL could not be read.", ex);
+        }
+
+        if (!security.AreAccessRulesProtected)
+        {
+            throw new PackageVerificationException("The independent O-46 trust policy inherits registry permissions.");
+        }
+
+        var allowedSids = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "S-1-5-18",
+            "S-1-5-32-544"
+        };
+        var rules = security.GetAccessRules(
+                includeExplicit: true,
+                includeInherited: true,
+                targetType: typeof(SecurityIdentifier))
+            .Cast<RegistryAccessRule>()
+            .ToArray();
+
+        if (rules.Length != 2)
+        {
+            throw new PackageVerificationException("The independent O-46 trust policy ACL must contain exactly two explicit allow rules.");
+        }
+
+        var observed = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var rule in rules)
+        {
+            if (rule.IsInherited ||
+                rule.AccessControlType != AccessControlType.Allow ||
+                rule.RegistryRights != RegistryRights.FullControl ||
+                rule.InheritanceFlags != InheritanceFlags.ContainerInherit ||
+                rule.PropagationFlags != PropagationFlags.None ||
+                rule.IdentityReference is not SecurityIdentifier sid ||
+                !allowedSids.Contains(sid.Value) ||
+                !observed.Add(sid.Value))
+            {
+                throw new PackageVerificationException("The independent O-46 trust policy ACL contains an unapproved, duplicate or non-exact permission rule.");
+            }
+        }
+
+        if (!observed.SetEquals(allowedSids))
+        {
+            throw new PackageVerificationException("The independent O-46 trust policy ACL must grant FullControl only to LOCAL SYSTEM and BUILTIN Administrators.");
+        }
     }
 
     private static string ReadString(RegistryKey key, string name)
