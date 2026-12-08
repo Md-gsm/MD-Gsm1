@@ -1986,7 +1986,7 @@ try {
     $journalDirectoryOutput = @($journalDirectoryResult.StdOut -split '\r?\n' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
     $journalDirectoryExit = [int]$journalDirectoryResult.ExitCode
     if ($journalDirectoryExit -ne 0 -or
-        -not (($journalDirectoryOutput -join [Environment]::NewLine) -match 'O46_JOURNAL_DIRECTORY=CREATED_AND_VERIFIED')) {
+        -not (($journalDirectoryOutput -join [Environment]::NewLine) -match 'O46_JOURNAL_DIRECTORY=ALREADY_EXACT')) {
         $safeJournalOutput = @($journalDirectoryOutput | ForEach-Object {
             $line = [string]$_
             if ($line -match '^(O46_JOURNAL_DIRECTORY=|O46_INSTALLATION_ID=|O46_SERVICE_SID=|O46_CNG_KEYS=|O46_TPM_NV=|O46_RUNTIME=|O46_JOURNAL_ERROR_TYPE=|O46_JOURNAL_ERROR_MESSAGE=|O46_JOURNAL_STAGE=|O46_JOURNAL_ROOT_CAUSE_TYPE=|O46_JOURNAL_ROOT_CAUSE_HRESULT=|O46_JOURNAL_WIN32_ERROR_CODE=|O46_JOURNAL_ERROR_ID=|O46_JOURNAL_ERROR_CATEGORY=|O46_JOURNAL_ERROR_REASON=|O46_JOURNAL_COMMAND=|TARGET_SCRIPT_ERROR=|O46_LAUNCHER_ERROR_TYPE=|O46_LAUNCHER_HRESULT=)') { $line }
@@ -1995,6 +1995,14 @@ try {
         throw ('The O-46 Journal directory preparer failed in disposable Windows CI. ExitCode=' +
             [string]$journalDirectoryExit + '; SafeDiagnostics=' + ($safeJournalOutput -join ' | ') +
             '; StderrLines=' + [string]$journalStderrLines)
+    }
+
+    $journalSuccessText = $journalDirectoryOutput -join [Environment]::NewLine
+    if ($journalSuccessText -notmatch ('O46_INSTALLATION_ID=' + [regex]::Escape($journalTestInstallationId.ToString('D'))) -or
+        $journalSuccessText -notmatch 'O46_CNG_KEYS=NOT_CREATED' -or
+        $journalSuccessText -notmatch 'O46_TPM_NV=NOT_CREATED' -or
+        $journalSuccessText -notmatch 'O46_RUNTIME=NOT_ACTIVATED') {
+        throw 'Integrated Journal verification did not bind the persistent InstallationId or preserve the CNG/TPM/Runtime fail-closed boundary.'
     }
 
     # Each successful run returns SHA-256 fingerprints of the complete
