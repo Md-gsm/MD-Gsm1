@@ -134,7 +134,7 @@ internal static class PackageManifestCodec
             throw new PackageVerificationException("The signed manifest is empty or exceeds the 1 MiB limit.");
         }
 
-        if (bytes.StartsWith([0xEF, 0xBB, 0xBF]))
+        if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
         {
             throw new PackageVerificationException("A UTF-8 BOM is not permitted in the canonical manifest.");
         }
