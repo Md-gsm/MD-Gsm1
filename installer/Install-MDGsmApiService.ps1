@@ -15,7 +15,7 @@ $serviceAccount = 'NT AUTHORITY\LocalService'
 $apiExe = Join-Path $InstallDirectory 'Api\MDGsm.Api.exe'
 $scExe = Join-Path $env:windir 'System32\sc.exe'
 $quotedApiExe = [string]([char]34) + $apiExe + [char]34
-$keyFile = Join-Path (Join-Path $env:ProgramData 'MD-Gsm\Keys\Persons\MDGsmApi') 'workflow-key.dpapi'
+$keyFile = Join-Path (Join-Path $env:ProgramFiles 'MD-Gsm-Data\Keys\Persons\MDGsmApi') 'workflow-key.dpapi'
 $keyMarkerPath = 'HKLM:\SOFTWARE\MD-Gsm\Persons\WorkflowEncryption'
 $keyMarkerName = 'Provisioned'
 
@@ -124,7 +124,7 @@ function Test-KeyProvisionedMarker {
 function Set-KeyProvisionedMarker {
     New-Item -Path $keyMarkerPath -Force | Out-Null
     New-ItemProperty -LiteralPath $keyMarkerPath -Name $keyMarkerName -PropertyType DWord -Value 1 -Force | Out-Null
-    Write-SetupLog 'Non-secret HKLM key-provisioned marker was committed. The DPAPI blob remains under ProgramData and is never read by Setup.'
+    Write-SetupLog 'Non-secret HKLM key-provisioned marker was committed. The DPAPI blob remains in the separate Program Files MD-Gsm-Data key root and is never read by Setup.'
 }
 
 function Get-ConfiguredApiBaseUrl {
@@ -610,7 +610,7 @@ function Invoke-InstallPhase {
         Write-SetupLog 'Installation completed successfully; API liveness and PostgreSQL 18 runtime identity/readiness verified.'
         Remove-Item -LiteralPath $ServiceStatePath -Force -ErrorAction Stop
         Write-Host 'MD-Gsm API service is running as LocalService with the MDGsmApi service SID.'
-        Write-Host 'The DPAPI key remains under ProgramData; Setup did not read the protected key file.'
+        Write-Host 'The DPAPI key remains under the separate Program Files MD-Gsm-Data key root; Setup did not read the protected key file.'
     } catch {
         $originalFailure = $_
         Write-SetupLog ("FATAL: " + $originalFailure.Exception.ToString())
