@@ -2,7 +2,8 @@
 param(
     [Parameter(Mandatory = $true)][Guid] $InstallationId,
     [Parameter(Mandatory = $true)][switch] $OperatorConfirmsDesignatedHost,
-    [Parameter(Mandatory = $true)][ValidateLength(20, 200)][string] $TypedHostConfirmation
+    [Parameter(Mandatory = $true)][ValidateLength(20, 200)][string] $TypedHostConfirmation,
+    [System.Security.Principal.SecurityIdentifier] $ExpectedServiceSid
 )
 
 $ErrorActionPreference = 'Stop'
@@ -374,8 +375,25 @@ function Assert-NoReparsePath([string] $Path) {
     }
 }
 
-function Get-ProductServiceSid {
-    $service = Get-CimInstance -ClassName Win32_Service -Filter "Name='$serviceName'" -ErrorAction Stop
+function Get-ProductServiceSid([System.Security.Principal.SecurityIdentifier] $ReadOnlyExpectedSid = $null) {
+    # After an API-only uninstall, the protected Journal intentionally survives
+    # while the MDGsmApi service registration is removed. A read-only WhatIf
+    # verifier may therefore use the exact SID attested by the successful
+    # Central Setup log. This path can never create/repair directories or ACLs.
+    if ($null -ne $ReadOnlyExpectedSid) {
+        if (-not $WhatIfPreference) {
+            throw 'An externally supplied O-46 service SID is accepted only for a WhatIf read-only Journal verification.'
+        }
+        if ($ReadOnlyExpectedSid.Value -notmatch '^S-1-5-80-(?:[0-9]+-){4}[0-9]+$') {
+            throw 'The read-only Journal verification identity is not a canonical Windows Service SID.'
+        }
+        return $ReadOnlyExpectedSid
+    }
+
+    $service = Get-CimInstance -ClassName Win32_Service -Filter "Name='$serviceName'" -ErrorAction SilentlyContinue
+    if ($null -eq $service) {
+        throw 'MDGsmApi must be registered before Central Setup can create or verify its Journal.'
+    }
     if ($null -eq $service -or
         -not [string]::Equals(([string]$service.StartName).Trim(),
             'NT AUTHORITY\LocalService', [System.StringComparison]::OrdinalIgnoreCase)) {
@@ -571,7 +589,7 @@ try {
     }
 
     $journalStage = 'RESOLVE_SERVICE_SID'
-    $serviceSid = Get-ProductServiceSid
+    $serviceSid = Get-ProductServiceSid -ReadOnlyExpectedSid $ExpectedServiceSid
     $journalBase = Join-Path $env:ProgramData 'MD-Gsm\IdentityAccess\O46\Journal'
     $journalRoot = [System.IO.Path]::GetFullPath((Join-Path $journalBase $InstallationId.ToString('N')))
     $journalStage = 'VERIFY_NTFS_VOLUME'

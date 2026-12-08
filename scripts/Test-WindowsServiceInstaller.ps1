@@ -1895,12 +1895,31 @@ function Test-O46JournalRootEntryExists {
         return $false
     }
 
+    # The Journal persists across API uninstall, but Uninstall removes the
+    # MDGsmApi service registration. Reuse only the exact service SID attested
+    # by the successful integrated Central Setup log for this read-only probe.
+    # The helper accepts this override only together with WhatIf.
+    $setupEvidencePath = Join-Path $env:TEMP 'MD-Gsm-ApiServiceSetup.log'
+    if (-not (Test-Path -LiteralPath $setupEvidencePath -PathType Leaf)) {
+        return $false
+    }
+    $setupEvidenceText = Get-Content -LiteralPath $setupEvidencePath -Raw
+    $serviceSidMatches = [regex]::Matches(
+        $setupEvidenceText,
+        '(?m)^.*Central Setup Journal evidence: O46_SERVICE_SID=(S-1-5-80-(?:[0-9]+-){4}[0-9]+).*$')
+    if ($serviceSidMatches.Count -ne 1) {
+        return $false
+    }
+    $expectedServiceSid = [System.Security.Principal.SecurityIdentifier]::new(
+        $serviceSidMatches[0].Groups[1].Value)
+
     # WhatIf prevents creation or repair if the requested Journal is absent.
     # Existing state is fully read back and checked without changing any ACL.
     $probe = Invoke-WindowsPowerShell51Script -ScriptPath $journalProbeScript -ScriptParameters @{
         InstallationId = $installationId.ToString('D')
         OperatorConfirmsDesignatedHost = $true
         TypedHostConfirmation = $confirmation
+        ExpectedServiceSid = $expectedServiceSid.Value
         Confirm = $false
         WhatIf = $true
     }
