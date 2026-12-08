@@ -56,6 +56,16 @@ jobs:
         run: dotnet test tests/MDGsm.O46Maintenance.Tests/MDGsm.O46Maintenance.Tests.csproj --configuration Release --no-restore --logger "trx;LogFileName=o46-maintenance-package.trx"
       - name: Build controlled release packager
         run: dotnet build tools/MDGsm.O46Maintenance.Packager/MDGsm.O46Maintenance.Packager.csproj --configuration Release
+      - name: Publish self-contained x64 release packager
+        run: dotnet publish tools/MDGsm.O46Maintenance.Packager/MDGsm.O46Maintenance.Packager.csproj --configuration Release --runtime win-x64 --self-contained true --output artifacts/o46-maintenance-packager
+      - name: Verify self-contained release packager executable
+        shell: pwsh
+        run: |
+          $exe = "artifacts/o46-maintenance-packager/MDGsm.O46Maintenance.Packager.exe"
+          if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
+            throw "The self-contained O-46 release Packager executable was not published."
+          }
+          Write-Host "PASS: self-contained x64 O-46 release Packager published."
       - name: Publish x64 self-contained Windows Maintenance host
         run: dotnet publish tools/MDGsm.O46Maintenance/MDGsm.O46Maintenance.csproj --configuration Release --runtime win-x64 --self-contained true --output artifacts/o46-maintenance-host -p:PublishSingleFile=true -p:DebugType=none -p:DebugSymbols=false -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
       - name: Verify published executable exists
