@@ -287,7 +287,7 @@ public sealed class O46WindowsCngJournalProtector : IO46JournalProtector, IDispo
             key.AlgorithmGroup != expectedGroup ||
             key.KeySize < minimumKeyBits ||
             key.ExportPolicy != CngExportPolicies.None ||
-            (key.KeyUsage & requiredUsage) != requiredUsage)
+            !HasExactKeyUsage(key.KeyUsage, requiredUsage))
         {
             throw new CryptographicException(
                 "An O-46 TPM key does not match the fixed provider, name, algorithm, size, usage, or non-exportability contract.");
@@ -295,6 +295,11 @@ public sealed class O46WindowsCngJournalProtector : IO46JournalProtector, IDispo
 
         ValidateServiceOnlyKeyDacl(key, serviceSid);
     }
+
+    // Signing and DEK-wrapping keys have separate, exclusive purposes.
+    // Merely containing the requested flag would also accept a dual-use key.
+    internal static bool HasExactKeyUsage(CngKeyUsages actual, CngKeyUsages required) =>
+        actual == required;
 
     private static void ValidateServiceOnlyKeyDacl(CngKey key, SecurityIdentifier serviceSid)
     {
