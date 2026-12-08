@@ -1,5 +1,5 @@
 using System.Security.Cryptography;
-using System.Security.Cryptography.X509Certificates;
+using System.Security.Cryptography.X509Certificates;\nusing System.Runtime.Versioning;
 using Microsoft.Win32;
 
 namespace MDGsm.O46Maintenance;
@@ -38,7 +38,7 @@ internal interface IPackageTrustPolicyProvider
 /// Production trust is provisioned outside the package. The package itself
 /// never supplies a root certificate, signer pin or revocation policy.
 /// </summary>
-internal sealed class WindowsRegistryTrustPolicyProvider : IPackageTrustPolicyProvider
+[SupportedOSPlatform("windows")]\ninternal sealed class WindowsRegistryTrustPolicyProvider : IPackageTrustPolicyProvider
 {
     private const string TrustRegistryPath = @"SOFTWARE\MD-Gsm\O46Maintenance\Trust";
 
@@ -96,7 +96,7 @@ internal sealed class WindowsRegistryTrustPolicyProvider : IPackageTrustPolicyPr
             throw new PackageVerificationException("The independently provisioned O-46 root certificate is missing or ambiguous in LocalMachine Trusted Root.");
         }
 
-        var root = new X509Certificate2(roots[0].RawData);
+        var root = X509CertificateLoader.LoadCertificate(roots[0].RawData);
         var basicConstraints = root.Extensions.OfType<X509BasicConstraintsExtension>().SingleOrDefault();
         var keyUsage = root.Extensions.OfType<X509KeyUsageExtension>().SingleOrDefault();
         if (basicConstraints?.CertificateAuthority != true ||
