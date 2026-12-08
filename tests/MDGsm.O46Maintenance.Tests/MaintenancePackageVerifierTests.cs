@@ -2,6 +2,8 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using MDGsm.O46Maintenance;
 using Xunit;
@@ -171,6 +173,87 @@ public sealed class MaintenancePackageVerifierTests
         var verifier = fixture.CreateVerifier(rootCertificate: unrelatedRoot);
         Assert.Throws<PackageVerificationException>(() =>
             verifier.Verify(fixture.ArchivePath, fixture.ExecutablePath));
+    }
+
+    [Fact]
+    public void TrustPolicyAcl_AcceptsOnlySystemAndAdministratorsFullControl()
+    {
+        var security = CreateApprovedTrustAcl();
+
+        PackageTrustPolicy.ValidateRegistrySecurity(security);
+    }
+
+    [Fact]
+    public void TrustPolicyAcl_RejectsInheritedPermissions()
+    {
+        var security = new RegistrySecurity();
+        security.SetAccessRuleProtection(false, true);
+
+        Assert.Throws<PackageVerificationException>(() => PackageTrustPolicy.ValidateRegistrySecurity(security));
+    }
+
+    [Fact]
+    public void TrustPolicyAcl_RejectsAdditionalPrincipal()
+    {
+        var security = CreateApprovedTrustAcl();
+        security.AddAccessRule(new RegistryAccessRule(
+            new SecurityIdentifier("S-1-5-21-111-222-333-1001"),
+            RegistryRights.FullControl,
+            InheritanceFlags.ContainerInherit,
+            PropagationFlags.None,
+            AccessControlType.Allow));
+
+        Assert.Throws<PackageVerificationException>(() => PackageTrustPolicy.ValidateRegistrySecurity(security));
+    }
+
+    [Fact]
+    public void TrustPolicyAcl_RejectsReadOnlyOrDenyRules()
+    {
+        var readOnly = new RegistrySecurity();
+        readOnly.SetAccessRuleProtection(true, false);
+        readOnly.AddAccessRule(new RegistryAccessRule(
+            new SecurityIdentifier("S-1-5-18"),
+            RegistryRights.ReadKey,
+            InheritanceFlags.ContainerInherit,
+            PropagationFlags.None,
+            AccessControlType.Allow));
+        readOnly.AddAccessRule(new RegistryAccessRule(
+            new SecurityIdentifier("S-1-5-32-544"),
+            RegistryRights.FullControl,
+            InheritanceFlags.ContainerInherit,
+            PropagationFlags.None,
+            AccessControlType.Allow));
+
+        Assert.Throws<PackageVerificationException>(() => PackageTrustPolicy.ValidateRegistrySecurity(readOnly));
+
+        var denied = CreateApprovedTrustAcl();
+        denied.AddAccessRule(new RegistryAccessRule(
+            new SecurityIdentifier("S-1-5-18"),
+            RegistryRights.ReadKey,
+            InheritanceFlags.ContainerInherit,
+            PropagationFlags.None,
+            AccessControlType.Deny));
+
+        Assert.Throws<PackageVerificationException>(() => PackageTrustPolicy.ValidateRegistrySecurity(denied));
+    }
+
+    private static RegistrySecurity CreateApprovedTrustAcl()
+    {
+        var security = new RegistrySecurity();
+        security.SetAccessRuleProtection(true, false);
+        security.AddAccessRule(new RegistryAccessRule(
+            new SecurityIdentifier("S-1-5-18"),
+            RegistryRights.FullControl,
+            InheritanceFlags.ContainerInherit,
+            PropagationFlags.None,
+            AccessControlType.Allow));
+        security.AddAccessRule(new RegistryAccessRule(
+            new SecurityIdentifier("S-1-5-32-544"),
+            RegistryRights.FullControl,
+            InheritanceFlags.ContainerInherit,
+            PropagationFlags.None,
+            AccessControlType.Allow));
+        return security;
     }
 
     [Fact]
