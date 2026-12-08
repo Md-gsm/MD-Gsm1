@@ -48,8 +48,8 @@ public sealed class PersistenceRegistrationTests
         if (!OperatingSystem.IsWindows()) return;
 
         var keyPath = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-            "MD-Gsm", "Keys", "Persons", "MDGsmApi", "workflow-key.dpapi");
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            "MD-Gsm-Data", "Keys", "Persons", "MDGsmApi", "workflow-key.dpapi");
         var values = new Dictionary<string, string?>
         {
             [WindowsDpapiTemporaryWorkflowEncryptionKeyProvider.ConfigurationKey] = keyPath
