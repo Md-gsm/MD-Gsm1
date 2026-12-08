@@ -26,6 +26,21 @@ jobs:
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
         with:
           dotnet-version: 10.0.x
+      - name: Parse controlled release packaging script
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path "scripts/maintenance/Build-O46MaintenancePackage.ps1").Path,
+            [ref]$tokens,
+            [ref]$errors
+          ) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.Message }
+            throw "The O-46 release packaging script has PowerShell parse errors."
+          }
+          Write-Host "PASS: O-46 release packaging script parses without errors."
       - name: Restore package verifier tests
         run: dotnet restore tests/MDGsm.O46Maintenance.Tests/MDGsm.O46Maintenance.Tests.csproj
       - name: Run CMS, trust-chain and tamper-resistance tests
