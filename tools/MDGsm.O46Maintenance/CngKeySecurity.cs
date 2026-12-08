@@ -34,7 +34,7 @@ internal static class CngKeySecurity
     internal static void ValidateKeyAccess(RSACng signerKey, string expectedSignerSid)
     {
         ArgumentNullException.ThrowIfNull(signerKey);
-        ValidateSignerSid(expectedSignerSid);
+        expectedSignerSid = NormalizeSignerSid(expectedSignerSid);
 
         if (signerKey.Key.KeySize < 3072 ||
             signerKey.Key.ExportPolicy != CngExportPolicies.None ||
@@ -102,7 +102,7 @@ internal static class CngKeySecurity
         string expectedSignerSid)
     {
         ArgumentNullException.ThrowIfNull(descriptor);
-        ValidateSignerSid(expectedSignerSid);
+        expectedSignerSid = NormalizeSignerSid(expectedSignerSid);
 
         if (descriptor.Owner is null ||
             !string.Equals(descriptor.Owner.Value, expectedSignerSid, StringComparison.Ordinal))
@@ -146,10 +146,19 @@ internal static class CngKeySecurity
         }
     }
 
-    private static void ValidateSignerSid(string expectedSignerSid)
+    private static string NormalizeSignerSid(string expectedSignerSid)
     {
-        if (!SecurityIdentifier.TryParse(expectedSignerSid, out var signerSid) ||
-            signerSid.IsWellKnown(WellKnownSidType.LocalSystemSid) ||
+        SecurityIdentifier signerSid;
+        try
+        {
+            signerSid = new SecurityIdentifier(expectedSignerSid);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new PackageVerificationException("The release signer SID is malformed.", ex);
+        }
+
+        if (signerSid.IsWellKnown(WellKnownSidType.LocalSystemSid) ||
             signerSid.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid) ||
             signerSid.IsWellKnown(WellKnownSidType.BuiltinUsersSid) ||
             signerSid.IsWellKnown(WellKnownSidType.WorldSid) ||
@@ -159,7 +168,9 @@ internal static class CngKeySecurity
             signerSid.IsWellKnown(WellKnownSidType.AnonymousSid) ||
             signerSid.IsWellKnown(WellKnownSidType.BuiltinGuestsSid))
         {
-            throw new PackageVerificationException("The release signer SID is malformed or is a broad built-in principal.");
+            throw new PackageVerificationException("The release signer SID must not be a broad built-in principal.");
         }
+
+        return signerSid.Value;
     }
 }
