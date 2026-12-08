@@ -75,8 +75,8 @@ public sealed class O46PostgresRoutineExecutorTests
                 AttemptIssueAsync(executorA, requestA),
                 AttemptIssueAsync(executorB, requestB));
 
-            Assert.Single(attempts.Where(attempt => attempt.Error is null));
-            Assert.Single(attempts.Where(attempt => attempt.Error is not null));
+            Assert.Single(attempts, attempt => attempt.Error is null);
+            Assert.Single(attempts, attempt => attempt.Error is not null);
 
             var winnerIndex = attempts[0].Error is null ? 0 : 1;
             var winner = attempts[winnerIndex];
