@@ -3,6 +3,8 @@ using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 using MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 using Xunit;
 
@@ -37,6 +39,8 @@ public sealed class O46WindowsPcpHardwareProbeTests
             signingCreated = true;
             using (Create(wrappingName, CngAlgorithm.Rsa, CngKeyUsages.Decryption, serviceSid)) { }
             wrappingCreated = true;
+
+            VerifyProviderSupportsSecurityDescriptors();
 
             using var signing = CngKey.Open(signingName, CngProvider.MicrosoftPlatformCryptoProvider,
                 CngKeyOpenOptions.MachineKey | CngKeyOpenOptions.Silent);
@@ -111,19 +115,70 @@ public sealed class O46WindowsPcpHardwareProbeTests
         Assert.Equal(CngExportPolicies.None, key.ExportPolicy);
         Assert.Equal(usage, key.KeyUsage);
 
-        var support = key.GetProperty("Security Descr Support", CngPropertyOptions.None).GetValue();
-        Assert.NotNull(support);
-        try
-        {
-            Assert.Equal(sizeof(uint), support!.Length);
-            Assert.NotEqual(0u, BinaryPrimitives.ReadUInt32LittleEndian(support));
-        }
-        finally { CryptographicOperations.ZeroMemory(support!); }
-
         var descriptor = key.GetProperty("Security Descr", (CngPropertyOptions)0x45).GetValue();
         Assert.NotNull(descriptor);
         try { O46WindowsCngJournalProtector.ValidateServiceOnlyKeySecurityDescriptor(descriptor!, serviceSid); }
         finally { CryptographicOperations.ZeroMemory(descriptor!); }
+    }
+
+    private static void VerifyProviderSupportsSecurityDescriptors()
+    {
+        var status = NCryptOpenStorageProvider(
+            out var provider,
+            "Microsoft Platform Crypto Provider",
+            0);
+        if (status != 0)
+            throw new CryptographicException(status);
+
+        using (provider)
+        {
+            var support = new byte[sizeof(uint)];
+            try
+            {
+                status = NCryptGetProperty(
+                    provider,
+                    "Security Descr Support",
+                    support,
+                    support.Length,
+                    out var bytesWritten,
+                    0);
+                if (status != 0)
+                    throw new CryptographicException(status);
+
+                Assert.Equal(sizeof(uint), bytesWritten);
+                Assert.Equal(1u, BinaryPrimitives.ReadUInt32LittleEndian(support));
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(support);
+            }
+        }
+    }
+
+    [DllImport("ncrypt.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int NCryptOpenStorageProvider(
+        out SafeNCryptProviderHandle phProvider,
+        string pszProviderName,
+        uint dwFlags);
+
+    [DllImport("ncrypt.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int NCryptGetProperty(
+        SafeNCryptProviderHandle hObject,
+        string pszProperty,
+        [Out] byte[] pbOutput,
+        int cbOutput,
+        out int pcbResult,
+        int dwFlags);
+
+    [DllImport("ncrypt.dll", ExactSpelling = true)]
+    private static extern int NCryptFreeObject(IntPtr hObject);
+
+    private sealed class SafeNCryptProviderHandle : SafeHandleZeroOrMinusOneIsInvalid
+    {
+        public SafeNCryptProviderHandle() : base(true) { }
+
+        protected override bool ReleaseHandle() =>
+            NCryptFreeObject(handle) == 0;
     }
 
     private static void AssertExportDenied(CngKey key, CngKeyBlobFormat format)
