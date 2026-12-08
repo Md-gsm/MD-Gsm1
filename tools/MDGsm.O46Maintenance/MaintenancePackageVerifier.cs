@@ -186,6 +186,7 @@ internal sealed class MaintenancePackageVerifier(IPackageTrustPolicyProvider tru
 
         if (signerInfo.SignatureAlgorithm.Value is not (
             "1.2.840.113549.1.1.1" or
+            "1.2.840.113549.1.1.11" or
             "1.2.840.113549.1.1.10" or
             "1.2.840.10045.4.3.2"))
         {
