@@ -20,7 +20,9 @@ public sealed class O20SupportIdentityPostgresProofTests
         Assert.False(string.IsNullOrWhiteSpace(adminConnectionString));
         var builder = new NpgsqlConnectionStringBuilder(adminConnectionString);
         Assert.Contains(builder.Host, new[] { "127.0.0.1", "localhost", "::1" });
-        Assert.Matches("^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+$", builder.Database);
+        var databaseName = builder.Database ??
+            throw new InvalidOperationException("The disposable IdentityAccess database name is required.");
+        Assert.Matches("^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+$", databaseName);
 
         await using (var guard = new NpgsqlConnection(adminConnectionString))
         {
@@ -61,7 +63,7 @@ public sealed class O20SupportIdentityPostgresProofTests
                         $"CREATE ROLE {Q(name)} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT;"))}
                     -- O-20 may revoke PUBLIC CONNECT on the marked disposable database.
                     -- Grant only CONNECT so these isolated logins can exercise object-level deny proofs.
-                    GRANT CONNECT ON DATABASE {Q(builder.Database)} TO {string.Join(", ", identities.Select(Q))};
+                    GRANT CONNECT ON DATABASE {Q(databaseName)} TO {string.Join(", ", identities.Select(Q))};
                     GRANT {Q(owner)} TO {Q(identities[0])} WITH ADMIN FALSE, INHERIT FALSE, SET TRUE;
                     CREATE SCHEMA {Q(schema)} AUTHORIZATION {Q(owner)};
                     CREATE TABLE {Q(schema)}.scope_probe(id integer PRIMARY KEY, payload text NOT NULL);
@@ -185,7 +187,7 @@ public sealed class O20SupportIdentityPostgresProofTests
             await using var cleanup = new NpgsqlConnection(adminConnectionString);
             await cleanup.OpenAsync();
             await using var command = new NpgsqlCommand($"""
-                REVOKE CONNECT ON DATABASE {Q(builder.Database)} FROM {string.Join(", ", identities.Select(Q))};
+                REVOKE CONNECT ON DATABASE {Q(databaseName)} FROM {string.Join(", ", identities.Select(Q))};
                 DROP SCHEMA IF EXISTS {Q(schema)} CASCADE;
                 DROP ROLE IF EXISTS {string.Join(", ", identities.Select(Q))}, {Q(owner)};
                 """, cleanup);
