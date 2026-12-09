@@ -32,8 +32,9 @@ public sealed class O46PcpHardwareFactAttribute : FactAttribute
         }
 
         using var identity = WindowsIdentity.GetCurrent();
-        if (identity.User?.Value != "S-1-5-18")
-            Skip = "The O-46 PCP hardware probe must execute as LocalSystem.";
+        var principal = new WindowsPrincipal(identity);
+        if (!principal.IsInRole(WindowsBuiltInRole.Administrator))
+            Skip = "The O-46 PCP/CNG hosted-runner probe requires an elevated Windows administrator token.";
     }
 }
 
@@ -46,7 +47,8 @@ public sealed class O46WindowsPcpHardwareProbeTests
     {
         Assert.True(OperatingSystem.IsWindows());
         using var identity = WindowsIdentity.GetCurrent();
-        Assert.Equal("S-1-5-18", identity.User?.Value);
+        Assert.True(new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator),
+            "The hosted Windows PCP probe must run elevated to create/remove its disposable SCM services and machine keys.");
 
         var id = Environment.GetEnvironmentVariable("O46_PCP_PROBE_ID")
             ?? throw new InvalidOperationException("The O-46 hardware probe ID was not provided by the isolated harness.");
