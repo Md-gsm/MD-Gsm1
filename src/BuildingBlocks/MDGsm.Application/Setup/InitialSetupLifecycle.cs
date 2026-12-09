@@ -127,11 +127,6 @@ public sealed class InitialSetupLifecycle
     public InitialSetupLifecycle Apply(SetupStepReceipt receipt)
     {
         ArgumentNullException.ThrowIfNull(receipt);
-        if (Stage == InitialSetupStage.RecoveryRequired)
-            throw new InvalidOperationException("Setup is in RecoveryRequired; reconcile the same operation before continuing.");
-        if (Stage == InitialSetupStage.Completed)
-            throw new InvalidOperationException("Completed setup is immutable.");
-
         if (receipt.InstallationId != InstallationId || receipt.SetupOperationId != SetupOperationId)
             throw new InvalidOperationException("Receipt belongs to a different installation or setup operation.");
 
@@ -140,6 +135,11 @@ public sealed class InitialSetupLifecycle
             if (existing == receipt) return this;
             throw new InvalidOperationException("A setup step already has a different committed receipt; reconciliation is required.");
         }
+
+        if (Stage == InitialSetupStage.RecoveryRequired)
+            throw new InvalidOperationException("Setup is in RecoveryRequired; reconcile the same operation before continuing.");
+        if (Stage == InitialSetupStage.Completed)
+            throw new InvalidOperationException("Completed setup is immutable.");
 
         var expected = Stage switch
         {
