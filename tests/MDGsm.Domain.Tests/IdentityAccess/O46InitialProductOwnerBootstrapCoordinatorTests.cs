@@ -106,7 +106,8 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         var hasher = new FakePasswordHasher();
         var application = new O46InitialProductOwnerBootstrapCoordinator(
             journal, routines, hasher, service, InstallationId);
-        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application);
+        var setupReceiptWriter = new CapturingSetupReceiptWriter();
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, setupReceiptWriter);
 
         byte[] issueRequest = Encoding.UTF8.GetBytes(
             """{"protocolVersion":1,"operation":"issue","username":"owner","password":"LongEnoughPassword!2026","displayName":"Initial Owner","email":"owner@example.invalid"}""");
@@ -151,6 +152,9 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
             var claimRoot = claimDocument.RootElement;
             Assert.Equal("claimed", claimRoot.GetProperty("status").GetString());
             Assert.Equal(O46BootstrapJournalPhase.Claimed, journal.Latest!.Payload.Phase);
+            Assert.Equal(1, setupReceiptWriter.WriteCalls);
+            Assert.Equal(journal.Latest.Payload.AccountId, setupReceiptWriter.AccountId);
+            Assert.Equal(journal.Latest.Payload.ReceiptId, setupReceiptWriter.ReceiptId);
             Assert.Equal(challenge, routines.ClaimRequests.Single().RawChallenge);
             Assert.False(claimRoot.TryGetProperty("challenge", out _));
             Assert.False(claimRoot.TryGetProperty("passwordHash", out _));
@@ -772,6 +776,27 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         var json = JsonSerializer.Serialize(payload);
         Assert.DoesNotContain("rawChallenge", json, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("challengeVerifier", json, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private sealed class CapturingSetupReceiptWriter : IO46OwnerBootstrapSetupReceiptWriter
+    {
+        public int WriteCalls { get; private set; }
+        public Guid AccountId { get; private set; }
+        public Guid ReceiptId { get; private set; }
+
+        public Task RecordOwnerBoundAsync(
+            Guid accountId,
+            Guid receiptId,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (accountId == Guid.Empty || receiptId == Guid.Empty)
+                throw new InvalidOperationException("The test dispatcher supplied an empty Owner receipt.");
+            WriteCalls++;
+            AccountId = accountId;
+            ReceiptId = receiptId;
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class FailingDatabaseBootstrapApplication : IO46OwnerBootstrapApplication
