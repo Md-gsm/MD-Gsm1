@@ -31,6 +31,8 @@ $script:createdProvisioningRoot = $false
 $script:createdPostgreSqlInstallRoot = $false
 $script:createdPostgreSqlDataRoot = $false
 $script:createdProtectedConnectionFile = $false
+$script:createdSecretsDirectory = $false
+$script:createdApiSecretsDirectory = $false
 
 function Get-CurrentAdminSid {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -726,14 +728,19 @@ function Invoke-FreshPostgreSqlProvisioningRollback {
             catch { $failures.Add(($target + ': ' + $_.Exception.Message)) }
         }
     }
-    if ($script:createdProtectedConnectionFile) {
-        foreach ($directory in @((Split-Path -Parent $ProtectedConnectionFile), (Split-Path -Parent (Split-Path -Parent $ProtectedConnectionFile)))) {
-            if ((Test-Path -LiteralPath $directory -PathType Container) -and
-                @(Get-ChildItem -LiteralPath $directory -Force -ErrorAction SilentlyContinue).Count -eq 0) {
-                try { Remove-Item -LiteralPath $directory -Force -ErrorAction Stop }
-                catch { $failures.Add(($directory + ': ' + $_.Exception.Message)) }
-            }
-        }
+    $apiSecretsDirectory = Split-Path -Parent $ProtectedConnectionFile
+    $secretsDirectory = Split-Path -Parent $apiSecretsDirectory
+    if ($script:createdApiSecretsDirectory -and
+        (Test-Path -LiteralPath $apiSecretsDirectory -PathType Container) -and
+        @(Get-ChildItem -LiteralPath $apiSecretsDirectory -Force -ErrorAction SilentlyContinue).Count -eq 0) {
+        try { Remove-Item -LiteralPath $apiSecretsDirectory -Force -ErrorAction Stop }
+        catch { $failures.Add(($apiSecretsDirectory + ': ' + $_.Exception.Message)) }
+    }
+    if ($script:createdSecretsDirectory -and
+        (Test-Path -LiteralPath $secretsDirectory -PathType Container) -and
+        @(Get-ChildItem -LiteralPath $secretsDirectory -Force -ErrorAction SilentlyContinue).Count -eq 0) {
+        try { Remove-Item -LiteralPath $secretsDirectory -Force -ErrorAction Stop }
+        catch { $failures.Add(($secretsDirectory + ': ' + $_.Exception.Message)) }
     }
     if ($failures.Count -gt 0) { throw ('Fresh-install rollback was incomplete: ' + ($failures -join ' | ')) }
     Write-Output 'ROLLBACK: first-install PostgreSQL service, binaries, data, provisioning state, maintenance secret and new API credential removed; existing ready installations are preserved.'
@@ -759,6 +766,10 @@ try {
             throw 'A protected API database credential exists without the matching PostgreSQL state file; refusing to adopt or delete it.'
         }
         Assert-ProvisioningSqlBundle
+        $apiSecretsDirectory = Split-Path -Parent $ProtectedConnectionFile
+        $secretsDirectory = Split-Path -Parent $apiSecretsDirectory
+        $script:createdApiSecretsDirectory = -not (Test-Path -LiteralPath $apiSecretsDirectory -PathType Container)
+        $script:createdSecretsDirectory = -not (Test-Path -LiteralPath $secretsDirectory -PathType Container)
         $script:freshInstallAttempt = $true
     }
 
@@ -917,8 +928,10 @@ try {
         }
         $apiPassword = New-RandomPassword
         $connectionString = "Host=127.0.0.1;Port=$($state.Port);Database=mdgsm;Username=mdgsm_api_runtime;Password=$apiPassword;Timeout=15;Command Timeout=30;Pooling=true"
-        Protect-Text $connectionString $ProtectedConnectionFile $true
+        # The fresh-install preflight proved this file did not exist. Mark it
+        # owned before CreateNew/ACL so rollback also removes a partial write.
         $script:createdProtectedConnectionFile = $true
+        Protect-Text $connectionString $ProtectedConnectionFile $true
     }
 
     $runtimeExists = Get-RoleExists $runtimeLogin $script:clusterSecrets.SuperuserPassword
