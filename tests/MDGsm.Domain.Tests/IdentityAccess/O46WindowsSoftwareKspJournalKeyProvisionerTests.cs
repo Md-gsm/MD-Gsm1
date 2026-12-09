@@ -35,6 +35,34 @@ public sealed class O46WindowsSoftwareKspJournalKeyProvisionerTests
             AssertExportDenied(signing, CngKeyBlobFormat.EccPrivateBlob);
             AssertExportDenied(wrapping, CngKeyBlobFormat.GenericPrivateBlob);
 
+            using (var journalProtector =
+                O46WindowsCngJournalProtector.OpenExistingSoftwareKspMachineKeys(
+                    ServiceSid, installationId))
+            {
+                var journalPlaintext = "installation-scoped O-46 Journal payload"u8.ToArray();
+                var associatedData = "O46:test:installation-binding"u8.ToArray();
+                var envelope = journalProtector.Protect(journalPlaintext, associatedData);
+                try
+                {
+                    var recovered = journalProtector.Unprotect(envelope, associatedData);
+                    try
+                    {
+                        Assert.True(CryptographicOperations.FixedTimeEquals(
+                            journalPlaintext, recovered));
+                    }
+                    finally
+                    {
+                        CryptographicOperations.ZeroMemory(recovered);
+                    }
+                }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(journalPlaintext);
+                    CryptographicOperations.ZeroMemory(associatedData);
+                    CryptographicOperations.ZeroMemory(envelope);
+                }
+            }
+
             using var signer = new ECDsaCng(signing);
             var payload = "O-46 Software KSP sign/verify test"u8.ToArray();
             var signature = signer.SignData(payload, HashAlgorithmName.SHA256);
