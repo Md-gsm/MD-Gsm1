@@ -138,6 +138,10 @@ public sealed class O46WindowsCngJournalProtector : IO46JournalProtector, IDispo
         if (!serviceSid.Value.StartsWith("S-1-5-80-", StringComparison.Ordinal))
             throw new ArgumentException("O-46 key access must be bound to the product Windows Service SID.", nameof(serviceSid));
 
+        using var currentIdentity = WindowsIdentity.GetCurrent(TokenAccessLevels.Query);
+        var expectedOwnerSid = currentIdentity.Owner as SecurityIdentifier
+            ?? throw new UnauthorizedAccessException("The current Runtime token has no assignable owner SID.");
+
         var names = O46WindowsSoftwareKspJournalKeyProvisioner.ValidateExisting(
             installationId, serviceSid);
         CngKey? signing = null;
@@ -157,7 +161,8 @@ public sealed class O46WindowsCngJournalProtector : IO46JournalProtector, IDispo
                 CngAlgorithmGroup.ECDsa,
                 RequiredEcdsaKeyBits,
                 CngKeyUsages.Signing,
-                serviceSid);
+                serviceSid,
+                expectedOwnerSid);
             ValidateKey(
                 wrapping,
                 names.WrappingKeyName,
@@ -165,7 +170,8 @@ public sealed class O46WindowsCngJournalProtector : IO46JournalProtector, IDispo
                 CngAlgorithmGroup.Rsa,
                 MinimumRsaKeyBits,
                 CngKeyUsages.Decryption,
-                serviceSid);
+                serviceSid,
+                expectedOwnerSid);
 
             var protector = new O46WindowsCngJournalProtector(
                 signing,
@@ -358,7 +364,8 @@ public sealed class O46WindowsCngJournalProtector : IO46JournalProtector, IDispo
         CngAlgorithmGroup expectedGroup,
         int minimumKeyBits,
         CngKeyUsages requiredUsage,
-        SecurityIdentifier serviceSid)
+        SecurityIdentifier serviceSid,
+        SecurityIdentifier? expectedOwnerSid = null)
     {
         if (!string.Equals(key.KeyName, expectedName, StringComparison.Ordinal) ||
             !string.Equals(key.Provider?.Provider, expectedProviderName, StringComparison.Ordinal) ||
@@ -371,7 +378,7 @@ public sealed class O46WindowsCngJournalProtector : IO46JournalProtector, IDispo
                 "An O-46 CNG key does not match the expected provider, installation name, algorithm, size, usage, or non-exportability contract.");
         }
 
-        ValidateServiceOnlyKeyDacl(key, serviceSid);
+        ValidateServiceOnlyKeyDacl(key, serviceSid, expectedOwnerSid);
     }
 
     // Signing and DEK-wrapping keys have separate, exclusive purposes.
@@ -379,7 +386,10 @@ public sealed class O46WindowsCngJournalProtector : IO46JournalProtector, IDispo
     internal static bool HasExactKeyUsage(CngKeyUsages actual, CngKeyUsages required) =>
         actual == required;
 
-    private static void ValidateServiceOnlyKeyDacl(CngKey key, SecurityIdentifier serviceSid)
+    private static void ValidateServiceOnlyKeyDacl(
+        CngKey key,
+        SecurityIdentifier serviceSid,
+        SecurityIdentifier? expectedOwnerSid = null)
     {
         // NCryptGetProperty requires an explicit SECURITY_INFORMATION selector
         // for NCRYPT_SECURITY_DESCR_PROPERTY. Request Owner and DACL, plus
@@ -403,7 +413,8 @@ public sealed class O46WindowsCngJournalProtector : IO46JournalProtector, IDispo
 
         try
         {
-            ValidateServiceOnlyKeySecurityDescriptor(descriptorBytes, serviceSid);
+            ValidateServiceOnlyKeySecurityDescriptor(
+                descriptorBytes, serviceSid, expectedOwnerSid);
         }
         finally
         {
