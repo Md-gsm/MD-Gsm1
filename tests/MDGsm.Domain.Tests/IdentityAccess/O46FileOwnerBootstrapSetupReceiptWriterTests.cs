@@ -114,7 +114,7 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriterTests
             bool includeUnexpectedReceipt = false,
             bool createFile = true)
         {
-            _directory = Path.Combine(Path.GetTempPath(), "mdgsm-o46-setup-" + Guid.NewGuid().ToString("N"));
+            _directory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "mdgsm-o46-setup-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(_directory);
             Path = System.IO.Path.Combine(_directory, "setup-state.json");
             if (!createFile)
