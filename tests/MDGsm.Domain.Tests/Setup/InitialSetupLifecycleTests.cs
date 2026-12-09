@@ -122,7 +122,8 @@ public sealed class InitialSetupLifecycleTests
             .Apply(Receipt(InitialSetupStage.Completed, SetupReceiptOwner.Platform, 4));
 
         Assert.Throws<InvalidOperationException>(() => state.RequireRecovery("late-failure"));
+        Assert.Same(state, state.Apply(Receipt(InitialSetupStage.Completed, SetupReceiptOwner.Platform, 4)));
         Assert.Throws<InvalidOperationException>(() =>
-            state.Apply(Receipt(InitialSetupStage.Completed, SetupReceiptOwner.Platform, 4)));
+            state.Apply(Receipt(InitialSetupStage.Completed, SetupReceiptOwner.Platform, 5)));
     }
 }
