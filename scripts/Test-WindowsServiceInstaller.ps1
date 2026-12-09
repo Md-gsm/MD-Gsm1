@@ -1834,11 +1834,13 @@ function Invoke-LegacyStateResumeRegression {
         $resumedState = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
         $systemIdentifierAfter = Get-TestPostgreSqlSystemIdentifier $dataDirectory
         $resumedInstallationId = [string]$resumedState.InstallationId
-        if ($resumedState.Status -ne 'ready' -or [string]$resumedState.PostgreSqlSystemIdentifier -cne $systemIdentifierBefore -or
+        if ($resumedState.Status -ne 'ready' -or
+            [string]$resumedState.PostgreSqlSystemIdentifier -cne $systemIdentifierBefore -or
             [string]::IsNullOrWhiteSpace([string]$resumedState.RuntimeIdentityVerifiedAtUtc) -or
             $systemIdentifierAfter -cne $systemIdentifierBefore -or
             $resumedInstallationId -cne $installationIdBefore -or
-            $resumedInstallationId -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12} did not preserve the existing cluster identity or restore one valid UUIDv7 InstallationId.'
+            $resumedInstallationId -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$') {
+            throw 'Interrupted provisioning-State recovery did not preserve the existing cluster identity or restore one valid UUIDv7 InstallationId.'
         }
         if (-not (Test-Path -LiteralPath $connectionFile -PathType Leaf)) {
             throw 'The successful first install did not complete the protected API database connection credential.'
