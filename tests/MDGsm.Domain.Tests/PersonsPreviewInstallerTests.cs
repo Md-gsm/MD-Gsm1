@@ -170,7 +170,15 @@ public sealed class PersonsPreviewInstallerTests
         Assert.Contains("--provision-persons-workflow-key", serviceScript);
         Assert.DoesNotContain("Get-Acl", serviceScript);
         Assert.DoesNotContain("Test-Path -LiteralPath $keyFile", serviceScript);
-        Assert.Contains("[ValidateSet('Prepare', 'Install', 'Restore')]", serviceScript);
+        Assert.Contains("[ValidateSet('Prepare', 'Database', 'Install', 'Restore')]", serviceScript);
+        Assert.Contains("Invoke-DatabasePhase", serviceScript);
+        Assert.Contains("PostgreSqlArchivePath", serviceScript);
+        Assert.Contains("ProvisioningSqlDirectory", serviceScript);
+        Assert.Contains("Database phase did not prove", serviceScript);
+        Assert.Contains("RunApiServicePhase('Database')", iss);
+        Assert.Contains("postgresql-18.7-2-windows-x64-binaries.zip", iss);
+        Assert.Contains("0000-create-database.sql", iss);
+        Assert.Contains("0003-grant-connect.sql", iss);
         Assert.Contains("Test-KeyProvisionedMarker", serviceScript);
         Assert.Contains("Set-KeyProvisionedMarker", serviceScript);
         Assert.Contains("Restore-ServiceState", serviceScript);
@@ -198,7 +206,9 @@ public sealed class PersonsPreviewInstallerTests
         Assert.DoesNotContain("Exec(PowerShellPath, Parameters, ExpandConstant('{app}')", iss);
         Assert.Contains("RunApiServicePhase('Install')", iss);
         Assert.Contains("Phase \"Restore\"", iss);
-        Assert.Contains("ProgramData", serviceScript);
+        Assert.Contains("$env:ProgramFiles", serviceScript);
+        Assert.Contains("MD-Gsm-Data\\Keys\\Persons\\MDGsmApi", serviceScript);
+        Assert.Contains("ProgramData", serviceScript); // Database and network state remain in ProgramData.
         Assert.Contains("UseWindowsService", apiProgram);
         Assert.Contains("AddEventLog", apiProgram);
         Assert.Contains("settings.SourceName = \"MDGsm.Api\"", apiProgram);
@@ -211,7 +221,7 @@ public sealed class PersonsPreviewInstallerTests
     }
 
     [Fact]
-    public void Windows_service_installer_repair_and_uninstall_preserve_programdata_key()
+    public void Windows_service_installer_repair_and_uninstall_preserve_separate_programfiles_key()
     {
         var root = FindSolutionRoot();
         var installScript = File.ReadAllText(Path.Combine(root, "installer", "Install-MDGsmApiService.ps1"));
@@ -225,7 +235,7 @@ public sealed class PersonsPreviewInstallerTests
         Assert.Contains("An existing installation did not attest its protected key during Prepare", installScript);
         Assert.Contains("one-time provisioning skipped", installScript);
         Assert.DoesNotContain("Test-Path -LiteralPath $keyFile", installScript);
-        Assert.Contains("The DPAPI blob remains under ProgramData and is never read by Setup", installScript);
+        Assert.Contains("The DPAPI blob remains in the separate Program Files MD-Gsm-Data key root and is never read by Setup", installScript);
         Assert.Contains("WellKnownSidType.LocalSystemSid", provider);
         Assert.DoesNotContain("Remove-Item -LiteralPath $keyDirectory", uninstallScript);
         Assert.DoesNotContain("WorkflowEncryption", uninstallScript);
