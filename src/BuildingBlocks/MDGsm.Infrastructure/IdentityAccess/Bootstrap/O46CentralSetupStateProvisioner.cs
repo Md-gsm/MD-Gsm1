@@ -1,0 +1,532 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text.Json;
+
+namespace MDGsm.Infrastructure.IdentityAccess.Bootstrap;
+
+/// <summary>
+/// Creates or validates the machine-owned first-run state consumed by the
+/// O-46 Owner receipt writer. Repair is verification-only: this operation never
+/// replaces an existing InstallationId, SetupOperationId, receipt or status.
+/// </summary>
+public static class O46CentralSetupStateProvisioner
+{
+    private const string ServiceName = "MDGsmApi";
+    private const uint TokenAdjustPrivileges = 0x0020;
+    private const uint TokenQuery = 0x0008;
+    private const uint SePrivilegeEnabled = 0x00000002;
+    private const int ErrorNotAllAssigned = 1300;
+    private static readonly SecurityIdentifier SystemSid =
+        new(WellKnownSidType.LocalSystemSid, null);
+    private static readonly string RestorePrivilegeMutexName =
+        @"Local\MDGsm.SeRestorePrivilege.ProcessToken." +
+        Environment.ProcessId.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Initializes the durable state for the exact InstallationId and original
+    /// elevated Setup SID. Returns CREATED or ALREADY_EXACT for installer logging.
+    /// </summary>
+    public static string Initialize(string installationIdText, string setupSidText)
+    {
+        if (!OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("Central Setup lifecycle state provisioning is Windows-only.");
+        var installationId = ParseUuidV7(installationIdText, "InstallationId");
+        if (!SecurityIdentifier.TryParse(setupSidText, out var setupSid))
+            throw new ArgumentException("The original Setup SID is invalid.", nameof(setupSidText));
+        if (setupSid.Equals(SystemSid))
+            throw new ArgumentException("The original Setup SID must be the exact interactive Setup identity, not SYSTEM.", nameof(setupSidText));
+
+        using var identity = WindowsIdentity.GetCurrent(TokenAccessLevels.Query);
+        if (identity.User is null || !identity.User.Equals(setupSid) ||
+            !new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
+        {
+            throw new UnauthorizedAccessException(
+                "Central Setup state may be initialized only by the exact original elevated Setup identity persisted by PostgreSQL.");
+        }
+
+        var serviceSid = new NTAccount("NT SERVICE", ServiceName)
+            .Translate(typeof(SecurityIdentifier)) as SecurityIdentifier
+            ?? throw new InvalidOperationException("The MDGsmApi Windows Service SID could not be resolved.");
+        if (!serviceSid.Value.StartsWith("S-1-5-80-", StringComparison.Ordinal) ||
+            serviceSid.Equals(setupSid) || serviceSid.Equals(SystemSid))
+        {
+            throw new InvalidOperationException("The resolved MDGsmApi Service SID is invalid or overlaps another Setup principal.");
+        }
+
+        var setupDirectory = Path.GetFullPath(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+            "MD-Gsm", "Provisioning", "Setup"));
+        var statePath = Path.Combine(setupDirectory, "setup-state.json");
+
+        return WithRestorePrivilege(() =>
+        {
+            EnsureNoReparsePath(setupDirectory, expectDirectory: true);
+            EnsureProtectedDirectory(setupDirectory, setupSid, serviceSid);
+            EnsureNoReparsePath(statePath, expectDirectory: false);
+
+            if (File.Exists(statePath))
+            {
+                ValidateFileSecurity(statePath, setupSid, serviceSid);
+                var existing = ReadState(statePath);
+                O46CentralSetupStateDocument.Validate(existing, installationId);
+                CryptographicOperations.ZeroMemory(existing);
+                return "ALREADY_EXACT";
+            }
+
+            var bytes = O46CentralSetupStateDocument.CreateInitialState(installationId);
+            var temporaryPath = statePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                using (var stream = new FileStream(
+                    temporaryPath,
+                    FileMode.CreateNew,
+                    FileAccess.Write,
+                    FileShare.None,
+                    4096,
+                    FileOptions.WriteThrough))
+                {
+                    stream.Write(bytes);
+                    stream.Flush(flushToDisk: true);
+                }
+
+                ApplyFileSecurity(temporaryPath, setupSid, serviceSid);
+                ValidateFileSecurity(temporaryPath, setupSid, serviceSid);
+                try
+                {
+                    // Same-directory rename is atomic and never replaces an
+                    // existing lifecycle file. A concurrent creator is verified
+                    // against the same InstallationId instead of being overwritten.
+                    File.Move(temporaryPath, statePath, overwrite: false);
+                    temporaryPath = string.Empty;
+                    ValidateFileSecurity(statePath, setupSid, serviceSid);
+                    var committed = ReadState(statePath);
+                    try { O46CentralSetupStateDocument.Validate(committed, installationId); }
+                    finally { CryptographicOperations.ZeroMemory(committed); }
+                    return "CREATED";
+                }
+                catch (IOException) when (File.Exists(statePath))
+                {
+                    ValidateFileSecurity(statePath, setupSid, serviceSid);
+                    var raced = ReadState(statePath);
+                    try { O46CentralSetupStateDocument.Validate(raced, installationId); }
+                    finally { CryptographicOperations.ZeroMemory(raced); }
+                    return "ALREADY_EXACT";
+                }
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(bytes);
+                if (!string.IsNullOrEmpty(temporaryPath))
+                {
+                    try { File.Delete(temporaryPath); } catch { }
+                }
+            }
+        });
+    }
+
+    private static void EnsureProtectedDirectory(
+        string path,
+        SecurityIdentifier setupSid,
+        SecurityIdentifier serviceSid)
+    {
+        if (!Directory.Exists(path))
+        {
+            var security = new DirectorySecurity();
+            security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+            security.SetOwner(SystemSid);
+            var inheritance = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
+            AddFullControlRule(security, SystemSid, inheritance);
+            AddFullControlRule(security, serviceSid, inheritance);
+            AddFullControlRule(security, setupSid, inheritance);
+            Directory.CreateDirectory(path, security);
+        }
+
+        if (!Directory.Exists(path))
+            throw new DirectoryNotFoundException("The protected Central Setup lifecycle directory could not be created.");
+        ValidateDirectorySecurity(path, setupSid, serviceSid);
+    }
+
+    private static void ApplyFileSecurity(
+        string path,
+        SecurityIdentifier setupSid,
+        SecurityIdentifier serviceSid)
+    {
+        var security = new FileSecurity();
+        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        security.SetOwner(SystemSid);
+        AddFullControlRule(security, SystemSid, InheritanceFlags.None);
+        AddFullControlRule(security, serviceSid, InheritanceFlags.None);
+        AddFullControlRule(security, setupSid, InheritanceFlags.None);
+        new FileInfo(path).SetAccessControl(security);
+    }
+
+    private static void ValidateDirectorySecurity(
+        string path,
+        SecurityIdentifier setupSid,
+        SecurityIdentifier serviceSid)
+    {
+        var security = new DirectoryInfo(path).GetAccessControl(
+            AccessControlSections.Access | AccessControlSections.Owner);
+        ValidateExactSecurity(security, setupSid, serviceSid, isDirectory: true);
+    }
+
+    private static void ValidateFileSecurity(
+        string path,
+        SecurityIdentifier setupSid,
+        SecurityIdentifier serviceSid)
+    {
+        var security = new FileInfo(path).GetAccessControl(
+            AccessControlSections.Access | AccessControlSections.Owner);
+        ValidateExactSecurity(security, setupSid, serviceSid, isDirectory: false);
+    }
+
+    private static void ValidateExactSecurity(
+        FileSystemSecurity security,
+        SecurityIdentifier setupSid,
+        SecurityIdentifier serviceSid,
+        bool isDirectory)
+    {
+        if (!security.AreAccessRulesProtected)
+            throw new UnauthorizedAccessException("Central Setup lifecycle state DACL inheritance must be protected.");
+        var owner = security.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
+        if (owner is null || !owner.Equals(SystemSid))
+            throw new UnauthorizedAccessException("Central Setup lifecycle state owner must be SYSTEM.");
+
+        var rules = security.GetAccessRules(true, true, typeof(SecurityIdentifier))
+            .Cast<FileSystemAccessRule>()
+            .ToArray();
+        if (rules.Length != 3 ||
+            rules.Any(rule => rule.IsInherited || rule.AccessControlType != AccessControlType.Allow))
+        {
+            throw new UnauthorizedAccessException(
+                "Central Setup lifecycle state must contain only explicit SYSTEM, MDGsmApi Service SID and original Setup SID Allow ACEs.");
+        }
+
+        var expectedInheritance = isDirectory
+            ? InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit
+            : InheritanceFlags.None;
+        foreach (var sid in new[] { SystemSid, serviceSid, setupSid })
+        {
+            var rule = rules.SingleOrDefault(candidate => candidate.IdentityReference.Equals(sid));
+            if (rule is null ||
+                rule.FileSystemRights != FileSystemRights.FullControl ||
+                rule.InheritanceFlags != expectedInheritance ||
+                rule.PropagationFlags != PropagationFlags.None)
+            {
+                throw new UnauthorizedAccessException(
+                    "Central Setup lifecycle state ACL differs from the exact three-principal contract.");
+            }
+        }
+    }
+
+    private static void AddFullControlRule(
+        FileSystemSecurity security,
+        SecurityIdentifier sid,
+        InheritanceFlags inheritance) =>
+        security.AddAccessRule(new FileSystemAccessRule(
+            sid,
+            FileSystemRights.FullControl,
+            inheritance,
+            PropagationFlags.None,
+            AccessControlType.Allow));
+
+    private static void EnsureNoReparsePath(string path, bool expectDirectory)
+    {
+        var fullPath = Path.GetFullPath(path);
+        var root = Path.GetPathRoot(fullPath)
+            ?? throw new InvalidOperationException("The Central Setup path has no volume root.");
+        var current = root;
+        var components = fullPath[root.Length..]
+            .Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar },
+                StringSplitOptions.RemoveEmptyEntries);
+
+        for (var index = 0; index < components.Length; index++)
+        {
+            current = Path.Combine(current, components[index]);
+            FileAttributes attributes;
+            try { attributes = File.GetAttributes(current); }
+            catch (FileNotFoundException) { continue; }
+            catch (DirectoryNotFoundException) { continue; }
+
+            if ((attributes & FileAttributes.ReparsePoint) != 0)
+                throw new UnauthorizedAccessException("The Central Setup lifecycle path contains a reparse point.");
+            var isDirectory = (attributes & FileAttributes.Directory) != 0;
+            var isTarget = index == components.Length - 1;
+            if (isTarget && isDirectory != expectDirectory)
+                throw new IOException("The Central Setup lifecycle path component has an unexpected file-system type.");
+            if (!isTarget && !isDirectory)
+                throw new IOException("A Central Setup lifecycle parent path component is not a directory.");
+        }
+    }
+
+    private static byte[] ReadState(string path)
+    {
+        var info = new FileInfo(path);
+        if (!info.Exists || info.Length is <= 0 or > 64 * 1024)
+            throw new InvalidDataException("The Central Setup lifecycle state is missing or outside its fixed size limit.");
+        var bytes = File.ReadAllBytes(path);
+        if (bytes.Length is <= 0 or > 64 * 1024)
+        {
+            CryptographicOperations.ZeroMemory(bytes);
+            throw new InvalidDataException("The Central Setup lifecycle state changed size while being read.");
+        }
+        return bytes;
+    }
+
+    private static Guid ParseUuidV7(string value, string name)
+    {
+        if (!Guid.TryParseExact(value, "D", out var parsed) ||
+            parsed == Guid.Empty ||
+            parsed.ToString("D")[14] != '7' ||
+            parsed.ToString("D")[19] is not ('8' or '9' or 'a' or 'b'))
+        {
+            throw new ArgumentException("The Central Setup " + name + " must be a non-empty RFC 9562 UUIDv7.", name);
+        }
+        return parsed;
+    }
+
+    private static T WithRestorePrivilege<T>(Func<T> action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        using var mutex = new Mutex(false, RestorePrivilegeMutexName);
+        try { mutex.WaitOne(); }
+        catch (AbandonedMutexException) { }
+
+        try
+        {
+            using var process = Process.GetCurrentProcess();
+            if (!Native.OpenProcessToken(process.Handle, TokenAdjustPrivileges | TokenQuery, out var token))
+                throw new System.ComponentModel.Win32Exception(
+                    Marshal.GetLastWin32Error(), "Could not open the original elevated Setup token.");
+
+            try
+            {
+                if (!Native.LookupPrivilegeValue(null, "SeRestorePrivilege", out var luid))
+                    throw new System.ComponentModel.Win32Exception(
+                        Marshal.GetLastWin32Error(), "Could not resolve SeRestorePrivilege.");
+                var requested = new TokenPrivileges
+                {
+                    PrivilegeCount = 1,
+                    Privileges = new LuidAndAttributes { Luid = luid, Attributes = SePrivilegeEnabled }
+                };
+                if (!Native.AdjustTokenPrivileges(
+                        token, false, ref requested, (uint)Marshal.SizeOf<TokenPrivileges>(),
+                        out var previous, out _) ||
+                    Marshal.GetLastWin32Error() == ErrorNotAllAssigned)
+                {
+                    throw new UnauthorizedAccessException(
+                        "The original elevated Setup identity lacks SeRestorePrivilege; refusing to assign SYSTEM ownership.");
+                }
+
+                T? result = default;
+                Exception? failure = null;
+                try { result = action(); }
+                catch (Exception exception) { failure = exception; }
+
+                var previousState = previous;
+                if (!Native.AdjustTokenPrivileges(
+                        token, false, ref previousState, (uint)Marshal.SizeOf<TokenPrivileges>(),
+                        out _, out _))
+                {
+                    var restoreFailure = new System.ComponentModel.Win32Exception(
+                        Marshal.GetLastWin32Error(), "Could not restore the original Setup token privilege state.");
+                    if (failure is not null)
+                        throw new AggregateException("Central Setup lifecycle provisioning failed and token privileges could not be restored.", failure, restoreFailure);
+                    throw restoreFailure;
+                }
+
+                if (failure is not null)
+                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+                return result!;
+            }
+            finally
+            {
+                _ = Native.CloseHandle(token);
+            }
+        }
+        finally
+        {
+            mutex.ReleaseMutex();
+        }
+    }
+
+    private static class Native
+    {
+        [DllImport("advapi32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out IntPtr tokenHandle);
+
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool LookupPrivilegeValue(string? systemName, string name, out Luid luid);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool AdjustTokenPrivileges(
+            IntPtr tokenHandle,
+            [MarshalAs(UnmanagedType.Bool)] bool disableAllPrivileges,
+            ref TokenPrivileges newState,
+            uint bufferLength,
+            out TokenPrivileges previousState,
+            out uint returnLength);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool CloseHandle(IntPtr handle);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Luid
+    {
+        public uint LowPart;
+        public int HighPart;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LuidAndAttributes
+    {
+        public Luid Luid;
+        public uint Attributes;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TokenPrivileges
+    {
+        public uint PrivilegeCount;
+        public LuidAndAttributes Privileges;
+    }
+}
+
+/// <summary>
+/// Portable schema codec for the installer-owned Central Setup lifecycle file.
+/// </summary>
+public static class O46CentralSetupStateDocument
+{
+    private static readonly string[] KnownStatuses =
+    [
+        "NotStarted", "OwnerBound", "OrganizationCreated",
+        "InitialFiscalPeriodCreated", "Completed", "RecoveryRequired"
+    ];
+
+    public static byte[] CreateInitialState(Guid installationId)
+    {
+        if (installationId == Guid.Empty ||
+            installationId.ToString("D")[14] != '7' ||
+            installationId.ToString("D")[19] is not ('8' or '9' or 'a' or 'b'))
+        {
+            throw new ArgumentException("A valid RFC 9562 UUIDv7 InstallationId is required.", nameof(installationId));
+        }
+
+        var now = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+        var state = new
+        {
+            SchemaVersion = 1,
+            InstallationId = installationId.ToString("D"),
+            SetupOperationId = Guid.CreateVersion7().ToString("D"),
+            Status = "NotStarted",
+            Receipts = new Dictionary<string, object>(),
+            RecoveryReason = (string?)null,
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now,
+            CompletedAtUtc = (string?)null
+        };
+        return JsonSerializer.SerializeToUtf8Bytes(state, new JsonSerializerOptions
+        {
+            WriteIndented = true
+        });
+    }
+
+    public static void Validate(ReadOnlySpan<byte> content, Guid expectedInstallationId)
+    {
+        if (content.Length is <= 0 or > 64 * 1024)
+            throw new InvalidDataException("The Central Setup lifecycle state length is invalid.");
+        if (expectedInstallationId == Guid.Empty ||
+            expectedInstallationId.ToString("D")[14] != '7' ||
+            expectedInstallationId.ToString("D")[19] is not ('8' or '9' or 'a' or 'b'))
+            throw new ArgumentException("The expected InstallationId must be RFC 9562 UUIDv7.", nameof(expectedInstallationId));
+
+        using var document = JsonDocument.Parse(content, new JsonDocumentOptions
+        {
+            MaxDepth = 8,
+            AllowTrailingCommas = false,
+            CommentHandling = JsonCommentHandling.Disallow
+        });
+        EnsureUniqueProperties(document.RootElement);
+        if (document.RootElement.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException("The Central Setup lifecycle state root must be an object.");
+
+        var root = document.RootElement;
+        if (!root.TryGetProperty("SchemaVersion", out var schema) ||
+            schema.ValueKind != JsonValueKind.Number || !schema.TryGetInt32(out var schemaVersion) ||
+            schemaVersion != 1)
+            throw new InvalidDataException("The Central Setup lifecycle schema version is unsupported.");
+
+        var storedInstallationId = ReadUuidV7(root, "InstallationId");
+        if (storedInstallationId != expectedInstallationId)
+            throw new InvalidDataException("The Central Setup lifecycle state belongs to another installation.");
+        _ = ReadUuidV7(root, "SetupOperationId");
+
+        if (!root.TryGetProperty("Status", out var statusElement) ||
+            statusElement.ValueKind != JsonValueKind.String ||
+            statusElement.GetString() is not { } status ||
+            !KnownStatuses.Contains(status, StringComparer.Ordinal))
+            throw new InvalidDataException("The Central Setup lifecycle status is missing or unsupported.");
+
+        if (!root.TryGetProperty("Receipts", out var receipts) ||
+            receipts.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException("The Central Setup lifecycle receipt collection is missing or malformed.");
+        if (status == "NotStarted" && receipts.EnumerateObject().Any())
+            throw new InvalidDataException("A NotStarted Central Setup lifecycle cannot contain committed receipts.");
+
+        ValidateTimestamp(root, "CreatedAtUtc");
+        ValidateTimestamp(root, "UpdatedAtUtc");
+    }
+
+    private static Guid ReadUuidV7(JsonElement root, string propertyName)
+    {
+        if (!root.TryGetProperty(propertyName, out var element) ||
+            element.ValueKind != JsonValueKind.String ||
+            !Guid.TryParseExact(element.GetString(), "D", out var parsed) ||
+            parsed == Guid.Empty ||
+            parsed.ToString("D")[14] != '7' ||
+            parsed.ToString("D")[19] is not ('8' or '9' or 'a' or 'b'))
+        {
+            throw new InvalidDataException("The Central Setup lifecycle property '" + propertyName + "' must be RFC 9562 UUIDv7.");
+        }
+        return parsed;
+    }
+
+    private static void ValidateTimestamp(JsonElement root, string propertyName)
+    {
+        if (!root.TryGetProperty(propertyName, out var element) ||
+            element.ValueKind != JsonValueKind.String ||
+            !DateTimeOffset.TryParse(
+                element.GetString(),
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.RoundtripKind,
+                out _))
+            throw new InvalidDataException("The Central Setup lifecycle timestamp '" + propertyName + "' is invalid.");
+    }
+
+    private static void EnsureUniqueProperties(JsonElement element)
+    {
+        if (element.ValueKind == JsonValueKind.Object)
+        {
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var property in element.EnumerateObject())
+            {
+                if (!names.Add(property.Name))
+                    throw new InvalidDataException("The Central Setup lifecycle state contains a duplicate JSON property.");
+                EnsureUniqueProperties(property.Value);
+            }
+        }
+        else if (element.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in element.EnumerateArray())
+                EnsureUniqueProperties(item);
+        }
+    }
+}
