@@ -15,6 +15,8 @@ $pgDataDirectory = Join-Path $pgDataRoot 'data'
 $provisioningRoot = Join-Path $env:ProgramData 'MD-Gsm\Provisioning'
 $stateDirectory = Join-Path $provisioningRoot 'PostgreSQL'
 $statePath = Join-Path $stateDirectory 'cluster-state.json'
+$setupStateDirectory = Join-Path $provisioningRoot 'Setup'
+$setupStatePath = Join-Path $setupStateDirectory 'setup-state.json'
 $adminSecretPath = Join-Path $stateDirectory 'cluster-admin.dpapi'
 $archiveName = 'postgresql-18.7-2-windows-x64-binaries.zip'
 $expectedPostgreSqlVersion = '18.7'
@@ -215,6 +217,72 @@ function Write-State($State) {
     } else {
         [System.IO.File]::Move($tempPath, $statePath)
     }
+}
+
+function Write-SetupLifecycleState($SetupState) {
+    Set-RestrictedDirectoryAcl $setupStateDirectory $false
+    $temporaryPath = $setupStatePath + '.tmp'
+    $json = $SetupState | ConvertTo-Json -Depth 8
+    [System.IO.File]::WriteAllText($temporaryPath, $json, [System.Text.UTF8Encoding]::new($false))
+    Set-RestrictedFileAcl $temporaryPath $false
+    if (Test-Path -LiteralPath $setupStatePath -PathType Leaf) {
+        $backupPath = $setupStatePath + '.' + [Guid]::NewGuid().ToString('N') + '.bak'
+        try {
+            [System.IO.File]::Replace($temporaryPath, $setupStatePath, $backupPath, $true)
+        }
+        finally {
+            if (Test-Path -LiteralPath $backupPath) {
+                Remove-Item -LiteralPath $backupPath -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
+    else {
+        [System.IO.File]::Move($temporaryPath, $setupStatePath)
+    }
+}
+
+function Initialize-SetupLifecycleState([string] $InstallationId, [string] $PostgreSqlStateStatus) {
+    Set-RestrictedDirectoryAcl $setupStateDirectory $false
+    if (Test-Path -LiteralPath $setupStatePath -PathType Leaf) {
+        try {
+            $existing = [System.IO.File]::ReadAllText($setupStatePath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+        }
+        catch {
+            throw 'The existing Central Setup lifecycle state is unreadable; refusing to replace or reset it.'
+        }
+        if ([int]$existing.SchemaVersion -ne 1 -or
+            [string]$existing.InstallationId -cne $InstallationId -or
+            [string]$existing.Status -notin @('NotStarted', 'OwnerBound', 'OrganizationCreated', 'InitialFiscalPeriodCreated', 'Completed', 'RecoveryRequired') -or
+            $null -eq $existing.Receipts) {
+            throw 'The existing Central Setup lifecycle state is invalid or bound to another InstallationId.'
+        }
+        if ([string]$existing.Status -ne 'RecoveryRequired' -and
+            -not (Test-InstallationIdV7 ([string]$existing.SetupOperationId))) {
+            throw 'The existing Central Setup lifecycle has no valid stable SetupOperationId.'
+        }
+        return $existing
+    }
+
+    # A missing state during first-time PostgreSQL provisioning is a new,
+    # unstarted first-run workflow. A missing state beside an already-ready
+    # cluster is ambiguous and must be reconciled, never silently restarted.
+    $initialStatus = if ($PostgreSqlStateStatus -eq 'provisioning') { 'NotStarted' } else { 'RecoveryRequired' }
+    $setupOperationId = if ($initialStatus -eq 'NotStarted') { New-InstallationIdV7 } else { $null }
+    $reason = if ($initialStatus -eq 'RecoveryRequired') { 'legacy-installation-requires-setup-reconciliation' } else { $null }
+    $created = [ordered]@{
+        SchemaVersion = 1
+        InstallationId = $InstallationId
+        SetupOperationId = $setupOperationId
+        Status = $initialStatus
+        Receipts = [ordered]@{}
+        RecoveryReason = $reason
+        CreatedAtUtc = [DateTime]::UtcNow.ToString('o')
+        UpdatedAtUtc = [DateTime]::UtcNow.ToString('o')
+        CompletedAtUtc = $null
+    }
+    Write-SetupLifecycleState $created
+    Write-Output ('PASS: durable Central Setup lifecycle initialized as ' + $initialStatus + '.')
+    return $created
 }
 
 function New-InstallationIdV7 {
@@ -881,6 +949,8 @@ try {
     }
 
     $installationId = Ensure-InstallationId $state
+    $setupLifecycleState = Initialize-SetupLifecycleState $installationId ([string]$state.Status)
+    Write-Output ('Central Setup lifecycle status: ' + [string]$setupLifecycleState.Status)
 
     # For Repair/resume these operations are deliberately after state identity
     # and DPAPI secret validation. First install has already passed the
