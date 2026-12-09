@@ -168,7 +168,23 @@ public sealed class PersonsPreviewInstallerTests
         Assert.Contains("NT AUTHORITY\\LocalService", serviceScript);
         Assert.Contains("sidtype", serviceScript);
         Assert.Contains("--provision-persons-workflow-key", serviceScript);
-        Assert.DoesNotContain("Get-Acl", serviceScript);
+        var setupLifecycleAclStart = serviceScript.IndexOf(
+            "function Set-SetupLifecycleApiWriterAcl",
+            StringComparison.Ordinal);
+        var installPhaseStart = serviceScript.IndexOf(
+            "function Invoke-InstallPhase",
+            StringComparison.Ordinal);
+        Assert.True(setupLifecycleAclStart >= 0 && installPhaseStart > setupLifecycleAclStart);
+        var setupLifecycleAcl = serviceScript.Substring(
+            setupLifecycleAclStart,
+            installPhaseStart - setupLifecycleAclStart);
+        Assert.Contains("Get-Acl -LiteralPath $setupDirectory", setupLifecycleAcl);
+        Assert.Contains("Get-Acl -LiteralPath $setupStatePath", setupLifecycleAcl);
+        Assert.DoesNotContain("$keyFile", setupLifecycleAcl);
+        var serviceScriptWithoutSetupLifecycleAcl = serviceScript.Remove(
+            setupLifecycleAclStart,
+            installPhaseStart - setupLifecycleAclStart);
+        Assert.DoesNotContain("Get-Acl", serviceScriptWithoutSetupLifecycleAcl);
         Assert.DoesNotContain("Test-Path -LiteralPath $keyFile", serviceScript);
         Assert.Contains("[ValidateSet('Prepare', 'Database', 'Install', 'Restore')]", serviceScript);
         Assert.Contains("Invoke-DatabasePhase", serviceScript);
