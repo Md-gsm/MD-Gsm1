@@ -14,7 +14,7 @@
   #define TestDatabaseFailure 0
 #endif
 
-#define AppName "نرم‌افزار جامع مدیریت و حسابداری تعمیرگاه موبایل"
+#define AppName "MD-Gsm"
 #define AppVersion "0.3.1"
 #define AppPublisher "MD-Gsm"
 #define AppExeName "MDGsm.Desktop.exe"
@@ -69,8 +69,8 @@ Source: "{#SourcePath}\Install-MDGsmApiService.ps1"; Flags: dontcopy
 Source: "{#SourcePath}\Uninstall-MDGsmApiService.ps1"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\نرم‌افزار جامع مدیریت و حسابداری تعمیرگاه موبایل"; Filename: "{app}\{#AppExeName}"
-Name: "{autodesktop}\نرم‌افزار جامع مدیریت و حسابداری تعمیرگاه موبایل"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
+Name: "{group}\MD-Gsm"; Filename: "{app}\{#AppExeName}"
+Name: "{autodesktop}\MD-Gsm"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
 
 [Code]
 var
