@@ -26,11 +26,6 @@ $runtimeGroup = 'mdgsm_runtime'
 $apiServiceSid = 'NT SERVICE\MDGsmApi'
 $psqlPath = Join-Path $pgInstallRoot 'bin\psql.exe'
 $pgIsReadyPath = Join-Path $pgInstallRoot 'bin\pg_isready.exe'
-$script:freshInstallAttempt = $false
-$script:createdProvisioningRoot = $false
-$script:createdPostgreSqlInstallRoot = $false
-$script:createdPostgreSqlDataRoot = $false
-$script:createdProtectedConnectionFile = $false
 
 function Get-CurrentAdminSid {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -412,7 +407,9 @@ function Assert-ProvisioningSqlBundle {
     foreach ($fileName in @('0000-create-database.sql','0001-create-runtime-group.sql','0002-create-api-login.sql','0003-grant-connect.sql')) {
         $sql = if ($fileName -eq '0002-create-api-login.sql') {
             Get-ProvisioningSql $fileName @{ '__MDGSM_API_PASSWORD_SQL_LITERAL__' = (ConvertTo-SqlLiteral 'MDGSM_PREFLIGHT_ONLY') }
-        } else { Get-ProvisioningSql $fileName }
+        } else {
+            Get-ProvisioningSql $fileName
+        }
         if ([string]::IsNullOrWhiteSpace([string]$sql)) { throw ("A required bundled SQL provisioning file is empty: " + $fileName) }
     }
 }
@@ -667,8 +664,8 @@ function Invoke-InstallPostgreSql {
     }
     Assert-InstalledPostgreSqlBinaries
     if (-not (Test-Path -LiteralPath $pgDataRoot -PathType Container)) {
-        Set-RestrictedDirectoryAcl $pgDataRoot $false
         $script:createdPostgreSqlDataRoot = $true
+        Set-RestrictedDirectoryAcl $pgDataRoot $false
     }
     if (-not (Test-Path -LiteralPath $pgDataDirectory -PathType Container)) { New-Item -ItemType Directory -Path $pgDataDirectory -Force | Out-Null }
     $service = Get-Service -Name $pgServiceName -ErrorAction SilentlyContinue
@@ -701,7 +698,7 @@ function Invoke-InstallPostgreSql {
     Set-PostgresDataRootAcl
     Ensure-PostgreSqlClusterInitialized
 }
-}
+
 
 function Invoke-FreshPostgreSqlProvisioningRollback {
     if (-not $script:freshInstallAttempt) { return }
@@ -713,7 +710,7 @@ function Invoke-FreshPostgreSqlProvisioningRollback {
         if (-not [string]::Equals(([string]$record.StartName).Trim(), $postgresServiceAccount, [StringComparison]::OrdinalIgnoreCase) -or
             [string]$record.PathName -notmatch [regex]::Escape($expectedPgCtl) -or
             [string]$record.PathName -notmatch [regex]::Escape($expectedData)) {
-            throw 'Rollback found a PostgreSQL service that does not match the exact product binary, data path and LocalService identity; no service or data was removed.'
+            throw 'Rollback found a PostgreSQL service that does not match the product binary, data path and LocalService identity; nothing was removed.'
         }
         if ($service.Status -ne 'Stopped') {
             Stop-Service -Name $pgServiceName -Force -ErrorAction Stop
@@ -738,13 +735,26 @@ function Invoke-FreshPostgreSqlProvisioningRollback {
     if ($script:createdProvisioningRoot) { $targets += $provisioningRoot }
     foreach ($target in $targets) {
         if (Test-Path -LiteralPath $target) {
-            try { Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction Stop; Write-Output ("ROLLBACK: removed " + $target) }
-            catch { $failures.Add(($target + ': ' + $_.Exception.Message)) }
+            try {
+                Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction Stop
+                Write-Output ("ROLLBACK: removed first-install artifact: " + $target)
+            } catch { $failures.Add(($target + ': ' + $_.Exception.Message)) }
+        }
+    }
+    if ($script:createdProtectedConnectionFile) {
+        foreach ($directory in @((Split-Path -Parent $ProtectedConnectionFile), (Split-Path -Parent (Split-Path -Parent $ProtectedConnectionFile)))) {
+            if ((Test-Path -LiteralPath $directory -PathType Container) -and
+                @(Get-ChildItem -LiteralPath $directory -Force -ErrorAction SilentlyContinue).Count -eq 0) {
+                try { Remove-Item -LiteralPath $directory -Force -ErrorAction Stop }
+                catch { $failures.Add(($directory + ': ' + $_.Exception.Message)) }
+            }
         }
     }
     if ($failures.Count -gt 0) { throw ('Fresh-install rollback was incomplete: ' + ($failures -join ' | ')) }
-    Write-Output 'ROLLBACK: first-install PostgreSQL service, binaries, data, provisioning state, maintenance secret and newly created API credential removed; existing ready installations are preserved.'
+    Write-Output 'ROLLBACK: first-install PostgreSQL service, binaries, data, provisioning state, maintenance secret and new API credential removed; existing ready installations are preserved.'
 }
+
+
 
 try {
     $null = Get-CurrentAdminSid
@@ -760,7 +770,9 @@ try {
         if ($null -ne $service -or $unregisteredPaths.Count -gt 0) {
             throw 'Unregistered PostgreSQL service or product provisioning path already exists without a valid state file; refusing to adopt, modify, overwrite or reinitialize it.'
         }
-        if (Test-Path -LiteralPath $ProtectedConnectionFile -PathType Leaf) { throw 'A protected API database credential exists without the matching PostgreSQL state file; refusing to adopt or delete it.' }
+        if (Test-Path -LiteralPath $ProtectedConnectionFile -PathType Leaf) {
+            throw 'A protected API database credential exists without the matching PostgreSQL state file; refusing to adopt or delete it.'
+        }
         Assert-ProvisioningSqlBundle
         $script:freshInstallAttempt = $true
     }
@@ -1102,8 +1114,8 @@ WHERE n.nspname='identity_bootstrap';
     $state.RuntimeIdentityVerifiedAtUtc = [DateTime]::UtcNow.ToString('o')
     Write-State $state
     Write-Host 'PASS: managed PostgreSQL 18.7 verified; mdgsm database and least-privilege API LOGIN provisioned; connection secret DPAPI-protected and ACL-restricted.'
-    Write-Host 'No application schema migrations were executed.'
     $script:freshInstallAttempt = $false
+    Write-Host 'No application schema migrations were executed.'
 }
 catch {
     $failure = $_
@@ -1365,7 +1377,7 @@ try {
         if ([string]::IsNullOrWhiteSpace($script:clusterSecrets.SuperuserPassword)) { throw 'The protected PostgreSQL maintenance secret bundle is invalid.' }
         if ([string]$state.Status -eq 'provisioning') {
             $script:freshInstallAttempt = $true
-            $script:createdProvisioningRoot = (Test-Path -LiteralPath $provisioningRoot)
+            $script:createdProvisioningRoot = $true
             $script:createdPostgreSqlInstallRoot = (Test-Path -LiteralPath $pgInstallRoot)
             $script:createdPostgreSqlDataRoot = (Test-Path -LiteralPath $pgDataRoot)
             $script:createdProtectedConnectionFile = (Test-Path -LiteralPath $ProtectedConnectionFile -PathType Leaf)
