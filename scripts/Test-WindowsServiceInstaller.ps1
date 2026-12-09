@@ -1841,6 +1841,76 @@ function Invoke-DatabasePhaseFailureRegression {
     Write-Host 'PASS: injected Database phase failure returned nonzero, copied no Desktop/API/uninstaller files, left no API service, and preserved the ready PostgreSQL cluster and secret for retry.'
 }
 
+
+function Invoke-DatabaseRepairFailureRegression {
+    Write-Host '== Regression: failed Database phase during Repair restores the existing API service =='
+    $resolvedFailureInstaller = (Resolve-Path -LiteralPath $DatabaseFailureInstallerPath -ErrorAction Stop).Path
+    $log = Join-Path $env:TEMP 'MD-Gsm-Database-Repair-Failure.log'
+    $desktopExe = Join-Path $installDirectory 'MDGsm.Desktop.exe'
+    $apiExe = Join-Path (Join-Path $installDirectory 'Api') 'MDGsm.Api.exe'
+    $statePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-state.json'
+    $connectionFile = Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api\database-connection.dpapi'
+    $dataDirectory = Join-Path $env:ProgramData 'MD-Gsm\PostgreSQL\18\data'
+
+    foreach ($path in @($desktopExe, $apiExe, $statePath, $connectionFile)) {
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+            throw ('Repair-failure regression requires the completed initial installation; missing: ' + $path)
+        }
+    }
+
+    $beforeService = Get-CimInstance Win32_Service -Filter ("Name='" + $serviceName + "'") -ErrorAction Stop
+    if ($beforeService.State -ne 'Running' -or
+        -not [string]::Equals(([string]$beforeService.StartName).Trim(), 'NT AUTHORITY\LocalService', [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Repair-failure regression requires the API service to be running as LocalService before Repair.'
+    }
+    $beforeState = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
+    $systemIdentifierBefore = Get-TestPostgreSqlSystemIdentifier $dataDirectory
+    $desktopHashBefore = (Get-FileHash -LiteralPath $desktopExe -Algorithm SHA256).Hash
+    $apiHashBefore = (Get-FileHash -LiteralPath $apiExe -Algorithm SHA256).Hash
+    $connectionHashBefore = (Get-FileHash -LiteralPath $connectionFile -Algorithm SHA256).Hash
+    $installationIdBefore = [string]$beforeState.InstallationId
+    if ($beforeState.Status -ne 'ready' -or
+        [string]$beforeState.PostgreSqlSystemIdentifier -cne $systemIdentifierBefore) {
+        throw 'Repair-failure regression did not start from a ready, identity-verified PostgreSQL cluster.'
+    }
+
+    $arguments = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /DIR="' + $installDirectory + '" /LOG="' + $log + '"'
+    $process = Start-Process -FilePath $resolvedFailureInstaller -ArgumentList $arguments -Wait -PassThru
+    if ($null -eq $process -or $process.ExitCode -eq 0) {
+        $tail = if (Test-Path -LiteralPath $log) { (Get-Content -LiteralPath $log -Tail 100) -join [Environment]::NewLine } else { 'The failure-test installer did not create an Inno Setup log.' }
+        throw ('The deliberately broken Database phase was not rejected during Repair.' + [Environment]::NewLine + $tail)
+    }
+    if (-not (Test-Path -LiteralPath $log -PathType Leaf)) { throw 'The failed Repair did not produce its diagnostic log.' }
+    $setupLog = Get-Content -LiteralPath $log -Raw
+    if ($setupLog -notmatch '(?i)Database' -or
+        $setupLog -notmatch '(?i)0003-grant-connect\.sql|bundled SQL provisioning file is missing') {
+        throw ('Repair did not fail specifically in the injected Database phase. Log tail:' +
+            [Environment]::NewLine + ((Get-Content -LiteralPath $log -Tail 100) -join [Environment]::NewLine))
+    }
+
+    $afterService = Get-CimInstance Win32_Service -Filter ("Name='" + $serviceName + "'") -ErrorAction SilentlyContinue
+    if ($null -eq $afterService -or $afterService.State -ne 'Running' -or
+        -not [string]::Equals(([string]$afterService.StartName).Trim(), [string]$beforeService.StartName, [StringComparison]::OrdinalIgnoreCase) -or
+        -not [string]::Equals([string]$afterService.PathName, [string]$beforeService.PathName, [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'A failed Repair did not restore the pre-existing API service registration and Running state.'
+    }
+
+    $afterState = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
+    $systemIdentifierAfter = Get-TestPostgreSqlSystemIdentifier $dataDirectory
+    $postgresService = Get-Service -Name 'MDGsmPostgreSQL18' -ErrorAction SilentlyContinue
+    if ($null -eq $postgresService -or $postgresService.Status -ne 'Running' -or
+        $afterState.Status -ne 'ready' -or
+        [string]$afterState.PostgreSqlSystemIdentifier -cne $systemIdentifierBefore -or
+        [string]$afterState.InstallationId -cne $installationIdBefore -or
+        $systemIdentifierAfter -cne $systemIdentifierBefore -or
+        (Get-FileHash -LiteralPath $desktopExe -Algorithm SHA256).Hash -cne $desktopHashBefore -or
+        (Get-FileHash -LiteralPath $apiExe -Algorithm SHA256).Hash -cne $apiHashBefore -or
+        (Get-FileHash -LiteralPath $connectionFile -Algorithm SHA256).Hash -cne $connectionHashBefore) {
+        throw 'Failed Repair changed installed binaries, the ready PostgreSQL cluster, InstallationId or protected API credential.'
+    }
+    Write-Host 'PASS: failed Repair stopped Setup, restored the pre-existing API service, and preserved application binaries, PostgreSQL cluster, InstallationId and protected API credential.'
+}
+
 Invoke-LegacyStateResumeRegression
 Invoke-DatabasePhaseFailureRegression
 Write-Host '== Initial system-wide installation / retry after controlled Database failure =='
@@ -1859,6 +1929,7 @@ Assert-KeyProvisionedMarker 'initial-install'
 # validates successful DPAPI unprotection under NT SERVICE\MDGsmApi.
 Assert-ServiceReady 'initial-install'
 Assert-DatabaseProvisioning 'initial-install'
+Invoke-DatabaseRepairFailureRegression
 
 Write-Host '== Verify the privileged O-46 DBA initializer is not shipped with the product =='
 $packagedO46DbaTool = Join-Path $installDirectory 'Initialize-MDGsmO46DatabaseAuthorization.ps1'
