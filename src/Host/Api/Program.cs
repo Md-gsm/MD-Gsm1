@@ -19,6 +19,8 @@ using MDGsm.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
+using MDGsm.Application.SetupLifecycle;
+using MDGsm.Infrastructure.Setup;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -135,6 +137,15 @@ builder.Services.AddSingleton<IPasswordHasher, PlatformPasswordHasher>();
 builder.Services.AddSingleton<IPrivacyDigest>(sp =>
     new HmacPrivacyDigest(sp.GetRequiredService<IConfiguration>()));
 builder.Services.AddSingleton(TimeProvider.System);
+var centralSetupStateRoot = Path.Combine(
+    Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+    "MD-Gsm", "Provisioning");
+builder.Services.AddSingleton<ICentralSetupLifecycleStore>(_ =>
+    new ProtectedFileSetupLifecycleStore(
+        Path.Combine(centralSetupStateRoot, "Setup", "setup-state.json"),
+        Path.Combine(centralSetupStateRoot, "PostgreSQL", "cluster-state.json"),
+        "MDGsmApi"));
+builder.Services.AddSingleton<ICentralSetupLifecycleCoordinator, CentralSetupLifecycleCoordinator>();
 builder.Services.AddScoped<LoginHandler>();
 builder.Services.AddScoped<ChangeOwnPasswordHandler>();
 builder.Services.AddScoped<AdminResetPasswordHandler>();
