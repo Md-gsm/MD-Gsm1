@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
+using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace MDGsm.Infrastructure.IdentityAccess.Bootstrap;
@@ -34,8 +35,12 @@ public static class O46CentralSetupStateProvisioner
         if (!OperatingSystem.IsWindows())
             throw new PlatformNotSupportedException("Central Setup lifecycle state provisioning is Windows-only.");
         var installationId = ParseUuidV7(installationIdText, "InstallationId");
-        if (!SecurityIdentifier.TryParse(setupSidText, out var setupSid))
-            throw new ArgumentException("The original Setup SID is invalid.", nameof(setupSidText));
+        SecurityIdentifier setupSid;
+        try { setupSid = new SecurityIdentifier(setupSidText); }
+        catch (ArgumentException exception)
+        {
+            throw new ArgumentException("The original Setup SID is invalid.", nameof(setupSidText), exception);
+        }
         if (setupSid.Equals(SystemSid))
             throw new ArgumentException("The original Setup SID must be the exact interactive Setup identity, not SYSTEM.", nameof(setupSidText));
 
@@ -448,41 +453,49 @@ public static class O46CentralSetupStateDocument
             expectedInstallationId.ToString("D")[19] is not ('8' or '9' or 'a' or 'b'))
             throw new ArgumentException("The expected InstallationId must be RFC 9562 UUIDv7.", nameof(expectedInstallationId));
 
-        using var document = JsonDocument.Parse(content, new JsonDocumentOptions
+        var copy = content.ToArray();
+        try
         {
-            MaxDepth = 8,
-            AllowTrailingCommas = false,
-            CommentHandling = JsonCommentHandling.Disallow
-        });
-        EnsureUniqueProperties(document.RootElement);
-        if (document.RootElement.ValueKind != JsonValueKind.Object)
-            throw new InvalidDataException("The Central Setup lifecycle state root must be an object.");
+            using var document = JsonDocument.Parse(copy, new JsonDocumentOptions
+            {
+                MaxDepth = 8,
+                AllowTrailingCommas = false,
+                CommentHandling = JsonCommentHandling.Disallow
+            });
+            EnsureUniqueProperties(document.RootElement);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException("The Central Setup lifecycle state root must be an object.");
 
-        var root = document.RootElement;
-        if (!root.TryGetProperty("SchemaVersion", out var schema) ||
-            schema.ValueKind != JsonValueKind.Number || !schema.TryGetInt32(out var schemaVersion) ||
-            schemaVersion != 1)
-            throw new InvalidDataException("The Central Setup lifecycle schema version is unsupported.");
+            var root = document.RootElement;
+            if (!root.TryGetProperty("SchemaVersion", out var schema) ||
+                schema.ValueKind != JsonValueKind.Number || !schema.TryGetInt32(out var schemaVersion) ||
+                schemaVersion != 1)
+                throw new InvalidDataException("The Central Setup lifecycle schema version is unsupported.");
 
-        var storedInstallationId = ReadUuidV7(root, "InstallationId");
-        if (storedInstallationId != expectedInstallationId)
-            throw new InvalidDataException("The Central Setup lifecycle state belongs to another installation.");
-        _ = ReadUuidV7(root, "SetupOperationId");
+            var storedInstallationId = ReadUuidV7(root, "InstallationId");
+            if (storedInstallationId != expectedInstallationId)
+                throw new InvalidDataException("The Central Setup lifecycle state belongs to another installation.");
+            _ = ReadUuidV7(root, "SetupOperationId");
 
-        if (!root.TryGetProperty("Status", out var statusElement) ||
-            statusElement.ValueKind != JsonValueKind.String ||
-            statusElement.GetString() is not { } status ||
-            !KnownStatuses.Contains(status, StringComparer.Ordinal))
-            throw new InvalidDataException("The Central Setup lifecycle status is missing or unsupported.");
+            if (!root.TryGetProperty("Status", out var statusElement) ||
+                statusElement.ValueKind != JsonValueKind.String ||
+                statusElement.GetString() is not { } status ||
+                !KnownStatuses.Contains(status, StringComparer.Ordinal))
+                throw new InvalidDataException("The Central Setup lifecycle status is missing or unsupported.");
 
-        if (!root.TryGetProperty("Receipts", out var receipts) ||
-            receipts.ValueKind != JsonValueKind.Object)
-            throw new InvalidDataException("The Central Setup lifecycle receipt collection is missing or malformed.");
-        if (status == "NotStarted" && receipts.EnumerateObject().Any())
-            throw new InvalidDataException("A NotStarted Central Setup lifecycle cannot contain committed receipts.");
+            if (!root.TryGetProperty("Receipts", out var receipts) ||
+                receipts.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException("The Central Setup lifecycle receipt collection is missing or malformed.");
+            if (status == "NotStarted" && receipts.EnumerateObject().Any())
+                throw new InvalidDataException("A NotStarted Central Setup lifecycle cannot contain committed receipts.");
 
-        ValidateTimestamp(root, "CreatedAtUtc");
-        ValidateTimestamp(root, "UpdatedAtUtc");
+            ValidateTimestamp(root, "CreatedAtUtc");
+            ValidateTimestamp(root, "UpdatedAtUtc");
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(copy);
+        }
     }
 
     private static Guid ReadUuidV7(JsonElement root, string propertyName)
