@@ -1637,49 +1637,119 @@ function Get-TestPostgreSqlSystemIdentifier([string] $DataDirectory) {
 }
 
 function Invoke-LegacyStateResumeRegression {
-    Write-Host '== Regression: recover initdb-complete PostgreSQL from legacy State without the identifier property =='
+    Write-Host '== Regression: fresh PostgreSQL provisioning rolls back on SQL failure; legacy ready State resumes without cluster reinitialization =='
     $provisioningRoot = Join-Path $env:ProgramData 'MD-Gsm\Provisioning'
-    $dataDirectory = Join-Path (Join-Path $env:ProgramData 'MD-Gsm\PostgreSQL\18') 'data'
+    $postgresDataRoot = Join-Path $env:ProgramData 'MD-Gsm\PostgreSQL\18'
+    $dataDirectory = Join-Path $postgresDataRoot 'data'
+    $pgInstallRoot = Join-Path $env:ProgramFiles 'MD-Gsm-PostgreSQL\18'
     $statePath = Join-Path (Join-Path $provisioningRoot 'PostgreSQL') 'cluster-state.json'
+    $connectionFile = Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api\database-connection.dpapi'
+    $postgresServiceName = 'MDGsmPostgreSQL18'
+    $apiServiceName = 'MDGsmApi'
     $archivePath = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\artifacts\dependencies\postgresql-18.7-2-windows-x64-binaries.zip'))
     $provisionerPath = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\installer\Provision-MDGsmCentralDatabase.ps1'))
     $sourceSqlDirectory = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\database\provisioning'))
-    $interruptedSqlDirectory = Join-Path $env:TEMP ('MDGsm-Interrupted-SQL-' + [Guid]::NewGuid().ToString('N'))
-    if ((Test-Path -LiteralPath $provisioningRoot) -or (Test-Path -LiteralPath $dataDirectory) -or
-        (Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'MD-Gsm-PostgreSQL\18'))) {
-        throw 'Legacy-state resume regression requires a clean disposable Windows runner.'
+    $testRoot = Join-Path $env:TEMP ('MDGsm-FreshProvisioning-Rollback-' + [Guid]::NewGuid().ToString('N'))
+    $missingSqlDirectory = Join-Path $testRoot 'missing-sql'
+    $invalidSqlDirectory = Join-Path $testRoot 'invalid-sql'
+    $forbiddenPaths = @($provisioningRoot, $postgresDataRoot, $pgInstallRoot, $connectionFile)
+
+    foreach ($path in @($provisioningRoot, $postgresDataRoot, $pgInstallRoot, $connectionFile)) {
+        if (Test-Path -LiteralPath $path) {
+            throw ('Fresh-provisioning rollback regression requires an untouched runner; refusing to alter pre-existing path: ' + $path)
+        }
     }
-    foreach ($requiredPath in @($archivePath, $provisionerPath, (Join-Path $sourceSqlDirectory '0000-create-database.sql'))) {
-        if (-not (Test-Path -LiteralPath $requiredPath -PathType Leaf)) { throw ('A required regression input is missing: ' + $requiredPath) }
+    foreach ($serviceName in @($postgresServiceName, $apiServiceName)) {
+        if ($null -ne (Get-Service -Name $serviceName -ErrorAction SilentlyContinue)) {
+            throw ('Fresh-provisioning rollback regression requires no pre-existing product service: ' + $serviceName)
+        }
     }
-    New-Item -ItemType Directory -Path $interruptedSqlDirectory -Force | Out-Null
-    Copy-Item -Path (Join-Path $sourceSqlDirectory '*') -Destination $interruptedSqlDirectory -Force
-    Remove-Item -LiteralPath (Join-Path $interruptedSqlDirectory '0000-create-database.sql') -Force
+    foreach ($requiredPath in @($archivePath, $provisionerPath, (Join-Path $sourceSqlDirectory '0000-create-database.sql'),
+            (Join-Path $sourceSqlDirectory '0001-create-runtime-group.sql'), (Join-Path $sourceSqlDirectory '0002-create-api-login.sql'),
+            (Join-Path $sourceSqlDirectory '0003-grant-connect.sql'))) {
+        if (-not (Test-Path -LiteralPath $requiredPath -PathType Leaf)) {
+            throw ('A required regression input is missing: ' + $requiredPath)
+        }
+    }
+
+    New-Item -ItemType Directory -Path $missingSqlDirectory -Force | Out-Null
+    New-Item -ItemType Directory -Path $invalidSqlDirectory -Force | Out-Null
+    Copy-Item -Path (Join-Path $sourceSqlDirectory '*') -Destination $missingSqlDirectory -Force
+    Copy-Item -Path (Join-Path $sourceSqlDirectory '*') -Destination $invalidSqlDirectory -Force
+
     try {
-        # The missing CREATE DATABASE template interrupts provisioning only after
-        # EDB extraction, service creation and successful initdb.
-        $interruptedArguments = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$provisionerPath,
-            '-InstallDirectory',$installDirectory,'-PostgreSqlArchivePath',$archivePath,'-ProvisioningSqlDirectory',$interruptedSqlDirectory)
-        $interruptedOutput = & $powerShell51 @interruptedArguments 2>&1
-        $interruptedExitCode = $LASTEXITCODE
-        if ($interruptedExitCode -eq 0) { throw 'The interrupted provisioning fixture unexpectedly completed without its required SQL template.' }
-        $interruptedDiagnostic = @($interruptedOutput | ForEach-Object { [string]$_ }) -join [Environment]::NewLine
-        if ($interruptedDiagnostic -notmatch '(?i)0000-create-database\.sql') {
-            throw ('Provisioning stopped for an unexpected reason before the intended post-initdb interruption: ' + $interruptedDiagnostic)
+        # Missing SQL must fail before PostgreSQL binaries, service, state or
+        # credentials are created.
+        Remove-Item -LiteralPath (Join-Path $missingSqlDirectory '0003-grant-connect.sql') -Force
+        $missingArguments = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$provisionerPath,
+            '-InstallDirectory',$installDirectory,'-PostgreSqlArchivePath',$archivePath,'-ProvisioningSqlDirectory',$missingSqlDirectory)
+        $missingOutput = & $powerShell51 @missingArguments 2>&1
+        $missingExitCode = $LASTEXITCODE
+        $missingDiagnostic = @($missingOutput | ForEach-Object { [string]$_ }) -join [Environment]::NewLine
+        if ($missingExitCode -eq 0 -or $missingDiagnostic -notmatch '(?i)0003-grant-connect\.sql') {
+            throw ('Missing SQL was not rejected by the provisioning preflight: ' + $missingDiagnostic)
+        }
+        foreach ($path in $forbiddenPaths) {
+            if (Test-Path -LiteralPath $path) {
+                throw ('Missing-SQL preflight created an artifact that should not exist: ' + $path)
+            }
+        }
+        if ($null -ne (Get-Service -Name $postgresServiceName -ErrorAction SilentlyContinue)) {
+            throw 'Missing-SQL preflight registered a PostgreSQL service before validating the SQL bundle.'
+        }
+        Write-Host 'PASS: missing SQL is rejected before creating PostgreSQL, state, credentials or application services.'
+
+        # A non-empty but invalid final SQL file passes static bundle checks,
+        # exercises the real DB/LOGIN provisioning path, then must roll back
+        # every product-owned artifact created during this first attempt.
+        [System.IO.File]::WriteAllText(
+            (Join-Path $invalidSqlDirectory '0003-grant-connect.sql'),
+            'THIS IS NOT VALID SQL;\n',
+            [System.Text.UTF8Encoding]::new($false))
+        $invalidArguments = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$provisionerPath,
+            '-InstallDirectory',$installDirectory,'-PostgreSqlArchivePath',$archivePath,'-ProvisioningSqlDirectory',$invalidSqlDirectory)
+        $invalidOutput = & $powerShell51 @invalidArguments 2>&1
+        $invalidExitCode = $LASTEXITCODE
+        $invalidDiagnostic = @($invalidOutput | ForEach-Object { [string]$_ }) -join [Environment]::NewLine
+        if ($invalidExitCode -eq 0 -or $invalidDiagnostic -notmatch '(?i)PROVISIONING FAILURE') {
+            throw ('Invalid SQL unexpectedly completed or failed outside the provisioner failure path: ' + $invalidDiagnostic)
+        }
+        foreach ($path in $forbiddenPaths) {
+            if (Test-Path -LiteralPath $path) {
+                throw ('Failed first provisioning left an owned artifact that should have been rolled back: ' + $path)
+            }
+        }
+        foreach ($serviceName in @($postgresServiceName, $apiServiceName)) {
+            if ($null -ne (Get-Service -Name $serviceName -ErrorAction SilentlyContinue)) {
+                throw ('Failed first provisioning left a service registered: ' + $serviceName)
+            }
+        }
+        Write-Host 'PASS: late SQL execution failure removed the first-install PostgreSQL service, binaries, data, State, maintenance secret and API credential.'
+
+        # A clean retry with the approved SQL bundle must now succeed. Then
+        # remove fields absent in historical State and prove Repair/resume keeps
+        # the same initialized cluster and creates missing compatibility fields.
+        $provisionArguments = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$provisionerPath,
+            '-InstallDirectory',$installDirectory,'-PostgreSqlArchivePath',$archivePath,'-ProvisioningSqlDirectory',$sourceSqlDirectory)
+        $provisionOutput = & $powerShell51 @provisionArguments 2>&1
+        $provisionExitCode = $LASTEXITCODE
+        if ($provisionExitCode -ne 0) {
+            throw ('Clean retry could not provision PostgreSQL after the rollback: ' +
+                (@($provisionOutput | ForEach-Object { [string]$_ }) -join [Environment]::NewLine))
         }
         if (-not (Test-Path -LiteralPath $statePath -PathType Leaf) -or
             -not (Test-Path -LiteralPath (Join-Path $dataDirectory 'PG_VERSION') -PathType Leaf)) {
-            throw 'The interruption did not leave the expected state file and initialized PostgreSQL data directory.'
+            throw 'The clean retry did not produce the expected ready State and PostgreSQL data directory.'
         }
+
         $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
-        if ($state.Status -ne 'provisioning' -or [string]::IsNullOrWhiteSpace([string]$state.PostgreSqlSystemIdentifier)) {
-            throw 'The interruption fixture must leave a provisioning State with the first-run system identifier recorded.'
+        if ($state.Status -ne 'ready' -or [string]::IsNullOrWhiteSpace([string]$state.PostgreSqlSystemIdentifier)) {
+            throw 'The successful retry did not leave a ready State with a verified PostgreSQL system identifier.'
         }
         $systemIdentifierBefore = Get-TestPostgreSqlSystemIdentifier $dataDirectory
         if ([string]$state.PostgreSqlSystemIdentifier -cne $systemIdentifierBefore) {
             throw 'The saved State identifier does not match pg_controldata before legacy-state recovery.'
         }
-        # Recreate the historical JSON shape: property absent, not merely null.
         $legacyState = [ordered]@{}
         foreach ($property in $state.PSObject.Properties) {
             if ($property.Name -cne 'PostgreSqlSystemIdentifier' -and
@@ -1693,14 +1763,13 @@ function Invoke-LegacyStateResumeRegression {
         if ($null -ne $legacyRoundTrip.PSObject.Properties['PostgreSqlSystemIdentifier'] -or
             $null -ne $legacyRoundTrip.PSObject.Properties['RuntimeIdentityVerifiedAtUtc'] -or
             $null -ne $legacyRoundTrip.PSObject.Properties['InstallationId']) {
-            throw 'The regression fixture still contains a field added after the legacy State shape was created.'
+            throw 'The historical State fixture still contains a field that should be absent.'
         }
-        $resumeArguments = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$provisionerPath,
-            '-InstallDirectory',$installDirectory,'-PostgreSqlArchivePath',$archivePath,'-ProvisioningSqlDirectory',$sourceSqlDirectory)
-        $resumeOutput = & $powerShell51 @resumeArguments 2>&1
+
+        $resumeOutput = & $powerShell51 @provisionArguments 2>&1
         $resumeExitCode = $LASTEXITCODE
         if ($resumeExitCode -ne 0) {
-            throw ('Provisioner could not resume a valid initdb-complete legacy State: ' +
+            throw ('Provisioner could not resume a valid ready State after the historical-field transformation: ' +
                 (@($resumeOutput | ForEach-Object { [string]$_ }) -join [Environment]::NewLine))
         }
         $resumedState = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
@@ -1710,14 +1779,16 @@ function Invoke-LegacyStateResumeRegression {
             [string]::IsNullOrWhiteSpace([string]$resumedState.RuntimeIdentityVerifiedAtUtc) -or
             $systemIdentifierAfter -cne $systemIdentifierBefore -or
             $resumedInstallationId -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$') {
-            throw 'Legacy State resume did not preserve the exact PostgreSQL cluster identity and create/persist one valid UUIDv7 InstallationId.'
+            throw 'Historical ready-State resume did not preserve the exact cluster identity and create/persist one valid UUIDv7 InstallationId.'
         }
-        if (-not (Test-Path -LiteralPath (Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api\database-connection.dpapi') -PathType Leaf)) {
-            throw 'Legacy State resume did not complete the protected API database connection credential.'
+        if (-not (Test-Path -LiteralPath $connectionFile -PathType Leaf)) {
+            throw 'The successful first install did not complete the protected API database connection credential.'
         }
-        Write-Host ('PASS: legacy State missing PostgreSqlSystemIdentifier/InstallationId resumed the existing cluster; pg_controldata ID remained ' + $systemIdentifierBefore + '; one UUIDv7 InstallationId was persisted and initdb was not rerun.')
+        Write-Host ('PASS: after rollback, retry provisioned cleanly; historical ready State resume preserved cluster ID ' + $systemIdentifierBefore + ' and restored UUIDv7 InstallationId.')
     }
-    finally { Remove-Item -LiteralPath $interruptedSqlDirectory -Recurse -Force -ErrorAction SilentlyContinue }
+    finally {
+        Remove-Item -LiteralPath $testRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }
 
 function Invoke-DatabasePhaseFailureRegression {
