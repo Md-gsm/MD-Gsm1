@@ -86,26 +86,67 @@ function Test-IsPrivateIpv4([string] $Address) {
     )
 }
 
-function Test-SetupStateFileAcl([string] $Path, [string] $ExpectedAdminSid) {
+function Test-SetupStateFileAcl([string] $Path, [string] $ExpectedAdminSid, [string] $ExpectedApiServiceSid) {
     try {
-        $acl = Get-Acl -LiteralPath $Path -ErrorAction Stop
-        if (-not $acl.AreAccessRulesProtected) { return $false }
-        $rules = @($acl.Access)
-        if ($rules.Count -ne 2) { return $false }
-        $observed = @{}
-        foreach ($rule in $rules) {
-            $sid = $rule.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value
-            if ($sid -notin @('S-1-5-18', $ExpectedAdminSid) -or
-                $rule.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow -or
-                $rule.IsInherited -or
-                $rule.InheritanceFlags -ne [System.Security.AccessControl.InheritanceFlags]::None -or
-                $rule.PropagationFlags -ne [System.Security.AccessControl.PropagationFlags]::None -or
-                [int]$rule.FileSystemRights -ne [int][System.Security.AccessControl.FileSystemRights]::FullControl -or
-                $observed.ContainsKey($sid)) { return $false }
-            $observed[$sid] = $true
+        $directory = Split-Path -Parent $Path
+        foreach ($target in @(
+            [pscustomobject]@{ Path = $directory; IsDirectory = $true },
+            [pscustomobject]@{ Path = $Path; IsDirectory = $false }
+        )) {
+            $acl = Get-Acl -LiteralPath $target.Path -ErrorAction Stop
+            if (-not $acl.AreAccessRulesProtected) { return $false }
+            $ownerSid = ([System.Security.Principal.NTAccount]::new($acl.Owner)).Translate(
+                [System.Security.Principal.SecurityIdentifier]).Value
+            if ($ownerSid -cne $ExpectedAdminSid) { return $false }
+
+            $rules = @($acl.Access)
+            if ($rules.Count -ne 3) { return $false }
+            $seen = @{}
+            foreach ($rule in $rules) {
+                $sid = $rule.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value
+                if ($sid -notin @('S-1-5-18', $ExpectedAdminSid, $ExpectedApiServiceSid) -or
+                    $rule.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow -or
+                    $rule.IsInherited -or
+                    $seen.ContainsKey($sid)) { return $false }
+                $seen[$sid] = $true
+
+                if ($sid -in @('S-1-5-18', $ExpectedAdminSid)) {
+                    if ([int]$rule.FileSystemRights -ne [int][System.Security.AccessControl.FileSystemRights]::FullControl) {
+                        return $false
+                    }
+                    if ($target.IsDirectory -and
+                        $rule.InheritanceFlags -ne ([System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [System.Security.AccessControl.InheritanceFlags]::ObjectInherit)) {
+                        return $false
+                    }
+                    if (-not $target.IsDirectory -and
+                        $rule.InheritanceFlags -ne [System.Security.AccessControl.InheritanceFlags]::None) {
+                        return $false
+                    }
+                }
+                elseif ($sid -eq $ExpectedApiServiceSid) {
+                    $modify = [int][System.Security.AccessControl.FileSystemRights]::Modify
+                    if (([int]$rule.FileSystemRights -band $modify) -ne $modify) { return $false }
+                    if ($target.IsDirectory -and
+                        $rule.InheritanceFlags -ne ([System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [System.Security.AccessControl.InheritanceFlags]::ObjectInherit)) {
+                        return $false
+                    }
+                    if (-not $target.IsDirectory -and
+                        $rule.InheritanceFlags -ne [System.Security.AccessControl.InheritanceFlags]::None) {
+                        return $false
+                    }
+                }
+            }
+            if (-not $seen.ContainsKey('S-1-5-18') -or
+                -not $seen.ContainsKey($ExpectedAdminSid) -or
+                -not $seen.ContainsKey($ExpectedApiServiceSid)) {
+                return $false
+            }
         }
-        return $observed.ContainsKey('S-1-5-18') -and $observed.ContainsKey($ExpectedAdminSid)
-    } catch { return $false }
+        return $true
+    }
+    catch {
+        return $false
+    }
 }
 
 function Test-SetupLifecycleUuidV7([string] $Value) {
@@ -123,7 +164,12 @@ function Test-SetupCompletionReceipt {
         $setupState = Get-Content -LiteralPath $setupStatePath -Raw | ConvertFrom-Json
         $adminSid = [System.Security.Principal.SecurityIdentifier]::new(
             [string]$databaseState.ProvisioningAdminSid).Value
-        if (-not (Test-SetupStateFileAcl -Path $setupStatePath -ExpectedAdminSid $adminSid)) {
+        $serviceSidOutput = & (Join-Path $env:windir 'System32\sc.exe') showsid 'MDGsmApi' 2>&1
+        if ($LASTEXITCODE -ne 0) { return $false }
+        $serviceSidMatch = [regex]::Match(($serviceSidOutput -join [Environment]::NewLine), 'S-1-5-80-(?:[0-9]+-){4}[0-9]+')
+        if (-not $serviceSidMatch.Success) { return $false }
+        $apiServiceSid = [System.Security.Principal.SecurityIdentifier]::new($serviceSidMatch.Value).Value
+        if (-not (Test-SetupStateFileAcl -Path $setupStatePath -ExpectedAdminSid $adminSid -ExpectedApiServiceSid $apiServiceSid)) {
             Write-NetworkLog 'Setup completion receipt was not trusted because its exact SYSTEM/recorded-administrator ACL did not match.'
             return $false
         }

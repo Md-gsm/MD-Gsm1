@@ -610,6 +610,119 @@ function Invoke-DatabasePhase {
     Write-SetupLog 'PASS: offline PostgreSQL archive, managed Windows service, cluster state and protected API LOGIN are ready.'
 }
 
+function Set-SetupLifecycleApiWriterAcl {
+    $databaseStatePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-state.json'
+    $setupDirectory = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\Setup'
+    $setupStatePath = Join-Path $setupDirectory 'setup-state.json'
+    if (-not (Test-Path -LiteralPath $databaseStatePath -PathType Leaf) -or
+        -not (Test-Path -LiteralPath $setupDirectory -PathType Container) -or
+        -not (Test-Path -LiteralPath $setupStatePath -PathType Leaf)) {
+        throw 'The protected Central Setup lifecycle state is missing; API write access will not be provisioned.'
+    }
+
+    $databaseState = Get-Content -LiteralPath $databaseStatePath -Raw | ConvertFrom-Json
+    $adminSid = [System.Security.Principal.SecurityIdentifier]::new(
+        [string]$databaseState.ProvisioningAdminSid)
+    $systemSid = [System.Security.Principal.SecurityIdentifier]::new('S-1-5-18')
+    $scExe = Join-Path $env:windir 'System32\sc.exe'
+    $sidOutput = & $scExe showsid $serviceName 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Service Control Manager could not resolve the MDGsmApi service SID for Setup lifecycle access.'
+    }
+    $sidMatch = [regex]::Match(($sidOutput -join [Environment]::NewLine), 'S-1-5-80-(?:[0-9]+-){4}[0-9]+')
+    if (-not $sidMatch.Success) {
+        throw 'Service Control Manager returned no valid MDGsmApi service SID for Setup lifecycle access.'
+    }
+    $apiSid = [System.Security.Principal.SecurityIdentifier]::new($sidMatch.Value)
+    $modify = [System.Security.AccessControl.FileSystemRights]::Modify
+    $inherit = [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor
+        [System.Security.AccessControl.InheritanceFlags]::ObjectInherit
+
+    $directoryAcl = Get-Acl -LiteralPath $setupDirectory -ErrorAction Stop
+    $directoryOwner = $directoryAcl.Owner
+    $directoryOwnerSid = ([System.Security.Principal.NTAccount]::new($directoryOwner)).Translate(
+        [System.Security.Principal.SecurityIdentifier])
+    if ($directoryOwnerSid.Value -cne $adminSid.Value -or -not $directoryAcl.AreAccessRulesProtected) {
+        throw 'The Central Setup directory owner or protected DACL does not match the recorded provisioning administrator.'
+    }
+    $directoryAcl.SetAccessRuleProtection($true, $false)
+    $directoryAcl.PurgeAccessRules($apiSid)
+    $directoryRule = [System.Security.AccessControl.FileSystemAccessRule]::new(
+        $apiSid, $modify, $inherit,
+        [System.Security.AccessControl.PropagationFlags]::None,
+        [System.Security.AccessControl.AccessControlType]::Allow)
+    $directoryAcl.AddAccessRule($directoryRule)
+    Set-Acl -LiteralPath $setupDirectory -AclObject $directoryAcl -ErrorAction Stop
+
+    $fileAcl = Get-Acl -LiteralPath $setupStatePath -ErrorAction Stop
+    $fileOwnerSid = ([System.Security.Principal.NTAccount]::new($fileAcl.Owner)).Translate(
+        [System.Security.Principal.SecurityIdentifier])
+    if ($fileOwnerSid.Value -cne $adminSid.Value -or -not $fileAcl.AreAccessRulesProtected) {
+        throw 'The Central Setup state file owner or protected DACL does not match the recorded provisioning administrator.'
+    }
+    $fileAcl.SetAccessRuleProtection($true, $false)
+    $fileAcl.PurgeAccessRules($apiSid)
+    $fileRule = [System.Security.AccessControl.FileSystemAccessRule]::new(
+        $apiSid, $modify, [System.Security.AccessControl.AccessControlType]::Allow)
+    $fileAcl.AddAccessRule($fileRule)
+    Set-Acl -LiteralPath $setupStatePath -AclObject $fileAcl -ErrorAction Stop
+
+    foreach ($target in @(
+        [pscustomobject]@{ Path = $setupDirectory; IsDirectory = $true },
+        [pscustomobject]@{ Path = $setupStatePath; IsDirectory = $false }
+    )) {
+        $acl = Get-Acl -LiteralPath $target.Path -ErrorAction Stop
+        $rules = @($acl.Access)
+        if (-not $acl.AreAccessRulesProtected -or $rules.Count -ne 3) {
+            throw ('The Central Setup lifecycle ACL has an unexpected rule count or inheritance state: ' + $target.Path)
+        }
+        $seen = @{}
+        foreach ($rule in $rules) {
+            $sid = $rule.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value
+            if ($rule.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow -or
+                $rule.IsInherited -or $seen.ContainsKey($sid)) {
+                throw ('The Central Setup lifecycle ACL contains a duplicate, inherited or non-allow ACE: ' + $target.Path)
+            }
+            $seen[$sid] = $true
+            if ($sid -in @($adminSid.Value, $systemSid.Value)) {
+                if ([int]$rule.FileSystemRights -ne [int][System.Security.AccessControl.FileSystemRights]::FullControl) {
+                    throw ('The Central Setup lifecycle administrator/SYSTEM ACE is not FullControl: ' + $target.Path)
+                }
+                if ($target.IsDirectory -and
+                    $rule.InheritanceFlags -ne $inherit) {
+                    throw ('The Central Setup lifecycle owner/SYSTEM directory ACE does not inherit to its children: ' + $target.Path)
+                }
+                if (-not $target.IsDirectory -and
+                    $rule.InheritanceFlags -ne [System.Security.AccessControl.InheritanceFlags]::None) {
+                    throw ('The Central Setup lifecycle file ACE unexpectedly inherits: ' + $target.Path)
+                }
+            }
+            elseif ($sid -eq $apiSid.Value) {
+                if (([int]$rule.FileSystemRights -band [int]$modify) -ne [int]$modify) {
+                    throw ('The MDGsmApi service ACE does not include Modify: ' + $target.Path)
+                }
+                if ($target.IsDirectory -and $rule.InheritanceFlags -ne $inherit) {
+                    throw ('The MDGsmApi service ACE does not inherit to Setup lifecycle files: ' + $target.Path)
+                }
+                if (-not $target.IsDirectory -and
+                    $rule.InheritanceFlags -ne [System.Security.AccessControl.InheritanceFlags]::None) {
+                    throw ('The MDGsmApi service file ACE unexpectedly inherits: ' + $target.Path)
+                }
+            }
+            else {
+                throw ('The Central Setup lifecycle ACL contains an unexpected SID: ' + $target.Path)
+            }
+        }
+        foreach ($requiredSid in @($adminSid.Value, $systemSid.Value, $apiSid.Value)) {
+            if (-not $seen.ContainsKey($requiredSid)) {
+                throw ('The Central Setup lifecycle ACL is missing a required principal: ' + $requiredSid)
+            }
+        }
+    }
+
+    Write-SetupLog ('PASS: Central Setup lifecycle write access is limited to SYSTEM, the recorded provisioning administrator and MDGsmApi Service SID ' + $apiSid.Value + '.')
+}
+
 function Invoke-InstallPhase {
     $state = Read-ServiceState
     $serviceExistedAtStart = [bool]$state.ServiceExisted
@@ -704,6 +817,9 @@ function Invoke-InstallPhase {
             throw 'The Database phase did not prove the expected ready PostgreSQL 18.7 service and API LOGIN.'
         }
         Write-SetupLog 'PASS: offline PostgreSQL 18.7 and API LOGIN preconditions verified before API startup.'
+
+        $script:setupStage = 'protect durable Central Setup lifecycle receipts'
+        Set-SetupLifecycleApiWriterAcl
 
         $script:setupStage = 'discover private network and provision API HTTPS'
         $networkScriptPath = Join-Path $InstallDirectory 'Configure-MDGsmNetwork.ps1'
