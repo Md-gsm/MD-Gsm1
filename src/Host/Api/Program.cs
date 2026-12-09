@@ -23,6 +23,19 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 
+// Creates or verifies the protected, installer-owned Central Setup lifecycle
+// state. This command never resets an existing receipt or advances its stage.
+if (args.Length > 0 &&
+    string.Equals(args[0], "--initialize-central-setup-state", StringComparison.Ordinal))
+{
+    if (args.Length != 3)
+        throw new ArgumentException("Expected the persisted UUIDv7 InstallationId and original Setup SID.");
+    var outcome = O46CentralSetupStateProvisioner.Initialize(args[1], args[2]);
+    Console.WriteLine("O46_SETUP_STATE=" + outcome);
+    Console.WriteLine("O46_INSTALLATION_ID=" + args[1]);
+    return;
+}
+
 // O-46 binding discovery is read-only and lets Setup persist the exact
 // TPM NV public contract before the Windows API service is started. No TPM
 // private authorization material is opened or emitted by this command.
