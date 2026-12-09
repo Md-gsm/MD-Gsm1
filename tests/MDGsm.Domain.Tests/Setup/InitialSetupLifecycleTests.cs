@@ -80,12 +80,11 @@ public sealed class InitialSetupLifecycleTests
     {
         var state = InitialSetupLifecycle.Start(InstallationId, OperationId)
             .Apply(Receipt(InitialSetupStage.OwnerBound, SetupReceiptOwner.IdentityAccess, 1))
-            .Apply(Receipt(InitialSetupStage.OrganizationCreated, SetupReceiptOwner.Organization, 2))
-            .Apply(Receipt(InitialSetupStage.InitialFiscalPeriodCreated, SetupReceiptOwner.Accounting, 3));
+            .Apply(Receipt(InitialSetupStage.OrganizationCreated, SetupReceiptOwner.Organization, 2));
 
         Assert.Throws<InvalidOperationException>(() =>
             state.Apply(Receipt(InitialSetupStage.Completed, SetupReceiptOwner.Platform, 4)));
-        Assert.Equal(InitialSetupStage.InitialFiscalPeriodCreated, state.Stage);
+        Assert.Equal(InitialSetupStage.OrganizationCreated, state.Stage);
     }
 
     [Fact]
