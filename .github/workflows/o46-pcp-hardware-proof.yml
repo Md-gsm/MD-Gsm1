@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   o46-pcp-hardware-proof:
-    if: github.actor == 'Md-gsm'
+    if: github.actor == 'Md-gsm' && github.ref == 'refs/heads/slice/i-o46-windows-bootstrap-20261205'
     runs-on: [self-hosted, Windows, X64, o46-pcp-tpm-lab]
     timeout-minutes: 35
     steps:
