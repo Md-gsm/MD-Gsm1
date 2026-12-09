@@ -18,6 +18,10 @@ $postgreSqlArchiveName = 'postgresql-18.7-2-windows-x64-binaries.zip'
 $postgreSqlArchiveUrl = 'https://get.enterprisedb.com/postgresql/' + $postgreSqlArchiveName
 $expectedPostgreSqlArchiveSha256 = '74f3740a2e7844118857f297c2067d226f8f2b0652de96022ce54bb27cd60a79'
 $postgreSqlArchivePath = Join-Path $dependenciesDir $postgreSqlArchiveName
+$vcRedistName = 'vc_redist.x64.exe'
+$vcRedistUrl = 'https://aka.ms/vc14/vc_redist.x64.exe'
+$minimumVcRuntimeVersion = [version]'14.50.35710.0'
+$vcRedistPath = Join-Path $dependenciesDir $vcRedistName
 $issFile = Join-Path $repoRoot 'installer\MDGsm-Setup.iss'
 $clientIssFile = Join-Path $repoRoot 'installer\MDGsm-Client.iss'
 $centralProvisioner = Join-Path $repoRoot 'installer\Provision-MDGsmCentralDatabase.ps1'
@@ -72,6 +76,32 @@ if ([string]::IsNullOrWhiteSpace($InnoSetupPath) -or -not (Test-Path -LiteralPat
 if (-not (Test-Path -LiteralPath $dependenciesDir -PathType Container)) {
     New-Item -ItemType Directory -Path $dependenciesDir -Force | Out-Null
 }
+
+# PostgreSQL's EDB binaries ZIP does not run its installer prerequisite stage.
+# Ship Microsoft's supported x64 v14 runtime inside the offline server Setup.
+# Trust the Microsoft Authenticode signature and require the currently approved
+# minimum version; the target host never downloads this dependency.
+if (-not (Test-Path -LiteralPath $vcRedistPath -PathType Leaf)) {
+    Invoke-WebRequest -Uri $vcRedistUrl -OutFile $vcRedistPath -UseBasicParsing
+}
+$vcRedistSignature = Get-AuthenticodeSignature -LiteralPath $vcRedistPath
+if ($vcRedistSignature.Status -ne 'Valid' -or $null -eq $vcRedistSignature.SignerCertificate -or
+    $vcRedistSignature.SignerCertificate.Subject -notmatch '^CN=Microsoft Corporation,' -or
+    $vcRedistSignature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+    throw 'The bundled Visual C++ x64 Redistributable failed Microsoft Authenticode publisher validation.'
+}
+$vcRedistItem = Get-Item -LiteralPath $vcRedistPath
+$vcProductVersion = [string]$vcRedistItem.VersionInfo.ProductVersion
+$vcVersionMatch = [regex]::Match($vcProductVersion, '(?<version>\d+\.\d+\.\d+(?:\.\d+)?)')
+if (-not $vcVersionMatch.Success) {
+    throw 'The bundled Microsoft Visual C++ x64 Redistributable has no parseable product version.'
+}
+$vcRedistVersion = [version]$vcVersionMatch.Groups['version'].Value
+if ($vcRedistVersion -lt $minimumVcRuntimeVersion) {
+    throw ("The bundled Microsoft Visual C++ x64 Redistributable is older than the approved minimum {0}; actual={1}." -f $minimumVcRuntimeVersion, $vcRedistVersion)
+}
+$vcRedistHash = (Get-FileHash -LiteralPath $vcRedistPath -Algorithm SHA256).Hash.ToLowerInvariant()
+Write-Host ("PASS: Microsoft-signed Visual C++ x64 Redistributable {0}; SHA-256={1}" -f $vcRedistVersion, $vcRedistHash)
 
 # PostgreSQL is downloaded only by the controlled build pipeline, never by the
 # end-user installer. The exact EDB archive is pinned by SHA-256 and then its
@@ -185,7 +215,7 @@ foreach ($requiredFile in @(
 }
 
 Write-Host '== Compile system-wide Windows installer =='
-& $InnoSetupPath "/DPublishDir=$desktopPublishDir" "/DApiPublishDir=$apiPublishDir" "/DOutputDir=$outputDir" "/DPostgreSqlArchivePath=$postgreSqlArchivePath" $issFile
+& $InnoSetupPath "/DPublishDir=$desktopPublishDir" "/DApiPublishDir=$apiPublishDir" "/DOutputDir=$outputDir" "/DPostgreSqlArchivePath=$postgreSqlArchivePath" "/DVCRedistPath=$vcRedistPath" $issFile
 if ($LASTEXITCODE -ne 0) { throw 'Central-server Inno Setup compilation failed.' }
 
 $centralInstaller = Join-Path $outputDir 'MD-Gsm-Setup-v0.3.1.exe'
@@ -202,7 +232,7 @@ if (-not (Test-Path -LiteralPath $clientInstaller)) { throw 'Client-only install
 $failureTestOutputDir = Join-Path $outputDir 'failure-test'
 New-Item -ItemType Directory -Path $failureTestOutputDir -Force | Out-Null
 Write-Host '== Compile controlled Database-phase failure test installer =='
-& $InnoSetupPath "/DTestDatabaseFailure=1" "/DPublishDir=$desktopPublishDir" "/DApiPublishDir=$apiPublishDir" "/DOutputDir=$outputDir" "/DPostgreSqlArchivePath=$postgreSqlArchivePath" "/O$failureTestOutputDir" "/FMD-Gsm-DatabaseFailure-Test" $issFile
+& $InnoSetupPath "/DTestDatabaseFailure=1" "/DPublishDir=$desktopPublishDir" "/DApiPublishDir=$apiPublishDir" "/DOutputDir=$outputDir" "/DPostgreSqlArchivePath=$postgreSqlArchivePath" "/DVCRedistPath=$vcRedistPath" "/O$failureTestOutputDir" "/FMD-Gsm-DatabaseFailure-Test" $issFile
 if ($LASTEXITCODE -ne 0) { throw 'Controlled Database-phase failure test installer compilation failed.' }
 $databaseFailureTestInstaller = Join-Path $failureTestOutputDir 'MD-Gsm-DatabaseFailure-Test.exe'
 if (-not (Test-Path -LiteralPath $databaseFailureTestInstaller)) { throw 'Controlled Database-phase failure test installer was not produced.' }
