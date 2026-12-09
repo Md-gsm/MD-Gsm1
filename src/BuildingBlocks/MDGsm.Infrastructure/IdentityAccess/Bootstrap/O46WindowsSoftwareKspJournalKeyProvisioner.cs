@@ -168,7 +168,12 @@ public static class O46WindowsSoftwareKspJournalKeyProvisioner
             !string.Equals(key.Provider?.Provider, ProviderName, StringComparison.Ordinal) ||
             key.AlgorithmGroup != group || key.KeySize < minimumBits ||
             key.ExportPolicy != CngExportPolicies.None || key.KeyUsage != usage)
-            throw new CryptographicException("An O-46 Software KSP key differs from the installation/provider/algorithm/usage/non-exportability contract.");
+            throw new CryptographicException(
+                "An O-46 Software KSP key differs from its fixed contract. " +
+                $"NameMatch={string.Equals(key.KeyName, name, StringComparison.Ordinal)}; " +
+                $"Provider='{key.Provider?.Provider ?? "<null>"}'; " +
+                $"AlgorithmGroup='{key.AlgorithmGroup}'; KeySize={key.KeySize}; " +
+                $"ExportPolicy='{key.ExportPolicy}'; KeyUsage='{key.KeyUsage}'.");
 
         var descriptor = key.GetProperty("Security Descr",
             (CngPropertyOptions)DescriptorReadFlags).GetValue()
