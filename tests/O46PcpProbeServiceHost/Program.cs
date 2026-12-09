@@ -25,7 +25,8 @@ internal static class Program
         string ResultFile,
         string ServiceSid,
         string SigningKeyName,
-        string WrappingKeyName);
+        string WrappingKeyName,
+        bool ExpectDenied);
 
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
     private delegate void ServiceMainCallback(uint argumentCount, IntPtr arguments);
@@ -114,8 +115,15 @@ internal static class Program
         var serviceSid = Required("--service-sid");
         var signingKeyName = Required("--signing-key");
         var wrappingKeyName = Required("--wrapping-key");
+        var expectDenied = false;
+        if (values.TryGetValue("--expect-denied", out var expectDeniedText) &&
+            !bool.TryParse(expectDeniedText, out expectDenied))
+        {
+            throw new ArgumentException("The O-46 service probe denial expectation is malformed.");
+        }
 
-        if (!string.Equals(serviceName, "MDGsmApi", StringComparison.Ordinal) ||
+        var expectedServiceName = expectDenied ? "MDGsmO46DeniedProbe" : "MDGsmApi";
+        if (!string.Equals(serviceName, expectedServiceName, StringComparison.Ordinal) ||
             !System.Text.RegularExpressions.Regex.IsMatch(probeId, "^[A-Za-z0-9-]{1,32}$") ||
             !serviceSid.StartsWith("S-1-5-80-", StringComparison.Ordinal) ||
             !string.Equals(signingKeyName, $"MDGsm.O46.PcpProbe.{probeId}.Sign", StringComparison.Ordinal) ||
@@ -124,7 +132,7 @@ internal static class Program
             throw new ArgumentException("The O-46 service probe configuration is outside its disposable identity boundary.");
         }
 
-        if (values.Count != 6)
+        if (values.Count != 7 || !values.ContainsKey("--expect-denied"))
             throw new ArgumentException("The O-46 service probe received an unexpected argument.");
 
         return new ProbeConfiguration(
@@ -133,7 +141,8 @@ internal static class Program
             resultFile,
             serviceSid,
             signingKeyName,
-            wrappingKeyName);
+            wrappingKeyName,
+            expectDenied);
     }
 
     private static void OnServiceMain(uint argumentCount, IntPtr arguments)
@@ -192,6 +201,15 @@ internal static class Program
         var serviceSid = new SecurityIdentifier(configuration.ServiceSid);
         if (!IsSidEnabledInCurrentToken(serviceSid))
             throw new UnauthorizedAccessException("The MDGsmApi Service SID is not enabled in the service process token.");
+
+        if (configuration.ExpectDenied)
+        {
+            var signingDenied = IsPcpKeyAccessDenied(configuration.SigningKeyName);
+            var wrappingDenied = IsPcpKeyAccessDenied(configuration.WrappingKeyName);
+            if (!signingDenied || !wrappingDenied)
+                throw new CryptographicException("The unrelated Service SID could open at least one O-46 PCP key.");
+            return $"DENIED|{userSid}|{serviceSid.Value}";
+        }
 
         using var signingKey = CngKey.Open(
             configuration.SigningKeyName,
@@ -254,6 +272,27 @@ internal static class Program
         }
 
         return $"PASS|{userSid}|{serviceSid.Value}";
+    }
+
+    private static bool IsPcpKeyAccessDenied(string keyName)
+    {
+        try
+        {
+            using var key = CngKey.Open(
+                keyName,
+                CngProvider.MicrosoftPlatformCryptoProvider,
+                CngKeyOpenOptions.MachineKey | CngKeyOpenOptions.Silent);
+            return false;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return true;
+        }
+        catch (CryptographicException exception) when (
+            unchecked((uint)exception.HResult) is 0x80070005u or 0x80090010u)
+        {
+            return true;
+        }
     }
 
     private static bool IsSidEnabledInCurrentToken(SecurityIdentifier sid)

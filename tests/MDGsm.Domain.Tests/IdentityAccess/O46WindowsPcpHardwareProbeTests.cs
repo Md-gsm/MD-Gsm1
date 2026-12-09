@@ -53,6 +53,7 @@ public sealed class O46WindowsPcpHardwareProbeTests
         Assert.Matches("^[A-Za-z0-9-]{1,32}$", id);
 
         const string serviceName = "MDGsmApi";
+        const string deniedServiceName = "MDGsmO46DeniedProbe";
         Assert.False(IsServiceRegistered(serviceName),
             "The isolated TPM proof runner already has an MDGsmApi service. Refusing to modify or replace it.");
 
@@ -70,6 +71,7 @@ public sealed class O46WindowsPcpHardwareProbeTests
         var signingCreated = false;
         var wrappingCreated = false;
         var serviceCreated = false;
+        var deniedServiceCreated = false;
 
         try
         {
@@ -169,13 +171,40 @@ public sealed class O46WindowsPcpHardwareProbeTests
                 Assert.Equal("PASS|S-1-5-19|" + serviceSid.Value, result);
             }
 
+            // A second disposable LocalService process receives a different
+            // service SID. It must not be able to open either persisted PCP key.
+            RunSc("create", deniedServiceName,
+                "binPath=", BuildServiceCommand(dotnetHost, helperDll, deniedServiceName, id,
+                    resultFile, "S-1-5-80-0-0-0-0-0", signingName, wrappingName, expectDenied: true),
+                "start=", "demand",
+                "obj=", "NT AUTHORITY\\LocalService",
+                "DisplayName=", "MDGsm O-46 Disposable PCP Deny Proof");
+            deniedServiceCreated = true;
+            RunSc("sidtype", deniedServiceName, "unrestricted");
+            var deniedServiceSid = new NTAccount("NT SERVICE", deniedServiceName)
+                .Translate(typeof(SecurityIdentifier)) as SecurityIdentifier
+                ?? throw new InvalidOperationException("The disposable denial-probe Service SID could not be resolved.");
+            Assert.StartsWith("S-1-5-80-", deniedServiceSid.Value);
+            RunSc("config", deniedServiceName,
+                "binPath=", BuildServiceCommand(dotnetHost, helperDll, deniedServiceName, id,
+                    resultFile, deniedServiceSid.Value, signingName, wrappingName, expectDenied: true));
+            if (File.Exists(resultFile))
+                File.Delete(resultFile);
+            RunSc("start", deniedServiceName);
+            WaitForServiceProbe(deniedServiceName, resultFile);
+            var deniedResult = File.ReadAllText(resultFile).Trim();
+            Assert.Equal("DENIED|S-1-5-19|" + deniedServiceSid.Value, deniedResult);
+
             Console.WriteLine(
-                $"PCP S2-02 service-use probe passed twice: service={serviceName}; account=NT AUTHORITY\\LocalService; serviceSid={serviceSid.Value}; persistedKeys={signingName}/{wrappingName}; no NV commands issued.");
+                $"PCP S2-02 service-use and S2-03 other-Service-SID denial probes passed: service={serviceName}; deniedService={deniedServiceName}; account=NT AUTHORITY\\LocalService; serviceSid={serviceSid.Value}; deniedServiceSid={deniedServiceSid.Value}; persistedKeys={signingName}/{wrappingName}; no NV commands issued.");
         }
         finally
         {
             // Remove only the SCM service this test successfully created.
             // Never delete an unrelated service that appeared after the initial absence check.
+            if (deniedServiceCreated)
+                RemoveDisposableService(deniedServiceName);
+
             if (serviceCreated)
                 RemoveDisposableService(serviceName);
 
@@ -224,11 +253,13 @@ public sealed class O46WindowsPcpHardwareProbeTests
         string resultFile,
         string serviceSid,
         string signingKeyName,
-        string wrappingKeyName) =>
-        $"\"{dotnetHost}\" \"{helperDll}\" " +
+        string wrappingKeyName,
+        bool expectDenied = false) =>
+        $"\\\"{dotnetHost}\\\" \\\"{helperDll}\\\" " +
         $"--service-name {serviceName} --probe-id {probeId} " +
-        $"--result-file \"{resultFile}\" --service-sid {serviceSid} " +
-        $"--signing-key {signingKeyName} --wrapping-key {wrappingKeyName}";
+        $"--result-file \\\"{resultFile}\\\" --service-sid {serviceSid} " +
+        $"--signing-key {signingKeyName} --wrapping-key {wrappingKeyName} " +
+        $"--expect-denied {expectDenied.ToString().ToLowerInvariant()}";
 
     private static void RunSc(params string[] arguments)
     {
