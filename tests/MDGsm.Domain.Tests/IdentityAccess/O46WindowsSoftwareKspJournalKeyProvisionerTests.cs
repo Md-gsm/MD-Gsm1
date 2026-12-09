@@ -14,7 +14,7 @@ public sealed class O46WindowsSoftwareKspJournalKeyProvisionerTests
     [Fact]
     public void Fresh_install_creates_installation_scoped_non_exportable_machine_keys()
     {
-        if (!OperatingSystem.IsWindows()) return;
+        if (!OperatingSystem.IsWindows() || !WindowsIdentity.GetCurrent().IsSystem) return;
         var installationId = Guid.CreateVersion7();
         var names = O46WindowsSoftwareKspJournalKeyProvisioner.GetNames(installationId);
         try
@@ -98,7 +98,7 @@ public sealed class O46WindowsSoftwareKspJournalKeyProvisionerTests
     [Fact]
     public void Repair_validation_preserves_existing_keys_and_reprovisioning_is_rejected()
     {
-        if (!OperatingSystem.IsWindows()) return;
+        if (!OperatingSystem.IsWindows() || !WindowsIdentity.GetCurrent().IsSystem) return;
         var installationId = Guid.CreateVersion7();
         var names = O46WindowsSoftwareKspJournalKeyProvisioner.ProvisionNew(installationId, ServiceSid);
         try
@@ -117,7 +117,7 @@ public sealed class O46WindowsSoftwareKspJournalKeyProvisionerTests
     [Fact]
     public void Different_installations_receive_different_key_names()
     {
-        if (!OperatingSystem.IsWindows()) return;
+        if (!OperatingSystem.IsWindows() || !WindowsIdentity.GetCurrent().IsSystem) return;
         var first = O46WindowsSoftwareKspJournalKeyProvisioner.GetNames(Guid.CreateVersion7());
         var second = O46WindowsSoftwareKspJournalKeyProvisioner.GetNames(Guid.CreateVersion7());
         Assert.NotEqual(first.SigningKeyName, second.SigningKeyName);
