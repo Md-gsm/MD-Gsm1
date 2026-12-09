@@ -154,7 +154,7 @@ public static class O46WindowsSoftwareKspJournalKeyProvisioner
             GenericAll, serviceSid, false, null));
         var descriptor = new RawSecurityDescriptor(
             ControlFlags.DiscretionaryAclPresent | ControlFlags.DiscretionaryAclProtected,
-            expectedOwnerSid, null, null, acl);
+            expectedOwnerSid, expectedOwnerSid, null, acl);
         var bytes = new byte[descriptor.BinaryLength];
         descriptor.GetBinaryForm(bytes, 0);
         return bytes;
