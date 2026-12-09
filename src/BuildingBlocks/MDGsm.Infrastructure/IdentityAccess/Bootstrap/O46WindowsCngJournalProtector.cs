@@ -45,14 +45,25 @@ public sealed class O46WindowsCngJournalProtector : IO46JournalProtector, IDispo
 
     private readonly CngKey _signingKey;
     private readonly CngKey _wrappingKey;
+    private readonly string _signingKeyName;
+    private readonly string _wrappingKeyName;
+    private readonly string _providerName;
     private readonly ECDsaCng _signer;
     private readonly RSACng _wrapper;
     private int _disposed;
 
-    private O46WindowsCngJournalProtector(CngKey signingKey, CngKey wrappingKey)
+    private O46WindowsCngJournalProtector(
+        CngKey signingKey,
+        CngKey wrappingKey,
+        string signingKeyName,
+        string wrappingKeyName,
+        string providerName)
     {
         _signingKey = signingKey;
         _wrappingKey = wrappingKey;
+        _signingKeyName = signingKeyName;
+        _wrappingKeyName = wrappingKeyName;
+        _providerName = providerName;
         _signer = new ECDsaCng(signingKey);
         _wrapper = new RSACng(wrappingKey);
     }
@@ -82,6 +93,7 @@ public sealed class O46WindowsCngJournalProtector : IO46JournalProtector, IDispo
             ValidateKey(
                 signing,
                 SigningKeyName,
+                ProviderName,
                 CngAlgorithmGroup.ECDsa,
                 RequiredEcdsaKeyBits,
                 CngKeyUsages.Signing,
@@ -90,12 +102,77 @@ public sealed class O46WindowsCngJournalProtector : IO46JournalProtector, IDispo
             ValidateKey(
                 wrapping,
                 WrappingKeyName,
+                ProviderName,
                 CngAlgorithmGroup.Rsa,
                 MinimumRsaKeyBits,
                 CngKeyUsages.Decryption,
                 serviceSid);
 
-            var protector = new O46WindowsCngJournalProtector(signing, wrapping);
+            var protector = new O46WindowsCngJournalProtector(
+                signing, wrapping, SigningKeyName, WrappingKeyName, ProviderName);
+            signing = null;
+            wrapping = null;
+            return protector;
+        }
+        catch
+        {
+            signing?.Dispose();
+            wrapping?.Dispose();
+            throw;
+        }
+    } 
+
+    /// <summary>
+    /// Opens the installation-scoped, pre-provisioned Software KSP key pair.
+    /// This selects software cryptography only; it does not provision keys,
+    /// choose a security profile, or provide TPM anti-rollback.
+    /// </summary>
+    public static O46WindowsCngJournalProtector OpenExistingSoftwareKspMachineKeys(
+        SecurityIdentifier serviceSid,
+        Guid installationId)
+    {
+        if (!OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("O-46 Software KSP Journal cryptography requires Windows CNG.");
+
+        ArgumentNullException.ThrowIfNull(serviceSid);
+        if (!serviceSid.Value.StartsWith("S-1-5-80-", StringComparison.Ordinal))
+            throw new ArgumentException("O-46 key access must be bound to the product Windows Service SID.", nameof(serviceSid));
+
+        var names = O46WindowsSoftwareKspJournalKeyProvisioner.ValidateExisting(
+            installationId, serviceSid);
+        CngKey? signing = null;
+        CngKey? wrapping = null;
+        try
+        {
+            var options = CngKeyOpenOptions.MachineKey | CngKeyOpenOptions.Silent;
+            signing = CngKey.Open(
+                names.SigningKeyName, CngProvider.MicrosoftSoftwareKeyStorageProvider, options);
+            wrapping = CngKey.Open(
+                names.WrappingKeyName, CngProvider.MicrosoftSoftwareKeyStorageProvider, options);
+
+            ValidateKey(
+                signing,
+                names.SigningKeyName,
+                O46WindowsSoftwareKspJournalKeyProvisioner.ProviderName,
+                CngAlgorithmGroup.ECDsa,
+                RequiredEcdsaKeyBits,
+                CngKeyUsages.Signing,
+                serviceSid);
+            ValidateKey(
+                wrapping,
+                names.WrappingKeyName,
+                O46WindowsSoftwareKspJournalKeyProvisioner.ProviderName,
+                CngAlgorithmGroup.Rsa,
+                MinimumRsaKeyBits,
+                CngKeyUsages.Decryption,
+                serviceSid);
+
+            var protector = new O46WindowsCngJournalProtector(
+                signing,
+                wrapping,
+                names.SigningKeyName,
+                names.WrappingKeyName,
+                O46WindowsSoftwareKspJournalKeyProvisioner.ProviderName);
             signing = null;
             wrapping = null;
             return protector;
@@ -178,8 +255,8 @@ public sealed class O46WindowsCngJournalProtector : IO46JournalProtector, IDispo
 
             var header = new O46CngJournalHeader(
                 EnvelopeVersion,
-                SigningKeyName,
-                WrappingKeyName,
+                _signingKeyName,
+                _wrappingKeyName,
                 "AES-256-GCM",
                 "RSA-OAEP-SHA256",
                 nonce,
@@ -277,20 +354,21 @@ public sealed class O46WindowsCngJournalProtector : IO46JournalProtector, IDispo
     private static void ValidateKey(
         CngKey key,
         string expectedName,
+        string expectedProviderName,
         CngAlgorithmGroup expectedGroup,
         int minimumKeyBits,
         CngKeyUsages requiredUsage,
         SecurityIdentifier serviceSid)
     {
         if (!string.Equals(key.KeyName, expectedName, StringComparison.Ordinal) ||
-            !string.Equals(key.Provider?.Provider, ProviderName, StringComparison.Ordinal) ||
+            !string.Equals(key.Provider?.Provider, expectedProviderName, StringComparison.Ordinal) ||
             key.AlgorithmGroup != expectedGroup ||
             key.KeySize < minimumKeyBits ||
             key.ExportPolicy != CngExportPolicies.None ||
             !HasExactKeyUsage(key.KeyUsage, requiredUsage))
         {
             throw new CryptographicException(
-                "An O-46 TPM key does not match the fixed provider, name, algorithm, size, usage, or non-exportability contract.");
+                "An O-46 CNG key does not match the expected provider, installation name, algorithm, size, usage, or non-exportability contract.");
         }
 
         ValidateServiceOnlyKeyDacl(key, serviceSid);
@@ -415,11 +493,11 @@ public sealed class O46WindowsCngJournalProtector : IO46JournalProtector, IDispo
                 "The O-46 TPM key DACL must grant exactly one explicit access ACE to the product Service SID and SYSTEM.");
     }
 
-    private static void ValidateHeader(O46CngJournalHeader header, int expectedAssociatedDataLength)
+    private void ValidateHeader(O46CngJournalHeader header, int expectedAssociatedDataLength)
     {
         if (header.Version != EnvelopeVersion ||
-            !string.Equals(header.SigningKeyName, SigningKeyName, StringComparison.Ordinal) ||
-            !string.Equals(header.WrappingKeyName, WrappingKeyName, StringComparison.Ordinal) ||
+            !string.Equals(header.SigningKeyName, _signingKeyName, StringComparison.Ordinal) ||
+            !string.Equals(header.WrappingKeyName, _wrappingKeyName, StringComparison.Ordinal) ||
             !string.Equals(header.EncryptionAlgorithm, "AES-256-GCM", StringComparison.Ordinal) ||
             !string.Equals(header.KeyWrapAlgorithm, "RSA-OAEP-SHA256", StringComparison.Ordinal) ||
             header.Nonce is null || header.Nonce.Length != GcmNonceBytes ||
