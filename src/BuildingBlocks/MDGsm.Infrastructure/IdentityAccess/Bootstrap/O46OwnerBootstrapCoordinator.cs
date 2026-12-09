@@ -83,7 +83,12 @@ public sealed class O46DurableOwnerBootstrapJournal(
                 throw new UnauthorizedAccessException(
                     "The O-46 recovery request is not bound to the current Windows Service process.");
 
-            if (!currentBinding.IsSameWindowsLogonSession(snapshot.PreparedRecord.Payload.ClientBinding))
+            var preparedBinding = snapshot.PreparedRecord.Payload.ClientBinding;
+            if (currentBinding.ServiceInstanceId != preparedBinding.ServiceInstanceId)
+                throw new O46BootstrapSuspendedAfterServiceRestartException(
+                    "The O-46 PREPARED transition belongs to a previous Windows Service process and remains suspended.");
+
+            if (!currentBinding.IsSameWindowsLogonSession(preparedBinding))
                 throw new UnauthorizedAccessException(
                     "The O-46 PREPARED transition can be recovered only by the exact original Windows logon session.");
 
@@ -154,10 +159,13 @@ public sealed class O46DurableOwnerBootstrapJournal(
             throw new InvalidDataException("The O-46 Journal transition belongs to another installation.");
 
         // Append is reached only from the Coordinator after it verifies a fresh
-        // server-captured Pipe token against the original Windows logon session.
-        // Keep the original ServiceInstanceId immutable as operation provenance;
-        // do not reject an exact transition merely because the service restarted.
+        // server-captured Pipe token against the exact original Windows logon
+        // session and ServiceInstanceId. A prior service-process operation is
+        // suspended; it is never continued across a changed ServiceInstanceId.
         payload.ClientBinding.Validate();
+        if (payload.ClientBinding.ServiceInstanceId != _serviceProcessIdentity.ServiceInstanceId)
+            throw new O46BootstrapSuspendedAfterServiceRestartException(
+                "The O-46 Journal operation belongs to a previous Windows Service process and remains suspended.");
 
         var snapshot = await _store.ReadSnapshotAsync(cancellationToken);
         var decision = O46JournalRecoveryClassifier.Classify(snapshot.Recovery);
@@ -815,14 +823,15 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
         WindowsLogonSessionBinding current,
         WindowsLogonSessionBinding original)
     {
-        // The current identity must be freshly captured from this service
-        // process. The original process identifier remains immutable Journal
-        // provenance, but it is not the Windows user's authentication session.
-        // Cross-process continuation requires exact SID + LUID + TS SessionId.
+        // A continuation is valid only within the exact service process and the
+        // exact Windows logon session that created the immutable Journal genesis.
         ValidateCurrentProcessBinding(current);
+        if (current.ServiceInstanceId != original.ServiceInstanceId)
+            throw new O46BootstrapSuspendedAfterServiceRestartException(
+                "The O-46 operation belongs to a previous Windows Service process and remains suspended.");
 
-        if (!current.IsSameWindowsLogonSession(original))
-            throw new UnauthorizedAccessException("The O-46 operation must continue from the exact original Windows logon session.");
+        if (!current.IsExactContinuationOf(original))
+            throw new UnauthorizedAccessException("The O-46 operation must continue from the exact original Windows logon session and service process.");
     }
 
 
