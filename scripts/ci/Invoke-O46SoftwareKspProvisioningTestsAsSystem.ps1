@@ -15,7 +15,13 @@ $taskName = 'MDGsm-O46-SoftwareKsp-' + [guid]::NewGuid().ToString('N')
 $runnerScript = Join-Path $env:RUNNER_TEMP ($taskName + '.ps1')
 $logPath = Join-Path $env:RUNNER_TEMP ($taskName + '.log')
 $statusPath = Join-Path $env:RUNNER_TEMP ($taskName + '.exit')
-$powerShellPath = Join-Path $PSHOME 'powershell.exe'
+$powerShellPath = Join-Path $PSHOME 'pwsh.exe'
+if (-not (Test-Path -LiteralPath $powerShellPath -PathType Leaf)) {
+    $powerShellPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+}
+if (-not (Test-Path -LiteralPath $powerShellPath -PathType Leaf)) {
+    throw 'No supported PowerShell executable was found for the LocalSystem test task.'
+}
 
 function ConvertTo-PowerShellLiteral([string] $Value) {
     return "'" + $Value.Replace("'", "''") + "'"
