@@ -174,7 +174,9 @@ public sealed class O46WindowsPcpHardwareProbeTests
         }
         finally
         {
-            if (serviceCreated || IsServiceRegistered(serviceName))
+            // Remove only the SCM service this test successfully created.
+            // Never delete an unrelated service that appeared after the initial absence check.
+            if (serviceCreated)
                 RemoveDisposableService(serviceName);
 
             if (signingCreated)
