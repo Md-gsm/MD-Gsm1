@@ -172,16 +172,17 @@ public sealed class InitialSetupLifecycle
             throw new InvalidOperationException("Completed setup cannot be moved back to recovery.");
         if (string.IsNullOrWhiteSpace(recoveryCode))
             throw new ArgumentException("A stable non-secret recovery code is required.", nameof(recoveryCode));
+        var normalizedRecoveryCode = recoveryCode.Trim();
         if (Stage == InitialSetupStage.RecoveryRequired)
         {
-            if (string.Equals(RecoveryCode, recoveryCode, StringComparison.Ordinal)) return this;
+            if (string.Equals(RecoveryCode, normalizedRecoveryCode, StringComparison.Ordinal)) return this;
             throw new InvalidOperationException("RecoveryRequired is already recorded with a different recovery code.");
         }
 
         return new InitialSetupLifecycle(
             InstallationId, SetupOperationId, InitialSetupStage.RecoveryRequired,
             checked(Version + 1), new Dictionary<InitialSetupStage, SetupStepReceipt>(_receipts),
-            recoveryCode.Trim());
+            normalizedRecoveryCode);
     }
 }
 
@@ -200,5 +201,10 @@ public interface IInitialSetupLifecycleStore
     ValueTask<bool> TryAppendAsync(
         InitialSetupLifecycle expected,
         SetupStepReceipt receipt,
+        CancellationToken cancellationToken);
+
+    ValueTask<bool> TryRequireRecoveryAsync(
+        InitialSetupLifecycle expected,
+        string recoveryCode,
         CancellationToken cancellationToken);
 }
