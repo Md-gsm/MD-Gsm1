@@ -1,0 +1,122 @@
+using MDGsm.Api;
+using MDGsm.Infrastructure.IdentityAccess.Bootstrap;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace MDGsm.Domain.Tests.IdentityAccess;
+
+public sealed class O46OwnerBootstrapPipeHostedServiceTests
+{
+    private static readonly Guid InstallationId =
+        Guid.Parse("018f0000-0000-7000-8000-000000000046");
+    private static readonly Guid SetupOperationId =
+        Guid.Parse("018f0000-0000-7000-8000-000000000047");
+    private static readonly Guid ChallengeRequestId =
+        Guid.Parse("018f0000-0000-7000-8000-000000000048");
+    private static readonly Guid ChallengeId =
+        Guid.Parse("018f0000-0000-7000-8000-000000000049");
+    private static readonly Guid AccountId =
+        Guid.Parse("018f0000-0000-7000-8000-000000000050");
+    private static readonly Guid ReceiptId =
+        Guid.Parse("018f0000-0000-7000-8000-000000000051");
+
+    [Fact]
+    public async Task Terminal_owner_journal_is_reconciled_to_setup_before_pipe_is_left_closed()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var binding = new WindowsLogonSessionBinding(
+            "S-1-5-21-100-200-300-1001",
+            0x0000000100000042,
+            3,
+            Guid.Parse("7d0f96c6-1b1d-4c8f-a5ab-1db5d2f15a90"));
+        var payload = new O46JournalPayload(
+            InstallationId,
+            SetupOperationId,
+            ChallengeRequestId,
+            ChallengeId,
+            O46JournalPayload.CurrentContractVersion,
+            O46JournalPayload.CurrentPurpose,
+            new string('a', 64),
+            new string('b', 64),
+            AccountId,
+            "owner",
+            "test-only-versioned-password-hash",
+            O46JournalPayload.CurrentPasswordHashVersion,
+            "Owner",
+            "owner@example.test",
+            binding,
+            O46BootstrapJournalPhase.Claimed,
+            ReceiptId);
+        var metadata = new O46JournalRecord(
+            InstallationId,
+            0,
+            O46JournalRecordState.Committed,
+            new string('c', 64),
+            O46JournalConstants.GenesisPreviousHash,
+            SetupOperationId,
+            new string('b', 64),
+            AuthenticationVerified: true);
+        var journal = new FakeJournal(new O46DecodedJournalRecord(metadata, payload));
+        var writer = new FakeReceiptWriter();
+        using var services = new ServiceCollection().BuildServiceProvider();
+        using var hosted = new O46OwnerBootstrapPipeHostedService(
+            services,
+            journal,
+            writer,
+            NullLogger<O46OwnerBootstrapPipeHostedService>.Instance);
+
+        await hosted.StartAsync(CancellationToken.None);
+        await hosted.StopAsync(CancellationToken.None);
+
+        Assert.Equal(1, journal.ReadCalls);
+        Assert.Equal(1, writer.WriteCalls);
+        Assert.Equal(AccountId, writer.AccountId);
+        Assert.Equal(ReceiptId, writer.ReceiptId);
+    }
+
+    private sealed class FakeReceiptWriter : IO46OwnerBootstrapSetupReceiptWriter
+    {
+        public int WriteCalls { get; private set; }
+        public Guid AccountId { get; private set; }
+        public Guid ReceiptId { get; private set; }
+
+        public Task RecordOwnerBoundAsync(
+            Guid accountId,
+            Guid receiptId,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            WriteCalls++;
+            AccountId = accountId;
+            ReceiptId = receiptId;
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class FakeJournal(O46DecodedJournalRecord record) : IO46OwnerBootstrapJournal
+    {
+        public int ReadCalls { get; private set; }
+
+        public Task<O46DecodedJournalRecord?> ReadLatestCommittedAsync(
+            CancellationToken cancellationToken = default,
+            WindowsLogonSessionBinding? authenticatedClientBinding = null)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ReadCalls++;
+            return Task.FromResult<O46DecodedJournalRecord?>(record);
+        }
+
+        public Task InitializeAsync(
+            O46JournalPayload initialPayload,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task AppendAsync(
+            O46JournalPayload payload,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+    }
+}
