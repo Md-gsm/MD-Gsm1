@@ -5,7 +5,7 @@
   #define OutputDir AddBackslash(SourcePath) + "..\artifacts\installer"
 #endif
 
-#define AppName "MD-Gsm — Client"
+#define AppName "MD-Gsm"
 #define AppVersion "0.3.1"
 #define AppPublisher "MD-Gsm"
 #define AppExeName "MDGsm.Desktop.exe"
@@ -45,8 +45,8 @@ Source: "{#SourcePath}\Import-MDGsmClientConnection.ps1"; DestDir: "{app}"; Flag
 Source: "{#SourcePath}\Uninstall-MDGsmClientTrust.ps1"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\نرم‌افزار جامع مدیریت و حسابداری تعمیرگاه موبایل"; Filename: "{app}\{#AppExeName}"
-Name: "{autodesktop}\نرم‌افزار جامع مدیریت و حسابداری تعمیرگاه موبایل"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
+Name: "{group}\MD-Gsm"; Filename: "{app}\{#AppExeName}"
+Name: "{autodesktop}\MD-Gsm"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
 
 [Code]
 var
