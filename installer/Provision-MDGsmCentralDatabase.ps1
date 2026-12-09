@@ -336,6 +336,134 @@ function Test-InstallationIdV7([string] $Value) {
     }
 }
 
+function Assert-SetupLifecycleAcl(
+    [string] $Path,
+    [bool] $IsDirectory,
+    [string] $ExpectedAdminSid,
+    [string] $ExpectedApiServiceSid
+) {
+    $acl = Get-Acl -LiteralPath $Path -ErrorAction Stop
+    if (-not $acl.AreAccessRulesProtected) {
+        throw 'The existing Central Setup lifecycle ACL is not protected from inheritance.'
+    }
+
+    $ownerSid = ([System.Security.Principal.NTAccount]::new([string]$acl.Owner)).Translate(
+        [System.Security.Principal.SecurityIdentifier])
+    if ($ownerSid.Value -cne $ExpectedAdminSid) {
+        throw 'The existing Central Setup lifecycle owner does not match the recorded provisioning administrator.'
+    }
+
+    $requiredSids = @('S-1-5-18', $ExpectedAdminSid)
+    if (-not [string]::IsNullOrWhiteSpace($ExpectedApiServiceSid)) {
+        $requiredSids += $ExpectedApiServiceSid
+    }
+    $rules = @($acl.Access)
+    if ($rules.Count -ne $requiredSids.Count) {
+        throw 'The existing Central Setup lifecycle ACL has an unexpected number of principals.'
+    }
+
+    $seen = @{}
+    $directoryInheritance = [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor
+        [System.Security.AccessControl.InheritanceFlags]::ObjectInherit
+    foreach ($rule in $rules) {
+        $sid = $rule.IdentityReference.Translate(
+            [System.Security.Principal.SecurityIdentifier]).Value
+        if ($sid -notin $requiredSids -or
+            $rule.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow -or
+            $rule.IsInherited -or
+            $rule.PropagationFlags -ne [System.Security.AccessControl.PropagationFlags]::None -or
+            $seen.ContainsKey($sid)) {
+            throw 'The existing Central Setup lifecycle ACL contains an unexpected, inherited, duplicate or deny ACE.'
+        }
+        $seen[$sid] = $true
+
+        if ($IsDirectory) {
+            if ($rule.InheritanceFlags -ne $directoryInheritance) {
+                throw 'The existing Central Setup lifecycle directory ACE has unexpected inheritance flags.'
+            }
+        }
+        elseif ($rule.InheritanceFlags -ne [System.Security.AccessControl.InheritanceFlags]::None) {
+            throw 'The existing Central Setup lifecycle file ACE unexpectedly inherits.'
+        }
+
+        if ($sid -in @('S-1-5-18', $ExpectedAdminSid)) {
+            if ([int]$rule.FileSystemRights -ne [int][System.Security.AccessControl.FileSystemRights]::FullControl) {
+                throw 'The existing Central Setup lifecycle SYSTEM/administrator ACE is not FullControl.'
+            }
+        }
+        else {
+            $modify = [int][System.Security.AccessControl.FileSystemRights]::Modify
+            $fullControl = [int][System.Security.AccessControl.FileSystemRights]::FullControl
+            $rights = [int]$rule.FileSystemRights
+            if (($rights -band $modify) -ne $modify -or
+                ($rights -band $fullControl) -eq $fullControl) {
+                throw 'The existing Central Setup lifecycle API ACE is not limited to Modify access.'
+            }
+        }
+    }
+
+    foreach ($sid in $requiredSids) {
+        if (-not $seen.ContainsKey($sid)) {
+            throw 'The existing Central Setup lifecycle ACL is missing a required principal.'
+        }
+    }
+}
+
+function Get-ExistingSetupLifecycleInstallationId($State) {
+    if (-not (Test-Path -LiteralPath $setupStatePath -PathType Leaf)) {
+        return $null
+    }
+
+    $adminSidText = [string]$State.ProvisioningAdminSid
+    try {
+        $adminSid = [System.Security.Principal.SecurityIdentifier]::new($adminSidText).Value
+    }
+    catch {
+        throw 'The legacy PostgreSQL State has no valid recorded provisioning administrator SID for Setup identity recovery.'
+    }
+
+    $apiServiceSid = $null
+    $apiService = Get-CimInstance Win32_Service -Filter "Name='MDGsmApi'" -ErrorAction SilentlyContinue
+    if ($null -ne $apiService) {
+        $scExe = Join-Path $env:windir 'System32\sc.exe'
+        $sidOutput = & $scExe showsid 'MDGsmApi' 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            throw 'Service Control Manager could not verify the API Service SID while recovering Central Setup identity.'
+        }
+        $sidMatch = [regex]::Match(($sidOutput -join [Environment]::NewLine), 'S-1-5-80-(?:[0-9]+-){4}[0-9]+')
+        if (-not $sidMatch.Success) {
+            throw 'Service Control Manager returned no valid API Service SID while recovering Central Setup identity.'
+        }
+        $apiServiceSid = [System.Security.Principal.SecurityIdentifier]::new($sidMatch.Value).Value
+    }
+
+    Assert-SetupLifecycleAcl -Path $setupStateDirectory -IsDirectory $true -ExpectedAdminSid $adminSid -ExpectedApiServiceSid $apiServiceSid
+    Assert-SetupLifecycleAcl -Path $setupStatePath -IsDirectory $false -ExpectedAdminSid $adminSid -ExpectedApiServiceSid $apiServiceSid
+
+    try {
+        $setupState = [System.IO.File]::ReadAllText(
+            $setupStatePath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+    }
+    catch {
+        throw 'The existing Central Setup lifecycle state is unreadable; refusing to generate a replacement installation identity.'
+    }
+
+    $installationId = [string]$setupState.InstallationId
+    if ([int]$setupState.SchemaVersion -ne 1 -or
+        -not (Test-InstallationIdV7 $installationId) -or
+        [string]$setupState.Status -notin @('NotStarted', 'OwnerBound', 'OrganizationCreated', 'InitialFiscalPeriodCreated', 'Completed', 'RecoveryRequired') -or
+        $null -eq $setupState.Receipts) {
+        throw 'The existing Central Setup lifecycle state is invalid; refusing to generate a replacement installation identity.'
+    }
+    if ([string]$setupState.Status -ne 'RecoveryRequired' -and
+        -not (Test-InstallationIdV7 ([string]$setupState.SetupOperationId))) {
+        throw 'The existing Central Setup lifecycle has no valid stable SetupOperationId; refusing to generate a replacement installation identity.'
+    }
+
+    Write-Output ('RECOVERY: restored the legacy PostgreSQL InstallationId from the ACL-verified Central Setup lifecycle state: ' + $installationId)
+    return $installationId
+}
+
 function Ensure-InstallationId($State) {
     $hasProperty = $false
     $value = $null
@@ -353,7 +481,13 @@ function Ensure-InstallationId($State) {
     # existed. Add it once and atomically persist it. An existing empty or
     # malformed value is corruption and must never be silently replaced.
     if (-not $hasProperty) {
-        $value = New-InstallationIdV7
+        # The protected Setup lifecycle file is the durable identity authority
+        # for installations created after the central Setup state was introduced.
+        # Recover its exact InstallationId before considering a new UUIDv7.
+        $value = Get-ExistingSetupLifecycleInstallationId $State
+        if ([string]::IsNullOrWhiteSpace([string]$value)) {
+            $value = New-InstallationIdV7
+        }
         if ($State -is [System.Collections.IDictionary]) {
             $State['InstallationId'] = $value
         }
