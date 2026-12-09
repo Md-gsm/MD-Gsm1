@@ -28,6 +28,8 @@ using Microsoft.AspNetCore.Mvc;
 if (args.Length > 0 &&
     string.Equals(args[0], "--initialize-central-setup-state", StringComparison.Ordinal))
 {
+    if (!OperatingSystem.IsWindows())
+        throw new PlatformNotSupportedException("Central Setup lifecycle state provisioning is Windows-only.");
     if (args.Length != 3)
         throw new ArgumentException("Expected the persisted UUIDv7 InstallationId and original Setup SID.");
     var outcome = O46CentralSetupStateProvisioner.Initialize(args[1], args[2]);
