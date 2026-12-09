@@ -9,10 +9,11 @@ using System.Security.Cryptography;
 namespace MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 
 /// <summary>
-/// Read-only/monotonic interface to the pre-provisioned TPM NV counter.
-/// This repository contains no NV-index creation, reset, owner-auth or fallback
-/// implementation. A supported TPM adapter must be separately reviewed and
-/// provisioned before this interface can be supplied in production.
+/// Monotonic sequence-counter port used by the durable O-46 Journal. The
+/// production hardware adapter is a TPM NV counter; a separate software adapter
+/// may be used only when the installation has explicitly selected and persisted
+/// the rollbackable software assurance profile. Implementations never reset
+/// themselves after missing or malformed state.
 /// </summary>
 public interface IO46MonotonicCounter
 {
