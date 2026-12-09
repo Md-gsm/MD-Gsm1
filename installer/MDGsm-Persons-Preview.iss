@@ -6,7 +6,7 @@
   #define OutputDir AddBackslash(SourcePath) + "..\artifacts\installer"
 #endif
 
-#define AppName "نرم‌افزار جامع مدیریت و حسابداری تعمیرگاه موبایل"
+#define AppName "MD-Gsm"
 #define AppVersion "0.2.10"
 #define AppPublisher "MD-Gsm"
 #define AppExeName "MDGsm.Desktop.exe"
@@ -44,8 +44,8 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\نرم‌افزار جامع مدیریت و حسابداری تعمیرگاه موبایل"; Filename: "{app}\{#AppExeName}"
-Name: "{autodesktop}\نرم‌افزار جامع مدیریت و حسابداری تعمیرگاه موبایل"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
+Name: "{group}\MD-Gsm"; Filename: "{app}\{#AppExeName}"
+Name: "{autodesktop}\MD-Gsm"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#AppExeName}"; Description: "اجرای نرم‌افزار جامع مدیریت و حسابداری تعمیرگاه موبایل"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\{#AppExeName}"; Description: "اجرای MD-Gsm"; Flags: postinstall nowait skipifsilent
