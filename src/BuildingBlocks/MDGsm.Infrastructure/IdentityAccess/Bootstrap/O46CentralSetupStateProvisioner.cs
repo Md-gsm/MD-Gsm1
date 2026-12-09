@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Security.Cryptography;
@@ -13,6 +14,7 @@ namespace MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 /// O-46 Owner receipt writer. Repair is verification-only: this operation never
 /// replaces an existing InstallationId, SetupOperationId, receipt or status.
 /// </summary>
+[SupportedOSPlatform("windows")]
 public static class O46CentralSetupStateProvisioner
 {
     private const string ServiceName = "MDGsmApi";
@@ -146,7 +148,7 @@ public static class O46CentralSetupStateProvisioner
             AddFullControlRule(security, SystemSid, inheritance);
             AddFullControlRule(security, serviceSid, inheritance);
             AddFullControlRule(security, setupSid, inheritance);
-            Directory.CreateDirectory(path, security);
+            new DirectoryInfo(path).Create(security);
         }
 
         if (!Directory.Exists(path))
