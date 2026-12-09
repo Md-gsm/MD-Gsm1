@@ -31,6 +31,12 @@ public static class O46OwnerBootstrapPipeRegistration
             throw new InvalidOperationException(
                 "O-46 Pipe activation requires a complete, separately approved IO46OwnerBootstrapApplication composition.");
         }
+        if (!services.Any(descriptor =>
+            descriptor.ServiceType == typeof(IO46OwnerBootstrapSetupReceiptWriter)))
+        {
+            throw new InvalidOperationException(
+                "O-46 Pipe activation requires the protected Central Setup OwnerBound receipt writer.");
+        }
 
         var operatorSid = configuration["IdentityAccess:O46Bootstrap:AuthorizedOperatorSid"];
         if (string.IsNullOrWhiteSpace(operatorSid))

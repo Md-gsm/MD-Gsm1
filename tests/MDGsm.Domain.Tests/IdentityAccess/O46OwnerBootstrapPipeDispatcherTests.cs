@@ -26,7 +26,8 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
     public async Task Valid_claim_dispatches_only_the_bounded_challenge_and_zeroes_all_request_buffers()
     {
         var application = new FakeApplication();
-        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application);
+        var receiptWriter = new FakeSetupReceiptWriter();
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, receiptWriter);
         var challenge = RandomNumberGenerator.GetBytes(32);
         var request = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
         {
@@ -44,6 +45,9 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
         Assert.All(request, value => Assert.Equal(0, value));
         Assert.Equal(1, application.ClaimCalls);
         Assert.Equal(0, application.IssueCalls);
+        Assert.Equal(1, receiptWriter.WriteCalls);
+        Assert.Equal(AccountGuid, receiptWriter.AccountId);
+        Assert.Equal(ReceiptId, receiptWriter.ReceiptId);
 
         using var document = JsonDocument.Parse(response);
         Assert.Equal("claimed", document.RootElement.GetProperty("status").GetString());
@@ -189,6 +193,30 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
     }
 
     [Fact]
+    public async Task Claim_is_not_reported_successful_when_setup_receipt_commit_fails()
+    {
+        var application = new FakeApplication();
+        var receiptWriter = new FakeSetupReceiptWriter
+        {
+            Failure = new IOException("test-only setup state write failure")
+        };
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, receiptWriter);
+        var challenge = RandomNumberGenerator.GetBytes(32);
+        var request = CreateClaimRequest(challenge);
+
+        var response = await dispatcher.DispatchAsync(request, Binding);
+
+        using var document = JsonDocument.Parse(response);
+        Assert.Equal("unavailable", document.RootElement.GetProperty("status").GetString());
+        Assert.Equal(1, application.ClaimCalls);
+        Assert.Equal(1, receiptWriter.WriteCalls);
+        Assert.Equal(ReceiptId, receiptWriter.ReceiptId);
+        Assert.All(request, value => Assert.Equal(0, value));
+        CryptographicOperations.ZeroMemory(challenge);
+        CryptographicOperations.ZeroMemory(response);
+    }
+
+    [Fact]
     public async Task Unknown_application_failure_is_fail_closed_as_unavailable()
     {
         var application = new FakeApplication
@@ -216,6 +244,26 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
             challengeId = ChallengeId.ToString("D"),
             challenge = Convert.ToBase64String(challenge)
         }));
+
+    private sealed class FakeSetupReceiptWriter : IO46OwnerBootstrapSetupReceiptWriter
+    {
+        public int WriteCalls { get; private set; }
+        public Guid AccountId { get; private set; }
+        public Guid ReceiptId { get; private set; }
+        public Exception? Failure { get; init; }
+
+        public Task RecordOwnerBoundAsync(
+            Guid accountId,
+            Guid receiptId,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            WriteCalls++;
+            AccountId = accountId;
+            ReceiptId = receiptId;
+            return Failure is null ? Task.CompletedTask : Task.FromException(Failure);
+        }
+    }
 
     private sealed class FakeApplication : IO46OwnerBootstrapApplication
     {

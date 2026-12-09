@@ -11,7 +11,9 @@ namespace MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 /// It accepts exactly two operations, uses the Windows token-derived binding,
 /// and never writes request fields or secrets to logs.
 /// </summary>
-public sealed class O46OwnerBootstrapPipeDispatcher(IO46OwnerBootstrapApplication application)
+public sealed class O46OwnerBootstrapPipeDispatcher(
+    IO46OwnerBootstrapApplication application,
+    IO46OwnerBootstrapSetupReceiptWriter? setupReceiptWriter = null)
 {
     public const int ProtocolVersion = 1;
 
@@ -24,6 +26,8 @@ public sealed class O46OwnerBootstrapPipeDispatcher(IO46OwnerBootstrapApplicatio
 
     private readonly IO46OwnerBootstrapApplication _application =
         application ?? throw new ArgumentNullException(nameof(application));
+    private readonly IO46OwnerBootstrapSetupReceiptWriter? _setupReceiptWriter =
+        setupReceiptWriter;
 
     public async Task<byte[]> DispatchAsync(
         byte[] requestPayload,
@@ -124,6 +128,10 @@ public sealed class O46OwnerBootstrapPipeDispatcher(IO46OwnerBootstrapApplicatio
                 throw new InvalidDataException("The O-46 cold recovery result is inconsistent.");
             }
 
+            await RecordOwnerBoundAsync(
+                start.Claim.AccountId,
+                start.Claim.ReceiptId.Value,
+                cancellationToken);
             return SerializeReply(new O46OwnerBootstrapPipeReply(
                 ProtocolVersion,
                 "claimed",
@@ -185,6 +193,12 @@ public sealed class O46OwnerBootstrapPipeDispatcher(IO46OwnerBootstrapApplicatio
                 "CLAIMED_NOW" or "COMMITTED_MATCH" => "claimed",
                 _ => throw new InvalidDataException("The O-46 Claim routine returned an unsupported success outcome.")
             };
+            if (result.AccountId == Guid.Empty || result.ReceiptId is null || result.ReceiptId == Guid.Empty)
+                throw new InvalidDataException("The O-46 Claim success result has no durable AccountId/ReceiptId.");
+            await RecordOwnerBoundAsync(
+                result.AccountId,
+                result.ReceiptId.Value,
+                cancellationToken);
             return SerializeReply(new O46OwnerBootstrapPipeReply(
                 ProtocolVersion,
                 status,
@@ -195,6 +209,17 @@ public sealed class O46OwnerBootstrapPipeDispatcher(IO46OwnerBootstrapApplicatio
         {
             CryptographicOperations.ZeroMemory(rawChallenge);
         }
+    }
+
+    private async Task RecordOwnerBoundAsync(
+        Guid accountId,
+        Guid receiptId,
+        CancellationToken cancellationToken)
+    {
+        var writer = _setupReceiptWriter
+            ?? throw new InvalidOperationException(
+                "O-46 cannot report a committed Owner claim without the Central Setup receipt writer.");
+        await writer.RecordOwnerBoundAsync(accountId, receiptId, cancellationToken);
     }
 
     private static IReadOnlyDictionary<string, JsonElement> ReadUniqueObjectProperties(

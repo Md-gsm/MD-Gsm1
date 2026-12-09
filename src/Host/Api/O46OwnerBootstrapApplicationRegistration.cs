@@ -68,6 +68,11 @@ public static class O46OwnerBootstrapApplicationRegistration
 
         services.AddSingleton(binding);
         services.AddSingleton(serviceSid);
+        var setupStatePath = Path.GetFullPath(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+            "MD-Gsm", "Provisioning", "Setup", "setup-state.json"));
+        services.AddSingleton<IO46OwnerBootstrapSetupReceiptWriter>(_ =>
+            new O46FileOwnerBootstrapSetupReceiptWriter(setupStatePath, installationId));
         services.AddSingleton<IO46TpmMetadataSecretStore>(_ =>
             new O46WindowsDpapiMachineSecretStore(
                 tpmSecretDirectory, installationId, serviceSid));

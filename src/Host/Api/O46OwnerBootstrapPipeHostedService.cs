@@ -16,12 +16,15 @@ namespace MDGsm.Api;
 public sealed class O46OwnerBootstrapPipeHostedService(
     IServiceProvider services,
     IO46OwnerBootstrapJournal journal,
+    IO46OwnerBootstrapSetupReceiptWriter setupReceiptWriter,
     ILogger<O46OwnerBootstrapPipeHostedService> logger) : BackgroundService
 {
     private readonly IServiceProvider _services =
         services ?? throw new ArgumentNullException(nameof(services));
     private readonly IO46OwnerBootstrapJournal _journal =
         journal ?? throw new ArgumentNullException(nameof(journal));
+    private readonly IO46OwnerBootstrapSetupReceiptWriter _setupReceiptWriter =
+        setupReceiptWriter ?? throw new ArgumentNullException(nameof(setupReceiptWriter));
     private O46LocalNamedPipeServer? _server;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -35,8 +38,24 @@ public sealed class O46OwnerBootstrapPipeHostedService(
         if (latest is not null &&
             O46OwnerBootstrapPipeDispatcher.IsTerminalOwnerJournalPhase(latest.Payload.Phase))
         {
+            if (latest.Payload.AccountId == Guid.Empty ||
+                latest.Payload.ReceiptId is null ||
+                latest.Payload.ReceiptId == Guid.Empty)
+            {
+                throw new InvalidDataException(
+                    "The terminal O-46 Owner Journal record has no exact AccountId/ReceiptId for Central Setup recovery.");
+            }
+
+            // Close the crash window between durable O-46 Claim/Journal commit
+            // and Central Setup OwnerBound receipt replacement. This operation
+            // is exact/idempotent and never re-opens the one-time Pipe endpoint.
+            await _setupReceiptWriter.RecordOwnerBoundAsync(
+                latest.Payload.AccountId,
+                latest.Payload.ReceiptId.Value,
+                stoppingToken);
+
             logger.LogInformation(
-                "O-46 initial Product Owner is already committed; the one-time local Pipe endpoint remains closed.");
+                "O-46 initial Product Owner is already committed; its exact receipt is reconciled into Central Setup and the one-time Pipe endpoint remains closed.");
             return;
         }
 
