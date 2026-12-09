@@ -28,6 +28,7 @@ $psqlPath = Join-Path $pgInstallRoot 'bin\psql.exe'
 $pgIsReadyPath = Join-Path $pgInstallRoot 'bin\pg_isready.exe'
 $script:freshInstallAttempt = $false
 $script:createdProvisioningRoot = $false
+$script:createdPostgreSqlStateDirectory = $false
 $script:createdPostgreSqlInstallRoot = $false
 $script:createdPostgreSqlDataRoot = $false
 $script:createdProtectedConnectionFile = $false
@@ -719,6 +720,7 @@ function Invoke-FreshPostgreSqlProvisioningRollback {
     $failures = [System.Collections.Generic.List[string]]::new()
     $targets = @()
     if ($script:createdProtectedConnectionFile) { $targets += $ProtectedConnectionFile }
+    if ($script:createdPostgreSqlStateDirectory) { $targets += $stateDirectory }
     if ($script:createdPostgreSqlInstallRoot) { $targets += $pgInstallRoot }
     if ($script:createdPostgreSqlDataRoot) { $targets += $pgDataRoot }
     if ($script:createdProvisioningRoot) { $targets += $provisioningRoot }
@@ -829,7 +831,10 @@ try {
         if ([string]::IsNullOrWhiteSpace($script:clusterSecrets.SuperuserPassword)) { throw 'The protected PostgreSQL maintenance secret bundle is invalid.' }
         if ([string]$state.Status -eq 'provisioning') {
             $script:freshInstallAttempt = $true
-            $script:createdProvisioningRoot = $true
+            # State proves this PostgreSQL child directory is the interrupted
+            # product provisioning area. Do not claim ownership of the shared
+            # Provisioning root when resuming an existing interrupted attempt.
+            $script:createdPostgreSqlStateDirectory = $true
             $script:createdPostgreSqlInstallRoot = (Test-Path -LiteralPath $pgInstallRoot)
             $script:createdPostgreSqlDataRoot = (Test-Path -LiteralPath $pgDataRoot)
             $script:createdProtectedConnectionFile = (Test-Path -LiteralPath $ProtectedConnectionFile -PathType Leaf)
