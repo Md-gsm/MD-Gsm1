@@ -68,7 +68,7 @@ public static class O46WindowsSoftwareKspJournalKeyProvisioner
             try
             {
                 using (CngKey.Create(CngAlgorithm.Rsa, names.WrappingKeyName,
-                    CreateParameters(descriptor, CngKeyUsages.Decryption))) { }
+                    CreateParameters(descriptor, CngKeyUsages.Decryption, MinimumRsaKeyBits))) { }
             }
             catch (Exception exception)
             {
@@ -130,7 +130,7 @@ public static class O46WindowsSoftwareKspJournalKeyProvisioner
     }
 
     private static CngKeyCreationParameters CreateParameters(
-        byte[] descriptor, CngKeyUsages usage)
+        byte[] descriptor, CngKeyUsages usage, int? keySizeBits = null)
     {
         var parameters = new CngKeyCreationParameters
         {
@@ -139,6 +139,18 @@ public static class O46WindowsSoftwareKspJournalKeyProvisioner
             ExportPolicy = CngExportPolicies.None,
             KeyUsage = usage
         };
+        if (keySizeBits is int keySize)
+        {
+            if (keySize < MinimumRsaKeyBits || keySize > 16384)
+                throw new ArgumentOutOfRangeException(nameof(keySizeBits));
+
+            // NCRYPT_LENGTH_PROPERTY is a DWORD in bits. Supplying it as a
+            // creation parameter makes the KSP use the requested RSA size
+            // before the persisted key is finalized.
+            parameters.Parameters.Add(new CngProperty(
+                "Length", BitConverter.GetBytes(keySize), CngPropertyOptions.None));
+        }
+
         parameters.Parameters.Add(new CngProperty(
             "Security Descr", descriptor, (CngPropertyOptions)DescriptorWriteFlags));
         return parameters;
