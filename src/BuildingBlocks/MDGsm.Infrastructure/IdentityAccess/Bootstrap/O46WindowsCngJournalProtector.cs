@@ -420,7 +420,8 @@ public sealed class O46WindowsCngJournalProtector : IO46JournalProtector, IDispo
     /// </summary>
     internal static void ValidateServiceOnlyKeySecurityDescriptor(
         byte[] descriptorBytes,
-        SecurityIdentifier serviceSid)
+        SecurityIdentifier serviceSid,
+        SecurityIdentifier? expectedOwnerSid = null)
     {
         ArgumentNullException.ThrowIfNull(descriptorBytes);
         ArgumentNullException.ThrowIfNull(serviceSid);
@@ -451,7 +452,9 @@ public sealed class O46WindowsCngJournalProtector : IO46JournalProtector, IDispo
         var systemIdentity = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
         var descriptorOwner = descriptor.Owner;
         if (descriptorOwner is null ||
-            (!descriptorOwner.Equals(systemIdentity) && !descriptorOwner.Equals(serviceSid)))
+            (!descriptorOwner.Equals(systemIdentity) &&
+             !descriptorOwner.Equals(serviceSid) &&
+             (expectedOwnerSid is null || !descriptorOwner.Equals(expectedOwnerSid))))
         {
             throw new CryptographicException(
                 "The O-46 TPM key owner must be SYSTEM or the product Service SID.");
