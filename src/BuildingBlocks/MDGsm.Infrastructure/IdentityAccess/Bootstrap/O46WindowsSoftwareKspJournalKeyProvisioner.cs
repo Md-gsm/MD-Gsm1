@@ -55,7 +55,11 @@ public static class O46WindowsSoftwareKspJournalKeyProvisioner
         if (signExists || wrapExists)
             throw new IOException("O-46 Software KSP key state already exists or is partial; keys will not be recreated or replaced.");
 
-        var descriptor = CreateSecurityDescriptor(serviceSid);
+        using var currentIdentity = WindowsIdentity.GetCurrent(TokenAccessLevels.Query);
+        var expectedOwnerSid = currentIdentity.Owner as SecurityIdentifier
+            ?? throw new UnauthorizedAccessException("The current provisioning token has no assignable owner SID.");
+
+        var descriptor = CreateSecurityDescriptor(serviceSid, expectedOwnerSid);
         try
         {
             using (CngKey.Create(CngAlgorithm.ECDsaP256, names.SigningKeyName,
@@ -103,10 +107,14 @@ public static class O46WindowsSoftwareKspJournalKeyProvisioner
             CngProvider.MicrosoftSoftwareKeyStorageProvider,
             CngKeyOpenOptions.MachineKey | CngKeyOpenOptions.Silent);
 
+        using var currentIdentity = WindowsIdentity.GetCurrent(TokenAccessLevels.Query);
+        var expectedOwnerSid = currentIdentity.Owner as SecurityIdentifier
+            ?? throw new UnauthorizedAccessException("The current Runtime token has no assignable owner SID.");
+
         ValidateKey(signing, names.SigningKeyName, CngAlgorithmGroup.ECDsa,
-            EcdsaKeyBits, CngKeyUsages.Signing, serviceSid);
+            EcdsaKeyBits, CngKeyUsages.Signing, serviceSid, expectedOwnerSid);
         ValidateKey(wrapping, names.WrappingKeyName, CngAlgorithmGroup.Rsa,
-            MinimumRsaKeyBits, CngKeyUsages.Decryption, serviceSid);
+            MinimumRsaKeyBits, CngKeyUsages.Decryption, serviceSid, expectedOwnerSid);
         return names;
     }
 
@@ -136,7 +144,8 @@ public static class O46WindowsSoftwareKspJournalKeyProvisioner
         return parameters;
     }
 
-    private static byte[] CreateSecurityDescriptor(SecurityIdentifier serviceSid)
+    private static byte[] CreateSecurityDescriptor(
+        SecurityIdentifier serviceSid, SecurityIdentifier expectedOwnerSid)
     {
         var acl = new RawAcl(RawAcl.AclRevision, 2);
         acl.InsertAce(0, new CommonAce(AceFlags.None, AceQualifier.AccessAllowed,
@@ -145,14 +154,15 @@ public static class O46WindowsSoftwareKspJournalKeyProvisioner
             GenericAll, serviceSid, false, null));
         var descriptor = new RawSecurityDescriptor(
             ControlFlags.DiscretionaryAclPresent | ControlFlags.DiscretionaryAclProtected,
-            SystemSid, SystemSid, null, acl);
+            expectedOwnerSid, null, null, acl);
         var bytes = new byte[descriptor.BinaryLength];
         descriptor.GetBinaryForm(bytes, 0);
         return bytes;
     }
 
     private static void ValidateKey(CngKey key, string name, CngAlgorithmGroup group,
-        int minimumBits, CngKeyUsages usage, SecurityIdentifier serviceSid)
+        int minimumBits, CngKeyUsages usage,
+        SecurityIdentifier serviceSid, SecurityIdentifier expectedOwnerSid)
     {
         if (!string.Equals(key.KeyName, name, StringComparison.Ordinal) ||
             !string.Equals(key.Provider?.Provider, ProviderName, StringComparison.Ordinal) ||
@@ -166,7 +176,7 @@ public static class O46WindowsSoftwareKspJournalKeyProvisioner
         try
         {
             O46WindowsCngJournalProtector.ValidateServiceOnlyKeySecurityDescriptor(
-                descriptor, serviceSid);
+                descriptor, serviceSid, expectedOwnerSid);
         }
         finally { CryptographicOperations.ZeroMemory(descriptor); }
     }
