@@ -10,6 +10,9 @@
 #ifndef PostgreSqlArchivePath
   #define PostgreSqlArchivePath AddBackslash(SourcePath) + "..\artifacts\dependencies\postgresql-18.7-2-windows-x64-binaries.zip"
 #endif
+#ifndef VCRedistPath
+  #define VCRedistPath AddBackslash(SourcePath) + "..\artifacts\dependencies\vc_redist.x64.exe"
+#endif
 #ifndef TestDatabaseFailure
   #define TestDatabaseFailure 0
 #endif
@@ -57,6 +60,7 @@ Source: "{#SourcePath}\Install-MDGsmApiService.ps1"; DestDir: "{app}"; Flags: ig
 Source: "{#SourcePath}\Provision-MDGsmCentralDatabase.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourcePath}\Initialize-MDGsmO46JournalDirectory.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PostgreSqlArchivePath}"; DestDir: "{tmp}"; Flags: dontcopy nocompression
+Source: "{#VCRedistPath}"; DestDir: "{tmp}"; Flags: dontcopy nocompression
 Source: "{#SourcePath}\Provision-MDGsmCentralDatabase.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#SourcePath}\..\database\provisioning\0000-create-database.sql"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#SourcePath}\..\database\provisioning\0001-create-runtime-group.sql"; DestDir: "{tmp}"; Flags: dontcopy
@@ -79,6 +83,7 @@ var
   ServiceSetupLogPath: String;
   ServiceSetupOutputLogPath: String;
   PostgreSqlArchiveTempPath: String;
+  VCRedistTempPath: String;
   PostgreSqlProvisionerTempPath: String;
   ProvisioningSqlTempDirectory: String;
 
@@ -94,11 +99,13 @@ begin
   ServiceSetupLogPath := AddBackslash(ServiceSetupLogPath) + 'MD-Gsm-ApiServiceSetup.log';
   ServiceSetupOutputLogPath := ExpandConstant('{tmp}\MD-Gsm-ApiServiceSetup-console.log');
   PostgreSqlArchiveTempPath := ExpandConstant('{tmp}\postgresql-18.7-2-windows-x64-binaries.zip');
+  VCRedistTempPath := ExpandConstant('{tmp}\vc_redist.x64.exe');
   PostgreSqlProvisionerTempPath := ExpandConstant('{tmp}\Provision-MDGsmCentralDatabase.ps1');
   ProvisioningSqlTempDirectory := ExpandConstant('{tmp}');
   ExtractTemporaryFile('Install-MDGsmApiService.ps1');
   ExtractTemporaryFile('Provision-MDGsmCentralDatabase.ps1');
   ExtractTemporaryFile('postgresql-18.7-2-windows-x64-binaries.zip');
+  ExtractTemporaryFile('vc_redist.x64.exe');
   ExtractTemporaryFile('0000-create-database.sql');
   ExtractTemporaryFile('0001-create-runtime-group.sql');
   ExtractTemporaryFile('0002-create-api-login.sql');
@@ -124,6 +131,7 @@ begin
     '" -PostgreSqlArchivePath "' + PostgreSqlArchiveTempPath +
     '" -ProvisionerPath "' + PostgreSqlProvisionerTempPath +
     '" -ProvisioningSqlDirectory "' + ProvisioningSqlTempDirectory +
+    '" -VCRedistPath "' + VCRedistTempPath +
     '" -Phase "' + Phase + '" > "' + ServiceSetupOutputLogPath + '" 2>&1"';
   if not Exec(CommandInterpreter, Parameters, ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) then
     RaiseException('Could not start the MD-Gsm API service setup phase: ' + Phase);
