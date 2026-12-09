@@ -1758,6 +1758,11 @@ function Invoke-LegacyStateResumeRegression {
                 $legacyState[$property.Name] = $property.Value
             }
         }
+        # The supported recovery case is an interrupted first installation,
+        # not a completed Ready installation with its integrity anchor missing.
+        # Mark this historical fixture as provisioning so the existing on-disk
+        # cluster identifier can be re-attested without running initdb again.
+        $legacyState['Status'] = 'provisioning'
         [System.IO.File]::WriteAllText($statePath, ($legacyState | ConvertTo-Json -Depth 6), [System.Text.UTF8Encoding]::new($false))
         $legacyRoundTrip = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
         if ($null -ne $legacyRoundTrip.PSObject.Properties['PostgreSqlSystemIdentifier'] -or
