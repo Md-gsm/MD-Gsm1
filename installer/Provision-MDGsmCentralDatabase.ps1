@@ -460,7 +460,7 @@ function Get-ExistingSetupLifecycleInstallationId($State) {
         throw 'The existing Central Setup lifecycle has no valid stable SetupOperationId; refusing to generate a replacement installation identity.'
     }
 
-    Write-Output ('RECOVERY: restored the legacy PostgreSQL InstallationId from the ACL-verified Central Setup lifecycle state: ' + $installationId)
+    Write-Host ('RECOVERY: restored the legacy PostgreSQL InstallationId from the ACL-verified Central Setup lifecycle state: ' + $installationId)
     return $installationId
 }
 
