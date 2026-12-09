@@ -710,7 +710,7 @@ function Invoke-InstallPhase {
         if (-not (Test-Path -LiteralPath $networkScriptPath -PathType Leaf)) {
             throw 'The central HTTPS network configuration script is missing from the installation package.'
         }
-        Write-SetupLog 'Automatically inspecting Windows network profiles, selecting the lowest-metric private network, provisioning a machine-local TLS certificate and scoping Windows Firewall. Public profiles and ambiguous interfaces remain loopback-only.'
+        Write-SetupLog 'The network provisioner verifies the protected Central Setup Completed state and all three matching durable receipts before considering a LAN listener. Until then it configures HTTPS loopback-only; a Private Windows profile alone never opens the network.'
         $networkStdout = Join-Path $env:TEMP ('MDGsm-Network-Provision-' + [Guid]::NewGuid().ToString('N') + '.out.log')
         $networkStderr = Join-Path $env:TEMP ('MDGsm-Network-Provision-' + [Guid]::NewGuid().ToString('N') + '.err.log')
         # Resolve the inbox Windows PowerShell executable in this scope.
@@ -798,7 +798,8 @@ function Invoke-InstallPhase {
         # identity, HTTPS and API readiness have all been verified.
         Invoke-O46JournalDirectoryPhase $installationIdText
 
-        Write-SetupLog 'Central Server Setup completed its PostgreSQL/API/HTTPS foundation and protected Journal-directory phase.'
+        Write-SetupLog 'Central Server Setup completed the PostgreSQL/API/HTTPS infrastructure foundation and protected Journal-directory phase only.'
+        Write-SetupLog 'First-owner, Organization and initial FiscalPeriod onboarding remain incomplete. The API remains loopback-only and no client bundle is exported until matching durable module receipts set the Central Setup lifecycle to Completed.'
         Write-SetupLog 'O-46 CNG keys and TPM NV remain NOT_CREATED; Owner Bootstrap, Wizard and Runtime remain NOT_ACTIVATED until the separate PCP/CNG hardware proof and authorization gates are accepted.'
         Remove-Item -LiteralPath $ServiceStatePath -Force -ErrorAction Stop
         Write-Host 'MD-Gsm API service is running as LocalService with the MDGsmApi service SID.'

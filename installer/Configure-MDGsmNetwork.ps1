@@ -86,11 +86,11 @@ function Test-IsPrivateIpv4([string] $Address) {
     )
 }
 
-function Test-SetupStateFileAcl([string] $Path) {
+function Test-SetupStateFileAcl([string] $Path, [string] $ExpectedAdminSid) {
     try {
         $acl = Get-Acl -LiteralPath $Path -ErrorAction Stop
         if (-not $acl.AreAccessRulesProtected) { return $false }
-        $expected = @('S-1-5-18', 'S-1-5-32-544')
+        $expected = @('S-1-5-18', $ExpectedAdminSid)
         $rules = @($acl.Access)
         if ($rules.Count -ne 2) { return $false }
         foreach ($rule in $rules) {
@@ -586,11 +586,16 @@ if ($config.Network.RemoteAccessEnabled) {
 
 function Test-SetupCompletionReceipt {
     if (-not (Test-Path -LiteralPath $setupStatePath -PathType Leaf) -or
-        -not (Test-Path -LiteralPath $databaseStatePath -PathType Leaf) -or
-        -not (Test-SetupStateFileAcl -Path $setupStatePath)) { return $false }
+        -not (Test-Path -LiteralPath $databaseStatePath -PathType Leaf)) { return $false }
     try {
         $databaseState = Get-Content -LiteralPath $databaseStatePath -Raw | ConvertFrom-Json
         $setupState = Get-Content -LiteralPath $setupStatePath -Raw | ConvertFrom-Json
+        $adminSid = [string]$databaseState.ProvisioningAdminSid
+        $parsedAdminSid = [System.Security.Principal.SecurityIdentifier]::new($adminSid)
+        if (-not (Test-SetupStateFileAcl -Path $setupStatePath -ExpectedAdminSid $parsedAdminSid.Value)) {
+            Write-NetworkLog 'Setup completion receipt was not trusted because its file ACL did not match the recorded provisioning administrator and SYSTEM.'
+            return $false
+        }
         $installationId = [string]$databaseState.InstallationId
         $setupOperationId = [string]$setupState.SetupOperationId
         if ($databaseState.Status -ne 'ready' -or

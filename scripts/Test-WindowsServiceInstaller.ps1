@@ -1372,6 +1372,54 @@ function Assert-ProductionRequiresHttpsConfiguration {
     Assert-ServiceReady 'production-requires-https-config-restored'
 }
 
+function Set-TestSetupCompletedReceipts {
+    $databaseStatePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-state.json'
+    $setupStatePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\Setup\setup-state.json'
+    if (-not (Test-Path -LiteralPath $databaseStatePath -PathType Leaf) -or
+        -not (Test-Path -LiteralPath $setupStatePath -PathType Leaf)) {
+        throw 'The installer did not persist the Central Setup lifecycle state required by the network-gate test.'
+    }
+    $databaseState = Get-Content -LiteralPath $databaseStatePath -Raw | ConvertFrom-Json
+    $setupState = Get-Content -LiteralPath $setupStatePath -Raw | ConvertFrom-Json
+    if ([string]$setupState.Status -cne 'NotStarted' -or
+        [string]$setupState.InstallationId -cne [string]$databaseState.InstallationId -or
+        [string]::IsNullOrWhiteSpace([string]$setupState.SetupOperationId)) {
+        throw 'The disposable installer test did not begin from one valid NotStarted SetupOperationId.'
+    }
+
+    $now = [DateTime]::UtcNow.ToString('o')
+    $receipt = [ordered]@{
+        Status = 'Committed'
+        InstallationId = [string]$setupState.InstallationId
+        SetupOperationId = [string]$setupState.SetupOperationId
+        ReceiptId = $null
+        CreatedAtUtc = $now
+    }
+    $ownerReceipt = $receipt.Clone()
+    $ownerReceipt.ReceiptId = [Guid]::NewGuid().ToString('D')
+    $organizationReceipt = $receipt.Clone()
+    $organizationReceipt.ReceiptId = [Guid]::NewGuid().ToString('D')
+    $fiscalReceipt = $receipt.Clone()
+    $fiscalReceipt.ReceiptId = [Guid]::NewGuid().ToString('D')
+
+    # Disposable fixture only: this simulates the receipt shape to exercise the
+    # network gate and does not create business data in IdentityAccess,
+    # Organization or Accounting.
+    $setupState.Status = 'Completed'
+    $setupState.Receipts = [pscustomobject]@{
+        OwnerBound = [pscustomobject]$ownerReceipt
+        OrganizationCreated = [pscustomobject]$organizationReceipt
+        InitialFiscalPeriodCreated = [pscustomobject]$fiscalReceipt
+    }
+    $setupState.CompletedAtUtc = $now
+    $setupState.UpdatedAtUtc = $now
+    [System.IO.File]::WriteAllText(
+        $setupStatePath,
+        ($setupState | ConvertTo-Json -Depth 8),
+        [System.Text.UTF8Encoding]::new($false))
+    Write-Host 'TEST FIXTURE ONLY: synthetic, InstallationId/SetupOperationId-bound receipts were written; no business module data was created.'
+}
+
 function Invoke-NetworkProvisioner([string] $Label) {
     $networkScript = Join-Path $installDirectory 'Configure-MDGsmNetwork.ps1'
     $output = & $powerShell51 -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $networkScript -InstallDirectory $installDirectory -RenewOnly 2>&1
@@ -2361,6 +2409,29 @@ if ($centralDesktopSettings.Api.BaseUrl -ne [string]$initialNetwork.ApiBaseUrl -
     throw 'The central Desktop shell did not receive the exact verified HTTPS API endpoint.'
 }
 Write-Host 'PASS: central Desktop shell and API service use the same verified HTTPS endpoint.'
+
+Write-Host '== Prove first-run setup cannot expose the LAN before durable onboarding receipts =='
+$setupStatePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\Setup\setup-state.json'
+$preSetupState = Get-Content -LiteralPath $setupStatePath -Raw | ConvertFrom-Json
+$preSetupNetwork = (Get-Content -LiteralPath (Join-Path $env:ProgramData 'MD-Gsm\Network\api-network.json') -Raw | ConvertFrom-Json).Network
+if ([string]$preSetupState.Status -cne 'NotStarted' -or
+    [bool]$preSetupNetwork.RemoteAccessEnabled -or
+    [string]$preSetupNetwork.BindAddress -cne '127.0.0.1' -or
+    (Get-NetFirewallRule -Name 'MDGsmApiHttps5081' -ErrorAction SilentlyContinue) -or
+    (Test-Path -LiteralPath (Join-Path $env:PUBLIC 'Documents\MD-Gsm-Client-Connection.mdgsm.json'))) {
+    throw 'The initial Central Setup exposed a LAN listener, firewall rule or client bundle before Owner/Organization/FiscalPeriod receipts existed.'
+}
+Write-Host 'PASS: initial NotStarted Central Setup stayed HTTPS loopback-only with no inbound firewall rule and no client bundle.'
+
+Set-TestSetupCompletedReceipts
+Invoke-NetworkProvisioner 'disposable Completed-receipt gate fixture'
+$completedReceiptNetwork = (Get-Content -LiteralPath (Join-Path $env:ProgramData 'MD-Gsm\Network\api-network.json') -Raw | ConvertFrom-Json).Network
+if (-not [bool]$completedReceiptNetwork.RemoteAccessEnabled -or
+    $completedReceiptNetwork.BindAddress -eq '127.0.0.1' -or
+    -not (Test-Path -LiteralPath (Join-Path $env:PUBLIC 'Documents\MD-Gsm-Client-Connection.mdgsm.json'))) {
+    throw 'A disposable Completed receipt set did not enable the expected scoped LAN HTTPS listener and public client bundle.'
+}
+Write-Host 'PASS: the listener gate accepted only a matching Completed receipt set and generated scoped HTTPS client access.'
 
 Write-Host '== Verify automatic client discovery, CA trust and client-only installation =='
 Invoke-ClientOnlyInstallerTest
