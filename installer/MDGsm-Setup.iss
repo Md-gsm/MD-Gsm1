@@ -150,10 +150,25 @@ begin
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  OriginalPhaseError: String;
+  RestorePhaseError: String;
 begin
   // Runs before Inno Setup checks/terminates processes using files to be replaced.
   // Stop MDGsmApi deliberately here, not through implicit Restart Manager behavior.
-  RunApiServicePhase('Prepare');
+  try
+    RunApiServicePhase('Prepare');
+  except
+    OriginalPhaseError := GetExceptionMessage;
+    try
+      RunApiServicePhase('Restore');
+    except
+      RestorePhaseError := GetExceptionMessage;
+      RaiseException(OriginalPhaseError + #13#10 +
+        'Setup could not restore the pre-install API service state: ' + RestorePhaseError);
+    end;
+    RaiseException(OriginalPhaseError);
+  end;
 #if TestDatabaseFailure
   // Test-build only: force the real Database phase to reject its final
   // provisioning SQL input after the existing cluster has been verified.
@@ -164,7 +179,21 @@ begin
   // Provision PostgreSQL and the protected API LOGIN before any Desktop/API
   // files are copied to Program Files. A database failure therefore cannot
   // leave a preview shell that looks like a successful product installation.
-  RunApiServicePhase('Database');
+  try
+    RunApiServicePhase('Database');
+  except
+    OriginalPhaseError := GetExceptionMessage;
+    // Prepare may have stopped a previously running service. Restore its
+    // exact pre-Setup registration and running/stopped state before aborting.
+    try
+      RunApiServicePhase('Restore');
+    except
+      RestorePhaseError := GetExceptionMessage;
+      RaiseException(OriginalPhaseError + #13#10 +
+        'Setup could not restore the pre-install API service state: ' + RestorePhaseError);
+    end;
+    RaiseException(OriginalPhaseError);
+  end;
   Result := '';
 end;
 
