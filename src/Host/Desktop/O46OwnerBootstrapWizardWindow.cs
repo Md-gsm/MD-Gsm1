@@ -95,9 +95,9 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         _submit.IsEnabled = false;
         try
         {
-            // If Issue succeeded but Claim lost its acknowledgement while the
-            // API service restarted, retry the same in-memory challenge. Do not
-            // issue a replacement challenge or create a new SetupOperationId.
+            // Retry an exact in-memory Challenge only while the original API
+            // Service process is still alive. A ServiceInstanceId change after
+            // service restart suspends the operation under the accepted O-46 rule.
             if (_pendingChallenge is not null && _pendingChallengeId is not null)
             {
                 await CompletePendingClaimAsync();
@@ -207,9 +207,9 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         if (claim.Status != "claimed" || claim.AccountId is null ||
             claim.AccountId == Guid.Empty || claim.ReceiptId is null || claim.ReceiptId == Guid.Empty)
         {
-            // Keep the exact Challenge in memory. A transport/database failure
-            // may have happened after PostgreSQL committed; the same Claim call
-            // is idempotent and can return COMMITTED_MATCH on exact replay.
+            // Keep the exact Challenge in memory for an exact retry while this
+            // ServiceInstanceId remains active. A service restart is a hard
+            // suspension and must never trigger automatic recovery or re-issue.
             _status.Text = DescribeFailure(claim.Status);
             return;
         }
@@ -247,7 +247,7 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
     {
         "denied" => "نشست Windows مجاز نیست.",
         "invalid-request" or "invalid-protocol" => "درخواست راه‌اندازی معتبر نیست.",
-        "suspended-after-service-restart" => "عملیات قبلی به دلیل ناتوانی در اثبات همان نشست Windows معلق است؛ بازیابی خودکار مجاز نیست.",
+        "suspended-after-service-restart" => "عملیات قبلی به‌دلیل راه‌اندازی مجدد فرایند سرویس معلق است؛ ادامهٔ خودکار، صدور چالش جایگزین یا ساخت مالک جدید مجاز نیست.",
         "outcome-unknown" => "نتیجه تراکنش نامشخص است؛ ابتدا باید همان عملیات از Journal و پایگاه داده تطبیق داده شود.",
         "unavailable" => "پیش‌نیاز پایگاه داده یا سرویس امن آماده نیست.",
         "challenge-issued" => "چالش دریافت شد.",
