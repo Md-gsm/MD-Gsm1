@@ -59,12 +59,12 @@ public static class O46WindowsSoftwareKspJournalKeyProvisioner
         try
         {
             using (CngKey.Create(CngAlgorithm.ECDsaP256, names.SigningKeyName,
-                CreateParameters(descriptor, CngKeyUsages.Signing, EcdsaKeyBits))) { }
+                CreateParameters(descriptor, CngKeyUsages.Signing))) { }
 
             try
             {
                 using (CngKey.Create(CngAlgorithm.Rsa, names.WrappingKeyName,
-                    CreateParameters(descriptor, CngKeyUsages.Decryption, MinimumRsaKeyBits))) { }
+                    CreateParameters(descriptor, CngKeyUsages.Decryption))) { }
             }
             catch (Exception exception)
             {
@@ -122,15 +122,14 @@ public static class O46WindowsSoftwareKspJournalKeyProvisioner
     }
 
     private static CngKeyCreationParameters CreateParameters(
-        byte[] descriptor, CngKeyUsages usage, int keySize)
+        byte[] descriptor, CngKeyUsages usage)
     {
         var parameters = new CngKeyCreationParameters
         {
             Provider = CngProvider.MicrosoftSoftwareKeyStorageProvider,
             KeyCreationOptions = CngKeyCreationOptions.MachineKey,
             ExportPolicy = CngExportPolicies.None,
-            KeyUsage = usage,
-            KeySize = keySize
+            KeyUsage = usage
         };
         parameters.Parameters.Add(new CngProperty(
             "Security Descr", descriptor, (CngPropertyOptions)DescriptorWriteFlags));
