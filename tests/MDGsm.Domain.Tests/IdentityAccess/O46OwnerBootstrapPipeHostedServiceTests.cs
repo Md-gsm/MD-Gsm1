@@ -69,6 +69,8 @@ public sealed class O46OwnerBootstrapPipeHostedServiceTests
             NullLogger<O46OwnerBootstrapPipeHostedService>.Instance);
 
         await hosted.StartAsync(CancellationToken.None);
+        await journal.ReadCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await writer.WriteCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5));
         await hosted.StopAsync(CancellationToken.None);
 
         Assert.Equal(1, journal.ReadCalls);
@@ -82,6 +84,8 @@ public sealed class O46OwnerBootstrapPipeHostedServiceTests
         public int WriteCalls { get; private set; }
         public Guid AccountId { get; private set; }
         public Guid ReceiptId { get; private set; }
+        public TaskCompletionSource WriteCompleted { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Task RecordOwnerBoundAsync(
             Guid accountId,
@@ -92,6 +96,7 @@ public sealed class O46OwnerBootstrapPipeHostedServiceTests
             WriteCalls++;
             AccountId = accountId;
             ReceiptId = receiptId;
+            WriteCompleted.TrySetResult();
             return Task.CompletedTask;
         }
     }
@@ -99,6 +104,8 @@ public sealed class O46OwnerBootstrapPipeHostedServiceTests
     private sealed class FakeJournal(O46DecodedJournalRecord record) : IO46OwnerBootstrapJournal
     {
         public int ReadCalls { get; private set; }
+        public TaskCompletionSource ReadCompleted { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Task<O46DecodedJournalRecord?> ReadLatestCommittedAsync(
             CancellationToken cancellationToken = default,
@@ -106,6 +113,7 @@ public sealed class O46OwnerBootstrapPipeHostedServiceTests
         {
             cancellationToken.ThrowIfCancellationRequested();
             ReadCalls++;
+            ReadCompleted.TrySetResult();
             return Task.FromResult<O46DecodedJournalRecord?>(record);
         }
 
