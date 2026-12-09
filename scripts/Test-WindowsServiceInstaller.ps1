@@ -1934,6 +1934,14 @@ Assert-KeyProvisionedMarker 'initial-install'
 # validates successful DPAPI unprotection under NT SERVICE\MDGsmApi.
 Assert-ServiceReady 'initial-install'
 Assert-DatabaseProvisioning 'initial-install'
+
+# Capture the successful first-install evidence before the intentional failed-Repair
+# regression reuses and resets the same temporary orchestration log.
+$initialSetupLog = Join-Path $env:TEMP 'MD-Gsm-ApiServiceSetup.log'
+if (-not (Test-Path -LiteralPath $initialSetupLog -PathType Leaf)) {
+    throw 'Central Server Setup did not leave its initial service orchestration evidence log.'
+}
+$initialSetupEvidence = Get-Content -LiteralPath $initialSetupLog -Raw
 Invoke-DatabaseRepairFailureRegression
 
 Write-Host '== Verify the privileged O-46 DBA initializer is not shipped with the product =='
@@ -2215,11 +2223,9 @@ if ($journalTestInstallationId -ne [Guid]::ParseExact([string]$script:initialIns
     throw 'The integrated Journal regression did not receive the exact persisted InstallationId from the first Central Setup.'
 }
 $journalTestRoot = Join-Path (Join-Path $env:ProgramData 'MD-Gsm\IdentityAccess\O46\Journal') $journalTestInstallationId.ToString('N')
-$initialSetupLog = Join-Path $env:TEMP 'MD-Gsm-ApiServiceSetup.log'
-if (-not (Test-Path -LiteralPath $initialSetupLog -PathType Leaf)) {
-    throw 'Central Server Setup did not leave its service orchestration evidence log.'
+if ([string]::IsNullOrWhiteSpace($initialSetupEvidence)) {
+    throw 'The captured first-install Central Setup evidence log is empty.'
 }
-$initialSetupEvidence = Get-Content -LiteralPath $initialSetupLog -Raw
 $requiredInitialJournalEvidence = @(
     'Central Setup Journal evidence: O46_JOURNAL_DIRECTORY=CREATED_AND_VERIFIED',
     ('Central Setup Journal evidence: O46_INSTALLATION_ID=' + $journalTestInstallationId.ToString('D')),
