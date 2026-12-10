@@ -40,7 +40,7 @@ public sealed class O46WindowsSoftwareMonotonicCounterTests
         await counter.IncrementOnceAsync(CancellationToken.None);
         await counter.IncrementOnceAsync(CancellationToken.None);
 
-        Assert.Throws<IOException>(() =>
+        Assert.Throws<InvalidDataException>(() =>
             O46WindowsSoftwareMonotonicCounter.ProvisionNew(
                 fixture.Root, InstallationId, policy));
 

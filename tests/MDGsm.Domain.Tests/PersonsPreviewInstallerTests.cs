@@ -168,7 +168,8 @@ public sealed class PersonsPreviewInstallerTests
         Assert.Contains("NT AUTHORITY\\LocalService", serviceScript);
         Assert.Contains("sidtype", serviceScript);
         Assert.Contains("--provision-persons-workflow-key", serviceScript);
-        Assert.DoesNotContain("Get-Acl", serviceScript);
+        Assert.DoesNotContain("Get-Acl -LiteralPath $keyFile", serviceScript);
+        Assert.Contains("Get-Acl -LiteralPath $networkConfigPath", serviceScript);
         Assert.DoesNotContain("Test-Path -LiteralPath $keyFile", serviceScript);
         Assert.Contains("[ValidateSet('Prepare', 'Database', 'Install', 'Restore')]", serviceScript);
         Assert.Contains("Invoke-DatabasePhase", serviceScript);
