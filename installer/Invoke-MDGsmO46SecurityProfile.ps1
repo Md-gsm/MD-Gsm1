@@ -110,11 +110,16 @@ if ($null -eq $identityAccess.PSObject.Properties['O46Bootstrap'] -or $null -eq 
     $identityAccess | Add-Member -MemberType NoteProperty -Name O46Bootstrap -Value ([pscustomobject]@{}) -Force
 }
 $bootstrap = $identityAccess.O46Bootstrap
-$existingId = [string]$bootstrap.InstallationId
+$installationIdProperty = $bootstrap.PSObject.Properties['InstallationId']
+$existingId = if ($null -eq $installationIdProperty) { '' } else { [string]$installationIdProperty.Value }
 if (-not [string]::IsNullOrWhiteSpace($existingId) -and $existingId -cne $InstallationId) {
     throw 'The existing API O-46 binding belongs to another InstallationId; Setup will not replace it.'
 }
-$bootstrap.InstallationId = $InstallationId
+if ($null -eq $installationIdProperty) {
+    $bootstrap | Add-Member -MemberType NoteProperty -Name InstallationId -Value $InstallationId
+} else {
+    $bootstrap.InstallationId = $InstallationId
+}
 foreach ($flag in @('EnablePipe','ShowWizard')) {
     $property = $bootstrap.PSObject.Properties[$flag]
     if ($null -eq $property) { $bootstrap | Add-Member -MemberType NoteProperty -Name $flag -Value $false }
