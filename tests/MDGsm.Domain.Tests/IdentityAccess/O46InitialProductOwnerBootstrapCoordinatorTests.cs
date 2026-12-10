@@ -1133,17 +1133,16 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
             bool allowColdRecovery = false)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!allowColdRecovery && _latest is not null &&
-                _latest.Payload.Phase == O46BootstrapJournalPhase.PreparedForClaim)
-                return Task.FromException<O46DecodedJournalRecord?>(new O46BootstrapRecoveryActionRequiredException());
             if (_latest is not null &&
-                _latest.Payload.Phase != O46BootstrapJournalPhase.Claimed &&
                 authenticatedClientBinding is { } currentBinding &&
                 !currentBinding.IsSameWindowsLogonSession(_latest.Payload.ClientBinding))
             {
                 return Task.FromException<O46DecodedJournalRecord?>(
                     new UnauthorizedAccessException("test-only Journal recovery session mismatch"));
             }
+            if (!allowColdRecovery && _latest is not null &&
+                _latest.Payload.Phase == O46BootstrapJournalPhase.PreparedForClaim)
+                return Task.FromException<O46DecodedJournalRecord?>(new O46BootstrapRecoveryActionRequiredException());
 
             return Task.FromResult(_latest);
         }
