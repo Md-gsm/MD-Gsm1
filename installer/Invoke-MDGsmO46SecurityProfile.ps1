@@ -253,9 +253,18 @@ if ($validatedProfile.Count -ne 1 -or $validatedInstallation.Count -ne 1) { thro
 # The operator SID is the original Setup identity, not a caller-supplied value.
 $finalConfig = Get-Content -LiteralPath $networkConfigPath -Raw | ConvertFrom-Json
 $finalBootstrap = $finalConfig.IdentityAccess.O46Bootstrap
-$finalBootstrap.InstallationId = $InstallationId
-$finalBootstrap.AuthorizedOperatorSid = $authorizedOperatorSid
-$finalBootstrap.SecurityProfile = $selected
+foreach ($entry in @(
+    [pscustomobject]@{ Name = 'InstallationId'; Value = $InstallationId },
+    [pscustomobject]@{ Name = 'AuthorizedOperatorSid'; Value = $authorizedOperatorSid },
+    [pscustomobject]@{ Name = 'SecurityProfile'; Value = $selected }
+)) {
+    $property = $finalBootstrap.PSObject.Properties[$entry.Name]
+    if ($null -eq $property) {
+        $finalBootstrap | Add-Member -MemberType NoteProperty -Name $entry.Name -Value $entry.Value
+    } else {
+        $property.Value = $entry.Value
+    }
+}
 $finalBootstrap.EnablePipe = $true
 $finalBootstrap.ShowWizard = $true
 $finalConfigTempPath = $networkConfigPath + '.' + [Guid]::NewGuid().ToString('N') + '.tmp'
