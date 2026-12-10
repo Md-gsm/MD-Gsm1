@@ -56,6 +56,25 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriterTests
     }
 
     [Fact]
+    public async Task Read_only_owner_receipt_check_matches_exact_ids_without_mutating_setup_state()
+    {
+        using var fixture = new SetupStateFixture("NotStarted");
+        var writer = new O46FileOwnerBootstrapSetupReceiptWriter(fixture.Path, InstallationId);
+        var before = await File.ReadAllBytesAsync(fixture.Path);
+
+        Assert.False(await writer.IsOwnerBoundReceiptCommittedAsync(AccountId, ReceiptId));
+        Assert.Equal(before, await File.ReadAllBytesAsync(fixture.Path));
+
+        await writer.RecordOwnerBoundAsync(AccountId, ReceiptId);
+        var committed = await File.ReadAllBytesAsync(fixture.Path);
+
+        Assert.True(await writer.IsOwnerBoundReceiptCommittedAsync(AccountId, ReceiptId));
+        Assert.False(await writer.IsOwnerBoundReceiptCommittedAsync(
+            Guid.Parse("018f0000-0000-7000-8000-000000000053"), ReceiptId));
+        Assert.Equal(committed, await File.ReadAllBytesAsync(fixture.Path));
+    }
+
+    [Fact]
     public async Task Receipt_id_must_equal_the_installer_setup_operation_id()
     {
         using var fixture = new SetupStateFixture("NotStarted");
