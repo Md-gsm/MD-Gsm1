@@ -121,6 +121,8 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         if (_completed)
             return;
 
+        _submit.IsEnabled = false;
+        _recover.IsEnabled = false;
         try
         {
             var status = await _client.GetRecoveryStatusAsync(CancellationToken.None);
@@ -138,9 +140,21 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
                 _ => DescribeFailure(status.Status)
             };
         }
+        catch (OperationCanceledException)
+        {
+            _status.Text = "مهلت دریافت وضعیت بازیابی پایان یافت؛ هیچ تغییری اعمال نشده است.";
+        }
         catch (Exception exception) when (exception is IOException or InvalidDataException or PlatformNotSupportedException)
         {
             _status.Text = "وضعیت بازیابی از سرویس محلی دریافت نشد. هیچ بازیابی خودکاری انجام نشده است؛ فقط پس از آماده‌شدن سرویس ادامه دهید.";
+        }
+        finally
+        {
+            if (!_completed)
+            {
+                _submit.IsEnabled = true;
+                _recover.IsEnabled = true;
+            }
         }
     }
 
