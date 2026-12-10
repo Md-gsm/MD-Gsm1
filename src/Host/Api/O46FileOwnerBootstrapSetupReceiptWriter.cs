@@ -72,6 +72,8 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
 
             if (owner.ValueKind != JsonValueKind.Object)
                 throw new InvalidDataException("The Central Setup OwnerBound receipt is malformed.");
+            if (ReadString(root, "Status") == "NotStarted")
+                throw new InvalidDataException("The Central Setup state cannot remain NotStarted after an OwnerBound receipt exists.");
 
             return ReadString(owner, "Status") == "Committed" &&
                 ParseUuidV7(ReadString(owner, "InstallationId"), "OwnerBound.InstallationId") == _installationId &&
