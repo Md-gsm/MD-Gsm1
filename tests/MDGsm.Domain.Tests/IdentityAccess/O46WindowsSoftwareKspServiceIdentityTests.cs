@@ -151,10 +151,10 @@ public sealed class O46WindowsSoftwareKspServiceIdentityTests
     private static string BuildCommand(string dotnet, string dll, string service, string probe,
         string result, string sid, Guid id, string journal, O46SoftwareKspJournalKeyNames names,
         bool denied=false) =>
-        $"\\\"{dotnet}\\\" \\\"{dll}\\\" --service-name {service} --probe-id {probe} " +
-        $"--result-file \\\"{result}\\\" --service-sid {sid} --signing-key {names.SigningKeyName} " +
+        $"\"{dotnet}\" \"{dll}\" --service-name {service} --probe-id {probe} " +
+        $"--result-file \"{result}\" --service-sid {sid} --signing-key {names.SigningKeyName} " +
         $"--wrapping-key {names.WrappingKeyName} --expect-denied {denied.ToString().ToLowerInvariant()} " +
-        $"--provider SoftwareKsp --installation-id {id:D} --journal-directory \\\"{journal}\\\"";
+        $"--provider SoftwareKsp --installation-id {id:D} --journal-directory \"{journal}\"";
 
     private static void DeleteSoftwareKey(string name)
     {

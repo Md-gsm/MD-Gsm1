@@ -707,6 +707,7 @@ function Invoke-InstallPhase {
         if ([string]::IsNullOrWhiteSpace($setupSid) -or $setupSid -cne $currentSetupSid) {
             throw 'The original PostgreSQL Setup administrator SID does not match the current elevated installer identity.'
         }
+
         Write-SetupLog ('Initializing or verifying the immutable first-run Setup state for InstallationId ' + $installationIdText)
         $setupStateOutput = @(& $apiExe '--initialize-central-setup-state' $installationIdText $setupSid 2>&1)
         $setupStateExitCode = $LASTEXITCODE
@@ -790,88 +791,12 @@ try {
     throw
 }
  -or
-                $line -match ('^O46_INSTALLATION_ID=' + [regex]::Escape($installationIdText) + '
-        if ($service.StartName -ne $serviceAccount) {
-            throw "MDGsmApi is not configured to run as the approved LocalService account."
-        }
-        Write-SetupLog 'Requesting MDGsmApi start through Service Control Manager.'
-        Invoke-Sc @('start', $serviceName)
-        Wait-ServiceState 'Running' 40
-
-        $script:setupStage = 'verify loopback API liveness'
-        Wait-ApiLiveness
-        $script:setupStage = 'verify actual PostgreSQL runtime readiness'
-        Wait-ApiReadiness
-
-        # The Journal is prepared inside this same Central Server Setup only
-        # after the persisted InstallationId, exact PostgreSQL state, service
-        # identity, HTTPS and API readiness have all been verified.
-        Invoke-O46JournalDirectoryPhase $installationIdText
-
-        Write-SetupLog 'Central Server Setup completed its PostgreSQL/API/HTTPS foundation and protected Journal-directory phase.'
-        Write-SetupLog 'O-46 CNG keys and TPM NV remain NOT_CREATED; Owner Bootstrap, Wizard and Runtime remain NOT_ACTIVATED until the separate PCP/CNG hardware proof and authorization gates are accepted.'
-        Remove-Item -LiteralPath $ServiceStatePath -Force -ErrorAction Stop
-        Write-Host 'MD-Gsm API service is running as LocalService with the MDGsmApi service SID.'
-        Write-Host 'The DPAPI key remains under the separate Program Files MD-Gsm-Data key root; Setup did not read the protected key file.'
-    } catch {
-        $originalFailure = $_
-        Write-SetupLog ("FATAL: " + $originalFailure.Exception.ToString())
-        Write-SetupLog ("FATAL category: " + [string]$originalFailure.CategoryInfo)
-        Write-SetupLog ("FATAL script stack: " + [string]$originalFailure.ScriptStackTrace)
-        Remove-NetworkExposureAfterFailedInstall
-        try {
-            $script:setupStage = 'restore pre-install service state'
-            Restore-ServiceState
-        } catch {
-            Write-SetupLog ("Rollback failed; original installation error is preserved. Rollback error: " + $_.Exception.ToString())
-        }
-        throw
-    }
-}
-
-try {
-    switch ($Phase) {
-        'Database' {
-            try {
-                Invoke-DatabasePhase
-                exit 0
-            } catch {
-                Write-SetupLog ("DATABASE FATAL: " + $_.Exception.ToString())
-                throw
-            }
-        }
-        'Prepare' {
-            try {
-                Invoke-PreparePhase
-                exit 0
-            } catch {
-                Write-SetupLog ("PREPARE FATAL: " + $_.Exception.ToString())
-                throw
-            }
-        }
-        'Restore' {
-            try {
-                $script:setupStage = 'restore service after interrupted Setup'
-                Restore-ServiceState
-                Write-SetupLog 'Setup interruption rollback completed.'
-                exit 0
-            } catch {
-                Write-SetupLog ("RESTORE FATAL: " + $_.Exception.ToString())
-                throw
-            }
-        }
-        'Install' {
-            Invoke-InstallPhase
-        }
-    }
-} catch {
-    throw
-}
-)) {
+                $line -ceq ('O46_INSTALLATION_ID=' + $installationIdText)) {
                 Write-SetupLog ('Central Setup lifecycle evidence: ' + $line)
             }
         }
-        $setupStateMarkers = @($setupStateLines | Where-Object { $_ -match '^O46_SETUP_STATE=(CREATED|ALREADY_EXACT)
+        $setupStateMarkers = @($setupStateLines | Where-Object {
+            $_ -match '^O46_SETUP_STATE=(CREATED|ALREADY_EXACT)
         if ($service.StartName -ne $serviceAccount) {
             throw "MDGsmApi is not configured to run as the approved LocalService account."
         }
@@ -948,7 +873,8 @@ try {
 } catch {
     throw
 }
- })
+
+        })
         $setupInstallationMarkers = @($setupStateLines | Where-Object {
             $_ -ceq ('O46_INSTALLATION_ID=' + $installationIdText)
         })

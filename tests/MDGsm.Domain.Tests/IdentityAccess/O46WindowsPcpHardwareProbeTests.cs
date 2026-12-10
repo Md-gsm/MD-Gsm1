@@ -257,9 +257,9 @@ public sealed class O46WindowsPcpHardwareProbeTests
         string signingKeyName,
         string wrappingKeyName,
         bool expectDenied = false) =>
-        $"\\\"{dotnetHost}\\\" \\\"{helperDll}\\\" " +
+        $"\"{dotnetHost}\" \"{helperDll}\" " +
         $"--service-name {serviceName} --probe-id {probeId} " +
-        $"--result-file \\\"{resultFile}\\\" --service-sid {serviceSid} " +
+        $"--result-file \"{resultFile}\" --service-sid {serviceSid} " +
         $"--signing-key {signingKeyName} --wrapping-key {wrappingKeyName} " +
         $"--expect-denied {expectDenied.ToString().ToLowerInvariant()}";
 
