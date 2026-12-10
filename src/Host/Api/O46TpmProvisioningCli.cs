@@ -1,4 +1,5 @@
 using System.Security.Principal;
+using System.Runtime.Versioning;
 using MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 using MDGsm.Api;
 
@@ -10,6 +11,7 @@ namespace MDGsm.Api;
 /// Intent drives persistent objects and NV counter, then the DPAPI-protected
 /// HardwarePcpTpm profile is published before the Intent is retired.
 /// </summary>
+[SupportedOSPlatform("windows")]
 internal static class O46TpmProvisioningCli
 {
     public static O46SecurityProfileState Provision(
