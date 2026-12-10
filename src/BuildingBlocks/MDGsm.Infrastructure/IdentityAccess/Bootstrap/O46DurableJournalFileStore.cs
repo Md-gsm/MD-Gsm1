@@ -843,7 +843,7 @@ public sealed class O46DurableJournalFileStore : IAsyncDisposable
 
         var coldRecoveryServiceRebind =
             previous.Phase == O46BootstrapJournalPhase.PreparedForClaim &&
-            next.Phase == O46BootstrapJournalPhase.PreparedForIssue &&
+            next.Phase is (O46BootstrapJournalPhase.PreparedForIssue or O46BootstrapJournalPhase.Claimed) &&
             previous.ClientBinding.ServiceInstanceId != next.ClientBinding.ServiceInstanceId &&
             previous.ClientBinding.IsSameWindowsLogonSession(next.ClientBinding);
 

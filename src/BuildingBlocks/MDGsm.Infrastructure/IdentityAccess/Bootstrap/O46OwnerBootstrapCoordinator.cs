@@ -416,6 +416,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
                     {
                         await _journal.AppendAsync(payload with
                         {
+                            ClientBinding = clientBinding,
                             Phase = O46BootstrapJournalPhase.Claimed,
                             ReceiptId = recovery.ReceiptId
                         }, cancellationToken);

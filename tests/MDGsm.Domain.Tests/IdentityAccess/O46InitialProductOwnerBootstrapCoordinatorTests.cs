@@ -418,6 +418,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         Assert.Equal(simulatedCommit.ReceiptId, resumed.Claim.ReceiptId);
         Assert.Equal(O46BootstrapJournalPhase.Claimed, journal.Latest!.Payload.Phase);
         Assert.Equal(resumed.Claim.ReceiptId, journal.Latest.Payload.ReceiptId);
+        Assert.Equal(restartedService.ServiceInstanceId, journal.Latest.Payload.ClientBinding.ServiceInstanceId);
         Assert.Null(routines.ClaimRequests.Last().RawChallenge);
         Assert.Single(routines.IssueRequests);
         Assert.Equal(1, hasher.HashCalls);
@@ -1155,7 +1156,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
                 previous.Email == payload.Email &&
                 (previous.ClientBinding == payload.ClientBinding ||
                  (previous.Phase == O46BootstrapJournalPhase.PreparedForClaim &&
-                  payload.Phase == O46BootstrapJournalPhase.PreparedForIssue &&
+                  payload.Phase is (O46BootstrapJournalPhase.PreparedForIssue or O46BootstrapJournalPhase.Claimed) &&
                   previous.ClientBinding.ServiceInstanceId != payload.ClientBinding.ServiceInstanceId &&
                   previous.ClientBinding.IsSameWindowsLogonSession(payload.ClientBinding))) &&
                 previous.ContractVersion == payload.ContractVersion &&
@@ -1202,7 +1203,12 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
             }
             else
             {
-                Assert.Equal(previous with { Phase = payload.Phase, ReceiptId = payload.ReceiptId }, payload);
+                Assert.Equal(previous with
+                {
+                    ClientBinding = payload.ClientBinding,
+                    Phase = payload.Phase,
+                    ReceiptId = payload.ReceiptId
+                }, payload);
             }
             _sequence++;
             CommitPayload(payload);
