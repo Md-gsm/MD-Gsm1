@@ -108,7 +108,7 @@ public sealed record O46SecurityProfileState(
                     TpmNvIndex is null or 0 or > 0x00FFFFFF ||
                     string.IsNullOrWhiteSpace(TpmNvExpectedNameHex) ||
                     TpmNvExpectedAttributes is null or 0 ||
-                    TpmNvExpectedNameHex.Length != O46TpmNvCounterBinding.TpmSha256NameHexLength)
+                    TpmNvExpectedNameHex is not { Length: 68 })
                 {
                     throw new InvalidDataException(
                         "The O-46 Hardware PCP/TPM profile is missing its exact pinned TPM NV binding or hardware assurance.");
