@@ -330,6 +330,30 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
     }
 
     [Fact]
+    public async Task Explicit_recovery_refuses_preclaim_issue_phase_without_mutating_journal_or_database()
+    {
+        var service = new O46ServiceProcessIdentity();
+        var binding = ValidBinding with { ServiceInstanceId = service.ServiceInstanceId };
+        var journal = new FakeJournal();
+        var routines = new FakeRoutinePort();
+        var hasher = new FakePasswordHasher();
+        var coordinator = new O46InitialProductOwnerBootstrapCoordinator(
+            journal, routines, hasher, service, InstallationId);
+
+        await journal.InitializeAsync(CreatePayload(binding, O46BootstrapJournalPhase.PreparedForIssue));
+        await journal.AppendAsync(journal.Latest!.Payload with { Phase = O46BootstrapJournalPhase.Issued });
+
+        await Assert.ThrowsAsync<O46BootstrapRecoveryNotAvailableException>(
+            () => coordinator.RecoverInitialOwnerAsync(binding));
+
+        Assert.Equal(O46BootstrapJournalPhase.Issued, journal.Latest!.Payload.Phase);
+        Assert.Empty(routines.ClaimRequests);
+        Assert.Empty(routines.IssueRequests);
+        Assert.Equal(0, hasher.HashCalls);
+        Assert.Equal(0, hasher.VerifyCalls);
+    }
+
+    [Fact]
     public async Task Ordinary_issue_resume_cannot_reconcile_a_prepared_claim_without_explicit_owner_action()
     {
         var service = new O46ServiceProcessIdentity();

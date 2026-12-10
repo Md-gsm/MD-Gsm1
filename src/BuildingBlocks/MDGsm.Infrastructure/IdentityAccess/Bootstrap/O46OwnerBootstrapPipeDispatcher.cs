@@ -66,7 +66,7 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
         catch (O46BootstrapRecoveryNotAvailableException)
         {
             return SerializeReply(new O46OwnerBootstrapPipeReply(
-                ProtocolVersion, "no-recovery-required"));
+                ProtocolVersion, "recovery-not-available"));
         }
         catch (O46BootstrapRecoveryActionRequiredException)
         {
