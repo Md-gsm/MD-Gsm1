@@ -55,6 +55,13 @@ internal static class O46TpmProvisioningCli
             "MD-Gsm", "IdentityAccess", "O46", "Journal", installationId.ToString("N")));
         var directoryPolicy = new O46WindowsJournalDirectoryPolicy(serviceSid);
         directoryPolicy.ValidateRoot(journalDirectory, installationId);
+        var binding = O46TpmNvProvisioningContract.CreateDefaultBinding();
+        var selectedProfile = O46WindowsSecurityProfileStore.SelectOrReadProfile(
+            journalDirectory, installationId, serviceSid, directoryPolicy,
+            O46SecurityProfileKind.HardwarePcpTpm);
+        if (selectedProfile.Kind != O46SecurityProfileKind.HardwarePcpTpm)
+            throw new InvalidOperationException(
+                "The immutable O-46 profile choice is Software KSP; hardware upgrade is forbidden.");
 
         var profilePath = O46WindowsSecurityProfileStore.GetPath(journalDirectory);
         if (File.Exists(profilePath))
@@ -73,7 +80,6 @@ internal static class O46TpmProvisioningCli
         // only its missing partner; it never replaces private material.
         _ = O46WindowsPcpJournalKeyProvisioner.ProvisionNew(installationId, serviceSid);
 
-        var binding = O46TpmNvProvisioningContract.CreateDefaultBinding();
         var intentStore = new O46WindowsDpapiProvisioningIntentStore(
             installationId, setupSid);
         var sessionFactory = new O46WindowsTssTpmProvisioningSessionFactory(
@@ -95,6 +101,51 @@ internal static class O46TpmProvisioningCli
         return committedProfile ??
             O46WindowsSecurityProfileStore.ReadExisting(
                 journalDirectory, installationId, serviceSid, directoryPolicy);
+    }
+
+    public static O46SecurityProfileState SelectProfile(
+        string installationText,
+        string serviceSidText,
+        string proposedProfileText)
+    {
+        if (!OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("O-46 profile selection is Windows-only.");
+        if (!Guid.TryParseExact(installationText, "D", out var installationId) ||
+            !IsUuidV7(installationId))
+            throw new ArgumentException("O-46 profile selection requires the persisted UUIDv7 InstallationId.");
+
+        SecurityIdentifier serviceSid;
+        try
+        {
+            serviceSid = new SecurityIdentifier(serviceSidText);
+        }
+        catch (ArgumentException exception)
+        {
+            throw new ArgumentException("The exact MDGsmApi Service SID is malformed.", nameof(serviceSidText), exception);
+        }
+
+        var expectedServiceSid = new NTAccount("NT SERVICE", "MDGsmApi")
+            .Translate(typeof(SecurityIdentifier)) as SecurityIdentifier
+            ?? throw new InvalidOperationException("The MDGsmApi Service SID could not be resolved.");
+        if (!serviceSid.Equals(expectedServiceSid))
+            throw new UnauthorizedAccessException("O-46 profile selection accepts only the exact MDGsmApi Service SID.");
+
+        using var identity = WindowsIdentity.GetCurrent(TokenAccessLevels.Query);
+        if (!identity.IsSystem)
+            throw new UnauthorizedAccessException("O-46 provider selection must run in the LocalSystem Setup context.");
+
+        var proposedKind = proposedProfileText switch
+        {
+            "SOFTWARE_KSP_ROLLBACKABLE" => O46SecurityProfileKind.SoftwareKsp,
+            "HARDWARE_PCP_TPM" => O46SecurityProfileKind.HardwarePcpTpm,
+            _ => throw new ArgumentException("The proposed O-46 profile kind is not recognized.", nameof(proposedProfileText))
+        };
+        var journalDirectory = Path.GetFullPath(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+            "MD-Gsm", "IdentityAccess", "O46", "Journal", installationId.ToString("N")));
+        var directoryPolicy = new O46WindowsJournalDirectoryPolicy(serviceSid);
+        return O46WindowsSecurityProfileStore.SelectOrReadProfile(
+            journalDirectory, installationId, serviceSid, directoryPolicy, proposedKind);
     }
 
     public static O46SecurityProfileState ValidateExisting(

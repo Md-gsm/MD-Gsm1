@@ -137,6 +137,7 @@ public sealed record O46SecurityProfileState(
 public static class O46WindowsSecurityProfileStore
 {
     public const string FileName = "security-profile.o46";
+    public const string ChoiceFileName = "security-profile.choice.o46";
 
     private static readonly byte[] Magic = Encoding.ASCII.GetBytes("MDGO46PF");
     private const byte FormatVersion = 1;
@@ -160,6 +161,87 @@ public static class O46WindowsSecurityProfileStore
             Path.GetFullPath(journalDirectory ?? throw new ArgumentNullException(nameof(journalDirectory))),
             FileName);
 
+    public static string GetChoicePath(string journalDirectory) =>
+        Path.Combine(
+            Path.GetFullPath(journalDirectory ?? throw new ArgumentNullException(nameof(journalDirectory))),
+            ChoiceFileName);
+
+    /// <summary>
+    /// Durably selects the only permitted O-46 provider before creating any
+    /// CNG key or TPM object. Existing choice records always win over a newly
+    /// detected candidate, so interrupted Setup cannot downgrade or upgrade.
+    /// </summary>
+    public static O46SecurityProfileState SelectOrReadProfile(
+        string journalDirectory,
+        Guid installationId,
+        SecurityIdentifier serviceSid,
+        IO46JournalDirectoryPolicy directoryPolicy,
+        O46SecurityProfileKind proposedKind)
+    {
+        EnsureWindows();
+        EnsureLocalSystem();
+        ArgumentNullException.ThrowIfNull(serviceSid);
+        ArgumentNullException.ThrowIfNull(directoryPolicy);
+        if (installationId == Guid.Empty)
+            throw new ArgumentException("The O-46 InstallationId is required.", nameof(installationId));
+        if (!Enum.IsDefined(proposedKind))
+            throw new ArgumentOutOfRangeException(nameof(proposedKind));
+
+        var root = Path.GetFullPath(
+            journalDirectory ?? throw new ArgumentNullException(nameof(journalDirectory)));
+        directoryPolicy.ValidateRoot(root, installationId);
+        var choicePath = GetChoicePath(root);
+        if (File.Exists(choicePath) || Directory.Exists(choicePath))
+            return ReadExistingChoice(root, installationId, serviceSid, directoryPolicy);
+
+        var proposed = proposedKind switch
+        {
+            O46SecurityProfileKind.SoftwareKsp =>
+                O46SecurityProfileState.CreateSoftwareKsp(installationId),
+            O46SecurityProfileKind.HardwarePcpTpm =>
+                O46SecurityProfileState.CreateHardwarePcpTpm(
+                    installationId, O46TpmNvProvisioningContract.CreateDefaultBinding()),
+            _ => throw new ArgumentOutOfRangeException(nameof(proposedKind))
+        };
+
+        try
+        {
+            WriteNew(root, proposed, serviceSid, ChoiceFileName);
+        }
+        catch (IOException) when (File.Exists(choicePath))
+        {
+            // A concurrent Setup attempt may have committed the immutable
+            // choice first. Read its exact value rather than overwrite it.
+            return ReadExistingChoice(root, installationId, serviceSid, directoryPolicy);
+        }
+
+        var readback = ReadExistingChoice(root, installationId, serviceSid, directoryPolicy);
+        EnsureExactProfile(proposed, readback);
+        return readback;
+    }
+
+    /// <summary>
+    /// Reads the immutable pre-provisioning provider choice. It is not itself
+    /// a usable Runtime profile until the final security-profile.o46 exists.
+    /// </summary>
+    public static O46SecurityProfileState ReadExistingChoice(
+        string journalDirectory,
+        Guid installationId,
+        SecurityIdentifier serviceSid,
+        IO46JournalDirectoryPolicy directoryPolicy)
+    {
+        EnsureWindows();
+        ArgumentNullException.ThrowIfNull(serviceSid);
+        ArgumentNullException.ThrowIfNull(directoryPolicy);
+        if (installationId == Guid.Empty)
+            throw new ArgumentException("The O-46 InstallationId is required.", nameof(installationId));
+
+        var root = Path.GetFullPath(
+            journalDirectory ?? throw new ArgumentNullException(nameof(journalDirectory)));
+        directoryPolicy.ValidateRoot(root, installationId);
+        return ReadProfileFile(root, installationId, serviceSid, ChoiceFileName);
+    }
+
     /// <summary>
     /// Fresh-install provisioning for the automatically selected Software KSP
     /// profile. This operation is idempotent only for exact existing keys and a
@@ -181,6 +263,13 @@ public static class O46WindowsSecurityProfileStore
         var root = Path.GetFullPath(
             journalDirectory ?? throw new ArgumentNullException(nameof(journalDirectory)));
         directoryPolicy.ValidateRoot(root, installationId);
+
+        var selectedProfile = SelectOrReadProfile(
+            root, installationId, serviceSid, directoryPolicy,
+            O46SecurityProfileKind.SoftwareKsp);
+        if (selectedProfile.Kind != O46SecurityProfileKind.SoftwareKsp)
+            throw new InvalidOperationException(
+                "The immutable O-46 profile choice is Hardware PCP/TPM; Software KSP provisioning is forbidden.");
 
         var profilePath = GetPath(root);
         if (File.Exists(profilePath))
@@ -234,6 +323,8 @@ public static class O46WindowsSecurityProfileStore
             journalDirectory ?? throw new ArgumentNullException(nameof(journalDirectory)));
         directoryPolicy.ValidateRoot(root, installationId);
         var state = O46SecurityProfileState.CreateHardwarePcpTpm(installationId, binding);
+        var selectedProfile = ReadExistingChoice(root, installationId, serviceSid, directoryPolicy);
+        EnsureExactProfile(state, selectedProfile);
         var path = GetPath(root);
 
         if (File.Exists(path))
@@ -268,8 +359,19 @@ public static class O46WindowsSecurityProfileStore
         var root = Path.GetFullPath(
             journalDirectory ?? throw new ArgumentNullException(nameof(journalDirectory)));
         directoryPolicy.ValidateRoot(root, installationId);
+        var selectedProfile = ReadProfileFile(root, installationId, serviceSid, ChoiceFileName);
+        var committedProfile = ReadProfileFile(root, installationId, serviceSid, FileName);
+        EnsureExactProfile(selectedProfile, committedProfile);
+        return committedProfile;
+    }
 
-        var path = GetPath(root);
+    private static O46SecurityProfileState ReadProfileFile(
+        string root,
+        Guid installationId,
+        SecurityIdentifier serviceSid,
+        string fileName)
+    {
+        var path = Path.Combine(root, fileName);
         EnsureRegularFile(path);
         ValidateProfileFileAcl(path, serviceSid);
 
@@ -348,10 +450,11 @@ public static class O46WindowsSecurityProfileStore
     private static void WriteNew(
         string journalDirectory,
         O46SecurityProfileState state,
-        SecurityIdentifier serviceSid)
+        SecurityIdentifier serviceSid,
+        string fileName = FileName)
     {
         state.Validate(state.InstallationId);
-        var path = GetPath(journalDirectory);
+        var path = Path.Combine(Path.GetFullPath(journalDirectory), fileName);
         if (File.Exists(path))
             throw new IOException("An O-46 security profile already exists; it cannot be overwritten.");
 

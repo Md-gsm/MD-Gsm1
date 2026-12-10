@@ -102,10 +102,25 @@ if (args.Length > 0 &&
     return;
 }
 
-// The command name remains reserved for Setup compatibility, but the
-// implementation is deliberately fail-closed. The available TSS persistent-object
-// provisioner is not compatible with the selected PCP/CNG Journal runtime; no
-// TPM or NV command may run until the approved CNG key/DACL gate is closed.
+// Setup chooses the provider once and stores an immutable DPAPI selection
+// record before it creates any machine key, TPM object or counter baseline.
+if (args.Length > 0 &&
+    string.Equals(args[0], "--select-o46-security-profile", StringComparison.Ordinal))
+{
+    if (!OperatingSystem.IsWindows())
+        throw new PlatformNotSupportedException("O-46 profile selection is Windows-only.");
+    if (args.Length != 4)
+        throw new ArgumentException("Expected InstallationId, exact MDGsmApi Service SID and proposed profile kind.");
+
+    var selectedProfile = O46TpmProvisioningCli.SelectProfile(args[1], args[2], args[3]);
+    var selectedMarker = selectedProfile.Kind == O46SecurityProfileKind.SoftwareKsp
+        ? "O46_SECURITY_PROFILE=SOFTWARE_KSP_ROLLBACKABLE"
+        : "O46_SECURITY_PROFILE=HARDWARE_PCP_TPM";
+    Console.WriteLine(selectedMarker);
+    Console.WriteLine("O46_INSTALLATION_ID=" + selectedProfile.InstallationId.ToString("D"));
+    return;
+}
+
 if (args.Length > 0 &&
     string.Equals(args[0], "--provision-o46-tpm", StringComparison.Ordinal))
 {
