@@ -245,7 +245,11 @@ if ([System.IO.File]::Exists($wizardLaunchProofPath)) {
 $setupLifecycleState = Get-Content -LiteralPath $setupStatePath -Raw | ConvertFrom-Json
 $setupOperationId = [string]$setupLifecycleState.SetupOperationId
 if ([string]$setupLifecycleState.InstallationId -cne $InstallationId -or
-    $setupOperationId -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$'
+    $setupOperationId -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$') {
+    throw 'The Central Setup lifecycle state does not match the exact InstallationId/SetupOperationId required for Wizard launch.'
+}
+Write-Output $setupStateMarkers[0]
+
 # Bind the persisted InstallationId to the already-protected API config.
 if (-not (Test-Path -LiteralPath $networkConfigPath -PathType Leaf)) { throw 'The HTTPS API network configuration is missing.' }
 $config = Get-Content -LiteralPath $networkConfigPath -Raw | ConvertFrom-Json
@@ -537,6 +541,44 @@ Set-O46JsonConfigurationAtomically -DestinationPath $networkConfigPath -JsonCont
 }
 
 Set-DesktopWizardConfiguration -Enabled:$true -SecurityProfile:$selected
+
+# Create the launch receipt only after exact readback of both the protected API
+# flags and the packaged Desktop settings. The parent directory was created
+# and ACL-validated by the LocalSystem lifecycle initializer.
+$wizardProofLines = @(
+    'O46_WIZARD_READY_V1',
+    ('InstallationId=' + $InstallationId),
+    ('SetupOperationId=' + $setupOperationId),
+    ('AuthorizedOperatorSid=' + $authorizedOperatorSid),
+    ('SecurityProfile=' + $selected),
+    'EnablePipe=true',
+    'ShowWizard=true',
+    'DesktopWizard=true'
+)
+$wizardProofContent = [string]::Join([System.Environment]::NewLine, $wizardProofLines) + [System.Environment]::NewLine
+$wizardProofBytes = [System.Text.UTF8Encoding]::new($false).GetBytes($wizardProofContent)
+$wizardProofStream = $null
+try {
+    $wizardProofStream = [System.IO.FileStream]::new(
+        $wizardLaunchProofPath,
+        [System.IO.FileMode]::CreateNew,
+        [System.IO.FileAccess]::Write,
+        [System.IO.FileShare]::None,
+        4096,
+        [System.IO.FileOptions]::WriteThrough)
+    $wizardProofStream.Write($wizardProofBytes, 0, $wizardProofBytes.Length)
+    $wizardProofStream.Flush($true)
+} finally {
+    if ($null -ne $wizardProofStream) { $wizardProofStream.Dispose() }
+    [System.Array]::Clear($wizardProofBytes, 0, $wizardProofBytes.Length)
+}
+$wizardProofReadback = [System.IO.File]::ReadAllText(
+    $wizardLaunchProofPath, [System.Text.UTF8Encoding]::new($false))
+if (-not [string]::Equals($wizardProofReadback, $wizardProofContent, [StringComparison]::Ordinal)) {
+    [System.IO.File]::Delete($wizardLaunchProofPath)
+    throw 'The durable first-run Wizard readiness receipt failed exact readback.'
+}
+Write-Output 'O46_WIZARD_LAUNCH_READY=VERIFIED'
 Write-Output $selected
 Write-Output ('O46_INSTALLATION_ID=' + $InstallationId)
 Write-Output 'O46_OWNER_BOOTSTRAP=ENABLED_LOCAL_ONLY'
