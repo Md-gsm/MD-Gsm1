@@ -174,7 +174,8 @@ public sealed class O46OwnerBootstrapPipeHostedServiceTests
         public Task<O46DecodedJournalRecord?> ReadLatestCommittedAsync(
             CancellationToken cancellationToken = default,
             WindowsLogonSessionBinding? authenticatedClientBinding = null,
-            bool allowColdRecovery = false)
+            bool allowColdRecovery = false,
+            bool readOnlyInspection = false)
         {
             cancellationToken.ThrowIfCancellationRequested();
             ReadCalls++;
