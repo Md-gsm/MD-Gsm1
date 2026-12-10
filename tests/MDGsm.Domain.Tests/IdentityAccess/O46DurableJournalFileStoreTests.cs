@@ -483,7 +483,7 @@ public sealed class O46DurableJournalFileStoreTests
             };
             var preparedClaim = fixture.Codec.Protect(
                 2, O46JournalRecordState.Prepared,
-                committedIssue.Metadata.RecordHash, preparedClaimPayload);
+                committedIssue.RecordHash, preparedClaimPayload);
             await store.PublishPreparedAsync(preparedClaim);
             await store.IncrementPendingCounterOnceAsync();
             var committedPreparedClaim = await store.FinalizePreparedAsync();
@@ -511,20 +511,23 @@ public sealed class O46DurableJournalFileStoreTests
 
             var pendingReplacement = fixture.Codec.Protect(
                 3, O46JournalRecordState.Prepared,
-                committedPreparedClaim.Metadata.RecordHash, replacement);
+                committedPreparedClaim.RecordHash, replacement);
             await store.PublishPreparedAsync(pendingReplacement);
             var increment = await store.IncrementPendingCounterOnceAsync();
             Assert.Equal(O46JournalRecoveryDisposition.FinalizeExactPreparedRecord, increment.Disposition);
             var committedReplacement = await store.FinalizePreparedAsync();
 
-            Assert.Equal(O46BootstrapJournalPhase.PreparedForIssue, committedReplacement.Payload.Phase);
-            Assert.Equal(newServiceInstanceId, committedReplacement.Payload.ClientBinding.ServiceInstanceId);
-            Assert.Equal(preparedClaimPayload.SetupOperationId, committedReplacement.Payload.SetupOperationId);
-            Assert.Equal(preparedClaimPayload.AccountId, committedReplacement.Payload.AccountId);
-            Assert.Equal(preparedClaimPayload.PasswordHash, committedReplacement.Payload.PasswordHash);
-            Assert.Equal(preparedClaimPayload.ClaimRequestFingerprint, committedReplacement.Payload.ClaimRequestFingerprint);
-            Assert.Equal(nextRequestId, committedReplacement.Payload.ChallengeRequestId);
-            Assert.Equal(nextChallengeId, committedReplacement.Payload.ChallengeId);
+            var finalSnapshot = await store.ReadSnapshotAsync();
+            var decodedReplacement = finalSnapshot.LatestCommittedRecord!;
+            Assert.Equal(O46BootstrapJournalPhase.PreparedForIssue, decodedReplacement.Payload.Phase);
+            Assert.Equal(newServiceInstanceId, decodedReplacement.Payload.ClientBinding.ServiceInstanceId);
+            Assert.Equal(preparedClaimPayload.SetupOperationId, decodedReplacement.Payload.SetupOperationId);
+            Assert.Equal(preparedClaimPayload.AccountId, decodedReplacement.Payload.AccountId);
+            Assert.Equal(preparedClaimPayload.PasswordHash, decodedReplacement.Payload.PasswordHash);
+            Assert.Equal(preparedClaimPayload.ClaimRequestFingerprint, decodedReplacement.Payload.ClaimRequestFingerprint);
+            Assert.Equal(nextRequestId, decodedReplacement.Payload.ChallengeRequestId);
+            Assert.Equal(nextChallengeId, decodedReplacement.Payload.ChallengeId);
+            Assert.Equal(4, finalSnapshot.Recovery.CommittedRecords.Count);
         }
         finally
         {
