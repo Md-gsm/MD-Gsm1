@@ -33,6 +33,52 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
         _installationId = installationId;
     }
 
+    public async Task<bool> IsOwnerBoundReceiptCommittedAsync(
+        Guid accountId,
+        Guid receiptId,
+        CancellationToken cancellationToken = default)
+    {
+        if (accountId == Guid.Empty || receiptId == Guid.Empty)
+            throw new ArgumentException("The exact Owner AccountId and ReceiptId are required.");
+
+        if (!File.Exists(_setupStatePath))
+            return false;
+
+        var bytes = await File.ReadAllBytesAsync(_setupStatePath, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            using var document = JsonDocument.Parse(
+                bytes,
+                new JsonDocumentOptions { MaxDepth = 8, AllowTrailingCommas = false, CommentHandling = JsonCommentHandling.Disallow });
+            EnsureUniqueProperties(document.RootElement);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object ||
+                ReadInt32(root, "SchemaVersion") != 1 ||
+                ParseUuidV7(ReadString(root, "InstallationId"), "InstallationId") != _installationId ||
+                ParseUuidV7(ReadString(root, "SetupOperationId"), "SetupOperationId") != receiptId)
+                throw new InvalidDataException("The Central Setup state is not bound to the exact O-46 installation receipt.");
+
+            if (!root.TryGetProperty("Receipts", out var receipts) ||
+                receipts.ValueKind != JsonValueKind.Object ||
+                !receipts.TryGetProperty("OwnerBound", out var owner))
+                return false;
+
+            if (owner.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException("The Central Setup OwnerBound receipt is malformed.");
+
+            return ReadString(owner, "Status") == "Committed" &&
+                ParseUuidV7(ReadString(owner, "InstallationId"), "OwnerBound.InstallationId") == _installationId &&
+                ParseUuidV7(ReadString(owner, "SetupOperationId"), "OwnerBound.SetupOperationId") == receiptId &&
+                ParseUuidV7(ReadString(owner, "ReceiptId"), "OwnerBound.ReceiptId") == receiptId &&
+                Guid.TryParseExact(ReadString(owner, "AccountId"), "D", out var storedAccountId) &&
+                storedAccountId == accountId;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(bytes);
+        }
+    }
+
     public async Task RecordOwnerBoundAsync(
         Guid accountId,
         Guid receiptId,
