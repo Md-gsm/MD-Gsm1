@@ -330,6 +330,31 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
     }
 
     [Fact]
+    public async Task Read_only_status_reports_claim_recovery_without_touching_database_or_journal()
+    {
+        var service = new O46ServiceProcessIdentity();
+        var binding = ValidBinding with { ServiceInstanceId = service.ServiceInstanceId };
+        var journal = new FakeJournal();
+        var routines = new FakeRoutinePort();
+        var hasher = new FakePasswordHasher();
+        var coordinator = new O46InitialProductOwnerBootstrapCoordinator(
+            journal, routines, hasher, service, InstallationId);
+
+        using var issued = await coordinator.IssueInitialOwnerAsync(ValidInput, binding);
+        await journal.AppendAsync(journal.Latest!.Payload with { Phase = O46BootstrapJournalPhase.PreparedForClaim });
+        var phasesBefore = journal.Phases.ToArray();
+
+        var status = await coordinator.InspectRecoveryStatusAsync(binding);
+
+        Assert.Equal(O46OwnerBootstrapRecoveryStatus.RecoveryRequired, status);
+        Assert.Equal(phasesBefore, journal.Phases);
+        Assert.Empty(routines.ClaimRequests);
+        Assert.Single(routines.IssueRequests);
+        Assert.Equal(1, hasher.HashCalls);
+        Assert.Equal(0, hasher.VerifyCalls);
+    }
+
+    [Fact]
     public async Task Explicit_recovery_refuses_preclaim_issue_phase_without_mutating_journal_or_database()
     {
         var service = new O46ServiceProcessIdentity();
@@ -1157,7 +1182,8 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         public Task<O46DecodedJournalRecord?> ReadLatestCommittedAsync(
             CancellationToken cancellationToken = default,
             WindowsLogonSessionBinding? authenticatedClientBinding = null,
-            bool allowColdRecovery = false)
+            bool allowColdRecovery = false,
+            bool readOnlyInspection = false)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (_latest is not null &&
