@@ -2481,10 +2481,6 @@ foreach ($originalProfile in $script:originalNetworkCategories) {
     Set-NetConnectionProfile -InterfaceIndex $originalProfile.InterfaceIndex -NetworkCategory $originalProfile.NetworkCategory -ErrorAction SilentlyContinue
 }
 Write-Host 'PASS: Program Files install, service-token owner/DACL/DPAPI validation, scoped HTTPS and certificate trust, concurrent clients, HTTP downgrade rejection, no PostgreSQL network exposure, Running and Stopped rollback restoration, repair, uninstall marker preservation, and post-uninstall reinstall without reprovisioning.'
-) {
-    throw 'The Wizard launch readiness receipt has no exact UUIDv7 SetupOperationId.'
-}
-
 if (-not (Test-Path -LiteralPath (Join-Path $installDirectory 'MDGsm.Desktop.exe') -PathType Leaf)) {
     throw 'Desktop executable is not under Program Files\MD-Gsm.'
 }
