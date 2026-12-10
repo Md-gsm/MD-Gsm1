@@ -344,7 +344,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         var original = journal.Latest!.Payload;
         await journal.AppendAsync(original with { Phase = O46BootstrapJournalPhase.PreparedForClaim });
 
-        var resumed = await coordinator.ResumeInitialOwnerAsync(ValidInput, binding);
+        var resumed = await coordinator.RecoverInitialOwnerAsync(binding);
         Assert.NotNull(resumed.Challenge);
         Assert.Null(resumed.Claim);
         Assert.Equal(first.SetupOperationId, resumed.Challenge!.SetupOperationId);
@@ -410,7 +410,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         var restartedBinding = binding with { ServiceInstanceId = restartedService.ServiceInstanceId };
         var restartedCoordinator = new O46InitialProductOwnerBootstrapCoordinator(
             journal, routines, hasher, restartedService, InstallationId, original.SetupOperationId);
-        var resumed = await restartedCoordinator.ResumeInitialOwnerAsync(ValidInput, restartedBinding);
+        var resumed = await restartedCoordinator.RecoverInitialOwnerAsync(restartedBinding);
         Assert.Null(resumed.Challenge);
         Assert.NotNull(resumed.Claim);
         Assert.Equal("COMMITTED_MATCH", resumed.Claim!.Outcome);
@@ -455,7 +455,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         var restartedCoordinator = new O46InitialProductOwnerBootstrapCoordinator(
             journal, routines, hasher, restartedService, InstallationId, SetupOperationId);
 
-        var resumed = await restartedCoordinator.ResumeInitialOwnerAsync(ValidInput, restartedBinding);
+        var resumed = await restartedCoordinator.RecoverInitialOwnerAsync(restartedBinding);
 
         Assert.Null(resumed.Challenge);
         Assert.NotNull(resumed.Claim);
@@ -695,7 +695,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         var restartedCoordinator = new O46InitialProductOwnerBootstrapCoordinator(
             journal, routines, hasher, restartedService, InstallationId, preparedClaim.SetupOperationId);
 
-        var resumed = await restartedCoordinator.ResumeInitialOwnerAsync(ValidInput, restartedBinding);
+        var resumed = await restartedCoordinator.RecoverInitialOwnerAsync(restartedBinding);
 
         Assert.NotNull(resumed.Challenge);
         Assert.Null(resumed.Claim);
@@ -1103,9 +1103,13 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
 
         public Task<O46DecodedJournalRecord?> ReadLatestCommittedAsync(
             CancellationToken cancellationToken = default,
-            WindowsLogonSessionBinding? authenticatedClientBinding = null)
+            WindowsLogonSessionBinding? authenticatedClientBinding = null,
+            bool allowColdRecovery = false)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (!allowColdRecovery && _latest is not null &&
+                _latest.Payload.Phase is O46BootstrapJournalPhase.PreparedForClaim or O46BootstrapJournalPhase.Claimed)
+                return Task.FromException<O46DecodedJournalRecord?>(new O46BootstrapRecoveryActionRequiredException());
             if (_latest is not null &&
                 _latest.Payload.Phase != O46BootstrapJournalPhase.Claimed &&
                 authenticatedClientBinding is { } currentBinding &&
