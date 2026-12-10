@@ -87,6 +87,72 @@ exit [int]$result.ExitCode
     }
 }
 
+
+function Set-O46JsonConfigurationAtomically(
+    [string] $DestinationPath,
+    [string] $JsonContent,
+    [scriptblock] $Validator
+) {
+    $destination = [System.IO.Path]::GetFullPath($DestinationPath)
+    $directory = [System.IO.Path]::GetDirectoryName($destination)
+    if (-not [System.IO.Directory]::Exists($directory)) {
+        throw 'The protected configuration directory does not exist.'
+    }
+    if (-not [System.IO.File]::Exists($destination)) {
+        throw 'The expected existing configuration file is missing; Setup will not create or replace it implicitly.'
+    }
+
+    # File.Replace requires a valid backup path on Windows/.NET. Keep the
+    # temporary, backup and recovery files beside the destination so all
+    # renames stay on the same volume and preserve the directory ACL boundary.
+    $token = [Guid]::NewGuid().ToString('N')
+    $temporaryPath = Join-Path $directory ([System.IO.Path]::GetFileName($destination) + '.' + $token + '.tmp')
+    $backupPath = Join-Path $directory ([System.IO.Path]::GetFileName($destination) + '.' + $token + '.bak')
+    $recoveryPath = Join-Path $directory ([System.IO.Path]::GetFileName($destination) + '.' + $token + '.recovery')
+    try {
+        [System.IO.File]::WriteAllText(
+            $temporaryPath,
+            $JsonContent,
+            [System.Text.UTF8Encoding]::new($false))
+
+        [System.IO.File]::Replace($temporaryPath, $destination, $backupPath, $true)
+        if (-not [System.IO.File]::Exists($backupPath)) {
+            throw 'The atomic configuration replacement did not preserve its previous file as a backup.'
+        }
+
+        $readbackText = [System.IO.File]::ReadAllText($destination, [System.Text.UTF8Encoding]::new($false))
+        $readback = ConvertFrom-Json -InputObject $readbackText
+        & $Validator $readback
+
+        # The new file is fully readable and passed the caller's exact semantic
+        # validation. The backup is no longer needed.
+        Remove-Item -LiteralPath $backupPath -Force -ErrorAction SilentlyContinue
+    } catch {
+        $originalFailure = $_
+        if ([System.IO.File]::Exists($backupPath)) {
+            try {
+                if ([System.IO.File]::Exists($destination)) {
+                    [System.IO.File]::Replace($backupPath, $destination, $recoveryPath, $true)
+                    if ([System.IO.File]::Exists($recoveryPath)) {
+                        Remove-Item -LiteralPath $recoveryPath -Force -ErrorAction SilentlyContinue
+                    }
+                } else {
+                    [System.IO.File]::Move($backupPath, $destination)
+                }
+            } catch {
+                throw ('Atomic configuration validation failed and automatic restoration also failed. Preserve the previous file at "' +
+                    $backupPath + '". Validation failure: ' + $originalFailure.Exception.Message +
+                    '. Restoration failure: ' + $_.Exception.Message)
+            }
+        }
+        throw $originalFailure
+    } finally {
+        if ([System.IO.File]::Exists($temporaryPath)) {
+            Remove-Item -LiteralPath $temporaryPath -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
 function Set-DesktopWizardConfiguration([bool] $Enabled, [string] $SecurityProfile) {
     if (-not (Test-Path -LiteralPath $desktopSettingsPath -PathType Leaf)) {
         throw 'The packaged Desktop appsettings.json is missing; the Owner Wizard cannot be safely configured.'
@@ -119,26 +185,15 @@ function Set-DesktopWizardConfiguration([bool] $Enabled, [string] $SecurityProfi
         else { $desktopBootstrap.SecurityProfile = $SecurityProfile }
     }
 
-    $temporarySettingsPath = $desktopSettingsPath + '.' + [Guid]::NewGuid().ToString('N') + '.tmp'
-    try {
-        [System.IO.File]::WriteAllText(
-            $temporarySettingsPath,
-            ($desktopSettings | ConvertTo-Json -Depth 16),
-            [System.Text.UTF8Encoding]::new($false))
-        [System.IO.File]::Replace($temporarySettingsPath, $desktopSettingsPath, $null, $true)
-    } finally {
-        if (Test-Path -LiteralPath $temporarySettingsPath -PathType Leaf) {
-            Remove-Item -LiteralPath $temporarySettingsPath -Force -ErrorAction SilentlyContinue
+    Set-O46JsonConfigurationAtomically -DestinationPath $desktopSettingsPath -JsonContent ($desktopSettings | ConvertTo-Json -Depth 16) -Validator {
+        param($desktopReadback)
+        $desktopActual = $desktopReadback.IdentityAccess.O46Bootstrap
+        if ([string]$desktopActual.InstallationId -cne $InstallationId -or
+            $desktopActual.ShowWizard -isnot [bool] -or
+            [bool]$desktopActual.ShowWizard -ne $Enabled -or
+            ($Enabled -and [string]$desktopActual.SecurityProfile -cne $SecurityProfile)) {
+            throw 'The Desktop first-run Wizard settings failed exact readback.'
         }
-    }
-
-    $desktopReadback = Get-Content -LiteralPath $desktopSettingsPath -Raw | ConvertFrom-Json
-    $desktopActual = $desktopReadback.IdentityAccess.O46Bootstrap
-    if ([string]$desktopActual.InstallationId -cne $InstallationId -or
-        $desktopActual.ShowWizard -isnot [bool] -or
-        [bool]$desktopActual.ShowWizard -ne $Enabled -or
-        ($Enabled -and [string]$desktopActual.SecurityProfile -cne $SecurityProfile)) {
-        throw 'The Desktop first-run Wizard settings failed exact readback.'
     }
 }
 
@@ -267,26 +322,16 @@ foreach ($entry in @(
 }
 $finalBootstrap.EnablePipe = $true
 $finalBootstrap.ShowWizard = $true
-$finalConfigTempPath = $networkConfigPath + '.' + [Guid]::NewGuid().ToString('N') + '.tmp'
-try {
-    [System.IO.File]::WriteAllText(
-        $finalConfigTempPath,
-        ($finalConfig | ConvertTo-Json -Depth 16),
-        [System.Text.UTF8Encoding]::new($false))
-    [System.IO.File]::Replace($finalConfigTempPath, $networkConfigPath, $null, $true)
-} finally {
-    if (Test-Path -LiteralPath $finalConfigTempPath -PathType Leaf) {
-        Remove-Item -LiteralPath $finalConfigTempPath -Force -ErrorAction SilentlyContinue
+Set-O46JsonConfigurationAtomically -DestinationPath $networkConfigPath -JsonContent ($finalConfig | ConvertTo-Json -Depth 16) -Validator {
+    param($finalReadback)
+    $finalActual = $finalReadback.IdentityAccess.O46Bootstrap
+    if ([string]$finalActual.InstallationId -cne $InstallationId -or
+        [string]$finalActual.AuthorizedOperatorSid -cne $authorizedOperatorSid -or
+        [string]$finalActual.SecurityProfile -cne $selected -or
+        $finalActual.EnablePipe -isnot [bool] -or -not [bool]$finalActual.EnablePipe -or
+        $finalActual.ShowWizard -isnot [bool] -or -not [bool]$finalActual.ShowWizard) {
+        throw 'The final protected API O-46 binding failed exact Pipe/Wizard/operator/profile readback.'
     }
-}
-$finalReadback = Get-Content -LiteralPath $networkConfigPath -Raw | ConvertFrom-Json
-$finalActual = $finalReadback.IdentityAccess.O46Bootstrap
-if ([string]$finalActual.InstallationId -cne $InstallationId -or
-    [string]$finalActual.AuthorizedOperatorSid -cne $authorizedOperatorSid -or
-    [string]$finalActual.SecurityProfile -cne $selected -or
-    $finalActual.EnablePipe -isnot [bool] -or -not [bool]$finalActual.EnablePipe -or
-    $finalActual.ShowWizard -isnot [bool] -or -not [bool]$finalActual.ShowWizard) {
-    throw 'The final protected API O-46 binding failed exact Pipe/Wizard/operator/profile readback.'
 }
 
 Set-DesktopWizardConfiguration -Enabled:$true -SecurityProfile:$selected
