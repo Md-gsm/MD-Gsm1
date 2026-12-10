@@ -209,7 +209,7 @@ public sealed class O46DurableJournalFileStoreTests
 
     [Fact]
     [Trait("Category", "Integration")]
-    public async Task Journal_adapter_suspends_a_prepared_transition_after_service_restart_before_tpm_mutation()
+    public async Task Journal_adapter_recovers_prepared_claim_after_service_restart_only_for_exact_same_logon_session()
     {
         if (!OperatingSystem.IsWindows())
             return;
@@ -250,14 +250,62 @@ public sealed class O46DurableJournalFileStoreTests
                 ServiceInstanceId = serviceIdentity.ServiceInstanceId
             };
 
+            var recovered = await journal.ReadLatestCommittedAsync(
+                authenticatedClientBinding: authenticatedRestartBinding);
+
+            Assert.Equal(O46BootstrapJournalPhase.PreparedForClaim, recovered!.Payload.Phase);
+            Assert.Equal(2UL, fixture.Counter.Value);
+            Assert.Equal(2, fixture.Counter.IncrementCallCount);
+            Assert.False(File.Exists(Path.Combine(fixture.Root, "prepared", "pending.jrn")));
+            Assert.Equal(3, Directory.EnumerateFiles(Path.Combine(fixture.Root, "committed")).Count());
+        }
+        finally
+        {
+            fixture.Delete();
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task Journal_adapter_keeps_prepared_issue_suspended_after_service_restart()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var fixture = CreateFixture();
+        var serviceIdentity = new O46ServiceProcessIdentity();
+        var previousServiceInstanceId = Guid.NewGuid();
+        try
+        {
+            await using var store = fixture.Store;
+            var genesisPayload = CreatePayload(
+                O46BootstrapJournalPhase.PreparedForIssue,
+                previousServiceInstanceId);
+            var genesis = fixture.Codec.Protect(
+                0, O46JournalRecordState.Committed,
+                O46JournalConstants.GenesisPreviousHash, genesisPayload);
+            await store.CreateGenesisAsync(genesis);
+
+            var preparedIssue = fixture.Codec.Protect(
+                1, O46JournalRecordState.Prepared,
+                genesis.Metadata.RecordHash,
+                genesisPayload with { Phase = O46BootstrapJournalPhase.Issued });
+            await store.PublishPreparedAsync(preparedIssue);
+
+            var journal = new O46DurableOwnerBootstrapJournal(
+                store, fixture.Codec, serviceIdentity, InstallationId);
+            var restartedBinding = genesisPayload.ClientBinding with
+            {
+                ServiceInstanceId = serviceIdentity.ServiceInstanceId
+            };
+
             await Assert.ThrowsAsync<O46BootstrapSuspendedAfterServiceRestartException>(
                 () => journal.ReadLatestCommittedAsync(
-                    authenticatedClientBinding: authenticatedRestartBinding));
+                    authenticatedClientBinding: restartedBinding));
 
-            Assert.Equal(1UL, fixture.Counter.Value);
-            Assert.Equal(1, fixture.Counter.IncrementCallCount);
+            Assert.Equal(0UL, fixture.Counter.Value);
+            Assert.Equal(0, fixture.Counter.IncrementCallCount);
             Assert.True(File.Exists(Path.Combine(fixture.Root, "prepared", "pending.jrn")));
-            Assert.Equal(2, Directory.EnumerateFiles(Path.Combine(fixture.Root, "committed")).Count());
         }
         finally
         {

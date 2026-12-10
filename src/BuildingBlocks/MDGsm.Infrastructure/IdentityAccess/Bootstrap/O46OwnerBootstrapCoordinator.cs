@@ -84,13 +84,22 @@ public sealed class O46DurableOwnerBootstrapJournal(
                     "The O-46 recovery request is not bound to the current Windows Service process.");
 
             var preparedBinding = snapshot.PreparedRecord.Payload.ClientBinding;
-            if (currentBinding.ServiceInstanceId != preparedBinding.ServiceInstanceId)
-                throw new O46BootstrapSuspendedAfterServiceRestartException(
-                    "The O-46 PREPARED transition belongs to a previous Windows Service process and remains suspended.");
-
             if (!currentBinding.IsSameWindowsLogonSession(preparedBinding))
                 throw new UnauthorizedAccessException(
                     "The O-46 PREPARED transition can be recovered only by the exact original Windows logon session.");
+
+            // Owner-approved cold recovery is narrowly available only after the
+            // immutable owner Claim has reached PREPARED_FOR_CLAIM (or its
+            // post-Claim terminal payload). A new service process may finish
+            // that exact journal transition only for the same SID/LUID/session.
+            // PREPARED_FOR_ISSUE and ISSUED remain bound to their original process.
+            if (currentBinding.ServiceInstanceId != preparedBinding.ServiceInstanceId &&
+                snapshot.PreparedRecord.Payload.Phase is not (
+                    O46BootstrapJournalPhase.PreparedForClaim or O46BootstrapJournalPhase.Claimed))
+            {
+                throw new O46BootstrapSuspendedAfterServiceRestartException(
+                    "Only an owner-claim PREPARED transition is eligible for cold recovery after a service restart.");
+            }
 
             // Only after the server-captured SID + AuthenticationId/LUID +
             // Terminal Services SessionId match may recovery touch the TPM counter
@@ -349,7 +358,10 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
 
         var payload = existing.Payload;
         ValidateOperationIdentity(payload);
-        ValidateContinuation(clientBinding, payload.ClientBinding);
+        if (payload.Phase is O46BootstrapJournalPhase.PreparedForClaim or O46BootstrapJournalPhase.Claimed)
+            ValidateColdRecoveryContinuation(clientBinding, payload.ClientBinding);
+        else
+            ValidateContinuation(clientBinding, payload.ClientBinding);
         ValidateRecoveryOwnerInput(input, payload);
 
         if (payload.Phase is O46BootstrapJournalPhase.PreparedForClaim or O46BootstrapJournalPhase.Claimed)
@@ -837,6 +849,20 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
     {
         if (binding.ServiceInstanceId != _serviceProcessIdentity.ServiceInstanceId)
             throw new UnauthorizedAccessException("The O-46 request is not bound to the current Windows Service process.");
+    }
+
+    private void ValidateColdRecoveryContinuation(
+        WindowsLogonSessionBinding current,
+        WindowsLogonSessionBinding original)
+    {
+        // Product Owner decision MDG-SECURITY-O46-COLD-RECOVERY-OWNER-DECISION-001
+        // explicitly authorizes recovery of PREPARED_FOR_CLAIM across service
+        // process restart, but only within the exact original Windows logon
+        // session. The current binding must still be captured by this service.
+        ValidateCurrentProcessBinding(current);
+        if (!current.IsSameWindowsLogonSession(original))
+            throw new UnauthorizedAccessException(
+                "O-46 cold recovery requires the exact original SID, AuthenticationId/LUID and Terminal Services SessionId.");
     }
 
     private void ValidateContinuation(
