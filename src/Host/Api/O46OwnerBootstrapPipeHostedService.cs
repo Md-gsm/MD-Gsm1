@@ -43,20 +43,15 @@ public sealed class O46OwnerBootstrapPipeHostedService(
                 latest.Payload.ReceiptId == Guid.Empty)
             {
                 throw new InvalidDataException(
-                    "The terminal O-46 Owner Journal record has no exact AccountId/ReceiptId for Central Setup recovery.");
+                    "The terminal O-46 Owner Journal record has no exact AccountId/ReceiptId for explicit Central Setup recovery.");
             }
 
-            // Close the crash window between durable O-46 Claim/Journal commit
-            // and Central Setup OwnerBound receipt replacement. This operation
-            // is exact/idempotent and never re-opens the one-time Pipe endpoint.
-            await _setupReceiptWriter.RecordOwnerBoundAsync(
-                latest.Payload.AccountId,
-                latest.Payload.ReceiptId.Value,
-                stoppingToken);
-
+            // Startup is classification only. Even when the Journal already
+            // contains the exact terminal Claim, it must not write or reconcile
+            // the Central Setup receipt. The same local Owner must explicitly
+            // invoke the recover Pipe operation from the Desktop Wizard.
             logger.LogInformation(
-                "O-46 initial Product Owner is already committed; its exact receipt is reconciled into Central Setup and the one-time Pipe endpoint remains closed.");
-            return;
+                "O-46 Owner Journal is terminal; Central Setup receipt reconciliation is deferred to an explicit local Owner action.");
         }
 
         // Resolve these only after the durable Journal gate. Resolving the
