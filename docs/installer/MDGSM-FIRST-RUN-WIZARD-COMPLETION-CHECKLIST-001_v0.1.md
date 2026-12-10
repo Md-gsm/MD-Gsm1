@@ -118,7 +118,7 @@
 - [ ] Obtain Product Owner acceptance on the exact final SHA; reviewer approval and Owner acceptance remain distinct.
 - [ ] Produce the install artifact only from the exact fully passing reviewed commit and link the GitHub Actions artifact.
 
-## Current evidence snapshot (2026-12-10; exact PR #151 head `7e7876a72e61da2d811a6c7a767d5e97c66d7ad1`)
+## Current evidence snapshot (2026-12-10; exact PR #151 head `bb9dae84e85a45bbfb1920f241f9d9eea56708c8`)
 
 ### Stage 1 — installation lock and protection: implemented and verified on Windows
 
@@ -129,20 +129,22 @@ All nine Stage-1 requirements in section 2 are implemented and covered by the ex
 - The profile and counter are bound to InstallationId. The profile and counter are DPAPI LocalMachine-protected. The profile explicitly declares `HardwareBacked=false` and `HardwareAntiRollback=false`. Counter writes use a cross-process lock, a same-volume write-through candidate/replace protocol and exact readback. A full old-disk snapshot can roll back the software counter; this is deliberately not hardware anti-rollback.
 - The Journal uses the selected Software KSP signing/wrapping keys, AES-GCM payload protection, authenticated/hash-linked records, and same-volume write-through PREPARED/COMMITTED publication. Missing, mismatched, corrupt or inaccessible key/profile/counter/Journal evidence fails closed. No key rotation, counter reset, profile downgrade or record reconstruction is used as automatic recovery.
 - Recovery evidence covers exact unpublished `.next` cleanup, a published counter value whose acknowledgement was lost, concurrent increments, corrupted counter/profile, partial key-pair provisioning, unrelated Service SID denial, exact request replay, PREPARED/COMMITTED recovery, unknown counter acknowledgement and the accepted service-process restart isolation rule. A PREPARED Owner operation tied to an earlier API ServiceInstanceId is suspended fail-closed rather than silently continued by a new service process.
-- [Windows Journal / Software KSP proof](https://github.com/Md-gsm/MD-Gsm1/actions/runs/48592884613): **168/168** Journal/counter tests passed; the LocalSystem Software KSP filtered run **5/5** passed; checksum gate **1,202/1,202** passed. The added post-publication/lost-acknowledgement test passed. The LocalService test exercised the real `MDGsmApi` Service SID, Software KSP Journal protect/unprotect and counter advancement `0→1→2`; a second Service SID was denied and corrupted profile evidence failed closed.
-- [Windows Central Server Setup integration](https://github.com/Md-gsm/MD-Gsm1/actions/runs/48592884125): SUCCESS. PostgreSQL 18.7 and API/HTTPS readiness, initial installation, exact local Named Pipe response for the Setup operator, Desktop Wizard configuration with the exact InstallationId and Software profile, Repair, Uninstall and post-Uninstall reinstall all passed. The test confirmed the database remained local-only and no application schema migration was applied.
-- [Persons Module Gates](https://github.com/Md-gsm/MD-Gsm1/actions/runs/48592884230): SUCCESS, including Linux and Windows PostgreSQL migrations; Foundation **623/623**. [CodeQL](https://github.com/Md-gsm/MD-Gsm1/actions/runs/48592884153) and [O-46 PostgreSQL 18.6 Executor](https://github.com/Md-gsm/MD-Gsm1/actions/runs/48592884335) also SUCCESS.
+- [Windows Journal / Software KSP proof](https://github.com/Md-gsm/MD-Gsm1/actions/runs/48597297952): **168/168** Journal/counter tests passed; the LocalSystem Software KSP filtered run **5/5** passed; checksum gate **1,202/1,202** passed. The added post-publication/lost-acknowledgement test passed. The LocalService test exercised the real `MDGsmApi` Service SID, Software KSP Journal protect/unprotect and counter advancement `0→1→2`; a second Service SID was denied and corrupted profile evidence failed closed.
+- [Windows Central Server Setup integration](https://github.com/Md-gsm/MD-Gsm1/actions/runs/48597297921): SUCCESS. PostgreSQL 18.7 and API/HTTPS readiness, initial installation, exact local Named Pipe response for the Setup operator, Desktop Wizard configuration with the exact InstallationId and Software profile, Repair, Uninstall and post-Uninstall reinstall all passed. The test confirmed the database remained local-only and no application schema migration was applied.
+- [Persons Module Gates](https://github.com/Md-gsm/MD-Gsm1/actions/runs/48597297950): SUCCESS, including Linux and Windows PostgreSQL migrations; Foundation **623/623**. [CodeQL](https://github.com/Md-gsm/MD-Gsm1/actions/runs/48597297915) and [O-46 PostgreSQL 18.6 Executor](https://github.com/Md-gsm/MD-Gsm1/actions/runs/48597297996) also SUCCESS.
+
+- Exact-head Windows Installer workflow triggers now include this first-run checklist path, so edits to this checklist require a fresh exact-head Windows installation run.
 
 ### PCP/TPM supplemental qualification
 
-- [GitHub-hosted Windows PCP/CNG attempt](https://github.com/Md-gsm/MD-Gsm1/actions/runs/48592884204) completed with status **`NOT_AVAILABLE`**, not PASS: the hosted Windows Server 2025 runner reported `TPM present=false; ready=false`. No PCP key or TPM/NV object was created. This does not block the local Wizard under the 2026-12-10 Product Owner decision. No real PCP/TPM hardware proof is claimed.
+- The latest dedicated [GitHub-hosted Windows PCP/CNG attempt on the unchanged O-46 hardware-provisioning code](https://github.com/Md-gsm/MD-Gsm1/actions/runs/48592884204) ran on ancestor SHA `7e7876a7` and completed with status **`NOT_AVAILABLE`**, not PASS: the hosted Windows Server 2025 runner reported `TPM present=false; ready=false`. No PCP key or TPM/NV object was created. This does not block the local Wizard under the 2026-12-10 Product Owner decision. No real PCP/TPM hardware proof is claimed.
 
 ### Remaining first-run items outside Stage 1
 
 - The Windows integration is silent. It proves Pipe activation and exact Desktop Wizard configuration, but does **not** show a visible WPF Wizard window in an interactive user session or execute the `ExecAsOriginalUser` branch. An interactive-Windows launch smoke test remains open.
 - The WPF Wizard contains the real first Owner form and shows Organization/FiscalPeriod as pending; it does not yet create those business records.
 - Organization Migration 0019/0020 and Accounting Migration 0009 remain RESERVED — SQL NOT AUTHORIZED. Organization and FiscalPeriod transactions/receipts are incomplete; no business record or completion receipt is fabricated.
-- Exact installer artifact: [MD-Gsm-Windows-Installer-v0.3.1](https://api.github.com/repos/Md-gsm/MD-Gsm1/actions/artifacts/16429332772/zip), artifact ID `16429332772`, 513,430,864 bytes; SHA-256 `f0e463934c4e9801b4fd41b25af27e715949160e1703e7dd1baa93ccc525db10`.
+- Exact installer artifact: [MD-Gsm-Windows-Installer-v0.3.1](https://api.github.com/repos/Md-gsm/MD-Gsm1/actions/artifacts/16428324944/zip), artifact ID `16428324944`, 513,430,911 bytes; SHA-256 `4719cb7907b600cb311f939cba019881b7ce5fb9f1618a869e672e047256cd91`.
 - PR #151 remains Draft/open/unmerged pending independent Security/Architecture review and exact-hash Product Owner acceptance. No LAN/business listener, G1, general Runtime, release or Go-Live is authorized.
 
 ## Definition of done
