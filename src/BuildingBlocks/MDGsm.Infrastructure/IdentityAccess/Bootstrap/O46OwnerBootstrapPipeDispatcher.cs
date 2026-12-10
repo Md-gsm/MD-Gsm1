@@ -8,7 +8,7 @@ namespace MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 
 /// <summary>
 /// Strict version-1 JSON message dispatcher for the local O-46 Pipe.
-/// It accepts exactly two operations, uses the Windows token-derived binding,
+/// It accepts only the fixed issue, claim and explicit-recover operations, using the Windows token-derived binding,
 /// and never writes request fields or secrets to logs.
 /// </summary>
 public sealed class O46OwnerBootstrapPipeDispatcher(
