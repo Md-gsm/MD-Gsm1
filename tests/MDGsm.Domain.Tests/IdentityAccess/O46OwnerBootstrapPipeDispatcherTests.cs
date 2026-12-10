@@ -151,6 +151,29 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
     }
 
     [Fact]
+    public async Task Explicit_recover_operation_is_distinct_from_issue_and_claim()
+    {
+        var application = new FakeApplication();
+        var receiptWriter = new FakeSetupReceiptWriter();
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, receiptWriter);
+        var request = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+        {
+            protocolVersion = O46OwnerBootstrapPipeDispatcher.ProtocolVersion,
+            operation = "recover"
+        }));
+
+        var response = await dispatcher.DispatchAsync(request, Binding);
+
+        Assert.All(request, value => Assert.Equal(0, value));
+        Assert.Equal(0, application.IssueCalls);
+        Assert.Equal(0, application.ClaimCalls);
+        Assert.Equal(0, receiptWriter.WriteCalls);
+        using var document = JsonDocument.Parse(response);
+        Assert.Equal("no-recovery-required", document.RootElement.GetProperty("status").GetString());
+        CryptographicOperations.ZeroMemory(response);
+    }
+
+    [Fact]
     public async Task Unauthorized_application_result_is_normalized_to_denied()
     {
         var application = new FakeApplication
