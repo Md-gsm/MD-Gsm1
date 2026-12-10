@@ -177,7 +177,13 @@ public sealed class PersonsPreviewInstallerTests
         Assert.Contains("icacls.exe", o46ProfileScript);
         Assert.Contains("$networkRoot '/verify'", o46ProfileScript);
         Assert.Contains("The API config temp file is created in that same", o46ProfileScript);
-        Assert.Contains("[System.IO.File]::Replace($finalConfigTempPath, $networkConfigPath", o46ProfileScript);
+        Assert.Contains("function Set-O46JsonConfigurationAtomically", o46ProfileScript);
+        Assert.Contains("[System.IO.File]::Replace($temporaryPath, $destination, $backupPath, $true)", o46ProfileScript);
+        Assert.Contains("[System.IO.File]::Replace($backupPath, $destination, $recoveryPath, $true)", o46ProfileScript);
+        Assert.Contains("Set-O46JsonConfigurationAtomically -DestinationPath $desktopSettingsPath", o46ProfileScript);
+        Assert.Contains("Set-O46JsonConfigurationAtomically -DestinationPath $networkConfigPath", o46ProfileScript);
+        Assert.DoesNotContain("[System.IO.File]::Replace($temporarySettingsPath, $desktopSettingsPath, $null", o46ProfileScript);
+        Assert.DoesNotContain("[System.IO.File]::Replace($finalConfigTempPath, $networkConfigPath, $null", o46ProfileScript);
         Assert.Contains("--select-o46-security-profile", o46ProfileScript);
         Assert.Contains("Register-ScheduledTask -TaskName $taskName", o46ProfileScript);
         Assert.Contains("New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest", o46ProfileScript);
