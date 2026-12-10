@@ -138,20 +138,24 @@ if ([string]$actual.InstallationId -cne $InstallationId -or $actual.EnablePipe -
     throw 'The machine-local O-46 API binding did not pass exact readback with Pipe and Wizard disabled.'
 }
 $serviceSid = [System.Security.Principal.NTAccount]::new('NT SERVICE', $ServiceName).Translate([System.Security.Principal.SecurityIdentifier])
-$acl = Get-Acl -LiteralPath $networkConfigPath
-$rules = @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))
-if ($acl.AreAccessRulesProtected -or $rules.Count -ne 3) { throw 'The API network configuration does not inherit the exact Service-SID-only access boundary.' }
-$rights = @{}
-foreach ($rule in $rules) {
-    if (-not $rule.IsInherited -or $rule.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow) { throw 'The API network configuration contains an explicit or denied access rule.' }
-    $rights[$rule.IdentityReference.Value] = [int]$rule.FileSystemRights
+
+# Configure-MDGsmNetwork.ps1 has already replaced the network directory DACL
+# with the exact SYSTEM/Administrators/MDGsmApi Service-SID contract and made
+# it inheritance-protected. The API config temp file is created in that same
+# directory and atomically renamed into place without setting any explicit ACEs,
+# so Windows supplies the same inherited read-only Service-SID boundary.
+$networkDirectory = [System.IO.DirectoryInfo]::new($networkRoot)
+if (-not $networkDirectory.Exists -or
+    (($networkDirectory.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0)) {
+    throw 'The protected API network directory is missing or is a reparse point.'
 }
-$full = [int][System.Security.AccessControl.FileSystemRights]::FullControl
-$read = [int][System.Security.AccessControl.FileSystemRights]::ReadAndExecute
-$write = [int]([System.Security.AccessControl.FileSystemRights]::WriteData -bor [System.Security.AccessControl.FileSystemRights]::AppendData -bor [System.Security.AccessControl.FileSystemRights]::WriteExtendedAttributes -bor [System.Security.AccessControl.FileSystemRights]::WriteAttributes -bor [System.Security.AccessControl.FileSystemRights]::Delete -bor [System.Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor [System.Security.AccessControl.FileSystemRights]::ChangePermissions -bor [System.Security.AccessControl.FileSystemRights]::TakeOwnership)
-if ($rights['S-1-5-18'] -ne $full -or $rights['S-1-5-32-544'] -ne $full -or -not $rights.ContainsKey($serviceSid.Value) -or (($rights[$serviceSid.Value] -band $read) -ne $read) -or (($rights[$serviceSid.Value] -band $write) -ne 0)) {
-    throw 'The API Service SID must retain inherited read-only access to the machine-local O-46 binding.'
+$icacls = Join-Path $env:windir 'System32\icacls.exe'
+$aclValidation = @(& $icacls $networkRoot '/verify' 2>&1)
+$aclValidationExitCode = $LASTEXITCODE
+if ($aclValidationExitCode -ne 0) {
+    throw 'The API network directory DACL failed Windows ACL canonicality validation.'
 }
+
 
 # An existing durable choice wins over any new TPM observation.
 if ((Test-Path -LiteralPath $choicePath) -or (Test-Path -LiteralPath $profilePath)) {

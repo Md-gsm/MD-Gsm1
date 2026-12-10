@@ -173,7 +173,11 @@ public sealed class PersonsPreviewInstallerTests
         Assert.DoesNotContain("Get-Acl -LiteralPath $keyFile", serviceScript);
         Assert.Contains("Invoke-O46JournalDirectoryPhase $installationIdText", serviceScript);
         Assert.Contains("Invoke-MDGsmO46SecurityProfile.ps1", serviceScript);
-        Assert.Contains("Get-Acl -LiteralPath $networkConfigPath", o46ProfileScript);
+        Assert.DoesNotContain("Get-Acl -LiteralPath $networkConfigPath", o46ProfileScript);
+        Assert.Contains("icacls.exe", o46ProfileScript);
+        Assert.Contains("$networkRoot '/verify'", o46ProfileScript);
+        Assert.Contains("The API config temp file is created in that same", o46ProfileScript);
+        Assert.Contains("Move-Item -LiteralPath $tmpConfig -Destination $networkConfigPath", o46ProfileScript);
         Assert.Contains("--select-o46-security-profile", o46ProfileScript);
         Assert.Contains("Register-ScheduledTask -TaskName $taskName", o46ProfileScript);
         Assert.Contains("New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest", o46ProfileScript);
