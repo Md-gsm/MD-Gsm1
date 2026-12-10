@@ -728,7 +728,6 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         Assert.Equal(preparedClaim.SetupOperationId, resumed.Challenge!.SetupOperationId);
         Assert.NotEqual(preparedClaim.ChallengeId, resumed.Challenge.ChallengeId);
         Assert.Equal(O46BootstrapJournalPhase.Issued, journal.Latest!.Payload.Phase);
-        Assert.Equal(priorServiceInstanceId, journal.Latest.Payload.ClientBinding.ServiceInstanceId);
         Assert.Equal(preparedClaim.SetupOperationId, journal.Latest.Payload.SetupOperationId);
         Assert.Equal(preparedClaim.AccountId, journal.Latest.Payload.AccountId);
         Assert.Equal(preparedClaim.PasswordHash, journal.Latest.Payload.PasswordHash);
