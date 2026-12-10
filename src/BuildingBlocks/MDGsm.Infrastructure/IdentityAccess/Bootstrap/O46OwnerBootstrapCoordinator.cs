@@ -375,7 +375,10 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
         var payload = existing.Payload;
         ValidateOperationIdentity(payload);
         if (payload.Phase is O46BootstrapJournalPhase.PreparedForClaim or O46BootstrapJournalPhase.Claimed)
+        {
+            ValidateColdRecoveryContinuation(clientBinding, payload.ClientBinding);
             throw new O46BootstrapRecoveryActionRequiredException();
+        }
 
         ValidateContinuation(clientBinding, payload.ClientBinding);
         if (payload.Phase is O46BootstrapJournalPhase.PreparedForIssue or O46BootstrapJournalPhase.Issued)
