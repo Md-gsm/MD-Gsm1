@@ -395,49 +395,44 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
     }
 
     [Fact]
-    public async Task Claimed_owner_can_reconcile_missing_receipt_after_service_restart_for_same_setup_sid()
+    public async Task Claimed_owner_resume_remains_suspended_after_service_restart_even_for_the_original_setup_operator()
     {
-        var service = new O46ServiceProcessIdentity();
-        var binding = ValidBinding with { ServiceInstanceId = service.ServiceInstanceId };
+        var originalService = new O46ServiceProcessIdentity();
+        var originalBinding = ValidBinding with { ServiceInstanceId = originalService.ServiceInstanceId };
         var journal = new FakeJournal();
         var routines = new FakeRoutinePort();
         var hasher = new FakePasswordHasher();
-        var coordinator = new O46InitialProductOwnerBootstrapCoordinator(
-            journal, routines, hasher, service, InstallationId, SetupOperationId);
+        var originalCoordinator = new O46InitialProductOwnerBootstrapCoordinator(
+            journal, routines, hasher, originalService, InstallationId, SetupOperationId);
 
-        using var issued = await coordinator.IssueInitialOwnerAsync(ValidInput, binding);
+        using var issued = await originalCoordinator.IssueInitialOwnerAsync(ValidInput, originalBinding);
         var rawChallenge = issued.RawChallenge.ToArray();
-        O46ClaimOwnerResult committed;
         try
         {
-            committed = await coordinator.ClaimInitialOwnerAsync(issued.ChallengeId, rawChallenge, binding);
+            var committed = await originalCoordinator.ClaimInitialOwnerAsync(
+                issued.ChallengeId, rawChallenge, originalBinding);
+            Assert.Equal(SetupOperationId, committed.ReceiptId);
         }
         finally
         {
             CryptographicOperations.ZeroMemory(rawChallenge);
         }
 
-        Assert.Equal(SetupOperationId, committed.ReceiptId);
         journal.SimulateServiceRestartForTest(Guid.CreateVersion7());
+        var restartedService = new O46ServiceProcessIdentity();
+        var restartedBinding = originalBinding with { ServiceInstanceId = restartedService.ServiceInstanceId };
+        var restartedCoordinator = new O46InitialProductOwnerBootstrapCoordinator(
+            journal, routines, hasher, restartedService, InstallationId, SetupOperationId);
 
-        var restartedBinding = binding with
-        {
-            AuthenticationId = binding.AuthenticationId + 1,
-            TerminalServicesSessionId = binding.TerminalServicesSessionId + 1
-        };
-        var recovered = await coordinator.ResumeInitialOwnerAsync(ValidInput, restartedBinding);
+        await Assert.ThrowsAsync<O46BootstrapSuspendedAfterServiceRestartException>(
+            () => restartedCoordinator.ResumeInitialOwnerAsync(ValidInput, restartedBinding));
 
-        Assert.Null(recovered.Challenge);
-        Assert.NotNull(recovered.Claim);
-        Assert.Equal("COMMITTED_MATCH", recovered.Claim!.Outcome);
-        Assert.Equal(committed.AccountId, recovered.Claim.AccountId);
-        Assert.Equal(committed.ReceiptId, recovered.Claim.ReceiptId);
-        Assert.Equal(SetupOperationId, journal.Latest!.Payload.SetupOperationId);
-        Assert.Equal(O46BootstrapJournalPhase.Claimed, journal.Latest.Payload.Phase);
+        Assert.Equal(O46BootstrapJournalPhase.Claimed, journal.Latest!.Payload.Phase);
+        Assert.Equal(SetupOperationId, journal.Latest.Payload.SetupOperationId);
         Assert.Single(routines.IssueRequests);
-        Assert.Null(routines.ClaimRequests.Last().RawChallenge);
+        Assert.Single(routines.ClaimRequests);
         Assert.Equal(1, hasher.HashCalls);
-        Assert.Equal(1, hasher.VerifyCalls);
+        Assert.Equal(0, hasher.VerifyCalls);
     }
 
     [Fact]

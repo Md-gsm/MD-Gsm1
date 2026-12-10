@@ -18,8 +18,7 @@ public sealed class O46OwnerBootstrapPipeHostedServiceTests
         Guid.Parse("018f0000-0000-7000-8000-000000000049");
     private static readonly Guid AccountId =
         Guid.Parse("018f0000-0000-7000-8000-000000000050");
-    private static readonly Guid ReceiptId =
-        Guid.Parse("018f0000-0000-7000-8000-000000000051");
+    private static readonly Guid ReceiptId = SetupOperationId;
 
     [Fact]
     public async Task Terminal_owner_journal_is_reconciled_to_setup_before_pipe_is_left_closed()

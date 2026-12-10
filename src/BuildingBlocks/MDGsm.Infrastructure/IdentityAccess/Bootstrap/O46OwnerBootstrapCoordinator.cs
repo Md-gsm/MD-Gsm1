@@ -331,15 +331,6 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
             throw new InvalidDataException("The O-46 Journal operation does not match the installer-owned InstallationId and SetupOperationId.");
     }
 
-    private void ValidateTerminalOwnerRecovery(
-        WindowsLogonSessionBinding current,
-        WindowsLogonSessionBinding original)
-    {
-        ValidateCurrentProcessBinding(current);
-        if (!string.Equals(current.UserSid, original.UserSid, StringComparison.Ordinal))
-            throw new UnauthorizedAccessException("Terminal Owner recovery is restricted to the exact original Setup operator SID.");
-    }
-
     public async Task<O46OwnerBootstrapStartResult> ResumeInitialOwnerAsync(
         O46InitialProductOwnerInput input,
         WindowsLogonSessionBinding clientBinding,
@@ -358,10 +349,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
 
         var payload = existing.Payload;
         ValidateOperationIdentity(payload);
-        if (payload.Phase == O46BootstrapJournalPhase.Claimed)
-            ValidateTerminalOwnerRecovery(clientBinding, payload.ClientBinding);
-        else
-            ValidateContinuation(clientBinding, payload.ClientBinding);
+        ValidateContinuation(clientBinding, payload.ClientBinding);
         ValidateRecoveryOwnerInput(input, payload);
 
         if (payload.Phase is O46BootstrapJournalPhase.PreparedForClaim or O46BootstrapJournalPhase.Claimed)
