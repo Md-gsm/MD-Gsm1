@@ -170,6 +170,18 @@ public sealed class PersonsPreviewInstallerTests
         Assert.Contains("--provision-persons-workflow-key", serviceScript);
         Assert.DoesNotContain("Get-Acl -LiteralPath $keyFile", serviceScript);
         Assert.Contains("Get-Acl -LiteralPath $networkConfigPath", serviceScript);
+        Assert.Contains("Set-O46BootstrapConfiguration $installationIdText", serviceScript);
+        Assert.Contains("Invoke-O46SecurityProfilePhase $installationIdText $setupSid", serviceScript);
+        Assert.Contains("--select-o46-security-profile", serviceScript);
+        Assert.Contains("Register-ScheduledTask -TaskName $taskName", serviceScript);
+        Assert.Contains("New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest", serviceScript);
+        Assert.Contains("security-profile.o46", serviceScript);
+        Assert.Contains("TpmPresent", serviceScript);
+        Assert.Contains("TpmReady", serviceScript);
+        Assert.Contains("SpecVersion", serviceScript);
+        Assert.Contains("will not silently downgrade", serviceScript);
+        Assert.Contains("EnablePipe", serviceScript);
+        Assert.Contains("ShowWizard", serviceScript);
         Assert.DoesNotContain("Test-Path -LiteralPath $keyFile", serviceScript);
         Assert.Contains("[ValidateSet('Prepare', 'Database', 'Install', 'Restore')]", serviceScript);
         Assert.Contains("Invoke-DatabasePhase", serviceScript);
