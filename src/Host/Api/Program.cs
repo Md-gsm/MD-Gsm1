@@ -23,6 +23,33 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 
+// One-time provisioning command executed by the installer under LocalSystem.
+// It creates or validates the exact installation-scoped Software KSP key pair,
+// a DPAPI-protected rollbackable software counter baseline, and the final
+// DPAPI-protected profile marker. Repair validates rather than rotates/resets.
+if (args.Length > 0 &&
+    string.Equals(args[0], "--provision-o46-software-security-profile", StringComparison.Ordinal))
+{
+    if (!OperatingSystem.IsWindows())
+        throw new PlatformNotSupportedException("O-46 Software KSP security-profile provisioning is Windows-only.");
+    if (args.Length != 3 ||
+        !Guid.TryParseExact(args[1], "D", out var softwareInstallationId) ||
+        softwareInstallationId == Guid.Empty)
+        throw new ArgumentException("Expected InstallationId and the exact MDGsmApi Service SID.");
+
+    var softwareServiceSid = new System.Security.Principal.SecurityIdentifier(args[2]);
+    var softwareJournalDirectory = Path.GetFullPath(Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+        "MD-Gsm", "IdentityAccess", "O46", "Journal", softwareInstallationId.ToString("N")));
+    var softwareDirectoryPolicy = new O46WindowsJournalDirectoryPolicy(softwareServiceSid);
+    var softwareProfile = O46WindowsSecurityProfileStore.ProvisionNewSoftwareKspProfile(
+        softwareJournalDirectory, softwareInstallationId, softwareServiceSid, softwareDirectoryPolicy);
+    Console.WriteLine("O46_SECURITY_PROFILE=SOFTWARE_KSP_ROLLBACKABLE");
+    Console.WriteLine("O46_INSTALLATION_ID=" + softwareProfile.InstallationId.ToString("D"));
+    Console.WriteLine("O46_PROFILE_FILE=" + Path.Combine(softwareJournalDirectory, O46WindowsSecurityProfileStore.FileName));
+    return;
+}
+
 // Creates or verifies the protected, installer-owned Central Setup lifecycle
 // state. This command never resets an existing receipt or advances its stage.
 if (args.Length > 0 &&

@@ -124,6 +124,55 @@ public sealed class O46WindowsCngJournalProtector : IO46JournalProtector, IDispo
     } 
 
     /// <summary>
+    /// Opens the installation-scoped, pre-provisioned Microsoft Platform Crypto
+    /// Provider key pair. The key names are bound to the durable InstallationId.
+    /// </summary>
+    public static O46WindowsCngJournalProtector OpenExistingPcpMachineKeys(
+        SecurityIdentifier serviceSid,
+        Guid installationId)
+    {
+        if (!OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("O-46 PCP Journal cryptography requires Windows CNG and TPM 2.0.");
+
+        ArgumentNullException.ThrowIfNull(serviceSid);
+        if (!serviceSid.Value.StartsWith("S-1-5-80-", StringComparison.Ordinal))
+            throw new ArgumentException("O-46 key access must be bound to the product Windows Service SID.", nameof(serviceSid));
+
+        var names = O46WindowsPcpJournalKeyProvisioner.ValidateExisting(installationId, serviceSid);
+        CngKey? signing = null;
+        CngKey? wrapping = null;
+        try
+        {
+            var options = CngKeyOpenOptions.MachineKey | CngKeyOpenOptions.Silent;
+            signing = CngKey.Open(
+                names.SigningKeyName, CngProvider.MicrosoftPlatformCryptoProvider, options);
+            wrapping = CngKey.Open(
+                names.WrappingKeyName, CngProvider.MicrosoftPlatformCryptoProvider, options);
+
+            ValidateKey(
+                signing, names.SigningKeyName, ProviderName,
+                CngAlgorithmGroup.ECDsa, RequiredEcdsaKeyBits,
+                CngKeyUsages.Signing, serviceSid, SystemSid);
+            ValidateKey(
+                wrapping, names.WrappingKeyName, ProviderName,
+                CngAlgorithmGroup.Rsa, MinimumRsaKeyBits,
+                CngKeyUsages.Decryption, serviceSid, SystemSid);
+
+            var protector = new O46WindowsCngJournalProtector(
+                signing, wrapping, names.SigningKeyName, names.WrappingKeyName, ProviderName);
+            signing = null;
+            wrapping = null;
+            return protector;
+        }
+        catch
+        {
+            signing?.Dispose();
+            wrapping?.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
     /// Opens the installation-scoped, pre-provisioned Software KSP key pair.
     /// This selects software cryptography only; it does not provision keys,
     /// choose a security profile, or provide TPM anti-rollback.

@@ -35,21 +35,6 @@ public static class O46OwnerBootstrapApplicationRegistration
             throw new InvalidOperationException("O-46 requires the stable, installer-provisioned InstallationId.");
         }
 
-        var expectedName = section["TpmNvExpectedNameHex"];
-        var nvIndex = section.GetValue<uint>("TpmNvIndex");
-        var expectedAttributes = section.GetValue<uint>("TpmNvExpectedAttributes");
-        if (string.IsNullOrWhiteSpace(expectedName) || nvIndex == 0 || expectedAttributes == 0)
-            throw new InvalidOperationException("O-46 requires the pinned pre-provisioned TPM NV counter contract.");
-
-        var binding = new O46TpmNvCounterBinding(
-            nvIndex,
-            expectedName,
-            expectedAttributes,
-            O46TpmNvAuthorizationMode.NvIndexAuthValue).Validate();
-        if (binding.AuthorizationMode != O46TpmNvAuthorizationMode.NvIndexAuthValue)
-            throw new InvalidOperationException(
-                "O-46 Runtime requires the pinned NV-index AuthValue; Owner-Hierarchy Authorization is provisioning-only.");
-
         var serviceSid = new NTAccount("NT SERVICE", PersonsApiServiceIdentity.ApiServiceName)
             .Translate(typeof(SecurityIdentifier)) as SecurityIdentifier
             ?? throw new InvalidOperationException("The MD-Gsm API Windows Service SID could not be resolved.");
@@ -57,49 +42,78 @@ public static class O46OwnerBootstrapApplicationRegistration
         var journalDirectory = Path.GetFullPath(Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
             "MD-Gsm", "IdentityAccess", "O46", "Journal", installationId.ToString("N")));
-
         var connectionString = configuration.GetConnectionString(PersistenceRegistration.ConnectionStringName);
         if (string.IsNullOrWhiteSpace(connectionString))
             throw new InvalidOperationException("O-46 requires the server-owned API PostgreSQL connection string.");
 
-        var tpmSecretDirectory = Path.GetFullPath(Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-            "MD-Gsm", "IdentityAccess", "O46", "Secrets", installationId.ToString("N")));
-
-        services.AddSingleton(binding);
+        var directoryPolicy = new O46WindowsJournalDirectoryPolicy(serviceSid);
+        var securityProfile = O46WindowsSecurityProfileStore.ReadExisting(
+            journalDirectory, installationId, serviceSid, directoryPolicy);
         services.AddSingleton(serviceSid);
+        services.AddSingleton(securityProfile);
+        services.AddSingleton<IO46JournalDirectoryPolicy>(directoryPolicy);
+
         var setupStatePath = Path.GetFullPath(Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
             "MD-Gsm", "Provisioning", "Setup", "setup-state.json"));
         services.AddSingleton<IO46OwnerBootstrapSetupReceiptWriter>(_ =>
             new O46FileOwnerBootstrapSetupReceiptWriter(setupStatePath, installationId));
-        services.AddSingleton<IO46TpmMetadataSecretStore>(_ =>
-            new O46WindowsDpapiMachineSecretStore(
-                tpmSecretDirectory, installationId, serviceSid));
-        services.AddSingleton<O46WindowsDpapiTpmAuthProvider>(provider =>
-            new O46WindowsDpapiTpmAuthProvider(
-                provider.GetRequiredService<IO46TpmMetadataSecretStore>(),
-                binding,
-                installationId));
-        services.AddSingleton<IO46TpmNvAuthorizationProvider>(provider =>
-            provider.GetRequiredService<O46WindowsDpapiTpmAuthProvider>());
-        services.AddSingleton<IO46TpmNvCounterBaselineProvider>(provider =>
-            provider.GetRequiredService<O46WindowsDpapiTpmAuthProvider>());
-        // Owner-approved JRN-SEC-01: the local Bootstrap Journal is protected by
-        // TPM-backed CNG keys from Microsoft Platform Crypto Provider. OpenExisting
-        // validates both persisted keys and their exact Service-SID DACLs. Missing
-        // keys or an unprovable DACL fail closed; there is no TSS/DPAPI/software fallback.
-        services.AddSingleton<IO46JournalProtector>(_ =>
-            O46WindowsCngJournalProtector.OpenExistingMachineKeys(serviceSid));
-        services.AddSingleton<IO46TpmNvCounterSessionFactory, O46TssTpmNvCounterSessionFactory>();
-        services.AddSingleton<IO46MonotonicCounter>(provider =>
-            new O46Tpm2NvMonotonicCounter(
-                binding,
-                provider.GetRequiredService<IO46TpmNvCounterBaselineProvider>()
-                    .GetInitialCounterBaseline(binding.NvIndex),
-                provider.GetRequiredService<IO46TpmNvCounterSessionFactory>()));
-        services.AddSingleton<IO46JournalDirectoryPolicy>(_ =>
-            new O46WindowsJournalDirectoryPolicy(serviceSid));
+
+        if (securityProfile.Kind == O46SecurityProfileKind.SoftwareKsp)
+        {
+            if (securityProfile.CounterAssurance != O46CounterAssuranceProfile.SoftwareProtectedRollbackable ||
+                securityProfile.HardwareBacked || securityProfile.HardwareAntiRollback)
+                throw new InvalidOperationException("The O-46 software profile does not declare the required rollbackable assurance.");
+
+            O46WindowsSecurityProfileStore.ValidateSoftwareResources(
+                journalDirectory, installationId, serviceSid, directoryPolicy);
+
+            services.AddSingleton<IO46JournalProtector>(_ =>
+                O46WindowsCngJournalProtector.OpenExistingSoftwareKspMachineKeys(serviceSid, installationId));
+            services.AddSingleton<IO46MonotonicCounter>(_ =>
+                new O46WindowsSoftwareMonotonicCounter(journalDirectory, installationId, directoryPolicy));
+        }
+        else if (securityProfile.Kind == O46SecurityProfileKind.HardwarePcpTpm)
+        {
+            var binding = new O46TpmNvCounterBinding(
+                securityProfile.TpmNvIndex!.Value,
+                securityProfile.TpmNvExpectedNameHex!,
+                securityProfile.TpmNvExpectedAttributes!.Value,
+                O46TpmNvAuthorizationMode.NvIndexAuthValue).Validate();
+            if (binding.AuthorizationMode != O46TpmNvAuthorizationMode.NvIndexAuthValue)
+                throw new InvalidOperationException("O-46 Runtime requires the pinned NV-index AuthValue; Owner-Hierarchy Authorization is provisioning-only.");
+
+            var tpmSecretDirectory = Path.GetFullPath(Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                "MD-Gsm", "IdentityAccess", "O46", "Secrets", installationId.ToString("N")));
+
+            services.AddSingleton(binding);
+            services.AddSingleton<IO46TpmMetadataSecretStore>(_ =>
+                new O46WindowsDpapiMachineSecretStore(tpmSecretDirectory, installationId, serviceSid));
+            services.AddSingleton<O46WindowsDpapiTpmAuthProvider>(provider =>
+                new O46WindowsDpapiTpmAuthProvider(
+                    provider.GetRequiredService<IO46TpmMetadataSecretStore>(),
+                    binding,
+                    installationId));
+            services.AddSingleton<IO46TpmNvAuthorizationProvider>(provider =>
+                provider.GetRequiredService<O46WindowsDpapiTpmAuthProvider>());
+            services.AddSingleton<IO46TpmNvCounterBaselineProvider>(provider =>
+                provider.GetRequiredService<O46WindowsDpapiTpmAuthProvider>());
+            services.AddSingleton<IO46JournalProtector>(_ =>
+                O46WindowsCngJournalProtector.OpenExistingPcpMachineKeys(serviceSid, installationId));
+            services.AddSingleton<IO46TpmNvCounterSessionFactory, O46TssTpmNvCounterSessionFactory>();
+            services.AddSingleton<IO46MonotonicCounter>(provider =>
+                new O46Tpm2NvMonotonicCounter(
+                    binding,
+                    provider.GetRequiredService<IO46TpmNvCounterBaselineProvider>()
+                        .GetInitialCounterBaseline(binding.NvIndex),
+                    provider.GetRequiredService<IO46TpmNvCounterSessionFactory>()));
+        }
+        else
+        {
+            throw new InvalidOperationException("The O-46 security profile kind is not supported by this Runtime.");
+        }
+
         services.AddSingleton<O46JournalRecordCodec>();
         services.AddSingleton<O46DurableJournalFileStore>(provider =>
             new O46DurableJournalFileStore(
