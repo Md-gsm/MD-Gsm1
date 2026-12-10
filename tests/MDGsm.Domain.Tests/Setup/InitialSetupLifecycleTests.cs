@@ -101,6 +101,35 @@ public sealed class InitialSetupLifecycleTests
     }
 
     [Fact]
+    public void Recovery_resolution_rebuilds_only_from_verified_contiguous_module_receipts()
+    {
+        var recovery = InitialSetupLifecycle.Start(InstallationId, OperationId)
+            .RequireRecovery("owner-claim-unknown");
+        var owner = Receipt(InitialSetupStage.OwnerBound, SetupReceiptOwner.IdentityAccess, 1);
+        var organization = Receipt(InitialSetupStage.OrganizationCreated, SetupReceiptOwner.Organization, 2);
+
+        var resolved = recovery.ResolveRecovery(new[] { owner, organization });
+
+        Assert.Equal(InitialSetupStage.OrganizationCreated, resolved.Stage);
+        Assert.Equal(2, resolved.Version);
+        Assert.Null(resolved.RecoveryCode);
+        Assert.Equal(new[] { owner, organization }, resolved.Receipts);
+        Assert.Throws<InvalidOperationException>(() => recovery.ResolveRecovery(new[] { organization }));
+        Assert.Throws<InvalidOperationException>(() => recovery.ResolveRecovery(new[]
+        {
+            owner, Receipt(InitialSetupStage.Completed, SetupReceiptOwner.Platform, 4)
+        }));
+    }
+
+    [Fact]
+    public void Recovery_code_is_bounded_and_rejects_control_characters()
+    {
+        var start = InitialSetupLifecycle.Start(InstallationId, OperationId);
+        Assert.Throws<ArgumentException>(() => start.RequireRecovery(new string('x', 65)));
+        Assert.Throws<ArgumentException>(() => start.RequireRecovery("unknown\ncommit"));
+    }
+
+    [Fact]
     public void Receipt_rejects_non_utc_timestamp_and_non_sha256_fingerprint()
     {
         Assert.Throws<ArgumentException>(() => new SetupStepReceipt(

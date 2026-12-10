@@ -166,6 +166,42 @@ public sealed class InitialSetupLifecycle
             InstallationId, SetupOperationId, receipt.Stage, checked(Version + 1), next, null);
     }
 
+    /// <summary>
+    /// Rebuilds the lifecycle from module-owned receipt evidence returned by
+    /// authoritative module readers after an interrupted or unknown commit.
+    /// The old Platform snapshot is not trusted to resolve RecoveryRequired.
+    /// </summary>
+    public InitialSetupLifecycle ResolveRecovery(
+        IReadOnlyCollection<SetupStepReceipt> verifiedModuleReceipts)
+    {
+        ArgumentNullException.ThrowIfNull(verifiedModuleReceipts);
+        if (Stage != InitialSetupStage.RecoveryRequired)
+            throw new InvalidOperationException("Only a RecoveryRequired lifecycle can be reconciled.");
+
+        var ordered = verifiedModuleReceipts.OrderBy(x => x.Stage).ToArray();
+        if (ordered.Length > 3 ||
+            ordered.Any(x => x is null ||
+                             x.Owner == SetupReceiptOwner.Platform ||
+                             x.Stage == InitialSetupStage.Completed) ||
+            ordered.GroupBy(x => x.Stage).Any(group => group.Count() != 1))
+        {
+            throw new InvalidOperationException(
+                "Recovery reconciliation accepts at most one verified receipt from each business-owning module and no Platform completion receipt.");
+        }
+
+        var rebuilt = Start(InstallationId, SetupOperationId);
+        foreach (var receipt in ordered)
+            rebuilt = rebuilt.Apply(receipt);
+
+        return new InitialSetupLifecycle(
+            InstallationId,
+            SetupOperationId,
+            rebuilt.Stage,
+            checked(Version + 1),
+            new Dictionary<InitialSetupStage, SetupStepReceipt>(rebuilt._receipts),
+            null);
+    }
+
     public InitialSetupLifecycle RequireRecovery(string recoveryCode)
     {
         if (Stage == InitialSetupStage.Completed)
@@ -173,6 +209,8 @@ public sealed class InitialSetupLifecycle
         if (string.IsNullOrWhiteSpace(recoveryCode))
             throw new ArgumentException("A stable non-secret recovery code is required.", nameof(recoveryCode));
         var normalizedRecoveryCode = recoveryCode.Trim();
+        if (normalizedRecoveryCode.Length > 64 || normalizedRecoveryCode.Any(char.IsControl))
+            throw new ArgumentException("The non-secret recovery code must be at most 64 characters and contain no control characters.", nameof(recoveryCode));
         if (Stage == InitialSetupStage.RecoveryRequired)
         {
             if (string.Equals(RecoveryCode, normalizedRecoveryCode, StringComparison.Ordinal)) return this;
@@ -206,5 +244,15 @@ public interface IInitialSetupLifecycleStore
     ValueTask<bool> TryRequireRecoveryAsync(
         InitialSetupLifecycle expected,
         string recoveryCode,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Reconciles a RecoveryRequired snapshot from receipts queried directly
+    /// from the owning modules. Callers must never source these receipts from
+    /// UI state or from the Platform ledger being reconciled.
+    /// </summary>
+    ValueTask<bool> TryResolveRecoveryAsync(
+        InitialSetupLifecycle expected,
+        IReadOnlyCollection<SetupStepReceipt> verifiedModuleReceipts,
         CancellationToken cancellationToken);
 }
