@@ -167,10 +167,12 @@ public sealed class O46DurableOwnerBootstrapJournal(
         if (payload.InstallationId != _installationId)
             throw new InvalidDataException("The O-46 Journal transition belongs to another installation.");
 
-        // Append is reached only from the Coordinator after it verifies a fresh
-        // server-captured Pipe token against the exact original Windows logon
-        // session and ServiceInstanceId. A prior service-process operation is
-        // suspended; it is never continued across a changed ServiceInstanceId.
+        // Append is reached only after the Coordinator verifies a fresh
+        // server-captured Pipe token. Ordinary transitions require the exact
+        // original ServiceInstanceId. The sole cross-process exception is the
+        // owner-approved PREPARED_FOR_CLAIM -> PREPARED_FOR_ISSUE replacement,
+        // whose payload is rebound to this current service and exact same
+        // SID/LUID/Terminal-Services session after NOT_COMMITTED_REVOKED.
         payload.ClientBinding.Validate();
         if (payload.ClientBinding.ServiceInstanceId != _serviceProcessIdentity.ServiceInstanceId)
             throw new O46BootstrapSuspendedAfterServiceRestartException(

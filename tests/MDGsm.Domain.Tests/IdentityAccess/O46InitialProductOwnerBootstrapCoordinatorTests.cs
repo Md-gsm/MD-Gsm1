@@ -1195,6 +1195,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
                     ChallengeRequestId = payload.ChallengeRequestId,
                     ChallengeId = payload.ChallengeId,
                     IssueRequestFingerprint = payload.IssueRequestFingerprint,
+                    ClientBinding = payload.ClientBinding,
                     Phase = payload.Phase,
                     ReceiptId = null
                 }, payload);
