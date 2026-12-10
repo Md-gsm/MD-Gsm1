@@ -330,6 +330,32 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
     }
 
     [Fact]
+    public async Task Ordinary_issue_resume_cannot_reconcile_a_prepared_claim_without_explicit_owner_action()
+    {
+        var service = new O46ServiceProcessIdentity();
+        var binding = ValidBinding with { ServiceInstanceId = service.ServiceInstanceId };
+        var journal = new FakeJournal();
+        var routines = new FakeRoutinePort();
+        var hasher = new FakePasswordHasher();
+        var coordinator = new O46InitialProductOwnerBootstrapCoordinator(
+            journal, routines, hasher, service, InstallationId);
+
+        await journal.InitializeAsync(CreatePayload(binding, O46BootstrapJournalPhase.PreparedForIssue));
+        await journal.AppendAsync(journal.Latest!.Payload with { Phase = O46BootstrapJournalPhase.Issued });
+        await journal.AppendAsync(journal.Latest!.Payload with { Phase = O46BootstrapJournalPhase.PreparedForClaim });
+
+        await Assert.ThrowsAsync<O46BootstrapRecoveryActionRequiredException>(
+            () => coordinator.ResumeInitialOwnerAsync(ValidInput, binding));
+
+        Assert.Equal(O46BootstrapJournalPhase.PreparedForClaim, journal.Latest!.Payload.Phase);
+        Assert.Equal(3, journal.Phases.Count);
+        Assert.Empty(routines.ClaimRequests);
+        Assert.Empty(routines.IssueRequests);
+        Assert.Equal(0, hasher.VerifyCalls);
+        Assert.Equal(0, hasher.HashCalls);
+    }
+
+    [Fact]
     public async Task Cold_resume_after_prepared_claim_revokes_old_challenge_and_reissues_same_owner_operation()
     {
         var service = new O46ServiceProcessIdentity();
