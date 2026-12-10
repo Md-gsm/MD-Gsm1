@@ -152,11 +152,13 @@ public sealed class O46WindowsCngJournalProtector : IO46JournalProtector, IDispo
             ValidateKey(
                 signing, names.SigningKeyName, ProviderName,
                 CngAlgorithmGroup.ECDsa, RequiredEcdsaKeyBits,
-                CngKeyUsages.Signing, serviceSid, SystemSid);
+                CngKeyUsages.Signing, serviceSid,
+                O46WindowsPcpJournalKeyProvisioner.ExpectedOwnerSid);
             ValidateKey(
                 wrapping, names.WrappingKeyName, ProviderName,
                 CngAlgorithmGroup.Rsa, MinimumRsaKeyBits,
-                CngKeyUsages.Decryption, serviceSid, SystemSid);
+                CngKeyUsages.Decryption, serviceSid,
+                O46WindowsPcpJournalKeyProvisioner.ExpectedOwnerSid);
 
             var protector = new O46WindowsCngJournalProtector(
                 signing, wrapping, names.SigningKeyName, names.WrappingKeyName, ProviderName);

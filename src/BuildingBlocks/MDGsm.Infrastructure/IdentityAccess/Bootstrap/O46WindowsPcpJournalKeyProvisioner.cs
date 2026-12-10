@@ -22,6 +22,7 @@ public sealed record O46PcpJournalKeyNames(
 public static class O46WindowsPcpJournalKeyProvisioner
 {
     public const string ProviderName = "Microsoft Platform Crypto Provider";
+    internal static SecurityIdentifier ExpectedOwnerSid => SystemSid;
     private const int MinimumRsaKeyBits = 2048;
     private const int EcdsaKeyBits = 256;
     private const int DescriptorReadFlags = 0x45;

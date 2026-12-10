@@ -313,6 +313,15 @@ internal static class Program
                 "An unrelated LocalService Service SID unexpectedly opened the O-46 Software KSP Journal keys.");
         }
 
+        var directoryPolicy = new O46WindowsJournalDirectoryPolicy(serviceSid);
+        var profile = O46WindowsSecurityProfileStore.ReadExisting(
+            configuration.JournalDirectory, configuration.InstallationId,
+            serviceSid, directoryPolicy);
+        if (profile.Kind != O46SecurityProfileKind.SoftwareKsp ||
+            profile.CounterAssurance != O46CounterAssuranceProfile.SoftwareProtectedRollbackable ||
+            profile.HardwareBacked || profile.HardwareAntiRollback)
+            throw new InvalidDataException("The O-46 software profile does not match the rollbackable Software KSP contract.");
+
         using var protector =
             O46WindowsCngJournalProtector.OpenExistingSoftwareKspMachineKeys(
                 serviceSid, configuration.InstallationId);
@@ -336,9 +345,8 @@ internal static class Program
             if (recovered is not null) CryptographicOperations.ZeroMemory(recovered);
         }
 
-        var policy = new O46WindowsJournalDirectoryPolicy(serviceSid);
         var counter = new O46WindowsSoftwareMonotonicCounter(
-            configuration.JournalDirectory, configuration.InstallationId, policy);
+            configuration.JournalDirectory, configuration.InstallationId, directoryPolicy);
         var before = counter.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
         counter.IncrementOnceAsync(CancellationToken.None).GetAwaiter().GetResult();
         var after = counter.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();

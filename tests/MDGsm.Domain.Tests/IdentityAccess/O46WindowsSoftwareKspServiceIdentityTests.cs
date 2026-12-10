@@ -82,8 +82,12 @@ public sealed class O46WindowsSoftwareKspServiceIdentityTests
             SetAcl(journal, serviceSid, FileSystemRights.FullControl);
             var policy = new O46WindowsJournalDirectoryPolicy(serviceSid);
             policy.ValidateRoot(journal, id);
-            keys = O46WindowsSoftwareKspJournalKeyProvisioner.ProvisionNewForService(id, serviceName);
-            O46WindowsSoftwareMonotonicCounter.ProvisionNew(journal, id, policy);
+            keys = O46WindowsSoftwareKspJournalKeyProvisioner.GetNames(id);
+            var profile = O46WindowsSecurityProfileStore.ProvisionNewSoftwareKspProfile(
+                journal, id, serviceSid, policy);
+            Assert.Equal(O46SecurityProfileKind.SoftwareKsp, profile.Kind);
+            Assert.Equal(O46CounterAssuranceProfile.SoftwareProtectedRollbackable,
+                profile.CounterAssurance);
 
             for (var attempt=0; attempt<2; attempt++)
             {
