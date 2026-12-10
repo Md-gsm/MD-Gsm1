@@ -26,6 +26,7 @@ $syntaxTargets = @(
     (Join-Path $PSScriptRoot '..\installer\Provision-MDGsmCentralDatabase.ps1'),
     (Join-Path $PSScriptRoot '..\installer\Export-MDGsmCentralPostgreSqlReadOnlyAttestation.ps1'),
     (Join-Path $PSScriptRoot '..\installer\Install-MDGsmApiService.ps1'),
+    (Join-Path $PSScriptRoot '..\installer\Invoke-MDGsmO46SecurityProfile.ps1'),
     (Join-Path $PSScriptRoot '..\installer\Uninstall-MDGsmApiService.ps1'),
     (Join-Path $PSScriptRoot '..\installer\Configure-MDGsmNetwork.ps1'),
     (Join-Path $PSScriptRoot '..\installer\Initialize-MDGsmCertificateProvider.ps1'),

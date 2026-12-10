@@ -50,6 +50,7 @@ jobs:
             'installer/Provision-MDGsmCentralDatabase.ps1',
             'installer/Export-MDGsmCentralPostgreSqlReadOnlyAttestation.ps1',
             'installer/MDGsm-Setup.iss',
+            'installer/Invoke-MDGsmO46SecurityProfile.ps1',
             'scripts/Build-Windows-Installer.ps1',
             'scripts/Test-WindowsServiceInstaller.ps1',
             '.github/workflows/windows-preview-installer.yml'
@@ -66,6 +67,7 @@ jobs:
             'installer/Initialize-MDGsmO46DatabaseAuthorization.ps1',
             'installer/Export-MDGsmCentralPostgreSqlReadOnlyAttestation.ps1',
             'installer/Install-MDGsmApiService.ps1',
+            'installer/Invoke-MDGsmO46SecurityProfile.ps1',
             'installer/Uninstall-MDGsmApiService.ps1',
             'installer/Configure-MDGsmNetwork.ps1',
             'installer/Initialize-MDGsmCertificateProvider.ps1',
