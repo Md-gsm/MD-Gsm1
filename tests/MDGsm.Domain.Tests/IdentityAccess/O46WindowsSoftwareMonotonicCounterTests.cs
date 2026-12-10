@@ -89,6 +89,50 @@ public sealed class O46WindowsSoftwareMonotonicCounterTests
     }
 
     [Fact]
+    public async Task Reopen_after_published_increment_with_lost_ack_observes_commit_without_incrementing_twice()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        using var publishedFixture = new Fixture();
+        using var recoveryFixture = new Fixture();
+        var publishedPolicy = new TestDirectoryPolicy();
+        var recoveryPolicy = new TestDirectoryPolicy();
+
+        O46WindowsSoftwareMonotonicCounter.ProvisionNew(
+            publishedFixture.Root, InstallationId, publishedPolicy);
+        O46WindowsSoftwareMonotonicCounter.ProvisionNew(
+            recoveryFixture.Root, InstallationId, recoveryPolicy);
+
+        var publishingProcess = new O46WindowsSoftwareMonotonicCounter(
+            publishedFixture.Root, InstallationId, publishedPolicy);
+        await publishingProcess.IncrementOnceAsync(CancellationToken.None);
+
+        // Model the durable on-disk state after MoveFileEx committed the new
+        // value but the caller lost its acknowledgement before observing it.
+        // On restart, the new process must read that exact committed value and
+        // continue at 2; it must never replay the already-published increment.
+        var publishedBytes = await File.ReadAllBytesAsync(
+            Path.Combine(publishedFixture.Root, "software-counter.o46"));
+        try
+        {
+            await File.WriteAllBytesAsync(
+                Path.Combine(recoveryFixture.Root, "software-counter.o46"),
+                publishedBytes);
+        }
+        finally
+        {
+            System.Security.Cryptography.CryptographicOperations.ZeroMemory(publishedBytes);
+        }
+
+        var recoveredProcess = new O46WindowsSoftwareMonotonicCounter(
+            recoveryFixture.Root, InstallationId, recoveryPolicy);
+        Assert.Equal(1UL, await recoveredProcess.ReadAsync(CancellationToken.None));
+        await recoveredProcess.IncrementOnceAsync(CancellationToken.None);
+        Assert.Equal(2UL, await recoveredProcess.ReadAsync(CancellationToken.None));
+    }
+
+    [Fact]
     public async Task Concurrent_increments_are_serialized_and_published_once_each()
     {
         if (!OperatingSystem.IsWindows())

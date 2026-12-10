@@ -1,7 +1,7 @@
 # MD-Gsm First-Run Wizard Completion Checklist v0.1
 
 **Date:** 2026-12-10  
-**Status:** Execution baseline — work not yet complete  
+**Status:** Stage 1 (installation lock and protection) implemented and exact-head CI verified; the complete first-run business workflow remains in progress.  
 **Scope:** One Central Server Setup and one integrated first-run Wizard. This checklist covers the complete path from machine readiness through Product Owner, protection, Organization, initial Persian FiscalPeriod and final hand-off.
 
 ## Governing decisions
@@ -38,15 +38,15 @@
 
 ### 2. Installation lock and protection profile
 
-- [ ] Create or verify the installation-scoped Software KSP key material using the intended non-exportable provider semantics.
-- [ ] Verify key ACLs and use permissions for SYSTEM and the exact MDGsmApi service SID; prove an unrelated SID is denied.
-- [ ] Create and verify the protected local counter and journal; bind evidence to InstallationId and service identity.
-- [ ] Verify the immutable profile marker and prevent provider/profile changes on repair or reinstall.
-- [ ] Verify the UI clearly distinguishes rollbackable Software KSP from hardware anti-rollback.
-- [ ] Prove fail-closed behavior for missing, corrupt, mismatched or inaccessible key/journal/counter evidence.
-- [ ] Prove restart, duplicate request, interrupted write and unknown-commit behavior without duplicate Owner or counter advancement.
-- [ ] Run the real Windows LocalSystem/MDGsmApi service-SID Software KSP proof on the exact current head.
-- [ ] Keep PCP/CNG/TPM hardware qualification separate; do not block the Wizard on it and do not claim it has passed unless a real supported hardware run exists.
+- [x] Create or verify the installation-scoped Software KSP key material using the intended non-exportable provider semantics.
+- [x] Verify key ACLs and use permissions for SYSTEM and the exact MDGsmApi service SID; prove an unrelated SID is denied.
+- [x] Create and verify the protected local counter and journal; bind evidence to InstallationId and service identity.
+- [x] Verify the immutable profile marker and prevent provider/profile changes on repair or reinstall.
+- [x] Verify the UI clearly distinguishes rollbackable Software KSP from hardware anti-rollback.
+- [x] Prove fail-closed behavior for missing, corrupt, mismatched or inaccessible key/journal/counter evidence.
+- [x] Prove restart, duplicate request, interrupted write and unknown-commit behavior without duplicate Owner or counter advancement.
+- [x] Run the real Windows LocalSystem/MDGsmApi service-SID Software KSP proof on the exact current head.
+- [x] Keep PCP/CNG/TPM hardware qualification separate; do not block the Wizard on it and do not claim it has passed unless a real supported hardware run exists.
 
 ### 3. First Product Owner (IdentityAccess)
 
@@ -118,15 +118,31 @@
 - [ ] Obtain Product Owner acceptance on the exact final SHA; reviewer approval and Owner acceptance remain distinct.
 - [ ] Produce the install artifact only from the exact fully passing reviewed commit and link the GitHub Actions artifact.
 
-## Current evidence snapshot (2026-12-10)
+## Current evidence snapshot (2026-12-10; exact PR #151 head `773e9f6c94721c4287be554b444b6aa3cb0afff4`)
 
-- PR #151 head under review: `41e1da01ddc258e832c48ae981a56495fd37d88e`.
-- Passed on that exact head: O-46 PostgreSQL Executor, O-46 Windows durable PREPARED Journal recovery (162 tests plus the 4/4 Software KSP LocalSystem proof), Foundation (617 tests), Persons Module Gates including Windows PostgreSQL migrations, and CodeQL.
-- Failed on that exact head: Windows Installer + API Service Integration, during actual service installation. The installer package build and script parsing passed; service setup failed in `Set-DesktopWizardConfiguration` because `[System.IO.File]::Replace($temporarySettingsPath, $desktopSettingsPath, $null, $true)` passed a null backup path. The installer rolled back; artifact upload was skipped. No install artifact from this run is valid.
-- No exact-head end-to-end interactive Wizard completion has been proven.
-- Organization Migration 0020 and Accounting Migration 0009 remain SQL NOT AUTHORIZED. Organization and FiscalPeriod persistence/receipts are not complete.
-- The current Wizard keeps running after OwnerBound but only displays pending Organization/FiscalPeriod progress; those stages are not yet implemented as actual business operations.
-- Physical PCP/TPM proof has not been run and is not required for local Wizard activation under the 2026-12-10 Owner decision.
+### Stage 1 — installation lock and protection: implemented and verified on Windows
+
+All nine Stage-1 implementation/test requirements above are complete for the approved `SOFTWARE_KSP_ROLLBACKABLE` profile, with the following explicit assurance boundary:
+
+- Fresh installs deterministically select the Software KSP profile. The selection is installation-bound and immutable; Repair/reinstall validates the existing choice and does not silently change Hardware to Software or Software to Hardware.
+- LocalSystem creates installation-scoped Microsoft Software KSP machine keys: ECDSA P-256 Signing-only and RSA-2048+ Decryption-only; `ExportPolicy=None`; persisted owner SYSTEM; protected DACL contains exactly SYSTEM and the `NT SERVICE\MDGsmApi` Service SID. The API process runs as LocalService and uses the enabled exact Service SID. An unrelated Service SID is denied.
+- The profile and counter are bound to the exact InstallationId. The profile is DPAPI LocalMachine-protected and explicitly declares `HardwareBacked=false` and `HardwareAntiRollback=false`. The counter is DPAPI LocalMachine-protected with InstallationId-specific entropy, write-through publication, exact readback and a cross-process lock. Restoring an old disk snapshot can restore the counter; this profile is rollbackable, not hardware anti-rollback.
+- The Journal uses the selected Software KSP signing/wrapping keys, AES-GCM payload protection, authenticated/hash-linked records, and same-volume write-through PREPARED/COMMITTED publication. Invalid, missing, mismatched, corrupt or inaccessible profile/key/counter/Journal evidence blocks use; no silent key rotation, counter reset, profile downgrade or reconstructed record is permitted.
+- Recovery evidence covers the exact pre-publication `.next` candidate, the post-publication/lost-acknowledgement state, concurrent increments, corrupted counter/profile, partial key-pair provisioning, wrong Service SID, exact replay, PREPARED/COMMITTED recovery, unknown counter acknowledgement and the accepted service-process restart isolation rule. A PREPARED Owner operation from an earlier API Service process is suspended fail-closed; it is not silently continued by a new ServiceInstanceId.
+- Exact-head [Windows Journal / Software KSP proof](https://github.com/Md-gsm/MD-Gsm1/actions/runs/48589094411): **167/167** Journal/counter tests passed; the LocalSystem Software KSP filtered run **5/5** passed; source checksum gate **1,202/1,202** passed. The LocalService test exercised the real `MDGsmApi` Service SID, journal protect/unprotect and counter advancement `0→1→2`; a second Service SID was denied; corrupted profile evidence failed closed.
+- Exact-head [Windows Central Server Setup integration](https://github.com/Md-gsm/MD-Gsm1/actions/runs/48589094397): SUCCESS. Actual PostgreSQL 18.7/API/HTTPS readiness, install, exact local Named Pipe response, exact InstallationId/Software-profile Desktop Wizard configuration, Repair, Uninstall and post-Uninstall reinstall all passed. No database schema migration was applied. PostgreSQL remained local-only.
+- Exact-head [Persons Module Gates](https://github.com/Md-gsm/MD-Gsm1/actions/runs/48589094511): all jobs SUCCESS, including Windows PostgreSQL migrations and Foundation **622/622**. [CodeQL](https://github.com/Md-gsm/MD-Gsm1/actions/runs/48589094505) and [O-46 PostgreSQL 18.6 Executor](https://github.com/Md-gsm/MD-Gsm1/actions/runs/48589094409) also SUCCESS.
+
+### PCP/TPM supplemental qualification
+
+- [GitHub-hosted Windows PCP/CNG attempt](https://github.com/Md-gsm/MD-Gsm1/actions/runs/48589094504) completed with status **`NOT_AVAILABLE`**, not PASS: the hosted Windows Server 2025 runner reported `TPM present=false; ready=false`. No PCP key or TPM/NV object was created. This does not block the local Wizard under the 2026-12-10 Product Owner decision. No real PCP/TPM hardware proof is claimed.
+
+### Remaining first-run items outside Stage 1
+
+- The Windows integration is silent. It proves the local Pipe and exact Desktop Wizard configuration, but does **not** show a visible WPF Wizard window in an interactive user session or execute the `ExecAsOriginalUser` branch. A designated interactive-Windows launch smoke test remains open.
+- The WPF Wizard contains the real first Owner form and shows Organization/FiscalPeriod as pending; it does not yet create those business records.
+- Organization Migration 0019/0020 and Accounting Migration 0009 remain RESERVED — SQL NOT AUTHORIZED. Organization and FiscalPeriod transactions/receipts are incomplete; no business data or completion receipt is fabricated.
+- PR #151 remains Draft/open/unmerged pending independent Security/Architecture review and exact-hash Product Owner acceptance. No LAN/business listener, G1, general Runtime, release or Go-Live is authorized.
 
 ## Definition of done
 
