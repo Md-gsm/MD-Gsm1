@@ -499,11 +499,10 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         var journal = new FakeJournal();
         var routines = new FakeRoutinePort();
         var hasher = new FakePasswordHasher();
-        var coordinator = new O46InitialProductOwnerBootstrapCoordinator(
-            journal, routines, hasher, service, InstallationId);
-
         var initial = CreatePayload(binding, O46BootstrapJournalPhase.PreparedForIssue);
         await journal.InitializeAsync(initial);
+        var coordinator = new O46InitialProductOwnerBootstrapCoordinator(
+            journal, routines, hasher, service, InstallationId, initial.SetupOperationId);
 
         await Assert.ThrowsAsync<UnauthorizedAccessException>(
             () => coordinator.IssueInitialOwnerAsync(ValidInput, binding));
