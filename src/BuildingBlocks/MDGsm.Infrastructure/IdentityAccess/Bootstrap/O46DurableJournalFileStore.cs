@@ -841,6 +841,12 @@ public sealed class O46DurableJournalFileStore : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(previous);
         ArgumentNullException.ThrowIfNull(next);
 
+        var coldRecoveryServiceRebind =
+            previous.Phase == O46BootstrapJournalPhase.PreparedForClaim &&
+            next.Phase == O46BootstrapJournalPhase.PreparedForIssue &&
+            previous.ClientBinding.ServiceInstanceId != next.ClientBinding.ServiceInstanceId &&
+            previous.ClientBinding.IsSameWindowsLogonSession(next.ClientBinding);
+
         var sameOwnerOperation =
             previous.InstallationId == next.InstallationId &&
             previous.SetupOperationId == next.SetupOperationId &&
@@ -853,7 +859,7 @@ public sealed class O46DurableJournalFileStore : IAsyncDisposable
             previous.PasswordHashVersion == next.PasswordHashVersion &&
             string.Equals(previous.DisplayName, next.DisplayName, StringComparison.Ordinal) &&
             string.Equals(previous.Email, next.Email, StringComparison.Ordinal) &&
-            previous.ClientBinding == next.ClientBinding;
+            (previous.ClientBinding == next.ClientBinding || coldRecoveryServiceRebind);
 
         if (!sameOwnerOperation)
             throw new InvalidDataException(
@@ -865,7 +871,7 @@ public sealed class O46DurableJournalFileStore : IAsyncDisposable
             string.Equals(previous.IssueRequestFingerprint, next.IssueRequestFingerprint, StringComparison.Ordinal);
 
         var reissuesLostChallenge =
-            (previous.Phase is O46BootstrapJournalPhase.PreparedForIssue or O46BootstrapJournalPhase.Issued) &&
+            (previous.Phase is O46BootstrapJournalPhase.PreparedForIssue or O46BootstrapJournalPhase.Issued or O46BootstrapJournalPhase.PreparedForClaim) &&
             next.Phase == O46BootstrapJournalPhase.PreparedForIssue &&
             previous.ReceiptId is null &&
             next.ReceiptId is null &&

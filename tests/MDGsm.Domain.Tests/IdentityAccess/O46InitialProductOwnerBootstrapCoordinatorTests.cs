@@ -706,12 +706,28 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         Assert.Equal(preparedClaim.SetupOperationId, journal.Latest.Payload.SetupOperationId);
         Assert.Equal(preparedClaim.AccountId, journal.Latest.Payload.AccountId);
         Assert.Equal(preparedClaim.PasswordHash, journal.Latest.Payload.PasswordHash);
+        Assert.Equal(restartedService.ServiceInstanceId, journal.Latest.Payload.ClientBinding.ServiceInstanceId);
         Assert.Single(routines.ClaimRequests);
         Assert.Null(routines.ClaimRequests[0].RawChallenge);
         Assert.Equal(2, routines.IssueRequests.Count);
         Assert.Equal(1, hasher.HashCalls);
         Assert.Equal(1, hasher.VerifyCalls);
-        resumed.Challenge.Dispose();
+
+        var replacementRawChallenge = resumed.Challenge.RawChallenge.ToArray();
+        try
+        {
+            var claimed = await restartedCoordinator.ClaimInitialOwnerAsync(
+                resumed.Challenge.ChallengeId, replacementRawChallenge, restartedBinding);
+            Assert.Equal("CLAIMED_NOW", claimed.Outcome);
+            Assert.Equal(preparedClaim.AccountId, claimed.AccountId);
+            Assert.Equal(preparedClaim.SetupOperationId, claimed.ReceiptId);
+            Assert.Equal(O46BootstrapJournalPhase.Claimed, journal.Latest!.Payload.Phase);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(replacementRawChallenge);
+            resumed.Challenge.Dispose();
+        }
     }
 
     [Fact]
@@ -1137,7 +1153,11 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
                 previous.PasswordHashVersion == payload.PasswordHashVersion &&
                 previous.DisplayName == payload.DisplayName &&
                 previous.Email == payload.Email &&
-                previous.ClientBinding == payload.ClientBinding &&
+                (previous.ClientBinding == payload.ClientBinding ||
+                 (previous.Phase == O46BootstrapJournalPhase.PreparedForClaim &&
+                  payload.Phase == O46BootstrapJournalPhase.PreparedForIssue &&
+                  previous.ClientBinding.ServiceInstanceId != payload.ClientBinding.ServiceInstanceId &&
+                  previous.ClientBinding.IsSameWindowsLogonSession(payload.ClientBinding))) &&
                 previous.ContractVersion == payload.ContractVersion &&
                 previous.Purpose == payload.Purpose;
             if (!sameOwnerOperation)

@@ -447,6 +447,94 @@ public sealed class O46DurableJournalFileStoreTests
 
     [Fact]
     [Trait("Category", "Integration")]
+    public async Task Journal_allows_only_same_session_service_rebind_when_reissuing_after_not_committed_claim()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var fixture = CreateFixture();
+        var verifier = RandomNumberGenerator.GetBytes(32);
+        var nextRequestId = Guid.CreateVersion7();
+        var nextChallengeId = Guid.CreateVersion7();
+        var oldServiceInstanceId = Guid.NewGuid();
+        var newServiceInstanceId = Guid.NewGuid();
+        try
+        {
+            await using var store = fixture.Store;
+            var genesisPayload = CreatePayload(
+                O46BootstrapJournalPhase.PreparedForIssue,
+                oldServiceInstanceId);
+            var genesis = fixture.Codec.Protect(
+                0, O46JournalRecordState.Committed,
+                O46JournalConstants.GenesisPreviousHash, genesisPayload);
+            await store.CreateGenesisAsync(genesis);
+
+            var issuedPayload = genesisPayload with { Phase = O46BootstrapJournalPhase.Issued };
+            var issued = fixture.Codec.Protect(
+                1, O46JournalRecordState.Prepared,
+                genesis.Metadata.RecordHash, issuedPayload);
+            await store.PublishPreparedAsync(issued);
+            await store.IncrementPendingCounterOnceAsync();
+            var committedIssue = await store.FinalizePreparedAsync();
+
+            var preparedClaimPayload = issuedPayload with
+            {
+                Phase = O46BootstrapJournalPhase.PreparedForClaim
+            };
+            var preparedClaim = fixture.Codec.Protect(
+                2, O46JournalRecordState.Prepared,
+                committedIssue.Metadata.RecordHash, preparedClaimPayload);
+            await store.PublishPreparedAsync(preparedClaim);
+            await store.IncrementPendingCounterOnceAsync();
+            var committedPreparedClaim = await store.FinalizePreparedAsync();
+
+            var replacement = CreatePayload(
+                O46BootstrapJournalPhase.PreparedForIssue,
+                newServiceInstanceId,
+                nextRequestId,
+                nextChallengeId,
+                verifier) with
+            {
+                ClaimRequestFingerprint = preparedClaimPayload.ClaimRequestFingerprint,
+                AccountId = preparedClaimPayload.AccountId,
+                Username = preparedClaimPayload.Username,
+                PasswordHash = preparedClaimPayload.PasswordHash,
+                PasswordHashVersion = preparedClaimPayload.PasswordHashVersion,
+                DisplayName = preparedClaimPayload.DisplayName,
+                Email = preparedClaimPayload.Email
+            };
+            Assert.True(replacement.ClientBinding.IsSameWindowsLogonSession(
+                preparedClaimPayload.ClientBinding));
+            Assert.NotEqual(
+                replacement.ClientBinding.ServiceInstanceId,
+                preparedClaimPayload.ClientBinding.ServiceInstanceId);
+
+            var pendingReplacement = fixture.Codec.Protect(
+                3, O46JournalRecordState.Prepared,
+                committedPreparedClaim.Metadata.RecordHash, replacement);
+            await store.PublishPreparedAsync(pendingReplacement);
+            var increment = await store.IncrementPendingCounterOnceAsync();
+            Assert.Equal(O46JournalRecoveryDisposition.FinalizeExactPreparedRecord, increment.Disposition);
+            var committedReplacement = await store.FinalizePreparedAsync();
+
+            Assert.Equal(O46BootstrapJournalPhase.PreparedForIssue, committedReplacement.Payload.Phase);
+            Assert.Equal(newServiceInstanceId, committedReplacement.Payload.ClientBinding.ServiceInstanceId);
+            Assert.Equal(preparedClaimPayload.SetupOperationId, committedReplacement.Payload.SetupOperationId);
+            Assert.Equal(preparedClaimPayload.AccountId, committedReplacement.Payload.AccountId);
+            Assert.Equal(preparedClaimPayload.PasswordHash, committedReplacement.Payload.PasswordHash);
+            Assert.Equal(preparedClaimPayload.ClaimRequestFingerprint, committedReplacement.Payload.ClaimRequestFingerprint);
+            Assert.Equal(nextRequestId, committedReplacement.Payload.ChallengeRequestId);
+            Assert.Equal(nextChallengeId, committedReplacement.Payload.ChallengeId);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(verifier);
+            fixture.Delete();
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
     public async Task Journal_rejects_reissue_that_reuses_request_id_or_changes_owner_hash()
     {
         if (!OperatingSystem.IsWindows())

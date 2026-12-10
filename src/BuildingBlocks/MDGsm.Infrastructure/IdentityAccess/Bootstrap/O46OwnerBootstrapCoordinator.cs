@@ -498,6 +498,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
                 ChallengeRequestId = challengeRequestId,
                 ChallengeId = challengeId,
                 IssueRequestFingerprint = issueFingerprint,
+                ClientBinding = clientBinding,
                 Phase = O46BootstrapJournalPhase.PreparedForIssue,
                 ReceiptId = null
             };
