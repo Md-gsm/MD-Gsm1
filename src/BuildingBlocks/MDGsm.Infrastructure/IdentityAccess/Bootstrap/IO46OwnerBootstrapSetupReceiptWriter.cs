@@ -6,6 +6,11 @@ namespace MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 /// </summary>
 public interface IO46OwnerBootstrapSetupReceiptWriter
 {
+    Task<bool> IsOwnerBoundReceiptCommittedAsync(
+        Guid accountId,
+        Guid receiptId,
+        CancellationToken cancellationToken = default) => Task.FromResult(false);
+
     Task RecordOwnerBoundAsync(
         Guid accountId,
         Guid receiptId,
