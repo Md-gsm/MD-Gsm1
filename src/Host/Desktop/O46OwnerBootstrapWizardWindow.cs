@@ -93,6 +93,7 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         _recover.Padding = new Thickness(18, 4, 18, 4);
         _recover.Click += Recover_Click;
         panel.Children.Add(_recover);
+        Loaded += Wizard_Loaded;
         Content = new ScrollViewer
         {
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
@@ -113,6 +114,34 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         });
         control.Margin = new Thickness(0, 0, 0, 13);
         panel.Children.Add(control);
+    }
+
+    private async void Wizard_Loaded(object sender, RoutedEventArgs e)
+    {
+        if (_completed)
+            return;
+
+        try
+        {
+            var status = await _client.GetRecoveryStatusAsync(CancellationToken.None);
+            if (_completed)
+                return;
+
+            _status.Text = status.Status switch
+            {
+                "recovery-required" =>
+                    "عملیات قبلی در مرحلهٔ Claim مالک متوقف شده است. برای ادامهٔ همان ثبت، دکمهٔ «تکمیل بازیابی ثبت مالک» را انتخاب کنید؛ حساب یا مالک جدیدی ساخته نمی‌شود.",
+                "recovery-not-available" =>
+                    "عملیات قبلی هنوز به مرحلهٔ Claim مالک نرسیده است و از مسیر بازیابی قابل ادامه نیست. وضعیت حفظ شده و هیچ تغییری اعمال نشده است.",
+                "suspended-after-service-restart" => DescribeFailure(status.Status),
+                "no-recovery-required" => _status.Text,
+                _ => DescribeFailure(status.Status)
+            };
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or PlatformNotSupportedException)
+        {
+            _status.Text = "وضعیت بازیابی از سرویس محلی دریافت نشد. هیچ بازیابی خودکاری انجام نشده است؛ فقط پس از آماده‌شدن سرویس ادامه دهید.";
+        }
     }
 
     private async void Submit_Click(object sender, RoutedEventArgs e)

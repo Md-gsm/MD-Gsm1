@@ -59,6 +59,7 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
                 "issue" => await DispatchIssueAsync(properties, clientBinding, cancellationToken),
                 "claim" => await DispatchClaimAsync(properties, clientBinding, cancellationToken),
                 "recover" => await DispatchRecoverAsync(properties, clientBinding, cancellationToken),
+                "status" => await DispatchStatusAsync(properties, clientBinding, cancellationToken),
                 _ => SerializeReply(new O46OwnerBootstrapPipeReply(
                     ProtocolVersion, "unsupported-operation"))
             };
@@ -149,6 +150,23 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
         {
             CryptographicOperations.ZeroMemory(rawChallenge);
         }
+    }
+
+    private async Task<byte[]> DispatchStatusAsync(
+        IReadOnlyDictionary<string, JsonElement> properties,
+        WindowsLogonSessionBinding binding,
+        CancellationToken cancellationToken)
+    {
+        RequireExactProperties(properties, "protocolVersion", "operation");
+        var status = await _application.InspectRecoveryStatusAsync(binding, cancellationToken);
+        var wireStatus = status switch
+        {
+            O46OwnerBootstrapRecoveryStatus.NoRecoveryRequired => "no-recovery-required",
+            O46OwnerBootstrapRecoveryStatus.RecoveryRequired => "recovery-required",
+            O46OwnerBootstrapRecoveryStatus.RecoveryNotAvailable => "recovery-not-available",
+            _ => throw new InvalidDataException("The O-46 recovery status is unsupported.")
+        };
+        return SerializeReply(new O46OwnerBootstrapPipeReply(ProtocolVersion, wireStatus));
     }
 
     private async Task<byte[]> DispatchRecoverAsync(

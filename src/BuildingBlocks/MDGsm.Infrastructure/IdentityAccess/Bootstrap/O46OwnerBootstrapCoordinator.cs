@@ -15,7 +15,8 @@ public interface IO46OwnerBootstrapJournal
     Task<O46DecodedJournalRecord?> ReadLatestCommittedAsync(
         CancellationToken cancellationToken = default,
         WindowsLogonSessionBinding? authenticatedClientBinding = null,
-        bool allowColdRecovery = false);
+        bool allowColdRecovery = false,
+        bool readOnlyInspection = false);
     Task InitializeAsync(O46JournalPayload initialPayload, CancellationToken cancellationToken = default);
     Task AppendAsync(O46JournalPayload payload, CancellationToken cancellationToken = default);
 }
@@ -44,7 +45,8 @@ public sealed class O46DurableOwnerBootstrapJournal(
     public async Task<O46DecodedJournalRecord?> ReadLatestCommittedAsync(
         CancellationToken cancellationToken = default,
         WindowsLogonSessionBinding? authenticatedClientBinding = null,
-        bool allowColdRecovery = false)
+        bool allowColdRecovery = false,
+        bool readOnlyInspection = false)
     {
         var snapshot = await _store.ReadSnapshotAsync(cancellationToken);
         if (snapshot.Recovery.InstallationId != _installationId)
@@ -95,6 +97,13 @@ public sealed class O46DurableOwnerBootstrapJournal(
             // post-Claim terminal payload). A new service process may finish
             // that exact journal transition only for the same SID/LUID/session.
             // PREPARED_FOR_ISSUE and ISSUED remain bound to their original process.
+            if (readOnlyInspection)
+            {
+                if (snapshot.PreparedRecord.Payload.Phase is O46BootstrapJournalPhase.PreparedForClaim or O46BootstrapJournalPhase.Claimed)
+                    throw new O46BootstrapRecoveryActionRequiredException();
+                throw new O46BootstrapRecoveryNotAvailableException();
+            }
+
             if (allowColdRecovery &&
                 snapshot.PreparedRecord.Payload.Phase is not (
                     O46BootstrapJournalPhase.PreparedForClaim or O46BootstrapJournalPhase.Claimed))
@@ -300,7 +309,19 @@ public sealed record O46OwnerBootstrapStartResult(
     O46IssuedChallenge? Challenge,
     O46ClaimOwnerResult? Claim);
 
+public enum O46OwnerBootstrapRecoveryStatus
+{
+    NoRecoveryRequired,
+    RecoveryRequired,
+    RecoveryNotAvailable
+}
+
 public interface IO46OwnerBootstrapApplication
+    Task<O46OwnerBootstrapRecoveryStatus> InspectRecoveryStatusAsync(
+        WindowsLogonSessionBinding clientBinding,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(O46OwnerBootstrapRecoveryStatus.NoRecoveryRequired);
+
 {
     Task<O46IssuedChallenge> IssueInitialOwnerAsync(
         O46InitialProductOwnerInput input,
@@ -361,6 +382,25 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
     {
         if (payload.InstallationId != _installationId || payload.SetupOperationId != _setupOperationId)
             throw new InvalidDataException("The O-46 Journal operation does not match the installer-owned InstallationId and SetupOperationId.");
+    }
+
+    public async Task<O46OwnerBootstrapRecoveryStatus> InspectRecoveryStatusAsync(
+        WindowsLogonSessionBinding clientBinding,
+        CancellationToken cancellationToken = default)
+    {
+        clientBinding.Validate();
+        ValidateCurrentProcessBinding(clientBinding);
+        var existing = await _journal.ReadLatestCommittedAsync(
+            cancellationToken, clientBinding, readOnlyInspection: true);
+        if (existing is null)
+            return O46OwnerBootstrapRecoveryStatus.NoRecoveryRequired;
+
+        var payload = existing.Payload;
+        ValidateOperationIdentity(payload);
+        ValidateColdRecoveryContinuation(clientBinding, payload.ClientBinding);
+        return payload.Phase is O46BootstrapJournalPhase.PreparedForClaim or O46BootstrapJournalPhase.Claimed
+            ? O46OwnerBootstrapRecoveryStatus.RecoveryRequired
+            : O46OwnerBootstrapRecoveryStatus.RecoveryNotAvailable;
     }
 
     public async Task<O46OwnerBootstrapStartResult> ResumeInitialOwnerAsync(
