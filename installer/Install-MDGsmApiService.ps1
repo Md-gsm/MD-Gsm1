@@ -1072,6 +1072,27 @@ try {
         }
 
         Write-SetupLog $selectionReason
+        $candidateProfileKind = if ($useHardware) { 'HARDWARE_PCP_TPM' } else { 'SOFTWARE_KSP_ROLLBACKABLE' }
+        $selectionOutput = @(Invoke-O46SystemCli '--select-o46-security-profile' @(
+            $ExpectedInstallationId, $serviceSid.Value, $candidateProfileKind))
+        $selectedProfileMarkers = @($selectionOutput | Where-Object {
+            $_ -ceq 'O46_SECURITY_PROFILE=SOFTWARE_KSP_ROLLBACKABLE' -or
+            $_ -ceq 'O46_SECURITY_PROFILE=HARDWARE_PCP_TPM'
+        })
+        $selectionInstallationMarkers = @($selectionOutput | Where-Object {
+            $_ -ceq ('O46_INSTALLATION_ID=' + $ExpectedInstallationId)
+        })
+        if ($selectedProfileMarkers.Count -ne 1 -or $selectionInstallationMarkers.Count -ne 1) {
+            throw 'The immutable O-46 profile choice could not be created or exact-readback validated.'
+        }
+
+        # The durable LocalSystem-owned choice is authoritative. If an earlier
+        # interrupted attempt selected Hardware PCP/TPM, a later TPM probe that
+        # reports unavailable must not silently downgrade that installation.
+        $useHardware = $selectedProfileMarkers[0] -ceq 'O46_SECURITY_PROFILE=HARDWARE_PCP_TPM'
+        Write-SetupLog ('Immutable provider choice committed: ' + $selectedProfileMarkers[0] +
+            '. Setup retries keep this selection even if TPM readiness changes.')
+
         if ($useHardware) {
             $provisionOutput = @(Invoke-O46SystemCli '--provision-o46-tpm' @($ExpectedInstallationId, $ExpectedSetupSid))
             $expectedProvisionMarker = 'O46_SECURITY_PROFILE=HARDWARE_PCP_TPM'
