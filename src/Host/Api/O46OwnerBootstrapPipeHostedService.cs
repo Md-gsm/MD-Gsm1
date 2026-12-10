@@ -8,9 +8,9 @@ namespace MDGsm.Api;
 /// <summary>
 /// Runs the active O-46 local Pipe worker only after the explicit deployment
 /// activation gate and full application composition have been supplied.
-/// Before creating the endpoint it checks the authenticated durable Journal:
-/// a completed Owner claim is terminal and never re-opens the one-time Pipe.
-/// Any worker failure stops the service; there is no fallback or retry path.
+/// Before creating the endpoint it performs read-only Journal and Setup-receipt
+/// classification. A completed Owner receipt keeps the Pipe closed; a missing
+/// receipt requires an explicit local Owner recovery action. Worker failures stop the service.
 /// </summary>
 [SupportedOSPlatform("windows")]
 public sealed class O46OwnerBootstrapPipeHostedService(
