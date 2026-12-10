@@ -19,6 +19,7 @@ public sealed record O46SoftwareKspJournalKeyNames(
 public static class O46WindowsSoftwareKspJournalKeyProvisioner
 {
     public const string ProviderName = "Microsoft Software Key Storage Provider";
+    internal static SecurityIdentifier ExpectedOwnerSid => SystemSid;
     private const int MinimumRsaKeyBits = 2048;
     private const int EcdsaKeyBits = 256;
     private const int DescriptorReadFlags = 0x45;
@@ -45,8 +46,14 @@ public static class O46WindowsSoftwareKspJournalKeyProvisioner
         Guid installationId, SecurityIdentifier serviceSid)
     {
         EnsureWindows();
+        using var provisioningIdentity = WindowsIdentity.GetCurrent(TokenAccessLevels.Query);
+        if (!provisioningIdentity.IsSystem)
+            throw new UnauthorizedAccessException(
+                "O-46 Software KSP machine keys may be provisioned only by the LocalSystem Setup context.");
+
         var names = GetNames(installationId);
         ValidateServiceSid(serviceSid);
+        var expectedOwnerSid = SystemSid;
 
         var signExists = CngKey.Exists(names.SigningKeyName,
             CngProvider.MicrosoftSoftwareKeyStorageProvider, CngKeyOpenOptions.MachineKey);
@@ -55,10 +62,7 @@ public static class O46WindowsSoftwareKspJournalKeyProvisioner
         if (signExists || wrapExists)
             throw new IOException("O-46 Software KSP key state already exists or is partial; keys will not be recreated or replaced.");
 
-        using var currentIdentity = WindowsIdentity.GetCurrent(TokenAccessLevels.Query);
-        var expectedOwnerSid = currentIdentity.Owner as SecurityIdentifier
-            ?? throw new UnauthorizedAccessException("The current provisioning token has no assignable owner SID.");
-
+        // The key owner remains SYSTEM even though the API service runs as LocalService.
         var descriptor = CreateSecurityDescriptor(serviceSid, expectedOwnerSid);
         try
         {
@@ -107,9 +111,9 @@ public static class O46WindowsSoftwareKspJournalKeyProvisioner
             CngProvider.MicrosoftSoftwareKeyStorageProvider,
             CngKeyOpenOptions.MachineKey | CngKeyOpenOptions.Silent);
 
-        using var currentIdentity = WindowsIdentity.GetCurrent(TokenAccessLevels.Query);
-        var expectedOwnerSid = currentIdentity.Owner as SecurityIdentifier
-            ?? throw new UnauthorizedAccessException("The current Runtime token has no assignable owner SID.");
+        // Validate the immutable SYSTEM owner, not the caller's token owner.
+        // This allows the approved LocalService API process to validate keys provisioned by SYSTEM.
+        var expectedOwnerSid = SystemSid;
 
         ValidateKey(signing, names.SigningKeyName, CngAlgorithmGroup.ECDsa,
             EcdsaKeyBits, CngKeyUsages.Signing, serviceSid, expectedOwnerSid);

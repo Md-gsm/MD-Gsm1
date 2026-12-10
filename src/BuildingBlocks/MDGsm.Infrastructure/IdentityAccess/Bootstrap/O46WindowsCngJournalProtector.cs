@@ -9,8 +9,9 @@ namespace MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 
 /// <summary>
 /// Protects one O-46 Journal payload with an ephemeral AES-256-GCM DEK,
-/// wraps that DEK with an existing non-exportable TPM RSA key, and signs the
-/// complete encrypted envelope with a separate existing TPM ECDSA P-256 key.
+/// wraps that DEK with an existing non-exportable CNG RSA key, and signs the
+/// complete encrypted envelope with a separate CNG ECDSA P-256 key. The selected
+/// provider and key names are installation-profile-specific (PCP or Software KSP).
 ///
 /// This class deliberately opens existing Microsoft Platform Crypto Provider
 /// machine keys only. It never creates, repairs, rotates, exports, or replaces
@@ -138,9 +139,9 @@ public sealed class O46WindowsCngJournalProtector : IO46JournalProtector, IDispo
         if (!serviceSid.Value.StartsWith("S-1-5-80-", StringComparison.Ordinal))
             throw new ArgumentException("O-46 key access must be bound to the product Windows Service SID.", nameof(serviceSid));
 
-        using var currentIdentity = WindowsIdentity.GetCurrent(TokenAccessLevels.Query);
-        var expectedOwnerSid = currentIdentity.Owner as SecurityIdentifier
-            ?? throw new UnauthorizedAccessException("The current Runtime token has no assignable owner SID.");
+        // The key owner is fixed to SYSTEM by the one-time privileged provisioner.
+        // Runtime runs as LocalService and is authorized through the exact MDGsmApi Service SID ACE.
+        var expectedOwnerSid = O46WindowsSoftwareKspJournalKeyProvisioner.ExpectedOwnerSid;
 
         var names = O46WindowsSoftwareKspJournalKeyProvisioner.ValidateExisting(
             installationId, serviceSid);
