@@ -23,8 +23,15 @@ internal static class O46TpmProvisioningCli
             !IsUuidV7(installationId))
             throw new ArgumentException("O-46 TPM provisioning requires the persisted RFC 9562 UUIDv7 InstallationId.");
 
-        if (!SecurityIdentifier.TryParse(expectedSetupSidText, out var setupSid))
-            throw new ArgumentException("The exact authorized Setup SID is malformed.", nameof(expectedSetupSidText));
+        SecurityIdentifier setupSid;
+        try
+        {
+            setupSid = new SecurityIdentifier(expectedSetupSidText);
+        }
+        catch (ArgumentException exception)
+        {
+            throw new ArgumentException("The exact authorized Setup SID is malformed.", nameof(expectedSetupSidText), exception);
+        }
 
         using var identity = WindowsIdentity.GetCurrent(TokenAccessLevels.Query);
         if (identity.User is null ||
@@ -98,9 +105,15 @@ internal static class O46TpmProvisioningCli
             !IsUuidV7(installationId))
             throw new ArgumentException("O-46 profile validation requires the persisted UUIDv7 InstallationId.");
 
-        var serviceSid = SecurityIdentifier.TryParse(serviceSidText, out var parsedSid)
-            ? parsedSid
-            : throw new ArgumentException("The exact MDGsmApi Service SID is malformed.", nameof(serviceSidText));
+        SecurityIdentifier serviceSid;
+        try
+        {
+            serviceSid = new SecurityIdentifier(serviceSidText);
+        }
+        catch (ArgumentException exception)
+        {
+            throw new ArgumentException("The exact MDGsmApi Service SID is malformed.", nameof(serviceSidText), exception);
+        }
         var journalDirectory = Path.GetFullPath(Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
             "MD-Gsm", "IdentityAccess", "O46", "Journal", installationId.ToString("N")));
