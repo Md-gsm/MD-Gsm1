@@ -21,7 +21,7 @@ public sealed class O46OwnerBootstrapPipeHostedServiceTests
     private static readonly Guid ReceiptId = SetupOperationId;
 
     [Fact]
-    public async Task Terminal_owner_journal_is_reconciled_to_setup_before_pipe_is_left_closed()
+    public async Task Terminal_owner_journal_is_not_reconciled_to_setup_during_service_startup()
     {
         if (!OperatingSystem.IsWindows())
             return;
@@ -67,15 +67,27 @@ public sealed class O46OwnerBootstrapPipeHostedServiceTests
             writer,
             NullLogger<O46OwnerBootstrapPipeHostedService>.Instance);
 
-        await hosted.StartAsync(CancellationToken.None);
+        try
+        {
+            await hosted.StartAsync(CancellationToken.None);
+        }
+        catch (InvalidOperationException)
+        {
+            // This focused test intentionally supplies no active Pipe worker.
+        }
         await journal.ReadCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        await writer.WriteCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        await hosted.StopAsync(CancellationToken.None);
+        Assert.Equal(0, writer.WriteCalls);
+        try
+        {
+            await hosted.StopAsync(CancellationToken.None);
+        }
+        catch (InvalidOperationException)
+        {
+            // The absent Pipe worker is expected in this startup-classification test.
+        }
 
         Assert.Equal(1, journal.ReadCalls);
-        Assert.Equal(1, writer.WriteCalls);
-        Assert.Equal(AccountId, writer.AccountId);
-        Assert.Equal(ReceiptId, writer.ReceiptId);
+        Assert.Equal(0, writer.WriteCalls);
     }
 
     private sealed class FakeReceiptWriter : IO46OwnerBootstrapSetupReceiptWriter
@@ -108,7 +120,8 @@ public sealed class O46OwnerBootstrapPipeHostedServiceTests
 
         public Task<O46DecodedJournalRecord?> ReadLatestCommittedAsync(
             CancellationToken cancellationToken = default,
-            WindowsLogonSessionBinding? authenticatedClientBinding = null)
+            WindowsLogonSessionBinding? authenticatedClientBinding = null,
+            bool allowColdRecovery = false)
         {
             cancellationToken.ThrowIfCancellationRequested();
             ReadCalls++;
