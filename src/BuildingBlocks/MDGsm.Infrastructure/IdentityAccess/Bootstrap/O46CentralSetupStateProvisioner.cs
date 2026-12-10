@@ -47,11 +47,14 @@ public static class O46CentralSetupStateProvisioner
             throw new ArgumentException("The original Setup SID must be the exact interactive Setup identity, not SYSTEM.", nameof(setupSidText));
 
         using var identity = WindowsIdentity.GetCurrent(TokenAccessLevels.Query);
-        if (identity.User is null || !identity.User.Equals(setupSid) ||
-            !new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
+        var isExactOriginalSetupIdentity =
+            identity.User is not null &&
+            identity.User.Equals(setupSid) &&
+            new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+        if (!isExactOriginalSetupIdentity && !identity.IsSystem)
         {
             throw new UnauthorizedAccessException(
-                "Central Setup state may be initialized only by the exact original elevated Setup identity persisted by PostgreSQL.");
+                "Central Setup state may be initialized only by the exact original elevated Setup identity persisted by PostgreSQL or its privileged LocalSystem Setup executor.");
         }
 
         var serviceSid = new NTAccount("NT SERVICE", ServiceName)

@@ -84,6 +84,21 @@ exit [int]$result.ExitCode
     }
 }
 
+# Initialize or verify the immutable first-run state under LocalSystem so
+# the protected directory/file can retain SYSTEM ownership without requiring
+# the interactive administrator token to carry SeRestorePrivilege.
+$setupStateOutput = @(Invoke-O46SystemCli '--initialize-central-setup-state' @($InstallationId, $SetupSid))
+$setupStateMarkers = @($setupStateOutput | Where-Object {
+    $_ -ceq 'O46_SETUP_STATE=CREATED' -or $_ -ceq 'O46_SETUP_STATE=ALREADY_EXACT'
+})
+$setupStateInstallation = @($setupStateOutput | Where-Object {
+    $_ -ceq ('O46_INSTALLATION_ID=' + $InstallationId)
+})
+if ($setupStateMarkers.Count -ne 1 -or $setupStateInstallation.Count -ne 1) {
+    throw 'The LocalSystem Central Setup lifecycle initializer did not return exact state and InstallationId evidence.'
+}
+Write-Output $setupStateMarkers[0]
+
 # Bind the persisted InstallationId to the already-protected API config.
 if (-not (Test-Path -LiteralPath $networkConfigPath -PathType Leaf)) { throw 'The HTTPS API network configuration is missing.' }
 $config = Get-Content -LiteralPath $networkConfigPath -Raw | ConvertFrom-Json
