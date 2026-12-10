@@ -1788,6 +1788,50 @@ Assert-KeyProvisionedMarker 'initial-install'
 # exact file and directory DACLs before starting the service; service startup
 # validates successful DPAPI unprotection under NT SERVICE\MDGsmApi.
 Assert-ServiceReady 'initial-install'
+
+$initialNetworkConfigPath = Join-Path $env:ProgramData 'MD-Gsm\Network\api-network.json'
+$initialNetworkConfig = Get-Content -LiteralPath $initialNetworkConfigPath -Raw | ConvertFrom-Json
+$initialBootstrap = $initialNetworkConfig.IdentityAccess.O46Bootstrap
+$initialDatabaseStatePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-state.json'
+$initialDatabaseState = Get-Content -LiteralPath $initialDatabaseStatePath -Raw | ConvertFrom-Json
+$initialDesktopSettings = Get-Content -LiteralPath (Join-Path $installDirectory 'appsettings.json') -Raw | ConvertFrom-Json
+$initialDesktopBootstrap = $initialDesktopSettings.IdentityAccess.O46Bootstrap
+if ($initialBootstrap.EnablePipe -isnot [bool] -or -not [bool]$initialBootstrap.EnablePipe -or
+    $initialBootstrap.ShowWizard -isnot [bool] -or -not [bool]$initialBootstrap.ShowWizard -or
+    [string]$initialBootstrap.InstallationId -cne [string]$initialDatabaseState.InstallationId -or
+    [string]$initialBootstrap.AuthorizedOperatorSid -cne [string]$initialDatabaseState.ProvisioningAdminSid -or
+    [string]$initialBootstrap.SecurityProfile -cne 'O46_SECURITY_PROFILE=SOFTWARE_KSP_ROLLBACKABLE') {
+    throw 'Central Setup did not enable the local O-46 Pipe with the exact operator/InstallationId and validated Software KSP profile.'
+}
+if ($initialDesktopBootstrap.ShowWizard -isnot [bool] -or -not [bool]$initialDesktopBootstrap.ShowWizard -or
+    [string]$initialDesktopBootstrap.InstallationId -cne [string]$initialDatabaseState.InstallationId -or
+    [string]$initialDesktopBootstrap.SecurityProfile -cne [string]$initialBootstrap.SecurityProfile) {
+    throw 'Central Setup did not enable the Desktop Wizard against the exact InstallationId and security profile.'
+}
+$pipeProbe = [System.IO.Pipes.NamedPipeClientStream]::new(
+    '.',
+    'MDGsm.O46.OwnerBootstrap.v1',
+    [System.IO.Pipes.PipeDirection]::InOut,
+    [System.IO.Pipes.PipeOptions]::None)
+try {
+    $pipeProbe.Connect(10000)
+    $probePayload = [System.Text.Encoding]::UTF8.GetBytes('{"protocolVersion":1,"operation":"invalid"}')
+    $probeHeader = [BitConverter]::GetBytes([uint32]$probePayload.Length)
+    $pipeProbe.Write($probeHeader, 0, $probeHeader.Length)
+    $pipeProbe.Write($probePayload, 0, $probePayload.Length)
+    $pipeProbe.Flush()
+    $responseHeader = [byte[]]::new(4)
+    $pipeProbe.ReadExactly($responseHeader, 0, $responseHeader.Length)
+    $responseLength = [BitConverter]::ToUInt32($responseHeader, 0)
+    if ($responseLength -eq 0 -or $responseLength -gt 65536) {
+        throw 'The local O-46 Pipe did not return a bounded response to the non-secret qualification request.'
+    }
+    Write-Host 'PASS: Central Setup enabled the actual local O-46 Named Pipe for the exact Setup operator and returned a bounded, sanitized response.'
+}
+finally {
+    $pipeProbe.Dispose()
+}
+Write-Host 'PASS: The Desktop Wizard is configured for this exact InstallationId and validated Software KSP assurance profile.'
 Assert-DatabaseProvisioning 'initial-install'
 
 Write-Host '== Verify the privileged O-46 DBA initializer is not shipped with the product =='

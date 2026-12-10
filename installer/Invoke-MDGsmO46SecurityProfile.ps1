@@ -7,6 +7,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $apiExe = Join-Path $InstallDirectory 'Api\MDGsm.Api.exe'
+$desktopSettingsPath = Join-Path $InstallDirectory 'appsettings.json'
 $networkConfigPath = Join-Path $env:ProgramData 'MD-Gsm\Network\api-network.json'
 $networkRoot = Split-Path -Parent $networkConfigPath
 $journalDirectory = Join-Path (Join-Path $env:ProgramData 'MD-Gsm\IdentityAccess\O46\Journal') ([Guid]::ParseExact($InstallationId, 'D').ToString('N'))
@@ -16,7 +17,8 @@ $profilePath = Join-Path $journalDirectory 'security-profile.o46'
 if ($InstallationId -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$') {
     throw 'O-46 requires the exact persisted RFC 9562 UUIDv7 InstallationId.'
 }
-$null = [System.Security.Principal.SecurityIdentifier]::new($SetupSid)
+$setupSidObject = [System.Security.Principal.SecurityIdentifier]::new($SetupSid)
+$authorizedOperatorSid = $setupSidObject.Value
 if (-not (Test-Path -LiteralPath $apiExe -PathType Leaf)) { throw 'The published MDGsm.Api executable is missing.' }
 
 function Invoke-O46SystemCli([string] $Command, [string[]] $Arguments) {
@@ -85,6 +87,61 @@ exit [int]$result.ExitCode
     }
 }
 
+function Set-DesktopWizardConfiguration([bool] $Enabled, [string] $SecurityProfile) {
+    if (-not (Test-Path -LiteralPath $desktopSettingsPath -PathType Leaf)) {
+        throw 'The packaged Desktop appsettings.json is missing; the Owner Wizard cannot be safely configured.'
+    }
+    $desktopSettings = Get-Content -LiteralPath $desktopSettingsPath -Raw | ConvertFrom-Json
+    if ($null -eq $desktopSettings.PSObject.Properties['IdentityAccess'] -or $null -eq $desktopSettings.IdentityAccess) {
+        $desktopSettings | Add-Member -MemberType NoteProperty -Name IdentityAccess -Value ([pscustomobject]@{}) -Force
+    }
+    $desktopIdentity = $desktopSettings.IdentityAccess
+    if ($null -eq $desktopIdentity.PSObject.Properties['O46Bootstrap'] -or $null -eq $desktopIdentity.O46Bootstrap) {
+        $desktopIdentity | Add-Member -MemberType NoteProperty -Name O46Bootstrap -Value ([pscustomobject]@{}) -Force
+    }
+    $desktopBootstrap = $desktopIdentity.O46Bootstrap
+    $existingInstallation = [string]$desktopBootstrap.InstallationId
+    if (-not [string]::IsNullOrWhiteSpace($existingInstallation) -and $existingInstallation -cne $InstallationId) {
+        throw 'The Desktop O-46 configuration belongs to another InstallationId; Setup will not replace it.'
+    }
+    $installationProperty = $desktopBootstrap.PSObject.Properties['InstallationId']
+    if ($null -eq $installationProperty) { $desktopBootstrap | Add-Member -MemberType NoteProperty -Name InstallationId -Value $InstallationId }
+    else { $desktopBootstrap.InstallationId = $InstallationId }
+    $showWizardProperty = $desktopBootstrap.PSObject.Properties['ShowWizard']
+    if ($null -eq $showWizardProperty) { $desktopBootstrap | Add-Member -MemberType NoteProperty -Name ShowWizard -Value $Enabled }
+    else { $desktopBootstrap.ShowWizard = $Enabled }
+    if ($Enabled) {
+        if ([string]::IsNullOrWhiteSpace($SecurityProfile)) {
+            throw 'The Desktop Wizard cannot be enabled without the exact validated O-46 security profile.'
+        }
+        $profileProperty = $desktopBootstrap.PSObject.Properties['SecurityProfile']
+        if ($null -eq $profileProperty) { $desktopBootstrap | Add-Member -MemberType NoteProperty -Name SecurityProfile -Value $SecurityProfile }
+        else { $desktopBootstrap.SecurityProfile = $SecurityProfile }
+    }
+
+    $temporarySettingsPath = $desktopSettingsPath + '.' + [Guid]::NewGuid().ToString('N') + '.tmp'
+    try {
+        [System.IO.File]::WriteAllText(
+            $temporarySettingsPath,
+            ($desktopSettings | ConvertTo-Json -Depth 16),
+            [System.Text.UTF8Encoding]::new($false))
+        [System.IO.File]::Replace($temporarySettingsPath, $desktopSettingsPath, $null, $true)
+    } finally {
+        if (Test-Path -LiteralPath $temporarySettingsPath -PathType Leaf) {
+            Remove-Item -LiteralPath $temporarySettingsPath -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    $desktopReadback = Get-Content -LiteralPath $desktopSettingsPath -Raw | ConvertFrom-Json
+    $desktopActual = $desktopReadback.IdentityAccess.O46Bootstrap
+    if ([string]$desktopActual.InstallationId -cne $InstallationId -or
+        $desktopActual.ShowWizard -isnot [bool] -or
+        [bool]$desktopActual.ShowWizard -ne $Enabled -or
+        ($Enabled -and [string]$desktopActual.SecurityProfile -cne $SecurityProfile)) {
+        throw 'The Desktop first-run Wizard settings failed exact readback.'
+    }
+}
+
 # Initialize or verify the immutable first-run state under LocalSystem so
 # the protected directory/file can retain SYSTEM ownership without requiring
 # the interactive administrator token to carry SeRestorePrivilege.
@@ -124,7 +181,12 @@ if ($null -eq $installationIdProperty) {
 foreach ($flag in @('EnablePipe','ShowWizard')) {
     $property = $bootstrap.PSObject.Properties[$flag]
     if ($null -eq $property) { $bootstrap | Add-Member -MemberType NoteProperty -Name $flag -Value $false }
-    elseif ($property.Value -isnot [bool] -or [bool]$property.Value) { throw ('The existing O-46 ' + $flag + ' setting is not the approved disabled state.') }
+    elseif ($property.Value -isnot [bool]) { throw ('The existing O-46 ' + $flag + ' setting is not Boolean.') }
+    else { $bootstrap.$flag = $false }
+}
+$existingOperatorSid = [string]$bootstrap.AuthorizedOperatorSid
+if (-not [string]::IsNullOrWhiteSpace($existingOperatorSid) -and $existingOperatorSid -cne $authorizedOperatorSid) {
+    throw 'The existing O-46 authorized operator SID differs from the original Setup identity; Setup will not replace it.'
 }
 $tmpConfig = $networkConfigPath + '.' + [Guid]::NewGuid().ToString('N') + '.tmp'
 try {
@@ -136,8 +198,9 @@ try {
 $readback = Get-Content -LiteralPath $networkConfigPath -Raw | ConvertFrom-Json
 $actual = $readback.IdentityAccess.O46Bootstrap
 if ([string]$actual.InstallationId -cne $InstallationId -or $actual.EnablePipe -isnot [bool] -or [bool]$actual.EnablePipe -or $actual.ShowWizard -isnot [bool] -or [bool]$actual.ShowWizard) {
-    throw 'The machine-local O-46 API binding did not pass exact readback with Pipe and Wizard disabled.'
+    throw 'The machine-local O-46 API binding did not pass exact readback with Pipe and Wizard temporarily disabled.'
 }
+Set-DesktopWizardConfiguration -Enabled:$false -SecurityProfile:''
 $serviceSid = [System.Security.Principal.NTAccount]::new('NT SERVICE', $ServiceName).Translate([System.Security.Principal.SecurityIdentifier])
 
 # Configure-MDGsmNetwork.ps1 has already replaced the network directory DACL
@@ -158,27 +221,13 @@ if ($aclValidationExitCode -ne 0) {
 }
 
 
-# The choice and final profile files are protected from the interactive
-# Setup identity. Never probe their existence here: the LocalSystem selection
-# command reads an existing immutable choice/profile and returns it verbatim.
-# The TPM result below is only a proposal for a genuinely new installation.
-try {
-    $tpm = @(Get-Tpm -ErrorAction Stop)
-    if ($tpm.Count -ne 1 -or $null -eq $tpm[0].PSObject.Properties['TpmPresent'] -or $null -eq $tpm[0].PSObject.Properties['TpmReady']) {
-        throw 'Windows Get-Tpm did not return one complete presence/readiness record.'
-    }
-    if (-not [bool]$tpm[0].TpmPresent -or -not [bool]$tpm[0].TpmReady) {
-        $candidate = 'SOFTWARE_KSP_ROLLBACKABLE'
-    } else {
-        $records = @(Get-CimInstance -Namespace 'root/CIMV2/Security/MicrosoftTpm' -ClassName 'Win32_Tpm' -ErrorAction Stop)
-        if ($records.Count -ne 1 -or $null -eq $records[0].PSObject.Properties['SpecVersion'] -or [string]::IsNullOrWhiteSpace([string]$records[0].SpecVersion)) {
-            throw 'A present and ready TPM could not be uniquely identified by its specification version.'
-        }
-        $candidate = if ([string]$records[0].SpecVersion -match '^\s*2\.0(?:\s*[,;]|\s*$)') { 'HARDWARE_PCP_TPM' } else { 'SOFTWARE_KSP_ROLLBACKABLE' }
-    }
-} catch {
-    throw ('TPM capability detection failed before a durable profile choice existed; Setup fails closed. ' + $_.Exception.GetType().Name)
-}
+# Product Owner decision 2026-12-10:
+# A physical PCP/TPM run is no longer a prerequisite for starting the first-run
+# Owner Wizard. A genuinely new installation therefore proposes the explicitly
+# rollbackable Software KSP profile, even when Windows reports a TPM present.
+# The LocalSystem selector still preserves any existing immutable profile
+# choice; this is not a silent downgrade of an already selected Hardware profile.
+$candidate = 'SOFTWARE_KSP_ROLLBACKABLE'
 
 $selection = @(Invoke-O46SystemCli '--select-o46-security-profile' @($InstallationId, $serviceSid.Value, $candidate))
 $selectedMarkers = @($selection | Where-Object { $_ -ceq 'O46_SECURITY_PROFILE=SOFTWARE_KSP_ROLLBACKABLE' -or $_ -ceq 'O46_SECURITY_PROFILE=HARDWARE_PCP_TPM' })
@@ -198,5 +247,40 @@ $validatedKind = if ($selected -ceq 'O46_SECURITY_PROFILE=SOFTWARE_KSP_ROLLBACKA
 $validatedProfile = @($validation | Where-Object { $_ -ceq $validatedKind })
 $validatedInstallation = @($validation | Where-Object { $_ -ceq ('O46_INSTALLATION_ID=' + $InstallationId) })
 if ($validatedProfile.Count -ne 1 -or $validatedInstallation.Count -ne 1) { throw 'O-46 profile exact readback validation failed; API startup remains blocked.' }
+
+# Open the one-time endpoint only after the selected Journal keys, counter and
+# immutable profile have all passed LocalSystem provisioning and exact readback.
+# The operator SID is the original Setup identity, not a caller-supplied value.
+$finalConfig = Get-Content -LiteralPath $networkConfigPath -Raw | ConvertFrom-Json
+$finalBootstrap = $finalConfig.IdentityAccess.O46Bootstrap
+$finalBootstrap.InstallationId = $InstallationId
+$finalBootstrap.AuthorizedOperatorSid = $authorizedOperatorSid
+$finalBootstrap.SecurityProfile = $selected
+$finalBootstrap.EnablePipe = $true
+$finalBootstrap.ShowWizard = $true
+$finalConfigTempPath = $networkConfigPath + '.' + [Guid]::NewGuid().ToString('N') + '.tmp'
+try {
+    [System.IO.File]::WriteAllText(
+        $finalConfigTempPath,
+        ($finalConfig | ConvertTo-Json -Depth 16),
+        [System.Text.UTF8Encoding]::new($false))
+    [System.IO.File]::Replace($finalConfigTempPath, $networkConfigPath, $null, $true)
+} finally {
+    if (Test-Path -LiteralPath $finalConfigTempPath -PathType Leaf) {
+        Remove-Item -LiteralPath $finalConfigTempPath -Force -ErrorAction SilentlyContinue
+    }
+}
+$finalReadback = Get-Content -LiteralPath $networkConfigPath -Raw | ConvertFrom-Json
+$finalActual = $finalReadback.IdentityAccess.O46Bootstrap
+if ([string]$finalActual.InstallationId -cne $InstallationId -or
+    [string]$finalActual.AuthorizedOperatorSid -cne $authorizedOperatorSid -or
+    [string]$finalActual.SecurityProfile -cne $selected -or
+    $finalActual.EnablePipe -isnot [bool] -or -not [bool]$finalActual.EnablePipe -or
+    $finalActual.ShowWizard -isnot [bool] -or -not [bool]$finalActual.ShowWizard) {
+    throw 'The final protected API O-46 binding failed exact Pipe/Wizard/operator/profile readback.'
+}
+
+Set-DesktopWizardConfiguration -Enabled:$true -SecurityProfile:$selected
 Write-Output $selected
 Write-Output ('O46_INSTALLATION_ID=' + $InstallationId)
+Write-Output 'O46_OWNER_BOOTSTRAP=ENABLED_LOCAL_ONLY'

@@ -750,7 +750,7 @@ function Invoke-InstallPhase {
         Wait-ApiReadiness
 
         Write-SetupLog 'Central Server Setup completed its PostgreSQL/API/HTTPS foundation and automatic O-46 security-profile provisioning phase.'
-        Write-SetupLog 'The selected O-46 profile is durable. Owner Bootstrap Pipe, Wizard and Runtime remain NOT_ACTIVATED; EnablePipe=false and ShowWizard=false until their separate authorization and release gates are accepted.'
+        Write-SetupLog 'The selected O-46 profile is durable and validated. The local Owner Bootstrap Pipe and Desktop Wizard are enabled for the exact original Setup operator SID. Business/LAN routes remain closed until durable Owner, Organization and FiscalPeriod receipts complete the same SetupOperationId.'
         Remove-Item -LiteralPath $ServiceStatePath -Force -ErrorAction Stop
         Write-Host 'MD-Gsm API service is running as LocalService with the MDGsmApi service SID.'
         Write-Host 'The DPAPI key remains under the separate Program Files MD-Gsm-Data key root; Setup did not read the protected key file.'

@@ -16,6 +16,16 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
     private readonly PasswordBox _password = new() { MinWidth = 320, Height = 34 };
     private readonly TextBox _displayName = new() { MinWidth = 320, Height = 34 };
     private readonly TextBox _email = new() { MinWidth = 320, Height = 34 };
+    private readonly TextBlock _protectionStatus = new()
+    {
+        TextWrapping = TextWrapping.Wrap,
+        Foreground = new SolidColorBrush(Color.FromRgb(30, 64, 175))
+    };
+    private readonly TextBlock _progressStatus = new()
+    {
+        TextWrapping = TextWrapping.Wrap,
+        Foreground = new SolidColorBrush(Color.FromRgb(71, 85, 105))
+    };
     private readonly TextBlock _status = new()
     {
         Text = "اطلاعات مالک اولیه را وارد کنید. این عملیات فقط یک‌بار و روی میزبان اصلی انجام می‌شود.",
@@ -30,20 +40,20 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
 
     public O46OwnerBootstrapWizardWindow()
     {
-        Title = "راه‌اندازی اولیه مالک — MD-Gsm";
-        Width = 560;
-        Height = 590;
-        MinWidth = 520;
-        MinHeight = 540;
+        Title = "راه‌اندازی اولیه سرور — MD-Gsm";
+        Width = 620;
+        Height = 720;
+        MinWidth = 540;
+        MinHeight = 620;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         FlowDirection = FlowDirection.RightToLeft;
         Background = Brushes.White;
         ResizeMode = ResizeMode.NoResize;
 
-        var panel = new StackPanel { Margin = new Thickness(34), VerticalAlignment = VerticalAlignment.Center };
+        var panel = new StackPanel { Margin = new Thickness(34), VerticalAlignment = VerticalAlignment.Top };
         panel.Children.Add(new TextBlock
         {
-            Text = "ایجاد مالک اصلی نرم‌افزار",
+            Text = "راه‌اندازی اولیه فروشگاه",
             FontSize = 25,
             FontWeight = FontWeights.SemiBold,
             Foreground = new SolidColorBrush(Color.FromRgb(15, 23, 42)),
@@ -56,6 +66,13 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
             Margin = new Thickness(0, 0, 0, 22),
             Foreground = new SolidColorBrush(Color.FromRgb(71, 85, 105))
         });
+
+        _protectionStatus.Text = O46OwnerBootstrapStartup.GetProtectionStatusText();
+        _protectionStatus.Margin = new Thickness(0, 0, 0, 12);
+        panel.Children.Add(_protectionStatus);
+        _progressStatus.Text = O46OwnerBootstrapStartup.GetSetupProgressText();
+        _progressStatus.Margin = new Thickness(0, 0, 0, 18);
+        panel.Children.Add(_progressStatus);
 
         AddField(panel, "نام کاربری", _username);
         AddField(panel, "رمز عبور نهایی", _password);
@@ -71,7 +88,13 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         _submit.BorderThickness = new Thickness(0);
         _submit.Click += Submit_Click;
         panel.Children.Add(_submit);
-        Content = panel;
+        Content = new ScrollViewer
+        {
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Content = panel
+        };
+        if (O46OwnerBootstrapStartup.IsOwnerBound())
+            MarkOwnerBound("ثبت مالک قبلی با Receipt و Binding تغییرناپذیر تأیید شد. اکنون مراحل سازمان و دوره مالی در ادامه همین راه‌اندازی قرار دارند.", "مالک ثبت شده");
     }
 
     private static void AddField(Panel panel, string label, Control control)
@@ -129,17 +152,9 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
                     return;
                 }
 
-                _completed = true;
-                ClearPendingChallenge();
-                _username.IsEnabled = false;
-                _displayName.IsEnabled = false;
-                _email.IsEnabled = false;
-                _password.Clear();
-                _submit.Content = "مالک قبلاً ثبت شده است";
-                _submit.IsEnabled = false;
-                _status.Text = "ثبت مالک قبلی با Receipt و Binding تغییرناپذیر تأیید شد. راه‌اندازی مجدد مالک انجام نمی‌شود.";
-                await Task.Delay(1200);
-                Application.Current.Shutdown();
+                MarkOwnerBound(
+                    "ثبت مالک قبلی با Receipt و Binding تغییرناپذیر تأیید شد. اکنون مراحل سازمان و دوره مالی در همین راه‌اندازی دنبال می‌شوند.",
+                    "مالک قبلاً ثبت شده است");
                 return;
             }
 
@@ -214,17 +229,23 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
             return;
         }
 
+        MarkOwnerBound(
+            "مالک اولیه با موفقیت ثبت و به این Installation متصل شد. مراحل تنظیم سازمان و دوره مالی در ادامهٔ همین راه‌اندازی قرار دارند؛ تا تکمیل آن‌ها Setup کامل اعلام نمی‌شود.",
+            "مالک ثبت شد");
+    }
+
+    private void MarkOwnerBound(string message, string buttonText)
+    {
         ClearPendingChallenge();
         _completed = true;
         _password.Clear();
         _username.IsEnabled = false;
         _displayName.IsEnabled = false;
         _email.IsEnabled = false;
-        _status.Text = "مالک اولیه با موفقیت ثبت و به این نصب متصل شد. برای جلوگیری از اجرای مجدد Wizard، سرویس نصب باید مرحلهٔ راه‌اندازی اولیه را ببندد. برنامه اکنون بسته می‌شود.";
-        _submit.Content = "ثبت شد";
+        _submit.Content = buttonText;
         _submit.IsEnabled = false;
-        await Task.Delay(1800);
-        Application.Current.Shutdown();
+        _progressStatus.Text = O46OwnerBootstrapStartup.GetSetupProgressText();
+        _status.Text = message;
     }
 
     private void ClearPendingChallenge()
