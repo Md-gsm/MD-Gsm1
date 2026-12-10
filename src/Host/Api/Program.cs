@@ -50,6 +50,22 @@ if (args.Length > 0 &&
     return;
 }
 
+// Read-only validation of the persisted O-46 security profile. Repair never
+// chooses a new profile and never provisions/replaces existing key or counter state.
+if (args.Length > 0 &&
+    string.Equals(args[0], "--validate-o46-security-profile", StringComparison.Ordinal))
+{
+    if (!OperatingSystem.IsWindows())
+        throw new PlatformNotSupportedException("O-46 security-profile validation is Windows-only.");
+    if (args.Length != 3)
+        throw new ArgumentException("Expected InstallationId and the exact MDGsmApi Service SID.");
+
+    var profile = O46TpmProvisioningCli.ValidateExisting(args[1], args[2]);
+    Console.WriteLine("O46_SECURITY_PROFILE=" + profile.Kind);
+    Console.WriteLine("O46_INSTALLATION_ID=" + profile.InstallationId.ToString("D"));
+    return;
+}
+
 // Creates or verifies the protected, installer-owned Central Setup lifecycle
 // state. This command never resets an existing receipt or advances its stage.
 if (args.Length > 0 &&
