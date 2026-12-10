@@ -376,7 +376,14 @@ public sealed class O46DurableJournalFileStoreTests
             await Assert.ThrowsAsync<UnauthorizedAccessException>(
                 () => journal.ReadLatestCommittedAsync(authenticatedClientBinding: wrongSession));
 
-            // A rejected SID/LUID/Terminal-Services binding is side-effect free.
+            // A valid caller may inspect the recovery state, but status inspection
+            // must not increment the TPM counter or finalize the pending Journal.
+            await Assert.ThrowsAsync<O46BootstrapRecoveryActionRequiredException>(
+                () => journal.ReadLatestCommittedAsync(
+                    authenticatedClientBinding: matchingSession,
+                    readOnlyInspection: true));
+
+            // Both the wrong-session denial and read-only status inspection are side-effect free.
             Assert.Equal(1UL, fixture.Counter.Value);
             Assert.Equal(1, fixture.Counter.IncrementCallCount);
             Assert.True(File.Exists(Path.Combine(fixture.Root, "prepared", "pending.jrn")));
