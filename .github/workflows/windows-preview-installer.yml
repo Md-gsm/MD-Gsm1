@@ -14,6 +14,7 @@ on:
       - 'tools/MDGsm.DbMigrator/**'
       - 'tests/**'
       - 'installer/**'
+      - 'docs/installer/MDGSM-FIRST-RUN-WIZARD-COMPLETION-CHECKLIST-001_v0.1.md'
       - 'scripts/Build-Windows-Installer.ps1'
       - 'scripts/Test-WindowsServiceInstaller.ps1'
       - 'MDGsm.sln'
