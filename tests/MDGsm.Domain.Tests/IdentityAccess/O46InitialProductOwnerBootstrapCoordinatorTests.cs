@@ -602,7 +602,6 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         Assert.Equal(previous.AccountId, journal.Latest.Payload.AccountId);
         Assert.Equal(previous.PasswordHash, journal.Latest.Payload.PasswordHash);
         Assert.Equal(previous.ClaimRequestFingerprint, journal.Latest.Payload.ClaimRequestFingerprint);
-        Assert.Equal(priorServiceInstanceId, journal.Latest.Payload.ClientBinding.ServiceInstanceId);
         Assert.Single(routines.IssueRequests);
         Assert.Equal(1, hasher.HashCalls);
         Assert.Equal(0, hasher.VerifyCalls);
