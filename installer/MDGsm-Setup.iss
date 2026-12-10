@@ -207,19 +207,37 @@ begin
   end
   else if CurStep = ssDone then
   begin
+    if IsWizardLaunchSmokeTest() then
+      Log('O46 wizard launch smoke switch was detected by Setup.')
+    else
+      Log('O46 wizard launch smoke switch was not detected.');
+    if WizardSilent then
+      Log('O46 Setup is running in silent mode.')
+    else
+      Log('O46 Setup is running in interactive mode.');
+
     if (not WizardSilent) or IsWizardLaunchSmokeTest() then
     begin
       NetworkConfigPath := ExpandConstant('{commonappdata}\MD-Gsm\Network\api-network.json');
       DesktopExePath := ExpandConstant('{app}\MDGsm.Desktop.exe');
       NetworkConfigText := '';
-      if FileExists(DesktopExePath) and
-         LoadStringFromFile(NetworkConfigPath, NetworkConfigText) and
-         (Pos('"EnablePipe": true', NetworkConfigText) > 0) and
-         (Pos('"ShowWizard": true', NetworkConfigText) > 0) then
+      if not FileExists(DesktopExePath) then
+        Log('O46 Wizard launch skipped: Desktop executable is missing.')
+      else if not LoadStringFromFile(NetworkConfigPath, NetworkConfigText) then
+        Log('O46 Wizard launch skipped: protected API network configuration could not be read.')
+      else if (Pos('"EnablePipe": true', NetworkConfigText) = 0) or
+              (Pos('"ShowWizard": true', NetworkConfigText) = 0) then
+        Log('O46 Wizard launch skipped: EnablePipe/ShowWizard configuration is not enabled.')
+      else
       begin
-        if not ExecAsOriginalUser(
+        Log('O46 Wizard launch: calling ExecAsOriginalUser for the installed Desktop executable.');
+        LaunchResultCode := 0;
+        if ExecAsOriginalUser(
           DesktopExePath, '', ExpandConstant('{app}'), SW_SHOWNORMAL, ewNoWait, LaunchResultCode) then
-          Log('WARNING: Central Setup succeeded, but the local first-run Wizard could not be launched: ' + SysErrorMessage(LaunchResultCode));
+          Log('O46 Wizard launch: ExecAsOriginalUser accepted the process launch; result code=' + IntToStr(LaunchResultCode) + '.')
+        else
+          Log('WARNING: ExecAsOriginalUser rejected the local first-run Wizard launch; error=' +
+            IntToStr(LaunchResultCode) + ' (' + SysErrorMessage(LaunchResultCode) + ').');
       end;
     end;
   end;

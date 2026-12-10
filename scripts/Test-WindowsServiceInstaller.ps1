@@ -529,9 +529,23 @@ function Assert-InteractiveWizardWindow {
                 'PID=' + $_.Id + '; Session=' + $_.SessionId +
                     '; HWND=' + $_.MainWindowHandle + '; Title=' + $_.MainWindowTitle
             })
+        $explorer = @(Get-Process -Name 'explorer' -ErrorAction SilentlyContinue |
+            ForEach-Object { 'PID=' + $_.Id + '; Session=' + $_.SessionId })
+        $setupLogPath = Join-Path $env:TEMP 'MD-Gsm-Setup-initial-install.log'
+        $setupLogTail = if (Test-Path -LiteralPath $setupLogPath) {
+            (Get-Content -LiteralPath $setupLogPath -Tail 100) -join [Environment]::NewLine
+        } else {
+            'Inno Setup log was not found at: ' + $setupLogPath
+        }
+        $tokenGroups = (& (Join-Path $env:windir 'System32\whoami.exe') /groups 2>&1 |
+            Where-Object { [string]$_ -match 'S-1-16-|Mandatory Label|Label' }) -join '; '
         throw ("Central Setup did not display the WPF first-run Wizard in the original interactive session. " +
             "ExpectedTitle='" + $expectedTitle + "'; Session=" + $expectedSessionId +
-            "; Observed=" + ($observed -join ' | '))
+            "; Observed=" + ($observed -join ' | ') +
+            "; Explorer=" + ($explorer -join ' | ') +
+            "; TokenLabels=" + $tokenGroups +
+            [Environment]::NewLine + "=== INNO SETUP LOG TAIL ===" +
+            [Environment]::NewLine + $setupLogTail)
     }
 
     $processInfo = Get-CimInstance Win32_Process -Filter ("ProcessId={0}" -f $wizardProcess.Id)
