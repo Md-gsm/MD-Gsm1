@@ -14,7 +14,8 @@ public interface IO46OwnerBootstrapJournal
 {
     Task<O46DecodedJournalRecord?> ReadLatestCommittedAsync(
         CancellationToken cancellationToken = default,
-        WindowsLogonSessionBinding? authenticatedClientBinding = null);
+        WindowsLogonSessionBinding? authenticatedClientBinding = null,
+        bool allowColdRecovery = false);
     Task InitializeAsync(O46JournalPayload initialPayload, CancellationToken cancellationToken = default);
     Task AppendAsync(O46JournalPayload payload, CancellationToken cancellationToken = default);
 }
@@ -42,7 +43,8 @@ public sealed class O46DurableOwnerBootstrapJournal(
 
     public async Task<O46DecodedJournalRecord?> ReadLatestCommittedAsync(
         CancellationToken cancellationToken = default,
-        WindowsLogonSessionBinding? authenticatedClientBinding = null)
+        WindowsLogonSessionBinding? authenticatedClientBinding = null,
+        bool allowColdRecovery = false)
     {
         var snapshot = await _store.ReadSnapshotAsync(cancellationToken);
         if (snapshot.Recovery.InstallationId != _installationId)
@@ -99,6 +101,12 @@ public sealed class O46DurableOwnerBootstrapJournal(
             {
                 throw new O46BootstrapSuspendedAfterServiceRestartException(
                     "Only an owner-claim PREPARED transition is eligible for cold recovery after a service restart.");
+            }
+
+            if (!allowColdRecovery &&
+                snapshot.PreparedRecord.Payload.Phase is O46BootstrapJournalPhase.PreparedForClaim or O46BootstrapJournalPhase.Claimed)
+            {
+                throw new O46BootstrapRecoveryActionRequiredException();
             }
 
             // Only after the server-captured SID + AuthenticationId/LUID +
@@ -300,6 +308,11 @@ public interface IO46OwnerBootstrapApplication
         return new O46OwnerBootstrapStartResult(challenge, null);
     }
 
+    Task<O46OwnerBootstrapStartResult> RecoverInitialOwnerAsync(
+        WindowsLogonSessionBinding clientBinding,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(new O46OwnerBootstrapStartResult(null, null));
+
     Task<O46ClaimOwnerResult> ClaimInitialOwnerAsync(
         Guid challengeId,
         byte[] rawChallenge,
@@ -361,88 +374,9 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
         var payload = existing.Payload;
         ValidateOperationIdentity(payload);
         if (payload.Phase is O46BootstrapJournalPhase.PreparedForClaim or O46BootstrapJournalPhase.Claimed)
-            ValidateColdRecoveryContinuation(clientBinding, payload.ClientBinding);
-        else
-            ValidateContinuation(clientBinding, payload.ClientBinding);
-        ValidateRecoveryOwnerInput(input, payload);
+            throw new O46BootstrapRecoveryActionRequiredException();
 
-        if (payload.Phase is O46BootstrapJournalPhase.PreparedForClaim or O46BootstrapJournalPhase.Claimed)
-        {
-            var fingerprint = Convert.FromHexString(payload.ClaimRequestFingerprint);
-            try
-            {
-                var probe = new O46ClaimOwnerRequest(
-                    payload.InstallationId,
-                    payload.SetupOperationId,
-                    payload.ChallengeId,
-                    clientBinding.UserSid,
-                    payload.Purpose,
-                    null,
-                    payload.AccountId,
-                    payload.Username,
-                    payload.PasswordHash,
-                    payload.DisplayName,
-                    payload.Email,
-                    fingerprint);
-
-                O46ClaimOwnerResult recovery;
-                try
-                {
-                    recovery = await _routines.ClaimAsync(probe, cancellationToken);
-                }
-                catch (O46CommitOutcomeUnknownException)
-                {
-                    // Recovery itself is idempotent under the same InstallationId
-                    // lock. Retry the exact same null-proof request and fingerprint.
-                    recovery = await _routines.ClaimAsync(probe, cancellationToken);
-                }
-
-                if (recovery.AccountId != payload.AccountId)
-                    throw new InvalidDataException("O-46 cold recovery returned a different AccountId.");
-                if (recovery.Outcome == "COMMITTED_MATCH" && recovery.ReceiptId != payload.SetupOperationId)
-                    throw new InvalidDataException("O-46 cold recovery ReceiptId does not equal the installer-owned SetupOperationId.");
-
-                if (recovery.Outcome == "COMMITTED_MATCH")
-                {
-                    if (recovery.ReceiptId is null || recovery.ReceiptId == Guid.Empty)
-                        throw new InvalidDataException("O-46 cold recovery returned COMMITTED_MATCH without a durable ReceiptId.");
-
-                    if (payload.Phase == O46BootstrapJournalPhase.Claimed)
-                    {
-                        if (payload.ReceiptId != recovery.ReceiptId)
-                            throw new InvalidDataException("O-46 cold recovery ReceiptId differs from the immutable Journal receipt.");
-                    }
-                    else
-                    {
-                        await _journal.AppendAsync(payload with
-                        {
-                            ClientBinding = clientBinding,
-                            Phase = O46BootstrapJournalPhase.Claimed,
-                            ReceiptId = recovery.ReceiptId
-                        }, cancellationToken);
-                    }
-
-                    return new O46OwnerBootstrapStartResult(null, recovery);
-                }
-
-                if (recovery.Outcome != "NOT_COMMITTED_REVOKED" ||
-                    recovery.ReceiptId is not null ||
-                    payload.Phase == O46BootstrapJournalPhase.Claimed)
-                {
-                    throw new InvalidDataException(
-                        "O-46 cold recovery returned an unsupported or conflicting database state.");
-                }
-
-                var replacement = await IssueReplacementAfterColdRecoveryAsync(
-                    input, clientBinding, payload, cancellationToken);
-                return new O46OwnerBootstrapStartResult(replacement, null);
-            }
-            finally
-            {
-                CryptographicOperations.ZeroMemory(fingerprint);
-            }
-        }
-
+        ValidateContinuation(clientBinding, payload.ClientBinding);
         if (payload.Phase is O46BootstrapJournalPhase.PreparedForIssue or O46BootstrapJournalPhase.Issued)
         {
             var challenge = await ReissueExistingOwnerChallengeAsync(
@@ -451,6 +385,94 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
         }
 
         throw new InvalidOperationException("The O-46 operation is not in a recoverable pre-owner or committed state.");
+    }
+
+    public async Task<O46OwnerBootstrapStartResult> RecoverInitialOwnerAsync(
+        WindowsLogonSessionBinding clientBinding,
+        CancellationToken cancellationToken = default)
+    {
+        clientBinding.Validate();
+        ValidateCurrentProcessBinding(clientBinding);
+
+        var existing = await _journal.ReadLatestCommittedAsync(
+            cancellationToken, clientBinding, allowColdRecovery: true);
+        if (existing is null)
+            return new O46OwnerBootstrapStartResult(null, null);
+
+        var payload = existing.Payload;
+        ValidateOperationIdentity(payload);
+        if (payload.Phase is not (O46BootstrapJournalPhase.PreparedForClaim or O46BootstrapJournalPhase.Claimed))
+            return new O46OwnerBootstrapStartResult(null, null);
+
+        ValidateColdRecoveryContinuation(clientBinding, payload.ClientBinding);
+        var fingerprint = Convert.FromHexString(payload.ClaimRequestFingerprint);
+        try
+        {
+            var probe = new O46ClaimOwnerRequest(
+                payload.InstallationId,
+                payload.SetupOperationId,
+                payload.ChallengeId,
+                clientBinding.UserSid,
+                payload.Purpose,
+                null,
+                payload.AccountId,
+                payload.Username,
+                payload.PasswordHash,
+                payload.DisplayName,
+                payload.Email,
+                fingerprint);
+
+            O46ClaimOwnerResult recovery;
+            try
+            {
+                recovery = await _routines.ClaimAsync(probe, cancellationToken);
+            }
+            catch (O46CommitOutcomeUnknownException)
+            {
+                // Retry only the exact immutable idempotent request, never a new Claim.
+                recovery = await _routines.ClaimAsync(probe, cancellationToken);
+            }
+
+            if (recovery.AccountId != payload.AccountId)
+                throw new InvalidDataException("O-46 cold recovery returned a different AccountId.");
+
+            if (recovery.Outcome == "COMMITTED_MATCH")
+            {
+                if (recovery.ReceiptId is null || recovery.ReceiptId == Guid.Empty ||
+                    recovery.ReceiptId != payload.SetupOperationId)
+                    throw new InvalidDataException("O-46 cold recovery returned an invalid immutable ReceiptId.");
+
+                if (payload.Phase == O46BootstrapJournalPhase.Claimed)
+                {
+                    if (payload.ReceiptId != recovery.ReceiptId)
+                        throw new InvalidDataException("O-46 cold recovery ReceiptId differs from the immutable Journal receipt.");
+                }
+                else
+                {
+                    await _journal.AppendAsync(payload with
+                    {
+                        ClientBinding = clientBinding,
+                        Phase = O46BootstrapJournalPhase.Claimed,
+                        ReceiptId = recovery.ReceiptId
+                    }, cancellationToken);
+                }
+
+                return new O46OwnerBootstrapStartResult(null, recovery);
+            }
+
+            if (recovery.Outcome != "NOT_COMMITTED_REVOKED" ||
+                recovery.ReceiptId is not null ||
+                payload.Phase == O46BootstrapJournalPhase.Claimed)
+                throw new InvalidDataException("O-46 cold recovery returned an unsupported or conflicting database state.");
+
+            var replacement = await IssueReplacementAfterColdRecoveryAsync(
+                clientBinding, payload, cancellationToken);
+            return new O46OwnerBootstrapStartResult(replacement, null);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(fingerprint);
+        }
     }
 
     private void ValidateRecoveryOwnerInput(
@@ -476,7 +498,6 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
     }
 
     private async Task<O46IssuedChallenge> IssueReplacementAfterColdRecoveryAsync(
-        O46InitialProductOwnerInput input,
         WindowsLogonSessionBinding clientBinding,
         O46JournalPayload existing,
         CancellationToken cancellationToken)
@@ -889,4 +910,12 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
 
 public sealed class O46BootstrapSuspendedAfterServiceRestartException(string message)
     : InvalidOperationException(message);
+public sealed class O46BootstrapRecoveryActionRequiredException : InvalidOperationException
+{
+    public O46BootstrapRecoveryActionRequiredException()
+        : base("O-46 cold recovery requires an explicit local Product Owner action in the Desktop Wizard.")
+    {
+    }
+}
+
 
