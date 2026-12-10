@@ -105,6 +105,17 @@ function Set-O46JsonConfigurationAtomically(
     if (($destinationAttributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
         throw 'The configuration destination is a reparse point; Setup will not replace a redirected file.'
     }
+    if ($null -eq $Validator) {
+        throw 'An exact configuration readback validator is required before an O-46 configuration can be replaced.'
+    }
+    if ([string]::IsNullOrWhiteSpace($JsonContent)) {
+        throw 'The O-46 configuration JSON is empty; the existing file will be preserved.'
+    }
+    try {
+        $null = ConvertFrom-Json -InputObject $JsonContent -ErrorAction Stop
+    } catch {
+        throw 'The new O-46 configuration content is not valid JSON; the existing file will be preserved.'
+    }
 
     # File.Replace requires a valid backup path on Windows/.NET. Keep the
     # temporary, backup and recovery files beside the destination so all

@@ -179,6 +179,8 @@ public sealed class PersonsPreviewInstallerTests
         Assert.Contains("The API config temp file is created in that same", o46ProfileScript);
         Assert.Contains("function Set-O46JsonConfigurationAtomically", o46ProfileScript);
         Assert.Contains("FileAttributes]::ReparsePoint", o46ProfileScript);
+        Assert.Contains("if ($null -eq $Validator)", o46ProfileScript);
+        Assert.Contains("ConvertFrom-Json -InputObject $JsonContent", o46ProfileScript);
         Assert.Contains("[System.IO.File]::Replace($temporaryPath, $destination, $backupPath, $true)", o46ProfileScript);
         Assert.Contains("[System.IO.File]::Replace($backupPath, $destination, $recoveryPath, $true)", o46ProfileScript);
         Assert.Contains("Set-O46JsonConfigurationAtomically -DestinationPath $desktopSettingsPath", o46ProfileScript);
