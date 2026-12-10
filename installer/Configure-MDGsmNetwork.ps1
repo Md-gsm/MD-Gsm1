@@ -442,6 +442,12 @@ $config = [ordered]@{
     }
 }
 
+# Preserve the non-secret O-46 bootstrap binding across TLS certificate renewal
+# and network reconfiguration. Setup owns the initial value and the API service
+# reads this machine-local file through its read-only Service-SID ACL.
+if ($null -ne $oldConfig -and $null -ne $oldConfig.IdentityAccess) {
+    $config['IdentityAccess'] = $oldConfig.IdentityAccess
+}
 
 $configJson = $config | ConvertTo-Json -Depth 12
 $oldJson = if ($null -eq $oldConfig) { '' } else { $oldConfig | ConvertTo-Json -Depth 12 }

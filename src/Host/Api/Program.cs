@@ -114,7 +114,9 @@ if (args.Length > 0 &&
     if (!OperatingSystem.IsWindows())
         throw new PlatformNotSupportedException("O-46 TPM provisioning is Windows-only.");
 
-    O46TpmProvisioningCli.Provision(args[1], args[2]);
+    var hardwareProfile = O46TpmProvisioningCli.Provision(args[1], args[2]);
+    Console.WriteLine("O46_SECURITY_PROFILE=HARDWARE_PCP_TPM");
+    Console.WriteLine("O46_INSTALLATION_ID=" + hardwareProfile.InstallationId.ToString("D"));
     return;
 }
 
