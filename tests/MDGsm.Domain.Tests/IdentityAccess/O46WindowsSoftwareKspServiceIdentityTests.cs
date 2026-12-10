@@ -125,7 +125,31 @@ public sealed class O46WindowsSoftwareKspServiceIdentityTests
             WaitForProbe(deniedServiceName, resultFile);
             Assert.Equal($"DENIED|S-1-5-19|{deniedSid.Value}", File.ReadAllText(resultFile).Trim());
 
-            Console.WriteLine($"Software KSP LocalService proof passed; MDGsmApi={serviceSid.Value}; denied={deniedSid.Value}; counter=0->1->2.");
+            // Corrupt authenticated profile evidence must block Runtime selection.
+            // Restore the exact bytes afterwards so cleanup remains deterministic.
+            var profilePath = O46WindowsSecurityProfileStore.GetPath(journal);
+            var originalProfileBytes = File.ReadAllBytes(profilePath);
+            var corruptedProfileBytes = originalProfileBytes.ToArray();
+            try
+            {
+                corruptedProfileBytes[^1] ^= 0x01;
+                File.WriteAllBytes(profilePath, corruptedProfileBytes);
+                Assert.Throws<CryptographicException>(() =>
+                    O46WindowsSecurityProfileStore.ReadExisting(
+                        journal, id, serviceSid, policy));
+            }
+            finally
+            {
+                File.WriteAllBytes(profilePath, originalProfileBytes);
+                CryptographicOperations.ZeroMemory(originalProfileBytes);
+                CryptographicOperations.ZeroMemory(corruptedProfileBytes);
+            }
+
+            Assert.Equal(O46SecurityProfileKind.SoftwareKsp,
+                O46WindowsSecurityProfileStore.ReadExisting(
+                    journal, id, serviceSid, policy).Kind);
+
+            Console.WriteLine($"Software KSP LocalService proof passed; MDGsmApi={serviceSid.Value}; denied={deniedSid.Value}; counter=0->1->2; corrupt-profile=fail-closed.");
         }
         finally
         {

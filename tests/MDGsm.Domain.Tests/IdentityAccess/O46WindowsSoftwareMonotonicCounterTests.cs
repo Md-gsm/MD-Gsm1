@@ -50,6 +50,45 @@ public sealed class O46WindowsSoftwareMonotonicCounterTests
     }
 
     [Fact]
+    public async Task Recovery_discards_only_an_exact_unpublished_next_candidate()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        using var targetFixture = new Fixture();
+        using var sourceFixture = new Fixture();
+        var targetPolicy = new TestDirectoryPolicy();
+        var sourcePolicy = new TestDirectoryPolicy();
+
+        O46WindowsSoftwareMonotonicCounter.ProvisionNew(
+            targetFixture.Root, InstallationId, targetPolicy);
+        O46WindowsSoftwareMonotonicCounter.ProvisionNew(
+            sourceFixture.Root, InstallationId, sourcePolicy);
+
+        var targetCounter = new O46WindowsSoftwareMonotonicCounter(
+            targetFixture.Root, InstallationId, targetPolicy);
+        var sourceCounter = new O46WindowsSoftwareMonotonicCounter(
+            sourceFixture.Root, InstallationId, sourcePolicy);
+        var targetNextPath = Path.Combine(targetFixture.Root, "software-counter.o46.next");
+        var sourceCounterPath = Path.Combine(sourceFixture.Root, "software-counter.o46");
+
+        // A crash after writing and flushing the candidate but before the
+        // same-volume atomic rename leaves exactly current+1 in the .next file.
+        await sourceCounter.IncrementOnceAsync(CancellationToken.None);
+        File.Copy(sourceCounterPath, targetNextPath);
+        Assert.Equal(0UL, await targetCounter.ReadAsync(CancellationToken.None));
+        Assert.False(File.Exists(targetNextPath));
+
+        // An authenticated candidate that skips a value is not a recoverable
+        // interrupted write. Keep it as evidence and fail closed.
+        await sourceCounter.IncrementOnceAsync(CancellationToken.None);
+        File.Copy(sourceCounterPath, targetNextPath);
+        await Assert.ThrowsAsync<InvalidDataException>(
+            () => targetCounter.ReadAsync(CancellationToken.None));
+        Assert.True(File.Exists(targetNextPath));
+    }
+
+    [Fact]
     public async Task Concurrent_increments_are_serialized_and_published_once_each()
     {
         if (!OperatingSystem.IsWindows())

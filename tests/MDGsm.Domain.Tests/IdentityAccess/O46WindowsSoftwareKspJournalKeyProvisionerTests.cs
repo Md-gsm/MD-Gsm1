@@ -115,6 +115,75 @@ public sealed class O46WindowsSoftwareKspJournalKeyProvisionerTests
     }
 
     [Fact]
+    public void Partial_key_pair_recovery_preserves_the_existing_key_and_rejects_another_service_sid()
+    {
+        if (!OperatingSystem.IsWindows() || !WindowsIdentity.GetCurrent().IsSystem) return;
+        var installationId = Guid.CreateVersion7();
+        var names = O46WindowsSoftwareKspJournalKeyProvisioner.GetNames(installationId);
+        byte[]? originalSigningPublicKey = null;
+        try
+        {
+            Assert.Equal(names,
+                O46WindowsSoftwareKspJournalKeyProvisioner.ProvisionNew(installationId, ServiceSid));
+
+            using (var signing = CngKey.Open(
+                names.SigningKeyName,
+                CngProvider.MicrosoftSoftwareKeyStorageProvider,
+                CngKeyOpenOptions.MachineKey | CngKeyOpenOptions.Silent))
+            {
+                originalSigningPublicKey = signing.Export(CngKeyBlobFormat.EccPublicBlob);
+            }
+
+            var unrelatedServiceSid = new SecurityIdentifier("S-1-5-80-91-82-73-64-55");
+            Assert.Throws<CryptographicException>(() =>
+                O46WindowsSoftwareKspJournalKeyProvisioner.ValidateExisting(
+                    installationId, unrelatedServiceSid));
+
+            using (var wrapping = CngKey.Open(
+                names.WrappingKeyName,
+                CngProvider.MicrosoftSoftwareKeyStorageProvider,
+                CngKeyOpenOptions.MachineKey | CngKeyOpenOptions.Silent))
+            {
+                wrapping.Delete();
+            }
+
+            Assert.Throws<InvalidDataException>(() =>
+                O46WindowsSoftwareKspJournalKeyProvisioner.ValidateExisting(
+                    installationId, ServiceSid));
+
+            // Setup may resume an interrupted first provisioning only after
+            // the surviving key passes its immutable provider/owner/DACL checks.
+            // It creates the missing partner and never rotates the existing key.
+            Assert.Equal(names,
+                O46WindowsSoftwareKspJournalKeyProvisioner.ProvisionNew(
+                    installationId, ServiceSid));
+
+            using var signingAfterRecovery = CngKey.Open(
+                names.SigningKeyName,
+                CngProvider.MicrosoftSoftwareKeyStorageProvider,
+                CngKeyOpenOptions.MachineKey | CngKeyOpenOptions.Silent);
+            var recoveredSigningPublicKey =
+                signingAfterRecovery.Export(CngKeyBlobFormat.EccPublicBlob);
+            try
+            {
+                Assert.True(CryptographicOperations.FixedTimeEquals(
+                    originalSigningPublicKey, recoveredSigningPublicKey));
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(recoveredSigningPublicKey);
+            }
+        }
+        finally
+        {
+            if (originalSigningPublicKey is not null)
+                CryptographicOperations.ZeroMemory(originalSigningPublicKey);
+            DeleteIfPresent(names.SigningKeyName);
+            DeleteIfPresent(names.WrappingKeyName);
+        }
+    }
+
+    [Fact]
     public void Different_installations_receive_different_key_names()
     {
         if (!OperatingSystem.IsWindows() || !WindowsIdentity.GetCurrent().IsSystem) return;

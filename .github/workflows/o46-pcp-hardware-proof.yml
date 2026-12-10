@@ -10,6 +10,13 @@ on:
       - 'tests/MDGsm.Domain.Tests/IdentityAccess/O46WindowsPcpHardwareProbeTests.cs'
       - 'tests/O46PcpProbeServiceHost/**'
       - 'src/BuildingBlocks/MDGsm.Infrastructure/IdentityAccess/Bootstrap/O46WindowsCngJournalProtector.cs'
+      - 'src/BuildingBlocks/MDGsm.Infrastructure/IdentityAccess/Bootstrap/O46WindowsSecurityProfileStore.cs'
+      - 'src/BuildingBlocks/MDGsm.Infrastructure/IdentityAccess/Bootstrap/O46WindowsSoftwareKspJournalKeyProvisioner.cs'
+      - 'src/BuildingBlocks/MDGsm.Infrastructure/IdentityAccess/Bootstrap/O46WindowsSoftwareMonotonicCounter.cs'
+      - 'src/BuildingBlocks/MDGsm.Infrastructure/IdentityAccess/Bootstrap/O46WindowsPcpJournalKeyProvisioner.cs'
+      - 'tests/MDGsm.Domain.Tests/IdentityAccess/O46WindowsSoftwareKspJournalKeyProvisionerTests.cs'
+      - 'tests/MDGsm.Domain.Tests/IdentityAccess/O46WindowsSoftwareMonotonicCounterTests.cs'
+      - 'tests/MDGsm.Domain.Tests/IdentityAccess/O46WindowsSoftwareKspServiceIdentityTests.cs'
   workflow_dispatch:
 
 permissions:
@@ -21,7 +28,7 @@ concurrency:
 
 jobs:
   o46-pcp-cng-hosted:
-    if: github.ref == 'refs/heads/slice/i-o46-windows-bootstrap-20261205'
+    if: github.ref == 'refs/heads/slice/i-o46-windows-bootstrap-20261205' && github.actor == 'Md-gsm'
     runs-on: windows-latest
     timeout-minutes: 35
     steps:
