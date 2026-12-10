@@ -391,6 +391,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
         throw new InvalidOperationException("The O-46 operation is not in a recoverable pre-owner or committed state.");
     }
 
+    // Sole cold-recovery entry point; ordinary Issue/Claim paths cannot invoke this transition.
     public async Task<O46OwnerBootstrapStartResult> RecoverInitialOwnerAsync(
         WindowsLogonSessionBinding clientBinding,
         CancellationToken cancellationToken = default)
