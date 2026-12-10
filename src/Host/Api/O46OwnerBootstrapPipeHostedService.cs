@@ -97,15 +97,60 @@ public sealed class O46OwnerBootstrapPipeHostedService(
     private void DisposePipeServer() =>
         Interlocked.Exchange(ref _server, null)?.Dispose();
 
-    public override async Task StopAsync(CancellationToken cancellationToken)
+    public override Task StopAsync(CancellationToken cancellationToken)
     {
-        DisposePipeServer();
-        await base.StopAsync(cancellationToken);
+        // BackgroundService.StopAsync requests cancellation synchronously,
+        // then returns the task that represents ExecuteAsync completion.
+        // Cancel the native synchronous ConnectNamedPipe before waiting for
+        // completion; only then may the first-instance handle be released.
+        var stopTask = base.StopAsync(cancellationToken);
+        Exception? cancellationFailure = null;
+        try
+        {
+            _server?.CancelPendingConnection();
+        }
+        catch (Exception exception)
+        {
+            cancellationFailure = exception;
+        }
+
+        return AwaitStopAndReleasePipeAsync(stopTask, cancellationFailure);
+    }
+
+    private async Task AwaitStopAndReleasePipeAsync(Task stopTask, Exception? cancellationFailure)
+    {
+        try
+        {
+            await stopTask.ConfigureAwait(false);
+            if (cancellationFailure is not null)
+            {
+                throw new InvalidOperationException(
+                    "The O-46 Pipe shutdown could not cancel its pending synchronous connect operation.",
+                    cancellationFailure);
+            }
+        }
+        finally
+        {
+            DisposePipeServer();
+        }
     }
 
     public override void Dispose()
     {
-        DisposePipeServer();
-        base.Dispose();
+        try
+        {
+            _server?.CancelPendingConnection();
+        }
+        finally
+        {
+            try
+            {
+                DisposePipeServer();
+            }
+            finally
+            {
+                base.Dispose();
+            }
+        }
     }
 }

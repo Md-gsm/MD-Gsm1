@@ -39,6 +39,18 @@ public sealed class O46LocalNamedPipeServer : IDisposable
     private readonly O46ServiceProcessIdentity _serviceProcessIdentity;
     private readonly SecurityIdentifier? _authorizedOperatorSid;
     private readonly WindowsPipeWorkerState _workerState = new();
+    private readonly object _connectSync = new();
+    private IntPtr _connectThreadHandle;
+    private bool _connectCancellationRequested;
+
+    internal bool HasRegisteredConnectThread
+    {
+        get
+        {
+            lock (_connectSync)
+                return _connectThreadHandle != IntPtr.Zero;
+        }
+    }
     private int _connected;
     private int _frameConsumed;
     private int _requestAuthenticated;
@@ -175,28 +187,141 @@ public sealed class O46LocalNamedPipeServer : IDisposable
         _workerState.ThrowIfQuarantined();
 
         if (Interlocked.CompareExchange(ref _connected, 1, 0) != 0)
-        {
             throw new InvalidOperationException("The O-46 pipe already has a connected client.");
-        }
 
         Interlocked.Exchange(ref _frameConsumed, 0);
         Interlocked.Exchange(ref _requestAuthenticated, 0);
         Interlocked.Exchange(ref _responseWritten, 0);
 
-        if (ConnectNamedPipe(_pipeHandle, IntPtr.Zero))
+        var connected = false;
+        try
         {
-            return;
-        }
+            // This handle uses synchronous I/O. Track its worker thread so
+            // service shutdown can cancel ConnectNamedPipe before disposing
+            // the first-instance handle and restarting the Windows Service.
+            using var registration = RegisterConnectThread();
+            if (ConnectNamedPipe(_pipeHandle, IntPtr.Zero))
+            {
+                connected = true;
+                return;
+            }
 
-        var error = Marshal.GetLastWin32Error();
-        if (error == ErrorPipeConnected)
+            var error = Marshal.GetLastWin32Error();
+            if (error == ErrorPipeConnected)
+            {
+                // The client connected between CreateNamedPipe and ConnectNamedPipe.
+                connected = true;
+                return;
+            }
+
+            if (error == ErrorOperationAborted && IsConnectCancellationRequested())
+                throw new OperationCanceledException("The pending O-46 Named Pipe connection was cancelled during service shutdown.");
+
+            throw new Win32Exception(error, "A client could not be connected to the O-46 local Named Pipe.");
+        }
+        finally
         {
-            // The client connected between CreateNamedPipe and ConnectNamedPipe.
-            return;
+            if (!connected)
+                Interlocked.Exchange(ref _connected, 0);
         }
+    }
 
-        Interlocked.Exchange(ref _connected, 0);
-        throw new Win32Exception(error, "A client could not be connected to the O-46 local Named Pipe.");
+    /// <summary>
+    /// Cancels an in-flight synchronous ConnectNamedPipe operation and waits
+    /// until its worker releases the tracked thread handle. Repeated cancellation
+    /// covers the race where shutdown arrives just before the native call starts.
+    /// No new connect can start after this method is called.
+    /// </summary>
+    public void CancelPendingConnection()
+    {
+        lock (_connectSync)
+            _connectCancellationRequested = true;
+
+        var deadline = Environment.TickCount64 + 10_000;
+        while (true)
+        {
+            lock (_connectSync)
+            {
+                if (_connectThreadHandle == IntPtr.Zero)
+                    return;
+
+                if (!CancelSynchronousIo(_connectThreadHandle))
+                {
+                    var error = Marshal.GetLastWin32Error();
+                    if (error != ErrorNotFound && error != ErrorOperationAborted)
+                    {
+                        throw new Win32Exception(error,
+                            "The pending O-46 synchronous Named Pipe connection could not be cancelled.");
+                    }
+                }
+            }
+
+            if (Environment.TickCount64 >= deadline)
+            {
+                throw new TimeoutException(
+                    "The O-46 Named Pipe worker did not leave its pending synchronous connection during service shutdown.");
+            }
+
+            System.Threading.Thread.Sleep(10);
+        }
+    }
+
+    private bool IsConnectCancellationRequested()
+    {
+        lock (_connectSync)
+            return _connectCancellationRequested;
+    }
+
+    private IDisposable RegisterConnectThread()
+    {
+        // CancelSynchronousIo requires THREAD_TERMINATE access to the target
+        // worker thread. Keep this handle alive until ConnectNamedPipe returns.
+        var threadHandle = OpenThread(ThreadTerminate, inheritHandle: false, GetCurrentThreadId());
+        if (threadHandle == IntPtr.Zero)
+            throw new Win32Exception(Marshal.GetLastWin32Error(),
+                "The O-46 Named Pipe worker thread could not be opened for cancellable shutdown.");
+
+        try
+        {
+            lock (_connectSync)
+            {
+                if (_connectCancellationRequested || Volatile.Read(ref _disposed) != 0)
+                    throw new OperationCanceledException("The O-46 Pipe endpoint is stopping.");
+
+                if (_connectThreadHandle != IntPtr.Zero)
+                    throw new InvalidOperationException("Only one synchronous O-46 Pipe connection may be active.");
+
+                _connectThreadHandle = threadHandle;
+            }
+
+            return new ConnectThreadRegistration(this, threadHandle);
+        }
+        catch
+        {
+            _ = CloseHandle(threadHandle);
+            throw;
+        }
+    }
+
+    private void ReleaseConnectThread(IntPtr threadHandle)
+    {
+        lock (_connectSync)
+        {
+            if (_connectThreadHandle == threadHandle)
+                _connectThreadHandle = IntPtr.Zero;
+
+            _ = CloseHandle(threadHandle);
+        }
+    }
+
+    private sealed class ConnectThreadRegistration(
+        O46LocalNamedPipeServer owner,
+        IntPtr threadHandle) : IDisposable
+    {
+        private O46LocalNamedPipeServer? _owner = owner;
+
+        public void Dispose() =>
+            Interlocked.Exchange(ref _owner, null)?.ReleaseConnectThread(threadHandle);
     }
 
     /// <summary>
@@ -395,11 +520,16 @@ public sealed class O46LocalNamedPipeServer : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
-        {
             return;
-        }
 
-        _pipeHandle.Dispose();
+        try
+        {
+            CancelPendingConnection();
+        }
+        finally
+        {
+            _pipeHandle.Dispose();
+        }
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -457,6 +587,27 @@ public sealed class O46LocalNamedPipeServer : IDisposable
         uint bytesToWrite,
         out uint bytesWritten,
         IntPtr overlapped);
+
+    private const uint ThreadTerminate = 0x0001;
+    private const int ErrorNotFound = 1168;
+    private const int ErrorOperationAborted = 995;
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr OpenThread(
+        uint desiredAccess,
+        [MarshalAs(UnmanagedType.Bool)] bool inheritHandle,
+        uint threadId);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CancelSynchronousIo(IntPtr threadHandle);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseHandle(IntPtr handle);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern IntPtr LocalFree(IntPtr memory);

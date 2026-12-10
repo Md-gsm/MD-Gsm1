@@ -40,6 +40,45 @@ public sealed class O46LocalNamedPipeServerIntegrationTests
 
     [Fact]
     [Trait("Category", "Integration")]
+    public async Task Service_stop_cancels_pending_synchronous_connect_and_releases_first_pipe_instance()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var operatorSid = WindowsIdentity.GetCurrent().User?.Value
+            ?? throw new InvalidOperationException("The integration test has no Windows user SID.");
+        var firstServer = O46LocalNamedPipeServer.Create(
+            new O46ServiceProcessIdentity(), operatorSid);
+
+        try
+        {
+            var wait = Task.Run(() => Record.Exception(firstServer.WaitForClient));
+            Assert.True(
+                SpinWait.SpinUntil(() => firstServer.HasRegisteredConnectThread, TimeSpan.FromSeconds(5)),
+                "The synchronous Pipe worker did not register its thread handle.");
+
+            firstServer.CancelPendingConnection();
+            var failure = await wait.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.NotNull(failure);
+            Assert.True(
+                failure is OperationCanceledException ||
+                failure is Win32Exception native && native.NativeErrorCode == 995,
+                "The pending synchronous ConnectNamedPipe call must end with cancellation. Actual: " +
+                failure.GetType().FullName + ": " + failure.Message);
+        }
+        finally
+        {
+            firstServer.Dispose();
+        }
+
+        // FILE_FLAG_FIRST_PIPE_INSTANCE must be reusable immediately after
+        // a clean service stop; an old synchronous connect must not squat.
+        using var restartedServer = O46LocalNamedPipeServer.Create(
+            new O46ServiceProcessIdentity(), operatorSid);
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
     public void Dormant_lifecycle_reservation_denies_client_opens_for_every_sid()
     {
         if (!OperatingSystem.IsWindows())
