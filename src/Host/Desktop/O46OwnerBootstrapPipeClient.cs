@@ -94,12 +94,18 @@ internal sealed class O46OwnerBootstrapPipeClient
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
 
+        const PipeAccessRights clientRights =
+            PipeAccessRights.ReadData |
+            PipeAccessRights.WriteData |
+            PipeAccessRights.ReadAttributes |
+            PipeAccessRights.Synchronize;
         await using var pipe = new NamedPipeClientStream(
             ".",
             PipeName,
-            PipeDirection.InOut,
+            clientRights,
             PipeOptions.Asynchronous,
-            TokenImpersonationLevel.Impersonation);
+            TokenImpersonationLevel.Impersonation,
+            HandleInheritability.None);
 
         await pipe.ConnectAsync(timeout.Token).ConfigureAwait(false);
         // Do not disclose owner credentials or the one-time Challenge until the

@@ -1378,8 +1378,20 @@ function Invoke-NetworkProvisioner([string] $Label) {
     $output = & $powerShell51 -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $networkScript -InstallDirectory $installDirectory -RenewOnly 2>&1
     $exitCode = $LASTEXITCODE
     if ($exitCode -ne 0) {
+        $serviceDiagnostics = ''
+        try {
+            $serviceDiagnostics = Get-ServiceFailureDiagnostics $Label
+        } catch {
+            $serviceDiagnostics = 'Service diagnostic collection failed: ' + $_.Exception.GetType().FullName
+        }
+        $serviceDiagnostics = [regex]::Replace(
+            [string]$serviceDiagnostics,
+            '(?im)(password|passwd|secret|token|connectionstring)\s*[:=]\s*[^;\r\n]+',
+            '$1=<redacted>')
         throw ("Network provisioner failed during " + $Label + " (exit " + $exitCode + ")." +
-            [Environment]::NewLine + ($output -join [Environment]::NewLine))
+            [Environment]::NewLine + ($output -join [Environment]::NewLine) +
+            [Environment]::NewLine + '=== SERVICE START FAILURE DIAGNOSTICS ===' +
+            [Environment]::NewLine + $serviceDiagnostics)
     }
     Write-Host ("PASS: automatic network provisioner completed during " + $Label + ".")
 }
@@ -1808,11 +1820,17 @@ if ($initialDesktopBootstrap.ShowWizard -isnot [bool] -or -not [bool]$initialDes
     [string]$initialDesktopBootstrap.SecurityProfile -cne [string]$initialBootstrap.SecurityProfile) {
     throw 'Central Setup did not enable the Desktop Wizard against the exact InstallationId and security profile.'
 }
+$pipeRights = [System.IO.Pipes.PipeAccessRights]::ReadData -bor
+    [System.IO.Pipes.PipeAccessRights]::WriteData -bor
+    [System.IO.Pipes.PipeAccessRights]::ReadAttributes -bor
+    [System.IO.Pipes.PipeAccessRights]::Synchronize
 $pipeProbe = [System.IO.Pipes.NamedPipeClientStream]::new(
     '.',
     'MDGsm.O46.OwnerBootstrap.v1',
-    [System.IO.Pipes.PipeDirection]::InOut,
-    [System.IO.Pipes.PipeOptions]::None)
+    $pipeRights,
+    [System.IO.Pipes.PipeOptions]::Asynchronous,
+    [System.Security.Principal.TokenImpersonationLevel]::Impersonation,
+    [System.IO.HandleInheritability]::None)
 try {
     $pipeProbe.Connect(10000)
     $probePayload = [System.Text.Encoding]::UTF8.GetBytes('{"protocolVersion":1,"operation":"invalid"}')

@@ -14,6 +14,31 @@ namespace MDGsm.Domain.Tests.IdentityAccess;
 public sealed class O46LocalNamedPipeServerIntegrationTests
 {
     [Fact]
+    public void Active_pipe_acl_grants_only_minimum_client_data_rights_to_the_exact_operator_sid()
+    {
+        var operatorSid = new SecurityIdentifier("S-1-5-21-1-2-3-1001");
+        var expected = $"D:P(A;;0x{O46LocalNamedPipeServer.MinimumClientAccessMask:X8};;;{operatorSid.Value})";
+
+        Assert.Equal(expected, O46LocalNamedPipeServer.CreateOperatorSecurityDescriptor(operatorSid));
+        Assert.False(expected.Contains("GA", StringComparison.Ordinal));
+        Assert.False(expected.Contains("WD", StringComparison.Ordinal));
+        Assert.False(expected.Contains("WO", StringComparison.Ordinal));
+        Assert.Equal(0u, O46LocalNamedPipeServer.MinimumClientAccessMask & 0x00000004);
+    }
+
+    [Fact]
+    public void Active_pipe_acl_builder_rejects_broad_and_service_sid_principals()
+    {
+        var administrators = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+        var localService = new SecurityIdentifier(WellKnownSidType.LocalServiceSid, null);
+
+        Assert.Throws<ArgumentException>(() =>
+            O46LocalNamedPipeServer.CreateOperatorSecurityDescriptor(administrators));
+        Assert.Throws<ArgumentException>(() =>
+            O46LocalNamedPipeServer.CreateOperatorSecurityDescriptor(localService));
+    }
+
+    [Fact]
     [Trait("Category", "Integration")]
     public void Dormant_lifecycle_reservation_denies_client_opens_for_every_sid()
     {
@@ -27,7 +52,7 @@ public sealed class O46LocalNamedPipeServerIntegrationTests
 
         using var client = CreateFile(
             @"\\.\pipe\" + O46LocalNamedPipeServer.PipeName,
-            GenericRead | GenericWrite,
+            O46LocalNamedPipeServer.MinimumClientAccessMask,
             0,
             IntPtr.Zero,
             OpenExisting,
@@ -51,7 +76,7 @@ public sealed class O46LocalNamedPipeServerIntegrationTests
 
         using var client = CreateFile(
             @"\\.\pipe\" + O46LocalNamedPipeServer.PipeName,
-            GenericRead | GenericWrite,
+            O46LocalNamedPipeServer.MinimumClientAccessMask,
             0,
             IntPtr.Zero,
             OpenExisting,
@@ -92,7 +117,10 @@ public sealed class O46LocalNamedPipeServerIntegrationTests
         WindowsLogonSessionBinding firstBinding;
         var acceptFirst = Task.Run(server.WaitForClient);
         using (var firstClient = new NamedPipeClientStream(
-            ".", O46LocalNamedPipeServer.PipeName, PipeDirection.Out, PipeOptions.None))
+            ".", O46LocalNamedPipeServer.PipeName,
+            PipeAccessRights.ReadData | PipeAccessRights.WriteData |
+            PipeAccessRights.ReadAttributes | PipeAccessRights.Synchronize,
+            PipeOptions.Asynchronous, TokenImpersonationLevel.Impersonation, HandleInheritability.None))
         {
             firstClient.Connect(10_000);
             await acceptFirst.WaitAsync(TimeSpan.FromSeconds(10));
@@ -113,7 +141,10 @@ public sealed class O46LocalNamedPipeServerIntegrationTests
 
         var acceptReconnect = Task.Run(server.WaitForClient);
         using (var reconnectClient = new NamedPipeClientStream(
-            ".", O46LocalNamedPipeServer.PipeName, PipeDirection.Out, PipeOptions.None))
+            ".", O46LocalNamedPipeServer.PipeName,
+            PipeAccessRights.ReadData | PipeAccessRights.WriteData |
+            PipeAccessRights.ReadAttributes | PipeAccessRights.Synchronize,
+            PipeOptions.Asynchronous, TokenImpersonationLevel.Impersonation, HandleInheritability.None))
         {
             reconnectClient.Connect(10_000);
             await acceptReconnect.WaitAsync(TimeSpan.FromSeconds(10));
@@ -140,7 +171,10 @@ public sealed class O46LocalNamedPipeServerIntegrationTests
         var accept = Task.Run(server.WaitForClient);
 
         using var client = new NamedPipeClientStream(
-            ".", O46LocalNamedPipeServer.PipeName, PipeDirection.InOut, PipeOptions.None);
+            ".", O46LocalNamedPipeServer.PipeName,
+            PipeAccessRights.ReadData | PipeAccessRights.WriteData |
+            PipeAccessRights.ReadAttributes | PipeAccessRights.Synchronize,
+            PipeOptions.Asynchronous, TokenImpersonationLevel.Impersonation, HandleInheritability.None);
         client.Connect(10_000);
         await accept.WaitAsync(TimeSpan.FromSeconds(10));
         await WriteFrameAsync(client, [0x4f, 0x34, 0x36, 0x52]);
@@ -182,7 +216,10 @@ public sealed class O46LocalNamedPipeServerIntegrationTests
         var accept = Task.Run(server.WaitForClient);
 
         using var client = new NamedPipeClientStream(
-            ".", O46LocalNamedPipeServer.PipeName, PipeDirection.Out, PipeOptions.None);
+            ".", O46LocalNamedPipeServer.PipeName,
+            PipeAccessRights.ReadData | PipeAccessRights.WriteData |
+            PipeAccessRights.ReadAttributes | PipeAccessRights.Synchronize,
+            PipeOptions.Asynchronous, TokenImpersonationLevel.Impersonation, HandleInheritability.None);
         client.Connect(10_000);
         await accept.WaitAsync(TimeSpan.FromSeconds(10));
 
@@ -197,8 +234,6 @@ public sealed class O46LocalNamedPipeServerIntegrationTests
     }
 
 
-    private const uint GenericRead = 0x80000000;
-    private const uint GenericWrite = 0x40000000;
     private const uint OpenExisting = 3;
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, EntryPoint = "CreateFileW")]

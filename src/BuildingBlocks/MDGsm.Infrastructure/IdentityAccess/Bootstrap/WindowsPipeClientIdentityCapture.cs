@@ -45,10 +45,12 @@ public static class WindowsPipeClientIdentityCapture
     public static WindowsLogonSessionBinding Capture(
         SafePipeHandle pipeHandle,
         O46ServiceProcessIdentity serviceProcessIdentity,
+        SecurityIdentifier authorizedOperatorSid,
         WindowsPipeWorkerState worker)
     {
         ArgumentNullException.ThrowIfNull(pipeHandle);
         ArgumentNullException.ThrowIfNull(serviceProcessIdentity);
+        ArgumentNullException.ThrowIfNull(authorizedOperatorSid);
         ArgumentNullException.ThrowIfNull(worker);
         worker.ThrowIfQuarantined();
 
@@ -88,10 +90,15 @@ public static class WindowsPipeClientIdentityCapture
             using (token)
             {
                 var statistics = ReadTokenStatistics(token);
-                ValidateElevatedClientToken(token, statistics);
+                ValidateLocalOperatorToken(token, statistics);
 
                 var sid = ReadUserSid(token);
                 ValidateOwnerUserSid(sid);
+                if (!string.Equals(sid, authorizedOperatorSid.Value, StringComparison.Ordinal))
+                {
+                    throw new UnauthorizedAccessException(
+                        "The impersonated Named Pipe client SID does not match the exact Setup operator enrolled by Central Setup.");
+                }
                 var authenticationId = ReadAuthenticationId(statistics);
                 var sessionId = ReadSessionId(token);
                 binding = new WindowsLogonSessionBinding(
@@ -172,7 +179,7 @@ public static class WindowsPipeClientIdentityCapture
         return value;
     }
 
-    private static void ValidateElevatedClientToken(
+    private static void ValidateLocalOperatorToken(
         SafeAccessTokenHandle token,
         TokenStatistics statistics)
     {
@@ -186,44 +193,15 @@ public static class WindowsPipeClientIdentityCapture
                 "The pipe client token is not a local SecurityImpersonation token; the request was rejected.");
         }
 
-        // Check the effective group membership, not TOKEN_ELEVATION. The
-        // protected pipe DACL grants access to the local Administrators SID;
-        // CheckTokenMembership rejects UAC deny-only/filtered group entries.
-        if (!IsEnabledAdministratorMember(token))
-        {
-            throw new UnauthorizedAccessException(
-                "The O-46 client token does not have enabled local Administrators membership.");
-        }
-
+        // The exact Setup operator SID is enforced by the kernel DACL and then
+        // compared again with the impersonated client token. Do not require
+        // enabled Administrators membership: the Desktop is deliberately
+        // launched with the normally non-elevated token of this same operator.
         var isAppContainer = ReadTokenDword(token, TokenInformationClass.TokenIsAppContainer);
         if (isAppContainer != 0)
         {
             throw new UnauthorizedAccessException(
                 "The O-46 client token belongs to an AppContainer.");
-        }
-    }
-
-    private static bool IsEnabledAdministratorMember(SafeAccessTokenHandle token)
-    {
-        var administratorsSid = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
-        var sidBytes = new byte[administratorsSid.BinaryLength];
-        administratorsSid.GetBinaryForm(sidBytes, 0);
-        var sidPointer = Marshal.AllocHGlobal(sidBytes.Length);
-
-        try
-        {
-            Marshal.Copy(sidBytes, 0, sidPointer, sidBytes.Length);
-            if (!CheckTokenMembership(token, sidPointer, out var isMember))
-            {
-                throw new Win32Exception(Marshal.GetLastWin32Error(),
-                    "Effective local Administrators membership could not be verified.");
-            }
-
-            return isMember;
-        }
-        finally
-        {
-            Marshal.FreeHGlobal(sidPointer);
         }
     }
 
@@ -381,13 +359,6 @@ public static class WindowsPipeClientIdentityCapture
         uint desiredAccess,
         [MarshalAs(UnmanagedType.Bool)] bool openAsSelf,
         out SafeAccessTokenHandle token);
-
-    [DllImport("advapi32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool CheckTokenMembership(
-        SafeAccessTokenHandle tokenHandle,
-        IntPtr sidToCheck,
-        [MarshalAs(UnmanagedType.Bool)] out bool isMember);
 
     [DllImport("advapi32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

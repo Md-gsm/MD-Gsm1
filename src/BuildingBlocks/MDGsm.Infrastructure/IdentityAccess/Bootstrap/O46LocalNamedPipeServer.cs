@@ -28,10 +28,16 @@ public sealed class O46LocalNamedPipeServer : IDisposable
     private const uint FileFlagFirstPipeInstance = 0x00080000;
     private const uint PipeRejectRemoteClients = 0x00000008;
     private const uint ErrorPipeConnected = 535;
+
+    // FILE_READ_DATA | FILE_WRITE_DATA | FILE_READ_ATTRIBUTES | SYNCHRONIZE.
+    // FILE_APPEND_DATA / FILE_CREATE_PIPE_INSTANCE (0x4), WRITE_DAC and
+    // WRITE_OWNER are deliberately absent.
+    internal const uint MinimumClientAccessMask = 0x00100083;
     private const uint PipeBufferBytes = 4096;
 
     private readonly SafePipeHandle _pipeHandle;
     private readonly O46ServiceProcessIdentity _serviceProcessIdentity;
+    private readonly SecurityIdentifier? _authorizedOperatorSid;
     private readonly WindowsPipeWorkerState _workerState = new();
     private int _connected;
     private int _frameConsumed;
@@ -41,10 +47,12 @@ public sealed class O46LocalNamedPipeServer : IDisposable
 
     private O46LocalNamedPipeServer(
         SafePipeHandle pipeHandle,
-        O46ServiceProcessIdentity serviceProcessIdentity)
+        O46ServiceProcessIdentity serviceProcessIdentity,
+        SecurityIdentifier? authorizedOperatorSid)
     {
         _pipeHandle = pipeHandle;
         _serviceProcessIdentity = serviceProcessIdentity;
+        _authorizedOperatorSid = authorizedOperatorSid;
     }
 
     /// <summary>
@@ -60,14 +68,10 @@ public sealed class O46LocalNamedPipeServer : IDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(authorizedOperatorSid);
         var sid = new SecurityIdentifier(authorizedOperatorSid);
-        if (IsBroadOrServiceSid(sid))
-            throw new ArgumentException(
-                "The O-46 Pipe ACL requires one exact operator user SID, not a group or service SID.",
-                nameof(authorizedOperatorSid));
-
         return CreateWithSecurityDescriptor(
             serviceProcessIdentity,
-            $"D:P(A;;GA;;;{sid.Value})");
+            CreateOperatorSecurityDescriptor(sid),
+            sid);
     }
 
     private static bool IsBroadOrServiceSid(SecurityIdentifier sid) =>
@@ -88,13 +92,25 @@ public sealed class O46LocalNamedPipeServer : IDisposable
     /// client (including local Administrators) until an independently approved
     /// activation path creates the client-accessible endpoint.
     /// </summary>
+    internal static string CreateOperatorSecurityDescriptor(SecurityIdentifier sid)
+    {
+        ArgumentNullException.ThrowIfNull(sid);
+        if (IsBroadOrServiceSid(sid))
+            throw new ArgumentException(
+                "The O-46 Pipe ACL requires one exact operator user SID, not a group or service SID.",
+                nameof(sid));
+
+        return $"D:P(A;;0x{MinimumClientAccessMask:X8};;;{sid.Value})";
+    }
+
     public static O46LocalNamedPipeServer CreateLifecycleReservation(
         O46ServiceProcessIdentity serviceProcessIdentity) =>
-        CreateWithSecurityDescriptor(serviceProcessIdentity, PipeLifecycleReservationSddl);
+        CreateWithSecurityDescriptor(serviceProcessIdentity, PipeLifecycleReservationSddl, null);
 
     private static O46LocalNamedPipeServer CreateWithSecurityDescriptor(
         O46ServiceProcessIdentity serviceProcessIdentity,
-        string securityDescriptorSddl)
+        string securityDescriptorSddl,
+        SecurityIdentifier? authorizedOperatorSid)
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -141,7 +157,7 @@ public sealed class O46LocalNamedPipeServer : IDisposable
                     "The first-instance O-46 local Named Pipe could not be created. The request was not exposed.");
             }
 
-            return new O46LocalNamedPipeServer(handle, serviceProcessIdentity);
+            return new O46LocalNamedPipeServer(handle, serviceProcessIdentity, authorizedOperatorSid);
         }
         finally
         {
@@ -227,8 +243,10 @@ public sealed class O46LocalNamedPipeServer : IDisposable
 
             // This method must run on a clean worker thread after the complete client
             // frame has been read. RevertToSelf is mandatory inside the capture path.
+            var authorizedOperatorSid = _authorizedOperatorSid
+                ?? throw new UnauthorizedAccessException("The dormant O-46 lifecycle reservation has no authorized client identity.");
             var binding = WindowsPipeClientIdentityCapture.Capture(
-                _pipeHandle, _serviceProcessIdentity, _workerState);
+                _pipeHandle, _serviceProcessIdentity, authorizedOperatorSid, _workerState);
 
             // A consumed frame is not an authenticated request. Only publish the
             // response capability after token capture and all validation succeeded.
