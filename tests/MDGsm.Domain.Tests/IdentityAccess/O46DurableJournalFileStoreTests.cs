@@ -251,7 +251,8 @@ public sealed class O46DurableJournalFileStoreTests
             };
 
             var recovered = await journal.ReadLatestCommittedAsync(
-                authenticatedClientBinding: authenticatedRestartBinding);
+                authenticatedClientBinding: authenticatedRestartBinding,
+                allowColdRecovery: true);
 
             Assert.Equal(O46BootstrapJournalPhase.PreparedForClaim, recovered!.Payload.Phase);
             Assert.Equal(2UL, fixture.Counter.Value);
@@ -381,7 +382,8 @@ public sealed class O46DurableJournalFileStoreTests
             Assert.True(File.Exists(Path.Combine(fixture.Root, "prepared", "pending.jrn")));
 
             var recovered = await journal.ReadLatestCommittedAsync(
-                authenticatedClientBinding: matchingSession);
+                authenticatedClientBinding: matchingSession,
+                allowColdRecovery: true);
             Assert.Equal(O46BootstrapJournalPhase.PreparedForClaim, recovered!.Payload.Phase);
             Assert.Equal(2UL, fixture.Counter.Value);
             Assert.Equal(2, fixture.Counter.IncrementCallCount);
