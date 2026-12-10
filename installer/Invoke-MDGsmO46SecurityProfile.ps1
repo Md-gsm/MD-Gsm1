@@ -101,6 +101,10 @@ function Set-O46JsonConfigurationAtomically(
     if (-not [System.IO.File]::Exists($destination)) {
         throw 'The expected existing configuration file is missing; Setup will not create or replace it implicitly.'
     }
+    $destinationAttributes = [System.IO.File]::GetAttributes($destination)
+    if (($destinationAttributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+        throw 'The configuration destination is a reparse point; Setup will not replace a redirected file.'
+    }
 
     # File.Replace requires a valid backup path on Windows/.NET. Keep the
     # temporary, backup and recovery files beside the destination so all
