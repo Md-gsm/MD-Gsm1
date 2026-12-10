@@ -34,6 +34,12 @@ public sealed record O46SecurityProfileState(
     uint? TpmNvExpectedAttributes,
     DateTimeOffset CreatedAtUtc)
 {
+    // Provider identifiers are persisted contract values. Keep them here as
+    // platform-neutral strings so profile validation and serialization remain
+    // testable on non-Windows hosts without CA1416 platform reachability.
+    private const string SoftwareKspProviderName = "Microsoft Software Key Storage Provider";
+    private const string HardwarePcpProviderName = "Microsoft Platform Crypto Provider";
+
     public const int CurrentSchemaVersion = 1;
 
     public static O46SecurityProfileState CreateSoftwareKsp(Guid installationId) =>
@@ -41,7 +47,7 @@ public sealed record O46SecurityProfileState(
             CurrentSchemaVersion,
             installationId,
             O46SecurityProfileKind.SoftwareKsp,
-            O46WindowsSoftwareKspJournalKeyProvisioner.ProviderName,
+            SoftwareKspProviderName,
             O46CounterAssuranceProfile.SoftwareProtectedRollbackable,
             HardwareBacked: false,
             HardwareAntiRollback: false,
@@ -57,7 +63,7 @@ public sealed record O46SecurityProfileState(
             CurrentSchemaVersion,
             installationId,
             O46SecurityProfileKind.HardwarePcpTpm,
-            O46WindowsCngJournalProtector.ProviderName,
+            HardwarePcpProviderName,
             O46CounterAssuranceProfile.HardwareTpmAntiRollback,
             HardwareBacked: true,
             HardwareAntiRollback: true,
@@ -83,7 +89,7 @@ public sealed record O46SecurityProfileState(
             case O46SecurityProfileKind.SoftwareKsp:
                 if (!string.Equals(
                         ProviderName,
-                        O46WindowsSoftwareKspJournalKeyProvisioner.ProviderName,
+                        SoftwareKspProviderName,
                         StringComparison.Ordinal) ||
                     CounterAssurance != O46CounterAssuranceProfile.SoftwareProtectedRollbackable ||
                     HardwareBacked ||
@@ -100,7 +106,7 @@ public sealed record O46SecurityProfileState(
             case O46SecurityProfileKind.HardwarePcpTpm:
                 if (!string.Equals(
                         ProviderName,
-                        O46WindowsCngJournalProtector.ProviderName,
+                        HardwarePcpProviderName,
                         StringComparison.Ordinal) ||
                     CounterAssurance != O46CounterAssuranceProfile.HardwareTpmAntiRollback ||
                     !HardwareBacked ||
