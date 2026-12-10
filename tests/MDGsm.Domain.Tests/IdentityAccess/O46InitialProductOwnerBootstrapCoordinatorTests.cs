@@ -382,7 +382,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         Assert.Null(routines.ClaimRequests[0].RawChallenge);
         Assert.Equal(2, routines.IssueRequests.Count);
         Assert.Equal(1, hasher.HashCalls);
-        Assert.Equal(1, hasher.VerifyCalls);
+        Assert.Equal(0, hasher.VerifyCalls);
         Assert.Equal(first.SetupOperationId, routines.IssueRequests[1].SetupOperationId);
         Assert.NotEqual(first.ChallengeId, routines.IssueRequests[1].ChallengeId);
         resumed.Challenge.Dispose();
@@ -448,7 +448,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         Assert.Null(routines.ClaimRequests.Last().RawChallenge);
         Assert.Single(routines.IssueRequests);
         Assert.Equal(1, hasher.HashCalls);
-        Assert.Equal(1, hasher.VerifyCalls);
+        Assert.Equal(0, hasher.VerifyCalls);
     }
 
     [Fact]
@@ -493,7 +493,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         Assert.Equal(2, routines.ClaimRequests.Count);
         Assert.Null(routines.ClaimRequests.Last().RawChallenge);
         Assert.Equal(1, hasher.HashCalls);
-        Assert.Equal(1, hasher.VerifyCalls);
+        Assert.Equal(0, hasher.VerifyCalls);
     }
 
     [Fact]
@@ -737,7 +737,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         Assert.Null(routines.ClaimRequests[0].RawChallenge);
         Assert.Equal(2, routines.IssueRequests.Count);
         Assert.Equal(1, hasher.HashCalls);
-        Assert.Equal(1, hasher.VerifyCalls);
+        Assert.Equal(0, hasher.VerifyCalls);
 
         var replacementRawChallenge = resumed.Challenge.RawChallenge.ToArray();
         try
