@@ -58,9 +58,15 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
             {
                 "issue" => await DispatchIssueAsync(properties, clientBinding, cancellationToken),
                 "claim" => await DispatchClaimAsync(properties, clientBinding, cancellationToken),
+                "recover" => await DispatchRecoverAsync(properties, clientBinding, cancellationToken),
                 _ => SerializeReply(new O46OwnerBootstrapPipeReply(
                     ProtocolVersion, "unsupported-operation"))
             };
+        }
+        catch (O46BootstrapRecoveryActionRequiredException)
+        {
+            return SerializeReply(new O46OwnerBootstrapPipeReply(
+                ProtocolVersion, "recovery-required"));
         }
         catch (O46BootstrapSuspendedAfterServiceRestartException)
         {
@@ -157,6 +163,58 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
         {
             CryptographicOperations.ZeroMemory(rawChallenge);
         }
+    }
+
+    private async Task<byte[]> DispatchRecoverAsync(
+        IReadOnlyDictionary<string, JsonElement> properties,
+        WindowsLogonSessionBinding binding,
+        CancellationToken cancellationToken)
+    {
+        RequireExactProperties(properties, "protocolVersion", "operation");
+
+        var recovery = await _application.RecoverInitialOwnerAsync(binding, cancellationToken);
+        if (recovery.Claim is not null)
+        {
+            if (recovery.Challenge is not null ||
+                recovery.Claim.Outcome != "COMMITTED_MATCH" ||
+                recovery.Claim.AccountId == Guid.Empty ||
+                recovery.Claim.ReceiptId is null ||
+                recovery.Claim.ReceiptId == Guid.Empty)
+                throw new InvalidDataException("The O-46 explicit recovery result is inconsistent.");
+
+            await RecordOwnerBoundAsync(
+                recovery.Claim.AccountId,
+                recovery.Claim.ReceiptId.Value,
+                cancellationToken);
+            return SerializeReply(new O46OwnerBootstrapPipeReply(
+                ProtocolVersion,
+                "claimed",
+                AccountId: recovery.Claim.AccountId,
+                ReceiptId: recovery.Claim.ReceiptId));
+        }
+
+        if (recovery.Challenge is not null)
+        {
+            using var issued = recovery.Challenge;
+            var rawChallenge = issued.RawChallenge.ToArray();
+            try
+            {
+                return SerializeReply(new O46OwnerBootstrapPipeReply(
+                    ProtocolVersion,
+                    "challenge-issued",
+                    issued.SetupOperationId,
+                    issued.ChallengeId,
+                    issued.ExpiresAtUtc,
+                    rawChallenge));
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(rawChallenge);
+            }
+        }
+
+        return SerializeReply(new O46OwnerBootstrapPipeReply(
+            ProtocolVersion, "no-recovery-required"));
     }
 
     private async Task<byte[]> DispatchClaimAsync(
