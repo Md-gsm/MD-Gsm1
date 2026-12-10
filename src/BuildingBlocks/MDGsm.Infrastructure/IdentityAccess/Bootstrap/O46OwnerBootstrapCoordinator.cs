@@ -103,6 +103,13 @@ public sealed class O46DurableOwnerBootstrapJournal(
                     "Only an owner-claim PREPARED transition is eligible for cold recovery after a service restart.");
             }
 
+            if (allowColdRecovery &&
+                snapshot.PreparedRecord.Payload.Phase is not (
+                    O46BootstrapJournalPhase.PreparedForClaim or O46BootstrapJournalPhase.Claimed))
+            {
+                throw new O46BootstrapRecoveryNotAvailableException();
+            }
+
             if (!allowColdRecovery &&
                 snapshot.PreparedRecord.Payload.Phase is O46BootstrapJournalPhase.PreparedForClaim or O46BootstrapJournalPhase.Claimed)
             {
@@ -893,6 +900,14 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
 
 public sealed class O46BootstrapSuspendedAfterServiceRestartException(string message)
     : InvalidOperationException(message);
+public sealed class O46BootstrapRecoveryNotAvailableException : InvalidOperationException
+{
+    public O46BootstrapRecoveryNotAvailableException()
+        : base("O-46 explicit cold recovery is available only for a pending or committed owner Claim transition.")
+    {
+    }
+}
+
 public sealed class O46BootstrapRecoveryActionRequiredException : InvalidOperationException
 {
     public O46BootstrapRecoveryActionRequiredException()

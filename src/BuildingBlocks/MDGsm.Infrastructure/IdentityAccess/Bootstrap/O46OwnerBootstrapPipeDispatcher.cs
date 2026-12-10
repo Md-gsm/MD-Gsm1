@@ -63,6 +63,11 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
                     ProtocolVersion, "unsupported-operation"))
             };
         }
+        catch (O46BootstrapRecoveryNotAvailableException)
+        {
+            return SerializeReply(new O46OwnerBootstrapPipeReply(
+                ProtocolVersion, "no-recovery-required"));
+        }
         catch (O46BootstrapRecoveryActionRequiredException)
         {
             return SerializeReply(new O46OwnerBootstrapPipeReply(
