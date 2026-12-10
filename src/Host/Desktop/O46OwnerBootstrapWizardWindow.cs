@@ -33,6 +33,7 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         Foreground = new SolidColorBrush(Color.FromRgb(71, 85, 105))
     };
     private readonly Button _submit = new() { Content = "ثبت امن مالک اولیه", MinWidth = 160, Height = 40 };
+    private readonly Button _recover = new() { Content = "تکمیل بازیابی ثبت مالک", MinWidth = 190, Height = 40 };
     private readonly O46OwnerBootstrapPipeClient _client = new();
     private Guid? _pendingChallengeId;
     private byte[]? _pendingChallenge;
@@ -88,6 +89,10 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         _submit.BorderThickness = new Thickness(0);
         _submit.Click += Submit_Click;
         panel.Children.Add(_submit);
+        _recover.Margin = new Thickness(0, 10, 0, 0);
+        _recover.Padding = new Thickness(18, 4, 18, 4);
+        _recover.Click += Recover_Click;
+        panel.Children.Add(_recover);
         Content = new ScrollViewer
         {
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
@@ -162,7 +167,9 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
                 issue.ChallengeId is null || issue.Challenge is null ||
                 issue.ExpiresAtUtc is null || issue.ExpiresAtUtc <= DateTime.UtcNow)
             {
-                _status.Text = DescribeFailure(issue.Status);
+                _status.Text = issue.Status == "recovery-required"
+                    ? "عملیات قبلی نیازمند اقدام صریح مالک است. برای بررسی و تکمیل همان عملیات، دکمهٔ «تکمیل بازیابی ثبت مالک» را انتخاب کنید."
+                    : DescribeFailure(issue.Status);
                 return;
             }
 
@@ -209,6 +216,76 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         }
     }
 
+    private async void Recover_Click(object sender, RoutedEventArgs e)
+    {
+        if (_completed || !_recover.IsEnabled)
+            return;
+
+        _recover.IsEnabled = false;
+        try
+        {
+            _status.Text = "در حال بررسی و بازیابی صریح عملیات قبلی در همین نشست Windows…";
+            var recovery = await _client.RecoverAsync(CancellationToken.None);
+
+            if (recovery.Status == "claimed")
+            {
+                if (recovery.AccountId is null || recovery.AccountId == Guid.Empty ||
+                    recovery.ReceiptId is null || recovery.ReceiptId == Guid.Empty ||
+                    recovery.Challenge is not null || recovery.ChallengeId is not null)
+                {
+                    _status.Text = "رسید بازیابی مالک با شواهد کامل تطبیق داده نشد؛ عملیات متوقف شد.";
+                    return;
+                }
+
+                MarkOwnerBound(
+                    "بازیابی ثبت مالک با Receipt دقیق PostgreSQL و رسید نصب تکمیل شد. مراحل سازمان و دوره مالی همچنان جداگانه دنبال می‌شوند.",
+                    "مالک ثبت شد");
+                return;
+            }
+
+            if (recovery.Status == "challenge-issued")
+            {
+                if (recovery.ChallengeId is null || recovery.Challenge is null ||
+                    recovery.ExpiresAtUtc is null || recovery.ExpiresAtUtc <= DateTime.UtcNow ||
+                    recovery.Challenge.Length != 32)
+                {
+                    if (recovery.Challenge is not null)
+                        CryptographicOperations.ZeroMemory(recovery.Challenge);
+                    _status.Text = "پاسخ چالش جایگزین معتبر نیست؛ عملیات متوقف شد.";
+                    return;
+                }
+
+                ClearPendingChallenge();
+                _pendingChallengeId = recovery.ChallengeId.Value;
+                _pendingChallenge = recovery.Challenge;
+                _status.Text = "همان عملیات قبلی به چالش جایگزین معتبر رسیده است؛ در حال نهایی‌سازی همان مالک…";
+                await CompletePendingClaimAsync();
+                return;
+            }
+
+            _status.Text = recovery.Status == "no-recovery-required"
+                ? "عملیات معلقی برای بازیابی مالک در Journal تشخیص داده نشد. هیچ تغییری اعمال نشد."
+                : DescribeFailure(recovery.Status);
+        }
+        catch (OperationCanceledException)
+        {
+            _status.Text = "مهلت ارتباط با سرویس تمام شد. نتیجهٔ بازیابی نامشخص است؛ عملیات جدیدی ایجاد نکنید.";
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _status.Text = "این نشست Windows مالکِ آغازکنندهٔ همان عملیات نیست؛ بازیابی مجاز نیست.";
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or PlatformNotSupportedException)
+        {
+            _status.Text = "بازیابی امن انجام نشد. وضعیت Journal و پایگاه داده باید بررسی شود؛ تلاش برای ثبت مالک جدید مجاز نیست.";
+        }
+        finally
+        {
+            if (!_completed)
+                _recover.IsEnabled = true;
+        }
+    }
+
     private async Task CompletePendingClaimAsync()
     {
         var challenge = _pendingChallenge
@@ -244,6 +321,7 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         _email.IsEnabled = false;
         _submit.Content = buttonText;
         _submit.IsEnabled = false;
+        _recover.IsEnabled = false;
         _progressStatus.Text = O46OwnerBootstrapStartup.GetSetupProgressText();
         _status.Text = message;
     }
@@ -268,6 +346,8 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
     {
         "denied" => "نشست Windows مجاز نیست.",
         "invalid-request" or "invalid-protocol" => "درخواست راه‌اندازی معتبر نیست.",
+        "recovery-required" => "عملیات قبلی برای بازیابی نیازمند اقدام صریح مالک در همین ویزارد است.",
+        "no-recovery-required" => "عملیات معلقی برای بازیابی وجود ندارد.",
         "suspended-after-service-restart" => "عملیات قبلی به‌دلیل راه‌اندازی مجدد فرایند سرویس معلق است؛ ادامهٔ خودکار، صدور چالش جایگزین یا ساخت مالک جدید مجاز نیست.",
         "outcome-unknown" => "نتیجه تراکنش نامشخص است؛ ابتدا باید همان عملیات از Journal و پایگاه داده تطبیق داده شود.",
         "unavailable" => "پیش‌نیاز پایگاه داده یا سرویس امن آماده نیست.",
