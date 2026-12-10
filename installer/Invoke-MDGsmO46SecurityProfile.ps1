@@ -8,6 +8,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $apiExe = Join-Path $InstallDirectory 'Api\MDGsm.Api.exe'
 $networkConfigPath = Join-Path $env:ProgramData 'MD-Gsm\Network\api-network.json'
+$networkRoot = Split-Path -Parent $networkConfigPath
 $journalDirectory = Join-Path (Join-Path $env:ProgramData 'MD-Gsm\IdentityAccess\O46\Journal') ([Guid]::ParseExact($InstallationId, 'D').ToString('N'))
 $choicePath = Join-Path $journalDirectory 'security-profile.choice.o46'
 $profilePath = Join-Path $journalDirectory 'security-profile.o46'
