@@ -245,8 +245,7 @@ if ([System.IO.File]::Exists($wizardLaunchProofPath)) {
 $setupLifecycleState = Get-Content -LiteralPath $setupStatePath -Raw | ConvertFrom-Json
 $setupOperationId = [string]$setupLifecycleState.SetupOperationId
 if ([string]$setupLifecycleState.InstallationId -cne $InstallationId -or
-    $setupOperationId -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}
-
+    $setupOperationId -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$'
 # Bind the persisted InstallationId to the already-protected API config.
 if (-not (Test-Path -LiteralPath $networkConfigPath -PathType Leaf)) { throw 'The HTTPS API network configuration is missing.' }
 $config = Get-Content -LiteralPath $networkConfigPath -Raw | ConvertFrom-Json
@@ -384,7 +383,7 @@ $wizardProofLines = @(
     'ShowWizard=true',
     'DesktopWizard=true'
 )
-$wizardProofContent = [string]::Join("\`r\`n", $wizardProofLines) + "\`r\`n"
+$wizardProofContent = [string]::Join([System.Environment]::NewLine, $wizardProofLines) + [System.Environment]::NewLine
 $wizardProofBytes = [System.Text.UTF8Encoding]::new($false).GetBytes($wizardProofContent)
 $wizardProofStream = $null
 try {
@@ -399,7 +398,6 @@ try {
     $wizardProofStream.Flush($true)
 } finally {
     if ($null -ne $wizardProofStream) { $wizardProofStream.Dispose() }
-    [System.Security.Cryptography.CryptographicOperations]::ZeroMemory($wizardProofBytes)
 }
 $wizardProofReadback = [System.IO.File]::ReadAllText(
     $wizardLaunchProofPath, [System.Text.UTF8Encoding]::new($false))

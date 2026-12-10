@@ -1876,10 +1876,12 @@ if (-not (Test-Path -LiteralPath $wizardLaunchProofPath -PathType Leaf)) {
     throw 'Central Setup launched the Wizard without its post-provisioning readiness receipt.'
 }
 $wizardLaunchProof = Get-Content -LiteralPath $wizardLaunchProofPath
+$wizardLaunchDatabaseStatePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-state.json'
+$wizardLaunchDatabaseState = Get-Content -LiteralPath $wizardLaunchDatabaseStatePath -Raw | ConvertFrom-Json
 $expectedWizardProofLines = @(
     'O46_WIZARD_READY_V1',
-    ('InstallationId=' + [string]$initialDatabaseState.InstallationId),
-    ('AuthorizedOperatorSid=' + [string]$initialDatabaseState.ProvisioningAdminSid),
+    ('InstallationId=' + [string]$wizardLaunchDatabaseState.InstallationId),
+    ('AuthorizedOperatorSid=' + [string]$wizardLaunchDatabaseState.ProvisioningAdminSid),
     'SecurityProfile=O46_SECURITY_PROFILE=SOFTWARE_KSP_ROLLBACKABLE',
     'EnablePipe=true',
     'ShowWizard=true',
@@ -1892,7 +1894,10 @@ foreach ($expectedLine in $expectedWizardProofLines) {
 }
 $operationLine = @($wizardLaunchProof | Where-Object { $_ -cmatch '^SetupOperationId=' })
 if ($operationLine.Count -ne 1 -or
-    [string]$operationLine[0].Substring('SetupOperationId='.Length) -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}
+    [string]$operationLine[0].Substring('SetupOperationId='.Length) -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$') {
+    throw 'The Wizard launch readiness receipt has no exact UUIDv7 SetupOperationId.'
+}
+if (-not (Test-Path -LiteralPath (Join-Path $installDirectory 'MDGsm.Desktop.exe') -PathType Leaf)) {
     throw 'Desktop executable is not under Program Files\MD-Gsm.'
 }
 if (-not (Test-Path -LiteralPath (Join-Path $installDirectory 'Api\MDGsm.Api.exe') -PathType Leaf)) {
