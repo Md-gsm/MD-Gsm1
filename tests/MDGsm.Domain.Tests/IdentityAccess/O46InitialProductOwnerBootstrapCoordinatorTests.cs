@@ -346,6 +346,9 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
 
         await Assert.ThrowsAsync<O46BootstrapRecoveryNotAvailableException>(
             () => coordinator.RecoverInitialOwnerAsync(binding));
+        var otherLogon = binding with { UserSid = "S-1-5-21-999-888-777-1002" };
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => coordinator.RecoverInitialOwnerAsync(otherLogon));
 
         Assert.Equal(O46BootstrapJournalPhase.Issued, journal.Latest!.Payload.Phase);
         Assert.Empty(routines.ClaimRequests);

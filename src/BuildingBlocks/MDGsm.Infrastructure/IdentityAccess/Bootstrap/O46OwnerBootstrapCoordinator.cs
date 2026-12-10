@@ -413,10 +413,10 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
 
         var payload = existing.Payload;
         ValidateOperationIdentity(payload);
+        ValidateColdRecoveryContinuation(clientBinding, payload.ClientBinding);
         if (payload.Phase is not (O46BootstrapJournalPhase.PreparedForClaim or O46BootstrapJournalPhase.Claimed))
             throw new O46BootstrapRecoveryNotAvailableException();
 
-        ValidateColdRecoveryContinuation(clientBinding, payload.ClientBinding);
         var fingerprint = Convert.FromHexString(payload.ClaimRequestFingerprint);
         try
         {
