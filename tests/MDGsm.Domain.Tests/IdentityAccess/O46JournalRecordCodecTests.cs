@@ -70,6 +70,39 @@ public sealed class O46JournalRecordCodecTests
     }
 
     [Fact]
+    public void Durable_journal_envelope_hides_password_hash_and_owner_profile_but_recovers_exact_hash()
+    {
+        var codec = new O46JournalRecordCodec(new TestOnlyAesGcmProtector());
+        var protectedRecord = codec.Protect(
+            1, O46JournalRecordState.Prepared, GenesisHash, CreatePayload());
+        byte[]? serialized = null;
+        try
+        {
+            serialized = codec.SerializeProtectedRecord(protectedRecord);
+            var durableJson = Encoding.UTF8.GetString(serialized);
+            var protectedEnvelope = Encoding.UTF8.GetString(protectedRecord.ProtectedPayload);
+
+            Assert.DoesNotContain(OwnerHash, durableJson, StringComparison.Ordinal);
+            Assert.DoesNotContain(OwnerName, durableJson, StringComparison.Ordinal);
+            Assert.DoesNotContain("Initial Owner", durableJson, StringComparison.Ordinal);
+            Assert.DoesNotContain("owner@example.invalid", durableJson, StringComparison.Ordinal);
+            Assert.DoesNotContain(OwnerHash, protectedEnvelope, StringComparison.Ordinal);
+            Assert.DoesNotContain("owner@example.invalid", protectedEnvelope, StringComparison.Ordinal);
+
+            var restored = codec.DeserializeProtectedRecord(serialized);
+            var decoded = codec.Unprotect(restored);
+            Assert.Equal(OwnerHash, decoded.Payload.PasswordHash);
+            Assert.Equal("owner@example.invalid", decoded.Payload.Email);
+        }
+        finally
+        {
+            if (serialized is not null)
+                CryptographicOperations.ZeroMemory(serialized);
+            CryptographicOperations.ZeroMemory(protectedRecord.ProtectedPayload);
+        }
+    }
+
+    [Fact]
     public void Protect_and_unprotect_round_trip_marks_only_verified_metadata_authenticated()
     {
         var codec = new O46JournalRecordCodec(new TestOnlyAesGcmProtector());
