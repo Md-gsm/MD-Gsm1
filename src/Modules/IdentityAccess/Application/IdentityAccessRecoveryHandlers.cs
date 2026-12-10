@@ -1,4 +1,3 @@
-using System.Net.Mail;
 using System.Security.Cryptography;
 using MDGsm.IdentityAccess.Domain;
 
@@ -163,22 +162,8 @@ public sealed class RequestPasswordRecoveryHandler(
         }
     }
 
-    private static bool IsSingleMailboxAddress(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value) || value.Length > 320 ||
-            value.Contains('\r') || value.Contains('\n'))
-            return false;
-
-        try
-        {
-            var parsed = new MailAddress(value);
-            return string.Equals(parsed.Address, value, StringComparison.OrdinalIgnoreCase);
-        }
-        catch (FormatException)
-        {
-            return false;
-        }
-    }
+    private static bool IsSingleMailboxAddress(string? value) =>
+        EmailAddressPolicy.IsSingleMailboxAddress(value);
 
     internal static string Base64UrlEncode(ReadOnlySpan<byte> value) =>
         Convert.ToBase64String(value).TrimEnd('=').Replace('+', '-').Replace('/', '_');

@@ -729,8 +729,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
         if (!PasswordPolicy.IsValid(input.Password))
             throw new ArgumentException("The initial Product Owner password does not meet the IdentityAccess password policy.", nameof(input));
         if (string.IsNullOrWhiteSpace(input.DisplayName) || input.DisplayName.Length > 200 ||
-            string.IsNullOrWhiteSpace(input.Email) || input.Email.Length > 320 ||
-            input.Email.Contains('\r') || input.Email.Contains('\n'))
+            !EmailAddressPolicy.IsSingleMailboxAddress(input.Email))
         {
             throw new ArgumentException("The initial Product Owner display name and email are required and must be within their fixed bounds.", nameof(input));
         }

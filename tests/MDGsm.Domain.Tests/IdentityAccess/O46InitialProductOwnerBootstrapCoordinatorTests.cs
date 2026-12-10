@@ -39,6 +39,30 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         Assert.Equal(SetupOperationId, routines.IssueRequests.Single().SetupOperationId);
     }
 
+    [Theory]
+    [InlineData("not-an-email")]
+    [InlineData("Owner <owner@example.invalid>")]
+    [InlineData("owner@example.invalid,other@example.invalid")]
+    [InlineData(" owner@example.invalid")]
+    [InlineData("owner@example.invalid\r\nBcc:other@example.invalid")]
+    public async Task Issue_rejects_non_single_mailbox_recovery_address_before_hash_or_database(string email)
+    {
+        var service = new O46ServiceProcessIdentity();
+        var binding = ValidBinding with { ServiceInstanceId = service.ServiceInstanceId };
+        var journal = new FakeJournal();
+        var routines = new FakeRoutinePort();
+        var hasher = new FakePasswordHasher();
+        var coordinator = new O46InitialProductOwnerBootstrapCoordinator(
+            journal, routines, hasher, service, InstallationId, SetupOperationId);
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            coordinator.IssueInitialOwnerAsync(ValidInput with { Email = email }, binding));
+
+        Assert.Null(journal.Latest);
+        Assert.Equal(0, hasher.HashCalls);
+        Assert.Empty(routines.IssueRequests);
+    }
+
     [Fact]
     public async Task Issue_and_claim_replay_only_exact_requests_and_hash_password_once()
     {
