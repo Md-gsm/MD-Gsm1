@@ -30,6 +30,11 @@ public interface IO46JournalDirectoryPolicy
 {
     void ValidateRoot(string directory, Guid installationId);
     void ValidateInheritedChild(string directory);
+
+    // Counter/profile files must retain the exact inherited SYSTEM + product
+    // Service-SID boundary. Test-only policies must opt in explicitly.
+    void ValidateInheritedFile(string filePath) =>
+        throw new NotSupportedException("This Journal policy does not validate inherited file security.");
 }
 
 /// <summary>
@@ -105,6 +110,80 @@ public sealed class O46WindowsJournalDirectoryPolicy(SecurityIdentifier serviceS
                 targetType: typeof(SecurityIdentifier))
                 .Cast<FileSystemAccessRule>(),
             requireInherited: true);
+    }
+
+    public void ValidateInheritedFile(string filePath)
+    {
+        if (!OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("The O-46 Journal file policy requires Windows NTFS ACLs.");
+
+        var fullPath = Path.GetFullPath(filePath ?? throw new ArgumentNullException(nameof(filePath)));
+        var parent = Path.GetDirectoryName(fullPath)
+            ?? throw new UnauthorizedAccessException("The O-46 Journal file has no parent directory.");
+        if (!Guid.TryParseExact(Path.GetFileName(parent), "N", out var installationId) ||
+            installationId == Guid.Empty)
+        {
+            throw new UnauthorizedAccessException("An O-46 Journal data file must be directly beneath its InstallationId directory.");
+        }
+
+        // Re-run the complete root/ancestor check for each file operation.
+        ValidateRoot(parent, installationId);
+
+        FileAttributes attributes;
+        try
+        {
+            attributes = File.GetAttributes(fullPath);
+        }
+        catch (FileNotFoundException)
+        {
+            throw new FileNotFoundException("An O-46 Journal file is missing.", fullPath);
+        }
+
+        if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+            throw new UnauthorizedAccessException("An O-46 Journal data file must be a regular, non-reparse NTFS file.");
+
+        var security = new FileInfo(fullPath).GetAccessControl(
+            AccessControlSections.Access | AccessControlSections.Owner);
+        if (security.AreAccessRulesProtected)
+            throw new UnauthorizedAccessException("An O-46 Journal data file must inherit its protected parent DACL.");
+
+        var owner = security.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier
+            ?? throw new UnauthorizedAccessException("The O-46 Journal file owner SID could not be established.");
+        // A service process running as LocalService may become the NTFS owner
+        // of a counter file atomically published by that process. The exact
+        // inherited DACL below remains the actual data-access boundary.
+        var localServiceSid = new SecurityIdentifier(WellKnownSidType.LocalServiceSid, null);
+        if (!owner.Equals(SystemSid) && !owner.Equals(serviceSid) && !owner.Equals(localServiceSid))
+            throw new UnauthorizedAccessException("The O-46 Journal file owner is outside the Setup/Service identity boundary.");
+
+        var entries = security.GetAccessRules(includeExplicit: true, includeInherited: true,
+            targetType: typeof(SecurityIdentifier))
+            .Cast<FileSystemAccessRule>()
+            .ToArray();
+        if (entries.Length != 2)
+            throw new UnauthorizedAccessException("An O-46 Journal file must contain exactly two inherited SYSTEM/Service ACEs.");
+
+        var serviceCount = 0;
+        var systemCount = 0;
+        foreach (var rule in entries)
+        {
+            if (!rule.IsInherited ||
+                rule.AccessControlType != AccessControlType.Allow ||
+                rule.FileSystemRights != FileSystemRights.FullControl ||
+                rule.InheritanceFlags != InheritanceFlags.None ||
+                rule.PropagationFlags != PropagationFlags.None ||
+                rule.IdentityReference is not SecurityIdentifier sid)
+            {
+                throw new UnauthorizedAccessException("An O-46 Journal file contains an unexpected ACE or explicit permission.");
+            }
+
+            if (sid.Equals(SystemSid)) systemCount++;
+            else if (sid.Equals(serviceSid)) serviceCount++;
+            else throw new UnauthorizedAccessException("An O-46 Journal file grants access to an unexpected SID.");
+        }
+
+        if (systemCount != 1 || serviceCount != 1)
+            throw new UnauthorizedAccessException("An O-46 Journal file must inherit exactly one SYSTEM and one product Service SID ACE.");
     }
 
     private void ValidateExactAces(IEnumerable<FileSystemAccessRule> rules, bool requireInherited)

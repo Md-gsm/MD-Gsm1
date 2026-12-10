@@ -96,16 +96,48 @@ public sealed class O46WindowsSoftwareMonotonicCounterTests
 
     private sealed class TestDirectoryPolicy : IO46JournalDirectoryPolicy
     {
+        private string? _root;
+        public bool RejectInheritedFiles { get; set; }
+
         public void ValidateRoot(string directory, Guid installationId)
         {
             Assert.Equal(InstallationId, installationId);
             Assert.True(Directory.Exists(directory));
+            var fullPath = Path.GetFullPath(directory);
+            if (_root is null) _root = fullPath;
+            else Assert.Equal(_root, fullPath);
         }
 
         public void ValidateInheritedChild(string directory)
         {
             Assert.True(Directory.Exists(directory));
         }
+
+        public void ValidateInheritedFile(string filePath)
+        {
+            if (RejectInheritedFiles)
+                throw new UnauthorizedAccessException("Test policy rejected an inherited Journal file.");
+            Assert.True(File.Exists(filePath));
+            Assert.Equal(_root, Path.GetDirectoryName(Path.GetFullPath(filePath)));
+            Assert.False((File.GetAttributes(filePath) & FileAttributes.ReparsePoint) != 0);
+        }
+    }
+
+    [Fact]
+    public void Counter_fails_closed_when_the_file_security_policy_cannot_validate_inherited_ACLs()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        using var fixture = new Fixture();
+        var policy = new TestDirectoryPolicy();
+        O46WindowsSoftwareMonotonicCounter.ProvisionNew(
+            fixture.Root, InstallationId, policy);
+        policy.RejectInheritedFiles = true;
+
+        Assert.Throws<UnauthorizedAccessException>(() =>
+            new O46WindowsSoftwareMonotonicCounter(
+                fixture.Root, InstallationId, policy));
     }
 
     private sealed class Fixture : IDisposable

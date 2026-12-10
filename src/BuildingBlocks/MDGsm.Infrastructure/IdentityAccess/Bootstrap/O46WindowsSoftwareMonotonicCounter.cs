@@ -47,6 +47,7 @@ public sealed class O46WindowsSoftwareMonotonicCounter : IO46MonotonicCounter
     private readonly string _nextPath;
     private readonly string _lockPath;
     private readonly Guid _installationId;
+    private readonly IO46JournalDirectoryPolicy _directoryPolicy;
 
     public O46WindowsSoftwareMonotonicCounter(
         string journalDirectory,
@@ -59,6 +60,7 @@ public sealed class O46WindowsSoftwareMonotonicCounter : IO46MonotonicCounter
         ArgumentNullException.ThrowIfNull(directoryPolicy);
 
         _installationId = installationId;
+        _directoryPolicy = directoryPolicy;
         _rootDirectory = Path.GetFullPath(journalDirectory
             ?? throw new ArgumentNullException(nameof(journalDirectory)));
         directoryPolicy.ValidateRoot(_rootDirectory, installationId);
@@ -72,6 +74,7 @@ public sealed class O46WindowsSoftwareMonotonicCounter : IO46MonotonicCounter
                 "The provisioned O-46 software counter is missing; Runtime must not recreate its baseline.",
                 _counterPath);
         EnsureRegularFile(_counterPath);
+        _directoryPolicy.ValidateInheritedFile(_counterPath);
     }
 
     public O46CounterAssuranceProfile AssuranceProfile =>
@@ -100,10 +103,14 @@ public sealed class O46WindowsSoftwareMonotonicCounter : IO46MonotonicCounter
         var nextPath = counterPath + ".next";
         var lockPath = Path.Combine(root, "software-counter.lock");
 
-        using var heldLock = AcquireLock(lockPath, CancellationToken.None);
+        using var heldLock = AcquireLock(lockPath, directoryPolicy, CancellationToken.None);
         if (File.Exists(nextPath))
+        {
+            EnsureRegularFile(nextPath);
+            directoryPolicy.ValidateInheritedFile(nextPath);
             throw new IOException(
                 "O-46 software counter has an uncommitted candidate; automatic reset or replacement is forbidden.");
+        }
 
         if (File.Exists(counterPath))
         {
@@ -111,7 +118,7 @@ public sealed class O46WindowsSoftwareMonotonicCounter : IO46MonotonicCounter
             // published but before its completion marker was committed. Accept
             // only the exact authenticated zero baseline; never reset an
             // advanced value or repair a malformed file.
-            var existingValue = ReadCounterFile(counterPath, installationId);
+            var existingValue = ReadCounterFile(counterPath, installationId, directoryPolicy);
             if (existingValue != 0)
                 throw new IOException(
                     "An O-46 software counter already advanced beyond its genesis baseline; it will never be reset.");
@@ -122,7 +129,7 @@ public sealed class O46WindowsSoftwareMonotonicCounter : IO46MonotonicCounter
         try
         {
             WriteNewFile(counterPath, encoded);
-            var verified = ReadCounterFile(counterPath, installationId);
+            var verified = ReadCounterFile(counterPath, installationId, directoryPolicy);
             if (verified != 0)
                 throw new CryptographicException("O-46 software counter genesis readback was not zero.");
         }
@@ -143,9 +150,9 @@ public sealed class O46WindowsSoftwareMonotonicCounter : IO46MonotonicCounter
         return Task.Run(() =>
         {
             cancellationToken.ThrowIfCancellationRequested();
-            using var heldLock = AcquireLock(_lockPath, cancellationToken);
-            RecoverUncommittedCandidate();
-            return ReadCounterFile(_counterPath, _installationId);
+            using var heldLock = AcquireLock(_lockPath, _directoryPolicy, cancellationToken);
+            RecoverUncommittedCandidate(_directoryPolicy);
+            return ReadCounterFile(_counterPath, _installationId, _directoryPolicy);
         }, CancellationToken.None);
     }
 
@@ -154,10 +161,10 @@ public sealed class O46WindowsSoftwareMonotonicCounter : IO46MonotonicCounter
         return Task.Run(() =>
         {
             cancellationToken.ThrowIfCancellationRequested();
-            using var heldLock = AcquireLock(_lockPath, cancellationToken);
-            RecoverUncommittedCandidate();
+            using var heldLock = AcquireLock(_lockPath, _directoryPolicy, cancellationToken);
+            RecoverUncommittedCandidate(_directoryPolicy);
 
-            var current = ReadCounterFile(_counterPath, _installationId);
+            var current = ReadCounterFile(_counterPath, _installationId, _directoryPolicy);
             if (current == ulong.MaxValue)
                 throw new InvalidOperationException("The O-46 software counter sequence is exhausted.");
 
@@ -166,6 +173,7 @@ public sealed class O46WindowsSoftwareMonotonicCounter : IO46MonotonicCounter
             try
             {
                 WriteNewFile(_nextPath, encoded);
+                _directoryPolicy.ValidateInheritedFile(_nextPath);
                 if (!MoveFileEx(
                     _nextPath,
                     _counterPath,
@@ -179,7 +187,7 @@ public sealed class O46WindowsSoftwareMonotonicCounter : IO46MonotonicCounter
                 // Reopen the authoritative path. If an acknowledgement is lost
                 // after publication, the Journal's subsequent ReadAsync sees
                 // the advanced value and finalizes the exact PREPARED record.
-                var readBack = ReadCounterFile(_counterPath, _installationId);
+                var readBack = ReadCounterFile(_counterPath, _installationId, _directoryPolicy);
                 if (readBack != next)
                     throw new CryptographicException(
                         "The O-46 software counter publication failed exact readback verification.");
@@ -191,14 +199,15 @@ public sealed class O46WindowsSoftwareMonotonicCounter : IO46MonotonicCounter
         }, CancellationToken.None);
     }
 
-    private void RecoverUncommittedCandidate()
+    private void RecoverUncommittedCandidate(IO46JournalDirectoryPolicy directoryPolicy)
     {
         if (!File.Exists(_nextPath))
             return;
 
         EnsureRegularFile(_nextPath);
-        var committed = ReadCounterFile(_counterPath, _installationId);
-        var candidate = ReadCounterFile(_nextPath, _installationId);
+        directoryPolicy.ValidateInheritedFile(_nextPath);
+        var committed = ReadCounterFile(_counterPath, _installationId, _directoryPolicy);
+        var candidate = ReadCounterFile(_nextPath, _installationId, _directoryPolicy);
         if (committed == ulong.MaxValue || candidate != committed + 1)
         {
             throw new InvalidDataException(
@@ -241,10 +250,30 @@ public sealed class O46WindowsSoftwareMonotonicCounter : IO46MonotonicCounter
         }
     }
 
-    private static ulong ReadCounterFile(string path, Guid expectedInstallationId)
+    private static ulong ReadCounterFile(
+        string path,
+        Guid expectedInstallationId,
+        IO46JournalDirectoryPolicy directoryPolicy)
     {
+        ArgumentNullException.ThrowIfNull(directoryPolicy);
         EnsureRegularFile(path);
-        var encoded = File.ReadAllBytes(path);
+
+        byte[] encoded;
+        using (var stream = new FileStream(
+                   path, FileMode.Open, FileAccess.Read, FileShare.Read,
+                   4096, FileOptions.SequentialScan))
+        {
+            // Validate while the read handle is open with write/delete sharing denied.
+            directoryPolicy.ValidateInheritedFile(path);
+            if (stream.Length < HeaderLength + 1 ||
+                stream.Length > HeaderLength + MaximumProtectedBytes)
+            {
+                throw new InvalidDataException("The O-46 software counter file size is outside its fixed bounds.");
+            }
+
+            encoded = new byte[checked((int)stream.Length)];
+            stream.ReadExactly(encoded);
+        }
         byte[]? protectedValue = null;
         byte[]? entropy = null;
         byte[]? plaintext = null;
@@ -319,21 +348,43 @@ public sealed class O46WindowsSoftwareMonotonicCounter : IO46MonotonicCounter
         stream.Flush(flushToDisk: true);
     }
 
-    private static FileStream AcquireLock(string path, CancellationToken cancellationToken)
+    private static FileStream AcquireLock(
+        string path,
+        IO46JournalDirectoryPolicy directoryPolicy,
+        CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(directoryPolicy);
         var timer = Stopwatch.StartNew();
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                return new FileStream(
-                    path,
-                    FileMode.OpenOrCreate,
-                    FileAccess.ReadWrite,
-                    FileShare.None,
-                    1,
-                    FileOptions.WriteThrough);
+                if (!File.Exists(path))
+                {
+                    try
+                    {
+                        using var created = new FileStream(
+                            path, FileMode.CreateNew, FileAccess.ReadWrite,
+                            FileShare.None, 1, FileOptions.WriteThrough);
+                    }
+                    catch (IOException) when (File.Exists(path))
+                    {
+                        // Another process created the single lock file first.
+                    }
+                }
+
+                EnsureRegularFile(path);
+                directoryPolicy.ValidateInheritedFile(path);
+                var stream = new FileStream(
+                    path, FileMode.Open, FileAccess.ReadWrite,
+                    FileShare.None, 1, FileOptions.WriteThrough);
+                if (stream.Length != 0)
+                {
+                    stream.Dispose();
+                    throw new UnauthorizedAccessException("The O-46 software counter lock file must remain empty.");
+                }
+                return stream;
             }
             catch (IOException) when (timer.Elapsed < LockTimeout)
             {
