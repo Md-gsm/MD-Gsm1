@@ -464,11 +464,14 @@ function Assert-KeyProvisionedMarker([string] $Phase) {
     }
 }
 
-function Invoke-SystemInstaller([string] $Phase) {
+function Invoke-SystemInstaller([string] $Phase, [switch] $WizardLaunchSmoke) {
     $log = Join-Path $env:TEMP ("MD-Gsm-Setup-" + $Phase + ".log")
     if (Test-Path -LiteralPath $log) { Remove-Item -LiteralPath $log -Force }
     $arguments = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /DIR="' +
         $installDirectory + '" /LOG="' + $log + '"'
+    if ($WizardLaunchSmoke) {
+        $arguments += ' /O46WizardLaunchSmoke=1'
+    }
     $process = Start-Process -FilePath $resolvedInstaller -ArgumentList $arguments -Wait -PassThru
     if ($null -eq $process -or $process.ExitCode -ne 0) {
         $tail = if (Test-Path -LiteralPath $log) {
@@ -492,6 +495,71 @@ function Invoke-SystemInstaller([string] $Phase) {
         throw "Installer phase '$Phase' returned success without an Inno Setup log."
     }
     Write-Host ("PASS: installer phase '" + $Phase + "' completed with exit code " + $process.ExitCode)
+}
+
+function Assert-InteractiveWizardWindow {
+    $expectedTitle = 'راه‌اندازی اولیه سرور — MD-Gsm'
+    $expectedUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+    $expectedSessionId = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
+    $deadline = [DateTime]::UtcNow.AddSeconds(25)
+    $wizardProcess = $null
+
+    while ([DateTime]::UtcNow -lt $deadline) {
+        foreach ($candidate in @(Get-Process -Name 'MDGsm.Desktop' -ErrorAction SilentlyContinue)) {
+            try {
+                $candidate.Refresh()
+                if ($candidate.SessionId -eq $expectedSessionId -and
+                    $candidate.MainWindowHandle -ne [IntPtr]::Zero -and
+                    [string]::Equals($candidate.MainWindowTitle, $expectedTitle, [StringComparison]::Ordinal)) {
+                    $wizardProcess = $candidate
+                    break
+                }
+            } catch {
+                # Allow the WPF message loop to finish creating its main window.
+            }
+        }
+        if ($null -ne $wizardProcess) { break }
+        Start-Sleep -Milliseconds 250
+    }
+
+    if ($null -eq $wizardProcess) {
+        $observed = @(Get-Process -Name 'MDGsm.Desktop' -ErrorAction SilentlyContinue |
+            ForEach-Object {
+                $_.Refresh()
+                'PID=' + $_.Id + '; Session=' + $_.SessionId +
+                    '; HWND=' + $_.MainWindowHandle + '; Title=' + $_.MainWindowTitle
+            })
+        throw ("Central Setup did not display the WPF first-run Wizard in the original interactive session. " +
+            "ExpectedTitle='" + $expectedTitle + "'; Session=" + $expectedSessionId +
+            "; Observed=" + ($observed -join ' | '))
+    }
+
+    $processInfo = Get-CimInstance Win32_Process -Filter ("ProcessId={0}" -f $wizardProcess.Id)
+    if ($null -eq $processInfo) {
+        Stop-Process -Id $wizardProcess.Id -Force -ErrorAction SilentlyContinue
+        throw 'The first-run Wizard process could not be inspected after window creation.'
+    }
+    $owner = Invoke-CimMethod -InputObject $processInfo -MethodName GetOwner
+    if ($owner.ReturnValue -ne 0) {
+        Stop-Process -Id $wizardProcess.Id -Force -ErrorAction SilentlyContinue
+        throw 'The first-run Wizard process owner could not be established.'
+    }
+    $actualUser = [string]$owner.Domain + '\' + [string]$owner.User
+    if (-not [string]::Equals($actualUser, $expectedUser, [StringComparison]::OrdinalIgnoreCase)) {
+        Stop-Process -Id $wizardProcess.Id -Force -ErrorAction SilentlyContinue
+        throw ("ExecAsOriginalUser launched the Wizard under an unexpected identity. Expected='" +
+            $expectedUser + "'; Actual='" + $actualUser + "'.")
+    }
+
+    try {
+        Write-Host ("PASS: Central Setup ExecAsOriginalUser displayed the actual WPF first-run Wizard. " +
+            "PID=" + $wizardProcess.Id + "; Session=" + $wizardProcess.SessionId +
+            "; User=" + $actualUser + "; Title='" + $wizardProcess.MainWindowTitle + "'.")
+    }
+    finally {
+        Stop-Process -Id $wizardProcess.Id -Force -ErrorAction SilentlyContinue
+        Wait-Process -Id $wizardProcess.Id -Timeout 10 -ErrorAction SilentlyContinue
+    }
 }
 
 function Get-ServiceFailureDiagnostics([string] $Phase) {
@@ -1786,7 +1854,8 @@ function Invoke-DatabasePhaseFailureRegression {
 Invoke-LegacyStateResumeRegression
 Invoke-DatabasePhaseFailureRegression
 Write-Host '== Initial system-wide installation / retry after controlled Database failure =='
-Invoke-SystemInstaller 'initial-install'
+Invoke-SystemInstaller -Phase 'initial-install' -WizardLaunchSmoke
+Assert-InteractiveWizardWindow
 
 if (-not (Test-Path -LiteralPath (Join-Path $installDirectory 'MDGsm.Desktop.exe') -PathType Leaf)) {
     throw 'Desktop executable is not under Program Files\MD-Gsm.'

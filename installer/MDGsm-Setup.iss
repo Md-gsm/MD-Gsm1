@@ -83,6 +83,14 @@ var
   PostgreSqlProvisionerTempPath: String;
   ProvisioningSqlTempDirectory: String;
 
+function IsWizardLaunchSmokeTest(): Boolean;
+begin
+  // CI-only opt-in for proving ExecAsOriginalUser launches the real WPF Wizard
+  // while the installer itself remains silent. Normal customer installs still
+  // launch only through the ordinary interactive Setup path.
+  Result := ExpandConstant('{param:O46WizardLaunchSmoke|0}') = '1';
+end;
+
 function InitializeSetup(): Boolean;
 begin
   ServiceStatePath := ExpandConstant('{tmp}\MD-Gsm-MDGsmApi-ServiceState.json');
@@ -199,7 +207,7 @@ begin
   end
   else if CurStep = ssDone then
   begin
-    if not WizardSilent then
+    if (not WizardSilent) or IsWizardLaunchSmokeTest() then
     begin
       NetworkConfigPath := ExpandConstant('{commonappdata}\MD-Gsm\Network\api-network.json');
       DesktopExePath := ExpandConstant('{app}\MDGsm.Desktop.exe');
