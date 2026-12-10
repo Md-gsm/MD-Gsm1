@@ -284,7 +284,8 @@ public sealed class O46IssuedChallenge : IDisposable
 
 /// <summary>
 /// Executes initial Product Owner Issue/Claim within one authenticated Windows
-/// logon session and one service-process lifetime. It is deliberately not wired
+/// logon session. Cold recovery is a separate explicit operation and may cross a
+/// service restart only under the exact original Windows logon session. It is not wired
 /// to HTTP or registered in the production Host until the reserved PostgreSQL
 /// routines and the TPM/CNG deployment gates have been independently proven.
 /// </summary>
@@ -472,28 +473,6 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
         finally
         {
             CryptographicOperations.ZeroMemory(fingerprint);
-        }
-    }
-
-    private void ValidateRecoveryOwnerInput(
-        O46InitialProductOwnerInput input,
-        O46JournalPayload payload)
-    {
-        ValidateNewOwnerInput(input);
-        var username = Username.Parse(input.Username).NormalizedValue;
-        if (!string.Equals(username, payload.Username, StringComparison.Ordinal) ||
-            !string.Equals(input.DisplayName, payload.DisplayName, StringComparison.Ordinal) ||
-            !string.Equals(input.Email, payload.Email, StringComparison.Ordinal))
-        {
-            throw new UnauthorizedAccessException(
-                "Cold recovery must preserve the original Product Owner identity and profile.");
-        }
-
-        if (_passwordHasher.CurrentVersion != payload.PasswordHashVersion ||
-            !_passwordHasher.Verify(payload.PasswordHash, input.Password))
-        {
-            throw new UnauthorizedAccessException(
-                "Cold recovery requires the original Product Owner password; credentials cannot be changed during recovery.");
         }
     }
 
