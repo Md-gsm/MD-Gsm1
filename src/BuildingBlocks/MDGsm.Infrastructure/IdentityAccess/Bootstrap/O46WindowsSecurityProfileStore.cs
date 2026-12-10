@@ -194,6 +194,29 @@ public static class O46WindowsSecurityProfileStore
         if (File.Exists(choicePath) || Directory.Exists(choicePath))
             return ReadExistingChoice(root, installationId, serviceSid, directoryPolicy);
 
+        // Older installations can have the final authenticated profile without
+        // the newer choice file. Recover the immutable choice from that profile
+        // before considering a TPM observation or a proposed provider.
+        var existingProfilePath = GetPath(root);
+        if (File.Exists(existingProfilePath) || Directory.Exists(existingProfilePath))
+        {
+            var existingProfile = ReadProfileFile(
+                root, installationId, serviceSid, FileName);
+            try
+            {
+                WriteNew(root, existingProfile, serviceSid, ChoiceFileName);
+            }
+            catch (IOException) when (File.Exists(choicePath))
+            {
+                return ReadExistingChoice(root, installationId, serviceSid, directoryPolicy);
+            }
+
+            var migratedChoice = ReadExistingChoice(
+                root, installationId, serviceSid, directoryPolicy);
+            EnsureExactProfile(existingProfile, migratedChoice);
+            return migratedChoice;
+        }
+
         var proposed = proposedKind switch
         {
             O46SecurityProfileKind.SoftwareKsp =>

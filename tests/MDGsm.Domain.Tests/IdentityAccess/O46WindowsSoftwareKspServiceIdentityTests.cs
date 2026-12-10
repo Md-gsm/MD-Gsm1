@@ -89,6 +89,20 @@ public sealed class O46WindowsSoftwareKspServiceIdentityTests
             Assert.Equal(O46CounterAssuranceProfile.SoftwareProtectedRollbackable,
                 profile.CounterAssurance);
 
+            // Simulate Repair of an installation created before the immutable
+            // choice file existed. The persisted final profile is authoritative
+            // even if the current TPM probe proposes the other provider.
+            var choicePath = O46WindowsSecurityProfileStore.GetChoicePath(journal);
+            Assert.True(File.Exists(choicePath));
+            File.Delete(choicePath);
+            var recoveredChoice = O46WindowsSecurityProfileStore.SelectOrReadProfile(
+                journal, id, serviceSid, policy, O46SecurityProfileKind.HardwarePcpTpm);
+            Assert.Equal(O46SecurityProfileKind.SoftwareKsp, recoveredChoice.Kind);
+            Assert.True(File.Exists(choicePath));
+            var migratedProfile = O46WindowsSecurityProfileStore.ReadExisting(
+                journal, id, serviceSid, policy);
+            Assert.Equal(O46SecurityProfileKind.SoftwareKsp, migratedProfile.Kind);
+
             for (var attempt=0; attempt<2; attempt++)
             {
                 if (File.Exists(resultFile)) File.Delete(resultFile);
