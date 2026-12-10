@@ -413,10 +413,6 @@ Write-Output 'O46_WIZARD_LAUNCH_READY=VERIFIED'
 Write-Output $selected
 Write-Output ('O46_INSTALLATION_ID=' + $InstallationId)
 Write-Output 'O46_OWNER_BOOTSTRAP=ENABLED_LOCAL_ONLY'
-) {
-    throw 'The Central Setup lifecycle state does not match the exact InstallationId/SetupOperationId required for Wizard launch.'
-}
-Write-Output $setupStateMarkers[0]
 
 # Bind the persisted InstallationId to the already-protected API config.
 if (-not (Test-Path -LiteralPath $networkConfigPath -PathType Leaf)) { throw 'The HTTPS API network configuration is missing.' }
