@@ -1134,7 +1134,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!allowColdRecovery && _latest is not null &&
-                _latest.Payload.Phase is O46BootstrapJournalPhase.PreparedForClaim or O46BootstrapJournalPhase.Claimed)
+                _latest.Payload.Phase == O46BootstrapJournalPhase.PreparedForClaim)
                 return Task.FromException<O46DecodedJournalRecord?>(new O46BootstrapRecoveryActionRequiredException());
             if (_latest is not null &&
                 _latest.Payload.Phase != O46BootstrapJournalPhase.Claimed &&
