@@ -182,6 +182,9 @@ public sealed class PersonsPreviewInstallerTests
         Assert.Contains("Register-ScheduledTask -TaskName $taskName", o46ProfileScript);
         Assert.Contains("New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest", o46ProfileScript);
         Assert.Contains("security-profile.choice.o46", o46ProfileScript);
+        Assert.DoesNotContain("Test-Path -LiteralPath $choicePath", o46ProfileScript);
+        Assert.DoesNotContain("Test-Path -LiteralPath $profilePath", o46ProfileScript);
+        Assert.Contains("LocalSystem selection", o46ProfileScript);
         Assert.Contains("TpmPresent", o46ProfileScript);
         Assert.Contains("TpmReady", o46ProfileScript);
         Assert.Contains("SpecVersion", o46ProfileScript);

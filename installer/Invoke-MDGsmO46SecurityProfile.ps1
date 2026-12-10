@@ -158,27 +158,26 @@ if ($aclValidationExitCode -ne 0) {
 }
 
 
-# An existing durable choice wins over any new TPM observation.
-if ((Test-Path -LiteralPath $choicePath) -or (Test-Path -LiteralPath $profilePath)) {
-    $candidate = 'SOFTWARE_KSP_ROLLBACKABLE'
-} else {
-    try {
-        $tpm = @(Get-Tpm -ErrorAction Stop)
-        if ($tpm.Count -ne 1 -or $null -eq $tpm[0].PSObject.Properties['TpmPresent'] -or $null -eq $tpm[0].PSObject.Properties['TpmReady']) {
-            throw 'Windows Get-Tpm did not return one complete presence/readiness record.'
-        }
-        if (-not [bool]$tpm[0].TpmPresent -or -not [bool]$tpm[0].TpmReady) {
-            $candidate = 'SOFTWARE_KSP_ROLLBACKABLE'
-        } else {
-            $records = @(Get-CimInstance -Namespace 'root/CIMV2/Security/MicrosoftTpm' -ClassName 'Win32_Tpm' -ErrorAction Stop)
-            if ($records.Count -ne 1 -or $null -eq $records[0].PSObject.Properties['SpecVersion'] -or [string]::IsNullOrWhiteSpace([string]$records[0].SpecVersion)) {
-                throw 'A present and ready TPM could not be uniquely identified by its specification version.'
-            }
-            $candidate = if ([string]$records[0].SpecVersion -match '^\s*2\.0(?:\s*[,;]|\s*$)') { 'HARDWARE_PCP_TPM' } else { 'SOFTWARE_KSP_ROLLBACKABLE' }
-        }
-    } catch {
-        throw ('TPM capability detection failed before a durable profile choice existed; Setup fails closed. ' + $_.Exception.GetType().Name)
+# The choice and final profile files are protected from the interactive
+# Setup identity. Never probe their existence here: the LocalSystem selection
+# command reads an existing immutable choice/profile and returns it verbatim.
+# The TPM result below is only a proposal for a genuinely new installation.
+try {
+    $tpm = @(Get-Tpm -ErrorAction Stop)
+    if ($tpm.Count -ne 1 -or $null -eq $tpm[0].PSObject.Properties['TpmPresent'] -or $null -eq $tpm[0].PSObject.Properties['TpmReady']) {
+        throw 'Windows Get-Tpm did not return one complete presence/readiness record.'
     }
+    if (-not [bool]$tpm[0].TpmPresent -or -not [bool]$tpm[0].TpmReady) {
+        $candidate = 'SOFTWARE_KSP_ROLLBACKABLE'
+    } else {
+        $records = @(Get-CimInstance -Namespace 'root/CIMV2/Security/MicrosoftTpm' -ClassName 'Win32_Tpm' -ErrorAction Stop)
+        if ($records.Count -ne 1 -or $null -eq $records[0].PSObject.Properties['SpecVersion'] -or [string]::IsNullOrWhiteSpace([string]$records[0].SpecVersion)) {
+            throw 'A present and ready TPM could not be uniquely identified by its specification version.'
+        }
+        $candidate = if ([string]$records[0].SpecVersion -match '^\s*2\.0(?:\s*[,;]|\s*$)') { 'HARDWARE_PCP_TPM' } else { 'SOFTWARE_KSP_ROLLBACKABLE' }
+    }
+} catch {
+    throw ('TPM capability detection failed before a durable profile choice existed; Setup fails closed. ' + $_.Exception.GetType().Name)
 }
 
 $selection = @(Invoke-O46SystemCli '--select-o46-security-profile' @($InstallationId, $serviceSid.Value, $candidate))
