@@ -409,7 +409,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         var restartedService = new O46ServiceProcessIdentity();
         var restartedBinding = binding with { ServiceInstanceId = restartedService.ServiceInstanceId };
         var restartedCoordinator = new O46InitialProductOwnerBootstrapCoordinator(
-            journal, routines, hasher, restartedService, InstallationId, SetupOperationId);
+            journal, routines, hasher, restartedService, InstallationId, original.SetupOperationId);
         var resumed = await restartedCoordinator.ResumeInitialOwnerAsync(ValidInput, restartedBinding);
         Assert.Null(resumed.Challenge);
         Assert.NotNull(resumed.Claim);
@@ -694,7 +694,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         var restartedService = new O46ServiceProcessIdentity();
         var restartedBinding = currentBinding with { ServiceInstanceId = restartedService.ServiceInstanceId };
         var restartedCoordinator = new O46InitialProductOwnerBootstrapCoordinator(
-            journal, routines, hasher, restartedService, InstallationId, SetupOperationId);
+            journal, routines, hasher, restartedService, InstallationId, preparedClaim.SetupOperationId);
 
         var resumed = await restartedCoordinator.ResumeInitialOwnerAsync(ValidInput, restartedBinding);
 
