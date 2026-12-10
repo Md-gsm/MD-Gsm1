@@ -46,12 +46,23 @@ public sealed class O46OwnerBootstrapPipeHostedService(
                     "The terminal O-46 Owner Journal record has no exact AccountId/ReceiptId for explicit Central Setup recovery.");
             }
 
-            // Startup is classification only. Even when the Journal already
-            // contains the exact terminal Claim, it must not write or reconcile
-            // the Central Setup receipt. The same local Owner must explicitly
+            // Startup is classification only. A matching existing Setup
+            // receipt allows the one-time endpoint to remain closed. If it is
+            // absent, do not write it here: the same local Owner must explicitly
             // invoke the recover Pipe operation from the Desktop Wizard.
+            var setupReceiptCommitted = await _setupReceiptWriter.IsOwnerBoundReceiptCommittedAsync(
+                latest.Payload.AccountId,
+                latest.Payload.ReceiptId.Value,
+                stoppingToken);
+            if (setupReceiptCommitted)
+            {
+                logger.LogInformation(
+                    "O-46 Owner and Central Setup receipts are already committed; the one-time Pipe endpoint remains closed.");
+                return;
+            }
+
             logger.LogInformation(
-                "O-46 Owner Journal is terminal; Central Setup receipt reconciliation is deferred to an explicit local Owner action.");
+                "O-46 Owner Journal is terminal but the Central Setup receipt is not committed; explicit local Owner recovery is required.");
         }
 
         // Resolve these only after the durable Journal gate. Resolving the
