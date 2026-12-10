@@ -95,19 +95,19 @@ public sealed class O46DurableOwnerBootstrapJournal(
             // post-Claim terminal payload). A new service process may finish
             // that exact journal transition only for the same SID/LUID/session.
             // PREPARED_FOR_ISSUE and ISSUED remain bound to their original process.
+            if (allowColdRecovery &&
+                snapshot.PreparedRecord.Payload.Phase is not (
+                    O46BootstrapJournalPhase.PreparedForClaim or O46BootstrapJournalPhase.Claimed))
+            {
+                throw new O46BootstrapRecoveryNotAvailableException();
+            }
+
             if (currentBinding.ServiceInstanceId != preparedBinding.ServiceInstanceId &&
                 snapshot.PreparedRecord.Payload.Phase is not (
                     O46BootstrapJournalPhase.PreparedForClaim or O46BootstrapJournalPhase.Claimed))
             {
                 throw new O46BootstrapSuspendedAfterServiceRestartException(
                     "Only an owner-claim PREPARED transition is eligible for cold recovery after a service restart.");
-            }
-
-            if (allowColdRecovery &&
-                snapshot.PreparedRecord.Payload.Phase is not (
-                    O46BootstrapJournalPhase.PreparedForClaim or O46BootstrapJournalPhase.Claimed))
-            {
-                throw new O46BootstrapRecoveryNotAvailableException();
             }
 
             if (!allowColdRecovery &&
