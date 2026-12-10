@@ -31,6 +31,9 @@ permissions:
 jobs:
   windows-preview-installer:
     runs-on: windows-latest
+    # Bound the end-to-end Windows integration; a hung native installer/service
+    # child must not occupy a hosted runner indefinitely.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
@@ -88,6 +91,7 @@ jobs:
             Write-Host ("PASS: PowerShell syntax: " + $scriptPath)
           }
       - name: Exercise actual service install, repair, and uninstall
+        timeout-minutes: 80
         shell: pwsh
         run: .\scripts\Test-WindowsServiceInstaller.ps1 -InstallerPath artifacts/installer/MD-Gsm-Setup-v0.3.1.exe -ClientInstallerPath artifacts/installer/MD-Gsm-Client-Setup-v0.3.1.exe -DatabaseFailureInstallerPath artifacts/installer/failure-test/MD-Gsm-DatabaseFailure-Test.exe
       - name: Upload Windows installer
