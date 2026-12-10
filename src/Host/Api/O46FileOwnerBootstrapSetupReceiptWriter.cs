@@ -56,13 +56,19 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
                 ReadInt32(root, "SchemaVersion") != 1 ||
                 ParseUuidV7(ReadString(root, "InstallationId"), "InstallationId") != _installationId ||
                 ParseUuidV7(ReadString(root, "SetupOperationId"), "SetupOperationId") != receiptId ||
-                ReadString(root, "Status") is not ("OwnerBound" or "OrganizationCreated" or "InitialFiscalPeriodCreated" or "Completed"))
+                ReadString(root, "Status") is not ("NotStarted" or "OwnerBound" or "OrganizationCreated" or "InitialFiscalPeriodCreated" or "Completed"))
                 throw new InvalidDataException("The Central Setup state is not bound to the exact O-46 installation receipt.");
 
             if (!root.TryGetProperty("Receipts", out var receipts) ||
-                receipts.ValueKind != JsonValueKind.Object ||
-                !receipts.TryGetProperty("OwnerBound", out var owner))
-                return false;
+                receipts.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException("The Central Setup receipt collection is missing or malformed.");
+
+            if (!receipts.TryGetProperty("OwnerBound", out var owner))
+            {
+                if (ReadString(root, "Status") == "NotStarted" && !receipts.EnumerateObject().Any())
+                    return false;
+                throw new InvalidDataException("The Central Setup lifecycle status requires an OwnerBound receipt that is missing.");
+            }
 
             if (owner.ValueKind != JsonValueKind.Object)
                 throw new InvalidDataException("The Central Setup OwnerBound receipt is malformed.");
