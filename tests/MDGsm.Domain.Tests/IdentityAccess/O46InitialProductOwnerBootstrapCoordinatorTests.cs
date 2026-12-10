@@ -1139,9 +1139,6 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
                 return Task.FromException<O46DecodedJournalRecord?>(
                     new UnauthorizedAccessException("test-only Journal recovery session mismatch"));
             }
-            if (!allowColdRecovery && _latest is not null &&
-                _latest.Payload.Phase == O46BootstrapJournalPhase.PreparedForClaim)
-                return Task.FromException<O46DecodedJournalRecord?>(new O46BootstrapRecoveryActionRequiredException());
 
             return Task.FromResult(_latest);
         }
