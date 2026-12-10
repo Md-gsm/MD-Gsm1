@@ -55,7 +55,8 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
             if (root.ValueKind != JsonValueKind.Object ||
                 ReadInt32(root, "SchemaVersion") != 1 ||
                 ParseUuidV7(ReadString(root, "InstallationId"), "InstallationId") != _installationId ||
-                ParseUuidV7(ReadString(root, "SetupOperationId"), "SetupOperationId") != receiptId)
+                ParseUuidV7(ReadString(root, "SetupOperationId"), "SetupOperationId") != receiptId ||
+                ReadString(root, "Status") is not ("OwnerBound" or "OrganizationCreated" or "InitialFiscalPeriodCreated" or "Completed"))
                 throw new InvalidDataException("The Central Setup state is not bound to the exact O-46 installation receipt.");
 
             if (!root.TryGetProperty("Receipts", out var receipts) ||
