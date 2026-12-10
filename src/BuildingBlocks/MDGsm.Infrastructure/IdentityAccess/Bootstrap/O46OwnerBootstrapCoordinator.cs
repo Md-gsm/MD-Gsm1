@@ -317,12 +317,12 @@ public enum O46OwnerBootstrapRecoveryStatus
 }
 
 public interface IO46OwnerBootstrapApplication
+{
     Task<O46OwnerBootstrapRecoveryStatus> InspectRecoveryStatusAsync(
         WindowsLogonSessionBinding clientBinding,
         CancellationToken cancellationToken = default) =>
         Task.FromResult(O46OwnerBootstrapRecoveryStatus.NoRecoveryRequired);
 
-{
     Task<O46IssuedChallenge> IssueInitialOwnerAsync(
         O46InitialProductOwnerInput input,
         WindowsLogonSessionBinding clientBinding,
