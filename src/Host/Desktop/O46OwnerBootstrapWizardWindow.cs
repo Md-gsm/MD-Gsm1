@@ -121,6 +121,7 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
             return;
 
         _submit.IsEnabled = false;
+        _recover.IsEnabled = false;
         try
         {
             // Retry an exact in-memory Challenge only while the original API
@@ -212,7 +213,10 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         {
             _password.Clear();
             if (!_completed)
+            {
                 _submit.IsEnabled = true;
+                _recover.IsEnabled = true;
+            }
         }
     }
 
@@ -222,6 +226,7 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
             return;
 
         _recover.IsEnabled = false;
+        _submit.IsEnabled = false;
         try
         {
             _status.Text = "در حال بررسی و بازیابی صریح عملیات قبلی در همین نشست Windows…";
@@ -281,8 +286,12 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         }
         finally
         {
+            _password.Clear();
             if (!_completed)
+            {
                 _recover.IsEnabled = true;
+                _submit.IsEnabled = true;
+            }
         }
     }
 
