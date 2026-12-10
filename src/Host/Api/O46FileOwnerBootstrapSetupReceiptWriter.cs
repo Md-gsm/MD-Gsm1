@@ -219,6 +219,26 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
         return parsed;
     }
 
+    private static string ReadString(JsonElement value, string name)
+    {
+        if (value.ValueKind != JsonValueKind.Object ||
+            !value.TryGetProperty(name, out var property) ||
+            property.ValueKind != JsonValueKind.String ||
+            string.IsNullOrWhiteSpace(property.GetString()))
+            throw new InvalidDataException("The Central Setup lifecycle property '" + name + "' is missing or invalid.");
+        return property.GetString()!;
+    }
+
+    private static int ReadInt32(JsonElement value, string name)
+    {
+        if (value.ValueKind != JsonValueKind.Object ||
+            !value.TryGetProperty(name, out var property) ||
+            property.ValueKind != JsonValueKind.Number ||
+            !property.TryGetInt32(out var number))
+            throw new InvalidDataException("The Central Setup lifecycle property '" + name + "' is missing or invalid.");
+        return number;
+    }
+
     private static string ReadString(JsonObject value, string name)
     {
         if (value[name] is not JsonValue jsonValue ||
