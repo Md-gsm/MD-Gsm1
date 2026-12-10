@@ -390,10 +390,11 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         var journal = new FakeJournal();
         var routines = new FakeRoutinePort();
         var hasher = new FakePasswordHasher();
+        var payload = CreatePayload(binding, O46BootstrapJournalPhase.PreparedForIssue);
         var coordinator = new O46InitialProductOwnerBootstrapCoordinator(
-            journal, routines, hasher, service, InstallationId);
+            journal, routines, hasher, service, InstallationId, payload.SetupOperationId);
 
-        await journal.InitializeAsync(CreatePayload(binding, O46BootstrapJournalPhase.PreparedForIssue));
+        await journal.InitializeAsync(payload);
         await journal.AppendAsync(journal.Latest!.Payload with { Phase = O46BootstrapJournalPhase.Issued });
         await journal.AppendAsync(journal.Latest!.Payload with { Phase = O46BootstrapJournalPhase.PreparedForClaim });
 
