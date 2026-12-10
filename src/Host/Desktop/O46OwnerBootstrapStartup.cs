@@ -146,6 +146,20 @@ internal static class O46OwnerBootstrapStartup
             !string.Equals(receiptOperation.GetString(), setupOperationId, StringComparison.Ordinal))
             return false;
 
+        if (string.Equals(name, "OwnerBound", StringComparison.Ordinal))
+        {
+            if (!receipt.TryGetProperty("ReceiptId", out var receiptId) ||
+                receiptId.ValueKind != JsonValueKind.String ||
+                !Guid.TryParseExact(receiptId.GetString(), "D", out var parsedReceiptId) ||
+                !Guid.TryParseExact(setupOperationId, "D", out var parsedSetupOperationId) ||
+                parsedReceiptId == Guid.Empty || parsedReceiptId != parsedSetupOperationId ||
+                !receipt.TryGetProperty("AccountId", out var accountId) ||
+                accountId.ValueKind != JsonValueKind.String ||
+                !Guid.TryParseExact(accountId.GetString(), "D", out var parsedAccountId) ||
+                parsedAccountId == Guid.Empty)
+                return false;
+        }
+
         return true;
     }
 

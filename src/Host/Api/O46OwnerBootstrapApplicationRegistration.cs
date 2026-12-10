@@ -1,4 +1,5 @@
 using System.Security.Principal;
+using System.Security.Cryptography;
 using System.Runtime.Versioning;
 using MDGsm.IdentityAccess.Application;
 using MDGsm.Infrastructure.IdentityAccess.Bootstrap;
@@ -56,6 +57,27 @@ public static class O46OwnerBootstrapApplicationRegistration
         var setupStatePath = Path.GetFullPath(Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
             "MD-Gsm", "Provisioning", "Setup", "setup-state.json"));
+        if (!File.Exists(setupStatePath))
+            throw new FileNotFoundException("The installer-owned Central Setup lifecycle state is missing; O-46 cannot start.", setupStatePath);
+        var setupStateAttributes = File.GetAttributes(setupStatePath);
+        if ((setupStateAttributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+            throw new UnauthorizedAccessException("The Central Setup lifecycle state must be a regular, non-reparse file.");
+        var setupStateInfo = new FileInfo(setupStatePath);
+        if (setupStateInfo.Length is <= 0 or > 64 * 1024)
+            throw new InvalidDataException("The Central Setup lifecycle state is outside its fixed size limit.");
+        var setupStateBytes = File.ReadAllBytes(setupStatePath);
+        Guid setupOperationId;
+        try
+        {
+            if (setupStateBytes.Length is <= 0 or > 64 * 1024)
+                throw new InvalidDataException("The Central Setup lifecycle state changed size while being read.");
+            setupOperationId = O46CentralSetupStateDocument.ReadSetupOperationId(setupStateBytes, installationId);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(setupStateBytes);
+        }
+
         services.AddSingleton<IO46OwnerBootstrapSetupReceiptWriter>(_ =>
             new O46FileOwnerBootstrapSetupReceiptWriter(setupStatePath, installationId));
 
@@ -138,7 +160,8 @@ public static class O46OwnerBootstrapApplicationRegistration
                 provider.GetRequiredService<IO46OwnerBootstrapRoutinePort>(),
                 provider.GetRequiredService<IPasswordHasher>(),
                 provider.GetRequiredService<O46ServiceProcessIdentity>(),
-                installationId));
+                installationId,
+                setupOperationId));
 
         return services;
     }

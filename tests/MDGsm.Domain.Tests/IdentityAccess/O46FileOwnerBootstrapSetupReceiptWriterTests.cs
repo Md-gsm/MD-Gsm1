@@ -13,8 +13,7 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriterTests
         Guid.Parse("018f0000-0000-7000-8000-000000000047");
     private static readonly Guid AccountId =
         Guid.Parse("018f0000-0000-7000-8000-000000000048");
-    private static readonly Guid ReceiptId =
-        Guid.Parse("018f0000-0000-7000-8000-000000000049");
+    private static readonly Guid ReceiptId = SetupOperationId;
 
     [Fact]
     public async Task Owner_bound_receipt_advances_only_not_started_state_and_binds_both_ids()
@@ -54,6 +53,19 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriterTests
         await writer.RecordOwnerBoundAsync(AccountId, ReceiptId);
 
         Assert.Equal(organizationCreatedBytes, await File.ReadAllBytesAsync(fixture.Path));
+    }
+
+    [Fact]
+    public async Task Receipt_id_must_equal_the_installer_setup_operation_id()
+    {
+        using var fixture = new SetupStateFixture("NotStarted");
+        var writer = new O46FileOwnerBootstrapSetupReceiptWriter(fixture.Path, InstallationId);
+        var before = await File.ReadAllBytesAsync(fixture.Path);
+
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            writer.RecordOwnerBoundAsync(AccountId, Guid.Parse("018f0000-0000-7000-8000-000000000052")));
+
+        Assert.Equal(before, await File.ReadAllBytesAsync(fixture.Path));
     }
 
     [Fact]

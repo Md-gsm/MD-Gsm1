@@ -35,6 +35,103 @@ public sealed class O46CentralSetupStateDocumentTests
     }
 
     [Fact]
+    public void Read_setup_operation_id_returns_the_installer_owned_id_and_validates_an_existing_owner_receipt()
+    {
+        var initial = O46CentralSetupStateDocument.CreateInitialState(InstallationId);
+        Guid setupOperationId;
+        try
+        {
+            using var document = JsonDocument.Parse(initial);
+            setupOperationId = document.RootElement.GetProperty("SetupOperationId").GetGuid();
+            Assert.Equal(setupOperationId, O46CentralSetupStateDocument.ReadSetupOperationId(initial, InstallationId));
+        }
+        finally
+        {
+            System.Security.Cryptography.CryptographicOperations.ZeroMemory(initial);
+        }
+
+        var validBound = O46CentralSetupStateDocument.CreateInitialState(InstallationId);
+        byte[]? boundBytes = null;
+        try
+        {
+            var json = JsonNode.Parse(validBound)!.AsObject();
+            setupOperationId = json["SetupOperationId"]!.GetValue<Guid>();
+            json["Status"] = "OwnerBound";
+            json["Receipts"] = new JsonObject
+            {
+                ["OwnerBound"] = new JsonObject
+                {
+                    ["Status"] = "Committed",
+                    ["InstallationId"] = InstallationId.ToString("D"),
+                    ["SetupOperationId"] = setupOperationId.ToString("D"),
+                    ["ReceiptId"] = setupOperationId.ToString("D"),
+                    ["AccountId"] = "018f0000-0000-7000-8000-000000000048",
+                    ["CreatedAtUtc"] = DateTimeOffset.UtcNow.ToString("O")
+                }
+            };
+            boundBytes = Encoding.UTF8.GetBytes(json.ToJsonString());
+            Assert.Equal(setupOperationId, O46CentralSetupStateDocument.ReadSetupOperationId(boundBytes, InstallationId));
+        }
+        finally
+        {
+            System.Security.Cryptography.CryptographicOperations.ZeroMemory(validBound);
+            if (boundBytes is not null)
+                System.Security.Cryptography.CryptographicOperations.ZeroMemory(boundBytes);
+        }
+    }
+
+    [Fact]
+    public void Read_setup_operation_id_rejects_recovery_required_and_a_mismatched_owner_receipt()
+    {
+        var initial = O46CentralSetupStateDocument.CreateInitialState(InstallationId);
+        try
+        {
+            var recovery = JsonNode.Parse(initial)!.AsObject();
+            recovery["Status"] = "RecoveryRequired";
+            var recoveryBytes = Encoding.UTF8.GetBytes(recovery.ToJsonString());
+            try
+            {
+                Assert.Throws<InvalidDataException>(() =>
+                    O46CentralSetupStateDocument.ReadSetupOperationId(recoveryBytes, InstallationId));
+            }
+            finally
+            {
+                System.Security.Cryptography.CryptographicOperations.ZeroMemory(recoveryBytes);
+            }
+
+            var mismatch = JsonNode.Parse(initial)!.AsObject();
+            var operationId = mismatch["SetupOperationId"]!.GetValue<Guid>();
+            mismatch["Status"] = "OwnerBound";
+            mismatch["Receipts"] = new JsonObject
+            {
+                ["OwnerBound"] = new JsonObject
+                {
+                    ["Status"] = "Committed",
+                    ["InstallationId"] = InstallationId.ToString("D"),
+                    ["SetupOperationId"] = operationId.ToString("D"),
+                    ["ReceiptId"] = "018f0000-0000-7000-8000-000000000049",
+                    ["AccountId"] = "018f0000-0000-7000-8000-000000000048",
+                    ["CreatedAtUtc"] = DateTimeOffset.UtcNow.ToString("O")
+                }
+            };
+            var mismatchBytes = Encoding.UTF8.GetBytes(mismatch.ToJsonString());
+            try
+            {
+                Assert.Throws<InvalidDataException>(() =>
+                    O46CentralSetupStateDocument.ReadSetupOperationId(mismatchBytes, InstallationId));
+            }
+            finally
+            {
+                System.Security.Cryptography.CryptographicOperations.ZeroMemory(mismatchBytes);
+            }
+        }
+        finally
+        {
+            System.Security.Cryptography.CryptographicOperations.ZeroMemory(initial);
+        }
+    }
+
+    [Fact]
     public void Existing_lifecycle_state_is_verified_without_resetting_later_status()
     {
         var bytes = O46CentralSetupStateDocument.CreateInitialState(InstallationId);

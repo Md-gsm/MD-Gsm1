@@ -70,6 +70,8 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
 
                 if (schemaVersion != 1 || setupInstallationId != _installationId)
                     throw new InvalidDataException("The Central Setup lifecycle state is not bound to this installation or supported schema.");
+                if (receiptId != setupOperationId)
+                    throw new InvalidDataException("The PostgreSQL Owner receipt must equal the installer-owned SetupOperationId.");
 
                 if (state["Receipts"] is not JsonObject receipts)
                     throw new InvalidDataException("The Central Setup receipt collection is missing or malformed.");
@@ -155,7 +157,8 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
             ReadString(receipt, "InstallationId") != installationId.ToString("D") ||
             ReadString(receipt, "SetupOperationId") != setupOperationId.ToString("D") ||
             ReadString(receipt, "AccountId") != accountId.ToString("D") ||
-            ReadString(receipt, "ReceiptId") != receiptId.ToString("D"))
+            ReadString(receipt, "ReceiptId") != receiptId.ToString("D") ||
+            receiptId != setupOperationId)
         {
             throw new InvalidDataException("The Central Setup OwnerBound receipt conflicts with the committed O-46 Claim result.");
         }

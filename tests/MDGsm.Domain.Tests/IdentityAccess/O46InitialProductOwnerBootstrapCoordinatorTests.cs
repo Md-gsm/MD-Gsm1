@@ -14,11 +14,30 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
 {
     private static readonly Guid InstallationId =
         Guid.Parse("018f0000-0000-7000-8000-000000000046");
+    private static readonly Guid SetupOperationId =
+        Guid.Parse("018f0000-0000-7000-8000-000000000047");
     private static readonly WindowsLogonSessionBinding ValidBinding =
         new("S-1-5-21-1-2-3-1001", 0x1234, 1, Guid.NewGuid());
 
     private static readonly O46InitialProductOwnerInput ValidInput =
         new("owner", "LongEnoughPassword!2026", "Initial Owner", "owner@example.invalid");
+
+    [Fact]
+    public async Task Initial_owner_operation_uses_the_installer_owned_setup_operation_id()
+    {
+        var service = new O46ServiceProcessIdentity();
+        var binding = ValidBinding with { ServiceInstanceId = service.ServiceInstanceId };
+        var journal = new FakeJournal();
+        var routines = new FakeRoutinePort();
+        var hasher = new FakePasswordHasher();
+        var coordinator = new O46InitialProductOwnerBootstrapCoordinator(
+            journal, routines, hasher, service, InstallationId, SetupOperationId);
+
+        using var issued = await coordinator.IssueInitialOwnerAsync(ValidInput, binding);
+
+        Assert.Equal(SetupOperationId, journal.Latest!.Payload.SetupOperationId);
+        Assert.Equal(SetupOperationId, routines.IssueRequests.Single().SetupOperationId);
+    }
 
     [Fact]
     public async Task Issue_and_claim_replay_only_exact_requests_and_hash_password_once()
@@ -371,6 +390,52 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         Assert.Equal(resumed.Claim.ReceiptId, journal.Latest.Payload.ReceiptId);
         Assert.Null(routines.ClaimRequests.Last().RawChallenge);
         Assert.Single(routines.IssueRequests);
+        Assert.Equal(1, hasher.HashCalls);
+        Assert.Equal(1, hasher.VerifyCalls);
+    }
+
+    [Fact]
+    public async Task Claimed_owner_can_reconcile_missing_receipt_after_service_restart_for_same_setup_sid()
+    {
+        var service = new O46ServiceProcessIdentity();
+        var binding = ValidBinding with { ServiceInstanceId = service.ServiceInstanceId };
+        var journal = new FakeJournal();
+        var routines = new FakeRoutinePort();
+        var hasher = new FakePasswordHasher();
+        var coordinator = new O46InitialProductOwnerBootstrapCoordinator(
+            journal, routines, hasher, service, InstallationId, SetupOperationId);
+
+        using var issued = await coordinator.IssueInitialOwnerAsync(ValidInput, binding);
+        var rawChallenge = issued.RawChallenge.ToArray();
+        O46ClaimOwnerResult committed;
+        try
+        {
+            committed = await coordinator.ClaimInitialOwnerAsync(issued.ChallengeId, rawChallenge, binding);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(rawChallenge);
+        }
+
+        Assert.Equal(SetupOperationId, committed.ReceiptId);
+        journal.SimulateServiceRestartForTest(Guid.CreateVersion7());
+
+        var restartedBinding = binding with
+        {
+            AuthenticationId = binding.AuthenticationId + 1,
+            TerminalServicesSessionId = binding.TerminalServicesSessionId + 1
+        };
+        var recovered = await coordinator.ResumeInitialOwnerAsync(ValidInput, restartedBinding);
+
+        Assert.Null(recovered.Challenge);
+        Assert.NotNull(recovered.Claim);
+        Assert.Equal("COMMITTED_MATCH", recovered.Claim!.Outcome);
+        Assert.Equal(committed.AccountId, recovered.Claim.AccountId);
+        Assert.Equal(committed.ReceiptId, recovered.Claim.ReceiptId);
+        Assert.Equal(SetupOperationId, journal.Latest!.Payload.SetupOperationId);
+        Assert.Equal(O46BootstrapJournalPhase.Claimed, journal.Latest.Payload.Phase);
+        Assert.Single(routines.IssueRequests);
+        Assert.Null(routines.ClaimRequests.Last().RawChallenge);
         Assert.Equal(1, hasher.HashCalls);
         Assert.Equal(1, hasher.VerifyCalls);
     }
@@ -942,7 +1007,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
                 CryptographicOperations.ZeroMemory(computedVerifier);
             }
 
-            _receiptId ??= Guid.CreateVersion7();
+            _receiptId ??= request.SetupOperationId;
             if (ThrowUnknownOnFirstClaim && ClaimRequests.Count == 1)
                 throw new O46CommitOutcomeUnknownException("test-only lost Claim commit acknowledgement");
 
@@ -988,6 +1053,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (_latest is not null &&
+                _latest.Payload.Phase != O46BootstrapJournalPhase.Claimed &&
                 authenticatedClientBinding is { } currentBinding &&
                 !currentBinding.IsSameWindowsLogonSession(_latest.Payload.ClientBinding))
             {

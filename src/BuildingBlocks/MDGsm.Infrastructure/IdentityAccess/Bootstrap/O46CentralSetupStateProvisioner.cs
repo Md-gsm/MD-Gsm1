@@ -449,6 +449,49 @@ public static class O46CentralSetupStateDocument
         });
     }
 
+    public static Guid ReadSetupOperationId(ReadOnlySpan<byte> content, Guid expectedInstallationId)
+    {
+        Validate(content, expectedInstallationId);
+        var copy = content.ToArray();
+        try
+        {
+            using var document = JsonDocument.Parse(copy, new JsonDocumentOptions
+            {
+                MaxDepth = 8,
+                AllowTrailingCommas = false,
+                CommentHandling = JsonCommentHandling.Disallow
+            });
+            var root = document.RootElement;
+            var setupOperationId = ReadUuidV7(root, "SetupOperationId");
+            var status = root.GetProperty("Status").GetString();
+            if (string.Equals(status, "RecoveryRequired", StringComparison.Ordinal))
+                throw new InvalidDataException("The Central Setup lifecycle requires recovery and cannot authorize an Owner operation.");
+
+            if (!string.Equals(status, "NotStarted", StringComparison.Ordinal))
+            {
+                var receipts = root.GetProperty("Receipts");
+                if (!receipts.TryGetProperty("OwnerBound", out var ownerReceipt) ||
+                    ownerReceipt.ValueKind != JsonValueKind.Object ||
+                    !ownerReceipt.TryGetProperty("Status", out var ownerStatus) ||
+                    ownerStatus.ValueKind != JsonValueKind.String ||
+                    !string.Equals(ownerStatus.GetString(), "Committed", StringComparison.Ordinal) ||
+                    ReadUuidV7(ownerReceipt, "InstallationId") != expectedInstallationId ||
+                    ReadUuidV7(ownerReceipt, "SetupOperationId") != setupOperationId ||
+                    ReadUuidV7(ownerReceipt, "ReceiptId") != setupOperationId ||
+                    ReadUuidV7(ownerReceipt, "AccountId") == Guid.Empty)
+                {
+                    throw new InvalidDataException("The Central Setup lifecycle has no exact, committed OwnerBound receipt for its immutable operation.");
+                }
+            }
+
+            return setupOperationId;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(copy);
+        }
+    }
+
     public static void Validate(ReadOnlySpan<byte> content, Guid expectedInstallationId)
     {
         if (content.Length is <= 0 or > 64 * 1024)

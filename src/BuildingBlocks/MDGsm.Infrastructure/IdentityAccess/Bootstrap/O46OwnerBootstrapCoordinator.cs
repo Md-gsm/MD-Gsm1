@@ -301,7 +301,8 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
     IO46OwnerBootstrapRoutinePort routines,
     IPasswordHasher passwordHasher,
     O46ServiceProcessIdentity serviceProcessIdentity,
-    Guid installationId) : IO46OwnerBootstrapApplication
+    Guid installationId,
+    Guid? setupOperationId = null) : IO46OwnerBootstrapApplication
 {
     private readonly IO46OwnerBootstrapJournal _journal =
         journal ?? throw new ArgumentNullException(nameof(journal));
@@ -314,6 +315,30 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
     private readonly Guid _installationId = installationId != Guid.Empty
         ? installationId
         : throw new ArgumentException("The O-46 installation identifier is required.", nameof(installationId));
+    private readonly Guid _setupOperationId = ValidateSetupOperationId(setupOperationId ?? Guid.CreateVersion7());
+
+    private static Guid ValidateSetupOperationId(Guid value)
+    {
+        var text = value.ToString("D");
+        if (value == Guid.Empty || text[14] != '7' || text[19] is not ('8' or '9' or 'a' or 'b'))
+            throw new ArgumentException("The installer-owned SetupOperationId must be RFC 9562 UUIDv7.", nameof(value));
+        return value;
+    }
+
+    private void ValidateOperationIdentity(O46JournalPayload payload)
+    {
+        if (payload.InstallationId != _installationId || payload.SetupOperationId != _setupOperationId)
+            throw new InvalidDataException("The O-46 Journal operation does not match the installer-owned InstallationId and SetupOperationId.");
+    }
+
+    private void ValidateTerminalOwnerRecovery(
+        WindowsLogonSessionBinding current,
+        WindowsLogonSessionBinding original)
+    {
+        ValidateCurrentProcessBinding(current);
+        if (!string.Equals(current.UserSid, original.UserSid, StringComparison.Ordinal))
+            throw new UnauthorizedAccessException("Terminal Owner recovery is restricted to the exact original Setup operator SID.");
+    }
 
     public async Task<O46OwnerBootstrapStartResult> ResumeInitialOwnerAsync(
         O46InitialProductOwnerInput input,
@@ -332,7 +357,11 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
         }
 
         var payload = existing.Payload;
-        ValidateContinuation(clientBinding, payload.ClientBinding);
+        ValidateOperationIdentity(payload);
+        if (payload.Phase == O46BootstrapJournalPhase.Claimed)
+            ValidateTerminalOwnerRecovery(clientBinding, payload.ClientBinding);
+        else
+            ValidateContinuation(clientBinding, payload.ClientBinding);
         ValidateRecoveryOwnerInput(input, payload);
 
         if (payload.Phase is O46BootstrapJournalPhase.PreparedForClaim or O46BootstrapJournalPhase.Claimed)
@@ -368,6 +397,8 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
 
                 if (recovery.AccountId != payload.AccountId)
                     throw new InvalidDataException("O-46 cold recovery returned a different AccountId.");
+                if (recovery.Outcome == "COMMITTED_MATCH" && recovery.ReceiptId != payload.SetupOperationId)
+                    throw new InvalidDataException("O-46 cold recovery ReceiptId does not equal the installer-owned SetupOperationId.");
 
                 if (recovery.Outcome == "COMMITTED_MATCH")
                 {
@@ -495,6 +526,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
         var existing = await _journal.ReadLatestCommittedAsync(cancellationToken, clientBinding);
         if (existing is not null)
         {
+            ValidateOperationIdentity(existing.Payload);
             return await ReissueExistingOwnerChallengeAsync(
                 input, clientBinding, existing.Payload, cancellationToken);
         }
@@ -509,7 +541,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
         if (string.IsNullOrWhiteSpace(passwordHash))
             throw new InvalidOperationException("The IdentityAccess password hasher returned an empty encoded hash.");
 
-        var setupOperationId = Guid.CreateVersion7();
+        var setupOperationId = _setupOperationId;
         var challengeRequestId = Guid.CreateVersion7();
         var challengeId = Guid.CreateVersion7();
         var accountId = AccountId.New().Value;
@@ -738,6 +770,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
             var committed = await _journal.ReadLatestCommittedAsync(cancellationToken, clientBinding)
                 ?? throw new InvalidOperationException("No O-46 initial-owner Issue operation exists for this installation.");
             var payload = committed.Payload;
+            ValidateOperationIdentity(payload);
 
             ValidateContinuation(clientBinding, payload.ClientBinding);
             if (challengeId == Guid.Empty || challengeId != payload.ChallengeId)
@@ -781,7 +814,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
             }
 
             if (result.AccountId != payload.AccountId || result.ReceiptId is null ||
-                result.ReceiptId == Guid.Empty ||
+                result.ReceiptId == Guid.Empty || result.ReceiptId != payload.SetupOperationId ||
                 result.Outcome is not ("CLAIMED_NOW" or "COMMITTED_MATCH"))
             {
                 throw new InvalidDataException("The O-46 Claim routine returned a result that conflicts with the immutable owner operation or exact success-outcome contract.");
