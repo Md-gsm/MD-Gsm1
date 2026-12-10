@@ -125,12 +125,16 @@ public sealed class O46OwnerBootstrapPipeHostedServiceTests
 
         Assert.Equal(1, journal.ReadCalls);
         Assert.Equal(0, writer.WriteCalls);
+        Assert.Equal(AccountId, writer.StatusCheckAccountId);
+        Assert.Equal(ReceiptId, writer.StatusCheckReceiptId);
     }
 
     private sealed class FakeReceiptWriter : IO46OwnerBootstrapSetupReceiptWriter
     {
         public int WriteCalls { get; private set; }
         public bool ReceiptAlreadyCommitted { get; init; }
+        public Guid StatusCheckAccountId { get; private set; }
+        public Guid StatusCheckReceiptId { get; private set; }
         public Guid AccountId { get; private set; }
         public Guid ReceiptId { get; private set; }
         public TaskCompletionSource WriteCompleted { get; } =
@@ -139,8 +143,13 @@ public sealed class O46OwnerBootstrapPipeHostedServiceTests
         public Task<bool> IsOwnerBoundReceiptCommittedAsync(
             Guid accountId,
             Guid receiptId,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult(ReceiptAlreadyCommitted && accountId == AccountId && receiptId == ReceiptId);
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            StatusCheckAccountId = accountId;
+            StatusCheckReceiptId = receiptId;
+            return Task.FromResult(ReceiptAlreadyCommitted);
+        }
 
         public Task RecordOwnerBoundAsync(
             Guid accountId,
