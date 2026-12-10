@@ -101,9 +101,22 @@ public sealed class O46WindowsSoftwareMonotonicCounter : IO46MonotonicCounter
         var lockPath = Path.Combine(root, "software-counter.lock");
 
         using var heldLock = AcquireLock(lockPath, CancellationToken.None);
-        if (File.Exists(counterPath) || File.Exists(nextPath))
+        if (File.Exists(nextPath))
             throw new IOException(
-                "O-46 software counter state already exists or is incomplete; provisioning will not reset or replace it.");
+                "O-46 software counter has an uncommitted candidate; automatic reset or replacement is forbidden.");
+
+        if (File.Exists(counterPath))
+        {
+            // Setup may be retried after the sequence-zero file was durably
+            // published but before its completion marker was committed. Accept
+            // only the exact authenticated zero baseline; never reset an
+            // advanced value or repair a malformed file.
+            var existingValue = ReadCounterFile(counterPath, installationId);
+            if (existingValue != 0)
+                throw new IOException(
+                    "An O-46 software counter already advanced beyond its genesis baseline; it will never be reset.");
+            return;
+        }
 
         var encoded = EncodeCounter(installationId, 0);
         try

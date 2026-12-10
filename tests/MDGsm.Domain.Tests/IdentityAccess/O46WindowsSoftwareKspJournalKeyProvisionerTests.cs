@@ -96,14 +96,14 @@ public sealed class O46WindowsSoftwareKspJournalKeyProvisionerTests
     }
 
     [Fact]
-    public void Repair_validation_preserves_existing_keys_and_reprovisioning_is_rejected()
+    public void Exact_repair_retry_validates_existing_keys_without_replacing_them()
     {
         if (!OperatingSystem.IsWindows() || !WindowsIdentity.GetCurrent().IsSystem) return;
         var installationId = Guid.CreateVersion7();
         var names = O46WindowsSoftwareKspJournalKeyProvisioner.ProvisionNew(installationId, ServiceSid);
         try
         {
-            Assert.Throws<IOException>(() =>
+            Assert.Equal(names,
                 O46WindowsSoftwareKspJournalKeyProvisioner.ProvisionNew(installationId, ServiceSid));
             Assert.Equal(names, O46WindowsSoftwareKspJournalKeyProvisioner.ValidateExisting(installationId, ServiceSid));
         }

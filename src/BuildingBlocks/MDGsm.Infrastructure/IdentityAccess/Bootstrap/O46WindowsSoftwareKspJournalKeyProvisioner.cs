@@ -59,26 +59,48 @@ public static class O46WindowsSoftwareKspJournalKeyProvisioner
             CngProvider.MicrosoftSoftwareKeyStorageProvider, CngKeyOpenOptions.MachineKey);
         var wrapExists = CngKey.Exists(names.WrappingKeyName,
             CngProvider.MicrosoftSoftwareKeyStorageProvider, CngKeyOpenOptions.MachineKey);
-        if (signExists || wrapExists)
-            throw new IOException("O-46 Software KSP key state already exists or is partial; keys will not be recreated or replaced.");
+        // Reconcile any previously-created key before creating its missing pair.
+        // This permits an exact Setup retry after interruption without replacing
+        // either private key or accepting a key outside the fixed contract.
+        if (signExists && wrapExists)
+            return ValidateExisting(installationId, serviceSid);
+
+        using var existingSigning = signExists
+            ? CngKey.Open(names.SigningKeyName,
+                CngProvider.MicrosoftSoftwareKeyStorageProvider,
+                CngKeyOpenOptions.MachineKey | CngKeyOpenOptions.Silent)
+            : null;
+        using var existingWrapping = wrapExists
+            ? CngKey.Open(names.WrappingKeyName,
+                CngProvider.MicrosoftSoftwareKeyStorageProvider,
+                CngKeyOpenOptions.MachineKey | CngKeyOpenOptions.Silent)
+            : null;
+
+        if (existingSigning is not null)
+        {
+            ValidateKey(existingSigning, names.SigningKeyName, CngAlgorithmGroup.ECDsa,
+                EcdsaKeyBits, CngKeyUsages.Signing, serviceSid, expectedOwnerSid);
+        }
+        if (existingWrapping is not null)
+        {
+            ValidateKey(existingWrapping, names.WrappingKeyName, CngAlgorithmGroup.Rsa,
+                MinimumRsaKeyBits, CngKeyUsages.Decryption, serviceSid, expectedOwnerSid);
+        }
 
         // The key owner remains SYSTEM even though the API service runs as LocalService.
         var descriptor = CreateSecurityDescriptor(serviceSid, expectedOwnerSid);
         try
         {
-            using (CngKey.Create(CngAlgorithm.ECDsaP256, names.SigningKeyName,
-                CreateParameters(descriptor, CngKeyUsages.Signing))) { }
+            if (!signExists)
+            {
+                using (CngKey.Create(CngAlgorithm.ECDsaP256, names.SigningKeyName,
+                    CreateParameters(descriptor, CngKeyUsages.Signing))) { }
+            }
 
-            try
+            if (!wrapExists)
             {
                 using (CngKey.Create(CngAlgorithm.Rsa, names.WrappingKeyName,
                     CreateParameters(descriptor, CngKeyUsages.Decryption, MinimumRsaKeyBits))) { }
-            }
-            catch (Exception exception)
-            {
-                throw new CryptographicException(
-                    "Software KSP signing-key creation succeeded but wrapping-key creation failed. The partial state is preserved for explicit recovery and will not be overwritten.",
-                    exception);
             }
         }
         finally

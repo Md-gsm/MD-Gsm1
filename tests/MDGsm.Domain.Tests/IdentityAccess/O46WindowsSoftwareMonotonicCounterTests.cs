@@ -25,6 +25,10 @@ public sealed class O46WindowsSoftwareMonotonicCounterTests
 
         O46WindowsSoftwareMonotonicCounter.ProvisionNew(
             fixture.Root, InstallationId, policy);
+        // An exact repeat of the initial Setup stage is accepted only while
+        // the authenticated counter remains at its original zero baseline.
+        O46WindowsSoftwareMonotonicCounter.ProvisionNew(
+            fixture.Root, InstallationId, policy);
 
         var counter = new O46WindowsSoftwareMonotonicCounter(
             fixture.Root, InstallationId, policy);
