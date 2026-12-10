@@ -31,6 +31,7 @@ $workspaceLiteral = ConvertTo-PowerShellLiteral (Resolve-Path -LiteralPath $Work
 $dotnetLiteral = ConvertTo-PowerShellLiteral (Resolve-Path -LiteralPath $DotNetPath).Path
 $projectLiteral = ConvertTo-PowerShellLiteral $TestProject
 $resultsLiteral = ConvertTo-PowerShellLiteral ([IO.Path]::GetFullPath($ResultsDirectory))
+$probeIdLiteral = ConvertTo-PowerShellLiteral ([guid]::NewGuid().ToString('N'))
 $logLiteral = ConvertTo-PowerShellLiteral $logPath
 $statusLiteral = ConvertTo-PowerShellLiteral $statusPath
 
@@ -38,7 +39,8 @@ $innerScript = @'
 $ErrorActionPreference = 'Stop'
 try {
     Set-Location -LiteralPath __WORKSPACE__
-    & __DOTNET__ test __PROJECT__ --configuration Release --no-build --no-restore --filter 'FullyQualifiedName~O46WindowsSoftwareKspJournalKeyProvisionerTests' --logger 'console;verbosity=normal' --logger 'trx;LogFileName=o46-software-ksp-provisioning.trx' --results-directory __RESULTS__ *> __LOG__
+    $env:O46_SOFTWARE_KSP_SERVICE_PROBE = __PROBE_ID__
+    & __DOTNET__ test __PROJECT__ --configuration Release --no-build --no-restore --filter 'FullyQualifiedName~O46WindowsSoftwareKspJournalKeyProvisionerTests|FullyQualifiedName~O46WindowsSoftwareKspServiceIdentityTests' --logger 'console;verbosity=normal' --logger 'trx;LogFileName=o46-software-ksp-provisioning.trx' --results-directory __RESULTS__ *> __LOG__
     $exitCode = $LASTEXITCODE
 }
 catch {
@@ -53,6 +55,7 @@ $innerScript = $innerScript.Replace('__WORKSPACE__', $workspaceLiteral).
     Replace('__DOTNET__', $dotnetLiteral).
     Replace('__PROJECT__', $projectLiteral).
     Replace('__RESULTS__', $resultsLiteral).
+    Replace('__PROBE_ID__', $probeIdLiteral).
     Replace('__LOG__', $logLiteral).
     Replace('__STATUS__', $statusLiteral)
 Set-Content -LiteralPath $runnerScript -Value $innerScript -Encoding UTF8

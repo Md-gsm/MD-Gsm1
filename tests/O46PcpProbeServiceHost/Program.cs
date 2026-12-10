@@ -3,6 +3,7 @@ using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
+using MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 
 namespace MDGsm.O46PcpProbeServiceHost;
 
@@ -26,7 +27,10 @@ internal static class Program
         string ServiceSid,
         string SigningKeyName,
         string WrappingKeyName,
-        bool ExpectDenied);
+        bool ExpectDenied,
+        string ProviderMode,
+        Guid InstallationId,
+        string JournalDirectory);
 
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
     private delegate void ServiceMainCallback(uint argumentCount, IntPtr arguments);
@@ -118,31 +122,43 @@ internal static class Program
         var expectDenied = false;
         if (values.TryGetValue("--expect-denied", out var expectDeniedText) &&
             !bool.TryParse(expectDeniedText, out expectDenied))
-        {
             throw new ArgumentException("The O-46 service probe denial expectation is malformed.");
-        }
 
+        var providerMode = values.TryGetValue("--provider", out var providerText) ? providerText : "PCP";
+        var installationId = Guid.Empty;
+        var journalDirectory = string.Empty;
         var expectedServiceName = expectDenied ? "MDGsmO46DeniedProbe" : "MDGsmApi";
         if (!string.Equals(serviceName, expectedServiceName, StringComparison.Ordinal) ||
             !System.Text.RegularExpressions.Regex.IsMatch(probeId, "^[A-Za-z0-9-]{1,32}$") ||
-            !serviceSid.StartsWith("S-1-5-80-", StringComparison.Ordinal) ||
-            !string.Equals(signingKeyName, $"MDGsm.O46.PcpProbe.{probeId}.Sign", StringComparison.Ordinal) ||
-            !string.Equals(wrappingKeyName, $"MDGsm.O46.PcpProbe.{probeId}.Wrap", StringComparison.Ordinal))
-        {
+            !serviceSid.StartsWith("S-1-5-80-", StringComparison.Ordinal))
             throw new ArgumentException("The O-46 service probe configuration is outside its disposable identity boundary.");
+
+        if (string.Equals(providerMode, "PCP", StringComparison.Ordinal))
+        {
+            if (!string.Equals(signingKeyName, $"MDGsm.O46.PcpProbe.{probeId}.Sign", StringComparison.Ordinal) ||
+                !string.Equals(wrappingKeyName, $"MDGsm.O46.PcpProbe.{probeId}.Wrap", StringComparison.Ordinal) ||
+                values.Count != 7)
+                throw new ArgumentException("The O-46 PCP service probe configuration is malformed.");
         }
+        else if (string.Equals(providerMode, "SoftwareKsp", StringComparison.Ordinal))
+        {
+            if (!Guid.TryParseExact(Required("--installation-id"), "D", out installationId) || installationId == Guid.Empty)
+                throw new ArgumentException("The O-46 Software KSP probe InstallationId is invalid.");
+            journalDirectory = Path.GetFullPath(Required("--journal-directory"));
+            var expectedNames = O46WindowsSoftwareKspJournalKeyProvisioner.GetNames(installationId);
+            if (!string.Equals(signingKeyName, expectedNames.SigningKeyName, StringComparison.Ordinal) ||
+                !string.Equals(wrappingKeyName, expectedNames.WrappingKeyName, StringComparison.Ordinal) ||
+                values.Count != 10)
+                throw new ArgumentException("The O-46 Software KSP service probe configuration is malformed.");
+        }
+        else
+            throw new ArgumentException("The O-46 service probe provider mode is unsupported.");
 
-        if (values.Count != 7 || !values.ContainsKey("--expect-denied"))
-            throw new ArgumentException("The O-46 service probe received an unexpected argument.");
+        if (!values.ContainsKey("--expect-denied"))
+            throw new ArgumentException("The O-46 service probe must explicitly state its denial expectation.");
 
-        return new ProbeConfiguration(
-            serviceName,
-            probeId,
-            resultFile,
-            serviceSid,
-            signingKeyName,
-            wrappingKeyName,
-            expectDenied);
+        return new ProbeConfiguration(serviceName, probeId, resultFile, serviceSid,
+            signingKeyName, wrappingKeyName, expectDenied, providerMode, installationId, journalDirectory);
     }
 
     private static void OnServiceMain(uint argumentCount, IntPtr arguments)
@@ -201,6 +217,9 @@ internal static class Program
         var serviceSid = new SecurityIdentifier(configuration.ServiceSid);
         if (!IsSidEnabledInCurrentToken(serviceSid))
             throw new UnauthorizedAccessException("The MDGsmApi Service SID is not enabled in the service process token.");
+
+        if (string.Equals(configuration.ProviderMode, "SoftwareKsp", StringComparison.Ordinal))
+            return ExecuteSoftwareKspServiceIdentityProbe(configuration, userSid, serviceSid);
 
         if (configuration.ExpectDenied)
         {
@@ -272,6 +291,60 @@ internal static class Program
         }
 
         return $"PASS|{userSid}|{serviceSid.Value}";
+    }
+
+    private static string ExecuteSoftwareKspServiceIdentityProbe(
+        ProbeConfiguration configuration, string userSid, SecurityIdentifier serviceSid)
+    {
+        if (configuration.ExpectDenied)
+        {
+            try
+            {
+                using var deniedProtector =
+                    O46WindowsCngJournalProtector.OpenExistingSoftwareKspMachineKeys(
+                        serviceSid, configuration.InstallationId);
+            }
+            catch (Exception exception) when (
+                exception is UnauthorizedAccessException or CryptographicException or InvalidDataException)
+            {
+                return $"DENIED|{userSid}|{serviceSid.Value}";
+            }
+            throw new UnauthorizedAccessException(
+                "An unrelated LocalService Service SID unexpectedly opened the O-46 Software KSP Journal keys.");
+        }
+
+        using var protector =
+            O46WindowsCngJournalProtector.OpenExistingSoftwareKspMachineKeys(
+                serviceSid, configuration.InstallationId);
+        var plaintext = RandomNumberGenerator.GetBytes(64);
+        var associatedData = Encoding.UTF8.GetBytes(
+            "MDGsm/O46/SoftwareKsp/ServiceIdentity/" + configuration.InstallationId.ToString("D"));
+        byte[]? protectedEnvelope = null;
+        byte[]? recovered = null;
+        try
+        {
+            protectedEnvelope = protector.Protect(plaintext, associatedData);
+            recovered = protector.Unprotect(protectedEnvelope, associatedData);
+            if (!CryptographicOperations.FixedTimeEquals(plaintext, recovered))
+                throw new CryptographicException("The LocalService Software KSP Journal round-trip failed.");
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(plaintext);
+            CryptographicOperations.ZeroMemory(associatedData);
+            if (protectedEnvelope is not null) CryptographicOperations.ZeroMemory(protectedEnvelope);
+            if (recovered is not null) CryptographicOperations.ZeroMemory(recovered);
+        }
+
+        var policy = new O46WindowsJournalDirectoryPolicy(serviceSid);
+        var counter = new O46WindowsSoftwareMonotonicCounter(
+            configuration.JournalDirectory, configuration.InstallationId, policy);
+        var before = counter.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+        counter.IncrementOnceAsync(CancellationToken.None).GetAwaiter().GetResult();
+        var after = counter.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+        if (before == ulong.MaxValue || after != before + 1)
+            throw new CryptographicException("The LocalService Software KSP counter did not advance exactly once.");
+        return $"PASS|{userSid}|{serviceSid.Value}|{before}|{after}";
     }
 
     private static bool IsPcpKeyAccessDenied(string keyName)

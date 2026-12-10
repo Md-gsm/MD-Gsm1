@@ -41,7 +41,7 @@
 
   <Target Name="CopyO46PcpProbeServiceHost" AfterTargets="Build">
     <ItemGroup>
-      <_O46PcpProbeServiceHostFiles Include="$(MSBuildProjectDirectory)\..\O46PcpProbeServiceHost\bin\$(Configuration)\net10.0\MDGsm.O46PcpProbeServiceHost.*" />
+      <_O46PcpProbeServiceHostFiles Include="$(MSBuildProjectDirectory)\..\O46PcpProbeServiceHost\bin\$(Configuration)\net10.0\*" />
     </ItemGroup>
     <MakeDir Directories="$(OutDir)O46PcpProbeServiceHost" />
     <Copy SourceFiles="@(_O46PcpProbeServiceHostFiles)"
