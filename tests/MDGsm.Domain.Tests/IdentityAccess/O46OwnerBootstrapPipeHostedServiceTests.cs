@@ -90,13 +90,57 @@ public sealed class O46OwnerBootstrapPipeHostedServiceTests
         Assert.Equal(0, writer.WriteCalls);
     }
 
+    [Fact]
+    public async Task Already_committed_setup_receipt_keeps_terminal_owner_pipe_closed_without_writing()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var binding = new WindowsLogonSessionBinding(
+            "S-1-5-21-100-200-300-1001",
+            0x0000000100000042,
+            3,
+            Guid.Parse("7d0f96c6-1b1d-4c8f-a5ab-1db5d2f15a90"));
+        var payload = new O46JournalPayload(
+            InstallationId, SetupOperationId, ChallengeRequestId, ChallengeId,
+            O46JournalPayload.CurrentContractVersion, O46JournalPayload.CurrentPurpose,
+            new string('a', 64), new string('b', 64), AccountId,
+            "owner", "test-only-versioned-password-hash",
+            O46JournalPayload.CurrentPasswordHashVersion, "Owner", "owner@example.test",
+            binding, O46BootstrapJournalPhase.Claimed, ReceiptId);
+        var metadata = new O46JournalRecord(
+            InstallationId, 0, O46JournalRecordState.Committed, new string('c', 64),
+            O46JournalConstants.GenesisPreviousHash, SetupOperationId, new string('b', 64),
+            AuthenticationVerified: true);
+        var journal = new FakeJournal(new O46DecodedJournalRecord(metadata, payload));
+        var writer = new FakeReceiptWriter { ReceiptAlreadyCommitted = true };
+        using var services = new ServiceCollection().BuildServiceProvider();
+        using var hosted = new O46OwnerBootstrapPipeHostedService(
+            services, journal, writer,
+            NullLogger<O46OwnerBootstrapPipeHostedService>.Instance);
+
+        await hosted.StartAsync(CancellationToken.None);
+        await journal.ReadCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await hosted.StopAsync(CancellationToken.None);
+
+        Assert.Equal(1, journal.ReadCalls);
+        Assert.Equal(0, writer.WriteCalls);
+    }
+
     private sealed class FakeReceiptWriter : IO46OwnerBootstrapSetupReceiptWriter
     {
         public int WriteCalls { get; private set; }
+        public bool ReceiptAlreadyCommitted { get; init; }
         public Guid AccountId { get; private set; }
         public Guid ReceiptId { get; private set; }
         public TaskCompletionSource WriteCompleted { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<bool> IsOwnerBoundReceiptCommittedAsync(
+            Guid accountId,
+            Guid receiptId,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(ReceiptAlreadyCommitted && accountId == AccountId && receiptId == ReceiptId);
 
         public Task RecordOwnerBoundAsync(
             Guid accountId,
