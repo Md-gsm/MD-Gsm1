@@ -173,6 +173,8 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var
   NetworkConfigText: AnsiString;
   NetworkConfigPath: String;
+  WizardReadinessPath: String;
+  WizardReadinessText: AnsiString;
   DesktopExePath: String;
   LaunchResultCode: Integer;
 begin
@@ -218,19 +220,21 @@ begin
 
     if (not WizardSilent) or IsWizardLaunchSmokeTest() then
     begin
-      NetworkConfigPath := ExpandConstant('{commonappdata}\MD-Gsm\Network\api-network.json');
+      WizardReadinessPath := ExpandConstant('{commonappdata}\MD-Gsm\Provisioning\Setup\wizard-launch.ready');
       DesktopExePath := ExpandConstant('{app}\MDGsm.Desktop.exe');
-      NetworkConfigText := '';
+      WizardReadinessText := '';
       if not FileExists(DesktopExePath) then
         Log('O46 Wizard launch skipped: Desktop executable is missing.')
-      else if not LoadStringFromFile(NetworkConfigPath, NetworkConfigText) then
-        Log('O46 Wizard launch skipped: protected API network configuration could not be read.')
-      else if (Pos('"EnablePipe": true', NetworkConfigText) = 0) or
-              (Pos('"ShowWizard": true', NetworkConfigText) = 0) then
-        Log('O46 Wizard launch skipped: EnablePipe/ShowWizard configuration is not enabled.')
+      else if not LoadStringFromFile(WizardReadinessPath, WizardReadinessText) then
+        Log('O46 Wizard launch skipped: post-provisioning readiness receipt could not be read.')
+      else if (Pos('O46_WIZARD_READY_V1', String(WizardReadinessText)) = 0) or
+              (Pos('EnablePipe=true', String(WizardReadinessText)) = 0) or
+              (Pos('ShowWizard=true', String(WizardReadinessText)) = 0) or
+              (Pos('DesktopWizard=true', String(WizardReadinessText)) = 0) then
+        Log('O46 Wizard launch skipped: readiness receipt does not prove exact Pipe/API/Desktop flags.')
       else
       begin
-        Log('O46 Wizard launch: calling ExecAsOriginalUser for the installed Desktop executable.');
+        Log('O46 Wizard launch: validated post-provisioning receipt; calling ExecAsOriginalUser for the installed Desktop executable.');
         LaunchResultCode := 0;
         if ExecAsOriginalUser(
           DesktopExePath, '', ExpandConstant('{app}'), SW_SHOWNORMAL, ewNoWait, LaunchResultCode) then

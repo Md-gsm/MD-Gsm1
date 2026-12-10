@@ -215,6 +215,9 @@ function Set-DesktopWizardConfiguration([bool] $Enabled, [string] $SecurityProfi
 # Initialize or verify the immutable first-run state under LocalSystem so
 # the protected directory/file can retain SYSTEM ownership without requiring
 # the interactive administrator token to carry SeRestorePrivilege.
+$setupStateDirectory = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\Setup'
+$setupStatePath = Join-Path $setupStateDirectory 'setup-state.json'
+$wizardLaunchProofPath = Join-Path $setupStateDirectory 'wizard-launch.ready'
 $setupStateOutput = @(Invoke-O46SystemCli '--initialize-central-setup-state' @($InstallationId, $SetupSid))
 $setupStateMarkers = @($setupStateOutput | Where-Object {
     $_ -ceq 'O46_SETUP_STATE=CREATED' -or $_ -ceq 'O46_SETUP_STATE=ALREADY_EXACT'
@@ -224,6 +227,192 @@ $setupStateInstallation = @($setupStateOutput | Where-Object {
 })
 if ($setupStateMarkers.Count -ne 1 -or $setupStateInstallation.Count -ne 1) {
     throw 'The LocalSystem Central Setup lifecycle initializer did not return exact state and InstallationId evidence.'
+}
+if (-not [System.IO.Directory]::Exists($setupStateDirectory)) {
+    throw 'The protected Central Setup lifecycle directory is missing.'
+}
+$setupDirectoryAttributes = [System.IO.File]::GetAttributes($setupStateDirectory)
+if (($setupDirectoryAttributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+    throw 'The Central Setup lifecycle directory is a reparse point.'
+}
+if ([System.IO.File]::Exists($wizardLaunchProofPath)) {
+    $oldProofAttributes = [System.IO.File]::GetAttributes($wizardLaunchProofPath)
+    if (($oldProofAttributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+        throw 'The previous Wizard readiness receipt is a reparse point; Setup will not follow or replace it.'
+    }
+    [System.IO.File]::Delete($wizardLaunchProofPath)
+}
+$setupLifecycleState = Get-Content -LiteralPath $setupStatePath -Raw | ConvertFrom-Json
+$setupOperationId = [string]$setupLifecycleState.SetupOperationId
+if ([string]$setupLifecycleState.InstallationId -cne $InstallationId -or
+    $setupOperationId -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}
+
+# Bind the persisted InstallationId to the already-protected API config.
+if (-not (Test-Path -LiteralPath $networkConfigPath -PathType Leaf)) { throw 'The HTTPS API network configuration is missing.' }
+$config = Get-Content -LiteralPath $networkConfigPath -Raw | ConvertFrom-Json
+if ($null -eq $config.PSObject.Properties['IdentityAccess'] -or $null -eq $config.IdentityAccess) {
+    $config | Add-Member -MemberType NoteProperty -Name IdentityAccess -Value ([pscustomobject]@{}) -Force
+}
+$identityAccess = $config.IdentityAccess
+if ($null -eq $identityAccess.PSObject.Properties['O46Bootstrap'] -or $null -eq $identityAccess.O46Bootstrap) {
+    $identityAccess | Add-Member -MemberType NoteProperty -Name O46Bootstrap -Value ([pscustomobject]@{}) -Force
+}
+$bootstrap = $identityAccess.O46Bootstrap
+$installationIdProperty = $bootstrap.PSObject.Properties['InstallationId']
+$existingId = if ($null -eq $installationIdProperty) { '' } else { [string]$installationIdProperty.Value }
+if (-not [string]::IsNullOrWhiteSpace($existingId) -and $existingId -cne $InstallationId) {
+    throw 'The existing API O-46 binding belongs to another InstallationId; Setup will not replace it.'
+}
+if ($null -eq $installationIdProperty) {
+    $bootstrap | Add-Member -MemberType NoteProperty -Name InstallationId -Value $InstallationId
+} else {
+    $bootstrap.InstallationId = $InstallationId
+}
+foreach ($flag in @('EnablePipe','ShowWizard')) {
+    $property = $bootstrap.PSObject.Properties[$flag]
+    if ($null -eq $property) { $bootstrap | Add-Member -MemberType NoteProperty -Name $flag -Value $false }
+    elseif ($property.Value -isnot [bool]) { throw ('The existing O-46 ' + $flag + ' setting is not Boolean.') }
+    else { $bootstrap.$flag = $false }
+}
+$existingOperatorSid = [string]$bootstrap.AuthorizedOperatorSid
+if (-not [string]::IsNullOrWhiteSpace($existingOperatorSid) -and $existingOperatorSid -cne $authorizedOperatorSid) {
+    throw 'The existing O-46 authorized operator SID differs from the original Setup identity; Setup will not replace it.'
+}
+$tmpConfig = $networkConfigPath + '.' + [Guid]::NewGuid().ToString('N') + '.tmp'
+try {
+    [System.IO.File]::WriteAllText($tmpConfig, ($config | ConvertTo-Json -Depth 16), [System.Text.UTF8Encoding]::new($false))
+    Move-Item -LiteralPath $tmpConfig -Destination $networkConfigPath -Force -ErrorAction Stop
+} finally {
+    if (Test-Path -LiteralPath $tmpConfig -PathType Leaf) { Remove-Item -LiteralPath $tmpConfig -Force -ErrorAction SilentlyContinue }
+}
+$readback = Get-Content -LiteralPath $networkConfigPath -Raw | ConvertFrom-Json
+$actual = $readback.IdentityAccess.O46Bootstrap
+if ([string]$actual.InstallationId -cne $InstallationId -or $actual.EnablePipe -isnot [bool] -or [bool]$actual.EnablePipe -or $actual.ShowWizard -isnot [bool] -or [bool]$actual.ShowWizard) {
+    throw 'The machine-local O-46 API binding did not pass exact readback with Pipe and Wizard temporarily disabled.'
+}
+Set-DesktopWizardConfiguration -Enabled:$false -SecurityProfile:''
+$serviceSid = [System.Security.Principal.NTAccount]::new('NT SERVICE', $ServiceName).Translate([System.Security.Principal.SecurityIdentifier])
+
+# Configure-MDGsmNetwork.ps1 has already replaced the network directory DACL
+# with the exact SYSTEM/Administrators/MDGsmApi Service-SID contract and made
+# it inheritance-protected. The API config temp file is created in that same
+# directory and atomically renamed into place without setting any explicit ACEs,
+# so Windows supplies the same inherited read-only Service-SID boundary.
+$networkDirectory = [System.IO.DirectoryInfo]::new($networkRoot)
+if (-not $networkDirectory.Exists -or
+    (($networkDirectory.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0)) {
+    throw 'The protected API network directory is missing or is a reparse point.'
+}
+$icacls = Join-Path $env:windir 'System32\icacls.exe'
+$aclValidation = @(& $icacls $networkRoot '/verify' 2>&1)
+$aclValidationExitCode = $LASTEXITCODE
+if ($aclValidationExitCode -ne 0) {
+    throw 'The API network directory DACL failed Windows ACL canonicality validation.'
+}
+
+
+# Product Owner decision 2026-12-10:
+# A physical PCP/TPM run is no longer a prerequisite for starting the first-run
+# Owner Wizard. A genuinely new installation therefore proposes the explicitly
+# rollbackable Software KSP profile, even when Windows reports a TPM present.
+# The LocalSystem selector still preserves any existing immutable profile
+# choice; this is not a silent downgrade of an already selected Hardware profile.
+$candidate = 'SOFTWARE_KSP_ROLLBACKABLE'
+
+$selection = @(Invoke-O46SystemCli '--select-o46-security-profile' @($InstallationId, $serviceSid.Value, $candidate))
+$selectedMarkers = @($selection | Where-Object { $_ -ceq 'O46_SECURITY_PROFILE=SOFTWARE_KSP_ROLLBACKABLE' -or $_ -ceq 'O46_SECURITY_PROFILE=HARDWARE_PCP_TPM' })
+$selectedInstallation = @($selection | Where-Object { $_ -ceq ('O46_INSTALLATION_ID=' + $InstallationId) })
+if ($selectedMarkers.Count -ne 1 -or $selectedInstallation.Count -ne 1) { throw 'The immutable O-46 provider choice did not pass exact SYSTEM selection/readback.' }
+$selected = [string]$selectedMarkers[0]
+if ($selected -ceq 'O46_SECURITY_PROFILE=HARDWARE_PCP_TPM') {
+    $provision = @(Invoke-O46SystemCli '--provision-o46-tpm' @($InstallationId, $SetupSid))
+} else {
+    $provision = @(Invoke-O46SystemCli '--provision-o46-software-security-profile' @($InstallationId, $serviceSid.Value))
+}
+$provisionMarkers = @($provision | Where-Object { $_ -ceq $selected })
+$provisionInstallation = @($provision | Where-Object { $_ -ceq ('O46_INSTALLATION_ID=' + $InstallationId) })
+if ($provisionMarkers.Count -ne 1 -or $provisionInstallation.Count -ne 1) { throw 'O-46 provisioning did not return exact immutable profile evidence.' }
+$validation = @(Invoke-O46SystemCli '--validate-o46-security-profile' @($InstallationId, $serviceSid.Value))
+$validatedKind = if ($selected -ceq 'O46_SECURITY_PROFILE=SOFTWARE_KSP_ROLLBACKABLE') { 'O46_SECURITY_PROFILE=SoftwareKsp' } else { 'O46_SECURITY_PROFILE=HardwarePcpTpm' }
+$validatedProfile = @($validation | Where-Object { $_ -ceq $validatedKind })
+$validatedInstallation = @($validation | Where-Object { $_ -ceq ('O46_INSTALLATION_ID=' + $InstallationId) })
+if ($validatedProfile.Count -ne 1 -or $validatedInstallation.Count -ne 1) { throw 'O-46 profile exact readback validation failed; API startup remains blocked.' }
+
+# Open the one-time endpoint only after the selected Journal keys, counter and
+# immutable profile have all passed LocalSystem provisioning and exact readback.
+# The operator SID is the original Setup identity, not a caller-supplied value.
+$finalConfig = Get-Content -LiteralPath $networkConfigPath -Raw | ConvertFrom-Json
+$finalBootstrap = $finalConfig.IdentityAccess.O46Bootstrap
+foreach ($entry in @(
+    [pscustomobject]@{ Name = 'InstallationId'; Value = $InstallationId },
+    [pscustomobject]@{ Name = 'AuthorizedOperatorSid'; Value = $authorizedOperatorSid },
+    [pscustomobject]@{ Name = 'SecurityProfile'; Value = $selected }
+)) {
+    $property = $finalBootstrap.PSObject.Properties[$entry.Name]
+    if ($null -eq $property) {
+        $finalBootstrap | Add-Member -MemberType NoteProperty -Name $entry.Name -Value $entry.Value
+    } else {
+        $property.Value = $entry.Value
+    }
+}
+$finalBootstrap.EnablePipe = $true
+$finalBootstrap.ShowWizard = $true
+Set-O46JsonConfigurationAtomically -DestinationPath $networkConfigPath -JsonContent ($finalConfig | ConvertTo-Json -Depth 16) -Validator {
+    param($finalReadback)
+    $finalActual = $finalReadback.IdentityAccess.O46Bootstrap
+    if ([string]$finalActual.InstallationId -cne $InstallationId -or
+        [string]$finalActual.AuthorizedOperatorSid -cne $authorizedOperatorSid -or
+        [string]$finalActual.SecurityProfile -cne $selected -or
+        $finalActual.EnablePipe -isnot [bool] -or -not [bool]$finalActual.EnablePipe -or
+        $finalActual.ShowWizard -isnot [bool] -or -not [bool]$finalActual.ShowWizard) {
+        throw 'The final protected API O-46 binding failed exact Pipe/Wizard/operator/profile readback.'
+    }
+}
+
+Set-DesktopWizardConfiguration -Enabled:$true -SecurityProfile:$selected
+
+# Create the launch receipt only after both protected API settings and packaged
+# Desktop settings have passed exact readback. Inno consumes this explicit
+# evidence, avoiding any dependency on JSON whitespace/serialization.
+$wizardProofLines = @(
+    'O46_WIZARD_READY_V1',
+    ('InstallationId=' + $InstallationId),
+    ('SetupOperationId=' + $setupOperationId),
+    ('AuthorizedOperatorSid=' + $authorizedOperatorSid),
+    ('SecurityProfile=' + $selected),
+    'EnablePipe=true',
+    'ShowWizard=true',
+    'DesktopWizard=true'
+)
+$wizardProofContent = [string]::Join("\`r\`n", $wizardProofLines) + "\`r\`n"
+$wizardProofBytes = [System.Text.UTF8Encoding]::new($false).GetBytes($wizardProofContent)
+$wizardProofStream = $null
+try {
+    $wizardProofStream = [System.IO.FileStream]::new(
+        $wizardLaunchProofPath,
+        [System.IO.FileMode]::CreateNew,
+        [System.IO.FileAccess]::Write,
+        [System.IO.FileShare]::None,
+        4096,
+        [System.IO.FileOptions]::WriteThrough)
+    $wizardProofStream.Write($wizardProofBytes, 0, $wizardProofBytes.Length)
+    $wizardProofStream.Flush($true)
+} finally {
+    if ($null -ne $wizardProofStream) { $wizardProofStream.Dispose() }
+    [System.Security.Cryptography.CryptographicOperations]::ZeroMemory($wizardProofBytes)
+}
+$wizardProofReadback = [System.IO.File]::ReadAllText(
+    $wizardLaunchProofPath, [System.Text.UTF8Encoding]::new($false))
+if (-not [string]::Equals($wizardProofReadback, $wizardProofContent, [StringComparison]::Ordinal)) {
+    [System.IO.File]::Delete($wizardLaunchProofPath)
+    throw 'The durable first-run Wizard readiness receipt failed exact readback.'
+}
+Write-Output 'O46_WIZARD_LAUNCH_READY=VERIFIED'
+Write-Output $selected
+Write-Output ('O46_INSTALLATION_ID=' + $InstallationId)
+Write-Output 'O46_OWNER_BOOTSTRAP=ENABLED_LOCAL_ONLY'
+) {
+    throw 'The Central Setup lifecycle state does not match the exact InstallationId/SetupOperationId required for Wizard launch.'
 }
 Write-Output $setupStateMarkers[0]
 
