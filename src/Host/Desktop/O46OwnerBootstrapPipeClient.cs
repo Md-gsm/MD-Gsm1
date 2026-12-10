@@ -55,6 +55,23 @@ internal sealed class O46OwnerBootstrapPipeClient
         }
     }
 
+    public async Task<O46PipeReply> RecoverAsync(CancellationToken cancellationToken)
+    {
+        var request = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            protocolVersion = ProtocolVersion,
+            operation = "recover"
+        }, JsonOptions);
+        try
+        {
+            return await SendAsync(request, cancellationToken);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(request);
+        }
+    }
+
     public async Task<O46PipeReply> ClaimAsync(
         Guid challengeId,
         byte[] rawChallenge,
