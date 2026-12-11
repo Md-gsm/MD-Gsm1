@@ -1,4 +1,5 @@
 name: MD-Gsm Windows Installer + API Service Integration
+# Keep the integration workflow path-triggered on service and installer changes.
 
 on:
   workflow_dispatch:
