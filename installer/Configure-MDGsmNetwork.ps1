@@ -92,19 +92,36 @@ function Test-SetupUuidV7([string] $Value) {
     return ($Value -match '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$')
 }
 
-function Test-ExactSetupStateAcl([string] $Path, [bool] $IsDirectory, [string] $SetupSid, [string] $ApiServiceSid) {
+function Test-ExactSetupStateAcl([string] $Path, [bool] $IsDirectory, [string] $SetupSid, [string] $ApiServiceSid, [string] $ObjectName) {
+    $script:lastSetupAclFailure = $ObjectName + ':Unknown'
     try {
         $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
-        if (($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { return $false }
+        if (($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+            $script:lastSetupAclFailure = $ObjectName + ':ReparsePoint'
+            return $false
+        }
         $acl = Get-Acl -LiteralPath $Path -ErrorAction Stop
-        if (-not $acl.AreAccessRulesProtected) { return $false }
+        if (-not $acl.AreAccessRulesProtected) {
+            $script:lastSetupAclFailure = $ObjectName + ':DaclInheritanceEnabled'
+            return $false
+        }
 
         $owner = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
-        if ($owner -cne 'S-1-5-18') { return $false }
+        if ($owner -cne 'S-1-5-18') {
+            $script:lastSetupAclFailure = $ObjectName + ':OwnerNotSystem'
+            return $false
+        }
 
         $rules = @($acl.Access)
-        if ($rules.Count -ne 3) { return $false }
-        $expectedSids = @('S-1-5-18', $ApiServiceSid, $SetupSid)
+        if ($rules.Count -ne 3) {
+            $script:lastSetupAclFailure = $ObjectName + ':AceCount=' + [string]$rules.Count
+            return $false
+        }
+        $expectedPrincipals = @(
+            [pscustomobject]@{ Role = 'SYSTEM'; Sid = 'S-1-5-18' },
+            [pscustomobject]@{ Role = 'ApiService'; Sid = $ApiServiceSid },
+            [pscustomobject]@{ Role = 'SetupOperator'; Sid = $SetupSid }
+        )
         $expectedInheritance = if ($IsDirectory) {
             [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor
                 [System.Security.AccessControl.InheritanceFlags]::ObjectInherit
@@ -112,24 +129,42 @@ function Test-ExactSetupStateAcl([string] $Path, [bool] $IsDirectory, [string] $
             [System.Security.AccessControl.InheritanceFlags]::None
         }
 
-        foreach ($expectedSid in $expectedSids) {
+        foreach ($principal in $expectedPrincipals) {
             $matching = @($rules | Where-Object {
-                $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -ceq $expectedSid
+                $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -ceq $principal.Sid
             })
-            if ($matching.Count -ne 1) { return $false }
+            if ($matching.Count -ne 1) {
+                $script:lastSetupAclFailure = $ObjectName + ':' + $principal.Role + 'AceCount=' + [string]$matching.Count
+                return $false
+            }
 
             $rule = $matching[0]
-            if ($rule.IsInherited -or
-                $rule.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow -or
-                [int]$rule.FileSystemRights -ne [int][System.Security.AccessControl.FileSystemRights]::FullControl -or
-                $rule.InheritanceFlags -ne $expectedInheritance -or
-                $rule.PropagationFlags -ne [System.Security.AccessControl.PropagationFlags]::None) {
+            if ($rule.IsInherited) {
+                $script:lastSetupAclFailure = $ObjectName + ':' + $principal.Role + 'AceInherited'
+                return $false
+            }
+            if ($rule.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow) {
+                $script:lastSetupAclFailure = $ObjectName + ':' + $principal.Role + 'AceNotAllow'
+                return $false
+            }
+            if ([int]$rule.FileSystemRights -ne [int][System.Security.AccessControl.FileSystemRights]::FullControl) {
+                $script:lastSetupAclFailure = $ObjectName + ':' + $principal.Role + 'RightsMismatch'
+                return $false
+            }
+            if ($rule.InheritanceFlags -ne $expectedInheritance) {
+                $script:lastSetupAclFailure = $ObjectName + ':' + $principal.Role + 'InheritanceMismatch'
+                return $false
+            }
+            if ($rule.PropagationFlags -ne [System.Security.AccessControl.PropagationFlags]::None) {
+                $script:lastSetupAclFailure = $ObjectName + ':' + $principal.Role + 'PropagationMismatch'
                 return $false
             }
         }
 
+        $script:lastSetupAclFailure = $ObjectName + ':Valid'
         return $true
     } catch {
+        $script:lastSetupAclFailure = $ObjectName + ':ReadFailure=' + $_.Exception.GetType().Name
         return $false
     }
 }
@@ -162,9 +197,15 @@ function Test-CentralSetupCompletion($OldConfig) {
         if (-not $serviceSidMatch.Success) { return $false }
         $apiServiceSid = [System.Security.Principal.SecurityIdentifier]::new($serviceSidMatch.Value).Value
 
-        if (-not (Test-ExactSetupStateAcl -Path $setupDirectory -IsDirectory $true -SetupSid $setupSid -ApiServiceSid $apiServiceSid) -or
-            -not (Test-ExactSetupStateAcl -Path $setupStatePath -IsDirectory $false -SetupSid $setupSid -ApiServiceSid $apiServiceSid)) {
-            Write-NetworkLog 'Central Setup remains loopback-only because its SYSTEM owner / exact three-principal lifecycle DACL did not match.'
+        $directoryAclValid = Test-ExactSetupStateAcl -Path $setupDirectory -IsDirectory $true -SetupSid $setupSid -ApiServiceSid $apiServiceSid -ObjectName 'SetupDirectory'
+        $directoryAclDiagnostic = [string]$script:lastSetupAclFailure
+        $stateFileAclValid = Test-ExactSetupStateAcl -Path $setupStatePath -IsDirectory $false -SetupSid $setupSid -ApiServiceSid $apiServiceSid -ObjectName 'SetupStateFile'
+        $stateFileAclDiagnostic = [string]$script:lastSetupAclFailure
+        if (-not $directoryAclValid -or -not $stateFileAclValid) {
+            # Diagnostics describe only contract categories and counts. They never
+            # include raw SIDs, account names, receipt IDs or JSON state values.
+            Write-NetworkLog ('Central Setup remains loopback-only because lifecycle ACL validation failed. ' +
+                'Directory=' + $directoryAclDiagnostic + '; StateFile=' + $stateFileAclDiagnostic + '.')
             return $false
         }
 
