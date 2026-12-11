@@ -85,7 +85,7 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriterTests
         using var fixture = new SetupStateFixture("NotStarted");
         var writer = new O46FileOwnerBootstrapSetupReceiptWriter(fixture.Path, InstallationId);
         var sections = AccessControlSections.Access | AccessControlSections.Owner;
-        var before = File.GetAccessControl(fixture.Path, sections)
+        var before = new FileInfo(fixture.Path).GetAccessControl(sections)
             .GetSecurityDescriptorSddlForm(sections);
 
         await writer.RecordOwnerBoundAsync(AccountId, ReceiptId);
