@@ -55,6 +55,9 @@ public sealed class O46LocalNamedPipeServer : IDisposable
     private int _frameConsumed;
     private int _requestAuthenticated;
     private int _responseWritten;
+    private int _responseDrainSettled;
+    private readonly object _responseDrainSync = new();
+    private IntPtr _responseDrainThreadHandle;
     private int _disposed;
 
     private O46LocalNamedPipeServer(
@@ -192,6 +195,7 @@ public sealed class O46LocalNamedPipeServer : IDisposable
         Interlocked.Exchange(ref _frameConsumed, 0);
         Interlocked.Exchange(ref _requestAuthenticated, 0);
         Interlocked.Exchange(ref _responseWritten, 0);
+        Interlocked.Exchange(ref _responseDrainSettled, 0);
 
         var connected = false;
         try
@@ -414,7 +418,7 @@ public sealed class O46LocalNamedPipeServer : IDisposable
                 $"The O-46 response size must be between 1 and {DefaultMaximumPayloadBytes} bytes.");
         }
 
-        if (Interlocked.CompareExchange(ref _responseWritten, 1, 0) != 0)
+        if (Interlocked.CompareExchange(ref _responseWritten, -1, 0) != 0)
             throw new InvalidOperationException("Only one O-46 response is accepted per pipe connection.");
 
         var frame = new byte[sizeof(uint) + payload.Length];
@@ -424,6 +428,7 @@ public sealed class O46LocalNamedPipeServer : IDisposable
                 frame.AsSpan(0, sizeof(uint)), checked((uint)payload.Length));
             payload.CopyTo(frame.AsSpan(sizeof(uint)));
             WriteExactly(frame);
+            Interlocked.Exchange(ref _responseWritten, 1);
         }
         finally
         {
@@ -459,6 +464,158 @@ public sealed class O46LocalNamedPipeServer : IDisposable
     }
 
     /// <summary>
+    /// Drains the response from the server-side pipe buffer before disconnecting.
+    /// FlushFileBuffers returns only after the client has read every buffered byte.
+    /// A dedicated native-I/O thread lets the service cancel a slow or non-reading
+    /// authorized client after the supplied deadline without blocking shutdown.
+    /// </summary>
+    public void FlushResponseToClient(TimeSpan timeout)
+    {
+        ThrowIfDisposed();
+        _workerState.ThrowIfQuarantined();
+
+        if (Volatile.Read(ref _connected) == 0 ||
+            Volatile.Read(ref _responseWritten) != 1)
+        {
+            throw new InvalidOperationException(
+                "An O-46 response can be drained only after one complete response has been written to a connected client.");
+        }
+
+        if (timeout <= TimeSpan.Zero || timeout > TimeSpan.FromMinutes(1))
+            throw new ArgumentOutOfRangeException(nameof(timeout),
+                "The O-46 response drain timeout must be greater than zero and no more than one minute.");
+
+        Exception? flushFailure = null;
+        using var registered = new ManualResetEventSlim(false);
+        var flushThread = new Thread(() =>
+        {
+            try
+            {
+                FlushResponseOnCurrentThread(registered);
+            }
+            catch (Exception exception)
+            {
+                flushFailure = exception;
+                if (!registered.IsSet)
+                    registered.Set();
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "MDGsm O-46 Pipe response drain"
+        };
+
+        try
+        {
+            flushThread.Start();
+            registered.Wait();
+
+            if (!flushThread.Join(timeout))
+            {
+                CancelPendingResponseDrain();
+                if (!flushThread.Join(TimeSpan.FromSeconds(10)))
+                {
+                    throw new TimeoutException(
+                        "The O-46 response-drain thread did not exit after synchronous I/O cancellation.");
+                }
+
+                Interlocked.Exchange(ref _responseDrainSettled, 1);
+                throw new O46PipeResponseDrainTimeoutException();
+            }
+
+            Interlocked.Exchange(ref _responseDrainSettled, 1);
+            if (flushFailure is not null)
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(flushFailure).Throw();
+        }
+        catch
+        {
+            if (!flushThread.IsAlive)
+                Interlocked.Exchange(ref _responseDrainSettled, 1);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Cancels an in-flight response drain without cancelling or changing
+    /// the named-pipe endpoint's next-client lifecycle.
+    /// </summary>
+    public void CancelPendingResponseDrain()
+    {
+        var deadline = Environment.TickCount64 + 10_000;
+        while (true)
+        {
+            lock (_responseDrainSync)
+            {
+                if (_responseDrainThreadHandle == IntPtr.Zero)
+                    return;
+
+                if (!CancelSynchronousIo(_responseDrainThreadHandle))
+                {
+                    var error = Marshal.GetLastWin32Error();
+                    if (error != ErrorNotFound && error != ErrorOperationAborted)
+                    {
+                        throw new Win32Exception(error,
+                            "The pending O-46 response drain could not be cancelled.");
+                    }
+                }
+            }
+
+            if (Environment.TickCount64 >= deadline)
+            {
+                throw new TimeoutException(
+                    "The O-46 response-drain worker did not leave its pending synchronous flush.");
+            }
+
+            Thread.Sleep(10);
+        }
+    }
+
+    private void FlushResponseOnCurrentThread(ManualResetEventSlim registered)
+    {
+        // FlushFileBuffers is synchronous and must be cancellable by a distinct
+        // thread. Register the native thread handle before publishing readiness.
+        var threadHandle = OpenThread(ThreadTerminate, inheritHandle: false, GetCurrentThreadId());
+        if (threadHandle == IntPtr.Zero)
+        {
+            registered.Set();
+            throw new Win32Exception(Marshal.GetLastWin32Error(),
+                "The O-46 response-drain thread could not be opened for bounded cancellation.");
+        }
+
+        try
+        {
+            lock (_responseDrainSync)
+            {
+                if (_responseDrainThreadHandle != IntPtr.Zero)
+                    throw new InvalidOperationException("An O-46 response drain is already active.");
+
+                _responseDrainThreadHandle = threadHandle;
+            }
+
+            registered.Set();
+            if (!FlushFileBuffers(_pipeHandle))
+            {
+                var error = Marshal.GetLastWin32Error();
+                if (error == ErrorOperationAborted)
+                    throw new OperationCanceledException("The O-46 response drain was cancelled.");
+
+                throw new Win32Exception(error,
+                    "The O-46 response was not fully consumed by the local client.");
+            }
+        }
+        finally
+        {
+            lock (_responseDrainSync)
+            {
+                if (_responseDrainThreadHandle == threadHandle)
+                    _responseDrainThreadHandle = IntPtr.Zero;
+
+                _ = CloseHandle(threadHandle);
+            }
+        }
+    }
+
+    /// <summary>
     /// Ends the current connection. The pipe handle remains owned by this
     /// instance so the service may accept a later reconnect in the same process.
     /// </summary>
@@ -466,6 +623,13 @@ public sealed class O46LocalNamedPipeServer : IDisposable
     {
         ThrowIfDisposed();
         _workerState.ThrowIfQuarantined();
+
+        if (Volatile.Read(ref _responseWritten) == 1 &&
+            Volatile.Read(ref _responseDrainSettled) == 0)
+        {
+            throw new InvalidOperationException(
+                "An O-46 response must have a completed or bounded drain attempt before disconnecting the client.");
+        }
 
         if (Interlocked.Exchange(ref _connected, 0) == 0)
         {
@@ -524,11 +688,18 @@ public sealed class O46LocalNamedPipeServer : IDisposable
 
         try
         {
-            CancelPendingConnection();
+            CancelPendingResponseDrain();
         }
         finally
         {
-            _pipeHandle.Dispose();
+            try
+            {
+                CancelPendingConnection();
+            }
+            finally
+            {
+                _pipeHandle.Dispose();
+            }
         }
     }
 
@@ -572,6 +743,10 @@ public sealed class O46LocalNamedPipeServer : IDisposable
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool FlushFileBuffers(SafePipeHandle pipeHandle);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool ReadFile(
         SafePipeHandle file,
         [Out] byte[] buffer,
@@ -612,3 +787,7 @@ public sealed class O46LocalNamedPipeServer : IDisposable
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern IntPtr LocalFree(IntPtr memory);
 }
+ 
+
+public sealed class O46PipeResponseDrainTimeoutException()
+    : TimeoutException("The O-46 local client did not consume the response before the bounded drain deadline.");
