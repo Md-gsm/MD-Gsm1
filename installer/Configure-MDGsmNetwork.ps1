@@ -564,7 +564,16 @@ function Register-SetupNetworkReevaluationTask {
     }
     $hasProtectedDacl = $readbackSddl -match 'D:P'
     if (-not $readbackAllowsOnly -or -not $hasExactPrincipals -or -not $hasProtectedDacl) {
-        throw 'The fixed network re-evaluation task did not retain a protected DACL containing exactly the SYSTEM, Administrators and MDGsmApi Service SID allow ACEs.'
+        $aceSummary = $readbackAces -join '|'
+        throw ('The fixed network re-evaluation task DACL readback did not match. ' +
+            'Protected=' + [string]$hasProtectedDacl +
+            '; AllowOnly=' + [string]$readbackAllowsOnly +
+            '; ACECount=' + [string]$readbackAces.Count +
+            '; SYSTEM=' + [string]$systemAceCount +
+            '; Administrators=' + [string]$administratorsAceCount +
+            '; APIService=' + [string]$serviceAceCount +
+            '; SDDL=' + $readbackSddl +
+            '; ACEs=' + $aceSummary)
     }
 }
 
