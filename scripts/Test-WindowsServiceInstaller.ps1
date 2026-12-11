@@ -1388,19 +1388,18 @@ function Set-TestSetupCompletedReceipts {
     }
 
     $now = [DateTime]::UtcNow.ToString('o')
-    $receipt = [ordered]@{
-        Status = 'Committed'
-        InstallationId = [string]$setupState.InstallationId
-        SetupOperationId = [string]$setupState.SetupOperationId
-        ReceiptId = $null
-        CreatedAtUtc = $now
+    function New-TestSetupReceipt {
+        [pscustomobject][ordered]@{
+            Status = 'Committed'
+            InstallationId = [string]$setupState.InstallationId
+            SetupOperationId = [string]$setupState.SetupOperationId
+            ReceiptId = [Guid]::NewGuid().ToString('D')
+            CreatedAtUtc = $now
+        }
     }
-    $ownerReceipt = $receipt.Clone()
-    $ownerReceipt.ReceiptId = [Guid]::NewGuid().ToString('D')
-    $organizationReceipt = $receipt.Clone()
-    $organizationReceipt.ReceiptId = [Guid]::NewGuid().ToString('D')
-    $fiscalReceipt = $receipt.Clone()
-    $fiscalReceipt.ReceiptId = [Guid]::NewGuid().ToString('D')
+    $ownerReceipt = New-TestSetupReceipt
+    $organizationReceipt = New-TestSetupReceipt
+    $fiscalReceipt = New-TestSetupReceipt
 
     # Disposable fixture only: this simulates the receipt shape to exercise the
     # network gate and does not create business data in IdentityAccess,
