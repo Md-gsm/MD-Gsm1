@@ -15,6 +15,7 @@ namespace MDGsm.Api;
 /// </summary>
 public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrapSetupReceiptWriter
 {
+    private const int MaximumSetupStateBytes = 64 * 1024;
     private static readonly SemaphoreSlim WriteGate = new(1, 1);
     private static readonly Regex UuidV7Pattern = new(
         "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$",
@@ -245,7 +246,7 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
         if (!File.Exists(backupPath))
             return false;
 
-        var backupBytes = await File.ReadAllBytesAsync(backupPath, cancellationToken).ConfigureAwait(false);
+        var backupBytes = await ReadWriteBackupAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             return IsValidNotStartedSnapshot(backupBytes, receiptId);
@@ -275,7 +276,7 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
             CryptographicOperations.ZeroMemory(currentBytes);
         }
 
-        var backupBytes = await File.ReadAllBytesAsync(backupPath, cancellationToken).ConfigureAwait(false);
+        var backupBytes = await ReadWriteBackupAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             if (!IsValidNotStartedSnapshot(backupBytes, receiptId))
@@ -298,6 +299,27 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
         {
             CryptographicOperations.ZeroMemory(backupBytes);
         }
+    }
+
+    private async Task<byte[]> ReadWriteBackupAsync(CancellationToken cancellationToken)
+    {
+        var backupPath = GetWriteBackupPath();
+        var attributes = File.GetAttributes(backupPath);
+        if ((attributes & FileAttributes.ReparsePoint) != 0 ||
+            (attributes & FileAttributes.Directory) != 0)
+            throw new InvalidDataException("The interrupted Owner receipt recovery snapshot is not a regular file.");
+
+        var info = new FileInfo(backupPath);
+        if (!info.Exists || info.Length is <= 0 or > MaximumSetupStateBytes)
+            throw new InvalidDataException("The interrupted Owner receipt recovery snapshot is missing or outside its fixed size limit.");
+
+        var bytes = await File.ReadAllBytesAsync(backupPath, cancellationToken).ConfigureAwait(false);
+        if (bytes.Length is <= 0 or > MaximumSetupStateBytes)
+        {
+            CryptographicOperations.ZeroMemory(bytes);
+            throw new InvalidDataException("The interrupted Owner receipt recovery snapshot changed size while being read.");
+        }
+        return bytes;
     }
 
     private bool IsValidBoundStateSnapshot(byte[] bytes, Guid receiptId)
