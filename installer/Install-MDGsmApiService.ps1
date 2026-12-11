@@ -18,24 +18,14 @@ $ErrorActionPreference = 'Stop'
 # Keep this installer process on the standard Windows PowerShell module roots
 # before any ACL cmdlet can trigger module auto-loading.
 if ($PSVersionTable.PSEdition -eq 'Desktop') {
-    $windowsPowerShellModulePaths = [System.Collections.Generic.List[string]]::new()
-    foreach ($candidatePath in @(
-        (Join-Path $PSHOME 'Modules'),
-        (Join-Path $env:ProgramFiles 'WindowsPowerShell\Modules'),
-        (Join-Path $env:USERPROFILE 'Documents\WindowsPowerShell\Modules')
-    )) {
-        if (-not [System.IO.Directory]::Exists($candidatePath)) { continue }
-        $normalizedPath = [System.IO.Path]::GetFullPath($candidatePath)
-        if (-not ($windowsPowerShellModulePaths | Where-Object {
-            [string]::Equals($_, $normalizedPath, [StringComparison]::OrdinalIgnoreCase)
-        })) {
-            $windowsPowerShellModulePaths.Add($normalizedPath)
-        }
+    $windowsPowerShellModuleRoot = [System.IO.Path]::GetFullPath((Join-Path $PSHOME 'Modules'))
+    if (-not [System.IO.Directory]::Exists($windowsPowerShellModuleRoot)) {
+        throw 'The current Windows PowerShell 5.1 module root is missing; ACL cmdlets and Setup cannot continue safely.'
     }
-    if ($windowsPowerShellModulePaths.Count -eq 0) {
-        throw 'The Windows PowerShell 5.1 module roots could not be resolved; ACL cmdlets and Setup cannot continue safely.'
-    }
-    $env:PSModulePath = $windowsPowerShellModulePaths -join [System.IO.Path]::PathSeparator
+    # Do not inherit PowerShell 7 or per-user module directories into an
+    # elevated Setup process. Only inbox modules shipped with this PS host
+    # are eligible for auto-loading during installation.
+    $env:PSModulePath = $windowsPowerShellModuleRoot
 }
 $serviceName = 'MDGsmApi'
 $serviceAccount = 'NT AUTHORITY\LocalService'
