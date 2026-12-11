@@ -96,7 +96,7 @@ public sealed class O46OwnerBootstrapPipeHostedService(
                 // request payloads, Windows SIDs, credentials and challenge material
                 // are deliberately excluded from the service event log.
                 var failureKinds = new List<string>();
-                for (var current = exception; current is not null && failureKinds.Count < 4; current = current.InnerException)
+                for (Exception? current = exception; current is not null && failureKinds.Count < 4; current = current.InnerException)
                 {
                     failureKinds.Add(
                         current.GetType().Name + ":0x" +
