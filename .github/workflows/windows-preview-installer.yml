@@ -1,5 +1,5 @@
 name: MD-Gsm Windows Installer + API Service Integration
-# Keep the integration workflow path-triggered on service and installer changes.
+# Validate full O-46 response draining before the installer probe closes its local pipe client.
 
 on:
   workflow_dispatch:
