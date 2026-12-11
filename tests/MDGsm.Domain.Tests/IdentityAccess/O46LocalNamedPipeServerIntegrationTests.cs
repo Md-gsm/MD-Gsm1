@@ -224,6 +224,7 @@ public sealed class O46LocalNamedPipeServerIntegrationTests
 
         byte[] response = [0x4f, 0x34, 0x36, 0x53, 0x01, 0x02];
         server.WriteResponse(response);
+        var drain = Task.Run(() => server.FlushResponseToClient(TimeSpan.FromSeconds(5)));
 
         var header = new byte[sizeof(uint)];
         await client.ReadExactlyAsync(header);
@@ -233,8 +234,44 @@ public sealed class O46LocalNamedPipeServerIntegrationTests
         var received = new byte[checked((int)length)];
         await client.ReadExactlyAsync(received);
         Assert.Equal(response, received);
+        await drain.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.Throws<InvalidOperationException>(() => server.WriteResponse(response));
+        server.DisconnectClient();
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task Response_drain_timeout_cancels_the_native_flush_before_disconnect()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var serviceProcessIdentity = new O46ServiceProcessIdentity();
+        using var server = O46LocalNamedPipeServer.Create(
+            serviceProcessIdentity,
+            WindowsIdentity.GetCurrent().User?.Value
+                ?? throw new InvalidOperationException("The test process has no Windows user SID."));
+        var accept = Task.Run(server.WaitForClient);
+
+        using var client = new NamedPipeClientStream(
+            ".", O46LocalNamedPipeServer.PipeName,
+            PipeAccessRights.ReadData | PipeAccessRights.WriteData |
+            PipeAccessRights.ReadAttributes | PipeAccessRights.Synchronize,
+            PipeOptions.Asynchronous, TokenImpersonationLevel.Impersonation, HandleInheritability.None);
+        client.Connect(10_000);
+        await accept.WaitAsync(TimeSpan.FromSeconds(10));
+        await WriteFrameAsync(client, [0x4f, 0x34, 0x36, 0x54]);
+
+        var request = server.ReadAuthenticatedRequest();
+        Assert.Equal(new byte[] { 0x4f, 0x34, 0x36, 0x54 }, request.Payload);
+        server.WriteResponse([0x4f, 0x34, 0x36, 0x55]);
+
+        Assert.Throws<O46PipeResponseDrainTimeoutException>(
+            () => server.FlushResponseToClient(TimeSpan.FromMilliseconds(250)));
+
+        // The cancelled flush is settled before DisconnectNamedPipe is called;
+        // the connection may now be safely discarded without a stuck native thread.
         server.DisconnectClient();
     }
 
