@@ -1541,17 +1541,65 @@ function Invoke-NetworkProvisioner([string] $Label) {
 }
 
 
+function Write-ExistingSetupStateBytes([string] $Path, [byte[]] $Bytes) {
+    if (-not [System.IO.File]::Exists($Path) -or $null -eq $Bytes -or $Bytes.Length -eq 0) {
+        throw 'The existing installer-owned Setup state file and non-empty replacement bytes are required.'
+    }
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    if (($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+        throw 'The Setup state fixture path is a reparse point; refusing to write through it.'
+    }
+
+    $beforeAcl = Get-Acl -LiteralPath $Path -ErrorAction Stop
+    $beforeOwner = $beforeAcl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+    if ($beforeOwner -cne 'S-1-5-18' -or -not $beforeAcl.AreAccessRulesProtected) {
+        throw 'The pre-existing Setup state fixture does not have the exact protected SYSTEM ownership boundary.'
+    }
+    $securitySections = [System.Security.AccessControl.AccessControlSections]::Access -bor
+        [System.Security.AccessControl.AccessControlSections]::Owner
+    $beforeSecurity = $beforeAcl.GetSecurityDescriptorSddlForm($securitySections)
+
+    # This is a disposable CI fixture only. Open the already SYSTEM-owned file
+    # and replace its bytes in place; do not File.Replace it with a temp file
+    # created by the Administrator test process, because ReplaceFile preserves
+    # DACLs but does not promise to preserve the original file owner.
+    $stream = $null
+    $openDeadline = [DateTime]::UtcNow.AddSeconds(10)
+    do {
+        try {
+            $stream = [System.IO.File]::Open(
+                $Path,
+                [System.IO.FileMode]::Open,
+                [System.IO.FileAccess]::Write,
+                [System.IO.FileShare]::None)
+        } catch [System.IO.IOException] {
+            if ([DateTime]::UtcNow -ge $openDeadline) { throw }
+            Start-Sleep -Milliseconds 100
+        }
+    } while ($null -eq $stream)
+    try {
+        $stream.SetLength(0)
+        $stream.Write($Bytes, 0, $Bytes.Length)
+        $stream.Flush($true)
+    } finally {
+        $stream.Dispose()
+    }
+
+    $afterAcl = Get-Acl -LiteralPath $Path -ErrorAction Stop
+    $afterOwner = $afterAcl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+    $afterSecurity = $afterAcl.GetSecurityDescriptorSddlForm($securitySections)
+    if ($afterOwner -cne $beforeOwner -or
+        -not $afterAcl.AreAccessRulesProtected -or
+        $afterSecurity -cne $beforeSecurity) {
+        throw 'The Setup state fixture write changed its pre-existing SYSTEM owner or protected DACL.'
+    }
+}
+
 function Restore-TestSetupLifecycleState {
     if ($null -eq $script:setupLifecycleOriginalBytes) { return }
     $statePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\Setup\setup-state.json'
-    $temporaryPath = $statePath + '.ci-restore.tmp'
-    $backupPath = $statePath + '.ci-restore.bak'
     try {
-        [System.IO.File]::WriteAllBytes($temporaryPath, $script:setupLifecycleOriginalBytes)
-        [System.IO.File]::Replace($temporaryPath, $statePath, $backupPath, $true)
-        if (Test-Path -LiteralPath $backupPath -PathType Leaf) {
-            Remove-Item -LiteralPath $backupPath -Force -ErrorAction SilentlyContinue
-        }
+        Write-ExistingSetupStateBytes -Path $statePath -Bytes $script:setupLifecycleOriginalBytes
         $deadline = [DateTime]::UtcNow.AddMinutes(2)
         do {
             Start-Sleep -Seconds 1
@@ -1567,8 +1615,6 @@ function Restore-TestSetupLifecycleState {
     } finally {
         [System.Array]::Clear($script:setupLifecycleOriginalBytes, 0, $script:setupLifecycleOriginalBytes.Length)
         $script:setupLifecycleOriginalBytes = $null
-        if (Test-Path -LiteralPath $temporaryPath -PathType Leaf) { Remove-Item -LiteralPath $temporaryPath -Force -ErrorAction SilentlyContinue }
-        if (Test-Path -LiteralPath $backupPath -PathType Leaf) { Remove-Item -LiteralPath $backupPath -Force -ErrorAction SilentlyContinue }
     }
 }
 
@@ -1613,18 +1659,15 @@ function Invoke-SetupCompletionNetworkActivationTest {
             }
         }
 
-        $temporaryPath = $statePath + '.ci-complete.tmp'
-        $backupPath = $statePath + '.ci-complete.bak'
-        [System.IO.File]::WriteAllText(
-            $temporaryPath,
-            ($initialState | ConvertTo-Json -Depth 12),
-            [System.Text.UTF8Encoding]::new($false))
-        # ReplaceFile preserves the installer-owned SYSTEM owner and exact three-ACE
-        # DACL. These receipts are a disposable fixture only; no business rows or
-        # production SQL are created by this network-gate test.
-        [System.IO.File]::Replace($temporaryPath, $statePath, $backupPath, $true)
-        if (Test-Path -LiteralPath $backupPath -PathType Leaf) {
-            Remove-Item -LiteralPath $backupPath -Force -ErrorAction SilentlyContinue
+        # These are disposable CI receipts only. Update the existing SYSTEM-owned
+        # state file in place so the synthetic fixture cannot change its owner/DACL.
+        # No business rows or production SQL are created by this network-gate test.
+        $completedStateBytes = [System.Text.UTF8Encoding]::new($false).GetBytes(
+            ($initialState | ConvertTo-Json -Depth 12))
+        try {
+            Write-ExistingSetupStateBytes -Path $statePath -Bytes $completedStateBytes
+        } finally {
+            [System.Array]::Clear($completedStateBytes, 0, $completedStateBytes.Length)
         }
 
         $deadline = [DateTime]::UtcNow.AddMinutes(2)
