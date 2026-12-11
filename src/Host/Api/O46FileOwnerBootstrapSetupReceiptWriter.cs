@@ -47,40 +47,54 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
         var bytes = await File.ReadAllBytesAsync(_setupStatePath, cancellationToken).ConfigureAwait(false);
         try
         {
-            using var document = JsonDocument.Parse(
-                bytes,
-                new JsonDocumentOptions { MaxDepth = 8, AllowTrailingCommas = false, CommentHandling = JsonCommentHandling.Disallow });
-            EnsureUniqueProperties(document.RootElement);
-            var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object ||
-                ReadInt32(root, "SchemaVersion") != 1 ||
-                ParseUuidV7(ReadString(root, "InstallationId"), "InstallationId") != _installationId ||
-                ParseUuidV7(ReadString(root, "SetupOperationId"), "SetupOperationId") != receiptId ||
-                ReadString(root, "Status") is not ("NotStarted" or "OwnerBound" or "OrganizationCreated" or "InitialFiscalPeriodCreated" or "Completed"))
-                throw new InvalidDataException("The Central Setup state is not bound to the exact O-46 installation receipt.");
-
-            if (!root.TryGetProperty("Receipts", out var receipts) ||
-                receipts.ValueKind != JsonValueKind.Object)
-                throw new InvalidDataException("The Central Setup receipt collection is missing or malformed.");
-
-            if (!receipts.TryGetProperty("OwnerBound", out var owner))
+            try
             {
-                if (ReadString(root, "Status") == "NotStarted" && !receipts.EnumerateObject().Any())
-                    return false;
-                throw new InvalidDataException("The Central Setup lifecycle status requires an OwnerBound receipt that is missing.");
+                using var document = JsonDocument.Parse(
+                    bytes,
+                    new JsonDocumentOptions { MaxDepth = 8, AllowTrailingCommas = false, CommentHandling = JsonCommentHandling.Disallow });
+                EnsureUniqueProperties(document.RootElement);
+                var root = document.RootElement;
+                if (root.ValueKind != JsonValueKind.Object ||
+                    ReadInt32(root, "SchemaVersion") != 1 ||
+                    ParseUuidV7(ReadString(root, "InstallationId"), "InstallationId") != _installationId ||
+                    ParseUuidV7(ReadString(root, "SetupOperationId"), "SetupOperationId") != receiptId ||
+                    ReadString(root, "Status") is not ("NotStarted" or "OwnerBound" or "OrganizationCreated" or "InitialFiscalPeriodCreated" or "Completed"))
+                    throw new InvalidDataException("The Central Setup state is not bound to the exact O-46 installation receipt.");
+
+                if (!root.TryGetProperty("Receipts", out var receipts) ||
+                    receipts.ValueKind != JsonValueKind.Object)
+                    throw new InvalidDataException("The Central Setup receipt collection is missing or malformed.");
+
+                if (!receipts.TryGetProperty("OwnerBound", out var owner))
+                {
+                    if (ReadString(root, "Status") == "NotStarted" && !receipts.EnumerateObject().Any())
+                        return false;
+                    throw new InvalidDataException("The Central Setup lifecycle status requires an OwnerBound receipt that is missing.");
+                }
+
+                if (owner.ValueKind != JsonValueKind.Object)
+                    throw new InvalidDataException("The Central Setup OwnerBound receipt is malformed.");
+                if (ReadString(root, "Status") == "NotStarted")
+                    throw new InvalidDataException("The Central Setup state cannot remain NotStarted after an OwnerBound receipt exists.");
+
+                return ReadString(owner, "Status") == "Committed" &&
+                    ParseUuidV7(ReadString(owner, "InstallationId"), "OwnerBound.InstallationId") == _installationId &&
+                    ParseUuidV7(ReadString(owner, "SetupOperationId"), "OwnerBound.SetupOperationId") == receiptId &&
+                    ParseUuidV7(ReadString(owner, "ReceiptId"), "OwnerBound.ReceiptId") == receiptId &&
+                    Guid.TryParseExact(ReadString(owner, "AccountId"), "D", out var storedAccountId) &&
+                    storedAccountId == accountId;
             }
-
-            if (owner.ValueKind != JsonValueKind.Object)
-                throw new InvalidDataException("The Central Setup OwnerBound receipt is malformed.");
-            if (ReadString(root, "Status") == "NotStarted")
-                throw new InvalidDataException("The Central Setup state cannot remain NotStarted after an OwnerBound receipt exists.");
-
-            return ReadString(owner, "Status") == "Committed" &&
-                ParseUuidV7(ReadString(owner, "InstallationId"), "OwnerBound.InstallationId") == _installationId &&
-                ParseUuidV7(ReadString(owner, "SetupOperationId"), "OwnerBound.SetupOperationId") == receiptId &&
-                ParseUuidV7(ReadString(owner, "ReceiptId"), "OwnerBound.ReceiptId") == receiptId &&
-                Guid.TryParseExact(ReadString(owner, "AccountId"), "D", out var storedAccountId) &&
-                storedAccountId == accountId;
+            catch (Exception exception) when (exception is JsonException or InvalidDataException)
+            {
+                // A write-through in-place update retains the SYSTEM-owned file
+                // object. If power/service loss interrupts that update, a separate
+                // bounded backup allows the explicit local Owner recovery action
+                // to restore the prior NotStarted document. This read-only status
+                // check never performs that restoration itself.
+                if (await HasValidRecoverySnapshotAsync(receiptId, cancellationToken).ConfigureAwait(false))
+                    return false;
+                throw;
+            }
         }
         finally
         {
@@ -99,10 +113,11 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
             throw new ArgumentException("The committed Owner ReceiptId is required.", nameof(receiptId));
 
         await WriteGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        string? temporaryPath = null;
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
+            await RecoverInterruptedWriteAsync(receiptId, cancellationToken).ConfigureAwait(false);
+
             if (!File.Exists(_setupStatePath))
                 throw new FileNotFoundException(
                     "The installer-owned Central Setup lifecycle state is missing; the Owner claim cannot be reported as completed.",
@@ -136,11 +151,17 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
                     ValidateOwnerReceipt(existingOwner, setupInstallationId, setupOperationId, accountId, receiptId);
                     if (status is not ("OwnerBound" or "OrganizationCreated" or "InitialFiscalPeriodCreated" or "Completed"))
                         throw new InvalidDataException("The Central Setup lifecycle state conflicts with its existing OwnerBound receipt.");
+                    DeleteWriteBackupIfPresent();
                     return;
                 }
 
                 if (status != "NotStarted" || receipts.Count != 0)
                     throw new InvalidDataException("The Central Setup lifecycle cannot advance to OwnerBound from its current or partially populated state.");
+
+                // A prior backup with a currently-valid NotStarted document is
+                // stale (the earlier write never began or was rolled back). Remove
+                // it only after the current state has passed all exact checks.
+                DeleteWriteBackupIfPresent();
 
                 var now = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
                 receipts["OwnerBound"] = new JsonObject
@@ -161,25 +182,44 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
                 }));
                 try
                 {
-                    temporaryPath = _setupStatePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-                    await using (var stream = new FileStream(
-                        temporaryPath,
-                        FileMode.CreateNew,
-                        FileAccess.Write,
-                        FileShare.None,
-                        4096,
-                        FileOptions.WriteThrough | FileOptions.Asynchronous))
+                    await CreateWriteBackupAsync(originalBytes, cancellationToken).ConfigureAwait(false);
+                    try
                     {
-                        await stream.WriteAsync(serialized, cancellationToken).ConfigureAwait(false);
-                        await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
-                        stream.Flush(flushToDisk: true);
+                        // Do not File.Replace this SYSTEM-owned state file from the
+                        // LocalService token: ReplaceFile preserves DACLs but may
+                        // carry the temporary file's LocalService owner to the
+                        // resulting path. In-place write-through keeps the original
+                        // file object, SYSTEM owner and exact three-ACE DACL.
+                        await WriteExistingStateFileAsync(serialized, cancellationToken).ConfigureAwait(false);
+                        if (!await IsOwnerBoundReceiptCommittedAsync(accountId, receiptId, CancellationToken.None).ConfigureAwait(false))
+                            throw new InvalidDataException("The in-place Central Setup Owner receipt did not pass exact readback validation.");
+                        DeleteWriteBackupIfPresent();
                     }
-
-                    // ReplaceFile preserves the target's existing security descriptor
-                    // and owner while replacing only its JSON contents. The temp file
-                    // is created beside the target so the operation remains same-volume.
-                    File.Replace(temporaryPath, _setupStatePath, null, ignoreMetadataErrors: true);
-                    temporaryPath = null;
+                    catch
+                    {
+                        try
+                        {
+                            await WriteExistingStateFileAsync(originalBytes, CancellationToken.None).ConfigureAwait(false);
+                            var restoredBytes = await File.ReadAllBytesAsync(_setupStatePath, CancellationToken.None).ConfigureAwait(false);
+                            try
+                            {
+                                if (!CryptographicOperations.FixedTimeEquals(restoredBytes, originalBytes))
+                                    throw new IOException("The original Central Setup state could not be restored byte-for-byte.");
+                            }
+                            finally
+                            {
+                                CryptographicOperations.ZeroMemory(restoredBytes);
+                            }
+                            DeleteWriteBackupIfPresent();
+                        }
+                        catch (Exception restoreException)
+                        {
+                            throw new IOException(
+                                "The Owner receipt write was interrupted and the protected recovery snapshot was retained for explicit local recovery.",
+                                restoreException);
+                        }
+                        throw;
+                    }
                 }
                 finally
                 {
@@ -193,12 +233,168 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
         }
         finally
         {
-            if (temporaryPath is not null)
+            WriteGate.Release();
+        }
+    }
+
+    private string GetWriteBackupPath() => _setupStatePath + ".owner-write-backup";
+
+    private async Task<bool> HasValidRecoverySnapshotAsync(Guid receiptId, CancellationToken cancellationToken)
+    {
+        var backupPath = GetWriteBackupPath();
+        if (!File.Exists(backupPath))
+            return false;
+
+        var backupBytes = await File.ReadAllBytesAsync(backupPath, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return IsValidNotStartedSnapshot(backupBytes, receiptId);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(backupBytes);
+        }
+    }
+
+    private async Task RecoverInterruptedWriteAsync(Guid receiptId, CancellationToken cancellationToken)
+    {
+        var backupPath = GetWriteBackupPath();
+        if (!File.Exists(backupPath))
+            return;
+        if (!File.Exists(_setupStatePath))
+            throw new InvalidDataException("The interrupted Owner receipt backup exists but the SYSTEM-owned Setup state file is missing.");
+
+        var currentBytes = await File.ReadAllBytesAsync(_setupStatePath, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (IsValidBoundStateSnapshot(currentBytes, receiptId))
+                return;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(currentBytes);
+        }
+
+        var backupBytes = await File.ReadAllBytesAsync(backupPath, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (!IsValidNotStartedSnapshot(backupBytes, receiptId))
+                throw new InvalidDataException("The interrupted Owner receipt backup is not an exact installer-bound NotStarted state.");
+
+            await WriteExistingStateFileAsync(backupBytes, CancellationToken.None).ConfigureAwait(false);
+            var restoredBytes = await File.ReadAllBytesAsync(_setupStatePath, CancellationToken.None).ConfigureAwait(false);
+            try
+            {
+                if (!CryptographicOperations.FixedTimeEquals(restoredBytes, backupBytes))
+                    throw new IOException("The interrupted Owner receipt recovery did not restore the exact prior state.");
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(restoredBytes);
+            }
+            DeleteWriteBackupIfPresent();
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(backupBytes);
+        }
+    }
+
+    private bool IsValidBoundStateSnapshot(byte[] bytes, Guid receiptId)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(
+                bytes,
+                new JsonDocumentOptions { MaxDepth = 8, AllowTrailingCommas = false, CommentHandling = JsonCommentHandling.Disallow });
+            EnsureUniqueProperties(document.RootElement);
+            var root = document.RootElement;
+            return root.ValueKind == JsonValueKind.Object &&
+                ReadInt32(root, "SchemaVersion") == 1 &&
+                ParseUuidV7(ReadString(root, "InstallationId"), "InstallationId") == _installationId &&
+                ParseUuidV7(ReadString(root, "SetupOperationId"), "SetupOperationId") == receiptId &&
+                ReadString(root, "Status") is "NotStarted" or "OwnerBound" or "OrganizationCreated" or "InitialFiscalPeriodCreated" or "Completed" &&
+                root.TryGetProperty("Receipts", out var receipts) &&
+                receipts.ValueKind == JsonValueKind.Object;
+        }
+        catch (Exception exception) when (exception is JsonException or InvalidDataException)
+        {
+            return false;
+        }
+    }
+
+    private bool IsValidNotStartedSnapshot(byte[] bytes, Guid receiptId)
+    {
+        if (!IsValidBoundStateSnapshot(bytes, receiptId))
+            return false;
+
+        try
+        {
+            using var document = JsonDocument.Parse(
+                bytes,
+                new JsonDocumentOptions { MaxDepth = 8, AllowTrailingCommas = false, CommentHandling = JsonCommentHandling.Disallow });
+            var root = document.RootElement;
+            return ReadString(root, "Status") == "NotStarted" &&
+                root.GetProperty("Receipts").EnumerateObject().Any() == false;
+        }
+        catch (Exception exception) when (exception is JsonException or InvalidDataException)
+        {
+            return false;
+        }
+    }
+
+    private async Task CreateWriteBackupAsync(byte[] originalBytes, CancellationToken cancellationToken)
+    {
+        var backupPath = GetWriteBackupPath();
+        if (File.Exists(backupPath))
+            throw new InvalidDataException("An earlier Owner receipt recovery snapshot must be reconciled before a new write.");
+        var temporaryPath = backupPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            await using (var stream = new FileStream(
+                temporaryPath,
+                FileMode.CreateNew,
+                FileAccess.Write,
+                FileShare.None,
+                4096,
+                FileOptions.WriteThrough | FileOptions.Asynchronous))
+            {
+                await stream.WriteAsync(originalBytes, cancellationToken).ConfigureAwait(false);
+                await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+                stream.Flush(flushToDisk: true);
+            }
+            File.Move(temporaryPath, backupPath);
+            temporaryPath = string.Empty;
+        }
+        finally
+        {
+            if (!string.IsNullOrEmpty(temporaryPath))
             {
                 try { File.Delete(temporaryPath); } catch { }
             }
-            WriteGate.Release();
         }
+    }
+
+    private async Task WriteExistingStateFileAsync(byte[] bytes, CancellationToken cancellationToken)
+    {
+        await using var stream = new FileStream(
+            _setupStatePath,
+            FileMode.Open,
+            FileAccess.Write,
+            FileShare.None,
+            4096,
+            FileOptions.WriteThrough | FileOptions.Asynchronous);
+        stream.SetLength(0);
+        await stream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
+        await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+        stream.Flush(flushToDisk: true);
+    }
+
+    private void DeleteWriteBackupIfPresent()
+    {
+        var backupPath = GetWriteBackupPath();
+        if (File.Exists(backupPath))
+            File.Delete(backupPath);
     }
 
     private static void ValidateOwnerReceipt(
