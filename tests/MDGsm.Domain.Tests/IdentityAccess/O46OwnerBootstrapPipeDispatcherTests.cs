@@ -291,7 +291,7 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
         Assert.Equal(0, application.ClaimCalls);
         Assert.Equal(0, receiptWriter.WriteCalls);
         using var document = JsonDocument.Parse(response);
-        Assert.Equal("invalid-request", document.RootElement.GetProperty("status").GetString());
+        Assert.Equal("unavailable", document.RootElement.GetProperty("status").GetString());
         CryptographicOperations.ZeroMemory(response);
     }
 
