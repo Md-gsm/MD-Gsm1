@@ -11,6 +11,32 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+# Inno Setup may be launched by a PowerShell 7 orchestration process. Its
+# Windows PowerShell 5.1 child then inherits the PowerShell 7 module directory,
+# whose Microsoft.PowerShell.Security type data is incompatible with 5.1.
+# Keep this installer process on the standard Windows PowerShell module roots
+# before any ACL cmdlet can trigger module auto-loading.
+if ($PSVersionTable.PSEdition -eq 'Desktop') {
+    $windowsPowerShellModulePaths = [System.Collections.Generic.List[string]]::new()
+    foreach ($candidatePath in @(
+        (Join-Path $PSHOME 'Modules'),
+        (Join-Path $env:ProgramFiles 'WindowsPowerShell\Modules'),
+        (Join-Path $env:USERPROFILE 'Documents\WindowsPowerShell\Modules')
+    )) {
+        if (-not [System.IO.Directory]::Exists($candidatePath)) { continue }
+        $normalizedPath = [System.IO.Path]::GetFullPath($candidatePath)
+        if (-not ($windowsPowerShellModulePaths | Where-Object {
+            [string]::Equals($_, $normalizedPath, [StringComparison]::OrdinalIgnoreCase)
+        })) {
+            $windowsPowerShellModulePaths.Add($normalizedPath)
+        }
+    }
+    if ($windowsPowerShellModulePaths.Count -eq 0) {
+        throw 'The Windows PowerShell 5.1 module roots could not be resolved; ACL cmdlets and Setup cannot continue safely.'
+    }
+    $env:PSModulePath = $windowsPowerShellModulePaths -join [System.IO.Path]::PathSeparator
+}
 $serviceName = 'MDGsmApi'
 $serviceAccount = 'NT AUTHORITY\LocalService'
 $apiExe = Join-Path $InstallDirectory 'Api\MDGsm.Api.exe'
