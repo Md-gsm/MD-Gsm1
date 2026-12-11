@@ -544,7 +544,7 @@ function Register-SetupNetworkReevaluationTask {
     $taskSddl = 'D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;GRGX;;;' + $serviceSid + ')'
     $registeredTask.SetSecurityDescriptor($taskSddl, 0)
     $readbackSddl = [string]$registeredTask.GetSecurityDescriptor(7)
-    $readbackAces = @([regex]::Matches($readbackSddl, '\\([^)]+\\)') | ForEach-Object { $_.Value })
+    $readbackAces = @([regex]::Matches($readbackSddl, '\([^)]+\)') | ForEach-Object { $_.Value })
     $readbackAllowsOnly = ($readbackAces.Count -eq 3) -and
         (@($readbackAces | Where-Object { -not $_.StartsWith('(A;', [StringComparison]::Ordinal) }).Count -eq 0)
     $hasExactPrincipals = $true
