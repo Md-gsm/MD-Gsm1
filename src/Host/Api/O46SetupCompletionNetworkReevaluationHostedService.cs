@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
+using System.Text.Json;
 using System.Runtime.Versioning;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -32,6 +33,7 @@ public sealed class O46SetupCompletionNetworkReevaluationHostedService(
 
         string? lastSuccessfullyRequestedFingerprint = null;
         string? lastObservedFingerprint = null;
+        var hasObservedInitialState = false;
         var retryAfterUtc = DateTimeOffset.MinValue;
 
         using var timer = new PeriodicTimer(PollInterval);
@@ -40,7 +42,21 @@ public sealed class O46SetupCompletionNetworkReevaluationHostedService(
             try
             {
                 var fingerprint = ReadStateFingerprint(setupStatePath);
-                if (!string.Equals(fingerprint, lastObservedFingerprint, StringComparison.Ordinal))
+                if (!hasObservedInitialState)
+                {
+                    // Installer Setup has already performed the initial network
+                    // configuration before starting the API. Establish a baseline
+                    // without queueing a redundant SYSTEM task for the initial
+                    // NotStarted/OwnerBound state. If the file is already Completed
+                    // (for example after a service restart), still reconcile it.
+                    hasObservedInitialState = true;
+                    lastObservedFingerprint = fingerprint;
+                    if (!IsCompletedStateHint(setupStatePath))
+                    {
+                        lastSuccessfullyRequestedFingerprint = fingerprint;
+                    }
+                }
+                else if (!string.Equals(fingerprint, lastObservedFingerprint, StringComparison.Ordinal))
                 {
                     lastObservedFingerprint = fingerprint;
                     retryAfterUtc = DateTimeOffset.MinValue;
@@ -57,6 +73,8 @@ public sealed class O46SetupCompletionNetworkReevaluationHostedService(
                     }
                     else
                     {
+                        logger.LogWarning(
+                            "The fixed LocalSystem network re-evaluation task could not be queued; the service will retry.");
                         retryAfterUtc = DateTimeOffset.UtcNow.Add(RetryInterval);
                     }
                 }
@@ -83,6 +101,36 @@ public sealed class O46SetupCompletionNetworkReevaluationHostedService(
             {
                 break;
             }
+        }
+    }
+
+    // Status is only a wake-up hint. The privileged task independently validates
+    // the complete schema, InstallationId, SetupOperationId, receipts and exact
+    // SYSTEM/original-Setup-SID/MDGsmApi-Service-SID ACL before changing exposure.
+    private static bool IsCompletedStateHint(string setupStatePath)
+    {
+        if (!File.Exists(setupStatePath))
+            return false;
+
+        try
+        {
+            using var stream = new FileStream(
+                setupStatePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (stream.Length is <= 0 or > 64 * 1024)
+                return false;
+
+            using var document = JsonDocument.Parse(
+                stream,
+                new JsonDocumentOptions { MaxDepth = 8, AllowTrailingCommas = false, CommentHandling = JsonCommentHandling.Disallow });
+            var root = document.RootElement;
+            return root.ValueKind == JsonValueKind.Object &&
+                root.TryGetProperty("Status", out var status) &&
+                status.ValueKind == JsonValueKind.String &&
+                string.Equals(status.GetString(), "Completed", StringComparison.Ordinal);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return false;
         }
     }
 

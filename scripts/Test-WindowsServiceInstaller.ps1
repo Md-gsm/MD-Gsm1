@@ -1637,7 +1637,24 @@ function Invoke-SetupCompletionNetworkActivationTest {
             $networkState.BindAddress -eq '127.0.0.1' -or
             $null -eq $firewallRule -or
             -not (Test-Path -LiteralPath $bundlePath)) {
-            throw 'The file-change signal did not trigger SYSTEM re-evaluation after the disposable all-receipts fixture was committed.'
+            $taskDiagnostic = 'unavailable'
+            try {
+                $taskInfo = Get-ScheduledTaskInfo -TaskName 'MD-Gsm Setup Network Reconcile' -ErrorAction Stop
+                $task = Get-ScheduledTask -TaskName 'MD-Gsm Setup Network Reconcile' -ErrorAction Stop
+                $taskDiagnostic = 'State=' + [string]$task.State +
+                    '; LastTaskResult=0x' + ([uint32]$taskInfo.LastTaskResult).ToString('X8') +
+                    '; LastRunTime=' + $taskInfo.LastRunTime.ToUniversalTime().ToString('o')
+            } catch {
+                $taskDiagnostic = 'TaskQueryFailure=' + $_.Exception.GetType().Name
+            }
+            $networkLog = Join-Path $env:ProgramData 'MD-Gsm\Network\network-setup.log'
+            $networkLogTail = if (Test-Path -LiteralPath $networkLog -PathType Leaf) {
+                (Get-Content -LiteralPath $networkLog -Tail 12 -ErrorAction SilentlyContinue) -join ' | '
+            } else {
+                '<missing>'
+            }
+            throw ('The fixed LocalSystem task did not enable LAN for the disposable matching receipts fixture. ' +
+                $taskDiagnostic + '; NetworkLogTail=' + $networkLogTail)
         }
         Assert-ServiceReady 'synthetic-setup-completion-network-activation'
         Write-Host 'PASS: a changed Central Setup lifecycle file triggered the fixed LocalSystem task; its independent ACL/receipt validator enabled scoped HTTPS only for the disposable matching three-receipt fixture. No business records or production SQL were created.'
