@@ -1,3 +1,4 @@
+using System.Security.AccessControl;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using MDGsm.Api;
@@ -72,6 +73,54 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriterTests
         Assert.False(await writer.IsOwnerBoundReceiptCommittedAsync(
             Guid.Parse("018f0000-0000-7000-8000-000000000053"), ReceiptId));
         Assert.Equal(committed, await File.ReadAllBytesAsync(fixture.Path));
+    }
+
+    [Fact]
+    public async Task Owner_receipt_write_preserves_the_existing_file_security_descriptor_on_windows()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        using var fixture = new SetupStateFixture("NotStarted");
+        var writer = new O46FileOwnerBootstrapSetupReceiptWriter(fixture.Path, InstallationId);
+        var sections = AccessControlSections.Access | AccessControlSections.Owner;
+        var before = File.GetAccessControl(fixture.Path, sections)
+            .GetSecurityDescriptorSddlForm(sections);
+
+        await writer.RecordOwnerBoundAsync(AccountId, ReceiptId);
+
+        var after = File.GetAccessControl(fixture.Path, sections)
+            .GetSecurityDescriptorSddlForm(sections);
+        Assert.Equal(before, after);
+    }
+
+    [Fact]
+    public async Task Interrupted_in_place_write_is_classified_read_only_and_recovered_only_by_explicit_record()
+    {
+        using var fixture = new SetupStateFixture("NotStarted");
+        var writer = new O46FileOwnerBootstrapSetupReceiptWriter(fixture.Path, InstallationId);
+        var originalBytes = await File.ReadAllBytesAsync(fixture.Path);
+        var backupPath = fixture.Path + ".owner-write-backup";
+        try
+        {
+            await File.WriteAllBytesAsync(backupPath, originalBytes);
+            await File.WriteAllTextAsync(fixture.Path, "{\"incomplete\":");
+            var interruptedBytes = await File.ReadAllBytesAsync(fixture.Path);
+
+            Assert.False(await writer.IsOwnerBoundReceiptCommittedAsync(AccountId, ReceiptId));
+            Assert.Equal(interruptedBytes, await File.ReadAllBytesAsync(fixture.Path));
+
+            await writer.RecordOwnerBoundAsync(AccountId, ReceiptId);
+
+            using var document = JsonDocument.Parse(await File.ReadAllTextAsync(fixture.Path));
+            Assert.Equal("OwnerBound", document.RootElement.GetProperty("Status").GetString());
+            Assert.False(File.Exists(backupPath));
+            Assert.True(await writer.IsOwnerBoundReceiptCommittedAsync(AccountId, ReceiptId));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(originalBytes);
+        }
     }
 
     [Fact]
