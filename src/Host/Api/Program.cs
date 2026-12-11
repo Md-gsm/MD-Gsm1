@@ -232,6 +232,7 @@ builder.Host.UseWindowsService(options =>
 if (OperatingSystem.IsWindows() && WindowsServiceHelpers.IsWindowsService())
 {
     builder.Services.AddSingleton(new O46ServiceProcessIdentity());
+    builder.Services.AddHostedService<O46SetupCompletionNetworkReevaluationHostedService>();
     if (builder.Configuration.GetValue<bool>("IdentityAccess:O46Bootstrap:EnablePipe"))
     {
         builder.Services.AddO46OwnerBootstrapApplication(builder.Configuration);

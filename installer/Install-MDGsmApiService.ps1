@@ -422,6 +422,7 @@ function Remove-NetworkExposureAfterFailedInstall {
         Get-NetFirewallRule -Name 'MDGsmApiHttps5081' -ErrorAction SilentlyContinue |
             Remove-NetFirewallRule -ErrorAction SilentlyContinue
         Unregister-ScheduledTask -TaskName 'MD-Gsm API TLS Certificate Renewal' -Confirm:$false -ErrorAction SilentlyContinue
+        Unregister-ScheduledTask -TaskName 'MD-Gsm Setup Network Reconcile' -Confirm:$false -ErrorAction SilentlyContinue
 
         $networkRoot = Join-Path $env:ProgramData 'MD-Gsm\Network'
         Remove-Item -LiteralPath (Join-Path $networkRoot 'api-network.json') -Force -ErrorAction SilentlyContinue

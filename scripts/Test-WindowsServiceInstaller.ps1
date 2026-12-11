@@ -1540,6 +1540,113 @@ function Invoke-NetworkProvisioner([string] $Label) {
     Write-Host ("PASS: automatic network provisioner completed during " + $Label + ".")
 }
 
+
+function Restore-TestSetupLifecycleState {
+    if ($null -eq $script:setupLifecycleOriginalBytes) { return }
+    $statePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\Setup\setup-state.json'
+    $temporaryPath = $statePath + '.ci-restore.tmp'
+    $backupPath = $statePath + '.ci-restore.bak'
+    try {
+        [System.IO.File]::WriteAllBytes($temporaryPath, $script:setupLifecycleOriginalBytes)
+        [System.IO.File]::Replace($temporaryPath, $statePath, $backupPath, $true)
+        if (Test-Path -LiteralPath $backupPath -PathType Leaf) {
+            Remove-Item -LiteralPath $backupPath -Force -ErrorAction SilentlyContinue
+        }
+        $deadline = [DateTime]::UtcNow.AddMinutes(2)
+        do {
+            Start-Sleep -Seconds 1
+            $networkPath = Join-Path $env:ProgramData 'MD-Gsm\Network\api-network.json'
+            $networkState = (Get-Content -LiteralPath $networkPath -Raw | ConvertFrom-Json).Network
+            $rule = Get-NetFirewallRule -Name 'MDGsmApiHttps5081' -ErrorAction SilentlyContinue
+            $bundle = Join-Path $env:PUBLIC 'Documents\MD-Gsm-Client-Connection.mdgsm.json'
+        } while (([bool]$networkState.RemoteAccessEnabled -or $null -ne $rule -or (Test-Path -LiteralPath $bundle)) -and [DateTime]::UtcNow -lt $deadline)
+        if ([bool]$networkState.RemoteAccessEnabled -or $null -ne $rule -or (Test-Path -LiteralPath $bundle)) {
+            throw 'The LocalSystem network re-evaluation task did not close remote exposure after restoring the incomplete real Setup state.'
+        }
+        Write-Host 'PASS: restoring the genuine incomplete Central Setup state automatically returned the server to HTTPS loopback-only mode.'
+    } finally {
+        [System.Array]::Clear($script:setupLifecycleOriginalBytes, 0, $script:setupLifecycleOriginalBytes.Length)
+        $script:setupLifecycleOriginalBytes = $null
+        if (Test-Path -LiteralPath $temporaryPath -PathType Leaf) { Remove-Item -LiteralPath $temporaryPath -Force -ErrorAction SilentlyContinue }
+        if (Test-Path -LiteralPath $backupPath -PathType Leaf) { Remove-Item -LiteralPath $backupPath -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+function Invoke-SetupCompletionNetworkActivationTest {
+    $statePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\Setup\setup-state.json'
+    $networkPath = Join-Path $env:ProgramData 'MD-Gsm\Network\api-network.json'
+    $bundlePath = Join-Path $env:PUBLIC 'Documents\MD-Gsm-Client-Connection.mdgsm.json'
+    $script:setupLifecycleOriginalBytes = [System.IO.File]::ReadAllBytes($statePath)
+    try {
+        $initialState = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
+        $initialNetwork = (Get-Content -LiteralPath $networkPath -Raw | ConvertFrom-Json).Network
+        $initialRule = Get-NetFirewallRule -Name 'MDGsmApiHttps5081' -ErrorAction SilentlyContinue
+        if ([string]$initialState.Status -cne 'NotStarted' -or
+            [bool]$initialNetwork.RemoteAccessEnabled -or
+            [string]$initialNetwork.BindAddress -cne '127.0.0.1' -or
+            $null -ne $initialRule -or
+            (Test-Path -LiteralPath $bundlePath)) {
+            throw 'A fresh central installation exposed LAN access before any genuine Owner/Organization/FiscalPeriod receipts existed.'
+        }
+
+        $installationId = [string]$initialState.InstallationId
+        $setupOperationId = [string]$initialState.SetupOperationId
+        $createdAt = [DateTimeOffset]::UtcNow.ToString('O')
+        $accountId = '018f0000-0000-7000-8000-000000000093'
+        $organizationReceiptId = '018f0000-0000-7000-8000-000000000091'
+        $fiscalPeriodReceiptId = '018f0000-0000-7000-8000-000000000092'
+        $initialState.Status = 'Completed'
+        $initialState.UpdatedAtUtc = $createdAt
+        $initialState.CompletedAtUtc = $createdAt
+        $initialState.Receipts = [pscustomobject][ordered]@{
+            OwnerBound = [pscustomobject][ordered]@{
+                Status = 'Committed'; InstallationId = $installationId; SetupOperationId = $setupOperationId
+                ReceiptId = $setupOperationId; AccountId = $accountId; CreatedAtUtc = $createdAt
+            }
+            OrganizationCreated = [pscustomobject][ordered]@{
+                Status = 'Committed'; InstallationId = $installationId; SetupOperationId = $setupOperationId
+                ReceiptId = $organizationReceiptId; CreatedAtUtc = $createdAt
+            }
+            InitialFiscalPeriodCreated = [pscustomobject][ordered]@{
+                Status = 'Committed'; InstallationId = $installationId; SetupOperationId = $setupOperationId
+                ReceiptId = $fiscalPeriodReceiptId; CreatedAtUtc = $createdAt
+            }
+        }
+
+        $temporaryPath = $statePath + '.ci-complete.tmp'
+        $backupPath = $statePath + '.ci-complete.bak'
+        [System.IO.File]::WriteAllText(
+            $temporaryPath,
+            ($initialState | ConvertTo-Json -Depth 12),
+            [System.Text.UTF8Encoding]::new($false))
+        # ReplaceFile preserves the installer-owned SYSTEM owner and exact three-ACE
+        # DACL. These receipts are a disposable fixture only; no business rows or
+        # production SQL are created by this network-gate test.
+        [System.IO.File]::Replace($temporaryPath, $statePath, $backupPath, $true)
+        if (Test-Path -LiteralPath $backupPath -PathType Leaf) {
+            Remove-Item -LiteralPath $backupPath -Force -ErrorAction SilentlyContinue
+        }
+
+        $deadline = [DateTime]::UtcNow.AddMinutes(2)
+        do {
+            Start-Sleep -Seconds 1
+            $networkState = (Get-Content -LiteralPath $networkPath -Raw | ConvertFrom-Json).Network
+        } while (-not [bool]$networkState.RemoteAccessEnabled -and [DateTime]::UtcNow -lt $deadline)
+        $firewallRule = Get-NetFirewallRule -Name 'MDGsmApiHttps5081' -ErrorAction SilentlyContinue
+        if (-not [bool]$networkState.RemoteAccessEnabled -or
+            $networkState.BindAddress -eq '127.0.0.1' -or
+            $null -eq $firewallRule -or
+            -not (Test-Path -LiteralPath $bundlePath)) {
+            throw 'The file-change signal did not trigger SYSTEM re-evaluation after the disposable all-receipts fixture was committed.'
+        }
+        Assert-ServiceReady 'synthetic-setup-completion-network-activation'
+        Write-Host 'PASS: a changed Central Setup lifecycle file triggered the fixed LocalSystem task; its independent ACL/receipt validator enabled scoped HTTPS only for the disposable matching three-receipt fixture. No business records or production SQL were created.'
+    } catch {
+        try { Restore-TestSetupLifecycleState } catch { }
+        throw
+    }
+}
+
 function Invoke-PublicNetworkFallbackTest {
     $networkConfigPath = Join-Path $env:ProgramData 'MD-Gsm\Network\api-network.json'
     $before = Get-Content -LiteralPath $networkConfigPath -Raw | ConvertFrom-Json
@@ -2454,11 +2561,15 @@ if ($centralDesktopSettings.Api.BaseUrl -ne [string]$initialNetwork.ApiBaseUrl -
 }
 Write-Host 'PASS: central Desktop shell and API service use the same verified HTTPS endpoint.'
 
+Write-Host '== Verify setup-completion LAN gate and immediate LocalSystem re-evaluation =='
+Invoke-SetupCompletionNetworkActivationTest
+
 Write-Host '== Verify automatic client discovery, CA trust and client-only installation =='
 Invoke-ClientOnlyInstallerTest
 Assert-ServiceReady 'after-client-install'
 Write-Host '== Prove Public-profile fail-closed behavior and Private-profile recovery =='
 Invoke-PublicNetworkFallbackTest
+Restore-TestSetupLifecycleState
 $unexpectedKeyRead = $false
 $keyBytes = $null
 try {
