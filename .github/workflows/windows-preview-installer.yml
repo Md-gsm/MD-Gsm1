@@ -94,6 +94,33 @@ jobs:
         timeout-minutes: 80
         shell: pwsh
         run: .\scripts\Test-WindowsServiceInstaller.ps1 -InstallerPath artifacts/installer/MD-Gsm-Setup-v0.3.1.exe -ClientInstallerPath artifacts/installer/MD-Gsm-Client-Setup-v0.3.1.exe -DatabaseFailureInstallerPath artifacts/installer/failure-test/MD-Gsm-DatabaseFailure-Test.exe
+      - name: Capture safe O-46 Pipe startup failure diagnostics
+        if: failure()
+        shell: pwsh
+        run: |
+          $service = Get-CimInstance Win32_Service -Filter "Name='MDGsmApi'" -ErrorAction SilentlyContinue
+          if ($null -eq $service) {
+            Write-Host 'MDGsmApi service is no longer registered after the failed integration step.'
+          } else {
+            Write-Host ("MDGsmApi state=" + $service.State + "; PID=" + $service.ProcessId + "; ExitCode=" + $service.ExitCode + "; ServiceSpecificExitCode=" + $service.ServiceSpecificExitCode)
+          }
+          $events = @(Get-WinEvent -FilterHashtable @{
+            LogName = 'Application'
+            ProviderName = 'MDGsm.Api'
+            StartTime = (Get-Date).AddMinutes(-20)
+          } -MaxEvents 30 -ErrorAction SilentlyContinue)
+          $pipeFailures = @($events | Where-Object { $_.Message -match 'O-46 Pipe worker stopped fail-closed' } | Select-Object -First 10)
+          if ($pipeFailures.Count -eq 0) {
+            Write-Host 'No O-46 Pipe worker failure event was found from MDGsm.Api in the last 20 minutes.'
+          }
+          foreach ($event in $pipeFailures) {
+            Write-Host ("O46_PIPE_EVENT time=" + $event.TimeCreated.ToUniversalTime().ToString('o') + "; EventId=" + $event.Id)
+            foreach ($line in ($event.Message -split "\r?\n")) {
+              if ($line -match 'O-46 Pipe worker stopped fail-closed|FailureChain=') {
+                Write-Host ("O46_PIPE_DIAGNOSTIC " + $line.Trim())
+              }
+            }
+          }
       - name: Upload Windows installer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
