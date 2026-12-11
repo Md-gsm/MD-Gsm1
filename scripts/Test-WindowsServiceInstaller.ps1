@@ -800,13 +800,58 @@ function ConvertTo-CanonicalIpv4Network([string] $AddressSpecification) {
     return ('{0}/{1}' -f ([System.Net.IPAddress]::new($networkBytes).ToString()), $prefixLength)
 }
 
+function Wait-ForStableApiService([string] $Phase) {
+    # A privileged network re-evaluation writes the new HTTPS configuration
+    # before it restarts MDGsmApi. The test must not mistake that intentional
+    # stop/start window for a failed service. Require a live HTTPS response and
+    # the same Running service PID on consecutive SCM observations.
+    $networkConfigPath = Join-Path $env:ProgramData 'MD-Gsm\Network\api-network.json'
+    $deadline = [DateTime]::UtcNow.AddSeconds(60)
+    $lastObservedState = 'NotObserved'
+    do {
+        $candidate = Get-CimInstance Win32_Service -Filter "Name='$serviceName'" -ErrorAction SilentlyContinue
+        $lastObservedState = if ($null -eq $candidate) { 'Absent' } else { [string]$candidate.State }
+        if ($null -ne $candidate -and
+            $candidate.State -eq 'Running' -and
+            [string]::Equals([string]$candidate.StartName, 'NT AUTHORITY\LocalService', [StringComparison]::OrdinalIgnoreCase) -and
+            [int]$candidate.ProcessId -gt 0) {
+            try {
+                if (Test-Path -LiteralPath $networkConfigPath -PathType Leaf) {
+                    $networkConfig = Get-Content -LiteralPath $networkConfigPath -Raw | ConvertFrom-Json -ErrorAction Stop
+                    $apiUri = [Uri]([string]$networkConfig.Network.ApiBaseUrl)
+                    if ($apiUri.Scheme -eq 'https' -and $apiUri.Port -eq 5081) {
+                        $healthUri = [Uri]::new($apiUri, 'health/live').AbsoluteUri
+                        $response = Invoke-WebRequest -UseBasicParsing -Uri $healthUri -TimeoutSec 4 -ErrorAction Stop
+                        if ($response.StatusCode -eq 200) {
+                            $confirmed = Get-CimInstance Win32_Service -Filter "Name='$serviceName'" -ErrorAction SilentlyContinue
+                            if ($null -ne $confirmed -and
+                                $confirmed.State -eq 'Running' -and
+                                [string]::Equals([string]$confirmed.StartName, 'NT AUTHORITY\LocalService', [StringComparison]::OrdinalIgnoreCase) -and
+                                [int]$confirmed.ProcessId -eq [int]$candidate.ProcessId) {
+                                return $confirmed
+                            }
+                            if ($null -eq $confirmed) { $lastObservedState = 'AbsentAfterHealthProbe' }
+                            else { $lastObservedState = [string]$confirmed.State + '/PidChanged' }
+                        }
+                    }
+                }
+            } catch {
+                # Service startup, listener rebinding or TLS readiness may still
+                # be settling. Retry until the bounded deadline; never disable
+                # certificate validation or accept an HTTP fallback.
+            }
+        }
+        Start-Sleep -Milliseconds 500
+    } while ([DateTime]::UtcNow -lt $deadline)
+
+    $diagnostics = Get-ServiceFailureDiagnostics $Phase
+    Write-Host ("SERVICE STABILITY DIAGNOSTICS after phase '$Phase': LastObservedState=" +
+        $lastObservedState + [Environment]::NewLine + $diagnostics)
+    throw "MDGsmApi did not reach stable Running + HTTPS liveness after phase '$Phase'."
+}
+
 function Assert-ServiceReady([string] $Phase) {
-    $service = Get-CimInstance Win32_Service -Filter "Name='$serviceName'" -ErrorAction SilentlyContinue
-    if ($null -eq $service -or $service.State -ne 'Running') {
-        $diagnostics = Get-ServiceFailureDiagnostics $Phase
-        Write-Host ("SERVICE FAILURE DIAGNOSTICS after phase '$Phase':" + [Environment]::NewLine + $diagnostics)
-        throw "MDGsmApi is not running after phase '$Phase'. See service state, exit codes, SCM/.NET events, and installer log above."
-    }
+    $service = Wait-ForStableApiService $Phase
     if ($service.StartName -ne 'NT AUTHORITY\LocalService') {
         $diagnostics = Get-ServiceFailureDiagnostics $Phase
         Write-Host ("SERVICE IDENTITY DIAGNOSTICS after phase '$Phase':" + [Environment]::NewLine + $diagnostics)
