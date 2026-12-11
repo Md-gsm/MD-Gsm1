@@ -411,6 +411,7 @@ public sealed class O46OwnerBootstrapPipeWorker(
                 var ownerClaimCompleted =
                     O46OwnerBootstrapPipeDispatcher.IsSuccessfulOwnerClaimReply(response);
                 _server.WriteResponse(response);
+                _server.FlushResponseToClient(TimeSpan.FromSeconds(10));
                 return ownerClaimCompleted;
             }
             finally
