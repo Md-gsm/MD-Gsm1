@@ -197,6 +197,105 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
     }
 
     [Fact]
+    public async Task Explicit_recover_records_owner_bound_receipt_only_after_exact_committed_match()
+    {
+        var application = new FakeApplication
+        {
+            RecoveryResult = new O46OwnerBootstrapStartResult(
+                null,
+                new O46ClaimOwnerResult("COMMITTED_MATCH", AccountGuid, ReceiptId))
+        };
+        var receiptWriter = new FakeSetupReceiptWriter();
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, receiptWriter);
+        var request = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+        {
+            protocolVersion = O46OwnerBootstrapPipeDispatcher.ProtocolVersion,
+            operation = "recover"
+        }));
+
+        var response = await dispatcher.DispatchAsync(request, Binding);
+
+        Assert.All(request, value => Assert.Equal(0, value));
+        Assert.Equal(1, application.RecoverCalls);
+        Assert.Equal(0, application.IssueCalls);
+        Assert.Equal(0, application.ClaimCalls);
+        Assert.Equal(1, receiptWriter.WriteCalls);
+        Assert.Equal(AccountGuid, receiptWriter.AccountId);
+        Assert.Equal(ReceiptId, receiptWriter.ReceiptId);
+        using var document = JsonDocument.Parse(response);
+        Assert.Equal("claimed", document.RootElement.GetProperty("status").GetString());
+        Assert.Equal(AccountGuid, document.RootElement.GetProperty("accountId").GetGuid());
+        Assert.Equal(ReceiptId, document.RootElement.GetProperty("receiptId").GetGuid());
+        Assert.False(document.RootElement.TryGetProperty("challenge", out _));
+        CryptographicOperations.ZeroMemory(response);
+    }
+
+    [Fact]
+    public async Task Explicit_recover_is_not_reported_successful_when_owner_bound_receipt_write_fails()
+    {
+        var application = new FakeApplication
+        {
+            RecoveryResult = new O46OwnerBootstrapStartResult(
+                null,
+                new O46ClaimOwnerResult("COMMITTED_MATCH", AccountGuid, ReceiptId))
+        };
+        var receiptWriter = new FakeSetupReceiptWriter
+        {
+            Failure = new IOException("test-only owner-bound receipt write failure")
+        };
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, receiptWriter);
+        var request = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+        {
+            protocolVersion = O46OwnerBootstrapPipeDispatcher.ProtocolVersion,
+            operation = "recover"
+        }));
+
+        var response = await dispatcher.DispatchAsync(request, Binding);
+
+        Assert.All(request, value => Assert.Equal(0, value));
+        Assert.Equal(1, application.RecoverCalls);
+        Assert.Equal(0, application.IssueCalls);
+        Assert.Equal(0, application.ClaimCalls);
+        Assert.Equal(1, receiptWriter.WriteCalls);
+        Assert.Equal(AccountGuid, receiptWriter.AccountId);
+        Assert.Equal(ReceiptId, receiptWriter.ReceiptId);
+        using var document = JsonDocument.Parse(response);
+        Assert.Equal("unavailable", document.RootElement.GetProperty("status").GetString());
+        Assert.False(document.RootElement.TryGetProperty("accountId", out _));
+        Assert.False(document.RootElement.TryGetProperty("receiptId", out _));
+        CryptographicOperations.ZeroMemory(response);
+    }
+
+    [Fact]
+    public async Task Explicit_recover_rejects_non_idempotent_claim_outcome_without_writing_owner_receipt()
+    {
+        var application = new FakeApplication
+        {
+            RecoveryResult = new O46OwnerBootstrapStartResult(
+                null,
+                new O46ClaimOwnerResult("CLAIMED_NOW", AccountGuid, ReceiptId))
+        };
+        var receiptWriter = new FakeSetupReceiptWriter();
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, receiptWriter);
+        var request = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+        {
+            protocolVersion = O46OwnerBootstrapPipeDispatcher.ProtocolVersion,
+            operation = "recover"
+        }));
+
+        var response = await dispatcher.DispatchAsync(request, Binding);
+
+        Assert.All(request, value => Assert.Equal(0, value));
+        Assert.Equal(1, application.RecoverCalls);
+        Assert.Equal(0, application.IssueCalls);
+        Assert.Equal(0, application.ClaimCalls);
+        Assert.Equal(0, receiptWriter.WriteCalls);
+        using var document = JsonDocument.Parse(response);
+        Assert.Equal("invalid-request", document.RootElement.GetProperty("status").GetString());
+        CryptographicOperations.ZeroMemory(response);
+    }
+
+    [Fact]
     public async Task Unauthorized_application_result_is_normalized_to_denied()
     {
         var application = new FakeApplication
@@ -315,6 +414,8 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
     {
         public int IssueCalls { get; private set; }
         public int ClaimCalls { get; private set; }
+        public int RecoverCalls { get; private set; }
+        public O46OwnerBootstrapStartResult? RecoveryResult { get; init; }
         public byte[]? CapturedChallenge { get; private set; }
         public byte[]? ReceivedChallengeBuffer { get; private set; }
         public Exception? Failure { get; init; }
@@ -346,6 +447,18 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
                 "CLAIMED_NOW",
                 MDGsm.IdentityAccess.Domain.AccountId.From(AccountGuid).Value,
                 ReceiptId));
+        }
+
+        public Task<O46OwnerBootstrapStartResult> RecoverInitialOwnerAsync(
+            WindowsLogonSessionBinding clientBinding,
+            CancellationToken cancellationToken = default)
+        {
+            RecoverCalls++;
+            cancellationToken.ThrowIfCancellationRequested();
+            if (Failure is not null)
+                return Task.FromException<O46OwnerBootstrapStartResult>(Failure);
+            return Task.FromResult(
+                RecoveryResult ?? new O46OwnerBootstrapStartResult(null, null));
         }
     }
 }
