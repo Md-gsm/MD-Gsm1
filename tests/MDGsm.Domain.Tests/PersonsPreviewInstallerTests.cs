@@ -198,6 +198,9 @@ public sealed class PersonsPreviewInstallerTests
         Assert.Contains("Test-KeyProvisionedMarker", serviceScript);
         Assert.Contains("Set-KeyProvisionedMarker", serviceScript);
         Assert.Contains("Restore-ServiceState", serviceScript);
+        Assert.Contains("if ($PSVersionTable.PSEdition -eq 'Desktop')", serviceScript);
+        Assert.Contains("WindowsPowerShell\\Modules", serviceScript);
+        Assert.Contains("$env:PSModulePath = $windowsPowerShellModulePaths", serviceScript);
         Assert.Contains("refusing to remove or take over that service", serviceScript);
         Assert.Contains("refusing to reconfigure an unexpected service", serviceScript);
         Assert.Contains("Rollback restored the pre-install Running state and loopback API health", serviceScript);
