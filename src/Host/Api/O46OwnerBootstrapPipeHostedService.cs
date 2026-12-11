@@ -92,9 +92,20 @@ public sealed class O46OwnerBootstrapPipeHostedService(
             }
             catch (Exception exception)
             {
+                // Record only exception type names and HRESULTs. Exception messages,
+                // request payloads, Windows SIDs, credentials and challenge material
+                // are deliberately excluded from the service event log.
+                var failureKinds = new List<string>();
+                for (var current = exception; current is not null && failureKinds.Count < 4; current = current.InnerException)
+                {
+                    failureKinds.Add(
+                        current.GetType().Name + ":0x" +
+                        unchecked((uint)current.HResult).ToString("X8", System.Globalization.CultureInfo.InvariantCulture));
+                }
+
                 logger.LogCritical(
-                    "O-46 Pipe worker stopped fail-closed. ExceptionType={ExceptionType}",
-                    exception.GetType().Name);
+                    "O-46 Pipe worker stopped fail-closed. FailureChain={FailureChain}",
+                    string.Join(">", failureKinds));
                 throw;
             }
         }
