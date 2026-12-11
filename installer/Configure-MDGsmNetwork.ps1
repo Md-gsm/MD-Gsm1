@@ -529,7 +529,9 @@ function Register-SetupNetworkReevaluationTask {
         $scriptPath + '" -InstallDirectory "' + $InstallDirectory + '" -ReevaluateOnly'
     $action = New-ScheduledTaskAction -Execute $powerShellExe -Argument $arguments
     $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
-    $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 10) -MultipleInstances IgnoreNew
+    # Queue a follow-up when multiple module-owned receipts are committed
+    # while an earlier network reconciliation is still running.
+    $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 10) -MultipleInstances Queue
 
     Register-ScheduledTask -TaskName $setupNetworkReevaluationTaskName -Action $action -Principal $principal -Settings $settings -Description 'Re-evaluates MD-Gsm Central Setup completion using the SYSTEM-owned lifecycle receipts.' -Force | Out-Null
 
@@ -542,10 +544,18 @@ function Register-SetupNetworkReevaluationTask {
     $taskSddl = 'D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;GRGX;;;' + $serviceSid + ')'
     $registeredTask.SetSecurityDescriptor($taskSddl, 0)
     $readbackSddl = [string]$registeredTask.GetSecurityDescriptor(7)
-    if ($readbackSddl.IndexOf('(A;;GRGX;;;' + $serviceSid + ')', [StringComparison]::OrdinalIgnoreCase) -lt 0 -or
-        $readbackSddl.IndexOf('(A;;FA;;;SY)', [StringComparison]::OrdinalIgnoreCase) -lt 0 -or
-        $readbackSddl.IndexOf('(A;;FA;;;BA)', [StringComparison]::OrdinalIgnoreCase) -lt 0) {
-        throw 'The fixed network re-evaluation task did not retain the exact SYSTEM/Administrators/MDGsmApi read-execute DACL.'
+    $readbackAces = @([regex]::Matches($readbackSddl, '\\([^)]+\\)') | ForEach-Object { $_.Value })
+    $readbackAllowsOnly = ($readbackAces.Count -eq 3) -and
+        (@($readbackAces | Where-Object { -not $_.StartsWith('(A;', [StringComparison]::Ordinal) }).Count -eq 0)
+    $hasExactPrincipals = $true
+    foreach ($expectedSid in @('S-1-5-18', 'S-1-5-32-544', $serviceSid)) {
+        if (@($readbackAces | Where-Object { $_.EndsWith(';;;' + $expectedSid + ')', [StringComparison]::OrdinalIgnoreCase) }).Count -ne 1) {
+            $hasExactPrincipals = $false
+        }
+    }
+    $hasProtectedDacl = $readbackSddl -match 'D:P'
+    if (-not $readbackAllowsOnly -or -not $hasExactPrincipals -or -not $hasProtectedDacl) {
+        throw 'The fixed network re-evaluation task did not retain a protected DACL containing exactly the SYSTEM, Administrators and MDGsmApi Service SID allow ACEs.'
     }
 }
 
