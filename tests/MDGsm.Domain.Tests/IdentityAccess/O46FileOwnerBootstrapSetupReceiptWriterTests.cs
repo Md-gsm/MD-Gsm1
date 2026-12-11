@@ -90,7 +90,7 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriterTests
 
         await writer.RecordOwnerBoundAsync(AccountId, ReceiptId);
 
-        var after = File.GetAccessControl(fixture.Path, sections)
+        var after = new FileInfo(fixture.Path).GetAccessControl(sections)
             .GetSecurityDescriptorSddlForm(sections);
         Assert.Equal(before, after);
     }
