@@ -472,29 +472,85 @@ function Invoke-SystemInstaller([string] $Phase, [switch] $WizardLaunchSmoke) {
     if ($WizardLaunchSmoke) {
         $arguments += ' /O46WizardLaunchSmoke=1'
     }
-    $process = Start-Process -FilePath $resolvedInstaller -ArgumentList $arguments -Wait -PassThru
-    if ($null -eq $process -or $process.ExitCode -ne 0) {
-        $tail = if (Test-Path -LiteralPath $log) {
-            (Get-Content -LiteralPath $log -Tail 80) -join [Environment]::NewLine
-        } else {
-            'Inno Setup did not create an installation log.'
+
+    # Do not use Start-Process -Wait here. PowerShell waits for the entire
+    # process tree with -Wait, including the interactive Desktop Wizard that
+    # Inno Setup deliberately launches with ExecAsOriginalUser/ewNoWait.
+    # Inspect and close that exact WPF window first, then wait on the Inno
+    # Setup Process handle only. This avoids a parent/child wait deadlock.
+    $process = Start-Process -FilePath $resolvedInstaller -ArgumentList $arguments -PassThru
+    if ($null -eq $process) {
+        throw "Installer phase '$Phase' did not return a process handle."
+    }
+
+    try {
+        if ($WizardLaunchSmoke) {
+            Write-Host 'Waiting for the real WPF first-run Wizard while Central Setup runs independently.'
+            Assert-InteractiveWizardWindow
+            Write-Host 'PASS: the interactive WPF Wizard was identified under the original Setup user and closed for installer smoke testing.'
         }
-        $code = if ($null -eq $process) { 'no-process-result' } else { [string]$process.ExitCode }
-        $diagnostics = ''
+
+        $timeoutMilliseconds = 20 * 60 * 1000
+        if (-not $process.WaitForExit($timeoutMilliseconds)) {
+            $tail = if (Test-Path -LiteralPath $log) {
+                (Get-Content -LiteralPath $log -Tail 100) -join [Environment]::NewLine
+            } else {
+                'Inno Setup did not create an installation log.'
+            }
+            $diagnostics = ''
+            try {
+                $diagnostics = Get-ServiceFailureDiagnostics $Phase
+            } catch {
+                $diagnostics = "Could not collect service setup diagnostics: " + $_.Exception.ToString()
+            }
+            throw ("Installer phase '" + $Phase + "' did not exit within 1200 seconds." +
+                [Environment]::NewLine + $tail +
+                [Environment]::NewLine + "=== PREPARE / SERVICE SETUP DIAGNOSTICS ===" +
+                [Environment]::NewLine + $diagnostics)
+        }
+
+        $process.Refresh()
+        if ($process.ExitCode -ne 0) {
+            $tail = if (Test-Path -LiteralPath $log) {
+                (Get-Content -LiteralPath $log -Tail 100) -join [Environment]::NewLine
+            } else {
+                'Inno Setup did not create an installation log.'
+            }
+            $diagnostics = ''
+            try {
+                $diagnostics = Get-ServiceFailureDiagnostics $Phase
+            } catch {
+                $diagnostics = "Could not collect service setup diagnostics: " + $_.Exception.ToString()
+            }
+            throw ("Installer phase '" + $Phase + "' failed with exit code " + $process.ExitCode + "." +
+                [Environment]::NewLine + $tail +
+                [Environment]::NewLine + "=== PREPARE / SERVICE SETUP DIAGNOSTICS ===" +
+                [Environment]::NewLine + $diagnostics)
+        }
+
+        if (-not (Test-Path -LiteralPath $log -PathType Leaf)) {
+            throw "Installer phase '$Phase' returned success without an Inno Setup log."
+        }
+        Write-Host ("PASS: installer phase '" + $Phase + "' completed with exit code " + $process.ExitCode)
+    }
+    catch {
+        # The runner is disposable. Stop only the exact Setup process if its
+        # own bounded wait or the Wizard assertion failed; do not kill unrelated
+        # Desktop processes or wait on all descendants.
         try {
-            $diagnostics = Get-ServiceFailureDiagnostics $Phase
+            $process.Refresh()
+            if (-not $process.HasExited) {
+                Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+                $null = $process.WaitForExit(10000)
+            }
         } catch {
-            $diagnostics = "Could not collect service setup diagnostics: " + $_.Exception.ToString()
+            # Preserve the original installer/test failure.
         }
-        throw ("Installer phase '" + $Phase + "' failed with exit code " + $code + "." +
-            [Environment]::NewLine + $tail +
-            [Environment]::NewLine + "=== PREPARE / SERVICE SETUP DIAGNOSTICS ===" +
-            [Environment]::NewLine + $diagnostics)
+        throw
     }
-    if (-not (Test-Path -LiteralPath $log -PathType Leaf)) {
-        throw "Installer phase '$Phase' returned success without an Inno Setup log."
+    finally {
+        $process.Dispose()
     }
-    Write-Host ("PASS: installer phase '" + $Phase + "' completed with exit code " + $process.ExitCode)
 }
 
 function Assert-InteractiveWizardWindow {
@@ -1869,7 +1925,6 @@ Invoke-LegacyStateResumeRegression
 Invoke-DatabasePhaseFailureRegression
 Write-Host '== Initial system-wide installation / retry after controlled Database failure =='
 Invoke-SystemInstaller -Phase 'initial-install' -WizardLaunchSmoke
-Assert-InteractiveWizardWindow
 
 $wizardLaunchProofPath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\Setup\wizard-launch.ready'
 if (-not (Test-Path -LiteralPath $wizardLaunchProofPath -PathType Leaf)) {
