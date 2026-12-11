@@ -790,4 +790,6 @@ public sealed class O46LocalNamedPipeServer : IDisposable
  
 
 public sealed class O46PipeResponseDrainTimeoutException()
-    : TimeoutException("The O-46 local client did not consume the response before the bounded drain deadline.");
+    : TimeoutException("The O-46 local client did not consume the response before the bounded drain deadline.")
+{
+}
