@@ -476,20 +476,15 @@ function Invoke-SystemInstaller([string] $Phase, [switch] $WizardLaunchSmoke) {
     # Do not use Start-Process -Wait here. PowerShell waits for the entire
     # process tree with -Wait, including the interactive Desktop Wizard that
     # Inno Setup deliberately launches with ExecAsOriginalUser/ewNoWait.
-    # Inspect and close that exact WPF window first, then wait on the Inno
-    # Setup Process handle only. This avoids a parent/child wait deadlock.
+    # WaitForExit on this exact Process handle waits only for the Inno Setup
+    # process. The Wizard is launched by CurStepChanged(ssDone), so inspect it
+    # only after Setup has completed its own final step and returned.
     $process = Start-Process -FilePath $resolvedInstaller -ArgumentList $arguments -PassThru
     if ($null -eq $process) {
         throw "Installer phase '$Phase' did not return a process handle."
     }
 
     try {
-        if ($WizardLaunchSmoke) {
-            Write-Host 'Waiting for the real WPF first-run Wizard while Central Setup runs independently.'
-            Assert-InteractiveWizardWindow
-            Write-Host 'PASS: the interactive WPF Wizard was identified under the original Setup user and closed for installer smoke testing.'
-        }
-
         $timeoutMilliseconds = 20 * 60 * 1000
         if (-not $process.WaitForExit($timeoutMilliseconds)) {
             $tail = if (Test-Path -LiteralPath $log) {
@@ -532,6 +527,17 @@ function Invoke-SystemInstaller([string] $Phase, [switch] $WizardLaunchSmoke) {
             throw "Installer phase '$Phase' returned success without an Inno Setup log."
         }
         Write-Host ("PASS: installer phase '" + $Phase + "' completed with exit code " + $process.ExitCode)
+
+        if ($WizardLaunchSmoke) {
+            # Inno Setup calls CurStepChanged(ssDone) after copying the files,
+            # provisioning the API service and writing the Wizard readiness
+            # receipt. Its ExecAsOriginalUser launch occurs there, immediately
+            # before Setup exits. Searching before WaitForExit races that
+            # launch and falsely reports that no Wizard was displayed.
+            Write-Host 'Central Setup completed; waiting for its real WPF first-run Wizard in the original interactive session.'
+            Assert-InteractiveWizardWindow
+            Write-Host 'PASS: the interactive WPF Wizard was identified under the original Setup user and closed for installer smoke testing.'
+        }
     }
     catch {
         # The runner is disposable. Stop only the exact Setup process if its
