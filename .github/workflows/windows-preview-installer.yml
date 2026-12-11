@@ -60,6 +60,11 @@ jobs:
             'installer/Invoke-MDGsmO46SecurityProfile.ps1',
             'scripts/Build-Windows-Installer.ps1',
             'scripts/Test-WindowsServiceInstaller.ps1',
+            'installer/Configure-MDGsmNetwork.ps1',
+            'installer/Install-MDGsmApiService.ps1',
+            'installer/Uninstall-MDGsmApiService.ps1',
+            'src/Host/Api/Program.cs',
+            'src/Host/Api/O46SetupCompletionNetworkReevaluationHostedService.cs',
             '.github/workflows/windows-preview-installer.yml'
           )
           foreach ($path in $paths) {
