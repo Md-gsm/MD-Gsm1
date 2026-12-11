@@ -105,7 +105,18 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriterTests
         try
         {
             await File.WriteAllBytesAsync(backupPath, originalBytes);
-            await File.WriteAllTextAsync(fixture.Path, "{\"incomplete\":");
+            var partialOwnerState = new JsonObject
+            {
+                ["SchemaVersion"] = 1,
+                ["InstallationId"] = InstallationId.ToString("D"),
+                ["SetupOperationId"] = SetupOperationId.ToString("D"),
+                ["Status"] = "OwnerBound",
+                ["Receipts"] = new JsonObject
+                {
+                    ["OwnerBound"] = new JsonObject { ["Status"] = "Committed" }
+                }
+            };
+            await File.WriteAllTextAsync(fixture.Path, partialOwnerState.ToJsonString());
             var interruptedBytes = await File.ReadAllBytesAsync(fixture.Path);
 
             Assert.False(await writer.IsOwnerBoundReceiptCommittedAsync(AccountId, ReceiptId));
