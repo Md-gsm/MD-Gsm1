@@ -90,6 +90,11 @@ public sealed class O46OwnerBootstrapPipeHostedService(
             {
                 break;
             }
+            catch (O46PipeResponseDrainTimeoutException)
+            {
+                logger.LogWarning(
+                    "O-46 local client did not consume the bounded response before the drain deadline; the connection was closed.");
+            }
             catch (Exception exception)
             {
                 // Record only exception type names and HRESULTs. Exception messages,
@@ -125,6 +130,7 @@ public sealed class O46OwnerBootstrapPipeHostedService(
         try
         {
             _server?.CancelPendingConnection();
+            _server?.CancelPendingResponseDrain();
         }
         catch (Exception exception)
         {
