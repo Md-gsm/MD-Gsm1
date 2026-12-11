@@ -2014,6 +2014,18 @@ try {
     if ($responseLength -eq 0 -or $responseLength -gt 65536) {
         throw 'The local O-46 Pipe did not return a bounded response to the non-secret qualification request.'
     }
+    $responsePayload = [byte[]]::new([int]$responseLength)
+    try {
+        $pipeProbe.ReadExactly($responsePayload, 0, $responsePayload.Length)
+        $pipeProbeReply = [System.Text.Encoding]::UTF8.GetString($responsePayload) | ConvertFrom-Json -ErrorAction Stop
+        if ([int]$pipeProbeReply.protocolVersion -ne 1 -or
+            [string]$pipeProbeReply.status -cne 'unsupported-operation') {
+            throw 'The O-46 Pipe qualification response was not the expected sanitized unsupported-operation result.'
+        }
+    }
+    finally {
+        [System.Array]::Clear($responsePayload, 0, $responsePayload.Length)
+    }
     Write-Host 'PASS: Central Setup enabled the actual local O-46 Named Pipe for the exact Setup operator and returned a bounded, sanitized response.'
 }
 finally {
@@ -2597,6 +2609,18 @@ try {
     $responseLength = [BitConverter]::ToUInt32($responseHeader, 0)
     if ($responseLength -eq 0 -or $responseLength -gt 65536) {
         throw 'The local O-46 Pipe did not return a bounded response to the non-secret qualification request.'
+    }
+    $responsePayload = [byte[]]::new([int]$responseLength)
+    try {
+        $pipeProbe.ReadExactly($responsePayload, 0, $responsePayload.Length)
+        $pipeProbeReply = [System.Text.Encoding]::UTF8.GetString($responsePayload) | ConvertFrom-Json -ErrorAction Stop
+        if ([int]$pipeProbeReply.protocolVersion -ne 1 -or
+            [string]$pipeProbeReply.status -cne 'unsupported-operation') {
+            throw 'The O-46 Pipe qualification response was not the expected sanitized unsupported-operation result.'
+        }
+    }
+    finally {
+        [System.Array]::Clear($responsePayload, 0, $responsePayload.Length)
     }
     Write-Host 'PASS: Central Setup enabled the actual local O-46 Named Pipe for the exact Setup operator and returned a bounded, sanitized response.'
 }
