@@ -1,6 +1,7 @@
 name: MD-Gsm Windows Installer + API Service Integration
 # Validate full O-46 response draining before the installer probe closes its local pipe client.
 # Re-run exact-head Windows checks after native Pipe drain exception declaration correction.
+# Re-run Windows end-to-end integration after removing the duplicate test block.
 
 on:
   workflow_dispatch:
