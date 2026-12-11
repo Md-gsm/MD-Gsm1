@@ -548,10 +548,19 @@ function Register-SetupNetworkReevaluationTask {
     $readbackAllowsOnly = ($readbackAces.Count -eq 3) -and
         (@($readbackAces | Where-Object { -not $_.StartsWith('(A;', [StringComparison]::Ordinal) }).Count -eq 0)
     $hasExactPrincipals = $true
-    foreach ($expectedSid in @('S-1-5-18', 'S-1-5-32-544', $serviceSid)) {
-        if (@($readbackAces | Where-Object { $_.EndsWith(';;;' + $expectedSid + ')', [StringComparison]::OrdinalIgnoreCase) }).Count -ne 1) {
-            $hasExactPrincipals = $false
-        }
+    $systemAceCount = @($readbackAces | Where-Object {
+        $_.EndsWith(';;;SY)', [StringComparison]::OrdinalIgnoreCase) -or
+        $_.EndsWith(';;;S-1-5-18)', [StringComparison]::OrdinalIgnoreCase)
+    }).Count
+    $administratorsAceCount = @($readbackAces | Where-Object {
+        $_.EndsWith(';;;BA)', [StringComparison]::OrdinalIgnoreCase) -or
+        $_.EndsWith(';;;S-1-5-32-544)', [StringComparison]::OrdinalIgnoreCase)
+    }).Count
+    $serviceAceCount = @($readbackAces | Where-Object {
+        $_.EndsWith(';;;' + $serviceSid + ')', [StringComparison]::OrdinalIgnoreCase)
+    }).Count
+    if ($systemAceCount -ne 1 -or $administratorsAceCount -ne 1 -or $serviceAceCount -ne 1) {
+        $hasExactPrincipals = $false
     }
     $hasProtectedDacl = $readbackSddl -match 'D:P'
     if (-not $readbackAllowsOnly -or -not $hasExactPrincipals -or -not $hasProtectedDacl) {
