@@ -144,6 +144,14 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         {
             _status.Text = "مهلت دریافت وضعیت بازیابی پایان یافت؛ هیچ تغییری اعمال نشده است.";
         }
+        catch (UnauthorizedAccessException)
+        {
+            _status.Text = "این نشست Windows اجازهٔ دسترسی به وضعیت بازیابی مالک را ندارد؛ هیچ تغییری اعمال نشد.";
+        }
+        catch (System.Security.SecurityException)
+        {
+            _status.Text = "سیاست امنیتی Windows اجازهٔ بررسی وضعیت راه‌اندازی را نداد؛ هیچ تغییری اعمال نشد.";
+        }
         catch (Exception exception) when (exception is IOException or InvalidDataException or PlatformNotSupportedException)
         {
             _status.Text = "وضعیت بازیابی از سرویس محلی دریافت نشد. هیچ بازیابی خودکاری انجام نشده است؛ فقط پس از آماده‌شدن سرویس ادامه دهید.";
