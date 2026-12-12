@@ -1,16 +1,29 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string] $InstallDirectory,
-    [switch] $RenewOnly
+    [switch] $RenewOnly,
+    [switch] $ReevaluateOnly
 )
 
 $ErrorActionPreference = 'Stop'
+$script:networkReconfigurationLockStream = $null
+if ($RenewOnly -and $ReevaluateOnly) { throw 'RenewOnly and ReevaluateOnly are mutually exclusive.' }
 
 # Preserve the complete terminating PowerShell error before the parent installer
 # captures this child process. ErrorRecord.ToString() alone can truncate the
 # parameter name and conversion detail in Windows PowerShell 5.1.
 trap {
     $failure = $_
+    if ($null -ne $script:networkReconfigurationLockStream) {
+        try {
+            Get-NetFirewallRule -Name $firewallRuleName -ErrorAction SilentlyContinue |
+                Remove-NetFirewallRule -ErrorAction SilentlyContinue
+        } catch { }
+        try {
+            $script:networkReconfigurationLockStream.Dispose()
+            $script:networkReconfigurationLockStream = $null
+        } catch { }
+    }
     $failureDetails = @(
         'NETWORK_SCRIPT_FATAL_BEGIN'
         ('Message: ' + [string]$failure.Exception.Message)
@@ -32,6 +45,7 @@ $serviceName = 'MDGsmApi'
 $httpsPort = 5081
 $firewallRuleName = 'MDGsmApiHttps5081'
 $renewalTaskName = 'MD-Gsm API TLS Certificate Renewal'
+$setupNetworkReevaluationTaskName = 'MD-Gsm Setup Network Reconcile'
 $networkRoot = Join-Path $env:ProgramData 'MD-Gsm\Network'
 $networkConfigPath = Join-Path $networkRoot 'api-network.json'
 $bundlePath = Join-Path $networkRoot 'MD-Gsm-Client-Connection.mdgsm.json'
@@ -82,6 +96,177 @@ function Test-IsPrivateIpv4([string] $Address) {
         ($bytes[0] -eq 172 -and $bytes[1] -ge 16 -and $bytes[1] -le 31) -or
         ($bytes[0] -eq 192 -and $bytes[1] -eq 168)
     )
+}
+
+
+function Test-SetupUuidV7([string] $Value) {
+    return ($Value -match '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$')
+}
+
+function Test-ExactSetupStateAcl([string] $Path, [bool] $IsDirectory, [string] $SetupSid, [string] $ApiServiceSid, [string] $ObjectName) {
+    $script:lastSetupAclFailure = $ObjectName + ':Unknown'
+    try {
+        $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+        if (($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+            $script:lastSetupAclFailure = $ObjectName + ':ReparsePoint'
+            return $false
+        }
+        $acl = Get-Acl -LiteralPath $Path -ErrorAction Stop
+        if (-not $acl.AreAccessRulesProtected) {
+            $script:lastSetupAclFailure = $ObjectName + ':DaclInheritanceEnabled'
+            return $false
+        }
+
+        $owner = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+        if ($owner -cne 'S-1-5-18') {
+            $script:lastSetupAclFailure = $ObjectName + ':OwnerNotSystem'
+            return $false
+        }
+
+        $rules = @($acl.Access)
+        if ($rules.Count -ne 3) {
+            $script:lastSetupAclFailure = $ObjectName + ':AceCount=' + [string]$rules.Count
+            return $false
+        }
+        $expectedPrincipals = @(
+            [pscustomobject]@{ Role = 'SYSTEM'; Sid = 'S-1-5-18' },
+            [pscustomobject]@{ Role = 'ApiService'; Sid = $ApiServiceSid },
+            [pscustomobject]@{ Role = 'SetupOperator'; Sid = $SetupSid }
+        )
+        $expectedInheritance = if ($IsDirectory) {
+            [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor
+                [System.Security.AccessControl.InheritanceFlags]::ObjectInherit
+        } else {
+            [System.Security.AccessControl.InheritanceFlags]::None
+        }
+
+        foreach ($principal in $expectedPrincipals) {
+            $matching = @($rules | Where-Object {
+                $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -ceq $principal.Sid
+            })
+            if ($matching.Count -ne 1) {
+                $script:lastSetupAclFailure = $ObjectName + ':' + $principal.Role + 'AceCount=' + [string]$matching.Count
+                return $false
+            }
+
+            $rule = $matching[0]
+            if ($rule.IsInherited) {
+                $script:lastSetupAclFailure = $ObjectName + ':' + $principal.Role + 'AceInherited'
+                return $false
+            }
+            if ($rule.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow) {
+                $script:lastSetupAclFailure = $ObjectName + ':' + $principal.Role + 'AceNotAllow'
+                return $false
+            }
+            if ([int]$rule.FileSystemRights -ne [int][System.Security.AccessControl.FileSystemRights]::FullControl) {
+                $script:lastSetupAclFailure = $ObjectName + ':' + $principal.Role + 'RightsMismatch'
+                return $false
+            }
+            if ($rule.InheritanceFlags -ne $expectedInheritance) {
+                $script:lastSetupAclFailure = $ObjectName + ':' + $principal.Role + 'InheritanceMismatch'
+                return $false
+            }
+            if ($rule.PropagationFlags -ne [System.Security.AccessControl.PropagationFlags]::None) {
+                $script:lastSetupAclFailure = $ObjectName + ':' + $principal.Role + 'PropagationMismatch'
+                return $false
+            }
+        }
+
+        $script:lastSetupAclFailure = $ObjectName + ':Valid'
+        return $true
+    } catch {
+        $script:lastSetupAclFailure = $ObjectName + ':ReadFailure=' + $_.Exception.GetType().Name
+        return $false
+    }
+}
+
+function Test-CentralSetupCompletion($OldConfig) {
+    $setupDirectory = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\Setup'
+    $setupStatePath = Join-Path $setupDirectory 'setup-state.json'
+    if ($null -eq $OldConfig -or
+        -not (Test-Path -LiteralPath $setupDirectory -PathType Container) -or
+        -not (Test-Path -LiteralPath $setupStatePath -PathType Leaf)) {
+        return $false
+    }
+
+    try {
+        $bootstrap = $OldConfig.IdentityAccess.O46Bootstrap
+        $expectedInstallationId = [string]$bootstrap.InstallationId
+        $setupSid = [System.Security.Principal.SecurityIdentifier]::new(
+            [string]$bootstrap.AuthorizedOperatorSid).Value
+
+        if (-not (Test-SetupUuidV7 $expectedInstallationId) -or
+            [string]::IsNullOrWhiteSpace($setupSid)) {
+            return $false
+        }
+
+        $serviceSidOutput = & (Join-Path $env:windir 'System32\sc.exe') showsid $serviceName 2>&1
+        if ($LASTEXITCODE -ne 0) { return $false }
+        $serviceSidMatch = [regex]::Match(
+            ($serviceSidOutput -join [Environment]::NewLine),
+            'S-1-5-80-(?:[0-9]+-){4}[0-9]+')
+        if (-not $serviceSidMatch.Success) { return $false }
+        $apiServiceSid = [System.Security.Principal.SecurityIdentifier]::new($serviceSidMatch.Value).Value
+
+        $directoryAclValid = Test-ExactSetupStateAcl -Path $setupDirectory -IsDirectory $true -SetupSid $setupSid -ApiServiceSid $apiServiceSid -ObjectName 'SetupDirectory'
+        $directoryAclDiagnostic = [string]$script:lastSetupAclFailure
+        $stateFileAclValid = Test-ExactSetupStateAcl -Path $setupStatePath -IsDirectory $false -SetupSid $setupSid -ApiServiceSid $apiServiceSid -ObjectName 'SetupStateFile'
+        $stateFileAclDiagnostic = [string]$script:lastSetupAclFailure
+        if (-not $directoryAclValid -or -not $stateFileAclValid) {
+            # Diagnostics describe only contract categories and counts. They never
+            # include raw SIDs, account names, receipt IDs or JSON state values.
+            Write-NetworkLog ('Central Setup remains loopback-only because lifecycle ACL validation failed. ' +
+                'Directory=' + $directoryAclDiagnostic + '; StateFile=' + $stateFileAclDiagnostic + '.')
+            return $false
+        }
+
+        $state = Get-Content -LiteralPath $setupStatePath -Raw | ConvertFrom-Json -ErrorAction Stop
+        $installationId = [string]$state.InstallationId
+        $setupOperationId = [string]$state.SetupOperationId
+        if ([int]$state.SchemaVersion -ne 1 -or
+            [string]$state.Status -cne 'Completed' -or
+            $installationId -cne $expectedInstallationId -or
+            -not (Test-SetupUuidV7 $installationId) -or
+            -not (Test-SetupUuidV7 $setupOperationId)) {
+            return $false
+        }
+
+        foreach ($receiptName in @('OwnerBound', 'OrganizationCreated', 'InitialFiscalPeriodCreated')) {
+            $receiptProperty = $state.Receipts.PSObject.Properties[$receiptName]
+            if ($null -eq $receiptProperty -or $null -eq $receiptProperty.Value) { return $false }
+
+            $receipt = $receiptProperty.Value
+            if ([string]$receipt.Status -cne 'Committed' -or
+                [string]$receipt.InstallationId -cne $installationId -or
+                [string]$receipt.SetupOperationId -cne $setupOperationId -or
+                -not (Test-SetupUuidV7 ([string]$receipt.ReceiptId))) {
+                return $false
+            }
+
+            $createdAt = [DateTimeOffset]::MinValue
+            if (-not [DateTimeOffset]::TryParse([string]$receipt.CreatedAtUtc, [ref]$createdAt)) {
+                return $false
+            }
+        }
+
+        $ownerReceipt = $state.Receipts.OwnerBound
+        $ownerAccountId = [Guid]::Empty
+        if ([string]$ownerReceipt.ReceiptId -cne $setupOperationId -or
+            -not [Guid]::TryParse([string]$ownerReceipt.AccountId, [ref]$ownerAccountId) -or
+            $ownerAccountId -eq [Guid]::Empty) {
+            return $false
+        }
+
+        $completedAt = [DateTimeOffset]::MinValue
+        if (-not [DateTimeOffset]::TryParse([string]$state.CompletedAtUtc, [ref]$completedAt)) {
+            return $false
+        }
+
+        return $true
+    } catch {
+        Write-NetworkLog ('Central Setup remains loopback-only because lifecycle validation failed closed (' + $_.Exception.GetType().Name + ').')
+        return $false
+    }
 }
 
 function Get-PrimaryPrivateNetwork {
@@ -332,16 +517,224 @@ function Set-NetworkDirectoryAcl {
     }
 }
 
+function Enter-NetworkReconfigurationLock {
+    $lockPath = Join-Path $networkRoot '.network-reconfiguration.lock'
+    $deadline = [DateTime]::UtcNow.AddSeconds(180)
+    $lastLockFailure = $null
+
+    while ([DateTime]::UtcNow -lt $deadline) {
+        try {
+            # File.Open has no six-argument overload. Use the FileStream constructor
+            # to retain the exclusive-share and write-through lock semantics.
+            $script:networkReconfigurationLockStream = [System.IO.FileStream]::new(
+                $lockPath,
+                [System.IO.FileMode]::OpenOrCreate,
+                [System.IO.FileAccess]::ReadWrite,
+                [System.IO.FileShare]::None,
+                1,
+                [System.IO.FileOptions]::WriteThrough)
+            Write-NetworkLog 'Acquired the exclusive machine-local network reconfiguration lock.'
+            return
+        } catch [System.IO.IOException] {
+            $win32Code = $_.Exception.HResult -band 0xFFFF
+            if ($win32Code -notin @(32, 33)) { throw }
+            $lastLockFailure = $_.Exception.GetType().Name
+            Start-Sleep -Milliseconds 150
+        }
+    }
+
+    throw ('Another MD-Gsm network reconfiguration remained active beyond the bounded lock wait. LastFailureType=' + [string]$lastLockFailure)
+}
+
+function Exit-NetworkReconfigurationLock {
+    if ($null -ne $script:networkReconfigurationLockStream) {
+        $stream = $script:networkReconfigurationLockStream
+        $script:networkReconfigurationLockStream = $null
+        $stream.Dispose()
+    }
+}
+
 function Write-JsonAtomically([string] $Path, $Value) {
     $temporaryPath = $Path + '.tmp'
     [System.IO.File]::WriteAllText($temporaryPath, ($Value | ConvertTo-Json -Depth 12), [System.Text.UTF8Encoding]::new($false))
     Move-Item -LiteralPath $temporaryPath -Destination $Path -Force
 }
 
+function ConvertTo-CanonicalIpv4Network([string] $AddressSpecification) {
+    if ([string]::IsNullOrWhiteSpace($AddressSpecification)) {
+        throw 'A firewall address filter contains an empty address specification.'
+    }
+
+    $parts = $AddressSpecification.Trim() -split '/', 2
+    $address = [System.Net.IPAddress]::Parse($parts[0].Trim())
+    if ($address.AddressFamily -ne [System.Net.Sockets.AddressFamily]::InterNetwork) {
+        throw 'A firewall address filter contains a non-IPv4 address.'
+    }
+
+    if ($parts.Count -eq 1) {
+        $prefixLength = 32
+    } else {
+        $prefixText = $parts[1].Trim()
+        if ($prefixText -match '^\d{1,2}$'
+) {
+            $prefixLength = [int]$prefixText
+            if ($prefixLength -lt 0 -or $prefixLength -gt 32) {
+                throw 'A firewall IPv4 prefix is outside 0..32.'
+            }
+        } else {
+            $maskAddress = [System.Net.IPAddress]::Parse($prefixText)
+            if ($maskAddress.AddressFamily -ne [System.Net.Sockets.AddressFamily]::InterNetwork) {
+                throw 'A firewall subnet mask is not IPv4.'
+            }
+            $prefixLength = 0
+            $zeroBitSeen = $false
+            foreach ($octet in $maskAddress.GetAddressBytes()) {
+                for ($bit = 7; $bit -ge 0; $bit--) {
+                    $isSet = (($octet -band (1 -shl $bit)) -ne 0)
+                    if ($isSet) {
+                        if ($zeroBitSeen) {
+                            throw 'A firewall subnet mask is not contiguous.'
+                        }
+                        $prefixLength++
+                    } else {
+                        $zeroBitSeen = $true
+                    }
+                }
+            }
+        }
+    }
+
+    $addressBytes = $address.GetAddressBytes()
+    $networkBytes = [byte[]]::new(4)
+    for ($index = 0; $index -lt 4; $index++) {
+        $bits = [Math]::Max(0, [Math]::Min(8, $prefixLength - (8 * $index)))
+        if ($bits -eq 0) { $networkBytes[$index] = 0 }
+        elseif ($bits -eq 8) { $networkBytes[$index] = $addressBytes[$index] }
+        else {
+            $mask = (0xff -shl (8 - $bits)) -band 0xff
+            $networkBytes[$index] = [byte]($addressBytes[$index] -band $mask)
+        }
+    }
+
+    return ('{0}/{1}' -f ([System.Net.IPAddress]::new($networkBytes).ToString()), $prefixLength)
+}
+function Assert-ActiveApiFirewallRuleMatches($Network) {
+    $activeRules = @(Get-NetFirewallRule -PolicyStore ActiveStore -Name $firewallRuleName -ErrorAction Stop)
+    if ($activeRules.Count -ne 1) {
+        throw 'The effective MD-Gsm HTTPS firewall rule is missing or ambiguous in ActiveStore.'
+    }
+
+    $activeRule = $activeRules[0]
+    if ($activeRule.Enabled -ne 'True' -or $activeRule.Direction -ne 'Inbound' -or
+        $activeRule.Action -ne 'Allow' -or [string]$activeRule.Profile -ne [string]$Network.Profile) {
+        throw 'The effective MD-Gsm HTTPS firewall rule does not match the exact enabled inbound Allow profile.'
+    }
+
+    # The ActiveStore rule can become visible shortly before its associated
+    # address-filter CIM instance. Retry only the read-only association query;
+    # every exact scope check remains mandatory.
+    $addressFilters = @()
+    $addressFilterError = $null
+    $addressFilterDeadline = [DateTime]::UtcNow.AddSeconds(4)
+    do {
+        try {
+            $addressFilters = @($activeRule | Get-NetFirewallAddressFilter -PolicyStore ActiveStore -ErrorAction Stop)
+            $addressFilterError = $null
+        } catch {
+            $addressFilters = @()
+            $addressFilterError = $_.Exception.Message
+        }
+        if ($addressFilters.Count -eq 1) { break }
+        if ([DateTime]::UtcNow -lt $addressFilterDeadline) {
+            Start-Sleep -Milliseconds 200
+        }
+    } while ([DateTime]::UtcNow -lt $addressFilterDeadline)
+
+    if ($addressFilters.Count -ne 1) {
+        $detail = if ([string]::IsNullOrWhiteSpace($addressFilterError)) {
+            'No unique address-filter association was returned.'
+        } else {
+            'Address-filter query: ' + $addressFilterError
+        }
+        throw ('The effective MD-Gsm HTTPS firewall rule does not have exactly one readable address filter. ' + $detail)
+    }
+
+    $actualLocalRaw = @($addressFilters | ForEach-Object { $_.LocalAddress } | ForEach-Object { [string]$_ })
+    $actualRemoteRaw = @($addressFilters | ForEach-Object { $_.RemoteAddress } | ForEach-Object { [string]$_ })
+    $expectedLocalCanonical = ConvertTo-CanonicalIpv4Network -AddressSpecification ([string]$Network.BindAddress)
+    $expectedRemoteCanonical = ConvertTo-CanonicalIpv4Network -AddressSpecification ([string]$Network.Cidr)
+    try {
+        $actualLocalCanonical = @($actualLocalRaw | ForEach-Object {
+            ConvertTo-CanonicalIpv4Network -AddressSpecification $_
+        } | Sort-Object -Unique)
+        $actualRemoteCanonical = @($actualRemoteRaw | ForEach-Object {
+            ConvertTo-CanonicalIpv4Network -AddressSpecification $_
+        } | Sort-Object -Unique)
+    } catch {
+        throw ('The effective MD-Gsm HTTPS firewall address filter is not a valid exact IPv4 scope. ' +
+            'ExpectedLocal=' + $expectedLocalCanonical +
+            '; ActualLocal=' + ($actualLocalRaw -join ', ') +
+            '; ExpectedRemote=' + $expectedRemoteCanonical +
+            '; ActualRemote=' + ($actualRemoteRaw -join ', '))
+    }
+
+    if ($actualLocalCanonical.Count -ne 1 -or
+        $actualLocalCanonical[0] -ne $expectedLocalCanonical -or
+        $actualRemoteCanonical.Count -ne 1 -or
+        $actualRemoteCanonical[0] -ne $expectedRemoteCanonical) {
+        throw ('The effective MD-Gsm HTTPS firewall address scope differs from the exact selected host and private CIDR. ' +
+            'ExpectedLocal=' + $expectedLocalCanonical +
+            '; ActualLocal=' + ($actualLocalCanonical -join ', ') +
+            '; ExpectedRemote=' + $expectedRemoteCanonical +
+            '; ActualRemote=' + ($actualRemoteCanonical -join ', '))
+    }
+
+    $interfaceFilters = @($activeRule | Get-NetFirewallInterfaceFilter -PolicyStore ActiveStore -ErrorAction Stop)
+    $interfaceAliases = @($interfaceFilters | ForEach-Object { $_.InterfaceAlias } | ForEach-Object { [string]$_ } | Sort-Object -Unique)
+    if ($interfaceFilters.Count -ne 1 -or $interfaceAliases.Count -ne 1 -or
+        $interfaceAliases[0] -ne [string]$Network.InterfaceAlias) {
+        throw 'The effective MD-Gsm HTTPS firewall rule is not restricted to the exact selected interface.'
+    }
+
+    $portFilters = @($activeRule | Get-NetFirewallPortFilter -PolicyStore ActiveStore -ErrorAction Stop)
+    if ($portFilters.Count -ne 1 -or [string]$portFilters[0].Protocol -ne 'TCP' -or
+        [string]$portFilters[0].LocalPort -ne [string]$httpsPort) {
+        throw 'The effective MD-Gsm HTTPS firewall rule is not restricted to the exact TCP HTTPS port.'
+    }
+
+    $applicationFilters = @($activeRule | Get-NetFirewallApplicationFilter -PolicyStore ActiveStore -ErrorAction Stop)
+    if ($applicationFilters.Count -ne 1 -or
+        [string]::Compare([string]$applicationFilters[0].Program, $apiExe, [System.StringComparison]::OrdinalIgnoreCase) -ne 0) {
+        throw 'The effective MD-Gsm HTTPS firewall rule is not restricted to the exact API executable.'
+    }
+}
+
 function Set-ApiFirewallRule($Network) {
-    Get-NetFirewallRule -Name $firewallRuleName -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
-    if ($Network.Mode -ne 'Https') { return }
+    if ($Network.Mode -ne 'Https') {
+        Get-NetFirewallRule -Name $firewallRuleName -ErrorAction SilentlyContinue |
+            Remove-NetFirewallRule -ErrorAction Stop
+        return
+    }
+
+    # A Completed Setup service restart may queue an idempotent second task.
+    # Preserve a rule whose full ActiveStore scope already matches this run.
+    $hasExistingRule = @(Get-NetFirewallRule -Name $firewallRuleName -ErrorAction SilentlyContinue).Count -gt 0
+    if ($hasExistingRule) {
+        try {
+            Assert-ActiveApiFirewallRuleMatches -Network $Network
+            Write-NetworkLog 'The existing ActiveStore HTTPS firewall rule already matches the exact host, CIDR, interface, port, profile and API executable; it was preserved.'
+            return
+        } catch {
+            Write-NetworkLog ('The existing HTTPS firewall rule did not pass exact readback and will be replaced. FailureType=' + $_.Exception.GetType().Name)
+        }
+    }
+
+    Get-NetFirewallRule -Name $firewallRuleName -ErrorAction SilentlyContinue |
+        Remove-NetFirewallRule -ErrorAction Stop
     $null = New-NetFirewallRule -Name $firewallRuleName -DisplayName 'MD-Gsm Central API HTTPS (private network only)' -Direction Inbound -Action Allow -Enabled True -Protocol TCP -LocalPort $httpsPort -LocalAddress $Network.BindAddress -RemoteAddress $Network.Cidr -InterfaceAlias $Network.InterfaceAlias -Profile $Network.Profile -Program $apiExe -EdgeTraversalPolicy Block
+
+    Assert-ActiveApiFirewallRuleMatches -Network $Network
+    Write-NetworkLog 'The effective ActiveStore HTTPS firewall rule and its host, CIDR, interface, TCP port and API executable filters were read back and verified exactly.'
 }
 
 function Set-DesktopApiBaseUrl([string] $BaseUrl) {
@@ -379,21 +772,81 @@ function Register-CertificateRenewalTask {
     Register-ScheduledTask -TaskName $renewalTaskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description 'Renews the MD-Gsm API TLS leaf certificate before expiry; keeps the same trusted root CA.' -Force | Out-Null
 }
 
+
+function Register-SetupNetworkReevaluationTask {
+    $scriptPath = Join-Path $InstallDirectory 'Configure-MDGsmNetwork.ps1'
+    if (-not (Test-Path -LiteralPath $scriptPath -PathType Leaf)) {
+        throw 'The fixed Central Setup network re-evaluation script is missing from Program Files.'
+    }
+
+    $serviceSid = [System.Security.Principal.NTAccount]::new('NT SERVICE', $serviceName).Translate(
+        [System.Security.Principal.SecurityIdentifier]).Value
+    if (-not $serviceSid.StartsWith('S-1-5-80-', [StringComparison]::Ordinal)) {
+        throw 'The MDGsmApi Service SID is not a valid virtual-service identity.'
+    }
+
+    $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
+        $scriptPath + '" -InstallDirectory "' + $InstallDirectory + '" -ReevaluateOnly'
+    $action = New-ScheduledTaskAction -Execute $powerShellExe -Argument $arguments
+    $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+    # Queue a follow-up when multiple module-owned receipts are committed
+    # while an earlier network reconciliation is still running.
+    $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 10) -MultipleInstances Queue
+
+    Register-ScheduledTask -TaskName $setupNetworkReevaluationTaskName -Action $action -Principal $principal -Settings $settings -Description 'Re-evaluates MD-Gsm Central Setup completion using the SYSTEM-owned lifecycle receipts.' -Force | Out-Null
+
+    # The API process receives only read/execute rights on this one immutable
+    # task. Its fixed action runs as SYSTEM; it cannot change the task definition,
+    # choose arguments, or execute a caller-supplied script.
+    $taskService = New-Object -ComObject 'Schedule.Service'
+    $taskService.Connect()
+    $registeredTask = $taskService.GetFolder('\').GetTask($setupNetworkReevaluationTaskName)
+    $taskSddl = 'D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;GRGX;;;' + $serviceSid + ')'
+    # TASK_DONT_ADD_PRINCIPAL_ACE prevents Task Scheduler from appending a principal ACE outside the fixed ACL.
+    $registeredTask.SetSecurityDescriptor($taskSddl, 0x10)
+    $readbackSddl = [string]$registeredTask.GetSecurityDescriptor(7)
+    $readbackAces = @([regex]::Matches($readbackSddl, '\([^)]+\)') | ForEach-Object { $_.Value })
+    $readbackAllowsOnly = ($readbackAces.Count -eq 3) -and
+        (@($readbackAces | Where-Object { -not $_.StartsWith('(A;', [StringComparison]::Ordinal) }).Count -eq 0)
+    $systemAceCount = @($readbackAces | Where-Object {
+        $_ -eq '(A;;FA;;;SY)' -or $_ -eq '(A;;FA;;;S-1-5-18)'
+    }).Count
+    $administratorsAceCount = @($readbackAces | Where-Object {
+        $_ -eq '(A;;FA;;;BA)' -or $_ -eq '(A;;FA;;;S-1-5-32-544)'
+    }).Count
+    $serviceAceCount = @($readbackAces | Where-Object {
+        $_ -eq ('(A;;GRGX;;;' + $serviceSid + ')') -or
+        $_ -eq ('(A;;0x1200a9;;;' + $serviceSid + ')')
+    }).Count
+    $hasExactPrincipalsAndRights = (
+        $readbackAces.Count -eq 3 -and
+        $systemAceCount -eq 1 -and
+        $administratorsAceCount -eq 1 -and
+        $serviceAceCount -eq 1
+    )
+    $hasProtectedDacl = $readbackSddl -match 'D:P'
+    if (-not $readbackAllowsOnly -or -not $hasExactPrincipalsAndRights -or -not $hasProtectedDacl) {
+        $aceSummary = $readbackAces -join '|'
+        throw ('The fixed network re-evaluation task DACL readback did not match. ' +
+            'Protected=' + [string]$hasProtectedDacl +
+            '; AllowOnly=' + [string]$readbackAllowsOnly +
+            '; ACECount=' + [string]$readbackAces.Count +
+            '; SYSTEM=' + [string]$systemAceCount +
+            '; Administrators=' + [string]$administratorsAceCount +
+            '; APIService=' + [string]$serviceAceCount +
+            '; ExactPrincipalsAndRights=' + [string]$hasExactPrincipalsAndRights +
+            '; SDDL=' + $readbackSddl +
+            '; ACEs=' + $aceSummary)
+    }
+}
+
 if (-not (Test-Path -LiteralPath $apiExe -PathType Leaf)) {
     throw 'The central API executable is missing; network configuration was not changed.'
 }
 
 New-Item -ItemType Directory -Path $networkRoot -Force | Out-Null
 Set-NetworkDirectoryAcl
-
-# Fail closed during every Repair/renewal attempt: a stale allow rule must not
-# survive a failed certificate, configuration, client-bundle or task update.
-try {
-    Get-NetFirewallRule -Name $firewallRuleName -ErrorAction SilentlyContinue |
-        Remove-NetFirewallRule -ErrorAction Stop
-} catch {
-    throw 'The existing MD-Gsm HTTPS firewall rule could not be removed before reconfiguration; refusing to continue.'
-}
+Enter-NetworkReconfigurationLock
 
 # Setup and the daily renewal task run with -NoProfile. Remove stale exposure first,
 # then explicitly initialize the Certificate provider before any certificate access.
@@ -411,8 +864,36 @@ if (Test-Path -LiteralPath $networkConfigPath -PathType Leaf) {
 }
 
 $network = Get-PrimaryPrivateNetwork
+$setupCompleted = Test-CentralSetupCompletion -OldConfig $oldConfig
+if (-not $setupCompleted -and $network.Mode -ne 'Loopback') {
+    $network = [pscustomobject]@{
+        Mode = 'Loopback'; HostName = '127.0.0.1'; BindAddress = '127.0.0.1'
+        Cidr = $null; InterfaceAlias = $null; Profile = $null; CertificateNameType = 'IPAddress'
+        Reason = 'Central Setup Owner, Organization and initial FiscalPeriod receipts are not all committed and verified; remote access remains disabled.'
+    }
+    Write-NetworkLog $network.Reason
+}
 if ($network.Mode -eq 'Loopback') { Write-NetworkLog $network.Reason }
-else { Write-NetworkLog ('Detected network ' + $network.Cidr + ' on ' + $network.InterfaceAlias + ' using Windows profile ' + $network.Profile + '.') }
+else { Write-NetworkLog ('Verified Central Setup completion; detected private network ' + $network.Cidr + ' on ' + $network.InterfaceAlias + ' using Windows profile ' + $network.Profile + '.') }
+
+$preserveExistingFirewall = $false
+if ($network.Mode -eq 'Https') {
+    try {
+        Assert-ActiveApiFirewallRuleMatches -Network $network
+        $preserveExistingFirewall = $true
+        Write-NetworkLog 'The existing inbound HTTPS rule matches the validated Setup receipts and selected private network; it will be preserved during idempotent reconciliation.'
+    } catch {
+        $preserveExistingFirewall = $false
+    }
+}
+if (-not $preserveExistingFirewall) {
+    try {
+        Get-NetFirewallRule -Name $firewallRuleName -ErrorAction SilentlyContinue |
+            Remove-NetFirewallRule -ErrorAction Stop
+    } catch {
+        throw 'The existing MD-Gsm HTTPS firewall rule could not be removed before reconfiguration; refusing to continue.'
+    }
+}
 
 $hadPriorNetworkConfiguration = [bool](
     ($null -ne $oldConfig) -and
@@ -442,6 +923,12 @@ $config = [ordered]@{
     }
 }
 
+# Preserve the non-secret O-46 bootstrap binding across TLS certificate renewal
+# and network reconfiguration. Setup owns the initial value and the API service
+# reads this machine-local file through its read-only Service-SID ACL.
+if ($null -ne $oldConfig -and $null -ne $oldConfig.IdentityAccess) {
+    $config['IdentityAccess'] = $oldConfig.IdentityAccess
+}
 
 $configJson = $config | ConvertTo-Json -Depth 12
 $oldJson = if ($null -eq $oldConfig) { '' } else { $oldConfig | ConvertTo-Json -Depth 12 }
@@ -472,8 +959,9 @@ if ($config.Network.RemoteAccessEnabled) {
     Write-NetworkLog 'No private/domain network is available. The API remains HTTPS loopback-only and no remote client bundle is exported.'
 }
 
-if (-not $RenewOnly) {
+if (-not $RenewOnly -and -not $ReevaluateOnly) {
     Register-CertificateRenewalTask
+    Register-SetupNetworkReevaluationTask
 }
 
 # Open inbound HTTPS only after every preceding local setting and client bundle
@@ -508,7 +996,7 @@ try {
     Write-NetworkLog ('Firewall configuration failed; remote exposure was removed and the API remains HTTPS loopback-only. Reason: ' + $firewallFailure)
 }
 
-if ($RenewOnly -and $changed) {
+if (($RenewOnly -or $ReevaluateOnly) -and $changed) {
     $service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
     if ($null -ne $service -and $service.Status -eq 'Running') {
         try {
@@ -552,3 +1040,5 @@ if ($config.Network.RemoteAccessEnabled) {
     Write-NetworkLog 'Remote access is not enabled. HTTPS is bound only to 127.0.0.1:5081.'
     Write-Output 'MDGSM_REMOTE_API_URL=disabled'
 }
+
+Exit-NetworkReconfigurationLock

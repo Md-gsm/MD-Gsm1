@@ -3,7 +3,7 @@ name: CodeQL
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, slice/i-o46-windows-bootstrap-20261205]
   schedule:
     - cron: '17 3 * * 1'
 

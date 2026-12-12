@@ -12,6 +12,9 @@ using MDGsm.IdentityAccess.Application;
 using MDGsm.IdentityAccess.Contracts;
 using MDGsm.IdentityAccess.Domain;
 using MDGsm.Infrastructure.IdentityAccess;
+using System.Text.Json;
+using MDGsm.Infrastructure.IdentityAccess.Bootstrap;
+using Microsoft.Extensions.Hosting.WindowsServices;
 using MDGsm.Finance.Contracts;
 using MDGsm.Finance.Infrastructure.Accounts;
 using MDGsm.Persons.Contracts;
@@ -19,6 +22,118 @@ using MDGsm.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
+
+// One-time provisioning command executed by the installer under LocalSystem.
+// It creates or validates the exact installation-scoped Software KSP key pair,
+// a DPAPI-protected rollbackable software counter baseline, and the final
+// DPAPI-protected profile marker. Repair validates rather than rotates/resets.
+if (args.Length > 0 &&
+    string.Equals(args[0], "--provision-o46-software-security-profile", StringComparison.Ordinal))
+{
+    if (!OperatingSystem.IsWindows())
+        throw new PlatformNotSupportedException("O-46 Software KSP security-profile provisioning is Windows-only.");
+    if (args.Length != 3 ||
+        !Guid.TryParseExact(args[1], "D", out var softwareInstallationId) ||
+        softwareInstallationId == Guid.Empty)
+        throw new ArgumentException("Expected InstallationId and the exact MDGsmApi Service SID.");
+
+    var softwareServiceSid = new System.Security.Principal.SecurityIdentifier(args[2]);
+    var softwareJournalDirectory = Path.GetFullPath(Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+        "MD-Gsm", "IdentityAccess", "O46", "Journal", softwareInstallationId.ToString("N")));
+    var softwareDirectoryPolicy = new O46WindowsJournalDirectoryPolicy(softwareServiceSid);
+    var softwareProfile = O46WindowsSecurityProfileStore.ProvisionNewSoftwareKspProfile(
+        softwareJournalDirectory, softwareInstallationId, softwareServiceSid, softwareDirectoryPolicy);
+    Console.WriteLine("O46_SECURITY_PROFILE=SOFTWARE_KSP_ROLLBACKABLE");
+    Console.WriteLine("O46_INSTALLATION_ID=" + softwareProfile.InstallationId.ToString("D"));
+    Console.WriteLine("O46_PROFILE_FILE=" + Path.Combine(softwareJournalDirectory, O46WindowsSecurityProfileStore.FileName));
+    return;
+}
+
+// Read-only validation of the persisted O-46 security profile. Repair never
+// chooses a new profile and never provisions/replaces existing key or counter state.
+if (args.Length > 0 &&
+    string.Equals(args[0], "--validate-o46-security-profile", StringComparison.Ordinal))
+{
+    if (!OperatingSystem.IsWindows())
+        throw new PlatformNotSupportedException("O-46 security-profile validation is Windows-only.");
+    if (args.Length != 3)
+        throw new ArgumentException("Expected InstallationId and the exact MDGsmApi Service SID.");
+
+    var profile = O46TpmProvisioningCli.ValidateExisting(args[1], args[2]);
+    Console.WriteLine("O46_SECURITY_PROFILE=" + profile.Kind);
+    Console.WriteLine("O46_INSTALLATION_ID=" + profile.InstallationId.ToString("D"));
+    return;
+}
+
+// Creates or verifies the protected, installer-owned Central Setup lifecycle
+// state. This command never resets an existing receipt or advances its stage.
+if (args.Length > 0 &&
+    string.Equals(args[0], "--initialize-central-setup-state", StringComparison.Ordinal))
+{
+    if (!OperatingSystem.IsWindows())
+        throw new PlatformNotSupportedException("Central Setup lifecycle state provisioning is Windows-only.");
+    if (args.Length != 3)
+        throw new ArgumentException("Expected the persisted UUIDv7 InstallationId and original Setup SID.");
+    var outcome = O46CentralSetupStateProvisioner.Initialize(args[1], args[2]);
+    Console.WriteLine("O46_SETUP_STATE=" + outcome);
+    Console.WriteLine("O46_INSTALLATION_ID=" + args[1]);
+    return;
+}
+
+// O-46 binding discovery is read-only and lets Setup persist the exact
+// TPM NV public contract before the Windows API service is started. No TPM
+// private authorization material is opened or emitted by this command.
+if (args.Length > 0 &&
+    string.Equals(args[0], "--describe-o46-tpm-binding", StringComparison.Ordinal))
+{
+    if (args.Length != 1)
+        throw new ArgumentException("--describe-o46-tpm-binding takes no additional arguments.");
+    if (!OperatingSystem.IsWindows())
+        throw new PlatformNotSupportedException("O-46 TPM binding discovery is Windows-installer-only.");
+
+    var binding = O46TpmNvProvisioningContract.CreateDefaultBinding();
+    Console.WriteLine(JsonSerializer.Serialize(new
+    {
+        TpmNvIndex = binding.NvIndex,
+        TpmNvExpectedNameHex = binding.ExpectedNvNameHex,
+        TpmNvExpectedAttributes = binding.ExpectedAttributes
+    }));
+    return;
+}
+
+// Setup chooses the provider once and stores an immutable DPAPI selection
+// record before it creates any machine key, TPM object or counter baseline.
+if (args.Length > 0 &&
+    string.Equals(args[0], "--select-o46-security-profile", StringComparison.Ordinal))
+{
+    if (!OperatingSystem.IsWindows())
+        throw new PlatformNotSupportedException("O-46 profile selection is Windows-only.");
+    if (args.Length != 4)
+        throw new ArgumentException("Expected InstallationId, exact MDGsmApi Service SID and proposed profile kind.");
+
+    var selectedProfile = O46TpmProvisioningCli.SelectProfile(args[1], args[2], args[3]);
+    var selectedMarker = selectedProfile.Kind == O46SecurityProfileKind.SoftwareKsp
+        ? "O46_SECURITY_PROFILE=SOFTWARE_KSP_ROLLBACKABLE"
+        : "O46_SECURITY_PROFILE=HARDWARE_PCP_TPM";
+    Console.WriteLine(selectedMarker);
+    Console.WriteLine("O46_INSTALLATION_ID=" + selectedProfile.InstallationId.ToString("D"));
+    return;
+}
+
+if (args.Length > 0 &&
+    string.Equals(args[0], "--provision-o46-tpm", StringComparison.Ordinal))
+{
+    if (args.Length != 3)
+        throw new ArgumentException("Expected InstallationId and the exact pre-authorized Setup SID.");
+    if (!OperatingSystem.IsWindows())
+        throw new PlatformNotSupportedException("O-46 TPM provisioning is Windows-only.");
+
+    var hardwareProfile = O46TpmProvisioningCli.Provision(args[1], args[2]);
+    Console.WriteLine("O46_SECURITY_PROFILE=HARDWARE_PCP_TPM");
+    Console.WriteLine("O46_INSTALLATION_ID=" + hardwareProfile.InstallationId.ToString("D"));
+    return;
+}
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -109,6 +224,25 @@ if (!string.IsNullOrWhiteSpace(protectedDatabaseConnectionFile))
 builder.Services.AddMdGsmPersistence(builder.Configuration);
 builder.Host.UseWindowsService(options =>
     options.ServiceName = PersonsApiServiceIdentity.ApiServiceName);
+
+// Register O-46 only inside the real Windows Service process. The default
+// path creates a client-denied lifecycle reservation; the active one-time
+// bootstrap Pipe additionally requires an explicit deployment flag and the
+// complete protected TPM/Journal/DB composition.
+if (OperatingSystem.IsWindows() && WindowsServiceHelpers.IsWindowsService())
+{
+    builder.Services.AddSingleton(new O46ServiceProcessIdentity());
+    builder.Services.AddHostedService<O46SetupCompletionNetworkReevaluationHostedService>();
+    if (builder.Configuration.GetValue<bool>("IdentityAccess:O46Bootstrap:EnablePipe"))
+    {
+        builder.Services.AddO46OwnerBootstrapApplication(builder.Configuration);
+        builder.Services.AddO46OwnerBootstrapPipe(builder.Configuration);
+    }
+    else
+    {
+        builder.Services.AddHostedService<MDGsm.Api.O46PipeEndpointLifecycleService>();
+    }
+}
 builder.Logging.ClearProviders();
 builder.Logging.AddConsole();
 // Windows Service console output is not a reliable diagnostic sink. Mirror

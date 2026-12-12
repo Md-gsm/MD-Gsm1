@@ -273,6 +273,31 @@ public sealed class O46PostgresRoutineExecutorTests
             Assert.Equal(accountId, committedMatch.AccountId);
             Assert.Equal(setupOperationId, committedMatch.ReceiptId);
 
+            // A completed InstallationId is terminal: a second SetupOperationId
+            // cannot obtain another Owner-bootstrap Challenge for this installation.
+            var secondSetupOperationId = Guid.Parse("00000000-0000-7000-8000-000000000008");
+            var secondChallengeRequestId = Guid.Parse("00000000-0000-7000-8000-000000000009");
+            var secondChallengeId = Guid.Parse("00000000-0000-7000-8000-00000000000a");
+            var secondVerifier = RandomNumberGenerator.GetBytes(32);
+            var secondIssueFingerprint = Convert.FromHexString(O46RequestFingerprint.CreateIssue(
+                installationId, secondSetupOperationId, secondChallengeRequestId, secondChallengeId,
+                LocalSid, O46PostgresRoutineExecutor.BootstrapPurpose,
+                secondVerifier, O46JournalPayload.CurrentContractVersion));
+            try
+            {
+                var secondOwnerAttempt = await Assert.ThrowsAnyAsync<Exception>(() =>
+                    executorA.IssueAsync(new O46IssueChallengeRequest(
+                        installationId, secondSetupOperationId, secondChallengeRequestId,
+                        secondChallengeId, LocalSid, O46PostgresRoutineExecutor.BootstrapPurpose,
+                        secondVerifier, secondIssueFingerprint)));
+                Assert.Contains("O46_INSTALLATION_ALREADY_BOUND", secondOwnerAttempt.ToString());
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(secondVerifier);
+                CryptographicOperations.ZeroMemory(secondIssueFingerprint);
+            }
+
             var alteredChallenge = replacementRawChallenge.ToArray();
             alteredChallenge[0] ^= 0x01;
             try

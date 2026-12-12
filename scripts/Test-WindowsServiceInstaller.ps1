@@ -16,6 +16,9 @@ $keyMarkerName = 'Provisioned'
 $serviceSetupScript = Join-Path $installDirectory 'Install-MDGsmApiService.ps1'
 $serviceStatePath = Join-Path $env:TEMP 'MD-Gsm-Service-Rollback-Test.json'
 $script:initialInstallationId = $null
+$script:initialWizardProcess = $null
+$script:initialWizardUser = $null
+$script:initialWizardSessionId = $null
 
 $powerShell51 = Join-Path $env:windir 'System32\WindowsPowerShell\v1.0\powershell.exe'
 
@@ -26,11 +29,13 @@ $syntaxTargets = @(
     (Join-Path $PSScriptRoot '..\installer\Provision-MDGsmCentralDatabase.ps1'),
     (Join-Path $PSScriptRoot '..\installer\Export-MDGsmCentralPostgreSqlReadOnlyAttestation.ps1'),
     (Join-Path $PSScriptRoot '..\installer\Install-MDGsmApiService.ps1'),
+    (Join-Path $PSScriptRoot '..\installer\Invoke-MDGsmO46SecurityProfile.ps1'),
     (Join-Path $PSScriptRoot '..\installer\Uninstall-MDGsmApiService.ps1'),
     (Join-Path $PSScriptRoot '..\installer\Configure-MDGsmNetwork.ps1'),
     (Join-Path $PSScriptRoot '..\installer\Initialize-MDGsmCertificateProvider.ps1'),
     (Join-Path $PSScriptRoot '..\installer\Initialize-MDGsmO46DatabaseAuthorization.ps1'),
-    (Join-Path $PSScriptRoot '..\installer\Initialize-MDGsmO46JournalDirectory.ps1')
+    (Join-Path $PSScriptRoot '..\installer\Initialize-MDGsmO46JournalDirectory.ps1'),
+    (Join-Path $PSScriptRoot 'ci\Invoke-O46OwnerWizardE2E.ps1')
 )
 foreach ($syntaxTarget in $syntaxTargets) {
     $resolvedSyntaxTarget = [System.IO.Path]::GetFullPath($syntaxTarget)
@@ -463,34 +468,175 @@ function Assert-KeyProvisionedMarker([string] $Phase) {
     }
 }
 
-function Invoke-SystemInstaller([string] $Phase) {
+function Invoke-SystemInstaller([string] $Phase, [switch] $WizardLaunchSmoke) {
     $log = Join-Path $env:TEMP ("MD-Gsm-Setup-" + $Phase + ".log")
     if (Test-Path -LiteralPath $log) { Remove-Item -LiteralPath $log -Force }
     $arguments = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /DIR="' +
         $installDirectory + '" /LOG="' + $log + '"'
-    $process = Start-Process -FilePath $resolvedInstaller -ArgumentList $arguments -Wait -PassThru
-    if ($null -eq $process -or $process.ExitCode -ne 0) {
-        $tail = if (Test-Path -LiteralPath $log) {
-            (Get-Content -LiteralPath $log -Tail 80) -join [Environment]::NewLine
-        } else {
-            'Inno Setup did not create an installation log.'
+    if ($WizardLaunchSmoke) {
+        $arguments += ' /O46WizardLaunchSmoke=1'
+    }
+
+    # Do not use Start-Process -Wait here. PowerShell waits for the entire
+    # process tree with -Wait, including the interactive Desktop Wizard that
+    # Inno Setup deliberately launches with ExecAsOriginalUser/ewNoWait.
+    # WaitForExit on this exact Process handle waits only for the Inno Setup
+    # process. The Wizard is launched by CurStepChanged(ssDone), so inspect it
+    # only after Setup has completed its own final step and returned.
+    $process = Start-Process -FilePath $resolvedInstaller -ArgumentList $arguments -PassThru
+    if ($null -eq $process) {
+        throw "Installer phase '$Phase' did not return a process handle."
+    }
+
+    try {
+        $timeoutMilliseconds = 20 * 60 * 1000
+        if (-not $process.WaitForExit($timeoutMilliseconds)) {
+            $tail = if (Test-Path -LiteralPath $log) {
+                (Get-Content -LiteralPath $log -Tail 100) -join [Environment]::NewLine
+            } else {
+                'Inno Setup did not create an installation log.'
+            }
+            $diagnostics = ''
+            try {
+                $diagnostics = Get-ServiceFailureDiagnostics $Phase
+            } catch {
+                $diagnostics = "Could not collect service setup diagnostics: " + $_.Exception.ToString()
+            }
+            throw ("Installer phase '" + $Phase + "' did not exit within 1200 seconds." +
+                [Environment]::NewLine + $tail +
+                [Environment]::NewLine + "=== PREPARE / SERVICE SETUP DIAGNOSTICS ===" +
+                [Environment]::NewLine + $diagnostics)
         }
-        $code = if ($null -eq $process) { 'no-process-result' } else { [string]$process.ExitCode }
-        $diagnostics = ''
+
+        $process.Refresh()
+        if ($process.ExitCode -ne 0) {
+            $tail = if (Test-Path -LiteralPath $log) {
+                (Get-Content -LiteralPath $log -Tail 100) -join [Environment]::NewLine
+            } else {
+                'Inno Setup did not create an installation log.'
+            }
+            $diagnostics = ''
+            try {
+                $diagnostics = Get-ServiceFailureDiagnostics $Phase
+            } catch {
+                $diagnostics = "Could not collect service setup diagnostics: " + $_.Exception.ToString()
+            }
+            throw ("Installer phase '" + $Phase + "' failed with exit code " + $process.ExitCode + "." +
+                [Environment]::NewLine + $tail +
+                [Environment]::NewLine + "=== PREPARE / SERVICE SETUP DIAGNOSTICS ===" +
+                [Environment]::NewLine + $diagnostics)
+        }
+
+        if (-not (Test-Path -LiteralPath $log -PathType Leaf)) {
+            throw "Installer phase '$Phase' returned success without an Inno Setup log."
+        }
+        Write-Host ("PASS: installer phase '" + $Phase + "' completed with exit code " + $process.ExitCode)
+
+        if ($WizardLaunchSmoke) {
+            # Inno Setup calls CurStepChanged(ssDone) after copying the files,
+            # provisioning the API service and writing the Wizard readiness
+            # receipt. Its ExecAsOriginalUser launch occurs there, immediately
+            # before Setup exits. Searching before WaitForExit races that
+            # launch and falsely reports that no Wizard was displayed.
+            Write-Host 'Central Setup completed; waiting for its real WPF first-run Wizard in the original interactive session.'
+            Assert-InteractiveWizardWindow
+            Write-Host 'PASS: the interactive WPF Wizard is retained under the verified original Setup user for the O-46 Owner claim E2E.'
+        }
+    }
+    catch {
+        # The runner is disposable. Stop only the exact Setup process if its
+        # own bounded wait or the Wizard assertion failed; do not kill unrelated
+        # Desktop processes or wait on all descendants.
         try {
-            $diagnostics = Get-ServiceFailureDiagnostics $Phase
+            $process.Refresh()
+            if (-not $process.HasExited) {
+                Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+                $null = $process.WaitForExit(10000)
+            }
         } catch {
-            $diagnostics = "Could not collect service setup diagnostics: " + $_.Exception.ToString()
+            # Preserve the original installer/test failure.
         }
-        throw ("Installer phase '" + $Phase + "' failed with exit code " + $code + "." +
-            [Environment]::NewLine + $tail +
-            [Environment]::NewLine + "=== PREPARE / SERVICE SETUP DIAGNOSTICS ===" +
-            [Environment]::NewLine + $diagnostics)
+        throw
     }
-    if (-not (Test-Path -LiteralPath $log -PathType Leaf)) {
-        throw "Installer phase '$Phase' returned success without an Inno Setup log."
+    finally {
+        $process.Dispose()
     }
-    Write-Host ("PASS: installer phase '" + $Phase + "' completed with exit code " + $process.ExitCode)
+}
+
+function Assert-InteractiveWizardWindow {
+    $expectedTitle = 'راه‌اندازی اولیه سرور — MD-Gsm'
+    $expectedUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+    $expectedSessionId = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
+    $deadline = [DateTime]::UtcNow.AddSeconds(25)
+    $wizardProcess = $null
+
+    while ([DateTime]::UtcNow -lt $deadline) {
+        foreach ($candidate in @(Get-Process -Name 'MDGsm.Desktop' -ErrorAction SilentlyContinue)) {
+            try {
+                $candidate.Refresh()
+                if ($candidate.SessionId -eq $expectedSessionId -and
+                    $candidate.MainWindowHandle -ne [IntPtr]::Zero -and
+                    [string]::Equals($candidate.MainWindowTitle, $expectedTitle, [StringComparison]::Ordinal)) {
+                    $wizardProcess = $candidate
+                    break
+                }
+            } catch {
+                # Allow the WPF message loop to finish creating its main window.
+            }
+        }
+        if ($null -ne $wizardProcess) { break }
+        Start-Sleep -Milliseconds 250
+    }
+
+    if ($null -eq $wizardProcess) {
+        $observed = @(Get-Process -Name 'MDGsm.Desktop' -ErrorAction SilentlyContinue |
+            ForEach-Object {
+                $_.Refresh()
+                'PID=' + $_.Id + '; Session=' + $_.SessionId +
+                    '; HWND=' + $_.MainWindowHandle + '; Title=' + $_.MainWindowTitle
+            })
+        $explorer = @(Get-Process -Name 'explorer' -ErrorAction SilentlyContinue |
+            ForEach-Object { 'PID=' + $_.Id + '; Session=' + $_.SessionId })
+        $setupLogPath = Join-Path $env:TEMP 'MD-Gsm-Setup-initial-install.log'
+        $setupLogTail = if (Test-Path -LiteralPath $setupLogPath) {
+            (Get-Content -LiteralPath $setupLogPath -Tail 100) -join [Environment]::NewLine
+        } else {
+            'Inno Setup log was not found at: ' + $setupLogPath
+        }
+        $tokenGroups = (& (Join-Path $env:windir 'System32\whoami.exe') /groups 2>&1 |
+            Where-Object { [string]$_ -match 'S-1-16-|Mandatory Label|Label' }) -join '; '
+        throw ("Central Setup did not display the WPF first-run Wizard in the original interactive session. " +
+            "ExpectedTitle='" + $expectedTitle + "'; Session=" + $expectedSessionId +
+            "; Observed=" + ($observed -join ' | ') +
+            "; Explorer=" + ($explorer -join ' | ') +
+            "; TokenLabels=" + $tokenGroups +
+            [Environment]::NewLine + "=== INNO SETUP LOG TAIL ===" +
+            [Environment]::NewLine + $setupLogTail)
+    }
+
+    $processInfo = Get-CimInstance Win32_Process -Filter ("ProcessId={0}" -f $wizardProcess.Id)
+    if ($null -eq $processInfo) {
+        Stop-Process -Id $wizardProcess.Id -Force -ErrorAction SilentlyContinue
+        throw 'The first-run Wizard process could not be inspected after window creation.'
+    }
+    $owner = Invoke-CimMethod -InputObject $processInfo -MethodName GetOwner
+    if ($owner.ReturnValue -ne 0) {
+        Stop-Process -Id $wizardProcess.Id -Force -ErrorAction SilentlyContinue
+        throw 'The first-run Wizard process owner could not be established.'
+    }
+    $actualUser = [string]$owner.Domain + '\' + [string]$owner.User
+    if (-not [string]::Equals($actualUser, $expectedUser, [StringComparison]::OrdinalIgnoreCase)) {
+        Stop-Process -Id $wizardProcess.Id -Force -ErrorAction SilentlyContinue
+        throw ("ExecAsOriginalUser launched the Wizard under an unexpected identity. Expected='" +
+            $expectedUser + "'; Actual='" + $actualUser + "'.")
+    }
+
+    $script:initialWizardProcess = $wizardProcess
+    $script:initialWizardUser = $actualUser
+    $script:initialWizardSessionId = [int]$wizardProcess.SessionId
+    Write-Host ("PASS: Central Setup ExecAsOriginalUser displayed the actual WPF first-run Wizard and retained it for the end-to-end Owner claim. " +
+        "PID=" + $wizardProcess.Id + "; Session=" + $wizardProcess.SessionId +
+        "; User=" + $actualUser + "; Title='" + $wizardProcess.MainWindowTitle + "'.")
 }
 
 function Get-ServiceFailureDiagnostics([string] $Phase) {
@@ -655,13 +801,58 @@ function ConvertTo-CanonicalIpv4Network([string] $AddressSpecification) {
     return ('{0}/{1}' -f ([System.Net.IPAddress]::new($networkBytes).ToString()), $prefixLength)
 }
 
+function Wait-ForStableApiService([string] $Phase) {
+    # A privileged network re-evaluation writes the new HTTPS configuration
+    # before it restarts MDGsmApi. The test must not mistake that intentional
+    # stop/start window for a failed service. Require a live HTTPS response and
+    # the same Running service PID on consecutive SCM observations.
+    $networkConfigPath = Join-Path $env:ProgramData 'MD-Gsm\Network\api-network.json'
+    $deadline = [DateTime]::UtcNow.AddSeconds(60)
+    $lastObservedState = 'NotObserved'
+    do {
+        $candidate = Get-CimInstance Win32_Service -Filter "Name='$serviceName'" -ErrorAction SilentlyContinue
+        $lastObservedState = if ($null -eq $candidate) { 'Absent' } else { [string]$candidate.State }
+        if ($null -ne $candidate -and
+            $candidate.State -eq 'Running' -and
+            [string]::Equals([string]$candidate.StartName, 'NT AUTHORITY\LocalService', [StringComparison]::OrdinalIgnoreCase) -and
+            [int]$candidate.ProcessId -gt 0) {
+            try {
+                if (Test-Path -LiteralPath $networkConfigPath -PathType Leaf) {
+                    $networkConfig = Get-Content -LiteralPath $networkConfigPath -Raw | ConvertFrom-Json -ErrorAction Stop
+                    $apiUri = [Uri]([string]$networkConfig.Network.ApiBaseUrl)
+                    if ($apiUri.Scheme -eq 'https' -and $apiUri.Port -eq 5081) {
+                        $healthUri = [Uri]::new($apiUri, 'health/live').AbsoluteUri
+                        $response = Invoke-WebRequest -UseBasicParsing -Uri $healthUri -TimeoutSec 4 -ErrorAction Stop
+                        if ($response.StatusCode -eq 200) {
+                            $confirmed = Get-CimInstance Win32_Service -Filter "Name='$serviceName'" -ErrorAction SilentlyContinue
+                            if ($null -ne $confirmed -and
+                                $confirmed.State -eq 'Running' -and
+                                [string]::Equals([string]$confirmed.StartName, 'NT AUTHORITY\LocalService', [StringComparison]::OrdinalIgnoreCase) -and
+                                [int]$confirmed.ProcessId -eq [int]$candidate.ProcessId) {
+                                return $confirmed
+                            }
+                            if ($null -eq $confirmed) { $lastObservedState = 'AbsentAfterHealthProbe' }
+                            else { $lastObservedState = [string]$confirmed.State + '/PidChanged' }
+                        }
+                    }
+                }
+            } catch {
+                # Service startup, listener rebinding or TLS readiness may still
+                # be settling. Retry until the bounded deadline; never disable
+                # certificate validation or accept an HTTP fallback.
+            }
+        }
+        Start-Sleep -Milliseconds 500
+    } while ([DateTime]::UtcNow -lt $deadline)
+
+    $diagnostics = Get-ServiceFailureDiagnostics $Phase
+    Write-Host ("SERVICE STABILITY DIAGNOSTICS after phase '$Phase': LastObservedState=" +
+        $lastObservedState + [Environment]::NewLine + $diagnostics)
+    throw "MDGsmApi did not reach stable Running + HTTPS liveness after phase '$Phase'."
+}
+
 function Assert-ServiceReady([string] $Phase) {
-    $service = Get-CimInstance Win32_Service -Filter "Name='$serviceName'" -ErrorAction SilentlyContinue
-    if ($null -eq $service -or $service.State -ne 'Running') {
-        $diagnostics = Get-ServiceFailureDiagnostics $Phase
-        Write-Host ("SERVICE FAILURE DIAGNOSTICS after phase '$Phase':" + [Environment]::NewLine + $diagnostics)
-        throw "MDGsmApi is not running after phase '$Phase'. See service state, exit codes, SCM/.NET events, and installer log above."
-    }
+    $service = Wait-ForStableApiService $Phase
     if ($service.StartName -ne 'NT AUTHORITY\LocalService') {
         $diagnostics = Get-ServiceFailureDiagnostics $Phase
         Write-Host ("SERVICE IDENTITY DIAGNOSTICS after phase '$Phase':" + [Environment]::NewLine + $diagnostics)
@@ -782,14 +973,60 @@ function Assert-ServiceReady([string] $Phase) {
             throw 'The legacy HTTP API listener on port 5080 is still active; an HTTP downgrade path remains.'
         }
 
-        $firewallRule = Get-NetFirewallRule -Name 'MDGsmApiHttps5081' -ErrorAction SilentlyContinue
+        $firewallRules = @(Get-NetFirewallRule -PolicyStore ActiveStore -Name 'MDGsmApiHttps5081' -ErrorAction SilentlyContinue)
+        $firewallRule = if ($firewallRules.Count -eq 1) { $firewallRules[0] } else { $null }
         if ([bool]$network.RemoteAccessEnabled) {
-            if ($null -eq $firewallRule -or $firewallRule.Enabled -ne 'True' -or
-                $network.BindAddress -in @('127.0.0.1', '::1') -or
-                [string]::IsNullOrWhiteSpace([string]$network.NetworkCidr)) {
-                throw 'Remote HTTPS is enabled without an exact private-interface and CIDR-scoped firewall rule.'
+            if ($null -eq $firewallRule) {
+                $relatedRules = @(Get-NetFirewallRule -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Name -match 'MDGsm|MD-Gsm' -or $_.DisplayName -match 'MD-Gsm|MDGsm' } |
+                    Select-Object -First 12 Name, DisplayName, Enabled, Direction, Action, Profile)
+                $relatedSummary = ($relatedRules | ConvertTo-Json -Depth 4 -Compress)
+                throw ('Remote HTTPS is configured but the exact MDGsmApiHttps5081 firewall rule is missing. ' +
+                    'BindAddress=' + [string]$network.BindAddress +
+                    '; NetworkCidr=' + [string]$network.NetworkCidr +
+                    '; InterfaceAlias=' + [string]$network.InterfaceAlias +
+                    '; WindowsProfile=' + [string]$network.WindowsProfile +
+                    '; RelatedRules=' + $relatedSummary)
             }
-            $addressFilter = @(Get-NetFirewallAddressFilter -AssociatedNetFirewallRule $firewallRule)
+            if ($firewallRule.Enabled -ne 'True' -or
+                $firewallRule.Direction -ne 'Inbound' -or
+                $firewallRule.Action -ne 'Allow' -or
+                [string]$firewallRule.Profile -ne [string]$network.WindowsProfile) {
+                throw ('The effective MDGsmApiHttps5081 firewall rule does not match the enabled inbound Allow profile. ' +
+                    'Enabled=' + [string]$firewallRule.Enabled +
+                    '; Direction=' + [string]$firewallRule.Direction +
+                    '; Action=' + [string]$firewallRule.Action +
+                    '; Profile=' + [string]$firewallRule.Profile +
+                    '; ExpectedProfile=' + [string]$network.WindowsProfile)
+            }
+            if ($network.BindAddress -in @('127.0.0.1', '::1') -or
+                [string]::IsNullOrWhiteSpace([string]$network.NetworkCidr)) {
+                throw ('Remote HTTPS is enabled without a usable private bind address and CIDR. ' +
+                    'BindAddress=' + [string]$network.BindAddress +
+                    '; NetworkCidr=' + [string]$network.NetworkCidr)
+            }
+            $addressFilter = @()
+            $addressFilterError = $null
+            $addressFilterDeadline = [DateTime]::UtcNow.AddSeconds(8)
+            do {
+                try {
+                    $addressFilter = @($firewallRule | Get-NetFirewallAddressFilter -PolicyStore ActiveStore -ErrorAction Stop)
+                    $addressFilterError = $null
+                } catch {
+                    $addressFilter = @()
+                    $addressFilterError = $_.Exception.Message
+                }
+
+                if ($addressFilter.Count -eq 1) { break }
+                if ([DateTime]::UtcNow -lt $addressFilterDeadline) {
+                    Start-Sleep -Milliseconds 200
+                }
+            } while ([DateTime]::UtcNow -lt $addressFilterDeadline)
+
+            if ($addressFilter.Count -ne 1) {
+                throw ('The effective ActiveStore firewall rule did not expose exactly one associated address filter after bounded readback retry. ' +
+                    'LastError=' + [string]$addressFilterError)
+            }
             $actualLocalRaw = @($addressFilter | ForEach-Object { $_.LocalAddress } | ForEach-Object { [string]$_ })
             $actualRemoteRaw = @($addressFilter | ForEach-Object { $_.RemoteAddress } | ForEach-Object { [string]$_ })
             $expectedLocalCanonical = ConvertTo-CanonicalIpv4Network -AddressSpecification ([string]$network.BindAddress)
@@ -820,13 +1057,21 @@ function Assert-ServiceReady([string] $Phase) {
                     "ExpectedRemote=$expectedRemoteCanonical; ActualRemoteRaw=$($actualRemoteRaw -join ', '); " +
                     "ActualRemoteCanonical=$($actualRemoteCanonical -join ', ').")
             }
-            $interfaceFilter = Get-NetFirewallInterfaceFilter -AssociatedNetFirewallRule $firewallRule
+            $interfaceFilter = @($firewallRule | Get-NetFirewallInterfaceFilter -PolicyStore ActiveStore -ErrorAction Stop)
             if (-not (@($interfaceFilter.InterfaceAlias) -contains [string]$network.InterfaceAlias)) {
                 throw 'The HTTPS firewall rule is not restricted to the detected Windows network interface.'
             }
-            $portFilter = Get-NetFirewallPortFilter -AssociatedNetFirewallRule $firewallRule
-            if ([int]$portFilter.LocalPort -ne 5081 -or $portFilter.Protocol -ne 'TCP') {
-                throw 'The HTTPS firewall rule is not limited to TCP 5081.'
+            $portFilter = @($firewallRule | Get-NetFirewallPortFilter -PolicyStore ActiveStore -ErrorAction Stop)
+            if ($portFilter.Count -ne 1 -or [string]$portFilter[0].LocalPort -ne '5081' -or
+                [string]$portFilter[0].Protocol -ne 'TCP') {
+                throw 'The HTTPS firewall rule is not limited to exactly TCP 5081.'
+            }
+            $applicationFilter = @($firewallRule | Get-NetFirewallApplicationFilter -PolicyStore ActiveStore -ErrorAction Stop)
+            $expectedApiPath = [System.IO.Path]::GetFullPath((Join-Path $installDirectory 'Api\MDGsm.Api.exe'))
+            if ($applicationFilter.Count -ne 1 -or
+                [string]::Compare([System.IO.Path]::GetFullPath([string]$applicationFilter[0].Program),
+                    $expectedApiPath, [System.StringComparison]::OrdinalIgnoreCase) -ne 0) {
+                throw 'The HTTPS firewall rule is not restricted to exactly the installed MD-Gsm API executable.'
             }
         } else {
             if ($null -ne $firewallRule -or $network.BindAddress -ne '127.0.0.1' -or
@@ -1377,10 +1622,238 @@ function Invoke-NetworkProvisioner([string] $Label) {
     $output = & $powerShell51 -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $networkScript -InstallDirectory $installDirectory -RenewOnly 2>&1
     $exitCode = $LASTEXITCODE
     if ($exitCode -ne 0) {
+        $serviceDiagnostics = ''
+        try {
+            $serviceDiagnostics = Get-ServiceFailureDiagnostics $Label
+        } catch {
+            $serviceDiagnostics = 'Service diagnostic collection failed: ' + $_.Exception.GetType().FullName
+        }
+        $serviceDiagnostics = [regex]::Replace(
+            [string]$serviceDiagnostics,
+            '(?im)(password|passwd|secret|token|connectionstring)\s*[:=]\s*[^;\r\n]+',
+            '$1=<redacted>')
         throw ("Network provisioner failed during " + $Label + " (exit " + $exitCode + ")." +
-            [Environment]::NewLine + ($output -join [Environment]::NewLine))
+            [Environment]::NewLine + ($output -join [Environment]::NewLine) +
+            [Environment]::NewLine + '=== SERVICE START FAILURE DIAGNOSTICS ===' +
+            [Environment]::NewLine + $serviceDiagnostics)
     }
     Write-Host ("PASS: automatic network provisioner completed during " + $Label + ".")
+}
+
+
+function Write-ExistingSetupStateBytes([string] $Path, [byte[]] $Bytes) {
+    if (-not [System.IO.File]::Exists($Path) -or $null -eq $Bytes -or $Bytes.Length -eq 0) {
+        throw 'The existing installer-owned Setup state file and non-empty replacement bytes are required.'
+    }
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    if (($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+        throw 'The Setup state fixture path is a reparse point; refusing to write through it.'
+    }
+
+    $beforeAcl = Get-Acl -LiteralPath $Path -ErrorAction Stop
+    $beforeOwner = $beforeAcl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+    if ($beforeOwner -cne 'S-1-5-18' -or -not $beforeAcl.AreAccessRulesProtected) {
+        throw 'The pre-existing Setup state fixture does not have the exact protected SYSTEM ownership boundary.'
+    }
+    $securitySections = [System.Security.AccessControl.AccessControlSections]::Access -bor
+        [System.Security.AccessControl.AccessControlSections]::Owner
+    $beforeSecurity = $beforeAcl.GetSecurityDescriptorSddlForm($securitySections)
+
+    # This is a disposable CI fixture only. Open the already SYSTEM-owned file
+    # and replace its bytes in place; do not File.Replace it with a temp file
+    # created by the Administrator test process, because ReplaceFile preserves
+    # DACLs but does not promise to preserve the original file owner.
+    $stream = $null
+    $openDeadline = [DateTime]::UtcNow.AddSeconds(10)
+    do {
+        try {
+            $stream = [System.IO.File]::Open(
+                $Path,
+                [System.IO.FileMode]::Open,
+                [System.IO.FileAccess]::Write,
+                [System.IO.FileShare]::None)
+        } catch [System.IO.IOException] {
+            if ([DateTime]::UtcNow -ge $openDeadline) { throw }
+            Start-Sleep -Milliseconds 100
+        }
+    } while ($null -eq $stream)
+    try {
+        $stream.SetLength(0)
+        $stream.Write($Bytes, 0, $Bytes.Length)
+        $stream.Flush($true)
+    } finally {
+        $stream.Dispose()
+    }
+
+    $afterAcl = Get-Acl -LiteralPath $Path -ErrorAction Stop
+    $afterOwner = $afterAcl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+    $afterSecurity = $afterAcl.GetSecurityDescriptorSddlForm($securitySections)
+    if ($afterOwner -cne $beforeOwner -or
+        -not $afterAcl.AreAccessRulesProtected -or
+        $afterSecurity -cne $beforeSecurity) {
+        throw 'The Setup state fixture write changed its pre-existing SYSTEM owner or protected DACL.'
+    }
+}
+
+function Restore-TestSetupLifecycleState {
+    if ($null -eq $script:setupLifecycleOriginalBytes) { return }
+    $statePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\Setup\setup-state.json'
+    try {
+        Write-ExistingSetupStateBytes -Path $statePath -Bytes $script:setupLifecycleOriginalBytes
+        $deadline = [DateTime]::UtcNow.AddMinutes(2)
+        do {
+            Start-Sleep -Seconds 1
+            $networkPath = Join-Path $env:ProgramData 'MD-Gsm\Network\api-network.json'
+            $networkState = (Get-Content -LiteralPath $networkPath -Raw | ConvertFrom-Json).Network
+            $rule = Get-NetFirewallRule -Name 'MDGsmApiHttps5081' -ErrorAction SilentlyContinue
+            $bundle = Join-Path $env:PUBLIC 'Documents\MD-Gsm-Client-Connection.mdgsm.json'
+        } while (([bool]$networkState.RemoteAccessEnabled -or $null -ne $rule -or (Test-Path -LiteralPath $bundle)) -and [DateTime]::UtcNow -lt $deadline)
+        if ([bool]$networkState.RemoteAccessEnabled -or $null -ne $rule -or (Test-Path -LiteralPath $bundle)) {
+            throw 'The LocalSystem network re-evaluation task did not close remote exposure after restoring the incomplete real Setup state.'
+        }
+        Write-Host 'PASS: restoring the genuine OwnerBound-only Central Setup state automatically returned the server to HTTPS loopback-only mode.'
+    } finally {
+        [System.Array]::Clear($script:setupLifecycleOriginalBytes, 0, $script:setupLifecycleOriginalBytes.Length)
+        $script:setupLifecycleOriginalBytes = $null
+    }
+}
+
+function Invoke-SetupCompletionNetworkActivationTest {
+    $statePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\Setup\setup-state.json'
+    $networkPath = Join-Path $env:ProgramData 'MD-Gsm\Network\api-network.json'
+    $bundlePath = Join-Path $env:PUBLIC 'Documents\MD-Gsm-Client-Connection.mdgsm.json'
+    $script:setupLifecycleOriginalBytes = [System.IO.File]::ReadAllBytes($statePath)
+    try {
+        $initialState = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
+        $initialNetwork = (Get-Content -LiteralPath $networkPath -Raw | ConvertFrom-Json).Network
+        $initialRule = Get-NetFirewallRule -Name 'MDGsmApiHttps5081' -ErrorAction SilentlyContinue
+        $installationId = [string]$initialState.InstallationId
+        $setupOperationId = [string]$initialState.SetupOperationId
+        $ownerReceipt = $initialState.Receipts.OwnerBound
+        if ([string]$initialState.Status -cne 'OwnerBound' -or
+            $null -eq $ownerReceipt -or
+            [string]$ownerReceipt.Status -cne 'Committed' -or
+            [string]$ownerReceipt.InstallationId -cne $installationId -or
+            [string]$ownerReceipt.SetupOperationId -cne $setupOperationId -or
+            [string]$ownerReceipt.ReceiptId -cne $setupOperationId -or
+            [Guid]::Empty -eq [Guid]::Parse([string]$ownerReceipt.AccountId) -or
+            $null -ne $initialState.Receipts.OrganizationCreated -or
+            $null -ne $initialState.Receipts.InitialFiscalPeriodCreated) {
+            throw 'The network-gate test requires the genuine OwnerBound receipt and no Organization/FiscalPeriod receipts.'
+        }
+        if ([bool]$initialNetwork.RemoteAccessEnabled -or
+            [string]$initialNetwork.BindAddress -cne '127.0.0.1' -or
+            $null -ne $initialRule -or
+            (Test-Path -LiteralPath $bundlePath)) {
+            throw 'The genuine OwnerBound receipt alone opened LAN access before Organization and FiscalPeriod receipts existed.'
+        }
+
+        $createdAt = [DateTimeOffset]::UtcNow.ToString('O')
+        $organizationReceiptId = '018f0000-0000-7000-8000-000000000091'
+        $fiscalPeriodReceiptId = '018f0000-0000-7000-8000-000000000092'
+        $initialState.Status = 'Completed'
+        $initialState.UpdatedAtUtc = $createdAt
+        $initialState.CompletedAtUtc = $createdAt
+        $initialState.Receipts = [pscustomobject][ordered]@{
+            OwnerBound = $ownerReceipt
+            OrganizationCreated = [pscustomobject][ordered]@{
+                Status = 'Committed'; InstallationId = $installationId; SetupOperationId = $setupOperationId
+                ReceiptId = $organizationReceiptId; CreatedAtUtc = $createdAt
+            }
+            InitialFiscalPeriodCreated = [pscustomobject][ordered]@{
+                Status = 'Committed'; InstallationId = $installationId; SetupOperationId = $setupOperationId
+                ReceiptId = $fiscalPeriodReceiptId; CreatedAtUtc = $createdAt
+            }
+        }
+
+        # These are disposable CI receipts only. Update the existing SYSTEM-owned
+        # state file in place so the synthetic fixture cannot change its owner/DACL.
+        # No business rows or production SQL are created by this network-gate test.
+        $completedStateBytes = [System.Text.UTF8Encoding]::new($false).GetBytes(
+            ($initialState | ConvertTo-Json -Depth 12))
+        try {
+            Write-ExistingSetupStateBytes -Path $statePath -Bytes $completedStateBytes
+        } finally {
+            [System.Array]::Clear($completedStateBytes, 0, $completedStateBytes.Length)
+        }
+
+        # RemoteAccessEnabled is written before the public bundle, firewall rule,
+        # service restart and HTTPS health probe. It is not a completion signal.
+        # Wait for the complete fixed SYSTEM task and every externally visible
+        # activation artifact before evaluating the disposable receipt fixture.
+        $activationDeadline = [DateTime]::UtcNow.AddMinutes(5)
+        $networkState = $null
+        $firewallRule = $null
+        $bundleReady = $false
+        $taskState = 'Unknown'
+        $taskResult = [uint32]::MaxValue
+        $taskLastRun = 'unknown'
+        $networkReady = $false
+        $taskCompletedSuccessfully = $false
+        do {
+            Start-Sleep -Seconds 1
+
+            try {
+                $networkState = (Get-Content -LiteralPath $networkPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop).Network
+            } catch {
+                $networkState = $null
+            }
+            $networkReady = ($null -ne $networkState -and
+                [bool]$networkState.RemoteAccessEnabled -and
+                [string]$networkState.BindAddress -ne '127.0.0.1')
+            $firewallRule = Get-NetFirewallRule -Name 'MDGsmApiHttps5081' -ErrorAction SilentlyContinue
+            $bundleReady = Test-Path -LiteralPath $bundlePath -PathType Leaf
+
+            try {
+                $task = Get-ScheduledTask -TaskName 'MD-Gsm Setup Network Reconcile' -ErrorAction Stop
+                $taskInfo = Get-ScheduledTaskInfo -TaskName 'MD-Gsm Setup Network Reconcile' -ErrorAction Stop
+                $taskState = [string]$task.State
+                $taskResult = [uint32]$taskInfo.LastTaskResult
+                $taskLastRun = $taskInfo.LastRunTime.ToUniversalTime().ToString('o')
+                $taskCompletedSuccessfully = ($taskState -eq 'Ready' -and $taskResult -eq 0)
+            } catch {
+                $taskState = 'QueryFailed:' + $_.Exception.GetType().Name
+                $taskResult = [uint32]::MaxValue
+                $taskCompletedSuccessfully = $false
+            }
+        } while ((-not $networkReady -or
+            $null -eq $firewallRule -or
+            -not $bundleReady -or
+            -not $taskCompletedSuccessfully) -and
+            [DateTime]::UtcNow -lt $activationDeadline)
+
+        if (-not $networkReady -or
+            $null -eq $firewallRule -or
+            -not $bundleReady -or
+            -not $taskCompletedSuccessfully) {
+            $taskDiagnostic = 'State=' + $taskState +
+                '; LastTaskResult=0x' + $taskResult.ToString('X8') +
+                '; LastRunTime=' + $taskLastRun
+            $networkDiagnostic = if ($null -eq $networkState) {
+                'NetworkState=Unavailable'
+            } else {
+                'RemoteAccessEnabled=' + [string][bool]$networkState.RemoteAccessEnabled +
+                    '; BindAddress=' + [string]$networkState.BindAddress
+            }
+            $networkLog = Join-Path $env:ProgramData 'MD-Gsm\Network\network-setup.log'
+            $networkLogTail = if (Test-Path -LiteralPath $networkLog -PathType Leaf) {
+                (Get-Content -LiteralPath $networkLog -Tail 16 -ErrorAction SilentlyContinue) -join ' | '
+            } else {
+                '<missing>'
+            }
+            throw ('The fixed LocalSystem task did not complete the LAN activation contract for the disposable matching receipts fixture. ' +
+                $taskDiagnostic +
+                '; FirewallPresent=' + [string]($null -ne $firewallRule) +
+                '; BundlePresent=' + [string]$bundleReady +
+                '; ' + $networkDiagnostic +
+                '; NetworkLogTail=' + $networkLogTail)
+        }
+        Assert-ServiceReady 'synthetic-setup-completion-network-activation'
+        Write-Host 'PASS: a changed Central Setup lifecycle file triggered the fixed LocalSystem task; the genuine OwnerBound receipt was preserved and only disposable Organization/FiscalPeriod receipts completed the three-receipt network fixture. No business records or production SQL were created.'
+    } catch {
+        try { Restore-TestSetupLifecycleState } catch { }
+        throw
+    }
 }
 
 function Invoke-PublicNetworkFallbackTest {
@@ -1437,6 +1910,24 @@ function Invoke-PublicNetworkFallbackTest {
         throw 'The installer did not restore the original scoped HTTPS configuration after returning to a Private network.'
     }
     Assert-ServiceReady 'private-profile-recovery'
+    $ruleBeforeRepeat = @(Get-NetFirewallRule -PolicyStore ActiveStore -Name 'MDGsmApiHttps5081' -ErrorAction Stop)
+    if ($ruleBeforeRepeat.Count -ne 1 -or
+        [string]::IsNullOrWhiteSpace([string]$ruleBeforeRepeat[0].InstanceID)) {
+        throw 'Private-profile recovery did not leave exactly one identifiable ActiveStore HTTPS rule.'
+    }
+    $ruleInstanceBeforeRepeat = [string]$ruleBeforeRepeat[0].InstanceID
+
+    # A Completed Setup service restart can queue another fixed SYSTEM
+    # reconciliation. A repeat with identical receipts/profile/scope must be
+    # idempotent and preserve the same Windows Firewall rule instance.
+    Invoke-NetworkProvisioner 'Idempotent private-profile revalidation'
+    $ruleAfterRepeat = @(Get-NetFirewallRule -PolicyStore ActiveStore -Name 'MDGsmApiHttps5081' -ErrorAction Stop)
+    if ($ruleAfterRepeat.Count -ne 1 -or
+        [string]$ruleAfterRepeat[0].InstanceID -cne $ruleInstanceBeforeRepeat) {
+        throw 'An idempotent private-network reconciliation recreated or replaced the already-exact HTTPS firewall rule.'
+    }
+    Assert-ServiceReady 'idempotent-private-profile-revalidation'
+    Write-Host 'PASS: repeated exact network reconciliation preserved the same ActiveStore firewall rule instance.'
 }
 function Invoke-ClientOnlyInstallerTest {
     $apiServiceBefore = Get-CimInstance Win32_Service -Filter "Name='$serviceName'" -ErrorAction SilentlyContinue
@@ -1773,8 +2264,34 @@ function Invoke-DatabasePhaseFailureRegression {
 Invoke-LegacyStateResumeRegression
 Invoke-DatabasePhaseFailureRegression
 Write-Host '== Initial system-wide installation / retry after controlled Database failure =='
-Invoke-SystemInstaller 'initial-install'
+Invoke-SystemInstaller -Phase 'initial-install' -WizardLaunchSmoke
 
+$wizardLaunchProofPath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\Setup\wizard-launch.ready'
+if (-not (Test-Path -LiteralPath $wizardLaunchProofPath -PathType Leaf)) {
+    throw 'Central Setup launched the Wizard without its post-provisioning readiness receipt.'
+}
+$wizardLaunchProof = Get-Content -LiteralPath $wizardLaunchProofPath
+$wizardLaunchDatabaseStatePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-state.json'
+$wizardLaunchDatabaseState = Get-Content -LiteralPath $wizardLaunchDatabaseStatePath -Raw | ConvertFrom-Json
+$expectedWizardProofLines = @(
+    'O46_WIZARD_READY_V1',
+    ('InstallationId=' + [string]$wizardLaunchDatabaseState.InstallationId),
+    ('AuthorizedOperatorSid=' + [string]$wizardLaunchDatabaseState.ProvisioningAdminSid),
+    'SecurityProfile=O46_SECURITY_PROFILE=SOFTWARE_KSP_ROLLBACKABLE',
+    'EnablePipe=true',
+    'ShowWizard=true',
+    'DesktopWizard=true'
+)
+foreach ($expectedLine in $expectedWizardProofLines) {
+    if ($wizardLaunchProof -cnotcontains $expectedLine) {
+        throw ('The Wizard launch readiness receipt is missing exact evidence: ' + $expectedLine)
+    }
+}
+$operationLine = @($wizardLaunchProof | Where-Object { $_ -cmatch '^SetupOperationId=' })
+if ($operationLine.Count -ne 1 -or
+    [string]$operationLine[0].Substring('SetupOperationId='.Length) -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$') {
+    throw 'The Wizard launch readiness receipt has no exact UUIDv7 SetupOperationId.'
+}
 if (-not (Test-Path -LiteralPath (Join-Path $installDirectory 'MDGsm.Desktop.exe') -PathType Leaf)) {
     throw 'Desktop executable is not under Program Files\MD-Gsm.'
 }
@@ -1787,6 +2304,68 @@ Assert-KeyProvisionedMarker 'initial-install'
 # exact file and directory DACLs before starting the service; service startup
 # validates successful DPAPI unprotection under NT SERVICE\MDGsmApi.
 Assert-ServiceReady 'initial-install'
+
+$initialNetworkConfigPath = Join-Path $env:ProgramData 'MD-Gsm\Network\api-network.json'
+$initialNetworkConfig = Get-Content -LiteralPath $initialNetworkConfigPath -Raw | ConvertFrom-Json
+$initialBootstrap = $initialNetworkConfig.IdentityAccess.O46Bootstrap
+$initialDatabaseStatePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-state.json'
+$initialDatabaseState = Get-Content -LiteralPath $initialDatabaseStatePath -Raw | ConvertFrom-Json
+$initialDesktopSettings = Get-Content -LiteralPath (Join-Path $installDirectory 'appsettings.json') -Raw | ConvertFrom-Json
+$initialDesktopBootstrap = $initialDesktopSettings.IdentityAccess.O46Bootstrap
+if ($initialBootstrap.EnablePipe -isnot [bool] -or -not [bool]$initialBootstrap.EnablePipe -or
+    $initialBootstrap.ShowWizard -isnot [bool] -or -not [bool]$initialBootstrap.ShowWizard -or
+    [string]$initialBootstrap.InstallationId -cne [string]$initialDatabaseState.InstallationId -or
+    [string]$initialBootstrap.AuthorizedOperatorSid -cne [string]$initialDatabaseState.ProvisioningAdminSid -or
+    [string]$initialBootstrap.SecurityProfile -cne 'O46_SECURITY_PROFILE=SOFTWARE_KSP_ROLLBACKABLE') {
+    throw 'Central Setup did not enable the local O-46 Pipe with the exact operator/InstallationId and validated Software KSP profile.'
+}
+if ($initialDesktopBootstrap.ShowWizard -isnot [bool] -or -not [bool]$initialDesktopBootstrap.ShowWizard -or
+    [string]$initialDesktopBootstrap.InstallationId -cne [string]$initialDatabaseState.InstallationId -or
+    [string]$initialDesktopBootstrap.SecurityProfile -cne [string]$initialBootstrap.SecurityProfile) {
+    throw 'Central Setup did not enable the Desktop Wizard against the exact InstallationId and security profile.'
+}
+$pipeRights = [System.IO.Pipes.PipeAccessRights]::ReadData -bor
+    [System.IO.Pipes.PipeAccessRights]::WriteData -bor
+    [System.IO.Pipes.PipeAccessRights]::ReadAttributes -bor
+    [System.IO.Pipes.PipeAccessRights]::Synchronize
+$pipeProbe = [System.IO.Pipes.NamedPipeClientStream]::new(
+    '.',
+    'MDGsm.O46.OwnerBootstrap.v1',
+    $pipeRights,
+    [System.IO.Pipes.PipeOptions]::Asynchronous,
+    [System.Security.Principal.TokenImpersonationLevel]::Impersonation,
+    [System.IO.HandleInheritability]::None)
+try {
+    $pipeProbe.Connect(10000)
+    $probePayload = [System.Text.Encoding]::UTF8.GetBytes('{"protocolVersion":1,"operation":"invalid"}')
+    $probeHeader = [BitConverter]::GetBytes([uint32]$probePayload.Length)
+    $pipeProbe.Write($probeHeader, 0, $probeHeader.Length)
+    $pipeProbe.Write($probePayload, 0, $probePayload.Length)
+    $pipeProbe.Flush()
+    $responseHeader = [byte[]]::new(4)
+    $pipeProbe.ReadExactly($responseHeader, 0, $responseHeader.Length)
+    $responseLength = [BitConverter]::ToUInt32($responseHeader, 0)
+    if ($responseLength -eq 0 -or $responseLength -gt 65536) {
+        throw 'The local O-46 Pipe did not return a bounded response to the non-secret qualification request.'
+    }
+    $responsePayload = [byte[]]::new([int]$responseLength)
+    try {
+        $pipeProbe.ReadExactly($responsePayload, 0, $responsePayload.Length)
+        $pipeProbeReply = [System.Text.Encoding]::UTF8.GetString($responsePayload) | ConvertFrom-Json -ErrorAction Stop
+        if ([int]$pipeProbeReply.protocolVersion -ne 1 -or
+            [string]$pipeProbeReply.status -cne 'unsupported-operation') {
+            throw 'The O-46 Pipe qualification response was not the expected sanitized unsupported-operation result.'
+        }
+    }
+    finally {
+        [System.Array]::Clear($responsePayload, 0, $responsePayload.Length)
+    }
+    Write-Host 'PASS: Central Setup enabled the actual local O-46 Named Pipe for the exact Setup operator and returned a bounded, sanitized response.'
+}
+finally {
+    $pipeProbe.Dispose()
+}
+Write-Host 'PASS: The Desktop Wizard is configured for this exact InstallationId and validated Software KSP assurance profile.'
 Assert-DatabaseProvisioning 'initial-install'
 
 Write-Host '== Verify the privileged O-46 DBA initializer is not shipped with the product =='
@@ -2057,6 +2636,23 @@ if ($o46RepeatExitCode -ne 0 -or -not (($o46RepeatOutput -join [Environment]::Ne
 }
 Write-Host 'PASS: repeated O-46 DBA invocation performed no role, schema or ACL mutation.'
 
+Write-Host '== Exercise the actual WPF Owner form through the live Pipe and PostgreSQL routines =='
+if ($null -eq $script:initialWizardProcess) {
+    throw 'The initial Central Setup did not retain the actual WPF Owner Wizard for the end-to-end claim test.'
+}
+$ownerWizardE2eScript = Join-Path $PSScriptRoot 'ci\Invoke-O46OwnerWizardE2E.ps1'
+if (-not (Test-Path -LiteralPath $ownerWizardE2eScript -PathType Leaf)) {
+    throw 'The CI-only O-46 WPF Owner end-to-end test script is missing.'
+}
+$e2eDatabaseStatePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-state.json'
+$e2eDatabaseAdminSecretPath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-admin.dpapi'
+$e2ePsqlPath = Join-Path (Join-Path $env:ProgramFiles 'MD-Gsm-PostgreSQL\18') 'bin\psql.exe'
+$e2eSetupStatePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\Setup\setup-state.json'
+& $ownerWizardE2eScript -WizardProcessId $script:initialWizardProcess.Id -WizardExpectedUser $script:initialWizardUser -WizardExpectedSessionId $script:initialWizardSessionId -SetupStatePath $e2eSetupStatePath -DatabaseStatePath $e2eDatabaseStatePath -DatabaseAdminSecretPath $e2eDatabaseAdminSecretPath -PsqlPath $e2ePsqlPath -ApiServiceName $serviceName
+Assert-ServiceReady 'after-o46-owner-wizard-e2e'
+$script:initialWizardProcess = $null
+Write-Host 'PASS: Actual WPF form → authenticated Pipe → fixed PostgreSQL routines → immutable Owner binding → Central Setup OwnerBound receipt.'
+
 Write-Host '== Exercise the explicit O-46 protected Journal directory preparer on a disposable InstallationId =='
 if (-not (Test-Path -LiteralPath $o46JournalDirectoryTool -PathType Leaf)) {
     throw 'The packaged O-46 Journal directory preparer is missing from the installed application directory.'
@@ -2209,11 +2805,15 @@ if ($centralDesktopSettings.Api.BaseUrl -ne [string]$initialNetwork.ApiBaseUrl -
 }
 Write-Host 'PASS: central Desktop shell and API service use the same verified HTTPS endpoint.'
 
+Write-Host '== Verify setup-completion LAN gate and immediate LocalSystem re-evaluation =='
+Invoke-SetupCompletionNetworkActivationTest
+
 Write-Host '== Verify automatic client discovery, CA trust and client-only installation =='
 Invoke-ClientOnlyInstallerTest
 Assert-ServiceReady 'after-client-install'
 Write-Host '== Prove Public-profile fail-closed behavior and Private-profile recovery =='
 Invoke-PublicNetworkFallbackTest
+Restore-TestSetupLifecycleState
 $unexpectedKeyRead = $false
 $keyBytes = $null
 try {

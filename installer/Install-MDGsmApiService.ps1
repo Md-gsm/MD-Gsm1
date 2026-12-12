@@ -422,6 +422,7 @@ function Remove-NetworkExposureAfterFailedInstall {
         Get-NetFirewallRule -Name 'MDGsmApiHttps5081' -ErrorAction SilentlyContinue |
             Remove-NetFirewallRule -ErrorAction SilentlyContinue
         Unregister-ScheduledTask -TaskName 'MD-Gsm API TLS Certificate Renewal' -Confirm:$false -ErrorAction SilentlyContinue
+        Unregister-ScheduledTask -TaskName 'MD-Gsm Setup Network Reconcile' -Confirm:$false -ErrorAction SilentlyContinue
 
         $networkRoot = Join-Path $env:ProgramData 'MD-Gsm\Network'
         Remove-Item -LiteralPath (Join-Path $networkRoot 'api-network.json') -Force -ErrorAction SilentlyContinue
@@ -701,6 +702,40 @@ function Invoke-InstallPhase {
             throw "Central API HTTPS network provisioning failed (exit $networkExitCode); the service will not be started."
         }
 
+        $script:setupStage = 'initialize protected Central Setup lifecycle state'
+        $setupSid = [string]$databaseState.ProvisioningAdminSid
+        $currentSetupSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        if ([string]::IsNullOrWhiteSpace($setupSid) -or $setupSid -cne $currentSetupSid) {
+            throw 'The original PostgreSQL Setup administrator SID does not match the current elevated installer identity.'
+        }
+
+        Write-SetupLog ('Original elevated Setup SID verified for InstallationId ' + $installationIdText + '. Central Setup state will be initialized by the temporary LocalSystem task.')
+
+        # Prepare the durable journal, then provision and validate the immutable
+        # O-46 profile before API startup. Runtime must never start without it.
+        Invoke-O46JournalDirectoryPhase $installationIdText
+        $o46SecurityProfileScript = Join-Path $InstallDirectory 'Invoke-MDGsmO46SecurityProfile.ps1'
+        if (-not (Test-Path -LiteralPath $o46SecurityProfileScript -PathType Leaf)) {
+            throw 'The automatic O-46 security-profile provisioner is missing; API service startup is blocked.'
+        }
+        $o46ProfileOutput = @(& $o46SecurityProfileScript -InstallDirectory $InstallDirectory -InstallationId $installationIdText -SetupSid $setupSid -ServiceName $serviceName)
+        $setupStateMarkers = @($o46ProfileOutput | Where-Object {
+            $_ -ceq 'O46_SETUP_STATE=CREATED' -or $_ -ceq 'O46_SETUP_STATE=ALREADY_EXACT'
+        })
+        $o46ProfileMarkers = @($o46ProfileOutput | Where-Object {
+            $_ -ceq 'O46_SECURITY_PROFILE=SOFTWARE_KSP_ROLLBACKABLE' -or
+            $_ -ceq 'O46_SECURITY_PROFILE=HARDWARE_PCP_TPM'
+        })
+        $o46InstallationMarkers = @($o46ProfileOutput | Where-Object {
+            $_ -ceq ('O46_INSTALLATION_ID=' + $installationIdText)
+        })
+        if ($setupStateMarkers.Count -ne 1 -or
+            $o46ProfileMarkers.Count -ne 1 -or $o46InstallationMarkers.Count -ne 1) {
+            throw 'The automatic LocalSystem Central Setup state and O-46 profile did not return exact evidence; API service startup is blocked.'
+        }
+        Write-SetupLog ('Central Setup lifecycle evidence: ' + $setupStateMarkers[0])
+        Write-SetupLog ('PASS: automatic O-46 security profile provisioned and validated: ' + $o46ProfileMarkers[0])
+
         $script:setupStage = 'validate service account and start service'
         $service = Get-ServiceRecord
         if ($service.StartName -ne $serviceAccount) {
@@ -715,13 +750,8 @@ function Invoke-InstallPhase {
         $script:setupStage = 'verify actual PostgreSQL runtime readiness'
         Wait-ApiReadiness
 
-        # The Journal is prepared inside this same Central Server Setup only
-        # after the persisted InstallationId, exact PostgreSQL state, service
-        # identity, HTTPS and API readiness have all been verified.
-        Invoke-O46JournalDirectoryPhase $installationIdText
-
-        Write-SetupLog 'Central Server Setup completed its PostgreSQL/API/HTTPS foundation and protected Journal-directory phase.'
-        Write-SetupLog 'O-46 CNG keys and TPM NV remain NOT_CREATED; Owner Bootstrap, Wizard and Runtime remain NOT_ACTIVATED until the separate PCP/CNG hardware proof and authorization gates are accepted.'
+        Write-SetupLog 'Central Server Setup completed its PostgreSQL/API/HTTPS foundation and automatic O-46 security-profile provisioning phase.'
+        Write-SetupLog 'The selected O-46 profile is durable and validated. The local Owner Bootstrap Pipe and Desktop Wizard are enabled for the exact original Setup operator SID. Business/LAN routes remain closed until durable Owner, Organization and FiscalPeriod receipts complete the same SetupOperationId.'
         Remove-Item -LiteralPath $ServiceStatePath -Force -ErrorAction Stop
         Write-Host 'MD-Gsm API service is running as LocalService with the MDGsmApi service SID.'
         Write-Host 'The DPAPI key remains under the separate Program Files MD-Gsm-Data key root; Setup did not read the protected key file.'

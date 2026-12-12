@@ -1,0 +1,56 @@
+name: O-46 PCP CNG qualification attempt (GitHub-hosted Windows)
+
+on:
+  push:
+    branches:
+      - slice/i-o46-windows-bootstrap-20261205
+    paths:
+      - '.github/workflows/o46-pcp-hardware-proof.yml'
+      - 'scripts/ci/Invoke-O46PcpHardwareProof.ps1'
+      - 'tests/MDGsm.Domain.Tests/IdentityAccess/O46WindowsPcpHardwareProbeTests.cs'
+      - 'tests/O46PcpProbeServiceHost/**'
+      - 'src/BuildingBlocks/MDGsm.Infrastructure/IdentityAccess/Bootstrap/O46WindowsCngJournalProtector.cs'
+      - 'src/BuildingBlocks/MDGsm.Infrastructure/IdentityAccess/Bootstrap/O46WindowsSecurityProfileStore.cs'
+      - 'src/BuildingBlocks/MDGsm.Infrastructure/IdentityAccess/Bootstrap/O46WindowsSoftwareKspJournalKeyProvisioner.cs'
+      - 'src/BuildingBlocks/MDGsm.Infrastructure/IdentityAccess/Bootstrap/O46WindowsSoftwareMonotonicCounter.cs'
+      - 'src/BuildingBlocks/MDGsm.Infrastructure/IdentityAccess/Bootstrap/O46WindowsPcpJournalKeyProvisioner.cs'
+      - 'tests/MDGsm.Domain.Tests/IdentityAccess/O46WindowsSoftwareKspJournalKeyProvisionerTests.cs'
+      - 'tests/MDGsm.Domain.Tests/IdentityAccess/O46WindowsSoftwareMonotonicCounterTests.cs'
+      - 'tests/MDGsm.Domain.Tests/IdentityAccess/O46WindowsSoftwareKspServiceIdentityTests.cs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: o46-pcp-cng-hosted-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  o46-pcp-cng-hosted:
+    if: github.ref == 'refs/heads/slice/i-o46-windows-bootstrap-20261205' && github.actor == 'Md-gsm'
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout the requested exact revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: 10.0.x
+      - name: Attempt actual PCP/CNG qualification on the hosted Windows runner
+        id: qualification
+        shell: pwsh
+        run: .\scripts\ci\Invoke-O46PcpHardwareProof.ps1
+      - name: Upload qualification status and test evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: o46-pcp-cng-hosted-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            TestResults/o46-pcp-hardware-probe-status.json
+            TestResults/o46-pcp-hardware-probe.trx
+          if-no-files-found: warn
+          retention-days: 14

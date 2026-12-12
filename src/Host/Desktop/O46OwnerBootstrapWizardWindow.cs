@@ -1,0 +1,427 @@
+using System.IO;
+using System.Security.Cryptography;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Automation;
+
+namespace MDGsm.Desktop;
+
+/// <summary>
+/// First-run Product Owner wizard. It sends credentials only through the
+/// authenticated local O-46 Named Pipe; no HTTP, command-line or file handoff.
+/// </summary>
+internal sealed class O46OwnerBootstrapWizardWindow : Window
+{
+    private readonly TextBox _username = new() { MinWidth = 320, Height = 34, Text = "" };
+    private readonly PasswordBox _password = new() { MinWidth = 320, Height = 34 };
+    private readonly TextBox _displayName = new() { MinWidth = 320, Height = 34 };
+    private readonly TextBox _email = new() { MinWidth = 320, Height = 34 };
+    private readonly TextBlock _protectionStatus = new()
+    {
+        TextWrapping = TextWrapping.Wrap,
+        Foreground = new SolidColorBrush(Color.FromRgb(30, 64, 175))
+    };
+    private readonly TextBlock _progressStatus = new()
+    {
+        TextWrapping = TextWrapping.Wrap,
+        Foreground = new SolidColorBrush(Color.FromRgb(71, 85, 105))
+    };
+    private readonly TextBlock _status = new()
+    {
+        Text = "اطلاعات مالک اولیه را وارد کنید. این عملیات فقط یک‌بار و روی میزبان اصلی انجام می‌شود.",
+        TextWrapping = TextWrapping.Wrap,
+        Foreground = new SolidColorBrush(Color.FromRgb(71, 85, 105))
+    };
+    private readonly Button _submit = new() { Content = "ثبت امن مالک اولیه", MinWidth = 160, Height = 40 };
+    private readonly Button _recover = new() { Content = "تکمیل بازیابی ثبت مالک", MinWidth = 190, Height = 40 };
+    private readonly O46OwnerBootstrapPipeClient _client = new();
+    private Guid? _pendingChallengeId;
+    private byte[]? _pendingChallenge;
+    private bool _completed;
+
+    public O46OwnerBootstrapWizardWindow()
+    {
+        AutomationProperties.SetAutomationId(_username, "O46.Username");
+        AutomationProperties.SetAutomationId(_password, "O46.Password");
+        AutomationProperties.SetAutomationId(_displayName, "O46.DisplayName");
+        AutomationProperties.SetAutomationId(_email, "O46.Email");
+        AutomationProperties.SetAutomationId(_submit, "O46.Submit");
+        AutomationProperties.SetAutomationId(_recover, "O46.Recover");
+        AutomationProperties.SetAutomationId(_status, "O46.Status");
+
+        Title = "راه‌اندازی اولیه سرور — MD-Gsm";
+        Width = 620;
+        Height = 720;
+        MinWidth = 540;
+        MinHeight = 620;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        FlowDirection = FlowDirection.RightToLeft;
+        Background = Brushes.White;
+        ResizeMode = ResizeMode.NoResize;
+
+        var panel = new StackPanel { Margin = new Thickness(34), VerticalAlignment = VerticalAlignment.Top };
+        panel.Children.Add(new TextBlock
+        {
+            Text = "راه‌اندازی اولیه فروشگاه",
+            FontSize = 25,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(Color.FromRgb(15, 23, 42)),
+            Margin = new Thickness(0, 0, 0, 12)
+        });
+        panel.Children.Add(new TextBlock
+        {
+            Text = "حساب مالک به همین نصب متصل و غیرقابل‌انتقال است. رمز نهایی شما مستقیماً از طریق کانال محلی احراز‌شده به سرویس ارسال می‌شود.",
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 0, 22),
+            Foreground = new SolidColorBrush(Color.FromRgb(71, 85, 105))
+        });
+
+        _protectionStatus.Text = O46OwnerBootstrapStartup.GetProtectionStatusText();
+        _protectionStatus.Margin = new Thickness(0, 0, 0, 12);
+        panel.Children.Add(_protectionStatus);
+        _progressStatus.Text = O46OwnerBootstrapStartup.GetSetupProgressText();
+        _progressStatus.Margin = new Thickness(0, 0, 0, 18);
+        panel.Children.Add(_progressStatus);
+
+        AddField(panel, "نام کاربری", _username);
+        AddField(panel, "رمز عبور نهایی", _password);
+        AddField(panel, "نام نمایشی مالک", _displayName);
+        AddField(panel, "ایمیل دریافت پیام‌های بازیابی", _email);
+
+        _status.Margin = new Thickness(0, 16, 0, 18);
+        panel.Children.Add(_status);
+        _submit.HorizontalAlignment = HorizontalAlignment.Left;
+        _submit.Padding = new Thickness(18, 4, 18, 4);
+        _submit.Background = new SolidColorBrush(Color.FromRgb(29, 78, 216));
+        _submit.Foreground = Brushes.White;
+        _submit.BorderThickness = new Thickness(0);
+        _submit.Click += Submit_Click;
+        panel.Children.Add(_submit);
+        _recover.Margin = new Thickness(0, 10, 0, 0);
+        _recover.Padding = new Thickness(18, 4, 18, 4);
+        _recover.Click += Recover_Click;
+        panel.Children.Add(_recover);
+        Loaded += Wizard_Loaded;
+        Content = new ScrollViewer
+        {
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Content = panel
+        };
+        if (O46OwnerBootstrapStartup.IsOwnerBound())
+            MarkOwnerBound("ثبت مالک قبلی با Receipt و Binding تغییرناپذیر تأیید شد. اکنون مراحل سازمان و دوره مالی در ادامه همین راه‌اندازی قرار دارند.", "مالک ثبت شده");
+    }
+
+    private static void AddField(Panel panel, string label, Control control)
+    {
+        panel.Children.Add(new TextBlock
+        {
+            Text = label,
+            FontWeight = FontWeights.SemiBold,
+            Margin = new Thickness(0, 0, 0, 5),
+            Foreground = new SolidColorBrush(Color.FromRgb(30, 41, 59))
+        });
+        control.Margin = new Thickness(0, 0, 0, 13);
+        panel.Children.Add(control);
+    }
+
+    private async void Wizard_Loaded(object sender, RoutedEventArgs e)
+    {
+        if (_completed)
+            return;
+
+        _submit.IsEnabled = false;
+        _recover.IsEnabled = false;
+        try
+        {
+            var status = await _client.GetRecoveryStatusAsync(CancellationToken.None);
+            if (_completed)
+                return;
+
+            _status.Text = status.Status switch
+            {
+                "recovery-required" =>
+                    "عملیات قبلی در مرحلهٔ Claim مالک متوقف شده است. برای ادامهٔ همان ثبت، دکمهٔ «تکمیل بازیابی ثبت مالک» را انتخاب کنید؛ حساب یا مالک جدیدی ساخته نمی‌شود.",
+                "recovery-not-available" =>
+                    "عملیات قبلی هنوز به مرحلهٔ Claim مالک نرسیده است و از مسیر بازیابی قابل ادامه نیست. وضعیت حفظ شده و هیچ تغییری اعمال نشده است.",
+                "suspended-after-service-restart" => DescribeFailure(status.Status),
+                "no-recovery-required" => _status.Text,
+                _ => DescribeFailure(status.Status)
+            };
+        }
+        catch (OperationCanceledException)
+        {
+            _status.Text = "مهلت دریافت وضعیت بازیابی پایان یافت؛ هیچ تغییری اعمال نشده است.";
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _status.Text = "این نشست Windows اجازهٔ دسترسی به وضعیت بازیابی مالک را ندارد؛ هیچ تغییری اعمال نشد.";
+        }
+        catch (System.Security.SecurityException)
+        {
+            _status.Text = "سیاست امنیتی Windows اجازهٔ بررسی وضعیت راه‌اندازی را نداد؛ هیچ تغییری اعمال نشد.";
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or PlatformNotSupportedException)
+        {
+            _status.Text = "وضعیت بازیابی از سرویس محلی دریافت نشد. هیچ بازیابی خودکاری انجام نشده است؛ فقط پس از آماده‌شدن سرویس ادامه دهید.";
+        }
+        finally
+        {
+            if (!_completed)
+            {
+                _submit.IsEnabled = true;
+                _recover.IsEnabled = true;
+            }
+        }
+    }
+
+    private async void Submit_Click(object sender, RoutedEventArgs e)
+    {
+        if (_completed || _submit.IsEnabled == false)
+            return;
+
+        _submit.IsEnabled = false;
+        _recover.IsEnabled = false;
+        try
+        {
+            // Retry an exact in-memory Challenge only while the original API
+            // Service process is still alive. A ServiceInstanceId change after
+            // service restart suspends the operation under the accepted O-46 rule.
+            if (_pendingChallenge is not null && _pendingChallengeId is not null)
+            {
+                await CompletePendingClaimAsync();
+                return;
+            }
+
+            var username = _username.Text.Trim();
+            var password = _password.Password;
+            var displayName = _displayName.Text.Trim();
+            var email = _email.Text.Trim();
+
+            if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password) ||
+                string.IsNullOrWhiteSpace(displayName) || string.IsNullOrWhiteSpace(email))
+            {
+                _status.Text = "تمام فیلدها الزامی هستند.";
+                return;
+            }
+
+            _status.Text = "در حال اتصال به سرویس محلی امن…";
+            var issue = await _client.IssueAsync(
+                username, password, displayName, email, CancellationToken.None);
+            if (issue.Status == "claimed")
+            {
+                if (issue.AccountId is null || issue.AccountId == Guid.Empty ||
+                    issue.ReceiptId is null || issue.ReceiptId == Guid.Empty ||
+                    issue.Challenge is not null || issue.ChallengeId is not null)
+                {
+                    _status.Text = "پاسخ بازیابی مالک با شواهد کامل تطبیق داده نشد؛ عملیات متوقف شد.";
+                    return;
+                }
+
+                MarkOwnerBound(
+                    "ثبت مالک قبلی با Receipt و Binding تغییرناپذیر تأیید شد. اکنون مراحل سازمان و دوره مالی در همین راه‌اندازی دنبال می‌شوند.",
+                    "مالک قبلاً ثبت شده است");
+                return;
+            }
+
+            if (issue.Status != "challenge-issued" ||
+                issue.ChallengeId is null || issue.Challenge is null ||
+                issue.ExpiresAtUtc is null || issue.ExpiresAtUtc <= DateTime.UtcNow)
+            {
+                _status.Text = issue.Status == "recovery-required"
+                    ? "عملیات قبلی نیازمند اقدام صریح مالک است. برای بررسی و تکمیل همان عملیات، دکمهٔ «تکمیل بازیابی ثبت مالک» را انتخاب کنید."
+                    : DescribeFailure(issue.Status);
+                return;
+            }
+
+            if (issue.Challenge.Length != 32)
+            {
+                CryptographicOperations.ZeroMemory(issue.Challenge);
+                _status.Text = "پاسخ چالش سرویس معتبر نیست؛ عملیات متوقف شد.";
+                return;
+            }
+
+            // The raw Challenge stays only in this Wizard process's memory.
+            // It is never written to the Journal, disk, command line or logs.
+            _pendingChallengeId = issue.ChallengeId.Value;
+            _pendingChallenge = issue.Challenge;
+            _username.IsEnabled = false;
+            _displayName.IsEnabled = false;
+            _email.IsEnabled = false;
+            _password.Clear();
+            _submit.Content = "تلاش مجدد برای نهایی‌سازی مالکیت";
+            _status.Text = "چالش یک‌بارمصرف دریافت شد؛ در حال نهایی‌سازی مالکیت…";
+            await CompletePendingClaimAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            _status.Text = _pendingChallenge is null
+                ? "مهلت ارتباط با سرویس در مرحلهٔ صدور چالش تمام شد. برای ادامه، همان مشخصات مالک را دوباره وارد کنید."
+                : "پاسخ Claim دریافت نشد و نتیجه ممکن است نامعلوم باشد. همان چالش فقط در حافظه نگهداری شده است؛ برای تطبیق دقیق، دوباره تلاش کنید.";
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _status.Text = "دسترسی این نشست Windows به کانال راه‌اندازی مجاز نیست.";
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or PlatformNotSupportedException)
+        {
+            _status.Text = _pendingChallenge is null
+                ? "سرویس راه‌اندازی در دسترس نیست یا کانال امن برقرار نشد. هیچ مسیر جایگزینی فعال نخواهد شد."
+                : "ارتباط هنگام Claim قطع شد. چالش قبلی حذف یا جایگزین نشده است؛ دکمه را برای ارسال دقیق همان Claim دوباره بزنید.";
+        }
+        finally
+        {
+            _password.Clear();
+            if (!_completed)
+            {
+                _submit.IsEnabled = true;
+                _recover.IsEnabled = true;
+            }
+        }
+    }
+
+    private async void Recover_Click(object sender, RoutedEventArgs e)
+    {
+        if (_completed || !_recover.IsEnabled)
+            return;
+
+        _recover.IsEnabled = false;
+        _submit.IsEnabled = false;
+        try
+        {
+            _status.Text = "در حال بررسی و بازیابی صریح عملیات قبلی در همین نشست Windows…";
+            var recovery = await _client.RecoverAsync(CancellationToken.None);
+
+            if (recovery.Status == "claimed")
+            {
+                if (recovery.AccountId is null || recovery.AccountId == Guid.Empty ||
+                    recovery.ReceiptId is null || recovery.ReceiptId == Guid.Empty ||
+                    recovery.Challenge is not null || recovery.ChallengeId is not null)
+                {
+                    _status.Text = "رسید بازیابی مالک با شواهد کامل تطبیق داده نشد؛ عملیات متوقف شد.";
+                    return;
+                }
+
+                MarkOwnerBound(
+                    "بازیابی ثبت مالک با Receipt دقیق PostgreSQL و رسید نصب تکمیل شد. مراحل سازمان و دوره مالی همچنان جداگانه دنبال می‌شوند.",
+                    "مالک ثبت شد");
+                return;
+            }
+
+            if (recovery.Status == "challenge-issued")
+            {
+                if (recovery.ChallengeId is null || recovery.Challenge is null ||
+                    recovery.ExpiresAtUtc is null || recovery.ExpiresAtUtc <= DateTime.UtcNow ||
+                    recovery.Challenge.Length != 32)
+                {
+                    if (recovery.Challenge is not null)
+                        CryptographicOperations.ZeroMemory(recovery.Challenge);
+                    _status.Text = "پاسخ چالش جایگزین معتبر نیست؛ عملیات متوقف شد.";
+                    return;
+                }
+
+                ClearPendingChallenge();
+                _pendingChallengeId = recovery.ChallengeId.Value;
+                _pendingChallenge = recovery.Challenge;
+                _status.Text = "همان عملیات قبلی به چالش جایگزین معتبر رسیده است؛ در حال نهایی‌سازی همان مالک…";
+                await CompletePendingClaimAsync();
+                return;
+            }
+
+            _status.Text = recovery.Status == "no-recovery-required"
+                ? "عملیات معلقی برای بازیابی مالک در Journal تشخیص داده نشد. هیچ تغییری اعمال نشد."
+                : DescribeFailure(recovery.Status);
+        }
+        catch (OperationCanceledException)
+        {
+            _status.Text = "مهلت ارتباط با سرویس تمام شد. نتیجهٔ بازیابی نامشخص است؛ عملیات جدیدی ایجاد نکنید.";
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _status.Text = "این نشست Windows مالکِ آغازکنندهٔ همان عملیات نیست؛ بازیابی مجاز نیست.";
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or PlatformNotSupportedException)
+        {
+            _status.Text = "بازیابی امن انجام نشد. وضعیت Journal و پایگاه داده باید بررسی شود؛ تلاش برای ثبت مالک جدید مجاز نیست.";
+        }
+        finally
+        {
+            _password.Clear();
+            if (!_completed)
+            {
+                _recover.IsEnabled = true;
+                _submit.IsEnabled = true;
+            }
+        }
+    }
+
+    private async Task CompletePendingClaimAsync()
+    {
+        var challenge = _pendingChallenge
+            ?? throw new InvalidOperationException("No volatile O-46 Challenge is available for exact retry.");
+        var challengeId = _pendingChallengeId
+            ?? throw new InvalidOperationException("The volatile O-46 ChallengeId is missing.");
+
+        var claim = await _client.ClaimAsync(
+            challengeId, challenge, CancellationToken.None);
+
+        if (claim.Status != "claimed" || claim.AccountId is null ||
+            claim.AccountId == Guid.Empty || claim.ReceiptId is null || claim.ReceiptId == Guid.Empty)
+        {
+            // Keep the exact Challenge in memory for an exact retry while this
+            // ServiceInstanceId remains active. A service restart is a hard
+            // suspension and must never trigger automatic recovery or re-issue.
+            _status.Text = DescribeFailure(claim.Status);
+            return;
+        }
+
+        MarkOwnerBound(
+            "مالک اولیه با موفقیت ثبت و به این Installation متصل شد. مراحل تنظیم سازمان و دوره مالی در ادامهٔ همین راه‌اندازی قرار دارند؛ تا تکمیل آن‌ها Setup کامل اعلام نمی‌شود.",
+            "مالک ثبت شد");
+    }
+
+    private void MarkOwnerBound(string message, string buttonText)
+    {
+        ClearPendingChallenge();
+        _completed = true;
+        _password.Clear();
+        _username.IsEnabled = false;
+        _displayName.IsEnabled = false;
+        _email.IsEnabled = false;
+        _submit.Content = buttonText;
+        _submit.IsEnabled = false;
+        _recover.IsEnabled = false;
+        _progressStatus.Text = O46OwnerBootstrapStartup.GetSetupProgressText();
+        _status.Text = message;
+    }
+
+    private void ClearPendingChallenge()
+    {
+        var challenge = Interlocked.Exchange(ref _pendingChallenge, null);
+        if (challenge is not null)
+            CryptographicOperations.ZeroMemory(challenge);
+        _pendingChallengeId = null;
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        // A closing Wizard intentionally drops the one-time Challenge. It is
+        // never persisted as a recovery substitute in the Journal or on disk.
+        ClearPendingChallenge();
+        base.OnClosed(e);
+    }
+
+    private static string DescribeFailure(string status) => status switch
+    {
+        "denied" => "نشست Windows مجاز نیست.",
+        "invalid-request" or "invalid-protocol" => "درخواست راه‌اندازی معتبر نیست.",
+        "recovery-required" => "عملیات قبلی برای بازیابی نیازمند اقدام صریح مالک در همین ویزارد است.",
+        "no-recovery-required" => "عملیات معلقی برای بازیابی وجود ندارد.",
+        "recovery-not-available" => "عملیات قبلی هنوز به مرحلهٔ Claim مالک نرسیده یا خارج از محدودهٔ بازیابی مصوب است؛ وضعیت حفظ شد و هیچ تغییری اعمال نشد.",
+        "suspended-after-service-restart" => "عملیات از فرایند قبلی سرویس باقی مانده است. اگر به مرحلهٔ Claim مالک رسیده بود، دکمهٔ «تکمیل بازیابی ثبت مالک» را انتخاب کنید؛ عملیات پیش از Claim قابل بازیابی خودکار نیست.",
+        "outcome-unknown" => "نتیجه تراکنش نامشخص است؛ ابتدا باید همان عملیات از Journal و پایگاه داده تطبیق داده شود.",
+        "unavailable" => "پیش‌نیاز پایگاه داده یا سرویس امن آماده نیست.",
+        "challenge-issued" => "چالش دریافت شد.",
+        _ => "راه‌اندازی مالک انجام نشد. وضعیت: " + status
+    };
+}

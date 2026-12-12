@@ -36,5 +36,17 @@
     <ProjectReference Include="..\..\src\Modules\Accounting\Contracts\MDGsm.Accounting.Contracts.csproj" />
     <ProjectReference Include="..\..\src\Modules\Accounting\Domain\MDGsm.Accounting.Domain.csproj" />
     <ProjectReference Include="..\..\src\Modules\Accounting\Application\MDGsm.Accounting.Application.csproj" />
+    <ProjectReference Include="..\O46PcpProbeServiceHost\O46PcpProbeServiceHost.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
+
+  <Target Name="CopyO46PcpProbeServiceHost" AfterTargets="Build">
+    <ItemGroup>
+      <_O46PcpProbeServiceHostFiles Include="$(MSBuildProjectDirectory)\..\O46PcpProbeServiceHost\bin\$(Configuration)\net10.0\*" />
+    </ItemGroup>
+    <MakeDir Directories="$(OutDir)O46PcpProbeServiceHost" />
+    <Copy SourceFiles="@(_O46PcpProbeServiceHostFiles)"
+          DestinationFolder="$(OutDir)O46PcpProbeServiceHost"
+          SkipUnchangedFiles="true" />
+  </Target>
+
 </Project>
