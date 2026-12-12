@@ -524,7 +524,9 @@ function Enter-NetworkReconfigurationLock {
 
     while ([DateTime]::UtcNow -lt $deadline) {
         try {
-            $script:networkReconfigurationLockStream = [System.IO.File]::Open(
+            # File.Open has no six-argument overload. Use the FileStream constructor
+            # to retain the exclusive-share and write-through lock semantics.
+            $script:networkReconfigurationLockStream = [System.IO.FileStream]::new(
                 $lockPath,
                 [System.IO.FileMode]::OpenOrCreate,
                 [System.IO.FileAccess]::ReadWrite,
