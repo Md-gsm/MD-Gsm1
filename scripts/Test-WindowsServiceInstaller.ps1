@@ -1004,7 +1004,28 @@ function Assert-ServiceReady([string] $Phase) {
                     'BindAddress=' + [string]$network.BindAddress +
                     '; NetworkCidr=' + [string]$network.NetworkCidr)
             }
-            $addressFilter = @($firewallRule | Get-NetFirewallAddressFilter -PolicyStore ActiveStore -ErrorAction Stop)
+            $addressFilter = @()
+            $addressFilterError = $null
+            $addressFilterDeadline = [DateTime]::UtcNow.AddSeconds(8)
+            do {
+                try {
+                    $addressFilter = @($firewallRule | Get-NetFirewallAddressFilter -PolicyStore ActiveStore -ErrorAction Stop)
+                    $addressFilterError = $null
+                } catch {
+                    $addressFilter = @()
+                    $addressFilterError = $_.Exception.Message
+                }
+
+                if ($addressFilter.Count -eq 1) { break }
+                if ([DateTime]::UtcNow -lt $addressFilterDeadline) {
+                    Start-Sleep -Milliseconds 200
+                }
+            } while ([DateTime]::UtcNow -lt $addressFilterDeadline)
+
+            if ($addressFilter.Count -ne 1) {
+                throw ('The effective ActiveStore firewall rule did not expose exactly one associated address filter after bounded readback retry. ' +
+                    'LastError=' + [string]$addressFilterError)
+            }
             $actualLocalRaw = @($addressFilter | ForEach-Object { $_.LocalAddress } | ForEach-Object { [string]$_ })
             $actualRemoteRaw = @($addressFilter | ForEach-Object { $_.RemoteAddress } | ForEach-Object { [string]$_ })
             $expectedLocalCanonical = ConvertTo-CanonicalIpv4Network -AddressSpecification ([string]$network.BindAddress)
