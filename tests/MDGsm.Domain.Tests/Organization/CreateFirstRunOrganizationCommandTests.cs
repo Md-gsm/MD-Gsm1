@@ -1,5 +1,6 @@
 using System;
 using MDGsm.Organization.Application;
+using MDGsm.Organization.Domain;
 using Xunit;
 
 namespace MDGsm.Domain.Tests.Organization;
@@ -32,6 +33,24 @@ public sealed class CreateFirstRunOrganizationCommandTests
         Assert.Equal(first.IdempotencyKey, replay.IdempotencyKey);
         Assert.Contains(installationId.ToString("D"), first.IdempotencyKey);
         Assert.Contains(operationId.ToString("D"), first.IdempotencyKey);
+    }
+
+    [Fact]
+    public void Command_requires_the_exact_setup_derived_idempotency_key()
+    {
+        var installationId = Guid.NewGuid();
+        var operationId = Guid.NewGuid();
+        var command = CreateFirstRunOrganizationCommand.Create(
+            installationId, operationId, FirstRunOrganizationInput.Create("فروشگاه مرکزی"));
+
+        var actor = AccountReference.From(Guid.NewGuid());
+        var validContext = OrganizationRequestContext.Create(
+            actor, Guid.NewGuid(), DateTimeOffset.UtcNow, idempotencyKey: command.IdempotencyKey);
+        command.ValidateRequestContext(validContext);
+
+        var wrongContext = OrganizationRequestContext.Create(
+            actor, Guid.NewGuid(), DateTimeOffset.UtcNow, idempotencyKey: "client-selected-key");
+        Assert.Throws<InvalidOperationException>(() => command.ValidateRequestContext(wrongContext));
     }
 
     [Fact]
