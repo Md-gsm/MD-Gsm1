@@ -170,7 +170,13 @@ public sealed class PersonsPreviewInstallerTests
         Assert.Contains("NT AUTHORITY\\LocalService", serviceScript);
         Assert.Contains("sidtype", serviceScript);
         Assert.Contains("--provision-persons-workflow-key", serviceScript);
-        Assert.DoesNotContain("Get-Acl -LiteralPath $keyFile", serviceScript);
+        Assert.DoesNotContain("Get-Acl", serviceScript);
+        Assert.DoesNotContain("Set-SetupLifecycleApiWriterAcl", serviceScript);
+        Assert.Contains("An existing MDGsmApi service is missing its immutable Central Setup lifecycle file; refusing to reinitialize the Owner bootstrap.", serviceScript);
+        Assert.Contains("if ($PSVersionTable.PSEdition -eq 'Desktop')", serviceScript);
+        Assert.Contains("Join-Path $PSHOME 'Modules'", serviceScript);
+        Assert.Contains("$env:PSModulePath = $windowsPowerShellModuleRoot", serviceScript);
+        Assert.DoesNotContain("Documents\\WindowsPowerShell\\Modules", serviceScript);
         Assert.Contains("Invoke-O46JournalDirectoryPhase $installationIdText", serviceScript);
         Assert.Contains("Invoke-MDGsmO46SecurityProfile.ps1", serviceScript);
         Assert.DoesNotContain("Get-Acl -LiteralPath $networkConfigPath", o46ProfileScript);
@@ -214,6 +220,10 @@ public sealed class PersonsPreviewInstallerTests
         Assert.Contains("Test-KeyProvisionedMarker", serviceScript);
         Assert.Contains("Set-KeyProvisionedMarker", serviceScript);
         Assert.Contains("Restore-ServiceState", serviceScript);
+        Assert.Contains("if ($PSVersionTable.PSEdition -eq 'Desktop')", serviceScript);
+        Assert.Contains("Join-Path $PSHOME 'Modules'", serviceScript);
+        Assert.Contains("$env:PSModulePath = $windowsPowerShellModuleRoot", serviceScript);
+        Assert.DoesNotContain("Documents\\WindowsPowerShell\\Modules", serviceScript);
         Assert.Contains("refusing to remove or take over that service", serviceScript);
         Assert.Contains("refusing to reconfigure an unexpected service", serviceScript);
         Assert.Contains("Rollback restored the pre-install Running state and loopback API health", serviceScript);
@@ -309,6 +319,30 @@ public sealed class PersonsPreviewInstallerTests
         Assert.Contains("catch (System.Security.SecurityException)", startupProbe);
         Assert.Contains("وضعیت بازیابی مالک", startupProbe);
         Assert.Contains("هیچ تغییری اعمال نشد", startupProbe);
+    }
+
+    [Fact]
+    public void Central_database_provisioner_delegates_lifecycle_creation_to_the_O46_LocalSystem_owner()
+    {
+        var root = FindSolutionRoot();
+        var provisioner = File.ReadAllText(Path.Combine(root, "installer", "Provision-MDGsmCentralDatabase.ps1"));
+
+        Assert.DoesNotContain("function Write-SetupLifecycleState", provisioner);
+        Assert.DoesNotContain("function Initialize-SetupLifecycleState", provisioner);
+        Assert.DoesNotContain("Set-RestrictedDirectoryAcl $setupStateDirectory", provisioner);
+        Assert.DoesNotContain("[System.IO.File]::Replace($temporaryPath, $setupStatePath", provisioner);
+        Assert.Contains("ownerSid.Value -cne 'S-1-5-18'", provisioner);
+        Assert.Contains("$requiredSids.Count -ne 3", provisioner);
+        Assert.Contains("$ExpectedApiServiceSid", provisioner);
+        Assert.Contains("[System.Security.AccessControl.FileSystemRights]::FullControl", provisioner);
+        var integration = File.ReadAllText(Path.Combine(root, "scripts", "Test-WindowsServiceInstaller.ps1"));
+        Assert.Contains("--initialize-central-setup-state", integration);
+        Assert.Contains("$scExe create 'MDGsmApi'", integration);
+        Assert.Contains("function Invoke-TestO46SystemCli", integration);
+        Assert.Contains("New-ScheduledTaskPrincipal -UserId 'SYSTEM'", integration);
+        Assert.Contains("Invoke-TestO46SystemCli -ApiPath $publishedApiExe", integration);
+        Assert.Contains("temporary MDGsmApi lifecycle fixture service could not be removed", integration);
+        Assert.Contains("test lifecycle fixture changed beyond its original empty NotStarted state", integration);
     }
 
     private static string FindSolutionRoot()
