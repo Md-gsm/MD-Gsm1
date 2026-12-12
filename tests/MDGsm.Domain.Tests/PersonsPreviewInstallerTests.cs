@@ -337,7 +337,7 @@ public sealed class PersonsPreviewInstallerTests
         Assert.Contains("[System.Security.AccessControl.FileSystemRights]::FullControl", provisioner);
         var integration = File.ReadAllText(Path.Combine(root, "scripts", "Test-WindowsServiceInstaller.ps1"));
         Assert.Contains("--initialize-central-setup-state", integration);
-        Assert.Contains("MDGsm API CI Lifecycle Fixture", integration);
+        Assert.Contains("$scExe create 'MDGsmApi'", integration);
         Assert.Contains("temporary MDGsmApi lifecycle fixture service could not be removed", integration);
         Assert.Contains("test lifecycle fixture changed beyond its original empty NotStarted state", integration);
     }
