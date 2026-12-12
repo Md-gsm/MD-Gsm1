@@ -1,6 +1,8 @@
 using System;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace MDGsm.Organization.Application;
 
@@ -74,6 +76,21 @@ public sealed record CreateFirstRunOrganizationCommand
         Guid setupOperationId,
         FirstRunOrganizationInput organization) =>
         new(installationId, setupOperationId, organization);
+
+    /// <summary>
+    /// Rejects a caller-supplied idempotency key that does not represent this exact
+    /// InstallationId + SetupOperationId. The command handler must call this before
+    /// opening its transaction.
+    /// </summary>
+    public void ValidateRequestContext(OrganizationRequestContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (!StringComparer.Ordinal.Equals(context.IdempotencyKey, IdempotencyKey))
+        {
+            throw new InvalidOperationException(
+                "Organization first-run idempotency key must be derived from this InstallationId and SetupOperationId.");
+        }
+    }
 }
 
 /// <summary>
