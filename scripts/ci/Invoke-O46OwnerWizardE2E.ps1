@@ -196,9 +196,28 @@ END;
     }
 
     # The preceding test exercised the explicit, idempotent CI-only DBA
-    # initializer. Restore its SET-only membership to the dormant state expected
-    # by the reviewed Provision -> Install -> Activate sequence.
+    # initializer. Return its role/schema setup to the exact dormant state
+    # required by the reviewed Provision -> Install -> Activate sequence.
+    # Provision deliberately rejects a pre-granted Executor schema USAGE; the
+    # official Install step re-grants that capability after the two routines exist.
     Invoke-O46FixturePsqlQuery -Database 'postgres' -Sql 'REVOKE mdgsm_bootstrap_executor FROM mdgsm_api_runtime;' | Out-Null
+    Invoke-O46FixturePsqlQuery -Database 'mdgsm' -Sql 'REVOKE USAGE ON SCHEMA identity_bootstrap FROM mdgsm_bootstrap_executor;' | Out-Null
+
+    $dormantPreProvisionState = Invoke-O46FixturePsqlQuery -Database 'mdgsm' -Sql @'
+SELECT CASE
+    WHEN (SELECT count(*) FROM pg_catalog.pg_auth_members m
+          JOIN pg_catalog.pg_roles member ON member.oid=m.member
+          WHERE member.rolname='mdgsm_api_runtime') = 1
+     AND NOT pg_catalog.has_schema_privilege('mdgsm_bootstrap_executor','identity_bootstrap','USAGE')
+     AND NOT pg_catalog.has_schema_privilege('mdgsm_api_runtime','identity_bootstrap','USAGE')
+     AND NOT pg_catalog.has_schema_privilege('mdgsm_runtime','identity_bootstrap','USAGE')
+    THEN 'DORMANT'
+    ELSE 'NOT_DORMANT'
+END;
+'@
+    if ($dormantPreProvisionState -cne 'DORMANT') {
+        throw 'The CI-only DBA fixture did not return to the exact dormant O-46 Provision boundary.'
+    }
 
     Invoke-O46FixturePsqlFile -Database 'mdgsm' -Path (Join-Path $repositoryRoot 'database\migrations\0003_identityaccess_core.sql')
     Invoke-O46FixturePsqlFile -Database 'mdgsm' -Path (Join-Path $repositoryRoot 'database\migrations\0010_identityaccess_owner_bootstrap.sql')
