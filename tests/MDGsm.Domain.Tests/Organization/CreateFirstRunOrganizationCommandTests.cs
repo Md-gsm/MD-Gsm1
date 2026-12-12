@@ -124,8 +124,8 @@ public sealed class CreateFirstRunOrganizationCommandTests
 
         Assert.Throws<ArgumentNullException>(() =>
             FirstRunOrganizationResult.Success(command, FirstRunOrganizationOutcome.Created, null!));
-        Assert.Throws<ArgumentException>(() =>
-            FirstRunOrganizationResult.Failure(FirstRunOrganizationOutcome.AlreadyInitialized, ""));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            FirstRunOrganizationResult.Failure(FirstRunOrganizationOutcome.AlreadyInitialized, "not-allowed"));
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             FirstRunOrganizationResult.Failure(FirstRunOrganizationOutcome.Replayed, "unexpected"));
 
@@ -137,6 +137,30 @@ public sealed class CreateFirstRunOrganizationCommandTests
 
         Assert.True(replayed.IsSuccess);
         Assert.Same(receipt, replayed.Receipt);
+    }
+
+    [Fact]
+    public void Already_initialized_returns_the_existing_receipt_for_the_same_installation_but_is_not_success()
+    {
+        var installationId = Guid.NewGuid();
+        var originalOperationId = Guid.NewGuid();
+        var receipt = FirstRunOrganizationReceipt.Create(
+            Guid.NewGuid(), installationId, originalOperationId, Guid.NewGuid(),
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), new string('d', 64),
+            DateTimeOffset.UtcNow);
+
+        var result = FirstRunOrganizationResult.AlreadyInitialized(installationId, receipt);
+
+        Assert.Equal(FirstRunOrganizationOutcome.AlreadyInitialized, result.Outcome);
+        Assert.False(result.IsSuccess);
+        Assert.Same(receipt, result.Receipt);
+        Assert.True(receipt.BelongsToInstallation(installationId));
+        Assert.False(receipt.BelongsToInstallation(Guid.NewGuid()));
+
+        Assert.Throws<InvalidOperationException>(() =>
+            FirstRunOrganizationResult.AlreadyInitialized(Guid.NewGuid(), receipt));
+        Assert.Throws<ArgumentException>(() =>
+            FirstRunOrganizationResult.AlreadyInitialized(Guid.Empty, receipt));
     }
 
     [Fact]
