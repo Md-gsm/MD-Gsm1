@@ -6,6 +6,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$script:networkReconfigurationLockStream = $null
 if ($RenewOnly -and $ReevaluateOnly) { throw 'RenewOnly and ReevaluateOnly are mutually exclusive.' }
 
 # Preserve the complete terminating PowerShell error before the parent installer
@@ -13,6 +14,16 @@ if ($RenewOnly -and $ReevaluateOnly) { throw 'RenewOnly and ReevaluateOnly are m
 # parameter name and conversion detail in Windows PowerShell 5.1.
 trap {
     $failure = $_
+    if ($null -ne $script:networkReconfigurationLockStream) {
+        try {
+            Get-NetFirewallRule -Name $firewallRuleName -ErrorAction SilentlyContinue |
+                Remove-NetFirewallRule -ErrorAction SilentlyContinue
+        } catch { }
+        try {
+            $script:networkReconfigurationLockStream.Dispose()
+            $script:networkReconfigurationLockStream = $null
+        } catch { }
+    }
     $failureDetails = @(
         'NETWORK_SCRIPT_FATAL_BEGIN'
         ('Message: ' + [string]$failure.Exception.Message)
@@ -506,6 +517,41 @@ function Set-NetworkDirectoryAcl {
     }
 }
 
+function Enter-NetworkReconfigurationLock {
+    $lockPath = Join-Path $networkRoot '.network-reconfiguration.lock'
+    $deadline = [DateTime]::UtcNow.AddSeconds(180)
+    $lastLockFailure = $null
+
+    while ([DateTime]::UtcNow -lt $deadline) {
+        try {
+            $script:networkReconfigurationLockStream = [System.IO.File]::Open(
+                $lockPath,
+                [System.IO.FileMode]::OpenOrCreate,
+                [System.IO.FileAccess]::ReadWrite,
+                [System.IO.FileShare]::None,
+                1,
+                [System.IO.FileOptions]::WriteThrough)
+            Write-NetworkLog 'Acquired the exclusive machine-local network reconfiguration lock.'
+            return
+        } catch [System.IO.IOException] {
+            $win32Code = $_.Exception.HResult -band 0xFFFF
+            if ($win32Code -notin @(32, 33)) { throw }
+            $lastLockFailure = $_.Exception.GetType().Name
+            Start-Sleep -Milliseconds 150
+        }
+    }
+
+    throw ('Another MD-Gsm network reconfiguration remained active beyond the bounded lock wait. LastFailureType=' + [string]$lastLockFailure)
+}
+
+function Exit-NetworkReconfigurationLock {
+    if ($null -ne $script:networkReconfigurationLockStream) {
+        $stream = $script:networkReconfigurationLockStream
+        $script:networkReconfigurationLockStream = $null
+        $stream.Dispose()
+    }
+}
+
 function Write-JsonAtomically([string] $Path, $Value) {
     $temporaryPath = $Path + '.tmp'
     [System.IO.File]::WriteAllText($temporaryPath, ($Value | ConvertTo-Json -Depth 12), [System.Text.UTF8Encoding]::new($false))
@@ -798,15 +844,7 @@ if (-not (Test-Path -LiteralPath $apiExe -PathType Leaf)) {
 
 New-Item -ItemType Directory -Path $networkRoot -Force | Out-Null
 Set-NetworkDirectoryAcl
-
-# Fail closed during every Repair/renewal attempt: a stale allow rule must not
-# survive a failed certificate, configuration, client-bundle or task update.
-try {
-    Get-NetFirewallRule -Name $firewallRuleName -ErrorAction SilentlyContinue |
-        Remove-NetFirewallRule -ErrorAction Stop
-} catch {
-    throw 'The existing MD-Gsm HTTPS firewall rule could not be removed before reconfiguration; refusing to continue.'
-}
+Enter-NetworkReconfigurationLock
 
 # Setup and the daily renewal task run with -NoProfile. Remove stale exposure first,
 # then explicitly initialize the Certificate provider before any certificate access.
@@ -835,6 +873,25 @@ if (-not $setupCompleted -and $network.Mode -ne 'Loopback') {
 }
 if ($network.Mode -eq 'Loopback') { Write-NetworkLog $network.Reason }
 else { Write-NetworkLog ('Verified Central Setup completion; detected private network ' + $network.Cidr + ' on ' + $network.InterfaceAlias + ' using Windows profile ' + $network.Profile + '.') }
+
+$preserveExistingFirewall = $false
+if ($network.Mode -eq 'Https') {
+    try {
+        Assert-ActiveApiFirewallRuleMatches -Network $network
+        $preserveExistingFirewall = $true
+        Write-NetworkLog 'The existing inbound HTTPS rule matches the validated Setup receipts and selected private network; it will be preserved during idempotent reconciliation.'
+    } catch {
+        $preserveExistingFirewall = $false
+    }
+}
+if (-not $preserveExistingFirewall) {
+    try {
+        Get-NetFirewallRule -Name $firewallRuleName -ErrorAction SilentlyContinue |
+            Remove-NetFirewallRule -ErrorAction Stop
+    } catch {
+        throw 'The existing MD-Gsm HTTPS firewall rule could not be removed before reconfiguration; refusing to continue.'
+    }
+}
 
 $hadPriorNetworkConfiguration = [bool](
     ($null -ne $oldConfig) -and
@@ -982,3 +1039,4 @@ if ($config.Network.RemoteAccessEnabled) {
     Write-Output 'MDGSM_REMOTE_API_URL=disabled'
 }
 
+Exit-NetworkReconfigurationLock
