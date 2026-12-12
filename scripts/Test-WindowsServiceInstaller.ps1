@@ -972,7 +972,8 @@ function Assert-ServiceReady([string] $Phase) {
             throw 'The legacy HTTP API listener on port 5080 is still active; an HTTP downgrade path remains.'
         }
 
-        $firewallRule = Get-NetFirewallRule -Name 'MDGsmApiHttps5081' -ErrorAction SilentlyContinue
+        $firewallRules = @(Get-NetFirewallRule -PolicyStore ActiveStore -Name 'MDGsmApiHttps5081' -ErrorAction SilentlyContinue)
+        $firewallRule = if ($firewallRules.Count -eq 1) { $firewallRules[0] } else { $null }
         if ([bool]$network.RemoteAccessEnabled) {
             if ($null -eq $firewallRule) {
                 $relatedRules = @(Get-NetFirewallRule -ErrorAction SilentlyContinue |
@@ -997,7 +998,7 @@ function Assert-ServiceReady([string] $Phase) {
                     'BindAddress=' + [string]$network.BindAddress +
                     '; NetworkCidr=' + [string]$network.NetworkCidr)
             }
-            $addressFilter = @(Get-NetFirewallAddressFilter -AssociatedNetFirewallRule $firewallRule)
+            $addressFilter = @($firewallRule | Get-NetFirewallAddressFilter -PolicyStore ActiveStore -ErrorAction Stop)
             $actualLocalRaw = @($addressFilter | ForEach-Object { $_.LocalAddress } | ForEach-Object { [string]$_ })
             $actualRemoteRaw = @($addressFilter | ForEach-Object { $_.RemoteAddress } | ForEach-Object { [string]$_ })
             $expectedLocalCanonical = ConvertTo-CanonicalIpv4Network -AddressSpecification ([string]$network.BindAddress)
@@ -1028,11 +1029,11 @@ function Assert-ServiceReady([string] $Phase) {
                     "ExpectedRemote=$expectedRemoteCanonical; ActualRemoteRaw=$($actualRemoteRaw -join ', '); " +
                     "ActualRemoteCanonical=$($actualRemoteCanonical -join ', ').")
             }
-            $interfaceFilter = Get-NetFirewallInterfaceFilter -AssociatedNetFirewallRule $firewallRule
+            $interfaceFilter = @($firewallRule | Get-NetFirewallInterfaceFilter -PolicyStore ActiveStore -ErrorAction Stop)
             if (-not (@($interfaceFilter.InterfaceAlias) -contains [string]$network.InterfaceAlias)) {
                 throw 'The HTTPS firewall rule is not restricted to the detected Windows network interface.'
             }
-            $portFilter = Get-NetFirewallPortFilter -AssociatedNetFirewallRule $firewallRule
+            $portFilter = @($firewallRule | Get-NetFirewallPortFilter -PolicyStore ActiveStore -ErrorAction Stop)
             if ([int]$portFilter.LocalPort -ne 5081 -or $portFilter.Protocol -ne 'TCP') {
                 throw 'The HTTPS firewall rule is not limited to TCP 5081.'
             }
