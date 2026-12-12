@@ -379,15 +379,23 @@ SELECT
         AND correlation_id='$($setupOperationId.ToString('D'))')::text || '|' ||
     (SELECT count(*) FROM identity.accounts
       WHERE account_id='$($accountId.ToString('D'))'
-        AND login_name='$testUsername'
-        AND display_name='$testDisplayName'
-        AND email='$testEmail'
+        AND login_name='$testUsername')::text || '|' ||
+    (SELECT count(*) FROM identity.accounts
+      WHERE account_id='$($accountId.ToString('D'))'
+        AND login_name_normalized='$testUsername')::text || '|' ||
+    (SELECT count(*) FROM identity.accounts
+      WHERE account_id='$($accountId.ToString('D'))'
+        AND display_name='$testDisplayName')::text || '|' ||
+    (SELECT count(*) FROM identity.accounts
+      WHERE account_id='$($accountId.ToString('D'))'
+        AND email='$testEmail')::text || '|' ||
+    (SELECT count(*) FROM identity.accounts
+      WHERE account_id='$($accountId.ToString('D'))'
         AND is_bootstrap_account=TRUE)::text;
 "@
     $ownerDatabaseProof = Invoke-O46FixturePsqlQuery -Database 'mdgsm' -Sql $ownerSql
-    if ($ownerDatabaseProof -cne '1|1|1|1|1|1') {
-        throw ('The PostgreSQL Owner claim did not leave exactly one matching Account, immutable Binding, operation receipt, consumed Challenge and audit event. SafeCounts=' +
-            $ownerDatabaseProof)
+    if ($ownerDatabaseProof -cne '1|1|1|1|1|1|1|1|1|1') {
+        throw ('The PostgreSQL Owner claim field-by-field verification failed. SafeCounts=' + $ownerDatabaseProof)
     }
 
     $finalSetupState = Get-Content -LiteralPath $SetupStatePath -Raw | ConvertFrom-Json
