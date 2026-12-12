@@ -17,6 +17,8 @@ $serviceSetupScript = Join-Path $installDirectory 'Install-MDGsmApiService.ps1'
 $serviceStatePath = Join-Path $env:TEMP 'MD-Gsm-Service-Rollback-Test.json'
 $script:initialInstallationId = $null
 $script:initialWizardProcess = $null
+$script:initialWizardUser = $null
+$script:initialWizardSessionId = $null
 
 $powerShell51 = Join-Path $env:windir 'System32\WindowsPowerShell\v1.0\powershell.exe'
 
@@ -538,7 +540,7 @@ function Invoke-SystemInstaller([string] $Phase, [switch] $WizardLaunchSmoke) {
             # launch and falsely reports that no Wizard was displayed.
             Write-Host 'Central Setup completed; waiting for its real WPF first-run Wizard in the original interactive session.'
             Assert-InteractiveWizardWindow
-            Write-Host 'PASS: the interactive WPF Wizard was identified under the original Setup user and closed for installer smoke testing.'
+            Write-Host 'PASS: the interactive WPF Wizard is retained under the verified original Setup user for the O-46 Owner claim E2E.'
         }
     }
     catch {
@@ -630,6 +632,8 @@ function Assert-InteractiveWizardWindow {
     }
 
     $script:initialWizardProcess = $wizardProcess
+    $script:initialWizardUser = $actualUser
+    $script:initialWizardSessionId = [int]$wizardProcess.SessionId
     Write-Host ("PASS: Central Setup ExecAsOriginalUser displayed the actual WPF first-run Wizard and retained it for the end-to-end Owner claim. " +
         "PID=" + $wizardProcess.Id + "; Session=" + $wizardProcess.SessionId +
         "; User=" + $actualUser + "; Title='" + $wizardProcess.MainWindowTitle + "'.")
@@ -2644,7 +2648,7 @@ $e2eDatabaseStatePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreS
 $e2eDatabaseAdminSecretPath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-admin.dpapi'
 $e2ePsqlPath = Join-Path (Join-Path $env:ProgramFiles 'MD-Gsm-PostgreSQL\18') 'bin\psql.exe'
 $e2eSetupStatePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\Setup\setup-state.json'
-& $ownerWizardE2eScript -WizardProcessId $script:initialWizardProcess.Id -SetupStatePath $e2eSetupStatePath -DatabaseStatePath $e2eDatabaseStatePath -DatabaseAdminSecretPath $e2eDatabaseAdminSecretPath -PsqlPath $e2ePsqlPath -ApiServiceName $serviceName
+& $ownerWizardE2eScript -WizardProcessId $script:initialWizardProcess.Id -WizardExpectedUser $script:initialWizardUser -WizardExpectedSessionId $script:initialWizardSessionId -SetupStatePath $e2eSetupStatePath -DatabaseStatePath $e2eDatabaseStatePath -DatabaseAdminSecretPath $e2eDatabaseAdminSecretPath -PsqlPath $e2ePsqlPath -ApiServiceName $serviceName
 Assert-ServiceReady 'after-o46-owner-wizard-e2e'
 $script:initialWizardProcess = $null
 Write-Host 'PASS: Actual WPF form → authenticated Pipe → fixed PostgreSQL routines → immutable Owner binding → Central Setup OwnerBound receipt.'

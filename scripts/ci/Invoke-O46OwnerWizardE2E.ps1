@@ -1,6 +1,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][int] $WizardProcessId,
+    [Parameter(Mandatory = $true)][string] $WizardExpectedUser,
+    [Parameter(Mandatory = $true)][int] $WizardExpectedSessionId,
     [Parameter(Mandatory = $true)][string] $SetupStatePath,
     [Parameter(Mandatory = $true)][string] $DatabaseStatePath,
     [Parameter(Mandatory = $true)][string] $DatabaseAdminSecretPath,
@@ -34,19 +36,21 @@ foreach ($path in @($SetupStatePath, $DatabaseStatePath, $DatabaseAdminSecretPat
 
 $wizard = Get-Process -Id $WizardProcessId -ErrorAction Stop
 $wizard.Refresh()
-$expectedSession = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
-$expectedUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
-if ($wizard.SessionId -ne $expectedSession -or
+if ([string]::IsNullOrWhiteSpace($WizardExpectedUser) -or
+    $WizardExpectedSessionId -lt 1 -or
+    $wizard.SessionId -ne $WizardExpectedSessionId -or
     $wizard.MainWindowHandle -eq [IntPtr]::Zero -or
     $wizard.MainWindowTitle -cne 'راه‌اندازی اولیه سرور — MD-Gsm') {
-    throw 'The retained WPF Owner Wizard is not in the exact interactive Setup session.'
+    throw 'The retained WPF Owner Wizard is not in the exact previously verified Setup session.'
 }
 $wizardCim = Get-CimInstance Win32_Process -Filter ("ProcessId={0}" -f $WizardProcessId) -ErrorAction Stop
 $wizardOwner = Invoke-CimMethod -InputObject $wizardCim -MethodName GetOwner
-$actualWizardUser = [string]$wizardOwner.Domain + '\\' + [string]$wizardOwner.User
-if ($wizardOwner.ReturnValue -ne 0 -or
-    -not [string]::Equals($actualWizardUser, $expectedUser, [StringComparison]::OrdinalIgnoreCase)) {
-    throw 'The retained WPF Owner Wizard is not running as the original interactive Setup identity.'
+if ($wizardOwner.ReturnValue -ne 0) {
+    throw 'The retained WPF Owner Wizard process owner could not be revalidated.'
+}
+$actualWizardUser = [string]$wizardOwner.Domain + '\' + [string]$wizardOwner.User
+if (-not [string]::Equals($actualWizardUser, $WizardExpectedUser, [StringComparison]::OrdinalIgnoreCase)) {
+    throw 'The retained WPF Owner Wizard identity differs from the original Setup identity.'
 }
 
 $databaseState = Get-Content -LiteralPath $DatabaseStatePath -Raw | ConvertFrom-Json
