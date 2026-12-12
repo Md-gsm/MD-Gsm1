@@ -513,9 +513,55 @@ function Write-JsonAtomically([string] $Path, $Value) {
 }
 
 function Set-ApiFirewallRule($Network) {
-    Get-NetFirewallRule -Name $firewallRuleName -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
+    Get-NetFirewallRule -Name $firewallRuleName -ErrorAction SilentlyContinue |
+        Remove-NetFirewallRule -ErrorAction Stop
     if ($Network.Mode -ne 'Https') { return }
+
     $null = New-NetFirewallRule -Name $firewallRuleName -DisplayName 'MD-Gsm Central API HTTPS (private network only)' -Direction Inbound -Action Allow -Enabled True -Protocol TCP -LocalPort $httpsPort -LocalAddress $Network.BindAddress -RemoteAddress $Network.Cidr -InterfaceAlias $Network.InterfaceAlias -Profile $Network.Profile -Program $apiExe -EdgeTraversalPolicy Block
+
+    # Verify the effective ActiveStore rule, not only the successful creation
+    # command. A missing, broadened, or unreadable filter must fail closed.
+    $activeRules = @(Get-NetFirewallRule -PolicyStore ActiveStore -Name $firewallRuleName -ErrorAction Stop)
+    if ($activeRules.Count -ne 1) {
+        throw 'The effective MD-Gsm HTTPS firewall rule is missing or ambiguous in ActiveStore.'
+    }
+    $activeRule = $activeRules[0]
+    if ($activeRule.Enabled -ne 'True' -or $activeRule.Direction -ne 'Inbound' -or
+        $activeRule.Action -ne 'Allow' -or [string]$activeRule.Profile -ne [string]$Network.Profile) {
+        throw 'The effective MD-Gsm HTTPS firewall rule does not match the exact enabled inbound Allow profile.'
+    }
+
+    $addressFilters = @($activeRule | Get-NetFirewallAddressFilter -PolicyStore ActiveStore -ErrorAction Stop)
+    if ($addressFilters.Count -ne 1) {
+        throw 'The effective MD-Gsm HTTPS firewall rule does not have exactly one readable address filter.'
+    }
+    $localAddresses = @($addressFilters | ForEach-Object { $_.LocalAddress } | ForEach-Object { [string]$_ } | Sort-Object -Unique)
+    $remoteAddresses = @($addressFilters | ForEach-Object { $_.RemoteAddress } | ForEach-Object { [string]$_ } | Sort-Object -Unique)
+    if ($localAddresses.Count -ne 1 -or $localAddresses[0] -ne [string]$Network.BindAddress -or
+        $remoteAddresses.Count -ne 1 -or $remoteAddresses[0] -ne [string]$Network.Cidr) {
+        throw 'The effective MD-Gsm HTTPS firewall address scope differs from the exact selected host and private CIDR.'
+    }
+
+    $interfaceFilters = @($activeRule | Get-NetFirewallInterfaceFilter -PolicyStore ActiveStore -ErrorAction Stop)
+    $interfaceAliases = @($interfaceFilters | ForEach-Object { $_.InterfaceAlias } | ForEach-Object { [string]$_ } | Sort-Object -Unique)
+    if ($interfaceFilters.Count -ne 1 -or $interfaceAliases.Count -ne 1 -or
+        $interfaceAliases[0] -ne [string]$Network.InterfaceAlias) {
+        throw 'The effective MD-Gsm HTTPS firewall rule is not restricted to the exact selected interface.'
+    }
+
+    $portFilters = @($activeRule | Get-NetFirewallPortFilter -PolicyStore ActiveStore -ErrorAction Stop)
+    if ($portFilters.Count -ne 1 -or [string]$portFilters[0].Protocol -ne 'TCP' -or
+        [string]$portFilters[0].LocalPort -ne [string]$httpsPort) {
+        throw 'The effective MD-Gsm HTTPS firewall rule is not restricted to the exact TCP HTTPS port.'
+    }
+
+    $applicationFilters = @($activeRule | Get-NetFirewallApplicationFilter -PolicyStore ActiveStore -ErrorAction Stop)
+    if ($applicationFilters.Count -ne 1 -or
+        [string]::Compare([string]$applicationFilters[0].Program, $apiExe, [System.StringComparison]::OrdinalIgnoreCase) -ne 0) {
+        throw 'The effective MD-Gsm HTTPS firewall rule is not restricted to the exact API executable.'
+    }
+
+    Write-NetworkLog 'The effective ActiveStore HTTPS firewall rule and its host, CIDR, interface, TCP port and API executable filters were read back and verified exactly.'
 }
 
 function Set-DesktopApiBaseUrl([string] $BaseUrl) {
