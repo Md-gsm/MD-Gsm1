@@ -166,6 +166,14 @@ public sealed record FirstRunOrganizationReceipt
                StringComparer.Ordinal.Equals(PayloadFingerprint, command.PayloadFingerprint);
     }
 
+    /// <summary>
+    /// Checks installation ownership only. This is intentionally weaker than
+    /// Matches(command) and is valid only for AlreadyInitialized reconciliation:
+    /// the existing receipt must never advance a different SetupOperationId.
+    /// </summary>
+    public bool BelongsToInstallation(Guid installationId) =>
+        installationId != Guid.Empty && InstallationId == installationId;
+
     public static FirstRunOrganizationReceipt Create(
         Guid receiptId,
         Guid installationId,
@@ -218,17 +226,20 @@ public sealed record FirstRunOrganizationResult
         if (!Enum.IsDefined(outcome))
             throw new ArgumentOutOfRangeException(nameof(outcome));
 
-        var succeeded = outcome is FirstRunOrganizationOutcome.Created or FirstRunOrganizationOutcome.Replayed;
-        if (succeeded != (receipt is not null))
+        var receiptRequired = outcome is
+            FirstRunOrganizationOutcome.Created or
+            FirstRunOrganizationOutcome.Replayed or
+            FirstRunOrganizationOutcome.AlreadyInitialized;
+        if (receiptRequired != (receipt is not null))
             throw new ArgumentException(
-                "Created/Replayed outcomes require the committed receipt; other outcomes must not carry one.",
+                "Created/Replayed outcomes and AlreadyInitialized reconciliation require an authoritative receipt; other outcomes must not carry one.",
                 nameof(receipt));
 
-        if (!succeeded && string.IsNullOrWhiteSpace(reasonCode))
+        if (!receiptRequired && string.IsNullOrWhiteSpace(reasonCode))
             throw new ArgumentException("A non-success outcome requires a stable reason code.", nameof(reasonCode));
 
-        if (succeeded && reasonCode is not null)
-            throw new ArgumentException("A successful outcome must not carry a failure reason.", nameof(reasonCode));
+        if (receiptRequired && reasonCode is not null)
+            throw new ArgumentException("A receipt-bearing outcome must not carry a failure reason.", nameof(reasonCode));
 
         Outcome = outcome;
         Receipt = receipt;
@@ -254,11 +265,34 @@ public sealed record FirstRunOrganizationResult
         return new FirstRunOrganizationResult(outcome, receipt, null);
     }
 
+    /// <summary>
+    /// Reports that this installation already has a committed Organization
+    /// receipt under another or otherwise non-current SetupOperationId. The
+    /// receipt is exposed for reconciliation, but IsSuccess remains false and
+    /// it cannot be applied as the current command's OrganizationCreated receipt.
+    /// </summary>
+    public static FirstRunOrganizationResult AlreadyInitialized(
+        Guid requestedInstallationId,
+        FirstRunOrganizationReceipt existingReceipt)
+    {
+        if (requestedInstallationId == Guid.Empty)
+            throw new ArgumentException("InstallationId is required.", nameof(requestedInstallationId));
+        ArgumentNullException.ThrowIfNull(existingReceipt);
+        if (!existingReceipt.BelongsToInstallation(requestedInstallationId))
+            throw new InvalidOperationException("The existing Organization receipt belongs to a different installation.");
+        return new FirstRunOrganizationResult(
+            FirstRunOrganizationOutcome.AlreadyInitialized,
+            existingReceipt,
+            null);
+    }
+
     public static FirstRunOrganizationResult Failure(
         FirstRunOrganizationOutcome outcome,
         string reasonCode)
     {
-        if (outcome is FirstRunOrganizationOutcome.Created or FirstRunOrganizationOutcome.Replayed)
+        if (outcome is FirstRunOrganizationOutcome.Created
+            or FirstRunOrganizationOutcome.Replayed
+            or FirstRunOrganizationOutcome.AlreadyInitialized)
             throw new ArgumentOutOfRangeException(nameof(outcome));
         return new FirstRunOrganizationResult(outcome, null, reasonCode);
     }
@@ -279,5 +313,14 @@ public interface IFirstRunOrganizationBootstrapService
     ValueTask<FirstRunOrganizationReceipt?> ReadCommittedReceiptAsync(
         Guid installationId,
         Guid setupOperationId,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Reads the one existing first-run receipt for an installation regardless of
+    /// the requested SetupOperationId. This is used only to detect AlreadyInitialized
+    /// and enter reconciliation; the caller must not apply it to a different operation.
+    /// </summary>
+    ValueTask<FirstRunOrganizationReceipt?> ReadExistingReceiptForInstallationAsync(
+        Guid installationId,
         CancellationToken cancellationToken);
 }
