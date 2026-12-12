@@ -293,6 +293,24 @@ public sealed class PersonsPreviewInstallerTests
         Assert.Contains("NT SERVICE", integrationScript);
     }
 
+
+    [Fact]
+    public void O46_wizard_initial_recovery_probe_handles_Windows_pipe_access_denial_without_unhandled_exception()
+    {
+        var root = FindSolutionRoot();
+        var wizard = File.ReadAllText(Path.Combine(root, "src", "Host", "Desktop", "O46OwnerBootstrapWizardWindow.cs"));
+        var methodStart = wizard.IndexOf("private async void Wizard_Loaded", StringComparison.Ordinal);
+        var methodEnd = wizard.IndexOf("private async void Submit_Click", methodStart, StringComparison.Ordinal);
+
+        Assert.True(methodStart >= 0);
+        Assert.True(methodEnd > methodStart);
+        var startupProbe = wizard[methodStart..methodEnd];
+        Assert.Contains("catch (UnauthorizedAccessException)", startupProbe);
+        Assert.Contains("catch (System.Security.SecurityException)", startupProbe);
+        Assert.Contains("وضعیت بازیابی مالک", startupProbe);
+        Assert.Contains("هیچ تغییری اعمال نشد", startupProbe);
+    }
+
     private static string FindSolutionRoot()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
