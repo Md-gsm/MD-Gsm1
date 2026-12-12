@@ -1,0 +1,117 @@
+using System;
+using MDGsm.Organization.Application;
+using Xunit;
+
+namespace MDGsm.Domain.Tests.Organization;
+
+public sealed class CreateFirstRunOrganizationCommandTests
+{
+    [Fact]
+    public void Requires_installation_operation_and_shop_input()
+    {
+        var input = FirstRunOrganizationInput.Create("فروشگاه مرکزی");
+
+        Assert.Throws<ArgumentException>(() =>
+            CreateFirstRunOrganizationCommand.Create(Guid.Empty, Guid.NewGuid(), input));
+        Assert.Throws<ArgumentException>(() =>
+            CreateFirstRunOrganizationCommand.Create(Guid.NewGuid(), Guid.Empty, input));
+        Assert.Throws<ArgumentNullException>(() =>
+            CreateFirstRunOrganizationCommand.Create(Guid.NewGuid(), Guid.NewGuid(), null!));
+    }
+
+    [Fact]
+    public void Idempotency_key_is_stable_for_the_same_installation_and_operation()
+    {
+        var installationId = Guid.NewGuid();
+        var operationId = Guid.NewGuid();
+        var first = CreateFirstRunOrganizationCommand.Create(
+            installationId, operationId, FirstRunOrganizationInput.Create("فروشگاه مرکزی"));
+        var replay = CreateFirstRunOrganizationCommand.Create(
+            installationId, operationId, FirstRunOrganizationInput.Create("فروشگاه مرکزی"));
+
+        Assert.Equal(first.IdempotencyKey, replay.IdempotencyKey);
+        Assert.Contains(installationId.ToString("D"), first.IdempotencyKey);
+        Assert.Contains(operationId.ToString("D"), first.IdempotencyKey);
+    }
+
+    [Fact]
+    public void Payload_fingerprint_is_deterministic_and_changes_with_the_shop_name()
+    {
+        var installationId = Guid.NewGuid();
+        var operationId = Guid.NewGuid();
+        var first = CreateFirstRunOrganizationCommand.Create(
+            installationId, operationId, FirstRunOrganizationInput.Create("فروشگاه مرکزی"));
+        var exactReplay = CreateFirstRunOrganizationCommand.Create(
+            installationId, operationId, FirstRunOrganizationInput.Create(" فروشگاه مرکزی "));
+        var changed = CreateFirstRunOrganizationCommand.Create(
+            installationId, operationId, FirstRunOrganizationInput.Create("فروشگاه شعبه دوم"));
+
+        Assert.Equal(first.PayloadFingerprint, exactReplay.PayloadFingerprint);
+        Assert.NotEqual(first.PayloadFingerprint, changed.PayloadFingerprint);
+        Assert.Matches("^[0-9a-f]{64}$", first.PayloadFingerprint);
+    }
+
+    [Fact]
+    public void Receipt_requires_every_identity_and_utc_commit_time()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var fingerprint = new string('a', 64);
+
+        Assert.Throws<ArgumentException>(() => FirstRunOrganizationReceipt.Create(
+            Guid.Empty, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            Guid.NewGuid(), Guid.NewGuid(), fingerprint, now));
+
+        Assert.Throws<ArgumentException>(() => FirstRunOrganizationReceipt.Create(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            Guid.NewGuid(), Guid.NewGuid(), fingerprint, now.ToOffset(TimeSpan.FromHours(1))));
+
+        Assert.Throws<ArgumentException>(() => FirstRunOrganizationReceipt.Create(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            Guid.NewGuid(), Guid.NewGuid(), "not-a-digest", now));
+    }
+
+    [Fact]
+    public void Receipt_normalizes_fingerprint_and_carries_exact_resource_ids()
+    {
+        var receiptId = Guid.NewGuid();
+        var installationId = Guid.NewGuid();
+        var operationId = Guid.NewGuid();
+        var organizationId = Guid.NewGuid();
+        var unitId = Guid.NewGuid();
+        var branchId = Guid.NewGuid();
+        var warehouseId = Guid.NewGuid();
+
+        var receipt = FirstRunOrganizationReceipt.Create(
+            receiptId, installationId, operationId, organizationId, unitId,
+            branchId, warehouseId, new string('A', 64), DateTimeOffset.UtcNow);
+
+        Assert.Equal(receiptId, receipt.ReceiptId);
+        Assert.Equal(installationId, receipt.InstallationId);
+        Assert.Equal(operationId, receipt.SetupOperationId);
+        Assert.Equal(organizationId, receipt.OrganizationId);
+        Assert.Equal(unitId, receipt.OrganizationUnitId);
+        Assert.Equal(branchId, receipt.BranchId);
+        Assert.Equal(warehouseId, receipt.WarehouseId);
+        Assert.Equal(new string('a', 64), receipt.PayloadFingerprint);
+    }
+
+    [Fact]
+    public void Successful_outcome_requires_receipt_and_failure_outcome_forbids_it()
+    {
+        Assert.Throws<ArgumentNullException>(() =>
+            FirstRunOrganizationResult.Success(FirstRunOrganizationOutcome.Created, null!));
+        Assert.Throws<ArgumentException>(() =>
+            FirstRunOrganizationResult.Failure(FirstRunOrganizationOutcome.AlreadyInitialized, ""));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            FirstRunOrganizationResult.Failure(FirstRunOrganizationOutcome.Replayed, "unexpected"));
+
+        var receipt = FirstRunOrganizationReceipt.Create(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), new string('b', 64),
+            DateTimeOffset.UtcNow);
+        var replayed = FirstRunOrganizationResult.Success(FirstRunOrganizationOutcome.Replayed, receipt);
+
+        Assert.True(replayed.IsSuccess);
+        Assert.Same(receipt, replayed.Receipt);
+    }
+}
