@@ -140,27 +140,36 @@ public sealed class CreateFirstRunOrganizationCommandTests
     }
 
     [Fact]
-    public void Already_initialized_returns_the_existing_receipt_for_the_same_installation_but_is_not_success()
+    public void Already_initialized_returns_another_operation_receipt_for_same_installation_but_is_not_success()
     {
         var installationId = Guid.NewGuid();
         var originalOperationId = Guid.NewGuid();
+        var attemptedOperationId = Guid.NewGuid();
+        var attemptedCommand = CreateFirstRunOrganizationCommand.Create(
+            installationId, attemptedOperationId, FirstRunOrganizationInput.Create("فروشگاه مرکزی"));
         var receipt = FirstRunOrganizationReceipt.Create(
             Guid.NewGuid(), installationId, originalOperationId, Guid.NewGuid(),
             Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), new string('d', 64),
             DateTimeOffset.UtcNow);
 
-        var result = FirstRunOrganizationResult.AlreadyInitialized(installationId, receipt);
+        var result = FirstRunOrganizationResult.AlreadyInitialized(attemptedCommand, receipt);
 
         Assert.Equal(FirstRunOrganizationOutcome.AlreadyInitialized, result.Outcome);
         Assert.False(result.IsSuccess);
         Assert.Same(receipt, result.Receipt);
         Assert.True(receipt.BelongsToInstallation(installationId));
         Assert.False(receipt.BelongsToInstallation(Guid.NewGuid()));
+        Assert.False(receipt.Matches(attemptedCommand));
 
+        var wrongInstallationCommand = CreateFirstRunOrganizationCommand.Create(
+            Guid.NewGuid(), Guid.NewGuid(), FirstRunOrganizationInput.Create("فروشگاه مرکزی"));
         Assert.Throws<InvalidOperationException>(() =>
-            FirstRunOrganizationResult.AlreadyInitialized(Guid.NewGuid(), receipt));
-        Assert.Throws<ArgumentException>(() =>
-            FirstRunOrganizationResult.AlreadyInitialized(Guid.Empty, receipt));
+            FirstRunOrganizationResult.AlreadyInitialized(wrongInstallationCommand, receipt));
+
+        var sameOperationCommand = CreateFirstRunOrganizationCommand.Create(
+            installationId, originalOperationId, FirstRunOrganizationInput.Create("فروشگاه مرکزی"));
+        Assert.Throws<InvalidOperationException>(() =>
+            FirstRunOrganizationResult.AlreadyInitialized(sameOperationCommand, receipt));
     }
 
     [Fact]
