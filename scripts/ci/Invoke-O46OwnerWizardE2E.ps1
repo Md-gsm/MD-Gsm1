@@ -404,8 +404,8 @@ SELECT
     if ($finalSetupState.Status -cne 'OwnerBound' -or
         $finalSetupState.Status -eq 'Completed' -or
         $finalSetupState.Status -eq 'CompletedSuccessfully' -or
-        $null -eq $finalSetupState.Receipts.OrganizationCreated -or
-        $null -eq $finalSetupState.Receipts.InitialFiscalPeriodCreated) {
+        $null -ne $finalSetupState.Receipts.OrganizationCreated -or
+        $null -ne $finalSetupState.Receipts.InitialFiscalPeriodCreated) {
         throw 'Owner claim incorrectly marked the entire Central Setup complete or fabricated a downstream business receipt.'
     }
     if ($finalReceipt.Status -ne 'Committed' -or
