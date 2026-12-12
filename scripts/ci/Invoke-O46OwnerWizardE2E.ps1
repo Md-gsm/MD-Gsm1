@@ -1,0 +1,474 @@
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)][int] $WizardProcessId,
+    [Parameter(Mandatory = $true)][string] $SetupStatePath,
+    [Parameter(Mandatory = $true)][string] $DatabaseStatePath,
+    [Parameter(Mandatory = $true)][string] $DatabaseAdminSecretPath,
+    [Parameter(Mandatory = $true)][string] $PsqlPath,
+    [Parameter(Mandatory = $true)][string] $ApiServiceName
+)
+
+$ErrorActionPreference = 'Stop'
+if ($env:GITHUB_ACTIONS -cne 'true' -or [string]::IsNullOrWhiteSpace($env:RUNNER_TEMP)) {
+    throw 'The real WPF Owner end-to-end fixture is restricted to a disposable GitHub Actions Windows runner.'
+}
+
+$repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\\..')).Path
+$fixtureScripts = @(
+    (Join-Path $repositoryRoot 'database\migrations\0003_identityaccess_core.sql'),
+    (Join-Path $repositoryRoot 'database\migrations\0010_identityaccess_owner_bootstrap.sql'),
+    (Join-Path $repositoryRoot 'scripts\maintenance\o46-provision.sql'),
+    (Join-Path $repositoryRoot 'scripts\maintenance\o46-install-routines.sql'),
+    (Join-Path $repositoryRoot 'scripts\maintenance\o46-activate-executor.sql')
+)
+foreach ($path in $fixtureScripts) {
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        throw 'A required O-46 CI database fixture source is missing.'
+    }
+}
+foreach ($path in @($SetupStatePath, $DatabaseStatePath, $DatabaseAdminSecretPath, $PsqlPath)) {
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        throw 'A required installer-owned database or Setup evidence file is missing.'
+    }
+}
+
+$wizard = Get-Process -Id $WizardProcessId -ErrorAction Stop
+$wizard.Refresh()
+$expectedSession = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
+$expectedUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+if ($wizard.SessionId -ne $expectedSession -or
+    $wizard.MainWindowHandle -eq [IntPtr]::Zero -or
+    $wizard.MainWindowTitle -cne 'راه‌اندازی اولیه سرور — MD-Gsm') {
+    throw 'The retained WPF Owner Wizard is not in the exact interactive Setup session.'
+}
+$wizardCim = Get-CimInstance Win32_Process -Filter ("ProcessId={0}" -f $WizardProcessId) -ErrorAction Stop
+$wizardOwner = Invoke-CimMethod -InputObject $wizardCim -MethodName GetOwner
+$actualWizardUser = [string]$wizardOwner.Domain + '\\' + [string]$wizardOwner.User
+if ($wizardOwner.ReturnValue -ne 0 -or
+    -not [string]::Equals($actualWizardUser, $expectedUser, [StringComparison]::OrdinalIgnoreCase)) {
+    throw 'The retained WPF Owner Wizard is not running as the original interactive Setup identity.'
+}
+
+$databaseState = Get-Content -LiteralPath $DatabaseStatePath -Raw | ConvertFrom-Json
+$setupState = Get-Content -LiteralPath $SetupStatePath -Raw | ConvertFrom-Json
+if ($databaseState.Status -ne 'ready' -or
+    $databaseState.DatabaseName -ne 'mdgsm' -or
+    [int]$databaseState.PostgreSqlMajor -ne 18 -or
+    [string]$databaseState.PostgreSqlFullVersion -ne '18.7' -or
+    [string]::IsNullOrWhiteSpace([string]$databaseState.InstallationId) -or
+    [string]$databaseState.InstallationId -cne [string]$setupState.InstallationId -or
+    [string]::IsNullOrWhiteSpace([string]$setupState.SetupOperationId)) {
+    throw 'The disposable installer PostgreSQL identity does not match the retained Central Setup state.'
+}
+$installationId = [Guid]::ParseExact([string]$databaseState.InstallationId, 'D')
+$setupOperationId = [Guid]::ParseExact([string]$setupState.SetupOperationId, 'D')
+if ($installationId -eq [Guid]::Empty -or $setupOperationId -eq [Guid]::Empty) {
+    throw 'The persisted O-46 installation/operation identifiers are invalid.'
+}
+if ($null -ne $setupState.Receipts -and $null -ne $setupState.Receipts.OwnerBound) {
+    throw 'The disposable E2E fixture unexpectedly contains an OwnerBound receipt before the first claim.'
+}
+
+$pgPort = [int]$databaseState.Port
+if ($pgPort -lt 5432 -or $pgPort -gt 5500) {
+    throw 'The managed PostgreSQL port is outside the product-owned local port range.'
+}
+
+Add-Type -AssemblyName System.Security
+$encryptedAdmin = [System.IO.File]::ReadAllBytes($DatabaseAdminSecretPath)
+$adminPlain = $null
+$adminPassword = $null
+$adminBundle = $null
+$previousPgPassword = [Environment]::GetEnvironmentVariable('PGPASSWORD', 'Process')
+$serviceWasRunning = $false
+
+function Invoke-O46FixturePsqlFile {
+    param([string] $Database, [string] $Path)
+    $output = & $PsqlPath -X -w -h 127.0.0.1 -p ([string]$pgPort) -U postgres -d $Database -v ON_ERROR_STOP=1 -f $Path 2>&1
+    $exitCode = $LASTEXITCODE
+    if ($exitCode -ne 0) {
+        $lineCount = @($output | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) }).Count
+        throw ('O-46 disposable SQL fixture failed. File=' + [System.IO.Path]::GetFileName($Path) +
+            '; ExitCode=' + [string]$exitCode + '; DiagnosticLineCount=' + [string]$lineCount +
+            '. Raw database output is intentionally suppressed.')
+    }
+}
+
+function Invoke-O46FixturePsqlQuery {
+    param([string] $Database, [string] $Sql)
+    $output = & $PsqlPath -X -w -h 127.0.0.1 -p ([string]$pgPort) -U postgres -d $Database -v ON_ERROR_STOP=1 -t -A -q -c $Sql 2>&1
+    $exitCode = $LASTEXITCODE
+    if ($exitCode -ne 0) {
+        $lineCount = @($output | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) }).Count
+        throw ('O-46 disposable PostgreSQL verification query failed. ExitCode=' +
+            [string]$exitCode + '; DiagnosticLineCount=' + [string]$lineCount + '.')
+    }
+    return ((@($output | ForEach-Object { [string]$_ }) -join '').Trim())
+}
+
+function Invoke-O46StatusPipeProbe {
+    param([int] $ConnectTimeoutMilliseconds = 2500)
+    $rights = [System.IO.Pipes.PipeAccessRights]::ReadData -bor
+        [System.IO.Pipes.PipeAccessRights]::WriteData -bor
+        [System.IO.Pipes.PipeAccessRights]::ReadAttributes -bor
+        [System.IO.Pipes.PipeAccessRights]::Synchronize
+    $pipe = [System.IO.Pipes.NamedPipeClientStream]::new(
+        '.',
+        'MDGsm.O46.OwnerBootstrap.v1',
+        $rights,
+        [System.IO.Pipes.PipeOptions]::Asynchronous,
+        [System.Security.Principal.TokenImpersonationLevel]::Impersonation,
+        [System.IO.HandleInheritability]::None)
+    $request = $null
+    $header = $null
+    $responseHeader = $null
+    try {
+        $pipe.Connect($ConnectTimeoutMilliseconds)
+        $request = [System.Text.Encoding]::UTF8.GetBytes('{"protocolVersion":1,"operation":"status"}')
+        $header = [byte[]]::new(4)
+        $header = [BitConverter]::GetBytes([uint32]$request.Length)
+        $pipe.Write($header, 0, $header.Length)
+        $pipe.Write($request, 0, $request.Length)
+        $pipe.Flush()
+        $responseHeader = [byte[]]::new(4)
+        $pipe.ReadExactly($responseHeader, 0, $responseHeader.Length)
+        $responseLength = [BitConverter]::ToUInt32($responseHeader, 0)
+        if ($responseLength -eq 0 -or $responseLength -gt 65536) {
+            throw 'The O-46 status Pipe response length is invalid.'
+        }
+        $response = [byte[]]::new([int]$responseLength)
+        try {
+            $pipe.ReadExactly($response, 0, $response.Length)
+            $reply = [System.Text.Encoding]::UTF8.GetString($response) | ConvertFrom-Json -ErrorAction Stop
+            if ([int]$reply.protocolVersion -ne 1 -or [string]$reply.status -cne 'no-recovery-required') {
+                throw 'The restarted O-46 Pipe did not return the expected empty-Journal status.'
+            }
+        }
+        finally {
+            [System.Array]::Clear($response, 0, $response.Length)
+        }
+    }
+    finally {
+        $pipe.Dispose()
+        if ($null -ne $request) { [System.Array]::Clear($request, 0, $request.Length) }
+        if ($null -ne $header) { [System.Array]::Clear($header, 0, $header.Length) }
+        if ($null -ne $responseHeader) { [System.Array]::Clear($responseHeader, 0, $responseHeader.Length) }
+    }
+}
+
+function Get-O46AutomationElement {
+    param($Root, [string] $AutomationId)
+    $condition = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::AutomationIdProperty,
+        $AutomationId)
+    $element = $Root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+    if ($null -eq $element) {
+        throw ('The real WPF Wizard is missing the required automation control: ' + $AutomationId)
+    }
+    return $element
+}
+
+try {
+    $adminPlain = [System.Security.Cryptography.ProtectedData]::Unprotect(
+        $encryptedAdmin, $null, [System.Security.Cryptography.DataProtectionScope]::LocalMachine)
+    $adminBundle = [System.Text.Encoding]::UTF8.GetString($adminPlain) | ConvertFrom-Json -ErrorAction Stop
+    $adminPassword = [string]$adminBundle.SuperuserPassword
+    if ([string]::IsNullOrWhiteSpace($adminPassword)) {
+        throw 'The installer-owned PostgreSQL Maintenance credential could not be verified.'
+    }
+    $env:PGPASSWORD = $adminPassword
+
+    $initialSchemaState = Invoke-O46FixturePsqlQuery -Database 'mdgsm' -Sql @'
+SELECT CASE
+    WHEN pg_catalog.to_regclass('identity.accounts') IS NULL
+     AND pg_catalog.to_regclass('identity.bootstrap_challenges') IS NULL
+     AND pg_catalog.to_regclass('identity.product_owner_bindings') IS NULL
+    THEN 'EMPTY'
+    ELSE 'NOT_EMPTY'
+END;
+'@
+    if ($initialSchemaState -cne 'EMPTY') {
+        throw 'The E2E fixture requires the fresh, schema-empty CI PostgreSQL database; it will not alter an existing application schema.'
+    }
+
+    # The preceding test exercised the explicit, idempotent CI-only DBA
+    # initializer. Restore its SET-only membership to the dormant state expected
+    # by the reviewed Provision -> Install -> Activate sequence.
+    Invoke-O46FixturePsqlQuery -Database 'postgres' -Sql 'REVOKE mdgsm_bootstrap_executor FROM mdgsm_api_runtime;' | Out-Null
+
+    Invoke-O46FixturePsqlFile -Database 'mdgsm' -Path (Join-Path $repositoryRoot 'database\migrations\0003_identityaccess_core.sql')
+    Invoke-O46FixturePsqlFile -Database 'mdgsm' -Path (Join-Path $repositoryRoot 'database\migrations\0010_identityaccess_owner_bootstrap.sql')
+    Invoke-O46FixturePsqlFile -Database 'mdgsm' -Path (Join-Path $repositoryRoot 'scripts\maintenance\o46-provision.sql')
+    Invoke-O46FixturePsqlFile -Database 'mdgsm' -Path (Join-Path $repositoryRoot 'scripts\maintenance\o46-install-routines.sql')
+
+    $apiService = Get-Service -Name $ApiServiceName -ErrorAction Stop
+    $serviceWasRunning = $apiService.Status -eq 'Running'
+    if (-not $serviceWasRunning) {
+        throw 'The central API service was not running before the isolated O-46 activation phase.'
+    }
+    Stop-Service -Name $ApiServiceName -Force -ErrorAction Stop
+    $stopDeadline = [DateTime]::UtcNow.AddSeconds(30)
+    do {
+        $apiService = Get-Service -Name $ApiServiceName -ErrorAction Stop
+        if ($apiService.Status -eq 'Stopped') { break }
+        Start-Sleep -Milliseconds 250
+    } while ([DateTime]::UtcNow -lt $stopDeadline)
+    if ($apiService.Status -ne 'Stopped') {
+        throw 'The API service did not stop and release its PostgreSQL connection pool before Executor activation.'
+    }
+
+    Invoke-O46FixturePsqlFile -Database 'mdgsm' -Path (Join-Path $repositoryRoot 'scripts\maintenance\o46-activate-executor.sql')
+    Start-Service -Name $ApiServiceName -ErrorAction Stop
+    $startDeadline = [DateTime]::UtcNow.AddSeconds(40)
+    do {
+        $apiService = Get-Service -Name $ApiServiceName -ErrorAction Stop
+        if ($apiService.Status -eq 'Running') { break }
+        Start-Sleep -Milliseconds 250
+    } while ([DateTime]::UtcNow -lt $startDeadline)
+    if ($apiService.Status -ne 'Running') {
+        throw 'The API service did not restart after the disposable O-46 Executor activation.'
+    }
+
+    $pipeReady = $false
+    $pipeDeadline = [DateTime]::UtcNow.AddSeconds(45)
+    while ([DateTime]::UtcNow -lt $pipeDeadline) {
+        try {
+            Invoke-O46StatusPipeProbe -ConnectTimeoutMilliseconds 2000
+            $pipeReady = $true
+            break
+        }
+        catch {
+            Start-Sleep -Milliseconds 500
+        }
+    }
+    if (-not $pipeReady) {
+        throw 'The O-46 Named Pipe did not return a valid status after the service restart and database fixture activation.'
+    }
+
+    Add-Type -AssemblyName UIAutomationClient
+    Add-Type -AssemblyName UIAutomationTypes
+    Add-Type -AssemblyName System.Windows.Forms
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class MDGsmO46WizardNativeWindow {
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool SetForegroundWindow(IntPtr hWnd);
+}
+'@ -ErrorAction Stop
+
+    $wizard.Refresh()
+    if ($wizard.HasExited -or $wizard.MainWindowHandle -eq [IntPtr]::Zero) {
+        throw 'The actual WPF Owner Wizard exited before the form-entry phase.'
+    }
+    [void][MDGsmO46WizardNativeWindow]::SetForegroundWindow($wizard.MainWindowHandle)
+    Start-Sleep -Milliseconds 300
+    $automationRoot = [System.Windows.Automation.AutomationElement]::FromHandle($wizard.MainWindowHandle)
+    $usernameControl = Get-O46AutomationElement -Root $automationRoot -AutomationId 'O46.Username'
+    $passwordControl = Get-O46AutomationElement -Root $automationRoot -AutomationId 'O46.Password'
+    $displayNameControl = Get-O46AutomationElement -Root $automationRoot -AutomationId 'O46.DisplayName'
+    $emailControl = Get-O46AutomationElement -Root $automationRoot -AutomationId 'O46.Email'
+    $submitControl = Get-O46AutomationElement -Root $automationRoot -AutomationId 'O46.Submit'
+
+    $suffix = [Guid]::NewGuid().ToString('N').Substring(0, 12)
+    $testUsername = 'ciowner' + $suffix
+    $testPassword = 'CIOwner' + $suffix
+    $testDisplayName = 'CI O46 Owner'
+    $testEmail = 'ci-o46-' + $suffix + '@example.invalid'
+
+    $usernameValue = [System.Windows.Automation.ValuePattern]$usernameControl.GetCurrentPattern(
+        [System.Windows.Automation.ValuePattern]::Pattern)
+    $displayNameValue = [System.Windows.Automation.ValuePattern]$displayNameControl.GetCurrentPattern(
+        [System.Windows.Automation.ValuePattern]::Pattern)
+    $emailValue = [System.Windows.Automation.ValuePattern]$emailControl.GetCurrentPattern(
+        [System.Windows.Automation.ValuePattern]::Pattern)
+    $usernameValue.SetValue($testUsername)
+    $displayNameValue.SetValue($testDisplayName)
+    $emailValue.SetValue($testEmail)
+
+    $passwordControl.SetFocus()
+    [System.Windows.Forms.SendKeys]::SendWait($testPassword)
+
+    if ($usernameValue.Current.Value -cne $testUsername -or
+        $displayNameValue.Current.Value -cne $testDisplayName -or
+        $emailValue.Current.Value -cne $testEmail) {
+        throw 'The real WPF Owner form did not retain all non-secret field values before submission.'
+    }
+    if (-not $submitControl.Current.IsEnabled) {
+        throw 'The real WPF Owner submit control remained disabled after the local Pipe status became ready.'
+    }
+
+    $submitPattern = [System.Windows.Automation.InvokePattern]$submitControl.GetCurrentPattern(
+        [System.Windows.Automation.InvokePattern]::Pattern)
+    $submitPattern.Invoke()
+
+    $receiptDeadline = [DateTime]::UtcNow.AddSeconds(90)
+    $ownerReceipt = $null
+    while ([DateTime]::UtcNow -lt $receiptDeadline) {
+        $wizard.Refresh()
+        if ($wizard.HasExited) {
+            throw 'The actual WPF Owner Wizard exited during the first Owner registration.'
+        }
+        $currentSetupState = Get-Content -LiteralPath $SetupStatePath -Raw | ConvertFrom-Json
+        if ($null -ne $currentSetupState.Receipts -and $null -ne $currentSetupState.Receipts.OwnerBound) {
+            $candidateReceipt = $currentSetupState.Receipts.OwnerBound
+            if ($candidateReceipt.Status -eq 'Committed') {
+                $ownerReceipt = $candidateReceipt
+                break
+            }
+        }
+        Start-Sleep -Milliseconds 400
+    }
+    if ($null -eq $ownerReceipt) {
+        $statusControl = Get-O46AutomationElement -Root $automationRoot -AutomationId 'O46.Status'
+        $safeUiStatus = [string]$statusControl.Current.Name
+        if ($safeUiStatus.Length -gt 240) { $safeUiStatus = $safeUiStatus.Substring(0, 240) }
+        throw ('The real WPF form did not produce an OwnerBound receipt within 90 seconds. UIStatus=' + $safeUiStatus)
+    }
+
+    $accountId = [Guid]::ParseExact([string]$ownerReceipt.AccountId, 'D')
+    $receiptId = [Guid]::ParseExact([string]$ownerReceipt.ReceiptId, 'D')
+    if ($accountId -eq [Guid]::Empty -or
+        $receiptId -ne $setupOperationId -or
+        [string]$ownerReceipt.InstallationId -cne $installationId.ToString('D') -or
+        [string]$ownerReceipt.SetupOperationId -cne $setupOperationId.ToString('D')) {
+        throw 'The Central Setup OwnerBound receipt did not match the exact InstallationId, SetupOperationId and PostgreSQL AccountId.'
+    }
+
+    $ownerSql = @"
+SELECT
+    (SELECT count(*) FROM identity.accounts WHERE is_bootstrap_account=TRUE)::text || '|' ||
+    (SELECT count(*) FROM identity.product_owner_bindings
+      WHERE installation_id='$($installationId.ToString('D'))'
+        AND account_id='$($accountId.ToString('D'))'
+        AND setup_operation_id='$($setupOperationId.ToString('D'))')::text || '|' ||
+    (SELECT count(*) FROM identity.bootstrap_operations
+      WHERE installation_id='$($installationId.ToString('D'))'
+        AND account_id='$($accountId.ToString('D'))'
+        AND setup_operation_id='$($setupOperationId.ToString('D'))')::text || '|' ||
+    (SELECT count(*) FROM identity.bootstrap_challenges c
+       JOIN identity.bootstrap_operations o ON o.challenge_id=c.challenge_id
+      WHERE o.setup_operation_id='$($setupOperationId.ToString('D'))'
+        AND c.consumed_at_utc IS NOT NULL AND c.revoked_at_utc IS NULL)::text || '|' ||
+    (SELECT count(*) FROM identity.security_audit_events
+      WHERE event_type='ProductOwnerBootstrapClaimed'
+        AND correlation_id='$($setupOperationId.ToString('D'))')::text || '|' ||
+    (SELECT count(*) FROM identity.accounts
+      WHERE account_id='$($accountId.ToString('D'))'
+        AND login_name='$testUsername'
+        AND display_name='$testDisplayName'
+        AND email='$testEmail'
+        AND is_bootstrap_account=TRUE)::text;
+"@
+    $ownerDatabaseProof = Invoke-O46FixturePsqlQuery -Database 'mdgsm' -Sql $ownerSql
+    if ($ownerDatabaseProof -cne '1|1|1|1|1|1') {
+        throw ('The PostgreSQL Owner claim did not leave exactly one matching Account, immutable Binding, operation receipt, consumed Challenge and audit event. SafeCounts=' +
+            $ownerDatabaseProof)
+    }
+
+    $finalSetupState = Get-Content -LiteralPath $SetupStatePath -Raw | ConvertFrom-Json
+    $finalReceipt = $finalSetupState.Receipts.OwnerBound
+    if ($finalSetupState.Status -cne 'OwnerBound' -or
+        $finalSetupState.Status -eq 'Completed' -or
+        $finalSetupState.Status -eq 'CompletedSuccessfully' -or
+        $null -eq $finalSetupState.Receipts.OrganizationCreated -or
+        $null -eq $finalSetupState.Receipts.InitialFiscalPeriodCreated) {
+        throw 'Owner claim incorrectly marked the entire Central Setup complete or fabricated a downstream business receipt.'
+    }
+    if ($finalReceipt.Status -ne 'Committed' -or
+        [string]$finalReceipt.AccountId -cne $accountId.ToString('D')) {
+        throw 'The persisted Central Setup OwnerBound receipt changed after the PostgreSQL readback.'
+    }
+
+    foreach ($logPath in @(
+        (Join-Path $env:TEMP 'MD-Gsm-ApiServiceSetup.log'),
+        (Join-Path $env:TEMP 'MD-Gsm-Setup-initial-install.log')
+    )) {
+        if (Test-Path -LiteralPath $logPath -PathType Leaf) {
+            $logText = Get-Content -LiteralPath $logPath -Raw
+            if ($logText.Contains($testPassword, [StringComparison]::Ordinal)) {
+                throw 'The disposable Owner password was found in an installer/service log.'
+            }
+        }
+    }
+
+    $wizard.Refresh()
+    Start-Sleep -Milliseconds 750
+    $recoverControl = Get-O46AutomationElement -Root $automationRoot -AutomationId 'O46.Recover'
+    $submitAfterClaim = Get-O46AutomationElement -Root $automationRoot -AutomationId 'O46.Submit'
+    if ($submitAfterClaim.Current.IsEnabled -or $recoverControl.Current.IsEnabled) {
+        throw 'The WPF Owner form remained enabled after the immutable OwnerBound receipt was committed.'
+    }
+
+    $closedPipeProbe = [System.IO.Pipes.NamedPipeClientStream]::new(
+        '.',
+        'MDGsm.O46.OwnerBootstrap.v1',
+        [System.IO.Pipes.PipeDirection]::InOut,
+        [System.IO.Pipes.PipeOptions]::None,
+        [System.Security.Principal.TokenImpersonationLevel]::Impersonation)
+    $pipeStillOpen = $false
+    try {
+        $closedPipeProbe.Connect(1800)
+        $pipeStillOpen = $true
+    }
+    catch [System.TimeoutException] {
+        $pipeStillOpen = $false
+    }
+    catch [System.IO.IOException] {
+        $pipeStillOpen = $false
+    }
+    finally {
+        $closedPipeProbe.Dispose()
+    }
+    if ($pipeStillOpen) {
+        throw 'The one-time O-46 Named Pipe remained connectable after the first Owner was committed.'
+    }
+    $serviceAfterClaim = Get-Service -Name $ApiServiceName -ErrorAction Stop
+    if ($serviceAfterClaim.Status -ne 'Running') {
+        throw 'The API service did not remain healthy after the one-time O-46 Pipe was closed.'
+    }
+    $testPassword = $null
+
+    if (-not $wizard.CloseMainWindow()) {
+        throw 'The successfully completed WPF Owner Wizard could not be closed cleanly after verification.'
+    }
+    if (-not $wizard.WaitForExit(10000)) {
+        Stop-Process -Id $WizardProcessId -Force -ErrorAction SilentlyContinue
+        throw 'The completed WPF Owner Wizard did not exit after its window-close request.'
+    }
+
+    Write-Host 'PASS: actual WPF controls submitted the four Owner fields through the authenticated local Pipe.'
+    Write-Host 'PASS: PostgreSQL 18.7 committed one bootstrap Account, one immutable Owner Binding, one operation, one consumed Challenge and one append-only audit event.'
+    Write-Host 'PASS: the same InstallationId/SetupOperationId received the SYSTEM-owned Central Setup OwnerBound receipt; Organization and FiscalPeriod remain uncreated.'
+    Write-Host 'PASS: the WPF form disabled after OwnerBound, the one-time Pipe closed, and the disposable Owner password was absent from installer/service logs.'
+}
+finally {
+    if ($serviceWasRunning) {
+        try {
+            $service = Get-Service -Name $ApiServiceName -ErrorAction SilentlyContinue
+            if ($null -ne $service -and $service.Status -ne 'Running') {
+                Start-Service -Name $ApiServiceName -ErrorAction SilentlyContinue
+            }
+        }
+        catch { }
+    }
+    try {
+        $remainingWizard = Get-Process -Id $WizardProcessId -ErrorAction SilentlyContinue
+        if ($null -ne $remainingWizard -and -not $remainingWizard.HasExited) {
+            $remainingWizard.Refresh()
+            if ($remainingWizard.MainWindowHandle -ne [IntPtr]::Zero) {
+                [void]$remainingWizard.CloseMainWindow()
+                if (-not $remainingWizard.WaitForExit(5000)) {
+                    Stop-Process -Id $WizardProcessId -Force -ErrorAction SilentlyContinue
+                }
+            }
+        }
+    }
+    catch { }
+    [Environment]::SetEnvironmentVariable('PGPASSWORD', $previousPgPassword, 'Process')
+    $adminPassword = $null
+    $adminBundle = $null
+    if ($null -ne $adminPlain) { [System.Array]::Clear($adminPlain, 0, $adminPlain.Length) }
+    if ($null -ne $encryptedAdmin) { [System.Array]::Clear($encryptedAdmin, 0, $encryptedAdmin.Length) }
+}

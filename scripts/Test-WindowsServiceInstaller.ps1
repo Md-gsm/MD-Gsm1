@@ -16,6 +16,7 @@ $keyMarkerName = 'Provisioned'
 $serviceSetupScript = Join-Path $installDirectory 'Install-MDGsmApiService.ps1'
 $serviceStatePath = Join-Path $env:TEMP 'MD-Gsm-Service-Rollback-Test.json'
 $script:initialInstallationId = $null
+$script:initialWizardProcess = $null
 
 $powerShell51 = Join-Path $env:windir 'System32\WindowsPowerShell\v1.0\powershell.exe'
 
@@ -31,7 +32,8 @@ $syntaxTargets = @(
     (Join-Path $PSScriptRoot '..\installer\Configure-MDGsmNetwork.ps1'),
     (Join-Path $PSScriptRoot '..\installer\Initialize-MDGsmCertificateProvider.ps1'),
     (Join-Path $PSScriptRoot '..\installer\Initialize-MDGsmO46DatabaseAuthorization.ps1'),
-    (Join-Path $PSScriptRoot '..\installer\Initialize-MDGsmO46JournalDirectory.ps1')
+    (Join-Path $PSScriptRoot '..\installer\Initialize-MDGsmO46JournalDirectory.ps1'),
+    (Join-Path $PSScriptRoot 'ci\Invoke-O46OwnerWizardE2E.ps1')
 )
 foreach ($syntaxTarget in $syntaxTargets) {
     $resolvedSyntaxTarget = [System.IO.Path]::GetFullPath($syntaxTarget)
@@ -627,15 +629,10 @@ function Assert-InteractiveWizardWindow {
             $expectedUser + "'; Actual='" + $actualUser + "'.")
     }
 
-    try {
-        Write-Host ("PASS: Central Setup ExecAsOriginalUser displayed the actual WPF first-run Wizard. " +
-            "PID=" + $wizardProcess.Id + "; Session=" + $wizardProcess.SessionId +
-            "; User=" + $actualUser + "; Title='" + $wizardProcess.MainWindowTitle + "'.")
-    }
-    finally {
-        Stop-Process -Id $wizardProcess.Id -Force -ErrorAction SilentlyContinue
-        Wait-Process -Id $wizardProcess.Id -Timeout 10 -ErrorAction SilentlyContinue
-    }
+    $script:initialWizardProcess = $wizardProcess
+    Write-Host ("PASS: Central Setup ExecAsOriginalUser displayed the actual WPF first-run Wizard and retained it for the end-to-end Owner claim. " +
+        "PID=" + $wizardProcess.Id + "; Session=" + $wizardProcess.SessionId +
+        "; User=" + $actualUser + "; Title='" + $wizardProcess.MainWindowTitle + "'.")
 }
 
 function Get-ServiceFailureDiagnostics([string] $Phase) {
@@ -1710,7 +1707,7 @@ function Restore-TestSetupLifecycleState {
         if ([bool]$networkState.RemoteAccessEnabled -or $null -ne $rule -or (Test-Path -LiteralPath $bundle)) {
             throw 'The LocalSystem network re-evaluation task did not close remote exposure after restoring the incomplete real Setup state.'
         }
-        Write-Host 'PASS: restoring the genuine incomplete Central Setup state automatically returned the server to HTTPS loopback-only mode.'
+        Write-Host 'PASS: restoring the genuine OwnerBound-only Central Setup state automatically returned the server to HTTPS loopback-only mode.'
     } finally {
         [System.Array]::Clear($script:setupLifecycleOriginalBytes, 0, $script:setupLifecycleOriginalBytes.Length)
         $script:setupLifecycleOriginalBytes = $null
@@ -1726,28 +1723,35 @@ function Invoke-SetupCompletionNetworkActivationTest {
         $initialState = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
         $initialNetwork = (Get-Content -LiteralPath $networkPath -Raw | ConvertFrom-Json).Network
         $initialRule = Get-NetFirewallRule -Name 'MDGsmApiHttps5081' -ErrorAction SilentlyContinue
-        if ([string]$initialState.Status -cne 'NotStarted' -or
-            [bool]$initialNetwork.RemoteAccessEnabled -or
+        $installationId = [string]$initialState.InstallationId
+        $setupOperationId = [string]$initialState.SetupOperationId
+        $ownerReceipt = $initialState.Receipts.OwnerBound
+        if ([string]$initialState.Status -cne 'OwnerBound' -or
+            $null -eq $ownerReceipt -or
+            [string]$ownerReceipt.Status -cne 'Committed' -or
+            [string]$ownerReceipt.InstallationId -cne $installationId -or
+            [string]$ownerReceipt.SetupOperationId -cne $setupOperationId -or
+            [string]$ownerReceipt.ReceiptId -cne $setupOperationId -or
+            [Guid]::Empty -eq [Guid]::Parse([string]$ownerReceipt.AccountId) -or
+            $null -ne $initialState.Receipts.OrganizationCreated -or
+            $null -ne $initialState.Receipts.InitialFiscalPeriodCreated) {
+            throw 'The network-gate test requires the genuine OwnerBound receipt and no Organization/FiscalPeriod receipts.'
+        }
+        if ([bool]$initialNetwork.RemoteAccessEnabled -or
             [string]$initialNetwork.BindAddress -cne '127.0.0.1' -or
             $null -ne $initialRule -or
             (Test-Path -LiteralPath $bundlePath)) {
-            throw 'A fresh central installation exposed LAN access before any genuine Owner/Organization/FiscalPeriod receipts existed.'
+            throw 'The genuine OwnerBound receipt alone opened LAN access before Organization and FiscalPeriod receipts existed.'
         }
 
-        $installationId = [string]$initialState.InstallationId
-        $setupOperationId = [string]$initialState.SetupOperationId
         $createdAt = [DateTimeOffset]::UtcNow.ToString('O')
-        $accountId = '018f0000-0000-7000-8000-000000000093'
         $organizationReceiptId = '018f0000-0000-7000-8000-000000000091'
         $fiscalPeriodReceiptId = '018f0000-0000-7000-8000-000000000092'
         $initialState.Status = 'Completed'
         $initialState.UpdatedAtUtc = $createdAt
         $initialState.CompletedAtUtc = $createdAt
         $initialState.Receipts = [pscustomobject][ordered]@{
-            OwnerBound = [pscustomobject][ordered]@{
-                Status = 'Committed'; InstallationId = $installationId; SetupOperationId = $setupOperationId
-                ReceiptId = $setupOperationId; AccountId = $accountId; CreatedAtUtc = $createdAt
-            }
+            OwnerBound = $ownerReceipt
             OrganizationCreated = [pscustomobject][ordered]@{
                 Status = 'Committed'; InstallationId = $installationId; SetupOperationId = $setupOperationId
                 ReceiptId = $organizationReceiptId; CreatedAtUtc = $createdAt
@@ -1841,7 +1845,7 @@ function Invoke-SetupCompletionNetworkActivationTest {
                 '; NetworkLogTail=' + $networkLogTail)
         }
         Assert-ServiceReady 'synthetic-setup-completion-network-activation'
-        Write-Host 'PASS: a changed Central Setup lifecycle file triggered the fixed LocalSystem task; its independent ACL/receipt validator enabled scoped HTTPS only for the disposable matching three-receipt fixture. No business records or production SQL were created.'
+        Write-Host 'PASS: a changed Central Setup lifecycle file triggered the fixed LocalSystem task; the genuine OwnerBound receipt was preserved and only disposable Organization/FiscalPeriod receipts completed the three-receipt network fixture. No business records or production SQL were created.'
     } catch {
         try { Restore-TestSetupLifecycleState } catch { }
         throw
@@ -2627,6 +2631,23 @@ if ($o46RepeatExitCode -ne 0 -or -not (($o46RepeatOutput -join [Environment]::Ne
         [string]$o46RepeatExitCode + '; SafeDiagnostics=' + ($repeatSafeDiagnostics -join ' | '))
 }
 Write-Host 'PASS: repeated O-46 DBA invocation performed no role, schema or ACL mutation.'
+
+Write-Host '== Exercise the actual WPF Owner form through the live Pipe and PostgreSQL routines =='
+if ($null -eq $script:initialWizardProcess) {
+    throw 'The initial Central Setup did not retain the actual WPF Owner Wizard for the end-to-end claim test.'
+}
+$ownerWizardE2eScript = Join-Path $PSScriptRoot 'ci\Invoke-O46OwnerWizardE2E.ps1'
+if (-not (Test-Path -LiteralPath $ownerWizardE2eScript -PathType Leaf)) {
+    throw 'The CI-only O-46 WPF Owner end-to-end test script is missing.'
+}
+$e2eDatabaseStatePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-state.json'
+$e2eDatabaseAdminSecretPath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-admin.dpapi'
+$e2ePsqlPath = Join-Path (Join-Path $env:ProgramFiles 'MD-Gsm-PostgreSQL\18') 'bin\psql.exe'
+$e2eSetupStatePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\Setup\setup-state.json'
+& $ownerWizardE2eScript -WizardProcessId $script:initialWizardProcess.Id -SetupStatePath $e2eSetupStatePath -DatabaseStatePath $e2eDatabaseStatePath -DatabaseAdminSecretPath $e2eDatabaseAdminSecretPath -PsqlPath $e2ePsqlPath -ApiServiceName $serviceName
+Assert-ServiceReady 'after-o46-owner-wizard-e2e'
+$script:initialWizardProcess = $null
+Write-Host 'PASS: Actual WPF form → authenticated Pipe → fixed PostgreSQL routines → immutable Owner binding → Central Setup OwnerBound receipt.'
 
 Write-Host '== Exercise the explicit O-46 protected Journal directory preparer on a disposable InstallationId =='
 if (-not (Test-Path -LiteralPath $o46JournalDirectoryTool -PathType Leaf)) {

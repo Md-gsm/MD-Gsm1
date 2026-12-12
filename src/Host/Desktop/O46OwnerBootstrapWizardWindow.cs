@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Automation;
 
 namespace MDGsm.Desktop;
 
@@ -41,6 +42,14 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
 
     public O46OwnerBootstrapWizardWindow()
     {
+        AutomationProperties.SetAutomationId(_username, "O46.Username");
+        AutomationProperties.SetAutomationId(_password, "O46.Password");
+        AutomationProperties.SetAutomationId(_displayName, "O46.DisplayName");
+        AutomationProperties.SetAutomationId(_email, "O46.Email");
+        AutomationProperties.SetAutomationId(_submit, "O46.Submit");
+        AutomationProperties.SetAutomationId(_recover, "O46.Recover");
+        AutomationProperties.SetAutomationId(_status, "O46.Status");
+
         Title = "راه‌اندازی اولیه سرور — MD-Gsm";
         Width = 620;
         Height = 720;
