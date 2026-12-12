@@ -15,6 +15,8 @@ $pgDataDirectory = Join-Path $pgDataRoot 'data'
 $provisioningRoot = Join-Path $env:ProgramData 'MD-Gsm\Provisioning'
 $stateDirectory = Join-Path $provisioningRoot 'PostgreSQL'
 $statePath = Join-Path $stateDirectory 'cluster-state.json'
+$setupStateDirectory = Join-Path $provisioningRoot 'Setup'
+$setupStatePath = Join-Path $setupStateDirectory 'setup-state.json'
 $adminSecretPath = Join-Path $stateDirectory 'cluster-admin.dpapi'
 $archiveName = 'postgresql-18.7-2-windows-x64-binaries.zip'
 $expectedPostgreSqlVersion = '18.7'
@@ -26,6 +28,14 @@ $runtimeGroup = 'mdgsm_runtime'
 $apiServiceSid = 'NT SERVICE\MDGsmApi'
 $psqlPath = Join-Path $pgInstallRoot 'bin\psql.exe'
 $pgIsReadyPath = Join-Path $pgInstallRoot 'bin\pg_isready.exe'
+$script:freshInstallAttempt = $false
+$script:createdProvisioningRoot = $false
+$script:createdPostgreSqlStateDirectory = $false
+$script:createdPostgreSqlInstallRoot = $false
+$script:createdPostgreSqlDataRoot = $false
+$script:createdProtectedConnectionFile = $false
+$script:createdSecretsDirectory = $false
+$script:createdApiSecretsDirectory = $false
 
 function Get-CurrentAdminSid {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -209,6 +219,72 @@ function Write-State($State) {
     }
 }
 
+function Write-SetupLifecycleState($SetupState) {
+    Set-RestrictedDirectoryAcl $setupStateDirectory $false
+    $temporaryPath = $setupStatePath + '.tmp'
+    $json = $SetupState | ConvertTo-Json -Depth 8
+    [System.IO.File]::WriteAllText($temporaryPath, $json, [System.Text.UTF8Encoding]::new($false))
+    Set-RestrictedFileAcl $temporaryPath $false
+    if (Test-Path -LiteralPath $setupStatePath -PathType Leaf) {
+        $backupPath = $setupStatePath + '.' + [Guid]::NewGuid().ToString('N') + '.bak'
+        try {
+            [System.IO.File]::Replace($temporaryPath, $setupStatePath, $backupPath, $true)
+        }
+        finally {
+            if (Test-Path -LiteralPath $backupPath) {
+                Remove-Item -LiteralPath $backupPath -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
+    else {
+        [System.IO.File]::Move($temporaryPath, $setupStatePath)
+    }
+}
+
+function Initialize-SetupLifecycleState([string] $InstallationId, [string] $PostgreSqlStateStatus) {
+    Set-RestrictedDirectoryAcl $setupStateDirectory $false
+    if (Test-Path -LiteralPath $setupStatePath -PathType Leaf) {
+        try {
+            $existing = [System.IO.File]::ReadAllText($setupStatePath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+        }
+        catch {
+            throw 'The existing Central Setup lifecycle state is unreadable; refusing to replace or reset it.'
+        }
+        if ([int]$existing.SchemaVersion -ne 1 -or
+            [string]$existing.InstallationId -cne $InstallationId -or
+            [string]$existing.Status -notin @('NotStarted', 'OwnerBound', 'OrganizationCreated', 'InitialFiscalPeriodCreated', 'Completed', 'RecoveryRequired') -or
+            $null -eq $existing.Receipts) {
+            throw 'The existing Central Setup lifecycle state is invalid or bound to another InstallationId.'
+        }
+        if ([string]$existing.Status -ne 'RecoveryRequired' -and
+            -not (Test-InstallationIdV7 ([string]$existing.SetupOperationId))) {
+            throw 'The existing Central Setup lifecycle has no valid stable SetupOperationId.'
+        }
+        return $existing
+    }
+
+    # A missing state during first-time PostgreSQL provisioning is a new,
+    # unstarted first-run workflow. A missing state beside an already-ready
+    # cluster is ambiguous and must be reconciled, never silently restarted.
+    $initialStatus = if ($PostgreSqlStateStatus -eq 'provisioning') { 'NotStarted' } else { 'RecoveryRequired' }
+    $setupOperationId = if ($initialStatus -eq 'NotStarted') { New-InstallationIdV7 } else { $null }
+    $reason = if ($initialStatus -eq 'RecoveryRequired') { 'legacy-installation-requires-setup-reconciliation' } else { $null }
+    $created = [ordered]@{
+        SchemaVersion = 1
+        InstallationId = $InstallationId
+        SetupOperationId = $setupOperationId
+        Status = $initialStatus
+        Receipts = [ordered]@{}
+        RecoveryReason = $reason
+        CreatedAtUtc = [DateTime]::UtcNow.ToString('o')
+        UpdatedAtUtc = [DateTime]::UtcNow.ToString('o')
+        CompletedAtUtc = $null
+    }
+    Write-SetupLifecycleState $created
+    Write-Output ('PASS: durable Central Setup lifecycle initialized as ' + $initialStatus + '.')
+    return $created
+}
+
 function New-InstallationIdV7 {
     $randomBytes = New-Object byte[] 16
     $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
@@ -260,6 +336,134 @@ function Test-InstallationIdV7([string] $Value) {
     }
 }
 
+function Assert-SetupLifecycleAcl(
+    [string] $Path,
+    [bool] $IsDirectory,
+    [string] $ExpectedAdminSid,
+    [string] $ExpectedApiServiceSid
+) {
+    $acl = Get-Acl -LiteralPath $Path -ErrorAction Stop
+    if (-not $acl.AreAccessRulesProtected) {
+        throw 'The existing Central Setup lifecycle ACL is not protected from inheritance.'
+    }
+
+    $ownerSid = ([System.Security.Principal.NTAccount]::new([string]$acl.Owner)).Translate(
+        [System.Security.Principal.SecurityIdentifier])
+    if ($ownerSid.Value -cne $ExpectedAdminSid) {
+        throw 'The existing Central Setup lifecycle owner does not match the recorded provisioning administrator.'
+    }
+
+    $requiredSids = @('S-1-5-18', $ExpectedAdminSid)
+    if (-not [string]::IsNullOrWhiteSpace($ExpectedApiServiceSid)) {
+        $requiredSids += $ExpectedApiServiceSid
+    }
+    $rules = @($acl.Access)
+    if ($rules.Count -ne $requiredSids.Count) {
+        throw 'The existing Central Setup lifecycle ACL has an unexpected number of principals.'
+    }
+
+    $seen = @{}
+    $directoryInheritance = [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor
+        [System.Security.AccessControl.InheritanceFlags]::ObjectInherit
+    foreach ($rule in $rules) {
+        $sid = $rule.IdentityReference.Translate(
+            [System.Security.Principal.SecurityIdentifier]).Value
+        if ($sid -notin $requiredSids -or
+            $rule.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow -or
+            $rule.IsInherited -or
+            $rule.PropagationFlags -ne [System.Security.AccessControl.PropagationFlags]::None -or
+            $seen.ContainsKey($sid)) {
+            throw 'The existing Central Setup lifecycle ACL contains an unexpected, inherited, duplicate or deny ACE.'
+        }
+        $seen[$sid] = $true
+
+        if ($IsDirectory) {
+            if ($rule.InheritanceFlags -ne $directoryInheritance) {
+                throw 'The existing Central Setup lifecycle directory ACE has unexpected inheritance flags.'
+            }
+        }
+        elseif ($rule.InheritanceFlags -ne [System.Security.AccessControl.InheritanceFlags]::None) {
+            throw 'The existing Central Setup lifecycle file ACE unexpectedly inherits.'
+        }
+
+        if ($sid -in @('S-1-5-18', $ExpectedAdminSid)) {
+            if ([int]$rule.FileSystemRights -ne [int][System.Security.AccessControl.FileSystemRights]::FullControl) {
+                throw 'The existing Central Setup lifecycle SYSTEM/administrator ACE is not FullControl.'
+            }
+        }
+        else {
+            $modify = [int][System.Security.AccessControl.FileSystemRights]::Modify
+            $fullControl = [int][System.Security.AccessControl.FileSystemRights]::FullControl
+            $rights = [int]$rule.FileSystemRights
+            if (($rights -band $modify) -ne $modify -or
+                ($rights -band $fullControl) -eq $fullControl) {
+                throw 'The existing Central Setup lifecycle API ACE is not limited to Modify access.'
+            }
+        }
+    }
+
+    foreach ($sid in $requiredSids) {
+        if (-not $seen.ContainsKey($sid)) {
+            throw 'The existing Central Setup lifecycle ACL is missing a required principal.'
+        }
+    }
+}
+
+function Get-ExistingSetupLifecycleInstallationId($State) {
+    if (-not (Test-Path -LiteralPath $setupStatePath -PathType Leaf)) {
+        return $null
+    }
+
+    $adminSidText = [string]$State.ProvisioningAdminSid
+    try {
+        $adminSid = [System.Security.Principal.SecurityIdentifier]::new($adminSidText).Value
+    }
+    catch {
+        throw 'The legacy PostgreSQL State has no valid recorded provisioning administrator SID for Setup identity recovery.'
+    }
+
+    $apiServiceSid = $null
+    $apiService = Get-CimInstance Win32_Service -Filter "Name='MDGsmApi'" -ErrorAction SilentlyContinue
+    if ($null -ne $apiService) {
+        $scExe = Join-Path $env:windir 'System32\sc.exe'
+        $sidOutput = & $scExe showsid 'MDGsmApi' 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            throw 'Service Control Manager could not verify the API Service SID while recovering Central Setup identity.'
+        }
+        $sidMatch = [regex]::Match(($sidOutput -join [Environment]::NewLine), 'S-1-5-80-(?:[0-9]+-){4}[0-9]+')
+        if (-not $sidMatch.Success) {
+            throw 'Service Control Manager returned no valid API Service SID while recovering Central Setup identity.'
+        }
+        $apiServiceSid = [System.Security.Principal.SecurityIdentifier]::new($sidMatch.Value).Value
+    }
+
+    Assert-SetupLifecycleAcl -Path $setupStateDirectory -IsDirectory $true -ExpectedAdminSid $adminSid -ExpectedApiServiceSid $apiServiceSid
+    Assert-SetupLifecycleAcl -Path $setupStatePath -IsDirectory $false -ExpectedAdminSid $adminSid -ExpectedApiServiceSid $apiServiceSid
+
+    try {
+        $setupState = [System.IO.File]::ReadAllText(
+            $setupStatePath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+    }
+    catch {
+        throw 'The existing Central Setup lifecycle state is unreadable; refusing to generate a replacement installation identity.'
+    }
+
+    $installationId = [string]$setupState.InstallationId
+    if ([int]$setupState.SchemaVersion -ne 1 -or
+        -not (Test-InstallationIdV7 $installationId) -or
+        [string]$setupState.Status -notin @('NotStarted', 'OwnerBound', 'OrganizationCreated', 'InitialFiscalPeriodCreated', 'Completed', 'RecoveryRequired') -or
+        $null -eq $setupState.Receipts) {
+        throw 'The existing Central Setup lifecycle state is invalid; refusing to generate a replacement installation identity.'
+    }
+    if ([string]$setupState.Status -ne 'RecoveryRequired' -and
+        -not (Test-InstallationIdV7 ([string]$setupState.SetupOperationId))) {
+        throw 'The existing Central Setup lifecycle has no valid stable SetupOperationId; refusing to generate a replacement installation identity.'
+    }
+
+    Write-Host ('RECOVERY: restored the legacy PostgreSQL InstallationId from the ACL-verified Central Setup lifecycle state: ' + $installationId)
+    return $installationId
+}
+
 function Ensure-InstallationId($State) {
     $hasProperty = $false
     $value = $null
@@ -277,7 +481,13 @@ function Ensure-InstallationId($State) {
     # existed. Add it once and atomically persist it. An existing empty or
     # malformed value is corruption and must never be silently replaced.
     if (-not $hasProperty) {
-        $value = New-InstallationIdV7
+        # The protected Setup lifecycle file is the durable identity authority
+        # for installations created after the central Setup state was introduced.
+        # Recover its exact InstallationId before considering a new UUIDv7.
+        $value = Get-ExistingSetupLifecycleInstallationId $State
+        if ([string]::IsNullOrWhiteSpace([string]$value)) {
+            $value = New-InstallationIdV7
+        }
         if ($State -is [System.Collections.IDictionary]) {
             $State['InstallationId'] = $value
         }
@@ -402,6 +612,20 @@ function Get-ProvisioningSql([string] $FileName, [hashtable] $Tokens = @{}) {
     if ($sql -match '__MDGSM_[A-Z0-9_]+__') { throw ("A bundled SQL template contains an unresolved token: " + $FileName) }
     return $sql
 }
+
+function Assert-ProvisioningSqlBundle {
+    foreach ($fileName in @('0000-create-database.sql','0001-create-runtime-group.sql','0002-create-api-login.sql','0003-grant-connect.sql')) {
+        $sql = if ($fileName -eq '0002-create-api-login.sql') {
+            Get-ProvisioningSql $fileName @{ '__MDGSM_API_PASSWORD_SQL_LITERAL__' = (ConvertTo-SqlLiteral 'MDGSM_PREFLIGHT_ONLY') }
+        } else {
+            Get-ProvisioningSql $fileName
+        }
+        if ([string]::IsNullOrWhiteSpace([string]$sql)) {
+            throw ("A required bundled SQL provisioning file is empty: " + $fileName)
+        }
+    }
+}
+
 function ConvertTo-SqlLiteral([string] $Value) {
     if ($null -eq $Value) { throw 'A required SQL literal is null.' }
     return ("'" + $Value.Replace("'", "''") + "'")
@@ -583,9 +807,14 @@ function Assert-InstalledPostgreSqlBinaries {
     foreach ($binary in @('postgres.exe','pg_ctl.exe','initdb.exe','psql.exe','pg_isready.exe','pg_controldata.exe')) {
         if (-not (Test-Path -LiteralPath (Join-Path $pgInstallRoot ('bin\' + $binary)) -PathType Leaf)) { throw ("The PostgreSQL binary set is incomplete; missing " + $binary + ".") }
     }
-    $versionOutput = & (Join-Path $pgInstallRoot 'bin\postgres.exe') --version 2>$null
-    if ($LASTEXITCODE -ne 0 -or ([string]$versionOutput -notmatch ('^postgres \(PostgreSQL\) ' + [regex]::Escape($expectedPostgreSqlVersion) + '$'))) {
-        throw 'The installed PostgreSQL binaries do not match the exact approved 18.7 release.'
+    $versionOutput = & (Join-Path $pgInstallRoot 'bin\postgres.exe') --version 2>&1
+    $versionExitCode = $LASTEXITCODE
+    $versionDiagnostic = (@($versionOutput) -join [Environment]::NewLine).Trim()
+    if ($versionExitCode -ne 0) {
+        throw ("The installed postgres.exe --version probe failed (exit {0}). Output: {1}. A missing Microsoft Visual C++ Runtime or another Windows loader dependency may be responsible." -f $versionExitCode, $versionDiagnostic)
+    }
+    if ($versionDiagnostic -notmatch ('^postgres \(PostgreSQL\) ' + [regex]::Escape($expectedPostgreSqlVersion) + '$')) {
+        throw ("Installed PostgreSQL version/banner is not the exact approved {0}. Actual output: {1}" -f $expectedPostgreSqlVersion, $versionDiagnostic)
     }
 }
 function Invoke-InstallPostgreSql {
@@ -608,11 +837,17 @@ function Invoke-InstallPostgreSql {
             foreach ($binary in @('postgres.exe','pg_ctl.exe','initdb.exe','psql.exe','pg_isready.exe','pg_controldata.exe')) {
                 if (-not (Test-Path -LiteralPath (Join-Path $stagingRoot ('bin\' + $binary)) -PathType Leaf)) { throw ("The embedded PostgreSQL archive is incomplete; missing " + $binary + ".") }
             }
-            $versionOutput = & (Join-Path $stagingRoot 'bin\postgres.exe') --version 2>$null
-            if ($LASTEXITCODE -ne 0 -or ([string]$versionOutput -notmatch ('^postgres \(PostgreSQL\) ' + [regex]::Escape($expectedPostgreSqlVersion) + '$'))) {
-                throw 'The embedded PostgreSQL binary version is not the approved 18.7 release.'
+            $versionOutput = & (Join-Path $stagingRoot 'bin\postgres.exe') --version 2>&1
+            $versionExitCode = $LASTEXITCODE
+            $versionDiagnostic = (@($versionOutput) -join [Environment]::NewLine).Trim()
+            if ($versionExitCode -ne 0) {
+                throw ("The embedded postgres.exe --version probe failed (exit {0}). Output: {1}. A missing Microsoft Visual C++ Runtime or another Windows loader dependency may be responsible." -f $versionExitCode, $versionDiagnostic)
+            }
+            if ($versionDiagnostic -notmatch ('^postgres \(PostgreSQL\) ' + [regex]::Escape($expectedPostgreSqlVersion) + '$')) {
+                throw ("Embedded PostgreSQL version/banner is not the exact approved {0}. Actual output: {1}" -f $expectedPostgreSqlVersion, $versionDiagnostic)
             }
             Move-Item -LiteralPath $stagingRoot -Destination $pgInstallRoot
+            $script:createdPostgreSqlInstallRoot = $true
         }
         catch {
             if (Test-Path -LiteralPath $stagingRoot) { Remove-Item -LiteralPath $stagingRoot -Recurse -Force -ErrorAction SilentlyContinue }
@@ -620,7 +855,10 @@ function Invoke-InstallPostgreSql {
         }
     }
     Assert-InstalledPostgreSqlBinaries
-    if (-not (Test-Path -LiteralPath $pgDataRoot -PathType Container)) { Set-RestrictedDirectoryAcl $pgDataRoot $false }
+    if (-not (Test-Path -LiteralPath $pgDataRoot -PathType Container)) {
+        $script:createdPostgreSqlDataRoot = $true
+        Set-RestrictedDirectoryAcl $pgDataRoot $false
+    }
     if (-not (Test-Path -LiteralPath $pgDataDirectory -PathType Container)) { New-Item -ItemType Directory -Path $pgDataDirectory -Force | Out-Null }
     $service = Get-Service -Name $pgServiceName -ErrorAction SilentlyContinue
     if ($null -eq $service) {
@@ -654,6 +892,66 @@ function Invoke-InstallPostgreSql {
 }
 
 
+function Invoke-FreshPostgreSqlProvisioningRollback {
+    if (-not $script:freshInstallAttempt) { return }
+    $service = Get-Service -Name $pgServiceName -ErrorAction SilentlyContinue
+    if ($null -ne $service) {
+        $record = Get-CimInstance -ClassName Win32_Service -Filter ("Name='{0}'" -f $pgServiceName) -ErrorAction Stop
+        $expectedPgCtl = [System.IO.Path]::GetFullPath((Join-Path $pgInstallRoot 'bin\pg_ctl.exe'))
+        $expectedData = [System.IO.Path]::GetFullPath($pgDataDirectory)
+        if (-not [string]::Equals(([string]$record.StartName).Trim(), $postgresServiceAccount, [StringComparison]::OrdinalIgnoreCase) -or
+            [string]$record.PathName -notmatch [regex]::Escape($expectedPgCtl) -or
+            [string]$record.PathName -notmatch [regex]::Escape($expectedData)) {
+            throw 'Rollback found a PostgreSQL service that does not match the product binary, data path and LocalService identity; nothing was removed.'
+        }
+        if ($service.Status -ne 'Stopped') {
+            Stop-Service -Name $pgServiceName -Force -ErrorAction Stop
+            $deadline = (Get-Date).AddSeconds(40)
+            do { Start-Sleep -Milliseconds 500; $service = Get-Service -Name $pgServiceName -ErrorAction SilentlyContinue }
+            while ($null -ne $service -and $service.Status -ne 'Stopped' -and (Get-Date) -lt $deadline)
+            if ($null -ne $service -and $service.Status -ne 'Stopped') { throw 'Rollback could not stop PostgreSQL; data was preserved.' }
+        }
+        $scExe = Join-Path $env:windir 'System32\sc.exe'
+        $deleteOutput = & $scExe delete $pgServiceName 2>&1
+        $deleteExit = $LASTEXITCODE
+        $deadline = (Get-Date).AddSeconds(30)
+        do { Start-Sleep -Milliseconds 500; $service = Get-Service -Name $pgServiceName -ErrorAction SilentlyContinue }
+        while ($null -ne $service -and (Get-Date) -lt $deadline)
+        if ($null -ne $service) { throw ("Rollback could not unregister PostgreSQL (sc.exe exit {0}): {1}. Data was preserved." -f $deleteExit, (@($deleteOutput) -join ' ')) }
+    }
+    $failures = [System.Collections.Generic.List[string]]::new()
+    $targets = @()
+    if ($script:createdProtectedConnectionFile) { $targets += $ProtectedConnectionFile }
+    if ($script:createdPostgreSqlStateDirectory) { $targets += $stateDirectory }
+    if ($script:createdPostgreSqlInstallRoot) { $targets += $pgInstallRoot }
+    if ($script:createdPostgreSqlDataRoot) { $targets += $pgDataRoot }
+    if ($script:createdProvisioningRoot) { $targets += $provisioningRoot }
+    foreach ($target in $targets) {
+        if (Test-Path -LiteralPath $target) {
+            try { Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction Stop; Write-Output ("ROLLBACK: removed first-install artifact: " + $target) }
+            catch { $failures.Add(($target + ': ' + $_.Exception.Message)) }
+        }
+    }
+    $apiSecretsDirectory = Split-Path -Parent $ProtectedConnectionFile
+    $secretsDirectory = Split-Path -Parent $apiSecretsDirectory
+    if ($script:createdApiSecretsDirectory -and
+        (Test-Path -LiteralPath $apiSecretsDirectory -PathType Container) -and
+        @(Get-ChildItem -LiteralPath $apiSecretsDirectory -Force -ErrorAction SilentlyContinue).Count -eq 0) {
+        try { Remove-Item -LiteralPath $apiSecretsDirectory -Force -ErrorAction Stop }
+        catch { $failures.Add(($apiSecretsDirectory + ': ' + $_.Exception.Message)) }
+    }
+    if ($script:createdSecretsDirectory -and
+        (Test-Path -LiteralPath $secretsDirectory -PathType Container) -and
+        @(Get-ChildItem -LiteralPath $secretsDirectory -Force -ErrorAction SilentlyContinue).Count -eq 0) {
+        try { Remove-Item -LiteralPath $secretsDirectory -Force -ErrorAction Stop }
+        catch { $failures.Add(($secretsDirectory + ': ' + $_.Exception.Message)) }
+    }
+    if ($failures.Count -gt 0) { throw ('Fresh-install rollback was incomplete: ' + ($failures -join ' | ')) }
+    Write-Output 'ROLLBACK: first-install PostgreSQL service, binaries, data, provisioning state, maintenance secret and new API credential removed; existing ready installations are preserved.'
+}
+
+
+
 try {
     $null = Get-CurrentAdminSid
     $service = Get-Service -Name $pgServiceName -ErrorAction SilentlyContinue
@@ -668,6 +966,15 @@ try {
         if ($null -ne $service -or $unregisteredPaths.Count -gt 0) {
             throw 'Unregistered PostgreSQL service or product provisioning path already exists without a valid state file; refusing to adopt, modify, overwrite or reinitialize it.'
         }
+        if (Test-Path -LiteralPath $ProtectedConnectionFile -PathType Leaf) {
+            throw 'A protected API database credential exists without the matching PostgreSQL state file; refusing to adopt or delete it.'
+        }
+        Assert-ProvisioningSqlBundle
+        $apiSecretsDirectory = Split-Path -Parent $ProtectedConnectionFile
+        $secretsDirectory = Split-Path -Parent $apiSecretsDirectory
+        $script:createdApiSecretsDirectory = -not (Test-Path -LiteralPath $apiSecretsDirectory -PathType Container)
+        $script:createdSecretsDirectory = -not (Test-Path -LiteralPath $secretsDirectory -PathType Container)
+        $script:freshInstallAttempt = $true
     }
 
     # Do not change any product-path ACL or create data paths until an
@@ -724,6 +1031,17 @@ try {
         }
         $script:clusterSecrets = (Unprotect-Text $adminSecretPath) | ConvertFrom-Json
         if ([string]::IsNullOrWhiteSpace($script:clusterSecrets.SuperuserPassword)) { throw 'The protected PostgreSQL maintenance secret bundle is invalid.' }
+        if ([string]$state.Status -eq 'provisioning') {
+            $script:freshInstallAttempt = $true
+            # State proves this PostgreSQL child directory is the interrupted
+            # product provisioning area. Do not claim ownership of the shared
+            # Provisioning root when resuming an existing interrupted attempt.
+            $script:createdPostgreSqlStateDirectory = $true
+            $script:createdPostgreSqlInstallRoot = (Test-Path -LiteralPath $pgInstallRoot)
+            $script:createdPostgreSqlDataRoot = (Test-Path -LiteralPath $pgDataRoot)
+            $script:createdProtectedConnectionFile = (Test-Path -LiteralPath $ProtectedConnectionFile -PathType Leaf)
+        }
+        Assert-ProvisioningSqlBundle
         if ($null -eq $state.ProvisionerVersion -and $null -eq $service -and
             -not (Test-Path -LiteralPath $pgDataDirectory -PathType Container)) {
             $state | Add-Member -MemberType NoteProperty -Name ProvisionerVersion -Value 2 -Force
@@ -759,11 +1077,14 @@ try {
             CreatedAtUtc = [DateTime]::UtcNow.ToString('o')
         }
         $script:clusterSecrets = [ordered]@{ SuperuserPassword = New-RandomPassword }
+        $script:createdProvisioningRoot = $true
         Protect-Text ($script:clusterSecrets | ConvertTo-Json -Compress) $adminSecretPath $false
         Write-State $state
     }
 
     $installationId = Ensure-InstallationId $state
+    $setupLifecycleState = Initialize-SetupLifecycleState $installationId ([string]$state.Status)
+    Write-Output ('Central Setup lifecycle status: ' + [string]$setupLifecycleState.Status)
 
     # For Repair/resume these operations are deliberately after state identity
     # and DPAPI secret validation. First install has already passed the
@@ -816,6 +1137,9 @@ try {
         }
         $apiPassword = New-RandomPassword
         $connectionString = "Host=127.0.0.1;Port=$($state.Port);Database=mdgsm;Username=mdgsm_api_runtime;Password=$apiPassword;Timeout=15;Command Timeout=30;Pooling=true"
+        # The fresh-install preflight proved this file did not exist. Mark it
+        # owned before CreateNew/ACL so rollback also removes a partial write.
+        $script:createdProtectedConnectionFile = $true
         Protect-Text $connectionString $ProtectedConnectionFile $true
     }
 
@@ -1005,11 +1329,18 @@ WHERE n.nspname='identity_bootstrap';
     $state.RuntimeIdentityVerifiedAtUtc = [DateTime]::UtcNow.ToString('o')
     Write-State $state
     Write-Host 'PASS: managed PostgreSQL 18.7 verified; mdgsm database and least-privilege API LOGIN provisioned; connection secret DPAPI-protected and ACL-restricted.'
+    $script:freshInstallAttempt = $false
     Write-Host 'No application schema migrations were executed.'
 }
 catch {
     $failure = $_
+    $rollbackMessage = $null
+    if ($script:freshInstallAttempt) {
+        try { Invoke-FreshPostgreSqlProvisioningRollback | ForEach-Object { Write-Output ([string]$_) } }
+        catch { $rollbackMessage = [string]$_.Exception.Message; Write-Output ('PROVISIONING ROLLBACK WARNING: ' + $rollbackMessage) }
+    }
     $safeMessage = [string]$failure.Exception.Message
+    if (-not [string]::IsNullOrWhiteSpace($rollbackMessage)) { $safeMessage += ' Rollback warning: ' + $rollbackMessage }
     $secretValues = @()
     if ($null -ne $script:clusterSecrets) { $secretValues += [string]$script:clusterSecrets.SuperuserPassword }
     if (-not [string]::IsNullOrWhiteSpace([string]$apiPassword)) {
