@@ -135,22 +135,60 @@ if (args.Length > 0 &&
     return;
 }
 
+static bool HasMachineLocalHttpsNetworkConfiguration(string path)
+{
+    if (!File.Exists(path))
+        return false;
+
+    try
+    {
+        using var document = JsonDocument.Parse(File.ReadAllText(path));
+        var root = document.RootElement;
+        return root.ValueKind == JsonValueKind.Object &&
+               root.TryGetProperty("Network", out var network) &&
+               network.ValueKind == JsonValueKind.Object &&
+               network.TryGetProperty("Mode", out var mode) &&
+               mode.ValueKind == JsonValueKind.String &&
+               string.Equals(mode.GetString(), "Https", StringComparison.OrdinalIgnoreCase);
+    }
+    catch (Exception exception) when (
+        exception is IOException or UnauthorizedAccessException or JsonException)
+    {
+        return false;
+    }
+}
+
 var builder = WebApplication.CreateBuilder(args);
 
-// The central installer writes this machine-local, non-secret endpoint configuration.
-// It is not shipped in the application package and contains no private key material.
-var networkSettingsPath = Path.Combine(
-    Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-    "MD-Gsm", "Network", "api-network.json");
-builder.Configuration.AddJsonFile(networkSettingsPath, optional: true, reloadOnChange: false);
-
-X509Certificate2? apiTlsCertificate = null;
-var networkMode = builder.Configuration["Network:Mode"];
 var isLocalWorkflowKeyProvisioningCommand =
     args.Length > 0 &&
     string.Equals(args[0], "--provision-persons-workflow-key", StringComparison.Ordinal);
-if (builder.Environment.IsProduction() &&
-    !isLocalWorkflowKeyProvisioningCommand &&
+
+// The central installer writes this machine-local, non-secret endpoint configuration.
+// It is not shipped in the application package and contains no private key material.
+// In Production, require the actual machine-local file and its own Network.Mode value;
+// an environment variable or packaged appsettings value must not impersonate it.
+var networkSettingsPath = Path.Combine(
+    Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+    "MD-Gsm", "Network", "api-network.json");
+var requiresMachineHttpsConfiguration =
+    builder.Environment.IsProduction() && !isLocalWorkflowKeyProvisioningCommand;
+
+if (requiresMachineHttpsConfiguration &&
+    !HasMachineLocalHttpsNetworkConfiguration(networkSettingsPath))
+{
+    throw new InvalidOperationException(
+        "Production API startup requires the machine-local HTTPS network configuration; refusing an HTTP fallback.");
+}
+
+builder.Configuration.AddJsonFile(
+    networkSettingsPath,
+    optional: !requiresMachineHttpsConfiguration,
+    reloadOnChange: false);
+
+X509Certificate2? apiTlsCertificate = null;
+var networkMode = builder.Configuration["Network:Mode"];
+if (requiresMachineHttpsConfiguration &&
     !string.Equals(networkMode, "Https", StringComparison.OrdinalIgnoreCase))
 {
     throw new InvalidOperationException(
