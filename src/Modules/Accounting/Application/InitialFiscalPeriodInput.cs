@@ -29,6 +29,22 @@ public sealed record InitialFiscalPeriodInput
     public string Code { get; }
     public InitialFiscalCalendarMode CalendarMode { get; }
 
+    /// <summary>
+    /// Creates the Wizard input from explicit Jalali calendar dates. The
+    /// conversion is deterministic and does not infer a year or date from now.
+    /// </summary>
+    public static InitialFiscalPeriodInput CreateFromPersianDates(
+        PersianCalendarDateInput startsOn,
+        PersianCalendarDateInput endsOn,
+        string label,
+        string code) =>
+        Create(
+            PersianCalendarDateConverter.ToDateOnly(startsOn),
+            PersianCalendarDateConverter.ToDateOnly(endsOn),
+            label,
+            code,
+            InitialFiscalCalendarMode.Persian);
+
     public static InitialFiscalPeriodInput Create(
         DateOnly startsOn,
         DateOnly endsOn,
