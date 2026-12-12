@@ -987,10 +987,16 @@ function Assert-ServiceReady([string] $Phase) {
                     '; WindowsProfile=' + [string]$network.WindowsProfile +
                     '; RelatedRules=' + $relatedSummary)
             }
-            if ($firewallRule.Enabled -ne 'True') {
-                throw ('The MDGsmApiHttps5081 firewall rule is disabled. Enabled=' + [string]$firewallRule.Enabled +
-                    '; Status=' + [string]$firewallRule.Status +
-                    '; Profile=' + [string]$firewallRule.Profile)
+            if ($firewallRule.Enabled -ne 'True' -or
+                $firewallRule.Direction -ne 'Inbound' -or
+                $firewallRule.Action -ne 'Allow' -or
+                [string]$firewallRule.Profile -ne [string]$network.WindowsProfile) {
+                throw ('The effective MDGsmApiHttps5081 firewall rule does not match the enabled inbound Allow profile. ' +
+                    'Enabled=' + [string]$firewallRule.Enabled +
+                    '; Direction=' + [string]$firewallRule.Direction +
+                    '; Action=' + [string]$firewallRule.Action +
+                    '; Profile=' + [string]$firewallRule.Profile +
+                    '; ExpectedProfile=' + [string]$network.WindowsProfile)
             }
             if ($network.BindAddress -in @('127.0.0.1', '::1') -or
                 [string]::IsNullOrWhiteSpace([string]$network.NetworkCidr)) {
@@ -1034,8 +1040,16 @@ function Assert-ServiceReady([string] $Phase) {
                 throw 'The HTTPS firewall rule is not restricted to the detected Windows network interface.'
             }
             $portFilter = @($firewallRule | Get-NetFirewallPortFilter -PolicyStore ActiveStore -ErrorAction Stop)
-            if ([int]$portFilter.LocalPort -ne 5081 -or $portFilter.Protocol -ne 'TCP') {
-                throw 'The HTTPS firewall rule is not limited to TCP 5081.'
+            if ($portFilter.Count -ne 1 -or [string]$portFilter[0].LocalPort -ne '5081' -or
+                [string]$portFilter[0].Protocol -ne 'TCP') {
+                throw 'The HTTPS firewall rule is not limited to exactly TCP 5081.'
+            }
+            $applicationFilter = @($firewallRule | Get-NetFirewallApplicationFilter -PolicyStore ActiveStore -ErrorAction Stop)
+            $expectedApiPath = [System.IO.Path]::GetFullPath((Join-Path $installDirectory 'Api\MDGsm.Api.exe'))
+            if ($applicationFilter.Count -ne 1 -or
+                [string]::Compare([System.IO.Path]::GetFullPath([string]$applicationFilter[0].Program),
+                    $expectedApiPath, [System.StringComparison]::OrdinalIgnoreCase) -ne 0) {
+                throw 'The HTTPS firewall rule is not restricted to exactly the installed MD-Gsm API executable.'
             }
         } else {
             if ($null -ne $firewallRule -or $network.BindAddress -ne '127.0.0.1' -or
