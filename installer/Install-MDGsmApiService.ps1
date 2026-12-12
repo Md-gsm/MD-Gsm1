@@ -6,10 +6,27 @@ param(
     [string] $PostgreSqlArchivePath,
     [string] $ProvisionerPath,
     [string] $ProvisioningSqlDirectory,
+    [string] $VCRedistPath,
     [ValidateSet('Prepare', 'Database', 'Install', 'Restore')][string] $Phase = 'Install'
 )
 
 $ErrorActionPreference = 'Stop'
+
+# Inno Setup may be launched by a PowerShell 7 orchestration process. Its
+# Windows PowerShell 5.1 child then inherits the PowerShell 7 module directory,
+# whose Microsoft.PowerShell.Security type data is incompatible with 5.1.
+# Keep this installer process on the standard Windows PowerShell module roots
+# before any ACL cmdlet can trigger module auto-loading.
+if ($PSVersionTable.PSEdition -eq 'Desktop') {
+    $windowsPowerShellModuleRoot = [System.IO.Path]::GetFullPath((Join-Path $PSHOME 'Modules'))
+    if (-not [System.IO.Directory]::Exists($windowsPowerShellModuleRoot)) {
+        throw 'The current Windows PowerShell 5.1 module root is missing; ACL cmdlets and Setup cannot continue safely.'
+    }
+    # Do not inherit PowerShell 7 or per-user module directories into an
+    # elevated Setup process. Only inbox modules shipped with this PS host
+    # are eligible for auto-loading during installation.
+    $env:PSModulePath = $windowsPowerShellModuleRoot
+}
 $serviceName = 'MDGsmApi'
 $serviceAccount = 'NT AUTHORITY\LocalService'
 $apiExe = Join-Path $InstallDirectory 'Api\MDGsm.Api.exe'
@@ -391,6 +408,13 @@ function Invoke-PreparePhase {
     }
     Write-ServiceState $state
 
+    if ($null -ne $service) {
+        $existingSetupStatePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\Setup\setup-state.json'
+        if (-not (Test-Path -LiteralPath $existingSetupStatePath -PathType Leaf)) {
+            throw 'An existing MDGsmApi service is missing its immutable Central Setup lifecycle file; refusing to reinitialize the Owner bootstrap.'
+        }
+    }
+
     # Legacy installations created before the marker existed are attested by
     # starting the already-registered service and requiring its own startup key
     # validation plus loopback health. Setup never probes the protected file.
@@ -462,8 +486,85 @@ function Remove-NetworkExposureAfterFailedInstall {
     }
 }
 
+
+function Get-InstalledVCRuntimeVersion {
+    $bestVersion = $null
+    $registryPaths = @(
+        'HKLM:\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64',
+        'HKLM:\SOFTWARE\WOW6432Node\Microsoft\VisualStudio\14.0\VC\Runtimes\x64'
+    )
+    foreach ($registryPath in $registryPaths) {
+        try {
+            $runtime = Get-ItemProperty -LiteralPath $registryPath -ErrorAction Stop
+            if ([int]$runtime.Installed -ne 1) { continue }
+            $version = $null
+            $versionMatch = [regex]::Match([string]$runtime.Version, '(?<version>\d+\.\d+\.\d+(?:\.\d+)?)')
+            if ($versionMatch.Success) {
+                $version = [version]$versionMatch.Groups['version'].Value
+            } elseif ($null -ne $runtime.Major -and $null -ne $runtime.Minor -and $null -ne $runtime.Bld) {
+                $revision = if ($null -ne $runtime.Rbld) { [int]$runtime.Rbld } else { 0 }
+                $version = [version]::new([int]$runtime.Major, [int]$runtime.Minor, [int]$runtime.Bld, $revision)
+            }
+            if ($null -ne $version -and ($null -eq $bestVersion -or $version -gt $bestVersion)) {
+                $bestVersion = $version
+            }
+        } catch {
+            # An absent registry view is expected on some Windows configurations.
+        }
+    }
+    return $bestVersion
+}
+
+function Ensure-OfflineVCRuntime {
+    $requiredVersion = [version]'14.50.35710.0'
+    $installedVersion = Get-InstalledVCRuntimeVersion
+    if ($null -ne $installedVersion -and $installedVersion -ge $requiredVersion) {
+        Write-SetupLog ("Microsoft Visual C++ x64 Runtime already satisfies the PostgreSQL prerequisite: " + $installedVersion)
+        return
+    }
+
+    if ([string]::IsNullOrWhiteSpace($VCRedistPath) -or
+        -not (Test-Path -LiteralPath $VCRedistPath -PathType Leaf)) {
+        throw 'The offline Microsoft Visual C++ x64 Redistributable is missing; PostgreSQL cannot be started and Setup will stop.'
+    }
+
+    $script:setupStage = 'install signed offline Microsoft Visual C++ x64 Runtime prerequisite'
+    Write-SetupLog ("Installing the Microsoft-signed offline Visual C++ x64 Runtime. Installed version before setup: " + [string]$installedVersion)
+    $process = Start-Process -FilePath $VCRedistPath -ArgumentList '/install /quiet /norestart' -Wait -PassThru
+    $exitCode = [int]$process.ExitCode
+    $installedAfter = Get-InstalledVCRuntimeVersion
+
+    if ($exitCode -eq 3010) {
+        throw 'Microsoft Visual C++ Runtime installation requires a Windows restart (exit 3010). Restart the server and run MD-Gsm Setup again; database provisioning and API installation have not continued.'
+    }
+    if ($exitCode -ne 0 -and $exitCode -ne 1638) {
+        throw ("Microsoft Visual C++ Runtime installation failed (exit {0}); PostgreSQL provisioning and API installation remain blocked." -f $exitCode)
+    }
+    if ($null -eq $installedAfter -or $installedAfter -lt $requiredVersion) {
+        throw ("Microsoft Visual C++ Runtime did not reach the required version {0}; detected={1}; installer exit={2}. PostgreSQL provisioning and API installation remain blocked." -f $requiredVersion, [string]$installedAfter, $exitCode)
+    }
+    Write-SetupLog ("PASS: offline Microsoft Visual C++ x64 Runtime is installed and verified: " + $installedAfter)
+}
+
 function Invoke-DatabasePhase {
     $script:setupStage = 'provision embedded PostgreSQL 18.7 and API LOGIN'
+    if ([string]::IsNullOrWhiteSpace($ProvisioningSqlDirectory) -or
+        -not (Test-Path -LiteralPath $ProvisioningSqlDirectory -PathType Container)) {
+        throw 'The bundled SQL provisioning directory is missing from Setup temporary files.'
+    }
+    foreach ($sqlName in @('0000-create-database.sql', '0001-create-runtime-group.sql',
+            '0002-create-api-login.sql', '0003-grant-connect.sql')) {
+        $sqlPath = Join-Path $ProvisioningSqlDirectory $sqlName
+        if (-not (Test-Path -LiteralPath $sqlPath -PathType Leaf) -or
+            (Get-Item -LiteralPath $sqlPath).Length -le 0) {
+            throw ("A required bundled SQL provisioning file is missing or empty: " + $sqlName + ". Setup stops before PostgreSQL or API installation.")
+        }
+    }
+
+    # The EDB binaries archive is not the EDB full installer: it does not run
+    # EDB's VC++ prerequisite stage. Install the Microsoft-signed runtime from
+    # this offline Setup package before attempting postgres.exe --version.
+    Ensure-OfflineVCRuntime
     if ([string]::IsNullOrWhiteSpace($PostgreSqlArchivePath) -or
         -not (Test-Path -LiteralPath $PostgreSqlArchivePath -PathType Leaf)) {
         throw 'The bundled PostgreSQL binaries archive was not extracted; the target host must not download database dependencies.'
@@ -628,12 +729,14 @@ function Invoke-InstallPhase {
         }
         Write-SetupLog 'PASS: offline PostgreSQL 18.7 and API LOGIN preconditions verified before API startup.'
 
+        $script:setupStage = 'protect durable Central Setup lifecycle receipts'
+
         $script:setupStage = 'discover private network and provision API HTTPS'
         $networkScriptPath = Join-Path $InstallDirectory 'Configure-MDGsmNetwork.ps1'
         if (-not (Test-Path -LiteralPath $networkScriptPath -PathType Leaf)) {
             throw 'The central HTTPS network configuration script is missing from the installation package.'
         }
-        Write-SetupLog 'Automatically inspecting Windows network profiles, selecting the lowest-metric private network, provisioning a machine-local TLS certificate and scoping Windows Firewall. Public profiles and ambiguous interfaces remain loopback-only.'
+        Write-SetupLog 'The network provisioner verifies the protected Central Setup Completed state and all three matching durable receipts before considering a LAN listener. Until then it configures HTTPS loopback-only; a Private Windows profile alone never opens the network.'
         $networkStdout = Join-Path $env:TEMP ('MDGsm-Network-Provision-' + [Guid]::NewGuid().ToString('N') + '.out.log')
         $networkStderr = Join-Path $env:TEMP ('MDGsm-Network-Provision-' + [Guid]::NewGuid().ToString('N') + '.err.log')
         # Resolve the inbox Windows PowerShell executable in this scope.

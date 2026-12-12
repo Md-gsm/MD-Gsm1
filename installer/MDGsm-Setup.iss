@@ -10,6 +10,9 @@
 #ifndef PostgreSqlArchivePath
   #define PostgreSqlArchivePath AddBackslash(SourcePath) + "..\artifacts\dependencies\postgresql-18.7-2-windows-x64-binaries.zip"
 #endif
+#ifndef VCRedistPath
+  #define VCRedistPath AddBackslash(SourcePath) + "..\artifacts\dependencies\vc_redist.x64.exe"
+#endif
 #ifndef TestDatabaseFailure
   #define TestDatabaseFailure 0
 #endif
@@ -58,6 +61,7 @@ Source: "{#SourcePath}\Invoke-MDGsmO46SecurityProfile.ps1"; DestDir: "{app}"; Fl
 Source: "{#SourcePath}\Provision-MDGsmCentralDatabase.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourcePath}\Initialize-MDGsmO46JournalDirectory.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PostgreSqlArchivePath}"; DestDir: "{tmp}"; Flags: dontcopy nocompression
+Source: "{#VCRedistPath}"; DestDir: "{tmp}"; Flags: dontcopy nocompression
 Source: "{#SourcePath}\Provision-MDGsmCentralDatabase.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#SourcePath}\..\database\provisioning\0000-create-database.sql"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#SourcePath}\..\database\provisioning\0001-create-runtime-group.sql"; DestDir: "{tmp}"; Flags: dontcopy
@@ -80,6 +84,7 @@ var
   ServiceSetupLogPath: String;
   ServiceSetupOutputLogPath: String;
   PostgreSqlArchiveTempPath: String;
+  VCRedistTempPath: String;
   PostgreSqlProvisionerTempPath: String;
   ProvisioningSqlTempDirectory: String;
 
@@ -103,11 +108,13 @@ begin
   ServiceSetupLogPath := AddBackslash(ServiceSetupLogPath) + 'MD-Gsm-ApiServiceSetup.log';
   ServiceSetupOutputLogPath := ExpandConstant('{tmp}\MD-Gsm-ApiServiceSetup-console.log');
   PostgreSqlArchiveTempPath := ExpandConstant('{tmp}\postgresql-18.7-2-windows-x64-binaries.zip');
+  VCRedistTempPath := ExpandConstant('{tmp}\vc_redist.x64.exe');
   PostgreSqlProvisionerTempPath := ExpandConstant('{tmp}\Provision-MDGsmCentralDatabase.ps1');
   ProvisioningSqlTempDirectory := ExpandConstant('{tmp}');
   ExtractTemporaryFile('Install-MDGsmApiService.ps1');
   ExtractTemporaryFile('Provision-MDGsmCentralDatabase.ps1');
   ExtractTemporaryFile('postgresql-18.7-2-windows-x64-binaries.zip');
+  ExtractTemporaryFile('vc_redist.x64.exe');
   ExtractTemporaryFile('0000-create-database.sql');
   ExtractTemporaryFile('0001-create-runtime-group.sql');
   ExtractTemporaryFile('0002-create-api-login.sql');
@@ -133,6 +140,7 @@ begin
     '" -PostgreSqlArchivePath "' + PostgreSqlArchiveTempPath +
     '" -ProvisionerPath "' + PostgreSqlProvisionerTempPath +
     '" -ProvisioningSqlDirectory "' + ProvisioningSqlTempDirectory +
+    '" -VCRedistPath "' + VCRedistTempPath +
     '" -Phase "' + Phase + '" > "' + ServiceSetupOutputLogPath + '" 2>&1"';
   if not Exec(CommandInterpreter, Parameters, ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) then
     RaiseException('Could not start the MD-Gsm API service setup phase: ' + Phase);
@@ -151,10 +159,25 @@ begin
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  OriginalPhaseError: String;
+  RestorePhaseError: String;
 begin
   // Runs before Inno Setup checks/terminates processes using files to be replaced.
   // Stop MDGsmApi deliberately here, not through implicit Restart Manager behavior.
-  RunApiServicePhase('Prepare');
+  try
+    RunApiServicePhase('Prepare');
+  except
+    OriginalPhaseError := GetExceptionMessage;
+    try
+      RunApiServicePhase('Restore');
+    except
+      RestorePhaseError := GetExceptionMessage;
+      RaiseException(OriginalPhaseError + #13#10 +
+        'Setup could not restore the pre-install API service state: ' + RestorePhaseError);
+    end;
+    RaiseException(OriginalPhaseError);
+  end;
 #if TestDatabaseFailure
   // Test-build only: force the real Database phase to reject its final
   // provisioning SQL input after the existing cluster has been verified.
@@ -165,7 +188,21 @@ begin
   // Provision PostgreSQL and the protected API LOGIN before any Desktop/API
   // files are copied to Program Files. A database failure therefore cannot
   // leave a preview shell that looks like a successful product installation.
-  RunApiServicePhase('Database');
+  try
+    RunApiServicePhase('Database');
+  except
+    OriginalPhaseError := GetExceptionMessage;
+    // Prepare may have stopped a previously running service. Restore its
+    // exact pre-Setup registration and running/stopped state before aborting.
+    try
+      RunApiServicePhase('Restore');
+    except
+      RestorePhaseError := GetExceptionMessage;
+      RaiseException(OriginalPhaseError + #13#10 +
+        'Setup could not restore the pre-install API service state: ' + RestorePhaseError);
+    end;
+    RaiseException(OriginalPhaseError);
+  end;
   Result := '';
 end;
 

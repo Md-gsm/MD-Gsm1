@@ -2127,50 +2127,290 @@ function Get-TestPostgreSqlSystemIdentifier([string] $DataDirectory) {
     return $match.Groups[1].Value
 }
 
+function Invoke-TestO46SystemCli {
+    param(
+        [Parameter(Mandatory = $true)][string] $ApiPath,
+        [Parameter(Mandatory = $true)][string] $Command,
+        [Parameter(Mandatory = $true)][string[]] $Arguments
+    )
+
+    $root = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\O46\SystemTasks'
+    New-Item -ItemType Directory -Path $root -Force | Out-Null
+    $icacls = Join-Path $env:windir 'System32\icacls.exe'
+    & $icacls $root '/inheritance:r' '/grant:r' '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        throw 'The test could not restrict the O-46 SYSTEM task directory.'
+    }
+
+    $id = [Guid]::NewGuid().ToString('N')
+    $taskName = 'MDGsmO46-CI-' + $id
+    $payloadPath = Join-Path $root ($id + '.payload.json')
+    $resultPath = Join-Path $root ($id + '.result.json')
+    $runnerPath = Join-Path $root ($id + '.runner.ps1')
+    $powershell = Join-Path $env:windir 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $payload = [ordered]@{
+        Api = [System.IO.Path]::GetFullPath($ApiPath)
+        Command = $Command
+        Arguments = @($Arguments)
+        Result = $resultPath
+    }
+    [System.IO.File]::WriteAllText(
+        $payloadPath,
+        ($payload | ConvertTo-Json -Depth 4 -Compress),
+        [System.Text.UTF8Encoding]::new($false))
+
+    $runner = @'
+param([string]$PayloadPath)
+$ErrorActionPreference = 'Stop'
+$p = Get-Content -LiteralPath $PayloadPath -Raw | ConvertFrom-Json
+$argsList = @([string]$p.Command) + @($p.Arguments | ForEach-Object { [string]$_ })
+try {
+    $out = & ([string]$p.Api) @argsList 2>&1
+    $result = [ordered]@{
+        ExitCode = [int]$LASTEXITCODE
+        Output = @($out | ForEach-Object { [string]$_ })
+        ErrorType = $null
+    }
+} catch {
+    $result = [ordered]@{
+        ExitCode = 9009
+        Output = @()
+        ErrorType = $_.Exception.GetType().Name
+    }
+}
+$tmp = [string]$p.Result + '.tmp'
+[System.IO.File]::WriteAllText(
+    $tmp,
+    ($result | ConvertTo-Json -Depth 4 -Compress),
+    [System.Text.UTF8Encoding]::new($false))
+Move-Item -LiteralPath $tmp -Destination ([string]$p.Result) -Force
+exit [int]$result.ExitCode
+'@
+    [System.IO.File]::WriteAllText($runnerPath, $runner, [System.Text.UTF8Encoding]::new($false))
+
+    $action = New-ScheduledTaskAction -Execute $powershell -Argument (
+        '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $runnerPath +
+        '" -PayloadPath "' + $payloadPath + '"')
+    $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+    $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
+    $registered = $false
+    try {
+        Register-ScheduledTask -TaskName $taskName -Action $action -Principal $principal -Settings $settings -Description 'One-time MD-Gsm O-46 Windows integration-test operation.' -Force | Out-Null
+        $registered = $true
+        Start-ScheduledTask -TaskName $taskName -ErrorAction Stop
+        $deadline = [DateTime]::UtcNow.AddMinutes(2)
+        while (-not (Test-Path -LiteralPath $resultPath -PathType Leaf) -and [DateTime]::UtcNow -lt $deadline) {
+            Start-Sleep -Milliseconds 500
+        }
+        if (-not (Test-Path -LiteralPath $resultPath -PathType Leaf)) {
+            $info = Get-ScheduledTaskInfo -TaskName $taskName -ErrorAction SilentlyContinue
+            $code = if ($null -eq $info) { 'unknown' } else { ('0x{0:X8}' -f [uint32]$info.LastTaskResult) }
+            throw ('The O-46 SYSTEM test task timed out; Scheduler result=' + $code + '.')
+        }
+
+        $result = Get-Content -LiteralPath $resultPath -Raw | ConvertFrom-Json
+        if ([int]$result.ExitCode -ne 0) {
+            $kind = [string]$result.ErrorType
+            if ([string]::IsNullOrWhiteSpace($kind)) { $kind = 'NativeProcessFailure' }
+            throw ('The O-46 SYSTEM test command failed (' + $kind + ', exit ' + [int]$result.ExitCode + ').')
+        }
+        return [string[]]@($result.Output | ForEach-Object { [string]$_ })
+    }
+    finally {
+        if ($registered) {
+            $task = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+            if ($null -ne $task -and $task.State -eq 'Running') {
+                Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+            }
+            Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
+        }
+        foreach ($file in @($payloadPath, $resultPath, $runnerPath)) {
+            if (Test-Path -LiteralPath $file -PathType Leaf) {
+                Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
+}
+
 function Invoke-LegacyStateResumeRegression {
-    Write-Host '== Regression: recover initdb-complete PostgreSQL from legacy State without the identifier property =='
+    Write-Host '== Regression: fresh PostgreSQL provisioning rolls back on SQL failure; legacy ready State resumes without cluster reinitialization =='
     $provisioningRoot = Join-Path $env:ProgramData 'MD-Gsm\Provisioning'
-    $dataDirectory = Join-Path (Join-Path $env:ProgramData 'MD-Gsm\PostgreSQL\18') 'data'
+    $postgresDataRoot = Join-Path $env:ProgramData 'MD-Gsm\PostgreSQL\18'
+    $dataDirectory = Join-Path $postgresDataRoot 'data'
+    $pgInstallRoot = Join-Path $env:ProgramFiles 'MD-Gsm-PostgreSQL\18'
     $statePath = Join-Path (Join-Path $provisioningRoot 'PostgreSQL') 'cluster-state.json'
+    $connectionFile = Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api\database-connection.dpapi'
+    $postgresServiceName = 'MDGsmPostgreSQL18'
+    $apiServiceName = 'MDGsmApi'
     $archivePath = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\artifacts\dependencies\postgresql-18.7-2-windows-x64-binaries.zip'))
     $provisionerPath = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\installer\Provision-MDGsmCentralDatabase.ps1'))
     $sourceSqlDirectory = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\database\provisioning'))
-    $interruptedSqlDirectory = Join-Path $env:TEMP ('MDGsm-Interrupted-SQL-' + [Guid]::NewGuid().ToString('N'))
-    if ((Test-Path -LiteralPath $provisioningRoot) -or (Test-Path -LiteralPath $dataDirectory) -or
-        (Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'MD-Gsm-PostgreSQL\18'))) {
-        throw 'Legacy-state resume regression requires a clean disposable Windows runner.'
+    $testRoot = Join-Path $env:TEMP ('MDGsm-FreshProvisioning-Rollback-' + [Guid]::NewGuid().ToString('N'))
+    $missingSqlDirectory = Join-Path $testRoot 'missing-sql'
+    $invalidSqlDirectory = Join-Path $testRoot 'invalid-sql'
+    $forbiddenPaths = @($provisioningRoot, $postgresDataRoot, $pgInstallRoot, $connectionFile)
+    $legacyFixtureServiceCreated = $false
+    $legacyFixtureStateCreated = $false
+
+    foreach ($path in @($provisioningRoot, $postgresDataRoot, $pgInstallRoot, $connectionFile)) {
+        if (Test-Path -LiteralPath $path) {
+            throw ('Fresh-provisioning rollback regression requires an untouched runner; refusing to alter pre-existing path: ' + $path)
+        }
     }
-    foreach ($requiredPath in @($archivePath, $provisionerPath, (Join-Path $sourceSqlDirectory '0000-create-database.sql'))) {
-        if (-not (Test-Path -LiteralPath $requiredPath -PathType Leaf)) { throw ('A required regression input is missing: ' + $requiredPath) }
+    foreach ($serviceName in @($postgresServiceName, $apiServiceName)) {
+        if ($null -ne (Get-Service -Name $serviceName -ErrorAction SilentlyContinue)) {
+            throw ('Fresh-provisioning rollback regression requires no pre-existing product service: ' + $serviceName)
+        }
     }
-    New-Item -ItemType Directory -Path $interruptedSqlDirectory -Force | Out-Null
-    Copy-Item -Path (Join-Path $sourceSqlDirectory '*') -Destination $interruptedSqlDirectory -Force
-    Remove-Item -LiteralPath (Join-Path $interruptedSqlDirectory '0000-create-database.sql') -Force
+    foreach ($requiredPath in @($archivePath, $provisionerPath, (Join-Path $sourceSqlDirectory '0000-create-database.sql'),
+            (Join-Path $sourceSqlDirectory '0001-create-runtime-group.sql'), (Join-Path $sourceSqlDirectory '0002-create-api-login.sql'),
+            (Join-Path $sourceSqlDirectory '0003-grant-connect.sql'))) {
+        if (-not (Test-Path -LiteralPath $requiredPath -PathType Leaf)) {
+            throw ('A required regression input is missing: ' + $requiredPath)
+        }
+    }
+
+    New-Item -ItemType Directory -Path $missingSqlDirectory -Force | Out-Null
+    New-Item -ItemType Directory -Path $invalidSqlDirectory -Force | Out-Null
+    Copy-Item -Path (Join-Path $sourceSqlDirectory '*') -Destination $missingSqlDirectory -Force
+    Copy-Item -Path (Join-Path $sourceSqlDirectory '*') -Destination $invalidSqlDirectory -Force
+
     try {
-        # The missing CREATE DATABASE template interrupts provisioning only after
-        # EDB extraction, service creation and successful initdb.
-        $interruptedArguments = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$provisionerPath,
-            '-InstallDirectory',$installDirectory,'-PostgreSqlArchivePath',$archivePath,'-ProvisioningSqlDirectory',$interruptedSqlDirectory)
-        $interruptedOutput = & $powerShell51 @interruptedArguments 2>&1
-        $interruptedExitCode = $LASTEXITCODE
-        if ($interruptedExitCode -eq 0) { throw 'The interrupted provisioning fixture unexpectedly completed without its required SQL template.' }
-        $interruptedDiagnostic = @($interruptedOutput | ForEach-Object { [string]$_ }) -join [Environment]::NewLine
-        if ($interruptedDiagnostic -notmatch '(?i)0000-create-database\.sql') {
-            throw ('Provisioning stopped for an unexpected reason before the intended post-initdb interruption: ' + $interruptedDiagnostic)
+        # Missing SQL must fail before PostgreSQL binaries, service, state or
+        # credentials are created.
+        Remove-Item -LiteralPath (Join-Path $missingSqlDirectory '0003-grant-connect.sql') -Force
+        $missingArguments = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$provisionerPath,
+            '-InstallDirectory',$installDirectory,'-PostgreSqlArchivePath',$archivePath,'-ProvisioningSqlDirectory',$missingSqlDirectory)
+        $missingOutput = & $powerShell51 @missingArguments 2>&1
+        $missingExitCode = $LASTEXITCODE
+        $missingDiagnostic = @($missingOutput | ForEach-Object { [string]$_ }) -join [Environment]::NewLine
+        if ($missingExitCode -eq 0 -or $missingDiagnostic -notmatch '(?i)0003-grant-connect\.sql') {
+            throw ('Missing SQL was not rejected by the provisioning preflight: ' + $missingDiagnostic)
+        }
+        foreach ($path in $forbiddenPaths) {
+            if (Test-Path -LiteralPath $path) {
+                throw ('Missing-SQL preflight created an artifact that should not exist: ' + $path)
+            }
+        }
+        if ($null -ne (Get-Service -Name $postgresServiceName -ErrorAction SilentlyContinue)) {
+            throw 'Missing-SQL preflight registered a PostgreSQL service before validating the SQL bundle.'
+        }
+        Write-Host 'PASS: missing SQL is rejected before creating PostgreSQL, state, credentials or application services.'
+
+        # A non-empty but invalid final SQL file passes static bundle checks,
+        # exercises the real DB/LOGIN provisioning path, then must roll back
+        # every product-owned artifact created during this first attempt.
+        [System.IO.File]::WriteAllText(
+            (Join-Path $invalidSqlDirectory '0003-grant-connect.sql'),
+            'THIS IS NOT VALID SQL;\n',
+            [System.Text.UTF8Encoding]::new($false))
+        $invalidArguments = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$provisionerPath,
+            '-InstallDirectory',$installDirectory,'-PostgreSqlArchivePath',$archivePath,'-ProvisioningSqlDirectory',$invalidSqlDirectory)
+        $invalidOutput = & $powerShell51 @invalidArguments 2>&1
+        $invalidExitCode = $LASTEXITCODE
+        $invalidDiagnostic = @($invalidOutput | ForEach-Object { [string]$_ }) -join [Environment]::NewLine
+        if ($invalidExitCode -eq 0 -or $invalidDiagnostic -notmatch '(?i)PROVISIONING FAILURE') {
+            throw ('Invalid SQL unexpectedly completed or failed outside the provisioner failure path: ' + $invalidDiagnostic)
+        }
+        foreach ($path in $forbiddenPaths) {
+            if (Test-Path -LiteralPath $path) {
+                throw ('Failed first provisioning left an owned artifact that should have been rolled back: ' + $path)
+            }
+        }
+        foreach ($serviceName in @($postgresServiceName, $apiServiceName)) {
+            if ($null -ne (Get-Service -Name $serviceName -ErrorAction SilentlyContinue)) {
+                throw ('Failed first provisioning left a service registered: ' + $serviceName)
+            }
+        }
+        Write-Host 'PASS: late SQL execution failure removed the first-install PostgreSQL service, binaries, data, State, maintenance secret and API credential.'
+
+        # A clean retry with the approved SQL bundle must now succeed. Then
+        # remove fields absent in historical State and prove Repair/resume keeps
+        # the same initialized cluster and creates missing compatibility fields.
+        $provisionArguments = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$provisionerPath,
+            '-InstallDirectory',$installDirectory,'-PostgreSqlArchivePath',$archivePath,'-ProvisioningSqlDirectory',$sourceSqlDirectory)
+        $provisionOutput = & $powerShell51 @provisionArguments 2>&1
+        $provisionExitCode = $LASTEXITCODE
+        if ($provisionExitCode -ne 0) {
+            throw ('Clean retry could not provision PostgreSQL after the rollback: ' +
+                (@($provisionOutput | ForEach-Object { [string]$_ }) -join [Environment]::NewLine))
         }
         if (-not (Test-Path -LiteralPath $statePath -PathType Leaf) -or
             -not (Test-Path -LiteralPath (Join-Path $dataDirectory 'PG_VERSION') -PathType Leaf)) {
-            throw 'The interruption did not leave the expected state file and initialized PostgreSQL data directory.'
+            throw 'The clean retry did not produce the expected ready State and PostgreSQL data directory.'
         }
+
         $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
-        if ($state.Status -ne 'provisioning' -or [string]::IsNullOrWhiteSpace([string]$state.PostgreSqlSystemIdentifier)) {
-            throw 'The interruption fixture must leave a provisioning State with the first-run system identifier recorded.'
+        if ($state.Status -ne 'ready' -or [string]::IsNullOrWhiteSpace([string]$state.PostgreSqlSystemIdentifier)) {
+            throw 'The successful retry did not leave a ready State with a verified PostgreSQL system identifier.'
         }
         $systemIdentifierBefore = Get-TestPostgreSqlSystemIdentifier $dataDirectory
+        $installationIdBefore = [string]$state.InstallationId
+        $setupStateDirectory = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\Setup'
+        $setupStatePath = Join-Path $setupStateDirectory 'setup-state.json'
+        $publishedApiExe = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\artifacts\windows-publish\api\MDGsm.Api.exe'))
+        $setupSid = [string]$state.ProvisioningAdminSid
+        $scExe = Join-Path $env:windir 'System32\sc.exe'
+        if (-not (Test-Path -LiteralPath $publishedApiExe -PathType Leaf)) {
+            throw 'The published API CLI is missing; the legacy lifecycle fixture cannot use the product O-46 initializer.'
+        }
+        if ([string]::IsNullOrWhiteSpace($setupSid)) {
+            throw 'The fresh PostgreSQL State has no original elevated Setup SID for the lifecycle fixture.'
+        }
+        $null = [System.Security.Principal.SecurityIdentifier]::new($setupSid)
+        if ($null -ne (Get-CimInstance Win32_Service -Filter "Name='MDGsmApi'" -ErrorAction SilentlyContinue)) {
+            throw 'The legacy-state recovery fixture requires the MDGsmApi service name to be unused.'
+        }
+
+        # This regression models a previously completed O-46 setup whose
+        # PostgreSQL State later lost its legacy InstallationId field. The
+        # PostgreSQL provisioner no longer manufactures the Owner lifecycle
+        # receipt; create that prerequisite through the real API CLI, with a
+        # temporary stopped service registration so the exact Service SID is
+        # resolvable. The temporary service and lifecycle directory are removed
+        # after this isolated recovery fixture finishes.
+        $createFixtureService = & $scExe create 'MDGsmApi' 'binPath=' ('"' + $publishedApiExe + '"') 'start=' 'demand' 'obj=' 'NT AUTHORITY\LocalService' 2>&1
+        $createFixtureExit = $LASTEXITCODE
+        if ($createFixtureExit -ne 0) {
+            throw ('Could not create the temporary stopped MDGsmApi lifecycle fixture service: ' + (@($createFixtureService) -join ' '))
+        }
+        $legacyFixtureServiceCreated = $true
+        $sidTypeOutput = & $scExe sidtype 'MDGsmApi' unrestricted 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            throw ('Could not configure the temporary API Service SID for lifecycle verification: ' + (@($sidTypeOutput) -join ' '))
+        }
+        $serviceSidOutput = & $scExe showsid 'MDGsmApi' 2>&1
+        if ($LASTEXITCODE -ne 0 -or
+            -not (($serviceSidOutput -join [Environment]::NewLine) -match 'S-1-5-80-(?:[0-9]+-){4}[0-9]+')) {
+            throw 'The temporary lifecycle fixture service did not expose a valid service SID.'
+        }
+
+        $initializeOutput = @(Invoke-TestO46SystemCli -ApiPath $publishedApiExe -Command '--initialize-central-setup-state' -Arguments @($installationIdBefore, $setupSid))
+        $initializeText = $initializeOutput -join [Environment]::NewLine
+        if (
+            @($initializeOutput | Where-Object { $_ -ceq 'O46_SETUP_STATE=CREATED' -or $_ -ceq 'O46_SETUP_STATE=ALREADY_EXACT' }).Count -ne 1 -or
+            @($initializeOutput | Where-Object { $_ -ceq ('O46_INSTALLATION_ID=' + $installationIdBefore) }).Count -ne 1) {
+            throw ('The real O-46 API CLI could not initialize the lifecycle fixture for legacy-state recovery: ' + $initializeText)
+        }
+        $legacyFixtureStateCreated = $true
+        $setupStateBefore = Get-Content -LiteralPath $setupStatePath -Raw | ConvertFrom-Json
+        if ([string]$setupStateBefore.InstallationId -cne $installationIdBefore -or
+            [string]$setupStateBefore.Status -cne 'NotStarted' -or
+            [string]$setupStateBefore.SetupOperationId -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$') {
+            throw 'The real O-46 API CLI did not create an exact new InstallationId-bound lifecycle document.'
+        }
+        $setupStateAcl = Get-Acl -LiteralPath $setupStatePath -ErrorAction Stop
+        $setupStateOwnerSid = ([System.Security.Principal.NTAccount]::new([string]$setupStateAcl.Owner)).Translate(
+            [System.Security.Principal.SecurityIdentifier])
+        if (-not $setupStateAcl.AreAccessRulesProtected -or $setupStateOwnerSid.Value -cne 'S-1-5-18' -or @($setupStateAcl.Access).Count -ne 3) {
+            throw 'The O-46 lifecycle fixture did not retain the exact protected SYSTEM-owned three-principal ACL.'
+        }
+        if ([string]$setupStateBefore.InstallationId -cne $installationIdBefore) {
+            throw 'The fresh PostgreSQL and Central Setup lifecycle InstallationIds differ before legacy-state recovery.'
+        }
         if ([string]$state.PostgreSqlSystemIdentifier -cne $systemIdentifierBefore) {
             throw 'The saved State identifier does not match pg_controldata before legacy-state recovery.'
         }
-        # Recreate the historical JSON shape: property absent, not merely null.
         $legacyState = [ordered]@{}
         foreach ($property in $state.PSObject.Properties) {
             if ($property.Name -cne 'PostgreSqlSystemIdentifier' -and
@@ -2179,36 +2419,68 @@ function Invoke-LegacyStateResumeRegression {
                 $legacyState[$property.Name] = $property.Value
             }
         }
+        # The supported recovery case is an interrupted first installation,
+        # not a completed Ready installation with its integrity anchor missing.
+        # Mark this historical fixture as provisioning so the existing on-disk
+        # cluster identifier can be re-attested without running initdb again.
+        $legacyState['Status'] = 'provisioning'
         [System.IO.File]::WriteAllText($statePath, ($legacyState | ConvertTo-Json -Depth 6), [System.Text.UTF8Encoding]::new($false))
         $legacyRoundTrip = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
         if ($null -ne $legacyRoundTrip.PSObject.Properties['PostgreSqlSystemIdentifier'] -or
             $null -ne $legacyRoundTrip.PSObject.Properties['RuntimeIdentityVerifiedAtUtc'] -or
             $null -ne $legacyRoundTrip.PSObject.Properties['InstallationId']) {
-            throw 'The regression fixture still contains a field added after the legacy State shape was created.'
+            throw 'The historical State fixture still contains a field that should be absent.'
         }
-        $resumeArguments = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$provisionerPath,
-            '-InstallDirectory',$installDirectory,'-PostgreSqlArchivePath',$archivePath,'-ProvisioningSqlDirectory',$sourceSqlDirectory)
-        $resumeOutput = & $powerShell51 @resumeArguments 2>&1
+
+        $resumeOutput = & $powerShell51 @provisionArguments 2>&1
         $resumeExitCode = $LASTEXITCODE
         if ($resumeExitCode -ne 0) {
-            throw ('Provisioner could not resume a valid initdb-complete legacy State: ' +
+            throw ('Provisioner could not resume a valid ready State after the historical-field transformation: ' +
                 (@($resumeOutput | ForEach-Object { [string]$_ }) -join [Environment]::NewLine))
         }
         $resumedState = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
         $systemIdentifierAfter = Get-TestPostgreSqlSystemIdentifier $dataDirectory
         $resumedInstallationId = [string]$resumedState.InstallationId
-        if ($resumedState.Status -ne 'ready' -or [string]$resumedState.PostgreSqlSystemIdentifier -cne $systemIdentifierBefore -or
+        if ($resumedState.Status -ne 'ready' -or
+            [string]$resumedState.PostgreSqlSystemIdentifier -cne $systemIdentifierBefore -or
             [string]::IsNullOrWhiteSpace([string]$resumedState.RuntimeIdentityVerifiedAtUtc) -or
             $systemIdentifierAfter -cne $systemIdentifierBefore -or
+            $resumedInstallationId -cne $installationIdBefore -or
             $resumedInstallationId -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$') {
-            throw 'Legacy State resume did not preserve the exact PostgreSQL cluster identity and create/persist one valid UUIDv7 InstallationId.'
+            throw 'Interrupted provisioning-State recovery did not preserve the existing cluster identity or restore one valid UUIDv7 InstallationId.'
         }
-        if (-not (Test-Path -LiteralPath (Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api\database-connection.dpapi') -PathType Leaf)) {
-            throw 'Legacy State resume did not complete the protected API database connection credential.'
+        if (-not (Test-Path -LiteralPath $connectionFile -PathType Leaf)) {
+            throw 'The successful first install did not complete the protected API database connection credential.'
         }
-        Write-Host ('PASS: legacy State missing PostgreSqlSystemIdentifier/InstallationId resumed the existing cluster; pg_controldata ID remained ' + $systemIdentifierBefore + '; one UUIDv7 InstallationId was persisted and initdb was not rerun.')
+        Write-Host ('PASS: after rollback, retry provisioned cleanly; interrupted provisioning-State recovery preserved cluster ID ' + $systemIdentifierBefore + ' and restored UUIDv7 InstallationId.')
     }
-    finally { Remove-Item -LiteralPath $interruptedSqlDirectory -Recurse -Force -ErrorAction SilentlyContinue }
+    finally {
+        if ($legacyFixtureServiceCreated) {
+            $fixtureService = Get-Service -Name 'MDGsmApi' -ErrorAction SilentlyContinue
+            if ($null -ne $fixtureService -and $fixtureService.Status -ne 'Stopped') {
+                & $scExe stop 'MDGsmApi' 2>&1 | Out-Null
+            }
+            & $scExe delete 'MDGsmApi' 2>&1 | Out-Null
+            $deleteDeadline = [DateTime]::UtcNow.AddSeconds(20)
+            while ($null -ne (Get-CimInstance Win32_Service -Filter "Name='MDGsmApi'" -ErrorAction SilentlyContinue) -and
+                [DateTime]::UtcNow -lt $deleteDeadline) {
+                Start-Sleep -Milliseconds 250
+            }
+            if ($null -ne (Get-CimInstance Win32_Service -Filter "Name='MDGsmApi'" -ErrorAction SilentlyContinue)) {
+                throw 'The temporary MDGsmApi lifecycle fixture service could not be removed after legacy-state recovery.'
+            }
+        }
+        if ($legacyFixtureStateCreated) {
+            $remainingSetupState = Get-Content -LiteralPath $setupStatePath -Raw | ConvertFrom-Json
+            if ([string]$remainingSetupState.InstallationId -cne $installationIdBefore -or
+                [string]$remainingSetupState.Status -cne 'NotStarted' -or
+                @($remainingSetupState.Receipts.PSObject.Properties).Count -ne 0) {
+                throw 'The test lifecycle fixture changed beyond its original empty NotStarted state; refusing to remove it.'
+            }
+            Remove-Item -LiteralPath $setupStateDirectory -Recurse -Force -ErrorAction Stop
+        }
+        Remove-Item -LiteralPath $testRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }
 
 function Invoke-DatabasePhaseFailureRegression {
@@ -2259,6 +2531,76 @@ function Invoke-DatabasePhaseFailureRegression {
         throw 'Database-phase rollback did not preserve the PostgreSQL service, cluster identity, InstallationId, ready State and protected API credential for retry.'
     }
     Write-Host 'PASS: injected Database phase failure returned nonzero, copied no Desktop/API/uninstaller files, left no API service, and preserved the ready PostgreSQL cluster and secret for retry.'
+}
+
+
+function Invoke-DatabaseRepairFailureRegression {
+    Write-Host '== Regression: failed Database phase during Repair restores the existing API service =='
+    $resolvedFailureInstaller = (Resolve-Path -LiteralPath $DatabaseFailureInstallerPath -ErrorAction Stop).Path
+    $log = Join-Path $env:TEMP 'MD-Gsm-Database-Repair-Failure.log'
+    $desktopExe = Join-Path $installDirectory 'MDGsm.Desktop.exe'
+    $apiExe = Join-Path (Join-Path $installDirectory 'Api') 'MDGsm.Api.exe'
+    $statePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-state.json'
+    $connectionFile = Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api\database-connection.dpapi'
+    $dataDirectory = Join-Path $env:ProgramData 'MD-Gsm\PostgreSQL\18\data'
+
+    foreach ($path in @($desktopExe, $apiExe, $statePath, $connectionFile)) {
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+            throw ('Repair-failure regression requires the completed initial installation; missing: ' + $path)
+        }
+    }
+
+    $beforeService = Get-CimInstance Win32_Service -Filter ("Name='" + $serviceName + "'") -ErrorAction Stop
+    if ($beforeService.State -ne 'Running' -or
+        -not [string]::Equals(([string]$beforeService.StartName).Trim(), 'NT AUTHORITY\LocalService', [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Repair-failure regression requires the API service to be running as LocalService before Repair.'
+    }
+    $beforeState = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
+    $systemIdentifierBefore = Get-TestPostgreSqlSystemIdentifier $dataDirectory
+    $desktopHashBefore = (Get-FileHash -LiteralPath $desktopExe -Algorithm SHA256).Hash
+    $apiHashBefore = (Get-FileHash -LiteralPath $apiExe -Algorithm SHA256).Hash
+    $connectionHashBefore = (Get-FileHash -LiteralPath $connectionFile -Algorithm SHA256).Hash
+    $installationIdBefore = [string]$beforeState.InstallationId
+    if ($beforeState.Status -ne 'ready' -or
+        [string]$beforeState.PostgreSqlSystemIdentifier -cne $systemIdentifierBefore) {
+        throw 'Repair-failure regression did not start from a ready, identity-verified PostgreSQL cluster.'
+    }
+
+    $arguments = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /DIR="' + $installDirectory + '" /LOG="' + $log + '"'
+    $process = Start-Process -FilePath $resolvedFailureInstaller -ArgumentList $arguments -Wait -PassThru
+    if ($null -eq $process -or $process.ExitCode -eq 0) {
+        $tail = if (Test-Path -LiteralPath $log) { (Get-Content -LiteralPath $log -Tail 100) -join [Environment]::NewLine } else { 'The failure-test installer did not create an Inno Setup log.' }
+        throw ('The deliberately broken Database phase was not rejected during Repair.' + [Environment]::NewLine + $tail)
+    }
+    if (-not (Test-Path -LiteralPath $log -PathType Leaf)) { throw 'The failed Repair did not produce its diagnostic log.' }
+    $setupLog = Get-Content -LiteralPath $log -Raw
+    if ($setupLog -notmatch '(?i)Database' -or
+        $setupLog -notmatch '(?i)0003-grant-connect\.sql|bundled SQL provisioning file is missing') {
+        throw ('Repair did not fail specifically in the injected Database phase. Log tail:' +
+            [Environment]::NewLine + ((Get-Content -LiteralPath $log -Tail 100) -join [Environment]::NewLine))
+    }
+
+    $afterService = Get-CimInstance Win32_Service -Filter ("Name='" + $serviceName + "'") -ErrorAction SilentlyContinue
+    if ($null -eq $afterService -or $afterService.State -ne 'Running' -or
+        -not [string]::Equals(([string]$afterService.StartName).Trim(), [string]$beforeService.StartName, [StringComparison]::OrdinalIgnoreCase) -or
+        -not [string]::Equals([string]$afterService.PathName, [string]$beforeService.PathName, [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'A failed Repair did not restore the pre-existing API service registration and Running state.'
+    }
+
+    $afterState = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
+    $systemIdentifierAfter = Get-TestPostgreSqlSystemIdentifier $dataDirectory
+    $postgresService = Get-Service -Name 'MDGsmPostgreSQL18' -ErrorAction SilentlyContinue
+    if ($null -eq $postgresService -or $postgresService.Status -ne 'Running' -or
+        $afterState.Status -ne 'ready' -or
+        [string]$afterState.PostgreSqlSystemIdentifier -cne $systemIdentifierBefore -or
+        [string]$afterState.InstallationId -cne $installationIdBefore -or
+        $systemIdentifierAfter -cne $systemIdentifierBefore -or
+        (Get-FileHash -LiteralPath $desktopExe -Algorithm SHA256).Hash -cne $desktopHashBefore -or
+        (Get-FileHash -LiteralPath $apiExe -Algorithm SHA256).Hash -cne $apiHashBefore -or
+        (Get-FileHash -LiteralPath $connectionFile -Algorithm SHA256).Hash -cne $connectionHashBefore) {
+        throw 'Failed Repair changed installed binaries, the ready PostgreSQL cluster, InstallationId or protected API credential.'
+    }
+    Write-Host 'PASS: failed Repair stopped Setup, restored the pre-existing API service, and preserved application binaries, PostgreSQL cluster, InstallationId and protected API credential.'
 }
 
 Invoke-LegacyStateResumeRegression
@@ -2367,6 +2709,15 @@ finally {
 }
 Write-Host 'PASS: The Desktop Wizard is configured for this exact InstallationId and validated Software KSP assurance profile.'
 Assert-DatabaseProvisioning 'initial-install'
+
+# Capture the successful first-install evidence before the intentional failed-Repair
+# regression reuses and resets the same temporary orchestration log.
+$initialSetupLog = Join-Path $env:TEMP 'MD-Gsm-ApiServiceSetup.log'
+if (-not (Test-Path -LiteralPath $initialSetupLog -PathType Leaf)) {
+    throw 'Central Server Setup did not leave its initial service orchestration evidence log.'
+}
+$initialSetupEvidence = Get-Content -LiteralPath $initialSetupLog -Raw
+Invoke-DatabaseRepairFailureRegression
 
 Write-Host '== Verify the privileged O-46 DBA initializer is not shipped with the product =='
 $packagedO46DbaTool = Join-Path $installDirectory 'Initialize-MDGsmO46DatabaseAuthorization.ps1'
@@ -2664,11 +3015,9 @@ if ($journalTestInstallationId -ne [Guid]::ParseExact([string]$script:initialIns
     throw 'The integrated Journal regression did not receive the exact persisted InstallationId from the first Central Setup.'
 }
 $journalTestRoot = Join-Path (Join-Path $env:ProgramData 'MD-Gsm\IdentityAccess\O46\Journal') $journalTestInstallationId.ToString('N')
-$initialSetupLog = Join-Path $env:TEMP 'MD-Gsm-ApiServiceSetup.log'
-if (-not (Test-Path -LiteralPath $initialSetupLog -PathType Leaf)) {
-    throw 'Central Server Setup did not leave its service orchestration evidence log.'
+if ([string]::IsNullOrWhiteSpace($initialSetupEvidence)) {
+    throw 'The captured first-install Central Setup evidence log is empty.'
 }
-$initialSetupEvidence = Get-Content -LiteralPath $initialSetupLog -Raw
 $requiredInitialJournalEvidence = @(
     'Central Setup Journal evidence: O46_JOURNAL_DIRECTORY=CREATED_AND_VERIFIED',
     ('Central Setup Journal evidence: O46_INSTALLATION_ID=' + $journalTestInstallationId.ToString('D')),
