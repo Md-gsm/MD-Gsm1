@@ -272,14 +272,18 @@ public sealed record FirstRunOrganizationResult
     /// it cannot be applied as the current command's OrganizationCreated receipt.
     /// </summary>
     public static FirstRunOrganizationResult AlreadyInitialized(
-        Guid requestedInstallationId,
+        CreateFirstRunOrganizationCommand attemptedCommand,
         FirstRunOrganizationReceipt existingReceipt)
     {
-        if (requestedInstallationId == Guid.Empty)
-            throw new ArgumentException("InstallationId is required.", nameof(requestedInstallationId));
+        ArgumentNullException.ThrowIfNull(attemptedCommand);
         ArgumentNullException.ThrowIfNull(existingReceipt);
-        if (!existingReceipt.BelongsToInstallation(requestedInstallationId))
+        if (!existingReceipt.BelongsToInstallation(attemptedCommand.InstallationId))
             throw new InvalidOperationException("The existing Organization receipt belongs to a different installation.");
+        if (existingReceipt.SetupOperationId == attemptedCommand.SetupOperationId)
+        {
+            throw new InvalidOperationException(
+                "The same SetupOperationId must resolve as an exact replay or idempotency conflict, not AlreadyInitialized.");
+        }
         return new FirstRunOrganizationResult(
             FirstRunOrganizationOutcome.AlreadyInitialized,
             existingReceipt,
