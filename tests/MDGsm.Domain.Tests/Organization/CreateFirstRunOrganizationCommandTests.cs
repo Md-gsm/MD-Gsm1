@@ -115,22 +115,52 @@ public sealed class CreateFirstRunOrganizationCommandTests
     }
 
     [Fact]
-    public void Successful_outcome_requires_receipt_and_failure_outcome_forbids_it()
+    public void Successful_outcome_requires_a_receipt_matching_the_exact_command()
     {
+        var installationId = Guid.NewGuid();
+        var operationId = Guid.NewGuid();
+        var command = CreateFirstRunOrganizationCommand.Create(
+            installationId, operationId, FirstRunOrganizationInput.Create("فروشگاه مرکزی"));
+
         Assert.Throws<ArgumentNullException>(() =>
-            FirstRunOrganizationResult.Success(FirstRunOrganizationOutcome.Created, null!));
+            FirstRunOrganizationResult.Success(command, FirstRunOrganizationOutcome.Created, null!));
         Assert.Throws<ArgumentException>(() =>
             FirstRunOrganizationResult.Failure(FirstRunOrganizationOutcome.AlreadyInitialized, ""));
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             FirstRunOrganizationResult.Failure(FirstRunOrganizationOutcome.Replayed, "unexpected"));
 
         var receipt = FirstRunOrganizationReceipt.Create(
-            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
-            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), new string('b', 64),
-            DateTimeOffset.UtcNow);
-        var replayed = FirstRunOrganizationResult.Success(FirstRunOrganizationOutcome.Replayed, receipt);
+            Guid.NewGuid(), installationId, operationId, Guid.NewGuid(), Guid.NewGuid(),
+            Guid.NewGuid(), Guid.NewGuid(), command.PayloadFingerprint, DateTimeOffset.UtcNow);
+        var replayed = FirstRunOrganizationResult.Success(
+            command, FirstRunOrganizationOutcome.Replayed, receipt);
 
         Assert.True(replayed.IsSuccess);
         Assert.Same(receipt, replayed.Receipt);
+    }
+
+    [Fact]
+    public void Receipt_for_another_operation_installation_or_payload_cannot_be_accepted()
+    {
+        var installationId = Guid.NewGuid();
+        var operationId = Guid.NewGuid();
+        var command = CreateFirstRunOrganizationCommand.Create(
+            installationId, operationId, FirstRunOrganizationInput.Create("فروشگاه مرکزی"));
+
+        var wrongOperation = FirstRunOrganizationReceipt.Create(
+            Guid.NewGuid(), installationId, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            Guid.NewGuid(), Guid.NewGuid(), command.PayloadFingerprint, DateTimeOffset.UtcNow);
+        var wrongInstallation = FirstRunOrganizationReceipt.Create(
+            Guid.NewGuid(), Guid.NewGuid(), operationId, Guid.NewGuid(), Guid.NewGuid(),
+            Guid.NewGuid(), Guid.NewGuid(), command.PayloadFingerprint, DateTimeOffset.UtcNow);
+        var wrongPayload = FirstRunOrganizationReceipt.Create(
+            Guid.NewGuid(), installationId, operationId, Guid.NewGuid(), Guid.NewGuid(),
+            Guid.NewGuid(), Guid.NewGuid(), new string('c', 64), DateTimeOffset.UtcNow);
+
+        Assert.False(wrongOperation.Matches(command));
+        Assert.False(wrongInstallation.Matches(command));
+        Assert.False(wrongPayload.Matches(command));
+        Assert.Throws<InvalidOperationException>(() =>
+            FirstRunOrganizationResult.Success(command, FirstRunOrganizationOutcome.Created, wrongPayload));
     }
 }
