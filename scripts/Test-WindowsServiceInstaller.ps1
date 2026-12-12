@@ -1715,34 +1715,76 @@ function Invoke-SetupCompletionNetworkActivationTest {
             [System.Array]::Clear($completedStateBytes, 0, $completedStateBytes.Length)
         }
 
-        $deadline = [DateTime]::UtcNow.AddMinutes(2)
+        # RemoteAccessEnabled is written before the public bundle, firewall rule,
+        # service restart and HTTPS health probe. It is not a completion signal.
+        # Wait for the complete fixed SYSTEM task and every externally visible
+        # activation artifact before evaluating the disposable receipt fixture.
+        $activationDeadline = [DateTime]::UtcNow.AddMinutes(5)
+        $networkState = $null
+        $firewallRule = $null
+        $bundleReady = $false
+        $taskState = 'Unknown'
+        $taskResult = [uint32]::MaxValue
+        $taskLastRun = 'unknown'
+        $networkReady = $false
+        $taskCompletedSuccessfully = $false
         do {
             Start-Sleep -Seconds 1
-            $networkState = (Get-Content -LiteralPath $networkPath -Raw | ConvertFrom-Json).Network
-        } while (-not [bool]$networkState.RemoteAccessEnabled -and [DateTime]::UtcNow -lt $deadline)
-        $firewallRule = Get-NetFirewallRule -Name 'MDGsmApiHttps5081' -ErrorAction SilentlyContinue
-        if (-not [bool]$networkState.RemoteAccessEnabled -or
-            $networkState.BindAddress -eq '127.0.0.1' -or
-            $null -eq $firewallRule -or
-            -not (Test-Path -LiteralPath $bundlePath)) {
-            $taskDiagnostic = 'unavailable'
+
             try {
-                $taskInfo = Get-ScheduledTaskInfo -TaskName 'MD-Gsm Setup Network Reconcile' -ErrorAction Stop
-                $task = Get-ScheduledTask -TaskName 'MD-Gsm Setup Network Reconcile' -ErrorAction Stop
-                $taskDiagnostic = 'State=' + [string]$task.State +
-                    '; LastTaskResult=0x' + ([uint32]$taskInfo.LastTaskResult).ToString('X8') +
-                    '; LastRunTime=' + $taskInfo.LastRunTime.ToUniversalTime().ToString('o')
+                $networkState = (Get-Content -LiteralPath $networkPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop).Network
             } catch {
-                $taskDiagnostic = 'TaskQueryFailure=' + $_.Exception.GetType().Name
+                $networkState = $null
+            }
+            $networkReady = ($null -ne $networkState -and
+                [bool]$networkState.RemoteAccessEnabled -and
+                [string]$networkState.BindAddress -ne '127.0.0.1')
+            $firewallRule = Get-NetFirewallRule -Name 'MDGsmApiHttps5081' -ErrorAction SilentlyContinue
+            $bundleReady = Test-Path -LiteralPath $bundlePath -PathType Leaf
+
+            try {
+                $task = Get-ScheduledTask -TaskName 'MD-Gsm Setup Network Reconcile' -ErrorAction Stop
+                $taskInfo = Get-ScheduledTaskInfo -TaskName 'MD-Gsm Setup Network Reconcile' -ErrorAction Stop
+                $taskState = [string]$task.State
+                $taskResult = [uint32]$taskInfo.LastTaskResult
+                $taskLastRun = $taskInfo.LastRunTime.ToUniversalTime().ToString('o')
+                $taskCompletedSuccessfully = ($taskState -eq 'Ready' -and $taskResult -eq 0)
+            } catch {
+                $taskState = 'QueryFailed:' + $_.Exception.GetType().Name
+                $taskResult = [uint32]::MaxValue
+                $taskCompletedSuccessfully = $false
+            }
+        } while ((-not $networkReady -or
+            $null -eq $firewallRule -or
+            -not $bundleReady -or
+            -not $taskCompletedSuccessfully) -and
+            [DateTime]::UtcNow -lt $activationDeadline)
+
+        if (-not $networkReady -or
+            $null -eq $firewallRule -or
+            -not $bundleReady -or
+            -not $taskCompletedSuccessfully) {
+            $taskDiagnostic = 'State=' + $taskState +
+                '; LastTaskResult=0x' + $taskResult.ToString('X8') +
+                '; LastRunTime=' + $taskLastRun
+            $networkDiagnostic = if ($null -eq $networkState) {
+                'NetworkState=Unavailable'
+            } else {
+                'RemoteAccessEnabled=' + [string][bool]$networkState.RemoteAccessEnabled +
+                    '; BindAddress=' + [string]$networkState.BindAddress
             }
             $networkLog = Join-Path $env:ProgramData 'MD-Gsm\Network\network-setup.log'
             $networkLogTail = if (Test-Path -LiteralPath $networkLog -PathType Leaf) {
-                (Get-Content -LiteralPath $networkLog -Tail 12 -ErrorAction SilentlyContinue) -join ' | '
+                (Get-Content -LiteralPath $networkLog -Tail 16 -ErrorAction SilentlyContinue) -join ' | '
             } else {
                 '<missing>'
             }
-            throw ('The fixed LocalSystem task did not enable LAN for the disposable matching receipts fixture. ' +
-                $taskDiagnostic + '; NetworkLogTail=' + $networkLogTail)
+            throw ('The fixed LocalSystem task did not complete the LAN activation contract for the disposable matching receipts fixture. ' +
+                $taskDiagnostic +
+                '; FirewallPresent=' + [string]($null -ne $firewallRule) +
+                '; BundlePresent=' + [string]$bundleReady +
+                '; ' + $networkDiagnostic +
+                '; NetworkLogTail=' + $networkLogTail)
         }
         Assert-ServiceReady 'synthetic-setup-completion-network-activation'
         Write-Host 'PASS: a changed Central Setup lifecycle file triggered the fixed LocalSystem task; its independent ACL/receipt validator enabled scoped HTTPS only for the disposable matching three-receipt fixture. No business records or production SQL were created.'
