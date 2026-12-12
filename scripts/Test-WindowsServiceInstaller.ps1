@@ -1902,6 +1902,24 @@ function Invoke-PublicNetworkFallbackTest {
         throw 'The installer did not restore the original scoped HTTPS configuration after returning to a Private network.'
     }
     Assert-ServiceReady 'private-profile-recovery'
+    $ruleBeforeRepeat = @(Get-NetFirewallRule -PolicyStore ActiveStore -Name 'MDGsmApiHttps5081' -ErrorAction Stop)
+    if ($ruleBeforeRepeat.Count -ne 1 -or
+        [string]::IsNullOrWhiteSpace([string]$ruleBeforeRepeat[0].InstanceID)) {
+        throw 'Private-profile recovery did not leave exactly one identifiable ActiveStore HTTPS rule.'
+    }
+    $ruleInstanceBeforeRepeat = [string]$ruleBeforeRepeat[0].InstanceID
+
+    # A Completed Setup service restart can queue another fixed SYSTEM
+    # reconciliation. A repeat with identical receipts/profile/scope must be
+    # idempotent and preserve the same Windows Firewall rule instance.
+    Invoke-NetworkProvisioner 'Idempotent private-profile revalidation'
+    $ruleAfterRepeat = @(Get-NetFirewallRule -PolicyStore ActiveStore -Name 'MDGsmApiHttps5081' -ErrorAction Stop)
+    if ($ruleAfterRepeat.Count -ne 1 -or
+        [string]$ruleAfterRepeat[0].InstanceID -cne $ruleInstanceBeforeRepeat) {
+        throw 'An idempotent private-network reconciliation recreated or replaced the already-exact HTTPS firewall rule.'
+    }
+    Assert-ServiceReady 'idempotent-private-profile-revalidation'
+    Write-Host 'PASS: repeated exact network reconciliation preserved the same ActiveStore firewall rule instance.'
 }
 function Invoke-ClientOnlyInstallerTest {
     $apiServiceBefore = Get-CimInstance Win32_Service -Filter "Name='$serviceName'" -ErrorAction SilentlyContinue
