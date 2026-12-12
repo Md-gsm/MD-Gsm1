@@ -2127,6 +2127,111 @@ function Get-TestPostgreSqlSystemIdentifier([string] $DataDirectory) {
     return $match.Groups[1].Value
 }
 
+function Invoke-TestO46SystemCli {
+    param(
+        [Parameter(Mandatory = $true)][string] $ApiPath,
+        [Parameter(Mandatory = $true)][string] $Command,
+        [Parameter(Mandatory = $true)][string[]] $Arguments
+    )
+
+    $root = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\O46\SystemTasks'
+    New-Item -ItemType Directory -Path $root -Force | Out-Null
+    $icacls = Join-Path $env:windir 'System32\icacls.exe'
+    & $icacls $root '/inheritance:r' '/grant:r' '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        throw 'The test could not restrict the O-46 SYSTEM task directory.'
+    }
+
+    $id = [Guid]::NewGuid().ToString('N')
+    $taskName = 'MDGsmO46-CI-' + $id
+    $payloadPath = Join-Path $root ($id + '.payload.json')
+    $resultPath = Join-Path $root ($id + '.result.json')
+    $runnerPath = Join-Path $root ($id + '.runner.ps1')
+    $powershell = Join-Path $env:windir 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $payload = [ordered]@{
+        Api = [System.IO.Path]::GetFullPath($ApiPath)
+        Command = $Command
+        Arguments = @($Arguments)
+        Result = $resultPath
+    }
+    [System.IO.File]::WriteAllText(
+        $payloadPath,
+        ($payload | ConvertTo-Json -Depth 4 -Compress),
+        [System.Text.UTF8Encoding]::new($false))
+
+    $runner = @'
+param([string]$PayloadPath)
+$ErrorActionPreference = 'Stop'
+$p = Get-Content -LiteralPath $PayloadPath -Raw | ConvertFrom-Json
+$argsList = @([string]$p.Command) + @($p.Arguments | ForEach-Object { [string]$_ })
+try {
+    $out = & ([string]$p.Api) @argsList 2>&1
+    $result = [ordered]@{
+        ExitCode = [int]$LASTEXITCODE
+        Output = @($out | ForEach-Object { [string]$_ })
+        ErrorType = $null
+    }
+} catch {
+    $result = [ordered]@{
+        ExitCode = 9009
+        Output = @()
+        ErrorType = $_.Exception.GetType().Name
+    }
+}
+$tmp = [string]$p.Result + '.tmp'
+[System.IO.File]::WriteAllText(
+    $tmp,
+    ($result | ConvertTo-Json -Depth 4 -Compress),
+    [System.Text.UTF8Encoding]::new($false))
+Move-Item -LiteralPath $tmp -Destination ([string]$p.Result) -Force
+exit [int]$result.ExitCode
+'@
+    [System.IO.File]::WriteAllText($runnerPath, $runner, [System.Text.UTF8Encoding]::new($false))
+
+    $action = New-ScheduledTaskAction -Execute $powershell -Argument (
+        '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $runnerPath +
+        '" -PayloadPath "' + $payloadPath + '"')
+    $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+    $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
+    $registered = $false
+    try {
+        Register-ScheduledTask -TaskName $taskName -Action $action -Principal $principal -Settings $settings -Description 'One-time MD-Gsm O-46 Windows integration-test operation.' -Force | Out-Null
+        $registered = $true
+        Start-ScheduledTask -TaskName $taskName -ErrorAction Stop
+        $deadline = [DateTime]::UtcNow.AddMinutes(2)
+        while (-not (Test-Path -LiteralPath $resultPath -PathType Leaf) -and [DateTime]::UtcNow -lt $deadline) {
+            Start-Sleep -Milliseconds 500
+        }
+        if (-not (Test-Path -LiteralPath $resultPath -PathType Leaf)) {
+            $info = Get-ScheduledTaskInfo -TaskName $taskName -ErrorAction SilentlyContinue
+            $code = if ($null -eq $info) { 'unknown' } else { ('0x{0:X8}' -f [uint32]$info.LastTaskResult) }
+            throw ('The O-46 SYSTEM test task timed out; Scheduler result=' + $code + '.')
+        }
+
+        $result = Get-Content -LiteralPath $resultPath -Raw | ConvertFrom-Json
+        if ([int]$result.ExitCode -ne 0) {
+            $kind = [string]$result.ErrorType
+            if ([string]::IsNullOrWhiteSpace($kind)) { $kind = 'NativeProcessFailure' }
+            throw ('The O-46 SYSTEM test command failed (' + $kind + ', exit ' + [int]$result.ExitCode + ').')
+        }
+        return [string[]]@($result.Output | ForEach-Object { [string]$_ })
+    }
+    finally {
+        if ($registered) {
+            $task = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+            if ($null -ne $task -and $task.State -eq 'Running') {
+                Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+            }
+            Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
+        }
+        foreach ($file in @($payloadPath, $resultPath, $runnerPath)) {
+            if (Test-Path -LiteralPath $file -PathType Leaf) {
+                Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
+}
+
 function Invoke-LegacyStateResumeRegression {
     Write-Host '== Regression: fresh PostgreSQL provisioning rolls back on SQL failure; legacy ready State resumes without cluster reinitialization =='
     $provisioningRoot = Join-Path $env:ProgramData 'MD-Gsm\Provisioning'
@@ -2280,10 +2385,9 @@ function Invoke-LegacyStateResumeRegression {
             throw 'The temporary lifecycle fixture service did not expose a valid service SID.'
         }
 
-        $initializeOutput = @(& $publishedApiExe '--initialize-central-setup-state' $installationIdBefore $setupSid 2>&1)
-        $initializeExitCode = $LASTEXITCODE
+        $initializeOutput = @(Invoke-TestO46SystemCli -ApiPath $publishedApiExe -Command '--initialize-central-setup-state' -Arguments @($installationIdBefore, $setupSid))
         $initializeText = $initializeOutput -join [Environment]::NewLine
-        if ($initializeExitCode -ne 0 -or
+        if (
             @($initializeOutput | Where-Object { $_ -ceq 'O46_SETUP_STATE=CREATED' -or $_ -ceq 'O46_SETUP_STATE=ALREADY_EXACT' }).Count -ne 1 -or
             @($initializeOutput | Where-Object { $_ -ceq ('O46_INSTALLATION_ID=' + $installationIdBefore) }).Count -ne 1) {
             throw ('The real O-46 API CLI could not initialize the lifecycle fixture for legacy-state recovery: ' + $initializeText)

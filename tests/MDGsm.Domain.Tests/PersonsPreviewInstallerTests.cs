@@ -338,6 +338,9 @@ public sealed class PersonsPreviewInstallerTests
         var integration = File.ReadAllText(Path.Combine(root, "scripts", "Test-WindowsServiceInstaller.ps1"));
         Assert.Contains("--initialize-central-setup-state", integration);
         Assert.Contains("$scExe create 'MDGsmApi'", integration);
+        Assert.Contains("function Invoke-TestO46SystemCli", integration);
+        Assert.Contains("New-ScheduledTaskPrincipal -UserId 'SYSTEM'", integration);
+        Assert.Contains("Invoke-TestO46SystemCli -ApiPath $publishedApiExe", integration);
         Assert.Contains("temporary MDGsmApi lifecycle fixture service could not be removed", integration);
         Assert.Contains("test lifecycle fixture changed beyond its original empty NotStarted state", integration);
     }
