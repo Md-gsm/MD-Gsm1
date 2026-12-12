@@ -296,6 +296,7 @@ public static class MDGsmO46WizardNativeWindow {
 
     $suffix = [Guid]::NewGuid().ToString('N').Substring(0, 12)
     $testUsername = 'ciowner' + $suffix
+    $expectedNormalizedUsername = $testUsername.Normalize([System.Text.NormalizationForm]::FormC).ToUpperInvariant()
     $testPassword = 'CIOwner' + $suffix
     $testDisplayName = 'CI O46 Owner'
     $testEmail = 'ci-o46-' + $suffix + '@example.invalid'
@@ -379,10 +380,10 @@ SELECT
         AND correlation_id='$($setupOperationId.ToString('D'))')::text || '|' ||
     (SELECT count(*) FROM identity.accounts
       WHERE account_id='$($accountId.ToString('D'))'
-        AND login_name='$testUsername')::text || '|' ||
+        AND login_name='$expectedNormalizedUsername')::text || '|' ||
     (SELECT count(*) FROM identity.accounts
       WHERE account_id='$($accountId.ToString('D'))'
-        AND login_name_normalized='$testUsername')::text || '|' ||
+        AND login_name_normalized='$expectedNormalizedUsername')::text || '|' ||
     (SELECT count(*) FROM identity.accounts
       WHERE account_id='$($accountId.ToString('D'))'
         AND display_name='$testDisplayName')::text || '|' ||
@@ -395,7 +396,7 @@ SELECT
 "@
     $ownerDatabaseProof = Invoke-O46FixturePsqlQuery -Database 'mdgsm' -Sql $ownerSql
     if ($ownerDatabaseProof -cne '1|1|1|1|1|1|1|1|1|1') {
-        throw ('The PostgreSQL Owner claim field-by-field verification failed. SafeCounts=' + $ownerDatabaseProof)
+        throw ('The PostgreSQL Owner claim field-by-field verification failed. Username follows NFC + invariant uppercase normalization. SafeCounts=' + $ownerDatabaseProof)
     }
 
     $finalSetupState = Get-Content -LiteralPath $SetupStatePath -Raw | ConvertFrom-Json
