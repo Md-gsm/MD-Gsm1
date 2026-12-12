@@ -112,11 +112,16 @@ jobs:
           } else {
             Write-Host ("MDGsmApi state=" + $service.State + "; PID=" + $service.ProcessId + "; ExitCode=" + $service.ExitCode + "; ServiceSpecificExitCode=" + $service.ServiceSpecificExitCode)
           }
-          $events = @(Get-WinEvent -FilterHashtable @{
-            LogName = 'Application'
-            ProviderName = 'MDGsm.Api'
-            StartTime = (Get-Date).AddMinutes(-20)
-          } -MaxEvents 30 -ErrorAction SilentlyContinue)
+          $events = @()
+          try {
+            $events = @(Get-WinEvent -FilterHashtable @{
+              LogName = 'Application'
+              ProviderName = 'MDGsm.Api'
+              StartTime = (Get-Date).AddMinutes(-20)
+            } -MaxEvents 30 -ErrorAction Stop)
+          } catch {
+            Write-Warning ("Application event-log query failed; the installer failure remains primary. ExceptionType=" + $_.Exception.GetType().FullName)
+          }
           $pipeFailures = @($events | Where-Object { $_.Message -match 'O-46 Pipe worker stopped fail-closed' } | Select-Object -First 10)
           if ($pipeFailures.Count -eq 0) {
             Write-Host 'No O-46 Pipe worker failure event was found from MDGsm.Api in the last 20 minutes.'
