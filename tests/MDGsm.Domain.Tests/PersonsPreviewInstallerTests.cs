@@ -335,6 +335,11 @@ public sealed class PersonsPreviewInstallerTests
         Assert.Contains("$requiredSids.Count -ne 3", provisioner);
         Assert.Contains("$ExpectedApiServiceSid", provisioner);
         Assert.Contains("[System.Security.AccessControl.FileSystemRights]::FullControl", provisioner);
+        var integration = File.ReadAllText(Path.Combine(root, "scripts", "Test-WindowsServiceInstaller.ps1"));
+        Assert.Contains("--initialize-central-setup-state", integration);
+        Assert.Contains("MDGsm API CI Lifecycle Fixture", integration);
+        Assert.Contains("temporary MDGsmApi lifecycle fixture service could not be removed", integration);
+        Assert.Contains("test lifecycle fixture changed beyond its original empty NotStarted state", integration);
     }
 
     private static string FindSolutionRoot()
