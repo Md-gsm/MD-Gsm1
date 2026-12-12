@@ -172,6 +172,7 @@ public sealed class PersonsPreviewInstallerTests
         Assert.Contains("--provision-persons-workflow-key", serviceScript);
         Assert.DoesNotContain("Get-Acl", serviceScript);
         Assert.DoesNotContain("Set-SetupLifecycleApiWriterAcl", serviceScript);
+        Assert.Contains("An existing MDGsmApi service is missing its immutable Central Setup lifecycle file; refusing to reinitialize the Owner bootstrap.", serviceScript);
         Assert.Contains("if ($PSVersionTable.PSEdition -eq 'Desktop')", serviceScript);
         Assert.Contains("Join-Path $PSHOME 'Modules'", serviceScript);
         Assert.Contains("$env:PSModulePath = $windowsPowerShellModuleRoot", serviceScript);

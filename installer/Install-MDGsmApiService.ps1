@@ -408,6 +408,13 @@ function Invoke-PreparePhase {
     }
     Write-ServiceState $state
 
+    if ($null -ne $service) {
+        $existingSetupStatePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\Setup\setup-state.json'
+        if (-not (Test-Path -LiteralPath $existingSetupStatePath -PathType Leaf)) {
+            throw 'An existing MDGsmApi service is missing its immutable Central Setup lifecycle file; refusing to reinitialize the Owner bootstrap.'
+        }
+    }
+
     # Legacy installations created before the marker existed are attested by
     # starting the already-registered service and requiring its own startup key
     # validation plus loopback health. Setup never probes the protected file.
