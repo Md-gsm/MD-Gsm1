@@ -974,10 +974,28 @@ function Assert-ServiceReady([string] $Phase) {
 
         $firewallRule = Get-NetFirewallRule -Name 'MDGsmApiHttps5081' -ErrorAction SilentlyContinue
         if ([bool]$network.RemoteAccessEnabled) {
-            if ($null -eq $firewallRule -or $firewallRule.Enabled -ne 'True' -or
-                $network.BindAddress -in @('127.0.0.1', '::1') -or
+            if ($null -eq $firewallRule) {
+                $relatedRules = @(Get-NetFirewallRule -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Name -match 'MDGsm|MD-Gsm' -or $_.DisplayName -match 'MD-Gsm|MDGsm' } |
+                    Select-Object -First 12 Name, DisplayName, Enabled, Direction, Action, Profile)
+                $relatedSummary = ($relatedRules | ConvertTo-Json -Depth 4 -Compress)
+                throw ('Remote HTTPS is configured but the exact MDGsmApiHttps5081 firewall rule is missing. ' +
+                    'BindAddress=' + [string]$network.BindAddress +
+                    '; NetworkCidr=' + [string]$network.NetworkCidr +
+                    '; InterfaceAlias=' + [string]$network.InterfaceAlias +
+                    '; WindowsProfile=' + [string]$network.WindowsProfile +
+                    '; RelatedRules=' + $relatedSummary)
+            }
+            if ($firewallRule.Enabled -ne 'True') {
+                throw ('The MDGsmApiHttps5081 firewall rule is disabled. Enabled=' + [string]$firewallRule.Enabled +
+                    '; Status=' + [string]$firewallRule.Status +
+                    '; Profile=' + [string]$firewallRule.Profile)
+            }
+            if ($network.BindAddress -in @('127.0.0.1', '::1') -or
                 [string]::IsNullOrWhiteSpace([string]$network.NetworkCidr)) {
-                throw 'Remote HTTPS is enabled without an exact private-interface and CIDR-scoped firewall rule.'
+                throw ('Remote HTTPS is enabled without a usable private bind address and CIDR. ' +
+                    'BindAddress=' + [string]$network.BindAddress +
+                    '; NetworkCidr=' + [string]$network.NetworkCidr)
             }
             $addressFilter = @(Get-NetFirewallAddressFilter -AssociatedNetFirewallRule $firewallRule)
             $actualLocalRaw = @($addressFilter | ForEach-Object { $_.LocalAddress } | ForEach-Object { [string]$_ })
