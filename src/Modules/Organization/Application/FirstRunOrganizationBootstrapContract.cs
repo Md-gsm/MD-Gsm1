@@ -153,6 +153,19 @@ public sealed record FirstRunOrganizationReceipt
     public string PayloadFingerprint { get; }
     public DateTimeOffset CommittedAtUtc { get; }
 
+    /// <summary>
+    /// Confirms that this authoritative receipt belongs to the exact command
+    /// being executed or reconciled. A receipt for another installation,
+    /// operation or normalized payload must never advance the Wizard.
+    /// </summary>
+    public bool Matches(CreateFirstRunOrganizationCommand command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        return InstallationId == command.InstallationId &&
+               SetupOperationId == command.SetupOperationId &&
+               StringComparer.Ordinal.Equals(PayloadFingerprint, command.PayloadFingerprint);
+    }
+
     public static FirstRunOrganizationReceipt Create(
         Guid receiptId,
         Guid installationId,
@@ -228,12 +241,17 @@ public sealed record FirstRunOrganizationResult
     public bool IsSuccess => Outcome is FirstRunOrganizationOutcome.Created or FirstRunOrganizationOutcome.Replayed;
 
     public static FirstRunOrganizationResult Success(
+        CreateFirstRunOrganizationCommand command,
         FirstRunOrganizationOutcome outcome,
         FirstRunOrganizationReceipt receipt)
     {
+        ArgumentNullException.ThrowIfNull(command);
         if (outcome is not FirstRunOrganizationOutcome.Created and not FirstRunOrganizationOutcome.Replayed)
             throw new ArgumentOutOfRangeException(nameof(outcome));
-        return new FirstRunOrganizationResult(outcome, receipt ?? throw new ArgumentNullException(nameof(receipt)), null);
+        ArgumentNullException.ThrowIfNull(receipt);
+        if (!receipt.Matches(command))
+            throw new InvalidOperationException("The Organization receipt does not match the InstallationId, SetupOperationId and payload fingerprint of the first-run command.");
+        return new FirstRunOrganizationResult(outcome, receipt, null);
     }
 
     public static FirstRunOrganizationResult Failure(
