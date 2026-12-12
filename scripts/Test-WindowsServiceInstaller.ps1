@@ -1559,6 +1559,7 @@ function Assert-ProductionRequiresHttpsConfiguration {
     $stderrPath = Join-Path $env:TEMP 'MD-Gsm-NoNetworkConfig.stderr.log'
     $oldEnvironment = $env:ASPNETCORE_ENVIRONMENT
     $oldDotnetEnvironment = $env:DOTNET_ENVIRONMENT
+    $oldNetworkMode = $env:Network__Mode
 
     Stop-Service -Name $serviceName -Force
     $deadline = (Get-Date).AddSeconds(30)
@@ -1574,10 +1575,18 @@ function Assert-ProductionRequiresHttpsConfiguration {
         Move-Item -LiteralPath $networkConfigPath -Destination $hiddenConfigPath -Force
         $env:ASPNETCORE_ENVIRONMENT = 'Production'
         $env:DOTNET_ENVIRONMENT = 'Production'
+        # An environment override must not substitute for the installer's
+        # machine-local HTTPS file. The API must reject the missing file itself.
+        $env:Network__Mode = 'Https'
         $process = Start-Process -FilePath $apiExe -PassThru -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
         if (-not $process.WaitForExit(12000)) {
-            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
-            throw 'The Production API continued running when its HTTPS network configuration was absent.'
+            $processId = $process.Id
+            Stop-Process -Id $processId -Force -ErrorAction SilentlyContinue
+            $output = ''
+            if (Test-Path -LiteralPath $stdoutPath) { $output += Get-Content -LiteralPath $stdoutPath -Raw }
+            if (Test-Path -LiteralPath $stderrPath) { $output += Get-Content -LiteralPath $stderrPath -Raw }
+            $output = [regex]::Replace($output, '(?im)(password|passwd|secret|token|connectionstring)\s*[:=]\s*[^;\r\n]+', '$1=<redacted>')
+            throw ('The Production API did not exit after its machine-local HTTPS file was removed. PID=' + $processId + '; Environment=Production; Network__Mode=Https; Output=' + $output)
         }
 
         $output = ''
@@ -1601,6 +1610,8 @@ function Assert-ProductionRequiresHttpsConfiguration {
         else { $env:ASPNETCORE_ENVIRONMENT = $oldEnvironment }
         if ($null -eq $oldDotnetEnvironment) { Remove-Item Env:DOTNET_ENVIRONMENT -ErrorAction SilentlyContinue }
         else { $env:DOTNET_ENVIRONMENT = $oldDotnetEnvironment }
+        if ($null -eq $oldNetworkMode) { Remove-Item Env:Network__Mode -ErrorAction SilentlyContinue }
+        else { $env:Network__Mode = $oldNetworkMode }
         Remove-Item -LiteralPath $stdoutPath -Force -ErrorAction SilentlyContinue
         Remove-Item -LiteralPath $stderrPath -Force -ErrorAction SilentlyContinue
         Start-Service -Name $serviceName
