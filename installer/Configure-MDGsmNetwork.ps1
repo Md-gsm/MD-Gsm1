@@ -570,33 +570,47 @@ function ConvertTo-CanonicalIpv4Network([string] $AddressSpecification) {
 
     return ('{0}/{1}' -f ([System.Net.IPAddress]::new($networkBytes).ToString()), $prefixLength)
 }
-function Set-ApiFirewallRule($Network) {
-    Get-NetFirewallRule -Name $firewallRuleName -ErrorAction SilentlyContinue |
-        Remove-NetFirewallRule -ErrorAction Stop
-    if ($Network.Mode -ne 'Https') { return }
-
-    $null = New-NetFirewallRule -Name $firewallRuleName -DisplayName 'MD-Gsm Central API HTTPS (private network only)' -Direction Inbound -Action Allow -Enabled True -Protocol TCP -LocalPort $httpsPort -LocalAddress $Network.BindAddress -RemoteAddress $Network.Cidr -InterfaceAlias $Network.InterfaceAlias -Profile $Network.Profile -Program $apiExe -EdgeTraversalPolicy Block
-
-    # Verify the effective ActiveStore rule, not only the successful creation
-    # command. A missing, broadened, or unreadable filter must fail closed.
+function Assert-ActiveApiFirewallRuleMatches($Network) {
     $activeRules = @(Get-NetFirewallRule -PolicyStore ActiveStore -Name $firewallRuleName -ErrorAction Stop)
     if ($activeRules.Count -ne 1) {
         throw 'The effective MD-Gsm HTTPS firewall rule is missing or ambiguous in ActiveStore.'
     }
+
     $activeRule = $activeRules[0]
     if ($activeRule.Enabled -ne 'True' -or $activeRule.Direction -ne 'Inbound' -or
         $activeRule.Action -ne 'Allow' -or [string]$activeRule.Profile -ne [string]$Network.Profile) {
         throw 'The effective MD-Gsm HTTPS firewall rule does not match the exact enabled inbound Allow profile.'
     }
 
-    $addressFilters = @($activeRule | Get-NetFirewallAddressFilter -PolicyStore ActiveStore -ErrorAction Stop)
+    # The ActiveStore rule can become visible shortly before its associated
+    # address-filter CIM instance. Retry only the read-only association query;
+    # every exact scope check remains mandatory.
+    $addressFilters = @()
+    $addressFilterError = $null
+    $addressFilterDeadline = [DateTime]::UtcNow.AddSeconds(4)
+    do {
+        try {
+            $addressFilters = @($activeRule | Get-NetFirewallAddressFilter -PolicyStore ActiveStore -ErrorAction Stop)
+            $addressFilterError = $null
+        } catch {
+            $addressFilters = @()
+            $addressFilterError = $_.Exception.Message
+        }
+        if ($addressFilters.Count -eq 1) { break }
+        if ([DateTime]::UtcNow -lt $addressFilterDeadline) {
+            Start-Sleep -Milliseconds 200
+        }
+    } while ([DateTime]::UtcNow -lt $addressFilterDeadline)
+
     if ($addressFilters.Count -ne 1) {
-        throw 'The effective MD-Gsm HTTPS firewall rule does not have exactly one readable address filter.'
+        $detail = if ([string]::IsNullOrWhiteSpace($addressFilterError)) {
+            'No unique address-filter association was returned.'
+        } else {
+            'Address-filter query: ' + $addressFilterError
+        }
+        throw ('The effective MD-Gsm HTTPS firewall rule does not have exactly one readable address filter. ' + $detail)
     }
 
-    # Windows Firewall may render the same IPv4 host/subnet as a bare address,
-    # CIDR, or dotted subnet mask. Normalize only equivalent IPv4 networks;
-    # reject Any, LocalSubnet, IPv6, malformed masks and broader ranges.
     $actualLocalRaw = @($addressFilters | ForEach-Object { $_.LocalAddress } | ForEach-Object { [string]$_ })
     $actualRemoteRaw = @($addressFilters | ForEach-Object { $_.RemoteAddress } | ForEach-Object { [string]$_ })
     $expectedLocalCanonical = ConvertTo-CanonicalIpv4Network -AddressSpecification ([string]$Network.BindAddress)
@@ -645,9 +659,36 @@ function Set-ApiFirewallRule($Network) {
         [string]::Compare([string]$applicationFilters[0].Program, $apiExe, [System.StringComparison]::OrdinalIgnoreCase) -ne 0) {
         throw 'The effective MD-Gsm HTTPS firewall rule is not restricted to the exact API executable.'
     }
+}
 
+function Set-ApiFirewallRule($Network) {
+    if ($Network.Mode -ne 'Https') {
+        Get-NetFirewallRule -Name $firewallRuleName -ErrorAction SilentlyContinue |
+            Remove-NetFirewallRule -ErrorAction Stop
+        return
+    }
+
+    # A Completed Setup service restart may queue an idempotent second task.
+    # Preserve a rule whose full ActiveStore scope already matches this run.
+    $hasExistingRule = @(Get-NetFirewallRule -Name $firewallRuleName -ErrorAction SilentlyContinue).Count -gt 0
+    if ($hasExistingRule) {
+        try {
+            Assert-ActiveApiFirewallRuleMatches -Network $Network
+            Write-NetworkLog 'The existing ActiveStore HTTPS firewall rule already matches the exact host, CIDR, interface, port, profile and API executable; it was preserved.'
+            return
+        } catch {
+            Write-NetworkLog ('The existing HTTPS firewall rule did not pass exact readback and will be replaced. FailureType=' + $_.Exception.GetType().Name)
+        }
+    }
+
+    Get-NetFirewallRule -Name $firewallRuleName -ErrorAction SilentlyContinue |
+        Remove-NetFirewallRule -ErrorAction Stop
+    $null = New-NetFirewallRule -Name $firewallRuleName -DisplayName 'MD-Gsm Central API HTTPS (private network only)' -Direction Inbound -Action Allow -Enabled True -Protocol TCP -LocalPort $httpsPort -LocalAddress $Network.BindAddress -RemoteAddress $Network.Cidr -InterfaceAlias $Network.InterfaceAlias -Profile $Network.Profile -Program $apiExe -EdgeTraversalPolicy Block
+
+    Assert-ActiveApiFirewallRuleMatches -Network $Network
     Write-NetworkLog 'The effective ActiveStore HTTPS firewall rule and its host, CIDR, interface, TCP port and API executable filters were read back and verified exactly.'
 }
+
 function Set-DesktopApiBaseUrl([string] $BaseUrl) {
     $desktopSettingsPath = Join-Path $InstallDirectory 'appsettings.json'
     if (-not (Test-Path -LiteralPath $desktopSettingsPath -PathType Leaf)) {
