@@ -219,72 +219,7 @@ function Write-State($State) {
     }
 }
 
-function Write-SetupLifecycleState($SetupState) {
-    Set-RestrictedDirectoryAcl $setupStateDirectory $false
-    $temporaryPath = $setupStatePath + '.tmp'
-    $json = $SetupState | ConvertTo-Json -Depth 8
-    [System.IO.File]::WriteAllText($temporaryPath, $json, [System.Text.UTF8Encoding]::new($false))
-    Set-RestrictedFileAcl $temporaryPath $false
-    if (Test-Path -LiteralPath $setupStatePath -PathType Leaf) {
-        $backupPath = $setupStatePath + '.' + [Guid]::NewGuid().ToString('N') + '.bak'
-        try {
-            [System.IO.File]::Replace($temporaryPath, $setupStatePath, $backupPath, $true)
-        }
-        finally {
-            if (Test-Path -LiteralPath $backupPath) {
-                Remove-Item -LiteralPath $backupPath -Force -ErrorAction SilentlyContinue
-            }
-        }
-    }
-    else {
-        [System.IO.File]::Move($temporaryPath, $setupStatePath)
-    }
-}
-
-function Initialize-SetupLifecycleState([string] $InstallationId, [string] $PostgreSqlStateStatus) {
-    Set-RestrictedDirectoryAcl $setupStateDirectory $false
-    if (Test-Path -LiteralPath $setupStatePath -PathType Leaf) {
-        try {
-            $existing = [System.IO.File]::ReadAllText($setupStatePath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
-        }
-        catch {
-            throw 'The existing Central Setup lifecycle state is unreadable; refusing to replace or reset it.'
-        }
-        if ([int]$existing.SchemaVersion -ne 1 -or
-            [string]$existing.InstallationId -cne $InstallationId -or
-            [string]$existing.Status -notin @('NotStarted', 'OwnerBound', 'OrganizationCreated', 'InitialFiscalPeriodCreated', 'Completed', 'RecoveryRequired') -or
-            $null -eq $existing.Receipts) {
-            throw 'The existing Central Setup lifecycle state is invalid or bound to another InstallationId.'
-        }
-        if ([string]$existing.Status -ne 'RecoveryRequired' -and
-            -not (Test-InstallationIdV7 ([string]$existing.SetupOperationId))) {
-            throw 'The existing Central Setup lifecycle has no valid stable SetupOperationId.'
-        }
-        return $existing
-    }
-
-    # A missing state during first-time PostgreSQL provisioning is a new,
-    # unstarted first-run workflow. A missing state beside an already-ready
-    # cluster is ambiguous and must be reconciled, never silently restarted.
-    $initialStatus = if ($PostgreSqlStateStatus -eq 'provisioning') { 'NotStarted' } else { 'RecoveryRequired' }
-    $setupOperationId = if ($initialStatus -eq 'NotStarted') { New-InstallationIdV7 } else { $null }
-    $reason = if ($initialStatus -eq 'RecoveryRequired') { 'legacy-installation-requires-setup-reconciliation' } else { $null }
-    $created = [ordered]@{
-        SchemaVersion = 1
-        InstallationId = $InstallationId
-        SetupOperationId = $setupOperationId
-        Status = $initialStatus
-        Receipts = [ordered]@{}
-        RecoveryReason = $reason
-        CreatedAtUtc = [DateTime]::UtcNow.ToString('o')
-        UpdatedAtUtc = [DateTime]::UtcNow.ToString('o')
-        CompletedAtUtc = $null
-    }
-    Write-SetupLifecycleState $created
-    Write-Output ('PASS: durable Central Setup lifecycle initialized as ' + $initialStatus + '.')
-    return $created
-}
-
+ # Central Setup lifecycle creation and mutation belong exclusively to the O-46 LocalSystem initializer.
 function New-InstallationIdV7 {
     $randomBytes = New-Object byte[] 16
     $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
@@ -342,6 +277,9 @@ function Assert-SetupLifecycleAcl(
     [string] $ExpectedAdminSid,
     [string] $ExpectedApiServiceSid
 ) {
+    if ([string]::IsNullOrWhiteSpace($ExpectedApiServiceSid)) {
+        throw 'The exact MDGsmApi Service SID is required to verify the O-46 lifecycle ACL.'
+    }
     $acl = Get-Acl -LiteralPath $Path -ErrorAction Stop
     if (-not $acl.AreAccessRulesProtected) {
         throw 'The existing Central Setup lifecycle ACL is not protected from inheritance.'
@@ -349,17 +287,19 @@ function Assert-SetupLifecycleAcl(
 
     $ownerSid = ([System.Security.Principal.NTAccount]::new([string]$acl.Owner)).Translate(
         [System.Security.Principal.SecurityIdentifier])
-    if ($ownerSid.Value -cne $ExpectedAdminSid) {
-        throw 'The existing Central Setup lifecycle owner does not match the recorded provisioning administrator.'
+    if ($ownerSid.Value -cne 'S-1-5-18') {
+        throw 'The existing Central Setup lifecycle file and directory must be owned by LocalSystem.'
     }
 
-    $requiredSids = @('S-1-5-18', $ExpectedAdminSid)
-    if (-not [string]::IsNullOrWhiteSpace($ExpectedApiServiceSid)) {
-        $requiredSids += $ExpectedApiServiceSid
+    $setupSid = [System.Security.Principal.SecurityIdentifier]::new($ExpectedAdminSid).Value
+    $apiSid = [System.Security.Principal.SecurityIdentifier]::new($ExpectedApiServiceSid).Value
+    $requiredSids = @('S-1-5-18', $setupSid, $apiSid)
+    if ($requiredSids.Count -ne 3) {
+        throw 'The original Setup and API service principals must be distinct from SYSTEM and each other.'
     }
     $rules = @($acl.Access)
-    if ($rules.Count -ne $requiredSids.Count) {
-        throw 'The existing Central Setup lifecycle ACL has an unexpected number of principals.'
+    if ($rules.Count -ne 3) {
+        throw 'The existing Central Setup lifecycle ACL must contain exactly three principals.'
     }
 
     $seen = @{}
@@ -386,19 +326,8 @@ function Assert-SetupLifecycleAcl(
             throw 'The existing Central Setup lifecycle file ACE unexpectedly inherits.'
         }
 
-        if ($sid -in @('S-1-5-18', $ExpectedAdminSid)) {
-            if ([int]$rule.FileSystemRights -ne [int][System.Security.AccessControl.FileSystemRights]::FullControl) {
-                throw 'The existing Central Setup lifecycle SYSTEM/administrator ACE is not FullControl.'
-            }
-        }
-        else {
-            $modify = [int][System.Security.AccessControl.FileSystemRights]::Modify
-            $fullControl = [int][System.Security.AccessControl.FileSystemRights]::FullControl
-            $rights = [int]$rule.FileSystemRights
-            if (($rights -band $modify) -ne $modify -or
-                ($rights -band $fullControl) -eq $fullControl) {
-                throw 'The existing Central Setup lifecycle API ACE is not limited to Modify access.'
-            }
+        if ([int]$rule.FileSystemRights -ne [int][System.Security.AccessControl.FileSystemRights]::FullControl) {
+            throw 'The existing Central Setup lifecycle ACE is not exact FullControl for its authorized principal.'
         }
     }
 
@@ -422,20 +351,20 @@ function Get-ExistingSetupLifecycleInstallationId($State) {
         throw 'The legacy PostgreSQL State has no valid recorded provisioning administrator SID for Setup identity recovery.'
     }
 
-    $apiServiceSid = $null
     $apiService = Get-CimInstance Win32_Service -Filter "Name='MDGsmApi'" -ErrorAction SilentlyContinue
-    if ($null -ne $apiService) {
-        $scExe = Join-Path $env:windir 'System32\sc.exe'
-        $sidOutput = & $scExe showsid 'MDGsmApi' 2>&1
-        if ($LASTEXITCODE -ne 0) {
-            throw 'Service Control Manager could not verify the API Service SID while recovering Central Setup identity.'
-        }
-        $sidMatch = [regex]::Match(($sidOutput -join [Environment]::NewLine), 'S-1-5-80-(?:[0-9]+-){4}[0-9]+')
-        if (-not $sidMatch.Success) {
-            throw 'Service Control Manager returned no valid API Service SID while recovering Central Setup identity.'
-        }
-        $apiServiceSid = [System.Security.Principal.SecurityIdentifier]::new($sidMatch.Value).Value
+    if ($null -eq $apiService) {
+        throw 'The MDGsmApi service is not registered; refusing to recover a legacy InstallationId from an unverified lifecycle ACL.'
     }
+    $scExe = Join-Path $env:windir 'System32\sc.exe'
+    $sidOutput = & $scExe showsid 'MDGsmApi' 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Service Control Manager could not verify the API Service SID while recovering Central Setup identity.'
+    }
+    $sidMatch = [regex]::Match(($sidOutput -join [Environment]::NewLine), 'S-1-5-80-(?:[0-9]+-){4}[0-9]+')
+    if (-not $sidMatch.Success) {
+        throw 'Service Control Manager returned no valid API Service SID while recovering Central Setup identity.'
+    }
+    $apiServiceSid = [System.Security.Principal.SecurityIdentifier]::new($sidMatch.Value).Value
 
     Assert-SetupLifecycleAcl -Path $setupStateDirectory -IsDirectory $true -ExpectedAdminSid $adminSid -ExpectedApiServiceSid $apiServiceSid
     Assert-SetupLifecycleAcl -Path $setupStatePath -IsDirectory $false -ExpectedAdminSid $adminSid -ExpectedApiServiceSid $apiServiceSid
@@ -1083,8 +1012,9 @@ try {
     }
 
     $installationId = Ensure-InstallationId $state
-    $setupLifecycleState = Initialize-SetupLifecycleState $installationId ([string]$state.Status)
-    Write-Output ('Central Setup lifecycle status: ' + [string]$setupLifecycleState.Status)
+    # O-46 creates or verifies setup-state.json later, under LocalSystem, after
+    # the MDGsmApi service SID exists. PostgreSQL provisioning never creates,
+    # replaces, or ACL-rewrites that owner-bootstrap lifecycle file.
 
     # For Repair/resume these operations are deliberately after state identity
     # and DPAPI secret validation. First install has already passed the

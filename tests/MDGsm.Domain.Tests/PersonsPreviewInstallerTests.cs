@@ -320,6 +320,22 @@ public sealed class PersonsPreviewInstallerTests
         Assert.Contains("هیچ تغییری اعمال نشد", startupProbe);
     }
 
+    [Fact]
+    public void Central_database_provisioner_delegates_lifecycle_creation_to_the_O46_LocalSystem_owner()
+    {
+        var root = FindSolutionRoot();
+        var provisioner = File.ReadAllText(Path.Combine(root, "installer", "Provision-MDGsmCentralDatabase.ps1"));
+
+        Assert.DoesNotContain("function Write-SetupLifecycleState", provisioner);
+        Assert.DoesNotContain("function Initialize-SetupLifecycleState", provisioner);
+        Assert.DoesNotContain("Set-RestrictedDirectoryAcl $setupStateDirectory", provisioner);
+        Assert.DoesNotContain("[System.IO.File]::Replace($temporaryPath, $setupStatePath", provisioner);
+        Assert.Contains("ownerSid.Value -cne 'S-1-5-18'", provisioner);
+        Assert.Contains("$requiredSids.Count -ne 3", provisioner);
+        Assert.Contains("$ExpectedApiServiceSid", provisioner);
+        Assert.Contains("[System.Security.AccessControl.FileSystemRights]::FullControl", provisioner);
+    }
+
     private static string FindSolutionRoot()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
