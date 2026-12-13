@@ -148,7 +148,12 @@ public sealed class InitialSetupLocalContinuationProofTests
         var original = new WindowsLogonSessionBinding(UserSid, 0x42, 7, Guid.NewGuid());
         var fresh = original with { ServiceInstanceId = service.ServiceInstanceId };
         var journal = new FakeJournal(CreateClaimedJournal(original));
-        var receiptWriter = new FakeReceiptWriter { IsCommitted = true };
+        var receiptWriter = new FakeReceiptWriter
+        {
+            ExpectedAccountId = AccountId,
+            ExpectedReceiptId = SetupOperationId,
+            IsCommitted = true
+        };
         var verifier = CreateVerifier(journal, receiptWriter, service);
         var client = new AuthenticatedLocalSetupPipeClient(fresh);
 
