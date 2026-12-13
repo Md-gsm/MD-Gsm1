@@ -16,7 +16,7 @@
 - Platform owns only the technical SetupOperationId, orchestration state and step receipts. IdentityAccess owns the Owner/Account, Organization owns Organization, and Accounting owns FiscalPeriod.
 - The Product Owner's 2026-12-12 Organization decisions are recorded in Issue #164 comment 7657715762: one technical Organization root, one shop OrganizationUnit, one system ACTIVE Branch and one logical default Warehouse; no separate legal-company profile. The shop name is collected on the same Wizard page as the initial FiscalPeriod details and is stored by Organization, not Accounting.
 - Migration 0019 owns Branch/Warehouse and account assignments; 0020 owns Organization core resources and depends on the Warehouse table from 0019. Schema order is 0019 before 0020. Migration 0009 remains a separate Accounting reservation.
-- No SQL/DDL is authorized by this checklist. Migrations 0019, 0020 and 0009 remain SQL-not-authorized until their contracts, WG-0 custody and explicit Owner authorization are complete. Do not apply development migrations to a live customer database.
+- No SQL/DDL is authorized by this checklist. Migrations 0019, 0020 and Accounting 0009 remain SQL-not-authorized. Candidate 0029 for the Organization receipt is PROPOSED — NOT RESERVED in WG-0 PR #171. Do not apply development migrations to a live customer database.
 - No G1, general Runtime, LAN/remote-client enablement, production Go-Live or business-ready claim is authorized merely by completing local first-run setup.
 
 ## Ordered execution checklist
@@ -72,8 +72,8 @@
 - [ ] Accept the proposed stable codes and Persian labels for the shop unit, technical Branch and default Warehouse; accept canonical Organization/OrganizationUnit status codes.
 - [ ] Accept the initial Owner's Branch and Warehouse assignments as a narrowly scoped server-only bootstrap operation using AccountId only from the verified OwnerBound receipt; do not bypass the normal permission contract.
 - [ ] Accept singleton root enforcement, InstallationId binding and the Organization transaction/idempotency/recovery contract.
-- [ ] Obtain a formal WG-0 decision to include the Organization-owned durable OrganizationCreated receipt in a migration reservation (or assign a separate slot); the current 0020 reservation does not list this receipt table.
-- [ ] Obtain WG-0 migration custody and explicit Product Owner SQL authorization before authoring/applying any SQL/DDL for Migration 0019/0020.
+- [ ] Obtain WG-0 approval and merge of candidate Migration 0029 in PR #171 for the Organization-owned durable OrganizationCreated receipt; preserve the existing 0019 and 0020 reservation scopes unchanged.
+- [ ] Obtain WG-0 migration custody and explicit Product Owner SQL authorization before authoring/applying any SQL/DDL for Migration 0019/0020/0029.
 - [ ] Implement one Organization-owned command that creates the root, shop unit, Branch, Warehouse, accepted initial assignments and Organization receipt in one PostgreSQL transaction.
 - [ ] Prove duplicate/replay, changed-payload conflict, rollback, concurrent same/different operations, restart and unknown-commit recovery on disposable PostgreSQL 18.
 - [ ] Persist and verify the durable `OrganizationCreated` receipt; Platform must consume the exact receipt for the same InstallationId/SetupOperationId.
@@ -152,7 +152,7 @@ All nine Stage-1 requirements in section 2 are implemented and covered by the ex
 
 - The Windows integration is silent. It proves Pipe activation and exact Desktop Wizard configuration, but does **not** show a visible WPF Wizard window in an interactive user session or execute the `ExecAsOriginalUser` branch. An interactive-Windows launch smoke test remains open.
 - The WPF Wizard contains the real first Owner form and shows Organization/FiscalPeriod as pending; it does not yet create those business records.
-- Organization Migration 0019/0020 and Accounting Migration 0009 remain RESERVED — SQL NOT AUTHORIZED. Organization and FiscalPeriod transactions/receipts are incomplete; no business record or completion receipt is fabricated.
+- Organization Migrations 0019/0020 and Accounting Migration 0009 remain RESERVED — SQL NOT AUTHORIZED; candidate Organization receipt Migration 0029 is PROPOSED — NOT RESERVED in WG-0 PR #171. Organization and FiscalPeriod transactions/receipts are incomplete; no business record or completion receipt is fabricated.
 - Exact installer artifact: [MD-Gsm-Windows-Installer-v0.3.1](https://api.github.com/repos/Md-gsm/MD-Gsm1/actions/artifacts/16428324944/zip), artifact ID `16428324944`, 513,430,911 bytes; SHA-256 `4719cb7907b600cb311f939cba019881b7ce5fb9f1618a869e672e047256cd91`.
 - PR #151 remains Draft/open/unmerged pending independent Security/Architecture review and exact-hash Product Owner acceptance. No LAN/business listener, G1, general Runtime, release or Go-Live is authorized.
 
