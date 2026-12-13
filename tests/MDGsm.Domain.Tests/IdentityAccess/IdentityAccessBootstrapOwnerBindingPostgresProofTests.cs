@@ -149,11 +149,20 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
                 challenge_id uuid PRIMARY KEY,
                 installation_id uuid NOT NULL,
                 setup_operation_id uuid NOT NULL,
+                challenge_request_id uuid NOT NULL,
                 purpose text NOT NULL CHECK (purpose = 'OWNER_BOOTSTRAP'),
                 operator_sid text NOT NULL,
+                verifier_digest bytea NOT NULL CHECK (octet_length(verifier_digest) = 32),
+                issue_request_fingerprint bytea NOT NULL CHECK (octet_length(issue_request_fingerprint) = 32),
+                created_at_utc timestamptz NOT NULL DEFAULT clock_timestamp(),
+                expires_at_utc timestamptz NOT NULL,
                 consumed_at_utc timestamptz NULL,
                 revoked_at_utc timestamptz NULL,
+                UNIQUE (installation_id, setup_operation_id, challenge_request_id),
+                UNIQUE (verifier_digest),
                 UNIQUE (challenge_id, installation_id, setup_operation_id),
+                CHECK (expires_at_utc > created_at_utc),
+                CHECK (expires_at_utc <= created_at_utc + interval '30 minutes'),
                 CHECK (NOT (revoked_at_utc IS NOT NULL AND consumed_at_utc IS NOT NULL))
             );
 
@@ -232,13 +241,18 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
 
         await using (var challenge = new NpgsqlCommand("""
             INSERT INTO identity.bootstrap_challenges
-                (challenge_id, installation_id, setup_operation_id, purpose, operator_sid, consumed_at_utc)
-            VALUES (@challenge, @installation, @operation, 'OWNER_BOOTSTRAP', 'S-1-5-21-TEST', clock_timestamp());
+                (challenge_id, installation_id, setup_operation_id, challenge_request_id, purpose, operator_sid,
+             verifier_digest, issue_request_fingerprint, expires_at_utc, consumed_at_utc)
+            VALUES (@challenge, @installation, @operation, @request, 'OWNER_BOOTSTRAP', 'S-1-5-21-TEST',
+                    @verifier, @issue_fingerprint, clock_timestamp() + interval '10 minutes', clock_timestamp());
             """, connection, transaction))
         {
             challenge.Parameters.AddWithValue("challenge", challengeId);
             challenge.Parameters.AddWithValue("installation", installationId);
             challenge.Parameters.AddWithValue("operation", setupOperationId);
+            challenge.Parameters.AddWithValue("request", Guid.CreateVersion7());
+            challenge.Parameters.AddWithValue("verifier", System.Security.Cryptography.SHA256.HashData(Guid.NewGuid().ToByteArray()));
+            challenge.Parameters.AddWithValue("issue_fingerprint", System.Security.Cryptography.SHA256.HashData(Guid.NewGuid().ToByteArray()));
             await challenge.ExecuteNonQueryAsync();
         }
 
