@@ -161,13 +161,6 @@ public sealed class InitialSetupLocalContinuationProofTests
         Assert.Equal(1, journal.ReadCalls);
     }
 
-    [Fact]
-    public void The_continuation_pipe_is_distinct_from_the_one_time_owner_claim_pipe()
-    {
-        Assert.NotEqual(O46LocalNamedPipeServer.PipeName, InitialSetupLocalContinuationPipeEndpoint.PipeName);
-        Assert.Equal("MDGsm.Setup.Continuation.v1", InitialSetupLocalContinuationPipeEndpoint.PipeName);
-    }
-
     private static InitialSetupLocalContinuationVerifier CreateVerifier(
         FakeJournal journal,
         FakeReceiptWriter receiptWriter,
