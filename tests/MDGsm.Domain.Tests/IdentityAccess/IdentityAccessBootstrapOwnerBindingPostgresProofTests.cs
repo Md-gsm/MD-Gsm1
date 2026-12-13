@@ -106,6 +106,68 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
             await AssertUpdateAvailableAsync(connectionString,
                 "UPDATE identity.product_owner_bindings SET bound_at_utc = bound_at_utc WHERE installation_id = @id;",
                 ("id", installationId));
+
+            // O-46 exact Claim replay locks the Challenge first, then performs
+            // plain reads of the existing Claim receipt and immutable Owner binding.
+            // The new verifier takes Binding + Account SHARE locks before it reaches
+            // the Claim/Challenge SHARE locks. Prove this overlap does not deadlock:
+            // Claim replay must complete its read-only checks and release Challenge,
+            // after which the verifier must finish with BoundOwner.
+            var proofApplicationName = "mdgsm-owner-proof-" + Guid.NewGuid().ToString("N");
+            var proofConnectionBuilder = new NpgsqlConnectionStringBuilder(connectionString)
+            {
+                ApplicationName = proofApplicationName
+            };
+
+            await using var replayConnection = new NpgsqlConnection(connectionString);
+            await replayConnection.OpenAsync();
+            await using var replayTransaction = await replayConnection.BeginTransactionAsync();
+            await using (var challengeLock = new NpgsqlCommand(
+                "SELECT challenge_id FROM identity.bootstrap_challenges WHERE challenge_id = @id FOR UPDATE;",
+                replayConnection, replayTransaction))
+            {
+                challengeLock.Parameters.AddWithValue("id", challengeId);
+                Assert.Equal(challengeId, await challengeLock.ExecuteScalarAsync());
+            }
+
+            await using var proofConnection = new NpgsqlConnection(proofConnectionBuilder.ConnectionString);
+            await proofConnection.OpenAsync();
+            await using var proofTransaction = await proofConnection.BeginTransactionAsync();
+            var replayRaceTask = adapter.ResolveInitialOwnerBindingInTransactionAsync(
+                installationId, setupOperationId, proofConnection, proofTransaction, CancellationToken.None);
+
+            await WaitForLockWaitAsync(connectionString, proofApplicationName, TimeSpan.FromSeconds(5));
+
+            await using (var receiptRead = new NpgsqlCommand("""
+                SELECT installation_id, account_id, challenge_id
+                FROM identity.bootstrap_operations
+                WHERE setup_operation_id = @operation;
+                """, replayConnection, replayTransaction))
+            {
+                receiptRead.Parameters.AddWithValue("operation", setupOperationId);
+                await using var reader = await receiptRead.ExecuteReaderAsync();
+                Assert.True(await reader.ReadAsync());
+                Assert.Equal(installationId, reader.GetGuid(0));
+                Assert.Equal(ownerAccountId, reader.GetGuid(1));
+                Assert.Equal(challengeId, reader.GetGuid(2));
+            }
+
+            await using (var bindingRead = new NpgsqlCommand("""
+                SELECT account_id
+                FROM identity.product_owner_bindings
+                WHERE installation_id = @installation
+                  AND setup_operation_id = @operation;
+                """, replayConnection, replayTransaction))
+            {
+                bindingRead.Parameters.AddWithValue("installation", installationId);
+                bindingRead.Parameters.AddWithValue("operation", setupOperationId);
+                Assert.Equal(ownerAccountId, await bindingRead.ExecuteScalarAsync());
+            }
+
+            await replayTransaction.CommitAsync();
+            var replayRaceDecision = await replayRaceTask.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(BootstrapOwnerBindingStatus.BoundOwner, replayRaceDecision.Status);
+            await proofTransaction.CommitAsync();
         }
         finally
         {
@@ -272,6 +334,36 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
         }
 
         await transaction.CommitAsync();
+    }
+
+    private static async Task WaitForLockWaitAsync(
+        string connectionString,
+        string applicationName,
+        TimeSpan timeout)
+    {
+        var deadline = DateTimeOffset.UtcNow + timeout;
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            await using var command = new NpgsqlCommand("""
+                SELECT EXISTS
+                (
+                    SELECT 1
+                    FROM pg_stat_activity
+                    WHERE application_name = @application_name
+                      AND wait_event_type = 'Lock'
+                );
+                """, connection);
+            command.Parameters.AddWithValue("application_name", applicationName);
+            if ((bool)(await command.ExecuteScalarAsync() ?? false))
+                return;
+
+            await Task.Delay(TimeSpan.FromMilliseconds(20));
+        }
+
+        throw new TimeoutException("The owner-binding verifier did not reach the expected Challenge row-lock wait.");
     }
 
     private static async Task AssertUpdateBlockedAsync(
