@@ -101,7 +101,7 @@ The proposed natural uniqueness key is (InstallationId, SetupOperationId, comman
 
 The receipt should be inserted and finalized in the same transaction as the business records. There must be no committed “in progress” receipt that could falsely indicate successful creation while the records are absent.
 
-Migration boundary and selected recommendation: keep the current 0019 and 0020 reservation scopes unchanged and give the receipt its own Organization-owned migration. WG-0 PR #169 proposes candidate Migration 0029 (`database/migrations/0029_organization_first_run_bootstrap_receipt.sql`) for the receipt table only. Its current registry status is PROPOSED — NOT RESERVED; it becomes canonical only after WG-0 review/approval and merge. Candidate 0029 depends on both 0019 and 0020. Do not author SQL, add EF mappings, or register a writer until the reservation is canonical, the physical/application contract is accepted and the separate explicit SQL-authoring authorization is recorded.
+Migration boundary and selected recommendation: keep the current 0019 and 0020 reservation scopes unchanged and give the receipt its own Organization-owned migration. WG-0 PR #171 proposes candidate Migration 0029 (`database/migrations/0029_organization_first_run_bootstrap_receipt.sql`) for the receipt table only. Its current registry status is PROPOSED — NOT RESERVED; it becomes canonical only after WG-0 review/approval and merge. Candidate 0029 depends on both 0019 and 0020. Do not author SQL, add EF mappings, or register a writer until the reservation is canonical, the physical/application contract is accepted and the separate explicit SQL-authoring authorization is recorded.
 
 ### 5.3 Crash, restart and unknown-commit recovery
 
@@ -125,7 +125,7 @@ The schema migration order is:
 
 1. **0019 — Branch / Warehouse / account assignments.** Owns Branch and Warehouse masters, their explicit account assignments and local constraints.
 2. **0020 — Organization core resources.** Owns organizations, organization_units, employees, employments and storage_locations; StorageLocation has a Warehouse foreign key supplied by 0019.
-3. **Candidate 0029 — Organization first-run receipt only.** Proposed separately in WG-0 PR #169; depends on the resource tables supplied by both 0019 and 0020; currently PROPOSED — NOT RESERVED.
+3. **Candidate 0029 — Organization first-run receipt only.** Proposed separately in WG-0 PR #171; depends on the resource tables supplied by both 0019 and 0020; currently PROPOSED — NOT RESERVED.
 
 The schema order for this first-run Organization path is **0019 → 0020 → 0029**, provided WG-0 accepts and merges the 0029 reservation. Migration 0029 must not duplicate or expand tables already owned by 0019/0020. Migration 0009 remains the separate Accounting reservation and is earlier in global numeric migration order; this does not change the first-run business-data order OwnerBound → OrganizationCreated → InitialFiscalPeriodCreated.
 
@@ -139,7 +139,7 @@ No migration file, SQL, EF mapping, production role/grant, production apply or r
 - Accept canonical Organization and OrganizationUnit status codes.
 - Accept the narrow bootstrap method for the two initial Owner assignments, or explicitly defer those assignments with a safe first-use consequence.
 - Accept singleton enforcement and InstallationId binding in the 0020 physical/application contract.
-- Obtain WG-0 approval and merge of candidate Migration 0029 in PR #169 for the Organization-owned first-run receipt only; keep 0019 and 0020 reservation scopes unchanged.
+- Obtain WG-0 approval and merge of candidate Migration 0029 in PR #171 for the Organization-owned first-run receipt only; keep 0019 and 0020 reservation scopes unchanged.
 - Accept the full transaction, idempotency, concurrency and recovery contract.
 - Complete DBA / Platform / Organization / Security review of the final physical design and exact database constraints.
 - Obtain the separate explicit Product Owner SQL authorization required after WG-0 custody and contract acceptance.
