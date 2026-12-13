@@ -1,5 +1,6 @@
 using System.IO.Pipes;
 using System.Security.Principal;
+using System.Security.Cryptography;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
@@ -326,7 +327,7 @@ public sealed class O46LocalNamedPipeServerIntegrationTests
             serviceProcessIdentity, operatorSid);
 
         Assert.NotEqual(O46LocalNamedPipeServer.PipeName, InitialSetupLocalContinuationPipeEndpoint.PipeName);
-        var accept = Task.Run(endpoint.WaitForClient);
+        var accept = Task.Run(() => endpoint.WaitForClient());
 
         using var client = new NamedPipeClientStream(
             ".", InitialSetupLocalContinuationPipeEndpoint.PipeName,
