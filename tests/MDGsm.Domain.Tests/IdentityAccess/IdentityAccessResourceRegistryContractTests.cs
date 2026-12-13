@@ -64,9 +64,10 @@ public sealed class IdentityAccessResourceRegistryContractTests
         Assert.DoesNotContain(resources, item =>
             item.GetProperty("permissionKeys").EnumerateArray()
                 .Any(permission => permission.GetString() == bootstrapKey));
-        var bootstrapPolicy = Assert.Single(registry.RootElement.GetProperty("crossCuttingPermissionPolicies")
-            .EnumerateArray().Where(policy => policy.GetProperty("permissionKeys").EnumerateArray()
-                .Any(permission => permission.GetString() == bootstrapKey)));
+        var bootstrapPolicy = Assert.Single(
+            registry.RootElement.GetProperty("crossCuttingPermissionPolicies").EnumerateArray(),
+            policy => policy.GetProperty("permissionKeys").EnumerateArray()
+                .Any(permission => permission.GetString() == bootstrapKey));
         Assert.Contains("BOOTSTRAP_ONLY", bootstrapPolicy.GetProperty("policy").GetString());
         Assert.Contains("INSTALLATION_SETUP", bootstrapPolicy.GetProperty("policy").GetString());
 
