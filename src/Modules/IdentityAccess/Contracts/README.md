@@ -34,3 +34,13 @@ The public source contract and transaction-scoped IdentityAccess adapter are imp
 Organization must consume only this Contracts assembly; it must not reference IdentityAccess Domain/Application/Infrastructure or query IdentityAccess private tables.
 
 **Module contract version:** 1.2.
+
+
+## Separate pre-login owner-binding evidence contract — v1.0
+
+`IIdentityAccessBootstrapOwnerBindingContract` is a distinct, read-only contract for the attended first-run setup path. It accepts only the server-side InstallationId and SetupOperationId plus the caller's already-open PostgreSQL connection and transaction. The method locks the canonical `identity.product_owner_bindings` row, the bound `identity.accounts` row, and the matching `identity.bootstrap_operations` claim receipt and consumed `identity.bootstrap_challenges` row with `FOR SHARE` on that same transaction.
+
+The result DTO carries the verified InstallationId, SetupOperationId and AccountId plus binding-contract version 1.0. It deliberately contains no SessionId, numeric BindingVersion, role, PermissionKey or Allowed result. It proves only the immutable owner binding and matching claim receipt; it does not authenticate the local setup operator and is not an authorization decision. The existing `ResolveCurrentProductOwnerAuthorityAsync` remains fail-closed/Unavailable for normal session-based requests.
+
+The identifiers must come from trusted server-side Platform setup context. They must never be accepted from Wizard input, HTTP route/body/query values or client claims. This contract does not publish an endpoint, grant a permission, consume a bootstrap authorization, or approve any production cross-module write. A consumer remains blocked until the separate local-continuation proof, exact active command-permission decision, Platform lock order and recovery contract are implemented and accepted.
+
