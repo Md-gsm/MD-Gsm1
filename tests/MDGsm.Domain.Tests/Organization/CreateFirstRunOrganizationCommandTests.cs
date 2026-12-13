@@ -160,6 +160,29 @@ public sealed class CreateFirstRunOrganizationCommandTests
     }
 
     [Fact]
+    public void Receipt_preserves_positive_historical_contract_versions_for_exact_conflict_detection()
+    {
+        var command = CreateFirstRunOrganizationCommand.Create(
+            Guid.NewGuid(), Guid.NewGuid(), FirstRunOrganizationInput.Create("فروشگاه مرکزی"));
+        var owner = Guid.NewGuid();
+        var priorReceipt = FirstRunOrganizationReceipt.Create(
+            Guid.NewGuid(), command.InstallationId, command.SetupOperationId,
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            owner, Guid.NewGuid(), Guid.NewGuid(),
+            command.ComputePayloadFingerprint(owner), DateTimeOffset.UtcNow,
+            contractVersion: command.ContractVersion - 1);
+
+        Assert.Equal(command.ContractVersion - 1, priorReceipt.ContractVersion);
+        Assert.False(priorReceipt.Matches(command, owner));
+        Assert.Throws<ArgumentOutOfRangeException>(() => FirstRunOrganizationReceipt.Create(
+            Guid.NewGuid(), command.InstallationId, command.SetupOperationId,
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            owner, Guid.NewGuid(), Guid.NewGuid(),
+            command.ComputePayloadFingerprint(owner), DateTimeOffset.UtcNow,
+            contractVersion: 0));
+    }
+
+    [Fact]
     public void Successful_outcome_requires_receipt_matching_exact_operation_and_owner_binding()
     {
         var command = CreateFirstRunOrganizationCommand.Create(

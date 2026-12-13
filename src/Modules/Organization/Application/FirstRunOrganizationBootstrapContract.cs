@@ -146,7 +146,7 @@ public sealed record FirstRunOrganizationReceipt
         RequireId(setupOperationId, nameof(setupOperationId));
         if (!StringComparer.Ordinal.Equals(stepCode, CreateFirstRunOrganizationCommand.CurrentStepCode))
             throw new ArgumentException("Receipt step must be OrganizationCreated.", nameof(stepCode));
-        if (contractVersion != CreateFirstRunOrganizationCommand.CurrentContractVersion)
+        if (contractVersion <= 0)
             throw new ArgumentOutOfRangeException(nameof(contractVersion));
         RequireId(organizationId, nameof(organizationId));
         RequireId(organizationUnitId, nameof(organizationUnitId));
