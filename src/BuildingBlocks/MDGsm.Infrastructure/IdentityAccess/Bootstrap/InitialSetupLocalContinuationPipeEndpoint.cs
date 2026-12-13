@@ -1,0 +1,100 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Runtime.Versioning;
+
+namespace MDGsm.Infrastructure.IdentityAccess.Bootstrap;
+
+/// <summary>
+/// Server-created, one-use evidence that a fresh local Setup continuation
+/// handshake was accepted on the dedicated continuation Pipe. The constructor
+/// is internal so Wizard/client code cannot manufacture this capability.
+/// </summary>
+public sealed class AuthenticatedLocalSetupPipeClient
+{
+    private int _consumed;
+
+    internal AuthenticatedLocalSetupPipeClient(WindowsLogonSessionBinding binding)
+    {
+        Binding = binding.Validate();
+        HandshakeId = Guid.CreateVersion7();
+    }
+
+    public WindowsLogonSessionBinding Binding { get; }
+    public Guid HandshakeId { get; }
+
+    internal bool TryConsume() =>
+        Interlocked.CompareExchange(ref _consumed, 1, 0) == 0;
+}
+
+/// <summary>
+/// Separate local-only continuation Pipe. It does not expose O-46 Issue/Claim
+/// operations and uses a distinct pipe path, exact operator SID DACL and the
+/// existing server-side Windows token capture routine. The endpoint remains
+/// dormant unless an explicitly approved Platform host creates it; no Host
+/// registration or automatic activation is added here.
+/// </summary>
+[SupportedOSPlatform("windows")]
+public sealed class InitialSetupLocalContinuationPipeEndpoint : IDisposable
+{
+    public const string PipeName = "MDGsm.Setup.Continuation.v1";
+
+    private static readonly byte[] HandshakeRequest =
+        Encoding.ASCII.GetBytes("MDGSM-SETUP-CONTINUATION-V1");
+    private static readonly byte[] HandshakeAcknowledgement =
+        Encoding.ASCII.GetBytes("SETUP-CONTINUATION-ATTESTED-V1");
+
+    private readonly O46LocalNamedPipeServer _server;
+
+    private InitialSetupLocalContinuationPipeEndpoint(O46LocalNamedPipeServer server) =>
+        _server = server ?? throw new ArgumentNullException(nameof(server));
+
+    public static InitialSetupLocalContinuationPipeEndpoint Create(
+        O46ServiceProcessIdentity serviceProcessIdentity,
+        string authorizedOperatorSid)
+    {
+        if (!OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("The Setup continuation Pipe is Windows-only.");
+
+        return new InitialSetupLocalContinuationPipeEndpoint(
+            O46LocalNamedPipeServer.CreateSetupContinuation(serviceProcessIdentity, authorizedOperatorSid));
+    }
+
+    public void WaitForClient(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        _server.WaitForClient();
+        cancellationToken.ThrowIfCancellationRequested();
+    }
+
+    /// <summary>
+    /// Reads the exact fixed handshake, lets the shared Windows Pipe capture
+    /// code attest SID/LUID/Terminal-Services SessionId and current ServiceInstanceId,
+    /// writes a fixed acknowledgement, then disconnects before returning the
+    /// one-use in-process context. No caller-supplied identity field is accepted.
+    /// </summary>
+    public AuthenticatedLocalSetupPipeClient AuthenticateOneClientAndDisconnect()
+    {
+        var request = _server.ReadAuthenticatedRequest(HandshakeRequest.Length);
+        try
+        {
+            if (!CryptographicOperations.FixedTimeEquals(request.Payload, HandshakeRequest))
+                throw new UnauthorizedAccessException("The Setup continuation handshake payload is invalid.");
+
+            var authenticated = new AuthenticatedLocalSetupPipeClient(request.ClientBinding);
+            _server.WriteResponse(HandshakeAcknowledgement);
+            _server.FlushResponseToClient(TimeSpan.FromSeconds(10));
+            return authenticated;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(request.Payload);
+            _server.DisconnectClient();
+        }
+    }
+
+    public void CancelPendingConnection() => _server.CancelPendingConnection();
+
+    public void CancelPendingResponseDrain() => _server.CancelPendingResponseDrain();
+
+    public void Dispose() => _server.Dispose();
+}
