@@ -466,10 +466,13 @@ User Grant می‌تواند Permission خارج از Role پایه کارمند
 | OwnerDefaultGrant | `false` |
 | UserOverridePolicy | Forbidden; no User Grant or User Deny path |
 | Scope | Exact trusted `InstallationId + SetupOperationId` and the newly-created initial shop resources only |
+| BootstrapScopeType | `INSTALLATION_SETUP` — dedicated pre-login setup context only; not a normal record Scope and never grantable to any Role |
 | DecisionStatus | `OWNER_APPROVED` |
 | RuntimeEligible | `false` |
 
 ### محدوده دقیق مجوز
+نوع زمینهٔ `INSTALLATION_SETUP` فقط برای ارزیابی اختصاصی این مجوز معتبر است؛ عضو Scopeهای عادی بخش ۹ نیست و برای هیچ Permission یا Role معمولی قابل استفاده نیست.
+
 
 این کلید فقط یک فرمان را پوشش می‌دهد: ایجاد دقیقاً دو تخصیص فعال اولیه برای AccountId مالک که IdentityAccess از Binding پایدار و Claim Receipt منطبق استخراج کرده است؛ یک `AccountBranchAssignment` برای تنها Branch اولیه `MAIN` و یک `AccountWarehouseAssignment` برای انبار پیش‌فرض `DEFAULT`، هر دو برای همان OrganizationUnit فروشگاه و در همان تراکنش سازمانی که منابع اولیه و Receipt `OrganizationCreated` را ثبت می‌کند.
 
@@ -478,7 +481,7 @@ User Grant می‌تواند Permission خارج از Role پایه کارمند
 ### جداسازی از تمام مسیرهای Grant معمول
 
 - کلید در مجموعه کامل شناخته‌شده‌های Permission قرار دارد تا ارزیابی ناشناخته/اشتباه از آن تفکیک شود.
-- کلید عضو `AllPermissions`، `super_admin`، هیچ Role کارمندی و هیچ projection عادی نیست.
+- کلید عضو `RoleGrantablePermissions`، `super_admin`، هیچ Role کارمندی و هیچ projection عادی نیست.
 - `baseRoleGrants=[]` و `ownerDefaultGrant=false`؛ Role Assignment و Owner default-grant حق ایجاد این مجوز را ندارند.
 - User Grant، User Deny، Service identity، DB identity، System Manager و ادعای Client نیز مسیر Allow ایجاد نمی‌کنند.
 - ارزیاب عادی Session و هر دو مسیر persistence-backed برای بررسی Permission باید این کلید را بدون توجه به وجود رکورد Grant در DB، صریحاً Deny کنند.
