@@ -92,6 +92,9 @@ public sealed class InitialSetupLocalContinuationVerifier(
         if (!authenticatedClient.TryConsume())
             return Decision(InitialSetupLocalContinuationStatus.Denied, "local_handshake_context_already_consumed");
 
+        if (authenticatedClient.IsExpired)
+            return Decision(InitialSetupLocalContinuationStatus.Denied, "local_handshake_context_expired");
+
         WindowsLogonSessionBinding currentBinding;
         try
         {
