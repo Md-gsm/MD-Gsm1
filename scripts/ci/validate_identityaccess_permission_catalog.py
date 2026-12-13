@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate the owner-approved IdentityAccess v2.0 permission source and C# projection."""
+"""Validate the owner-approved IdentityAccess v2.1 permission source and C# projection."""
 from __future__ import annotations
 
 import json
@@ -12,7 +12,7 @@ CATALOG_PATH = ROOT / "identityaccess-permissions.json"
 CS_PATH = ROOT / "src/Modules/IdentityAccess/Domain/PermissionCatalog.cs"
 ROLE_PATH = ROOT / "src/Modules/IdentityAccess/Domain/IdentityAccessPrimitives.cs"
 STORE_PATH = ROOT / "src/BuildingBlocks/MDGsm.Infrastructure/IdentityAccess/PostgresIdentityAccessStores.cs"
-SOURCE_DOC = ROOT / "docs/security/MDG-IDENTITYACCESS-PERMISSION-MATRIX-001_v2.0.md"
+SOURCE_DOC = ROOT / "docs/security/MDG-IDENTITYACCESS-PERMISSION-MATRIX-001_v2.1.md"
 REGISTRY_PATH = ROOT / "docs/security/identityaccess-resource-registry.template.json"
 REGISTRY_SCHEMA_PATH = ROOT / "docs/security/identityaccess-resource-registry.schema.json"
 
@@ -23,16 +23,32 @@ def fail(message: str) -> None:
 catalog = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
 permissions = catalog.get("permissions", [])
 keys = [item.get("permissionKey") for item in permissions]
-if len(keys) != 63 or len(set(keys)) != len(keys):
-    fail(f"expected 63 unique keys (62 base + audit.read extension), found {len(keys)}")
+BOOTSTRAP_KEY = "organization.bootstrap.assign_initial_owner_resources"
+if len(keys) != 64 or len(set(keys)) != len(keys):
+    fail(f"expected 64 unique keys (62 base + audit.read + one BOOTSTRAP_ONLY key), found {len(keys)}")
 if catalog.get("basePermissionCount") != 62:
     fail("basePermissionCount must remain 62")
 if catalog.get("runtimeAuthorization") is not False:
     fail("runtimeAuthorization must remain false until all v2.0 gates are met")
 if any(item.get("runtimeEligible") is not False for item in permissions):
     fail("no permission may be runtime-eligible while execution metadata is unresolved")
-if any(item.get("resource") != "UNRESOLVED" or item.get("operationClass") != "UNRESOLVED" for item in permissions):
-    fail("this baseline must not invent unresolved Resource/Operation mappings")
+bootstrap_only = [item for item in permissions if item.get("authorizationMode") == "BOOTSTRAP_ONLY"]
+if len(bootstrap_only) != 1 or bootstrap_only[0].get("permissionKey") != BOOTSTRAP_KEY:
+    fail("exactly the approved Organization bootstrap permission must use BOOTSTRAP_ONLY mode")
+bootstrap = bootstrap_only[0]
+if catalog.get("bootstrapOnlyPermissions") != [BOOTSTRAP_KEY] or catalog.get("bootstrapOnlyPermissionCount") != 1:
+    fail("catalog bootstrap-only projection must contain exactly the approved key")
+if bootstrap.get("baseRoleGrants") != [] or bootstrap.get("ownerDefaultGrant") is not False:
+    fail("BOOTSTRAP_ONLY must have no role grant and ownerDefaultGrant=false")
+if bootstrap.get("resource") != "organization.initial_owner_resource_assignments" or bootstrap.get("operationClass") != "CREATE":
+    fail("BOOTSTRAP_ONLY resource/operation must match the exact first-run assignment command")
+if bootstrap.get("runtimeEligible") is not False or bootstrap.get("decisionStatus") != "OWNER_APPROVED":
+    fail("BOOTSTRAP_ONLY remains owner-approved but not runtime eligible")
+if bootstrap.get("userOverridePolicy") != "FORBIDDEN_BOOTSTRAP_ONLY":
+    fail("BOOTSTRAP_ONLY must reject User Grant and User Deny")
+for item in permissions:
+    if item.get("authorizationMode") != "BOOTSTRAP_ONLY" and (item.get("resource") != "UNRESOLVED" or item.get("operationClass") != "UNRESOLVED"):
+        fail("ordinary v2.1 permissions must retain unresolved Resource/Operation mappings")
 if "audit.read" not in keys:
     fail("approved audit.read extension is missing")
 audit = next(item for item in permissions if item["permissionKey"] == "audit.read")
@@ -81,8 +97,17 @@ match = re.search(r"AllPermissions\s*=\s*\[([\s\S]*?)\];", cs)
 if not match:
     fail("cannot parse C# AllPermissions")
 cs_keys = re.findall(r'"([^"]+)"', match.group(1))
-if cs_keys != keys:
-    fail("C# PermissionCatalog keys/order differ from identityaccess-permissions.json")
+ordinary_keys = [item["permissionKey"] for item in permissions if item.get("authorizationMode") != "BOOTSTRAP_ONLY"]
+if cs_keys != ordinary_keys:
+    fail("C# AllPermissions must contain only role-grantable keys and match JSON order")
+
+bootstrap_match = re.search(r"BootstrapOnlyPermissions\s*=\s*\[([\s\S]*?)\];", cs)
+if not bootstrap_match or re.findall(r'"([^"]+)"', bootstrap_match.group(1)) != [BOOTSTRAP_KEY]:
+    fail("C# BootstrapOnlyPermissions must contain exactly the approved key")
+if "public static bool IsBootstrapOnly(string permission)" not in cs:
+    fail("C# PermissionCatalog must expose explicit bootstrap-only classification")
+if "!IsBootstrapOnly(permission)" not in cs:
+    fail("RoleHasPermission must categorically exclude bootstrap-only keys")
 
 for role in employee_roles:
     role_match = re.search(rf"\[RoleCatalog\.{re.escape(role.title())}\]\s*=\s*Set\(([\s\S]*?)\)", cs)
@@ -102,8 +127,14 @@ employee_block = re.search(r"EmployeeRoles[\s\S]*?new\[\]\s*\{([\s\S]*?)\}\.ToFr
 if not employee_block or "SuperAdmin" in employee_block.group(1):
     fail("super_admin must not be in EmployeeRoles")
 store = STORE_PATH.read_text(encoding="utf-8")
+if store.count("if(PermissionCatalog.IsBootstrapOnly(permissionKey)) return Task.FromResult(false);") < 2:
+    fail("both persistence-backed permission lookups must hard-deny BOOTSTRAP_ONLY")
 if store.count("if(!PermissionCatalog.IsKnown(permissionKey)) return Task.FromResult(false);") < 2:
     fail("both permission persistence paths must deny unknown keys")
+
+adapter = (ROOT / "src/BuildingBlocks/MDGsm.Infrastructure/IdentityAccess/IdentityAccessAuthorizationContractAdapter.cs").read_text(encoding="utf-8")
+if adapter.count("PermissionCatalog.IsBootstrapOnly(permissionKey)") < 2:
+    fail("both normal IdentityAccess contract evaluators must hard-deny BOOTSTRAP_ONLY")
 
 source_text = SOURCE_DOC.read_text(encoding="utf-8")
 if "| `dashboard.assign` | SA, MG |" not in source_text:
@@ -123,4 +154,4 @@ if set(registry.get("requiredFields", [])) != set(item_schema.get("required", []
 if registry_schema.get("properties", {}).get("status", {}).get("enum", [None])[0] != "EMPTY_TEMPLATE_NOT_RUNTIME_AUTHORIZED":
     fail("resource registry schema does not preserve the non-runtime baseline state")
 
-print("PASS: 62 owner-approved base keys + owner-only audit.read; nine employee roles; unknown-key fail-closed; runtime remains gated.")
+print("PASS: 62 base keys + audit.read + one BOOTSTRAP_ONLY key; no ordinary role grant; normal evaluators hard-deny; runtime remains gated.")
