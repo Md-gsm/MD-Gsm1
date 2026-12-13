@@ -11,16 +11,35 @@ namespace MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 /// </summary>
 public sealed class AuthenticatedLocalSetupPipeClient
 {
+    public static readonly TimeSpan DefaultLifetime = TimeSpan.FromSeconds(60);
+
+    private readonly TimeProvider _timeProvider;
+    private readonly long _createdTimestamp;
+    private readonly TimeSpan _lifetime;
     private int _consumed;
 
     internal AuthenticatedLocalSetupPipeClient(WindowsLogonSessionBinding binding)
+        : this(binding, TimeProvider.System, DefaultLifetime)
+    {
+    }
+
+    internal AuthenticatedLocalSetupPipeClient(
+        WindowsLogonSessionBinding binding,
+        TimeProvider timeProvider,
+        TimeSpan lifetime)
     {
         Binding = binding.Validate();
+        _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
+        if (lifetime <= TimeSpan.Zero || lifetime > TimeSpan.FromMinutes(2))
+            throw new ArgumentOutOfRangeException(nameof(lifetime), "A local continuation context lifetime must be positive and no longer than two minutes.");
+        _lifetime = lifetime;
+        _createdTimestamp = _timeProvider.GetTimestamp();
         HandshakeId = Guid.CreateVersion7();
     }
 
     public WindowsLogonSessionBinding Binding { get; }
     public Guid HandshakeId { get; }
+    public bool IsExpired => _timeProvider.GetElapsedTime(_createdTimestamp) >= _lifetime;
 
     internal bool TryConsume() =>
         Interlocked.CompareExchange(ref _consumed, 1, 0) == 0;
