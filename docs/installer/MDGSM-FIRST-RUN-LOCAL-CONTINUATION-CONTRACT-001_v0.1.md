@@ -18,7 +18,7 @@ After the one-time O-46 Owner creation Claim succeeds, its Named Pipe endpoint m
 - One bounded fixed handshake frame is accepted per connection. The request contains no AccountId, InstallationId, SetupOperationId, SID, role, PermissionKey or authorization claim.
 - The server captures the impersonated client token only after the complete frame is read, through the existing WindowsPipeClientIdentityCapture implementation. RevertToSelf remains mandatory; a failed revert quarantines the worker.
 - The DACL admits only the exact, pre-authorized local Setup operator SID. Broad user/admin/service aliases are rejected and remote clients are disabled.
-- A fixed acknowledgement is sent and drained before an in-process, one-use authenticated context is returned. The client cannot construct that context through a public constructor.
+- A fixed acknowledgement is sent and drained before an in-process authenticated context is returned. The context has an absolute one-minute monotonic lifetime and is consumable once; expiration or first consumption invalidates it. A new proof requires a fresh handshake. The client cannot construct that context through a public constructor.
 - The endpoint has no Issue or Claim operation and is not registered or activated by Host in this change.
 
 ## 3. Continuation verification
