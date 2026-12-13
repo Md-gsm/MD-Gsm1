@@ -14,7 +14,8 @@ namespace MDGsm.Organization.Application;
 /// </summary>
 public sealed record CreateFirstRunOrganizationCommand
 {
-    private const int CurrentContractVersion = 1;
+    public const int CurrentContractVersion = 1;
+    public const string CurrentStepCode = "OrganizationCreated";
 
     private CreateFirstRunOrganizationCommand(
         Guid installationId,
@@ -36,6 +37,7 @@ public sealed record CreateFirstRunOrganizationCommand
     public Guid SetupOperationId { get; }
     public FirstRunOrganizationInput Organization { get; }
     public int ContractVersion { get; }
+    public string StepCode => CurrentStepCode;
 
     /// <summary>
     /// Stable key for this exact installation and first-run operation.
@@ -55,6 +57,7 @@ public sealed record CreateFirstRunOrganizationCommand
             var canonical = string.Join(
                 "\n",
                 "mdgsm.organization.first-run",
+                StepCode,
                 ContractVersion.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 InstallationId.ToString("D"),
                 SetupOperationId.ToString("D"),
@@ -105,6 +108,8 @@ public sealed record FirstRunOrganizationReceipt
         Guid receiptId,
         Guid installationId,
         Guid setupOperationId,
+        string stepCode,
+        int contractVersion,
         Guid organizationId,
         Guid organizationUnitId,
         Guid branchId,
@@ -115,6 +120,10 @@ public sealed record FirstRunOrganizationReceipt
         RequireId(receiptId, nameof(receiptId));
         RequireId(installationId, nameof(installationId));
         RequireId(setupOperationId, nameof(setupOperationId));
+        if (!StringComparer.Ordinal.Equals(stepCode, CreateFirstRunOrganizationCommand.CurrentStepCode))
+            throw new ArgumentException("Receipt step must be OrganizationCreated.", nameof(stepCode));
+        if (contractVersion <= 0)
+            throw new ArgumentOutOfRangeException(nameof(contractVersion));
         RequireId(organizationId, nameof(organizationId));
         RequireId(organizationUnitId, nameof(organizationUnitId));
         RequireId(branchId, nameof(branchId));
@@ -135,6 +144,8 @@ public sealed record FirstRunOrganizationReceipt
         ReceiptId = receiptId;
         InstallationId = installationId;
         SetupOperationId = setupOperationId;
+        StepCode = stepCode;
+        ContractVersion = contractVersion;
         OrganizationId = organizationId;
         OrganizationUnitId = organizationUnitId;
         BranchId = branchId;
@@ -146,6 +157,8 @@ public sealed record FirstRunOrganizationReceipt
     public Guid ReceiptId { get; }
     public Guid InstallationId { get; }
     public Guid SetupOperationId { get; }
+    public string StepCode { get; }
+    public int ContractVersion { get; }
     public Guid OrganizationId { get; }
     public Guid OrganizationUnitId { get; }
     public Guid BranchId { get; }
@@ -163,6 +176,8 @@ public sealed record FirstRunOrganizationReceipt
         ArgumentNullException.ThrowIfNull(command);
         return InstallationId == command.InstallationId &&
                SetupOperationId == command.SetupOperationId &&
+               StringComparer.Ordinal.Equals(StepCode, command.StepCode) &&
+               ContractVersion == command.ContractVersion &&
                StringComparer.Ordinal.Equals(PayloadFingerprint, command.PayloadFingerprint);
     }
 
@@ -175,11 +190,15 @@ public sealed record FirstRunOrganizationReceipt
         Guid branchId,
         Guid warehouseId,
         string payloadFingerprint,
-        DateTimeOffset committedAtUtc) =>
+        DateTimeOffset committedAtUtc,
+        string stepCode = CreateFirstRunOrganizationCommand.CurrentStepCode,
+        int contractVersion = CreateFirstRunOrganizationCommand.CurrentContractVersion) =>
         new(
             receiptId,
             installationId,
             setupOperationId,
+            stepCode,
+            contractVersion,
             organizationId,
             organizationUnitId,
             branchId,
