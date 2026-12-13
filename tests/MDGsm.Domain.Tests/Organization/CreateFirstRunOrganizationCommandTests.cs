@@ -114,6 +114,48 @@ public sealed class CreateFirstRunOrganizationCommandTests
         Assert.Equal(new string('a', 64), receipt.PayloadFingerprint);
     }
 
+
+    [Fact]
+    public void Receipt_persists_explicit_step_and_contract_version_and_rejects_mismatches()
+    {
+        var installationId = Guid.NewGuid();
+        var operationId = Guid.NewGuid();
+        var command = CreateFirstRunOrganizationCommand.Create(
+            installationId, operationId, FirstRunOrganizationInput.Create("فروشگاه مرکزی"));
+
+        var receipt = FirstRunOrganizationReceipt.Create(
+            Guid.NewGuid(), installationId, operationId, Guid.NewGuid(), Guid.NewGuid(),
+            Guid.NewGuid(), Guid.NewGuid(), command.PayloadFingerprint, DateTimeOffset.UtcNow);
+
+        Assert.Equal("OrganizationCreated", command.StepCode);
+        Assert.Equal("OrganizationCreated", receipt.StepCode);
+        Assert.Equal(command.ContractVersion, receipt.ContractVersion);
+        Assert.True(receipt.Matches(command));
+
+        var wrongContractVersion = FirstRunOrganizationReceipt.Create(
+            Guid.NewGuid(), installationId, operationId, Guid.NewGuid(), Guid.NewGuid(),
+            Guid.NewGuid(), Guid.NewGuid(), command.PayloadFingerprint, DateTimeOffset.UtcNow,
+            contractVersion: command.ContractVersion + 1);
+
+        Assert.False(wrongContractVersion.Matches(command));
+        Assert.Throws<InvalidOperationException>(() =>
+            FirstRunOrganizationResult.Success(command, FirstRunOrganizationOutcome.Created, wrongContractVersion));
+
+        var reconciledConflict = FirstRunOrganizationResult.ReconcileCommittedReceipt(command, wrongContractVersion);
+        Assert.Equal(FirstRunOrganizationOutcome.IdempotencyConflict, reconciledConflict.Outcome);
+        Assert.False(reconciledConflict.CanAdvanceWizard);
+        Assert.Same(wrongContractVersion, reconciledConflict.ExistingReceipt);
+
+        Assert.Throws<ArgumentException>(() => FirstRunOrganizationReceipt.Create(
+            Guid.NewGuid(), installationId, operationId, Guid.NewGuid(), Guid.NewGuid(),
+            Guid.NewGuid(), Guid.NewGuid(), command.PayloadFingerprint, DateTimeOffset.UtcNow,
+            stepCode: "InitialFiscalPeriodCreated"));
+        Assert.Throws<ArgumentOutOfRangeException>(() => FirstRunOrganizationReceipt.Create(
+            Guid.NewGuid(), installationId, operationId, Guid.NewGuid(), Guid.NewGuid(),
+            Guid.NewGuid(), Guid.NewGuid(), command.PayloadFingerprint, DateTimeOffset.UtcNow,
+            contractVersion: 0));
+    }
+
     [Fact]
     public void Successful_outcome_requires_a_receipt_matching_the_exact_command()
     {
