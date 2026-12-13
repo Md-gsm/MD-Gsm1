@@ -1,55 +1,55 @@
 using System;
+using System.Globalization;
 
 namespace MDGsm.Accounting.Application;
 
 /// <summary>
-/// Explicit first-run FiscalPeriod date input. The current Accounting Domain
-/// and physical contract own PeriodId, StartsOn, EndsOn and status; this input
-/// deliberately does not collect a label/code that has no accepted persistence field.
-/// Dates are never inferred from the machine clock.
+/// First-run Accounting period input derived from one explicitly selected
+/// Jalali fiscal year. The user does not enter separate dates, labels or codes.
 /// </summary>
 public sealed record InitialFiscalPeriodInput
 {
     private InitialFiscalPeriodInput(
+        int jalaliYear,
         DateOnly startsOn,
-        DateOnly endsOn,
-        InitialFiscalCalendarMode calendarMode)
+        DateOnly endsOn)
     {
+        JalaliYear = jalaliYear;
         StartsOn = startsOn;
         EndsOn = endsOn;
-        CalendarMode = calendarMode;
+        CalendarMode = InitialFiscalCalendarMode.Persian;
     }
 
+    public int JalaliYear { get; }
     public DateOnly StartsOn { get; }
     public DateOnly EndsOn { get; }
     public InitialFiscalCalendarMode CalendarMode { get; }
 
-    public static InitialFiscalPeriodInput Create(
-        DateOnly startsOn,
-        DateOnly endsOn,
-        InitialFiscalCalendarMode calendarMode)
+    /// <summary>
+    /// Creates an inclusive Gregorian DateOnly range from the selected
+    /// Jalali year. PersianCalendar determines the final valid day of Esfand.
+    /// </summary>
+    public static InitialFiscalPeriodInput Create(PersianFiscalYearInput fiscalYear)
     {
-        if (startsOn == default || endsOn == default)
-            throw new ArgumentException("Explicit fiscal-period start and end dates are required.");
-        if (startsOn > endsOn)
-            throw new ArgumentException("Fiscal-period start date must not be after its end date.");
-        if (!Enum.IsDefined(calendarMode))
-            throw new ArgumentOutOfRangeException(nameof(calendarMode));
+        // Revalidate because default(PersianFiscalYearInput) can bypass its factory.
+        var validatedYear = PersianFiscalYearInput.Create(fiscalYear.Year);
+        var calendar = new PersianCalendar();
 
-        return new InitialFiscalPeriodInput(startsOn, endsOn, calendarMode);
+        var startsOn = DateOnly.FromDateTime(calendar.ToDateTime(
+            validatedYear.Year, 1, 1, 0, 0, 0, 0));
+
+        var finalDayOfYear = calendar.GetDaysInMonth(validatedYear.Year, 12);
+        var endsOn = DateOnly.FromDateTime(calendar.ToDateTime(
+            validatedYear.Year, 12, finalDayOfYear, 0, 0, 0, 0));
+
+        if (startsOn > endsOn)
+            throw new InvalidOperationException("The selected Jalali fiscal year produced an invalid date range.");
+
+        return new InitialFiscalPeriodInput(validatedYear.Year, startsOn, endsOn);
     }
 
-    /// <summary>
-    /// Converts the explicit Jalali start/end dates and then validates the same
-    /// Gregorian DateOnly range used by the Accounting Domain.
-    /// </summary>
-    public static InitialFiscalPeriodInput CreateFromPersianDates(
-        PersianCalendarDateInput startsOn,
-        PersianCalendarDateInput endsOn) =>
-        Create(
-            PersianCalendarDateConverter.ToDateOnly(startsOn),
-            PersianCalendarDateConverter.ToDateOnly(endsOn),
-            InitialFiscalCalendarMode.Persian);
+    public static InitialFiscalPeriodInput CreateFromPersianYear(int jalaliYear) =>
+        Create(PersianFiscalYearInput.Create(jalaliYear));
 }
 
 /// <summary>The accepted first-run calendar mode.</summary>
