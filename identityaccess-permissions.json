@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "catalogId": "MDG-IDENTITYACCESS-PERMISSION-CATALOG-001",
-  "catalogVersion": "2.0.0",
+  "catalogVersion": "2.1.0",
   "policySource": {
     "documentId": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001",
-    "documentVersion": "2.0",
+    "documentVersion": "2.1",
     "sourceSha256": "5c178127594973a79994bfa623f8025b057d8cc645d03fba6c85ff000f9d17c4",
-    "repositoryCopySha256": "fef3a0534a0d555a8eb11cd983a8326771468ac56a583748293392de64eeca51"
+    "repositoryCopySha256": "1629c3fc60633c9f6086a4839b79fca9004dd99f83729e494adb2cdb90437fb5"
   },
   "status": "OWNER_APPROVED_IMPLEMENTATION_PENDING",
   "runtimeAuthorization": false,
@@ -270,7 +270,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "persons.create",
@@ -305,7 +306,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "persons.update",
@@ -338,7 +340,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "persons.archive",
@@ -367,7 +370,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "persons.merge",
@@ -396,7 +400,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "persons.export",
@@ -428,7 +433,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "repairs.read",
@@ -463,7 +469,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "repairs.create",
@@ -495,7 +502,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "repairs.update",
@@ -527,7 +535,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "repairs.assign",
@@ -558,7 +567,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "repairs.complete",
@@ -590,7 +600,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "repairs.worklog.write",
@@ -622,7 +633,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "repairs.parts.consume",
@@ -654,7 +666,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "repairs.deliver",
@@ -686,7 +699,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "repairs.cancel",
@@ -717,7 +731,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "repairs.export",
@@ -749,7 +764,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "inventory.read",
@@ -786,7 +802,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "inventory.item.create",
@@ -819,7 +836,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "inventory.item.update",
@@ -852,7 +870,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "inventory.receipt.create",
@@ -885,7 +904,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "inventory.issue.create",
@@ -917,7 +937,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "inventory.transfer.create",
@@ -949,7 +970,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "inventory.count.execute",
@@ -981,7 +1003,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "inventory.adjust.approve",
@@ -1012,7 +1035,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "inventory.export",
@@ -1046,7 +1070,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "sales.read",
@@ -1081,7 +1106,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "sales.create",
@@ -1113,7 +1139,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "sales.price.override",
@@ -1142,7 +1169,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "sales.discount.approve",
@@ -1173,7 +1201,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "sales.refund.approve",
@@ -1204,7 +1233,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "purchasing.read",
@@ -1239,7 +1269,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "purchasing.create",
@@ -1271,7 +1302,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "purchasing.approve",
@@ -1302,7 +1334,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "cash.read",
@@ -1336,7 +1369,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "cash.receipt.create",
@@ -1368,7 +1402,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "cash.payment.create",
@@ -1400,7 +1435,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "cash.reconcile",
@@ -1432,7 +1468,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "finance.read",
@@ -1465,7 +1502,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "finance.voucher.create",
@@ -1496,7 +1534,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "finance.voucher.post",
@@ -1528,7 +1567,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "finance.voucher.reverse",
@@ -1560,7 +1600,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "finance.period.close",
@@ -1591,7 +1632,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "finance.period.reopen",
@@ -1620,7 +1662,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "finance.export",
@@ -1652,7 +1695,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "dashboard.read",
@@ -1691,7 +1735,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "dashboard.configure.self",
@@ -1730,7 +1775,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "dashboard.assign",
@@ -1761,7 +1807,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "reports.read",
@@ -1800,7 +1847,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "reports.export",
@@ -1834,7 +1882,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "reports.print",
@@ -1873,7 +1922,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "identity.accounts.read",
@@ -1904,7 +1954,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "identity.accounts.create",
@@ -1933,7 +1984,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "identity.accounts.update",
@@ -1962,7 +2014,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "identity.credentials.reset",
@@ -1991,7 +2044,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "identity.roles.assign",
@@ -2020,7 +2074,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "identity.permissions.manage",
@@ -2049,7 +2104,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "identity.sessions.revoke",
@@ -2078,7 +2134,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "identity.sessions.settings.manage",
@@ -2107,7 +2164,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "identity.recovery.execute",
@@ -2136,7 +2194,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "system.settings.read",
@@ -2167,7 +2226,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "system.settings.manage",
@@ -2196,7 +2256,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "audit.security.read",
@@ -2225,7 +2286,8 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
-      "runtimeEligible": false
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
     },
     {
       "permissionKey": "audit.read",
@@ -2254,6 +2316,43 @@
       "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.0",
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
+    },
+    {
+      "permissionKey": "organization.bootstrap.assign_initial_owner_resources",
+      "policyStatus": "OWNER_APPROVED_BOOTSTRAP_ONLY",
+      "authorizationMode": "BOOTSTRAP_ONLY",
+      "baseRoleGrants": [],
+      "ownerDefaultGrant": false,
+      "resource": "organization.initial_owner_resource_assignments",
+      "operationClass": "CREATE",
+      "businessAction": "Create exactly the initial Owner Branch and default-Warehouse assignments in the same initial Organization transaction.",
+      "userOverridePolicy": "FORBIDDEN_BOOTSTRAP_ONLY",
+      "scopeTypesAllowed": [
+        "INSTALLATION_SETUP"
+      ],
+      "scopeOwnerModule": "Platform",
+      "scopeResolver": "SERVER_ATTESTED_INSTALLATION_SETUP_OPERATION_AND_IDENTITYACCESS_OWNER_BINDING",
+      "recordAccessPolicy": "Only AccountId resolved by the immutable IdentityAccess Product Owner binding and matching O-46 Claim receipt; never client supplied.",
+      "approvalPolicy": "NOT_APPLICABLE_BOOTSTRAP_ONLY",
+      "approverPermission": null,
+      "thresholdPolicy": "NOT_APPLICABLE_BOOTSTRAP_ONLY",
+      "sodPolicy": "NOT_APPLICABLE_BOOTSTRAP_ONLY",
+      "ownerException": "ONLY_IDENTITYACCESS_BOUND_INITIAL_OWNER; HARD_DENY_PRESERVED",
+      "sessionRestriction": "PRE_LOGIN_LOCAL_CONTINUATION_ONLY",
+      "sensitiveDataClass": null,
+      "failurePolicy": "FAIL_CLOSED",
+      "auditPolicy": "APPEND_ONLY_BOOTSTRAP_DECISION_AND_CONSUMPTION",
+      "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.1 §8.4",
+      "decisionStatus": "OWNER_APPROVED",
+      "testCases": [
+        "BOOTSTRAP_ONLY_NOT_GRANTED_TO_ANY_ROLE",
+        "BOOTSTRAP_ONLY_NORMAL_SESSION_HARD_DENY",
+        "BOOTSTRAP_ONLY_STALE_DATABASE_GRANT_HARD_DENY",
+        "BOOTSTRAP_ONLY_REQUIRES_LOCAL_CONTINUATION_AND_DB_OWNER_PROOFS",
+        "BOOTSTRAP_ONLY_EXACT_SETUP_SCOPE_AND_ATOMIC_CONSUMPTION"
+      ],
       "runtimeEligible": false
     }
   ],
@@ -2278,5 +2377,13 @@
     "no mismatch between JSON, C#, seeds, docs and tests",
     "exact-head CI and independent Security/Architecture review",
     "explicit runtime/G1 authorization"
-  ]
+  ],
+  "bootstrapOnlyPermissions": [
+    "organization.bootstrap.assign_initial_owner_resources"
+  ],
+  "bootstrapOnlyPermissionCount": 1,
+  "bootstrapOnlyScopeTypes": [
+    "INSTALLATION_SETUP"
+  ],
+  "defaultAuthorizationMode": "ROLE_GRANTABLE"
 }
