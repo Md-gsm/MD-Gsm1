@@ -29,6 +29,7 @@ $optionFilePath = Join-Path $downloadDirectory 'postgresql-installer-options.txt
 $previousPgPassword = $env:PGPASSWORD
 $previousConnectionString = $env:ConnectionStrings__MDGsmDatabase
 $previousAuditConnectionString = $env:IdentityAccessTestConnectionString
+$previousFirstRunAclConnectionString = $env:MDGSM_FIRST_RUN_ACL_CONNECTION_STRING
 $previousMigrationLoginRole = $env:MDGSM_MIGRATION_LOGIN_ROLE
 $previousMigrationOwnerRole = $env:MDGSM_MIGRATION_OWNER_ROLE
 $databaseCreated = $false
@@ -175,9 +176,14 @@ try {
     # The migration LOGIN is deliberately least-privileged. Adapter proofs use the
     # runner-created, marker-verified disposable database with its local CI superuser.
     $env:ConnectionStrings__MDGsmDatabase = "Host=127.0.0.1;Port=$port;Database=$databaseName;Username=postgres;Password=$databasePassword;Timeout=15;Command Timeout=120"
+    $env:MDGSM_FIRST_RUN_ACL_CONNECTION_STRING = "Host=127.0.0.1;Port=$port;Database=$databaseName;Username=migration_runner;Password=$migrationPassword;Timeout=15;Command Timeout=120"
     Write-Host 'Running Organization PostgreSQL history, Legal Hold, retention and atomic-operation adapter integration tests on Windows...'
     & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~PostgresOrganizationAdaptersIntegrationTests" --logger "console;verbosity=normal"
     if ($LASTEXITCODE -ne 0) { throw 'Organization PostgreSQL persistence adapter integration proof failed on Windows PostgreSQL 18.' }
+
+    Write-Host 'Running first-run PostgreSQL 18 engine-mechanics proofs on Windows...'
+    & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~PostgresFirstRunEngineMechanicsTests" --logger "console;verbosity=normal"
+    if ($LASTEXITCODE -ne 0) { throw 'First-run PostgreSQL 18 engine-mechanics proof failed on Windows.' }
 
     Write-Host 'Creating a separate marker-verified PostgreSQL 18 database for the AuditSecurity adapter parity proof...'
     & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE $auditDatabaseName;"
@@ -219,6 +225,8 @@ finally {
     else { $env:ConnectionStrings__MDGsmDatabase = $previousConnectionString }
     if ($null -eq $previousAuditConnectionString) { Remove-Item Env:IdentityAccessTestConnectionString -ErrorAction SilentlyContinue }
     else { $env:IdentityAccessTestConnectionString = $previousAuditConnectionString }
+    if ($null -eq $previousFirstRunAclConnectionString) { Remove-Item Env:MDGSM_FIRST_RUN_ACL_CONNECTION_STRING -ErrorAction SilentlyContinue }
+    else { $env:MDGSM_FIRST_RUN_ACL_CONNECTION_STRING = $previousFirstRunAclConnectionString }
     if ($null -eq $previousMigrationLoginRole) { Remove-Item Env:MDGSM_MIGRATION_LOGIN_ROLE -ErrorAction SilentlyContinue }
     else { $env:MDGSM_MIGRATION_LOGIN_ROLE = $previousMigrationLoginRole }
     if ($null -eq $previousMigrationOwnerRole) { Remove-Item Env:MDGSM_MIGRATION_OWNER_ROLE -ErrorAction SilentlyContinue }
