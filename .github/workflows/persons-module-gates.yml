@@ -159,6 +159,7 @@ jobs:
           psql -d "$db" -v ON_ERROR_STOP=1 -c "GRANT CREATE ON SCHEMA public TO mdgsm_schema_owner;"
           echo "MDGSM_TEST_DB=$db" >> "$GITHUB_ENV"
           echo "ConnectionStrings__MDGsmDatabase=Host=127.0.0.1;Port=5432;Database=$db;Username=postgres;Timeout=15;Command Timeout=120" >> "$GITHUB_ENV"
+          echo "MDGSM_FIRST_RUN_ACL_CONNECTION_STRING=Host=127.0.0.1;Port=5432;Database=$db;Username=migration_runner;Timeout=15;Command Timeout=120" >> "$GITHUB_ENV"
           identity_db="mdgsm_identityaccess_disposable_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
           [[ "$identity_db" =~ ^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+$ ]]
           psql -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"$identity_db\";"
@@ -231,6 +232,9 @@ jobs:
       - name: Run Organization PostgreSQL persistence adapter integration tests on Linux
         shell: bash
         run: dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --no-restore --filter "FullyQualifiedName~PostgresOrganizationAdaptersIntegrationTests" --logger "console;verbosity=normal"
+      - name: Prove first-run PostgreSQL 18 engine mechanics on Linux
+        shell: bash
+        run: dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --no-restore --filter "FullyQualifiedName~PostgresFirstRunEngineMechanicsTests" --logger "console;verbosity=normal"
       - name: Run Persons PostgreSQL integration and F-03 HTTP runtime identity proof
         shell: bash
         env:
