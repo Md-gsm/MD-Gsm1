@@ -169,7 +169,7 @@ public sealed class InitialSetupLocalContinuationProofTests
 
     private static O46DecodedJournalRecord CreateClaimedJournal(WindowsLogonSessionBinding originalBinding)
     {
-        const string username = "owner";
+        const string username = "OWNER";
         const string passwordHash = "test-only-versioned-password-hash";
         const short passwordHashVersion = 1;
         const string displayName = "Initial Owner";
