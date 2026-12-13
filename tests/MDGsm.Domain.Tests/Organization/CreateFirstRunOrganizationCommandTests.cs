@@ -14,7 +14,9 @@ public sealed class CreateFirstRunOrganizationCommandTests
         Guid? branchAssignmentId = null,
         Guid? warehouseAssignmentId = null,
         Guid? setupOperationId = null,
-        Guid? installationId = null) =>
+        Guid? installationId = null,
+        string? stepCode = null,
+        int? contractVersion = null) =>
         FirstRunOrganizationReceipt.Create(
             Guid.NewGuid(),
             installationId ?? command.InstallationId,
@@ -27,7 +29,9 @@ public sealed class CreateFirstRunOrganizationCommandTests
             branchAssignmentId ?? Guid.NewGuid(),
             warehouseAssignmentId ?? Guid.NewGuid(),
             fingerprint ?? command.ComputePayloadFingerprint(ownerAccountId),
-            DateTimeOffset.UtcNow);
+            DateTimeOffset.UtcNow,
+            stepCode ?? CreateFirstRunOrganizationCommand.CurrentStepCode,
+            contractVersion ?? CreateFirstRunOrganizationCommand.CurrentContractVersion);
 
     [Fact]
     public void Requires_installation_operation_and_shop_input()
@@ -192,7 +196,7 @@ public sealed class CreateFirstRunOrganizationCommandTests
 
         Assert.Throws<ArgumentNullException>(() =>
             FirstRunOrganizationResult.Success(command, owner, FirstRunOrganizationOutcome.Created, null!));
-        Assert.Throws<ArgumentException>(() =>
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
             FirstRunOrganizationResult.Failure(FirstRunOrganizationOutcome.AlreadyInitialized, ""));
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             FirstRunOrganizationResult.Failure(FirstRunOrganizationOutcome.Replayed, "unexpected"));
@@ -224,4 +228,87 @@ public sealed class CreateFirstRunOrganizationCommandTests
         Assert.Throws<InvalidOperationException>(() =>
             FirstRunOrganizationResult.Success(command, owner, FirstRunOrganizationOutcome.Created, wrongPayload));
     }
+
+    [Fact]
+    public void Installation_wide_receipt_reconciliation_returns_replay_only_for_the_exact_v2_receipt()
+    {
+        var command = CreateFirstRunOrganizationCommand.Create(
+            Guid.NewGuid(), Guid.NewGuid(), FirstRunOrganizationInput.Create("فروشگاه مرکزی"));
+        var owner = Guid.NewGuid();
+        var receipt = CreateReceipt(command, owner);
+
+        var result = FirstRunOrganizationResult.ReconcileCommittedReceipt(command, owner, receipt);
+
+        Assert.Equal(FirstRunOrganizationOutcome.Replayed, result.Outcome);
+        Assert.True(result.IsSuccess);
+        Assert.True(result.CanAdvanceWizard);
+        Assert.Same(receipt, result.Receipt);
+        Assert.Null(result.ExistingReceipt);
+    }
+
+    [Fact]
+    public void Same_operation_with_changed_payload_owner_version_or_step_is_an_idempotency_conflict()
+    {
+        var command = CreateFirstRunOrganizationCommand.Create(
+            Guid.NewGuid(), Guid.NewGuid(), FirstRunOrganizationInput.Create("فروشگاه مرکزی"));
+        var owner = Guid.NewGuid();
+        var changedPayload = CreateReceipt(command, owner, fingerprint: new string('b', 64));
+        var changedOwner = CreateReceipt(command, Guid.NewGuid());
+        var changedVersion = CreateReceipt(command, owner, contractVersion: 1);
+        var changedStep = CreateReceipt(command, owner, stepCode: "UnexpectedStep");
+
+        foreach (var existing in new[] { changedPayload, changedOwner, changedVersion, changedStep })
+        {
+            var result = FirstRunOrganizationResult.ReconcileCommittedReceipt(command, owner, existing);
+
+            Assert.Equal(FirstRunOrganizationOutcome.IdempotencyConflict, result.Outcome);
+            Assert.False(result.IsSuccess);
+            Assert.False(result.CanAdvanceWizard);
+            Assert.Null(result.Receipt);
+            Assert.Same(existing, result.ExistingReceipt);
+            Assert.Equal("organization_idempotency_conflict", result.ReasonCode);
+        }
+    }
+
+    [Fact]
+    public void Installation_with_another_setup_operation_is_already_initialized_not_a_replay()
+    {
+        var command = CreateFirstRunOrganizationCommand.Create(
+            Guid.NewGuid(), Guid.NewGuid(), FirstRunOrganizationInput.Create("فروشگاه مرکزی"));
+        var owner = Guid.NewGuid();
+        var existing = CreateReceipt(command, owner, setupOperationId: Guid.NewGuid());
+
+        var result = FirstRunOrganizationResult.ReconcileCommittedReceipt(command, owner, existing);
+
+        Assert.Equal(FirstRunOrganizationOutcome.AlreadyInitialized, result.Outcome);
+        Assert.False(result.IsSuccess);
+        Assert.False(result.CanAdvanceWizard);
+        Assert.Null(result.Receipt);
+        Assert.Same(existing, result.ExistingReceipt);
+        Assert.Equal("organization_already_initialized", result.ReasonCode);
+    }
+
+    [Fact]
+    public void Installation_wide_reconciliation_rejects_a_foreign_installation_and_missing_owner()
+    {
+        var command = CreateFirstRunOrganizationCommand.Create(
+            Guid.NewGuid(), Guid.NewGuid(), FirstRunOrganizationInput.Create("فروشگاه مرکزی"));
+        var owner = Guid.NewGuid();
+        var foreign = CreateReceipt(command, owner, installationId: Guid.NewGuid());
+
+        Assert.Throws<InvalidOperationException>(() =>
+            FirstRunOrganizationResult.ReconcileCommittedReceipt(command, owner, foreign));
+        Assert.Throws<ArgumentException>(() =>
+            FirstRunOrganizationResult.ReconcileCommittedReceipt(command, Guid.Empty, foreign));
+    }
+
+    [Fact]
+    public void Existing_receipt_outcomes_cannot_be_fabricated_by_the_failure_factory()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            FirstRunOrganizationResult.Failure(FirstRunOrganizationOutcome.AlreadyInitialized, "fabricated"));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            FirstRunOrganizationResult.Failure(FirstRunOrganizationOutcome.IdempotencyConflict, "fabricated"));
+    }
+
 }

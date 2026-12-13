@@ -24,3 +24,21 @@ The canonical fingerprint includes the normalized shop name, InstallationId, Set
 A successful OrganizationCreated receipt carries the Organization, OrganizationUnit, Branch and Warehouse IDs, verified Owner AccountId, and the distinct `AccountBranchAssignmentId` and `AccountWarehouseAssignmentId`. Both assignments must be created with those masters and receipt in the same Organization-owned transaction; a receipt without either assignment identity is invalid.
 
 `PRODUCT_OWNER_DIRECT` is only Organization assignment approval/audit attribution. It is not an IdentityAccess role or grant. The permission remains `BOOTSTRAP_ONLY`; normal Session/Role/DB permission paths continue to hard-deny it. The positive evaluator, consuming handler, persistence, SQL/DDL, Migration 0029 reservation/application, API/Host wiring and Runtime are not introduced here.
+
+## Installation-wide first-run receipt reconciliation
+
+The authoritative Organization receipt lookup is scoped by `InstallationId` only and returns zero or one committed receipt. It must not be filtered by the current `SetupOperationId`: the receipt is unique to the installation, and a different operation is precisely the evidence that the installation was already initialized. The PostgreSQL-owned receipt is authoritative; a local Journal entry is never a substitute.
+
+The v2 receipt carries the Organization, shop OrganizationUnit, main Branch and default Warehouse IDs, verified `OwnerAccountId`, both distinct initial assignments (`AccountBranchAssignmentId` and `AccountWarehouseAssignmentId`), explicit `StepCode`, positive `ContractVersion`, canonical payload fingerprint and UTC commit timestamp. Historical positive versions and non-empty historical step codes remain readable so reconciliation can classify them rather than treating an old receipt as a new success.
+
+After restart, retry or an unknown commit:
+
+- Exact `InstallationId` + `SetupOperationId` + `StepCode=OrganizationCreated` + current `ContractVersion` + verified Owner + canonical v2 fingerprint is `Replayed`. Only this exact receipt may advance the current Wizard step.
+- The same `InstallationId` and `SetupOperationId` with a changed payload, verified Owner, step or contract version is `IdempotencyConflict`. The authoritative prior receipt is exposed only as `ExistingReceipt`; it cannot advance the Wizard.
+- The same `InstallationId` with a different `SetupOperationId` is `AlreadyInitialized`. Its receipt is evidence only and cannot complete the new operation.
+- A receipt for another `InstallationId` is rejected as a fail-closed lookup inconsistency.
+- If no committed receipt is found, the caller may proceed with the exact command and stable operation identity. If commit state is ambiguous or the store is unavailable, return `RecoveryRequired` or `Unavailable` without fabricating a receipt.
+
+`ReconcileCommittedReceipt` is the only path for classifying existing-receipt outcomes. The generic `Failure` factory is reserved for `RecoveryRequired` and `Unavailable`; callers cannot fabricate `AlreadyInitialized` or `IdempotencyConflict` without the authoritative receipt. `CanAdvanceWizard` is true only for `Created` or exact `Replayed` results carrying the current command's matching receipt.
+
+These remain Application contracts and tests only. No handler, repository, SQL, durable receipt table, migration reservation, API route, Host wiring or Wizard integration is introduced here.
