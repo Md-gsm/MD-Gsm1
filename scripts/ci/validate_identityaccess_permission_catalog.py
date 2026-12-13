@@ -29,7 +29,7 @@ if len(keys) != 64 or len(set(keys)) != len(keys):
 if catalog.get("basePermissionCount") != 62:
     fail("basePermissionCount must remain 62")
 if catalog.get("runtimeAuthorization") is not False:
-    fail("runtimeAuthorization must remain false until all v2.0 gates are met")
+    fail("runtimeAuthorization must remain false until all v2.1 gates are met")
 if any(item.get("runtimeEligible") is not False for item in permissions):
     fail("no permission may be runtime-eligible while execution metadata is unresolved")
 bootstrap_only = [item for item in permissions if item.get("authorizationMode") == "BOOTSTRAP_ONLY"]
@@ -93,13 +93,13 @@ for role in employee_roles:
         fail(f"permission rows and roleGrants projection differ for role {role}")
 
 cs = CS_PATH.read_text(encoding="utf-8")
-match = re.search(r"AllPermissions\s*=\s*\[([\s\S]*?)\];", cs)
+match = re.search(r"RoleGrantablePermissions\s*=\s*\[([\s\S]*?)\];", cs)
 if not match:
-    fail("cannot parse C# AllPermissions")
+    fail("cannot parse C# RoleGrantablePermissions")
 cs_keys = re.findall(r'"([^"]+)"', match.group(1))
 ordinary_keys = [item["permissionKey"] for item in permissions if item.get("authorizationMode") != "BOOTSTRAP_ONLY"]
 if cs_keys != ordinary_keys:
-    fail("C# AllPermissions must contain only role-grantable keys and match JSON order")
+    fail("C# RoleGrantablePermissions must contain only role-grantable keys and match JSON order")
 
 bootstrap_match = re.search(r"BootstrapOnlyPermissions\s*=\s*\[([\s\S]*?)\];", cs)
 if not bootstrap_match or re.findall(r'"([^"]+)"', bootstrap_match.group(1)) != [BOOTSTRAP_KEY]:
@@ -118,8 +118,8 @@ for role in employee_roles:
     if actual != expected:
         fail(f"C# grant set differs from JSON for role {role}")
 
-if not re.search(r"\[RoleCatalog\.SuperAdmin\]\s*=\s*Set\(AllPermissions\)", cs):
-    fail("super_admin must be the owner-only projection over all defined permissions")
+if not re.search(r"\[RoleCatalog\.SuperAdmin\]\s*=\s*Set\(RoleGrantablePermissions\)", cs):
+    fail("super_admin must be the owner-only projection over all ordinary role-grantable permissions, excluding BOOTSTRAP_ONLY")
 role_source = ROLE_PATH.read_text(encoding="utf-8")
 if "EmployeeRoles" not in role_source or "IsAssignableEmployeeRole" not in role_source:
     fail("RoleCatalog must expose an explicit employee-assignable role set")
@@ -138,9 +138,9 @@ if adapter.count("PermissionCatalog.IsBootstrapOnly(permissionKey)") < 2:
 
 source_text = SOURCE_DOC.read_text(encoding="utf-8")
 if "| `dashboard.assign` | SA, MG |" not in source_text:
-    fail("v2.0 policy source must retain dashboard.assign grants for SA and MG")
+    fail("v2.1 policy source must retain dashboard.assign grants for SA and MG")
 if catalog["policySource"].get("repositoryCopySha256") != __import__("hashlib").sha256(SOURCE_DOC.read_bytes()).hexdigest():
-    fail("registered repository copy hash for the owner-approved v2.0 document is stale")
+    fail("registered repository copy hash for the owner-approved v2.1 document is stale")
 
 registry = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
 registry_schema = json.loads(REGISTRY_SCHEMA_PATH.read_text(encoding="utf-8"))
