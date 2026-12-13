@@ -1563,6 +1563,7 @@ function Assert-ProductionRequiresHttpsConfiguration {
     $reevaluationTask = Get-ScheduledTask -TaskName $reevaluationTaskName -ErrorAction Stop
     $reevaluationTaskWasEnabled = [bool]$reevaluationTask.Settings.Enabled
 
+    try {
     Stop-Service -Name $serviceName -Force
     $deadline = (Get-Date).AddSeconds(30)
     do {
@@ -1593,8 +1594,6 @@ function Assert-ProductionRequiresHttpsConfiguration {
             throw 'The Central Setup network reconciliation task remained enabled during the isolated negative configuration test.'
         }
     }
-
-    try {
         Move-Item -LiteralPath $networkConfigPath -Destination $hiddenConfigPath -Force
         $env:ASPNETCORE_ENVIRONMENT = 'Production'
         $env:DOTNET_ENVIRONMENT = 'Production'
