@@ -1559,6 +1559,9 @@ function Assert-ProductionRequiresHttpsConfiguration {
     $stderrPath = Join-Path $env:TEMP 'MD-Gsm-NoNetworkConfig.stderr.log'
     $oldEnvironment = $env:ASPNETCORE_ENVIRONMENT
     $oldDotnetEnvironment = $env:DOTNET_ENVIRONMENT
+    $reevaluationTaskName = 'MD-Gsm Setup Network Reconcile'
+    $reevaluationTask = Get-ScheduledTask -TaskName $reevaluationTaskName -ErrorAction Stop
+    $reevaluationTaskWasEnabled = [bool]$reevaluationTask.Settings.Enabled
 
     Stop-Service -Name $serviceName -Force
     $deadline = (Get-Date).AddSeconds(30)
@@ -1568,6 +1571,27 @@ function Assert-ProductionRequiresHttpsConfiguration {
     } while ($service.Status -ne 'Stopped' -and (Get-Date) -lt $deadline)
     if ($service.Status -ne 'Stopped') {
         throw 'Could not stop the API before the production no-network-config test.'
+    }
+
+    # The OwnerBound-only restore queues this SYSTEM task to reconcile the
+    # loopback-only network state. Wait for any queued reconciliation to finish,
+    # then pause only this task during the negative test so it cannot recreate
+    # api-network.json after the fixture deliberately hides it.
+    $taskDeadline = (Get-Date).AddSeconds(60)
+    do {
+        $reevaluationTask = Get-ScheduledTask -TaskName $reevaluationTaskName -ErrorAction Stop
+        if ($reevaluationTask.State -eq 'Ready') { break }
+        Start-Sleep -Milliseconds 500
+    } while ((Get-Date) -lt $taskDeadline)
+    if ($reevaluationTask.State -ne 'Ready') {
+        throw 'The Central Setup network reconciliation task did not become idle before the negative configuration test.'
+    }
+    if ($reevaluationTaskWasEnabled) {
+        Disable-ScheduledTask -TaskName $reevaluationTaskName -ErrorAction Stop | Out-Null
+        $reevaluationTask = Get-ScheduledTask -TaskName $reevaluationTaskName -ErrorAction Stop
+        if ([bool]$reevaluationTask.Settings.Enabled) {
+            throw 'The Central Setup network reconciliation task remained enabled during the isolated negative configuration test.'
+        }
     }
 
     try {
@@ -1601,6 +1625,9 @@ function Assert-ProductionRequiresHttpsConfiguration {
         else { $env:ASPNETCORE_ENVIRONMENT = $oldEnvironment }
         if ($null -eq $oldDotnetEnvironment) { Remove-Item Env:DOTNET_ENVIRONMENT -ErrorAction SilentlyContinue }
         else { $env:DOTNET_ENVIRONMENT = $oldDotnetEnvironment }
+        if ($reevaluationTaskWasEnabled) {
+            Enable-ScheduledTask -TaskName $reevaluationTaskName -ErrorAction Stop | Out-Null
+        }
         Remove-Item -LiteralPath $stdoutPath -Force -ErrorAction SilentlyContinue
         Remove-Item -LiteralPath $stderrPath -Force -ErrorAction SilentlyContinue
         Start-Service -Name $serviceName
