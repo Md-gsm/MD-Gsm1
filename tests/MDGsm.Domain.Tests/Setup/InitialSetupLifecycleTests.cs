@@ -28,6 +28,7 @@ public sealed class InitialSetupLifecycleTests
         var state = InitialSetupLifecycle.Start(InstallationId, OperationId);
         Assert.Equal(InitialSetupStage.NotStarted, state.Stage);
         Assert.False(state.IsSetupComplete);
+        Assert.False(state.MustHandOffToLogin);
 
         state = state.Apply(Receipt(InitialSetupStage.OwnerBound, SetupReceiptOwner.IdentityAccess, 1));
         state = state.Apply(Receipt(InitialSetupStage.OrganizationCreated, SetupReceiptOwner.Organization, 2));
@@ -36,7 +37,7 @@ public sealed class InitialSetupLifecycleTests
 
         Assert.Equal(InitialSetupStage.Completed, state.Stage);
         Assert.True(state.IsSetupComplete);
-        Assert.True(state.RequiresOwnerLogin);
+        Assert.True(state.MustHandOffToLogin);
         Assert.Equal(4, state.Receipts.Count);
         Assert.Equal(4, state.Version);
     }
@@ -95,6 +96,7 @@ public sealed class InitialSetupLifecycleTests
             .RequireRecovery("unknown-commit");
         Assert.Equal(InitialSetupStage.RecoveryRequired, state.Stage);
         Assert.False(state.IsSetupComplete);
+        Assert.False(state.MustHandOffToLogin);
         Assert.Same(state, state.RequireRecovery("unknown-commit"));
         Assert.Throws<InvalidOperationException>(() =>
             state.Apply(Receipt(InitialSetupStage.OwnerBound, SetupReceiptOwner.IdentityAccess, 1)));
