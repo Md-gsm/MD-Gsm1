@@ -7,7 +7,7 @@
 | Status | PRODUCT OWNER APPROVED POLICY — IMPLEMENTATION PENDING; RUNTIME NOT AUTHORIZED |
 | Related design | Pre-Login Owner-Bound Authorization Proposal v0.2 (merged by PR #184) |
 | Related implementation slices | PR #185 (transaction-scoped owner binding proof); PR #186 (local setup continuation proof) |
-| Related contracts | IdentityAccess Permission Matrix v2.0; Organization Assignment Logical v0.7; Physical v1.7 |
+| Related contracts | IdentityAccess Permission Matrix v2.1; Organization Assignment Logical v0.7; Physical v1.7 |
 
 ## 1. Product Owner decision — ACCEPTED
 
