@@ -26,6 +26,10 @@ keys = [item.get("permissionKey") for item in permissions]
 BOOTSTRAP_KEY = "organization.bootstrap.assign_initial_owner_resources"
 if len(keys) != 64 or len(set(keys)) != len(keys):
     fail(f"expected 64 unique keys (62 base + audit.read + one BOOTSTRAP_ONLY key), found {len(keys)}")
+if catalog.get("catalogVersion") != "2.1.0" or catalog.get("policySource", {}).get("documentVersion") != "2.1":
+    fail("catalog and policy-source versions must both be 2.1")
+if catalog.get("defaultAuthorizationMode") != "ROLE_GRANTABLE":
+    fail("ordinary permission keys must default to ROLE_GRANTABLE")
 if catalog.get("basePermissionCount") != 62:
     fail("basePermissionCount must remain 62")
 if catalog.get("runtimeAuthorization") is not False:
@@ -40,6 +44,8 @@ if catalog.get("bootstrapOnlyPermissions") != [BOOTSTRAP_KEY] or catalog.get("bo
     fail("catalog bootstrap-only projection must contain exactly the approved key")
 if bootstrap.get("baseRoleGrants") != [] or bootstrap.get("ownerDefaultGrant") is not False:
     fail("BOOTSTRAP_ONLY must have no role grant and ownerDefaultGrant=false")
+if catalog.get("bootstrapOnlyScopeTypes") != ["INSTALLATION_SETUP"] or bootstrap.get("scopeTypesAllowed") != ["INSTALLATION_SETUP"]:
+    fail("BOOTSTRAP_ONLY must use only the separately declared INSTALLATION_SETUP scope")
 if bootstrap.get("resource") != "organization.initial_owner_resource_assignments" or bootstrap.get("operationClass") != "CREATE":
     fail("BOOTSTRAP_ONLY resource/operation must match the exact first-run assignment command")
 if bootstrap.get("runtimeEligible") is not False or bootstrap.get("decisionStatus") != "OWNER_APPROVED":
@@ -61,7 +67,7 @@ for code_only in catalog.get("inactiveCodeOnlyKeys", []):
     if code_only in keys:
         fail(f"inactive code-only key was activated: {code_only}")
 required_fields = {
-    "resource", "operationClass", "businessAction", "userOverridePolicy",
+    "authorizationMode", "resource", "operationClass", "businessAction", "userOverridePolicy",
     "scopeTypesAllowed", "scopeOwnerModule", "scopeResolver",
     "recordAccessPolicy", "approvalPolicy", "approverPermission",
     "thresholdPolicy", "sodPolicy", "ownerException", "sessionRestriction",
@@ -72,6 +78,12 @@ for item in permissions:
     missing = required_fields - item.keys()
     if missing:
         fail(f"{item.get('permissionKey')}: missing metadata fields {sorted(missing)}")
+    if item.get("authorizationMode") not in {"ROLE_GRANTABLE", "BOOTSTRAP_ONLY"}:
+        fail(f"{item.get('permissionKey')}: authorizationMode must be explicitly classified")
+    if item.get("authorizationMode") == "BOOTSTRAP_ONLY" and item["permissionKey"] != BOOTSTRAP_KEY:
+        fail(f"{item.get('permissionKey')}: unapproved BOOTSTRAP_ONLY mode")
+    if item.get("authorizationMode") == "ROLE_GRANTABLE" and item["permissionKey"] == BOOTSTRAP_KEY:
+        fail("approved bootstrap key must not be classified ROLE_GRANTABLE")
     if item.get("decisionStatus") != "OWNER_APPROVED":
         fail(f"{item.get('permissionKey')}: decisionStatus must be OWNER_APPROVED")
 
