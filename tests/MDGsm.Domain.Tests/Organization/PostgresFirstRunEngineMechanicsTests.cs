@@ -85,6 +85,216 @@ public sealed class PostgresFirstRunEngineMechanicsTests
     }
 
     [Fact, Trait("Category", "Integration")]
+    public async Task Different_installation_keys_do_not_block_each_other()
+    {
+        await using var dataSource = await OpenMarkedDataSourceAsync();
+        await using var first = await dataSource.OpenConnectionAsync();
+        await using var second = await dataSource.OpenConnectionAsync();
+        await using var firstTx = await first.BeginTransactionAsync();
+        await using var secondTx = await second.BeginTransactionAsync();
+
+        var keyA = GetInstallationLockKey(Guid.CreateVersion7());
+        var keyB = GetInstallationLockKey(Guid.CreateVersion7());
+        Assert.NotEqual(keyA, keyB);
+
+        await AcquireLockAsync(first, firstTx, keyA);
+        await AcquireLockAsync(second, secondTx, keyB);
+        await secondTx.CommitAsync();
+        await firstTx.RollbackAsync();
+        Console.WriteLine("FIRST_RUN_ENGINE_DISTINCT_KEYS non_blocking=True");
+    }
+
+    [Fact, Trait("Category", "Integration")]
+    public async Task Transaction_lock_is_released_when_owner_commits()
+    {
+        await AssertWaiterResumesAfterOwnerEndsTransactionAsync(commit: true);
+    }
+
+    [Fact, Trait("Category", "Integration")]
+    public async Task Transaction_lock_is_released_when_owner_rolls_back()
+    {
+        await AssertWaiterResumesAfterOwnerEndsTransactionAsync(commit: false);
+    }
+
+    [Fact, Trait("Category", "Integration")]
+    public async Task Transaction_lock_is_released_when_owner_connection_terminates()
+    {
+        await using var dataSource = await OpenMarkedDataSourceAsync();
+        await using var owner = await dataSource.OpenConnectionAsync();
+        await using var waiter = await dataSource.OpenConnectionAsync();
+        await using var observer = await dataSource.OpenConnectionAsync();
+        var key = GetInstallationLockKey(Guid.CreateVersion7());
+        var ownerTx = await owner.BeginTransactionAsync();
+        await AcquireLockAsync(owner, ownerTx, key);
+        await using var waiterTx = await waiter.BeginTransactionAsync();
+        var waiterPid = await GetBackendPidAsync(waiter);
+        var ownerPid = await GetBackendPidAsync(owner);
+        var waiting = AcquireLockAsync(waiter, waiterTx, key);
+
+        await WaitUntilBlockedByAsync(observer, waiterPid, ownerPid);
+        await owner.DisposeAsync();
+        await waiting.WaitAsync(TimeSpan.FromSeconds(8));
+        await waiterTx.CommitAsync();
+        await ownerTx.DisposeAsync();
+        Console.WriteLine($"FIRST_RUN_ENGINE_CONNECTION_TERMINATION owner_pid={ownerPid}; waiter_pid={waiterPid}; waiter_resumed=True");
+    }
+
+    [Fact, Trait("Category", "Integration")]
+    public async Task Deadlock_is_detected_as_40P01_and_victim_transaction_is_aborted()
+    {
+        await using var dataSource = await OpenMarkedDataSourceAsync();
+        await using var first = await dataSource.OpenConnectionAsync();
+        await using var second = await dataSource.OpenConnectionAsync();
+        await using var observer = await dataSource.OpenConnectionAsync();
+        await using var firstTx = await first.BeginTransactionAsync();
+        await using var secondTx = await second.BeginTransactionAsync();
+        var keyA = GetInstallationLockKey(Guid.CreateVersion7());
+        var keyB = GetInstallationLockKey(Guid.CreateVersion7());
+
+        await AcquireLockAsync(first, firstTx, keyA);
+        await AcquireLockAsync(second, secondTx, keyB);
+        var firstPid = await GetBackendPidAsync(first);
+        var secondPid = await GetBackendPidAsync(second);
+
+        var firstWait = CapturePostgresErrorAsync(() => AcquireLockAsync(first, firstTx, keyB));
+        var secondWait = CapturePostgresErrorAsync(() => AcquireLockAsync(second, secondTx, keyA));
+        await WaitUntilBlockedByAsync(observer, firstPid, secondPid);
+        await WaitUntilBlockedByAsync(observer, secondPid, firstPid);
+
+        var errors = await Task.WhenAll(firstWait, secondWait).WaitAsync(TimeSpan.FromSeconds(10));
+        var deadlock = Assert.Single(errors.Where(x => x is not null));
+        Assert.Equal("40P01", deadlock!.SqlState);
+
+        await firstTx.RollbackAsync();
+        await secondTx.RollbackAsync();
+        Console.WriteLine($"FIRST_RUN_ENGINE_DEADLOCK sqlstate={deadlock.SqlState}; backend_pids={firstPid},{secondPid}");
+    }
+
+    [Fact, Trait("Category", "Integration")]
+    public async Task Repeatable_read_retains_pre_wait_snapshot_while_read_committed_refreshes_it()
+    {
+        await using var dataSource = await OpenMarkedDataSourceAsync();
+        var table = "mdgsm_first_run_snapshot_" + Guid.NewGuid().ToString("N");
+        await using (var setup = await dataSource.OpenConnectionAsync())
+        await using (var create = new NpgsqlCommand($"CREATE TABLE public.{table} (marker text PRIMARY KEY);", setup))
+            await create.ExecuteNonQueryAsync();
+
+        try
+        {
+            await using var owner = await dataSource.OpenConnectionAsync();
+            await using var waiter = await dataSource.OpenConnectionAsync();
+            await using var observer = await dataSource.OpenConnectionAsync();
+            await using var ownerTx = await owner.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted);
+            await using var waiterTx = await waiter.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
+            var key = GetInstallationLockKey(Guid.CreateVersion7());
+
+            await AcquireLockAsync(owner, ownerTx, key);
+            await using (var before = new NpgsqlCommand($"SELECT EXISTS (SELECT 1 FROM public.{table} WHERE marker='winner');", waiter, waiterTx))
+                Assert.False((bool)(await before.ExecuteScalarAsync())!);
+
+            await using (var insert = new NpgsqlCommand($"INSERT INTO public.{table}(marker) VALUES ('winner');", owner, ownerTx))
+                await insert.ExecuteNonQueryAsync();
+
+            var waiterPid = await GetBackendPidAsync(waiter);
+            var ownerPid = await GetBackendPidAsync(owner);
+            var waiting = AcquireLockAsync(waiter, waiterTx, key);
+            await WaitUntilBlockedByAsync(observer, waiterPid, ownerPid);
+            await ownerTx.CommitAsync();
+            await waiting.WaitAsync(TimeSpan.FromSeconds(8));
+
+            await using var after = new NpgsqlCommand($"SELECT EXISTS (SELECT 1 FROM public.{table} WHERE marker='winner');", waiter, waiterTx);
+            Assert.False((bool)(await after.ExecuteScalarAsync())!);
+            await waiterTx.CommitAsync();
+            Console.WriteLine("FIRST_RUN_ENGINE_REPEATABLE_READ stale_snapshot_after_lock_wait=True");
+        }
+        finally
+        {
+            await using var cleanup = await dataSource.OpenConnectionAsync();
+            await using var drop = new NpgsqlCommand($"DROP TABLE IF EXISTS public.{table};", cleanup);
+            await drop.ExecuteNonQueryAsync();
+        }
+    }
+
+    [Fact, Trait("Category", "Integration")]
+    public async Task Explicit_command_cancellation_returns_57014_and_requires_rollback()
+    {
+        await using var dataSource = await OpenMarkedDataSourceAsync();
+        await using var connection = await dataSource.OpenConnectionAsync();
+        await using var observer = await dataSource.OpenConnectionAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        var pid = await GetBackendPidAsync(connection);
+        await using var sleep = new NpgsqlCommand("SELECT pg_catalog.pg_sleep(10);", connection, transaction);
+        var running = sleep.ExecuteNonQueryAsync();
+
+        await WaitUntilQueryActiveAsync(observer, pid, "pg_sleep");
+        sleep.Cancel();
+        var error = await Assert.ThrowsAsync<PostgresException>(() => running.WaitAsync(TimeSpan.FromSeconds(8)));
+        Assert.Equal("57014", error.SqlState);
+        await transaction.RollbackAsync();
+        Console.WriteLine($"FIRST_RUN_ENGINE_CANCEL sqlstate={error.SqlState}; backend_pid={pid}; rollback=True");
+    }
+
+    private static async Task AssertWaiterResumesAfterOwnerEndsTransactionAsync(bool commit)
+    {
+        await using var dataSource = await OpenMarkedDataSourceAsync();
+        await using var owner = await dataSource.OpenConnectionAsync();
+        await using var waiter = await dataSource.OpenConnectionAsync();
+        await using var observer = await dataSource.OpenConnectionAsync();
+        await using var ownerTx = await owner.BeginTransactionAsync();
+        await using var waiterTx = await waiter.BeginTransactionAsync();
+        var key = GetInstallationLockKey(Guid.CreateVersion7());
+        await AcquireLockAsync(owner, ownerTx, key);
+
+        var waiterPid = await GetBackendPidAsync(waiter);
+        var ownerPid = await GetBackendPidAsync(owner);
+        var waiting = AcquireLockAsync(waiter, waiterTx, key);
+        await WaitUntilBlockedByAsync(observer, waiterPid, ownerPid);
+
+        if (commit)
+            await ownerTx.CommitAsync();
+        else
+            await ownerTx.RollbackAsync();
+
+        await waiting.WaitAsync(TimeSpan.FromSeconds(8));
+        await waiterTx.CommitAsync();
+        Console.WriteLine($"FIRST_RUN_ENGINE_RELEASE path={(commit ? "COMMIT" : "ROLLBACK")}; owner_pid={ownerPid}; waiter_pid={waiterPid}; waiter_resumed=True");
+    }
+
+    private static async Task<PostgresException?> CapturePostgresErrorAsync(Func<Task> action)
+    {
+        try
+        {
+            await action();
+            return null;
+        }
+        catch (PostgresException exception)
+        {
+            return exception;
+        }
+    }
+
+    private static async Task WaitUntilQueryActiveAsync(NpgsqlConnection observer, int backendPid, string queryPart)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(8);
+        while (DateTime.UtcNow < deadline)
+        {
+            await using var command = new NpgsqlCommand("""
+                SELECT EXISTS (
+                    SELECT 1 FROM pg_catalog.pg_stat_activity
+                     WHERE pid = @pid AND state = 'active' AND query ILIKE @query
+                );
+                """, observer);
+            command.Parameters.AddWithValue("pid", backendPid);
+            command.Parameters.AddWithValue("query", "%" + queryPart + "%");
+            if ((bool)(await command.ExecuteScalarAsync())!)
+                return;
+            await Task.Delay(25);
+        }
+
+        throw new TimeoutException($"Backend {backendPid} did not enter the expected active query.");
+    }
+
+    [Fact, Trait("Category", "Integration")]
     public async Task Configured_non_superuser_test_identity_can_execute_builtin_advisory_lock_without_extra_grants()
     {
         var connectionString = Environment.GetEnvironmentVariable("MDGSM_FIRST_RUN_ACL_CONNECTION_STRING");
