@@ -113,7 +113,17 @@ public sealed class InitialSetupLifecycle
     public long Version { get; }
     public string? RecoveryCode { get; }
     public IReadOnlyCollection<SetupStepReceipt> Receipts => _receipts.Values.ToArray();
-    public bool IsBusinessReady => Stage == InitialSetupStage.Completed;
+    /// <summary>
+    /// True only when the setup receipts have reached the terminal Completed stage.
+    /// This does not represent an authenticated user session or authorize Dashboard access.
+    /// </summary>
+    public bool IsSetupComplete => Stage == InitialSetupStage.Completed;
+
+    /// <summary>
+    /// A completed first-run setup must hand off to the normal Owner Login flow.
+    /// Authentication/session state belongs to IdentityAccess, not this Platform lifecycle.
+    /// </summary>
+    public bool RequiresOwnerLogin => IsSetupComplete;
 
     public static InitialSetupLifecycle Start(Guid installationId, Guid setupOperationId)
     {
