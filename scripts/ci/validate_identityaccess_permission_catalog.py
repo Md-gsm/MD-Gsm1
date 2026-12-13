@@ -113,9 +113,12 @@ ordinary_keys = [item["permissionKey"] for item in permissions if item.get("auth
 if cs_keys != ordinary_keys:
     fail("C# RoleGrantablePermissions must contain only role-grantable keys and match JSON order")
 
+bootstrap_constant = re.search(r'BootstrapInitialOwnerResourceAssignments\s*=\s*"([^"]+)"', cs)
+if not bootstrap_constant or bootstrap_constant.group(1) != BOOTSTRAP_KEY:
+    fail("C# bootstrap permission constant must equal the approved exact key")
 bootstrap_match = re.search(r"BootstrapOnlyPermissions\s*=\s*\[([\s\S]*?)\];", cs)
-if not bootstrap_match or re.findall(r'"([^"]+)"', bootstrap_match.group(1)) != [BOOTSTRAP_KEY]:
-    fail("C# BootstrapOnlyPermissions must contain exactly the approved key")
+if not bootstrap_match or bootstrap_match.group(1).strip() != "BootstrapInitialOwnerResourceAssignments":
+    fail("C# BootstrapOnlyPermissions must contain exactly the approved named constant")
 if "public static bool IsBootstrapOnly(string permission)" not in cs:
     fail("C# PermissionCatalog must expose explicit bootstrap-only classification")
 if "!IsBootstrapOnly(permission)" not in cs:
