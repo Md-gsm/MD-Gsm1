@@ -14,13 +14,13 @@ This project defines the application boundary for the Organization module withou
 
 ## First-run Organization contracts — proposal only
 
-The first-run Organization slice has a data-only FirstRunOrganizationInput for the shop display name and a CreateFirstRunOrganizationCommand / FirstRunOrganizationReceipt contract. The command carries the trusted InstallationId + SetupOperationId, derives one stable idempotency key from those identifiers, and computes a deterministic versioned SHA-256 payload fingerprint. The receipt contract identifies the Organization root, shop OrganizationUnit, Branch and default Warehouse returned after a committed transaction.
+The first-run Organization slice has a data-only FirstRunOrganizationInput for the shop display name and a CreateFirstRunOrganizationCommand / FirstRunOrganizationReceipt contract. The command carries the trusted InstallationId + SetupOperationId, derives one stable idempotency key from those identifiers, and computes a deterministic versioned SHA-256 payload fingerprint. The receipt contract explicitly stores the step code (OrganizationCreated) and contract version alongside the Organization root, shop OrganizationUnit, Branch and default Warehouse returned after a committed transaction. Receipt matching requires the same InstallationId, SetupOperationId, step code, contract version and canonical payload fingerprint.
 
 These records define the future module boundary only. They do not create a repository, handler, PostgreSQL table, receipt writer, API route or host registration. The current 0020 reservation does not list the durable first-run receipt; WG-0 must formally decide the receipt's migration custody before persistence or SQL work. The initial Owner's Branch/Warehouse assignments are also excluded until the cross-module bootstrap authorization path is accepted. A successful result must carry the exact module-owned receipt; failure, ambiguity, conflict or unavailable state must never fabricate one.
 
 ## Installation-wide first-run receipt reconciliation
 
-The authoritative Organization receipt lookup is scoped by `InstallationId`, not by the incoming `SetupOperationId`, because the first-run OrganizationCreated receipt is unique per installation. After restart or an unknown commit:
+The authoritative Organization receipt lookup is scoped by `InstallationId`, not by the incoming `SetupOperationId`, because the first-run OrganizationCreated receipt is unique per installation. The durable receipt carries explicit `StepCode=OrganizationCreated` and `ContractVersion`; these are not inferred only from the fingerprint. After restart or an unknown commit:
 
 - If the receipt has the same `InstallationId`, `SetupOperationId` and payload fingerprint, the result is `Replayed`; only this exact receipt may satisfy the current Wizard step.
 - If the installation and operation IDs match but the payload fingerprint differs, the result is `IdempotencyConflict` and the existing receipt is exposed only as `ExistingReceipt`.
