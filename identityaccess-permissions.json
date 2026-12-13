@@ -2318,5 +2318,8 @@
   "bootstrapOnlyPermissions": [
     "organization.bootstrap.assign_initial_owner_resources"
   ],
-  "bootstrapOnlyPermissionCount": 1
+  "bootstrapOnlyPermissionCount": 1,
+  "bootstrapOnlyScopeTypes": [
+    "INSTALLATION_SETUP"
+  ]
 }
