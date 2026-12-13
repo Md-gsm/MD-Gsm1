@@ -12,7 +12,7 @@ namespace MDGsm.Infrastructure.IdentityAccess;
 /// </summary>
 public sealed class IdentityAccessAuthorizationContractAdapter(
     IValidatedRequestPrincipalAccessor principalAccessor,
-    IRequestAuthorizationStore authorizationStore) : IIdentityAccessAuthorizationContract
+    IRequestAuthorizationStore authorizationStore) : IIdentityAccessAuthorizationContract, IIdentityAccessBootstrapOwnerBindingContract
 {
     public Task<CurrentPrincipalDecision> ResolveCurrentPrincipalAsync(CancellationToken cancellationToken)
     {
@@ -65,6 +65,12 @@ public sealed class IdentityAccessAuthorizationContractAdapter(
             return new PermissionDecision(
                 PermissionDecisionStatus.Denied, permissionKey ?? string.Empty, null, null, null,
                 ModuleContractVersion.Current, "unknown_permission_key");
+        }
+        if (PermissionCatalog.IsBootstrapOnly(permissionKey))
+        {
+            return new PermissionDecision(
+                PermissionDecisionStatus.Denied, permissionKey, null, null, null,
+                ModuleContractVersion.Current, "bootstrap_only_requires_dedicated_prelogin_evaluator");
         }
 
         var principal = await ResolveCurrentPrincipalAsync(cancellationToken);
@@ -120,6 +126,12 @@ public sealed class IdentityAccessAuthorizationContractAdapter(
             return new PermissionDecision(
                 PermissionDecisionStatus.Denied, permissionKey ?? string.Empty, null, null, null,
                 ModuleContractVersion.Current, "unknown_permission_key");
+        }
+        if (PermissionCatalog.IsBootstrapOnly(permissionKey))
+        {
+            return new PermissionDecision(
+                PermissionDecisionStatus.Denied, permissionKey, null, null, null,
+                ModuleContractVersion.Current, "bootstrap_only_requires_dedicated_prelogin_evaluator");
         }
 
         if (connection.State != System.Data.ConnectionState.Open
@@ -218,6 +230,186 @@ public sealed class IdentityAccessAuthorizationContractAdapter(
                 credentialVersion, ModuleContractVersion.Current, "transaction_authorization_unavailable");
         }
     }
+
+    public async Task<BootstrapOwnerBindingDecision> ResolveInitialOwnerBindingInTransactionAsync(
+        Guid installationId,
+        Guid setupOperationId,
+        DbConnection connection,
+        DbTransaction transaction,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(transaction);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (installationId == Guid.Empty || setupOperationId == Guid.Empty)
+        {
+            return BootstrapDecision(BootstrapOwnerBindingStatus.Denied, null, null, null,
+                "invalid_bootstrap_scope");
+        }
+
+        if (connection.State != System.Data.ConnectionState.Open
+            || !ReferenceEquals(transaction.Connection, connection))
+        {
+            return BootstrapDecision(BootstrapOwnerBindingStatus.Unavailable, null, null, null,
+                "transaction_connection_mismatch");
+        }
+
+        try
+        {
+            Guid accountId;
+            Guid boundSetupOperationId;
+
+            // Lock the canonical immutable installation binding first. A local
+            // OwnerBound file or a caller-provided AccountId is never consulted.
+            await using (var bindingCommand = connection.CreateCommand())
+            {
+                bindingCommand.Transaction = transaction;
+                bindingCommand.CommandText = """
+                    SELECT installation_id, account_id, setup_operation_id
+                    FROM identity.product_owner_bindings
+                    WHERE installation_id = @installation_id
+                    FOR SHARE;
+                    """;
+                AddParameter(bindingCommand, "@installation_id", installationId);
+
+                await using var reader = await bindingCommand.ExecuteReaderAsync(cancellationToken);
+                if (!await reader.ReadAsync(cancellationToken))
+                {
+                    return BootstrapDecision(BootstrapOwnerBindingStatus.NotBound, null, null, null,
+                        "installation_owner_binding_not_found");
+                }
+
+                if (reader.GetGuid(0) != installationId)
+                {
+                    return BootstrapDecision(BootstrapOwnerBindingStatus.Unavailable, null, null, null,
+                        "installation_binding_identity_mismatch");
+                }
+
+                accountId = reader.GetGuid(1);
+                boundSetupOperationId = reader.GetGuid(2);
+                if (accountId == Guid.Empty || boundSetupOperationId == Guid.Empty
+                    || await reader.ReadAsync(cancellationToken))
+                {
+                    return BootstrapDecision(BootstrapOwnerBindingStatus.Unavailable, null, null, null,
+                        "installation_binding_cardinality_or_identity_invalid");
+                }
+            }
+
+            if (boundSetupOperationId != setupOperationId)
+            {
+                return BootstrapDecision(BootstrapOwnerBindingStatus.Denied, null, null, null,
+                    "setup_operation_mismatch");
+            }
+
+            // The account row is locked independently. A missing row is inconsistent
+            // with the binding's FK and is therefore Unavailable, never NotBound.
+            await using (var accountCommand = connection.CreateCommand())
+            {
+                accountCommand.Transaction = transaction;
+                accountCommand.CommandText = """
+                    SELECT is_enabled
+                    FROM identity.accounts
+                    WHERE account_id = @account_id
+                    FOR SHARE;
+                    """;
+                AddParameter(accountCommand, "@account_id", accountId);
+
+                await using var reader = await accountCommand.ExecuteReaderAsync(cancellationToken);
+                if (!await reader.ReadAsync(cancellationToken))
+                {
+                    return BootstrapDecision(BootstrapOwnerBindingStatus.Unavailable, null, null, null,
+                        "bound_owner_account_missing");
+                }
+
+                var isEnabled = reader.GetBoolean(0);
+                if (await reader.ReadAsync(cancellationToken))
+                {
+                    return BootstrapDecision(BootstrapOwnerBindingStatus.Unavailable, null, null, null,
+                        "bound_owner_account_cardinality_invalid");
+                }
+
+                if (!isEnabled)
+                {
+                    return BootstrapDecision(BootstrapOwnerBindingStatus.Denied, null, null, null,
+                        "bound_owner_account_disabled");
+                }
+            }
+
+            // The append-only claim receipt and the exact consumed challenge must
+            // agree with both IDs and the AccountId from the locked binding row.
+            await using (var claimCommand = connection.CreateCommand())
+            {
+                claimCommand.Transaction = transaction;
+                claimCommand.CommandText = """
+                    SELECT o.challenge_id,
+                           o.payload_fingerprint_version,
+                           o.payload_fingerprint,
+                           c.purpose,
+                           c.consumed_at_utc,
+                           c.revoked_at_utc
+                    FROM identity.bootstrap_operations AS o
+                    JOIN identity.bootstrap_challenges AS c
+                      ON c.challenge_id = o.challenge_id
+                     AND c.installation_id = o.installation_id
+                     AND c.setup_operation_id = o.setup_operation_id
+                    WHERE o.installation_id = @installation_id
+                      AND o.setup_operation_id = @setup_operation_id
+                      AND o.account_id = @account_id
+                    FOR SHARE OF o, c;
+                    """;
+                AddParameter(claimCommand, "@installation_id", installationId);
+                AddParameter(claimCommand, "@setup_operation_id", setupOperationId);
+                AddParameter(claimCommand, "@account_id", accountId);
+
+                await using var reader = await claimCommand.ExecuteReaderAsync(cancellationToken);
+                if (!await reader.ReadAsync(cancellationToken))
+                {
+                    return BootstrapDecision(BootstrapOwnerBindingStatus.Unavailable, null, null, null,
+                        "matching_owner_claim_receipt_or_challenge_missing");
+                }
+
+                var challengeId = reader.GetGuid(0);
+                var fingerprintVersion = reader.GetInt16(1);
+                var fingerprint = reader.GetFieldValue<byte[]>(2);
+                var purpose = reader.GetString(3);
+                var challengeConsumed = !reader.IsDBNull(4);
+                var challengeRevoked = !reader.IsDBNull(5);
+                var hasAnotherReceipt = await reader.ReadAsync(cancellationToken);
+
+                if (challengeId == Guid.Empty || fingerprintVersion != 1 || fingerprint.Length != 32
+                    || purpose != "OWNER_BOOTSTRAP" || !challengeConsumed || challengeRevoked
+                    || hasAnotherReceipt)
+                {
+                    return BootstrapDecision(BootstrapOwnerBindingStatus.Unavailable, null, null, null,
+                        "owner_claim_receipt_or_challenge_inconsistent");
+                }
+            }
+
+            return BootstrapDecision(BootstrapOwnerBindingStatus.BoundOwner,
+                installationId, setupOperationId, accountId, "durable_binding_and_claim_verified");
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Missing schema, denied access, corrupt evidence, timeout and provider
+            // failure all fail closed. None is converted to NotBound or BoundOwner.
+            return BootstrapDecision(BootstrapOwnerBindingStatus.Unavailable, null, null, null,
+                "bootstrap_owner_binding_unavailable");
+        }
+    }
+
+    private static BootstrapOwnerBindingDecision BootstrapDecision(
+        BootstrapOwnerBindingStatus status,
+        Guid? installationId,
+        Guid? setupOperationId,
+        Guid? accountId,
+        string reasonCode) =>
+        new(status, installationId, setupOperationId, accountId,
+            BootstrapOwnerBindingContractVersion.Current, reasonCode);
 
     private static void AddParameter(DbCommand command, string name, object value)
     {

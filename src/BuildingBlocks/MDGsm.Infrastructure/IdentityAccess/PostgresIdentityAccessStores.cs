@@ -101,6 +101,7 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
  public Task<bool> HasPermissionAsync(AccountId id,string permissionKey,CancellationToken ct)
  {
   ct.ThrowIfCancellationRequested();
+  if(PermissionCatalog.IsBootstrapOnly(permissionKey)) return Task.FromResult(false);
   if(!PermissionCatalog.IsKnown(permissionKey)) return Task.FromResult(false);
   return (from account in db.IdentityAccounts
    join ar in db.IdentityAccountRoles on account.AccountId equals ar.AccountId
@@ -113,6 +114,7 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
   AccountId accountId,Guid sessionId,long credentialVersion,string permissionKey,CancellationToken ct)
  {
   ct.ThrowIfCancellationRequested();
+  if(PermissionCatalog.IsBootstrapOnly(permissionKey)) return Task.FromResult(false);
   if(!PermissionCatalog.IsKnown(permissionKey)) return Task.FromResult(false);
   return db.Database.SqlQuery<bool>($"""
    SELECT EXISTS
