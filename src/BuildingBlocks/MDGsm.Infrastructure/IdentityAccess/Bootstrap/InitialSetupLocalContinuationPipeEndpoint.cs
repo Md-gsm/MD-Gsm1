@@ -59,12 +59,7 @@ public sealed class InitialSetupLocalContinuationPipeEndpoint : IDisposable
             O46LocalNamedPipeServer.CreateSetupContinuation(serviceProcessIdentity, authorizedOperatorSid));
     }
 
-    public void WaitForClient(CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        _server.WaitForClient();
-        cancellationToken.ThrowIfCancellationRequested();
-    }
+    public void WaitForClient() => _server.WaitForClient();
 
     /// <summary>
     /// Reads the exact fixed handshake, lets the shared Windows Pipe capture
