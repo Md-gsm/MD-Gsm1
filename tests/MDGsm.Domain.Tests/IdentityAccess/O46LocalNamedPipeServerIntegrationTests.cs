@@ -1,7 +1,9 @@
 using System.IO.Pipes;
 using System.Security.Principal;
+using System.Security.Cryptography;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Text;
 using System.Runtime.Versioning;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
@@ -309,6 +311,53 @@ public sealed class O46LocalNamedPipeServerIntegrationTests
         server.DisconnectClient();
     }
 
+
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task Separate_setup_continuation_pipe_captures_fresh_identity_and_returns_one_use_context()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var serviceProcessIdentity = new O46ServiceProcessIdentity();
+        var operatorSid = WindowsIdentity.GetCurrent().User?.Value
+            ?? throw new InvalidOperationException("The integration test has no Windows user SID.");
+        using var endpoint = InitialSetupLocalContinuationPipeEndpoint.Create(
+            serviceProcessIdentity, operatorSid);
+
+        Assert.NotEqual(O46LocalNamedPipeServer.PipeName, InitialSetupLocalContinuationPipeEndpoint.PipeName);
+        var accept = Task.Run(() => endpoint.WaitForClient());
+
+        using var client = new NamedPipeClientStream(
+            ".", InitialSetupLocalContinuationPipeEndpoint.PipeName,
+            PipeAccessRights.ReadData | PipeAccessRights.WriteData |
+            PipeAccessRights.ReadAttributes | PipeAccessRights.Synchronize,
+            PipeOptions.Asynchronous, TokenImpersonationLevel.Impersonation, HandleInheritability.None);
+        client.Connect(10_000);
+        await accept.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var handshake = Encoding.ASCII.GetBytes("MDGSM-SETUP-CONTINUATION-V1");
+        await WriteFrameAsync(client, handshake);
+        CryptographicOperations.ZeroMemory(handshake);
+
+        var authenticate = Task.Run(endpoint.AuthenticateOneClientAndDisconnect);
+        var responseHeader = new byte[sizeof(uint)];
+        await client.ReadExactlyAsync(responseHeader);
+        var responseLength = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(responseHeader);
+        var response = new byte[checked((int)responseLength)];
+        await client.ReadExactlyAsync(response);
+        Assert.Equal(Encoding.ASCII.GetBytes("SETUP-CONTINUATION-ATTESTED-V1"), response);
+        CryptographicOperations.ZeroMemory(response);
+
+        var context = await authenticate.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(operatorSid, context.Binding.UserSid);
+        Assert.NotEqual(0UL, context.Binding.AuthenticationId);
+        Assert.Equal((uint)Process.GetCurrentProcess().SessionId, context.Binding.TerminalServicesSessionId);
+        Assert.Equal(serviceProcessIdentity.ServiceInstanceId, context.Binding.ServiceInstanceId);
+        Assert.True(context.TryConsume());
+        Assert.False(context.TryConsume());
+    }
 
     private const uint OpenExisting = 3;
 
