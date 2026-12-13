@@ -162,7 +162,7 @@ public sealed class PostgresFirstRunEngineMechanicsTests
         await WaitUntilBlockedByAsync(observer, secondPid, firstPid);
 
         var errors = await Task.WhenAll(firstWait, secondWait).WaitAsync(TimeSpan.FromSeconds(10));
-        var deadlock = Assert.Single(errors.Where(x => x is not null));
+        var deadlock = Assert.Single(errors, x => x is not null)!;
         Assert.Equal("40P01", deadlock!.SqlState);
 
         await firstTx.RollbackAsync();
@@ -171,7 +171,7 @@ public sealed class PostgresFirstRunEngineMechanicsTests
     }
 
     [Fact, Trait("Category", "Integration")]
-    public async Task Repeatable_read_retains_pre_wait_snapshot_while_read_committed_refreshes_it()
+    public async Task Repeatable_read_retains_pre_wait_snapshot_after_lock_wait()
     {
         await using var dataSource = await OpenMarkedDataSourceAsync();
         var table = "mdgsm_first_run_snapshot_" + Guid.NewGuid().ToString("N");
