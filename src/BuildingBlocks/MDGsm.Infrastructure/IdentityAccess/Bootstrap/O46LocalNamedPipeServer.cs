@@ -63,8 +63,7 @@ public sealed class O46LocalNamedPipeServer : IDisposable
     private O46LocalNamedPipeServer(
         SafePipeHandle pipeHandle,
         O46ServiceProcessIdentity serviceProcessIdentity,
-        SecurityIdentifier? authorizedOperatorSid,
-        string pipePath)
+        SecurityIdentifier? authorizedOperatorSid)
     {
         _pipeHandle = pipeHandle;
         _serviceProcessIdentity = serviceProcessIdentity;
@@ -146,7 +145,8 @@ public sealed class O46LocalNamedPipeServer : IDisposable
     private static O46LocalNamedPipeServer CreateWithSecurityDescriptor(
         O46ServiceProcessIdentity serviceProcessIdentity,
         string securityDescriptorSddl,
-        SecurityIdentifier? authorizedOperatorSid)
+        SecurityIdentifier? authorizedOperatorSid,
+        string pipePath)
     {
         if (!OperatingSystem.IsWindows())
         {
