@@ -58,7 +58,21 @@ The bootstrap context must be consumed atomically with the Organization transact
 
 This is a candidate for owner review, not an accepted API shape. The exact trust source, context custody, transaction participation, expiry, replay semantics, restart recovery and failure states remain to be designed and tested by IdentityAccess/Platform/Security.
 
-## 4. Permission semantics remain an independent decision
+## 4. The local OwnerBound receipt is not a PostgreSQL transaction participant
+
+The current OwnerBound receipt is persisted in the installer-owned Central Setup state file. That file is durable setup evidence, but it is outside PostgreSQL. Reading it before opening a database transaction, holding an in-process mutex, or re-reading it later does not make the file part of the PostgreSQL transaction. PostgreSQL cannot lock the file, roll back a file read, or guarantee that the file's contents remain unchanged through the database commit.
+
+Therefore, no implementation may claim that the local receipt itself is transactionally locked or atomically committed with Organization resources and assignments. A transaction-scoped authorization proof must not inherit that false assumption.
+
+IdentityAccess / Platform / Security must decide how to establish a stable, server-verifiable representation for the exact OwnerBound fact and its installation/setup-operation scope. Candidate classes for review—not a selected schema or implementation—include:
+- a database-verifiable binding/evidence representation that can be checked and protected under the same PostgreSQL transaction and accepted lock order; or
+- a trusted, immutable, cryptographically verifiable proof snapshot issued from the protected setup evidence, combined with a database-enforced operation claim/consumption and exact-replay protocol that defines the linearization point.
+
+For either class, owners must explicitly decide the trusted issuer and key custody, evidence authenticity and freshness, binding to InstallationId + SetupOperationId + ReceiptId + AccountId, behavior if the local state file is later altered or unavailable, transaction/lock semantics, replay and unknown-commit recovery, and how the design prevents a stale or substituted proof from authorizing a different operation. A local file lock or process-local cache alone is not sufficient.
+
+This section deliberately does not define a table, column, SQL function, migration, key format, or DDL. It records a blocking design question for owner decision; it does not authorize implementation.
+
+## 5. Permission semantics remain an independent decision
 
 The proposal does not invent or publish an `organization.*` permission key, catalog entry, role mapping, grant, seed, or default privilege.
 
@@ -70,7 +84,7 @@ Before implementation, IdentityAccess and Organization owners must explicitly ac
 
 A bootstrap proof cannot turn an unknown key into Allow. A Product Owner binding cannot substitute for the exact permission decision. If the required permission is not present and valid under an accepted rule, first-run assignment must fail closed.
 
-## 5. Alternatives and incompatibilities
+## 6. Alternatives and incompatibilities
 
 ### A. Reuse the normal live-session guard without modification
 
@@ -88,7 +102,7 @@ Rejected by the current Organization physical design v1.7. It would be a permiss
 
 Incompatible with the currently accepted first-run requirement that the initial Owner Branch and Warehouse assignments be created in the same Organization-owned transaction as the Organization root, OrganizationUnit, Branch, Warehouse, and OrganizationCreated receipt. Reconsideration would require an explicit Product Owner change to the Wizard completion contract.
 
-## 6. Required owner decisions
+## 7. Required owner decisions
 
 IdentityAccess, Platform and Security must decide and record:
 
@@ -101,7 +115,7 @@ IdentityAccess, Platform and Security must decide and record:
 
 Until these decisions are accepted, the existing fail-closed behavior remains correct and must not be weakened.
 
-## 7. Required proof before production use
+## 8. Required proof before production use
 
 At minimum, independent tests against disposable PostgreSQL must demonstrate:
 - forged or client-supplied AccountId/owner/context is rejected;
@@ -116,7 +130,7 @@ At minimum, independent tests against disposable PostgreSQL must demonstrate:
 - normal Login remains unavailable until Wizard completion and is not implicitly established by bootstrap;
 - no general API route, System Manager, SuperAdmin, DBA, service identity or client can invoke the bootstrap path.
 
-## 8. Scope and non-authorization
+## 9. Scope and non-authorization
 
 This proposal changes no existing contract or behavior. It does not authorize source implementation, a public endpoint, a permission key/catalog change, role grant, seed, SQL/DDL, migration, table, database write, G1, Runtime, LAN, production Go-Live or release.
 
