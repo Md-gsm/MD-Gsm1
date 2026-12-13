@@ -12,7 +12,7 @@ CATALOG_PATH = ROOT / "identityaccess-permissions.json"
 CS_PATH = ROOT / "src/Modules/IdentityAccess/Domain/PermissionCatalog.cs"
 ROLE_PATH = ROOT / "src/Modules/IdentityAccess/Domain/IdentityAccessPrimitives.cs"
 STORE_PATH = ROOT / "src/BuildingBlocks/MDGsm.Infrastructure/IdentityAccess/PostgresIdentityAccessStores.cs"
-SOURCE_DOC = ROOT / "docs/security/MDG-IDENTITYACCESS-PERMISSION-MATRIX-001_v2.0.md"
+SOURCE_DOC = ROOT / "docs/security/MDG-IDENTITYACCESS-PERMISSION-MATRIX-001_v2.0_ARCHIVE_20261213.md"
 REGISTRY_PATH = ROOT / "docs/security/identityaccess-resource-registry.template.json"
 REGISTRY_SCHEMA_PATH = ROOT / "docs/security/identityaccess-resource-registry.schema.json"
 
