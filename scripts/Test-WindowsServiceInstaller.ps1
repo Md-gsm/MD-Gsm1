@@ -1581,10 +1581,12 @@ function Assert-ProductionRequiresHttpsConfiguration {
     $taskDeadline = (Get-Date).AddSeconds(60)
     do {
         $reevaluationTask = Get-ScheduledTask -TaskName $reevaluationTaskName -ErrorAction Stop
-        if ($reevaluationTask.State -eq 'Ready') { break }
+        if ($reevaluationTask.State -eq 'Ready' -or
+            ($reevaluationTask.State -eq 'Disabled' -and -not $reevaluationTaskWasEnabled)) { break }
         Start-Sleep -Milliseconds 500
     } while ((Get-Date) -lt $taskDeadline)
-    if ($reevaluationTask.State -ne 'Ready') {
+    if ($reevaluationTask.State -ne 'Ready' -and
+        -not ($reevaluationTask.State -eq 'Disabled' -and -not $reevaluationTaskWasEnabled)) {
         throw 'The Central Setup network reconciliation task did not become idle before the negative configuration test.'
     }
     if ($reevaluationTaskWasEnabled) {
@@ -1595,6 +1597,10 @@ function Assert-ProductionRequiresHttpsConfiguration {
         }
     }
         Move-Item -LiteralPath $networkConfigPath -Destination $hiddenConfigPath -Force
+        if (-not (Test-Path -LiteralPath $hiddenConfigPath -PathType Leaf) -or
+            (Test-Path -LiteralPath $networkConfigPath)) {
+            throw 'The negative test could not establish an absent machine-local HTTPS configuration file.'
+        }
         $env:ASPNETCORE_ENVIRONMENT = 'Production'
         $env:DOTNET_ENVIRONMENT = 'Production'
         $process = Start-Process -FilePath $apiExe -PassThru -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
