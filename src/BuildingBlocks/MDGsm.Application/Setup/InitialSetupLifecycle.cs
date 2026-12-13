@@ -120,10 +120,10 @@ public sealed class InitialSetupLifecycle
     public bool IsSetupComplete => Stage == InitialSetupStage.Completed;
 
     /// <summary>
-    /// A completed first-run setup must hand off to the normal Owner Login flow.
-    /// Authentication/session state belongs to IdentityAccess, not this Platform lifecycle.
+    /// The caller must route setup completion to the normal Owner Login flow.
+    /// This property describes the required hand-off, not current authentication/session state; those belong to IdentityAccess.
     /// </summary>
-    public bool RequiresOwnerLogin => IsSetupComplete;
+    public bool MustHandOffToLogin => IsSetupComplete;
 
     public static InitialSetupLifecycle Start(Guid installationId, Guid setupOperationId)
     {
