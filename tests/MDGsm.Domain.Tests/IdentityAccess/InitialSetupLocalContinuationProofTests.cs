@@ -66,6 +66,23 @@ public sealed class InitialSetupLocalContinuationProofTests
     }
 
     [Fact]
+    public async Task Different_windows_user_sid_is_denied_even_when_luid_and_session_match()
+    {
+        var service = new O46ServiceProcessIdentity();
+        var original = new WindowsLogonSessionBinding(UserSid, 0x42, 7, Guid.NewGuid());
+        var changed = new WindowsLogonSessionBinding("S-1-5-21-100-200-300-1002", 0x42, 7, service.ServiceInstanceId);
+        var journal = new FakeJournal(CreateClaimedJournal(original));
+        var receiptWriter = new FakeReceiptWriter { IsCommitted = true };
+        var verifier = CreateVerifier(journal, receiptWriter, service);
+
+        var result = await verifier.VerifyAsync(new AuthenticatedLocalSetupPipeClient(changed));
+
+        Assert.Equal(InitialSetupLocalContinuationStatus.Denied, result.Status);
+        Assert.Equal("windows_logon_session_mismatch", result.ReasonCode);
+        Assert.Equal(0, receiptWriter.ReadCalls);
+    }
+
+    [Fact]
     public async Task A_new_service_binding_is_required_and_a_stale_service_instance_is_denied()
     {
         var service = new O46ServiceProcessIdentity();
