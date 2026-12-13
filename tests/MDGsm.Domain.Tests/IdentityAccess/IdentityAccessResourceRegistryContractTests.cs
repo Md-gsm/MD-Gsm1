@@ -54,8 +54,8 @@ public sealed class IdentityAccessResourceRegistryContractTests
         Assert.All(permissionRows, row => Assert.False(row.GetProperty("runtimeEligible").GetBoolean()));
 
         const string bootstrapKey = "organization.bootstrap.assign_initial_owner_resources";
-        var bootstrapPermission = Assert.Single(permissionRows.Where(row =>
-            row.GetProperty("permissionKey").GetString() == bootstrapKey));
+        var bootstrapPermission = Assert.Single(permissionRows,
+            row => row.GetProperty("permissionKey").GetString() == bootstrapKey);
         Assert.Equal("BOOTSTRAP_ONLY", bootstrapPermission.GetProperty("authorizationMode").GetString());
         Assert.Empty(bootstrapPermission.GetProperty("baseRoleGrants").EnumerateArray());
         Assert.False(bootstrapPermission.GetProperty("ownerDefaultGrant").GetBoolean());
