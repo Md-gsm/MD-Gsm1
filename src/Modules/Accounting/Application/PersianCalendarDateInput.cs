@@ -4,8 +4,8 @@ using System.Globalization;
 namespace MDGsm.Accounting.Application;
 
 /// <summary>
-/// An explicit Jalali calendar date entered by the user. This value contains
-/// no time or timezone and is never initialized from the machine clock.
+/// An explicit Jalali calendar date used by the conversion helper. This value
+/// contains no time or timezone and is never initialized from the machine clock.
 /// </summary>
 public readonly record struct PersianCalendarDateInput
 {
