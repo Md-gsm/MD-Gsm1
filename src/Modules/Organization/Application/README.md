@@ -12,21 +12,33 @@ This project defines the application boundary for the Organization module withou
 - Retention expiry produces human/legal review eligibility only and never authorizes deletion. The persistence reader and Legal Hold/history PostgreSQL adapters remain unimplemented until the exact schema, authority, permission and Migration gates in the PR #92 SQL boundary are accepted.
 - Approval policy remains a separate ordered step. No API route, production DDL, migration, production identity, permission key, role grant or G1 activation is introduced here.
 
-## First-run Organization contracts — proposal only
 
-The first-run Organization slice has a data-only FirstRunOrganizationInput for the shop display name and a CreateFirstRunOrganizationCommand / FirstRunOrganizationReceipt contract. The command carries the trusted InstallationId + SetupOperationId, derives one stable idempotency key from those identifiers, and computes a deterministic versioned SHA-256 payload fingerprint. The receipt contract explicitly stores the step code (OrganizationCreated) and contract version alongside the Organization root, shop OrganizationUnit, Branch and default Warehouse returned after a committed transaction. Receipt matching requires the same InstallationId, SetupOperationId, step code, contract version and canonical payload fingerprint.
+## First-run Organization command and receipt — application contract only
 
-These records define the future module boundary only. They do not create a repository, handler, PostgreSQL table, receipt writer, API route or host registration. The current 0020 reservation does not list the durable first-run receipt; WG-0 must formally decide the receipt's migration custody before persistence or SQL work. The initial Owner's Branch/Warehouse assignments are also excluded until the cross-module bootstrap authorization path is accepted. A successful result must carry the exact module-owned receipt; failure, ambiguity, conflict or unavailable state must never fabricate one.
+The Organization command accepts only the normalized shop name and trusted server-side InstallationId + SetupOperationId. It does not accept an Owner AccountId, Branch/Warehouse ID, system code, status, assignment, or permission result from Wizard/client input.
+
+The Organization-owned transaction must resolve the Owner AccountId from the read-only IdentityAccess `BootstrapOwnerBindingDecision` on that same transaction and independently apply the dedicated pre-login evaluator contract. The verified Owner AccountId is supplied only to the server-side canonical fingerprint/matching functions; this contract does not itself verify the binding proof or authorize a write.
+
+The canonical fingerprint includes the normalized shop name, InstallationId, SetupOperationId, step/contract version, fixed `SHOP`, `MAIN` and `DEFAULT` codes and labels, the exact `BOOTSTRAP_ONLY` permission key/mode, `PRODUCT_OWNER_DIRECT` assignment attribution mode, and the verified Owner AccountId. The latter must come from IdentityAccess' successful binding decision, never client input.
+
+A successful OrganizationCreated receipt carries the Organization, OrganizationUnit, Branch and Warehouse IDs, verified Owner AccountId, and the distinct `AccountBranchAssignmentId` and `AccountWarehouseAssignmentId`. Both assignments must be created with those masters and receipt in the same Organization-owned transaction; a receipt without either assignment identity is invalid.
+
+`PRODUCT_OWNER_DIRECT` is only Organization assignment approval/audit attribution. It is not an IdentityAccess role or grant. The permission remains `BOOTSTRAP_ONLY`; normal Session/Role/DB permission paths continue to hard-deny it. The positive evaluator, consuming handler, persistence, SQL/DDL, Migration 0029 reservation/application, API/Host wiring and Runtime are not introduced here.
 
 ## Installation-wide first-run receipt reconciliation
 
-The authoritative Organization receipt lookup is scoped by `InstallationId`, not by the incoming `SetupOperationId`, because the first-run OrganizationCreated receipt is unique per installation. The durable receipt carries explicit `StepCode=OrganizationCreated` and `ContractVersion`; these are not inferred only from the fingerprint. After restart or an unknown commit:
+The authoritative Organization receipt lookup is scoped by `InstallationId` only and returns zero or one committed receipt. It must not be filtered by the current `SetupOperationId`: the receipt is unique to the installation, and a different operation is precisely the evidence that the installation was already initialized. The PostgreSQL-owned receipt is authoritative; a local Journal entry is never a substitute.
 
-- If the receipt has the same `InstallationId`, `SetupOperationId` and payload fingerprint, the result is `Replayed`; only this exact receipt may satisfy the current Wizard step.
-- If the installation and operation IDs match but the payload fingerprint differs, the result is `IdempotencyConflict` and the existing receipt is exposed only as `ExistingReceipt`.
-- If the installation matches but the receipt belongs to a different setup operation, the result is `AlreadyInitialized`; the old receipt remains visible only as `ExistingReceipt`. `CanAdvanceWizard` is false, so it cannot complete the caller's new operation.
-- If no committed receipt is found, the caller may proceed with the exact command and stable operation identity. If the commit state cannot be determined or the store is unavailable, return `RecoveryRequired` or `Unavailable` without a fabricated receipt.
+The v2 receipt carries the Organization, shop OrganizationUnit, main Branch and default Warehouse IDs, verified `OwnerAccountId`, both distinct initial assignments (`AccountBranchAssignmentId` and `AccountWarehouseAssignmentId`), explicit `StepCode`, positive `ContractVersion`, canonical payload fingerprint and UTC commit timestamp. Historical positive versions and non-empty historical step codes remain readable so reconciliation can classify them rather than treating an old receipt as a new success.
 
-`ReadCommittedReceiptAsync` therefore reads by `InstallationId` and returns zero or one authoritative committed receipt. It is not a local Journal read. The local Journal may support diagnostics/recovery coordination but cannot substitute for the PostgreSQL module-owned receipt.
+After restart, retry or an unknown commit:
 
-These are Application contracts only. No repository, SQL, durable receipt table, host wiring, or Wizard integration is implied.
+- Exact `InstallationId` + `SetupOperationId` + `StepCode=OrganizationCreated` + current `ContractVersion` + verified Owner + canonical v2 fingerprint is `Replayed`. Only this exact receipt may advance the current Wizard step.
+- The same `InstallationId` and `SetupOperationId` with a changed payload, verified Owner, step or contract version is `IdempotencyConflict`. The authoritative prior receipt is exposed only as `ExistingReceipt`; it cannot advance the Wizard.
+- The same `InstallationId` with a different `SetupOperationId` is `AlreadyInitialized`. Its receipt is evidence only and cannot complete the new operation.
+- A receipt for another `InstallationId` is rejected as a fail-closed lookup inconsistency.
+- If no committed receipt is found, the caller may proceed with the exact command and stable operation identity. If commit state is ambiguous or the store is unavailable, return `RecoveryRequired` or `Unavailable` without fabricating a receipt.
+
+`ReconcileCommittedReceipt` is the only path for classifying existing-receipt outcomes. The generic `Failure` factory is reserved for `RecoveryRequired` and `Unavailable`; callers cannot fabricate `AlreadyInitialized` or `IdempotencyConflict` without the authoritative receipt. `CanAdvanceWizard` is true only for `Created` or exact `Replayed` results carrying the current command's matching receipt.
+
+These remain Application contracts and tests only. No handler, repository, SQL, durable receipt table, migration reservation, API route, Host wiring or Wizard integration is introduced here.

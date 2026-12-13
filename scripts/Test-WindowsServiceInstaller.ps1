@@ -1559,7 +1559,11 @@ function Assert-ProductionRequiresHttpsConfiguration {
     $stderrPath = Join-Path $env:TEMP 'MD-Gsm-NoNetworkConfig.stderr.log'
     $oldEnvironment = $env:ASPNETCORE_ENVIRONMENT
     $oldDotnetEnvironment = $env:DOTNET_ENVIRONMENT
+    $reevaluationTaskName = 'MD-Gsm Setup Network Reconcile'
+    $reevaluationTask = Get-ScheduledTask -TaskName $reevaluationTaskName -ErrorAction Stop
+    $reevaluationTaskWasEnabled = [bool]$reevaluationTask.Settings.Enabled
 
+    try {
     Stop-Service -Name $serviceName -Force
     $deadline = (Get-Date).AddSeconds(30)
     do {
@@ -1570,8 +1574,33 @@ function Assert-ProductionRequiresHttpsConfiguration {
         throw 'Could not stop the API before the production no-network-config test.'
     }
 
-    try {
+    # The OwnerBound-only restore queues this SYSTEM task to reconcile the
+    # loopback-only network state. Wait for any queued reconciliation to finish,
+    # then pause only this task during the negative test so it cannot recreate
+    # api-network.json after the fixture deliberately hides it.
+    $taskDeadline = (Get-Date).AddSeconds(60)
+    do {
+        $reevaluationTask = Get-ScheduledTask -TaskName $reevaluationTaskName -ErrorAction Stop
+        if ($reevaluationTask.State -eq 'Ready' -or
+            ($reevaluationTask.State -eq 'Disabled' -and -not $reevaluationTaskWasEnabled)) { break }
+        Start-Sleep -Milliseconds 500
+    } while ((Get-Date) -lt $taskDeadline)
+    if ($reevaluationTask.State -ne 'Ready' -and
+        -not ($reevaluationTask.State -eq 'Disabled' -and -not $reevaluationTaskWasEnabled)) {
+        throw 'The Central Setup network reconciliation task did not become idle before the negative configuration test.'
+    }
+    if ($reevaluationTaskWasEnabled) {
+        Disable-ScheduledTask -TaskName $reevaluationTaskName -ErrorAction Stop | Out-Null
+        $reevaluationTask = Get-ScheduledTask -TaskName $reevaluationTaskName -ErrorAction Stop
+        if ([bool]$reevaluationTask.Settings.Enabled) {
+            throw 'The Central Setup network reconciliation task remained enabled during the isolated negative configuration test.'
+        }
+    }
         Move-Item -LiteralPath $networkConfigPath -Destination $hiddenConfigPath -Force
+        if (-not (Test-Path -LiteralPath $hiddenConfigPath -PathType Leaf) -or
+            (Test-Path -LiteralPath $networkConfigPath)) {
+            throw 'The negative test could not establish an absent machine-local HTTPS configuration file.'
+        }
         $env:ASPNETCORE_ENVIRONMENT = 'Production'
         $env:DOTNET_ENVIRONMENT = 'Production'
         $process = Start-Process -FilePath $apiExe -PassThru -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
@@ -1601,6 +1630,9 @@ function Assert-ProductionRequiresHttpsConfiguration {
         else { $env:ASPNETCORE_ENVIRONMENT = $oldEnvironment }
         if ($null -eq $oldDotnetEnvironment) { Remove-Item Env:DOTNET_ENVIRONMENT -ErrorAction SilentlyContinue }
         else { $env:DOTNET_ENVIRONMENT = $oldDotnetEnvironment }
+        if ($reevaluationTaskWasEnabled) {
+            Enable-ScheduledTask -TaskName $reevaluationTaskName -ErrorAction Stop | Out-Null
+        }
         Remove-Item -LiteralPath $stdoutPath -Force -ErrorAction SilentlyContinue
         Remove-Item -LiteralPath $stderrPath -Force -ErrorAction SilentlyContinue
         Start-Service -Name $serviceName
@@ -3163,6 +3195,10 @@ Assert-ServiceReady 'after-client-install'
 Write-Host '== Prove Public-profile fail-closed behavior and Private-profile recovery =='
 Invoke-PublicNetworkFallbackTest
 Restore-TestSetupLifecycleState
+# Restoring the genuine OwnerBound-only state triggers asynchronous SYSTEM network
+# reconciliation and an API restart. Do not snapshot installer service state while
+# that restart is still in flight: prove stable loopback HTTPS/readiness first.
+Assert-ServiceReady 'owner-bound-only-network-restored'
 $unexpectedKeyRead = $false
 $keyBytes = $null
 try {
