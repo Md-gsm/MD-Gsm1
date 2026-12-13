@@ -22,6 +22,7 @@ public sealed class O46LocalNamedPipeServer : IDisposable
     public const int DefaultMaximumPayloadBytes = 64 * 1024;
 
     private const string PipePath = @"\\.\pipe\" + PipeName;
+    internal const string SetupContinuationPipePath = @"\\.\pipe\MDGsm.Setup.Continuation.v1";
     // Dormant Service-lifetime reservation: deny every client SID until a separately approved activation path replaces it.
     private const string PipeLifecycleReservationSddl = "D:P";
     private const uint PipeAccessDuplex = 0x00000003;
