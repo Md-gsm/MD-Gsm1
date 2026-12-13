@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "catalogId": "MDG-IDENTITYACCESS-PERMISSION-CATALOG-001",
-  "catalogVersion": "2.0.0",
+  "catalogVersion": "2.1.0",
   "policySource": {
     "documentId": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001",
-    "documentVersion": "2.0",
+    "documentVersion": "2.1",
     "sourceSha256": "5c178127594973a79994bfa623f8025b057d8cc645d03fba6c85ff000f9d17c4",
-    "repositoryCopySha256": "fef3a0534a0d555a8eb11cd983a8326771468ac56a583748293392de64eeca51"
+    "repositoryCopySha256": "71d06a1e7b7e89fe2ddf23ae759f8fceffc5859b0284b87460e9a20423bb4ffb"
   },
   "status": "OWNER_APPROVED_IMPLEMENTATION_PENDING",
   "runtimeAuthorization": false,
@@ -2255,6 +2255,42 @@
       "decisionStatus": "OWNER_APPROVED",
       "testCases": [],
       "runtimeEligible": false
+    },
+    {
+      "permissionKey": "organization.bootstrap.assign_initial_owner_resources",
+      "policyStatus": "OWNER_APPROVED_BOOTSTRAP_ONLY",
+      "authorizationMode": "BOOTSTRAP_ONLY",
+      "baseRoleGrants": [],
+      "ownerDefaultGrant": false,
+      "resource": "organization.initial_owner_resource_assignments",
+      "operationClass": "CREATE",
+      "businessAction": "Create exactly the initial Owner Branch and default-Warehouse assignments in the same initial Organization transaction.",
+      "userOverridePolicy": "FORBIDDEN_BOOTSTRAP_ONLY",
+      "scopeTypesAllowed": [
+        "INSTALLATION_SETUP"
+      ],
+      "scopeOwnerModule": "Platform",
+      "scopeResolver": "SERVER_ATTESTED_INSTALLATION_SETUP_OPERATION_AND_IDENTITYACCESS_OWNER_BINDING",
+      "recordAccessPolicy": "Only AccountId resolved by the immutable IdentityAccess Product Owner binding and matching O-46 Claim receipt; never client supplied.",
+      "approvalPolicy": "NOT_APPLICABLE_BOOTSTRAP_ONLY",
+      "approverPermission": null,
+      "thresholdPolicy": "NOT_APPLICABLE_BOOTSTRAP_ONLY",
+      "sodPolicy": "NOT_APPLICABLE_BOOTSTRAP_ONLY",
+      "ownerException": "ONLY_IDENTITYACCESS_BOUND_INITIAL_OWNER; HARD_DENY_PRESERVED",
+      "sessionRestriction": "PRE_LOGIN_LOCAL_CONTINUATION_ONLY",
+      "sensitiveDataClass": null,
+      "failurePolicy": "FAIL_CLOSED",
+      "auditPolicy": "APPEND_ONLY_BOOTSTRAP_DECISION_AND_CONSUMPTION",
+      "sourceReference": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001 v2.1 §8.4",
+      "decisionStatus": "OWNER_APPROVED",
+      "testCases": [
+        "BOOTSTRAP_ONLY_NOT_GRANTED_TO_ANY_ROLE",
+        "BOOTSTRAP_ONLY_NORMAL_SESSION_HARD_DENY",
+        "BOOTSTRAP_ONLY_STALE_DATABASE_GRANT_HARD_DENY",
+        "BOOTSTRAP_ONLY_REQUIRES_LOCAL_CONTINUATION_AND_DB_OWNER_PROOFS",
+        "BOOTSTRAP_ONLY_EXACT_SETUP_SCOPE_AND_ATOMIC_CONSUMPTION"
+      ],
+      "runtimeEligible": false
     }
   ],
   "unapprovedCandidates": [
@@ -2278,5 +2314,9 @@
     "no mismatch between JSON, C#, seeds, docs and tests",
     "exact-head CI and independent Security/Architecture review",
     "explicit runtime/G1 authorization"
-  ]
+  ],
+  "bootstrapOnlyPermissions": [
+    "organization.bootstrap.assign_initial_owner_resources"
+  ],
+  "bootstrapOnlyPermissionCount": 1
 }
