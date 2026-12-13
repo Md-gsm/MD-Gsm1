@@ -196,7 +196,7 @@ public sealed class CreateFirstRunOrganizationCommandTests
 
         Assert.Throws<ArgumentNullException>(() =>
             FirstRunOrganizationResult.Success(command, owner, FirstRunOrganizationOutcome.Created, null!));
-        Assert.Throws<ArgumentException>(() =>
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
             FirstRunOrganizationResult.Failure(FirstRunOrganizationOutcome.AlreadyInitialized, ""));
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             FirstRunOrganizationResult.Failure(FirstRunOrganizationOutcome.Replayed, "unexpected"));
