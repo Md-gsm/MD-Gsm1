@@ -32,8 +32,23 @@ public sealed class ApprovedPermissionCatalogMatrixTests
     [Fact]
     public void Catalog_matches_exactly_the_owner_approved_permission_names()
     {
-        Assert.Equal(ApprovedCatalog.OrderBy(x => x, StringComparer.Ordinal),
+        Assert.Equal(ApprovedCatalog.Append(PermissionCatalog.BootstrapInitialOwnerResourceAssignments)
+                .OrderBy(x => x, StringComparer.Ordinal),
             PermissionCatalog.Catalog.OrderBy(x => x, StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void Bootstrap_only_permission_is_known_but_is_not_granted_to_any_role()
+    {
+        var key = PermissionCatalog.BootstrapInitialOwnerResourceAssignments;
+        Assert.True(PermissionCatalog.IsKnown(key));
+        Assert.True(PermissionCatalog.IsBootstrapOnly(key));
+
+        foreach (var role in RoleCatalog.All)
+        {
+            Assert.False(PermissionCatalog.RoleHasPermission(role, key), role);
+            Assert.DoesNotContain(key, PermissionCatalog.PermissionsForRole(role));
+        }
     }
 
     [Fact]
@@ -156,6 +171,7 @@ public sealed class ApprovedPermissionCatalogMatrixTests
         Assert.True(roles.IsReadOnly);
 
         Assert.Throws<NotSupportedException>(() => permissionCatalog.Add("organization.assignments.create"));
+        Assert.Throws<NotSupportedException>(() => permissionCatalog.Add(PermissionCatalog.BootstrapInitialOwnerResourceAssignments));
         Assert.Throws<NotSupportedException>(() => managerPermissions.Add("identity.permissions.manage"));
         Assert.Throws<NotSupportedException>(() => unknownRolePermissions.Add("persons.read"));
         Assert.Throws<NotSupportedException>(() => roles.Add("unapproved-role"));

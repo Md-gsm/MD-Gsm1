@@ -22,6 +22,7 @@ public sealed class O46LocalNamedPipeServer : IDisposable
     public const int DefaultMaximumPayloadBytes = 64 * 1024;
 
     private const string PipePath = @"\\.\pipe\" + PipeName;
+    internal const string SetupContinuationPipePath = @"\\.\pipe\MDGsm.Setup.Continuation.v1";
     // Dormant Service-lifetime reservation: deny every client SID until a separately approved activation path replaces it.
     private const string PipeLifecycleReservationSddl = "D:P";
     private const uint PipeAccessDuplex = 0x00000003;
@@ -86,7 +87,8 @@ public sealed class O46LocalNamedPipeServer : IDisposable
         return CreateWithSecurityDescriptor(
             serviceProcessIdentity,
             CreateOperatorSecurityDescriptor(sid),
-            sid);
+            sid,
+            PipePath);
     }
 
     private static bool IsBroadOrServiceSid(SecurityIdentifier sid) =>
@@ -120,12 +122,32 @@ public sealed class O46LocalNamedPipeServer : IDisposable
 
     public static O46LocalNamedPipeServer CreateLifecycleReservation(
         O46ServiceProcessIdentity serviceProcessIdentity) =>
-        CreateWithSecurityDescriptor(serviceProcessIdentity, PipeLifecycleReservationSddl, null);
+        CreateWithSecurityDescriptor(serviceProcessIdentity, PipeLifecycleReservationSddl, null, PipePath);
+
+    /// <summary>
+    /// Creates a separate one-request local endpoint for re-attesting the Setup
+    /// operator after the one-time O-46 Owner-creation pipe has closed. This
+    /// endpoint carries only a fixed continuation handshake; it cannot issue or
+    /// claim an Owner and is not activated by Host registration.
+    /// </summary>
+    internal static O46LocalNamedPipeServer CreateSetupContinuation(
+        O46ServiceProcessIdentity serviceProcessIdentity,
+        string authorizedOperatorSid)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(authorizedOperatorSid);
+        var sid = new SecurityIdentifier(authorizedOperatorSid);
+        return CreateWithSecurityDescriptor(
+            serviceProcessIdentity,
+            CreateOperatorSecurityDescriptor(sid),
+            sid,
+            SetupContinuationPipePath);
+    }
 
     private static O46LocalNamedPipeServer CreateWithSecurityDescriptor(
         O46ServiceProcessIdentity serviceProcessIdentity,
         string securityDescriptorSddl,
-        SecurityIdentifier? authorizedOperatorSid)
+        SecurityIdentifier? authorizedOperatorSid,
+        string pipePath)
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -155,7 +177,7 @@ public sealed class O46LocalNamedPipeServer : IDisposable
             };
 
             var handle = CreateNamedPipe(
-                PipePath,
+                pipePath,
                 PipeAccessDuplex | FileFlagFirstPipeInstance,
                 PipeRejectRemoteClients,
                 1,
