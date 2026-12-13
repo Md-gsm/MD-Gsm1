@@ -166,6 +166,32 @@ public sealed class InitialSetupLocalContinuationProofTests
         Assert.Equal(1, journal.ReadCalls);
     }
 
+    [Fact]
+    public async Task Expired_local_handshake_context_is_denied_without_reading_journal_or_receipt()
+    {
+        var service = new O46ServiceProcessIdentity();
+        var original = new WindowsLogonSessionBinding(UserSid, 0x42, 7, Guid.NewGuid());
+        var fresh = original with { ServiceInstanceId = service.ServiceInstanceId };
+        var journal = new FakeJournal(CreateClaimedJournal(original));
+        var receiptWriter = new FakeReceiptWriter
+        {
+            ExpectedAccountId = AccountId,
+            ExpectedReceiptId = SetupOperationId,
+            IsCommitted = true
+        };
+        var verifier = CreateVerifier(journal, receiptWriter, service);
+        var clock = new AdvancingTimeProvider();
+        var client = new AuthenticatedLocalSetupPipeClient(fresh, clock, TimeSpan.FromSeconds(60));
+        clock.Advance(TimeSpan.FromSeconds(60));
+
+        var result = await verifier.VerifyAsync(client);
+
+        Assert.Equal(InitialSetupLocalContinuationStatus.Denied, result.Status);
+        Assert.Equal("local_handshake_context_expired", result.ReasonCode);
+        Assert.Equal(0, journal.ReadCalls);
+        Assert.Equal(0, receiptWriter.ReadCalls);
+    }
+
     private static InitialSetupLocalContinuationVerifier CreateVerifier(
         FakeJournal journal,
         FakeReceiptWriter receiptWriter,
@@ -220,6 +246,17 @@ public sealed class InitialSetupLocalContinuationProofTests
             AuthenticationVerified: true);
 
         return new O46DecodedJournalRecord(metadata, payload);
+    }
+
+    private sealed class AdvancingTimeProvider : TimeProvider
+    {
+        private long _timestamp;
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp() => _timestamp;
+
+        public void Advance(TimeSpan elapsed) => _timestamp += elapsed.Ticks;
     }
 
     private sealed class FakeJournal(O46DecodedJournalRecord? latest) : IO46OwnerBootstrapJournal
