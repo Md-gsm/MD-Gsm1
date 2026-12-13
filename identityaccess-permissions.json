@@ -6,7 +6,7 @@
     "documentId": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001",
     "documentVersion": "2.1",
     "sourceSha256": "5c178127594973a79994bfa623f8025b057d8cc645d03fba6c85ff000f9d17c4",
-    "repositoryCopySha256": "71d06a1e7b7e89fe2ddf23ae759f8fceffc5859b0284b87460e9a20423bb4ffb"
+    "repositoryCopySha256": "1629c3fc60633c9f6086a4839b79fca9004dd99f83729e494adb2cdb90437fb5"
   },
   "status": "OWNER_APPROVED_IMPLEMENTATION_PENDING",
   "runtimeAuthorization": false,
