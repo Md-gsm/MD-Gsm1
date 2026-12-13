@@ -66,6 +66,12 @@ public sealed class IdentityAccessAuthorizationContractAdapter(
                 PermissionDecisionStatus.Denied, permissionKey ?? string.Empty, null, null, null,
                 ModuleContractVersion.Current, "unknown_permission_key");
         }
+        if (PermissionCatalog.IsBootstrapOnly(permissionKey))
+        {
+            return new PermissionDecision(
+                PermissionDecisionStatus.Denied, permissionKey, null, null, null,
+                ModuleContractVersion.Current, "bootstrap_only_requires_dedicated_prelogin_evaluator");
+        }
 
         var principal = await ResolveCurrentPrincipalAsync(cancellationToken);
         if (!principal.IsAuthenticated
@@ -120,6 +126,12 @@ public sealed class IdentityAccessAuthorizationContractAdapter(
             return new PermissionDecision(
                 PermissionDecisionStatus.Denied, permissionKey ?? string.Empty, null, null, null,
                 ModuleContractVersion.Current, "unknown_permission_key");
+        }
+        if (PermissionCatalog.IsBootstrapOnly(permissionKey))
+        {
+            return new PermissionDecision(
+                PermissionDecisionStatus.Denied, permissionKey, null, null, null,
+                ModuleContractVersion.Current, "bootstrap_only_requires_dedicated_prelogin_evaluator");
         }
 
         if (connection.State != System.Data.ConnectionState.Open

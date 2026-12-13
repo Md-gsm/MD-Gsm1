@@ -50,8 +50,26 @@ public sealed class IdentityAccessResourceRegistryContractTests
             party.GetProperty("sourceContract").GetString()!.Replace('/', Path.DirectorySeparatorChar))));
 
         var permissionRows = permissions.RootElement.GetProperty("permissions").EnumerateArray().ToArray();
-        Assert.Equal(63, permissionRows.Length);
+        Assert.Equal(64, permissionRows.Length);
         Assert.All(permissionRows, row => Assert.False(row.GetProperty("runtimeEligible").GetBoolean()));
+
+        const string bootstrapKey = "organization.bootstrap.assign_initial_owner_resources";
+        var bootstrapPermission = Assert.Single(permissionRows,
+            row => row.GetProperty("permissionKey").GetString() == bootstrapKey);
+        Assert.Equal("BOOTSTRAP_ONLY", bootstrapPermission.GetProperty("authorizationMode").GetString());
+        Assert.Empty(bootstrapPermission.GetProperty("baseRoleGrants").EnumerateArray());
+        Assert.False(bootstrapPermission.GetProperty("ownerDefaultGrant").GetBoolean());
+        Assert.Equal("INSTALLATION_SETUP",
+            Assert.Single(bootstrapPermission.GetProperty("scopeTypesAllowed").EnumerateArray()).GetString());
+        Assert.DoesNotContain(resources, item =>
+            item.GetProperty("permissionKeys").EnumerateArray()
+                .Any(permission => permission.GetString() == bootstrapKey));
+        var bootstrapPolicy = Assert.Single(
+            registry.RootElement.GetProperty("crossCuttingPermissionPolicies").EnumerateArray(),
+            policy => policy.GetProperty("permissionKeys").EnumerateArray()
+                .Any(permission => permission.GetString() == bootstrapKey));
+        Assert.Contains("BOOTSTRAP_ONLY", bootstrapPolicy.GetProperty("policy").GetString());
+        Assert.Contains("INSTALLATION_SETUP", bootstrapPolicy.GetProperty("policy").GetString());
 
         // Organization Branch/Warehouse adapters are disposable-test-only; no Organization Permission mapping is published.
         Assert.DoesNotContain(resources, item =>

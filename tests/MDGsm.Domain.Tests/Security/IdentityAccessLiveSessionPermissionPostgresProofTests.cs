@@ -24,6 +24,7 @@ public sealed class IdentityAccessLiveSessionPermissionPostgresProofTests
         var accountId = Guid.NewGuid();
         var roleId = Guid.NewGuid();
         var permissionId = Guid.Empty;
+        var bootstrapPermissionId = Guid.Empty;
         var createdPermission = false;
         var existingPermissionWasActive = true;
         var sessionId = Guid.NewGuid();
@@ -114,6 +115,25 @@ public sealed class IdentityAccessLiveSessionPermissionPostgresProofTests
             Assert.True(await store.HasPermissionForLiveSessionAsync(
                 account, sessionId, 2, permissionKey, default));
 
+            // Even a manually inserted stale/malicious role grant cannot authorize
+            // a BOOTSTRAP_ONLY key through either normal persistence-backed lookup.
+            bootstrapPermissionId = Guid.NewGuid();
+            var bootstrapOnlyKey = MDGsm.IdentityAccess.Domain.PermissionCatalog.BootstrapInitialOwnerResourceAssignments;
+            await ExecuteAsync(cs, """
+                INSERT INTO identity.permissions(permission_id,permission_key,display_name,risk_level,is_active)
+                VALUES (@permission,@permission_key,'Bootstrap-only hard-deny proof','standard',true);
+                """,
+                ("permission", bootstrapPermissionId), ("permission_key", bootstrapOnlyKey));
+            await ExecuteAsync(cs, """
+                INSERT INTO identity.role_permissions(role_id,permission_id)
+                VALUES (@role,@permission);
+                """,
+                ("role", roleId), ("permission", bootstrapPermissionId));
+
+            Assert.False(await store.HasPermissionAsync(account, bootstrapOnlyKey, default));
+            Assert.False(await store.HasPermissionForLiveSessionAsync(
+                account, sessionId, 2, bootstrapOnlyKey, default));
+
             await ExecuteAsync(cs,
                 "UPDATE identity.sessions SET last_seen_at_utc=clock_timestamp()-interval '16 minutes' WHERE session_id=@session;",
                 ("session", sessionId));
@@ -173,6 +193,8 @@ public sealed class IdentityAccessLiveSessionPermissionPostgresProofTests
             await ExecuteAsync(cs, "DELETE FROM identity.sessions WHERE session_id=@id;", ("id", sessionId));
             await ExecuteAsync(cs, "DELETE FROM identity.account_roles WHERE account_id=@id;", ("id", accountId));
             await ExecuteAsync(cs, "DELETE FROM identity.role_permissions WHERE role_id=@id;", ("id", roleId));
+            if (bootstrapPermissionId != Guid.Empty)
+                await ExecuteAsync(cs, "DELETE FROM identity.permissions WHERE permission_id=@id;", ("id", bootstrapPermissionId));
             if (createdPermission)
                 await ExecuteAsync(cs, "DELETE FROM identity.permissions WHERE permission_id=@id;", ("id", permissionId));
             else

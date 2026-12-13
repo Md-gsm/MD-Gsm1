@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using MDGsm.IdentityAccess.Application;
 using MDGsm.IdentityAccess.Contracts;
+using MDGsm.IdentityAccess.Domain;
 using MDGsm.Infrastructure.IdentityAccess;
 using Xunit;
 
@@ -59,6 +60,21 @@ public sealed class IdentityAccessAuthorizationContractAdapterTests
 
         Assert.Equal(PermissionDecisionStatus.Denied, decision.Status);
         Assert.Equal("unknown_permission_key", decision.ReasonCode);
+        Assert.Equal(0, store.Calls);
+    }
+
+    [Fact]
+    public async Task Bootstrap_only_permission_is_denied_before_normal_session_or_store_authorization()
+    {
+        var store = new AuthorizationStore(true);
+        var adapter = new IdentityAccessAuthorizationContractAdapter(new Actor(() => PrincipalId), store);
+
+        var decision = await adapter.EvaluateCurrentPermissionAsync(
+            PermissionCatalog.BootstrapInitialOwnerResourceAssignments, default);
+
+        Assert.Equal(PermissionDecisionStatus.Denied, decision.Status);
+        Assert.Equal("bootstrap_only_requires_dedicated_prelogin_evaluator", decision.ReasonCode);
+        Assert.False(decision.IsAllowed);
         Assert.Equal(0, store.Calls);
     }
 
