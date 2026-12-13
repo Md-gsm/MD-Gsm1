@@ -11,7 +11,7 @@ namespace MDGsm.IdentityAccess.Domain;
 /// </summary>
 public static class PermissionCatalog
 {
-    private static readonly string[] AllPermissions =
+    private static readonly string[] RoleGrantablePermissions =
     [
         "persons.read", "persons.create", "persons.update", "persons.archive", "persons.merge", "persons.export",
         "repairs.read", "repairs.create", "repairs.update", "repairs.assign", "repairs.complete",
@@ -49,7 +49,7 @@ public static class PermissionCatalog
     private static readonly IReadOnlyDictionary<string, IReadOnlySet<string>> Matrix =
         new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal)
         {
-            [RoleCatalog.SuperAdmin] = Set(AllPermissions),
+            [RoleCatalog.SuperAdmin] = Set(RoleGrantablePermissions),
 
             [RoleCatalog.Manager] = Set(
                 "persons.read", "persons.create", "persons.update", "persons.export",
@@ -122,7 +122,7 @@ public static class PermissionCatalog
     /// ordinary role-grant matrix.
     /// </summary>
     public static IReadOnlySet<string> Catalog { get; } =
-        AllPermissions.Concat(BootstrapOnlyPermissions).ToFrozenSet(StringComparer.Ordinal);
+        RoleGrantablePermissions.Concat(BootstrapOnlyPermissions).ToFrozenSet(StringComparer.Ordinal);
 
     public static IReadOnlySet<string> BootstrapOnlyCatalog { get; } =
         BootstrapOnlyPermissionSet;
