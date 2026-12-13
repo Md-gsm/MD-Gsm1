@@ -3163,6 +3163,10 @@ Assert-ServiceReady 'after-client-install'
 Write-Host '== Prove Public-profile fail-closed behavior and Private-profile recovery =='
 Invoke-PublicNetworkFallbackTest
 Restore-TestSetupLifecycleState
+# Restoring the genuine OwnerBound-only state triggers asynchronous SYSTEM network
+# reconciliation and an API restart. Do not snapshot installer service state while
+# that restart is still in flight: prove stable loopback HTTPS/readiness first.
+Assert-ServiceReady 'owner-bound-only-network-restored'
 $unexpectedKeyRead = $false
 $keyBytes = $null
 try {
