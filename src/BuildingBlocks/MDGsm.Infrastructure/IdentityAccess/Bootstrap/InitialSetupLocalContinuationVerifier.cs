@@ -170,6 +170,10 @@ public sealed class InitialSetupLocalContinuationVerifier(
         {
             return Decision(InitialSetupLocalContinuationStatus.RecoveryRequired, "owner_claim_recovery_action_required");
         }
+        catch (O46BootstrapRecoveryNotAvailableException)
+        {
+            return Decision(InitialSetupLocalContinuationStatus.RecoveryRequired, "owner_claim_recovery_not_available");
+        }
         catch (UnauthorizedAccessException)
         {
             return Decision(InitialSetupLocalContinuationStatus.Denied, "local_continuation_authority_denied");
