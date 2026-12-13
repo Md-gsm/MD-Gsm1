@@ -1,0 +1,438 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using MDGsm.IdentityAccess.Application;
+using MDGsm.IdentityAccess.Contracts;
+using MDGsm.Infrastructure.IdentityAccess;
+using MDGsm.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using Xunit;
+
+namespace MDGsm.Domain.Tests.IdentityAccess;
+
+/// <summary>
+/// Disposable PostgreSQL proof for the pre-login owner-binding evidence contract.
+/// Test-only relation DDL is created and removed in a database carrying the explicit
+/// IdentityAccessTestConnectionString disposable marker. No application migration is changed.
+/// </summary>
+[Collection("IdentityAccessPostgres")]
+public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
+{
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task Bootstrap_binding_requires_matching_claim_and_challenge_and_locks_all_evidence_until_transaction_end()
+    {
+        var connectionString = await OpenMarkedDisposableDatabaseAsync();
+        var ownerAccountId = Guid.CreateVersion7();
+        var incompleteAccountId = Guid.CreateVersion7();
+        var installationId = Guid.CreateVersion7();
+        var setupOperationId = Guid.CreateVersion7();
+        var incompleteInstallationId = Guid.CreateVersion7();
+        var incompleteSetupOperationId = Guid.CreateVersion7();
+        var challengeId = Guid.CreateVersion7();
+        var token = Guid.NewGuid().ToString("N");
+
+        var options = new DbContextOptionsBuilder<MdGsmDbContext>()
+            .UseNpgsql(connectionString)
+            .Options;
+        await using (var context = new MdGsmDbContext(options))
+            await context.Database.EnsureCreatedAsync();
+
+        await CreateTestRelationsAsync(connectionString);
+        try
+        {
+            await InsertAccountAsync(connectionString, ownerAccountId, "ownerproof" + token);
+            await InsertAccountAsync(connectionString, incompleteAccountId, "incompleteproof" + token);
+            await InsertBindingAsync(connectionString, installationId, ownerAccountId, setupOperationId);
+            await InsertBindingAsync(connectionString, incompleteInstallationId, incompleteAccountId, incompleteSetupOperationId);
+            await InsertConsumedChallengeAndClaimAsync(
+                connectionString, installationId, ownerAccountId, setupOperationId, challengeId);
+
+            var adapter = new IdentityAccessAuthorizationContractAdapter(
+                new TestPrincipalAccessor(), new TestAuthorizationStore());
+
+            await using var connection = new NpgsqlConnection(connectionString);
+            await connection.OpenAsync();
+            await using var transaction = await connection.BeginTransactionAsync();
+
+            var valid = await adapter.ResolveInitialOwnerBindingInTransactionAsync(
+                installationId, setupOperationId, connection, transaction, CancellationToken.None);
+
+            Assert.Equal(BootstrapOwnerBindingStatus.BoundOwner, valid.Status);
+            Assert.True(valid.IsBoundOwner);
+            Assert.Equal(installationId, valid.InstallationId);
+            Assert.Equal(setupOperationId, valid.SetupOperationId);
+            Assert.Equal(ownerAccountId, valid.AccountId);
+            Assert.Equal(BootstrapOwnerBindingContractVersion.Current, valid.BindingContractVersion);
+            Assert.Equal("durable_binding_and_claim_verified", valid.ReasonCode);
+
+            var unknownInstallation = await adapter.ResolveInitialOwnerBindingInTransactionAsync(
+                Guid.CreateVersion7(), Guid.CreateVersion7(), connection, transaction, CancellationToken.None);
+            Assert.Equal(BootstrapOwnerBindingStatus.NotBound, unknownInstallation.Status);
+            Assert.False(unknownInstallation.IsBoundOwner);
+
+            var changedSetupOperation = await adapter.ResolveInitialOwnerBindingInTransactionAsync(
+                installationId, Guid.CreateVersion7(), connection, transaction, CancellationToken.None);
+            Assert.Equal(BootstrapOwnerBindingStatus.Denied, changedSetupOperation.Status);
+            Assert.Equal("setup_operation_mismatch", changedSetupOperation.ReasonCode);
+            Assert.False(changedSetupOperation.IsBoundOwner);
+
+            var missingClaim = await adapter.ResolveInitialOwnerBindingInTransactionAsync(
+                incompleteInstallationId, incompleteSetupOperationId, connection, transaction, CancellationToken.None);
+            Assert.Equal(BootstrapOwnerBindingStatus.Unavailable, missingClaim.Status);
+            Assert.Equal("matching_owner_claim_receipt_or_challenge_missing", missingClaim.ReasonCode);
+            Assert.False(missingClaim.IsBoundOwner);
+
+            // The binding, Account and both claim/challenge rows must remain protected
+            // until the exact caller-owned transaction commits or rolls back.
+            await AssertUpdateBlockedAsync(connectionString,
+                "UPDATE identity.product_owner_bindings SET bound_at_utc = bound_at_utc WHERE installation_id = @id;",
+                ("id", installationId));
+            await AssertUpdateBlockedAsync(connectionString,
+                "UPDATE identity.accounts SET is_enabled = is_enabled WHERE account_id = @id;",
+                ("id", ownerAccountId));
+            await AssertUpdateBlockedAsync(connectionString,
+                "UPDATE identity.bootstrap_operations SET completed_at_utc = completed_at_utc WHERE setup_operation_id = @id;",
+                ("id", setupOperationId));
+            await AssertUpdateBlockedAsync(connectionString,
+                "UPDATE identity.bootstrap_challenges SET operator_sid = operator_sid WHERE challenge_id = @id;",
+                ("id", challengeId));
+
+            await transaction.CommitAsync();
+
+            // Once the owner transaction ends, the same rows are no longer blocked by
+            // this proof. The disposable fixture update is immediately rolled back.
+            await AssertUpdateAvailableAsync(connectionString,
+                "UPDATE identity.product_owner_bindings SET bound_at_utc = bound_at_utc WHERE installation_id = @id;",
+                ("id", installationId));
+
+            // O-46 exact Claim replay locks the Challenge first, then performs
+            // plain reads of the existing Claim receipt and immutable Owner binding.
+            // The new verifier takes Binding + Account SHARE locks before it reaches
+            // the Claim/Challenge SHARE locks. Prove this overlap does not deadlock:
+            // Claim replay must complete its read-only checks and release Challenge,
+            // after which the verifier must finish with BoundOwner.
+            var proofApplicationName = "mdgsm-owner-proof-" + Guid.NewGuid().ToString("N");
+            var proofConnectionBuilder = new NpgsqlConnectionStringBuilder(connectionString)
+            {
+                ApplicationName = proofApplicationName
+            };
+
+            await using var replayConnection = new NpgsqlConnection(connectionString);
+            await replayConnection.OpenAsync();
+            await using var replayTransaction = await replayConnection.BeginTransactionAsync();
+            await using (var challengeLock = new NpgsqlCommand(
+                "SELECT challenge_id FROM identity.bootstrap_challenges WHERE challenge_id = @id FOR UPDATE;",
+                replayConnection, replayTransaction))
+            {
+                challengeLock.Parameters.AddWithValue("id", challengeId);
+                Assert.Equal(challengeId, await challengeLock.ExecuteScalarAsync());
+            }
+
+            await using var proofConnection = new NpgsqlConnection(proofConnectionBuilder.ConnectionString);
+            await proofConnection.OpenAsync();
+            await using var proofTransaction = await proofConnection.BeginTransactionAsync();
+            var replayRaceTask = adapter.ResolveInitialOwnerBindingInTransactionAsync(
+                installationId, setupOperationId, proofConnection, proofTransaction, CancellationToken.None);
+
+            await WaitForLockWaitAsync(connectionString, proofApplicationName, TimeSpan.FromSeconds(5));
+
+            await using (var receiptRead = new NpgsqlCommand("""
+                SELECT installation_id, account_id, challenge_id
+                FROM identity.bootstrap_operations
+                WHERE setup_operation_id = @operation;
+                """, replayConnection, replayTransaction))
+            {
+                receiptRead.Parameters.AddWithValue("operation", setupOperationId);
+                await using var reader = await receiptRead.ExecuteReaderAsync();
+                Assert.True(await reader.ReadAsync());
+                Assert.Equal(installationId, reader.GetGuid(0));
+                Assert.Equal(ownerAccountId, reader.GetGuid(1));
+                Assert.Equal(challengeId, reader.GetGuid(2));
+            }
+
+            await using (var bindingRead = new NpgsqlCommand("""
+                SELECT account_id
+                FROM identity.product_owner_bindings
+                WHERE installation_id = @installation
+                  AND setup_operation_id = @operation;
+                """, replayConnection, replayTransaction))
+            {
+                bindingRead.Parameters.AddWithValue("installation", installationId);
+                bindingRead.Parameters.AddWithValue("operation", setupOperationId);
+                Assert.Equal(ownerAccountId, await bindingRead.ExecuteScalarAsync());
+            }
+
+            await replayTransaction.CommitAsync();
+            var replayRaceDecision = await replayRaceTask.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(BootstrapOwnerBindingStatus.BoundOwner, replayRaceDecision.Status);
+            await proofTransaction.CommitAsync();
+        }
+        finally
+        {
+            await DropTestRelationsAndAccountsAsync(connectionString, ownerAccountId, incompleteAccountId);
+        }
+    }
+
+    private static async Task<string> OpenMarkedDisposableDatabaseAsync()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("IdentityAccessTestConnectionString");
+        Assert.False(string.IsNullOrWhiteSpace(connectionString),
+            "Bootstrap owner proof requires the dedicated disposable IdentityAccess PostgreSQL database.");
+
+        var builder = new NpgsqlConnectionStringBuilder(connectionString);
+        Assert.Contains(builder.Host, new[] { "127.0.0.1", "localhost", "::1" });
+        Assert.Matches("^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+$", builder.Database);
+
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var marker = new NpgsqlCommand(
+            "SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname=current_database();",
+            connection);
+        Assert.StartsWith("MDGSM_DISPOSABLE_TEST_DB;", (string?)await marker.ExecuteScalarAsync());
+        return connectionString!;
+    }
+
+    private static async Task CreateTestRelationsAsync(string connectionString)
+    {
+        const string sql = """
+            CREATE TABLE identity.product_owner_bindings
+            (
+                installation_id uuid PRIMARY KEY,
+                account_id uuid NOT NULL UNIQUE REFERENCES identity.accounts(account_id) ON DELETE RESTRICT,
+                setup_operation_id uuid NOT NULL UNIQUE,
+                bound_at_utc timestamptz NOT NULL DEFAULT clock_timestamp(),
+                UNIQUE (installation_id, account_id)
+            );
+
+            CREATE TABLE identity.bootstrap_challenges
+            (
+                challenge_id uuid PRIMARY KEY,
+                installation_id uuid NOT NULL,
+                setup_operation_id uuid NOT NULL,
+                challenge_request_id uuid NOT NULL,
+                purpose text NOT NULL CHECK (purpose = 'OWNER_BOOTSTRAP'),
+                operator_sid text NOT NULL,
+                verifier_digest bytea NOT NULL CHECK (octet_length(verifier_digest) = 32),
+                issue_request_fingerprint bytea NOT NULL CHECK (octet_length(issue_request_fingerprint) = 32),
+                created_at_utc timestamptz NOT NULL DEFAULT clock_timestamp(),
+                expires_at_utc timestamptz NOT NULL,
+                consumed_at_utc timestamptz NULL,
+                revoked_at_utc timestamptz NULL,
+                UNIQUE (installation_id, setup_operation_id, challenge_request_id),
+                UNIQUE (verifier_digest),
+                UNIQUE (challenge_id, installation_id, setup_operation_id),
+                CHECK (expires_at_utc > created_at_utc),
+                CHECK (expires_at_utc <= created_at_utc + interval '30 minutes'),
+                CHECK (NOT (revoked_at_utc IS NOT NULL AND consumed_at_utc IS NOT NULL))
+            );
+
+            CREATE TABLE identity.bootstrap_operations
+            (
+                setup_operation_id uuid PRIMARY KEY,
+                installation_id uuid NOT NULL,
+                account_id uuid NOT NULL,
+                challenge_id uuid NOT NULL UNIQUE,
+                payload_fingerprint_version smallint NOT NULL CHECK (payload_fingerprint_version = 1),
+                payload_fingerprint bytea NOT NULL CHECK (octet_length(payload_fingerprint) = 32),
+                completed_at_utc timestamptz NOT NULL DEFAULT clock_timestamp(),
+                FOREIGN KEY (installation_id, account_id)
+                    REFERENCES identity.product_owner_bindings(installation_id, account_id) ON DELETE RESTRICT,
+                FOREIGN KEY (challenge_id, installation_id, setup_operation_id)
+                    REFERENCES identity.bootstrap_challenges(challenge_id, installation_id, setup_operation_id) ON DELETE RESTRICT
+            );
+            """;
+
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(sql, connection);
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private static async Task InsertAccountAsync(string connectionString, Guid accountId, string loginName)
+    {
+        const string sql = """
+            INSERT INTO identity.accounts
+                (account_id, login_name, login_name_normalized, password_hash,
+                 password_hash_version, is_enabled, is_bootstrap_account,
+                 must_change_password, credential_version, failed_attempt_count,
+                 email, created_at_utc, updated_at_utc)
+            VALUES
+                (@account, @login, @normalized, 'test-only-not-a-real-hash',
+                 1, true, false, false, 1, 0,
+                 @email, clock_timestamp(), clock_timestamp());
+            """;
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.AddWithValue("account", accountId);
+        command.Parameters.AddWithValue("login", loginName);
+        command.Parameters.AddWithValue("normalized", loginName.ToUpperInvariant());
+        command.Parameters.AddWithValue("email", loginName + "@invalid.example");
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private static async Task InsertBindingAsync(
+        string connectionString, Guid installationId, Guid accountId, Guid setupOperationId)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand("""
+            INSERT INTO identity.product_owner_bindings
+                (installation_id, account_id, setup_operation_id, bound_at_utc)
+            VALUES (@installation, @account, @operation, clock_timestamp());
+            """, connection);
+        command.Parameters.AddWithValue("installation", installationId);
+        command.Parameters.AddWithValue("account", accountId);
+        command.Parameters.AddWithValue("operation", setupOperationId);
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private static async Task InsertConsumedChallengeAndClaimAsync(
+        string connectionString,
+        Guid installationId,
+        Guid accountId,
+        Guid setupOperationId,
+        Guid challengeId)
+    {
+        var fingerprint = System.Security.Cryptography.SHA256.HashData(Guid.NewGuid().ToByteArray());
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+
+        await using (var challenge = new NpgsqlCommand("""
+            INSERT INTO identity.bootstrap_challenges
+                (challenge_id, installation_id, setup_operation_id, challenge_request_id, purpose, operator_sid,
+             verifier_digest, issue_request_fingerprint, expires_at_utc, consumed_at_utc)
+            VALUES (@challenge, @installation, @operation, @request, 'OWNER_BOOTSTRAP', 'S-1-5-21-TEST',
+                    @verifier, @issue_fingerprint, clock_timestamp() + interval '10 minutes', clock_timestamp());
+            """, connection, transaction))
+        {
+            challenge.Parameters.AddWithValue("challenge", challengeId);
+            challenge.Parameters.AddWithValue("installation", installationId);
+            challenge.Parameters.AddWithValue("operation", setupOperationId);
+            challenge.Parameters.AddWithValue("request", Guid.CreateVersion7());
+            challenge.Parameters.AddWithValue("verifier", System.Security.Cryptography.SHA256.HashData(Guid.NewGuid().ToByteArray()));
+            challenge.Parameters.AddWithValue("issue_fingerprint", System.Security.Cryptography.SHA256.HashData(Guid.NewGuid().ToByteArray()));
+            await challenge.ExecuteNonQueryAsync();
+        }
+
+        await using (var claim = new NpgsqlCommand("""
+            INSERT INTO identity.bootstrap_operations
+                (setup_operation_id, installation_id, account_id, challenge_id,
+                 payload_fingerprint_version, payload_fingerprint, completed_at_utc)
+            VALUES (@operation, @installation, @account, @challenge, 1, @fingerprint, clock_timestamp());
+            """, connection, transaction))
+        {
+            claim.Parameters.AddWithValue("operation", setupOperationId);
+            claim.Parameters.AddWithValue("installation", installationId);
+            claim.Parameters.AddWithValue("account", accountId);
+            claim.Parameters.AddWithValue("challenge", challengeId);
+            claim.Parameters.AddWithValue("fingerprint", fingerprint);
+            await claim.ExecuteNonQueryAsync();
+        }
+
+        await transaction.CommitAsync();
+    }
+
+    private static async Task WaitForLockWaitAsync(
+        string connectionString,
+        string applicationName,
+        TimeSpan timeout)
+    {
+        var deadline = DateTimeOffset.UtcNow + timeout;
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            await using var command = new NpgsqlCommand("""
+                SELECT EXISTS
+                (
+                    SELECT 1
+                    FROM pg_stat_activity
+                    WHERE application_name = @application_name
+                      AND wait_event_type = 'Lock'
+                );
+                """, connection);
+            command.Parameters.AddWithValue("application_name", applicationName);
+            if ((bool)(await command.ExecuteScalarAsync() ?? false))
+                return;
+
+            await Task.Delay(TimeSpan.FromMilliseconds(20));
+        }
+
+        throw new TimeoutException("The owner-binding verifier did not reach the expected Challenge row-lock wait.");
+    }
+
+    private static async Task AssertUpdateBlockedAsync(
+        string connectionString,
+        string sql,
+        (string Name, object Value) parameter)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        await using (var timeout = new NpgsqlCommand("SET LOCAL lock_timeout = '250ms';", connection, transaction))
+            await timeout.ExecuteNonQueryAsync();
+
+        await using var update = new NpgsqlCommand(sql, connection, transaction);
+        update.Parameters.AddWithValue(parameter.Name, parameter.Value);
+        var exception = await Assert.ThrowsAsync<PostgresException>(() => update.ExecuteNonQueryAsync());
+        Assert.Equal("55P03", exception.SqlState);
+        await transaction.RollbackAsync();
+    }
+
+    private static async Task AssertUpdateAvailableAsync(
+        string connectionString,
+        string sql,
+        (string Name, object Value) parameter)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        await using var update = new NpgsqlCommand(sql, connection, transaction);
+        update.Parameters.AddWithValue(parameter.Name, parameter.Value);
+        await update.ExecuteNonQueryAsync();
+        await transaction.RollbackAsync();
+    }
+
+    private static async Task DropTestRelationsAndAccountsAsync(
+        string connectionString, Guid ownerAccountId, Guid incompleteAccountId)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using (var drop = new NpgsqlCommand("""
+            DROP TABLE IF EXISTS identity.bootstrap_operations;
+            DROP TABLE IF EXISTS identity.bootstrap_challenges;
+            DROP TABLE IF EXISTS identity.product_owner_bindings;
+            """, connection))
+        {
+            await drop.ExecuteNonQueryAsync();
+        }
+
+        await using var delete = new NpgsqlCommand(
+            "DELETE FROM identity.accounts WHERE account_id = ANY(@accounts);", connection);
+        delete.Parameters.AddWithValue("accounts", new[] { ownerAccountId, incompleteAccountId });
+        await delete.ExecuteNonQueryAsync();
+    }
+
+    private sealed class TestPrincipalAccessor : IValidatedRequestPrincipalAccessor
+    {
+        public Guid AccountId => Guid.Empty;
+        public Guid SessionId => Guid.Empty;
+        public long CredentialVersion => 0;
+        public DateTimeOffset AuthenticatedAtUtc => default;
+    }
+
+    private sealed class TestAuthorizationStore : IRequestAuthorizationStore
+    {
+        public Task<bool> HasPermissionForLiveSessionAsync(
+            MDGsm.IdentityAccess.Domain.AccountId accountId,
+            Guid sessionId,
+            long credentialVersion,
+            string permissionKey,
+            CancellationToken cancellationToken) => Task.FromResult(false);
+    }
+}
