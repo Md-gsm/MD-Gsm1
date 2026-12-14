@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using MDGsm.Setup.Contracts;
 
 namespace MDGsm.Organization.Application;
 
@@ -408,6 +409,7 @@ public interface IFirstRunOrganizationBootstrapService
 {
     ValueTask<FirstRunOrganizationResult> ExecuteAsync(
         OrganizationCommand<CreateFirstRunOrganizationCommand> command,
+        InitialSetupLocalContinuationProof localContinuationProof,
         CancellationToken cancellationToken);
 
     ValueTask<FirstRunOrganizationReceipt?> ReadCommittedReceiptAsync(
