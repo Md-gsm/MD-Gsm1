@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
@@ -73,6 +74,49 @@ public sealed class MaintenancePackageVerifierTests
             var installedExecutable = Path.Combine(installDirectory, "O46Maintenance.exe");
             var installedArchive = Path.Combine(installDirectory, "O46-Maintenance.package.zip");
             File.Copy(fixture.ArchivePath, installedArchive);
+
+            // Launch the exact published single-file EXE as a separate process.
+            // Production trust is deliberately absent on the disposable runner;
+            // it must refuse at the trust boundary before reading DPAPI state,
+            // starting psql, or dispatching an operation.
+            using (var publishedHost = new Process())
+            {
+                publishedHost.StartInfo = new ProcessStartInfo
+                {
+                    FileName = installedExecutable,
+                    WorkingDirectory = installDirectory,
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true
+                };
+                publishedHost.StartInfo.ArgumentList.Add("Preflight");
+
+                Assert.True(publishedHost.Start(), "The self-contained published O46Maintenance.exe did not start.");
+                var hostStdoutTask = publishedHost.StandardOutput.ReadToEndAsync();
+                var hostStderrTask = publishedHost.StandardError.ReadToEndAsync();
+                using var hostTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                try
+                {
+                    await publishedHost.WaitForExitAsync(hostTimeout.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    publishedHost.Kill(entireProcessTree: true);
+                    throw new TimeoutException("The published O-46 Maintenance Host process did not terminate within 30 seconds.");
+                }
+
+                var hostStdout = await hostStdoutTask;
+                var hostStderr = await hostStderrTask;
+                Assert.Equal(20, publishedHost.ExitCode);
+                Assert.Contains(
+                    "The independent O-46 Maintenance trust policy has not been provisioned.",
+                    hostStderr,
+                    StringComparison.Ordinal);
+                Assert.DoesNotContain("Starting fixed operation", hostStdout, StringComparison.Ordinal);
+                Assert.DoesNotContain("cluster credential", hostStdout, StringComparison.OrdinalIgnoreCase);
+            }
+
             var verifier = fixture.CreateVerifier();
 
             // The archive and installed mirror must verify before the Host reads
