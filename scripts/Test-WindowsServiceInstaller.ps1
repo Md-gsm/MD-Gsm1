@@ -1559,54 +1559,110 @@ function Assert-ProductionRequiresHttpsConfiguration {
     $stderrPath = Join-Path $env:TEMP 'MD-Gsm-NoNetworkConfig.stderr.log'
     $oldEnvironment = $env:ASPNETCORE_ENVIRONMENT
     $oldDotnetEnvironment = $env:DOTNET_ENVIRONMENT
-    $reevaluationTaskName = 'MD-Gsm Setup Network Reconcile'
-    $reevaluationTask = Get-ScheduledTask -TaskName $reevaluationTaskName -ErrorAction Stop
-    $reevaluationTaskWasEnabled = [bool]$reevaluationTask.Settings.Enabled
-
-    try {
-    Stop-Service -Name $serviceName -Force
-    $deadline = (Get-Date).AddSeconds(30)
-    do {
-        Start-Sleep -Milliseconds 500
-        $service = Get-Service -Name $serviceName
-    } while ($service.Status -ne 'Stopped' -and (Get-Date) -lt $deadline)
-    if ($service.Status -ne 'Stopped') {
-        throw 'Could not stop the API before the production no-network-config test.'
-    }
-
-    # The OwnerBound-only restore queues this SYSTEM task to reconcile the
-    # loopback-only network state. Wait for any queued reconciliation to finish,
-    # then pause only this task during the negative test so it cannot recreate
-    # api-network.json after the fixture deliberately hides it.
-    $taskDeadline = (Get-Date).AddSeconds(60)
-    do {
-        $reevaluationTask = Get-ScheduledTask -TaskName $reevaluationTaskName -ErrorAction Stop
-        if ($reevaluationTask.State -eq 'Ready' -or
-            ($reevaluationTask.State -eq 'Disabled' -and -not $reevaluationTaskWasEnabled)) { break }
-        Start-Sleep -Milliseconds 500
-    } while ((Get-Date) -lt $taskDeadline)
-    if ($reevaluationTask.State -ne 'Ready' -and
-        -not ($reevaluationTask.State -eq 'Disabled' -and -not $reevaluationTaskWasEnabled)) {
-        throw 'The Central Setup network reconciliation task did not become idle before the negative configuration test.'
-    }
-    if ($reevaluationTaskWasEnabled) {
-        Disable-ScheduledTask -TaskName $reevaluationTaskName -ErrorAction Stop | Out-Null
-        $reevaluationTask = Get-ScheduledTask -TaskName $reevaluationTaskName -ErrorAction Stop
-        if ([bool]$reevaluationTask.Settings.Enabled) {
-            throw 'The Central Setup network reconciliation task remained enabled during the isolated negative configuration test.'
+    $networkEnvironmentNames = @(
+        'Network__Mode',
+        'Network__BindAddress',
+        'Network__Port',
+        'Network__ServerName',
+        'Network__CertificateThumbprint',
+        'Network__RootCaThumbprint',
+        'Network__ApiBaseUrl',
+        'Network__RemoteAccessEnabled',
+        'Network__InterfaceAlias',
+        'Network__NetworkCidr',
+        'Network__WindowsProfile'
+    )
+    $oldNetworkEnvironment = @{}
+    foreach ($name in $networkEnvironmentNames) {
+        $existingValue = Get-Item -Path ('Env:' + $name) -ErrorAction SilentlyContinue
+        $oldNetworkEnvironment[$name] = [pscustomobject]@{
+            Present = ($null -ne $existingValue)
+            Value = if ($null -eq $existingValue) { $null } else { [string]$existingValue.Value }
         }
     }
+
+    $networkTaskNames = @(
+        'MD-Gsm Setup Network Reconcile',
+        'MD-Gsm API TLS Certificate Renewal'
+    )
+    $networkTaskStates = @()
+    foreach ($taskName in $networkTaskNames) {
+        $task = Get-ScheduledTask -TaskName $taskName -ErrorAction Stop
+        $networkTaskStates += [pscustomobject]@{
+            Name = $taskName
+            WasEnabled = [bool]$task.Settings.Enabled
+        }
+    }
+
+    try {
+        Stop-Service -Name $serviceName -Force
+        $deadline = (Get-Date).AddSeconds(30)
+        do {
+            Start-Sleep -Milliseconds 500
+            $service = Get-Service -Name $serviceName
+        } while ($service.Status -ne 'Stopped' -and (Get-Date) -lt $deadline)
+        if ($service.Status -ne 'Stopped') {
+            throw 'Could not stop the API before the production no-network-config test.'
+        }
+
+        # Both SYSTEM tasks can rewrite api-network.json. Wait for any active
+        # invocation to finish and pause both writers for this isolated test.
+        $taskDeadline = (Get-Date).AddSeconds(60)
+        $allNetworkTasksIdle = $false
+        do {
+            $allNetworkTasksIdle = $true
+            foreach ($taskState in $networkTaskStates) {
+                $task = Get-ScheduledTask -TaskName $taskState.Name -ErrorAction Stop
+                if ($task.State -ne 'Ready' -and
+                    -not ($task.State -eq 'Disabled' -and -not $taskState.WasEnabled)) {
+                    $allNetworkTasksIdle = $false
+                    break
+                }
+            }
+            if (-not $allNetworkTasksIdle) { Start-Sleep -Milliseconds 500 }
+        } while (-not $allNetworkTasksIdle -and (Get-Date) -lt $taskDeadline)
+        if (-not $allNetworkTasksIdle) {
+            throw 'A SYSTEM network configuration task did not become idle before the negative configuration test.'
+        }
+
+        foreach ($taskState in $networkTaskStates) {
+            if ($taskState.WasEnabled) {
+                Disable-ScheduledTask -TaskName $taskState.Name -ErrorAction Stop | Out-Null
+            }
+            $task = Get-ScheduledTask -TaskName $taskState.Name -ErrorAction Stop
+            if ([bool]$task.Settings.Enabled) {
+                throw ('The SYSTEM network configuration task remained enabled during the negative test: ' + $taskState.Name)
+            }
+        }
+
+        # Remove every generic configuration override which could otherwise
+        # impersonate the machine-local Network section in a child process.
+        foreach ($name in $networkEnvironmentNames) {
+            Remove-Item -Path ('Env:' + $name) -ErrorAction SilentlyContinue
+        }
+        $env:ASPNETCORE_ENVIRONMENT = 'Production'
+        $env:DOTNET_ENVIRONMENT = 'Production'
+
+        if (Test-Path -LiteralPath $hiddenConfigPath) {
+            throw 'A stale hidden network configuration fixture exists; refusing to overwrite it.'
+        }
         Move-Item -LiteralPath $networkConfigPath -Destination $hiddenConfigPath -Force
         if (-not (Test-Path -LiteralPath $hiddenConfigPath -PathType Leaf) -or
             (Test-Path -LiteralPath $networkConfigPath)) {
             throw 'The negative test could not establish an absent machine-local HTTPS configuration file.'
         }
-        $env:ASPNETCORE_ENVIRONMENT = 'Production'
-        $env:DOTNET_ENVIRONMENT = 'Production'
+
         $process = Start-Process -FilePath $apiExe -PassThru -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
         if (-not $process.WaitForExit(12000)) {
+            $startupOutput = ''
+            if (Test-Path -LiteralPath $stdoutPath) { $startupOutput += Get-Content -LiteralPath $stdoutPath -Raw }
+            if (Test-Path -LiteralPath $stderrPath) { $startupOutput += Get-Content -LiteralPath $stderrPath -Raw }
+            $networkConfigReappeared = Test-Path -LiteralPath $networkConfigPath -PathType Leaf
             Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
-            throw 'The Production API continued running when its HTTPS network configuration was absent.'
+            $process.WaitForExit(5000)
+            throw ('The Production API continued running when its HTTPS network configuration was absent. ' +
+                'MachineConfigReappeared=' + [string]$networkConfigReappeared +
+                '; StartupOutput=' + $startupOutput)
         }
 
         $output = ''
@@ -1621,18 +1677,31 @@ function Assert-ProductionRequiresHttpsConfiguration {
             @(Get-NetTCPConnection -LocalPort 5081 -State Listen -ErrorAction SilentlyContinue).Count -gt 0) {
             throw 'An API TCP listener remained active after the Production HTTPS configuration was removed.'
         }
-        Write-Host 'PASS: Production API refuses to start without machine-local HTTPS configuration; no HTTP or HTTPS listener remains.'
+        Write-Host 'PASS: Production API requires a complete machine-local HTTPS configuration; generic environment overrides cannot replace the file.'
     } finally {
         if (Test-Path -LiteralPath $hiddenConfigPath) {
             Move-Item -LiteralPath $hiddenConfigPath -Destination $networkConfigPath -Force
+        }
+        foreach ($entry in $oldNetworkEnvironment.GetEnumerator()) {
+            if ($entry.Value.Present) {
+                Set-Item -Path ('Env:' + $entry.Key) -Value $entry.Value.Value
+            } else {
+                Remove-Item -Path ('Env:' + $entry.Key) -ErrorAction SilentlyContinue
+            }
         }
         if ($null -eq $oldEnvironment) { Remove-Item Env:ASPNETCORE_ENVIRONMENT -ErrorAction SilentlyContinue }
         else { $env:ASPNETCORE_ENVIRONMENT = $oldEnvironment }
         if ($null -eq $oldDotnetEnvironment) { Remove-Item Env:DOTNET_ENVIRONMENT -ErrorAction SilentlyContinue }
         else { $env:DOTNET_ENVIRONMENT = $oldDotnetEnvironment }
-        if ($reevaluationTaskWasEnabled) {
-            Enable-ScheduledTask -TaskName $reevaluationTaskName -ErrorAction Stop | Out-Null
+
+        foreach ($taskState in $networkTaskStates) {
+            if ($taskState.WasEnabled) {
+                Enable-ScheduledTask -TaskName $taskState.Name -ErrorAction Stop | Out-Null
+            } else {
+                Disable-ScheduledTask -TaskName $taskState.Name -ErrorAction Stop | Out-Null
+            }
         }
+
         Remove-Item -LiteralPath $stdoutPath -Force -ErrorAction SilentlyContinue
         Remove-Item -LiteralPath $stderrPath -Force -ErrorAction SilentlyContinue
         Start-Service -Name $serviceName
@@ -1648,7 +1717,6 @@ function Assert-ProductionRequiresHttpsConfiguration {
 
     Assert-ServiceReady 'production-requires-https-config-restored'
 }
-
 function Invoke-NetworkProvisioner([string] $Label) {
     $networkScript = Join-Path $installDirectory 'Configure-MDGsmNetwork.ps1'
     $output = & $powerShell51 -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $networkScript -InstallDirectory $installDirectory -RenewOnly 2>&1
