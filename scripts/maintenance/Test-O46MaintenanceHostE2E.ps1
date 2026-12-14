@@ -191,7 +191,60 @@ try {
         throw 'The authoritative MD-Gsm Central PostgreSQL provisioner or SQL bundle is missing.'
     }
 
-    & $provisioner -InstallDirectory $installDirectory -PostgreSqlArchivePath $PostgreSqlArchivePath -ProvisioningSqlDirectory $sqlProvisioningDirectory
+    # Central Setup launches this provisioner through Windows PowerShell 5.1.
+    # Use the same host here: its .NET Framework ACL APIs are part of the actual
+    # supported installer runtime and must not be substituted by PowerShell 7.
+    $windowsPowerShell = Join-Path $env:windir 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    if (-not (Test-Path -LiteralPath $windowsPowerShell -PathType Leaf)) {
+        throw 'The Windows PowerShell 5.1 host used by Central Setup is missing.'
+    }
+
+    $provisionerStart = [System.Diagnostics.ProcessStartInfo]::new()
+    $provisionerStart.FileName = $windowsPowerShell
+    $provisionerStart.UseShellExecute = $false
+    $provisionerStart.CreateNoWindow = $true
+    $provisionerStart.RedirectStandardOutput = $true
+    $provisionerStart.RedirectStandardError = $true
+    foreach ($argument in @(
+        '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+        '-File', $provisioner,
+        '-InstallDirectory', $installDirectory,
+        '-PostgreSqlArchivePath', $PostgreSqlArchivePath,
+        '-ProvisioningSqlDirectory', $sqlProvisioningDirectory
+    )) {
+        $provisionerStart.ArgumentList.Add([string]$argument)
+    }
+
+    $provisionerProcess = $null
+    try {
+        $provisionerProcess = [System.Diagnostics.Process]::Start($provisionerStart)
+        if ($null -eq $provisionerProcess) {
+            throw 'The Windows PowerShell Central PostgreSQL provisioner could not be started.'
+        }
+
+        $provisionerStdoutTask = $provisionerProcess.StandardOutput.ReadToEndAsync()
+        $provisionerStderrTask = $provisionerProcess.StandardError.ReadToEndAsync()
+        if (-not $provisionerProcess.WaitForExit(600000)) {
+            $provisionerProcess.Kill($true)
+            throw 'The Windows PowerShell Central PostgreSQL provisioner timed out.'
+        }
+
+        $provisionerStdout = $provisionerStdoutTask.GetAwaiter().GetResult()
+        $provisionerStderr = $provisionerStderrTask.GetAwaiter().GetResult()
+        if ($provisionerProcess.ExitCode -ne 0) {
+            # Do not echo raw child output; provisioner output may contain
+            # installation paths or database diagnostics.
+            throw ('The Windows PowerShell Central PostgreSQL provisioner failed with exit code ' +
+                [string]$provisionerProcess.ExitCode + '.')
+        }
+
+        if ($provisionerStdout -notmatch 'PASS: managed PostgreSQL 18\.7 verified') {
+            throw 'The Windows PowerShell provisioner exited successfully without its final PostgreSQL 18.7 success attestation.'
+        }
+    }
+    finally {
+        if ($null -ne $provisionerProcess) { $provisionerProcess.Dispose() }
+    }
     $statePath = Join-Path $postgreSqlStateDirectory 'cluster-state.json'
     $credentialPath = Join-Path $postgreSqlStateDirectory 'cluster-admin.dpapi'
     if (-not (Test-Path -LiteralPath $statePath -PathType Leaf) -or
