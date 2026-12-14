@@ -41,7 +41,7 @@ jobs:
             # Ignore unrelated PR updates before enforcing charter ownership.
             # A synchronize event can be caused by a merge/rebase that only brings
             # base-branch changes into the PR; that must not be treated as a charter edit.
-            if ! printf '%s\\n' "$changed" | grep -Fxq "$target"; then
+            if ! printf '%s\n' "$changed" | grep -Fxq "$target"; then
               echo "Charter unchanged; owner gate passed."
               exit 0
             fi
