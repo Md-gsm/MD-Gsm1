@@ -121,8 +121,8 @@ jobs:
             "PostgreSqlSystemIdentifier",
             "MDGsmPostgreSQL18",
             "database.Port.ToString",
-            "PostgreSqlFullVersion = \"18.7\"",
-            "psql (PostgreSQL) {PostgreSqlFullVersion}",
+            'PostgreSqlFullVersion = "18.7"',
+            'psql (PostgreSQL) {PostgreSqlFullVersion}',
             "Windows 10",
             "Windows 11"
           )
