@@ -234,6 +234,8 @@ jobs:
         run: dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --no-restore --filter "FullyQualifiedName~PostgresOrganizationAdaptersIntegrationTests" --logger "console;verbosity=normal"
       - name: Prove first-run PostgreSQL 18 engine mechanics on Linux
         shell: bash
+        env:
+          MDGSM_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --no-restore --filter "FullyQualifiedName~PostgresFirstRunEngineMechanicsTests" --logger "console;verbosity=normal"
       - name: Run Persons PostgreSQL integration and F-03 HTTP runtime identity proof
         shell: bash
@@ -314,6 +316,8 @@ jobs:
           dotnet-version: 10.0.x
       - name: Install verified PostgreSQL 18.6-5 and test application-owned migrations on Windows
         shell: pwsh
+        env:
+          MDGSM_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: .\scripts\Invoke-PostgreSQL18WindowsMigrationTest.ps1
 
   persons-security-tests:
