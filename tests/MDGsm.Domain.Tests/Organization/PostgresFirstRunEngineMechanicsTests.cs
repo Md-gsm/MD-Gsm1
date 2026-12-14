@@ -519,7 +519,7 @@ public sealed class PostgresFirstRunEngineMechanicsTests
                 Assert.Contains("MDGSM_DISPOSABLE_TEST_DB", reader.GetString(0));
                 Assert.StartsWith("18.", reader.GetString(1));
                 var runnerOs = Environment.GetEnvironmentVariable("RUNNER_OS") ?? Environment.OSVersion.Platform.ToString();
-                var workflowSha = Environment.GetEnvironmentVariable("GITHUB_SHA") ?? "local";
+                var workflowSha = Environment.GetEnvironmentVariable("MDGSM_PR_HEAD_SHA") ?? Environment.GetEnvironmentVariable("GITHUB_SHA") ?? "local";
                 Console.WriteLine($"FIRST_RUN_ENGINE_SERVER version={reader.GetString(1)}; os={runnerOs}; workflow_sha={workflowSha}");
             }
 
