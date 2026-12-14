@@ -10,8 +10,24 @@ BEGIN
 END
 $$;
 
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mdgsm_schema_owner') THEN
+        RAISE EXCEPTION 'mdgsm_schema_owner must exist before applying IdentityAccess runtime grants';
+    END IF;
+END
+$$;
+
+-- Future functions created by the shared MDGsm schema owner must not inherit
+-- PostgreSQL's default PUBLIC EXECUTE privilege. Reviewed callers receive
+-- explicit grants in their own controlled migration/operations.
+ALTER DEFAULT PRIVILEGES FOR ROLE mdgsm_schema_owner
+    REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
+
 REVOKE ALL ON SCHEMA identity FROM PUBLIC;
 REVOKE ALL ON ALL TABLES IN SCHEMA identity FROM PUBLIC;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA identity FROM PUBLIC;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA identity FROM PUBLIC;
 GRANT USAGE ON SCHEMA identity TO mdgsm_runtime;
 
 -- Read-only authorization catalog and assignments; grants/role assignments remain owner-controlled.

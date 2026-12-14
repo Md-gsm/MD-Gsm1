@@ -8,8 +8,9 @@ The API host is the server-side boundary for persistence, database connections, 
 
 - Requests under `/api/v2/persons` require a single opaque Bearer token in the Authorization header.
 - The host hashes the token and resolves its digest against PostgreSQL on every request. Resolution requires a non-revoked, unexpired session, an enabled account, and matching current credential version.
-- A successful request renews the server-side lease and installs the account ID as an authenticated server principal. Client-provided account/actor IDs are never read.
-- The protected `GET /api/v2/persons/{partyId}` endpoint requires `persons.read`; the audit actor comes only from `IAuthenticatedActorContext`. Sensitive fields are separately authorized through live `persons.sensitive.read` permission checks.
+- A successful request renews the server-side lease and installs server-created AccountId, SessionId, credential-version, and database-authentication-time claims. Client-provided actor/session/version values are never read.
+- Host implements only the IdentityAccess validated-request-principal accessor port. The public authorization contract and its permission/persistence adapter are owned by IdentityAccess Infrastructure; the Host does not implement permission catalog or persistence logic.
+- The protected `GET /api/v2/persons/{partyId}` endpoint requires `persons.read`; the audit actor comes only from `IAuthenticatedActorContext`. The legacy code-only key `persons.sensitive.read` is not in owner-approved Permission Matrix v2.0 and is denied as unknown, so sensitive values remain masked/unavailable pending approved category-specific keys.
 - PR #96 (Draft, not merged) adds canonical `POST /api/v2/persons` and `POST /api/v2/persons/legal` routes. Both call the transactional duplicate-resolution workflows, require `persons.create` and `persons.read`, require `Idempotency-Key`, and remain disabled unless the server-side `Persons:WriteApiEnabled` setting is explicitly enabled. There is no direct-create HTTP bypass.
 - Invalid/missing sessions return 401; unavailable session infrastructure returns 503; persistence/permission failures do not fall back to allow.
 ## IdentityAccess HTTP login and forced password change

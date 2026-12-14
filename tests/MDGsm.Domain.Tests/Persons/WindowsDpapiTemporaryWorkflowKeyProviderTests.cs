@@ -140,7 +140,17 @@ public sealed class WindowsDpapiTemporaryWorkflowKeyProviderTests
     }
 
     [Fact]
-    public void Path_outside_programdata_persons_key_root_is_rejected()
+    public void Programfiles_environment_token_is_expanded_before_key_root_validation()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        var path = Path.Combine(
+            "%ProgramFiles%", "MD-Gsm-Data", "Keys", "Persons", "test-token", "workflow-key.dpapi");
+        Assert.NotNull(new WindowsDpapiTemporaryWorkflowEncryptionKeyProvider(path));
+    }
+
+    [Fact]
+    public void Path_outside_programfiles_md_gsm_data_persons_key_root_is_rejected()
     {
         if (!OperatingSystem.IsWindows()) return;
 
@@ -227,8 +237,8 @@ public sealed class WindowsDpapiTemporaryWorkflowKeyProviderTests
     private static string CreateIsolatedDirectory()
     {
         var root = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-            "MD-Gsm", "Keys", "Persons");
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            "MD-Gsm-Data", "Keys", "Persons");
         var directory = Path.Combine(root, "test-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         return directory;

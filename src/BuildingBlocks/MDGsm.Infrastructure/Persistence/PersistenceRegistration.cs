@@ -1,6 +1,7 @@
 using MDGsm.Persons.Application;
 using MDGsm.Persons.Infrastructure;
 using MDGsm.IdentityAccess.Application;
+using MDGsm.IdentityAccess.Contracts;
 using MDGsm.Infrastructure.IdentityAccess;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -21,6 +22,21 @@ public static class PersistenceRegistration
         ArgumentNullException.ThrowIfNull(configuration);
         services.AddPersonsKeyProvider(configuration);
 
+        // The API maps disabled-by-default IdentityAccess endpoints even before a
+        // database is configured. Register fail-closed ports so Minimal API can
+        // build its route table and the host can expose process liveness.
+        services.AddScoped<UnavailableProductOwnerBindingLookup>();
+        services.AddScoped<IProductOwnerBindingLookup>(provider =>
+            provider.GetRequiredService<UnavailableProductOwnerBindingLookup>());
+        services.AddScoped<IProductOwnerBindingReader>(provider =>
+            provider.GetRequiredService<UnavailableProductOwnerBindingLookup>());
+        services.AddScoped<IRequestAuthorizationStore, UnavailableRequestAuthorizationStore>();
+        services.AddScoped<IRecoveryContactStore, UnavailableRecoveryContactStore>();
+        services.AddScoped<IIdentityAccessAuthorizationContract, IdentityAccessAuthorizationContractAdapter>();
+        services.AddScoped<IIdentityAccessBootstrapOwnerBindingContract, IdentityAccessAuthorizationContractAdapter>();
+        services.AddHttpClient<IRecoveryEmailSender, GoogleGmailRecoveryEmailSender>();
+        services.AddSingleton<IRecoveryCodeDigest, HmacRecoveryCodeDigest>();
+
         var connectionString = configuration.GetConnectionString(ConnectionStringName);
         if (string.IsNullOrWhiteSpace(connectionString))
             return services;
@@ -29,6 +45,12 @@ public static class PersistenceRegistration
             options.UseNpgsql(connectionString, npgsql => npgsql.EnableRetryOnFailure(maxRetryCount: 3)));
         services.AddSingleton(_ => NpgsqlDataSource.Create(connectionString));
         services.AddPersonsInfrastructure();
+
+        // The installer provisions an empty database by design and does not apply
+        // application migrations. Do not start a table-dependent retention worker
+        // until an operator explicitly enables it after the Persons schema is ready.
+        if (configuration.GetValue<bool>("Persons:TemporaryWorkflowRetentionEnabled"))
+            services.AddPersonsRetentionWorker();
 
         // IdentityAccess-owned adapters implement Persons-owned application ports.
         // Persons.Infrastructure has no dependency on IdentityAccess.
@@ -45,6 +67,14 @@ public static class PersistenceRegistration
         services.AddScoped<ISystemPolicyStore>(provider => provider.GetRequiredService<PostgresIdentityAccessStores>());
         services.AddScoped<IDatabaseClock>(provider => provider.GetRequiredService<PostgresIdentityAccessStores>());
         services.AddScoped<IRecoveryStore>(provider => provider.GetRequiredService<PostgresIdentityAccessStores>());
+        services.AddScoped<IRecoveryContactStore>(provider => provider.GetRequiredService<PostgresIdentityAccessStores>());
+        services.AddScoped<IRequestAuthorizationStore>(provider => provider.GetRequiredService<PostgresIdentityAccessStores>());
+
+        services.AddScoped<PostgresProductOwnerBindingLookup>();
+        services.AddScoped<IProductOwnerBindingLookup>(provider =>
+            provider.GetRequiredService<PostgresProductOwnerBindingLookup>());
+        services.AddScoped<IProductOwnerBindingReader>(provider =>
+            provider.GetRequiredService<PostgresProductOwnerBindingLookup>());
         services.AddScoped<IIdentityAccessUnitOfWork, IdentityAccessUnitOfWork>();
         return services;
     }

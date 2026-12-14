@@ -1,0 +1,22 @@
+{
+  "registryId": "MDG-IDENTITYACCESS-RESOURCE-REGISTRY-001",
+  "version": "1.0.0-draft",
+  "status": "EMPTY_TEMPLATE_NOT_RUNTIME_AUTHORIZED",
+  "resources": [],
+  "requiredFields": [
+    "resourceKey",
+    "ownerModule",
+    "accessRelationshipOwner",
+    "scopeResolver",
+    "permissionKeys",
+    "allowedScopeTypes",
+    "recordAccessPolicy",
+    "failurePolicy",
+    "auditPolicy",
+    "sourceContract",
+    "testReferences",
+    "decisionStatus",
+    "runtimeEligible"
+  ],
+  "rule": "Do not populate ownerModule, relationship owner or resolver by guessing. Obtain the owning module contract and evidence before accepting a resource."
+}

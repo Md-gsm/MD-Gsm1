@@ -1,7 +1,7 @@
 # Persons Temporary Workflow Key: Installation and Restore Runbook
 
 **Document ID:** MDG-OPS-PERSONS-WORKFLOW-KEY-001  
-**Version:** 0.1  
+**Version:** 0.2
 **Status:** Operational procedure for independent review; no production key provisioned by this document  
 **Applies to:** MDGsmApi service and Persons temporary-workflow AES-256-GCM key only
 
@@ -9,9 +9,9 @@
 
 The approved installer provisions one random 256-bit key per installation. The key is protected with Windows DPAPI LocalMachine and stored only as a protected blob at:
 
-`%ProgramData%\MD-Gsm\Keys\Persons\MDGsmApi\workflow-key.dpapi`
+`%ProgramFiles%\MD-Gsm-Data\Keys\Persons\MDGsmApi\workflow-key.dpapi`
 
-Application binaries remain under `%ProgramFiles%\MD-Gsm\`; ProgramData is not an application installation directory.
+Application binaries remain under `%ProgramFiles%\MD-Gsm\`. The protected key uses the separate `%ProgramFiles%\MD-Gsm-Data\` root so the application directory can be removed during uninstall without deleting the key.
 
 The final service identity is `NT AUTHORITY\LocalService` with service SID `NT SERVICE\MDGsmApi`. The service SID is the only runtime reader. LocalSystem is the maintenance principal. The interactive Setup identity, Administrators group, LocalService group, ordinary users, Authenticated Users, Everyone and network clients must not receive key-file read access.
 
@@ -21,7 +21,7 @@ The Setup path must create/configure the service and enable its service SID befo
 
 1. Run the signed/approved system-wide installer elevated on the intended Windows server machine.
 2. Confirm the application path is under `C:\Program Files\MD-Gsm\`.
-3. Confirm the key path is under `C:\ProgramData\MD-Gsm\Keys\Persons\MDGsmApi\`.
+3. Confirm the key path is under `C:\Program Files\MD-Gsm-Data\Keys\Persons\MDGsmApi\`.
 4. Confirm service name `MDGsmApi`, service account `NT AUTHORITY\LocalService`, and service SID type `unrestricted`.
 5. Confirm the installer reports one-time provisioning only on a clean installation; the API starts and validates DPAPI unprotection as the service SID.
 6. Confirm the key-provisioned marker is present, and verify DACLs with the approved Windows service installer test.
@@ -32,7 +32,7 @@ A missing key on an already provisioned installation is a failure, not a request
 ## 3. Repair, uninstall and reinstall
 
 - Repair must preserve the protected key bytes and verify the existing DACL.
-- Uninstall removes the service and application files under Program Files but preserves the ProgramData key directory.
+- Uninstall removes the service and application files under `%ProgramFiles%\MD-Gsm\` but preserves the separate `%ProgramFiles%\MD-Gsm-Data\Keys\Persons\MDGsmApi\` key directory.
 - Reinstall on the same Windows installation must reuse the preserved key and must not run provisioning again.
 - If the key file exists but has invalid ACL, malformed contents, or cannot be unprotected, stop and investigate. Do not rewrite it.
 
@@ -43,7 +43,7 @@ A missing key on an already provisioned installation is a failure, not a request
 A backup may preserve the DPAPI-protected blob as opaque data only when the backup system is explicitly approved for protected application data. The blob is not a plaintext key export. Restore is supported only to the same Windows installation with its LocalMachine DPAPI protection context intact:
 
 1. Stop MDGsmApi.
-2. Restore the exact protected blob and its approved directory/file ACLs to the original ProgramData path.
+2. Restore the exact protected blob and its approved directory/file ACLs to the original `%ProgramFiles%\MD-Gsm-Data\Keys\Persons\MDGsmApi\` path.
 3. Do not restore or change the service identity.
 4. Start MDGsmApi and verify startup key validation and liveness.
 5. Verify an existing encrypted workflow can be decrypted only through the service; do not expose plaintext in diagnostics.
@@ -70,7 +70,7 @@ The Windows installer integration gate must prove, on a disposable clean Windows
 - the service SID can read and DPAPI-unprotect it;
 - the non-service test identity cannot read the key file;
 - repair and reinstall preserve the existing key without reprovisioning;
-- uninstall removes Program Files/service but preserves ProgramData key material;
+- uninstall removes the application directory/service but preserves the separate Program Files MD-Gsm-Data key material;
 - missing, corrupt, wrong-version or ACL-denied key fails closed;
 - no key bytes appear in logs or artifacts.
 

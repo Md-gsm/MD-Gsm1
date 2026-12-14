@@ -145,7 +145,7 @@ public sealed class PersonsEndToEndTests
     public async Task Quick_registration_same_mobile_and_same_name_reuses_party_and_adds_role()
     {
         await using var scope = await TestScope.OpenAsync();
-        var mobile = "09125550123";
+        var mobile = $"0912{Random.Shared.Next(0, 10_000_000):D7}";
         var first = await scope.Repository.AddNaturalAsync(
             NewNatural(mobile, NewNationalId()), Actor, Guid.CreateVersion7(), scope.Transaction, default);
 
@@ -153,7 +153,12 @@ public sealed class PersonsEndToEndTests
             NewNatural(mobile, NewNationalId()) with { Roles = PartyBusinessRoles.Customer | PartyBusinessRoles.Colleague },
             Actor, Guid.CreateVersion7(), forceNew: false, selectedPartyId: null, scope.Transaction, default);
 
-        Assert.Equal(PartyQuickRegistrationOutcome.ExistingPartyMatched, quick.Outcome);
+        var candidateSummary = string.Join("; ", quick.Candidates.Select(candidate =>
+            $"{candidate.PartyId}|{candidate.Type}|{candidate.DisplayName}|{candidate.PartyIsActive}|{candidate.IsMerged}|{candidate.HasActiveMobile}"));
+        Assert.True(
+            quick.Outcome == PartyQuickRegistrationOutcome.ExistingPartyMatched,
+            $"Expected one exact active match for mobile {PartyContactPoint.Mobile(mobile).Value}; " +
+            $"actual={quick.Outcome}; candidateCount={quick.Candidates.Count}; candidates=[{candidateSummary}]");
         Assert.Equal(first.PartyId, quick.PartyId);
         Assert.False(quick.Created);
         var matchedCandidate = Assert.Single(quick.Candidates);
@@ -162,7 +167,8 @@ public sealed class PersonsEndToEndTests
         Assert.Equal(3L, await ScalarAsync(scope,
             "SELECT business_roles::bigint FROM persons WHERE party_id = @id", Guid.Parse(first.PartyId)));
         Assert.Equal(1L, await ScalarAsync(scope,
-            "SELECT count(*) FROM persons_contact_points WHERE kind = 1 AND value = '+989125550123' AND is_active AND @id = @id", Guid.Empty));
+            "SELECT count(*) FROM persons_contact_points WHERE kind = 1 AND value = @mobile AND is_active AND @id = @id",
+            Guid.Empty, PartyContactPoint.Mobile(mobile).Value));
     }
 
     [Fact]
@@ -637,10 +643,12 @@ public sealed class PersonsEndToEndTests
             "تهران", "تهران", "1234567890", "خیابان آزمایشی ۱۲",
             PartyAcquaintanceSource.Unknown, "یادداشت داخلی", PartyCommunicationPreferences.Default);
 
-    private static async Task<long> ScalarAsync(TestScope scope, string sql, Guid id)
+    private static async Task<long> ScalarAsync(TestScope scope, string sql, Guid id, string? mobile = null)
     {
         await using var command = new NpgsqlCommand(sql, scope.Connection, scope.Transaction);
         command.Parameters.AddWithValue("id", id);
+        if (mobile is not null)
+            command.Parameters.AddWithValue("mobile", mobile);
         return (long)(await command.ExecuteScalarAsync())!;
     }
 

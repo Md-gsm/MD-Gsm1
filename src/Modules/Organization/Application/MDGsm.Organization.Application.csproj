@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>MDGsm.Organization.Application</AssemblyName>
+    <RootNamespace>MDGsm.Organization.Application</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Domain\MDGsm.Organization.Domain.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\MDGsm.Setup.Contracts\MDGsm.Setup.Contracts.csproj" />
+    <ProjectReference Include="..\..\IdentityAccess\Contracts\MDGsm.IdentityAccess.Contracts.csproj" />
+  </ItemGroup>
+</Project>

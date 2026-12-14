@@ -268,6 +268,18 @@ def run_spec(root: Path) -> None:
         raise GateFailure("Windows PostgreSQL installer credentials must not be passed as process command-line arguments.")
     if "SetAccessRuleProtection" not in windows_text or "superpassword=$databasePassword" not in windows_text or "servicepassword=$servicePassword" not in windows_text:
         raise GateFailure("Windows PostgreSQL installer option file must be restricted to the runner identity and contain separate per-run credentials.")
+    if ("FullyQualifiedName~AuditSecurityPostgresAdapterTests" not in windows_text
+            or "IdentityAccessTestConnectionString" not in windows_text
+            or "mdgsm_identityaccess_disposable_" not in windows_text):
+        raise GateFailure("Windows PostgreSQL 18 job must retain the AuditSecurity adapter/Outbox integration proof in its own marked disposable database.")
+    if ("organization_migration_0018_proof.sql" not in windows_text
+            or "FullyQualifiedName~PostgresOrganizationAdaptersIntegrationTests" not in windows_text):
+        raise GateFailure("Windows PostgreSQL 18 job must execute both the Organization Migration 0018 SQL and persistence adapter proofs.")
+    linux_job = re.search(r"(?ms)^  persons-postgres-migrations:\s*\n(?P<body>.*?)(?=^  [A-Za-z0-9_-]+:\s*$|\Z)", workflow_text)
+    if (not linux_job
+            or "scripts/ci/test_organization_migration_0018.sh" not in linux_job.group("body")
+            or "FullyQualifiedName~PostgresOrganizationAdaptersIntegrationTests" not in linux_job.group("body")):
+        raise GateFailure("Linux PostgreSQL 18 job must execute the marked Migration 0018 SQL proof and Organization adapter integration tests.")
     if manifest.get("windowsPostgres18CiIntegrationConfigured") is not True:
         raise GateFailure("Manifest must declare PostgreSQL 18 Windows integration configuration.")
 
@@ -283,9 +295,11 @@ def run_architecture(root: Path) -> None:
         # Shared Infrastructure may implement module-owned application ports through
         # explicitly enumerated references; this is an inward dependency only.
         "BuildingBlocks/MDGsm.Infrastructure/MDGsm.Infrastructure.csproj": {
-            "MDGsm.Application", "MDGsm.IdentityAccess.Application",
+            "MDGsm.Application", "MDGsm.Setup.Contracts", "MDGsm.IdentityAccess.Application",
+            "MDGsm.AuditSecurity.Application", "MDGsm.AuditSecurity.Contracts",
             "MDGsm.Persons.Application", "MDGsm.Persons.Infrastructure"
         },
+        "BuildingBlocks/MDGsm.Setup.Contracts/MDGsm.Setup.Contracts.csproj": set(),
         "BuildingBlocks/MDGsm.Client/MDGsm.Client.csproj": set(),
         "Host/Api/MDGsm.Api.csproj": {
             "MDGsm.Application", "MDGsm.Infrastructure",
@@ -297,9 +311,12 @@ def run_architecture(root: Path) -> None:
         },
         "Host/Desktop/MDGsm.Desktop.csproj": {"MDGsm.Client", "MDGsm.Host.Client"},
     }
-    modules = ("Persons", "IdentityAccess", "RepairOperations", "Finance", "Accounting")
+    modules = ("Persons", "RepairOperations", "Finance", "Accounting", "AuditSecurity")
     for module in modules:
         expected_projects[f"Modules/{module}/Contracts/MDGsm.{module}.Contracts.csproj"] = set()
+    expected_projects["Modules/IdentityAccess/Contracts/MDGsm.IdentityAccess.Contracts.csproj"] = {
+        "MDGsm.Setup.Contracts"
+    }
     expected_projects["Modules/Finance/MDGsm.Finance.csproj"] = {"MDGsm.Finance.Contracts", "MDGsm.Persons.Contracts"}
     expected_projects["Modules/Persons/Domain/MDGsm.Persons.Domain.csproj"] = set()
     expected_projects["Modules/Persons/Application/MDGsm.Persons.Application.csproj"] = {
@@ -314,11 +331,24 @@ def run_architecture(root: Path) -> None:
     }
 
     # IdentityAccess is the first module allowed to add internal layers on its
-    # isolated feature branch. Contracts remain dependency-free; Application
-    # may depend only on its own Domain and public Contracts.
+    # isolated feature branch. Its Contracts may reference only the neutral Setup
+    # proof contract; Application remains independent of Infrastructure.
     expected_projects["Modules/IdentityAccess/Domain/MDGsm.IdentityAccess.Domain.csproj"] = set()
     expected_projects["Modules/IdentityAccess/Application/MDGsm.IdentityAccess.Application.csproj"] = {
-        "MDGsm.IdentityAccess.Domain", "MDGsm.IdentityAccess.Contracts"
+        "MDGsm.IdentityAccess.Domain", "MDGsm.IdentityAccess.Contracts", "MDGsm.Setup.Contracts"
+    }
+
+    expected_projects["Modules/AuditSecurity/Domain/MDGsm.AuditSecurity.Domain.csproj"] = set()
+    expected_projects["Modules/AuditSecurity/Application/MDGsm.AuditSecurity.Application.csproj"] = {
+        "MDGsm.AuditSecurity.Domain", "MDGsm.AuditSecurity.Contracts"
+    }
+
+    expected_projects["Modules/Organization/Domain/MDGsm.Organization.Domain.csproj"] = set()
+    expected_projects["Modules/Organization/Application/MDGsm.Organization.Application.csproj"] = {
+        "MDGsm.Organization.Domain", "MDGsm.Setup.Contracts", "MDGsm.IdentityAccess.Contracts"
+    }
+    expected_projects["Modules/Organization/Infrastructure/MDGsm.Organization.Infrastructure.csproj"] = {
+        "MDGsm.Organization.Application", "MDGsm.Organization.Domain"
     }
 
     project_root = root / "src"
@@ -404,7 +434,7 @@ def run_architecture(root: Path) -> None:
         solution_path = f"src\\Modules\\{module}\\Contracts\\MDGsm.{module}.Contracts.csproj"
         if not project.exists() or solution_path not in solution:
             raise GateFailure(f"{module} Contracts project is missing from MDGsm.sln.")
-        expected_version = "1.1" if module == "Finance" else "1.0"
+        expected_version = "1.2" if module == "IdentityAccess" else "1.1" if module == "Finance" else "1.0"
         if not marker.exists() or f'Current = "{expected_version}"' not in marker.read_text(encoding="utf-8"):
             raise GateFailure(f"{module} Contracts version marker is missing or invalid.")
 

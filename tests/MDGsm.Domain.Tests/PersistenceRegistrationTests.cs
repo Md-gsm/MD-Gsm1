@@ -21,6 +21,25 @@ public sealed class PersistenceRegistrationTests
 
         Assert.DoesNotContain(services, descriptor => descriptor.ServiceType == typeof(MdGsmDbContext));
         Assert.DoesNotContain(services, descriptor => descriptor.ServiceType == typeof(DbContextOptions<MdGsmDbContext>));
+        Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(MDGsm.IdentityAccess.Application.IProductOwnerBindingLookup));
+        Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(MDGsm.IdentityAccess.Contracts.IIdentityAccessAuthorizationContract));
+        Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(MDGsm.IdentityAccess.Application.IRequestAuthorizationStore));
+        Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(MDGsm.IdentityAccess.Application.IRecoveryContactStore));
+    }
+
+
+    [Fact]
+    public void Identityaccess_record_access_is_not_registered_as_a_production_consumer_before_release_gates()
+    {
+        var configuration = new ConfigurationBuilder().Build();
+        var services = new ServiceCollection();
+
+        services.AddMdGsmPersistence(configuration);
+
+        Assert.DoesNotContain(services, descriptor =>
+            descriptor.ServiceType == typeof(MDGsm.Infrastructure.IdentityAccess.IIdentityAccessRecordAccess));
+        Assert.DoesNotContain(services, descriptor =>
+            descriptor.ServiceType == typeof(MDGsm.Infrastructure.IdentityAccess.PostgresIdentityAccessResourceResolver));
     }
 
     [Fact]
@@ -29,8 +48,8 @@ public sealed class PersistenceRegistrationTests
         if (!OperatingSystem.IsWindows()) return;
 
         var keyPath = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-            "MD-Gsm", "Keys", "Persons", "MDGsmApi", "workflow-key.dpapi");
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            "MD-Gsm-Data", "Keys", "Persons", "MDGsmApi", "workflow-key.dpapi");
         var values = new Dictionary<string, string?>
         {
             [WindowsDpapiTemporaryWorkflowEncryptionKeyProvider.ConfigurationKey] = keyPath
@@ -62,12 +81,36 @@ public sealed class PersistenceRegistrationTests
         Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(MdGsmDbContext));
         Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(MDGsm.Persons.Application.IPartySensitiveDataAuthorizer));
         Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(MDGsm.IdentityAccess.Application.ISessionIdentityResolver));
+        Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(MDGsm.IdentityAccess.Application.IProductOwnerBindingLookup));
+        Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(MDGsm.IdentityAccess.Application.IRequestAuthorizationStore));
+        Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(MDGsm.IdentityAccess.Application.IRecoveryContactStore));
+        Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(MDGsm.IdentityAccess.Contracts.IIdentityAccessAuthorizationContract));
         Assert.Contains(services, descriptor =>
             descriptor.ServiceType == typeof(PostgresTemporaryWorkflowStore) &&
             descriptor.Lifetime == ServiceLifetime.Singleton);
         Assert.Contains(services, descriptor =>
             descriptor.ServiceType == typeof(ITemporaryWorkflowRetentionStore) &&
             descriptor.Lifetime == ServiceLifetime.Singleton);
+        // A newly provisioned database intentionally has no application schema yet.
+        // The retention worker must remain dormant until an explicit post-migration opt-in.
+        Assert.DoesNotContain(services, descriptor =>
+            descriptor.ServiceType == typeof(IHostedService) &&
+            descriptor.ImplementationType == typeof(TemporaryWorkflowRetentionWorker));
+    }
+
+    [Fact]
+    public void Registers_retention_worker_only_after_explicit_schema_ready_opt_in()
+    {
+        var values = new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:MDGsmDatabase"] = "Host=127.0.0.1;Port=5432;Database=mdgsm_stage6_test;Username=mdgsm_test",
+            ["Persons:TemporaryWorkflowRetentionEnabled"] = "true"
+        };
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
+        var services = new ServiceCollection();
+
+        services.AddMdGsmPersistence(configuration);
+
         Assert.Contains(services, descriptor =>
             descriptor.ServiceType == typeof(IHostedService) &&
             descriptor.ImplementationType == typeof(TemporaryWorkflowRetentionWorker));

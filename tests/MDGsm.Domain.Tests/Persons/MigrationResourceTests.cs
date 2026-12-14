@@ -9,7 +9,7 @@ namespace MDGsm.Domain.Tests.Persons;
 public sealed class MigrationResourceTests
 {
     [Fact]
-    public void Migration_files_match_implemented_registry_rows_and_reserved_slots_have_no_sql()
+    public void Migration_files_match_implemented_registry_rows_and_non_implemented_slots_have_no_sql()
     {
         var root = FindRepositoryRoot();
         var migrationRoot = Path.Combine(root, "database", "migrations");
@@ -62,7 +62,17 @@ public sealed class MigrationResourceTests
         Assert.All(registryFiles, row => Assert.False(string.IsNullOrWhiteSpace(row.Path),
             $"Registry row {row.Version:D4} has an invalid migration path."));
 
-        var reserved = registryFiles.Where(row => row.Status.StartsWith("RESERVED", StringComparison.Ordinal)).ToArray();
+        var reserved = registryFiles
+            .Where(row => row.Status.StartsWith("RESERVED", StringComparison.Ordinal))
+            .ToArray();
+        var proposed = registryFiles
+            .Where(row => row.Status.StartsWith("PROPOSED", StringComparison.Ordinal))
+            .ToArray();
+        var nonImplemented = reserved.Concat(proposed).ToArray();
+
+        // A proposal is deliberately not a reservation, but it is also not an
+        // implemented migration. Keep it out of the implemented-file comparison
+        // without allowing it to satisfy the reserved-gap check below.
         var reservedVersions = reserved.Select(row => row.Version).ToHashSet();
         if (versions.Length > 0)
         {
@@ -71,15 +81,17 @@ public sealed class MigrationResourceTests
                 Assert.Contains(missingVersion, reservedVersions);
             }
         }
-        foreach (var row in reserved)
+        foreach (var row in nonImplemented)
         {
             Assert.Equal(row.Version, int.Parse(Path.GetFileName(row.Path)![..4], CultureInfo.InvariantCulture));
             Assert.False(File.Exists(Path.Combine(root, row.Path)),
-                $"Reserved migration {row.Version:D4} must not have a SQL file before implementation is authorized.");
+                $"Non-implemented migration slot {row.Version:D4} ({row.Status}) must not have a SQL file.");
         }
 
         var implementedPaths = registryFiles
-            .Where(row => !row.Status.StartsWith("RESERVED", StringComparison.Ordinal))
+            .Where(row =>
+                !row.Status.StartsWith("RESERVED", StringComparison.Ordinal) &&
+                !row.Status.StartsWith("PROPOSED", StringComparison.Ordinal))
             .Select(row => row.Path)
             .OrderBy(path => path, StringComparer.Ordinal)
             .ToArray();

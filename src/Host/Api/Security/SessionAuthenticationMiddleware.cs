@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Security.Claims;
 using MDGsm.IdentityAccess.Application;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
 
 namespace MDGsm.Api.Security;
 
@@ -14,15 +15,28 @@ public sealed class SessionAuthenticationMiddleware(RequestDelegate next)
 {
     private const string SessionAuthenticationType = "MDGsm.Session";
     private const string PersonsPrefix = "/api/v2/persons";
+    private const string AccountsPrefix = "/api/v1/identity/accounts";
     private const string PasswordChangePath = "/api/v1/identity/password/change";
     private const string HeartbeatPath = "/api/v1/identity/heartbeat";
 
     public async Task InvokeAsync(HttpContext context)
     {
         var isPersonsRequest = context.Request.Path.StartsWithSegments(PersonsPrefix, StringComparison.OrdinalIgnoreCase);
+        var isAccountManagementRequest = context.Request.Path.StartsWithSegments(AccountsPrefix, StringComparison.OrdinalIgnoreCase);
         var isPasswordChangeRequest = string.Equals(context.Request.Path.Value, PasswordChangePath, StringComparison.OrdinalIgnoreCase);
         var isHeartbeatRequest = string.Equals(context.Request.Path.Value, HeartbeatPath, StringComparison.OrdinalIgnoreCase);
-        if (!isPersonsRequest && !isPasswordChangeRequest && !isHeartbeatRequest)
+        if (!isPersonsRequest && !isAccountManagementRequest && !isPasswordChangeRequest && !isHeartbeatRequest)
+        {
+            await next(context);
+            return;
+        }
+
+        // Preserve the endpoint's explicit disabled-by-default contract. A route
+        // whose feature flag is off (or whose persistence connection is absent)
+        // performs no operation and returns 503 itself; it need not authenticate
+        // a session first. Once enabled, the route is protected by this middleware
+        // exactly like every other account-management action.
+        if (isAccountManagementRequest && IsAccountManagementFeatureDisabled(context))
         {
             await next(context);
             return;
@@ -71,9 +85,21 @@ public sealed class SessionAuthenticationMiddleware(RequestDelegate next)
             return;
         }
 
+        if (identity.SessionId == Guid.Empty || identity.CredentialVersion <= 0)
+        {
+            await Unauthorized(context);
+            return;
+        }
+
         var policy = (await policies.GetSessionPolicyAsync(context.RequestAborted)).Validate();
-        var renewed = await sessions.TryHeartbeatAsync(
-            digest, identity.CredentialVersion, now, now.Add(policy.LeaseDuration), context.RequestAborted);
+        // Background heartbeat refreshes only the transport lease. A user-initiated
+        // protected request records activity separately, so idle heartbeats cannot keep a
+        // session alive indefinitely.
+        var renewed = isHeartbeatRequest
+            ? await sessions.TryHeartbeatAsync(
+                digest, identity.CredentialVersion, now, now.Add(policy.LeaseDuration), context.RequestAborted)
+            : await sessions.TryRecordActivityAsync(
+                digest, identity.CredentialVersion, now, now.Add(policy.LeaseDuration), context.RequestAborted);
         if (!renewed)
         {
             await Unauthorized(context);
@@ -84,10 +110,35 @@ public sealed class SessionAuthenticationMiddleware(RequestDelegate next)
         var claims = new[]
         {
             new Claim(ClaimTypes.NameIdentifier, accountId),
-            new Claim("sub", accountId)
+            new Claim("sub", accountId),
+            new Claim("mdgsm:session_id", identity.SessionId.ToString("D")),
+            new Claim("mdgsm:credential_version", identity.CredentialVersion.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+            new Claim("mdgsm:authenticated_at_utc", now.ToUniversalTime().ToString("O", System.Globalization.CultureInfo.InvariantCulture))
         };
         context.User = new ClaimsPrincipal(new ClaimsIdentity(claims, SessionAuthenticationType));
         await next(context);
+    }
+
+    private static bool IsAccountManagementFeatureDisabled(HttpContext context)
+    {
+        var path = context.Request.Path.Value;
+        var featureKey = string.Equals(
+            path, "/api/v1/identity/accounts/password/reset", StringComparison.OrdinalIgnoreCase)
+            ? "IdentityAccess:HttpAdminResetEnabled"
+            : string.Equals(
+                path, "/api/v1/identity/accounts/status", StringComparison.OrdinalIgnoreCase)
+                ? "IdentityAccess:HttpAccountManagementEnabled"
+                : null;
+
+        if (featureKey is null)
+            return false; // Unknown account paths remain protected.
+
+        var configuration = context.RequestServices.GetService<IConfiguration>();
+        if (configuration is null)
+            return false; // Missing configuration never weakens authentication.
+
+        return !configuration.GetValue<bool>(featureKey) ||
+               string.IsNullOrWhiteSpace(configuration.GetConnectionString("MDGsmDatabase"));
     }
 
     private static bool IsOpaqueTokenShape(string? token)

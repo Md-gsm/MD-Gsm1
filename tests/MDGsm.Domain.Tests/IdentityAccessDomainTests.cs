@@ -11,6 +11,12 @@ public sealed class IdentityAccessDomainTests
  [Fact] public void PasswordChange_IncrementsCredentialVersion(){var a=new Account(AccountId.New(),Username.Parse("user123"),"old",1);a.ChangePassword("new",1);Assert.Equal(2,a.CredentialVersion);}
  [Fact] public void SessionPolicy_RequiresLeaseLongerThanHeartbeat()=>Assert.Throws<ArgumentException>(()=>new SessionPolicy(5,TimeSpan.FromSeconds(30),TimeSpan.FromSeconds(30)).Validate());
  [Fact] public void RoleCatalog_HasTenRoles()=>Assert.Equal(10,RoleCatalog.All.Count);
+ [Fact] public void SuperAdmin_IsNotEmployeeAssignable()
+ {
+  Assert.Equal(9,RoleCatalog.EmployeeRoles.Count);
+  Assert.False(RoleCatalog.IsAssignableEmployeeRole(RoleCatalog.SuperAdmin));
+  Assert.All(RoleCatalog.EmployeeRoles,role=>Assert.True(RoleCatalog.IsAssignableEmployeeRole(role)));
+ }
  [Fact] public void PermissionMatrix_DoesNotGrantManagerSensitiveOperations()
  {
   Assert.True(PermissionCatalog.RoleHasPermission(RoleCatalog.Manager,"persons.update"));
@@ -18,13 +24,11 @@ public sealed class IdentityAccessDomainTests
   Assert.False(PermissionCatalog.RoleHasPermission(RoleCatalog.Manager,"identity.credentials.reset"));
   Assert.False(PermissionCatalog.RoleHasPermission(RoleCatalog.Manager,"system.settings.manage"));
  }
- [Fact] public void WorkflowPromotionPermission_IsCataloguedAndDenyByDefaultOutsideSuperAdmin()
+ [Fact] public void WorkflowPromotionPermission_RemainsUnapprovedAndFailsClosed()
  {
   const string permission = "persons.workflow.promote";
-  Assert.True(PermissionCatalog.IsKnown(permission));
-  Assert.True(PermissionCatalog.RoleHasPermission(RoleCatalog.SuperAdmin, permission));
-  Assert.All(RoleCatalog.All.Where(role => role != RoleCatalog.SuperAdmin),
-   role => Assert.False(PermissionCatalog.RoleHasPermission(role, permission)));
+  Assert.False(PermissionCatalog.IsKnown(permission));
+  Assert.All(RoleCatalog.All, role => Assert.False(PermissionCatalog.RoleHasPermission(role, permission)));
  }
  [Fact] public void PermissionMatrix_DoesNotUseWildcard()
  {

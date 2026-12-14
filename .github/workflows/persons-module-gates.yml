@@ -1,15 +1,17 @@
 name: MD-Gsm Persons Module Gates
 
 on:
-  # Main commits and every proposed PR are validated; feature branch pushes are covered by PR events.
+  # Main, proposed PRs, and security implementation branch pushes are validated.
   push:
     branches:
       - main
+      - security/*
+      - slice/i-o46-windows-bootstrap-20261205
   pull_request:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 permissions:
@@ -31,7 +33,7 @@ jobs:
       - name: Build Release
         run: dotnet build .\MDGsm.sln --configuration Release --no-restore
       - name: Test Release
-        run: dotnet test .\MDGsm.sln --configuration Release --no-build --filter "Category!=Integration" --logger "trx;LogFileName=mdgsm-tests.trx"
+        run: dotnet test .\MDGsm.sln --configuration Release --no-build --filter "Category!=Integration&Category!=O46PcpHardware&Category!=O46SoftwareKspServiceIdentity" --logger "trx;LogFileName=mdgsm-tests.trx"
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -49,10 +51,14 @@ jobs:
         with:
           python-version: '3.12'
       - run: python scripts/ci/validate_persons_gates.py --gate spec
+      - name: Validate owner-approved IdentityAccess Permission Catalog v2.0
+        run: python scripts/ci/validate_identityaccess_permission_catalog.py
+      - name: Validate IdentityAccess Resource Registry and fail-closed resolvers
+        run: python scripts/ci/validate_identityaccess_resource_registry.py
       - name: Test IdentityAccess username policy oracle
         run: python -m unittest scripts/ci/test_identityaccess_policy.py -v
       - name: Report exact source checksums for integrity repair
-        run: sha256sum tests/MDGsm.Domain.Tests/IdentityAccess/IdentityAccessHttpEndToEndTests.cs .github/workflows/persons-module-gates.yml
+        run: sha256sum tests/MDGsm.Domain.Tests/IdentityAccess/IdentityAccessHttpEndToEndTests.cs tests/MDGsm.Domain.Tests/Security/O20OrganizationAssignmentApprovalPostgresProofTests.cs tests/MDGsm.Domain.Tests/Security/O20OrganizationIdempotencyConcurrencyPostgresProofTests.cs tests/MDGsm.Domain.Tests/Security/IdentityAccessLiveSessionPermissionPostgresProofTests.cs tests/MDGsm.Domain.Tests/Security/IdentityAccessAuthorizationLinearizationPostgresProofTests.cs tests/MDGsm.Domain.Tests/Security/O20OutboxWorkerLeastPrivilegePostgresProofTests.cs docs/architecture/MDG-IDENTITYACCESS-ORGANIZATION-PRINCIPAL-PERMISSION-CONTRACT-001_v1.2.md docs/architecture/MDG-IDENTITYACCESS-ORGANIZATION-PRINCIPAL-PERMISSION-CONTRACT-001_v1.3.md docs/security/MDG-SECURITY-O20-DB-PRIVILEGE-AUDIT-001_v1.8.md docs/security/MDG-SECURITY-O20-DB-PRIVILEGE-AUDIT-001_v1.9.md docs/security/MDG-SECURITY-O20-DB-ROLE-OBJECT-MATRIX-001_v1.6.md docs/security/MDG-SECURITY-O20-DB-ROLE-OBJECT-MATRIX-001_v1.7.md docs/security/MDG-SECURITY-O20E-G1-READINESS-REVIEW-001_v2.2.md docs/security/MDG-SECURITY-O20E-G1-READINESS-REVIEW-001_v2.3.md docs/security/MDG-SECURITY-STAGE-08-REGISTER-001_v2.9.md docs/security/MDG-SECURITY-STAGE-08-REGISTER-001_v3.0.md .github/workflows/persons-module-gates.yml
       - name: Verify SHA256SUMS.txt matches tracked files
         run: python scripts/ci/verify_source_checksums.py
 
@@ -153,6 +159,7 @@ jobs:
           psql -d "$db" -v ON_ERROR_STOP=1 -c "GRANT CREATE ON SCHEMA public TO mdgsm_schema_owner;"
           echo "MDGSM_TEST_DB=$db" >> "$GITHUB_ENV"
           echo "ConnectionStrings__MDGsmDatabase=Host=127.0.0.1;Port=5432;Database=$db;Username=postgres;Timeout=15;Command Timeout=120" >> "$GITHUB_ENV"
+          echo "MDGSM_FIRST_RUN_ACL_CONNECTION_STRING=Host=127.0.0.1;Port=5432;Database=$db;Username=migration_runner;Timeout=15;Command Timeout=120" >> "$GITHUB_ENV"
           identity_db="mdgsm_identityaccess_disposable_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
           [[ "$identity_db" =~ ^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+$ ]]
           psql -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"$identity_db\";"
@@ -170,11 +177,11 @@ jobs:
           role_checks="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT (r.rolcanlogin AND NOT r.rolsuper AND NOT r.rolcreatedb AND NOT r.rolcreaterole AND NOT r.rolreplication AND NOT r.rolbypassrls AND NOT r.rolinherit)::text || '|' || has_database_privilege('migration_runner',current_database(),'CREATE')::text || '|' || has_schema_privilege('migration_runner','public','CREATE')::text || '|' || (SELECT count(*) FROM pg_auth_members m WHERE m.member=r.oid)::text FROM pg_roles r WHERE r.rolname='migration_runner';")"
           test "$role_checks" = 'true|false|false|1'
           history="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;")"
-          test "$history" = '13|16'
+          test "$history" = '15|18'
           schema_version="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(version)::text FROM mdgsm_schema_version;")"
           test "$schema_version" = '1|1'
           identity_tables="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'identity' AND table_type = 'BASE TABLE';")"
-          test "$identity_tables" = '11'
+          test "$identity_tables" = '14'
           session_policy="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT max_active_users::text || '|' || heartbeat_interval_seconds::text || '|' || session_lease_seconds::text FROM identity.system_settings WHERE settings_id = 1;")"
           test "$session_policy" = '5|30|180'
           audit_trigger="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pg_trigger WHERE tgname = 'trg_identity_security_audit_no_update_delete' AND NOT tgisinternal;")"
@@ -192,12 +199,19 @@ jobs:
           createdb "$restore_db"
           pg_restore --exit-on-error --dbname "$restore_db" "$backup_file"
           restored_history="$(psql -d "$restore_db" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;")"
-          test "$restored_history" = '13|16'
+          test "$restored_history" = '15|18'
+          restored_organization_tables="$(psql -d "$restore_db" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'organization' AND table_type = 'BASE TABLE';")"
+          test "$restored_organization_tables" = '11'
+          restored_organization_guards="$(psql -d "$restore_db" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgname IN ('tr_organization_history_immutable','tr_organization_legal_hold_decision_insert','tr_organization_retention_trigger_immutable');")"
+          test "$restored_organization_guards" = '3'
           restored_identity_tables="$(psql -d "$restore_db" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'identity' AND table_type = 'BASE TABLE';")"
-          test "$restored_identity_tables" = '11'
+          test "$restored_identity_tables" = '14'
           restored_audit_trigger="$(psql -d "$restore_db" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pg_trigger WHERE tgname = 'trg_identity_security_audit_no_update_delete' AND NOT tgisinternal;")"
           test "$restored_audit_trigger" = '1'
           echo "PASS: migrations, repeat/idempotence, IdentityAccess schema invariants, least-privilege grants, and backup/restore verification passed."
+      - name: Run bounded Organization Migration 0018 PostgreSQL 18 disposable proof
+        shell: bash
+        run: bash scripts/ci/test_organization_migration_0018.sh
       - name: Prove O-20-D logical backup and isolated restore under backup_operator
         shell: bash
         run: bash scripts/ci/test_o20_backup_restore.sh
@@ -212,17 +226,85 @@ jobs:
           path: ${{ runner.temp }}/o20-g-catalog-inventory.json
           if-no-files-found: error
           retention-days: 14
-      - name: Run Persons PostgreSQL end-to-end integration test
-        run: dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --filter "Category=Integration" --no-restore
+      - name: Test dedicated LOGIN against runtime privilege contract after O-20-G baseline
+        shell: bash
+        run: bash scripts/ci/test_organization_migration_0018.sh
+      - name: Run Organization PostgreSQL persistence adapter integration tests on Linux
+        shell: bash
+        run: dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --no-restore --filter "FullyQualifiedName~PostgresOrganizationAdaptersIntegrationTests" --logger "console;verbosity=normal"
+      - name: Prove first-run PostgreSQL 18 engine mechanics on Linux
+        shell: bash
+        env:
+          MDGSM_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --no-restore --filter "FullyQualifiedName~PostgresFirstRunEngineMechanicsTests" --logger "console;verbosity=normal"
+      - name: Run Persons PostgreSQL integration and F-03 HTTP runtime identity proof
+        shell: bash
+        env:
+          MDGSM_INVENTORY_HARNESS_EVIDENCE_DIR: ${{ runner.temp }}/inventory-harness-evidence
+          MDGSM_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          MDGSM_RUNTIME_IDENTITY_EVIDENCE_PATH: ${{ runner.temp }}/identityaccess-runtime-http-evidence.json
+        run: |
+          set -euo pipefail
+          results_dir="$RUNNER_TEMP/identityaccess-runtime-http-e2e"
+          mkdir -p "$results_dir"
+          dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --filter "Category=Integration&FullyQualifiedName!~O20SupportIdentityPostgresProofTests&FullyQualifiedName!~O20RuntimeLoginMappingPostgresProofTests&FullyQualifiedName!~O20EmergencyAccessPostgresProofTests&FullyQualifiedName!~O20OutboxWorkerLeastPrivilegePostgresProofTests" --no-restore --logger "console;verbosity=normal" --logger "trx;LogFileName=identityaccess-runtime-http-e2e.trx" --results-directory "$results_dir"
+      - name: Upload F-03 HTTP runtime identity evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: gate-d-runtime-identity-http-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/identityaccess-runtime-http-evidence.json
+            ${{ runner.temp }}/identityaccess-runtime-http-e2e/*.trx
+          if-no-files-found: warn
+          retention-days: 14
       - name: Run explicit O-20 support identity and catalog proof
         run: dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --filter "FullyQualifiedName~O20SupportIdentityPostgresProofTests" --no-restore --logger "console;verbosity=normal"
+      - name: Run explicit O-20 runtime login mapping PostgreSQL proof
+        run: dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --filter "FullyQualifiedName~O20RuntimeLoginMappingPostgresProofTests" --no-restore --logger "console;verbosity=normal"
       - name: Run explicit O-20-F emergency lifecycle PostgreSQL proof
         run: dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --filter "FullyQualifiedName~O20EmergencyAccessPostgresProofTests" --no-restore --logger "console;verbosity=normal"
       - name: Run explicit O-20-E Organization policy PostgreSQL proofs
         run: dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --filter "FullyQualifiedName~O20OrganizationPolicyPostgresProofTests" --no-restore --logger "console;verbosity=normal"
+      - name: Run explicit O-20-E immutable Warehouse Branch history PostgreSQL proof
+        run: dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --filter "FullyQualifiedName~O20OrganizationRelationshipHistoryPostgresProofTests" --no-restore --logger "console;verbosity=normal"
+      - name: Run explicit O-20-E fail-closed retention and Legal Hold PostgreSQL proof
+        run: dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --filter "FullyQualifiedName~O20OrganizationLegalHoldRetentionPostgresProofTests" --no-restore --logger "console;verbosity=normal"
+      - name: Run explicit O-20-E cross-aggregate concurrency PostgreSQL proofs
+        run: dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --filter "FullyQualifiedName~O20OrganizationCrossAggregateConcurrencyPostgresProofTests" --no-restore --logger "console;verbosity=normal"
+      - name: Run explicit O-20-E maker-checker and Product Owner binding policy PostgreSQL proof
+        run: dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --filter "FullyQualifiedName~O20OrganizationAssignmentApprovalPostgresProofTests" --no-restore --logger "console;verbosity=normal"
+      - name: Run explicit O-20-E local audit outbox PostgreSQL proofs
+        run: dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --filter "FullyQualifiedName~O20OrganizationAuditOutboxPostgresProofTests" --no-restore --logger "console;verbosity=normal"
+      - name: Run explicit O-20-E assignment idempotency concurrency PostgreSQL proof
+        run: dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --filter "FullyQualifiedName~O20OrganizationIdempotencyConcurrencyPostgresProofTests" --no-restore --logger "console;verbosity=normal"
+      - name: Run explicit O-21 AuditSecurity hash-chain PostgreSQL proof
+        run: dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --filter "FullyQualifiedName~AuditSecurityHashChainPostgresProofTests" --no-restore --logger "console;verbosity=normal"
+      - name: Run explicit O-20-E deterministic Organization lock-order PostgreSQL proof
+        run: dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --filter "FullyQualifiedName~O20OrganizationDeterministicLockOrderPostgresProofTests" --no-restore --logger "console;verbosity=normal"
+      - name: Run explicit O-20-E UUIDv7 PostgreSQL round-trip proof
+        run: dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --filter "FullyQualifiedName~O20OrganizationUuidV7PostgresRoundTripProofTests" --no-restore --logger "console;verbosity=normal"
+      - name: Run explicit O-20 worker least-privilege PostgreSQL proof
+        run: dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --filter "FullyQualifiedName~O20OutboxWorkerLeastPrivilegePostgresProofTests" --no-restore --logger "console;verbosity=normal"
+      - name: Run explicit IdentityAccess live-session permission PostgreSQL proof
+        run: dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --filter "FullyQualifiedName~IdentityAccessLiveSessionPermissionPostgresProofTests" --no-restore --logger "console;verbosity=normal"
+      - name: Run explicit IdentityAccess authorization linearization PostgreSQL proof
+        run: dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --filter "FullyQualifiedName~IdentityAccessAuthorizationLinearizationPostgresProofTests" --no-restore --logger "console;verbosity=normal"
+      - name: Run explicit IdentityAccess transaction-scoped authorization guard PostgreSQL proof
+        run: dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --filter "FullyQualifiedName~IdentityAccessTransactionScopedAuthorizationGuardPostgresProofTests" --no-restore --logger "console;verbosity=normal"
       - name: Run isolated Accounting AP-03/AP-04 PostgreSQL 18 proof
         shell: bash
         run: bash scripts/ci/test_accounting_postgres_ap03_ap04.sh
+      - name: Upload Inventory PostgreSQL harness evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: inventory-postgres-harness-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/inventory-harness-evidence/*.json
+            ${{ runner.temp }}/inventory-harness-evidence/*.sha256
+          if-no-files-found: warn
+          retention-days: 14
   persons-postgres-windows-migrations:
     name: persons-postgres-windows-migrations
     runs-on: windows-latest
@@ -234,6 +316,8 @@ jobs:
           dotnet-version: 10.0.x
       - name: Install verified PostgreSQL 18.6-5 and test application-owned migrations on Windows
         shell: pwsh
+        env:
+          MDGSM_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: .\scripts\Invoke-PostgreSQL18WindowsMigrationTest.ps1
 
   persons-security-tests:
@@ -318,3 +402,4 @@ jobs:
         env:
           GATE_NEEDS_JSON: ${{ toJSON(needs) }}
         run: python scripts/ci/write_ci_evidence.py --root . --out artifacts/persons-ci-evidence.json --enforce
+
