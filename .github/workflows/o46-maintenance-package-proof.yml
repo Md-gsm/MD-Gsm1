@@ -18,7 +18,7 @@ jobs:
   signed-maintenance-package-proof:
     name: signed-maintenance-package-proof
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
       - name: Checkout exact commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -34,7 +34,8 @@ jobs:
             "scripts/maintenance/Install-O46MaintenanceTrust.ps1",
             "scripts/maintenance/New-O46MaintenanceSignerRequest.ps1",
             "scripts/maintenance/Import-O46MaintenanceSignerCertificate.ps1",
-            "scripts/maintenance/Test-O46MaintenanceTrust.ps1"
+            "scripts/maintenance/Test-O46MaintenanceTrust.ps1",
+            "scripts/maintenance/Test-O46MaintenanceHostE2E.ps1"
           )
           foreach ($scriptPath in $paths) {
             $tokens = $null
@@ -144,6 +145,53 @@ jobs:
             throw "The signed manifest does not declare the current Windows x64 compatibility contract."
           }
           Write-Host "PASS: Maintenance Host consumes only the protected MD-Gsm PostgreSQL install state, dynamic product port and DPAPI credential."
+      - name: Download pinned PostgreSQL 18.7 and Microsoft VC++ runtime for disposable Host E2E
+        shell: pwsh
+        run: |
+          $dependencies = Join-Path $env:RUNNER_TEMP "o46-maintenance-host-e2e-dependencies"
+          New-Item -ItemType Directory -Path $dependencies -Force | Out-Null
+          $archiveName = "postgresql-18.7-2-windows-x64-binaries.zip"
+          $archive = Join-Path $dependencies $archiveName
+          $archiveUrl = "https://get.enterprisedb.com/postgresql/$archiveName"
+          $expectedArchiveSha256 = "74f3740a2e7844118857f297c2067d226f8f2b0652de96022ce54bb27cd60a79"
+          Invoke-WebRequest -Uri $archiveUrl -OutFile $archive -UseBasicParsing
+          $actualArchiveSha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualArchiveSha256 -cne $expectedArchiveSha256) {
+            throw "The downloaded EDB PostgreSQL 18.7 archive differs from the product-approved SHA-256."
+          }
+          $vcRedist = Join-Path $dependencies "vc_redist.x64.exe"
+          Invoke-WebRequest -Uri "https://aka.ms/vc14/vc_redist.x64.exe" -OutFile $vcRedist -UseBasicParsing
+          $signature = Get-AuthenticodeSignature -LiteralPath $vcRedist
+          if ($signature.Status -ne "Valid" -or $null -eq $signature.SignerCertificate -or
+              $signature.SignerCertificate.Subject -notmatch '^CN=Microsoft Corporation,' -or
+              $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+            throw "The Microsoft Visual C++ x64 runtime signature is not valid."
+          }
+          $versionMatch = [regex]::Match([string](Get-Item -LiteralPath $vcRedist).VersionInfo.ProductVersion, '(?<version>\d+\.\d+\.\d+(?:\.\d+)?)')
+          if (-not $versionMatch.Success -or [version]$versionMatch.Groups["version"].Value -lt [version]"14.0.0.0") {
+            throw "The Microsoft Visual C++ x64 runtime version is not a supported 14.x release."
+          }
+          $install = Start-Process -FilePath $vcRedist -ArgumentList @("/install", "/quiet", "/norestart") -Wait -PassThru
+          if ($install.ExitCode -notin @(0, 3010)) {
+            throw "The Microsoft Visual C++ x64 runtime installation failed with exit code $($install.ExitCode)."
+          }
+          Write-Host "PASS: pinned PostgreSQL 18.7 archive and Microsoft-signed VC++ runtime are ready."
+      - name: Prepare disposable product-managed PostgreSQL 18.7 and IdentityAccess schema
+        shell: pwsh
+        run: |
+          $archive = Join-Path (Join-Path $env:RUNNER_TEMP "o46-maintenance-host-e2e-dependencies") "postgresql-18.7-2-windows-x64-binaries.zip"
+          .\scripts\maintenance\Test-O46MaintenanceHostE2E.ps1 -Mode Prepare -PostgreSqlArchivePath $archive
+      - name: Execute signed Maintenance Host control flow against disposable PostgreSQL 18.7
+        shell: pwsh
+        env:
+          MDGSM_O46_HOST_E2E: "1"
+          MDGSM_O46_PUBLISHED_HOST: ${{ github.workspace }}/artifacts/o46-maintenance-host
+        run: |
+          dotnet test tests/MDGsm.O46Maintenance.Tests/MDGsm.O46Maintenance.Tests.csproj --configuration Release --no-restore --filter "FullyQualifiedName~PublishedHost_ExecutesSignedMaintenanceOperationsAgainstDisposableManagedPostgreSql18_7" --logger "trx;LogFileName=o46-maintenance-host-e2e.trx"
+      - name: Remove disposable product-managed PostgreSQL and Maintenance test state
+        if: always()
+        shell: pwsh
+        run: .\scripts\maintenance\Test-O46MaintenanceHostE2E.ps1 -Mode Cleanup
       - name: Upload test results only
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

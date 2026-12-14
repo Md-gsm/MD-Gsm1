@@ -39,7 +39,28 @@ internal static class Program
             "Provision", "Install", "Activate", "Revoke"
         };
 
-    public static async Task<int> Main(string[] args)
+    public static Task<int> Main(string[] args) =>
+        RunCoreAsync(args, verifierOverride: null, executablePathOverride: null);
+
+    // Tests may inject an isolated trust policy and an exact published Host
+    // path while exercising this same production control flow against a
+    // disposable product-managed PostgreSQL installation. There is no
+    // production CLI switch, environment variable or configuration bypass.
+    internal static Task<int> RunForIntegrationAsync(
+        string[] args,
+        MaintenancePackageVerifier verifier,
+        string publishedExecutablePath)
+    {
+        ArgumentNullException.ThrowIfNull(verifier);
+        ArgumentException.ThrowIfNullOrWhiteSpace(publishedExecutablePath);
+        return RunCoreAsync(args, verifier, publishedExecutablePath, allowNonInteractiveForIntegration: true);
+    }
+
+    private static async Task<int> RunCoreAsync(
+        string[] args,
+        MaintenancePackageVerifier? verifierOverride,
+        string? executablePathOverride,
+        bool allowNonInteractiveForIntegration = false)
     {
         if (args.Length != 1 || !OperationSqlFiles.ContainsKey(args[0]))
         {
@@ -49,14 +70,17 @@ internal static class Program
 
         try
         {
-            var installDirectory = GetAndValidateInstallDirectory();
+            var installDirectory = GetAndValidateInstallDirectory(
+                executablePathOverride,
+                requireInteractive: !allowNonInteractiveForIntegration);
             var packageArchive = Path.Combine(installDirectory, ArchiveFileName);
-            var executablePath = Environment.ProcessPath
+            var executablePath = executablePathOverride ?? Environment.ProcessPath
                 ?? throw new PackageVerificationException("The running executable path is unavailable.");
 
             // Trust verification is always first. No installed DB credential is
             // unprotected and no service, client or database is touched before it.
-            var verifier = new MaintenancePackageVerifier(new WindowsRegistryTrustPolicyProvider());
+            var verifier = verifierOverride ??
+                new MaintenancePackageVerifier(new WindowsRegistryTrustPolicyProvider());
             var verifiedPackage = verifier.Verify(packageArchive, executablePath);
 
             EnsureSupportedWindowsHost(verifiedPackage);
@@ -79,9 +103,12 @@ internal static class Program
         }
     }
 
-    private static string GetAndValidateInstallDirectory()
+    private static string GetAndValidateInstallDirectory(
+        string? executablePathOverride,
+        bool requireInteractive)
     {
-        if (!OperatingSystem.IsWindows() || !Environment.Is64BitOperatingSystem || !Environment.UserInteractive)
+        if (!OperatingSystem.IsWindows() || !Environment.Is64BitOperatingSystem ||
+            (requireInteractive && !Environment.UserInteractive))
         {
             throw new PackageVerificationException("O-46 Maintenance requires an interactive x64 Windows session.");
         }
@@ -93,7 +120,10 @@ internal static class Program
         }
 
         var expected = Path.GetFullPath(Path.Combine(programFiles, "MD-Gsm", "Maintenance"));
-        var actual = Path.GetFullPath(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar));
+        var actual = executablePathOverride is null
+            ? Path.GetFullPath(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar))
+            : Path.GetFullPath(Path.GetDirectoryName(Path.GetFullPath(executablePathOverride))
+                ?? throw new PackageVerificationException("The running executable directory is unavailable."));
         if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
         {
             throw new PackageVerificationException("O-46 Maintenance must run from its fixed Program Files installation directory.");

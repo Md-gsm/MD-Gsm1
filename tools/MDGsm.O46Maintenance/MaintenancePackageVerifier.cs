@@ -21,8 +21,8 @@ internal sealed class MaintenancePackageVerifier(IPackageTrustPolicyProvider tru
     private const string SignatureEntryName = "manifest.p7s";
     private const int MaximumArchiveBytes = 256 * 1024 * 1024;
     private const int MaximumEntries = 32;
-    private const long MaximumEntryBytes = 64L * 1024 * 1024;
-    private const long MaximumUncompressedBytes = 128L * 1024 * 1024;
+    private const long MaximumEntryBytes = 128L * 1024 * 1024;
+    private const long MaximumUncompressedBytes = 192L * 1024 * 1024;
     private const string Sha256Oid = "2.16.840.1.101.3.4.2.1";
     private const string CodeSigningEkuOid = "1.3.6.1.5.5.7.3.3";
 

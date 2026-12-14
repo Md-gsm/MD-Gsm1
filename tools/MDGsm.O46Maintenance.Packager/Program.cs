@@ -114,8 +114,11 @@ internal static class Program
         {
             var path = ResolveContainedPath(outputRoot, relativePath);
             var info = new FileInfo(path);
+            var maximumFileBytes = string.Equals(relativePath, "O46Maintenance.exe", StringComparison.Ordinal)
+                ? 128L * 1024 * 1024
+                : 64L * 1024 * 1024;
             if (!info.Exists || (info.Attributes & FileAttributes.ReparsePoint) != 0 ||
-                info.Length is <= 0 or > 64L * 1024 * 1024)
+                info.Length <= 0 || info.Length > maximumFileBytes)
             {
                 throw new PackageVerificationException($"Published package resource '{relativePath}' is missing, linked or has an invalid size.");
             }

@@ -28,6 +28,141 @@ public sealed class MaintenancePackageVerifierTests
     }
 
     [Fact]
+    public async Task PublishedHost_ExecutesSignedMaintenanceOperationsAgainstDisposableManagedPostgreSql18_7()
+    {
+        if (!string.Equals(
+                Environment.GetEnvironmentVariable("MDGSM_O46_HOST_E2E"),
+                "1",
+                StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        Assert.True(OperatingSystem.IsWindows());
+        Assert.True(Environment.Is64BitOperatingSystem);
+
+        var repositoryRoot = FindRepositoryRoot();
+        var publishedDirectory = Environment.GetEnvironmentVariable("MDGSM_O46_PUBLISHED_HOST")
+            ?? throw new InvalidOperationException("The published O-46 Host directory was not provided to the E2E test.");
+        var publishedExecutable = Path.Combine(publishedDirectory, "O46Maintenance.exe");
+        Assert.True(File.Exists(publishedExecutable), "The self-contained published O46Maintenance.exe is required.");
+
+        var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        var installDirectory = Path.Combine(programFiles, "MD-Gsm", "Maintenance");
+        Assert.False(Directory.Exists(installDirectory),
+            "The disposable runner already contains an O-46 Maintenance installation.");
+        Directory.CreateDirectory(installDirectory);
+
+        try
+        {
+            using var fixture = new PackageFixture(
+                publishedHostPath: publishedExecutable,
+                repositoryRoot: repositoryRoot);
+
+            Directory.CreateDirectory(Path.Combine(installDirectory, "sql"));
+            File.Copy(fixture.ExecutablePath, Path.Combine(installDirectory, "O46Maintenance.exe"));
+            foreach (var relativePath in PackageManifestCodec.RequiredFiles.Where(path => path != "O46Maintenance.exe"))
+            {
+                var destination = Path.Combine(installDirectory,
+                    relativePath.Replace('/', Path.DirectorySeparatorChar));
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                File.Copy(Path.Combine(fixture.RootDirectory,
+                    relativePath.Replace('/', Path.DirectorySeparatorChar)), destination);
+            }
+
+            var installedExecutable = Path.Combine(installDirectory, "O46Maintenance.exe");
+            var installedArchive = Path.Combine(installDirectory, "O46-Maintenance.package.zip");
+            File.Copy(fixture.ArchivePath, installedArchive);
+            var verifier = fixture.CreateVerifier();
+
+            // The archive and installed mirror must verify before the Host reads
+            // the protected DPAPI credential or starts a PostgreSQL connection.
+            var secretPath = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                "MD-Gsm", "Provisioning", "PostgreSQL", "cluster-admin.dpapi");
+            Assert.True(File.Exists(secretPath),
+                "The disposable Central Setup provisioner must create its DPAPI cluster credential.");
+            var heldSecretPath = secretPath + ".e2e-held";
+            var sqlPath = Path.Combine(installDirectory, "sql", "o46-provision.sql");
+            var originalSql = await File.ReadAllBytesAsync(sqlPath);
+            try
+            {
+                await File.AppendAllTextAsync(sqlPath, Environment.NewLine + "-- E2E tamper probe");
+                File.Move(secretPath, heldSecretPath);
+                var tamperExitCode = await Program.RunForIntegrationAsync(
+                    ["Preflight"], verifier, installedExecutable);
+                Assert.Equal(20, tamperExitCode);
+            }
+            finally
+            {
+                if (File.Exists(heldSecretPath) && !File.Exists(secretPath))
+                {
+                    File.Move(heldSecretPath, secretPath);
+                }
+
+                await File.WriteAllBytesAsync(sqlPath, originalSql);
+            }
+
+            async Task<int> Run(string operation, string? confirmation = null)
+            {
+                var previousInput = Console.In;
+                try
+                {
+                    if (confirmation is not null)
+                    {
+                        Console.SetIn(new StringReader(confirmation + Environment.NewLine));
+                    }
+
+                    return await Program.RunForIntegrationAsync(
+                        [operation], verifier, installedExecutable);
+                }
+                finally
+                {
+                    Console.SetIn(previousInput);
+                }
+            }
+
+            Assert.Equal(0, await Run("Preflight"));
+            Assert.Equal(0, await Run("Provision", "CONFIRM PROVISION mdgsm"));
+            Assert.Equal(0, await Run("Install", "CONFIRM INSTALL mdgsm"));
+            Assert.Equal(0, await Run("Activate", "CONFIRM ACTIVATE mdgsm"));
+            Assert.Equal(0, await Run("Verify"));
+            Assert.Equal(0, await Run("Reconcile"));
+
+            // This database has intentionally not completed an Owner claim or
+            // created its durable binding/receipt. Revocation must therefore
+            // reject the attempt instead of changing the principal/catalog state.
+            Assert.Equal(21, await Run("Revoke", "CONFIRM REVOKE mdgsm"));
+            Assert.Equal(0, await Run("Verify"));
+            Assert.Equal(21, await Run("VerifyRevocation"));
+        }
+        finally
+        {
+            if (Directory.Exists(installDirectory))
+            {
+                Directory.Delete(installDirectory, recursive: true);
+            }
+        }
+    }
+
+    private static string FindRepositoryRoot()
+    {
+        var current = new DirectoryInfo(AppContext.BaseDirectory);
+        while (current is not null)
+        {
+            if (File.Exists(Path.Combine(current.FullName, "database", "migrations", "0003_identityaccess_core.sql")) &&
+                File.Exists(Path.Combine(current.FullName, "scripts", "maintenance", "o46-provision.sql")))
+            {
+                return current.FullName;
+            }
+
+            current = current.Parent;
+        }
+
+        throw new DirectoryNotFoundException("The MD-Gsm1 repository root could not be located from the E2E test host.");
+    }
+
+    [Fact]
     public void Rsa2048Signer_IsRejectedEvenWhenSignatureAndTrustChainAreValid()
     {
         using var fixture = new PackageFixture(signerKeySize: 2048);
@@ -476,7 +611,11 @@ public sealed class MaintenancePackageVerifierTests
         private readonly X509Certificate2 _signerCertificate;
         private Dictionary<string, byte[]> _files;
 
-        internal PackageFixture(bool expiredSigner = false, int signerKeySize = 3072)
+        internal PackageFixture(
+            bool expiredSigner = false,
+            int signerKeySize = 3072,
+            string? publishedHostPath = null,
+            string? repositoryRoot = null)
         {
             RootDirectory = Path.Combine(Path.GetTempPath(), "o46-package-tests", Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(RootDirectory);
@@ -491,6 +630,30 @@ public sealed class MaintenancePackageVerifierTests
             SourceCommit = new string('a', 40);
 
             _files = CreateFixedFiles();
+            if (publishedHostPath is not null || repositoryRoot is not null)
+            {
+                if (string.IsNullOrWhiteSpace(publishedHostPath) ||
+                    string.IsNullOrWhiteSpace(repositoryRoot) ||
+                    !File.Exists(publishedHostPath) ||
+                    !Directory.Exists(repositoryRoot))
+                {
+                    throw new ArgumentException("Both the published Host executable and repository root are required for an E2E package.");
+                }
+
+                _files["O46Maintenance.exe"] = File.ReadAllBytes(publishedHostPath);
+                foreach (var relativePath in PackageManifestCodec.RequiredFiles.Where(path => path != "O46Maintenance.exe"))
+                {
+                    var sourcePath = Path.Combine(repositoryRoot, "scripts", "maintenance",
+                        Path.GetFileName(relativePath));
+                    if (!File.Exists(sourcePath))
+                    {
+                        throw new FileNotFoundException("A fixed signed O-46 SQL resource is missing.", sourcePath);
+                    }
+
+                    _files[relativePath] = File.ReadAllBytes(sourcePath);
+                }
+            }
+
             foreach (var file in _files)
             {
                 var fullPath = Path.Combine(RootDirectory, file.Key.Replace('/', Path.DirectorySeparatorChar));
