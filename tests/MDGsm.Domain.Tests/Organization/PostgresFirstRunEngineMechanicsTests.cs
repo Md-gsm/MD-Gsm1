@@ -228,7 +228,8 @@ public sealed class PostgresFirstRunEngineMechanicsTests
 
         await WaitUntilQueryActiveAsync(observer, pid, "pg_sleep");
         sleep.Cancel();
-        var error = await Assert.ThrowsAsync<PostgresException>(() => running.WaitAsync(TimeSpan.FromSeconds(8)));
+        var cancellation = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running.WaitAsync(TimeSpan.FromSeconds(8)));
+        var error = Assert.IsType<PostgresException>(cancellation.InnerException);
         Assert.Equal("57014", error.SqlState);
         await transaction.RollbackAsync();
         Console.WriteLine($"FIRST_RUN_ENGINE_CANCEL sqlstate={error.SqlState}; backend_pid={pid}; rollback=True");
