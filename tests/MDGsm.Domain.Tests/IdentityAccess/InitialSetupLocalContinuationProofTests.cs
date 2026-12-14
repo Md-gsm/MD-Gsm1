@@ -1,4 +1,7 @@
+using System.Threading;
+using System.Threading.Tasks;
 using MDGsm.Infrastructure.IdentityAccess.Bootstrap;
+using MDGsm.Setup.Contracts;
 using Xunit;
 
 namespace MDGsm.Domain.Tests.IdentityAccess;
@@ -37,7 +40,15 @@ public sealed class InitialSetupLocalContinuationProofTests
         Assert.Equal(AccountId, result.Proof.AccountId);
         Assert.Equal(SetupOperationId, result.Proof.OwnerReceiptId);
         Assert.Equal(service.ServiceInstanceId, result.Proof.CurrentServiceInstanceId);
-        Assert.Equal("1.0", result.Proof.BindingContractVersion);
+        Assert.Equal(InitialSetupLocalContinuationContractVersion.Current, result.Proof.BindingContractVersion);
+        var successfulConsumes = 0;
+        Parallel.For(0, 64, _ =>
+        {
+            if (result.Proof.TryConsume())
+                Interlocked.Increment(ref successfulConsumes);
+        });
+        Assert.Equal(1, successfulConsumes);
+        Assert.False(result.Proof.TryConsume());
         Assert.Equal(1, journal.ReadCalls);
         Assert.True(journal.LastReadOnlyInspection);
         Assert.Equal(1, receiptWriter.ReadCalls);
