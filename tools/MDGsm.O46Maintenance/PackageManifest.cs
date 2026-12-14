@@ -278,7 +278,7 @@ internal static class PackageManifestCodec
             var maximumFileBytes = string.Equals(file.Path, "O46Maintenance.exe", StringComparison.Ordinal)
                 ? 128L * 1024 * 1024
                 : 64L * 1024 * 1024;
-            if (file.SizeBytes <= 0 || file.SizeBytes > maximumFileBytes,
+            if (file.SizeBytes <= 0 || file.SizeBytes > maximumFileBytes ||
                 !Regex.IsMatch(file.Sha256, "^[0-9a-f]{64}$", RegexOptions.CultureInvariant))
             {
                 throw new PackageVerificationException("A package file has an invalid size or SHA-256 declaration.");
