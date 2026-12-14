@@ -1,4 +1,5 @@
 using System.IO;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Windows;
 using System.Windows.Controls;
@@ -15,8 +16,10 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
 {
     private readonly TextBox _username = new() { MinWidth = 320, Height = 34, Text = "" };
     private readonly PasswordBox _password = new() { MinWidth = 320, Height = 34 };
-    private readonly TextBox _displayName = new() { MinWidth = 320, Height = 34 };
+    private readonly TextBox _displayName = new() { MinWidth = 320, Height = 34, Text = "مدیر" };
     private readonly TextBox _email = new() { MinWidth = 320, Height = 34 };
+    private readonly TextBox _shopName = new() { MinWidth = 320, Height = 34 };
+    private readonly TextBox _fiscalYear = new() { MinWidth = 320, Height = 34 };
     private readonly TextBlock _protectionStatus = new()
     {
         TextWrapping = TextWrapping.Wrap,
@@ -38,7 +41,9 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
     private readonly O46OwnerBootstrapPipeClient _client = new();
     private Guid? _pendingChallengeId;
     private byte[]? _pendingChallenge;
-    private bool _completed;
+    private bool _ownerBound;
+    private string? _validatedShopName;
+    private int? _validatedJalaliFiscalYear;
 
     public O46OwnerBootstrapWizardWindow()
     {
@@ -46,6 +51,8 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         AutomationProperties.SetAutomationId(_password, "O46.Password");
         AutomationProperties.SetAutomationId(_displayName, "O46.DisplayName");
         AutomationProperties.SetAutomationId(_email, "O46.Email");
+        AutomationProperties.SetAutomationId(_shopName, "Setup.ShopName");
+        AutomationProperties.SetAutomationId(_fiscalYear, "Setup.JalaliFiscalYear");
         AutomationProperties.SetAutomationId(_submit, "O46.Submit");
         AutomationProperties.SetAutomationId(_recover, "O46.Recover");
         AutomationProperties.SetAutomationId(_status, "O46.Status");
@@ -60,6 +67,11 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         Background = Brushes.White;
         ResizeMode = ResizeMode.NoResize;
 
+        // Capture the current local Jalali year once when this form is created.
+        // The value remains stable for the lifetime of the open Wizard.
+        var localJalaliYear = new PersianCalendar().GetYear(DateTime.Now);
+        _fiscalYear.Text = ToPersianDigits(localJalaliYear.ToString(CultureInfo.InvariantCulture));
+
         var panel = new StackPanel { Margin = new Thickness(34), VerticalAlignment = VerticalAlignment.Top };
         panel.Children.Add(new TextBlock
         {
@@ -71,7 +83,7 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         });
         panel.Children.Add(new TextBlock
         {
-            Text = "حساب مالک به همین نصب متصل و غیرقابل‌انتقال است. رمز نهایی شما مستقیماً از طریق کانال محلی احراز‌شده به سرویس ارسال می‌شود.",
+            Text = "اطلاعات مالک فقط از طریق کانال محلی احراز‌شده ارسال می‌شود. نام فروشگاه و سال مالی نیز در همین فرم دریافت می‌شوند و هرکدام فقط به ماژول مالک خود تعلق دارند.",
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 0, 0, 22),
             Foreground = new SolidColorBrush(Color.FromRgb(71, 85, 105))
@@ -84,10 +96,12 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         _progressStatus.Margin = new Thickness(0, 0, 0, 18);
         panel.Children.Add(_progressStatus);
 
-        AddField(panel, "نام کاربری", _username);
+        AddField(panel, "نام کاربری مالک", _username);
         AddField(panel, "رمز عبور نهایی", _password);
-        AddField(panel, "نام نمایشی مالک", _displayName);
         AddField(panel, "ایمیل دریافت پیام‌های بازیابی", _email);
+        AddField(panel, "نام نمایشی مالک", _displayName);
+        AddField(panel, "نام فروشگاه", _shopName);
+        AddField(panel, "سال مالی شمسی", _fiscalYear);
 
         _status.Margin = new Thickness(0, 16, 0, 18);
         panel.Children.Add(_status);
@@ -112,6 +126,57 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
             MarkOwnerBound("ثبت مالک قبلی با Receipt و Binding تغییرناپذیر تأیید شد. اکنون مراحل سازمان و دوره مالی در ادامه همین راه‌اندازی قرار دارند.", "مالک ثبت شده");
     }
 
+    private static bool TryParseJalaliYear(string value, out int year)
+    {
+        year = 0;
+        var normalizedValue = value.Trim();
+        if (normalizedValue.Length != 4)
+            return false;
+
+        Span<char> digits = stackalloc char[4];
+        for (var index = 0; index < normalizedValue.Length; index++)
+        {
+            var character = normalizedValue[index];
+            if (character is >= '0' and <= '9')
+                digits[index] = character;
+            else if (character is >= '۰' and <= '۹')
+                digits[index] = (char)('0' + character - '۰');
+            else if (character is >= '٠' and <= '٩')
+                digits[index] = (char)('0' + character - '٠');
+            else
+                return false;
+        }
+
+        if (!int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out year) || year <= 0)
+        {
+            year = 0;
+            return false;
+        }
+
+        try
+        {
+            _ = new PersianCalendar().GetDaysInMonth(year, 12);
+            return true;
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            year = 0;
+            return false;
+        }
+    }
+
+    private static string ToPersianDigits(string value)
+    {
+        var characters = value.ToCharArray();
+        for (var index = 0; index < characters.Length; index++)
+        {
+            if (characters[index] is >= '0' and <= '9')
+                characters[index] = (char)('۰' + characters[index] - '0');
+        }
+
+        return new string(characters);
+    }
+
     private static void AddField(Panel panel, string label, Control control)
     {
         panel.Children.Add(new TextBlock
@@ -127,7 +192,7 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
 
     private async void Wizard_Loaded(object sender, RoutedEventArgs e)
     {
-        if (_completed)
+        if (_ownerBound)
             return;
 
         _submit.IsEnabled = false;
@@ -135,7 +200,7 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         try
         {
             var status = await _client.GetRecoveryStatusAsync(CancellationToken.None);
-            if (_completed)
+            if (_ownerBound)
                 return;
 
             _status.Text = status.Status switch
@@ -167,7 +232,7 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         }
         finally
         {
-            if (!_completed)
+            if (!_ownerBound)
             {
                 _submit.IsEnabled = true;
                 _recover.IsEnabled = true;
@@ -177,7 +242,7 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
 
     private async void Submit_Click(object sender, RoutedEventArgs e)
     {
-        if (_completed || _submit.IsEnabled == false)
+        if (_ownerBound || _submit.IsEnabled == false)
             return;
 
         _submit.IsEnabled = false;
@@ -197,13 +262,27 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
             var password = _password.Password;
             var displayName = _displayName.Text.Trim();
             var email = _email.Text.Trim();
+            var shopName = _shopName.Text.Trim();
 
             if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password) ||
-                string.IsNullOrWhiteSpace(displayName) || string.IsNullOrWhiteSpace(email))
+                string.IsNullOrWhiteSpace(displayName) || string.IsNullOrWhiteSpace(email) ||
+                string.IsNullOrWhiteSpace(shopName))
             {
-                _status.Text = "تمام فیلدها الزامی هستند.";
+                _status.Text = "هر شش ورودی الزامی هستند؛ نام فروشگاه را نیز وارد کنید.";
                 return;
             }
+
+            if (!TryParseJalaliYear(_fiscalYear.Text, out var fiscalYear))
+            {
+                _status.Text = "سال مالی شمسی معتبر نیست. یک سال چهاررقمی معتبر وارد کنید.";
+                return;
+            }
+
+            // Keep the accepted Organization/Accounting inputs with this Wizard
+            // operation. The O-46 Pipe request below intentionally carries only
+            // IdentityAccess-owned Owner fields; it must not receive shop/year data.
+            _validatedShopName = shopName;
+            _validatedJalaliFiscalYear = fiscalYear;
 
             _status.Text = "در حال اتصال به سرویس محلی امن…";
             var issue = await _client.IssueAsync(
@@ -272,7 +351,7 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         finally
         {
             _password.Clear();
-            if (!_completed)
+            if (!_ownerBound)
             {
                 _submit.IsEnabled = true;
                 _recover.IsEnabled = true;
@@ -282,7 +361,7 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
 
     private async void Recover_Click(object sender, RoutedEventArgs e)
     {
-        if (_completed || !_recover.IsEnabled)
+        if (_ownerBound || !_recover.IsEnabled)
             return;
 
         _recover.IsEnabled = false;
@@ -347,7 +426,7 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         finally
         {
             _password.Clear();
-            if (!_completed)
+            if (!_ownerBound)
             {
                 _recover.IsEnabled = true;
                 _submit.IsEnabled = true;
@@ -383,16 +462,21 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
     private void MarkOwnerBound(string message, string buttonText)
     {
         ClearPendingChallenge();
-        _completed = true;
+        _ownerBound = true;
         _password.Clear();
         _username.IsEnabled = false;
         _displayName.IsEnabled = false;
         _email.IsEnabled = false;
+        _shopName.IsEnabled = false;
+        _fiscalYear.IsEnabled = false;
         _submit.Content = buttonText;
         _submit.IsEnabled = false;
         _recover.IsEnabled = false;
         _progressStatus.Text = O46OwnerBootstrapStartup.GetSetupProgressText();
-        _status.Text = message;
+        var continuationStatus = _validatedShopName is not null && _validatedJalaliFiscalYear.HasValue
+            ? $"نام فروشگاه «{_validatedShopName}» و سال مالی {ToPersianDigits(_validatedJalaliFiscalYear.Value.ToString(CultureInfo.InvariantCulture))} در فرم دریافت شدند؛ اما هنوز در دیتابیس ثبت نشده‌اند. مسیر اجرایی Organization و Accounting و رسیدهای آن‌ها باید تکمیل شود؛ بنابراین Setup کامل نیست."
+            : "مالک از قبل ثبت شده است؛ این نسخه هنوز مسیر اجرایی ثبت نام فروشگاه و دوره مالی را ندارد. مالک یا Setup جدیدی ساخته نمی‌شود.";
+        _status.Text = message + Environment.NewLine + continuationStatus;
     }
 
     private void ClearPendingChallenge()
