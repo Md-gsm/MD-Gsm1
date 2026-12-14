@@ -1262,7 +1262,7 @@ a11fd2731ff4231e58c4e1c22da4e3e7028a881ef42a58d438aa126c25173eae  tools/MDGsm.Db
 dc439ab4d25d17209596d900cb307c137e6d1c9a52c4e759747cf78afccabb6a  tools/MDGsm.DbMigrator/Program.cs
 
 # O-46 signed maintenance package (PR #155)
-6fa652368d4899bb2291d3c5ff0f4925cf4c3b5dbe1dfaf098d66a17381ff0ed  .github/workflows/o46-maintenance-package-proof.yml
+bdf1510a33c92f804ce402fcb890a79cf2ebda8f3543f033105ab75eb46d412f  .github/workflows/o46-maintenance-package-proof.yml
 57d151fa0f724542d5471784ff8a7acf454dfc878e9bec2582cf71df929eda85  docs/security/MDG-SECURITY-O46-MAINTENANCE-PACKAGE-IMPLEMENTATION-001_v0.1.md
 20c4d03e32a27f834c86674855daf2005f04ce6a61ddaaa492ba12594478ec41  docs/security/MDG-SECURITY-O46-MAINTENANCE-PACKAGE-IMPLEMENTATION-001_v0.2.md
 ee70818c848621f3e3f967667e2e4c6d3fe75a55be0aee55b4ff1c8760a25eed  docs/security/MDG-SECURITY-O46-MAINTENANCE-PACKAGE-IMPLEMENTATION-001_v0.3.md
