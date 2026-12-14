@@ -21,7 +21,7 @@ try {
     }
     if (-not $SkipTests) {
         if ($SkipBuild) { Write-Host 'Build was skipped by explicit request; tests may use stale outputs.' -ForegroundColor Yellow }
-        & dotnet test .\MDGsm.sln --configuration Release --no-build --logger 'trx;LogFileName=mdgsm-stage9.trx'
+        & dotnet test .\MDGsm.sln --configuration Release --no-build --filter 'Category!=O46PcpHardware' --logger 'trx;LogFileName=mdgsm-stage9.trx'
         if ($LASTEXITCODE -ne 0) { throw 'dotnet test failed.' }
     }
     $pythonGatesSkipped = $false

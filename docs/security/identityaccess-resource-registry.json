@@ -1162,6 +1162,13 @@
       ],
       "appliesTo": "Every report, print/PDF and export path.",
       "policy": "These are operation-level only. They never grant row visibility by themselves. Every underlying dataset must pass its own source Permission, Resolver and RecordAccess in the database query before list, count, pagination, aggregate, print or export. Reporting is a consumer, never the source owner; post-materialization/client-only filtering is prohibited."
+    },
+    {
+      "permissionKeys": [
+        "organization.bootstrap.assign_initial_owner_resources"
+      ],
+      "appliesTo": "The single pre-login first-run command that creates exactly the verified Owner's initial MAIN Branch assignment and DEFAULT Warehouse assignment in the same Organization-owned first-run transaction.",
+      "policy": "BOOTSTRAP_ONLY: this known Permission key is covered here for policy traceability only. It is not a normal Resource Resolver permission, is never added to executable resources[] or any R1 Resource row, and cannot be granted by any Role, Owner default-grant, User Grant/Deny, SuperAdmin, Service identity, DB identity or client claim. Only a separate server-side one-time bootstrap evaluator may allow after both the local INSTALLATION_SETUP continuation proof and the transaction-scoped IdentityAccess Owner Binding + matching O-46 Claim proof, exact SetupOperationId/AccountId/resource/fingerprint checks, and atomic same-transaction consumption. Runtime remains disabled; missing or inconsistent evidence is Deny/RecoveryRequired."
     }
   ],
   "requiredFields": [

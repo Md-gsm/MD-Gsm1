@@ -40,6 +40,9 @@ def main() -> None:
     executable = registry["resources"]
     if len(executable) != 1 or executable[0].get("resourceKey") != "persons.party":
         fail("only source-backed Persons Party Resolver may appear in resources[]")
+    bootstrap_key = "organization.bootstrap.assign_initial_owner_resources"
+    if any(bootstrap_key in row.get("permissionKeys", []) for row in executable):
+        fail("BOOTSTRAP_ONLY must never be published as an executable Resource Resolver permission")
     party = executable[0]
     expected_party = {
         "ownerModule": "Persons",
@@ -77,12 +80,33 @@ def main() -> None:
         fail("duplicate resourceKey")
 
     permission_rows = permissions.get("permissions", [])
-    if len(permission_rows) != 63:
-        fail("owner-approved Permission projection must contain exactly 63 entries")
+    if len(permission_rows) != 64:
+        fail("owner-approved Permission projection must contain 64 entries: 63 role-grantable + one BOOTSTRAP_ONLY")
+    bootstrap_key = "organization.bootstrap.assign_initial_owner_resources"
+    bootstrap_rows = [row for row in permission_rows if row.get("authorizationMode") == "BOOTSTRAP_ONLY"]
+    if len(bootstrap_rows) != 1 or bootstrap_rows[0].get("permissionKey") != bootstrap_key:
+        fail("permission projection must contain exactly the approved BOOTSTRAP_ONLY key")
+    bootstrap = bootstrap_rows[0]
+    if bootstrap.get("baseRoleGrants") != [] or bootstrap.get("ownerDefaultGrant") is not False:
+        fail("BOOTSTRAP_ONLY must not enter any ordinary Role or Owner default grant")
+    if bootstrap.get("runtimeEligible") is not False or bootstrap.get("scopeTypesAllowed") != ["INSTALLATION_SETUP"]:
+        fail("BOOTSTRAP_ONLY must remain pre-login setup-only and non-runtime")
+
     if any(row.get("runtimeEligible") is not False for row in permission_rows):
         fail("no Permission may become runtime eligible through IA-G3")
     permission_keys = {row.get("permissionKey") for row in permission_rows}
     covered: set[str] = set()
+    bootstrap_policies = [
+        policy for policy in registry["crossCuttingPermissionPolicies"]
+        if bootstrap_key in policy.get("permissionKeys", [])
+    ]
+    if len(bootstrap_policies) != 1:
+        fail("exactly one cross-cutting policy must account for the BOOTSTRAP_ONLY Permission")
+    bootstrap_policy = bootstrap_policies[0]
+    if "BOOTSTRAP_ONLY" not in bootstrap_policy.get("policy", "") or "INSTALLATION_SETUP" not in bootstrap_policy.get("policy", ""):
+        fail("Bootstrap policy must preserve BOOTSTRAP_ONLY and INSTALLATION_SETUP boundaries")
+    if "atomic same-transaction consumption" not in bootstrap_policy.get("policy", ""):
+        fail("Bootstrap policy must require atomic same-transaction consumption")
     for row in inventory:
         for field in ("resourceKey", "ownerModule", "accessRelationshipOwner", "recordAccessPolicy"):
             if not isinstance(row.get(field), str) or not row[field].strip():

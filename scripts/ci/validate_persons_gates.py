@@ -295,10 +295,11 @@ def run_architecture(root: Path) -> None:
         # Shared Infrastructure may implement module-owned application ports through
         # explicitly enumerated references; this is an inward dependency only.
         "BuildingBlocks/MDGsm.Infrastructure/MDGsm.Infrastructure.csproj": {
-            "MDGsm.Application", "MDGsm.IdentityAccess.Application",
+            "MDGsm.Application", "MDGsm.Setup.Contracts", "MDGsm.IdentityAccess.Application",
             "MDGsm.AuditSecurity.Application", "MDGsm.AuditSecurity.Contracts",
             "MDGsm.Persons.Application", "MDGsm.Persons.Infrastructure"
         },
+        "BuildingBlocks/MDGsm.Setup.Contracts/MDGsm.Setup.Contracts.csproj": set(),
         "BuildingBlocks/MDGsm.Client/MDGsm.Client.csproj": set(),
         "Host/Api/MDGsm.Api.csproj": {
             "MDGsm.Application", "MDGsm.Infrastructure",
@@ -310,9 +311,12 @@ def run_architecture(root: Path) -> None:
         },
         "Host/Desktop/MDGsm.Desktop.csproj": {"MDGsm.Client", "MDGsm.Host.Client"},
     }
-    modules = ("Persons", "IdentityAccess", "RepairOperations", "Finance", "Accounting", "AuditSecurity")
+    modules = ("Persons", "RepairOperations", "Finance", "Accounting", "AuditSecurity")
     for module in modules:
         expected_projects[f"Modules/{module}/Contracts/MDGsm.{module}.Contracts.csproj"] = set()
+    expected_projects["Modules/IdentityAccess/Contracts/MDGsm.IdentityAccess.Contracts.csproj"] = {
+        "MDGsm.Setup.Contracts"
+    }
     expected_projects["Modules/Finance/MDGsm.Finance.csproj"] = {"MDGsm.Finance.Contracts", "MDGsm.Persons.Contracts"}
     expected_projects["Modules/Persons/Domain/MDGsm.Persons.Domain.csproj"] = set()
     expected_projects["Modules/Persons/Application/MDGsm.Persons.Application.csproj"] = {
@@ -327,11 +331,11 @@ def run_architecture(root: Path) -> None:
     }
 
     # IdentityAccess is the first module allowed to add internal layers on its
-    # isolated feature branch. Contracts remain dependency-free; Application
-    # may depend only on its own Domain and public Contracts.
+    # isolated feature branch. Its Contracts may reference only the neutral Setup
+    # proof contract; Application remains independent of Infrastructure.
     expected_projects["Modules/IdentityAccess/Domain/MDGsm.IdentityAccess.Domain.csproj"] = set()
     expected_projects["Modules/IdentityAccess/Application/MDGsm.IdentityAccess.Application.csproj"] = {
-        "MDGsm.IdentityAccess.Domain", "MDGsm.IdentityAccess.Contracts"
+        "MDGsm.IdentityAccess.Domain", "MDGsm.IdentityAccess.Contracts", "MDGsm.Setup.Contracts"
     }
 
     expected_projects["Modules/AuditSecurity/Domain/MDGsm.AuditSecurity.Domain.csproj"] = set()
@@ -340,7 +344,9 @@ def run_architecture(root: Path) -> None:
     }
 
     expected_projects["Modules/Organization/Domain/MDGsm.Organization.Domain.csproj"] = set()
-    expected_projects["Modules/Organization/Application/MDGsm.Organization.Application.csproj"] = {"MDGsm.Organization.Domain"}
+    expected_projects["Modules/Organization/Application/MDGsm.Organization.Application.csproj"] = {
+        "MDGsm.Organization.Domain", "MDGsm.Setup.Contracts", "MDGsm.IdentityAccess.Contracts"
+    }
     expected_projects["Modules/Organization/Infrastructure/MDGsm.Organization.Infrastructure.csproj"] = {
         "MDGsm.Organization.Application", "MDGsm.Organization.Domain"
     }

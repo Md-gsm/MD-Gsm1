@@ -316,9 +316,12 @@ BEGIN
             COALESCE(n.nspacl,pg_catalog.acldefault('n',n.nspowner))
         ) acl
         WHERE n.nspname='identity_bootstrap'
+          -- The schema owner inherently holds grant options on its own
+          -- USAGE/CREATE privileges. Reject other grantees and every extra
+          -- privilege, but do not misclassify that owner property as a grant.
           AND (acl.grantee=0 OR
                acl.grantee<>n.nspowner OR
-               (acl.grantee=n.nspowner AND (acl.privilege_type NOT IN ('USAGE','CREATE') OR acl.is_grantable)))
+               acl.privilege_type NOT IN ('USAGE','CREATE'))
     ) THEN RAISE EXCEPTION 'Provision stage must leave the isolated schema accessible only to its function owner'; END IF;
 
     IF EXISTS (

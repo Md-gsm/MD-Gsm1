@@ -34,12 +34,11 @@ public readonly record struct WindowsLogonSessionBinding(
     }
 
     /// <summary>
-    /// Allows an already-journaled operation to continue after the API service
-    /// process restarts, but only when the server recaptures the exact same
-    /// Windows logon session. SID-only matching is deliberately insufficient:
-    /// AuthenticationId/LUID and Terminal Services SessionId must also match.
-    /// ServiceInstanceId is expected to change across the restart and is checked
-    /// separately against the current service process by the caller.
+    /// Compares only the Windows logon identity and deliberately ignores
+    /// ServiceInstanceId. This helper is not sufficient to authorize operation
+    /// continuation; callers must also enforce IsExactContinuationOf.
+    /// SID-only matching is insufficient: AuthenticationId/LUID and Terminal
+    /// Services SessionId must also match.
     /// </summary>
     public bool IsSameWindowsLogonSession(WindowsLogonSessionBinding other)
     {

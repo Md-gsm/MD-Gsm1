@@ -33,6 +33,7 @@ try {
     throw "Could not remove the MD-Gsm HTTPS firewall rule during uninstall: $($_.Exception.Message)"
 }
 Unregister-ScheduledTask -TaskName 'MD-Gsm API TLS Certificate Renewal' -Confirm:$false -ErrorAction SilentlyContinue
+Unregister-ScheduledTask -TaskName 'MD-Gsm Setup Network Reconcile' -Confirm:$false -ErrorAction SilentlyContinue
 
 # Remove the product-owned public trust anchor from this server machine while
 # retaining the non-exportable CA key in LocalMachine\\My for safe reinstall.

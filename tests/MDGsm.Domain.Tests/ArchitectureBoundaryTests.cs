@@ -22,7 +22,8 @@ public sealed class ArchitectureBoundaryTests
             "..\\..\\Modules\\AuditSecurity\\Application\\MDGsm.AuditSecurity.Application.csproj",
             "..\\..\\Modules\\AuditSecurity\\Contracts\\MDGsm.AuditSecurity.Contracts.csproj",
             "..\\..\\Modules\\Persons\\Application\\MDGsm.Persons.Application.csproj",
-            "..\\..\\Modules\\Persons\\Infrastructure\\MDGsm.Persons.Infrastructure.csproj");
+            "..\\..\\Modules\\Persons\\Infrastructure\\MDGsm.Persons.Infrastructure.csproj",
+            "..\\MDGsm.Setup.Contracts\\MDGsm.Setup.Contracts.csproj");
         AssertReferences(root, "src/BuildingBlocks/MDGsm.Client/MDGsm.Client.csproj");
     }
 
@@ -72,6 +73,7 @@ public sealed class ArchitectureBoundaryTests
         var root = FindSolutionRoot();
         var solution = File.ReadAllText(Path.Combine(root, "MDGsm.sln"));
         Assert.Contains("src\\Host\\Client\\MDGsm.Host.Client.csproj", solution);
+        Assert.Contains("src\\BuildingBlocks\\MDGsm.Setup.Contracts\\MDGsm.Setup.Contracts.csproj", solution);
         foreach (var module in new[] { "Persons", "IdentityAccess", "RepairOperations", "Finance", "Accounting", "AuditSecurity" })
         {
             var relative = $"src/Modules/{module}/Contracts/MDGsm.{module}.Contracts.csproj";
@@ -80,7 +82,17 @@ public sealed class ArchitectureBoundaryTests
             Assert.Contains(relative.Replace('/', '\\'), solution);
 
             var xml = XDocument.Load(project);
-            Assert.Empty(xml.Descendants("ProjectReference"));
+            var expectedReferences = module == "IdentityAccess"
+                ? new[] { "..\\..\\..\\BuildingBlocks\\MDGsm.Setup.Contracts\\MDGsm.Setup.Contracts.csproj" }
+                : Array.Empty<string>();
+            var actualReferences = xml.Descendants("ProjectReference")
+                .Select(element => (string?)element.Attribute("Include") ?? string.Empty)
+                .Select(value => value.Replace('/', '\\'))
+                .OrderBy(value => value, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            Assert.Equal(
+                expectedReferences.OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray(),
+                actualReferences);
 
             var versionMarker = Path.Combine(Path.GetDirectoryName(project)!, "ModuleContractVersion.cs");
             Assert.True(File.Exists(versionMarker), $"Missing contract version marker: {versionMarker}");
@@ -93,6 +105,25 @@ public sealed class ArchitectureBoundaryTests
             var expectedMarker = "Current = " + (char)34 + expectedVersion + (char)34;
             Assert.Contains(expectedMarker, File.ReadAllText(versionMarker));
         }
+    }
+
+    [Fact]
+    public void First_run_capability_contracts_preserve_the_approved_dependency_direction()
+    {
+        var root = FindSolutionRoot();
+        AssertReferences(root, "src/BuildingBlocks/MDGsm.Setup.Contracts/MDGsm.Setup.Contracts.csproj");
+        AssertReferences(
+            root,
+            "src/Modules/IdentityAccess/Application/MDGsm.IdentityAccess.Application.csproj",
+            "..\\Domain\\MDGsm.IdentityAccess.Domain.csproj",
+            "..\\Contracts\\MDGsm.IdentityAccess.Contracts.csproj",
+            "..\\..\\..\\BuildingBlocks\\MDGsm.Setup.Contracts\\MDGsm.Setup.Contracts.csproj");
+        AssertReferences(
+            root,
+            "src/Modules/Organization/Application/MDGsm.Organization.Application.csproj",
+            "..\\Domain\\MDGsm.Organization.Domain.csproj",
+            "..\\..\\..\\BuildingBlocks\\MDGsm.Setup.Contracts\\MDGsm.Setup.Contracts.csproj",
+            "..\\..\\IdentityAccess\\Contracts\\MDGsm.IdentityAccess.Contracts.csproj");
     }
 
     [Fact]

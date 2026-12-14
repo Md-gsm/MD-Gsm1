@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - slice/g-o46-database-20261205
+      - slice/i-o46-windows-bootstrap-20261205
   workflow_dispatch:
 
 permissions:

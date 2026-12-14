@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.Linq;
 
 namespace MDGsm.IdentityAccess.Domain;
 
@@ -10,7 +11,7 @@ namespace MDGsm.IdentityAccess.Domain;
 /// </summary>
 public static class PermissionCatalog
 {
-    private static readonly string[] AllPermissions =
+    private static readonly string[] RoleGrantablePermissions =
     [
         "persons.read", "persons.create", "persons.update", "persons.archive", "persons.merge", "persons.export",
         "repairs.read", "repairs.create", "repairs.update", "repairs.assign", "repairs.complete",
@@ -31,13 +32,24 @@ public static class PermissionCatalog
         "system.settings.read", "system.settings.manage", "audit.security.read", "audit.read"
     ];
 
+    public const string BootstrapInitialOwnerResourceAssignments =
+        "organization.bootstrap.assign_initial_owner_resources";
+
+    private static readonly string[] BootstrapOnlyPermissions =
+    [
+        BootstrapInitialOwnerResourceAssignments
+    ];
+
+    private static readonly IReadOnlySet<string> BootstrapOnlyPermissionSet =
+        BootstrapOnlyPermissions.ToFrozenSet(StringComparer.Ordinal);
+
     private static readonly IReadOnlySet<string> EmptyPermissions =
         Array.Empty<string>().ToFrozenSet(StringComparer.Ordinal);
 
     private static readonly IReadOnlyDictionary<string, IReadOnlySet<string>> Matrix =
         new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal)
         {
-            [RoleCatalog.SuperAdmin] = Set(AllPermissions),
+            [RoleCatalog.SuperAdmin] = Set(RoleGrantablePermissions),
 
             [RoleCatalog.Manager] = Set(
                 "persons.read", "persons.create", "persons.update", "persons.export",
@@ -104,13 +116,26 @@ public static class PermissionCatalog
                 "dashboard.read", "dashboard.configure.self", "reports.read", "reports.print")
         }.ToFrozenDictionary(StringComparer.Ordinal);
 
+    /// <summary>
+    /// Complete set of known permission keys. Bootstrap-only keys are included here
+    /// so they are not confused with unknown permissions, but never enter the
+    /// ordinary role-grant matrix.
+    /// </summary>
     public static IReadOnlySet<string> Catalog { get; } =
-        AllPermissions.ToFrozenSet(StringComparer.Ordinal);
+        RoleGrantablePermissions.Concat(BootstrapOnlyPermissions).ToFrozenSet(StringComparer.Ordinal);
+
+    public static IReadOnlySet<string> BootstrapOnlyCatalog { get; } =
+        BootstrapOnlyPermissionSet;
 
     public static bool IsKnown(string permission) => Catalog.Contains(permission);
 
+    public static bool IsBootstrapOnly(string permission) =>
+        BootstrapOnlyPermissionSet.Contains(permission);
+
     public static bool RoleHasPermission(string role, string permission) =>
-        Matrix.TryGetValue(role, out var permissions) && permissions.Contains(permission);
+        !IsBootstrapOnly(permission)
+        && Matrix.TryGetValue(role, out var permissions)
+        && permissions.Contains(permission);
 
     public static IReadOnlySet<string> PermissionsForRole(string role) =>
         Matrix.TryGetValue(role, out var permissions)

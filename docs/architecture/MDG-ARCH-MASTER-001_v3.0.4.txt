@@ -1887,12 +1887,8 @@ DocumentFile
 
 ‫رابط کاربری‪ ،‬چاپ و تجربٔه کاربر ‪۱۷.‬‬
 ‫پوستٔه اصلی مصوب ‪۱۷٫۱‬‬
-‫پوستٔه اصلی مصوب بدون تصمیم رسمی مالک بازطراحی نمی‌شود‪ .‬عنوان پنجره «نرم‌افزار جامع مدیریت و‬
-‫نمایش ‪ MD-Gsm،‬و ‪ MD‬برند ‪ # f1f5f،9‬حسابداری تعمیرگاه موبایل» است‪ .‬رابط فارسی و راست‌چین‪ ،‬زمینه‬
-‫و ‪ Hover‬تاریخ‪/‬ساعت‪ ،‬حاشیٔه کلی حدود ده درصد‪ ،‬اندازٔه فونت منوی اصلی بزرگ‌تر از زیرمنو‪ ،‬منوهای آبشاری‬
-‫داشبورد پیش‌فرض «تحویل امروز» حفظ می‌شوند‪ .‬دکمه‌های «پذیرش جدید»‪« ،‬پذیرش همکار» و‬
-‫غیرضروری ندارد؛ رنگ‌های ‪« Scroll‬ماشین‌حساب» در محل مصوب پوسته قرار می‌گیرند‪ .‬جدول داشبورد‬
-‫‪.‬وضعیت مصوب با متن‪/‬نشانٔه مکمل همراه‌اند‬
+پوستهٔ اصلی مصوب بدون تصمیم رسمی مالک بازطراحی نمی‌شود. نام محصول در عنوان پنجره، سربرگ برنامه، نام نمایشی نصب‌کننده و میان‌برهای ویندوز دقیقاً «MD-Gsm» است؛ در این نقاط از نام فارسی توصیفی یا عنوان طولانی استفاده نمی‌شود.
+رابط فارسی و راست‌چین، زمینهٔ #f1f5f9، برند MD/MD-Gsm، نمایش تاریخ/ساعت، حاشیهٔ کلی حدود ده درصد، اندازهٔ قلم منوی اصلی بزرگ‌تر از زیرمنو، منوهای آبشاری Hover و داشبورد پیش‌فرض «تحویل امروز» حفظ می‌شوند. دکمه‌های «پذیرش جدید»، «پذیرش همکار» و «ماشین‌حساب» در محل مصوب پوسته قرار می‌گیرند. جدول داشبورد اسکرول غیرضروری ندارد؛ رنگ‌های وضعیت مصوب با متن/نشانهٔ مکمل همراه‌اند.
 
 ‫‪ R1‬در ‪ UI‬رفتار ‪۱۷٫۲‬‬
 ‫فعال نیست؛ دکمه‌های پذیرش تعمیر می‌توانند مطابق پوسته دیده شوند‪ ،‬اما ‪ R1‬جریان کامل پذیرش و تعمیر در‬
@@ -8637,13 +8633,9 @@ caused non-delivery retains entitlement per P19.
 
 Q.5 UI shell preservation and accessibility
 
-The approved shell remains: Persian RTL, app title «‫»نرم‌افزار جامع مدیریت و حسابداری تعمیرگاه موبایل‬,
+The approved shell remains: Persian RTL; the exact product name displayed in the window title, app header, installer and Windows shortcuts is “MD-Gsm”. Background #f1f5f9, MD/MD-Gsm branding, date/time, top reception actions, approved margins/menus, dashboard tabs “تحویل امروز” and “ورودی امروز”, row status color semantics and no unnecessary dashboard scroll are preserved. No redesign is authorized by this version.
 
-background #f1f5f9, MD/MD-Gsm branding, date/time, top reception actions, approved margins/menus/dashboard
-
-«‫ »تحویل امروز‬and «‫»ورودی امروز‬, row status color semantics and no unnecessary dashboard scroll. No redesign
-
-is authorized by this version. Accessibility additions are behavior -only: all cascading menus operable by keyboard ,
+Accessibility additions are behavior -only: all cascading menus operable by keyboard ,
 
 Tab/Shift+Tab focus, Enter/Space activation, Escape closing, visible focus, accessible labels and non -color cues .
 

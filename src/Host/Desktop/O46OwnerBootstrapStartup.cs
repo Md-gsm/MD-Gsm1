@@ -1,0 +1,175 @@
+using System;
+using System.IO;
+using System.Text.Json;
+
+namespace MDGsm.Desktop;
+
+internal static class O46OwnerBootstrapStartup
+{
+    private const string SoftwareProfile = "O46_SECURITY_PROFILE=SOFTWARE_KSP_ROLLBACKABLE";
+    private const string HardwareProfile = "O46_SECURITY_PROFILE=HARDWARE_PCP_TPM";
+
+    public static bool IsWizardModeEnabled()
+    {
+        try
+        {
+            var path = Path.Combine(AppContext.BaseDirectory, "appsettings.json");
+            if (!File.Exists(path))
+                return false;
+
+            using var document = JsonDocument.Parse(File.ReadAllText(path));
+            if (!TryGetBootstrap(document.RootElement, out var bootstrap))
+                return false;
+
+            var enabled = bootstrap.TryGetProperty("ShowWizard", out var showWizard) &&
+                showWizard.ValueKind == JsonValueKind.True;
+            var hasProfile = bootstrap.TryGetProperty("SecurityProfile", out var profile) &&
+                profile.ValueKind == JsonValueKind.String &&
+                profile.GetString() is SoftwareProfile or HardwareProfile;
+            var hasInstallation = bootstrap.TryGetProperty("InstallationId", out var installation) &&
+                installation.ValueKind == JsonValueKind.String &&
+                !string.IsNullOrWhiteSpace(installation.GetString());
+
+            return enabled && hasProfile && hasInstallation;
+        }
+        catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    public static string GetProtectionStatusText()
+    {
+        try
+        {
+            var path = Path.Combine(AppContext.BaseDirectory, "appsettings.json");
+            using var document = JsonDocument.Parse(File.ReadAllText(path));
+            if (!TryGetBootstrap(document.RootElement, out var bootstrap) ||
+                !bootstrap.TryGetProperty("SecurityProfile", out var profile) ||
+                profile.ValueKind != JsonValueKind.String)
+                return "وضعیت قفل نصب قابل تأیید نیست؛ راه‌اندازی مالک متوقف می‌ماند.";
+
+            return profile.GetString() switch
+            {
+                SoftwareProfile =>
+                    "محافظت فعال: Software KSP ویندوز. کلیدهای ماشینی غیرقابل‌استخراج و محدود به SYSTEM و سرویس MDGsmApi هستند. شمارندهٔ محلی DPAPI محافظت می‌شود، اما در برابر بازگردانی Snapshot سخت‌افزاری مقاوم نیست. اثبات PCP/TPM بعداً و جداگانه انجام می‌شود.",
+                HardwareProfile =>
+                    "محافظت فعال: Microsoft Platform Crypto Provider و TPM. پروفایل سخت‌افزاری فقط پس از provisioning و readback موفق انتخاب شده است.",
+                _ => "نوع پروفایل محافظت ناشناخته است؛ عملیات مالک مجاز نیست."
+            };
+        }
+        catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
+        {
+            return "خواندن وضعیت محافظت ناموفق بود؛ Wizard فقط وضعیت موجود را نمایش می‌دهد و مسیر جایگزینی ایجاد نمی‌کند.";
+        }
+    }
+
+    public static bool IsOwnerBound() => ReadSetupProgress().OwnerBound;
+
+    public static string GetSetupProgressText()
+    {
+        var progress = ReadSetupProgress();
+        var owner = progress.OwnerBound ? "تکمیل" : "در انتظار ثبت مالک";
+        var organization = progress.OrganizationCreated ? "تکمیل" : "در انتظار قرارداد و مجوز ماژول سازمان";
+        var fiscalPeriod = progress.FiscalPeriodCreated ? "تکمیل" : "در انتظار قرارداد و مجوز حسابداری";
+        var overall = progress.Completed ? "تکمیل" : "هنوز کامل نشده است";
+        return
+            "۱. آماده‌سازی خودکار قفل و Journal: انجام شد\n" +
+            "۲. ثبت مالک اصلی: " + owner + "\n" +
+            "۳. تنظیم سازمان: " + organization + "\n" +
+            "۴. تعریف دوره مالی شمسی: " + fiscalPeriod + "\n" +
+            "وضعیت کل راه‌اندازی: " + overall +
+            "\nتا ثبت Receipt هر سه ماژول، پایان راه‌اندازی و دسترسی شبکه‌ای اعلام نمی‌شود.";
+    }
+
+    private static (bool OwnerBound, bool OrganizationCreated, bool FiscalPeriodCreated, bool Completed) ReadSetupProgress()
+    {
+        try
+        {
+            var path = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                "MD-Gsm", "Provisioning", "Setup", "setup-state.json");
+            if (!File.Exists(path))
+                return (false, false, false, false);
+
+            using var document = JsonDocument.Parse(File.ReadAllText(path));
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object ||
+                !root.TryGetProperty("SchemaVersion", out var schemaVersion) ||
+                schemaVersion.ValueKind != JsonValueKind.Number ||
+                schemaVersion.GetInt32() != 1 ||
+                !root.TryGetProperty("InstallationId", out var installation) ||
+                installation.ValueKind != JsonValueKind.String ||
+                !root.TryGetProperty("SetupOperationId", out var operation) ||
+                operation.ValueKind != JsonValueKind.String ||
+                !root.TryGetProperty("Receipts", out var receipts) ||
+                receipts.ValueKind != JsonValueKind.Object)
+                return (false, false, false, false);
+
+            var installationId = installation.GetString();
+            var operationId = operation.GetString();
+            if (string.IsNullOrWhiteSpace(installationId) || string.IsNullOrWhiteSpace(operationId))
+                return (false, false, false, false);
+
+            var owner = IsCommittedReceipt(receipts, "OwnerBound", installationId, operationId);
+            var organization = IsCommittedReceipt(receipts, "OrganizationCreated", installationId, operationId);
+            var fiscalPeriod = IsCommittedReceipt(receipts, "InitialFiscalPeriodCreated", installationId, operationId);
+            var completed = owner && organization && fiscalPeriod &&
+                root.TryGetProperty("Status", out var status) &&
+                status.ValueKind == JsonValueKind.String &&
+                string.Equals(status.GetString(), "Completed", StringComparison.Ordinal);
+
+            return (owner, organization, fiscalPeriod, completed);
+        }
+        catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
+        {
+            return (false, false, false, false);
+        }
+    }
+
+    private static bool IsCommittedReceipt(
+        JsonElement receipts,
+        string name,
+        string installationId,
+        string setupOperationId)
+    {
+        if (!receipts.TryGetProperty(name, out var receipt) ||
+            receipt.ValueKind != JsonValueKind.Object ||
+            !receipt.TryGetProperty("Status", out var status) ||
+            status.ValueKind != JsonValueKind.String ||
+            !string.Equals(status.GetString(), "Committed", StringComparison.Ordinal) ||
+            !receipt.TryGetProperty("InstallationId", out var receiptInstallation) ||
+            receiptInstallation.ValueKind != JsonValueKind.String ||
+            !string.Equals(receiptInstallation.GetString(), installationId, StringComparison.Ordinal) ||
+            !receipt.TryGetProperty("SetupOperationId", out var receiptOperation) ||
+            receiptOperation.ValueKind != JsonValueKind.String ||
+            !string.Equals(receiptOperation.GetString(), setupOperationId, StringComparison.Ordinal))
+            return false;
+
+        if (string.Equals(name, "OwnerBound", StringComparison.Ordinal))
+        {
+            if (!receipt.TryGetProperty("ReceiptId", out var receiptId) ||
+                receiptId.ValueKind != JsonValueKind.String ||
+                !Guid.TryParseExact(receiptId.GetString(), "D", out var parsedReceiptId) ||
+                !Guid.TryParseExact(setupOperationId, "D", out var parsedSetupOperationId) ||
+                parsedReceiptId == Guid.Empty || parsedReceiptId != parsedSetupOperationId ||
+                !receipt.TryGetProperty("AccountId", out var accountId) ||
+                accountId.ValueKind != JsonValueKind.String ||
+                !Guid.TryParseExact(accountId.GetString(), "D", out var parsedAccountId) ||
+                parsedAccountId == Guid.Empty)
+                return false;
+        }
+
+        return true;
+    }
+
+    private static bool TryGetBootstrap(JsonElement root, out JsonElement bootstrap)
+    {
+        bootstrap = default;
+        return root.ValueKind == JsonValueKind.Object &&
+            root.TryGetProperty("IdentityAccess", out var identity) &&
+            identity.ValueKind == JsonValueKind.Object &&
+            identity.TryGetProperty("O46Bootstrap", out bootstrap) &&
+            bootstrap.ValueKind == JsonValueKind.Object;
+    }
+}

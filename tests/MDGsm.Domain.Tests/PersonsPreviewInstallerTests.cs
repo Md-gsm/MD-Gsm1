@@ -148,6 +148,7 @@ public sealed class PersonsPreviewInstallerTests
         var buildScript = File.ReadAllText(Path.Combine(root, "scripts", "Build-Windows-Installer.ps1"));
         var iss = File.ReadAllText(Path.Combine(root, "installer", "MDGsm-Setup.iss"));
         var serviceScript = File.ReadAllText(Path.Combine(root, "installer", "Install-MDGsmApiService.ps1"));
+        var o46ProfileScript = File.ReadAllText(Path.Combine(root, "installer", "Invoke-MDGsmO46SecurityProfile.ps1"));
         var apiProject = File.ReadAllText(Path.Combine(root, "src", "Host", "Api", "MDGsm.Api.csproj"));
         var apiProgram = File.ReadAllText(Path.Combine(root, "src", "Host", "Api", "Program.cs"));
 
@@ -165,10 +166,47 @@ public sealed class PersonsPreviewInstallerTests
         Assert.Contains("MDGsm.Desktop.exe", iss);
         Assert.Contains("Install-MDGsmApiService.ps1", iss);
         Assert.Contains("Uninstall-MDGsmApiService.ps1", iss);
+        Assert.Contains("Invoke-MDGsmO46SecurityProfile.ps1", iss);
         Assert.Contains("NT AUTHORITY\\LocalService", serviceScript);
         Assert.Contains("sidtype", serviceScript);
         Assert.Contains("--provision-persons-workflow-key", serviceScript);
         Assert.DoesNotContain("Get-Acl", serviceScript);
+        Assert.DoesNotContain("Set-SetupLifecycleApiWriterAcl", serviceScript);
+        Assert.Contains("An existing MDGsmApi service is missing its immutable Central Setup lifecycle file; refusing to reinitialize the Owner bootstrap.", serviceScript);
+        Assert.Contains("if ($PSVersionTable.PSEdition -eq 'Desktop')", serviceScript);
+        Assert.Contains("Join-Path $PSHOME 'Modules'", serviceScript);
+        Assert.Contains("$env:PSModulePath = $windowsPowerShellModuleRoot", serviceScript);
+        Assert.DoesNotContain("Documents\\WindowsPowerShell\\Modules", serviceScript);
+        Assert.Contains("Invoke-O46JournalDirectoryPhase $installationIdText", serviceScript);
+        Assert.Contains("Invoke-MDGsmO46SecurityProfile.ps1", serviceScript);
+        Assert.DoesNotContain("Get-Acl -LiteralPath $networkConfigPath", o46ProfileScript);
+        Assert.Contains("icacls.exe", o46ProfileScript);
+        Assert.Contains("$networkRoot '/verify'", o46ProfileScript);
+        Assert.Contains("The API config temp file is created in that same", o46ProfileScript);
+        Assert.Contains("function Set-O46JsonConfigurationAtomically", o46ProfileScript);
+        Assert.Contains("FileAttributes]::ReparsePoint", o46ProfileScript);
+        Assert.Contains("if ($null -eq $Validator)", o46ProfileScript);
+        Assert.Contains("ConvertFrom-Json -InputObject $JsonContent", o46ProfileScript);
+        Assert.Contains("[System.IO.File]::Replace($temporaryPath, $destination, $backupPath, $true)", o46ProfileScript);
+        Assert.Contains("[System.IO.File]::Replace($backupPath, $destination, $recoveryPath, $true)", o46ProfileScript);
+        Assert.Contains("Set-O46JsonConfigurationAtomically -DestinationPath $desktopSettingsPath", o46ProfileScript);
+        Assert.Contains("Set-O46JsonConfigurationAtomically -DestinationPath $networkConfigPath", o46ProfileScript);
+        Assert.DoesNotContain("[System.IO.File]::Replace($temporarySettingsPath, $desktopSettingsPath, $null", o46ProfileScript);
+        Assert.DoesNotContain("[System.IO.File]::Replace($finalConfigTempPath, $networkConfigPath, $null", o46ProfileScript);
+        Assert.Contains("--select-o46-security-profile", o46ProfileScript);
+        Assert.Contains("Register-ScheduledTask -TaskName $taskName", o46ProfileScript);
+        Assert.Contains("New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest", o46ProfileScript);
+        Assert.Contains("security-profile.choice.o46", o46ProfileScript);
+        Assert.DoesNotContain("Test-Path -LiteralPath $choicePath", o46ProfileScript);
+        Assert.DoesNotContain("Test-Path -LiteralPath $profilePath", o46ProfileScript);
+        Assert.Contains("The LocalSystem selector still preserves any existing immutable profile", o46ProfileScript);
+        Assert.Contains("$candidate = 'SOFTWARE_KSP_ROLLBACKABLE'", o46ProfileScript);
+        Assert.DoesNotContain("Get-Tpm", o46ProfileScript);
+        Assert.DoesNotContain("Win32_Tpm", o46ProfileScript);
+        Assert.Contains("SOFTWARE_KSP_ROLLBACKABLE", o46ProfileScript);
+        Assert.Contains("HARDWARE_PCP_TPM", o46ProfileScript);
+        Assert.Contains("EnablePipe", o46ProfileScript);
+        Assert.Contains("ShowWizard", o46ProfileScript);
         Assert.DoesNotContain("Test-Path -LiteralPath $keyFile", serviceScript);
         Assert.Contains("[ValidateSet('Prepare', 'Database', 'Install', 'Restore')]", serviceScript);
         Assert.Contains("Invoke-DatabasePhase", serviceScript);
@@ -182,6 +220,10 @@ public sealed class PersonsPreviewInstallerTests
         Assert.Contains("Test-KeyProvisionedMarker", serviceScript);
         Assert.Contains("Set-KeyProvisionedMarker", serviceScript);
         Assert.Contains("Restore-ServiceState", serviceScript);
+        Assert.Contains("if ($PSVersionTable.PSEdition -eq 'Desktop')", serviceScript);
+        Assert.Contains("Join-Path $PSHOME 'Modules'", serviceScript);
+        Assert.Contains("$env:PSModulePath = $windowsPowerShellModuleRoot", serviceScript);
+        Assert.DoesNotContain("Documents\\WindowsPowerShell\\Modules", serviceScript);
         Assert.Contains("refusing to remove or take over that service", serviceScript);
         Assert.Contains("refusing to reconfigure an unexpected service", serviceScript);
         Assert.Contains("Rollback restored the pre-install Running state and loopback API health", serviceScript);
@@ -259,6 +301,48 @@ public sealed class PersonsPreviewInstallerTests
         Assert.Contains("one-time provisioning skipped", integrationScript);
         Assert.Contains("Assert-KeyProvisionedMarker", integrationScript);
         Assert.Contains("NT SERVICE", integrationScript);
+    }
+
+
+    [Fact]
+    public void O46_wizard_initial_recovery_probe_handles_Windows_pipe_access_denial_without_unhandled_exception()
+    {
+        var root = FindSolutionRoot();
+        var wizard = File.ReadAllText(Path.Combine(root, "src", "Host", "Desktop", "O46OwnerBootstrapWizardWindow.cs"));
+        var methodStart = wizard.IndexOf("private async void Wizard_Loaded", StringComparison.Ordinal);
+        var methodEnd = wizard.IndexOf("private async void Submit_Click", methodStart, StringComparison.Ordinal);
+
+        Assert.True(methodStart >= 0);
+        Assert.True(methodEnd > methodStart);
+        var startupProbe = wizard[methodStart..methodEnd];
+        Assert.Contains("catch (UnauthorizedAccessException)", startupProbe);
+        Assert.Contains("catch (System.Security.SecurityException)", startupProbe);
+        Assert.Contains("وضعیت بازیابی مالک", startupProbe);
+        Assert.Contains("هیچ تغییری اعمال نشد", startupProbe);
+    }
+
+    [Fact]
+    public void Central_database_provisioner_delegates_lifecycle_creation_to_the_O46_LocalSystem_owner()
+    {
+        var root = FindSolutionRoot();
+        var provisioner = File.ReadAllText(Path.Combine(root, "installer", "Provision-MDGsmCentralDatabase.ps1"));
+
+        Assert.DoesNotContain("function Write-SetupLifecycleState", provisioner);
+        Assert.DoesNotContain("function Initialize-SetupLifecycleState", provisioner);
+        Assert.DoesNotContain("Set-RestrictedDirectoryAcl $setupStateDirectory", provisioner);
+        Assert.DoesNotContain("[System.IO.File]::Replace($temporaryPath, $setupStatePath", provisioner);
+        Assert.Contains("ownerSid.Value -cne 'S-1-5-18'", provisioner);
+        Assert.Contains("$requiredSids.Count -ne 3", provisioner);
+        Assert.Contains("$ExpectedApiServiceSid", provisioner);
+        Assert.Contains("[System.Security.AccessControl.FileSystemRights]::FullControl", provisioner);
+        var integration = File.ReadAllText(Path.Combine(root, "scripts", "Test-WindowsServiceInstaller.ps1"));
+        Assert.Contains("--initialize-central-setup-state", integration);
+        Assert.Contains("$scExe create 'MDGsmApi'", integration);
+        Assert.Contains("function Invoke-TestO46SystemCli", integration);
+        Assert.Contains("New-ScheduledTaskPrincipal -UserId 'SYSTEM'", integration);
+        Assert.Contains("Invoke-TestO46SystemCli -ApiPath $publishedApiExe", integration);
+        Assert.Contains("temporary MDGsmApi lifecycle fixture service could not be removed", integration);
+        Assert.Contains("test lifecycle fixture changed beyond its original empty NotStarted state", integration);
     }
 
     private static string FindSolutionRoot()
