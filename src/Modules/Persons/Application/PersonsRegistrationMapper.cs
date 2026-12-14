@@ -59,15 +59,19 @@ public static class PersonsRegistrationMapper
             details.EconomicCode,
             details.ResponsiblePersonName,
             details.Contacts.Select(contact => new PartyContactContract(
-                contact.Kind, contact.Value, contact.IsPrimary, contact.IsMessagingAllowed)).ToArray(),
+                contact.Kind, contact.Value, contact.IsPrimary, contact.IsMessagingAllowed,
+                contact.ContactPointId.ToString("D"), contact.RowVersion, contact.IsActive)).ToArray(),
             details.PrimaryAddress is null
                 ? null
-                : new PartyAddressContract(
+                : new PartyAddressResponseContract(
+                    details.PrimaryAddress.AddressId.ToString("D"),
+                    details.PrimaryAddress.RowVersion,
                     details.PrimaryAddress.CountryCode,
                     details.PrimaryAddress.Province,
                     details.PrimaryAddress.City,
                     details.PrimaryAddress.PostalCode,
-                    details.PrimaryAddress.AddressLine),
+                    details.PrimaryAddress.AddressLine,
+                    details.PrimaryAddress.IsActive),
             details.CommunicationPreferences is null
                 ? null
                 : new PartyCommunicationPreferencesContract(
@@ -77,7 +81,9 @@ public static class PersonsRegistrationMapper
             details.AcquaintanceSource?.ToString(),
             details.CreatedAtUtc,
             details.SensitiveFieldsIncluded,
-            details.WorkClassification?.ToString());
+            details.WorkClassification?.ToString(),
+            details.RowVersion,
+            details.IsActive);
     }
 
     /// <summary>Maps AC-37 promotion output to the published versioned response contract.</summary>

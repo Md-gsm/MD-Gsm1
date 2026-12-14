@@ -20,8 +20,8 @@ paths:
         Requires a validated session and persons.read. This is a global, rowless search using
         the same fail-closed global-read policy as Party details; Technician is denied until
         authoritative assignment-based row scope exists.
-        Responses contain only PartyId, type, display name and masked mobile; internal roles,
-        city and creation timestamp are not returned. Search HTTP is absent unless
+        Responses contain only PartyId, type, display name, masked mobile and active state; internal roles,
+        city and creation timestamp are not returned. includeInactive requires persons.update. Search HTTP is absent unless
         Persons:SearchApiEnabled is explicitly enabled (default false).
       parameters:
         - in: query
@@ -33,6 +33,11 @@ paths:
           name: limit
           required: false
           schema: { type: integer, minimum: 1, maximum: 10, default: 10 }
+        - in: query
+          name: includeInactive
+          required: false
+          schema: { type: boolean, default: false }
+          description: Requires persons.update; includes inactive Party rows and allows matching inactive mobile records.
       x-feature-flag: Persons:SearchApiEnabled
       responses:
         '200':
@@ -48,14 +53,15 @@ paths:
                     type: array
                     items:
                       type: object
-                      required: [partyId, partyType, displayName, maskedMobile]
+                      required: [partyId, partyType, displayName, maskedMobile, isActive]
                       properties:
                         partyId: { type: string, format: uuid }
                         partyType: { type: string, enum: [NaturalPerson, LegalEntity] }
                         displayName: { type: string }
                         maskedMobile: { type: [string, 'null'] }
+                        isActive: { type: boolean }
         '401': { description: Missing or invalid session }
-        '403': { description: Missing persons.read or global-read scope authorization }
+        '403': { description: Missing persons.read/global-read authorization or persons.update for includeInactive }
         '422': { description: Search term validation failed }
         '429': { description: Actor rate-limited or Abuse Locked; Retry-After is returned }
   /api/v2/persons:
@@ -180,6 +186,11 @@ paths:
           name: includeSensitive
           required: false
           schema: { type: boolean, default: false }
+        - in: query
+          name: includeInactive
+          required: false
+          description: Requires persons.update; returns inactive Party/contact/address rows with masked values and current row versions.
+          schema: { type: boolean, default: false }
       responses:
         '200':
           description: Party details mapped to the published Persons response contract
@@ -187,7 +198,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/PartyResponse' }
         '401': { description: Missing or invalid session }
-        '403': { description: Missing read permission or sensitive-read authorization }
+        '403': { description: Missing read permission, update permission for includeInactive, or sensitive-read authorization }
         '404': { description: Party not found }
 components:
   securitySchemes:
@@ -250,6 +261,8 @@ components:
       required: [partyId, partyType, displayName, roles, partyIsActive, isMerged, hasActiveMobile, maskedMobile]
       properties:
         partyId: { type: string, format: uuid }
+        rowVersion: { type: integer, format: int64, minimum: 1, description: Party lifecycle optimistic-concurrency version. }
+        isActive: { type: boolean }
         partyType: { type: string, enum: [NaturalPerson, LegalEntity] }
         displayName: { type: string }
         roles: { type: array, items: { type: string, enum: [Customer, Colleague] } }
@@ -276,6 +289,18 @@ components:
         candidates:
           type: array
           items: { $ref: '#/components/schemas/PartyQuickRegistrationCandidate' }
+    PartyAddressResponse:
+      type: object
+      required: [addressId, rowVersion, countryCode, province, city, postalCode, addressLine, isActive]
+      properties:
+        addressId: { type: string, format: uuid, description: Opaque identifier required for lifecycle and update requests. }
+        rowVersion: { type: integer, format: int64, minimum: 1, description: Current optimistic-concurrency version. }
+        countryCode: { type: string, minLength: 2, maxLength: 2 }
+        province: { type: string, maxLength: 100 }
+        city: { type: string, maxLength: 100 }
+        postalCode: { type: string, maxLength: 20 }
+        addressLine: { type: string, maxLength: 1000 }
+        isActive: { type: boolean }
     PartyAddress:
       type: object
       required: [countryCode, province, city, postalCode, addressLine]
@@ -343,7 +368,7 @@ components:
           description: Must be null for a legal entity; the server rejects any non-empty value.
     PartyResponse:
       type: object
-      required: [partyId, partyType, displayName, roles, contacts, createdAtUtc, sensitiveFieldsIncluded]
+      required: [partyId, partyType, displayName, roles, contacts, createdAtUtc, sensitiveFieldsIncluded, rowVersion, isActive]
       properties:
         partyId: { type: string, format: uuid }
         partyType: { type: string, enum: [NaturalPerson, LegalEntity] }
@@ -356,13 +381,16 @@ components:
           type: array
           items:
             type: object
-            required: [kind, value, isPrimary, isMessagingAllowed]
+            required: [kind, value, isPrimary, isMessagingAllowed, contactPointId, rowVersion, isActive]
             properties:
               kind: { type: string, enum: [Mobile, Landline, Email] }
+              contactPointId: { type: string, format: uuid, description: Opaque identifier required for lifecycle and update requests. }
+              rowVersion: { type: integer, format: int64, minimum: 1, description: Current optimistic-concurrency version. }
               value: { type: string, description: Masked unless sensitive-read permission is granted. }
               isPrimary: { type: boolean }
               isMessagingAllowed: { type: boolean }
-        primaryAddress: { anyOf: [{ $ref: '#/components/schemas/PartyAddress' }, { type: 'null' }] }
+              isActive: { type: boolean }
+        primaryAddress: { anyOf: [{ $ref: '#/components/schemas/PartyAddressResponse' }, { type: 'null' }] }
         communication: { anyOf: [{ $ref: '#/components/schemas/CommunicationPreferences' }, { type: 'null' }] }
         acquaintanceSource: { type: [string, 'null'] }
         createdAtUtc: { type: string, format: date-time }

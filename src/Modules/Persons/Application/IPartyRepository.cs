@@ -54,7 +54,8 @@ public interface IPartyRepository
     /// A term is required, at most <see cref="PartySearchLimits.MaxResults"/> results are returned, mobile numbers are masked,
     /// and every returned PartyId is written to the append-only access audit under the server-derived actor.
     /// </summary>
-    Task<IReadOnlyList<PartyListItem>> SearchAsync(string term, int limit, string actorId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<PartyListItem>> SearchAsync(string term, int limit, string actorId, CancellationToken cancellationToken,
+        bool includeInactive = false);
 
     /// <summary>
     /// Reads one party. Every read is recorded in the append-only access audit with <paramref name="actorId"/>.
@@ -62,5 +63,5 @@ public interface IPartyRepository
     /// are returned only when <paramref name="includeSensitive"/> is true; the caller must have verified that permission server-side.
     /// </summary>
     Task<PartyDetails?> GetAsync(string partyId, string actorId, bool includeSensitive, DbTransaction? transaction,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken, bool includeInactive = false);
 }

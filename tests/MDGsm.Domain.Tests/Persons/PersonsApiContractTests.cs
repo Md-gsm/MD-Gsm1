@@ -24,6 +24,12 @@ public sealed class PersonsApiContractTests
         Assert.Contains("  /api/v2/persons/search:", contract, StringComparison.Ordinal);
         Assert.Contains("PartyResponse:", contract, StringComparison.Ordinal);
         Assert.Contains("workClassification:", contract, StringComparison.Ordinal);
+        Assert.Contains("contactPointId", contract, StringComparison.Ordinal);
+        Assert.Contains("rowVersion", contract, StringComparison.Ordinal);
+        Assert.Contains("includeInactive", contract, StringComparison.Ordinal);
+        Assert.Contains("persons.update", contract, StringComparison.Ordinal);
+        Assert.Contains("isActive", contract, StringComparison.Ordinal);
+        Assert.Contains("PartyAddressResponse:", contract, StringComparison.Ordinal);
         Assert.DoesNotContain("address    PartyResponse:", contract, StringComparison.Ordinal);
         Assert.DoesNotContain("\\n: { anyOf:", contract, StringComparison.Ordinal);
         Assert.DoesNotContain("/api/v2/persons/quick/", contract, StringComparison.Ordinal);
@@ -87,6 +93,9 @@ public sealed class PersonsApiContractTests
         var mapper = File.ReadAllText(Path.Combine(root, "src", "Modules", "Persons", "Application", "PersonsRegistrationMapper.cs"));
 
         Assert.Contains("Results.Ok(PersonsRegistrationMapper.Map(details))", program, StringComparison.Ordinal);
+        Assert.Contains("bool? includeInactive", program, StringComparison.Ordinal);
+        Assert.Contains("includeInactive == true", program, StringComparison.Ordinal);
+        Assert.Contains("party.RowVersion", File.ReadAllText(Path.Combine(root, "src", "Host", "Client", "PersonsApiClient.cs")), StringComparison.Ordinal);
         Assert.Contains("public static PartyResponse Map(PartyDetails details)", mapper, StringComparison.Ordinal);
         Assert.Contains("PartyType.LegalPerson => \"LegalEntity\"", mapper, StringComparison.Ordinal);
     }

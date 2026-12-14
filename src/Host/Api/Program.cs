@@ -807,6 +807,7 @@ app.MapPost("/api/v2/persons/legal", async (
 app.MapGet("/api/v2/persons/{partyId}", async (
     string partyId,
     bool? includeSensitive,
+    bool? includeInactive,
     [FromServices] IPartyRepository parties,
     IAuthenticatedActorContext actor,
     [FromServices] IRolePermissionStore permissions,
@@ -844,6 +845,21 @@ app.MapGet("/api/v2/persons/{partyId}", async (
             || permission.PrincipalVersion != actor.CredentialVersion)
             return Results.StatusCode(StatusCodes.Status403Forbidden);
 
+        if (includeInactive == true)
+        {
+            var lifecyclePermission = await authorization.EvaluateCurrentPermissionInTransactionAsync(
+                "persons.update", connection, transaction, cancellationToken);
+            if (lifecyclePermission.Status == PermissionDecisionStatus.Unavailable)
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            if (!lifecyclePermission.IsAllowed
+                || lifecyclePermission.PermissionKey != "persons.update"
+                || lifecyclePermission.ContractVersion != MDGsm.IdentityAccess.Contracts.ModuleContractVersion.Current
+                || lifecyclePermission.PrincipalAccountId != actor.AccountId
+                || lifecyclePermission.PrincipalSessionId != actor.SessionId
+                || lifecyclePermission.PrincipalVersion != actor.CredentialVersion)
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
         var resource = await resourceResolver.ResolveAsync(
             partyGuid, connection, transaction, cancellationToken);
         if (resource.Status == PartyResourceResolutionStatus.Unavailable)
@@ -855,7 +871,7 @@ app.MapGet("/api/v2/persons/{partyId}", async (
 
         var details = await parties.GetAsync(
             partyGuid.ToString("D"), actor.AccountId.ToString("D"),
-            includeSensitive ?? false, transaction, cancellationToken);
+            includeSensitive ?? false, transaction, cancellationToken, includeInactive ?? false);
         if (details is null)
             return Results.NotFound();
 
@@ -879,7 +895,7 @@ if (builder.Configuration.GetValue<bool>("Persons:SearchApiEnabled") &&
     builder.Services.Any(descriptor => descriptor.ServiceType == typeof(IPersonsSearchControl)))
 {
     app.MapGet("/api/v2/persons/search", async (
-        string term, int? limit, HttpContext context, IAuthenticatedActorContext actor,
+        string term, int? limit, bool? includeInactive, HttpContext context, IAuthenticatedActorContext actor,
         [FromServices] IRolePermissionStore permissions, [FromServices] IPartyRepository parties,
         [FromServices] IPersonsSearchControl searchControl, CancellationToken cancellationToken) =>
     {
@@ -891,6 +907,10 @@ if (builder.Configuration.GetValue<bool>("Persons:SearchApiEnabled") &&
                 PersonsSearchSecurityViolation.PermissionDenied, context.TraceIdentifier, cancellationToken);
             return (IResult)Results.StatusCode(StatusCodes.Status403Forbidden);
         }
+
+        if (includeInactive == true &&
+            !await permissions.HasPermissionAsync(accountId, "persons.update", cancellationToken))
+            return (IResult)Results.StatusCode(StatusCodes.Status403Forbidden);
 
         var control = await searchControl.TryConsumeAsync(actor.AccountId.ToString("D"), "persons.search", cancellationToken);
         if (!control.Allowed)
@@ -905,7 +925,7 @@ if (builder.Configuration.GetValue<bool>("Persons:SearchApiEnabled") &&
         try
         {
             var results = await parties.SearchAsync(term, limit ?? PartySearchLimits.MaxResults,
-                actor.AccountId.ToString("D"), cancellationToken);
+                actor.AccountId.ToString("D"), cancellationToken, includeInactive ?? false);
             // Search returns only the fields needed to identify a candidate.
             // Do not serialize the internal list DTO (roles, city, or creation timestamp).
             var items = results.Select(item => new
@@ -913,7 +933,8 @@ if (builder.Configuration.GetValue<bool>("Persons:SearchApiEnabled") &&
                 partyId = item.PartyId,
                 partyType = item.Type.ToString(),
                 displayName = item.DisplayName,
-                maskedMobile = item.MaskedPrimaryMobile
+                maskedMobile = item.MaskedPrimaryMobile,
+                isActive = item.IsActive
             });
             return (IResult)Results.Ok(new { items, requestId = context.TraceIdentifier });
         }

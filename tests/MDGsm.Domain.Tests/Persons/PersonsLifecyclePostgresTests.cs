@@ -50,6 +50,20 @@ public sealed class PersonsLifecyclePostgresTests
         var partyInactive = await lifecycle.SetPartyActiveAsync(Guid.Parse(party.PartyId), false, 1, actor, "customer account inactive", default);
         Assert.Equal(PartyLifecycleChangeStatus.Applied, partyInactive.Status);
         Assert.Equal(2L, partyInactive.CurrentRowVersion);
+
+        var normalReadOfInactiveParty = await repository.GetAsync(party.PartyId, actor, false, null, default);
+        Assert.Null(normalReadOfInactiveParty);
+        var lifecycleReadOfInactiveParty = await repository.GetAsync(
+            party.PartyId, actor, false, null, default, includeInactive: true);
+        Assert.NotNull(lifecycleReadOfInactiveParty);
+        Assert.False(lifecycleReadOfInactiveParty.IsActive);
+        Assert.Equal(2L, lifecycleReadOfInactiveParty.RowVersion);
+
+        var normalSearch = await repository.SearchAsync("0182", 10, actor, default);
+        Assert.DoesNotContain(normalSearch, item => item.PartyId == party.PartyId);
+        var lifecycleSearch = await repository.SearchAsync("0182", 10, actor, default, includeInactive: true);
+        Assert.Contains(lifecycleSearch, item => item.PartyId == party.PartyId && !item.IsActive);
+
         var partyActive = await lifecycle.SetPartyActiveAsync(Guid.Parse(party.PartyId), true, 2, actor, "customer account restored", default);
         Assert.Equal(PartyLifecycleChangeStatus.Applied, partyActive.Status);
         Assert.Equal(3L, partyActive.CurrentRowVersion);
