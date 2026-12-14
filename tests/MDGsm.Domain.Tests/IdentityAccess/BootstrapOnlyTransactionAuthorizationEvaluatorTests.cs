@@ -164,6 +164,7 @@ public sealed class BootstrapOnlyTransactionAuthorizationEvaluatorTests
     {
         private string _connectionString = string.Empty;
         private ConnectionState _state = ConnectionState.Open;
+        [System.Diagnostics.CodeAnalysis.AllowNull]
         public override string ConnectionString
         {
             get => _connectionString;
