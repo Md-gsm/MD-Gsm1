@@ -6,5 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Domain\MDGsm.Organization.Domain.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\MDGsm.Setup.Contracts\MDGsm.Setup.Contracts.csproj" />
+    <ProjectReference Include="..\..\IdentityAccess\Contracts\MDGsm.IdentityAccess.Contracts.csproj" />
   </ItemGroup>
 </Project>

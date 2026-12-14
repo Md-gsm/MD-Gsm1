@@ -4,4 +4,8 @@
     <AssemblyName>MDGsm.IdentityAccess.Contracts</AssemblyName>
     <RootNamespace>MDGsm.IdentityAccess.Contracts</RootNamespace>
   </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="MDGsm.IdentityAccess.Application" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\MDGsm.Setup.Contracts\MDGsm.Setup.Contracts.csproj" />
+  </ItemGroup>
 </Project>
