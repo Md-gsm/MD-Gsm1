@@ -23,10 +23,6 @@ public sealed class PersistenceRegistrationTests
         Assert.DoesNotContain(services, descriptor => descriptor.ServiceType == typeof(DbContextOptions<MdGsmDbContext>));
         Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(MDGsm.IdentityAccess.Application.IProductOwnerBindingLookup));
         Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(MDGsm.IdentityAccess.Contracts.IIdentityAccessAuthorizationContract));
-        Assert.Contains(services, descriptor =>
-            descriptor.ServiceType == typeof(MDGsm.IdentityAccess.Contracts.IIdentityAccessBootstrapOnlyAuthorizationEvaluator) &&
-            descriptor.ImplementationType == typeof(MDGsm.IdentityAccess.Application.BootstrapOnlyTransactionAuthorizationEvaluator) &&
-            descriptor.Lifetime == ServiceLifetime.Scoped);
         Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(MDGsm.IdentityAccess.Application.IRequestAuthorizationStore));
         Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(MDGsm.IdentityAccess.Application.IRecoveryContactStore));
         Assert.DoesNotContain(services, descriptor =>
@@ -91,6 +87,10 @@ public sealed class PersistenceRegistrationTests
         Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(MDGsm.IdentityAccess.Application.IRequestAuthorizationStore));
         Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(MDGsm.IdentityAccess.Application.IRecoveryContactStore));
         Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(MDGsm.IdentityAccess.Contracts.IIdentityAccessAuthorizationContract));
+        Assert.Contains(services, descriptor =>
+            descriptor.ServiceType == typeof(MDGsm.IdentityAccess.Contracts.IIdentityAccessBootstrapOnlyAuthorizationEvaluator) &&
+            descriptor.ImplementationType == typeof(MDGsm.IdentityAccess.Application.BootstrapOnlyTransactionAuthorizationEvaluator) &&
+            descriptor.Lifetime == ServiceLifetime.Scoped);
         Assert.Contains(services, descriptor =>
             descriptor.ServiceType == typeof(PostgresTemporaryWorkflowStore) &&
             descriptor.Lifetime == ServiceLifetime.Singleton);
