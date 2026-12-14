@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using Npgsql;
@@ -129,14 +130,16 @@ public sealed class PostgresFirstRunEngineMechanicsTests
         await using var waiterTx = await waiter.BeginTransactionAsync();
         var waiterPid = await GetBackendPidAsync(waiter);
         var ownerPid = await GetBackendPidAsync(owner);
+        var releaseClock = Stopwatch.StartNew();
         var waiting = AcquireLockAsync(waiter, waiterTx, key);
 
         await WaitUntilBlockedByAsync(observer, waiterPid, ownerPid);
         await owner.DisposeAsync();
         await waiting.WaitAsync(TimeSpan.FromSeconds(8));
+        releaseClock.Stop();
         await waiterTx.CommitAsync();
         await ownerTx.DisposeAsync();
-        Console.WriteLine($"FIRST_RUN_ENGINE_CONNECTION_TERMINATION owner_pid={ownerPid}; waiter_pid={waiterPid}; waiter_resumed=True");
+        Console.WriteLine($"FIRST_RUN_ENGINE_CONNECTION_TERMINATION owner_pid={ownerPid}; waiter_pid={waiterPid}; waiter_resumed=True; elapsed_ms={releaseClock.ElapsedMilliseconds}");
     }
 
     [Fact, Trait("Category", "Integration")]
@@ -156,18 +159,42 @@ public sealed class PostgresFirstRunEngineMechanicsTests
         var firstPid = await GetBackendPidAsync(first);
         var secondPid = await GetBackendPidAsync(second);
 
+        var deadlockClock = Stopwatch.StartNew();
         var firstWait = CapturePostgresErrorAsync(() => AcquireLockAsync(first, firstTx, keyB));
         var secondWait = CapturePostgresErrorAsync(() => AcquireLockAsync(second, secondTx, keyA));
         await WaitUntilBlockedByAsync(observer, firstPid, secondPid);
         await WaitUntilBlockedByAsync(observer, secondPid, firstPid);
 
         var errors = await Task.WhenAll(firstWait, secondWait).WaitAsync(TimeSpan.FromSeconds(10));
+        deadlockClock.Stop();
+        var victimIndex = Array.FindIndex(errors, x => x is not null);
+        Assert.InRange(victimIndex, 0, 1);
         var deadlock = Assert.Single(errors, x => x is not null)!;
-        Assert.Equal("40P01", deadlock!.SqlState);
+        Assert.Equal("40P01", deadlock.SqlState);
 
-        await firstTx.RollbackAsync();
-        await secondTx.RollbackAsync();
-        Console.WriteLine($"FIRST_RUN_ENGINE_DEADLOCK sqlstate={deadlock.SqlState}; backend_pids={firstPid},{secondPid}");
+        var victimConnection = victimIndex == 0 ? first : second;
+        var victimTransaction = victimIndex == 0 ? firstTx : secondTx;
+        var victimPid = victimIndex == 0 ? firstPid : secondPid;
+        var survivorTransaction = victimIndex == 0 ? secondTx : firstTx;
+
+        var aborted = await Assert.ThrowsAsync<PostgresException>(async () =>
+        {
+            await using var check = new NpgsqlCommand("SELECT 1;", victimConnection, victimTransaction);
+            await check.ExecuteScalarAsync();
+        });
+        Assert.Equal("25P02", aborted.SqlState);
+
+        await using (var lockCheck = new NpgsqlCommand(
+            "SELECT count(*) FROM pg_catalog.pg_locks WHERE pid = @pid AND locktype = 'advisory';", observer))
+        {
+            lockCheck.Parameters.AddWithValue("pid", victimPid);
+            var victimAdvisoryLocks = Convert.ToInt32(await lockCheck.ExecuteScalarAsync());
+            Assert.Equal(0, victimAdvisoryLocks);
+        }
+
+        await victimTransaction.RollbackAsync();
+        await survivorTransaction.CommitAsync();
+        Console.WriteLine($"FIRST_RUN_ENGINE_DEADLOCK sqlstate={deadlock.SqlState}; victim_aborted_sqlstate={aborted.SqlState}; victim_advisory_locks=0; victim_pid={victimPid}; backend_pids={firstPid},{secondPid}; barrier_order=first_blocked_then_second_blocked; elapsed_ms={deadlockClock.ElapsedMilliseconds}");
     }
 
     [Fact, Trait("Category", "Integration")]
@@ -216,23 +243,64 @@ public sealed class PostgresFirstRunEngineMechanicsTests
     }
 
     [Fact, Trait("Category", "Integration")]
-    public async Task Explicit_command_cancellation_returns_57014_and_requires_rollback()
+    public async Task Explicit_command_cancellation_returns_57014_requires_rollback_and_leaves_no_marker()
     {
         await using var dataSource = await OpenMarkedDataSourceAsync();
-        await using var connection = await dataSource.OpenConnectionAsync();
-        await using var observer = await dataSource.OpenConnectionAsync();
-        await using var transaction = await connection.BeginTransactionAsync();
-        var pid = await GetBackendPidAsync(connection);
-        await using var sleep = new NpgsqlCommand("SELECT pg_catalog.pg_sleep(10);", connection, transaction);
-        var running = sleep.ExecuteNonQueryAsync();
+        var table = "mdgsm_first_run_cancel_" + Guid.NewGuid().ToString("N");
+        await using (var setup = await dataSource.OpenConnectionAsync())
+        await using (var create = new NpgsqlCommand($"CREATE TABLE public.{table} (marker text PRIMARY KEY);", setup))
+            await create.ExecuteNonQueryAsync();
 
-        await WaitUntilQueryActiveAsync(observer, pid, "pg_sleep");
-        sleep.Cancel();
-        var cancellation = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running.WaitAsync(TimeSpan.FromSeconds(8)));
-        var error = Assert.IsType<PostgresException>(cancellation.InnerException);
-        Assert.Equal("57014", error.SqlState);
-        await transaction.RollbackAsync();
-        Console.WriteLine($"FIRST_RUN_ENGINE_CANCEL sqlstate={error.SqlState}; backend_pid={pid}; rollback=True");
+        try
+        {
+            await using var connection = await dataSource.OpenConnectionAsync();
+            await using var observer = await dataSource.OpenConnectionAsync();
+            await using var transaction = await connection.BeginTransactionAsync();
+            var pid = await GetBackendPidAsync(connection);
+
+            await using (var insert = new NpgsqlCommand($"INSERT INTO public.{table}(marker) VALUES ('cancelled-before-commit');", connection, transaction))
+                await insert.ExecuteNonQueryAsync();
+
+            await using (var beforeCancel = new NpgsqlCommand($"SELECT EXISTS (SELECT 1 FROM public.{table} WHERE marker='cancelled-before-commit');", observer))
+                Assert.False((bool)(await beforeCancel.ExecuteScalarAsync())!);
+
+            await using var sleep = new NpgsqlCommand("SELECT pg_catalog.pg_sleep(10);", connection, transaction);
+            var cancellationClock = Stopwatch.StartNew();
+            var running = sleep.ExecuteNonQueryAsync();
+
+            await WaitUntilQueryActiveAsync(observer, pid, "pg_sleep");
+            sleep.Cancel();
+            var cancellation = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running.WaitAsync(TimeSpan.FromSeconds(8)));
+            cancellationClock.Stop();
+            var error = Assert.IsType<PostgresException>(cancellation.InnerException);
+            Assert.Equal("57014", error.SqlState);
+
+            var aborted = await Assert.ThrowsAsync<PostgresException>(async () =>
+            {
+                await using var afterCancel = new NpgsqlCommand("SELECT 1;", connection, transaction);
+                await afterCancel.ExecuteScalarAsync();
+            });
+            Assert.Equal("25P02", aborted.SqlState);
+
+            await transaction.RollbackAsync();
+            await using (var recoveredTransaction = await connection.BeginTransactionAsync())
+            {
+                await using var reuse = new NpgsqlCommand("SELECT 1;", connection, recoveredTransaction);
+                Assert.Equal(1, Convert.ToInt32(await reuse.ExecuteScalarAsync()));
+                await recoveredTransaction.CommitAsync();
+            }
+
+            await using var afterRollback = new NpgsqlCommand($"SELECT EXISTS (SELECT 1 FROM public.{table} WHERE marker='cancelled-before-commit');", observer);
+            var markerAfterRollback = (bool)(await afterRollback.ExecuteScalarAsync())!;
+            Assert.False(markerAfterRollback);
+            Console.WriteLine($"FIRST_RUN_ENGINE_CANCEL sqlstate={error.SqlState}; aborted_sqlstate={aborted.SqlState}; backend_pid={pid}; marker_visible_after_rollback={markerAfterRollback}; connection_reusable_after_rollback=True; elapsed_ms={cancellationClock.ElapsedMilliseconds}");
+        }
+        finally
+        {
+            await using var cleanup = await dataSource.OpenConnectionAsync();
+            await using var drop = new NpgsqlCommand($"DROP TABLE IF EXISTS public.{table};", cleanup);
+            await drop.ExecuteNonQueryAsync();
+        }
     }
 
     private static async Task AssertWaiterResumesAfterOwnerEndsTransactionAsync(bool commit)
@@ -248,6 +316,7 @@ public sealed class PostgresFirstRunEngineMechanicsTests
 
         var waiterPid = await GetBackendPidAsync(waiter);
         var ownerPid = await GetBackendPidAsync(owner);
+        var releaseClock = Stopwatch.StartNew();
         var waiting = AcquireLockAsync(waiter, waiterTx, key);
         await WaitUntilBlockedByAsync(observer, waiterPid, ownerPid);
 
@@ -257,8 +326,9 @@ public sealed class PostgresFirstRunEngineMechanicsTests
             await ownerTx.RollbackAsync();
 
         await waiting.WaitAsync(TimeSpan.FromSeconds(8));
+        releaseClock.Stop();
         await waiterTx.CommitAsync();
-        Console.WriteLine($"FIRST_RUN_ENGINE_RELEASE path={(commit ? "COMMIT" : "ROLLBACK")}; owner_pid={ownerPid}; waiter_pid={waiterPid}; waiter_resumed=True");
+        Console.WriteLine($"FIRST_RUN_ENGINE_RELEASE path={(commit ? "COMMIT" : "ROLLBACK")}; owner_pid={ownerPid}; waiter_pid={waiterPid}; waiter_resumed=True; elapsed_ms={releaseClock.ElapsedMilliseconds}");
     }
 
     private static async Task<PostgresException?> CapturePostgresErrorAsync(Func<Task> action)
@@ -276,8 +346,8 @@ public sealed class PostgresFirstRunEngineMechanicsTests
 
     private static async Task WaitUntilQueryActiveAsync(NpgsqlConnection observer, int backendPid, string queryPart)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(8);
-        while (DateTime.UtcNow < deadline)
+        var barrierClock = Stopwatch.StartNew();
+        while (barrierClock.Elapsed < TimeSpan.FromSeconds(8))
         {
             await using var command = new NpgsqlCommand("""
                 SELECT EXISTS (
@@ -288,11 +358,14 @@ public sealed class PostgresFirstRunEngineMechanicsTests
             command.Parameters.AddWithValue("pid", backendPid);
             command.Parameters.AddWithValue("query", "%" + queryPart + "%");
             if ((bool)(await command.ExecuteScalarAsync())!)
+            {
+                Console.WriteLine($"FIRST_RUN_ENGINE_QUERY_ACTIVE backend_pid={backendPid}; query_contains={queryPart}; barrier_elapsed_ms={barrierClock.ElapsedMilliseconds}");
                 return;
+            }
             await Task.Delay(25);
         }
 
-        throw new TimeoutException($"Backend {backendPid} did not enter the expected active query.");
+        throw new TimeoutException($"Backend {backendPid} did not enter the expected active query within {barrierClock.ElapsedMilliseconds}ms.");
     }
 
     [Fact, Trait("Category", "Integration")]
@@ -325,7 +398,8 @@ public sealed class PostgresFirstRunEngineMechanicsTests
         Assert.Equal(sessionUser, currentUser);
         Assert.False(isSuperuser);
         Assert.True(canExecute);
-        Console.WriteLine($"FIRST_RUN_ENGINE_ACL session_user={sessionUser}; current_user={currentUser}; superuser={isSuperuser}; advisory_execute={canExecute}");
+        var backendPid = await GetBackendPidAsync(connection);
+        Console.WriteLine($"FIRST_RUN_ENGINE_ACL session_user={sessionUser}; current_user={currentUser}; superuser={isSuperuser}; advisory_execute={canExecute}; backend_pid={backendPid}");
     }
 
     [Fact, Trait("Category", "Integration")]
@@ -338,13 +412,17 @@ public sealed class PostgresFirstRunEngineMechanicsTests
         await using (var setTimeout = new NpgsqlCommand("SET LOCAL statement_timeout = '250ms';", connection, transaction))
             await setTimeout.ExecuteNonQueryAsync();
 
+        var backendPid = await GetBackendPidAsync(connection);
+        var timeoutClock = Stopwatch.StartNew();
         var error = await Assert.ThrowsAsync<PostgresException>(async () =>
         {
             await using var sleep = new NpgsqlCommand("SELECT pg_catalog.pg_sleep(5);", connection, transaction);
             await sleep.ExecuteNonQueryAsync();
         });
+        timeoutClock.Stop();
         Assert.Equal("57014", error.SqlState);
         await transaction.RollbackAsync();
+        Console.WriteLine($"FIRST_RUN_ENGINE_STATEMENT_TIMEOUT sqlstate={error.SqlState}; backend_pid={backendPid}; elapsed_ms={timeoutClock.ElapsedMilliseconds}; rollback=True");
     }
 
     private static long GetInstallationLockKey(Guid installationId)
@@ -377,8 +455,8 @@ public sealed class PostgresFirstRunEngineMechanicsTests
         int blockedPid,
         int blockerPid)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(8);
-        while (DateTime.UtcNow < deadline)
+        var barrierClock = Stopwatch.StartNew();
+        while (barrierClock.Elapsed < TimeSpan.FromSeconds(8))
         {
             await using var command = new NpgsqlCommand(
                 "SELECT pg_catalog.pg_blocking_pids(@pid);", observer);
@@ -386,14 +464,14 @@ public sealed class PostgresFirstRunEngineMechanicsTests
             var blockers = (int[])(await command.ExecuteScalarAsync())!;
             if (blockers.Contains(blockerPid))
             {
-                Console.WriteLine($"FIRST_RUN_ENGINE_BLOCKED blocked_pid={blockedPid}; blocker_pid={blockerPid}");
+                Console.WriteLine($"FIRST_RUN_ENGINE_BLOCKED blocked_pid={blockedPid}; blocker_pid={blockerPid}; barrier_elapsed_ms={barrierClock.ElapsedMilliseconds}");
                 return;
             }
             await Task.Delay(25);
         }
 
         throw new TimeoutException(
-            $"PostgreSQL did not report backend {blockedPid} blocked by {blockerPid} through pg_blocking_pids().");
+            $"PostgreSQL did not report backend {blockedPid} blocked by {blockerPid} through pg_blocking_pids() within {barrierClock.ElapsedMilliseconds}ms.");
     }
 
     private static async Task<NpgsqlDataSource> OpenMarkedDataSourceAsync()
@@ -417,7 +495,9 @@ public sealed class PostgresFirstRunEngineMechanicsTests
                 Assert.True(await reader.ReadAsync());
                 Assert.Contains("MDGSM_DISPOSABLE_TEST_DB", reader.GetString(0));
                 Assert.StartsWith("18.", reader.GetString(1));
-                Console.WriteLine($"FIRST_RUN_ENGINE_SERVER version={reader.GetString(1)}");
+                var runnerOs = Environment.GetEnvironmentVariable("RUNNER_OS") ?? Environment.OSVersion.Platform.ToString();
+                var workflowSha = Environment.GetEnvironmentVariable("GITHUB_SHA") ?? "local";
+                Console.WriteLine($"FIRST_RUN_ENGINE_SERVER version={reader.GetString(1)}; os={runnerOs}; workflow_sha={workflowSha}");
             }
 
             return dataSource;
