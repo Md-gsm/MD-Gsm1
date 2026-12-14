@@ -327,6 +327,8 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
             _username.IsEnabled = false;
             _displayName.IsEnabled = false;
             _email.IsEnabled = false;
+            _shopName.IsEnabled = false;
+            _fiscalYear.IsEnabled = false;
             _password.Clear();
             _submit.Content = "تلاش مجدد برای نهایی‌سازی مالکیت";
             _status.Text = "چالش یک‌بارمصرف دریافت شد؛ در حال نهایی‌سازی مالکیت…";
