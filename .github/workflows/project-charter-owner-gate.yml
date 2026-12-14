@@ -38,12 +38,19 @@ jobs:
 
           if [[ "$EVENT_NAME" == "pull_request" ]]; then
             changed="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")"
+            # Ignore unrelated PR updates before enforcing charter ownership.
+            # A synchronize event can be caused by a merge/rebase that only brings
+            # base-branch changes into the PR; that must not be treated as a charter edit.
+            if ! printf '%s\\n' "$changed" | grep -Fxq "$target"; then
+              echo "Charter unchanged; owner gate passed."
+              exit 0
+            fi
+
             if [[ "$PR_AUTHOR" != "Md-gsm" ]]; then
               echo "::error::Only project owner Md-gsm may open a pull request that changes the project charter."
               exit 1
             fi
-            # A later push to the same PR branch is a new authorization event.
-            # Do not let a collaborator update an owner-authored PR to alter the charter.
+            # A collaborator may not push a charter change to an owner-authored PR.
             if [[ "$EVENT_ACTION" == "synchronize" && "$EVENT_ACTOR" != "Md-gsm" ]]; then
               echo "::error::Only project owner Md-gsm may push charter changes to the PR branch."
               exit 1
