@@ -119,6 +119,7 @@ jobs:
             "ProtectedData.Unprotect",
             "ProvisioningAdminSid",
             "PostgreSqlSystemIdentifier",
+            "ProvisioningStateAcl.Verify",
             "MDGsmPostgreSQL18",
             "database.Port.ToString",
             'PostgreSqlFullVersion = "18.7"',

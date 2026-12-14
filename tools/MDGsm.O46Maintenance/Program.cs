@@ -190,6 +190,12 @@ internal static class Program
             throw new PackageVerificationException("Only the original local administrator recorded by Central Setup may run local O-46 DBA Maintenance.");
         }
 
+        // LocalMachine DPAPI is machine-scoped, so the file ACL is part of the
+        // credential boundary. Verify it independently before the secret is read.
+        ProvisioningStateAcl.Verify(stateDirectory, isDirectory: true, expectedAdminSid: currentSid);
+        ProvisioningStateAcl.Verify(statePath, isDirectory: false, expectedAdminSid: currentSid);
+        ProvisioningStateAcl.Verify(credentialPath, isDirectory: false, expectedAdminSid: currentSid);
+
         using (var postgresService = new ServiceController(PostgreSqlServiceName))
         {
             postgresService.Refresh();
