@@ -292,6 +292,8 @@ public static class MDGsmO46WizardNativeWindow {
     $passwordControl = Get-O46AutomationElement -Root $automationRoot -AutomationId 'O46.Password'
     $displayNameControl = Get-O46AutomationElement -Root $automationRoot -AutomationId 'O46.DisplayName'
     $emailControl = Get-O46AutomationElement -Root $automationRoot -AutomationId 'O46.Email'
+    $shopNameControl = Get-O46AutomationElement -Root $automationRoot -AutomationId 'Setup.ShopName'
+    $fiscalYearControl = Get-O46AutomationElement -Root $automationRoot -AutomationId 'Setup.JalaliFiscalYear'
     $submitControl = Get-O46AutomationElement -Root $automationRoot -AutomationId 'O46.Submit'
 
     $suffix = [Guid]::NewGuid().ToString('N').Substring(0, 12)
@@ -300,6 +302,9 @@ public static class MDGsmO46WizardNativeWindow {
     $testPassword = 'CIOwner' + $suffix
     $testDisplayName = 'CI O46 Owner'
     $testEmail = 'ci-o46-' + $suffix + '@example.invalid'
+    $testShopName = 'MD-Gsm CI Store ' + $suffix
+    $persianCalendar = New-Object System.Globalization.PersianCalendar
+    $testFiscalYear = $persianCalendar.GetYear([DateTime]::Now).ToString([System.Globalization.CultureInfo]::InvariantCulture)
 
     $usernameValue = [System.Windows.Automation.ValuePattern]$usernameControl.GetCurrentPattern(
         [System.Windows.Automation.ValuePattern]::Pattern)
@@ -307,16 +312,24 @@ public static class MDGsmO46WizardNativeWindow {
         [System.Windows.Automation.ValuePattern]::Pattern)
     $emailValue = [System.Windows.Automation.ValuePattern]$emailControl.GetCurrentPattern(
         [System.Windows.Automation.ValuePattern]::Pattern)
+    $shopNameValue = [System.Windows.Automation.ValuePattern]$shopNameControl.GetCurrentPattern(
+        [System.Windows.Automation.ValuePattern]::Pattern)
+    $fiscalYearValue = [System.Windows.Automation.ValuePattern]$fiscalYearControl.GetCurrentPattern(
+        [System.Windows.Automation.ValuePattern]::Pattern)
     $usernameValue.SetValue($testUsername)
     $displayNameValue.SetValue($testDisplayName)
     $emailValue.SetValue($testEmail)
+    $shopNameValue.SetValue($testShopName)
+    $fiscalYearValue.SetValue($testFiscalYear)
 
     $passwordControl.SetFocus()
     [System.Windows.Forms.SendKeys]::SendWait($testPassword)
 
     if ($usernameValue.Current.Value -cne $testUsername -or
         $displayNameValue.Current.Value -cne $testDisplayName -or
-        $emailValue.Current.Value -cne $testEmail) {
+        $emailValue.Current.Value -cne $testEmail -or
+        $shopNameValue.Current.Value -cne $testShopName -or
+        $fiscalYearValue.Current.Value -cne $testFiscalYear) {
         throw 'The real WPF Owner form did not retain all non-secret field values before submission.'
     }
     if (-not $submitControl.Current.IsEnabled) {
@@ -470,7 +483,7 @@ SELECT
         throw 'The completed WPF Owner Wizard did not exit after its window-close request.'
     }
 
-    Write-Host 'PASS: actual WPF controls submitted the four Owner fields through the authenticated local Pipe.'
+    Write-Host 'PASS: the six-field Wizard form accepted the shop and Jalali fiscal-year inputs; only the four IdentityAccess-owned Owner fields were submitted through the authenticated local Pipe.'
     Write-Host 'PASS: PostgreSQL 18.7 committed one bootstrap Account, one immutable Owner Binding, one operation, one consumed Challenge and one append-only audit event.'
     Write-Host 'PASS: the same InstallationId/SetupOperationId received the SYSTEM-owned Central Setup OwnerBound receipt; Organization and FiscalPeriod remain uncreated.'
     Write-Host 'PASS: the WPF form disabled after OwnerBound, the one-time Pipe closed, and the disposable Owner password was absent from installer/service logs.'
