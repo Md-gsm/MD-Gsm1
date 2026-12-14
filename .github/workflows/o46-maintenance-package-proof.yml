@@ -1,0 +1,218 @@
+name: O-46 Signed Maintenance Package Proof
+
+on:
+  pull_request:
+  push:
+    branches:
+      - feature/o46-signed-maintenance-issue154
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: o46-maintenance-package-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  signed-maintenance-package-proof:
+    name: signed-maintenance-package-proof
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout exact commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: 10.0.x
+      - name: Parse O-46 trust and release administration scripts
+        shell: pwsh
+        run: |
+          $paths = @(
+            "scripts/maintenance/Build-O46MaintenancePackage.ps1",
+            "scripts/maintenance/Install-O46MaintenanceTrust.ps1",
+            "scripts/maintenance/New-O46MaintenanceSignerRequest.ps1",
+            "scripts/maintenance/Import-O46MaintenanceSignerCertificate.ps1",
+            "scripts/maintenance/Test-O46MaintenanceTrust.ps1",
+            "scripts/maintenance/Test-O46MaintenanceHostE2E.ps1"
+          )
+          foreach ($scriptPath in $paths) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile(
+              (Resolve-Path $scriptPath).Path,
+              [ref]$tokens,
+              [ref]$errors
+            ) | Out-Null
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error "$($scriptPath): $($_.Message)" }
+              throw "PowerShell parse errors found in $scriptPath."
+            }
+            Write-Host "PASS: $scriptPath parses without errors."
+          }
+          $trustScript = Get-Content -LiteralPath "scripts/maintenance/Install-O46MaintenanceTrust.ps1" -Raw
+          $aclWriteIndex = $trustScript.IndexOf('Set-Acl -LiteralPath $providerPath -AclObject $acl', [StringComparison]::Ordinal)
+          $policyValueIndex = $trustScript.IndexOf('$writable.SetValue(''AllowedSignerSha256''', [StringComparison]::Ordinal)
+          if ($aclWriteIndex -lt 0 -or $policyValueIndex -lt 0 -or $aclWriteIndex -ge $policyValueIndex) {
+            throw "Independent O-46 registry trust ACL must be applied and verified before writing any trust pins."
+          }
+          if (-not $trustScript.Contains("[System.Security.AccessControl.RegistryRights]::ReadKey") -or
+              -not $trustScript.Contains("ReleaseSignerSid")) {
+            throw "The O-46 release signer read-only trust policy is missing."
+          }
+          Write-Host "PASS: trust ACL is applied before policy values and signer access is ReadKey-only."
+      - name: Restore package verifier tests
+        run: dotnet restore tests/MDGsm.O46Maintenance.Tests/MDGsm.O46Maintenance.Tests.csproj
+      - name: Run CMS, trust-chain and tamper-resistance tests
+        run: dotnet test tests/MDGsm.O46Maintenance.Tests/MDGsm.O46Maintenance.Tests.csproj --configuration Release --no-restore --logger "trx;LogFileName=o46-maintenance-package.trx"
+      - name: Build controlled release packager
+        run: dotnet build tools/MDGsm.O46Maintenance.Packager/MDGsm.O46Maintenance.Packager.csproj --configuration Release
+      - name: Publish self-contained x64 release packager
+        run: dotnet publish tools/MDGsm.O46Maintenance.Packager/MDGsm.O46Maintenance.Packager.csproj --configuration Release --runtime win-x64 --self-contained true --output artifacts/o46-maintenance-packager
+      - name: Verify self-contained release packager executable
+        shell: pwsh
+        run: |
+          $exe = "artifacts/o46-maintenance-packager/MDGsm.O46Maintenance.Packager.exe"
+          if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
+            throw "The self-contained O-46 release Packager executable was not published."
+          }
+          Write-Host "PASS: self-contained x64 O-46 release Packager published."
+      - name: Publish x64 self-contained Windows Maintenance host
+        run: dotnet publish tools/MDGsm.O46Maintenance/MDGsm.O46Maintenance.csproj --configuration Release --runtime win-x64 --self-contained true --output artifacts/o46-maintenance-host -p:PublishSingleFile=true -p:DebugType=none -p:DebugSymbols=false -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
+      - name: Verify published executable exists
+        shell: pwsh
+        run: |
+          $exe = "artifacts/o46-maintenance-host/O46Maintenance.exe"
+          if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
+            throw "The fixed O46Maintenance.exe was not published."
+          }
+          $expected = @(
+            "O46Maintenance.exe",
+            "sql/o46-maintenance-preflight.sql",
+            "sql/o46-provision.sql",
+            "sql/o46-install-routines.sql",
+            "sql/o46-fixed-routines.sql",
+            "sql/o46-activate-executor.sql",
+            "sql/o46-verify-deployment.sql",
+            "sql/o46-reconcile-operation.sql",
+            "sql/o46-revoke-executor.sql",
+            "sql/o46-verify-revocation.sql"
+          )
+          $actual = @(Get-ChildItem -LiteralPath "artifacts/o46-maintenance-host" -File -Recurse | ForEach-Object {
+            [System.IO.Path]::GetRelativePath((Resolve-Path "artifacts/o46-maintenance-host").Path, $_.FullName).Replace('\', '/')
+          })
+          $actualSet = ($actual | Sort-Object) -join '|'
+          $expectedSet = ($expected | Sort-Object) -join '|'
+          if ($actualSet -cne $expectedSet) {
+            throw "Published file set differs from fixed O-46 allow-list. Actual: $($actual -join ', ')"
+          }
+          Write-Host "PASS: x64 self-contained Maintenance host published with exact EXE and SQL file allow-list."
+      - name: Verify Host uses the product-managed PostgreSQL installation contract
+        shell: pwsh
+        run: |
+          $hostSource = Get-Content -LiteralPath "tools/MDGsm.O46Maintenance/Program.cs" -Raw
+          $manifestSource = Get-Content -LiteralPath "tools/MDGsm.O46Maintenance/PackageManifest.cs" -Raw
+          $required = @(
+            "MD-Gsm-PostgreSQL",
+            "cluster-state.json",
+            "cluster-admin.dpapi",
+            "ProtectedData.Unprotect",
+            "ProvisioningAdminSid",
+            "PostgreSqlSystemIdentifier",
+            "ProvisioningStateAcl.Verify",
+            "MDGsmPostgreSQL18",
+            "database.Port.ToString",
+            'PostgreSqlFullVersion = "18.7"',
+            'psql (PostgreSQL) {PostgreSqlFullVersion}',
+            "Windows 10",
+            "Windows 11"
+          )
+          foreach ($fragment in $required) {
+            if (-not $hostSource.Contains($fragment)) {
+              throw "The fixed Maintenance Host is missing required product-installation control: $fragment"
+            }
+          }
+          if ($hostSource.Contains('Path.Combine(programFiles, "PostgreSQL", "18", "bin", "psql.exe")')) {
+            throw "The Host must not use a separately installed PostgreSQL client path."
+          }
+          if ($hostSource.Contains('ArgumentList.Add("-W")')) {
+            throw "The Host must not prompt for a manually entered PostgreSQL password."
+          }
+          if (-not $manifestSource.Contains('ContractVersion = "0.6"') -or
+              -not $manifestSource.Contains("MinimumWindowsBuild") -or
+              -not $manifestSource.Contains("SupportedWindowsBuilds")) {
+            throw "The signed manifest does not declare the current Windows x64 compatibility contract."
+          }
+          Write-Host "PASS: Maintenance Host consumes only the protected MD-Gsm PostgreSQL install state, dynamic product port and DPAPI credential."
+      - name: Download pinned PostgreSQL 18.7 and Microsoft VC++ runtime for disposable Host E2E
+        shell: pwsh
+        run: |
+          $dependencies = Join-Path $env:RUNNER_TEMP "o46-maintenance-host-e2e-dependencies"
+          New-Item -ItemType Directory -Path $dependencies -Force | Out-Null
+          $archiveName = "postgresql-18.7-2-windows-x64-binaries.zip"
+          $archive = Join-Path $dependencies $archiveName
+          $archiveUrl = "https://get.enterprisedb.com/postgresql/$archiveName"
+          $expectedArchiveSha256 = "74f3740a2e7844118857f297c2067d226f8f2b0652de96022ce54bb27cd60a79"
+          Invoke-WebRequest -Uri $archiveUrl -OutFile $archive -UseBasicParsing
+          $actualArchiveSha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualArchiveSha256 -cne $expectedArchiveSha256) {
+            throw "The downloaded EDB PostgreSQL 18.7 archive differs from the product-approved SHA-256."
+          }
+          $vcRedist = Join-Path $dependencies "vc_redist.x64.exe"
+          Invoke-WebRequest -Uri "https://aka.ms/vc14/vc_redist.x64.exe" -OutFile $vcRedist -UseBasicParsing
+          $signature = Get-AuthenticodeSignature -LiteralPath $vcRedist
+          if ($signature.Status -ne "Valid" -or $null -eq $signature.SignerCertificate -or
+              $signature.SignerCertificate.Subject -notmatch '^CN=Microsoft Corporation,' -or
+              $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+            throw "The Microsoft Visual C++ x64 runtime signature is not valid."
+          }
+          $versionMatch = [regex]::Match([string](Get-Item -LiteralPath $vcRedist).VersionInfo.ProductVersion, '(?<version>\d+\.\d+\.\d+(?:\.\d+)?)')
+          if (-not $versionMatch.Success -or [version]$versionMatch.Groups["version"].Value -lt [version]"14.0.0.0") {
+            throw "The Microsoft Visual C++ x64 runtime version is not a supported 14.x release."
+          }
+          $install = Start-Process -FilePath $vcRedist -ArgumentList @("/install", "/quiet", "/norestart") -Wait -PassThru
+          if ($install.ExitCode -notin @(0, 3010, 1638)) {
+            throw "The Microsoft Visual C++ x64 runtime installation failed with exit code $($install.ExitCode)."
+          }
+          $runtimeFiles = @(
+            (Join-Path $env:windir "System32/vcruntime140.dll"),
+            (Join-Path $env:windir "System32/vcruntime140_1.dll"),
+            (Join-Path $env:windir "System32/msvcp140.dll")
+          )
+          foreach ($runtimeFile in $runtimeFiles) {
+            if (-not (Test-Path -LiteralPath $runtimeFile -PathType Leaf)) {
+              throw "A required Microsoft Visual C++ x64 runtime component is missing."
+            }
+            $runtimeVersionText = [string](Get-Item -LiteralPath $runtimeFile).VersionInfo.FileVersion
+            $runtimeVersionMatch = [regex]::Match($runtimeVersionText, '(?<version>\d+\.\d+\.\d+(?:\.\d+)?)')
+            if (-not $runtimeVersionMatch.Success -or
+                [version]$runtimeVersionMatch.Groups["version"].Value -lt [version]"14.0.0.0") {
+              throw "An installed Microsoft Visual C++ x64 runtime component is below the supported 14.x baseline."
+            }
+          }
+          Write-Host "PASS: pinned PostgreSQL 18.7 archive and a Microsoft-signed, version-verified VC++ runtime are ready."
+      - name: Prepare disposable product-managed PostgreSQL 18.7 and IdentityAccess schema
+        shell: pwsh
+        run: |
+          $archive = Join-Path (Join-Path $env:RUNNER_TEMP "o46-maintenance-host-e2e-dependencies") "postgresql-18.7-2-windows-x64-binaries.zip"
+          .\scripts\maintenance\Test-O46MaintenanceHostE2E.ps1 -Mode Prepare -PostgreSqlArchivePath $archive
+      - name: Execute signed Maintenance Host control flow against disposable PostgreSQL 18.7
+        shell: pwsh
+        env:
+          MDGSM_O46_HOST_E2E: "1"
+          MDGSM_O46_PUBLISHED_HOST: ${{ github.workspace }}/artifacts/o46-maintenance-host
+        run: |
+          dotnet test tests/MDGsm.O46Maintenance.Tests/MDGsm.O46Maintenance.Tests.csproj --configuration Release --no-restore --filter "FullyQualifiedName~PublishedHost_ExecutesSignedMaintenanceOperationsAgainstDisposableManagedPostgreSql18_7" --logger "trx;LogFileName=o46-maintenance-host-e2e.trx"
+      - name: Remove disposable product-managed PostgreSQL and Maintenance test state
+        if: always()
+        shell: pwsh
+        run: .\scripts\maintenance\Test-O46MaintenanceHostE2E.ps1 -Mode Cleanup
+      - name: Upload test results only
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: o46-maintenance-package-test-results-${{ github.run_id }}-${{ github.run_attempt }}
+          path: tests/MDGsm.O46Maintenance.Tests/TestResults/*.trx
+          if-no-files-found: warn
+          retention-days: 7
