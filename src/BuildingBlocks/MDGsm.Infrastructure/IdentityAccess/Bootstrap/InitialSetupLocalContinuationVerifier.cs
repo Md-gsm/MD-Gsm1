@@ -1,9 +1,6 @@
-namespace MDGsm.Infrastructure.IdentityAccess.Bootstrap;
+using MDGsm.Setup.Contracts;
 
-public static class InitialSetupLocalContinuationContractVersion
-{
-    public const string Current = "1.0";
-}
+namespace MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 
 public enum InitialSetupLocalContinuationStatus
 {
@@ -12,37 +9,6 @@ public enum InitialSetupLocalContinuationStatus
     Denied = 3,
     RecoveryRequired = 4,
     Unavailable = 5
-}
-
-/// <summary>
-/// Opaque in-process proof that the current request has a freshly captured local
-/// Windows logon identity matching the authenticated O-46 owner-claim Journal
-/// and the exact Central Setup OwnerBound receipt. It is not a permission result,
-/// IdentityAccess session, owner-binding DB proof or authorization to mutate data.
-/// </summary>
-public sealed class InitialSetupLocalContinuationProof
-{
-    internal InitialSetupLocalContinuationProof(
-        Guid installationId,
-        Guid setupOperationId,
-        Guid accountId,
-        Guid ownerReceiptId,
-        WindowsLogonSessionBinding currentBinding)
-    {
-        InstallationId = installationId;
-        SetupOperationId = setupOperationId;
-        AccountId = accountId;
-        OwnerReceiptId = ownerReceiptId;
-        CurrentServiceInstanceId = currentBinding.ServiceInstanceId;
-        BindingContractVersion = InitialSetupLocalContinuationContractVersion.Current;
-    }
-
-    public Guid InstallationId { get; }
-    public Guid SetupOperationId { get; }
-    public Guid AccountId { get; }
-    public Guid OwnerReceiptId { get; }
-    public Guid CurrentServiceInstanceId { get; }
-    public string BindingContractVersion { get; }
 }
 
 public sealed record InitialSetupLocalContinuationDecision(
@@ -162,7 +128,8 @@ public sealed class InitialSetupLocalContinuationVerifier(
                     _setupOperationId,
                     payload.AccountId,
                     payload.ReceiptId.Value,
-                    currentBinding),
+                    currentBinding.ServiceInstanceId,
+                    InitialSetupLocalContinuationContractVersion.Current),
                 "same_windows_logon_session_and_owner_bound_receipt_verified");
         }
         catch (OperationCanceledException)
