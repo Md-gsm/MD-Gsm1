@@ -1635,11 +1635,32 @@ function Assert-ProductionRequiresHttpsConfiguration {
             }
         }
 
-        # Remove every generic configuration override which could otherwise
-        # impersonate the machine-local Network section in a child process.
+        # Retain the real, valid HTTPS values as an adversarial generic
+        # configuration source. With the machine file hidden, these values
+        # must not be accepted as a substitute for the installer-owned file.
+        $machineNetworkConfig = Get-Content -LiteralPath $networkConfigPath -Raw | ConvertFrom-Json -ErrorAction Stop
+        $machineNetwork = $machineNetworkConfig.Network
+        if ($machineNetwork.Mode -ne 'Https' -or
+            [string]::IsNullOrWhiteSpace([string]$machineNetwork.BindAddress) -or
+            [int]$machineNetwork.Port -lt 1024 -or [int]$machineNetwork.Port -gt 65535 -or
+            [string]::IsNullOrWhiteSpace([string]$machineNetwork.ServerName) -or
+            [string]::IsNullOrWhiteSpace([string]$machineNetwork.CertificateThumbprint) -or
+            [string]::IsNullOrWhiteSpace([string]$machineNetwork.RootCaThumbprint)) {
+            throw 'The negative test requires a complete valid HTTPS fixture before hiding the machine-local file.'
+        }
+
+        # Clear inherited overrides, then deliberately repopulate the exact
+        # valid machine HTTPS values as process environment variables.
         foreach ($name in $networkEnvironmentNames) {
             Remove-Item -Path ('Env:' + $name) -ErrorAction SilentlyContinue
         }
+        $env:Network__Mode = [string]$machineNetwork.Mode
+        $env:Network__BindAddress = [string]$machineNetwork.BindAddress
+        $env:Network__Port = [string]$machineNetwork.Port
+        $env:Network__ServerName = [string]$machineNetwork.ServerName
+        $env:Network__CertificateThumbprint = [string]$machineNetwork.CertificateThumbprint
+        $env:Network__RootCaThumbprint = [string]$machineNetwork.RootCaThumbprint
+        $env:Network__ApiBaseUrl = [string]$machineNetwork.ApiBaseUrl
         $env:ASPNETCORE_ENVIRONMENT = 'Production'
         $env:DOTNET_ENVIRONMENT = 'Production'
 
