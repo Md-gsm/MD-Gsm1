@@ -44,17 +44,25 @@ public sealed class PostgresFirstRunEngineMechanicsTests
             await using (var insert = new NpgsqlCommand($"INSERT INTO public.{table}(marker) VALUES ('committed-by-winner');", first, firstTx))
                 await insert.ExecuteNonQueryAsync();
 
+            var firstPid = await GetBackendPidAsync(first);
             var secondPid = await GetBackendPidAsync(second);
+            var waitClock = Stopwatch.StartNew();
             var wait = AcquireLockAsync(second, secondTx, key);
-            await WaitUntilBlockedByAsync(observer, secondPid, await GetBackendPidAsync(first));
+            await WaitUntilBlockedByAsync(observer, secondPid, firstPid);
+
+            await using (var beforeCommit = new NpgsqlCommand($"SELECT EXISTS (SELECT 1 FROM public.{table} WHERE marker = 'committed-by-winner');", observer))
+                Assert.False((bool)(await beforeCommit.ExecuteScalarAsync())!);
 
             Assert.False(wait.IsCompleted);
             await firstTx.CommitAsync();
             await wait;
+            waitClock.Stop();
 
             await using var read = new NpgsqlCommand($"SELECT EXISTS (SELECT 1 FROM public.{table} WHERE marker = 'committed-by-winner');", second, secondTx);
-            Assert.True((bool)(await read.ExecuteScalarAsync())!);
+            var markerAfterCommit = (bool)(await read.ExecuteScalarAsync())!;
+            Assert.True(markerAfterCommit);
             await secondTx.CommitAsync();
+            Console.WriteLine($"FIRST_RUN_ENGINE_READ_COMMITTED owner_pid={firstPid}; waiter_pid={secondPid}; marker_before_commit=False; marker_after_commit={markerAfterCommit}; elapsed_ms={waitClock.ElapsedMilliseconds}");
         }
         finally
         {
@@ -75,14 +83,19 @@ public sealed class PostgresFirstRunEngineMechanicsTests
         await using var secondTx = await second.BeginTransactionAsync();
 
         await AcquireLockAsync(first, firstTx, key);
+        var ownerPid = await GetBackendPidAsync(first);
+        var waiterPid = await GetBackendPidAsync(second);
         await using (var timeout = new NpgsqlCommand("SET LOCAL lock_timeout = '250ms';", second, secondTx))
             await timeout.ExecuteNonQueryAsync();
 
+        var timeoutClock = Stopwatch.StartNew();
         var error = await Assert.ThrowsAsync<PostgresException>(() => AcquireLockAsync(second, secondTx, key));
+        timeoutClock.Stop();
         Assert.Equal("55P03", error.SqlState);
 
         await secondTx.RollbackAsync();
         await firstTx.RollbackAsync();
+        Console.WriteLine($"FIRST_RUN_ENGINE_LOCK_TIMEOUT sqlstate={error.SqlState}; owner_pid={ownerPid}; waiter_pid={waiterPid}; elapsed_ms={timeoutClock.ElapsedMilliseconds}; rollback=True");
     }
 
     [Fact, Trait("Category", "Integration")]
@@ -97,12 +110,18 @@ public sealed class PostgresFirstRunEngineMechanicsTests
         var keyA = GetInstallationLockKey(Guid.CreateVersion7());
         var keyB = GetInstallationLockKey(Guid.CreateVersion7());
         Assert.NotEqual(keyA, keyB);
+        var firstPid = await GetBackendPidAsync(first);
+        var secondPid = await GetBackendPidAsync(second);
 
+        await using (var timeout = new NpgsqlCommand("SET LOCAL lock_timeout = '2s';", second, secondTx))
+            await timeout.ExecuteNonQueryAsync();
         await AcquireLockAsync(first, firstTx, keyA);
+        var distinctClock = Stopwatch.StartNew();
         await AcquireLockAsync(second, secondTx, keyB);
+        distinctClock.Stop();
         await secondTx.CommitAsync();
         await firstTx.RollbackAsync();
-        Console.WriteLine("FIRST_RUN_ENGINE_DISTINCT_KEYS non_blocking=True");
+        Console.WriteLine($"FIRST_RUN_ENGINE_DISTINCT_KEYS non_blocking=True; first_pid={firstPid}; second_pid={secondPid}; elapsed_ms={distinctClock.ElapsedMilliseconds}");
     }
 
     [Fact, Trait("Category", "Integration")]
@@ -224,15 +243,18 @@ public sealed class PostgresFirstRunEngineMechanicsTests
 
             var waiterPid = await GetBackendPidAsync(waiter);
             var ownerPid = await GetBackendPidAsync(owner);
+            var waitClock = Stopwatch.StartNew();
             var waiting = AcquireLockAsync(waiter, waiterTx, key);
             await WaitUntilBlockedByAsync(observer, waiterPid, ownerPid);
             await ownerTx.CommitAsync();
             await waiting.WaitAsync(TimeSpan.FromSeconds(8));
+            waitClock.Stop();
 
             await using var after = new NpgsqlCommand($"SELECT EXISTS (SELECT 1 FROM public.{table} WHERE marker='winner');", waiter, waiterTx);
-            Assert.False((bool)(await after.ExecuteScalarAsync())!);
+            var markerAfterWait = (bool)(await after.ExecuteScalarAsync())!;
+            Assert.False(markerAfterWait);
             await waiterTx.CommitAsync();
-            Console.WriteLine("FIRST_RUN_ENGINE_REPEATABLE_READ stale_snapshot_after_lock_wait=True");
+            Console.WriteLine($"FIRST_RUN_ENGINE_REPEATABLE_READ owner_pid={ownerPid}; waiter_pid={waiterPid}; marker_before_wait=False; marker_after_wait={markerAfterWait}; stale_snapshot=True; elapsed_ms={waitClock.ElapsedMilliseconds}");
         }
         finally
         {
@@ -384,7 +406,8 @@ public sealed class PostgresFirstRunEngineMechanicsTests
                    pg_catalog.has_function_privilege(
                        current_user,
                        'pg_catalog.pg_advisory_xact_lock(bigint)'::pg_catalog.regprocedure,
-                       'EXECUTE')
+                       'EXECUTE'),
+                       pg_catalog.pg_backend_pid()
               FROM pg_catalog.pg_roles AS r
              WHERE r.rolname = current_user;
             """, connection);
@@ -394,11 +417,11 @@ public sealed class PostgresFirstRunEngineMechanicsTests
         var currentUser = reader.GetString(1);
         var isSuperuser = reader.GetBoolean(2);
         var canExecute = reader.GetBoolean(3);
+        var backendPid = reader.GetInt32(4);
 
         Assert.Equal(sessionUser, currentUser);
         Assert.False(isSuperuser);
         Assert.True(canExecute);
-        var backendPid = await GetBackendPidAsync(connection);
         Console.WriteLine($"FIRST_RUN_ENGINE_ACL session_user={sessionUser}; current_user={currentUser}; superuser={isSuperuser}; advisory_execute={canExecute}; backend_pid={backendPid}");
     }
 
