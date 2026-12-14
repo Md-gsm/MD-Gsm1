@@ -149,9 +149,48 @@ var networkMode = builder.Configuration["Network:Mode"];
 var isLocalWorkflowKeyProvisioningCommand =
     args.Length > 0 &&
     string.Equals(args[0], "--provision-persons-workflow-key", StringComparison.Ordinal);
+
+// Production must prove that HTTPS settings came from the installer-owned
+// machine-local file itself. A Network__Mode environment variable or another
+// generic configuration provider must never substitute for this trust anchor.
+var hasMachineLocalHttpsNetworkConfiguration = false;
+if (File.Exists(networkSettingsPath))
+{
+    using var machineNetworkDocument = JsonDocument.Parse(File.ReadAllText(networkSettingsPath));
+    var machineNetworkRoot = machineNetworkDocument.RootElement;
+    if (machineNetworkRoot.ValueKind == JsonValueKind.Object &&
+        machineNetworkRoot.TryGetProperty("Network", out var machineNetwork) &&
+        machineNetwork.ValueKind == JsonValueKind.Object &&
+        machineNetwork.TryGetProperty("Mode", out var machineMode) &&
+        machineMode.ValueKind == JsonValueKind.String &&
+        string.Equals(machineMode.GetString(), "Https", StringComparison.OrdinalIgnoreCase) &&
+        machineNetwork.TryGetProperty("BindAddress", out var machineBindAddress) &&
+        machineBindAddress.ValueKind == JsonValueKind.String &&
+        !string.IsNullOrWhiteSpace(machineBindAddress.GetString()) &&
+        machineNetwork.TryGetProperty("Port", out var machinePort) &&
+        machinePort.TryGetInt32(out var machineHttpsPort) &&
+        machineHttpsPort is >= 1024 and <= 65535 &&
+        machineNetwork.TryGetProperty("ServerName", out var machineServerName) &&
+        machineServerName.ValueKind == JsonValueKind.String &&
+        !string.IsNullOrWhiteSpace(machineServerName.GetString()) &&
+        machineNetwork.TryGetProperty("CertificateThumbprint", out var machineCertificateThumbprint) &&
+        machineCertificateThumbprint.ValueKind == JsonValueKind.String &&
+        !string.IsNullOrWhiteSpace(machineCertificateThumbprint.GetString()) &&
+        machineNetwork.TryGetProperty("RootCaThumbprint", out var machineRootCaThumbprint) &&
+        machineRootCaThumbprint.ValueKind == JsonValueKind.String &&
+        !string.IsNullOrWhiteSpace(machineRootCaThumbprint.GetString()) &&
+        machineNetwork.TryGetProperty("ApiBaseUrl", out var machineApiBaseUrl) &&
+        machineApiBaseUrl.ValueKind == JsonValueKind.String &&
+        !string.IsNullOrWhiteSpace(machineApiBaseUrl.GetString()))
+    {
+        hasMachineLocalHttpsNetworkConfiguration = true;
+    }
+}
+
 if (builder.Environment.IsProduction() &&
     !isLocalWorkflowKeyProvisioningCommand &&
-    !string.Equals(networkMode, "Https", StringComparison.OrdinalIgnoreCase))
+    (!hasMachineLocalHttpsNetworkConfiguration ||
+     !string.Equals(networkMode, "Https", StringComparison.OrdinalIgnoreCase)))
 {
     throw new InvalidOperationException(
         "Production API startup requires the machine-local HTTPS network configuration; refusing an HTTP fallback.");
