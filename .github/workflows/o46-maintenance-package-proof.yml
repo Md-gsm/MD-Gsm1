@@ -172,10 +172,26 @@ jobs:
             throw "The Microsoft Visual C++ x64 runtime version is not a supported 14.x release."
           }
           $install = Start-Process -FilePath $vcRedist -ArgumentList @("/install", "/quiet", "/norestart") -Wait -PassThru
-          if ($install.ExitCode -notin @(0, 3010)) {
+          if ($install.ExitCode -notin @(0, 3010, 1638)) {
             throw "The Microsoft Visual C++ x64 runtime installation failed with exit code $($install.ExitCode)."
           }
-          Write-Host "PASS: pinned PostgreSQL 18.7 archive and Microsoft-signed VC++ runtime are ready."
+          $runtimeFiles = @(
+            (Join-Path $env:windir "System32/vcruntime140.dll"),
+            (Join-Path $env:windir "System32/vcruntime140_1.dll"),
+            (Join-Path $env:windir "System32/msvcp140.dll")
+          )
+          foreach ($runtimeFile in $runtimeFiles) {
+            if (-not (Test-Path -LiteralPath $runtimeFile -PathType Leaf)) {
+              throw "A required Microsoft Visual C++ x64 runtime component is missing."
+            }
+            $runtimeVersionText = [string](Get-Item -LiteralPath $runtimeFile).VersionInfo.FileVersion
+            $runtimeVersionMatch = [regex]::Match($runtimeVersionText, '(?<version>\d+\.\d+\.\d+(?:\.\d+)?)')
+            if (-not $runtimeVersionMatch.Success -or
+                [version]$runtimeVersionMatch.Groups["version"].Value -lt [version]"14.0.0.0") {
+              throw "An installed Microsoft Visual C++ x64 runtime component is below the supported 14.x baseline."
+            }
+          }
+          Write-Host "PASS: pinned PostgreSQL 18.7 archive and a Microsoft-signed, version-verified VC++ runtime are ready."
       - name: Prepare disposable product-managed PostgreSQL 18.7 and IdentityAccess schema
         shell: pwsh
         run: |
