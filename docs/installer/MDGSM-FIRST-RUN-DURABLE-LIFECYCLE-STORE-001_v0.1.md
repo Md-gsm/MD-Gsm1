@@ -63,7 +63,7 @@ The state document must durably retain:
 - `InstallationId` and the installer-generated `SetupOperationId`; neither may be regenerated during repair, update, service restart or Wizard restart.
 - A monotonic lifecycle `Version` used for optimistic concurrency.
 - The last committed `Status` and the immutable receipts already accepted by Platform.
-- A `PendingStep` write-ahead record when a module operation is about to be invoked.
+- A `PendingAttempt` write-ahead record when a module operation is about to be invoked, including the process-incarnation UUID that created it.
 - A bounded, non-secret recovery classification/reason code.
 - `CreatedAtUtc`, `UpdatedAtUtc` and `CompletedAtUtc` timestamps.
 
@@ -99,17 +99,17 @@ Do not persist usernames, passwords, password hashes, challenge values, OTPs, ac
 
 ## 5. Pending attempts and interruption semantics
 
-Before calling an owner module write, Platform must durably append a `PendingStep` record containing only:
+Before calling an owner module write, Platform must durably append a `PendingAttempt` record containing only:
 
 - the expected next stage and owner;
 - the stable InstallationId + SetupOperationId;
-- a unique attempt identifier;
+- a unique attempt identifier and the UUIDv7 `ProcessInstanceId` of the process that began the attempt;
 - the owner's approved non-secret request fingerprint;
 - `StartedAtUtc` and a bounded state (`InProgress` or `OutcomeUnknown`).
 
-A pending marker is not a committed receipt and must never advance `Status`.
+A pending marker is not a committed receipt and must never advance `Status`. `ProcessInstanceId` is non-secret provenance only; it is not an authorization token and cannot authorize a module operation by itself.
 
-After a process/service restart, any persisted `InProgress` marker is treated as an interrupted/unknown outcome. Platform must reconcile it before presenting the next step or allowing a retry. A timeout, broken connection, cancellation after dispatch, or lost commit acknowledgement is `OutcomeUnknown`, not proof of rollback.
+On the first load by a different process incarnation, a persisted `InProgress` marker is atomically changed to `OutcomeUnknown` and the lifecycle Version is incremented. Repeated reads in that same process do not repeatedly advance Version. Platform must reconcile the previous attempt before presenting the next step or allowing an exact retry. A timeout, broken connection, cancellation after dispatch, or lost commit acknowledgement is `OutcomeUnknown`, not proof of rollback.
 
 The pending marker must not contain secret or reconstructable credential material. If exact retry input is required by an owning module and cannot be recovered from that module's own protected state, the Wizard may request the required non-secret input again; it must compare the newly submitted payload fingerprint with the pending fingerprint before retrying.
 
