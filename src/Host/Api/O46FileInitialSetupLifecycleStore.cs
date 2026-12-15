@@ -169,6 +169,25 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
                     CryptographicOperations.ZeroMemory(original);
                 }
             }
+            else if (state.PendingAttempt is { Status: SetupAttemptStatus.InProgress } pending &&
+                     pending.ProcessInstanceId != InitialSetupLifecycle.RunningProcessInstanceId)
+            {
+                // InProgress is process-scoped. Once a different process loads
+                // the durable snapshot, the previous command may have committed
+                // without returning its acknowledgement. Persist OutcomeUnknown
+                // before any coordinator can issue another module command.
+                var unknown = state.MarkAttemptOutcomeUnknown(state.Version, pending.AttemptId);
+                var original = bytes.ToArray();
+                try
+                {
+                    await PersistLockedAsync(stateStream, original, unknown, cancellationToken).ConfigureAwait(false);
+                }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(original);
+                }
+                state = unknown;
+            }
 
             return state;
         }
@@ -295,6 +314,7 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
             stage,
             owner,
             ReadUuid(pending, "AttemptId"),
+            ReadUuid(pending, "ProcessInstanceId"),
             ReadString(pending, "PayloadFingerprint"),
             ReadTimestamp(pending, "StartedAtUtc"),
             status);
@@ -474,6 +494,7 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
             ["ExpectedStage"] = pending.ExpectedStage.ToString(),
             ["ExpectedOwner"] = pending.ExpectedOwner.ToString(),
             ["AttemptId"] = pending.AttemptId.ToString("D"),
+            ["ProcessInstanceId"] = pending.ProcessInstanceId.ToString("D"),
             ["PayloadFingerprint"] = pending.PayloadFingerprint,
             ["StartedAtUtc"] = pending.StartedAtUtc.ToString("O", CultureInfo.InvariantCulture),
             ["Status"] = pending.Status.ToString()
@@ -689,6 +710,7 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
             if (current.PendingAttempt is { } newPending)
             {
                 if (newPending.AttemptId != oldPending.AttemptId ||
+                    newPending.ProcessInstanceId != oldPending.ProcessInstanceId ||
                     newPending.ExpectedStage != oldPending.ExpectedStage ||
                     newPending.ExpectedOwner != oldPending.ExpectedOwner ||
                     !string.Equals(newPending.PayloadFingerprint, oldPending.PayloadFingerprint, StringComparison.Ordinal) ||
