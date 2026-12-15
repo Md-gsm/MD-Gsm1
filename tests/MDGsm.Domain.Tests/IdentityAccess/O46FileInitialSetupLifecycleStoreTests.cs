@@ -252,6 +252,58 @@ public sealed class O46FileInitialSetupLifecycleStoreTests
     }
 
     [Fact]
+    public async Task Load_after_process_restart_marks_old_inprogress_attempt_outcome_unknown_once()
+    {
+        var fixture = NewFixture();
+        try
+        {
+            await File.WriteAllBytesAsync(fixture.Path, CreateV1State(fixture.InstallationId, fixture.OperationId));
+            var store = new O46FileInitialSetupLifecycleStore(fixture.Path, fixture.InstallationId);
+            var initial = (await store.LoadAsync(
+                fixture.InstallationId, fixture.OperationId, CancellationToken.None))!;
+            var attemptId = Guid.CreateVersion7();
+
+            Assert.True(await store.TryBeginAttemptAsync(
+                initial, attemptId, InitialSetupStage.OwnerBound,
+                SetupReceiptOwner.IdentityAccess, Fingerprint, Now, CancellationToken.None));
+            var pending = (await store.LoadAsync(
+                fixture.InstallationId, fixture.OperationId, CancellationToken.None))!;
+            var originalProcessId = pending.PendingAttempt!.ProcessInstanceId;
+            Assert.Equal(InitialSetupLifecycle.RunningProcessInstanceId, originalProcessId);
+            var originalVersion = pending.Version;
+
+            // Simulate a durable snapshot written by a different process incarnation.
+            var json = JsonNode.Parse(await File.ReadAllTextAsync(fixture.Path))!.AsObject();
+            var pendingNode = json["PendingAttempt"]!.AsObject();
+            var restartedProcessId = Guid.CreateVersion7();
+            Assert.NotEqual(originalProcessId, restartedProcessId);
+            pendingNode["ProcessInstanceId"] = restartedProcessId.ToString("D");
+            await File.WriteAllTextAsync(fixture.Path, json.ToJsonString());
+
+            var restartedStore = new O46FileInitialSetupLifecycleStore(fixture.Path, fixture.InstallationId);
+            var recovered = (await restartedStore.LoadAsync(
+                fixture.InstallationId, fixture.OperationId, CancellationToken.None))!;
+
+            Assert.Equal(InitialSetupStage.NotStarted, recovered.Stage);
+            Assert.Equal(originalVersion + 1, recovered.Version);
+            Assert.Equal(attemptId, recovered.PendingAttempt!.AttemptId);
+            Assert.Equal(restartedProcessId, recovered.PendingAttempt.ProcessInstanceId);
+            Assert.Equal(Fingerprint, recovered.PendingAttempt.PayloadFingerprint);
+            Assert.Equal(SetupAttemptStatus.OutcomeUnknown, recovered.PendingAttempt.Status);
+
+            // Repeated reads in the same process do not keep advancing the revision.
+            var secondRead = (await restartedStore.LoadAsync(
+                fixture.InstallationId, fixture.OperationId, CancellationToken.None))!;
+            Assert.Equal(recovered.Version, secondRead.Version);
+            Assert.Equal(SetupAttemptStatus.OutcomeUnknown, secondRead.PendingAttempt!.Status);
+        }
+        finally
+        {
+            Directory.Delete(fixture.Directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task O46_owner_receipt_projection_preserves_recovery_until_platform_reconciles_exact_attempt()
     {
         var fixture = NewFixture();
