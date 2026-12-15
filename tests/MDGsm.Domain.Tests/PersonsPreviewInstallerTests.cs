@@ -118,6 +118,11 @@ public sealed class PersonsPreviewInstallerTests
         Assert.Contains("فروشگاه: اطلاعات دریافت نشده", xaml);
         Assert.Contains("if (!_receptionDataLoaded)", codeBehind);
         Assert.Contains("داده‌ای از سرویس پذیرش دریافت نشده است", codeBehind);
+        Assert.Contains("Text=\"—\"", xaml);
+        Assert.Contains("داده عملیاتی دریافت نشده", xaml);
+        Assert.DoesNotContain("+۱۵٪ نسبت به روز قبل", xaml);
+        Assert.DoesNotContain("آبان ۱۴۰۵", xaml);
+        Assert.DoesNotContain("نمونه)", xaml);
     }
 
     [Fact]
