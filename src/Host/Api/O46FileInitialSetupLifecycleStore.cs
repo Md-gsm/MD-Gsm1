@@ -561,7 +561,7 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
             {
                 current = await ReadStateBytesAsync(cancellationToken).ConfigureAwait(false);
                 currentSchema = ReadSchemaVersion(current);
-                var currentLifecycle = ReadSnapshotLifecycle(current, setupOperationId);
+                currentLifecycle = ReadSnapshotLifecycle(current, setupOperationId);
                 currentVersion = currentLifecycle.Version;
                 currentHasOwnerReceipt = HasOwnerBoundReceipt(current, setupOperationId);
                 currentValid = true;
@@ -576,7 +576,7 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
                 if (currentValid)
                 {
                     if (currentSchema == 2 && backupSchema == 1 &&
-                        currentLifecycle.MatchesSnapshot(backupLifecycle))
+                        currentLifecycle!.MatchesSnapshot(backupLifecycle))
                     {
                         // The v1→v2 migration is itself a committed file transition;
                         // it intentionally keeps the lifecycle Version unchanged.
@@ -584,13 +584,13 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
                         return;
                     }
 
-                    if (currentLifecycle.MatchesSnapshot(backupLifecycle))
+                    if (currentLifecycle!.MatchesSnapshot(backupLifecycle))
                     {
                         DeleteLifecycleBackup();
                         return;
                     }
 
-                    if (IsMonotonicExtension(backupLifecycle, currentLifecycle))
+                    if (IsMonotonicExtension(backupLifecycle, currentLifecycle!))
                     {
                         var ownerProjectionCommitted = currentSchema == 2 && backupSchema == 2 &&
                             currentVersion == backupVersion && currentHasOwnerReceipt && !backupHasOwnerReceipt;
