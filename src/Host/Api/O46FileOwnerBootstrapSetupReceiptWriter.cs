@@ -232,6 +232,8 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
 
             if (schemaVersion is not (1 or 2) || setupInstallationId != _installationId)
                 throw new InvalidDataException("The Central Setup lifecycle state is not bound to this installation or supported schema.");
+            if (schemaVersion == 1 && payloadFingerprint is not null)
+                throw new InvalidDataException("The installer-owned lifecycle state must be migrated to schema v2 before a fingerprint-bound Owner receipt can be recorded.");
             if (receiptId != setupOperationId)
                 throw new InvalidDataException("The PostgreSQL Owner receipt must equal the installer-owned SetupOperationId.");
 
