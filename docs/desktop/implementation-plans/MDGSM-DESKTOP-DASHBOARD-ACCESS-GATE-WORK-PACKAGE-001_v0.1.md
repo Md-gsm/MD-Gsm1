@@ -30,7 +30,7 @@ For the initial installation-created Product Owner, the gate requires:
 - Organization confirmation that required resource identities are valid and belong to that InstallationId; Owner access is installation-wide and does not depend on mutable assignment rows or per-permission scope grants;
 - no unresolved Owner-binding or required resource-integrity result.
 
-The Owner receives every present/future application permission and all resources within the installation. Later users cannot remove or reduce that authority. The Owner can manage permissions and Organization assignments for all later users. `super_admin` is not used as a mutable substitute for the immutable Owner authority. The Owner does not receive Windows administrator, DBA, infrastructure or deployment-signing rights.
+The Owner receives every approved active non-bootstrap application permission whose canonical catalog entry has `ownerDefaultGrant=true`, after its runtime gate passes, and installation-wide `ALL` resource scope within the exact InstallationId. Newly approved and activated catalog permissions with that flag join automatically; proposed, inactive, hard-denied, unknown and `BOOTSTRAP_ONLY` entries remain excluded. Later users cannot remove/reduce Owner authority. The Owner can manage only grantable permissions and Organization assignments for later users under audit. `super_admin` is not used as a mutable substitute. The Owner does not receive Windows administrator, DBA, infrastructure or deployment-signing rights.
 
 For later non-owner accounts, the same general rule applies: their own session, exact `dashboard.read` grant and relevant Organization assignment scope must be validated. Their access must never inherit the Owner's binding or scope.
 
@@ -95,7 +95,7 @@ The implementation must remove synthetic data from the operational route or isol
 - PR #228 (IdentityAccess principal, immutable `BoundOwnerFullAccess` and ordinary permission/scope context). The current Product Owner binding resolver remains Unavailable; ordinary per-permission scope storage/evaluation is also incomplete.
 - PR #229 and Organization first-run/database/receipt chain #209–#216. Canonical Branch/Warehouse records and assignments are not yet accepted as production runtime evidence.
 - PR #232 Owner-controlled account/role/permission/scope management API; it requires separate per-account grant/scope data design, WG-0/DBA migration reservation and explicit SQL authorization before physical implementation.
-- The Owner policy is decided in #227: full present/future application authority from the immutable binding, not a mutable role/permission seed. No Owner `super_admin` or `dashboard.read` grant is needed or created.
+- The Owner policy is decided in #227: the approved active non-bootstrap `ownerDefaultGrant=true` catalog set after runtime gates pass, derived from the immutable binding, not a mutable role/permission seed. No Owner `super_admin` or `dashboard.read` grant is needed or created.
 - Real data-owner API endpoints for most Dashboard widgets are not yet available; this package only authorizes the shell and demonstrably implemented surfaces.
 
 ## Strict exclusions
@@ -104,6 +104,6 @@ No Login duplication, no authentication shortcut, no auto-login, no token persis
 
 ## Product Owner authority decision — 2026-12-15
 
-The bound Owner has every present and future MD-Gsm application permission and full installation-wide application scope. Later users cannot take that authority away; the Owner can administer the permissions and Organization assignments of later users. A session ending does not revoke Owner identity or authority. This is separate from Windows, database and infrastructure control.
+The bound Owner has every approved active non-bootstrap permission with `ownerDefaultGrant=true` after runtime gates pass, and full installation-wide application scope. Newly approved and activated entries with that flag join automatically. Later users cannot take that authority away; the Owner can administer the permissions and Organization assignments of later users. A session ending does not revoke Owner identity or authority. This is separate from Windows, database and infrastructure control.
 
 **Preparation-only:** this document does not modify WPF source, API clients, menu catalogs or tests.
