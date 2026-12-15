@@ -431,7 +431,7 @@ app.MapGet("/api/v1/identity/access-context", async (
 
     if (owner.PrincipalAccountId != principal.AccountId
         || owner.PrincipalSessionId != principal.SessionId
-        || owner.ContractVersion != ModuleContractVersion.Current)
+        || owner.ContractVersion != MDGsm.IdentityAccess.Contracts.ModuleContractVersion.Current)
         return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
 
     return Results.Ok(owner);
@@ -978,7 +978,7 @@ if (builder.Configuration.GetValue<bool>("Persons:SearchApiEnabled") &&
         if (owner.Status == ProductOwnerAuthorityStatus.Unavailable
             || owner.PrincipalAccountId != admin.AccountId
             || owner.PrincipalSessionId != admin.SessionId
-            || owner.ContractVersion != ModuleContractVersion.Current)
+            || owner.ContractVersion != MDGsm.IdentityAccess.Contracts.ModuleContractVersion.Current)
             return (IResult)Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         if (!owner.IsBoundOwner)
             return (IResult)Results.StatusCode(StatusCodes.Status403Forbidden);
