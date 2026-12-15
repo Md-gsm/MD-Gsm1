@@ -252,6 +252,55 @@ public sealed class O46FileInitialSetupLifecycleStoreTests
     }
 
     [Fact]
+    public async Task Recovery_reconciliation_with_multiple_module_receipts_survives_reload_at_single_new_revision()
+    {
+        var fixture = NewFixture();
+        try
+        {
+            await File.WriteAllBytesAsync(fixture.Path, CreateV1State(fixture.InstallationId, fixture.OperationId));
+            var store = new O46FileInitialSetupLifecycleStore(fixture.Path, fixture.InstallationId);
+            var initial = (await store.LoadAsync(fixture.InstallationId, fixture.OperationId, CancellationToken.None))!;
+            Assert.True(await store.TryRequireRecoveryAsync(
+                initial, "reconcile-existing-module-receipts", CancellationToken.None));
+
+            var recovery = (await store.LoadAsync(fixture.InstallationId, fixture.OperationId, CancellationToken.None))!;
+            var accountId = Guid.CreateVersion7();
+            var organizationId = Guid.CreateVersion7();
+            var ownerReceipt = new SetupStepReceipt(
+                fixture.InstallationId, fixture.OperationId,
+                InitialSetupStage.OwnerBound, SetupReceiptOwner.IdentityAccess,
+                fixture.OperationId, Fingerprint, Now,
+                new SetupResourceReferences(AccountId: accountId));
+            var organizationReceipt = new SetupStepReceipt(
+                fixture.InstallationId, fixture.OperationId,
+                InitialSetupStage.OrganizationCreated, SetupReceiptOwner.Organization,
+                Guid.CreateVersion7(), Fingerprint, Now.AddMinutes(1),
+                new SetupResourceReferences(
+                    AccountId: accountId,
+                    OrganizationId: organizationId,
+                    OrganizationUnitId: Guid.CreateVersion7(),
+                    BranchId: Guid.CreateVersion7(),
+                    WarehouseId: Guid.CreateVersion7(),
+                    OwnerAccountId: accountId,
+                    AccountBranchAssignmentId: Guid.CreateVersion7(),
+                    AccountWarehouseAssignmentId: Guid.CreateVersion7()));
+
+            Assert.True(await store.TryResolveRecoveryAsync(
+                recovery, new[] { ownerReceipt, organizationReceipt }, CancellationToken.None));
+
+            var resolved = (await store.LoadAsync(fixture.InstallationId, fixture.OperationId, CancellationToken.None))!;
+            Assert.Equal(InitialSetupStage.OrganizationCreated, resolved.Stage);
+            Assert.Equal(2, resolved.Version);
+            Assert.Equal(2, resolved.Receipts.Count);
+            Assert.Null(resolved.PendingAttempt);
+        }
+        finally
+        {
+            Directory.Delete(fixture.Directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Concurrent_expected_version_writers_allow_only_one_pending_attempt()
     {
         var fixture = NewFixture();
