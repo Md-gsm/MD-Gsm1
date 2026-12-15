@@ -325,22 +325,26 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
         }
     }
 
-    private async Task<byte[]> ReadSetupStateBytesAsync(CancellationToken cancellationToken)
+    private async Task<byte[]> ReadSetupStateBytesAsync(CancellationToken cancellationToken) 
     {
+        if (!File.Exists(_setupStatePath))
+            throw new FileNotFoundException("The Central Setup lifecycle file is missing.", _setupStatePath);
         var attributes = File.GetAttributes(_setupStatePath);
-        if ((attributes & FileAttributes.ReparsePoint) != 0 ||
-            (attributes & FileAttributes.Directory) != 0)
-            throw new InvalidDataException("The Central Setup state path is not a regular file.");
+        if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+            throw new InvalidDataException("Central Setup lifecycle path is not a regular non-reparse file.");
 
-        var info = new FileInfo(_setupStatePath);
-        if (!info.Exists || info.Length is <= 0 or > MaximumSetupStateBytes)
-            throw new InvalidDataException("The Central Setup state is missing or outside its fixed size limit.");
-
-        var bytes = await ReadStateBytesWithSharedAccessAsync(_setupStatePath, cancellationToken).ConfigureAwait(false);
-        if (bytes.Length is <= 0 or > MaximumSetupStateBytes)
+        await using var stream = new FileStream(
+            _setupStatePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite,
+            4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        if (stream.Length is <= 0 or > 64 * 1024)
+            throw new InvalidDataException("Central Setup lifecycle file is outside its fixed size limit.");
+        using var buffer = new MemoryStream(checked((int)stream.Length));
+        await stream.CopyToAsync(buffer, cancellationToken).ConfigureAwait(false);
+        var bytes = buffer.ToArray();
+        if (bytes.Length is <= 0 or > 64 * 1024)
         {
             CryptographicOperations.ZeroMemory(bytes);
-            throw new InvalidDataException("The Central Setup state changed size while being read.");
+            throw new InvalidDataException("Central Setup lifecycle file changed size while being read.");
         }
         return bytes;
     }
