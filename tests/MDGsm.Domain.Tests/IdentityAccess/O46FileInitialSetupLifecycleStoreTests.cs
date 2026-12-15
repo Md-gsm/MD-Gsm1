@@ -396,6 +396,21 @@ public sealed class O46FileInitialSetupLifecycleStoreTests
             var accountId = Guid.CreateVersion7();
             await ownerWriter.RecordOwnerBoundAsync(accountId, fixture.OperationId, CancellationToken.None);
 
+            var projectedBytes = await File.ReadAllBytesAsync(fixture.Path);
+            try
+            {
+                // O-46 may replay COMMITTED_MATCH after a service/process restart.
+                // The exact existing Owner receipt must be an idempotent no-op,
+                // while the Platform RecoveryRequired marker remains unchanged.
+                await ownerWriter.RecordOwnerBoundAsync(
+                    accountId, fixture.OperationId, CancellationToken.None);
+                Assert.Equal(projectedBytes, await File.ReadAllBytesAsync(fixture.Path));
+            }
+            finally
+            {
+                System.Security.Cryptography.CryptographicOperations.ZeroMemory(projectedBytes);
+            }
+
             Assert.Equal(
                 O46OwnerBootstrapSetupGateStatus.RecoveryRequired,
                 await ownerWriter.GetSetupGateStatusAsync());
