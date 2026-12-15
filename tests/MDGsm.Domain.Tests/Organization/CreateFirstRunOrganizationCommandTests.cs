@@ -1,5 +1,6 @@
 using System;
 using MDGsm.Organization.Application;
+using MDGsm.Organization.Contracts;
 using MDGsm.Organization.Domain;
 using Xunit;
 
