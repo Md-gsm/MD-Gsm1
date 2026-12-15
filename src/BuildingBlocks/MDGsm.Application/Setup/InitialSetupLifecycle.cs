@@ -356,9 +356,12 @@ public sealed class InitialSetupLifecycle
                 throw new InvalidDataException("Persisted pending attempt conflicts with the committed receipt for its stage.");
         }
 
-        var minimumVersion = checked(ordered.Length * 2L +
+        var pendingReceiptAlreadyProjected = pendingAttempt is not null &&
+            ordered.Any(pendingAttempt.Matches);
+        var minimumVersion = checked(ordered.Length * 2L -
+            (pendingReceiptAlreadyProjected ? 1L : 0L) +
             (stage == InitialSetupStage.RecoveryRequired ? 1L : 0L) +
-            (pendingAttempt is not null && ordered.All(x => x.Stage != pendingAttempt.ExpectedStage) ? 1L : 0L));
+            (pendingAttempt is not null && !pendingReceiptAlreadyProjected ? 1L : 0L));
         if (version < minimumVersion)
             throw new InvalidDataException("Persisted lifecycle version is lower than the receipt and pending-attempt history.");
 
@@ -496,6 +499,8 @@ public sealed class InitialSetupLifecycle
         ArgumentNullException.ThrowIfNull(receipt);
         if (receipt.InstallationId != InstallationId || receipt.SetupOperationId != SetupOperationId)
             throw new InvalidOperationException("Receipt belongs to a different installation or setup operation.");
+        if (Stage == InitialSetupStage.RecoveryRequired)
+            throw new InvalidOperationException("Setup is in RecoveryRequired; reconcile the same operation before continuing.");
 
         if (_receipts.TryGetValue(receipt.Stage, out var existing))
         {
@@ -510,8 +515,6 @@ public sealed class InitialSetupLifecycle
             return this;
         }
 
-        if (Stage == InitialSetupStage.RecoveryRequired)
-            throw new InvalidOperationException("Setup is in RecoveryRequired; reconcile the same operation before continuing.");
         if (Stage == InitialSetupStage.Completed)
             throw new InvalidOperationException("Completed setup is immutable.");
         if (PendingAttempt is null ||
