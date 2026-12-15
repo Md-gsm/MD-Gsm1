@@ -74,7 +74,7 @@ public sealed class ArchitectureBoundaryTests
         var solution = File.ReadAllText(Path.Combine(root, "MDGsm.sln"));
         Assert.Contains("src\\Host\\Client\\MDGsm.Host.Client.csproj", solution);
         Assert.Contains("src\\BuildingBlocks\\MDGsm.Setup.Contracts\\MDGsm.Setup.Contracts.csproj", solution);
-        foreach (var module in new[] { "Persons", "IdentityAccess", "RepairOperations", "Finance", "Accounting", "AuditSecurity" })
+        foreach (var module in new[] { "Persons", "IdentityAccess", "Organization", "RepairOperations", "Finance", "Accounting", "AuditSecurity" })
         {
             var relative = $"src/Modules/{module}/Contracts/MDGsm.{module}.Contracts.csproj";
             var project = Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
@@ -122,6 +122,7 @@ public sealed class ArchitectureBoundaryTests
             root,
             "src/Modules/Organization/Application/MDGsm.Organization.Application.csproj",
             "..\\Domain\\MDGsm.Organization.Domain.csproj",
+            "..\\Contracts\\MDGsm.Organization.Contracts.csproj",
             "..\\..\\..\\BuildingBlocks\\MDGsm.Setup.Contracts\\MDGsm.Setup.Contracts.csproj",
             "..\\..\\IdentityAccess\\Contracts\\MDGsm.IdentityAccess.Contracts.csproj");
     }
