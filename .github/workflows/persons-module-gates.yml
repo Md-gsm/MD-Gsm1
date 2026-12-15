@@ -164,6 +164,9 @@ jobs:
           [[ "$identity_db" =~ ^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+$ ]]
           psql -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"$identity_db\";"
           psql -d postgres -v ON_ERROR_STOP=1 -c "COMMENT ON DATABASE \"$identity_db\" IS 'MDGSM_DISPOSABLE_TEST_DB; IdentityAccess integration test only';"
+          psql -d "$identity_db" -v ON_ERROR_STOP=1 -c "GRANT CREATE ON DATABASE \"$identity_db\" TO mdgsm_schema_owner;"
+          psql -d "$identity_db" -v ON_ERROR_STOP=1 -c "GRANT CREATE ON SCHEMA public TO mdgsm_schema_owner;"
+          echo "IDENTITYACCESS_TEST_DB=$identity_db" >> "$GITHUB_ENV"
           echo "IdentityAccessTestConnectionString=Host=127.0.0.1;Port=5432;Database=$identity_db;Username=postgres;Timeout=15;Command Timeout=120" >> "$GITHUB_ENV"
       - name: Apply migrations through the application-owned runner and verify idempotence
         shell: bash
@@ -226,6 +229,19 @@ jobs:
           path: ${{ runner.temp }}/o20-g-catalog-inventory.json
           if-no-files-found: error
           retention-days: 14
+      - name: Apply application-owned migrations to isolated IdentityAccess proof database
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ConnectionStrings__MDGsmDatabase="Host=127.0.0.1;Port=5432;Database=$IDENTITYACCESS_TEST_DB;Username=migration_runner;Timeout=15;Command Timeout=120"
+          export MDGSM_MIGRATION_LOGIN_ROLE=migration_runner
+          export MDGSM_MIGRATION_OWNER_ROLE=mdgsm_schema_owner
+          dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-restore
+          dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-build
+          history="$(psql -d "$IDENTITYACCESS_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;")"
+          test "$history" = '15|18'
+          owner_binding_table="$(psql -d "$IDENTITYACCESS_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM information_schema.tables WHERE table_schema='identity' AND table_name='product_owner_bindings' AND table_type='BASE TABLE';")"
+          test "$owner_binding_table" = '1'
       - name: Test dedicated LOGIN against runtime privilege contract after O-20-G baseline
         shell: bash
         run: bash scripts/ci/test_organization_migration_0018.sh
