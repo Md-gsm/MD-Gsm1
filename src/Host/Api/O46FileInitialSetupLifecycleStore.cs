@@ -301,7 +301,9 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
             ? nested
             : receipt;
 
-        var accountId = ReadOptionalUuid(resources, "AccountId");
+        var accountId = ReadOptionalUuid(resources, "AccountId")
+            ?? ReadOptionalUuid(receipt, "AccountId")
+            ?? ReadOptionalUuid(resources, "OwnerAccountId");
         var organizationId = ReadOptionalUuid(resources, "OrganizationId");
         var unitId = ReadOptionalUuid(resources, "OrganizationUnitId");
         var branchId = ReadOptionalUuid(resources, "BranchId");
