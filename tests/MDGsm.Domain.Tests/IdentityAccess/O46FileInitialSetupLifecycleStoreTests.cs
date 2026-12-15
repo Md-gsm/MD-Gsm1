@@ -284,8 +284,9 @@ public sealed class O46FileInitialSetupLifecycleStoreTests
             var recovered = (await restartedStore.LoadAsync(
                 fixture.InstallationId, fixture.OperationId, CancellationToken.None))!;
 
-            Assert.Equal(InitialSetupStage.NotStarted, recovered.Stage);
-            Assert.Equal(originalVersion + 1, recovered.Version);
+            Assert.Equal(InitialSetupStage.RecoveryRequired, recovered.Stage);
+            Assert.Equal("process-incarnation-changed", recovered.RecoveryCode);
+            Assert.Equal(originalVersion + 2, recovered.Version);
             Assert.Equal(attemptId, recovered.PendingAttempt!.AttemptId);
             Assert.Equal(restartedProcessId, recovered.PendingAttempt.ProcessInstanceId);
             Assert.Equal(Fingerprint, recovered.PendingAttempt.PayloadFingerprint);
