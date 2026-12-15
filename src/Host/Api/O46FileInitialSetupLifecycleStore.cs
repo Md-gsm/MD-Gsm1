@@ -314,7 +314,7 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
         var unitId = ReadOptionalUuid(resources, "OrganizationUnitId");
         var branchId = ReadOptionalUuid(resources, "BranchId");
         var warehouseId = ReadOptionalUuid(resources, "WarehouseId");
-        var ownerAccountId = ReadOptionalUuid(resources, "OwnerAccountId") ?? accountId;
+        var ownerAccountId = ReadOptionalUuid(resources, "OwnerAccountId");
         var branchAssignmentId = ReadOptionalUuid(resources, "AccountBranchAssignmentId")
             ?? ReadOptionalUuid(resources, "OwnerBranchAssignmentId");
         var warehouseAssignmentId = ReadOptionalUuid(resources, "AccountWarehouseAssignmentId")
