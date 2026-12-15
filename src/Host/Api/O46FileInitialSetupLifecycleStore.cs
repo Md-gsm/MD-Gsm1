@@ -44,7 +44,9 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
         ValidateScope(installationId, setupOperationId);
         await using var writeLease = await CentralSetupStateWriteLock.AcquireAsync(
             _setupStatePath, _installationId, cancellationToken).ConfigureAwait(false);
-        await RecoverInterruptedLifecycleWriteAsync(cancellationToken).ConfigureAwait(false);
+        await RecoverInterruptedLifecycleWriteAsync(setupOperationId, cancellationToken).ConfigureAwait(false);
+        if (File.Exists(_setupStatePath + OwnerBackupSuffix))
+            throw new InvalidDataException("An interrupted O-46 Owner receipt write must be reconciled before Platform lifecycle reads.");
         return await LoadLockedAsync(setupOperationId, cancellationToken).ConfigureAwait(false);
     }
 
@@ -101,7 +103,9 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
 
         await using var writeLease = await CentralSetupStateWriteLock.AcquireAsync(
             _setupStatePath, _installationId, cancellationToken).ConfigureAwait(false);
-        await RecoverInterruptedLifecycleWriteAsync(cancellationToken).ConfigureAwait(false);
+        await RecoverInterruptedLifecycleWriteAsync(expected.SetupOperationId, cancellationToken).ConfigureAwait(false);
+        if (File.Exists(_setupStatePath + OwnerBackupSuffix))
+            throw new InvalidDataException("An interrupted O-46 Owner receipt write must be reconciled before Platform lifecycle mutations.");
 
         var current = await LoadLockedAsync(expected.SetupOperationId, cancellationToken).ConfigureAwait(false)
             ?? throw new FileNotFoundException("The installer-owned Central Setup lifecycle file is missing.", _setupStatePath);
@@ -508,7 +512,7 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
         return result;
     }
 
-    private async ValueTask RecoverInterruptedLifecycleWriteAsync(CancellationToken cancellationToken)
+    private async ValueTask RecoverInterruptedLifecycleWriteAsync(Guid setupOperationId, CancellationToken cancellationToken)
     {
         var backupPath = _setupStatePath + LifecycleBackupSuffix;
         if (!File.Exists(backupPath))
@@ -522,14 +526,14 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
         {
             if (backup.Length is <= 0 or > MaximumStateBytes)
                 throw new InvalidDataException("Central Setup lifecycle recovery snapshot exceeds its fixed size limit.");
-            var backupVersion = ReadSnapshotVersion(backup);
+            var backupVersion = ReadSnapshotVersion(backup, setupOperationId);
             var backupSchema = ReadSchemaVersion(backup);
 
             byte[]? current = null;
             try
             {
                 current = await ReadStateBytesAsync(cancellationToken).ConfigureAwait(false);
-                var currentVersion = ReadSnapshotVersion(current);
+                var currentVersion = ReadSnapshotVersion(current, setupOperationId);
                 var currentSchema = ReadSchemaVersion(current);
                 if (currentSchema == 2 &&
                     ((backupSchema == 1 && currentVersion == backupVersion) ||
@@ -569,18 +573,14 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
         }
     }
 
-    private long ReadSnapshotVersion(byte[] bytes)
+    private long ReadSnapshotVersion(byte[] bytes, Guid setupOperationId)
     {
         using var document = JsonDocument.Parse(bytes, JsonOptions);
         var schema = ReadInt32(document.RootElement, "SchemaVersion");
         if (schema == 1)
-        {
-            var operation = ReadUuid(document.RootElement, "SetupOperationId");
-            var legacy = ReadVersionOne(document.RootElement, operation);
-            return legacy.Version;
-        }
+            return ReadVersionOne(document.RootElement, setupOperationId).Version;
         if (schema == 2)
-            return ReadInt64(document.RootElement, "Version");
+            return ReadVersionTwo(document.RootElement, setupOperationId).Version;
         throw new InvalidDataException("Central Setup snapshot schema is unsupported.");
     }
 
@@ -624,13 +624,38 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
         if (bytes.Length is <= 0 or > MaximumStateBytes)
             throw new InvalidDataException("Central Setup lifecycle write payload is outside its size limit.");
 
-        await using var stream = new FileStream(
-            _setupStatePath, FileMode.Open, FileAccess.Write, FileShare.None,
-            4096, FileOptions.WriteThrough | FileOptions.Asynchronous);
-        stream.SetLength(0);
-        await stream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
-        await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
-        stream.Flush(flushToDisk: true);
+        FileStream? stream = null;
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(10);
+        while (stream is null)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                stream = new FileStream(
+                    _setupStatePath, FileMode.Open, FileAccess.Write, FileShare.None,
+                    4096, FileOptions.WriteThrough | FileOptions.Asynchronous);
+            }
+            catch (IOException exception) when (IsTransientSharingViolation(exception) && DateTimeOffset.UtcNow < deadline)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(50), cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        await using (stream.ConfigureAwait(false))
+        {
+            stream.SetLength(0);
+            await stream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
+            await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+            stream.Flush(flushToDisk: true);
+        }
+    }
+
+    private static bool IsTransientSharingViolation(IOException exception)
+    {
+        var nativeError = exception.HResult & 0xFFFF;
+        return OperatingSystem.IsWindows()
+            ? nativeError is 32 or 33
+            : nativeError is 11 or 13;
     }
 
     private async ValueTask<byte[]> ReadStateBytesAsync(CancellationToken cancellationToken)
