@@ -24,6 +24,156 @@ public enum SetupReceiptOwner
     Platform = 4
 }
 
+
+public enum SetupAttemptStatus
+{
+    InProgress = 1,
+    OutcomeUnknown = 2
+}
+
+/// <summary>
+/// Non-secret write-ahead intent for one module-owned first-run operation.
+/// It contains only stable IDs, an approved request fingerprint and timestamps.
+/// </summary>
+public sealed record InitialSetupPendingAttempt
+{
+    public InitialSetupPendingAttempt(
+        Guid installationId,
+        Guid setupOperationId,
+        InitialSetupStage expectedStage,
+        SetupReceiptOwner expectedOwner,
+        Guid attemptId,
+        string payloadFingerprint,
+        DateTimeOffset startedAtUtc,
+        SetupAttemptStatus status)
+    {
+        if (installationId == Guid.Empty) throw new ArgumentException("InstallationId is required.", nameof(installationId));
+        if (setupOperationId == Guid.Empty) throw new ArgumentException("SetupOperationId is required.", nameof(setupOperationId));
+        if (attemptId == Guid.Empty) throw new ArgumentException("AttemptId is required.", nameof(attemptId));
+        if (startedAtUtc.Offset != TimeSpan.Zero) throw new ArgumentException("Attempt timestamp must be UTC.", nameof(startedAtUtc));
+        if (payloadFingerprint is null || payloadFingerprint.Length != 64 || payloadFingerprint.Any(c => !Uri.IsHexDigit(c)))
+            throw new ArgumentException("Payload fingerprint must be a SHA-256 hexadecimal digest.", nameof(payloadFingerprint));
+
+        var owner = expectedStage switch
+        {
+            InitialSetupStage.OwnerBound => SetupReceiptOwner.IdentityAccess,
+            InitialSetupStage.OrganizationCreated => SetupReceiptOwner.Organization,
+            InitialSetupStage.InitialFiscalPeriodCreated => SetupReceiptOwner.Accounting,
+            InitialSetupStage.Completed => SetupReceiptOwner.Platform,
+            _ => throw new ArgumentOutOfRangeException(nameof(expectedStage), "This stage cannot have a pending attempt.")
+        };
+        if (expectedOwner != owner) throw new ArgumentException("Attempt owner does not own the expected stage.", nameof(expectedOwner));
+        if (status is not (SetupAttemptStatus.InProgress or SetupAttemptStatus.OutcomeUnknown))
+            throw new ArgumentOutOfRangeException(nameof(status));
+
+        InstallationId = installationId;
+        SetupOperationId = setupOperationId;
+        ExpectedStage = expectedStage;
+        ExpectedOwner = expectedOwner;
+        AttemptId = attemptId;
+        PayloadFingerprint = payloadFingerprint.ToLowerInvariant();
+        StartedAtUtc = startedAtUtc;
+        Status = status;
+    }
+
+    public Guid InstallationId { get; }
+    public Guid SetupOperationId { get; }
+    public InitialSetupStage ExpectedStage { get; }
+    public SetupReceiptOwner ExpectedOwner { get; }
+    public Guid AttemptId { get; }
+    public string PayloadFingerprint { get; }
+    public DateTimeOffset StartedAtUtc { get; }
+    public SetupAttemptStatus Status { get; }
+
+    public InitialSetupPendingAttempt MarkOutcomeUnknown() =>
+        Status == SetupAttemptStatus.OutcomeUnknown
+            ? this
+            : new InitialSetupPendingAttempt(
+                InstallationId, SetupOperationId, ExpectedStage, ExpectedOwner,
+                AttemptId, PayloadFingerprint, StartedAtUtc, SetupAttemptStatus.OutcomeUnknown);
+
+    public bool Matches(SetupStepReceipt receipt) =>
+        receipt.InstallationId == InstallationId &&
+        receipt.SetupOperationId == SetupOperationId &&
+        receipt.Stage == ExpectedStage &&
+        receipt.Owner == ExpectedOwner &&
+        string.Equals(receipt.PayloadFingerprint, PayloadFingerprint, StringComparison.Ordinal);
+}
+
+/// <summary>
+/// Opaque, non-secret resource identities returned by the owning modules.
+/// Fields are optional at the type level; each receipt stage validates its
+/// required subset before the lifecycle accepts it.
+/// </summary>
+public sealed record SetupResourceReferences(
+    Guid? AccountId = null,
+    Guid? OrganizationId = null,
+    Guid? OrganizationUnitId = null,
+    Guid? BranchId = null,
+    Guid? WarehouseId = null,
+    Guid? OwnerAccountId = null,
+    Guid? AccountBranchAssignmentId = null,
+    Guid? AccountWarehouseAssignmentId = null,
+    Guid? FiscalPeriodId = null)
+{
+    public void ValidateFor(InitialSetupStage stage)
+    {
+        foreach (var value in new[]
+        {
+            AccountId, OrganizationId, OrganizationUnitId, BranchId, WarehouseId,
+            OwnerAccountId, AccountBranchAssignmentId, AccountWarehouseAssignmentId, FiscalPeriodId
+        })
+        {
+            if (value == Guid.Empty)
+                throw new ArgumentException("Opaque resource references cannot contain an empty identifier.");
+        }
+
+        static void Required(Guid? value, string name)
+        {
+            if (value is null || value == Guid.Empty)
+                throw new ArgumentException($"The {name} resource reference is required for this setup receipt.");
+        }
+
+        switch (stage)
+        {
+            case InitialSetupStage.OwnerBound:
+                Required(AccountId, nameof(AccountId));
+                break;
+            case InitialSetupStage.OrganizationCreated:
+                Required(AccountId, nameof(AccountId));
+                Required(OrganizationId, nameof(OrganizationId));
+                Required(OrganizationUnitId, nameof(OrganizationUnitId));
+                Required(BranchId, nameof(BranchId));
+                Required(WarehouseId, nameof(WarehouseId));
+                Required(OwnerAccountId, nameof(OwnerAccountId));
+                Required(AccountBranchAssignmentId, nameof(AccountBranchAssignmentId));
+                Required(AccountWarehouseAssignmentId, nameof(AccountWarehouseAssignmentId));
+                if (AccountId != OwnerAccountId)
+                    throw new ArgumentException("Organization OwnerAccountId must equal the verified IdentityAccess AccountId.");
+                break;
+            case InitialSetupStage.InitialFiscalPeriodCreated:
+                Required(OrganizationId, nameof(OrganizationId));
+                Required(FiscalPeriodId, nameof(FiscalPeriodId));
+                break;
+            case InitialSetupStage.Completed:
+                Required(AccountId, nameof(AccountId));
+                Required(OrganizationId, nameof(OrganizationId));
+                Required(OrganizationUnitId, nameof(OrganizationUnitId));
+                Required(BranchId, nameof(BranchId));
+                Required(WarehouseId, nameof(WarehouseId));
+                Required(OwnerAccountId, nameof(OwnerAccountId));
+                Required(AccountBranchAssignmentId, nameof(AccountBranchAssignmentId));
+                Required(AccountWarehouseAssignmentId, nameof(AccountWarehouseAssignmentId));
+                Required(FiscalPeriodId, nameof(FiscalPeriodId));
+                if (AccountId != OwnerAccountId)
+                    throw new ArgumentException("Completed OwnerAccountId must equal the verified IdentityAccess AccountId.");
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(stage));
+        }
+    }
+}
+
 /// <summary>
 /// A module-owned, non-secret acknowledgement of one committed first-run step.
 /// The payload fingerprint is a lower-case SHA-256 hex digest; it is not a
@@ -38,7 +188,8 @@ public sealed record SetupStepReceipt
         SetupReceiptOwner owner,
         Guid moduleReceiptId,
         string payloadFingerprint,
-        DateTimeOffset committedAtUtc)
+        DateTimeOffset committedAtUtc,
+        SetupResourceReferences resourceReferences)
     {
         if (installationId == Guid.Empty)
             throw new ArgumentException("InstallationId is required.", nameof(installationId));
@@ -70,6 +221,9 @@ public sealed record SetupStepReceipt
         Owner = owner;
         ModuleReceiptId = moduleReceiptId;
         PayloadFingerprint = payloadFingerprint.ToLowerInvariant();
+        ArgumentNullException.ThrowIfNull(resourceReferences);
+        resourceReferences.ValidateFor(stage);
+        ResourceReferences = resourceReferences;
         CommittedAtUtc = committedAtUtc;
     }
 
@@ -80,6 +234,7 @@ public sealed record SetupStepReceipt
     public Guid ModuleReceiptId { get; }
     public string PayloadFingerprint { get; }
     public DateTimeOffset CommittedAtUtc { get; }
+    public SetupResourceReferences ResourceReferences { get; }
 }
 
 /// <summary>
@@ -97,7 +252,8 @@ public sealed class InitialSetupLifecycle
         InitialSetupStage stage,
         long version,
         IReadOnlyDictionary<InitialSetupStage, SetupStepReceipt> receipts,
-        string? recoveryCode)
+        string? recoveryCode,
+        InitialSetupPendingAttempt? pendingAttempt = null)
     {
         InstallationId = installationId;
         SetupOperationId = setupOperationId;
@@ -105,6 +261,7 @@ public sealed class InitialSetupLifecycle
         Version = version;
         _receipts = receipts;
         RecoveryCode = recoveryCode;
+        PendingAttempt = pendingAttempt;
     }
 
     public Guid InstallationId { get; }
@@ -112,6 +269,7 @@ public sealed class InitialSetupLifecycle
     public InitialSetupStage Stage { get; }
     public long Version { get; }
     public string? RecoveryCode { get; }
+    public InitialSetupPendingAttempt? PendingAttempt { get; }
     public IReadOnlyCollection<SetupStepReceipt> Receipts => _receipts.Values.ToArray();
     /// <summary>
     /// True only when the setup receipts have reached the terminal Completed stage.
@@ -134,6 +292,105 @@ public sealed class InitialSetupLifecycle
             new Dictionary<InitialSetupStage, SetupStepReceipt>(), null);
     }
 
+
+    /// <summary>
+    /// Persists the write-ahead intent before dispatching a module command.
+    /// The expected version prevents a stale Wizard/coordinator from replacing
+    /// another process's current attempt.
+    /// </summary>
+    public InitialSetupLifecycle BeginAttempt(
+        long expectedVersion,
+        Guid attemptId,
+        InitialSetupStage expectedStage,
+        SetupReceiptOwner expectedOwner,
+        string payloadFingerprint,
+        DateTimeOffset startedAtUtc)
+    {
+        if (expectedVersion != Version)
+            throw new InvalidOperationException("The setup lifecycle version is stale.");
+        if (Stage is InitialSetupStage.RecoveryRequired or InitialSetupStage.Completed)
+            throw new InvalidOperationException("Setup cannot begin a new attempt from its current state.");
+
+        var nextStage = Stage switch
+        {
+            InitialSetupStage.NotStarted => InitialSetupStage.OwnerBound,
+            InitialSetupStage.OwnerBound => InitialSetupStage.OrganizationCreated,
+            InitialSetupStage.OrganizationCreated => InitialSetupStage.InitialFiscalPeriodCreated,
+            InitialSetupStage.InitialFiscalPeriodCreated => InitialSetupStage.Completed,
+            _ => throw new InvalidOperationException("No setup attempt is available from the current state.")
+        };
+        if (expectedStage != nextStage)
+            throw new InvalidOperationException($"Invalid setup attempt: expected {nextStage}, received {expectedStage}.");
+
+        var candidate = new InitialSetupPendingAttempt(
+            InstallationId, SetupOperationId, expectedStage, expectedOwner,
+            attemptId, payloadFingerprint, startedAtUtc, SetupAttemptStatus.InProgress);
+        if (PendingAttempt is not null)
+        {
+            if (PendingAttempt == candidate) return this;
+            if (PendingAttempt.AttemptId == candidate.AttemptId &&
+                PendingAttempt.ExpectedStage == candidate.ExpectedStage &&
+                PendingAttempt.ExpectedOwner == candidate.ExpectedOwner &&
+                PendingAttempt.PayloadFingerprint == candidate.PayloadFingerprint &&
+                PendingAttempt.StartedAtUtc == candidate.StartedAtUtc)
+                return this; // Exact retry preserves OutcomeUnknown; it never resets it to InProgress.
+            throw new InvalidOperationException("A different setup attempt is already pending; parallel attempts are prohibited.");
+        }
+
+        return new InitialSetupLifecycle(
+            InstallationId, SetupOperationId, Stage, checked(Version + 1),
+            new Dictionary<InitialSetupStage, SetupStepReceipt>(_receipts), RecoveryCode, candidate);
+    }
+
+    public InitialSetupLifecycle MarkAttemptOutcomeUnknown(long expectedVersion, Guid attemptId)
+    {
+        if (expectedVersion != Version)
+            throw new InvalidOperationException("The setup lifecycle version is stale.");
+        if (PendingAttempt is null || PendingAttempt.AttemptId != attemptId)
+            throw new InvalidOperationException("The pending setup attempt identity does not match.");
+        if (Stage is InitialSetupStage.RecoveryRequired or InitialSetupStage.Completed)
+            throw new InvalidOperationException("The current lifecycle state cannot change attempt outcome.");
+
+        var unknown = PendingAttempt.MarkOutcomeUnknown();
+        if (ReferenceEquals(unknown, PendingAttempt)) return this;
+        return new InitialSetupLifecycle(
+            InstallationId, SetupOperationId, Stage, checked(Version + 1),
+            new Dictionary<InitialSetupStage, SetupStepReceipt>(_receipts), RecoveryCode, unknown);
+    }
+
+    private void ValidateReceiptResourceContinuity(SetupStepReceipt receipt)
+    {
+        var current = receipt.ResourceReferences;
+        if (receipt.Stage == InitialSetupStage.OrganizationCreated)
+        {
+            var owner = _receipts[InitialSetupStage.OwnerBound].ResourceReferences;
+            if (current.AccountId != owner.AccountId || current.OwnerAccountId != owner.AccountId)
+                throw new InvalidOperationException("Organization receipt OwnerAccountId does not match the IdentityAccess AccountId.");
+        }
+        else if (receipt.Stage == InitialSetupStage.InitialFiscalPeriodCreated)
+        {
+            var organization = _receipts[InitialSetupStage.OrganizationCreated].ResourceReferences;
+            if (current.OrganizationId != organization.OrganizationId)
+                throw new InvalidOperationException("FiscalPeriod receipt is not bound to the committed OrganizationId.");
+        }
+        else if (receipt.Stage == InitialSetupStage.Completed)
+        {
+            var owner = _receipts[InitialSetupStage.OwnerBound].ResourceReferences;
+            var organization = _receipts[InitialSetupStage.OrganizationCreated].ResourceReferences;
+            var period = _receipts[InitialSetupStage.InitialFiscalPeriodCreated].ResourceReferences;
+            if (current.AccountId != owner.AccountId ||
+                current.OwnerAccountId != owner.AccountId ||
+                current.OrganizationId != organization.OrganizationId ||
+                current.OrganizationUnitId != organization.OrganizationUnitId ||
+                current.BranchId != organization.BranchId ||
+                current.WarehouseId != organization.WarehouseId ||
+                current.AccountBranchAssignmentId != organization.AccountBranchAssignmentId ||
+                current.AccountWarehouseAssignmentId != organization.AccountWarehouseAssignmentId ||
+                current.FiscalPeriodId != period.FiscalPeriodId)
+                throw new InvalidOperationException("Platform Completed references do not match all authoritative module receipts.");
+        }
+    }
+
     public InitialSetupLifecycle Apply(SetupStepReceipt receipt)
     {
         ArgumentNullException.ThrowIfNull(receipt);
@@ -150,6 +407,9 @@ public sealed class InitialSetupLifecycle
             throw new InvalidOperationException("Setup is in RecoveryRequired; reconcile the same operation before continuing.");
         if (Stage == InitialSetupStage.Completed)
             throw new InvalidOperationException("Completed setup is immutable.");
+        if (PendingAttempt is null ||
+            !PendingAttempt.Matches(receipt))
+            throw new InvalidOperationException("A receipt can be applied only for the exact pending attempt and fingerprint.");
 
         var expected = Stage switch
         {
@@ -168,12 +428,13 @@ public sealed class InitialSetupLifecycle
              !_receipts.ContainsKey(InitialSetupStage.InitialFiscalPeriodCreated)))
             throw new InvalidOperationException("Setup cannot complete without durable Owner, Organization and FiscalPeriod receipts.");
 
+        ValidateReceiptResourceContinuity(receipt);
         var next = new Dictionary<InitialSetupStage, SetupStepReceipt>(_receipts)
         {
             [receipt.Stage] = receipt
         };
         return new InitialSetupLifecycle(
-            InstallationId, SetupOperationId, receipt.Stage, checked(Version + 1), next, null);
+            InstallationId, SetupOperationId, receipt.Stage, checked(Version + 1), next, null, null);
     }
 
     /// <summary>
@@ -201,7 +462,28 @@ public sealed class InitialSetupLifecycle
 
         var rebuilt = Start(InstallationId, SetupOperationId);
         foreach (var receipt in ordered)
+        {
+            rebuilt = rebuilt.BeginAttempt(
+                rebuilt.Version, Guid.CreateVersion7(), receipt.Stage, receipt.Owner,
+                receipt.PayloadFingerprint, receipt.CommittedAtUtc);
             rebuilt = rebuilt.Apply(receipt);
+        }
+
+        var pending = PendingAttempt;
+        if (pending is not null)
+        {
+            var attemptReceipt = ordered.SingleOrDefault(x => x.Stage == pending.ExpectedStage);
+            if (attemptReceipt is not null)
+            {
+                if (!pending.Matches(attemptReceipt))
+                    throw new InvalidOperationException("Authoritative receipt conflicts with the pending attempt fingerprint or owner.");
+                pending = null;
+            }
+            else
+            {
+                pending = pending.MarkOutcomeUnknown();
+            }
+        }
 
         return new InitialSetupLifecycle(
             InstallationId,
@@ -209,7 +491,8 @@ public sealed class InitialSetupLifecycle
             rebuilt.Stage,
             checked(Version + 1),
             new Dictionary<InitialSetupStage, SetupStepReceipt>(rebuilt._receipts),
-            null);
+            null,
+            pending);
     }
 
     public InitialSetupLifecycle RequireRecovery(string recoveryCode)
@@ -230,7 +513,7 @@ public sealed class InitialSetupLifecycle
         return new InitialSetupLifecycle(
             InstallationId, SetupOperationId, InitialSetupStage.RecoveryRequired,
             checked(Version + 1), new Dictionary<InitialSetupStage, SetupStepReceipt>(_receipts),
-            normalizedRecoveryCode);
+            normalizedRecoveryCode, PendingAttempt?.MarkOutcomeUnknown());
     }
 }
 
