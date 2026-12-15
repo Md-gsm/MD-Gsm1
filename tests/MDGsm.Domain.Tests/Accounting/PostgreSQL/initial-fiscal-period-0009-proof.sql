@@ -96,7 +96,7 @@ BEGIN
         VALUES
             ('20000000-0000-7000-8000-000000000003',
              '10000000-0000-7000-8000-000000000003',
-             v_organization,
+             v_other_organization,
              '30000000-0000-7000-8000-000000000099', 1, v_fingerprint);
         RAISE EXCEPTION 'Expected receipt FiscalPeriod foreign key to be enforced.';
     EXCEPTION WHEN foreign_key_violation THEN
