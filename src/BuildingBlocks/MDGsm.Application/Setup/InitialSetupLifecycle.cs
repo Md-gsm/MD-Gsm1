@@ -43,6 +43,7 @@ public sealed record InitialSetupPendingAttempt
         InitialSetupStage expectedStage,
         SetupReceiptOwner expectedOwner,
         Guid attemptId,
+        Guid processInstanceId,
         string payloadFingerprint,
         DateTimeOffset startedAtUtc,
         SetupAttemptStatus status)
@@ -50,6 +51,10 @@ public sealed record InitialSetupPendingAttempt
         if (installationId == Guid.Empty) throw new ArgumentException("InstallationId is required.", nameof(installationId));
         if (setupOperationId == Guid.Empty) throw new ArgumentException("SetupOperationId is required.", nameof(setupOperationId));
         if (attemptId == Guid.Empty) throw new ArgumentException("AttemptId is required.", nameof(attemptId));
+        if (processInstanceId == Guid.Empty ||
+            processInstanceId.ToString("D")[14] != '7' ||
+            processInstanceId.ToString("D")[19] is not ('8' or '9' or 'a' or 'b'))
+            throw new ArgumentException("ProcessInstanceId must be a non-empty UUIDv7.", nameof(processInstanceId));
         if (startedAtUtc.Offset != TimeSpan.Zero) throw new ArgumentException("Attempt timestamp must be UTC.", nameof(startedAtUtc));
         if (payloadFingerprint is null || payloadFingerprint.Length != 64 || payloadFingerprint.Any(c => !Uri.IsHexDigit(c)))
             throw new ArgumentException("Payload fingerprint must be a SHA-256 hexadecimal digest.", nameof(payloadFingerprint));
@@ -71,6 +76,7 @@ public sealed record InitialSetupPendingAttempt
         ExpectedStage = expectedStage;
         ExpectedOwner = expectedOwner;
         AttemptId = attemptId;
+        ProcessInstanceId = processInstanceId;
         PayloadFingerprint = payloadFingerprint.ToLowerInvariant();
         StartedAtUtc = startedAtUtc;
         Status = status;
@@ -81,6 +87,7 @@ public sealed record InitialSetupPendingAttempt
     public InitialSetupStage ExpectedStage { get; }
     public SetupReceiptOwner ExpectedOwner { get; }
     public Guid AttemptId { get; }
+    public Guid ProcessInstanceId { get; }
     public string PayloadFingerprint { get; }
     public DateTimeOffset StartedAtUtc { get; }
     public SetupAttemptStatus Status { get; }
@@ -90,7 +97,7 @@ public sealed record InitialSetupPendingAttempt
             ? this
             : new InitialSetupPendingAttempt(
                 InstallationId, SetupOperationId, ExpectedStage, ExpectedOwner,
-                AttemptId, PayloadFingerprint, StartedAtUtc, SetupAttemptStatus.OutcomeUnknown);
+                AttemptId, ProcessInstanceId, PayloadFingerprint, StartedAtUtc, SetupAttemptStatus.OutcomeUnknown);
 
     public bool Matches(SetupStepReceipt receipt) =>
         receipt.InstallationId == InstallationId &&
@@ -244,6 +251,12 @@ public sealed record SetupStepReceipt
 /// </summary>
 public sealed class InitialSetupLifecycle
 {
+    /// <summary>
+    /// Non-secret process incarnation used to classify a persisted InProgress
+    /// attempt after a service/process restart. A new process gets a new UUIDv7.
+    /// </summary>
+    public static Guid RunningProcessInstanceId { get; } = Guid.CreateVersion7();
+
     private readonly IReadOnlyDictionary<InitialSetupStage, SetupStepReceipt> _receipts;
 
     private InitialSetupLifecycle(
@@ -431,7 +444,7 @@ public sealed class InitialSetupLifecycle
 
         var candidate = new InitialSetupPendingAttempt(
             InstallationId, SetupOperationId, expectedStage, expectedOwner,
-            attemptId, payloadFingerprint, startedAtUtc, SetupAttemptStatus.InProgress);
+            attemptId, RunningProcessInstanceId, payloadFingerprint, startedAtUtc, SetupAttemptStatus.InProgress);
         if (PendingAttempt is not null)
         {
             if (PendingAttempt == candidate) return this;
@@ -440,7 +453,7 @@ public sealed class InitialSetupLifecycle
                 PendingAttempt.ExpectedOwner == candidate.ExpectedOwner &&
                 PendingAttempt.PayloadFingerprint == candidate.PayloadFingerprint &&
                 PendingAttempt.StartedAtUtc == candidate.StartedAtUtc)
-                return this; // Exact retry preserves OutcomeUnknown; it never resets it to InProgress.
+                return this; // Preserve the original process identity on exact retries. // Exact retry preserves OutcomeUnknown; it never resets it to InProgress.
             throw new InvalidOperationException("A different setup attempt is already pending; parallel attempts are prohibited.");
         }
 
