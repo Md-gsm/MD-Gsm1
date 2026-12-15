@@ -142,9 +142,16 @@ employee_block = re.search(r"EmployeeRoles[\s\S]*?new\[\]\s*\{([\s\S]*?)\}\.ToFr
 if not employee_block or "SuperAdmin" in employee_block.group(1):
     fail("super_admin must not be in EmployeeRoles")
 store = STORE_PATH.read_text(encoding="utf-8")
-if store.count("if(PermissionCatalog.IsBootstrapOnly(permissionKey)) return Task.FromResult(false);") < 2:
+bootstrap_deny = re.compile(
+    r"if\\s*\\(\\s*PermissionCatalog\\.IsBootstrapOnly\\(permissionKey\\)\\s*\\)\\s*return\\s+(?:Task\\.FromResult\\(false\\)|false)\\s*;"
+)
+if len(bootstrap_deny.findall(store)) < 2:
     fail("both persistence-backed permission lookups must hard-deny BOOTSTRAP_ONLY")
-if store.count("if(!PermissionCatalog.IsKnown(permissionKey)) return Task.FromResult(false);") < 2:
+
+unknown_deny = re.compile(
+    r"if\\s*\\(\\s*!PermissionCatalog\\.IsKnown\\(permissionKey\\)\\s*\\)\\s*return\\s+(?:Task\\.FromResult\\(false\\)|false)\\s*;"
+)
+if len(unknown_deny.findall(store)) < 2:
     fail("both permission persistence paths must deny unknown keys")
 
 adapter = (ROOT / "src/BuildingBlocks/MDGsm.Infrastructure/IdentityAccess/IdentityAccessAuthorizationContractAdapter.cs").read_text(encoding="utf-8")
