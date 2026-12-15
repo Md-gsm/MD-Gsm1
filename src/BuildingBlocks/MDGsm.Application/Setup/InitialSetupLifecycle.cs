@@ -293,6 +293,106 @@ public sealed class InitialSetupLifecycle
     }
 
 
+
+    /// <summary>
+    /// Rehydrates a persisted lifecycle snapshot only after validating its complete
+    /// contiguous receipt prefix, pending attempt identity and terminal/recovery state.
+    /// </summary>
+    public static InitialSetupLifecycle RestoreFromDurableSnapshot(
+        Guid installationId,
+        Guid setupOperationId,
+        InitialSetupStage stage,
+        long version,
+        IEnumerable<SetupStepReceipt> receipts,
+        string? recoveryCode,
+        InitialSetupPendingAttempt? pendingAttempt)
+    {
+        if (version < 0)
+            throw new ArgumentOutOfRangeException(nameof(version));
+        ArgumentNullException.ThrowIfNull(receipts);
+        var ordered = receipts.ToArray();
+        if (ordered.Any(x => x is null))
+            throw new ArgumentException("Persisted receipts cannot contain null entries.", nameof(receipts));
+        if (ordered.Select(x => x.Stage).Distinct().Count() != ordered.Length)
+            throw new ArgumentException("Persisted lifecycle receipts must be unique by stage.", nameof(receipts));
+
+        var rebuilt = Start(installationId, setupOperationId);
+        foreach (var receipt in ordered.OrderBy(x => x.Stage))
+        {
+            rebuilt = rebuilt.BeginAttempt(
+                rebuilt.Version, Guid.CreateVersion7(), receipt.Stage, receipt.Owner,
+                receipt.PayloadFingerprint, receipt.CommittedAtUtc);
+            rebuilt = rebuilt.Apply(receipt);
+        }
+
+        if (stage == InitialSetupStage.RecoveryRequired)
+        {
+            if (string.IsNullOrWhiteSpace(recoveryCode))
+                throw new ArgumentException("RecoveryRequired snapshots need a recovery code.", nameof(recoveryCode));
+            rebuilt = rebuilt.RequireRecovery(recoveryCode);
+        }
+        else
+        {
+            if (recoveryCode is not null)
+                throw new ArgumentException("A non-recovery snapshot cannot contain a recovery code.", nameof(recoveryCode));
+            if (rebuilt.Stage != stage)
+                throw new InvalidDataException("Persisted lifecycle status does not match its contiguous module receipt prefix.");
+        }
+
+        if (stage == InitialSetupStage.Completed && pendingAttempt is not null)
+            throw new InvalidDataException("A Completed lifecycle cannot retain a pending attempt.");
+        if (pendingAttempt is not null)
+        {
+            if (pendingAttempt.InstallationId != installationId ||
+                pendingAttempt.SetupOperationId != setupOperationId)
+                throw new InvalidDataException("Persisted pending attempt belongs to another installation or operation.");
+
+            var effectiveStage = stage == InitialSetupStage.RecoveryRequired ? rebuilt.Stage : stage;
+            var sameStageReceipt = ordered.SingleOrDefault(x => x.Stage == pendingAttempt.ExpectedStage);
+            if (pendingAttempt.ExpectedStage != effectiveStage &&
+                pendingAttempt.ExpectedStage != GetNextStage(effectiveStage))
+                throw new InvalidDataException("Persisted pending attempt is not the current or next lifecycle stage.");
+            if (sameStageReceipt is not null && !pendingAttempt.Matches(sameStageReceipt))
+                throw new InvalidDataException("Persisted pending attempt conflicts with the committed receipt for its stage.");
+        }
+
+        var minimumVersion = checked(ordered.Length * 2L +
+            (stage == InitialSetupStage.RecoveryRequired ? 1L : 0L) +
+            (pendingAttempt is not null && ordered.All(x => x.Stage != pendingAttempt.ExpectedStage) ? 1L : 0L));
+        if (version < minimumVersion)
+            throw new InvalidDataException("Persisted lifecycle version is lower than the receipt and pending-attempt history.");
+
+        return new InitialSetupLifecycle(
+            installationId, setupOperationId, stage, version,
+            new Dictionary<InitialSetupStage, SetupStepReceipt>(rebuilt._receipts),
+            recoveryCode, pendingAttempt);
+    }
+
+    private static InitialSetupStage GetNextStage(InitialSetupStage stage) => stage switch
+    {
+        InitialSetupStage.NotStarted => InitialSetupStage.OwnerBound,
+        InitialSetupStage.OwnerBound => InitialSetupStage.OrganizationCreated,
+        InitialSetupStage.OrganizationCreated => InitialSetupStage.InitialFiscalPeriodCreated,
+        InitialSetupStage.InitialFiscalPeriodCreated => InitialSetupStage.Completed,
+        _ => throw new InvalidOperationException("There is no next stage after the current lifecycle state.")
+    };
+
+    public bool MatchesSnapshot(InitialSetupLifecycle? other)
+    {
+        if (other is null ||
+            InstallationId != other.InstallationId ||
+            SetupOperationId != other.SetupOperationId ||
+            Stage != other.Stage ||
+            Version != other.Version ||
+            !string.Equals(RecoveryCode, other.RecoveryCode, StringComparison.Ordinal) ||
+            PendingAttempt != other.PendingAttempt ||
+            _receipts.Count != other._receipts.Count)
+            return false;
+
+        return _receipts.All(pair =>
+            other._receipts.TryGetValue(pair.Key, out var value) && pair.Value == value);
+    }
+
     /// <summary>
     /// Persists the write-ahead intent before dispatching a module command.
     /// The expected version prevents a stale Wizard/coordinator from replacing
@@ -399,8 +499,15 @@ public sealed class InitialSetupLifecycle
 
         if (_receipts.TryGetValue(receipt.Stage, out var existing))
         {
-            if (existing == receipt) return this;
-            throw new InvalidOperationException("A setup step already has a different committed receipt; reconciliation is required.");
+            if (existing != receipt)
+                throw new InvalidOperationException("A setup step already has a different committed receipt; reconciliation is required.");
+            if (PendingAttempt is not null && PendingAttempt.Matches(receipt))
+            {
+                return new InitialSetupLifecycle(
+                    InstallationId, SetupOperationId, Stage, checked(Version + 1),
+                    new Dictionary<InitialSetupStage, SetupStepReceipt>(_receipts), RecoveryCode, null);
+            }
+            return this;
         }
 
         if (Stage == InitialSetupStage.RecoveryRequired)
@@ -527,6 +634,20 @@ public interface IInitialSetupLifecycleStore
     ValueTask<InitialSetupLifecycle?> LoadAsync(
         Guid installationId,
         Guid setupOperationId,
+        CancellationToken cancellationToken);
+
+    ValueTask<bool> TryBeginAttemptAsync(
+        InitialSetupLifecycle expected,
+        Guid attemptId,
+        InitialSetupStage expectedStage,
+        SetupReceiptOwner expectedOwner,
+        string payloadFingerprint,
+        DateTimeOffset startedAtUtc,
+        CancellationToken cancellationToken);
+
+    ValueTask<bool> TryMarkAttemptOutcomeUnknownAsync(
+        InitialSetupLifecycle expected,
+        Guid attemptId,
         CancellationToken cancellationToken);
 
     ValueTask<bool> TryAppendAsync(
