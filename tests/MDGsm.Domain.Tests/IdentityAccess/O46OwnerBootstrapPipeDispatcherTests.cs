@@ -22,6 +22,9 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
     private static readonly Guid ReceiptId =
         Guid.Parse("018f0000-0000-7000-8000-000000000048");
 
+    private const string ClaimFingerprint =
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
     [Fact]
     public async Task Valid_claim_dispatches_only_the_bounded_challenge_and_zeroes_all_request_buffers()
     {
@@ -48,6 +51,7 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
         Assert.Equal(1, receiptWriter.WriteCalls);
         Assert.Equal(AccountGuid, receiptWriter.AccountId);
         Assert.Equal(ReceiptId, receiptWriter.ReceiptId);
+        Assert.Equal(ClaimFingerprint, receiptWriter.PayloadFingerprint);
 
         using var document = JsonDocument.Parse(response);
         Assert.Equal("claimed", document.RootElement.GetProperty("status").GetString());
@@ -297,7 +301,8 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
         {
             RecoveryResult = new O46OwnerBootstrapStartResult(
                 null,
-                new O46ClaimOwnerResult("COMMITTED_MATCH", AccountGuid, ReceiptId))
+                new O46ClaimOwnerResult("COMMITTED_MATCH", AccountGuid, ReceiptId)
+                { PayloadFingerprint = ClaimFingerprint })
         };
         var receiptWriter = new FakeSetupReceiptWriter
         {
@@ -320,6 +325,7 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
         Assert.Equal(1, receiptWriter.WriteCalls);
         Assert.Equal(AccountGuid, receiptWriter.AccountId);
         Assert.Equal(ReceiptId, receiptWriter.ReceiptId);
+        Assert.Equal(ClaimFingerprint, receiptWriter.PayloadFingerprint);
         using var document = JsonDocument.Parse(response);
         Assert.Equal("claimed", document.RootElement.GetProperty("status").GetString());
         Assert.Equal(AccountGuid, document.RootElement.GetProperty("accountId").GetGuid());
@@ -335,7 +341,8 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
         {
             RecoveryResult = new O46OwnerBootstrapStartResult(
                 null,
-                new O46ClaimOwnerResult("COMMITTED_MATCH", AccountGuid, ReceiptId))
+                new O46ClaimOwnerResult("COMMITTED_MATCH", AccountGuid, ReceiptId)
+                { PayloadFingerprint = ClaimFingerprint })
         };
         var receiptWriter = new FakeSetupReceiptWriter
         {
@@ -357,6 +364,7 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
         Assert.Equal(1, receiptWriter.WriteCalls);
         Assert.Equal(AccountGuid, receiptWriter.AccountId);
         Assert.Equal(ReceiptId, receiptWriter.ReceiptId);
+        Assert.Equal(ClaimFingerprint, receiptWriter.PayloadFingerprint);
         using var document = JsonDocument.Parse(response);
         Assert.Equal("unavailable", document.RootElement.GetProperty("status").GetString());
         Assert.False(document.RootElement.TryGetProperty("accountId", out _));
@@ -493,6 +501,7 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
         public int WriteCalls { get; private set; }
         public Guid AccountId { get; private set; }
         public Guid ReceiptId { get; private set; }
+        public string? PayloadFingerprint { get; private set; }
         public Exception? Failure { get; init; }
         public O46OwnerBootstrapSetupGateStatus SetupGateStatus { get; init; } =
             O46OwnerBootstrapSetupGateStatus.OwnerBootstrapAllowed;
@@ -515,6 +524,20 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
             WriteCalls++;
             AccountId = accountId;
             ReceiptId = receiptId;
+            return Failure is null ? Task.CompletedTask : Task.FromException(Failure);
+        }
+
+        public Task RecordOwnerBoundAsync(
+            Guid accountId,
+            Guid receiptId,
+            string payloadFingerprint,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            WriteCalls++;
+            AccountId = accountId;
+            ReceiptId = receiptId;
+            PayloadFingerprint = payloadFingerprint;
             return Failure is null ? Task.CompletedTask : Task.FromException(Failure);
         }
     }
@@ -555,7 +578,10 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
             return Task.FromResult(new O46ClaimOwnerResult(
                 "CLAIMED_NOW",
                 MDGsm.IdentityAccess.Domain.AccountId.From(AccountGuid).Value,
-                ReceiptId));
+                ReceiptId)
+            {
+                PayloadFingerprint = ClaimFingerprint
+            });
         }
 
         public Task<O46OwnerBootstrapStartResult> RecoverInitialOwnerAsync(
