@@ -263,6 +263,34 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
     }
 
     [Fact]
+    public async Task Recover_reports_platform_recovery_not_available_when_o46_has_no_recovery_record()
+    {
+        var application = new FakeApplication();
+        var receiptWriter = new FakeSetupReceiptWriter
+        {
+            SetupGateStatus = O46OwnerBootstrapSetupGateStatus.RecoveryRequired
+        };
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, receiptWriter);
+        var request = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+        {
+            protocolVersion = O46OwnerBootstrapPipeDispatcher.ProtocolVersion,
+            operation = "recover"
+        }));
+
+        var response = await dispatcher.DispatchAsync(request, Binding);
+
+        Assert.All(request, value => Assert.Equal(0, value));
+        Assert.Equal(1, receiptWriter.GateReads);
+        Assert.Equal(1, application.RecoverCalls);
+        Assert.Equal(0, application.IssueCalls);
+        Assert.Equal(0, application.ClaimCalls);
+        Assert.Equal(0, receiptWriter.WriteCalls);
+        using var document = JsonDocument.Parse(response);
+        Assert.Equal("recovery-not-available", document.RootElement.GetProperty("status").GetString());
+        CryptographicOperations.ZeroMemory(response);
+    }
+
+    [Fact]
     public async Task Explicit_recover_records_owner_bound_receipt_only_after_exact_committed_match()
     {
         var application = new FakeApplication
