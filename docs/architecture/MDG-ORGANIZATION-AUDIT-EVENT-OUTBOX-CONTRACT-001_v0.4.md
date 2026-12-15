@@ -59,9 +59,7 @@ The OrganizationCreated receipt is not a substitute for source audit intent. The
 
 ## 4. First-Run event taxonomy — proposals, not registered event types
 
-## 4. First-Run event taxonomy — proposals, not registered event types
-
-The companion History/Audit mapping proposal in PR #212 recommends six fact-level events, one for each immutable Organization History record. This proposal adopts that candidate mapping for consistency only; it does not register or approve any event type. Organization, AuditSecurity and Security must accept the fact granularity and exact event taxonomy before a source event can be enqueued or delivered.
+The companion History/Audit mapping, now merged into main through PR #212, recommends six fact-level events, one for each immutable Organization History record. This proposal adopts that candidate mapping for consistency only; it does not register or approve any event type. Organization, AuditSecurity and Security must accept the fact granularity and exact event taxonomy before a source event can be enqueued or delivered.
 
 | First-Run business fact | Candidate source EventTypeCode | SourceEventId candidate | Approval semantics | Registration state |
 |---|---|---|---|---|
@@ -95,8 +93,6 @@ The following mapping is a review proposal, not an accepted serialization contra
 | OccurredAtUtc | Server UTC time corresponding to the source fact; canonicalizer normalizes to UTC microseconds |
 | OutcomeCode | Fixed registered success code for the accepted event type |
 | Metadata | Empty under the current writer rule until an event-type-specific allow-list is accepted |
-
-### 5.1 PRODUCT_OWNER_DIRECT attribution
 
 ### 5.1 PRODUCT_OWNER_DIRECT attribution
 
@@ -200,6 +196,6 @@ This document does not:
 - register a production dispatcher, worker, API route or Host service;
 - authorize Runtime, G1, production database apply, LAN, release or Go-Live.
 
-**Disposition:** the published generic source Outbox contract is available, but Organization first-run adoption is not yet accepted. The missing event taxonomy, PRODUCT_OWNER_DIRECT representation, stream identity, contract dependency direction, separate migration custody and pending-ACK lifecycle decision are explicit blockers. Keep delivery disabled and all source writes fail-closed until these decisions and exact-SHA evidence are accepted.
+**Disposition:** the six candidate first-run Audit EventTypeCodes and their mapping to the six Organization History facts are now aligned with the companion mapping merged through PR #212, including the two distinct `product.owner.direct` assignment event types. This closes the prior proposal-level gap in taxonomy and attribution representation only: all six codes remain `NOT REGISTERED` and are not authorized for enqueue or delivery. Organization first-run Outbox adoption is still pending AuditSecurity event registration and schema/outcome/Metadata acceptance; Platform/AuditSecurity decisions for AuditStreamId, EventId generation, SourceEventId semantics and CausationId; Architecture acceptance of the Organization Infrastructure dependency/composition direction; WG-0 custody for a separate Organization-owned Outbox migration; and the Product Owner/Security/Platform decision on whether pending canonical ACK blocks Wizard `Completed`. Until these decisions and exact-SHA evidence are accepted, keep delivery disabled and all source writes fail-closed.
 
 **END — MDG-ORGANIZATION-AUDIT-EVENT-OUTBOX-CONTRACT-001 v0.4**

@@ -76,6 +76,10 @@ public static class PersistenceRegistration
         services.AddScoped<IProductOwnerBindingReader>(provider =>
             provider.GetRequiredService<PostgresProductOwnerBindingLookup>());
         services.AddScoped<IIdentityAccessUnitOfWork, IdentityAccessUnitOfWork>();
+
+        // The dedicated pre-login evaluator is available only when the central
+        // database is configured. No HTTP route or Host activation is introduced here.
+        services.AddScoped<IIdentityAccessBootstrapOnlyAuthorizationEvaluator, BootstrapOnlyTransactionAuthorizationEvaluator>();
         return services;
     }
 
