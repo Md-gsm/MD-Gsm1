@@ -502,6 +502,17 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
             ["ModuleReceiptId"] = receipt.ModuleReceiptId.ToString("D"),
             ["PayloadFingerprint"] = receipt.PayloadFingerprint,
             ["CommittedAtUtc"] = receipt.CommittedAtUtc.ToString("O", CultureInfo.InvariantCulture),
+            // Keep canonical references at the receipt root for the Central Setup
+            // validator and as a nested typed object for Lifecycle rehydration.
+            ["AccountId"] = ToString(resources.AccountId),
+            ["OrganizationId"] = ToString(resources.OrganizationId),
+            ["OrganizationUnitId"] = ToString(resources.OrganizationUnitId),
+            ["BranchId"] = ToString(resources.BranchId),
+            ["WarehouseId"] = ToString(resources.WarehouseId),
+            ["OwnerAccountId"] = ToString(resources.OwnerAccountId),
+            ["AccountBranchAssignmentId"] = ToString(resources.AccountBranchAssignmentId),
+            ["AccountWarehouseAssignmentId"] = ToString(resources.AccountWarehouseAssignmentId),
+            ["FiscalPeriodId"] = ToString(resources.FiscalPeriodId),
             ["ResourceReferences"] = resourceNode
         };
         if (receipt.Stage == InitialSetupStage.OwnerBound)
