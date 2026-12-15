@@ -5,10 +5,13 @@ BEGIN;
 DO $proof$
 DECLARE
     v_installation uuid := '10000000-0000-7000-8000-000000000001';
+    v_organization uuid := '40000000-0000-7000-8000-000000000001';
+    v_other_organization uuid := '40000000-0000-7000-8000-000000000002';
     v_operation uuid := '20000000-0000-7000-8000-000000000001';
     v_period uuid := '30000000-0000-7000-8000-000000000001';
     v_following_period uuid := '30000000-0000-7000-8000-000000000002';
     v_rollback_period uuid := '30000000-0000-7000-8000-000000000003';
+    v_mismatched_period uuid := '30000000-0000-7000-8000-000000000004';
     v_fingerprint bytea := decode(repeat('ab', 32), 'hex');
     v_stored bytea;
     v_created timestamptz;
@@ -19,21 +22,22 @@ BEGIN
     END IF;
 
     INSERT INTO accounting.fiscal_periods
-        (period_id, starts_on, ends_on, status, version)
+        (period_id, organization_id, starts_on, ends_on, status, version)
     VALUES
-        (v_period, DATE '2026-03-21', DATE '2027-03-20', 'Open', 1);
+        (v_period, v_organization, DATE '2026-03-21', DATE '2027-03-20', 'Open', 1);
 
     INSERT INTO accounting.initial_fiscal_period_receipts
-        (setup_operation_id, installation_id, period_id,
+        (setup_operation_id, installation_id, organization_id, period_id,
          payload_fingerprint_version, payload_fingerprint)
     VALUES
-        (v_operation, v_installation, v_period, 1, v_fingerprint);
+        (v_operation, v_installation, v_organization, v_period, 1, v_fingerprint);
 
     SELECT payload_fingerprint, created_at_utc
       INTO v_stored, v_created
       FROM accounting.initial_fiscal_period_receipts
      WHERE installation_id = v_installation
        AND setup_operation_id = v_operation
+       AND organization_id = v_organization
        AND period_id = v_period;
 
     IF v_stored IS DISTINCT FROM v_fingerprint OR v_created IS NULL OR NOT isfinite(v_created) THEN
@@ -42,7 +46,7 @@ BEGIN
 
     IF NOT EXISTS (
         SELECT 1 FROM accounting.fiscal_periods
-         WHERE period_id = v_period
+         WHERE period_id = v_period AND organization_id = v_organization
            AND starts_on = DATE '2026-03-21'
            AND ends_on = DATE '2027-03-20'
            AND status = 'Open' AND version = 1
@@ -55,10 +59,10 @@ BEGIN
 
     -- Repeating the exact receipt identity must not create another period or receipt.
     INSERT INTO accounting.initial_fiscal_period_receipts
-        (setup_operation_id, installation_id, period_id,
+        (setup_operation_id, installation_id, organization_id, period_id,
          payload_fingerprint_version, payload_fingerprint)
     VALUES
-        (v_operation, v_installation, v_period, 1, v_fingerprint)
+        (v_operation, v_installation, v_organization, v_period, 1, v_fingerprint)
     ON CONFLICT (setup_operation_id) DO NOTHING;
 
     IF (SELECT count(*) FROM accounting.initial_fiscal_period_receipts
@@ -69,10 +73,10 @@ BEGIN
     -- Same operation identity with a changed payload must conflict and preserve the original receipt.
     BEGIN
         INSERT INTO accounting.initial_fiscal_period_receipts
-            (setup_operation_id, installation_id, period_id,
+            (setup_operation_id, installation_id, organization_id, period_id,
              payload_fingerprint_version, payload_fingerprint)
         VALUES
-            (v_operation, v_installation, v_period, 1, decode(repeat('cd', 32), 'hex'));
+            (v_operation, v_installation, v_organization, v_period, 1, decode(repeat('cd', 32), 'hex'));
         RAISE EXCEPTION 'Expected changed-payload replay to be rejected.';
     EXCEPTION WHEN unique_violation THEN
         NULL;
@@ -92,6 +96,7 @@ BEGIN
         VALUES
             ('20000000-0000-7000-8000-000000000003',
              '10000000-0000-7000-8000-000000000003',
+             v_organization,
              '30000000-0000-7000-8000-000000000099', 1, v_fingerprint);
         RAISE EXCEPTION 'Expected receipt FiscalPeriod foreign key to be enforced.';
     EXCEPTION WHEN foreign_key_violation THEN
@@ -100,15 +105,15 @@ BEGIN
 
     -- Inclusive range semantics: next day is allowed; overlap on the end date is rejected.
     INSERT INTO accounting.fiscal_periods
-        (period_id, starts_on, ends_on, status, version)
+        (period_id, organization_id, starts_on, ends_on, status, version)
     VALUES
-        (v_following_period, DATE '2027-03-21', DATE '2028-03-20', 'Open', 1);
+        (v_following_period, v_organization, DATE '2027-03-21', DATE '2028-03-20', 'Open', 1);
 
     BEGIN
         INSERT INTO accounting.fiscal_periods
-            (period_id, starts_on, ends_on, status, version)
+            (period_id, organization_id, starts_on, ends_on, status, version)
         VALUES
-            ('30000000-0000-7000-8000-000000000010',
+            ('30000000-0000-7000-8000-000000000010', v_organization,
              DATE '2027-03-20', DATE '2028-03-19', 'Open', 1);
         RAISE EXCEPTION 'Expected inclusive overlapping period range to be rejected.';
     EXCEPTION WHEN exclusion_violation THEN
@@ -117,9 +122,9 @@ BEGIN
 
     BEGIN
         INSERT INTO accounting.fiscal_periods
-            (period_id, starts_on, ends_on, status, version)
+            (period_id, organization_id, starts_on, ends_on, status, version)
         VALUES
-            ('30000000-0000-7000-8000-000000000011',
+            ('30000000-0000-7000-8000-000000000011', v_organization,
              DATE '2028-03-21', DATE '2028-03-20', 'Open', 1);
         RAISE EXCEPTION 'Expected reversed date range to be rejected.';
     EXCEPTION WHEN check_violation THEN
@@ -128,26 +133,44 @@ BEGIN
 
     BEGIN
         INSERT INTO accounting.fiscal_periods
-            (period_id, starts_on, ends_on, status, version)
+            (period_id, organization_id, starts_on, ends_on, status, version)
         VALUES
-            ('30000000-0000-7000-8000-000000000012',
+            ('30000000-0000-7000-8000-000000000012', v_organization,
              DATE '2028-03-21', 'infinity'::date, 'Open', 1);
         RAISE EXCEPTION 'Expected infinite date to be rejected.';
     EXCEPTION WHEN check_violation THEN
         NULL;
     END;
 
+    -- The receipt must not bind a different OrganizationId to an existing period.
+    BEGIN
+        INSERT INTO accounting.fiscal_periods
+            (period_id, organization_id, starts_on, ends_on, status, version)
+        VALUES
+            (v_mismatched_period, v_organization, DATE '2028-03-21', DATE '2029-03-20', 'Open', 1);
+        INSERT INTO accounting.initial_fiscal_period_receipts
+            (setup_operation_id, installation_id, organization_id, period_id,
+             payload_fingerprint_version, payload_fingerprint)
+        VALUES
+            ('20000000-0000-7000-8000-000000000004',
+             '10000000-0000-7000-8000-000000000004',
+             v_other_organization, v_mismatched_period, 1, v_fingerprint);
+        RAISE EXCEPTION 'Expected mismatched OrganizationId/FiscalPeriod binding to be rejected.';
+    EXCEPTION WHEN foreign_key_violation THEN
+        NULL;
+    END;
+
     -- One InstallationId can have only one initial period.
     BEGIN
         INSERT INTO accounting.fiscal_periods
-            (period_id, starts_on, ends_on, status, version)
-        VALUES (v_rollback_period, DATE '2028-03-21', DATE '2029-03-20', 'Open', 1);
+            (period_id, organization_id, starts_on, ends_on, status, version)
+        VALUES (v_rollback_period, v_organization, DATE '2028-03-21', DATE '2029-03-20', 'Open', 1);
         INSERT INTO accounting.initial_fiscal_period_receipts
             (setup_operation_id, installation_id, period_id,
              payload_fingerprint_version, payload_fingerprint)
         VALUES
             ('20000000-0000-7000-8000-000000000002',
-             v_installation, v_rollback_period, 1, v_fingerprint);
+             v_installation, v_organization, v_rollback_period, 1, v_fingerprint);
         RAISE EXCEPTION 'Expected duplicate InstallationId to be rejected.';
     EXCEPTION WHEN unique_violation THEN
         NULL;
@@ -165,7 +188,7 @@ BEGIN
         VALUES
             (v_operation,
              '10000000-0000-7000-8000-000000000002',
-             v_following_period, 1, v_fingerprint);
+             v_organization, v_following_period, 1, v_fingerprint);
         RAISE EXCEPTION 'Expected duplicate SetupOperationId to be rejected.';
     EXCEPTION WHEN unique_violation THEN
         NULL;
