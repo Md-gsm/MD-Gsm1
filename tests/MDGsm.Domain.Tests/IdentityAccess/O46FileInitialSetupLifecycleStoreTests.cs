@@ -252,6 +252,58 @@ public sealed class O46FileInitialSetupLifecycleStoreTests
     }
 
     [Fact]
+    public async Task O46_owner_receipt_projection_preserves_recovery_until_platform_reconciles_exact_attempt()
+    {
+        var fixture = NewFixture();
+        try
+        {
+            await File.WriteAllBytesAsync(fixture.Path, CreateV1State(fixture.InstallationId, fixture.OperationId));
+            var store = new O46FileInitialSetupLifecycleStore(fixture.Path, fixture.InstallationId);
+            var state = (await store.LoadAsync(fixture.InstallationId, fixture.OperationId, CancellationToken.None))!;
+            var attemptId = Guid.CreateVersion7();
+
+            Assert.True(await store.TryBeginAttemptAsync(
+                state, attemptId, InitialSetupStage.OwnerBound,
+                SetupReceiptOwner.IdentityAccess, Fingerprint, Now, CancellationToken.None));
+            state = (await store.LoadAsync(fixture.InstallationId, fixture.OperationId, CancellationToken.None))!;
+            Assert.True(await store.TryMarkAttemptOutcomeUnknownAsync(state, attemptId, CancellationToken.None));
+            state = (await store.LoadAsync(fixture.InstallationId, fixture.OperationId, CancellationToken.None))!;
+            Assert.True(await store.TryRequireRecoveryAsync(
+                state, "owner-claim-outcome-unknown", CancellationToken.None));
+
+            var recovery = (await store.LoadAsync(fixture.InstallationId, fixture.OperationId, CancellationToken.None))!;
+            var accountId = Guid.CreateVersion7();
+            var ownerWriter = new O46FileOwnerBootstrapSetupReceiptWriter(fixture.Path, fixture.InstallationId);
+            await ownerWriter.RecordOwnerBoundAsync(accountId, fixture.OperationId, CancellationToken.None);
+
+            Assert.True(await ownerWriter.IsOwnerBoundReceiptCommittedAsync(
+                accountId, fixture.OperationId, CancellationToken.None));
+
+            var projected = (await store.LoadAsync(fixture.InstallationId, fixture.OperationId, CancellationToken.None))!;
+            Assert.Equal(InitialSetupStage.RecoveryRequired, projected.Stage);
+            Assert.Equal("owner-claim-outcome-unknown", projected.RecoveryCode);
+            Assert.Equal(attemptId, projected.PendingAttempt!.AttemptId);
+            Assert.Equal(SetupAttemptStatus.OutcomeUnknown, projected.PendingAttempt.Status);
+            var ownerReceipt = Assert.Single(projected.Receipts);
+            Assert.Equal(accountId, ownerReceipt.ResourceReferences.AccountId);
+            Assert.Null(ownerReceipt.ResourceReferences.OwnerAccountId);
+
+            Assert.True(await store.TryResolveRecoveryAsync(
+                projected, new[] { ownerReceipt }, CancellationToken.None));
+
+            var resolved = (await store.LoadAsync(fixture.InstallationId, fixture.OperationId, CancellationToken.None))!;
+            Assert.Equal(InitialSetupStage.OwnerBound, resolved.Stage);
+            Assert.Null(resolved.RecoveryCode);
+            Assert.Null(resolved.PendingAttempt);
+            Assert.Single(resolved.Receipts);
+        }
+        finally
+        {
+            Directory.Delete(fixture.Directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Recovery_reconciliation_with_multiple_module_receipts_survives_reload_at_single_new_revision()
     {
         var fixture = NewFixture();
