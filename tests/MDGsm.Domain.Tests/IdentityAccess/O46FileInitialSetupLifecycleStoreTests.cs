@@ -174,7 +174,7 @@ public sealed class O46FileInitialSetupLifecycleStoreTests
             var beforeOwnerProjection = await File.ReadAllBytesAsync(fixture.Path);
             try
             {
-                await ownerWriter.RecordOwnerBoundAsync(accountId, fixture.OperationId, CancellationToken.None);
+                await ownerWriter.RecordOwnerBoundAsync(accountId, fixture.OperationId, Fingerprint, CancellationToken.None);
                 // Simulate process death after the committed in-place write but
                 // before cleanup of the one shared .owner-write-backup.
                 await File.WriteAllBytesAsync(fixture.Path + ".owner-write-backup", beforeOwnerProjection);
@@ -329,7 +329,7 @@ public sealed class O46FileInitialSetupLifecycleStoreTests
             var ownerWriter = new O46FileOwnerBootstrapSetupReceiptWriter(fixture.Path, fixture.InstallationId);
             Assert.False(await ownerWriter.IsOwnerBoundReceiptCommittedAsync(
                 accountId, fixture.OperationId, CancellationToken.None));
-            await ownerWriter.RecordOwnerBoundAsync(accountId, fixture.OperationId, CancellationToken.None);
+            await ownerWriter.RecordOwnerBoundAsync(accountId, fixture.OperationId, Fingerprint, CancellationToken.None);
 
             Assert.True(await ownerWriter.IsOwnerBoundReceiptCommittedAsync(
                 accountId, fixture.OperationId, CancellationToken.None));
@@ -447,7 +447,7 @@ public sealed class O46FileInitialSetupLifecycleStoreTests
             Assert.True(await store.TryRequireRecoveryAsync(
                 state, "owner-claim-outcome-unknown", CancellationToken.None));
             var accountId = Guid.CreateVersion7();
-            await ownerWriter.RecordOwnerBoundAsync(accountId, fixture.OperationId, CancellationToken.None);
+            await ownerWriter.RecordOwnerBoundAsync(accountId, fixture.OperationId, Fingerprint, CancellationToken.None);
 
             var projectedBytes = await File.ReadAllBytesAsync(fixture.Path);
             try
@@ -456,7 +456,7 @@ public sealed class O46FileInitialSetupLifecycleStoreTests
                 // The exact existing Owner receipt must be an idempotent no-op,
                 // while the Platform RecoveryRequired marker remains unchanged.
                 await ownerWriter.RecordOwnerBoundAsync(
-                    accountId, fixture.OperationId, CancellationToken.None);
+                    accountId, fixture.OperationId, Fingerprint, CancellationToken.None);
                 Assert.Equal(projectedBytes, await File.ReadAllBytesAsync(fixture.Path));
             }
             finally
