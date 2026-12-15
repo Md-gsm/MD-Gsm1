@@ -71,7 +71,7 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
                     ReadInt32(root, "SchemaVersion") is not (1 or 2) ||
                     ParseUuidV7(ReadString(root, "InstallationId"), "InstallationId") != _installationId ||
                     ParseUuidV7(ReadString(root, "SetupOperationId"), "SetupOperationId") != receiptId ||
-                    ReadString(root, "Status") is not ("NotStarted" or "OwnerBound" or "OrganizationCreated" or "InitialFiscalPeriodCreated" or "Completed"))
+                    ReadString(root, "Status") is not ("NotStarted" or "OwnerBound" or "OrganizationCreated" or "InitialFiscalPeriodCreated" or "Completed" or "RecoveryRequired"))
                     throw new InvalidDataException("The Central Setup state is not bound to the exact O-46 installation receipt.");
 
                 if (!root.TryGetProperty("Receipts", out var receipts) ||
@@ -165,14 +165,30 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
             if (receipts["OwnerBound"] is JsonObject existingOwner)
             {
                 ValidateOwnerReceipt(existingOwner, setupInstallationId, setupOperationId, accountId, receiptId);
-                if (status is not ("OwnerBound" or "OrganizationCreated" or "InitialFiscalPeriodCreated" or "Completed"))
+                if (status is not ("OwnerBound" or "OrganizationCreated" or "InitialFiscalPeriodCreated" or "Completed" or "RecoveryRequired"))
                     throw new InvalidDataException("The Central Setup lifecycle state conflicts with its existing OwnerBound receipt.");
                 DeleteWriteBackupIfPresent();
                 return;
             }
 
-            if (status != "NotStarted" || receipts.Count != 0)
+            var recoveryRequired = status == "RecoveryRequired";
+            if (!recoveryRequired && (status != "NotStarted" || receipts.Count != 0))
                 throw new InvalidDataException("The Central Setup lifecycle cannot advance to OwnerBound from its current or partially populated state.");
+
+            if (recoveryRequired)
+            {
+                if (schemaVersion != 2 || receipts.Count != 0 ||
+                    state["PendingAttempt"] is not JsonObject recoveryAttempt ||
+                    ReadJsonString(recoveryAttempt, "ExpectedStage") != "OwnerBound" ||
+                    ReadJsonString(recoveryAttempt, "ExpectedOwner") != "IdentityAccess" ||
+                    ReadJsonString(recoveryAttempt, "InstallationId") != setupInstallationId.ToString("D") ||
+                    ReadJsonString(recoveryAttempt, "SetupOperationId") != setupOperationId.ToString("D") ||
+                    ReadJsonString(recoveryAttempt, "Status") != "OutcomeUnknown")
+                    throw new InvalidDataException("RecoveryRequired can project an Owner receipt only for the exact persisted OwnerBound OutcomeUnknown attempt.");
+                var recoveryCode = ReadJsonString(state, "RecoveryCode");
+                if (recoveryCode.Length > 64 || recoveryCode.Any(char.IsControl))
+                    throw new InvalidDataException("The Central Setup recovery code is outside its allowed shape.");
+            }
 
             DeleteWriteBackupIfPresent();
 
@@ -221,7 +237,11 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
             }
 
             receipts["OwnerBound"] = ownerReceipt;
-            state["Status"] = "OwnerBound";
+            // Do not clear RecoveryRequired here. O-46 proves only the
+            // IdentityAccess receipt; Platform must still reconcile the exact
+            // module receipt and atomically resolve the recovery snapshot.
+            if (!recoveryRequired)
+                state["Status"] = "OwnerBound";
             state["UpdatedAtUtc"] = now;
 
             var serialized = Encoding.UTF8.GetBytes(state.ToJsonString(new JsonSerializerOptions
