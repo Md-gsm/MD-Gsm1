@@ -547,7 +547,8 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
         {
             if (backup.Length is <= 0 or > MaximumStateBytes)
                 throw new InvalidDataException("Central Setup shared recovery snapshot exceeds its fixed size limit.");
-            var backupVersion = ReadSnapshotVersion(backup, setupOperationId);
+            var backupLifecycle = ReadSnapshotLifecycle(backup, setupOperationId);
+            var backupVersion = backupLifecycle.Version;
             var backupSchema = ReadSchemaVersion(backup);
             var backupHasOwnerReceipt = HasOwnerBoundReceipt(backup, setupOperationId);
 
@@ -560,7 +561,8 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
             {
                 current = await ReadStateBytesAsync(cancellationToken).ConfigureAwait(false);
                 currentSchema = ReadSchemaVersion(current);
-                currentVersion = ReadSnapshotVersion(current, setupOperationId);
+                var currentLifecycle = ReadSnapshotLifecycle(current, setupOperationId);
+                currentVersion = currentLifecycle.Version;
                 currentHasOwnerReceipt = HasOwnerBoundReceipt(current, setupOperationId);
                 currentValid = true;
             }
@@ -573,7 +575,8 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
             {
                 if (currentValid)
                 {
-                    if (currentSchema == 2 && backupSchema == 1)
+                    if (currentSchema == 2 && backupSchema == 1 &&
+                        currentLifecycle.MatchesSnapshot(backupLifecycle))
                     {
                         // The v1→v2 migration is itself a committed file transition;
                         // it intentionally keeps the lifecycle Version unchanged.
@@ -581,37 +584,27 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
                         return;
                     }
 
-                    if (currentVersion > backupVersion)
-                    {
-                        // Version is monotonic. A valid newer state is the committed
-                        // result of the interrupted write, including later idempotent
-                        // transitions that may have completed before backup cleanup.
-                        DeleteLifecycleBackup();
-                        return;
-                    }
-
-                    if (currentSchema == backupSchema && currentVersion == backupVersion &&
-                        CryptographicOperations.FixedTimeEquals(current!, backup))
+                    if (currentLifecycle.MatchesSnapshot(backupLifecycle))
                     {
                         DeleteLifecycleBackup();
                         return;
                     }
 
-                    if (currentSchema == 2 && backupSchema == 2 &&
-                        currentVersion == backupVersion &&
-                        currentHasOwnerReceipt && !backupHasOwnerReceipt)
+                    if (IsMonotonicExtension(backupLifecycle, currentLifecycle))
                     {
-                        // O-46 can project its committed Owner receipt without advancing
-                        // Platform Version. The pending lifecycle attempt remains for the
-                        // coordinator to reconcile against IdentityAccess PostgreSQL.
-                        DeleteLifecycleBackup();
-                        return;
+                        var ownerProjectionCommitted = currentSchema == 2 && backupSchema == 2 &&
+                            currentVersion == backupVersion && currentHasOwnerReceipt && !backupHasOwnerReceipt;
+                        if (currentVersion > backupVersion || ownerProjectionCommitted)
+                        {
+                            // A later Platform Version or the O-46 receipt projection is
+                            // committed. All prior receipts and pending attempt identity
+                            // must still be a monotonic extension of the backup.
+                            DeleteLifecycleBackup();
+                            return;
+                        }
                     }
 
-                    if (currentSchema != backupSchema || currentVersion != backupVersion)
-                        throw new InvalidDataException("Central Setup shared recovery snapshot conflicts with the current schema or Version.");
-
-                    throw new InvalidDataException("Central Setup current state differs at the same Version without a recognized committed Owner receipt.");
+                    throw new InvalidDataException("Central Setup shared recovery snapshot conflicts with the current lifecycle snapshot.");
                 }
 
                 await WriteExistingStateFileAsync(backup, CancellationToken.None).ConfigureAwait(false);
@@ -656,16 +649,77 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
             ReadOptionalUuid(owner, "SetupOperationId") == setupOperationId;
     }
 
-    private long ReadSnapshotVersion(byte[] bytes, Guid setupOperationId)
+
+    private InitialSetupLifecycle ReadSnapshotLifecycle(byte[] bytes, Guid setupOperationId)
     {
         using var document = JsonDocument.Parse(bytes, JsonOptions);
         var schema = ReadInt32(document.RootElement, "SchemaVersion");
-        if (schema == 1)
-            return ReadVersionOne(document.RootElement, setupOperationId).Version;
-        if (schema == 2)
-            return ReadVersionTwo(document.RootElement, setupOperationId).Version;
-        throw new InvalidDataException("Central Setup snapshot schema is unsupported.");
+        return schema switch
+        {
+            1 => ReadVersionOne(document.RootElement, setupOperationId),
+            2 => ReadVersionTwo(document.RootElement, setupOperationId),
+            _ => throw new InvalidDataException("Central Setup snapshot schema is unsupported.")
+        };
     }
+
+    private static bool IsMonotonicExtension(
+        InitialSetupLifecycle previous,
+        InitialSetupLifecycle current)
+    {
+        if (previous.InstallationId != current.InstallationId ||
+            previous.SetupOperationId != current.SetupOperationId ||
+            current.Version < previous.Version)
+            return false;
+
+        foreach (var oldReceipt in previous.Receipts)
+        {
+            if (!current.Receipts.Any(newReceipt => newReceipt == oldReceipt))
+                return false;
+        }
+
+        if (ProgressRank(current) < ProgressRank(previous))
+            return false;
+
+        if (previous.PendingAttempt is { } oldPending)
+        {
+            if (current.PendingAttempt is { } newPending)
+            {
+                if (newPending.AttemptId != oldPending.AttemptId ||
+                    newPending.ExpectedStage != oldPending.ExpectedStage ||
+                    newPending.ExpectedOwner != oldPending.ExpectedOwner ||
+                    !string.Equals(newPending.PayloadFingerprint, oldPending.PayloadFingerprint, StringComparison.Ordinal) ||
+                    newPending.StartedAtUtc != oldPending.StartedAtUtc ||
+                    (oldPending.Status == SetupAttemptStatus.OutcomeUnknown &&
+                     newPending.Status != SetupAttemptStatus.OutcomeUnknown))
+                    return false;
+            }
+            else if (!current.Receipts.Any(oldPending.Matches))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static int ProgressRank(InitialSetupLifecycle lifecycle)
+    {
+        var stage = lifecycle.Stage == InitialSetupStage.RecoveryRequired
+            ? lifecycle.Receipts.OrderBy(x => x.Stage).LastOrDefault()?.Stage ?? InitialSetupStage.NotStarted
+            : lifecycle.Stage;
+        return stage switch
+        {
+            InitialSetupStage.NotStarted => 0,
+            InitialSetupStage.OwnerBound => 1,
+            InitialSetupStage.OrganizationCreated => 2,
+            InitialSetupStage.InitialFiscalPeriodCreated => 3,
+            InitialSetupStage.Completed => 4,
+            _ => throw new InvalidDataException("Central Setup lifecycle progress stage is invalid.")
+        };
+    }
+
+    private long ReadSnapshotVersion(byte[] bytes, Guid setupOperationId) =>
+        ReadSnapshotLifecycle(bytes, setupOperationId).Version;
 
     private static int ReadSchemaVersion(byte[] bytes)
     {
