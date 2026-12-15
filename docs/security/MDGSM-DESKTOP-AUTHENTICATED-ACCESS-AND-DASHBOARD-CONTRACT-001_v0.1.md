@@ -54,13 +54,13 @@ A versioned, read-only Host/API access-context response is needed for Desktop pr
 - the separately resolved Product Owner binding status for the current AccountId/session;
 - Organization-supplied effective scope references, once the Organization owner contract is available.
 
-The response must not accept caller-supplied AccountId, role, owner flag, permission list, branch, warehouse, scope or assignment as authority. It must not return password material, bearer tokens, private persistence data or another user's grants. The access-context endpoint itself must require the same live session validation as all protected routes; missing, expired, revoked or version-mismatched sessions return 401, and unavailable authoritative dependencies fail closed.
+The response must not accept caller-supplied AccountId, role, owner flag, permission list, branch, warehouse, scope or assignment as authority. It must not return password material, bearer tokens, private persistence data or another user's grants. For the verified bound Owner only, IdentityAccess resolves the catalog-defined owner-default permission set and installation-wide scope from the immutable binding; this is not stored as a mutable self-grant. The access-context endpoint itself must require the same live session validation as all protected routes; missing, expired, revoked or version-mismatched sessions return 401, and unavailable authoritative dependencies fail closed.
 
 The exact route and DTO version are to be fixed in the IdentityAccess/Host-owned implementation PR after checking current route composition and contract conventions. This document does not pre-authorize an unreviewed route or new database schema.
 
 ### 4.2 Permission semantics
 
-Permission keys remain exact and case-sensitive. No permission is inferred from username, display name, email, Product Owner status, Windows administrator status, role label alone, hidden menu state or client input.
+Permission keys remain exact and case-sensitive. For ordinary principals, no permission is inferred from username, display name, email, role label alone, hidden menu state or client input. The verified bound Owner is the explicit catalog-defined exception: its owner-default permissions are resolved from the immutable server binding, never from a role label or client input.
 
 At minimum:
 - `dashboard.read` is required before the application may show the business Dashboard shell.
@@ -69,39 +69,44 @@ At minimum:
 - `dashboard.assign` is a distinct grant; it is not implied by being able to open Dashboard.
 - A positive UI projection is advisory only. Every protected API request re-evaluates the current live permission and resource scope.
 
-Unknown permission, absent grant, stale or incomplete metadata, policy failure, disabled account, revoked session or authorization-store failure never becomes Allow. Unauthenticated/expired state maps to 401; an authenticated principal without the exact grant maps to 403; authoritative dependency outage maps to a safe fail-closed unavailable response.
+For ordinary principals, an unknown permission, absent grant, stale or incomplete metadata, policy failure, disabled account, revoked session or authorization-store failure never becomes Allow. For the bound Owner, only approved catalog entries with `ownerDefaultGrant=true` are default-allowed after their runtime gates pass; bootstrap-only and hard-denied actions remain denied. Session/account validity and resolver availability remain mandatory for everyone. Unauthenticated/expired state maps to 401; an authenticated principal without the exact grant maps to 403; authoritative dependency outage maps to a safe fail-closed unavailable response.
 
-### 4.3 Product Owner is not a role or blanket permission
+### 4.3 Immutable Product Owner full application authority
 
-The immutable Product Owner installation binding is a distinct identity fact, not a role and not a universal grant. It must resolve to the AccountId and session authenticated by the current request.
+The immutable Product Owner binding is the highest application-level authority for this installation. It is not a removable employee role and is resolved only when the current authenticated AccountId exactly matches the single server-verified InstallationId-to-AccountId binding.
 
-The application must not:
-- equate Product Owner with `super_admin`;
-- add or infer all permissions, `all` scope, System Manager, database, ledger or audit-administration privileges;
-- use username, email, display name, bootstrap receipt or client claim as a replacement for the protected server-side binding;
-- treat an unavailable binding as a positive Owner result.
+The canonical permission catalog already records `ownerDefaultGrantForDefinedActivePermissions=true`. The bound Owner automatically receives every approved non-bootstrap application permission whose catalog entry has `ownerDefaultGrant=true`. The current catalog contains 62 approved base permission definitions and the approved `audit.read` extension; a separate Bootstrap-only permission is excluded. The catalog currently records `runtimeAuthorization=false` and the permission definitions are not runtime eligible, so this is an accepted policy, not a claim that the grants are already active in production. Newly approved and activated application permissions join the Owner's default set automatically. Unknown, proposed, inactive, hard-denied and `BOOTSTRAP_ONLY` entries are never granted to an ordinary session.
 
-The initial Product Owner must receive only the explicit role/permission grants and Organization assignments that have been accepted and established by the respective owners. The current permission matrix does not define an `owner` role, and the current binding contract expressly separates owner identity from role grants. The default role/grant mapping for the installation-created Owner therefore remains an explicit Product Owner decision; no code or seed may invent it. Until that mapping is approved and effective, the Owner receives no assumed Dashboard grant.
+The owner authority key `super_admin` is a policy identifier, not a mutable employee role. Membership in a `super_admin` role, username, email, display name, Wizard receipt or client flag cannot create Owner authority. The Owner receives installation-wide `ALL` resource scope for its application permissions; `ALL` is limited to resources belonging to this InstallationId, not other installations or infrastructure.
 
+The Owner may create and manage every subsequent non-owner application account, role membership, permission grant and permission scope; enable/disable eligible accounts, reset their eligible credentials and revoke their sessions, under server-side controls and append-only audit. No ordinary administrator, account command or other user may disable/delete the bound Owner, remove its owner-default permissions, narrow its installation-wide scope, transfer the binding or replace its AccountId. The Owner cannot create a second Owner or confer the immutable Owner binding on another account.
+
+The Owner may change its own password/profile through approved self-service paths while preserving the same bound AccountId. Logout, credential-version change, session expiry, lockout and revocation may invalidate a session but do not modify permanent Owner authority. A fresh ordinary Login is always required to establish a new session.
+
+Full application permissions do not bypass finalized-document immutability, append-only audit/WORM evidence, hard-deny rules, approved transaction invariants or required controls. They do not grant database ownership/credentials, server or Windows administrator identity, service identity or private cryptographic key custody.
 ## 5. Organization-owned effective access scope
 
-Organization owns Branch, Warehouse, membership and account-to-Branch/account-to-Warehouse assignment facts. IdentityAccess owns permission grants. The effective access decision is the intersection of:
-1. a live IdentityAccess principal and exact permission grant; and
-2. a current, authoritative Organization context proving the relevant resource and active assignment.
+Organization owns Branch, Warehouse, membership and account-to-Branch/account-to-Warehouse assignment facts. IdentityAccess owns the authenticated AccountId, ordinary permission grants and the Product Owner binding. The effective access decision is composed at the server boundary.
 
-For the initial single-branch installation, the Organization-owned scope is expected to identify the one active initial Branch and the single default logical Warehouse assigned to the exact Owner AccountId. This is a reference to the existing first-run resources, not authority to create duplicates or a second scope model.
+For the immutable bound Owner:
+- the application permission scope is `ALL` within the same InstallationId for every approved owner-default permission after its runtime gates pass;
+- the Owner can reach all business/resource data that belongs to this one installation; this is not cross-installation or server/infrastructure authority;
+- Organization still validates canonical resource existence, active state, owning installation and resource invariants. Owner authority does not create resources or authorize a different installation;
+- the initial Owner Branch and default-Warehouse assignments remain part of the accepted first-run receipt and must be created/verified by Section 7; ordinary user/assignment administration cannot revoke, replace or narrow the Owner's bound authority or initial Owner assignments;
+- the current topology remains exactly one active Branch and one default logical Warehouse. No additional branch or warehouse is created by this decision.
+
+For ordinary non-owner principals, the effective access decision is the intersection of an exact live IdentityAccess permission and a current Organization-owned scope/assignment. A Branch grant/assignment does not imply access to every Warehouse unless an accepted Organization contract says so. Branch and Warehouse scopes remain independently validated.
 
 Rules:
-- only Organization's public versioned Contracts may supply Branch/Warehouse and assignment facts;
+- only Organization's public versioned Contracts may supply canonical Branch/Warehouse and assignment facts;
 - no direct query from IdentityAccess or Desktop into Organization private tables;
 - no client-supplied scope ID, cached historical assignment or stale token claim is proof;
-- Branch access does not imply Warehouse access unless Organization's accepted contract says so;
-- a Product Owner binding does not bypass permission checks or manufacture Organization assignments;
-- no missing/unavailable/ambiguous/inactive/revoked assignment may fall back to `all`;
-- unknown or unavailable Organization scope blocks the affected Dashboard data and privileged action.
+- Owner's installation-wide scope is resolved only from the verified immutable binding, not a `super_admin` role, username, email or Wizard receipt;
+- for non-owner users, missing/unavailable/ambiguous/inactive/revoked assignment cannot fall back to `ALL`;
+- Owner authority does not override resource validity, data ownership, hard-deny controls, finalized-document immutability or append-only audit/WORM evidence;
+- unavailable or contradictory binding, Organization authority or installation identity fails closed.
 
-The current scope evidence and first-run physical receipt work are still in Draft dependencies #209–#216. Until the Organization canonical reader and public contract exist and pass their gates, Section 8 cannot claim effective Branch/Warehouse scope has been implemented.
-
+The current scope evidence and first-run physical receipt work are still in Draft dependencies #209–#216. Until the Organization canonical reader and public contract exist and pass their gates, Section 8 cannot claim effective resource scope or Owner installation-wide data access has been implemented.
 ## 6. Dashboard entry and data integrity
 
 A business Dashboard shell can be constructed only from a valid authenticated session and a fresh authorization result allowing `dashboard.read`. A parameterless public MainWindow path is not acceptable.
@@ -127,19 +132,22 @@ A permission revoke or assignment change must affect the next protected API requ
 
 ## 8. Required work-package split and dependency order
 
-### PR A — IdentityAccess authenticated access context
-Publish the read-only, session-bound access-context response using existing IdentityAccess principal and live-permission contracts; expose only the accepted application permission decisions and separately typed Product Owner status. Protect the endpoint with ordinary session middleware. Do not query Organization private data or invent an Owner grant.
+### PR A — IdentityAccess authenticated access context and Owner default authority
+Publish the read-only, session-bound access context. Resolve the bound Owner's full approved non-bootstrap catalog permission set and installation-wide scope from the immutable binding after the respective runtime gates pass; keep ordinary principals on explicit permission/scope grants. Expose a separately typed Owner decision and protect the endpoint with ordinary session middleware. Do not query Organization private data.
 
 ### PR B — Organization Owner scope reader
 Publish the read-only effective Branch/Warehouse scope contract and backed reader for the exact current AccountId, backed by authoritative initial resource and assignment records. This work cannot bypass #209–#216 or use synthetic/test-only scope as production evidence.
 
-### PR C — Desktop Dashboard authorization gate
-Consume the shared session established by #225 and the access context from PR A plus Organization scope from PR B. Require `dashboard.read`, prevent unauthorized MainWindow construction/navigation, apply permission projection to menu/widget affordances, and remove or segregate synthetic preview values from the operational Dashboard.
+### PR C — Desktop Dashboard authorization and Owner access-management surface
+Consume the shared session established by #225, the IdentityAccess access context and Organization scope. For a bound Owner, require a valid session and BoundOwner result plus installation scope; its approved catalog default includes `dashboard.read` once runtime gates pass. For non-owners require explicit `dashboard.read` and scope. Provide the Owner-facing account/role/permission management surface through PR D. Prevent unauthorized MainWindow construction/navigation, project permissions for usability, and remove or segregate synthetic preview values from the operational Dashboard.
 
-### PR D — End-to-end permission/scope/session proof
-Add integration and Windows UI tests for permission allow/deny, Owner binding separation, Branch/Warehouse mismatch and revocation, Dashboard entry, Logout, lease expiry and fresh Login/access-context retrieval. Extend #225/#226 evidence rather than duplicating their basic Login/startup responsibilities.
+### PR D — Owner-controlled user access administration
+Implement IdentityAccess-owned commands/endpoints for the bound Owner to create/manage later users and change their role memberships, per-permission grants and scopes. Reject all ordinary attempts to alter, disable, delete or reduce the bound Owner. Audit every non-owner access change. Never allow a second Owner or transfer.
 
-All packages are preparation proposals until their exact code heads pass tests, independent review and Product Owner acceptance.
+### PR E — End-to-end permission/scope/session proof
+Add integration and Windows UI tests for Owner automatic full application access, non-owner permission/scope allow/deny, Owner management of later users, Branch/Warehouse boundaries, Dashboard entry, Logout, lease expiry and fresh Login. Extend #225/#226 evidence rather than duplicating their basic Login/startup responsibilities.
+
+All packages are preparation proposals until their exact code heads pass tests, independent review and Product Owner acceptance. The Owner policy is recorded in binding successor v0.3 and is not an unresolved role/grant-mapping question.
 
 ## 9. Acceptance matrix
 
@@ -148,7 +156,13 @@ All packages are preparation proposals until their exact code heads pass tests, 
 | Correct username/password; enabled account; normal session created | IdentityAccess returns valid opaque token/lease; bootstrap state is not reused |
 | Invalid credentials, disabled/locked account, capacity rejection, rate limiting or API outage | Safe error; no Dashboard |
 | MustChangePassword | Only password change permitted; discard old token; fresh Login required |
-| Authenticated session without `dashboard.read` | 403/blocked business shell; no Dashboard |
+| Authenticated non-owner session without `dashboard.read` | 403/blocked business shell; no Dashboard |
+| Bound Owner with authoritative binding and active session | Automatically receives all approved non-bootstrap application permissions and installation-wide ALL scope after runtime gates pass, including `dashboard.read` |
+| New approved permission added to the catalog | Automatically included in bound Owner default permission set after activation; not granted to other users unless explicitly assigned |
+| Ordinary user attempts to change Owner roles, permissions, scope or account state | Rejected; immutable Owner authority and exact AccountId preserved |
+| Bound Owner manages a later user | May create/manage the account and change that user's roles, permissions, scopes and eligible session/account state; audit every change |
+| Attempt to create a second Owner or transfer the immutable binding | Rejected |
+| Bound Owner requests a Bootstrap-only or hard-denied operation | Denied; no ordinary session receives bootstrap authority |
 | Current exact `dashboard.read` grant | Dashboard shell may open; widget APIs still enforce their own permission and scope |
 | Product Owner binding matches current AccountId/session | Owner identity is recognized separately; no extra role or blanket scope is inferred |
 | Product Owner binding missing, mismatched or unavailable | Owner-specific access denied/unavailable; no role-name fallback |
@@ -164,8 +178,10 @@ All packages are preparation proposals until their exact code heads pass tests, 
 
 ## 10. Explicit exclusions and gates
 
-No additional Wizard inputs/pages; no changes to the accepted first-run resource set; no Bootstrap-to-normal-session conversion; no persistent token/session cache; no new DB/table/SQL/DDL/migration or grants/seed; no Organization private-table access from IdentityAccess/Desktop; no automatic `super_admin` or `all` assignment; no fabricated Dashboard facts; no feature-gate enablement; no G1, Runtime, LAN, production apply, release or Go-Live authorization.
+No additional Wizard inputs/pages; no changes to the accepted first-run resource set; no Bootstrap-to-normal-session conversion; no persistent token/session cache; no inference of Owner from an employee `super_admin` role; no second Owner or binding transfer; no new DB/table/SQL/DDL/migration or production grant changes; no Organization private-table access from IdentityAccess/Desktop; no fabricated Dashboard facts; no feature-gate enablement; no G1, Runtime, LAN, production apply, release or Go-Live authorization.
 
 HTTP Login remains disabled by default until the existing deployment and security gates, configuration/key custody, TLS and owner acceptance are separately satisfied.
+
+**Owner policy:** Product Owner full approved application permission, installation-wide scope and management of all later user access are accepted by the Product Owner decision dated 2026-12-15 and formalized in `MDG-IDENTITYACCESS-PRODUCT-OWNER-PRINCIPAL-BINDING-001 v0.3`.
 
 **END — MDGSM-DESKTOP-AUTHENTICATED-ACCESS-AND-DASHBOARD-CONTRACT-001 v0.1**
