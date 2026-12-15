@@ -119,6 +119,7 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
     {
         RequireExactProperties(properties,
             "protocolVersion", "operation", "username", "password", "displayName", "email");
+        await EnsureOwnerBootstrapAllowedAsync(cancellationToken);
 
         var input = new O46InitialProductOwnerInput(
             ReadRequiredString(properties, "username", 256),
@@ -158,6 +159,13 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
         CancellationToken cancellationToken)
     {
         RequireExactProperties(properties, "protocolVersion", "operation");
+        if (_setupReceiptWriter is not null)
+        {
+            var setupGate = await ReadSetupGateStatusAsync(cancellationToken);
+            if (setupGate == O46OwnerBootstrapSetupGateStatus.RecoveryRequired)
+                return SerializeReply(new O46OwnerBootstrapPipeReply(
+                    ProtocolVersion, "recovery-required"));
+        }
         var status = await _application.InspectRecoveryStatusAsync(binding, cancellationToken);
         var wireStatus = status switch
         {
@@ -228,6 +236,7 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
     {
         RequireExactProperties(properties,
             "protocolVersion", "operation", "challengeId", "challenge");
+        await EnsureOwnerBootstrapAllowedAsync(cancellationToken);
 
         var challengeIdText = ReadRequiredString(properties, "challengeId", 36);
         if (!Guid.TryParseExact(challengeIdText, "D", out var challengeId) ||
@@ -270,6 +279,40 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
         finally
         {
             CryptographicOperations.ZeroMemory(rawChallenge);
+        }
+    }
+
+    private async Task EnsureOwnerBootstrapAllowedAsync(CancellationToken cancellationToken)
+    {
+        var gate = await ReadSetupGateStatusAsync(cancellationToken);
+        switch (gate)
+        {
+            case O46OwnerBootstrapSetupGateStatus.OwnerBootstrapAllowed:
+                return;
+            case O46OwnerBootstrapSetupGateStatus.RecoveryRequired:
+                throw new O46BootstrapRecoveryActionRequiredException();
+            case O46OwnerBootstrapSetupGateStatus.OwnerAlreadyBound:
+                throw new UnauthorizedAccessException(
+                    "The Central Setup lifecycle already contains an Owner receipt; a second Owner bootstrap is prohibited.");
+            default:
+                throw new InvalidDataException("The Central Setup Owner mutation gate returned an unsupported status.");
+        }
+    }
+
+    private async Task<O46OwnerBootstrapSetupGateStatus> ReadSetupGateStatusAsync(
+        CancellationToken cancellationToken)
+    {
+        var writer = _setupReceiptWriter
+            ?? throw new InvalidOperationException(
+                "O-46 Issue/Claim requires the installer-bound Central Setup mutation gate.");
+        try
+        {
+            return await writer.GetSetupGateStatusAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (NotSupportedException exception)
+        {
+            throw new InvalidOperationException(
+                "O-46 Owner mutation was denied because the Central Setup gate is unavailable.", exception);
         }
     }
 
