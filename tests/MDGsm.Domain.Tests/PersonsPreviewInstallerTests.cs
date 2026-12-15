@@ -107,7 +107,17 @@ public sealed class PersonsPreviewInstallerTests
         Assert.DoesNotContain("x:Name=\"DestinationView\"", xaml);
         Assert.Contains("انتخاب منو صفحه یا تب جدیدی باز نمی‌کند", codeBehind);
         Assert.DoesNotContain("مشتری نمونه الف", codeBehind);
-        Assert.DoesNotContain("بر پایه داده‌های ساختگی", xaml);
+        Assert.DoesNotContain("مهندس رضایی", xaml);
+        Assert.DoesNotContain("مهندس حسینی", xaml);
+        Assert.DoesNotContain("مهندس کاظمی", xaml);
+        Assert.DoesNotContain("داده‌های ساختگی", xaml);
+        Assert.DoesNotContain("۲۹۱ مورد", xaml);
+        Assert.DoesNotContain("۴,۲۵۰,۰۰۰", xaml);
+        Assert.Contains("سرویس پذیرش هنوز داده‌ای بارگذاری نکرده است", xaml);
+        Assert.Contains("دوره مالی: اطلاعات دریافت نشده", xaml);
+        Assert.Contains("فروشگاه: اطلاعات دریافت نشده", xaml);
+        Assert.Contains("if (!_receptionDataLoaded)", codeBehind);
+        Assert.Contains("داده‌ای از سرویس پذیرش دریافت نشده است", codeBehind);
     }
 
     [Fact]
