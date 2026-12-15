@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using MDGsm.Api;
+using MDGsm.Application.Setup;
 using Xunit;
 
 namespace MDGsm.Domain.Tests.IdentityAccess;
@@ -34,6 +35,53 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriterTests
         Assert.Equal(SetupOperationId, receipt.GetProperty("SetupOperationId").GetGuid());
         Assert.Equal(AccountId, receipt.GetProperty("AccountId").GetGuid());
         Assert.Equal(ReceiptId, receipt.GetProperty("ReceiptId").GetGuid());
+    }
+
+    [Fact]
+    public async Task Owner_receipt_projection_requires_the_exact_pending_identityaccess_claim_fingerprint()
+    {
+        using var fixture = new SetupStateFixture("NotStarted");
+        var lifecycleStore = new O46FileInitialSetupLifecycleStore(fixture.Path, InstallationId);
+        var initial = (await lifecycleStore.LoadAsync(
+            InstallationId, SetupOperationId, CancellationToken.None))!;
+        const string claimFingerprint =
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        const string wrongFingerprint =
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        var attemptId = Guid.CreateVersion7();
+
+        Assert.True(await lifecycleStore.TryBeginAttemptAsync(
+            initial,
+            attemptId,
+            InitialSetupStage.OwnerBound,
+            SetupReceiptOwner.IdentityAccess,
+            claimFingerprint,
+            DateTimeOffset.UtcNow,
+            CancellationToken.None));
+
+        var writer = new O46FileOwnerBootstrapSetupReceiptWriter(
+            fixture.Path, InstallationId, SetupOperationId);
+        var pendingBytes = await File.ReadAllBytesAsync(fixture.Path);
+
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            writer.RecordOwnerBoundAsync(AccountId, ReceiptId, wrongFingerprint));
+
+        Assert.Equal(pendingBytes, await File.ReadAllBytesAsync(fixture.Path));
+
+        await writer.RecordOwnerBoundAsync(AccountId, ReceiptId, claimFingerprint);
+        using var document = JsonDocument.Parse(await File.ReadAllTextAsync(fixture.Path));
+        var root = document.RootElement;
+        Assert.Equal("OwnerBound", root.GetProperty("Status").GetString());
+        var receipt = root.GetProperty("Receipts").GetProperty("OwnerBound");
+        Assert.Equal(claimFingerprint, receipt.GetProperty("PayloadFingerprint").GetString());
+        Assert.Equal(attemptId, root.GetProperty("PendingAttempt").GetProperty("AttemptId").GetGuid());
+
+        var reloaded = (await lifecycleStore.LoadAsync(
+            InstallationId, SetupOperationId, CancellationToken.None))!;
+        Assert.Equal(InitialSetupStage.OwnerBound, reloaded.Stage);
+        Assert.Equal(attemptId, reloaded.PendingAttempt!.AttemptId);
+        Assert.Equal(claimFingerprint, reloaded.PendingAttempt.PayloadFingerprint);
+        Assert.Equal(SetupAttemptStatus.InProgress, reloaded.PendingAttempt.Status);
     }
 
     [Fact]
