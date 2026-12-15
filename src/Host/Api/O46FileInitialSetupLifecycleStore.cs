@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using MDGsm.Application.Setup;
+using MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 
 namespace MDGsm.Api;
 
@@ -641,12 +642,13 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
             }
         }
 
-        await using (stream.ConfigureAwait(false))
+        var writable = stream ?? throw new IOException("Unable to acquire the Central Setup state file for writing.");
+        await using (writable.ConfigureAwait(false))
         {
-            stream.SetLength(0);
-            await stream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
-            await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
-            stream.Flush(flushToDisk: true);
+            writable.SetLength(0);
+            await writable.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
+            await writable.FlushAsync(cancellationToken).ConfigureAwait(false);
+            writable.Flush(flushToDisk: true);
         }
     }
 
