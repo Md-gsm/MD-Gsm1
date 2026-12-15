@@ -59,20 +59,24 @@ The OrganizationCreated receipt is not a substitute for source audit intent. The
 
 ## 4. First-Run event taxonomy — proposals, not registered event types
 
-The v0.3 Organization proposal already lists candidate Branch, Warehouse and assignment event types. For first-run adoption, the candidate semantic coverage is:
+## 4. First-Run event taxonomy — proposals, not registered event types
 
-| Business fact | Candidate source event | Required source reference | Approval state |
-|---|---|---|---|
-| Organization root created | `organization.created` | Organization history event | NOT REGISTERED |
-| SHOP Unit created | `organization.unit.created` | Organization history event | NOT REGISTERED |
-| MAIN Branch created | `organization.branch.created` | Branch history event | CANDIDATE IN v0.3 |
-| DEFAULT Warehouse created | `organization.warehouse.created` | Warehouse history event | CANDIDATE IN v0.3 |
-| Initial Owner Branch assignment | `organization.assignment.branch.created` | Branch-assignment history event | CANDIDATE IN v0.3 |
-| Initial Owner Warehouse assignment | `organization.assignment.warehouse.created` | Warehouse-assignment history event | CANDIDATE IN v0.3 |
+The companion History/Audit mapping proposal in PR #212 recommends six fact-level events, one for each immutable Organization History record. This proposal adopts that candidate mapping for consistency only; it does not register or approve any event type. Organization, AuditSecurity and Security must accept the fact granularity and exact event taxonomy before a source event can be enqueued or delivered.
 
-These strings are candidate names only. No event type may be written or delivered until AuditSecurity has registered/accepted its exact code, source module, schema version, allowed outcome values and field/metadata policy.
+| First-Run business fact | Candidate source EventTypeCode | SourceEventId candidate | Approval semantics | Registration state |
+|---|---|---|---|---|
+| Organization root created | `organization.first.run.root.created` | Corresponding History EventId | NotRequired | NOT REGISTERED |
+| SHOP Unit created | `organization.first.run.shop.unit.created` | Corresponding History EventId | NotRequired | NOT REGISTERED |
+| MAIN Branch created | `organization.first.run.main.branch.created` | Corresponding History EventId | NotRequired | NOT REGISTERED |
+| DEFAULT Warehouse created | `organization.first.run.default.warehouse.created` | Corresponding History EventId | NotRequired | NOT REGISTERED |
+| Initial Owner Branch assignment | `organization.first.run.product.owner.direct.branch.assignment.created` | Corresponding History EventId | PRODUCT_OWNER_DIRECT | NOT REGISTERED |
+| Initial Owner Warehouse assignment | `organization.first.run.product.owner.direct.warehouse.assignment.created` | Corresponding History EventId | PRODUCT_OWNER_DIRECT | NOT REGISTERED |
 
-AuditSecurity, Organization and Security must also decide whether this first-run command emits six fact-level events or one command-level event with an explicitly accepted resource-reference envelope. Do not silently combine or omit event facts to avoid that decision.
+The first four candidate EventTypeCodes exactly mirror the operation codes in PR #212. The two assignment event types use explicit `product.owner.direct` semantics so the required bounded attribution is not hidden in OutcomeCode or unapproved Metadata. The corresponding History records remain the authoritative source for actor, subject, approval mode, reason and idempotency.
+
+These values are candidate names only. None is registered, authorized for emission or evidence of AuditSecurity acceptance. AuditSecurity must register each exact code, source module, schema version, allowed outcome values, required/optional fields and Metadata policy before any source event can be written or delivered.
+
+The older general-purpose Branch/Warehouse/assignment event candidates in Organization Outbox v0.3 are not registrations and do not replace this distinct First-Run mapping. The six-fact granularity remains a proposal until Organization and AuditSecurity explicitly accept it.
 
 ## 5. Proposed field mapping and unresolved identity decisions
 
@@ -94,20 +98,19 @@ The following mapping is a review proposal, not an accepted serialization contra
 
 ### 5.1 PRODUCT_OWNER_DIRECT attribution
 
-The First-Run Organization contract requires the two initial assignment history records to preserve actor/subject attribution, reason, idempotency/correlation and `PRODUCT_OWNER_DIRECT` approval mode.
+### 5.1 PRODUCT_OWNER_DIRECT attribution
+
+The First-Run Organization contract requires the two initial assignment History records to preserve actor/subject attribution, reason, idempotency/correlation and `PRODUCT_OWNER_DIRECT` approval mode.
 
 The current `AuditEventSubmission` has no dedicated ApprovalMode or Reason field, and the current generic Outbox writer rejects non-empty Metadata. Therefore the source must not:
 - put free-form reason text in OutcomeCode;
 - encode approval mode in an undocumented field;
 - send non-empty Metadata before a reviewed event-type allow-list exists;
-- omit the approved assignment attribution from the authoritative Organization history.
+- omit the approved assignment attribution from the authoritative Organization History.
 
-AuditSecurity, Organization and Security must select one accepted representation before the Outbox Writer is implemented:
-1. register distinct first-run initial-assignment event types whose semantics explicitly carry the PRODUCT_OWNER_DIRECT mode; or
-2. publish a versioned event-type metadata allow-list for a bounded approval-mode code and opaque history/evidence reference; or
-3. evolve the public AuditEventSubmission contract under a separately reviewed version.
+**Preferred candidate:** use the two distinct assignment EventTypeCodes in §4, which explicitly name the bounded `PRODUCT_OWNER_DIRECT` first-run assignment semantics. This is compatible with the current source submission shape and keeps Metadata empty. It is not accepted until AuditSecurity confirms these exact event semantics in its registry and Organization/Security confirm the event mapping preserves the intended source attribution and data-minimization policy.
 
-The detailed reason remains in protected Organization domain history; any external audit reference must be opaque and contain no free-form user data or secrets.
+If the event-registry approach is rejected, the only alternatives are a separately reviewed versioned event-type Metadata allow-list for a bounded approval-mode code and opaque History reference, or a separately reviewed AuditEventSubmission contract evolution. Neither alternative is authorized by this proposal. The detailed reason remains in protected Organization domain History; no free-form user data or secrets are placed in the Audit submission.
 
 ### 5.2 Stream and event identity
 
