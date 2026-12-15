@@ -83,8 +83,8 @@ internal static class CentralSetupStateWriteLock
 
             try
             {
-                lockStream.Unlock(0, 1);
-                lockStream.Dispose();
+                try { lockStream.Unlock(0, 1); }
+                finally { lockStream.Dispose(); }
             }
             finally
             {
