@@ -242,7 +242,6 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
     {
         RequireExactProperties(properties,
             "protocolVersion", "operation", "challengeId", "challenge");
-        await EnsureOwnerBootstrapAllowedAsync(cancellationToken);
 
         var challengeIdText = ReadRequiredString(properties, "challengeId", 36);
         if (!Guid.TryParseExact(challengeIdText, "D", out var challengeId) ||
@@ -262,6 +261,11 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
         {
             if (rawChallenge.Length != 32)
                 throw new FormatException("The O-46 challenge must decode to exactly 32 bytes.");
+
+            // Validate request shape before reading the durable gate so malformed
+            // input remains invalid-request; no application command is dispatched
+            // until the exact Central Setup state permits ordinary Owner mutation.
+            await EnsureOwnerBootstrapAllowedAsync(cancellationToken);
 
             var result = await _application.ClaimInitialOwnerAsync(
                 challengeId, rawChallenge, binding, cancellationToken);
