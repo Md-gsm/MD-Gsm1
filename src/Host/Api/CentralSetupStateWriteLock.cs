@@ -2,8 +2,8 @@ namespace MDGsm.Api;
 
 /// <summary>
 /// One shared process and cross-process writer gate for the installer-owned
-/// Central Setup state file. The named mutex is scoped to the immutable
-/// InstallationId; no second state file or rename-based replacement is used.
+/// Central Setup state file. The OS byte-range lock is held on the existing
+/// state file itself; no second lock/state file or thread-affine Mutex is used.
 /// </summary>
 internal static class CentralSetupStateWriteLock
 {
@@ -19,50 +19,60 @@ internal static class CentralSetupStateWriteLock
             throw new ArgumentException("InstallationId is required for the Central Setup writer lock.", nameof(installationId));
 
         await ProcessGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        Mutex? mutex = null;
-        var mutexAcquired = false;
+        FileStream? lockStream = null;
         try
         {
-            if (OperatingSystem.IsWindows())
-            {
-                var mutexName = @"Local\MDGsm.CentralSetupState.Write." + installationId.ToString("N");
-                mutex = new Mutex(initiallyOwned: false, name: mutexName);
-                var deadline = DateTimeOffset.UtcNow.AddSeconds(15);
-                while (!mutexAcquired)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    try
-                    {
-                        mutexAcquired = mutex.WaitOne(TimeSpan.FromMilliseconds(100));
-                    }
-                    catch (AbandonedMutexException)
-                    {
-                        // The previous writer terminated while holding the mutex.
-                        // The caller must reconcile the write-through backup before
-                        // reading or writing the current state.
-                        mutexAcquired = true;
-                    }
+            var attributes = File.GetAttributes(setupStatePath);
+            if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+                throw new InvalidDataException("Central Setup writer lock path is not a regular non-reparse file.");
 
-                    if (!mutexAcquired && DateTimeOffset.UtcNow >= deadline)
-                        throw new TimeoutException("Timed out acquiring the installation-scoped Central Setup writer mutex.");
+            var deadline = DateTimeOffset.UtcNow.AddSeconds(15);
+            while (lockStream is null)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                FileStream? candidate = null;
+                try
+                {
+                    candidate = new FileStream(
+                        setupStatePath, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite,
+                        4096, FileOptions.Asynchronous);
+                    candidate.Lock(0, 1);
+                    lockStream = candidate;
                 }
+                catch (IOException exception) when (IsTransientLockContention(exception) && DateTimeOffset.UtcNow < deadline)
+                {
+                    candidate?.Dispose();
+                    await Task.Delay(TimeSpan.FromMilliseconds(50), cancellationToken).ConfigureAwait(false);
+                }
+                catch
+                {
+                    candidate?.Dispose();
+                    throw;
+                }
+
+                if (lockStream is null && DateTimeOffset.UtcNow >= deadline)
+                    throw new TimeoutException("Timed out acquiring the installation-scoped Central Setup file lock.");
             }
 
-            return new Lease(mutex, mutexAcquired);
+            return new Lease(lockStream);
         }
         catch
         {
-            if (mutexAcquired)
-            {
-                try { mutex?.ReleaseMutex(); } catch { }
-            }
-            mutex?.Dispose();
+            lockStream?.Dispose();
             ProcessGate.Release();
             throw;
         }
     }
 
-    private sealed class Lease(Mutex? mutex, bool mutexAcquired) : IAsyncDisposable
+    private static bool IsTransientLockContention(IOException exception)
+    {
+        var nativeError = exception.HResult & 0xFFFF;
+        return OperatingSystem.IsWindows()
+            ? nativeError is 32 or 33
+            : nativeError is 11 or 13;
+    }
+
+    private sealed class Lease(FileStream lockStream) : IAsyncDisposable
     {
         private int _disposed;
 
@@ -73,12 +83,11 @@ internal static class CentralSetupStateWriteLock
 
             try
             {
-                if (mutexAcquired)
-                    mutex?.ReleaseMutex();
+                lockStream.Unlock(0, 1);
+                lockStream.Dispose();
             }
             finally
             {
-                mutex?.Dispose();
                 ProcessGate.Release();
             }
             return ValueTask.CompletedTask;
