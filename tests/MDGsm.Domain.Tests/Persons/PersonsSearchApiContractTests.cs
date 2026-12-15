@@ -21,14 +21,14 @@ public sealed class PersonsSearchApiContractTests
         Assert.Contains("HasPermissionAsync(accountId, \"persons.update\"", program, StringComparison.Ordinal);
         Assert.Contains("isActive = item.IsActive", program, StringComparison.Ordinal);
         Assert.DoesNotContain("new { items = results,", program, StringComparison.Ordinal);
-        Assert.Contains("RoleCatalog.SuperAdmin", program, StringComparison.Ordinal);
+        Assert.Contains("ResolveCurrentProductOwnerAuthorityAsync", program, StringComparison.Ordinal);
         Assert.Contains("AdminUnlockAsync", program, StringComparison.Ordinal);
         Assert.Contains("RecordSecurityViolationAsync", program, StringComparison.Ordinal);
         Assert.Contains("Persons:HistoryApiEnabled", program, StringComparison.Ordinal);
         Assert.Contains("persons.sensitive.read", program, StringComparison.Ordinal);
         Assert.DoesNotContain("persons.contact.update", program, StringComparison.Ordinal);
         Assert.DoesNotContain("persons.address.update", program, StringComparison.Ordinal);
-        Assert.Contains("RoleCatalog.SuperAdmin", program, StringComparison.Ordinal);
+        Assert.Contains("ProductOwnerAuthorityStatus.Unavailable", program, StringComparison.Ordinal);
     }
 
     private static string FindRepositoryRoot()

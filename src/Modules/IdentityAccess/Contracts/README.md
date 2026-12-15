@@ -27,7 +27,7 @@ The current Host session middleware applies to the existing protected Persons/pa
 
 ## Product Owner authority
 
-Product Owner authority is a distinct protected server-side binding, not a role, permission, username, caller-selected AccountId or client boolean. Its binding lifecycle, initial enrollment, cardinality, change, recovery, emergency disable and restoration are not implemented or owner-accepted. The contract therefore fails closed with Unavailable. The narrow Organization assignment exception does not authorize credential/session access, IdentityAccess role/permission mutation, impersonation or source RowScope bypass.
+Product Owner authority is a distinct protected server-side binding, not a role, permission, username, caller-selected AccountId or client boolean. Normal session-based authority is resolved from the validated AccountId/SessionId and immutable O-46 binding; missing or inconsistent binding evidence yields Unavailable. Binding transfer, recovery, emergency disable and restoration are not introduced by the ordinary permission evaluator and remain separately controlled. The narrow Organization assignment exception does not authorize credential/session access, IdentityAccess role/permission mutation, impersonation or source RowScope bypass.
 
 ## Acceptance boundary
 

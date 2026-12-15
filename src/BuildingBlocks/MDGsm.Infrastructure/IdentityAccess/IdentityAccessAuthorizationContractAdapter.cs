@@ -165,11 +165,24 @@ public sealed class IdentityAccessAuthorizationContractAdapter(
 
         try
         {
-            // Product Owner is an immutable installation binding, not a role grant.
-            // Lock the binding, account and exact live session in the caller's transaction
-            // so that the Owner Allow decision cannot outlive this protected mutation.
-            await using (var ownerCommand = connection.CreateCommand())
+            // Bounded legacy/test databases may intentionally omit Migration 0010.
+            // Only the immutable-owner path is unavailable there; ordinary explicit role
+            // grants remain evaluable and never inherit Owner privileges.
+            bool ownerBindingTableAvailable;
+            await using (var availabilityCommand = connection.CreateCommand())
             {
+                availabilityCommand.Transaction = transaction;
+                availabilityCommand.CommandText =
+                    "SELECT pg_catalog.to_regclass('identity.product_owner_bindings') IS NOT NULL;";
+                ownerBindingTableAvailable = Convert.ToBoolean(
+                    await availabilityCommand.ExecuteScalarAsync(cancellationToken));
+            }
+
+            if (ownerBindingTableAvailable)
+            {
+                // Product Owner is an immutable installation binding, not a role grant.
+                // Lock the binding, account and exact live session on the caller transaction.
+                await using var ownerCommand = connection.CreateCommand();
                 ownerCommand.Transaction = transaction;
                 ownerCommand.CommandText = """
                     SELECT b.account_id, s.session_id, p.permission_id
