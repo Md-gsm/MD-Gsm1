@@ -450,7 +450,23 @@ public static class O46CentralSetupStateDocument
         });
     }
 
-    public static Guid ReadSetupOperationId(ReadOnlySpan<byte> content, Guid expectedInstallationId)
+    public static Guid ReadSetupOperationId(ReadOnlySpan<byte> content, Guid expectedInstallationId) =>
+        ReadSetupOperationIdCore(content, expectedInstallationId, allowRecoveryForStartup: false);
+
+    /// <summary>
+    /// Returns only the installer-owned operation identity so the API process
+    /// can start its read-only recovery path. This is not authorization for an
+    /// Owner claim or any business-module command.
+    /// </summary>
+    public static Guid ReadSetupOperationIdForServiceStartup(
+        ReadOnlySpan<byte> content,
+        Guid expectedInstallationId) =>
+        ReadSetupOperationIdCore(content, expectedInstallationId, allowRecoveryForStartup: true);
+
+    private static Guid ReadSetupOperationIdCore(
+        ReadOnlySpan<byte> content,
+        Guid expectedInstallationId,
+        bool allowRecoveryForStartup)
     {
         Validate(content, expectedInstallationId);
         var copy = content.ToArray();
@@ -466,30 +482,39 @@ public static class O46CentralSetupStateDocument
             var setupOperationId = ReadUuidV7(root, "SetupOperationId");
             var status = root.GetProperty("Status").GetString();
             if (string.Equals(status, "RecoveryRequired", StringComparison.Ordinal))
-                throw new InvalidDataException("The Central Setup lifecycle requires recovery and cannot authorize an Owner operation.");
+            {
+                if (!allowRecoveryForStartup)
+                    throw new InvalidDataException("The Central Setup lifecycle requires recovery; normal Owner mutation is blocked.");
+                return setupOperationId;
+            }
 
             if (!string.Equals(status, "NotStarted", StringComparison.Ordinal))
-            {
-                var receipts = root.GetProperty("Receipts");
-                if (!receipts.TryGetProperty("OwnerBound", out var ownerReceipt) ||
-                    ownerReceipt.ValueKind != JsonValueKind.Object ||
-                    !ownerReceipt.TryGetProperty("Status", out var ownerStatus) ||
-                    ownerStatus.ValueKind != JsonValueKind.String ||
-                    !string.Equals(ownerStatus.GetString(), "Committed", StringComparison.Ordinal) ||
-                    ReadUuidV7(ownerReceipt, "InstallationId") != expectedInstallationId ||
-                    ReadUuidV7(ownerReceipt, "SetupOperationId") != setupOperationId ||
-                    ReadUuidV7(ownerReceipt, "ReceiptId") != setupOperationId ||
-                    ReadUuidV7(ownerReceipt, "AccountId") == Guid.Empty)
-                {
-                    throw new InvalidDataException("The Central Setup lifecycle has no exact, committed OwnerBound receipt for its immutable operation.");
-                }
-            }
+                ValidateCommittedOwnerReceipt(root.GetProperty("Receipts"), expectedInstallationId, setupOperationId);
 
             return setupOperationId;
         }
         finally
         {
             CryptographicOperations.ZeroMemory(copy);
+        }
+    }
+
+    private static void ValidateCommittedOwnerReceipt(
+        JsonElement receipts,
+        Guid installationId,
+        Guid setupOperationId)
+    {
+        if (!receipts.TryGetProperty("OwnerBound", out var ownerReceipt) ||
+            ownerReceipt.ValueKind != JsonValueKind.Object ||
+            !ownerReceipt.TryGetProperty("Status", out var ownerStatus) ||
+            ownerStatus.ValueKind != JsonValueKind.String ||
+            !string.Equals(ownerStatus.GetString(), "Committed", StringComparison.Ordinal) ||
+            ReadUuidV7(ownerReceipt, "InstallationId") != installationId ||
+            ReadUuidV7(ownerReceipt, "SetupOperationId") != setupOperationId ||
+            ReadUuidV7(ownerReceipt, "ReceiptId") != setupOperationId ||
+            ReadUuidV7(ownerReceipt, "AccountId") == Guid.Empty)
+        {
+            throw new InvalidDataException("The Central Setup lifecycle has no exact, committed OwnerBound receipt for its immutable operation.");
         }
     }
 
