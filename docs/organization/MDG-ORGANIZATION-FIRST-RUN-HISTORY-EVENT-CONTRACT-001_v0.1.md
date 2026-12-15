@@ -35,7 +35,6 @@ The current repository establishes:
 
 ## 3. Candidate initial History facts
 
-## 3. Candidate initial History facts
 
 The recommended fact granularity is one immutable History record per created Organization-owned resource/assignment. This provides a direct resource timeline for each item and makes failure/replay evidence independently inspectable. Organization must accept or revise this granularity before Writer implementation.
 
@@ -110,7 +109,6 @@ The exact command/history key derivation and CorrelationId mapping require Organ
 
 ## 5. Candidate AuditSecurity event mapping
 
-## 5. Candidate AuditSecurity event mapping
 
 The recommended model is six fact-level source events, one for each immutable History record. This mirrors the source History timeline and avoids one opaque event concealing which individual resource/assignment fact was created. This granularity is a proposal, not an AuditSecurity registration.
 
