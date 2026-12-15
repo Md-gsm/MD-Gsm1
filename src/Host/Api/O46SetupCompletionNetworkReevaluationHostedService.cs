@@ -139,7 +139,7 @@ public sealed class O46SetupCompletionNetworkReevaluationHostedService(
         if (!File.Exists(setupStatePath))
             return "<missing>";
 
-        var bytes = File.ReadAllBytes(setupStatePath);
+        var bytes = ReadSharedFileBytes(setupStatePath);
         try
         {
             if (bytes.Length is <= 0 or > 64 * 1024)
@@ -193,5 +193,35 @@ public sealed class O46SetupCompletionNetworkReevaluationHostedService(
         }
 
         return process.ExitCode == 0;
+    }
+
+    private static byte[] ReadSharedFileBytes(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        if (stream.Length is <= 0 or > 64 * 1024)
+            throw new InvalidDataException("Central Setup lifecycle file is outside its fixed size limit.");
+        using var buffer = new MemoryStream(checked((int)stream.Length));
+        stream.CopyTo(buffer);
+        var bytes = buffer.ToArray();
+        if (bytes.Length is <= 0 or > 64 * 1024)
+            throw new InvalidDataException("Central Setup lifecycle file changed size while being read.");
+        return bytes;
+    }
+
+    private static async Task<byte[]> ReadSharedFileBytesAsync(
+        string path,
+        CancellationToken cancellationToken = default)
+    {
+        await using var stream = new FileStream(
+            path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite,
+            4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        if (stream.Length is <= 0 or > 64 * 1024)
+            throw new InvalidDataException("Central Setup lifecycle file is outside its fixed size limit.");
+        using var buffer = new MemoryStream(checked((int)stream.Length));
+        await stream.CopyToAsync(buffer, cancellationToken).ConfigureAwait(false);
+        var bytes = buffer.ToArray();
+        if (bytes.Length is <= 0 or > 64 * 1024)
+            throw new InvalidDataException("Central Setup lifecycle file changed size while being read.");
+        return bytes;
     }
 }
