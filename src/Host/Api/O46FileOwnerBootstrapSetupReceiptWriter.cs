@@ -41,10 +41,22 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
         if (accountId == Guid.Empty || receiptId == Guid.Empty)
             throw new ArgumentException("The exact Owner AccountId and ReceiptId are required.");
 
+        await using var readLease = await CentralSetupStateWriteLock.AcquireAsync(
+            _setupStatePath, _installationId, cancellationToken).ConfigureAwait(false);
+        return await IsOwnerBoundReceiptCommittedUnderLockAsync(
+            accountId, receiptId, readLease.Stream, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<bool> IsOwnerBoundReceiptCommittedUnderLockAsync(
+        Guid accountId,
+        Guid receiptId,
+        FileStream stateStream,
+        CancellationToken cancellationToken)
+    {
         if (!File.Exists(_setupStatePath))
             return false;
 
-        var bytes = await ReadSetupStateBytesAsync(cancellationToken).ConfigureAwait(false);
+        var bytes = await ReadSetupStateBytesAsync(stateStream, cancellationToken).ConfigureAwait(false);
         try
         {
             try
@@ -119,14 +131,14 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
         // Reconcile the single shared backup protocol used by both the
         // Platform lifecycle store and this O-46 receipt writer.
         var lifecycleStore = new O46FileInitialSetupLifecycleStore(_setupStatePath, _installationId);
-        await lifecycleStore.RecoverSharedBackupUnderLockAsync(receiptId, cancellationToken).ConfigureAwait(false);
+        await lifecycleStore.RecoverSharedBackupUnderLockAsync(receiptId, writeLease.Stream, cancellationToken).ConfigureAwait(false);
 
         if (!File.Exists(_setupStatePath))
             throw new FileNotFoundException(
                 "The installer-owned Central Setup lifecycle state is missing; the Owner claim cannot be reported as completed.",
                 _setupStatePath);
 
-        var originalBytes = await ReadSetupStateBytesAsync(cancellationToken).ConfigureAwait(false);
+        var originalBytes = await ReadSetupStateBytesAsync(writeLease.Stream, cancellationToken).ConfigureAwait(false);
         try
         {
             using var document = JsonDocument.Parse(
@@ -223,8 +235,8 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
                 {
                     // In-place write-through keeps the original SYSTEM-owned file
                     // object and its exact inherited/protected security descriptor.
-                    await WriteExistingStateFileAsync(serialized, cancellationToken).ConfigureAwait(false);
-                    if (!await IsOwnerBoundReceiptCommittedAsync(accountId, receiptId, CancellationToken.None).ConfigureAwait(false))
+                    await WriteExistingStateFileAsync(writeLease.Stream, serialized, cancellationToken).ConfigureAwait(false);
+                    if (!await IsOwnerBoundReceiptCommittedUnderLockAsync(accountId, receiptId, writeLease.Stream, CancellationToken.None).ConfigureAwait(false))
                         throw new InvalidDataException("The in-place Central Setup Owner receipt did not pass exact readback validation.");
                     DeleteWriteBackupIfPresent();
                 }
@@ -232,8 +244,8 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
                 {
                     try
                     {
-                        await WriteExistingStateFileAsync(originalBytes, CancellationToken.None).ConfigureAwait(false);
-                        var restoredBytes = await ReadSetupStateBytesAsync(CancellationToken.None).ConfigureAwait(false);
+                        await WriteExistingStateFileAsync(writeLease.Stream, originalBytes, CancellationToken.None).ConfigureAwait(false);
+                        var restoredBytes = await ReadSetupStateBytesAsync(writeLease.Stream, CancellationToken.None).ConfigureAwait(false);
                         try
                         {
                             if (!CryptographicOperations.FixedTimeEquals(restoredBytes, originalBytes))
@@ -344,7 +356,7 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
         }
     }
 
-    private async Task<byte[]> ReadSetupStateBytesAsync(CancellationToken cancellationToken) 
+    private async Task<byte[]> ReadSetupStateBytesAsync(FileStream stateStream, CancellationToken cancellationToken) 
     {
         if (!File.Exists(_setupStatePath))
             throw new FileNotFoundException("The Central Setup lifecycle file is missing.", _setupStatePath);
@@ -352,13 +364,11 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
         if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
             throw new InvalidDataException("Central Setup lifecycle path is not a regular non-reparse file.");
 
-        await using var stream = new FileStream(
-            _setupStatePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite,
-            4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        if (stream.Length is <= 0 or > 64 * 1024)
+        if (stateStream.Length is <= 0 or > 64 * 1024)
             throw new InvalidDataException("Central Setup lifecycle file is outside its fixed size limit.");
-        using var buffer = new MemoryStream(checked((int)stream.Length));
-        await stream.CopyToAsync(buffer, cancellationToken).ConfigureAwait(false);
+        stateStream.Position = 0;
+        using var buffer = new MemoryStream(checked((int)stateStream.Length));
+        await stateStream.CopyToAsync(buffer, cancellationToken).ConfigureAwait(false);
         var bytes = buffer.ToArray();
         if (bytes.Length is <= 0 or > 64 * 1024)
         {
@@ -481,49 +491,24 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
         }
     }
 
-    private async Task WriteExistingStateFileAsync(byte[] bytes, CancellationToken cancellationToken)
+    private static async Task WriteExistingStateFileAsync(
+        FileStream stateStream,
+        byte[] bytes,
+        CancellationToken cancellationToken)
     {
         if (bytes.Length is <= 0 or > MaximumSetupStateBytes)
             throw new InvalidDataException("The Central Setup write payload is outside its fixed size limit.");
 
-        var deadline = DateTimeOffset.UtcNow.AddSeconds(10);
-        FileStream? stream = null;
-        while (stream is null)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            try
-            {
-                stream = new FileStream(_setupStatePath, new FileStreamOptions
-                {
-                    Mode = FileMode.Open,
-                    Access = FileAccess.Write,
-                    Share = FileShare.None,
-                    BufferSize = 4096,
-                    Options = FileOptions.WriteThrough | FileOptions.Asynchronous
-                });
-            }
-            catch (IOException exception) when (
-                (exception.HResult & 0xFFFF) is 32 or 33 &&
-                DateTimeOffset.UtcNow < deadline)
-            {
-                // API readers open the state file briefly while classifying their
-                // current progress. Wait for those read handles rather than
-                // converting a harmless sharing violation into a failed Owner
-                // receipt that requires explicit recovery.
-                await Task.Delay(TimeSpan.FromMilliseconds(50), cancellationToken).ConfigureAwait(false);
-            }
-        }
-
-        await using (stream.ConfigureAwait(false))
-        {
-            stream.SetLength(0);
-            // Once the existing file is opened for its write-through update,
-            // finish the bounded payload even if the request token is cancelled.
-            // Process termination is handled by the protected recovery snapshot.
-            await stream.WriteAsync(bytes, CancellationToken.None).ConfigureAwait(false);
-            await stream.FlushAsync(CancellationToken.None).ConfigureAwait(false);
-            stream.Flush(flushToDisk: true);
-        }
+        cancellationToken.ThrowIfCancellationRequested();
+        stateStream.Position = 0;
+        stateStream.SetLength(0);
+        stateStream.Position = 0;
+        // Once the shared locked handle is already open for its write-through
+        // update, finish this bounded payload even if the request token cancels.
+        // Process termination is handled by the shared protected recovery snapshot.
+        await stateStream.WriteAsync(bytes, CancellationToken.None).ConfigureAwait(false);
+        await stateStream.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+        stateStream.Flush(flushToDisk: true);
     }
 
     private void DeleteWriteBackupIfPresent()
