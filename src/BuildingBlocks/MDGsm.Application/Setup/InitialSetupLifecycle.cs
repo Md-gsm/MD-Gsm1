@@ -574,6 +574,17 @@ public sealed class InitialSetupLifecycle
                 "Recovery reconciliation accepts at most one verified receipt from each business-owning module and no Platform completion receipt.");
         }
 
+        // Recovery evidence may advance the committed prefix, but it may
+        // never erase or replace a receipt the lifecycle had already accepted.
+        // Missing or conflicting authoritative evidence remains fail-closed.
+        foreach (var previousReceipt in _receipts.Values)
+        {
+            var verifiedPrevious = ordered.SingleOrDefault(x => x.Stage == previousReceipt.Stage);
+            if (verifiedPrevious is null || verifiedPrevious != previousReceipt)
+                throw new InvalidOperationException(
+                    "Recovery evidence omitted or changed a previously committed module receipt; the lifecycle must remain RecoveryRequired.");
+        }
+
         var rebuilt = Start(InstallationId, SetupOperationId);
         foreach (var receipt in ordered)
         {
