@@ -84,7 +84,7 @@ Required evidence:
 - the Product Owner has separately authorized SQL authoring for the exact migration(s), DDL object scope and PR/head;
 - the Migration PR updates the registry and `SHA256SUMS.txt`, and never rewrites an applied migration.
 
-Current registry entries for 0019, 0020 and 0029 say `RESERVED — SQL NOT AUTHORIZED`; the 0029 custody evidence is tracked in PR #203 and its canonical merge state must be rechecked before implementation. The source-owned Outbox has no assigned migration number in this plan. No number may be guessed or borrowed from another owner's reservation.
+On current `main` (`1b87727514e2b246bbffc18e6004ab6418fff580`), migration slots 0019 and 0020 are canonical Organization reservations and remain `RESERVED — SQL NOT AUTHORIZED`. Migration 0029 is now also a canonical reservation: PR #203 was merged into `main` at `88fde14344f4a1ad6c4ed84b6b49484ba24bb389` on 2026-12-14T15:21:51Z, after the final independent reviewer approval at 15:20:30Z. The 0029 row remains strictly `RESERVED — SQL NOT AUTHORIZED`; merge of a reservation is not SQL authorization. Accounting's 0009 slot is separately reserved as `RESERVED — SQL NOT AUTHORIZED YET`. The Organization source-owned Outbox still has no assigned migration number. No number may be guessed or borrowed from another owner's reservation.
 
 **Pass condition:** both canonical custody and explicit SQL authorization are evidenced for each migration. A reservation, this control-plan PR, or a request to “build the database” is not a substitute for the exact SQL authorization.
 
@@ -129,11 +129,26 @@ Required evidence on the exact final SHA:
 |---|---|---|
 | 1 — Owner contracts | OPEN | Six-input Wizard and Organization bootstrap shape exist; complete durable-write contracts and receipts for IdentityAccess and Accounting are not proven end-to-end. |
 | 2 — Physical schema | BLOCKED | 0018 exists. 0019/0020/0029 physical proposals are under review; Outbox physical acceptance and its separate slot remain open. |
-| 3 — Custody + SQL authorization | BLOCKED | 0019/0020/0029 remain SQL-not-authorized; 0029 custody PR #203 must be rechecked for canonical status; no Outbox migration slot or exact SQL authorization is established. |
+| 3 — Custody + SQL authorization | BLOCKED | Canonical reservations exist for Organization 0019/0020/0029 and Accounting 0009, all still SQL-not-authorized. PR #203 merged the 0029 custody row; no exact-scope SQL authorization exists, and the Organization Outbox still has no reserved slot. |
 | 4 — Real persistence | BLOCKED | #208 only registers the evaluator. It is not the First-Run Writer. The Organization first-run Writer/receipt reader and end-to-end IdentityAccess/Accounting persistence are not yet proven. |
 | 5 — Integrated acceptance | BLOCKED | Existing PostgreSQL engine/adapter proofs are not an integrated First-Run proof for all six inputs and the actual Writer. Exact-SHA independent and Product Owner acceptance remain required. |
 
 The five states are evidence snapshots, not permanent approvals. Recheck all referenced PRs, reservation records and exact SHAs before changing any gate state.
+
+## 4.1 Exact PR and review evidence snapshot (2026-12-15)
+
+| PR | Current state | Exact head | Review evidence | Meaning for this plan |
+|---:|---|---|---|---|
+| #203 | MERGED | `a32acf20b1f784ec70d858bf84ae9d26e8730f2f` | Final independent approval 2026-12-14T15:20:30Z; merged 15:21:51Z as `88fde14344f4a1ad6c4ed84b6b49484ba24bb389` | Canonical WG-0 custody for Migration 0029 only; SQL remains unauthorized. |
+| #208 | OPEN / DRAFT | `567b3d890a4d33776dcc34263544a72ab5385cc1` | No submitted review | Conditional evaluator DI registration only; still no Writer or consumer. |
+| #209 | OPEN / DRAFT | Current PR branch; review pending | No submitted review; `mrdeljoe4` requested | This five-gate control/sequence PR. |
+| #210 | OPEN / DRAFT | `03df8e8259e4baf1a68b242da12a8bd9f42fce73` | No submitted review | Outbox contract adoption proposal; no accepted Outbox storage or slot yet. |
+| #211 | OPEN / DRAFT | `91afed757345660ca5088c183891a893d3da2122` | No submitted review | Organization physical-contract proposal; no physical acceptance or SQL authorization yet. |
+| #212 | OPEN / DRAFT | `ee2211353e8f2ccaff9afada55c8887369fd292c` | No submitted review | Candidate History/Audit fact mapping; operation/event semantics remain proposals. |
+
+The #203 merge makes the 0029 reservation canonical on `main`; it does not change the row's `RESERVED — SQL NOT AUTHORIZED` status. The registry also retains an older narrative sentence saying PR #203 is unmerged; that sentence predates the merge and is stale historical wording. The current registry row and merged commit are the controlling custody evidence. A later WG-0 registry-maintenance change should correct the stale narrative without changing the reserved scope.
+
+The current five-gate result is therefore not “database implementation complete”: Gate 1 remains open, Gate 2 is blocked by unaccepted physical contracts, Gate 3 is blocked by missing exact SQL authorization and the unreserved Outbox slot, Gate 4 has no real end-to-end owner Writers, and Gate 5 has no integrated six-input PostgreSQL proof. Green repository-wide CI cannot substitute for these missing artifacts.
 
 ## 5. Delivery method — one control route, owner-scoped implementation PRs
 
@@ -146,7 +161,7 @@ Actual implementation remains split by canonical owner and dependency:
 4. implement owner persistence and First-Run coordination in bounded PRs after their migrations/Contracts are accepted;
 5. complete Gate 5 integration proof and exact-SHA review/acceptance.
 
-PRs #208–#212 are preparation/review records, not evidence that these gates have passed. Their open Draft status must be checked before implementation continues. PR #203 is the current 0029 custody evidence; do not assume it has merged.
+PRs #208–#212 are preparation/review records, not evidence that these gates have passed. At the 2026-12-15 evidence snapshot, #208, #210, #211 and #212 are open Draft PRs with no submitted reviews; their current heads and owner/reviewer acceptance must be rechecked before execution. PR #203 is already merged and its 0029 reservation is canonical, but that merge does not authorize SQL.
 
 ## 6. Explicit exclusions
 
