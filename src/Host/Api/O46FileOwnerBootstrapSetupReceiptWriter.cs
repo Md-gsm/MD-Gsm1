@@ -80,7 +80,9 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
 
                 if (!receipts.TryGetProperty("OwnerBound", out var owner))
                 {
-                    if (ReadString(root, "Status") == "NotStarted" && !receipts.EnumerateObject().Any())
+                    var currentStatus = ReadString(root, "Status");
+                    if (currentStatus is "NotStarted" or "RecoveryRequired" &&
+                        !receipts.EnumerateObject().Any())
                         return false;
                     throw new InvalidDataException("The Central Setup lifecycle status requires an OwnerBound receipt that is missing.");
                 }
