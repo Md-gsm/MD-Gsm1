@@ -415,6 +415,28 @@ app.MapGet("/health/ready", async (IServiceProvider services, IConfiguration con
 app.MapGet("/api/v1/system/info", (HttpContext context) =>
     Results.Ok(new ApiResponse<SystemInfo>(new SystemInfo("MD-Gsm", "v1", "foundation"), context.TraceIdentifier)));
 
+app.MapGet("/api/v1/identity/access-context", async (
+    IIdentityAccessAuthorizationContract authorization,
+    CancellationToken cancellationToken) =>
+{
+    var principal = await authorization.ResolveCurrentPrincipalAsync(cancellationToken);
+    if (principal.Status == PrincipalDecisionStatus.Unauthenticated)
+        return Results.Unauthorized();
+    if (!principal.IsAuthenticated)
+        return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+
+    var owner = await authorization.ResolveCurrentProductOwnerAuthorityAsync(cancellationToken);
+    if (owner.Status == ProductOwnerAuthorityStatus.Unavailable)
+        return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+
+    if (owner.PrincipalAccountId != principal.AccountId
+        || owner.PrincipalSessionId != principal.SessionId
+        || owner.ContractVersion != ModuleContractVersion.Current)
+        return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+
+    return Results.Ok(owner);
+});
+
 app.MapPost("/api/v1/identity/login", async (
     LoginRequest request,
     HttpContext context,

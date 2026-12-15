@@ -29,6 +29,8 @@ public sealed class IdentityAccessLiveSessionPermissionPostgresProofTests
         var existingPermissionWasActive = true;
         var sessionId = Guid.NewGuid();
         var clientInstanceId = Guid.NewGuid();
+        var installationId = Guid.NewGuid();
+        var setupOperationId = Guid.NewGuid();
         var tokenDigest = System.Security.Cryptography.SHA256.HashData(Guid.NewGuid().ToByteArray());
         var suffix = Guid.NewGuid().ToString("N");
         var loginName = "o20session" + suffix;
@@ -46,6 +48,13 @@ public sealed class IdentityAccessLiveSessionPermissionPostgresProofTests
                 VALUES (@account,@login,@normalized,'test-only-hash',1,false,true,false,2,0,clock_timestamp(),clock_timestamp());
                 """,
                 ("account", accountId), ("login", loginName), ("normalized", loginNormalized));
+
+            await ExecuteAsync(cs, """
+                INSERT INTO identity.product_owner_bindings
+                    (installation_id, account_id, setup_operation_id)
+                VALUES (@installation, @account, @operation);
+                """,
+                ("installation", installationId), ("account", accountId), ("operation", setupOperationId));
 
             await ExecuteAsync(cs, """
                 INSERT INTO identity.roles
@@ -115,6 +124,13 @@ public sealed class IdentityAccessLiveSessionPermissionPostgresProofTests
             Assert.True(await store.HasPermissionForLiveSessionAsync(
                 account, sessionId, 2, permissionKey, default));
 
+            // The immutable Owner binding grants every known ordinary permission even
+            // when no corresponding role/grant row exists. It still requires a live session.
+            const string ownerOnlyPermissionKey = "reports.read";
+            Assert.True(await store.HasPermissionAsync(account, ownerOnlyPermissionKey, default));
+            Assert.True(await store.HasPermissionForLiveSessionAsync(
+                account, sessionId, 2, ownerOnlyPermissionKey, default));
+
             // Even a manually inserted stale/malicious role grant cannot authorize
             // a BOOTSTRAP_ONLY key through either normal persistence-backed lookup.
             bootstrapPermissionId = Guid.NewGuid();
@@ -157,6 +173,8 @@ public sealed class IdentityAccessLiveSessionPermissionPostgresProofTests
                 ("session", sessionId));
             Assert.False(await store.HasPermissionForLiveSessionAsync(
                 account, sessionId, 2, permissionKey, default));
+            Assert.False(await store.HasPermissionForLiveSessionAsync(
+                account, sessionId, 2, ownerOnlyPermissionKey, default));
 
             await ExecuteAsync(cs,
                 "UPDATE identity.sessions SET revoked_at_utc=NULL,revoke_reason=NULL,lease_expires_at_utc=clock_timestamp()-interval '1 second' WHERE session_id=@session;",
@@ -187,9 +205,12 @@ public sealed class IdentityAccessLiveSessionPermissionPostgresProofTests
                 ("permission", permissionId));
             Assert.False(await store.HasPermissionForLiveSessionAsync(
                 account, sessionId, 2, permissionKey, default));
+            Assert.False(await store.HasPermissionForLiveSessionAsync(
+                account, sessionId, 2, ownerOnlyPermissionKey, default));
         }
         finally
         {
+            await ExecuteAsync(cs, "DELETE FROM identity.product_owner_bindings WHERE installation_id=@id;", ("id", installationId));
             await ExecuteAsync(cs, "DELETE FROM identity.sessions WHERE session_id=@id;", ("id", sessionId));
             await ExecuteAsync(cs, "DELETE FROM identity.account_roles WHERE account_id=@id;", ("id", accountId));
             await ExecuteAsync(cs, "DELETE FROM identity.role_permissions WHERE role_id=@id;", ("id", roleId));

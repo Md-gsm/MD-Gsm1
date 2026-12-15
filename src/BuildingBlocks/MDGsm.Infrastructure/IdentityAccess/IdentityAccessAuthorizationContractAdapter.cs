@@ -12,8 +12,12 @@ namespace MDGsm.Infrastructure.IdentityAccess;
 /// </summary>
 public sealed class IdentityAccessAuthorizationContractAdapter(
     IValidatedRequestPrincipalAccessor principalAccessor,
-    IRequestAuthorizationStore authorizationStore) : IIdentityAccessAuthorizationContract, IIdentityAccessBootstrapOwnerBindingContract
+    IRequestAuthorizationStore authorizationStore,
+    IProductOwnerBindingLookup? ownerBindingLookup = null) : IIdentityAccessAuthorizationContract, IIdentityAccessBootstrapOwnerBindingContract
 {
+    private readonly IProductOwnerBindingLookup _ownerBindingLookup =
+        ownerBindingLookup ?? new UnavailableProductOwnerBindingLookup();
+
     public Task<CurrentPrincipalDecision> ResolveCurrentPrincipalAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -161,6 +165,51 @@ public sealed class IdentityAccessAuthorizationContractAdapter(
 
         try
         {
+            // Product Owner is an immutable installation binding, not a role grant.
+            // Lock the binding, account and exact live session in the caller's transaction
+            // so that the Owner Allow decision cannot outlive this protected mutation.
+            await using (var ownerCommand = connection.CreateCommand())
+            {
+                ownerCommand.Transaction = transaction;
+                ownerCommand.CommandText = """
+                    SELECT b.account_id, s.session_id
+                    FROM identity.product_owner_bindings AS b
+                    JOIN identity.accounts AS a ON a.account_id = b.account_id
+                    JOIN identity.sessions AS s ON s.account_id = a.account_id
+                    WHERE b.account_id = @account_id
+                      AND a.is_enabled
+                      AND a.credential_version = @credential_version
+                      AND s.session_id = @session_id
+                      AND s.revoked_at_utc IS NULL
+                      AND s.lease_expires_at_utc > clock_timestamp()
+                      AND s.last_seen_at_utc > clock_timestamp() - interval '15 minutes'
+                      AND s.created_at_utc > clock_timestamp() - interval '12 hours'
+                      AND s.credential_version_at_issue = @credential_version
+                    FOR SHARE OF b, a, s;
+                    """;
+                AddParameter(ownerCommand, "@account_id", accountId);
+                AddParameter(ownerCommand, "@session_id", sessionId);
+                AddParameter(ownerCommand, "@credential_version", credentialVersion);
+
+                await using var ownerReader = await ownerCommand.ExecuteReaderAsync(cancellationToken);
+                if (await ownerReader.ReadAsync(cancellationToken))
+                {
+                    if (ownerReader.GetGuid(0) != accountId || ownerReader.GetGuid(1) != sessionId
+                        || await ownerReader.ReadAsync(cancellationToken))
+                    {
+                        return new PermissionDecision(
+                            PermissionDecisionStatus.Unavailable, permissionKey, accountId, sessionId,
+                            credentialVersion, ModuleContractVersion.Current,
+                            "owner_binding_cardinality_or_identity_invalid");
+                    }
+
+                    return new PermissionDecision(
+                        PermissionDecisionStatus.Allowed, permissionKey, accountId, sessionId,
+                        credentialVersion, ModuleContractVersion.Current,
+                        "immutable_installation_owner_binding");
+                }
+            }
+
             await using var command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
@@ -419,13 +468,49 @@ public sealed class IdentityAccessAuthorizationContractAdapter(
         command.Parameters.Add(parameter);
     }
 
-    public Task<ProductOwnerAuthorityDecision> ResolveCurrentProductOwnerAuthorityAsync(
+    public async Task<ProductOwnerAuthorityDecision> ResolveCurrentProductOwnerAuthorityAsync(
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        // Do not infer owner from role or client data. Unavailable until protected binding exists.
-        return Task.FromResult(new ProductOwnerAuthorityDecision(
-            ProductOwnerAuthorityStatus.Unavailable, null, null, null,
-            ModuleContractVersion.Current, "owner_binding_not_implemented"));
+
+        var principal = await ResolveCurrentPrincipalAsync(cancellationToken);
+        if (!principal.IsAuthenticated
+            || principal.AccountId is not { } accountId
+            || principal.SessionId is not { } sessionId
+            || principal.PrincipalVersion is not > 0)
+        {
+            return new ProductOwnerAuthorityDecision(
+                ProductOwnerAuthorityStatus.Unavailable, principal.AccountId, principal.SessionId, null,
+                ModuleContractVersion.Current, "validated_session_required");
+        }
+
+        try
+        {
+            var status = await _ownerBindingLookup.GetStatusAsync(
+                AccountId.From(accountId), cancellationToken);
+
+            return status switch
+            {
+                ProductOwnerBindingLookupStatus.BoundOwner => new ProductOwnerAuthorityDecision(
+                    ProductOwnerAuthorityStatus.BoundOwner, accountId, sessionId, 1L,
+                    ModuleContractVersion.Current, "immutable_installation_owner_binding_v1"),
+                ProductOwnerBindingLookupStatus.NotBound => new ProductOwnerAuthorityDecision(
+                    ProductOwnerAuthorityStatus.NotOwner, accountId, sessionId, null,
+                    ModuleContractVersion.Current, "no_installation_owner_binding"),
+                _ => new ProductOwnerAuthorityDecision(
+                    ProductOwnerAuthorityStatus.Unavailable, accountId, sessionId, null,
+                    ModuleContractVersion.Current, "owner_binding_unavailable")
+            };
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            return new ProductOwnerAuthorityDecision(
+                ProductOwnerAuthorityStatus.Unavailable, accountId, sessionId, null,
+                ModuleContractVersion.Current, "owner_binding_unavailable");
+        }
     }
 }
