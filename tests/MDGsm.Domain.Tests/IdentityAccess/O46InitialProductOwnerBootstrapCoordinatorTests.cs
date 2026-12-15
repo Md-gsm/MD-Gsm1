@@ -216,7 +216,8 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
     [Fact]
     public async Task Pipe_dispatcher_maps_database_failures_to_sanitized_unavailable_and_clears_request()
     {
-        var dispatcher = new O46OwnerBootstrapPipeDispatcher(new FailingDatabaseBootstrapApplication());
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(
+            new FailingDatabaseBootstrapApplication(), new CapturingSetupReceiptWriter());
         var binding = ValidBinding;
         byte[] request = Encoding.UTF8.GetBytes(
             """{"protocolVersion":1,"operation":"issue","username":"owner","password":"Sensitive-Password-Sentinel","displayName":"Initial Owner","email":"owner@example.invalid"}""");
@@ -981,6 +982,13 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         public int WriteCalls { get; private set; }
         public Guid AccountId { get; private set; }
         public Guid ReceiptId { get; private set; }
+
+        public Task<O46OwnerBootstrapSetupGateStatus> GetSetupGateStatusAsync(
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(O46OwnerBootstrapSetupGateStatus.OwnerBootstrapAllowed);
+        }
 
         public Task RecordOwnerBoundAsync(
             Guid accountId,
