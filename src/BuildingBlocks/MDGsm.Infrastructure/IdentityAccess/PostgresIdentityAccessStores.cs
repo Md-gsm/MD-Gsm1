@@ -112,11 +112,20 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
        AND a.is_enabled
        AND
        (
-         EXISTS
          (
-           SELECT 1
-           FROM identity.product_owner_bindings b
-           WHERE b.account_id=a.account_id
+           EXISTS
+           (
+             SELECT 1
+             FROM identity.product_owner_bindings b
+             WHERE b.account_id=a.account_id
+           )
+           AND EXISTS
+           (
+             SELECT 1
+             FROM identity.permissions p
+             WHERE p.permission_key={permissionKey}
+               AND p.is_active
+           )
          )
          OR EXISTS
          (
@@ -155,11 +164,20 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
        AND a.credential_version={credentialVersion}
        AND
        (
-         EXISTS
          (
-           SELECT 1
-           FROM identity.product_owner_bindings b
-           WHERE b.account_id=a.account_id
+           EXISTS
+           (
+             SELECT 1
+             FROM identity.product_owner_bindings b
+             WHERE b.account_id=a.account_id
+           )
+           AND EXISTS
+           (
+             SELECT 1
+             FROM identity.permissions p
+             WHERE p.permission_key={permissionKey}
+               AND p.is_active
+           )
          )
          OR EXISTS
          (

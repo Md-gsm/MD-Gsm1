@@ -25,8 +25,11 @@ public sealed class IdentityAccessLiveSessionPermissionPostgresProofTests
         var roleId = Guid.NewGuid();
         var permissionId = Guid.Empty;
         var bootstrapPermissionId = Guid.Empty;
+        var ownerOnlyPermissionId = Guid.Empty;
         var createdPermission = false;
+        var createdOwnerOnlyPermission = false;
         var existingPermissionWasActive = true;
+        var existingOwnerOnlyPermissionWasActive = true;
         var sessionId = Guid.NewGuid();
         var clientInstanceId = Guid.NewGuid();
         var installationId = Guid.NewGuid();
@@ -93,6 +96,36 @@ public sealed class IdentityAccessLiveSessionPermissionPostgresProofTests
                 }
             }
 
+            await using (var ownerPermissionConnection = new NpgsqlConnection(cs))
+            {
+                await ownerPermissionConnection.OpenAsync();
+                await using var ownerPermissionLookup = new NpgsqlCommand(
+                    "SELECT permission_id,is_active FROM identity.permissions WHERE permission_key=@key;",
+                    ownerPermissionConnection);
+                ownerPermissionLookup.Parameters.AddWithValue("key", "reports.read");
+                await using var ownerPermissionReader = await ownerPermissionLookup.ExecuteReaderAsync();
+                if (await ownerPermissionReader.ReadAsync())
+                {
+                    ownerOnlyPermissionId = ownerPermissionReader.GetGuid(0);
+                    existingOwnerOnlyPermissionWasActive = ownerPermissionReader.GetBoolean(1);
+                    await ownerPermissionReader.CloseAsync();
+                    await ExecuteAsync(cs,
+                        "UPDATE identity.permissions SET is_active=true WHERE permission_id=@id;",
+                        ("id", ownerOnlyPermissionId));
+                }
+                else
+                {
+                    ownerOnlyPermissionId = Guid.NewGuid();
+                    createdOwnerOnlyPermission = true;
+                    await ownerPermissionReader.CloseAsync();
+                    await ExecuteAsync(cs, """
+                        INSERT INTO identity.permissions(permission_id,permission_key,display_name,risk_level,is_active)
+                        VALUES (@permission,'reports.read','Owner-only permission proof','standard',true);
+                        """,
+                        ("permission", ownerOnlyPermissionId));
+                }
+            }
+
             await ExecuteAsync(cs, """
                 INSERT INTO identity.account_roles(account_id,role_id,assigned_at_utc,assignment_reason)
                 VALUES (@account,@role,clock_timestamp(),'disposable integration test');
@@ -130,6 +163,16 @@ public sealed class IdentityAccessLiveSessionPermissionPostgresProofTests
             Assert.True(await store.HasPermissionAsync(account, ownerOnlyPermissionKey, default));
             Assert.True(await store.HasPermissionForLiveSessionAsync(
                 account, sessionId, 2, ownerOnlyPermissionKey, default));
+
+            await ExecuteAsync(cs,
+                "UPDATE identity.permissions SET is_active=false WHERE permission_id=@id;",
+                ("id", ownerOnlyPermissionId));
+            Assert.False(await store.HasPermissionAsync(account, ownerOnlyPermissionKey, default));
+            Assert.False(await store.HasPermissionForLiveSessionAsync(
+                account, sessionId, 2, ownerOnlyPermissionKey, default));
+            await ExecuteAsync(cs,
+                "UPDATE identity.permissions SET is_active=true WHERE permission_id=@id;",
+                ("id", ownerOnlyPermissionId));
 
             // Even a manually inserted stale/malicious role grant cannot authorize
             // a BOOTSTRAP_ONLY key through either normal persistence-backed lookup.
@@ -212,6 +255,11 @@ public sealed class IdentityAccessLiveSessionPermissionPostgresProofTests
         {
             await ExecuteAsync(cs, "DELETE FROM identity.product_owner_bindings WHERE installation_id=@id;", ("id", installationId));
             await ExecuteAsync(cs, "DELETE FROM identity.sessions WHERE session_id=@id;", ("id", sessionId));
+            if (createdOwnerOnlyPermission)
+                await ExecuteAsync(cs, "DELETE FROM identity.permissions WHERE permission_id=@id;", ("id", ownerOnlyPermissionId));
+            else if (ownerOnlyPermissionId != Guid.Empty)
+                await ExecuteAsync(cs, "UPDATE identity.permissions SET is_active=@active WHERE permission_id=@id;",
+                    ("active", existingOwnerOnlyPermissionWasActive), ("id", ownerOnlyPermissionId));
             await ExecuteAsync(cs, "DELETE FROM identity.account_roles WHERE account_id=@id;", ("id", accountId));
             await ExecuteAsync(cs, "DELETE FROM identity.role_permissions WHERE role_id=@id;", ("id", roleId));
             if (bootstrapPermissionId != Guid.Empty)

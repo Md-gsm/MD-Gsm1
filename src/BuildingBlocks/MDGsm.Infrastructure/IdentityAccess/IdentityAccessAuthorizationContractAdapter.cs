@@ -172,10 +172,12 @@ public sealed class IdentityAccessAuthorizationContractAdapter(
             {
                 ownerCommand.Transaction = transaction;
                 ownerCommand.CommandText = """
-                    SELECT b.account_id, s.session_id
+                    SELECT b.account_id, s.session_id, p.permission_id
                     FROM identity.product_owner_bindings AS b
                     JOIN identity.accounts AS a ON a.account_id = b.account_id
                     JOIN identity.sessions AS s ON s.account_id = a.account_id
+                    JOIN identity.permissions AS p
+                      ON p.permission_key = @permission_key AND p.is_active
                     WHERE b.account_id = @account_id
                       AND a.is_enabled
                       AND a.credential_version = @credential_version
@@ -185,9 +187,10 @@ public sealed class IdentityAccessAuthorizationContractAdapter(
                       AND s.last_seen_at_utc > clock_timestamp() - interval '15 minutes'
                       AND s.created_at_utc > clock_timestamp() - interval '12 hours'
                       AND s.credential_version_at_issue = @credential_version
-                    FOR SHARE OF b, a, s;
+                    FOR SHARE OF b, a, s, p;
                     """;
                 AddParameter(ownerCommand, "@account_id", accountId);
+                AddParameter(ownerCommand, "@permission_key", permissionKey);
                 AddParameter(ownerCommand, "@session_id", sessionId);
                 AddParameter(ownerCommand, "@credential_version", credentialVersion);
 
@@ -195,6 +198,7 @@ public sealed class IdentityAccessAuthorizationContractAdapter(
                 if (await ownerReader.ReadAsync(cancellationToken))
                 {
                     if (ownerReader.GetGuid(0) != accountId || ownerReader.GetGuid(1) != sessionId
+                        || ownerReader.GetGuid(2) == Guid.Empty
                         || await ownerReader.ReadAsync(cancellationToken))
                     {
                         return new PermissionDecision(
