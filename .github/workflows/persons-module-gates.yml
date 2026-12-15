@@ -165,6 +165,7 @@ jobs:
           psql -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"$identity_db\";"
           psql -d postgres -v ON_ERROR_STOP=1 -c "COMMENT ON DATABASE \"$identity_db\" IS 'MDGSM_DISPOSABLE_TEST_DB; IdentityAccess integration test only';"
           psql -d "$identity_db" -v ON_ERROR_STOP=1 -c "GRANT CREATE ON DATABASE \"$identity_db\" TO mdgsm_schema_owner;"
+          psql -d postgres -v ON_ERROR_STOP=1 -c "GRANT CONNECT ON DATABASE \"$identity_db\" TO migration_runner;"
           psql -d "$identity_db" -v ON_ERROR_STOP=1 -c "GRANT CREATE ON SCHEMA public TO mdgsm_schema_owner;"
           echo "IDENTITYACCESS_TEST_DB=$identity_db" >> "$GITHUB_ENV"
           echo "IdentityAccessTestConnectionString=Host=127.0.0.1;Port=5432;Database=$identity_db;Username=postgres;Timeout=15;Command Timeout=120" >> "$GITHUB_ENV"
