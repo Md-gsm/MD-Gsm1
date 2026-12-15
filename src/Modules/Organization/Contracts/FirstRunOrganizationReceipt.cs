@@ -9,6 +9,9 @@ namespace MDGsm.Organization.Contracts;
 /// </summary>
 public sealed record FirstRunOrganizationReceipt
 {
+    public const string CurrentStepCode = "OrganizationCreated";
+    public const int CurrentContractVersion = 2;
+
     internal FirstRunOrganizationReceipt(
         Guid receiptId,
         Guid installationId,
@@ -91,8 +94,8 @@ public sealed record FirstRunOrganizationReceipt
         Guid accountWarehouseAssignmentId,
         string payloadFingerprint,
         DateTimeOffset committedAtUtc,
-        string stepCode = "OrganizationCreated",
-        int contractVersion = 2) =>
+        string stepCode = CurrentStepCode,
+        int contractVersion = CurrentContractVersion) =>
         new(
             receiptId,
             installationId,
