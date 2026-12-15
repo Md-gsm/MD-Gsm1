@@ -171,7 +171,18 @@ public sealed class O46FileInitialSetupLifecycleStoreTests
                 SetupReceiptOwner.IdentityAccess, Fingerprint, Now, CancellationToken.None));
 
             var ownerWriter = new O46FileOwnerBootstrapSetupReceiptWriter(fixture.Path, fixture.InstallationId);
-            await ownerWriter.RecordOwnerBoundAsync(accountId, fixture.OperationId, CancellationToken.None);
+            var beforeOwnerProjection = await File.ReadAllBytesAsync(fixture.Path);
+            try
+            {
+                await ownerWriter.RecordOwnerBoundAsync(accountId, fixture.OperationId, CancellationToken.None);
+                // Simulate process death after the committed in-place write but
+                // before cleanup of the one shared .owner-write-backup.
+                await File.WriteAllBytesAsync(fixture.Path + ".owner-write-backup", beforeOwnerProjection);
+            }
+            finally
+            {
+                System.Security.Cryptography.CryptographicOperations.ZeroMemory(beforeOwnerProjection);
+            }
             var ownerBytes = await File.ReadAllBytesAsync(fixture.Path);
             try
             {
@@ -184,6 +195,7 @@ public sealed class O46FileInitialSetupLifecycleStoreTests
             }
 
             var projected = (await store.LoadAsync(fixture.InstallationId, fixture.OperationId, CancellationToken.None))!;
+            Assert.False(File.Exists(fixture.Path + ".owner-write-backup"));
             Assert.Equal(InitialSetupStage.OwnerBound, projected.Stage);
             Assert.Equal(1, projected.Version);
             Assert.Equal(attemptId, projected.PendingAttempt!.AttemptId);
