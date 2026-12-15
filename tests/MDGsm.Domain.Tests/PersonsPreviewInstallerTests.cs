@@ -106,8 +106,8 @@ public sealed class PersonsPreviewInstallerTests
         Assert.DoesNotContain("Click=\"CheckApiButton_Click\"", xaml);
         Assert.DoesNotContain("x:Name=\"DestinationView\"", xaml);
         Assert.Contains("انتخاب منو صفحه یا تب جدیدی باز نمی‌کند", codeBehind);
-        Assert.Contains("مشتری نمونه الف", codeBehind);
-        Assert.Contains("بر پایه داده‌های ساختگی", xaml);
+        Assert.DoesNotContain("مشتری نمونه الف", codeBehind);
+        Assert.DoesNotContain("بر پایه داده‌های ساختگی", xaml);
     }
 
     [Fact]
@@ -120,17 +120,28 @@ public sealed class PersonsPreviewInstallerTests
         var xaml = File.ReadAllText(Path.Combine(root, "src", "Host", "Desktop", "MainWindow.xaml"));
         var api = File.ReadAllText(Path.Combine(root, "src", "Host", "Api", "Program.cs"));
 
-        Assert.Contains("InitializePersonsWorkspace();", codeBehind);
-        Assert.Contains("IdentityAccessApiClient", workspace);
+        Assert.Contains("InitializePersonsWorkspace(session);", codeBehind);
+        Assert.Contains("session.Connection.PersonsApiClient", workspace);
         Assert.Contains("PersonsApiClient", workspace);
-        Assert.Contains("PersonsLoginButton_Click", workspace);
-        Assert.Contains("PersonsChangePasswordButton_Click", workspace);
-        Assert.Contains("PersonsLogoutButton_Click", workspace);
+        Assert.DoesNotContain("PersonsLoginButton_Click", workspace);
+        Assert.DoesNotContain("PersonsChangePasswordButton_Click", workspace);
+        Assert.Contains("Close();", workspace);
         Assert.Contains("QuickRegisterNaturalAsync", workspace);
         Assert.Contains("QuickRegisterLegalAsync", workspace);
         Assert.Contains("Idempotency-Key", apiClient);
         Assert.Contains("Persons:WriteApiEnabled", api);
-        Assert.Contains("x:Name=\"PersonsLoginPanel\"", xaml);
+        Assert.DoesNotContain("PersonsLoginPanel", xaml);
+        Assert.DoesNotContain("PersonsPasswordChangePanel", xaml);
+        var loginXaml = File.ReadAllText(Path.Combine(root, "src", "Host", "Desktop", "LoginWindow.xaml"));
+        var loginCode = File.ReadAllText(Path.Combine(root, "src", "Host", "Desktop", "LoginWindow.xaml.cs"));
+        var appCode = File.ReadAllText(Path.Combine(root, "src", "Host", "Desktop", "App.xaml.cs"));
+        Assert.Contains("UsernameBox", loginXaml);
+        Assert.Contains("PasswordBox", loginXaml);
+        Assert.Contains("GetCurrentProductOwnerAuthorityAsync", loginCode);
+        Assert.Contains("ChangeOwnPasswordAsync", loginCode);
+        Assert.Contains("new LoginWindow()", appCode);
+        Assert.Contains("new MainWindow(session)", appCode);
+        Assert.DoesNotContain("new MainWindow()", appCode);
         Assert.Contains("x:Name=\"NaturalGivenNameBox\"", xaml);
         Assert.Contains("x:Name=\"LegalNameBox\"", xaml);
         Assert.Contains("x:Name=\"PersonsCandidatesPanel\"", xaml);
