@@ -478,6 +478,30 @@ public sealed class InitialSetupLifecycle
             new Dictionary<InitialSetupStage, SetupStepReceipt>(_receipts), RecoveryCode, unknown);
     }
 
+    /// <summary>
+    /// Atomically classify a pending attempt from another process incarnation
+    /// as unknown and put the whole lifecycle into fail-closed recovery.
+    /// This is one durable snapshot transition and therefore advances Version once.
+    /// </summary>
+    public InitialSetupLifecycle MarkProcessRestartRecovery(long expectedVersion, Guid attemptId)
+    {
+        if (expectedVersion != Version)
+            throw new InvalidOperationException("The setup lifecycle version is stale.");
+        if (PendingAttempt is null || PendingAttempt.AttemptId != attemptId)
+            throw new InvalidOperationException("The pending setup attempt identity does not match.");
+        if (Stage is InitialSetupStage.RecoveryRequired or InitialSetupStage.Completed)
+            throw new InvalidOperationException("The current lifecycle state cannot enter process-restart recovery.");
+
+        return new InitialSetupLifecycle(
+            InstallationId,
+            SetupOperationId,
+            InitialSetupStage.RecoveryRequired,
+            checked(Version + 1),
+            new Dictionary<InitialSetupStage, SetupStepReceipt>(_receipts),
+            "process-incarnation-changed",
+            PendingAttempt.MarkOutcomeUnknown());
+    }
+
     private void ValidateReceiptResourceContinuity(SetupStepReceipt receipt)
     {
         var current = receipt.ResourceReferences;
