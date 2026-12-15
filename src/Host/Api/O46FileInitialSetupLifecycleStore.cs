@@ -737,7 +737,7 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
         try
         {
             await using (var stream = new FileStream(
-                temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.ReadWrite,
                 4096, FileOptions.WriteThrough | FileOptions.Asynchronous))
             {
                 await stream.WriteAsync(originalBytes, cancellationToken).ConfigureAwait(false);
@@ -769,7 +769,7 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
             try
             {
                 stream = new FileStream(
-                    _setupStatePath, FileMode.Open, FileAccess.Write, FileShare.None,
+                    _setupStatePath, FileMode.Open, FileAccess.Write, FileShare.ReadWrite,
                     4096, FileOptions.WriteThrough | FileOptions.Asynchronous);
             }
             catch (IOException exception) when (IsTransientSharingViolation(exception) && DateTimeOffset.UtcNow < deadline)
