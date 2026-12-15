@@ -21,6 +21,7 @@ public partial class MainWindow : Window
     private Button? _activeMenuAnchor;
     private Popup? _activeGroupPopup;
     private readonly List<ReceptionRow> _allReceptionRows = [];
+    private bool _receptionDataLoaded;
 
     private static readonly SolidColorBrush UrgentMarkerBrush = CreateFrozenBrush("#E00000");
     private static readonly SolidColorBrush PartnerMarkerBrush = CreateFrozenBrush("#8B5CF6");
@@ -580,12 +581,25 @@ public partial class MainWindow : Window
     {
         _allReceptionRows.Sort((left, right) => right.IsUrgent.CompareTo(left.IsUrgent));
         RefreshReceptionRows();
-        StatusText.Text = "فهرست نمونه بر اساس اولویت نمایشی مرتب شد.";
+        StatusText.Text = _receptionDataLoaded
+            ? "فهرست پذیرش بر اساس اولویت مرتب شد."
+            : "داده‌ای از سرویس پذیرش دریافت نشده است؛ اولویت‌بندی پس از اتصال سرویس فعال می‌شود.";
     }
 
     private void UpdateReceptionTabCounts()
     {
-        // Counts are display fixtures and are computed from the same in-memory sample rows as the worklist.
+        // A missing data connection is not the same as a real zero count.
+        // Keep counts unknown until an authoritative reception source has loaded.
+        if (!_receptionDataLoaded)
+        {
+            if (TabDeliveryTodayCount is not null) TabDeliveryTodayCount.Text = "—";
+            if (TabIntakeTodayCount is not null) TabIntakeTodayCount.Text = "—";
+            if (TabTechCount is not null) TabTechCount.Text = "—";
+            if (TabPartnerCount is not null) TabPartnerCount.Text = "—";
+            if (TabAllCount is not null) TabAllCount.Text = "—";
+            return;
+        }
+
         if (TabDeliveryTodayCount is not null)
             TabDeliveryTodayCount.Text = ToPersianDigits(_allReceptionRows.Count(x => x.DueDate.Contains("امروز", StringComparison.Ordinal) && x.Status != "تحویل داده شده"));
         if (TabIntakeTodayCount is not null)
