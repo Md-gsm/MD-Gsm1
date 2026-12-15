@@ -22,15 +22,69 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
 
     private readonly string _setupStatePath;
     private readonly Guid _installationId;
+    private readonly Guid? _setupOperationId;
 
     public O46FileOwnerBootstrapSetupReceiptWriter(string setupStatePath, Guid installationId)
+        : this(setupStatePath, installationId, null)
+    {
+    }
+
+    public O46FileOwnerBootstrapSetupReceiptWriter(
+        string setupStatePath,
+        Guid installationId,
+        Guid setupOperationId)
+        : this(setupStatePath, installationId, (Guid?)setupOperationId)
+    {
+    }
+
+    private O46FileOwnerBootstrapSetupReceiptWriter(
+        string setupStatePath,
+        Guid installationId,
+        Guid? setupOperationId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(setupStatePath);
         if (installationId == Guid.Empty)
             throw new ArgumentException("A valid installer-bound InstallationId is required.", nameof(installationId));
+        if (setupOperationId == Guid.Empty)
+            throw new ArgumentException("A valid installer-bound SetupOperationId is required.", nameof(setupOperationId));
 
         _setupStatePath = Path.GetFullPath(setupStatePath);
         _installationId = installationId;
+        _setupOperationId = setupOperationId;
+    }
+
+    public async Task<O46OwnerBootstrapSetupGateStatus> GetSetupGateStatusAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var setupOperationId = _setupOperationId
+            ?? throw new InvalidOperationException(
+                "The O-46 Owner mutation gate requires the immutable installer SetupOperationId.");
+
+        // Use the canonical Platform store so gate inspection performs the same
+        // strict schema validation and shared-backup recovery as all other readers.
+        // This read is authoritative for the local mutation gate; it does not
+        // infer authorization from a successful API startup or O-46 Journal alone.
+        var lifecycleStore = new O46FileInitialSetupLifecycleStore(_setupStatePath, _installationId);
+        var lifecycle = await lifecycleStore.LoadAsync(
+            _installationId, setupOperationId, cancellationToken).ConfigureAwait(false)
+            ?? throw new FileNotFoundException(
+                "The installer-owned Central Setup lifecycle file is missing.", _setupStatePath);
+
+        if (lifecycle.Stage == InitialSetupStage.RecoveryRequired ||
+            lifecycle.PendingAttempt?.Status == SetupAttemptStatus.OutcomeUnknown)
+            return O46OwnerBootstrapSetupGateStatus.RecoveryRequired;
+
+        if (lifecycle.Stage != InitialSetupStage.NotStarted || lifecycle.Receipts.Count != 0)
+            return O46OwnerBootstrapSetupGateStatus.OwnerAlreadyBound;
+
+        if (lifecycle.PendingAttempt is null)
+            return O46OwnerBootstrapSetupGateStatus.OwnerBootstrapAllowed;
+
+        return lifecycle.PendingAttempt.ExpectedStage == InitialSetupStage.OwnerBound &&
+            lifecycle.PendingAttempt.ExpectedOwner == SetupReceiptOwner.IdentityAccess &&
+            lifecycle.PendingAttempt.Status == SetupAttemptStatus.InProgress
+                ? O46OwnerBootstrapSetupGateStatus.OwnerBootstrapAllowed
+                : O46OwnerBootstrapSetupGateStatus.RecoveryRequired;
     }
 
     public async Task<bool> IsOwnerBoundReceiptCommittedAsync(
