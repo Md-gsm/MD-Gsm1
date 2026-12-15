@@ -8,6 +8,7 @@ CREATE SCHEMA accounting;
 
 CREATE TABLE accounting.fiscal_periods (
     period_id uuid PRIMARY KEY,
+    organization_id uuid NOT NULL,
     starts_on date NOT NULL,
     ends_on date NOT NULL,
     status text NOT NULL,
@@ -16,6 +17,10 @@ CREATE TABLE accounting.fiscal_periods (
     last_changed_at_utc timestamptz NULL,
     last_audit_event_id text NULL,
 
+    CONSTRAINT ck_accounting_fiscal_periods_organization_id
+        CHECK (organization_id <> '00000000-0000-0000-0000-000000000000'::uuid),
+    CONSTRAINT uq_accounting_fiscal_periods_organization_period
+        UNIQUE (organization_id, period_id),
     CONSTRAINT ck_accounting_fiscal_periods_finite_range
         CHECK (isfinite(starts_on) AND isfinite(ends_on) AND starts_on <= ends_on),
     CONSTRAINT ck_accounting_fiscal_periods_status
@@ -46,11 +51,14 @@ CREATE INDEX ix_accounting_fiscal_periods_status_starts_ends
 CREATE TABLE accounting.initial_fiscal_period_receipts (
     setup_operation_id uuid PRIMARY KEY,
     installation_id uuid NOT NULL UNIQUE,
+    organization_id uuid NOT NULL UNIQUE,
     period_id uuid NOT NULL UNIQUE,
     payload_fingerprint_version smallint NOT NULL,
     payload_fingerprint bytea NOT NULL,
     created_at_utc timestamptz NOT NULL DEFAULT clock_timestamp(),
 
+    CONSTRAINT ck_accounting_initial_period_receipt_organization_id
+        CHECK (organization_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     CONSTRAINT ck_accounting_initial_period_receipt_installation_id
         CHECK (installation_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     CONSTRAINT ck_accounting_initial_period_receipt_setup_operation_id
@@ -60,8 +68,8 @@ CREATE TABLE accounting.initial_fiscal_period_receipts (
     CONSTRAINT ck_accounting_initial_period_receipt_fingerprint_length
         CHECK (octet_length(payload_fingerprint) = 32),
     CONSTRAINT fk_accounting_initial_period_receipt_period
-        FOREIGN KEY (period_id)
-        REFERENCES accounting.fiscal_periods (period_id)
+        FOREIGN KEY (organization_id, period_id)
+        REFERENCES accounting.fiscal_periods (organization_id, period_id)
         ON DELETE RESTRICT
 );
 
@@ -70,9 +78,9 @@ COMMENT ON TABLE accounting.fiscal_periods IS
 COMMENT ON COLUMN accounting.fiscal_periods.last_audit_event_id IS
     'Opaque reference to an AuditSecurity-owned event. NULL is allowed for initial creation; no synthetic AuditEvent is fabricated.';
 COMMENT ON TABLE accounting.initial_fiscal_period_receipts IS
-    'Immutable Accounting-owned InitialFiscalPeriodCreated receipt. setup_operation_id is the stable receipt identity; installation_id and period_id are each one-to-one.';
+    'Immutable Accounting-owned InitialFiscalPeriodCreated receipt. setup_operation_id is the stable receipt identity; installation_id, organization_id and period_id are each one-to-one.';
 COMMENT ON COLUMN accounting.initial_fiscal_period_receipts.payload_fingerprint IS
-    '32-byte SHA-256 digest of the versioned canonical first-run FiscalPeriod input; same identity with another digest is a conflict.';
+    '32-byte SHA-256 digest of the versioned canonical first-run FiscalPeriod input, including the opaque OrganizationId; same identity with another digest is a conflict.';
 COMMENT ON COLUMN accounting.initial_fiscal_period_receipts.created_at_utc IS
     'Database-recorded UTC receipt creation time. The period and receipt must be committed in one Accounting transaction.';
 
