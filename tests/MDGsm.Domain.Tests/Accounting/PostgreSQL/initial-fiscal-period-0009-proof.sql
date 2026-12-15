@@ -66,9 +66,37 @@ BEGIN
         RAISE EXCEPTION 'Exact replay produced a duplicate receipt.';
     END IF;
 
-    IF v_stored = decode(repeat('cd', 32), 'hex') THEN
-        RAISE EXCEPTION 'Test fixture fingerprint unexpectedly equals the changed replay fingerprint.';
+    -- Same operation identity with a changed payload must conflict and preserve the original receipt.
+    BEGIN
+        INSERT INTO accounting.initial_fiscal_period_receipts
+            (setup_operation_id, installation_id, period_id,
+             payload_fingerprint_version, payload_fingerprint)
+        VALUES
+            (v_operation, v_installation, v_period, 1, decode(repeat('cd', 32), 'hex'));
+        RAISE EXCEPTION 'Expected changed-payload replay to be rejected.';
+    EXCEPTION WHEN unique_violation THEN
+        NULL;
+    END;
+
+    IF (SELECT payload_fingerprint
+          FROM accounting.initial_fiscal_period_receipts
+         WHERE setup_operation_id = v_operation) IS DISTINCT FROM v_fingerprint THEN
+        RAISE EXCEPTION 'Changed-payload replay modified the original immutable receipt.';
     END IF;
+
+    -- A receipt cannot point to a FiscalPeriod that does not exist.
+    BEGIN
+        INSERT INTO accounting.initial_fiscal_period_receipts
+            (setup_operation_id, installation_id, period_id,
+             payload_fingerprint_version, payload_fingerprint)
+        VALUES
+            ('20000000-0000-7000-8000-000000000003',
+             '10000000-0000-7000-8000-000000000003',
+             '30000000-0000-7000-8000-000000000099', 1, v_fingerprint);
+        RAISE EXCEPTION 'Expected receipt FiscalPeriod foreign key to be enforced.';
+    EXCEPTION WHEN foreign_key_violation THEN
+        NULL;
+    END;
 
     -- Inclusive range semantics: next day is allowed; overlap on the end date is rejected.
     INSERT INTO accounting.fiscal_periods
