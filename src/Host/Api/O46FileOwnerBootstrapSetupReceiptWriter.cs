@@ -312,7 +312,7 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
         }
     }
 
-    private async Task RecoverInterruptedWriteAsync(Guid receiptId, CancellationToken cancellationToken)
+    private async Task RecoverInterruptedWriteAsync(Guid receiptId, FileStream stateStream, CancellationToken cancellationToken)
     {
         var backupPath = GetWriteBackupPath();
         if (!File.Exists(backupPath))
@@ -320,7 +320,7 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
         if (!File.Exists(_setupStatePath))
             throw new InvalidDataException("The interrupted Owner receipt backup exists but the SYSTEM-owned Setup state file is missing.");
 
-        var currentBytes = await ReadSetupStateBytesAsync(cancellationToken).ConfigureAwait(false);
+        var currentBytes = await ReadSetupStateBytesAsync(stateStream, cancellationToken).ConfigureAwait(false);
         try
         {
             if (IsValidBoundStateSnapshot(currentBytes, receiptId))
@@ -337,8 +337,8 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
             if (!IsValidNotStartedSnapshot(backupBytes, receiptId))
                 throw new InvalidDataException("The interrupted Owner receipt backup is not an exact installer-bound NotStarted state.");
 
-            await WriteExistingStateFileAsync(backupBytes, CancellationToken.None).ConfigureAwait(false);
-            var restoredBytes = await ReadSetupStateBytesAsync(CancellationToken.None).ConfigureAwait(false);
+            await WriteExistingStateFileAsync(stateStream, backupBytes, CancellationToken.None).ConfigureAwait(false);
+            var restoredBytes = await ReadSetupStateBytesAsync(stateStream, CancellationToken.None).ConfigureAwait(false);
             try
             {
                 if (!CryptographicOperations.FixedTimeEquals(restoredBytes, backupBytes))
