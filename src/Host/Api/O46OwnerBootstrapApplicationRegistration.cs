@@ -72,7 +72,7 @@ public static class O46OwnerBootstrapApplicationRegistration
         {
             if (setupStateBytes.Length is <= 0 or > 64 * 1024)
                 throw new InvalidDataException("The Central Setup lifecycle state changed size while being read.");
-            setupOperationId = O46CentralSetupStateDocument.ReadSetupOperationId(setupStateBytes, installationId);
+            setupOperationId = O46CentralSetupStateDocument.ReadSetupOperationIdForServiceStartup(setupStateBytes, installationId);
         }
         finally
         {
