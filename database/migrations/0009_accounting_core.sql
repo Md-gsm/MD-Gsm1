@@ -82,7 +82,7 @@ LANGUAGE plpgsql
 SET search_path = pg_catalog
 AS $$
 BEGIN
-    RAISE EXCEPTION 'Accounting receipt rows are append-only; UPDATE and DELETE are not permitted.'
+    RAISE EXCEPTION 'Accounting initial FiscalPeriod and receipt records cannot be updated or deleted in this schema slice.'
         USING ERRCODE = '55000';
 END;
 $$;
@@ -93,45 +93,36 @@ LANGUAGE plpgsql
 SET search_path = pg_catalog
 AS $$
 BEGIN
-    RAISE EXCEPTION 'Accounting receipt rows are append-only; TRUNCATE is not permitted.'
+    RAISE EXCEPTION 'Accounting initial FiscalPeriod and receipt records cannot be truncated.'
         USING ERRCODE = '55000';
 END;
 $$;
 
-CREATE FUNCTION accounting.guard_fiscal_period_update()
+CREATE FUNCTION accounting.guard_initial_fiscal_period_insert()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog
 AS $$
 BEGIN
-    IF NEW.period_id IS DISTINCT FROM OLD.period_id
-       OR NEW.starts_on IS DISTINCT FROM OLD.starts_on
-       OR NEW.ends_on IS DISTINCT FROM OLD.ends_on THEN
-        RAISE EXCEPTION 'FiscalPeriod identity and inclusive date boundaries are immutable.'
-            USING ERRCODE = '55000';
-    END IF;
-
-    IF NEW.status IS NOT DISTINCT FROM OLD.status
-       OR NEW.version <> OLD.version + 1
-       OR NEW.last_changed_by IS NULL
-       OR btrim(NEW.last_changed_by) = ''
-       OR NEW.last_changed_at_utc IS NULL
-       OR NEW.last_audit_event_id IS NULL
-       OR btrim(NEW.last_audit_event_id) = '' THEN
-        RAISE EXCEPTION 'FiscalPeriod status transitions require a new version and complete actor/time/AuditSecurity reference.'
-            USING ERRCODE = '55000';
+    IF NEW.status <> 'Open'
+       OR NEW.version <> 1
+       OR NEW.last_changed_by IS NOT NULL
+       OR NEW.last_changed_at_utc IS NOT NULL
+       OR NEW.last_audit_event_id IS NOT NULL THEN
+        RAISE EXCEPTION 'A first-run FiscalPeriod must start Open at version 1 without a fabricated transition or AuditEvent.'
+            USING ERRCODE = '23514';
     END IF;
 
     RETURN NEW;
 END;
 $$;
 
-CREATE TRIGGER tr_accounting_fiscal_periods_guard_update
-BEFORE UPDATE ON accounting.fiscal_periods
-FOR EACH ROW EXECUTE FUNCTION accounting.guard_fiscal_period_update();
+CREATE TRIGGER tr_accounting_fiscal_periods_initial_state
+BEFORE INSERT ON accounting.fiscal_periods
+FOR EACH ROW EXECUTE FUNCTION accounting.guard_initial_fiscal_period_insert();
 
-CREATE TRIGGER tr_accounting_fiscal_periods_reject_delete
-BEFORE DELETE ON accounting.fiscal_periods
+CREATE TRIGGER tr_accounting_fiscal_periods_reject_update_delete
+BEFORE UPDATE OR DELETE ON accounting.fiscal_periods
 FOR EACH ROW EXECUTE FUNCTION accounting.reject_immutable_row_mutation();
 
 CREATE TRIGGER tr_accounting_fiscal_periods_reject_truncate
