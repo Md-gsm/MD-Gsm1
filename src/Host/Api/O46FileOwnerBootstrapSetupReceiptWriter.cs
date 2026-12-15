@@ -16,7 +16,6 @@ namespace MDGsm.Api;
 public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrapSetupReceiptWriter
 {
     private const int MaximumSetupStateBytes = 64 * 1024;
-    private static readonly SemaphoreSlim WriteGate = new(1, 1);
     private static readonly Regex UuidV7Pattern = new(
         "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$",
         RegexOptions.CultureInvariant | RegexOptions.Compiled);
@@ -54,9 +53,10 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
                     bytes,
                     new JsonDocumentOptions { MaxDepth = 8, AllowTrailingCommas = false, CommentHandling = JsonCommentHandling.Disallow });
                 EnsureUniqueProperties(document.RootElement);
+                O46CentralSetupStateDocument.Validate(bytes, _installationId);
                 var root = document.RootElement;
                 if (root.ValueKind != JsonValueKind.Object ||
-                    ReadInt32(root, "SchemaVersion") != 1 ||
+                    ReadInt32(root, "SchemaVersion") is not (1 or 2) ||
                     ParseUuidV7(ReadString(root, "InstallationId"), "InstallationId") != _installationId ||
                     ParseUuidV7(ReadString(root, "SetupOperationId"), "SetupOperationId") != receiptId ||
                     ReadString(root, "Status") is not ("NotStarted" or "OwnerBound" or "OrganizationCreated" or "InitialFiscalPeriodCreated" or "Completed"))
@@ -113,130 +113,173 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
         if (receiptId == Guid.Empty)
             throw new ArgumentException("The committed Owner ReceiptId is required.", nameof(receiptId));
 
-        await WriteGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await using var writeLease = await CentralSetupStateWriteLock.AcquireAsync(
+            _setupStatePath, _installationId, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        // Reconcile the single shared backup protocol used by both the
+        // Platform lifecycle store and this O-46 receipt writer.
+        var lifecycleStore = new O46FileInitialSetupLifecycleStore(_setupStatePath, _installationId);
+        await lifecycleStore.RecoverSharedBackupUnderLockAsync(receiptId, cancellationToken).ConfigureAwait(false);
+
+        if (!File.Exists(_setupStatePath))
+            throw new FileNotFoundException(
+                "The installer-owned Central Setup lifecycle state is missing; the Owner claim cannot be reported as completed.",
+                _setupStatePath);
+
+        var originalBytes = await ReadSetupStateBytesAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            await RecoverInterruptedWriteAsync(receiptId, cancellationToken).ConfigureAwait(false);
+            using var document = JsonDocument.Parse(
+                originalBytes,
+                new JsonDocumentOptions { MaxDepth = 12, AllowTrailingCommas = false, CommentHandling = JsonCommentHandling.Disallow });
+            EnsureUniqueProperties(document.RootElement);
+            O46CentralSetupStateDocument.Validate(originalBytes, _installationId);
+            var state = JsonNode.Parse(originalBytes) as JsonObject
+                ?? throw new InvalidDataException("The Central Setup lifecycle state is not a JSON object.");
 
-            if (!File.Exists(_setupStatePath))
-                throw new FileNotFoundException(
-                    "The installer-owned Central Setup lifecycle state is missing; the Owner claim cannot be reported as completed.",
-                    _setupStatePath);
+            var schemaVersion = ReadInt32(state, "SchemaVersion");
+            var setupInstallationId = ParseUuidV7(ReadString(state, "InstallationId"), "InstallationId");
+            var setupOperationId = ParseUuidV7(ReadString(state, "SetupOperationId"), "SetupOperationId");
+            var status = ReadString(state, "Status");
 
-            var originalBytes = await ReadSetupStateBytesAsync(cancellationToken).ConfigureAwait(false);
+            if (schemaVersion is not (1 or 2) || setupInstallationId != _installationId)
+                throw new InvalidDataException("The Central Setup lifecycle state is not bound to this installation or supported schema.");
+            if (receiptId != setupOperationId)
+                throw new InvalidDataException("The PostgreSQL Owner receipt must equal the installer-owned SetupOperationId.");
+
+            if (state["Receipts"] is not JsonObject receipts)
+                throw new InvalidDataException("The Central Setup receipt collection is missing or malformed.");
+
+            if (receipts["OwnerBound"] is JsonObject existingOwner)
+            {
+                ValidateOwnerReceipt(existingOwner, setupInstallationId, setupOperationId, accountId, receiptId);
+                if (status is not ("OwnerBound" or "OrganizationCreated" or "InitialFiscalPeriodCreated" or "Completed"))
+                    throw new InvalidDataException("The Central Setup lifecycle state conflicts with its existing OwnerBound receipt.");
+                DeleteWriteBackupIfPresent();
+                return;
+            }
+
+            if (status != "NotStarted" || receipts.Count != 0)
+                throw new InvalidDataException("The Central Setup lifecycle cannot advance to OwnerBound from its current or partially populated state.");
+
+            DeleteWriteBackupIfPresent();
+
+            var now = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+            var ownerReceipt = new JsonObject
+            {
+                ["Status"] = "Committed",
+                ["InstallationId"] = setupInstallationId.ToString("D"),
+                ["SetupOperationId"] = setupOperationId.ToString("D"),
+                ["ReceiptId"] = receiptId.ToString("D"),
+                ["AccountId"] = accountId.ToString("D"),
+                ["CreatedAtUtc"] = now
+            };
+
+            if (schemaVersion == 2)
+            {
+                string fingerprint;
+                if (state["PendingAttempt"] is JsonObject pending)
+                {
+                    if (ReadJsonString(pending, "ExpectedStage") != "OwnerBound" ||
+                        ReadJsonString(pending, "InstallationId") != setupInstallationId.ToString("D") ||
+                        ReadJsonString(pending, "SetupOperationId") != setupOperationId.ToString("D"))
+                        throw new InvalidDataException("The pending Platform attempt does not authorize this Owner receipt projection.");
+                    fingerprint = ReadJsonString(pending, "PayloadFingerprint");
+                    if (fingerprint.Length != 64 || fingerprint.Any(c => !Uri.IsHexDigit(c)))
+                        throw new InvalidDataException("The pending Owner attempt fingerprint is invalid.");
+                    // Keep the Platform version unchanged. The later exact receipt
+                    // reconciliation clears this pending attempt and advances Version.
+                }
+                else
+                {
+                    fingerprint = ComputeOwnerProjectionFingerprint(
+                        setupInstallationId, setupOperationId, accountId, receiptId);
+                    var currentVersion = state["Version"]?.GetValue<long>() ?? 0L;
+                    state["Version"] = Math.Max(currentVersion, 2L);
+                }
+
+                ownerReceipt["Owner"] = "IdentityAccess";
+                ownerReceipt["ModuleReceiptId"] = receiptId.ToString("D");
+                ownerReceipt["PayloadFingerprint"] = fingerprint.ToLowerInvariant();
+                ownerReceipt["CommittedAtUtc"] = now;
+                ownerReceipt["ResourceReferences"] = new JsonObject
+                {
+                    ["AccountId"] = accountId.ToString("D")
+                };
+            }
+
+            receipts["OwnerBound"] = ownerReceipt;
+            state["Status"] = "OwnerBound";
+            state["UpdatedAtUtc"] = now;
+
+            var serialized = Encoding.UTF8.GetBytes(state.ToJsonString(new JsonSerializerOptions
+            {
+                WriteIndented = true
+            }));
             try
             {
-                using var document = JsonDocument.Parse(
-                    originalBytes,
-                    new JsonDocumentOptions { MaxDepth = 8, AllowTrailingCommas = false, CommentHandling = JsonCommentHandling.Disallow });
-                EnsureUniqueProperties(document.RootElement);
-                var state = JsonNode.Parse(originalBytes) as JsonObject
-                    ?? throw new InvalidDataException("The Central Setup lifecycle state is not a JSON object.");
-
-                var schemaVersion = ReadInt32(state, "SchemaVersion");
-                var setupInstallationId = ParseUuidV7(ReadString(state, "InstallationId"), "InstallationId");
-                var setupOperationId = ParseUuidV7(ReadString(state, "SetupOperationId"), "SetupOperationId");
-                var status = ReadString(state, "Status");
-
-                if (schemaVersion != 1 || setupInstallationId != _installationId)
-                    throw new InvalidDataException("The Central Setup lifecycle state is not bound to this installation or supported schema.");
-                if (receiptId != setupOperationId)
-                    throw new InvalidDataException("The PostgreSQL Owner receipt must equal the installer-owned SetupOperationId.");
-
-                if (state["Receipts"] is not JsonObject receipts)
-                    throw new InvalidDataException("The Central Setup receipt collection is missing or malformed.");
-
-                if (receipts["OwnerBound"] is JsonObject existingOwner)
-                {
-                    ValidateOwnerReceipt(existingOwner, setupInstallationId, setupOperationId, accountId, receiptId);
-                    if (status is not ("OwnerBound" or "OrganizationCreated" or "InitialFiscalPeriodCreated" or "Completed"))
-                        throw new InvalidDataException("The Central Setup lifecycle state conflicts with its existing OwnerBound receipt.");
-                    DeleteWriteBackupIfPresent();
-                    return;
-                }
-
-                if (status != "NotStarted" || receipts.Count != 0)
-                    throw new InvalidDataException("The Central Setup lifecycle cannot advance to OwnerBound from its current or partially populated state.");
-
-                // A prior backup with a currently-valid NotStarted document is
-                // stale (the earlier write never began or was rolled back). Remove
-                // it only after the current state has passed all exact checks.
-                DeleteWriteBackupIfPresent();
-
-                var now = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
-                receipts["OwnerBound"] = new JsonObject
-                {
-                    ["Status"] = "Committed",
-                    ["InstallationId"] = setupInstallationId.ToString("D"),
-                    ["SetupOperationId"] = setupOperationId.ToString("D"),
-                    ["ReceiptId"] = receiptId.ToString("D"),
-                    ["AccountId"] = accountId.ToString("D"),
-                    ["CreatedAtUtc"] = now
-                };
-                state["Status"] = "OwnerBound";
-                state["UpdatedAtUtc"] = now;
-
-                var serialized = Encoding.UTF8.GetBytes(state.ToJsonString(new JsonSerializerOptions
-                {
-                    WriteIndented = true
-                }));
+                await CreateWriteBackupAsync(originalBytes, cancellationToken).ConfigureAwait(false);
                 try
                 {
-                    await CreateWriteBackupAsync(originalBytes, cancellationToken).ConfigureAwait(false);
+                    // In-place write-through keeps the original SYSTEM-owned file
+                    // object and its exact inherited/protected security descriptor.
+                    await WriteExistingStateFileAsync(serialized, cancellationToken).ConfigureAwait(false);
+                    if (!await IsOwnerBoundReceiptCommittedAsync(accountId, receiptId, CancellationToken.None).ConfigureAwait(false))
+                        throw new InvalidDataException("The in-place Central Setup Owner receipt did not pass exact readback validation.");
+                    DeleteWriteBackupIfPresent();
+                }
+                catch
+                {
                     try
                     {
-                        // Do not File.Replace this SYSTEM-owned state file from the
-                        // LocalService token: ReplaceFile preserves DACLs but may
-                        // carry the temporary file's LocalService owner to the
-                        // resulting path. In-place write-through keeps the original
-                        // file object, SYSTEM owner and exact three-ACE DACL.
-                        await WriteExistingStateFileAsync(serialized, cancellationToken).ConfigureAwait(false);
-                        if (!await IsOwnerBoundReceiptCommittedAsync(accountId, receiptId, CancellationToken.None).ConfigureAwait(false))
-                            throw new InvalidDataException("The in-place Central Setup Owner receipt did not pass exact readback validation.");
-                        DeleteWriteBackupIfPresent();
-                    }
-                    catch
-                    {
+                        await WriteExistingStateFileAsync(originalBytes, CancellationToken.None).ConfigureAwait(false);
+                        var restoredBytes = await ReadSetupStateBytesAsync(CancellationToken.None).ConfigureAwait(false);
                         try
                         {
-                            await WriteExistingStateFileAsync(originalBytes, CancellationToken.None).ConfigureAwait(false);
-                            var restoredBytes = await ReadSetupStateBytesAsync(CancellationToken.None).ConfigureAwait(false);
-                            try
-                            {
-                                if (!CryptographicOperations.FixedTimeEquals(restoredBytes, originalBytes))
-                                    throw new IOException("The original Central Setup state could not be restored byte-for-byte.");
-                            }
-                            finally
-                            {
-                                CryptographicOperations.ZeroMemory(restoredBytes);
-                            }
-                            DeleteWriteBackupIfPresent();
+                            if (!CryptographicOperations.FixedTimeEquals(restoredBytes, originalBytes))
+                                throw new IOException("The original Central Setup state could not be restored byte-for-byte.");
                         }
-                        catch (Exception restoreException)
+                        finally
                         {
-                            throw new IOException(
-                                "The Owner receipt write was interrupted and the protected recovery snapshot was retained for explicit local recovery.",
-                                restoreException);
+                            CryptographicOperations.ZeroMemory(restoredBytes);
                         }
-                        throw;
+                        DeleteWriteBackupIfPresent();
                     }
-                }
-                finally
-                {
-                    CryptographicOperations.ZeroMemory(serialized);
+                    catch (Exception restoreException)
+                    {
+                        throw new IOException(
+                            "The Owner receipt write was interrupted and the protected recovery snapshot was retained for explicit local recovery.",
+                            restoreException);
+                    }
+                    throw;
                 }
             }
             finally
             {
-                CryptographicOperations.ZeroMemory(originalBytes);
+                CryptographicOperations.ZeroMemory(serialized);
             }
         }
         finally
         {
-            WriteGate.Release();
+            CryptographicOperations.ZeroMemory(originalBytes);
         }
     }
+
+    private static string ComputeOwnerProjectionFingerprint(
+        Guid installationId,
+        Guid setupOperationId,
+        Guid accountId,
+        Guid receiptId)
+    {
+        var canonical = string.Join("|", "MDGSM-O46-OWNER-RECEIPT-PROJECTION-V1",
+            installationId.ToString("D"), setupOperationId.ToString("D"),
+            accountId.ToString("D"), receiptId.ToString("D"));
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical))).ToLowerInvariant();
+    }
+
+    private static string ReadJsonString(JsonObject value, string propertyName) =>
+        value[propertyName]?.GetValue<string>()
+        ?? throw new InvalidDataException("Central Setup property '" + propertyName + "' is missing.");
 
     private string GetWriteBackupPath() => _setupStatePath + ".owner-write-backup";
 
@@ -301,22 +344,26 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
         }
     }
 
-    private async Task<byte[]> ReadSetupStateBytesAsync(CancellationToken cancellationToken)
+    private async Task<byte[]> ReadSetupStateBytesAsync(CancellationToken cancellationToken) 
     {
+        if (!File.Exists(_setupStatePath))
+            throw new FileNotFoundException("The Central Setup lifecycle file is missing.", _setupStatePath);
         var attributes = File.GetAttributes(_setupStatePath);
-        if ((attributes & FileAttributes.ReparsePoint) != 0 ||
-            (attributes & FileAttributes.Directory) != 0)
-            throw new InvalidDataException("The Central Setup state path is not a regular file.");
+        if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+            throw new InvalidDataException("Central Setup lifecycle path is not a regular non-reparse file.");
 
-        var info = new FileInfo(_setupStatePath);
-        if (!info.Exists || info.Length is <= 0 or > MaximumSetupStateBytes)
-            throw new InvalidDataException("The Central Setup state is missing or outside its fixed size limit.");
-
-        var bytes = await File.ReadAllBytesAsync(_setupStatePath, cancellationToken).ConfigureAwait(false);
-        if (bytes.Length is <= 0 or > MaximumSetupStateBytes)
+        await using var stream = new FileStream(
+            _setupStatePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite,
+            4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        if (stream.Length is <= 0 or > 64 * 1024)
+            throw new InvalidDataException("Central Setup lifecycle file is outside its fixed size limit.");
+        using var buffer = new MemoryStream(checked((int)stream.Length));
+        await stream.CopyToAsync(buffer, cancellationToken).ConfigureAwait(false);
+        var bytes = buffer.ToArray();
+        if (bytes.Length is <= 0 or > 64 * 1024)
         {
             CryptographicOperations.ZeroMemory(bytes);
-            throw new InvalidDataException("The Central Setup state changed size while being read.");
+            throw new InvalidDataException("Central Setup lifecycle file changed size while being read.");
         }
         return bytes;
     }
@@ -352,7 +399,7 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
             EnsureUniqueProperties(document.RootElement);
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object ||
-                ReadInt32(root, "SchemaVersion") != 1 ||
+                ReadInt32(root, "SchemaVersion") is not (1 or 2) ||
                 ParseUuidV7(ReadString(root, "InstallationId"), "InstallationId") != _installationId ||
                 ParseUuidV7(ReadString(root, "SetupOperationId"), "SetupOperationId") != receiptId ||
                 !root.TryGetProperty("Receipts", out var receipts) ||
@@ -409,13 +456,14 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
         var temporaryPath = backupPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            await using (var stream = new FileStream(
-                temporaryPath,
-                FileMode.CreateNew,
-                FileAccess.Write,
-                FileShare.None,
-                4096,
-                FileOptions.WriteThrough | FileOptions.Asynchronous))
+            await using (var stream = new FileStream(temporaryPath, new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew,
+                Access = FileAccess.Write,
+                Share = FileShare.None,
+                BufferSize = 4096,
+                Options = FileOptions.WriteThrough | FileOptions.Asynchronous
+            }))
             {
                 await stream.WriteAsync(originalBytes, cancellationToken).ConfigureAwait(false);
                 await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
@@ -445,13 +493,14 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                stream = new FileStream(
-                    _setupStatePath,
-                    FileMode.Open,
-                    FileAccess.Write,
-                    FileShare.None,
-                    4096,
-                    FileOptions.WriteThrough | FileOptions.Asynchronous);
+                stream = new FileStream(_setupStatePath, new FileStreamOptions
+                {
+                    Mode = FileMode.Open,
+                    Access = FileAccess.Write,
+                    Share = FileShare.None,
+                    BufferSize = 4096,
+                    Options = FileOptions.WriteThrough | FileOptions.Asynchronous
+                });
             }
             catch (IOException exception) when (
                 (exception.HResult & 0xFFFF) is 32 or 33 &&
