@@ -35,29 +35,41 @@ The current repository establishes:
 
 ## 3. Candidate initial History facts
 
+## 3. Candidate initial History facts
+
 The recommended fact granularity is one immutable History record per created Organization-owned resource/assignment. This provides a direct resource timeline for each item and makes failure/replay evidence independently inspectable. Organization must accept or revise this granularity before Writer implementation.
 
-| # | Resource kind | Candidate operation code | Required typed after-values | Approval mode |
-|---:|---|---|---|---|
-| 1 | Organization | `organization.first_run.root.created` | StatusCode = ACTIVE | NotRequired |
-| 2 | OrganizationUnit | `organization.first_run.shop_unit.created` | BusinessCode = SHOP; Name = normalized Shop name; StatusCode = ACTIVE | NotRequired |
-| 3 | Branch | `organization.first_run.main_branch.created` | BusinessCode = MAIN; Name = «شعبه اصلی»; StatusCode = numeric code 1 | NotRequired |
-| 4 | Warehouse | `organization.first_run.default_warehouse.created` | BusinessCode = DEFAULT; Name = «انبار پیش‌فرض»; BranchId = MAIN BranchId; StatusCode = numeric code 1 | NotRequired |
-| 5 | AccountBranchAssignment | `organization.first_run.owner_branch_assignment.created` | AccountReference = verified Owner; BranchId = MAIN BranchId; AssignmentStatus = numeric code 1 | ProductOwnerDirect |
-| 6 | AccountWarehouseAssignment | `organization.first_run.owner_warehouse_assignment.created` | AccountReference = verified Owner; WarehouseId = DEFAULT WarehouseId; AssignmentStatus = numeric code 1 | ProductOwnerDirect |
+The resource-kind integers below are the existing `OrganizationResourceKind` values serialized by the Migration 0018 adapter. Every creation change uses `before_value = NULL` and one or more allow-listed typed scalar fields; no JSON snapshot or arbitrary field name is allowed.
 
-### 3.1 Status serialization
+| # | Resource kind | Resource kind value | Candidate operation code | Required typed after-values | Approval mode |
+|---:|---|---:|---|---|---|
+| 1 | Organization | 1 | `organization.first.run.root.created` | `StatusCode = ACTIVE` | NotRequired |
+| 2 | OrganizationUnit | 2 | `organization.first.run.shop.unit.created` | `BusinessCode = SHOP`; `Name = normalized ShopDisplayName`; `StatusCode = ACTIVE` | NotRequired |
+| 3 | Branch | 5 | `organization.first.run.main.branch.created` | `BusinessCode = MAIN`; `Name = شعبه اصلی`; `StatusCode = 1` | NotRequired |
+| 4 | Warehouse | 6 | `organization.first.run.default.warehouse.created` | `BusinessCode = DEFAULT`; `Name = انبار پیش‌فرض`; `BranchId = actual MAIN BranchId in D format`; `StatusCode = 1` | NotRequired |
+| 5 | AccountBranchAssignment | 8 | `organization.first.run.owner.branch.assignment.created` | `AccountReference = verified OwnerAccountId in D format`; `BranchId = actual MAIN BranchId in D format`; `AssignmentStatus = 1` | ProductOwnerDirect |
+| 6 | AccountWarehouseAssignment | 9 | `organization.first.run.owner.warehouse.assignment.created` | `AccountReference = verified OwnerAccountId in D format`; `WarehouseId = actual DEFAULT WarehouseId in D format`; `AssignmentStatus = 1` | ProductOwnerDirect |
 
-Organization and OrganizationUnit expose string status value objects; their accepted first-run code is the literal `ACTIVE`.
+### 3.1 Operation-code grammar and typed serialization
 
-Branch/Warehouse use the existing enum `OrganizationResourceStatus` whose explicit values are Active=1, Inactive=2, Archived=3. AssignmentStatus uses Active=1, Revoked=2. The candidate History string representation for these enum values is invariant-culture decimal (for example `1`), not localized text or the enum member name. Organization must explicitly accept this serialization before persistence.
+The current `OrganizationHistoryRecord` validator and Migration 0018 both accept only lowercase dot-separated ASCII segments: each segment starts with `a-z`, and the remaining characters are `a-z` or `0-9`. Underscores, hyphens, uppercase letters and empty segments are invalid. The six candidate codes above deliberately conform to that executable grammar; do not replace dots with underscores for readability.
+
+The field codes are fixed by the existing `OrganizationHistoryField` enum: `StatusCode=1`, `BusinessCode=2`, `Name=3`, `BranchId=12`, `WarehouseId=13`, `AccountReference=15`, and `AssignmentStatus=16`. No new History field code is proposed.
+
+- Organization and OrganizationUnit status values are the exact string `ACTIVE`.
+- Branch and Warehouse use `OrganizationResourceStatus.Active = 1`; Assignment uses `AssignmentStatus.Active = 1`. Their History after-values are the invariant-culture decimal string `1`, not localized text or enum member names.
+- UUID typed values use the server-generated canonical lowercase `Guid.ToString("D")` representation. The text “actual MAIN BranchId” and “actual DEFAULT WarehouseId” in the table denotes the ID produced by the current command; it is not a literal value or code supplied by the Wizard.
+- The Name after-value is the normalized value accepted by the owning Domain value/object. BusinessCode after-values are the server constants `SHOP`, `MAIN` and `DEFAULT`.
+- Each History record has one distinct UUIDv7 EventId. EventId is not ResourceId and must not be reused across facts.
+
+Organization must accept this exact field serialization against the current Domain and Migration 0018 schema before the Writer is implemented.
 
 ### 3.2 Actor, subject and approver
 
 - The Actor AccountId for each first-run History record is the verified Owner AccountId obtained through the local #186 proof and transaction-scoped #185 binding. It is never received from the Wizard payload.
-- Organization root, SHOP Unit, MAIN Branch and DEFAULT Warehouse records use `NotRequired`; their Subject and Approver are null unless Organization accepts another exact semantic.
-- The Branch assignment record uses Subject = verified Owner AccountId and ApprovalMode = ProductOwnerDirect; Approver is null.
-- The Warehouse assignment record uses Subject = the same verified Owner AccountId and ApprovalMode = ProductOwnerDirect; Approver is null.
+- Organization root, SHOP Unit, MAIN Branch and DEFAULT Warehouse records use `NotRequired`; their Subject and Approver are null.
+- The Branch assignment record uses Subject = verified Owner AccountId and ApprovalMode = `ProductOwnerDirect`; Approver is null.
+- The Warehouse assignment record uses Subject = the same verified Owner AccountId and ApprovalMode = `ProductOwnerDirect`; Approver is null.
 - Actor may equal Subject only for these two bounded ProductOwnerDirect assignment events. This does not create an IdentityAccess role or permission grant.
 
 ### 3.3 Reason values
@@ -72,10 +84,10 @@ These are source-history explanations, not free-form client input. Organization 
 ### 3.4 Time and aggregate version
 
 Candidate rule:
-- Generate one server UTC operation timestamp after authorization succeeds and before the first insert.
-- Use that same UTC instant for OccurredAtUtc and EffectiveAtUtc on each initial History record.
-- Each newly created aggregate/resource starts at aggregate version 1.
-- EventIds and resource IDs are server-generated UUIDv7.
+- Generate one server UTC operation timestamp after authorization succeeds and before the first insert; use that same instant for OccurredAtUtc and EffectiveAtUtc on all six records.
+- Store the timestamp at PostgreSQL's supported timestamp precision and ensure the adapter's canonical replay fingerprint uses the stored precision consistently.
+- Each newly created aggregate/resource starts at aggregate version 1, subject to Organization's confirmation that the corresponding persisted `row_version` also starts at 1.
+- Resource IDs and History EventIds are server-generated UUIDv7.
 - No client-supplied time, version, actor or identifier is accepted.
 
 Organization must confirm that each aggregate's persisted row_version begins at 1 and that Migration 0018 History constraints accept the proposed one-record initial version for each resource.
@@ -98,37 +110,41 @@ The exact command/history key derivation and CorrelationId mapping require Organ
 
 ## 5. Candidate AuditSecurity event mapping
 
+## 5. Candidate AuditSecurity event mapping
+
 The recommended model is six fact-level source events, one for each immutable History record. This mirrors the source History timeline and avoids one opaque event concealing which individual resource/assignment fact was created. This granularity is a proposal, not an AuditSecurity registration.
 
-| History fact | Candidate EventTypeCode | SourceEventId candidate |
-|---|---|---|
-| Organization root created | `organization.first_run.root.created` | Corresponding History EventId |
-| SHOP Unit created | `organization.first_run.shop_unit.created` | Corresponding History EventId |
-| MAIN Branch created | `organization.first_run.main_branch.created` | Corresponding History EventId |
-| DEFAULT Warehouse created | `organization.first_run.default_warehouse.created` | Corresponding History EventId |
-| Initial Owner Branch assignment | `organization.first_run.owner_branch_assignment.created` | Corresponding History EventId |
-| Initial Owner Warehouse assignment | `organization.first_run.owner_warehouse_assignment.created` | Corresponding History EventId |
+The EventTypeCode values below are deliberately aligned with the History operation mapping. The two initial assignment events use distinct codes containing `product.owner.direct`; this is the preferred v1.0-compatible way to make the accepted attribution semantics explicit without non-empty Metadata or an undocumented field. This recommendation is pending Organization, AuditSecurity and Security acceptance.
 
-These codes are not registered or approved by this proposal. AuditSecurity must explicitly register the exact EventTypeCode, source module, schema version, outcome values, required/optional fields and Metadata policy before any source event can be enqueued or delivered.
+| History fact | Candidate EventTypeCode | SourceEventId candidate | Registration state |
+|---|---|---|---|
+| Organization root created | `organization.first.run.root.created` | Corresponding History EventId | NOT REGISTERED |
+| SHOP Unit created | `organization.first.run.shop.unit.created` | Corresponding History EventId | NOT REGISTERED |
+| MAIN Branch created | `organization.first.run.main.branch.created` | Corresponding History EventId | NOT REGISTERED |
+| DEFAULT Warehouse created | `organization.first.run.default.warehouse.created` | Corresponding History EventId | NOT REGISTERED |
+| Initial Owner Branch assignment (`PRODUCT_OWNER_DIRECT`) | `organization.first.run.product.owner.direct.branch.assignment.created` | Corresponding History EventId | NOT REGISTERED |
+| Initial Owner Warehouse assignment (`PRODUCT_OWNER_DIRECT`) | `organization.first.run.product.owner.direct.warehouse.assignment.created` | Corresponding History EventId | NOT REGISTERED |
+
+These are candidate event names only. AuditSecurity must explicitly register each exact EventTypeCode, Organization source module, schema version, allowed outcome values, required/optional fields and Metadata policy before any source event can be enqueued or delivered. The older generic event candidates in Organization Outbox v0.3 are not registrations and do not replace this first-run-specific mapping.
 
 ### 5.1 Candidate submission mapping
 
 | AuditEventSubmission field | Candidate mapping |
 |---|---|
-| EventId | Separate server-generated UUIDv7 persisted with the source Outbox row |
-| AuditStreamId | Organization-owned stream identity; Platform/AuditSecurity decision required |
-| SchemaVersion / CanonicalizationVersion | Exact versions accepted by AuditSecurity v1.0 registry |
-| HashAlgorithmCode | SHA-256 |
-| EventTypeCode | Exact registered code after AuditSecurity approval |
-| OccurredAtUtc | Corresponding History OccurredAtUtc, canonicalized by v1.0 |
-| ActorTypeCode / ActorId | Account / verified Owner AccountId |
-| SubjectTypeCode / SubjectId | Account / verified Owner AccountId for assignment events; absent for resource-creation events unless a revised contract says otherwise |
-| SourceModuleCode | Registered Organization source code |
+| EventId | Separate server-generated UUIDv7 persisted with the source Outbox row; a retry reuses this stored EventId exactly |
+| AuditStreamId | Organization-owned stream identity; Platform/AuditSecurity must choose and accept the stable value |
+| SchemaVersion / CanonicalizationVersion | Exact versions accepted by the AuditSecurity v1.0 registry; do not invent a local version |
+| HashAlgorithmCode | `SHA-256` |
+| EventTypeCode | The exact registered candidate above after AuditSecurity acceptance |
+| OccurredAtUtc | Corresponding History OccurredAtUtc, canonicalized by the v1.0 canonicalizer |
+| ActorTypeCode / ActorId | `Account` / verified Owner AccountId |
+| SubjectTypeCode / SubjectId | Absent for the first four resource-creation facts; `Account` / verified Owner AccountId for the two assignment facts |
+| SourceModuleCode | Registered Organization source code, subject to AuditSecurity registration |
 | SourceEventId | Corresponding immutable Organization History EventId |
-| CorrelationId | SetupOperationId |
+| CorrelationId | Trusted SetupOperationId |
 | CausationId | Null unless Platform/AuditSecurity accepts a precise OwnerBound causation identifier |
-| OutcomeCode | Registered success outcome for that exact event type |
-| Metadata | Empty until a reviewed event-type allow-list is accepted |
+| OutcomeCode | Exact registered success outcome for that EventTypeCode |
+| Metadata | Empty; no non-empty Metadata is permitted under the current generic writer |
 | ContractVersion | Current published AuditSecurity Contracts version |
 
 The submission EventId is deliberately separate from SourceEventId in this proposal. Its generation, storage and deterministic retry behavior must be part of the Outbox physical contract. A retry must reuse the persisted EventId and exact canonical intent; it must not regenerate an EventId.
@@ -137,14 +153,13 @@ The submission EventId is deliberately separate from SourceEventId in this propo
 
 The two Owner assignment History records carry the authoritative PRODUCT_OWNER_DIRECT mode, actor, subject, reason, idempotency key and correlation.
 
-The current AuditEventSubmission has no dedicated approval-mode or reason fields; the current generic Outbox writer rejects non-empty Metadata. The source must not encode PRODUCT_OWNER_DIRECT in OutcomeCode or in undocumented metadata.
+The current AuditEventSubmission has no dedicated approval-mode or reason fields; the current generic Outbox writer rejects non-empty Metadata. The preferred candidate is therefore to use the two distinct initial-assignment EventTypeCodes above, whose names communicate the bounded `PRODUCT_OWNER_DIRECT` semantics without encoding them in OutcomeCode or Metadata. This is a proposal only: AuditSecurity must confirm that this semantic distinction is acceptable in the event registry, and Organization/Security must confirm it preserves the intended meaning and data minimization.
 
-Before Outbox implementation, AuditSecurity + Organization + Security must choose and accept one representation:
-1. register distinct event types whose semantics explicitly denote the ProductOwnerDirect initial assignment; or
-2. publish a versioned per-event Metadata allow-list with a bounded approval-mode code and opaque History reference; or
-3. evolve the public AuditEventSubmission contract under a separately reviewed version.
+The protected Organization History remains the detailed source of truth for the reason and attribution regardless of the Audit submission mapping. If reviewers reject the distinct EventTypeCode approach, no fallback encoding is allowed until a versioned Metadata allow-list or separately reviewed AuditEventSubmission contract change is accepted.
 
-The protected Organization History remains the detailed source of truth for the reason and attribution regardless of the Audit submission mapping.
+### 5.3 Stream and event identity
+
+The current source contract does not choose Organization's AuditStreamId, source sequence semantics or UUIDv7 requirement for EventId. Platform/AuditSecurity must accept those values and the exact mapping from each Organization history fact to SourceEventId. A process-local counter or client-supplied identifier is not acceptable.
 
 ## 6. Atomicity and ordering
 
@@ -164,6 +179,9 @@ The source Outbox migration and accepted event types are prerequisites; this pro
 ## 7. Required tests before the mapping is accepted
 
 - All six History records have the exact proposed resource kinds, typed field changes, operation codes, reason constants and approval modes.
+- Every candidate OperationCode passes both `OrganizationHistoryRecord`'s current .NET lowercase dot-separated validator and Migration 0018's PostgreSQL operation-code CHECK; tests explicitly reject underscores, hyphens and uppercase variants.
+- UUID History values use canonical lowercase `D` format; Branch/Warehouse/Assignment status values use invariant decimal `1`; Organization/OrganizationUnit status values use `ACTIVE`.
+- The six Audit EventTypeCode candidates match the cross-PR mapping; the two assignment types are the only ones with `product.owner.direct` semantics, and all Metadata remains empty.
 - ProductOwnerDirect is used only for the two assignment records and includes subject, no approver, actor/subject attribution and required reason.
 - Initial enum statuses serialize using the accepted invariant representation on Linux and Windows.
 - AggregateVersion, OccurredAtUtc, EffectiveAtUtc, CorrelationId and resource-scoped idempotency keys match the same operation.
