@@ -139,7 +139,7 @@ public sealed class O46SetupCompletionNetworkReevaluationHostedService(
         if (!File.Exists(setupStatePath))
             return "<missing>";
 
-        var bytes = File.ReadAllBytes(setupStatePath);
+        var bytes = ReadSharedFileBytes(setupStatePath);
         try
         {
             if (bytes.Length is <= 0 or > 64 * 1024)
@@ -193,5 +193,25 @@ public sealed class O46SetupCompletionNetworkReevaluationHostedService(
         }
 
         return process.ExitCode == 0;
+    }
+
+    private static byte[] ReadSharedFileBytes(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var buffer = new MemoryStream();
+        stream.CopyTo(buffer);
+        return buffer.ToArray();
+    }
+
+    private static async Task<byte[]> ReadSharedFileBytesAsync(
+        string path,
+        CancellationToken cancellationToken = default)
+    {
+        await using var stream = new FileStream(
+            path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite,
+            4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        using var buffer = new MemoryStream();
+        await stream.CopyToAsync(buffer, cancellationToken).ConfigureAwait(false);
+        return buffer.ToArray();
     }
 }
