@@ -1,8 +1,8 @@
-# Dashboard Authorization and Session E2E Proof — Work Package D v0.1
+# Dashboard Authorization and Session E2E Proof — Work Package E v0.1
 
 **Date:** 2026-12-15  
 **Parent contract:** PR #227  
-**Implementation dependencies:** #225–#230  
+**Implementation dependencies:** #225–#232  
 **Status:** PREPARED — no end-to-end implementation tests are claimed as run
 
 ## Objective
@@ -76,6 +76,9 @@ The final policy in ADR-0013 is the baseline: heartbeat 30 seconds, lease 180 se
 - Lease expiry, missed/failed heartbeat, 401, revoked session or credential-version mismatch locks/tears down protected views and routes to Login.
 - A fresh Login obtains a new server session and freshly evaluated permission/scope context; previous token, owner decision, permissions and scope are not reused.
 - Changing the Owner password invalidates the old token and the same bound AccountId must authenticate again; Product Owner binding itself remains unchanged.
+- The Owner can create later users, assign/revoke their roles, change account-specific permissions/scopes when the approved IdentityAccess physical model is available, and revoke their sessions; each operation is audited.
+- An ordinary user cannot alter another user's access without an explicit delegated administration permission, and cannot use a request to change their own actor identity.
+- Explicit per-account Deny overrides a role-derived Allow only according to the accepted IdentityAccess override precedence; it does not affect a different account sharing that role.
 
 ## Security and privacy checks
 
@@ -102,7 +105,8 @@ No test is considered passed solely because it is specified here. Attach run IDs
 - #225/#226 Section 7 Login/session and startup/no-reentry implementation.
 - #228 IdentityAccess access-context and per-permission scope grant contract/runtime; current main does not physically store or evaluate permission scopes, and Product Owner binding resolution is still Unavailable.
 - #229 Organization authoritative Branch/Warehouse and active assignment reader; depends on first-run/database/receipt chain #209–#216.
-- #230 Desktop Dashboard gate; full Owner authority is accepted and does not depend on mutable role/grant mapping.
+- #232 IdentityAccess Owner-controlled account/role/permission/scope management; per-account override/scope persistence has a separate WG-0/DBA migration gate.
+- #230 Desktop Dashboard gate and Owner access-management UI; full Owner authority is accepted and does not depend on mutable role/grant mapping.
 - Independent security/architecture review and explicit Product Owner acceptance of the final code SHA.
 
 ## Strict exclusions
