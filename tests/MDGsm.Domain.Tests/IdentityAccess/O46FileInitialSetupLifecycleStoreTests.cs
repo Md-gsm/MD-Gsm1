@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using MDGsm.Api;
 using MDGsm.Application.Setup;
+using MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 using Xunit;
 
 namespace MDGsm.Domain.Tests.IdentityAccess;
@@ -136,6 +137,16 @@ public sealed class O46FileInitialSetupLifecycleStoreTests
             Assert.Equal(attemptId, reloaded.PendingAttempt!.AttemptId);
             Assert.Equal(Fingerprint, reloaded.PendingAttempt.PayloadFingerprint);
             Assert.Equal(SetupAttemptStatus.InProgress, reloaded.PendingAttempt.Status);
+            var persistedBytes = await File.ReadAllBytesAsync(fixture.Path);
+            try
+            {
+                Assert.Equal(fixture.OperationId,
+                    O46CentralSetupStateDocument.ReadSetupOperationId(persistedBytes, fixture.InstallationId));
+            }
+            finally
+            {
+                System.Security.Cryptography.CryptographicOperations.ZeroMemory(persistedBytes);
+            }
         }
         finally
         {
@@ -161,6 +172,16 @@ public sealed class O46FileInitialSetupLifecycleStoreTests
 
             var ownerWriter = new O46FileOwnerBootstrapSetupReceiptWriter(fixture.Path, fixture.InstallationId);
             await ownerWriter.RecordOwnerBoundAsync(accountId, fixture.OperationId, CancellationToken.None);
+            var ownerBytes = await File.ReadAllBytesAsync(fixture.Path);
+            try
+            {
+                Assert.Equal(fixture.OperationId,
+                    O46CentralSetupStateDocument.ReadSetupOperationId(ownerBytes, fixture.InstallationId));
+            }
+            finally
+            {
+                System.Security.Cryptography.CryptographicOperations.ZeroMemory(ownerBytes);
+            }
 
             var projected = (await store.LoadAsync(fixture.InstallationId, fixture.OperationId, CancellationToken.None))!;
             Assert.Equal(InitialSetupStage.OwnerBound, projected.Stage);
