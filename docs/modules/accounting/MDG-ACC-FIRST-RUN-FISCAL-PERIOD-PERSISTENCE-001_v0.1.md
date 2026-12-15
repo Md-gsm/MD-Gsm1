@@ -26,7 +26,7 @@ The sixth Wizard input is one Jalali year. Existing `InitialFiscalPeriodInput` c
 - `status`: initially `Open`;
 - `version`: initially 1.
 
-No Label or Code column is invented. The table rejects invalid ranges and overlapping inclusive date ranges, regardless of period status. Period identity and date boundaries cannot be updated. A status transition requires a new version and complete opaque actor, UTC timestamp and AuditSecurity event reference. The initial creation does not fabricate an AuditEvent, so all three last-change metadata fields are NULL on the initial row. Future transition persistence and append-only transition history remain outside this migration.
+No Label or Code column is invented. The table rejects invalid ranges and overlapping inclusive date ranges, regardless of period status. The initial-state trigger requires Open/version 1 and NULL last-change metadata. This migration intentionally blocks UPDATE, DELETE and TRUNCATE on FiscalPeriod; status transitions are not enabled until the separately authorized period-transition persistence slice exists. It does not fabricate an AuditSecurity event. The nullable last-change fields remain available for the future transition contract.
 
 ## 3. Durable receipt contract
 
@@ -72,7 +72,7 @@ The final exact SHA must pass:
 - inclusive boundary and overlap constraints;
 - receipt PK/unique/FK/check constraints;
 - receipt UPDATE/DELETE/TRUNCATE rejection;
-- FiscalPeriod identity/date immutability and audited versioned status transition checks;
+- FiscalPeriod initial-state, UPDATE/DELETE/TRUNCATE rejection;
 - same-transaction rollback and backup/restore;
 - independent exact-SHA review and Product Owner acceptance.
 
