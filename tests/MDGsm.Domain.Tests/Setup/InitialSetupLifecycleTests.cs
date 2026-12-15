@@ -257,6 +257,38 @@ public sealed class InitialSetupLifecycleTests
     }
 
     [Fact]
+    public void Recovery_cannot_drop_or_replace_previously_committed_module_receipts()
+    {
+        var owner = Receipt(InitialSetupStage.OwnerBound, SetupReceiptOwner.IdentityAccess, 1);
+        var organization = Receipt(InitialSetupStage.OrganizationCreated, SetupReceiptOwner.Organization, 2);
+        var established = Append(Append(
+            InitialSetupLifecycle.Start(InstallationId, OperationId), owner), organization);
+        var attemptId = Guid.CreateVersion7();
+        var recovery = established
+            .BeginAttempt(established.Version, attemptId,
+                InitialSetupStage.InitialFiscalPeriodCreated, SetupReceiptOwner.Accounting,
+                Fingerprint, Now)
+            .MarkAttemptOutcomeUnknown(established.Version + 1, attemptId)
+            .RequireRecovery("fiscal-period-commit-unknown");
+
+        Assert.Throws<InvalidOperationException>(() =>
+            recovery.ResolveRecovery(new[] { owner }));
+
+        var substitutedOrganization = Receipt(
+            InitialSetupStage.OrganizationCreated, SetupReceiptOwner.Organization, 3);
+        Assert.Throws<InvalidOperationException>(() =>
+            recovery.ResolveRecovery(new[] { owner, substitutedOrganization }));
+
+        var fiscalPeriod = Receipt(
+            InitialSetupStage.InitialFiscalPeriodCreated, SetupReceiptOwner.Accounting, 4);
+        var resolved = recovery.ResolveRecovery(new[] { owner, organization, fiscalPeriod });
+
+        Assert.Equal(InitialSetupStage.InitialFiscalPeriodCreated, resolved.Stage);
+        Assert.Equal(new[] { owner, organization, fiscalPeriod }, resolved.Receipts);
+        Assert.Null(resolved.PendingAttempt);
+    }
+
+    [Fact]
     public void Recovery_without_matching_receipt_preserves_unknown_attempt_for_exact_retry()
     {
         var attemptId = Guid.CreateVersion7();
