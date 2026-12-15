@@ -75,11 +75,18 @@ internal static class CentralSetupStateWriteLock
             : nativeError is 11 or 13;
     }
 
-    internal sealed class Lease(FileStream lockStream) : IAsyncDisposable
+    internal sealed class Lease : IAsyncDisposable
     {
+        private readonly FileStream _lockStream;
         private int _disposed;
 
-        public FileStream Stream { get; } = lockStream;
+        public Lease(FileStream lockStream)
+        {
+            _lockStream = lockStream ?? throw new ArgumentNullException(nameof(lockStream));
+            Stream = lockStream;
+        }
+
+        public FileStream Stream { get; }
 
         public ValueTask DisposeAsync()
         {
@@ -91,11 +98,11 @@ internal static class CentralSetupStateWriteLock
                 try
                 {
                     if (!OperatingSystem.IsMacOS())
-                        lockStream.Unlock(0, 1);
+                        _lockStream.Unlock(0, 1);
                 }
                 finally
                 {
-                    lockStream.Dispose();
+                    _lockStream.Dispose();
                 }
             }
             finally
