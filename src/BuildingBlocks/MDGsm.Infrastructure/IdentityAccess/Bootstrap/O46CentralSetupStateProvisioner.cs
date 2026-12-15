@@ -5,6 +5,7 @@ using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Security.Cryptography;
+using MDGsm.Application.Setup;
 using System.Text.Json;
 
 namespace MDGsm.Infrastructure.IdentityAccess.Bootstrap;
@@ -517,7 +518,7 @@ public static class O46CentralSetupStateDocument
             var root = document.RootElement;
             if (!root.TryGetProperty("SchemaVersion", out var schema) ||
                 schema.ValueKind != JsonValueKind.Number || !schema.TryGetInt32(out var schemaVersion) ||
-                schemaVersion != 1)
+                schemaVersion is not (1 or 2))
                 throw new InvalidDataException("The Central Setup lifecycle schema version is unsupported.");
 
             var storedInstallationId = ReadUuidV7(root, "InstallationId");
@@ -537,13 +538,186 @@ public static class O46CentralSetupStateDocument
             if (status == "NotStarted" && receipts.EnumerateObject().Any())
                 throw new InvalidDataException("A NotStarted Central Setup lifecycle cannot contain committed receipts.");
 
+
             ValidateTimestamp(root, "CreatedAtUtc");
             ValidateTimestamp(root, "UpdatedAtUtc");
+
+            if (schemaVersion == 2)
+                ValidateVersionTwo(root, expectedInstallationId, storedInstallationId);
+
         }
         finally
         {
             CryptographicOperations.ZeroMemory(copy);
         }
+    }
+
+
+    private static void ValidateVersionTwo(
+        JsonElement root,
+        Guid expectedInstallationId,
+        Guid storedInstallationId)
+    {
+        if (storedInstallationId != expectedInstallationId)
+            throw new InvalidDataException("Central Setup installation identity mismatch.");
+
+        if (!root.TryGetProperty("Version", out var versionElement) ||
+            versionElement.ValueKind != JsonValueKind.Number ||
+            !versionElement.TryGetInt64(out var version) || version < 0)
+            throw new InvalidDataException("Central Setup lifecycle Version must be a non-negative integer.");
+
+        var status = root.GetProperty("Status").GetString()
+            ?? throw new InvalidDataException("Central Setup lifecycle Status is missing.");
+        var receipts = root.GetProperty("Receipts");
+        var operationId = ReadUuidV7(root, "SetupOperationId");
+
+        var recoveryCode = root.TryGetProperty("RecoveryCode", out var recoveryElement) &&
+            recoveryElement.ValueKind == JsonValueKind.String
+            ? recoveryElement.GetString()
+            : null;
+        if (status == "RecoveryRequired")
+        {
+            if (string.IsNullOrWhiteSpace(recoveryCode))
+                throw new InvalidDataException("RecoveryRequired Central Setup state needs a RecoveryCode.");
+        }
+        else if (recoveryCode is not null)
+        {
+            throw new InvalidDataException("RecoveryCode is only valid for a RecoveryRequired state.");
+        }
+
+        if (root.TryGetProperty("PendingAttempt", out var pending) &&
+            pending.ValueKind != JsonValueKind.Null)
+        {
+            if (pending.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException("PendingAttempt must be null or a JSON object.");
+            if (ReadUuidV7(pending, "InstallationId") != expectedInstallationId ||
+                ReadUuidV7(pending, "SetupOperationId") != operationId)
+                throw new InvalidDataException("PendingAttempt is bound to another installation or operation.");
+            _ = ReadUuidV7(pending, "AttemptId");
+
+            var expectedStage = RequireString(pending, "ExpectedStage");
+            var expectedOwner = RequireString(pending, "ExpectedOwner");
+            if (!Enum.TryParse<InitialSetupStage>(expectedStage, false, out var parsedStage) ||
+                parsedStage is InitialSetupStage.NotStarted or InitialSetupStage.RecoveryRequired ||
+                !Enum.TryParse<SetupReceiptOwner>(expectedOwner, false, out var parsedOwner))
+                throw new InvalidDataException("PendingAttempt stage or owner is invalid.");
+            var requiredOwner = parsedStage switch
+            {
+                InitialSetupStage.OwnerBound => SetupReceiptOwner.IdentityAccess,
+                InitialSetupStage.OrganizationCreated => SetupReceiptOwner.Organization,
+                InitialSetupStage.InitialFiscalPeriodCreated => SetupReceiptOwner.Accounting,
+                InitialSetupStage.Completed => SetupReceiptOwner.Platform,
+                _ => throw new InvalidDataException("PendingAttempt expected stage is unsupported.")
+            };
+            if (parsedOwner != requiredOwner)
+                throw new InvalidDataException("PendingAttempt owner does not own its expected stage.");
+
+            var fingerprint = RequireString(pending, "PayloadFingerprint");
+            if (fingerprint.Length != 64 || fingerprint.Any(c => !Uri.IsHexDigit(c)))
+                throw new InvalidDataException("PendingAttempt fingerprint must be a SHA-256 hexadecimal digest.");
+            ValidateTimestamp(pending, "StartedAtUtc");
+            var attemptStatus = RequireString(pending, "Status");
+            if (attemptStatus is not ("InProgress" or "OutcomeUnknown"))
+                throw new InvalidDataException("PendingAttempt status is unsupported.");
+            if (status == "Completed")
+                throw new InvalidDataException("Completed Central Setup state cannot retain a pending attempt.");
+        }
+
+        var owner = FindReceipt(receipts, "OwnerBound");
+        var organization = FindReceipt(receipts, "OrganizationCreated");
+        var fiscalPeriod = FindReceipt(receipts, "InitialFiscalPeriodCreated");
+        var completed = FindReceipt(receipts, "Completed");
+
+        if (status == "NotStarted" &&
+            receipts.EnumerateObject().Any())
+            throw new InvalidDataException("NotStarted Central Setup state cannot contain committed receipts.");
+        if (status is "OwnerBound" or "OrganizationCreated" or "InitialFiscalPeriodCreated" or "Completed")
+        {
+            if (owner is null)
+                throw new InvalidDataException("A post-owner Central Setup state needs its committed OwnerBound receipt.");
+            ValidateReceiptCommon(owner.Value, expectedInstallationId, operationId);
+            _ = ReadUuidV7(owner.Value, "ReceiptId");
+            var accountId = ReadUuidV7(owner.Value, "AccountId");
+
+            if (status is "OrganizationCreated" or "InitialFiscalPeriodCreated" or "Completed")
+            {
+                if (organization is null)
+                    throw new InvalidDataException("OrganizationCreated receipt is required by the lifecycle status.");
+                ValidateReceiptCommon(organization.Value, expectedInstallationId, operationId);
+                var organizationId = ReadUuidV7(organization.Value, "OrganizationId");
+                _ = ReadUuidV7(organization.Value, "OrganizationUnitId");
+                _ = ReadUuidV7(organization.Value, "BranchId");
+                _ = ReadUuidV7(organization.Value, "WarehouseId");
+                if (ReadUuidV7(organization.Value, "OwnerAccountId") != accountId)
+                    throw new InvalidDataException("Organization OwnerAccountId does not match the IdentityAccess AccountId.");
+                _ = ReadUuidV7(organization.Value, "AccountBranchAssignmentId");
+                _ = ReadUuidV7(organization.Value, "AccountWarehouseAssignmentId");
+
+                if (status is "InitialFiscalPeriodCreated" or "Completed")
+                {
+                    if (fiscalPeriod is null)
+                        throw new InvalidDataException("InitialFiscalPeriodCreated receipt is required by the lifecycle status.");
+                    ValidateReceiptCommon(fiscalPeriod.Value, expectedInstallationId, operationId);
+                    if (ReadUuidV7(fiscalPeriod.Value, "OrganizationId") != organizationId)
+                        throw new InvalidDataException("FiscalPeriod receipt is not bound to the committed OrganizationId.");
+                    _ = ReadUuidV7(fiscalPeriod.Value, "FiscalPeriodId");
+                }
+            }
+
+            if (status == "Completed")
+            {
+                if (completed is null)
+                    throw new InvalidDataException("Platform Completed receipt is required by the terminal lifecycle status.");
+                ValidateReceiptCommon(completed.Value, expectedInstallationId, operationId);
+                if (ReadUuidV7(completed.Value, "AccountId") != accountId ||
+                    ReadUuidV7(completed.Value, "OwnerAccountId") != accountId ||
+                    ReadUuidV7(completed.Value, "OrganizationId") != ReadUuidV7(organization!.Value, "OrganizationId") ||
+                    ReadUuidV7(completed.Value, "OrganizationUnitId") != ReadUuidV7(organization.Value, "OrganizationUnitId") ||
+                    ReadUuidV7(completed.Value, "BranchId") != ReadUuidV7(organization.Value, "BranchId") ||
+                    ReadUuidV7(completed.Value, "WarehouseId") != ReadUuidV7(organization.Value, "WarehouseId") ||
+                    ReadUuidV7(completed.Value, "AccountBranchAssignmentId") != ReadUuidV7(organization.Value, "AccountBranchAssignmentId") ||
+                    ReadUuidV7(completed.Value, "AccountWarehouseAssignmentId") != ReadUuidV7(organization.Value, "AccountWarehouseAssignmentId") ||
+                    ReadUuidV7(completed.Value, "FiscalPeriodId") != ReadUuidV7(fiscalPeriod!.Value, "FiscalPeriodId"))
+                    throw new InvalidDataException("Platform Completed receipt references do not match all module-owned receipts.");
+                ValidateTimestamp(root, "CompletedAtUtc");
+            }
+        }
+
+        foreach (var receipt in receipts.EnumerateObject())
+        {
+            if (receipt.Name is not ("OwnerBound" or "OrganizationCreated" or "InitialFiscalPeriodCreated" or "Completed"))
+                throw new InvalidDataException("Central Setup contains an unknown module receipt key.");
+            if (receipt.Value.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException("Central Setup module receipt must be an object.");
+        }
+    }
+
+    private static JsonElement? FindReceipt(JsonElement receipts, string name) =>
+        receipts.TryGetProperty(name, out var receipt) ? receipt : null;
+
+    private static void ValidateReceiptCommon(JsonElement receipt, Guid installationId, Guid operationId)
+    {
+        if (!string.Equals(RequireString(receipt, "Status"), "Committed", StringComparison.Ordinal))
+            throw new InvalidDataException("Central Setup receipt is not committed.");
+        if (ReadUuidV7(receipt, "InstallationId") != installationId ||
+            ReadUuidV7(receipt, "SetupOperationId") != operationId)
+            throw new InvalidDataException("Central Setup receipt is bound to another installation or operation.");
+        var owner = RequireString(receipt, "Owner");
+        if (owner.Length == 0)
+            throw new InvalidDataException("Central Setup receipt owner is missing.");
+        var fingerprint = RequireString(receipt, "PayloadFingerprint");
+        if (fingerprint.Length != 64 || fingerprint.Any(c => !Uri.IsHexDigit(c)))
+            throw new InvalidDataException("Central Setup receipt fingerprint must be a SHA-256 hexadecimal digest.");
+        ValidateTimestamp(receipt, "CommittedAtUtc");
+    }
+
+    private static string RequireString(JsonElement root, string propertyName)
+    {
+        if (!root.TryGetProperty(propertyName, out var element) ||
+            element.ValueKind != JsonValueKind.String ||
+            string.IsNullOrWhiteSpace(element.GetString()))
+            throw new InvalidDataException("Central Setup property '" + propertyName + "' is required.");
+        return element.GetString()!;
     }
 
     private static Guid ReadUuidV7(JsonElement root, string propertyName)
