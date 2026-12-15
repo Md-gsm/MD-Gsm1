@@ -1,8 +1,8 @@
-# Desktop Dashboard Authorization Gate — Work Package D v0.1
+# Desktop Dashboard Authorization Gate — Work Package E v0.1
 
 **Date:** 2026-12-15  
 **Parent contract:** PR #227  
-**Consumers:** Section 7 global session (#225) and startup router (#226), IdentityAccess access context (#228), Organization scope reader (#229), Owner-controlled user access APIs (#232)  
+**Consumers:** Section 7 global session (#225) and startup router (#226), IdentityAccess access context (#228), Organization scope reader (#229), IdentityAccess user access APIs (#232), Organization assignment commands (#233)  
 **Data owner:** Desktop owns only presentation/navigation; IdentityAccess and Organization remain security/data authorities  
 **Status:** PREPARED — WPF runtime integration and UI tests remain outstanding
 
@@ -30,7 +30,7 @@ For the initial installation-created Product Owner, the gate requires:
 - Organization confirmation that required resource identities are valid and belong to that InstallationId; Owner access is installation-wide and does not depend on mutable assignment rows or per-permission scope grants;
 - no unresolved Owner-binding or required resource-integrity result.
 
-The Owner receives every present/future application permission and all resources within the installation. Later users cannot remove or reduce that authority. The Owner can manage permissions and Organization assignments for all later users. `super_admin` is not used as a mutable substitute for the immutable Owner authority. The Owner does not receive Windows administrator, DBA, infrastructure or deployment-signing rights.
+The Owner receives every approved active non-bootstrap application permission whose canonical catalog entry has `ownerDefaultGrant=true`, after its runtime gate passes, and installation-wide `ALL` resource scope within the exact InstallationId. Newly approved and activated catalog permissions with that flag join automatically; proposed, inactive, hard-denied, unknown and `BOOTSTRAP_ONLY` entries remain excluded. Later users cannot remove/reduce Owner authority. The Owner can manage only grantable permissions and Organization assignments for later users under audit. `super_admin` is not used as a mutable substitute. The Owner does not receive Windows administrator, DBA, infrastructure or deployment-signing rights.
 
 For later non-owner accounts, the same general rule applies: their own session, exact `dashboard.read` grant and relevant Organization assignment scope must be validated. Their access must never inherit the Owner's binding or scope.
 
@@ -45,13 +45,13 @@ For later non-owner accounts, the same general rule applies: their own session, 
 
 ## Owner user and access management UI
 
-After the Owner Dashboard is authorized, the Desktop must expose an Owner-only account/access management workspace backed by PR #232. The UI is a consumer of server-authoritative APIs; it is not itself an authority source.
+After the Owner Dashboard is authorized, the Desktop must expose an Owner-only account/access management workspace backed by PR #232 for accounts/roles/per-permission grants and PR #233 for Branch/Warehouse assignments. The UI is a consumer of server-authoritative APIs; it is not itself an authority source.
 
-The bound Owner can create and view later user accounts, enable/disable eligible accounts, assign/revoke approved employee roles, grant/revoke account-specific permissions and scopes when the IdentityAccess physical/API gates are available, reset eligible non-owner credentials and revoke their sessions. The UI should display each user's effective server-resolved access so the Owner can see the result of changes.
+The bound Owner can create and view later user accounts, enable/disable eligible accounts, assign/revoke approved employee roles, grant/revoke account-specific permissions and per-permission scopes through #232 when its physical/API gates are available, change Branch/Warehouse assignments through #233, reset eligible non-owner credentials and revoke their sessions. The UI should display each user's effective server-resolved access so the Owner can see the result of changes.
 
 The UI must visually and functionally separate the immutable Product Owner account from ordinary accounts. It must not expose any operation that disables/deletes the bound Owner, changes the bound AccountId, modifies the installation binding, transfers ownership, creates a second Owner or reduces Owner default permissions/scope.
 
-All commands are sent to IdentityAccess or Organization's owner-owned API with the authenticated current session, reason and expected version where required. The server rechecks the exact bound Owner principal and performs audit. The Desktop never writes role/permission tables or Organization persistence. The UI must not simulate per-user grants by editing a shared role's permissions. If #232's account-specific grant/scope contract is not physically available yet, the corresponding UI action remains visibly unavailable, not approximated by a global role change.
+Account, role and permission/scope commands are sent to IdentityAccess #232; Branch/Warehouse assignment commands are sent to Organization #233. Each uses the authenticated current session, reason and expected version where required. The server rechecks the exact bound Owner principal and performs audit. The Desktop never writes role/permission tables or Organization persistence. The UI must not simulate per-user grants by editing a shared role's permissions. If #232's account-specific grant/scope contract is not physically available yet, the corresponding UI action remains visibly unavailable, not approximated by a global role change.
 
 ## Synthetic Dashboard preview boundary
 
@@ -76,7 +76,7 @@ The implementation must remove synthetic data from the operational route or isol
 - A bound Owner with a live normal session and `BoundOwnerFullAccess` opens the shell without a mutable `dashboard.read` grant or per-permission scope row.
 - An ordinary session with a live explicit `dashboard.read` grant may open the shell only after relevant Organization scope is resolved.
 - Owner binding `Unavailable`, mismatch, missing or duplicate binding never falls back to `super_admin`, username or Wizard receipt; the Owner's full authority cannot be changed through later-user management.
-- The Owner may create/manage later accounts and increase, reduce or revoke their roles, permissions and Organization assignments through #232; such operations cannot change the Owner principal.
+- The Owner may create/manage later accounts and increase, reduce or revoke their roles and per-permission grants through #232, and change their Branch/Warehouse assignments through #233; none of these operations can change the Owner principal.
 - Owner account/access UI calls use only authenticated IdentityAccess/Organization APIs; no direct persistence access or local permission editing is permitted.
 - Changing a shared role must not be used to simulate changing one user's specific permission; per-account override/scope features remain unavailable until #232's separate IdentityAccess physical gate passes.
 - Missing/revoked/ambiguous Branch or Warehouse assignment blocks ordinary-user access; a bound Owner retains installation-wide scope if the resource itself remains valid and belongs to the installation. Warehouse access for ordinary users is never inferred from Branch assignment alone.
@@ -95,7 +95,8 @@ The implementation must remove synthetic data from the operational route or isol
 - PR #228 (IdentityAccess principal, immutable `BoundOwnerFullAccess` and ordinary permission/scope context). The current Product Owner binding resolver remains Unavailable; ordinary per-permission scope storage/evaluation is also incomplete.
 - PR #229 and Organization first-run/database/receipt chain #209–#216. Canonical Branch/Warehouse records and assignments are not yet accepted as production runtime evidence.
 - PR #232 Owner-controlled account/role/permission/scope management API; it requires separate per-account grant/scope data design, WG-0/DBA migration reservation and explicit SQL authorization before physical implementation.
-- The Owner policy is decided in #227: full present/future application authority from the immutable binding, not a mutable role/permission seed. No Owner `super_admin` or `dashboard.read` grant is needed or created.
+- PR #233 Organization Owner-managed Branch/Warehouse assignment commands; canonical assignment storage and #209–#216 physical/receipt gates must pass before implementation.
+- The Owner policy is decided in #227: the approved active non-bootstrap `ownerDefaultGrant=true` catalog set after runtime gates pass, derived from the immutable binding, not a mutable role/permission seed. No Owner `super_admin` or `dashboard.read` grant is needed or created.
 - Real data-owner API endpoints for most Dashboard widgets are not yet available; this package only authorizes the shell and demonstrably implemented surfaces.
 
 ## Strict exclusions
@@ -104,6 +105,6 @@ No Login duplication, no authentication shortcut, no auto-login, no token persis
 
 ## Product Owner authority decision — 2026-12-15
 
-The bound Owner has every present and future MD-Gsm application permission and full installation-wide application scope. Later users cannot take that authority away; the Owner can administer the permissions and Organization assignments of later users. A session ending does not revoke Owner identity or authority. This is separate from Windows, database and infrastructure control.
+The bound Owner has every approved active non-bootstrap permission with `ownerDefaultGrant=true` after runtime gates pass, and full installation-wide application scope. Newly approved and activated entries with that flag join automatically. Later users cannot take that authority away; the Owner can administer the permissions and Organization assignments of later users. A session ending does not revoke Owner identity or authority. This is separate from Windows, database and infrastructure control.
 
 **Preparation-only:** this document does not modify WPF source, API clients, menu catalogs or tests.
