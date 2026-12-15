@@ -82,14 +82,9 @@ public sealed class ArchitectureBoundaryTests
             Assert.Contains(relative.Replace('/', '\\'), solution);
 
             var xml = XDocument.Load(project);
-            var expectedReferences = module switch
-            {
-                "IdentityAccess" =>
-                    new[] { "..\\..\\..\\BuildingBlocks\\MDGsm.Setup.Contracts\\MDGsm.Setup.Contracts.csproj" },
-                "Accounting" =>
-                    new[] { "..\\..\\Organization\\Contracts\\MDGsm.Organization.Contracts.csproj" },
-                _ => Array.Empty<string>()
-            };
+            var expectedReferences = module == "IdentityAccess"
+                ? new[] { "..\\..\\..\\BuildingBlocks\\MDGsm.Setup.Contracts\\MDGsm.Setup.Contracts.csproj" }
+                : Array.Empty<string>();
             var actualReferences = xml.Descendants("ProjectReference")
                 .Select(element => (string?)element.Attribute("Include") ?? string.Empty)
                 .Select(value => value.Replace('/', '\\'))
