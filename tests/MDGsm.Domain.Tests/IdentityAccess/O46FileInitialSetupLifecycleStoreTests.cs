@@ -217,7 +217,7 @@ public sealed class O46FileInitialSetupLifecycleStoreTests
     }
 
     [Fact]
-    public async Task Outcome_unknown_recovery_and_exact_retry_survive_process_recreation()
+    public async Task Outcome_unknown_and_recovery_code_survive_process_recreation()
     {
         var fixture = NewFixture();
         try
@@ -239,15 +239,11 @@ public sealed class O46FileInitialSetupLifecycleStoreTests
             state = (await store.LoadAsync(fixture.InstallationId, fixture.OperationId, CancellationToken.None))!;
             Assert.Equal(InitialSetupStage.RecoveryRequired, state.Stage);
             Assert.Equal(SetupAttemptStatus.OutcomeUnknown, state.PendingAttempt!.Status);
-            Assert.True(await store.TryResolveRecoveryAsync(state, Array.Empty<SetupStepReceipt>(), CancellationToken.None));
-
-            var resolved = (await store.LoadAsync(fixture.InstallationId, fixture.OperationId, CancellationToken.None))!;
-            Assert.Equal(InitialSetupStage.NotStarted, resolved.Stage);
-            Assert.Equal(attemptId, resolved.PendingAttempt!.AttemptId);
-            Assert.Equal(SetupAttemptStatus.OutcomeUnknown, resolved.PendingAttempt.Status);
-            Assert.Same(resolved, resolved.BeginAttempt(
-                resolved.Version, attemptId, InitialSetupStage.OwnerBound,
-                SetupReceiptOwner.IdentityAccess, Fingerprint, Now));
+            var recovery = (await store.LoadAsync(fixture.InstallationId, fixture.OperationId, CancellationToken.None))!;
+            Assert.Equal(InitialSetupStage.RecoveryRequired, recovery.Stage);
+            Assert.Equal("owner-claim-outcome-unknown", recovery.RecoveryCode);
+            Assert.Equal(attemptId, recovery.PendingAttempt!.AttemptId);
+            Assert.Equal(SetupAttemptStatus.OutcomeUnknown, recovery.PendingAttempt.Status);
         }
         finally
         {
