@@ -67,6 +67,14 @@ The Product Owner decision is an independent typed result. It is not a role gran
 
 This work package may expose the unavailable state but must not add a fallback. Once the binding owner publishes accepted authoritative runtime evidence, the endpoint can surface the genuine decision without changing the boundary. The initial Owner's default role/grant mapping remains unresolved in parent contract #227 and requires an explicit Product Owner decision. No automatic `super_admin`, `dashboard.read` or `all` grant is authorized here.
 
+## Required per-permission scope-grant extension
+
+The access-context work is not complete when it returns only a Boolean permission list. IdentityAccess owns the grant scope associated with each exact permission. This work package must therefore define and expose a typed, live effective-scope result for each requested, fixed permission key, using the accepted policy vocabulary `self`, `assigned`, `branch:<id>`, `warehouse:<id>` and explicit `all`. Scope is independent per permission; only explicit grants for the same key may be unioned. No inheritance, wildcard, role-name inference or expansion from a different permission is allowed.
+
+The public source contract must distinguish at least: permission denied; permission allowed with its explicit scope grants; and unavailable scope evidence. It must not treat a Boolean `Allowed` from today's `PermissionDecision` as proof that an `all` scope exists. The current schema has only the role/permission pair in `identity.role_permissions`; no scope columns/relations or runtime scope evaluator are present on `main`. Consequently, physical implementation requires a separately reviewed IdentityAccess-owned data design, WG-0/DBA custody and migration-slot authorization, module/security acceptance and exact-head PostgreSQL evidence. This plan reserves no migration and authorizes no SQL. Until those gates pass, scoped authorization must remain unavailable for any route that depends on it.
+
+The Organization package may validate the IDs in these IdentityAccess scope grants against authoritative Branch/Warehouse existence and assignment; it may not create, broaden or reinterpret the grant. The API response can expose opaque scope references only for the current authenticated principal and exact permission. It must not expose another account's grants or arbitrary policy data.
+
 ## Tests
 
 - Anonymous request, missing token, malformed token, expired/revoked session and credential-version mismatch return 401.
