@@ -38,4 +38,16 @@ public interface IO46OwnerBootstrapSetupReceiptWriter
         Guid accountId,
         Guid receiptId,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Persists the exact SHA-256 fingerprint returned by the IdentityAccess
+    /// Claim routine. Implementations must compare it with a pending Platform
+    /// OwnerBound attempt before projecting the receipt.
+    /// </summary>
+    Task RecordOwnerBoundAsync(
+        Guid accountId,
+        Guid receiptId,
+        string payloadFingerprint,
+        CancellationToken cancellationToken = default) =>
+        RecordOwnerBoundAsync(accountId, receiptId, cancellationToken);
 }
