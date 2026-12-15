@@ -116,7 +116,10 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
         await using var writeLease = await CentralSetupStateWriteLock.AcquireAsync(
             _setupStatePath, _installationId, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        await RecoverInterruptedWriteAsync(receiptId, cancellationToken).ConfigureAwait(false);
+        // Reconcile the single shared backup protocol used by both the
+        // Platform lifecycle store and this O-46 receipt writer.
+        var lifecycleStore = new O46FileInitialSetupLifecycleStore(_setupStatePath, _installationId);
+        await lifecycleStore.RecoverSharedBackupUnderLockAsync(receiptId, cancellationToken).ConfigureAwait(false);
 
         if (!File.Exists(_setupStatePath))
             throw new FileNotFoundException(
