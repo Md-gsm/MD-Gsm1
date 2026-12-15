@@ -14,15 +14,10 @@ namespace MDGsm.Desktop;
 
 public partial class MainWindow
 {
-    private HttpClient _apiHttpClient = null!;
-    private IdentityAccessApiClient _identityAccessClient = null!;
     private PersonsApiClient _personsApiClient = null!;
-    private readonly Guid _clientInstanceId = Guid.CreateVersion7();
-    private string? _apiConfigurationError;
     private string? _accessToken;
     private string? _signedInUsername;
     private string? _lastResolvedPartyId;
-    private bool _mustChangePassword;
     private PendingQuickRegistration? _pendingQuickRegistration;
 
     public ObservableCollection<PartyQuickRegistrationCandidateContract> PersonsCandidates { get; } = [];
@@ -36,71 +31,22 @@ public partial class MainWindow
 
     private static readonly JsonSerializerOptions PersonsJsonOptions = new(JsonSerializerDefaults.Web);
 
-    private void InitializePersonsWorkspace()
+    private void InitializePersonsWorkspace(AuthenticatedIdentityAccessSession session)
     {
-        _apiHttpClient = new HttpClient();
-        var baseUrl = string.Empty;
-        var timeoutSeconds = 5;
-        var settingsPath = Path.Combine(AppContext.BaseDirectory, "appsettings.json");
-        try
-        {
-            if (File.Exists(settingsPath))
-            {
-                using var document = JsonDocument.Parse(File.ReadAllText(settingsPath));
-                if (document.RootElement.TryGetProperty("Api", out var api) && api.ValueKind == JsonValueKind.Object)
-                {
-                    if (api.TryGetProperty("BaseUrl", out var urlElement) &&
-                        urlElement.ValueKind == JsonValueKind.String &&
-                        !string.IsNullOrWhiteSpace(urlElement.GetString()))
-                        baseUrl = urlElement.GetString()!;
-                    if (api.TryGetProperty("TimeoutSeconds", out var timeoutElement) &&
-                        timeoutElement.TryGetInt32(out var configuredTimeout))
-                        timeoutSeconds = configuredTimeout;
-                }
-            }
+        ArgumentNullException.ThrowIfNull(session);
+        if (!session.IsUsable)
+            throw new InvalidOperationException("The Persons workspace requires the app-wide authenticated session.");
 
-            if (string.IsNullOrWhiteSpace(baseUrl))
-                _apiConfigurationError = "نشانی سرور تنظیم نشده است. برای اتصال امن، نصب Client را با فایل اتصال معتبر صادرشده از سرور اجرا کنید.";
-            else if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri) ||
-                (!string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) &&
-                 !(string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) && uri.IsLoopback)) ||
-                !string.IsNullOrEmpty(uri.UserInfo) ||
-                !string.IsNullOrEmpty(uri.Query) ||
-                !string.IsNullOrEmpty(uri.Fragment))
-                _apiConfigurationError = "نشانی API نامعتبر است. برای سیستم‌های راه‌دور HTTPS لازم است؛ HTTP فقط برای اتصال Loopback توسعه و با تنظیم صریح مجاز است.";
-            else if (timeoutSeconds is < 1 or > 60)
-                _apiConfigurationError = "TimeoutSeconds در appsettings.json باید بین ۱ تا ۶۰ باشد.";
-            else
-            {
-                _apiHttpClient.BaseAddress = new Uri(uri.AbsoluteUri.EndsWith("/", StringComparison.Ordinal)
-                    ? uri.AbsoluteUri
-                    : uri.AbsoluteUri + "/", UriKind.Absolute);
-                _apiHttpClient.Timeout = TimeSpan.FromSeconds(timeoutSeconds);
-            }
-        }
-        catch (JsonException)
-        {
-            _apiConfigurationError = "فایل appsettings.json قابل خواندن نیست؛ تنظیمات اتصال API را اصلاح کنید.";
-        }
-        catch (IOException)
-        {
-            _apiConfigurationError = "فایل تنظیمات API خوانده نشد.";
-        }
-
-        _identityAccessClient = new IdentityAccessApiClient(_apiHttpClient);
-        _personsApiClient = new PersonsApiClient(_apiHttpClient);
+        _personsApiClient = session.Connection.PersonsApiClient;
+        _accessToken = session.AccessToken;
+        _signedInUsername = session.Username;
+        UpdatePersonsAuthenticationView();
     }
 
     private async Task ClosePersonsWorkspaceAsync()
     {
-        var token = _accessToken;
         _accessToken = null;
-        if (!string.IsNullOrWhiteSpace(token))
-        {
-            try { await _identityAccessClient.LogoutAsync(token); }
-            catch (Exception ex) when (ex is ApiClientException or HttpRequestException or TaskCanceledException) { }
-        }
-        _apiHttpClient?.Dispose();
+        await _authenticatedSession.CloseAsync();
     }
 
     private void ShowPersonsWorkspace()
@@ -129,28 +75,19 @@ public partial class MainWindow
 
     private void UpdatePersonsAuthenticationView()
     {
-        var signedIn = !string.IsNullOrWhiteSpace(_accessToken) && !_mustChangePassword;
-        PersonsLoginPanel.Visibility = _accessToken is null && !_mustChangePassword
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-        PersonsPasswordChangePanel.Visibility = _mustChangePassword
-            ? Visibility.Visible
-            : Visibility.Collapsed;
+        var signedIn = !string.IsNullOrWhiteSpace(_accessToken) && _authenticatedSession.IsUsable;
         PersonsWorkspacePanel.Visibility = signedIn ? Visibility.Visible : Visibility.Collapsed;
         PersonsSessionBadgeText.Text = signedIn
-            ? "نشست معتبر"
-            : _mustChangePassword ? "تغییر گذرواژه لازم است" : "ورود انجام نشده";
+            ? _authenticatedSession.IsProductOwner ? "مالک اصلی" : "نشست معتبر"
+            : "نشست معتبر نیست";
         PersonsSignedInAsText.Text = signedIn
-            ? $"کاربر واردشده: {_signedInUsername} · نشست فقط در حافظه این اجرا"
+            ? $"کاربر واردشده: {_signedInUsername} · نشست مشترک کل برنامه"
             : string.Empty;
-
-        if (_apiConfigurationError is not null && !signedIn && !_mustChangePassword)
-            PersonsLoginMessageText.Text = _apiConfigurationError;
     }
 
     private async void SearchPersonsButton_Click(object sender, RoutedEventArgs e)
     {
-        if (string.IsNullOrWhiteSpace(_accessToken) || _mustChangePassword)
+        if (string.IsNullOrWhiteSpace(_accessToken))
         {
             PersonsSearchMessageText.Text = "ابتدا وارد نشست معتبر شوید.";
             return;
@@ -221,193 +158,10 @@ public partial class MainWindow
         PersonsSearchMessageText.Text = "شخص انتخاب شد. جزئیات فقط با مجوز مستقل و به‌صورت پوشانده‌شده دریافت می‌شود.";
     }
 
-    private async void PersonsLoginButton_Click(object sender, RoutedEventArgs e)
+    private void PersonsLogoutButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_apiConfigurationError is not null)
-        {
-            PersonsLoginMessageText.Text = _apiConfigurationError;
-            return;
-        }
-
-        var username = PersonsUsernameBox.Text.Trim();
-        var password = PersonsLoginPasswordBox.Password;
-        if (username.Length == 0 || password.Length == 0)
-        {
-            PersonsLoginMessageText.Text = "نام کاربری و گذرواژه را وارد کنید.";
-            return;
-        }
-
-        PersonsLoginButton.IsEnabled = false;
-        PersonsLoginMessageText.Text = "در حال احراز هویت...";
-        try
-        {
-            var login = await _identityAccessClient.LoginAsync(username, password, _clientInstanceId);
-            _accessToken = login.AccessToken;
-            _signedInUsername = username;
-            _mustChangePassword = login.MustChangePassword;
-            PersonsLoginPasswordBox.Clear();
-
-            if (_mustChangePassword)
-            {
-                PersonsCurrentPasswordBox.Clear();
-                PersonsNewPasswordBox.Clear();
-                PersonsConfirmPasswordBox.Clear();
-                PersonsPasswordMessageText.Text = "برای ادامه، گذرواژه اولیه را تغییر دهید.";
-            }
-            else
-            {
-                PersonsLoginMessageText.Text = string.Empty;
-                PersonsMessageText.Text = "ورود موفق بود. مجوزها در هر درخواست توسط سرور بررسی می‌شوند.";
-            }
-            UpdatePersonsAuthenticationView();
-        }
-        catch (ApiClientException ex)
-        {
-            PersonsLoginMessageText.Text = GetIdentityAccessErrorMessage(ex);
-            PersonsLoginPasswordBox.Clear();
-        }
-        catch (HttpRequestException)
-        {
-            PersonsLoginMessageText.Text = "ارتباط با API برقرار نشد. نشانی سرور و اتصال شبکه را بررسی کنید.";
-            PersonsLoginPasswordBox.Clear();
-        }
-        catch (TaskCanceledException)
-        {
-            PersonsLoginMessageText.Text = "مهلت ارتباط با API تمام شد. وضعیت سرور را بررسی و دوباره تلاش کنید.";
-            PersonsLoginPasswordBox.Clear();
-        }
-        catch (InvalidDataException)
-        {
-            PersonsLoginMessageText.Text = "پاسخ API معتبر نبود؛ ورود انجام نشد.";
-            PersonsLoginPasswordBox.Clear();
-        }
-        finally
-        {
-            PersonsLoginButton.IsEnabled = true;
-        }
-    }
-
-    private async void PersonsChangePasswordButton_Click(object sender, RoutedEventArgs e)
-    {
-        var currentPassword = PersonsCurrentPasswordBox.Password;
-        var newPassword = PersonsNewPasswordBox.Password;
-        var confirmation = PersonsConfirmPasswordBox.Password;
-        if (string.IsNullOrWhiteSpace(_accessToken) || !_mustChangePassword)
-        {
-            PersonsPasswordMessageText.Text = "نشست تغییر گذرواژه معتبر نیست؛ دوباره وارد شوید.";
-            return;
-        }
-        if (newPassword.Length is < 12 or > 128 || newPassword != confirmation ||
-            string.Equals(currentPassword, newPassword, StringComparison.Ordinal))
-        {
-            PersonsPasswordMessageText.Text = "گذرواژه جدید باید ۱۲ تا ۱۲۸ نویسه باشد، با تکرار آن یکسان و با گذرواژه فعلی متفاوت باشد.";
-            return;
-        }
-
-        PersonsChangePasswordButton.IsEnabled = false;
-        PersonsPasswordMessageText.Text = "در حال تغییر گذرواژه...";
-        var passwordChanged = false;
-        try
-        {
-            await _identityAccessClient.ChangeOwnPasswordAsync(_accessToken, currentPassword, newPassword);
-            passwordChanged = true;
-            _accessToken = null;
-            _mustChangePassword = false;
-
-            var login = await _identityAccessClient.LoginAsync(_signedInUsername!, newPassword, _clientInstanceId);
-            _accessToken = login.AccessToken;
-            _mustChangePassword = login.MustChangePassword;
-            PersonsCurrentPasswordBox.Clear();
-            PersonsNewPasswordBox.Clear();
-            PersonsConfirmPasswordBox.Clear();
-
-            PersonsPasswordMessageText.Text = _mustChangePassword
-                ? "سرور هنوز تغییر اجباری گذرواژه را اعلام می‌کند؛ عملیات اشخاص مسدود می‌ماند."
-                : string.Empty;
-            if (!_mustChangePassword)
-                PersonsMessageText.Text = "گذرواژه تغییر کرد و ورود مجدد موفق بود.";
-            UpdatePersonsAuthenticationView();
-        }
-        catch (ApiClientException ex)
-        {
-            PersonsPasswordMessageText.Text = passwordChanged
-                ? "گذرواژه تغییر کرد، اما ورود مجدد برقرار نشد. با گذرواژه جدید دوباره وارد شوید."
-                : GetIdentityAccessErrorMessage(ex);
-            if (passwordChanged)
-            {
-                _accessToken = null;
-                _mustChangePassword = false;
-                UpdatePersonsAuthenticationView();
-            }
-        }
-        catch (HttpRequestException)
-        {
-            PersonsPasswordMessageText.Text = passwordChanged
-                ? "گذرواژه تغییر کرد، اما ارتباط برای ورود مجدد قطع شد. با گذرواژه جدید دوباره وارد شوید."
-                : "ارتباط با API قطع شد. نتیجه تغییر گذرواژه قابل تأیید نیست.";
-            if (passwordChanged)
-            {
-                _accessToken = null;
-                _mustChangePassword = false;
-                UpdatePersonsAuthenticationView();
-            }
-        }
-        catch (TaskCanceledException)
-        {
-            PersonsPasswordMessageText.Text = passwordChanged
-                ? "گذرواژه تغییر کرد، اما ورود مجدد به علت پایان مهلت کامل نشد."
-                : "مهلت ارتباط با API تمام شد. وضعیت تغییر گذرواژه را با مدیر سیستم بررسی کنید.";
-            if (passwordChanged)
-            {
-                _accessToken = null;
-                _mustChangePassword = false;
-                UpdatePersonsAuthenticationView();
-            }
-        }
-        finally
-        {
-            PersonsChangePasswordButton.IsEnabled = true;
-        }
-    }
-
-    private async void PersonsLogoutButton_Click(object sender, RoutedEventArgs e)
-    {
-        var token = _accessToken;
-        try
-        {
-            if (!string.IsNullOrWhiteSpace(token))
-                await _identityAccessClient.LogoutAsync(token);
-        }
-        catch (Exception ex) when (ex is ApiClientException or HttpRequestException or TaskCanceledException)
-        {
-            PersonsMessageText.Text = "خروج از سمت سرور تأیید نشد؛ توکن محلی پاک شد و نشست دیگر در این برنامه استفاده نمی‌شود.";
-        }
-        finally
-        {
-            ClearPersonsSession();
-            UpdatePersonsAuthenticationView();
-        }
-    }
-
-    private void ClearPersonsSession()
-    {
-        _accessToken = null;
-        _signedInUsername = null;
-        _mustChangePassword = false;
-        _pendingQuickRegistration = null;
-        _lastResolvedPartyId = null;
-        ViewPartyDetailsButton.Visibility = Visibility.Collapsed;
-        PersonsCandidates.Clear();
-        PersonsSearchResults.Clear();
-        PersonsSearchTermBox.Clear();
-        PersonsSearchMessageText.Text = string.Empty;
-        PersonsCandidatesPanel.Visibility = Visibility.Collapsed;
-        PersonsResultPanel.Visibility = Visibility.Collapsed;
-        PersonsRetryPanel.Visibility = Visibility.Collapsed;
-        PersonsLoginPasswordBox.Clear();
-        PersonsCurrentPasswordBox.Clear();
-        PersonsNewPasswordBox.Clear();
-        PersonsConfirmPasswordBox.Clear();
+        // A module cannot revoke only its own copy: the session belongs to the whole app.
+        Close();
     }
 
     private void RegisterNaturalButton_Click(object sender, RoutedEventArgs e)
@@ -495,7 +249,7 @@ public partial class MainWindow
 
     private async Task BeginQuickRegistrationAsync(bool isNatural, object request, string fingerprint)
     {
-        if (string.IsNullOrWhiteSpace(_accessToken) || _mustChangePassword)
+        if (string.IsNullOrWhiteSpace(_accessToken))
         {
             PersonsMessageText.Text = "ابتدا وارد نشست معتبر شوید.";
             return;
