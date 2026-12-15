@@ -277,7 +277,7 @@ function Test-CentralSetupCompletion($OldConfig) {
                 if (-not [DateTimeOffset]::TryParse(
                     [string]$receipt.CommittedAtUtc,
                     [Globalization.CultureInfo]::InvariantCulture,
-                    [Globalization.DateTimeStyles]::RoundtripKind,
+                    [Globalization.DateTimeStyles]::None,
                     [ref]$committedAt) -or $committedAt.Offset -ne [TimeSpan]::Zero) {
                     return $false
                 }
