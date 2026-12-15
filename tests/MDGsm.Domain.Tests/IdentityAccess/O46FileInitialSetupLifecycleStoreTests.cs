@@ -274,6 +274,8 @@ public sealed class O46FileInitialSetupLifecycleStoreTests
             var recovery = (await store.LoadAsync(fixture.InstallationId, fixture.OperationId, CancellationToken.None))!;
             var accountId = Guid.CreateVersion7();
             var ownerWriter = new O46FileOwnerBootstrapSetupReceiptWriter(fixture.Path, fixture.InstallationId);
+            Assert.False(await ownerWriter.IsOwnerBoundReceiptCommittedAsync(
+                accountId, fixture.OperationId, CancellationToken.None));
             await ownerWriter.RecordOwnerBoundAsync(accountId, fixture.OperationId, CancellationToken.None);
 
             Assert.True(await ownerWriter.IsOwnerBoundReceiptCommittedAsync(
