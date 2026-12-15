@@ -31,7 +31,7 @@ Unit tests or mocks alone are insufficient evidence for the database-backed iden
 ## Product Owner and permission tests
 
 - Exactly one immutable Product Owner binding resolves to the current session AccountId and InstallationId; a different AccountId, missing/duplicate binding, replacement or restore mismatch is denied/unavailable.
-- A valid bound Product Owner receives every present/future application permission and all resources within that InstallationId through `BoundOwnerFullAccess`, without a mutable `super_admin` role, permission grant or assignment row.
+- A valid bound Product Owner receives all approved active non-bootstrap catalog permissions with `ownerDefaultGrant=true` after each runtime gate passes, and all resources within that InstallationId through `BoundOwnerFullAccess`, without a mutable `super_admin` role, permission grant or assignment row. Unknown/proposed/inactive/hard-denied/`BOOTSTRAP_ONLY` permissions remain excluded.
 - BoundOwnerFullAccess permits Dashboard without a mutable `dashboard.read` grant; ordinary users still need explicit `dashboard.read` and their required scope.
 - No later user, role/grant edit or Organization assignment change can reduce, disable, delete, demote, replace or transfer Owner authority.
 - A grant for `dashboard.configure.self` does not imply `dashboard.assign`, nor any widget/data permission.
@@ -115,6 +115,6 @@ No new Login system, no Bootstrap-to-session conversion, no auto-login, no token
 
 ## Product Owner authority decision — 2026-12-15
 
-The bound Owner has every present and future MD-Gsm application permission and full installation-wide application scope. Later users cannot remove or reduce that authority. The Owner can administer the permissions and Organization assignments of every later user. Logout and session expiry clear only the current session, not the immutable Owner binding.
+The bound Owner has every approved active non-bootstrap MD-Gsm application permission with `ownerDefaultGrant=true` after runtime gates pass, and full installation-wide application scope. Newly approved and activated catalog entries with that flag join automatically; unknown, proposed, inactive, hard-denied and Bootstrap-only permissions remain excluded. Later users cannot remove or reduce that authority. The Owner can administer the permissions and Organization assignments of every later user. Logout and session expiry clear only the current session, not the immutable Owner binding.
 
 **Preparation-only:** this document defines test evidence and acceptance cases; it does not add or execute tests.
