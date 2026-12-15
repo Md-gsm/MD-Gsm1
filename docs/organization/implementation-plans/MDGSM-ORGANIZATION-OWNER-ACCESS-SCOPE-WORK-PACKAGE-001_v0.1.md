@@ -92,6 +92,7 @@ If one of the source entities, relations, assignment tables, first-run receipt r
 - Parent contract #227 and IdentityAccess access-context/scope-grant work package #228.
 - Organization first-run data and receipt gates #209–#216, including the accepted public receipt Contracts #214.
 - Actual canonical Organization records, assignment lifecycle and public Contracts must be accepted before runtime.
+- This work package is strictly the read-only scope/resource validator. The Owner's write-side Branch/Warehouse assignment commands for later users are planned separately in PR #233; they remain Organization-owned and must not be implemented through IdentityAccess or Desktop persistence.
 
 The current IdentityAccess schema does not yet physically persist per-permission scope grants, and its public permission decision does not return scope values. Therefore ordinary-user resource-scope validation remains unavailable until #228's IdentityAccess scope-grant contract and physical gates are delivered. The separate `BoundOwnerFullAccess` path does not depend on a mutable per-permission scope row; it still requires the live immutable binding resolver and Organization's authoritative same-InstallationId resource-containment checks.
 
