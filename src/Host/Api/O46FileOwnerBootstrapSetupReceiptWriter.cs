@@ -130,6 +130,7 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
                 originalBytes,
                 new JsonDocumentOptions { MaxDepth = 12, AllowTrailingCommas = false, CommentHandling = JsonCommentHandling.Disallow });
             EnsureUniqueProperties(document.RootElement);
+            O46CentralSetupStateDocument.Validate(originalBytes, _installationId);
             var state = JsonNode.Parse(originalBytes) as JsonObject
                 ?? throw new InvalidDataException("The Central Setup lifecycle state is not a JSON object.");
 
