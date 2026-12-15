@@ -194,12 +194,14 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
                 recovery.Claim.Outcome != "COMMITTED_MATCH" ||
                 recovery.Claim.AccountId == Guid.Empty ||
                 recovery.Claim.ReceiptId is null ||
-                recovery.Claim.ReceiptId == Guid.Empty)
+                recovery.Claim.ReceiptId == Guid.Empty ||
+                !IsSha256Fingerprint(recovery.Claim.PayloadFingerprint))
                 throw new InvalidDataException("The O-46 explicit recovery result is inconsistent.");
 
             await RecordOwnerBoundAsync(
                 recovery.Claim.AccountId,
                 recovery.Claim.ReceiptId.Value,
+                recovery.Claim.PayloadFingerprint!,
                 cancellationToken);
             return SerializeReply(new O46OwnerBootstrapPipeReply(
                 ProtocolVersion,
@@ -274,11 +276,13 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
                 "CLAIMED_NOW" or "COMMITTED_MATCH" => "claimed",
                 _ => throw new InvalidDataException("The O-46 Claim routine returned an unsupported success outcome.")
             };
-            if (result.AccountId == Guid.Empty || result.ReceiptId is null || result.ReceiptId == Guid.Empty)
-                throw new InvalidDataException("The O-46 Claim success result has no durable AccountId/ReceiptId.");
+            if (result.AccountId == Guid.Empty || result.ReceiptId is null || result.ReceiptId == Guid.Empty ||
+                !IsSha256Fingerprint(result.PayloadFingerprint))
+                throw new InvalidDataException("The O-46 Claim success result has no durable AccountId/ReceiptId/fingerprint.");
             await RecordOwnerBoundAsync(
                 result.AccountId,
                 result.ReceiptId.Value,
+                result.PayloadFingerprint!,
                 cancellationToken);
             return SerializeReply(new O46OwnerBootstrapPipeReply(
                 ProtocolVersion,
@@ -329,13 +333,20 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
     private async Task RecordOwnerBoundAsync(
         Guid accountId,
         Guid receiptId,
+        string payloadFingerprint,
         CancellationToken cancellationToken)
     {
         var writer = _setupReceiptWriter
             ?? throw new InvalidOperationException(
                 "O-46 cannot report a committed Owner claim without the Central Setup receipt writer.");
-        await writer.RecordOwnerBoundAsync(accountId, receiptId, cancellationToken);
+        if (!IsSha256Fingerprint(payloadFingerprint))
+            throw new InvalidDataException("The O-46 committed Claim fingerprint is invalid.");
+        await writer.RecordOwnerBoundAsync(
+            accountId, receiptId, payloadFingerprint, cancellationToken).ConfigureAwait(false);
     }
+
+    private static bool IsSha256Fingerprint(string? value) =>
+        value is { Length: 64 } && value.All(Uri.IsHexDigit);
 
     private static IReadOnlyDictionary<string, JsonElement> ReadUniqueObjectProperties(
         JsonElement root)
