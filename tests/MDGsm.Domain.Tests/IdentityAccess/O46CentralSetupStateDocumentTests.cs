@@ -142,6 +142,108 @@ public sealed class O46CentralSetupStateDocumentTests
     }
 
     [Fact]
+    public void V2_recovery_validates_receipt_prefix_and_requires_matching_unknown_pending_attempt()
+    {
+        var initial = O46CentralSetupStateDocument.CreateInitialState(InstallationId);
+        try
+        {
+            var root = JsonNode.Parse(initial)!.AsObject();
+            var operationId = root["SetupOperationId"]!.GetValue<Guid>();
+            var accountId = Guid.CreateVersion7();
+            var attemptId = Guid.CreateVersion7();
+            const string fingerprint = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+            root["SchemaVersion"] = 2;
+            root["Version"] = 2;
+            root["Status"] = "RecoveryRequired";
+            root["RecoveryCode"] = "owner-claim-outcome-unknown";
+            root["RecoveryReason"] = "owner-claim-outcome-unknown";
+            root["PendingAttempt"] = new JsonObject
+            {
+                ["InstallationId"] = InstallationId.ToString("D"),
+                ["SetupOperationId"] = operationId.ToString("D"),
+                ["ExpectedStage"] = "OwnerBound",
+                ["ExpectedOwner"] = "IdentityAccess",
+                ["AttemptId"] = attemptId.ToString("D"),
+                ["PayloadFingerprint"] = fingerprint,
+                ["StartedAtUtc"] = DateTimeOffset.UtcNow.ToString("O"),
+                ["Status"] = "OutcomeUnknown"
+            };
+            root["Receipts"] = new JsonObject
+            {
+                ["OwnerBound"] = new JsonObject
+                {
+                    ["Status"] = "Committed",
+                    ["InstallationId"] = InstallationId.ToString("D"),
+                    ["SetupOperationId"] = operationId.ToString("D"),
+                    ["Owner"] = "IdentityAccess",
+                    ["ReceiptId"] = operationId.ToString("D"),
+                    ["ModuleReceiptId"] = operationId.ToString("D"),
+                    ["AccountId"] = accountId.ToString("D"),
+                    ["PayloadFingerprint"] = fingerprint,
+                    ["CommittedAtUtc"] = DateTimeOffset.UtcNow.ToString("O"),
+                    ["CreatedAtUtc"] = DateTimeOffset.UtcNow.ToString("O")
+                }
+            };
+            var valid = Encoding.UTF8.GetBytes(root.ToJsonString());
+            try
+            {
+                O46CentralSetupStateDocument.Validate(valid, InstallationId);
+
+                var inProgress = JsonNode.Parse(valid)!.AsObject();
+                inProgress["PendingAttempt"]!["Status"] = "InProgress";
+                var invalidStatus = Encoding.UTF8.GetBytes(inProgress.ToJsonString());
+                try
+                {
+                    Assert.Throws<InvalidDataException>(() =>
+                        O46CentralSetupStateDocument.Validate(invalidStatus, InstallationId));
+                }
+                finally
+                {
+                    System.Security.Cryptography.CryptographicOperations.ZeroMemory(invalidStatus);
+                }
+
+                var mismatched = JsonNode.Parse(valid)!.AsObject();
+                mismatched["PendingAttempt"]!["PayloadFingerprint"] =
+                    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+                var invalidFingerprint = Encoding.UTF8.GetBytes(mismatched.ToJsonString());
+                try
+                {
+                    Assert.Throws<InvalidDataException>(() =>
+                        O46CentralSetupStateDocument.Validate(invalidFingerprint, InstallationId));
+                }
+                finally
+                {
+                    System.Security.Cryptography.CryptographicOperations.ZeroMemory(invalidFingerprint);
+                }
+
+                var missingOwner = JsonNode.Parse(valid)!.AsObject();
+                missingOwner["Receipts"] = new JsonObject
+                {
+                    ["OrganizationCreated"] = new JsonObject()
+                };
+                var invalidPrefix = Encoding.UTF8.GetBytes(missingOwner.ToJsonString());
+                try
+                {
+                    Assert.Throws<InvalidDataException>(() =>
+                        O46CentralSetupStateDocument.Validate(invalidPrefix, InstallationId));
+                }
+                finally
+                {
+                    System.Security.Cryptography.CryptographicOperations.ZeroMemory(invalidPrefix);
+                }
+            }
+            finally
+            {
+                System.Security.Cryptography.CryptographicOperations.ZeroMemory(valid);
+            }
+        }
+        finally
+        {
+            System.Security.Cryptography.CryptographicOperations.ZeroMemory(initial);
+        }
+    }
+
+    [Fact]
     public void Existing_lifecycle_state_is_verified_without_resetting_later_status()
     {
         var bytes = O46CentralSetupStateDocument.CreateInitialState(InstallationId);
