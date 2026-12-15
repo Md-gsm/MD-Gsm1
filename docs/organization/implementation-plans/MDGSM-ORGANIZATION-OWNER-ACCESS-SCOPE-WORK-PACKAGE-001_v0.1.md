@@ -46,18 +46,17 @@ This work package creates no other Branch, Warehouse, Organization, owner assign
 
 ## Scope-validation rules
 
-1. **Bound Owner:** after validating the exact `BoundOwnerFullAccess` capability and InstallationId, return installation-wide scope over all active Organization resources belonging to that installation. This result cannot be narrowed by a mutable assignment row or later-user action.
+1. **Bound Owner:** after validating the exact typed `BoundOwnerFullAccess` capability and InstallationId, return installation-wide scope over all active Organization resources belonging to that installation. This result cannot be narrowed by a mutable assignment row or later-user action.
 2. **Ordinary Branch scope:** the Branch must exist, belong to the correct Organization context, be active, and have a current assignment to the exact AccountId.
 3. **Ordinary Warehouse scope:** the Warehouse must exist and be active; its canonical Branch relationship must be valid; the AccountId must have an active assignment to that exact Warehouse.
 4. A Branch assignment alone does not imply access to every Warehouse for ordinary users unless an accepted Organization contract explicitly says so. The initial contract has a distinct Warehouse assignment; validate it independently.
 5. An IdentityAccess scope grant of `branch:<id>` or `warehouse:<id>` for an ordinary user is only a request to validate that exact ID. It is not evidence that the resource exists or the user is assigned.
 6. Organization never manufactures `all` for ordinary users. The bound Owner's separate `InstallationWideOwnerScope` is derived only from `BoundOwnerFullAccess`, not from a role, grant row or caller request.
 7. For ordinary users, inactive, archived, revoked, ambiguous, duplicate, inconsistent or missing assignment evidence returns Denied; for the Owner, invalid/missing installation binding or resource-containment evidence fails closed. Database, resolver, schema or dependency failure returns Unavailable.
-7. No cache may outlive assignment revocation or resource deactivation. The next protected operation must use current authoritative state, with transaction/concurrency controls supplied by the owning resource operation where required.
-8. No branch or warehouse ID supplied by the Desktop is trusted. The client may select only from server-returned options, and each server request validates again.
+8. No cache may outlive assignment revocation or resource deactivation for ordinary users. The next protected operation must use current authoritative state, with transaction/concurrency controls supplied by the owning resource operation where required.
+9. No branch or warehouse ID supplied by the Desktop is trusted. The client may select only from server-returned options, and each server request validates again.
 10. Branch and Warehouse assignment scopes remain separate and permission-specific for ordinary accounts; do not promote one permission's scope to another permission. The Owner path is the separate immutable installation-wide authority.
-10. A permission/assignment result is not an organization-administration capability. Mutating assignments requires its own separate IdentityAccess permission, Organization command contract and audit/concurrency controls.
-
+11. A permission/assignment result is not an organization-administration capability. Mutating assignments requires its own separate IdentityAccess permission, Organization command contract and audit/concurrency controls.
 ## Read-only implementation sequence
 
 1. Reconcile PR #209–#216 and obtain the exact accepted Organization physical schema, first-run resource/assignment receipts and migration gate evidence.
@@ -94,7 +93,7 @@ If one of the source entities, relations, assignment tables, first-run receipt r
 - Organization first-run data and receipt gates #209–#216, including the accepted public receipt Contracts #214.
 - Actual canonical Organization records, assignment lifecycle and public Contracts must be accepted before runtime.
 
-The current IdentityAccess schema also does not yet physically persist per-permission scope grants, and its public permission decision does not return scope values. Even after this Organization reader exists, overall scoped authorization remains unavailable until #228's IdentityAccess scope-grant contract and physical gates are delivered.
+The current IdentityAccess schema does not yet physically persist per-permission scope grants, and its public permission decision does not return scope values. Therefore ordinary-user resource-scope validation remains unavailable until #228's IdentityAccess scope-grant contract and physical gates are delivered. The separate `BoundOwnerFullAccess` path does not depend on a mutable per-permission scope row; it still requires the live immutable binding resolver and Organization's authoritative same-InstallationId resource-containment checks.
 
 ## Strict exclusions
 
