@@ -1,0 +1,298 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using MDGsm.Api;
+using MDGsm.Application.Setup;
+using Xunit;
+
+namespace MDGsm.Domain.Tests.IdentityAccess;
+
+public sealed class O46FileInitialSetupLifecycleStoreTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 15, 18, 0, 0, TimeSpan.Zero);
+    private const string Fingerprint = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+    private static (string Directory, string Path, Guid InstallationId, Guid OperationId) NewFixture()
+    {
+        var directory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "mdgsm-first-run-" + Guid.CreateVersion7().ToString("N"));
+        Directory.CreateDirectory(directory);
+        return (directory, System.IO.Path.Combine(directory, "setup-state.json"), Guid.CreateVersion7(), Guid.CreateVersion7());
+    }
+
+    private static byte[] CreateV1State(
+        Guid installationId,
+        Guid operationId,
+        string status = "NotStarted",
+        JsonObject? receipts = null,
+        string? recoveryReason = null)
+    {
+        var root = new JsonObject
+        {
+            ["SchemaVersion"] = 1,
+            ["InstallationId"] = installationId.ToString("D"),
+            ["SetupOperationId"] = operationId.ToString("D"),
+            ["Status"] = status,
+            ["CreatedAtUtc"] = Now.ToString("O"),
+            ["UpdatedAtUtc"] = Now.ToString("O"),
+            ["RecoveryReason"] = recoveryReason,
+            ["InstallerOnlyMarker"] = "preserve-this-value",
+            ["Receipts"] = receipts ?? new JsonObject()
+        };
+        return Encoding.UTF8.GetBytes(root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    [Fact]
+    public async Task Load_migrates_v1_notstarted_state_to_v2_and_preserves_installer_properties()
+    {
+        var fixture = NewFixture();
+        try
+        {
+            await File.WriteAllBytesAsync(fixture.Path, CreateV1State(fixture.InstallationId, fixture.OperationId));
+            var store = new O46FileInitialSetupLifecycleStore(fixture.Path, fixture.InstallationId);
+
+            var lifecycle = await store.LoadAsync(fixture.InstallationId, fixture.OperationId, CancellationToken.None);
+
+            Assert.NotNull(lifecycle);
+            Assert.Equal(InitialSetupStage.NotStarted, lifecycle.Stage);
+            Assert.Equal(0, lifecycle.Version);
+            Assert.Null(lifecycle.PendingAttempt);
+
+            using var persisted = JsonDocument.Parse(await File.ReadAllBytesAsync(fixture.Path));
+            Assert.Equal(2, persisted.RootElement.GetProperty("SchemaVersion").GetInt32());
+            Assert.Equal(0, persisted.RootElement.GetProperty("Version").GetInt64());
+            Assert.Equal("preserve-this-value", persisted.RootElement.GetProperty("InstallerOnlyMarker").GetString());
+            Assert.True(persisted.RootElement.GetProperty("Receipts").EnumerateObject().Any() == false);
+        }
+        finally
+        {
+            Directory.Delete(fixture.Directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task V1_owner_receipt_migration_preserves_account_receipt_and_timestamp()
+    {
+        var fixture = NewFixture();
+        var accountId = Guid.CreateVersion7();
+        var ownerReceipt = new JsonObject
+        {
+            ["Status"] = "Committed",
+            ["InstallationId"] = fixture.InstallationId.ToString("D"),
+            ["SetupOperationId"] = fixture.OperationId.ToString("D"),
+            ["ReceiptId"] = fixture.OperationId.ToString("D"),
+            ["AccountId"] = accountId.ToString("D"),
+            ["CreatedAtUtc"] = Now.ToString("O")
+        };
+        var receipts = new JsonObject { ["OwnerBound"] = ownerReceipt };
+
+        try
+        {
+            await File.WriteAllBytesAsync(fixture.Path, CreateV1State(
+                fixture.InstallationId, fixture.OperationId, "OwnerBound", receipts));
+            var store = new O46FileInitialSetupLifecycleStore(fixture.Path, fixture.InstallationId);
+
+            var lifecycle = await store.LoadAsync(fixture.InstallationId, fixture.OperationId, CancellationToken.None);
+
+            Assert.NotNull(lifecycle);
+            Assert.Equal(InitialSetupStage.OwnerBound, lifecycle.Stage);
+            Assert.Equal(2, lifecycle.Version);
+            var receipt = Assert.Single(lifecycle.Receipts);
+            Assert.Equal(accountId, receipt.ResourceReferences.AccountId);
+            Assert.Equal(fixture.OperationId, receipt.ModuleReceiptId);
+            Assert.Equal(Now, receipt.CommittedAtUtc);
+
+            using var persisted = JsonDocument.Parse(await File.ReadAllBytesAsync(fixture.Path));
+            var owner = persisted.RootElement.GetProperty("Receipts").GetProperty("OwnerBound");
+            Assert.Equal("IdentityAccess", owner.GetProperty("Owner").GetString());
+            Assert.Equal(64, owner.GetProperty("PayloadFingerprint").GetString()!.Length);
+            Assert.Equal(accountId.ToString("D"), owner.GetProperty("ResourceReferences").GetProperty("AccountId").GetString());
+        }
+        finally
+        {
+            Directory.Delete(fixture.Directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Pending_attempt_is_durable_and_stale_version_writer_is_rejected()
+    {
+        var fixture = NewFixture();
+        try
+        {
+            await File.WriteAllBytesAsync(fixture.Path, CreateV1State(fixture.InstallationId, fixture.OperationId));
+            var store = new O46FileInitialSetupLifecycleStore(fixture.Path, fixture.InstallationId);
+            var initial = (await store.LoadAsync(fixture.InstallationId, fixture.OperationId, CancellationToken.None))!;
+            var attemptId = Guid.CreateVersion7();
+
+            Assert.True(await store.TryBeginAttemptAsync(
+                initial, attemptId, InitialSetupStage.OwnerBound,
+                SetupReceiptOwner.IdentityAccess, Fingerprint, Now, CancellationToken.None));
+            Assert.False(await store.TryBeginAttemptAsync(
+                initial, Guid.CreateVersion7(), InitialSetupStage.OwnerBound,
+                SetupReceiptOwner.IdentityAccess, Fingerprint, Now, CancellationToken.None));
+
+            var reloaded = (await store.LoadAsync(fixture.InstallationId, fixture.OperationId, CancellationToken.None))!;
+            Assert.Equal(1, reloaded.Version);
+            Assert.Equal(attemptId, reloaded.PendingAttempt!.AttemptId);
+            Assert.Equal(Fingerprint, reloaded.PendingAttempt.PayloadFingerprint);
+            Assert.Equal(SetupAttemptStatus.InProgress, reloaded.PendingAttempt.Status);
+        }
+        finally
+        {
+            Directory.Delete(fixture.Directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task O46_owner_receipt_and_platform_lifecycle_reconcile_through_one_shared_writer_gate()
+    {
+        var fixture = NewFixture();
+        var accountId = Guid.CreateVersion7();
+        try
+        {
+            await File.WriteAllBytesAsync(fixture.Path, CreateV1State(fixture.InstallationId, fixture.OperationId));
+            var store = new O46FileInitialSetupLifecycleStore(fixture.Path, fixture.InstallationId);
+            var initial = (await store.LoadAsync(fixture.InstallationId, fixture.OperationId, CancellationToken.None))!;
+            var attemptId = Guid.CreateVersion7();
+
+            Assert.True(await store.TryBeginAttemptAsync(
+                initial, attemptId, InitialSetupStage.OwnerBound,
+                SetupReceiptOwner.IdentityAccess, Fingerprint, Now, CancellationToken.None));
+
+            var ownerWriter = new O46FileOwnerBootstrapSetupReceiptWriter(fixture.Path, fixture.InstallationId);
+            await ownerWriter.RecordOwnerBoundAsync(accountId, fixture.OperationId, CancellationToken.None);
+
+            var projected = (await store.LoadAsync(fixture.InstallationId, fixture.OperationId, CancellationToken.None))!;
+            Assert.Equal(InitialSetupStage.OwnerBound, projected.Stage);
+            Assert.Equal(1, projected.Version);
+            Assert.Equal(attemptId, projected.PendingAttempt!.AttemptId);
+            var ownerReceipt = Assert.Single(projected.Receipts);
+            Assert.Equal(Fingerprint, ownerReceipt.PayloadFingerprint);
+            Assert.Equal(accountId, ownerReceipt.ResourceReferences.AccountId);
+
+            Assert.True(await store.TryAppendAsync(projected, ownerReceipt, CancellationToken.None));
+            var reconciled = (await store.LoadAsync(fixture.InstallationId, fixture.OperationId, CancellationToken.None))!;
+            Assert.Equal(InitialSetupStage.OwnerBound, reconciled.Stage);
+            Assert.Equal(2, reconciled.Version);
+            Assert.Null(reconciled.PendingAttempt);
+            Assert.Single(reconciled.Receipts);
+        }
+        finally
+        {
+            Directory.Delete(fixture.Directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Outcome_unknown_recovery_and_exact_retry_survive_process_recreation()
+    {
+        var fixture = NewFixture();
+        try
+        {
+            await File.WriteAllBytesAsync(fixture.Path, CreateV1State(fixture.InstallationId, fixture.OperationId));
+            var store = new O46FileInitialSetupLifecycleStore(fixture.Path, fixture.InstallationId);
+            var state = (await store.LoadAsync(fixture.InstallationId, fixture.OperationId, CancellationToken.None))!;
+            var attemptId = Guid.CreateVersion7();
+
+            Assert.True(await store.TryBeginAttemptAsync(
+                state, attemptId, InitialSetupStage.OwnerBound,
+                SetupReceiptOwner.IdentityAccess, Fingerprint, Now, CancellationToken.None));
+            state = (await store.LoadAsync(fixture.InstallationId, fixture.OperationId, CancellationToken.None))!;
+            Assert.True(await store.TryMarkAttemptOutcomeUnknownAsync(state, attemptId, CancellationToken.None));
+            state = (await store.LoadAsync(fixture.InstallationId, fixture.OperationId, CancellationToken.None))!;
+            Assert.Equal(SetupAttemptStatus.OutcomeUnknown, state.PendingAttempt!.Status);
+            Assert.True(await store.TryRequireRecoveryAsync(state, "owner-claim-outcome-unknown", CancellationToken.None));
+
+            state = (await store.LoadAsync(fixture.InstallationId, fixture.OperationId, CancellationToken.None))!;
+            Assert.Equal(InitialSetupStage.RecoveryRequired, state.Stage);
+            Assert.Equal(SetupAttemptStatus.OutcomeUnknown, state.PendingAttempt!.Status);
+            Assert.True(await store.TryResolveRecoveryAsync(state, Array.Empty<SetupStepReceipt>(), CancellationToken.None));
+
+            var resolved = (await store.LoadAsync(fixture.InstallationId, fixture.OperationId, CancellationToken.None))!;
+            Assert.Equal(InitialSetupStage.NotStarted, resolved.Stage);
+            Assert.Equal(attemptId, resolved.PendingAttempt!.AttemptId);
+            Assert.Equal(SetupAttemptStatus.OutcomeUnknown, resolved.PendingAttempt.Status);
+            Assert.Same(resolved, resolved.BeginAttempt(
+                resolved.Version, attemptId, InitialSetupStage.OwnerBound,
+                SetupReceiptOwner.IdentityAccess, Fingerprint, Now));
+        }
+        finally
+        {
+            Directory.Delete(fixture.Directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Concurrent_expected_version_writers_allow_only_one_pending_attempt()
+    {
+        var fixture = NewFixture();
+        try
+        {
+            await File.WriteAllBytesAsync(fixture.Path, CreateV1State(fixture.InstallationId, fixture.OperationId));
+            var store = new O46FileInitialSetupLifecycleStore(fixture.Path, fixture.InstallationId);
+            var initial = (await store.LoadAsync(fixture.InstallationId, fixture.OperationId, CancellationToken.None))!;
+
+            var results = await Task.WhenAll(
+                store.TryBeginAttemptAsync(initial, Guid.CreateVersion7(), InitialSetupStage.OwnerBound,
+                    SetupReceiptOwner.IdentityAccess, Fingerprint, Now, CancellationToken.None).AsTask(),
+                store.TryBeginAttemptAsync(initial, Guid.CreateVersion7(), InitialSetupStage.OwnerBound,
+                    SetupReceiptOwner.IdentityAccess, Fingerprint, Now, CancellationToken.None).AsTask());
+
+            Assert.Single(results.Where(x => x));
+            Assert.Single(results.Where(x => !x));
+            var persisted = (await store.LoadAsync(fixture.InstallationId, fixture.OperationId, CancellationToken.None))!;
+            Assert.Equal(1, persisted.Version);
+            Assert.NotNull(persisted.PendingAttempt);
+        }
+        finally
+        {
+            Directory.Delete(fixture.Directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Interrupted_lifecycle_write_restores_exact_backup_then_upgrades()
+    {
+        var fixture = NewFixture();
+        try
+        {
+            var original = CreateV1State(fixture.InstallationId, fixture.OperationId);
+            await File.WriteAllBytesAsync(fixture.Path, Encoding.UTF8.GetBytes("{"));
+            await File.WriteAllBytesAsync(fixture.Path + ".lifecycle-write-backup", original);
+            var store = new O46FileInitialSetupLifecycleStore(fixture.Path, fixture.InstallationId);
+
+            var lifecycle = await store.LoadAsync(fixture.InstallationId, fixture.OperationId, CancellationToken.None);
+
+            Assert.NotNull(lifecycle);
+            Assert.Equal(InitialSetupStage.NotStarted, lifecycle.Stage);
+            Assert.False(File.Exists(fixture.Path + ".lifecycle-write-backup"));
+            using var persisted = JsonDocument.Parse(await File.ReadAllBytesAsync(fixture.Path));
+            Assert.Equal(2, persisted.RootElement.GetProperty("SchemaVersion").GetInt32());
+        }
+        finally
+        {
+            Directory.Delete(fixture.Directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Unsupported_legacy_status_fails_closed_without_rewriting_original_bytes()
+    {
+        var fixture = NewFixture();
+        try
+        {
+            var invalid = CreateV1State(fixture.InstallationId, fixture.OperationId, "InitialFiscalPeriodCreated");
+            await File.WriteAllBytesAsync(fixture.Path, invalid);
+            var store = new O46FileInitialSetupLifecycleStore(fixture.Path, fixture.InstallationId);
+
+            await Assert.ThrowsAsync<InvalidDataException>(async () =>
+                await store.LoadAsync(fixture.InstallationId, fixture.OperationId, CancellationToken.None));
+
+            Assert.Equal(invalid, await File.ReadAllBytesAsync(fixture.Path));
+        }
+        finally
+        {
+            Directory.Delete(fixture.Directory, recursive: true);
+        }
+    }
+}
