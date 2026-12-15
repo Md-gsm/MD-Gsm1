@@ -7,7 +7,7 @@
 
 ## Objective
 
-Prove that a normal IdentityAccess session, exact permission grants, immutable Product Owner identity and Organization-owned resource assignments compose correctly before Dashboard access. Extend the basic Login/startup/logout tests planned in #225 and #226; do not duplicate or replace them.
+Prove that a normal IdentityAccess session, immutable full-application Product Owner authority, ordinary-user permission grants and Organization-owned scopes compose correctly before Dashboard access. Extend the basic Login/startup/logout tests planned in #225 and #226; do not duplicate or replace them.
 
 ## Test layers and evidence
 
@@ -31,23 +31,24 @@ Unit tests or mocks alone are insufficient evidence for the database-backed iden
 ## Product Owner and permission tests
 
 - Exactly one immutable Product Owner binding resolves to the current session AccountId and InstallationId; a different AccountId, missing/duplicate binding, replacement or restore mismatch is denied/unavailable.
-- A bound Product Owner is not automatically `super_admin`, and the binding alone grants no permission or `all` scope.
-- Explicit `dashboard.read` grant plus all required scope evidence permits the Dashboard shell.
-- Missing `dashboard.read` produces 403/blocked state; it must not be bypassed by a menu item, username, role label, Wizard receipt or client flag.
+- A valid bound Product Owner receives every present/future application permission and all resources within that InstallationId through `BoundOwnerFullAccess`, without a mutable `super_admin` role, permission grant or assignment row.
+- BoundOwnerFullAccess permits Dashboard without a mutable `dashboard.read` grant; ordinary users still need explicit `dashboard.read` and their required scope.
+- No later user, role/grant edit or Organization assignment change can reduce, disable, delete, demote, replace or transfer Owner authority.
 - A grant for `dashboard.configure.self` does not imply `dashboard.assign`, nor any widget/data permission.
 - Multiple role grants combine only for the same exact permission. A scope grant for a different permission cannot expand the target permission.
 - Unknown permission key, permission metadata gap or evaluation failure cannot produce Allow.
-- Permission revocation, role removal, account disablement, credential version change or session revoke affects the next protected API request even when the Desktop projection is stale.
+- Later-user permission and assignment revocations affect that user's next protected request; attempts to disable/delete/demote/replace the bound Owner are rejected. Session revoke still terminates only the current session.
 
 ## Scope and Organization tests
 
-- The initial installation Owner resolves to the exact active Branch and the separately assigned default logical Warehouse created by the same first-run operation.
-- Active Branch assignment alone does not grant Warehouse access; Warehouse-to-Branch mismatch, inactive Warehouse, inactive Branch, missing Warehouse assignment or wrong AccountId is denied.
+- BoundOwnerFullAccess resolves installation-wide scope after Organization validates active resource identity and InstallationId containment; it does not depend on mutable assignment rows.
+- Initial Owner Branch/Warehouse assignment receipts remain required first-run evidence and must be protected from later-user mutation.
+- Ordinary users still need exact Branch and Warehouse assignments independently; Branch assignment alone does not grant Warehouse access. Resource mismatch/inactivity is denied for all actors.
 - A branch/warehouse scope ID selected by the client has no effect unless the exact IdentityAccess grant and Organization validation both allow it.
-- A Product Owner binding cannot manufacture an Organization assignment.
+- The typed Owner authority grants installation-wide scope, but never crosses InstallationId or validates nonexistent/inactive resources.
 - Revoked, archived, duplicated, ambiguous or stale assignment evidence is denied; Organization DB/schema outage is Unavailable and fails closed.
-- The next protected operation after an assignment revoke/deactivation is denied where the old assignment no longer applies.
-- No scope is promoted to `all`; no assignment is inferred from username, role, setup-state projection or old receipt after revocation.
+- Assignment revocation/deactivation denies the affected ordinary user on the next protected request; later-user changes cannot revoke Owner installation-wide scope.
+- No ordinary-user scope is promoted to `all`; Owner authority is inferred only from the verified immutable binding, never from username, role, setup-state projection or old receipt.
 - A read-only scope validation never writes assignments, history or a duplicate scope record.
 
 These tests depend on the accepted IdentityAccess per-permission scope-grant implementation and Organization canonical persistence/receipt reader. Until those dependencies exist, the corresponding integration tests are blocked rather than replaced with synthetic fixtures.
@@ -101,11 +102,15 @@ No test is considered passed solely because it is specified here. Attach run IDs
 - #225/#226 Section 7 Login/session and startup/no-reentry implementation.
 - #228 IdentityAccess access-context and per-permission scope grant contract/runtime; current main does not physically store or evaluate permission scopes, and Product Owner binding resolution is still Unavailable.
 - #229 Organization authoritative Branch/Warehouse and active assignment reader; depends on first-run/database/receipt chain #209–#216.
-- #230 Desktop Dashboard gate and the approved initial Owner role/grant mapping decision.
+- #230 Desktop Dashboard gate; full Owner authority is accepted and does not depend on mutable role/grant mapping.
 - Independent security/architecture review and explicit Product Owner acceptance of the final code SHA.
 
 ## Strict exclusions
 
-No new Login system, no Bootstrap-to-session conversion, no auto-login, no token persistence, no implicit Owner role/grant, no fake operational data, no synthetic production assignment, no schema/migration/seed or live configuration change, no G1, Runtime, LAN, production apply, release or Go-Live.
+No new Login system, no Bootstrap-to-session conversion, no auto-login, no token persistence, no mutable Owner role/grant or Owner revocation path; the immutable Owner authority is explicitly tested, no fake operational data, no synthetic production assignment, no schema/migration/seed or live configuration change, no G1, Runtime, LAN, production apply, release or Go-Live.
+
+## Product Owner authority decision — 2026-12-15
+
+The bound Owner has every present and future MD-Gsm application permission and full installation-wide application scope. Later users cannot remove or reduce that authority. The Owner can administer the permissions and Organization assignments of every later user. Logout and session expiry clear only the current session, not the immutable Owner binding.
 
 **Preparation-only:** this document defines test evidence and acceptance cases; it does not add or execute tests.
