@@ -336,7 +336,7 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
         if (!info.Exists || info.Length is <= 0 or > MaximumSetupStateBytes)
             throw new InvalidDataException("The Central Setup state is missing or outside its fixed size limit.");
 
-        var bytes = await File.ReadAllBytesAsync(_setupStatePath, cancellationToken).ConfigureAwait(false);
+        var bytes = await ReadStateBytesWithSharedAccessAsync(_setupStatePath, cancellationToken).ConfigureAwait(false);
         if (bytes.Length is <= 0 or > MaximumSetupStateBytes)
         {
             CryptographicOperations.ZeroMemory(bytes);
