@@ -55,7 +55,7 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
                 EnsureUniqueProperties(document.RootElement);
                 var root = document.RootElement;
                 if (root.ValueKind != JsonValueKind.Object ||
-                    ReadInt32(root, "SchemaVersion") != 1 ||
+                    ReadInt32(root, "SchemaVersion") is not (1 or 2) ||
                     ParseUuidV7(ReadString(root, "InstallationId"), "InstallationId") != _installationId ||
                     ParseUuidV7(ReadString(root, "SetupOperationId"), "SetupOperationId") != receiptId ||
                     ReadString(root, "Status") is not ("NotStarted" or "OwnerBound" or "OrganizationCreated" or "InitialFiscalPeriodCreated" or "Completed"))
