@@ -87,12 +87,22 @@ public sealed class O46CentralSetupStateDocumentTests
         try
         {
             var recovery = JsonNode.Parse(initial)!.AsObject();
+            var setupOperationId = recovery["SetupOperationId"]!.GetValue<Guid>();
+            recovery["SchemaVersion"] = 2;
+            recovery["Version"] = 1;
             recovery["Status"] = "RecoveryRequired";
+            recovery["RecoveryCode"] = "owner-claim-outcome-unknown";
+            recovery["RecoveryReason"] = "owner-claim-outcome-unknown";
+            recovery["PendingAttempt"] = null;
             var recoveryBytes = Encoding.UTF8.GetBytes(recovery.ToJsonString());
             try
             {
+                // Normal Owner mutation must remain blocked while the API can
+                // still start its read-only recovery/reconciliation path.
                 Assert.Throws<InvalidDataException>(() =>
                     O46CentralSetupStateDocument.ReadSetupOperationId(recoveryBytes, InstallationId));
+                Assert.Equal(setupOperationId,
+                    O46CentralSetupStateDocument.ReadSetupOperationIdForServiceStartup(recoveryBytes, InstallationId));
             }
             finally
             {
