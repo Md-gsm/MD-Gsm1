@@ -143,13 +143,13 @@ if not employee_block or "SuperAdmin" in employee_block.group(1):
     fail("super_admin must not be in EmployeeRoles")
 store = STORE_PATH.read_text(encoding="utf-8")
 bootstrap_deny = re.compile(
-    r"if\\s*\\(\\s*PermissionCatalog\\.IsBootstrapOnly\\(permissionKey\\)\\s*\\)\\s*return\\s+(?:Task\\.FromResult\\(false\\)|false)\\s*;"
+    r"if\s*\(\s*PermissionCatalog\.IsBootstrapOnly\(permissionKey\)\s*\)\s*return\s+(?:Task\.FromResult\(false\)|false)\s*;"
 )
 if len(bootstrap_deny.findall(store)) < 2:
     fail("both persistence-backed permission lookups must hard-deny BOOTSTRAP_ONLY")
 
 unknown_deny = re.compile(
-    r"if\\s*\\(\\s*!PermissionCatalog\\.IsKnown\\(permissionKey\\)\\s*\\)\\s*return\\s+(?:Task\\.FromResult\\(false\\)|false)\\s*;"
+    r"if\s*\(\s*!PermissionCatalog\.IsKnown\(permissionKey\)\s*\)\s*return\s+(?:Task\.FromResult\(false\)|false)\s*;"
 )
 if len(unknown_deny.findall(store)) < 2:
     fail("both permission persistence paths must deny unknown keys")
