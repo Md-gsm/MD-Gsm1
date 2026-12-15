@@ -198,9 +198,14 @@ public sealed class O46SetupCompletionNetworkReevaluationHostedService(
     private static byte[] ReadSharedFileBytes(string path)
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        using var buffer = new MemoryStream();
+        if (stream.Length is <= 0 or > 64 * 1024)
+            throw new InvalidDataException("Central Setup lifecycle file is outside its fixed size limit.");
+        using var buffer = new MemoryStream(checked((int)stream.Length));
         stream.CopyTo(buffer);
-        return buffer.ToArray();
+        var bytes = buffer.ToArray();
+        if (bytes.Length is <= 0 or > 64 * 1024)
+            throw new InvalidDataException("Central Setup lifecycle file changed size while being read.");
+        return bytes;
     }
 
     private static async Task<byte[]> ReadSharedFileBytesAsync(
@@ -210,8 +215,13 @@ public sealed class O46SetupCompletionNetworkReevaluationHostedService(
         await using var stream = new FileStream(
             path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite,
             4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        using var buffer = new MemoryStream();
+        if (stream.Length is <= 0 or > 64 * 1024)
+            throw new InvalidDataException("Central Setup lifecycle file is outside its fixed size limit.");
+        using var buffer = new MemoryStream(checked((int)stream.Length));
         await stream.CopyToAsync(buffer, cancellationToken).ConfigureAwait(false);
-        return buffer.ToArray();
+        var bytes = buffer.ToArray();
+        if (bytes.Length is <= 0 or > 64 * 1024)
+            throw new InvalidDataException("Central Setup lifecycle file changed size while being read.");
+        return bytes;
     }
 }
