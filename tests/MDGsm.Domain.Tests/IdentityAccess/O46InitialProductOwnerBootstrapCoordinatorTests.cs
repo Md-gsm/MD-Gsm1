@@ -1129,7 +1129,10 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
             {
                 if (_receiptId is not null)
                     return Task.FromResult(new O46ClaimOwnerResult(
-                        "COMMITTED_MATCH", request.AccountId, _receiptId.Value));
+                        "COMMITTED_MATCH", request.AccountId, _receiptId.Value)
+                    {
+                        PayloadFingerprint = Convert.ToHexString(request.RequestFingerprint).ToLowerInvariant()
+                    });
 
                 _issuedVerifier = null;
                 return Task.FromResult(new O46ClaimOwnerResult(
@@ -1155,7 +1158,10 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
             return Task.FromResult(new O46ClaimOwnerResult(
                 ClaimRequests.Count > 2 ? "COMMITTED_MATCH" : "CLAIMED_NOW",
                 request.AccountId,
-                _receiptId.Value));
+                _receiptId.Value)
+            {
+                PayloadFingerprint = Convert.ToHexString(request.RequestFingerprint).ToLowerInvariant()
+            });
         }
     }
 
