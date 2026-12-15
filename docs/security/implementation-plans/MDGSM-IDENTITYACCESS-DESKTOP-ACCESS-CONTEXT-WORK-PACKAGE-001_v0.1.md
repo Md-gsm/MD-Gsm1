@@ -68,9 +68,9 @@ The Product Owner decision is a distinct immutable IdentityAccess authority resu
 - `NotOwner`: a valid current principal does not match the binding;
 - `Unavailable`: binding is missing, corrupt, contradictory, unreadable or cannot be securely resolved.
 
-For `BoundOwnerFullAccess`, IdentityAccess authorizes every present and future application permission and all application-level capabilities within the installation. This includes Dashboard, current/future business modules, user/account management, role/permission administration and Organization access-management capabilities. No role, mutable grant list, explicit `dashboard.read` grant or per-permission scope row is required for the bound Owner.
+For `BoundOwnerFullAccess`, IdentityAccess resolves every approved active non-bootstrap application permission whose canonical catalog entry has `ownerDefaultGrant=true`, after each permission's required runtime gate passes. This includes application surfaces such as Dashboard and eligible business modules, user/account management, role/permission administration and Organization access-management capabilities only where their catalog entry and runtime gate permit them. Newly approved and activated catalog entries with `ownerDefaultGrant=true` join automatically. Unknown, proposed, inactive, hard-denied and `BOOTSTRAP_ONLY` entries remain excluded. No mutable role, grant list, explicit `dashboard.read` grant or per-permission scope row is required for the bound Owner. The current catalog marks `runtimeAuthorization=false` and definitions are not runtime-eligible, so this is an accepted policy, not evidence that these capabilities are active in the runtime.
 
-The Owner can create and administer all later accounts and may grant, change, limit or revoke their roles, permissions and Organization assignments through the supported, audited module commands. Such commands must reject attempts to disable/delete/demote/replace the bound Owner, rewrite or transfer the binding, or reduce the Owner's own immutable authority. Ordinary account status and grant management remains fully manageable by the Owner.
+The Owner can create and administer all later accounts and may grant, change, limit or revoke their grantable roles, permissions and Organization assignments through supported audited module commands. The management API cannot grant `BOOTSTRAP_ONLY`, hard-denied, unknown, proposed or inactive permission entries, cannot create a second Owner, and cannot edit immutable finalized business documents or append-only audit evidence. Commands must reject attempts to disable/delete/demote/replace the bound Owner, rewrite or transfer the binding, or reduce the Owner's owner-default permission set or installation-wide scope. Ordinary account status and grant management remains fully manageable by the Owner.
 
 The authority automatically covers permission keys and application modules added in the future; it must not depend on enumerating a static grant list or seeding a mutable `super_admin` role. It does not grant Windows administrator, PostgreSQL/DBA, deployment-signing, infrastructure or private-key custody rights.
 
@@ -92,11 +92,11 @@ The Organization package may validate the IDs in these IdentityAccess scope gran
 
 - Anonymous request, missing token, malformed token, expired/revoked session and credential-version mismatch return 401.
 - Active ordinary session receives a principal context resolved from server claims; altered client AccountId/role/Owner fields have no effect.
-- BoundOwnerFullAccess receives all present/future application permissions even without a mutable `dashboard.read` grant; ordinary session with `dashboard.read` receives Allow and absent grant remains Denied.
+- BoundOwnerFullAccess receives all approved active non-bootstrap catalog permissions with `ownerDefaultGrant=true` after their runtime gates pass, without a mutable `dashboard.read` grant; ordinary session with `dashboard.read` receives Allow and absent grant remains Denied.
 - Permission revoke and account access changes for ordinary users are observed on the next protected API request; supported administration cannot disable/delete/demote/replace the bound Owner. Session revoke still terminates only the current session.
 - Unknown/unapproved permission key cannot be requested dynamically.
 - Principal/permission store outage returns Unavailable/503, never Allow.
-- Product Owner binding BoundOwnerFullAccess/NotOwner/Unavailable is kept distinct from role grants; BoundOwnerFullAccess grants present/future application permissions; Unavailable never falls back to role or username.
+- Product Owner binding BoundOwnerFullAccess/NotOwner/Unavailable is kept distinct from role grants; BoundOwnerFullAccess grants only approved active non-bootstrap catalog entries with `ownerDefaultGrant=true` after runtime gates pass; Unavailable never falls back to role or username.
 - Response serialization contains no access token, password, recovery code, private persistence record or arbitrary role/grant dump.
 - The endpoint is proven to be behind session middleware with API + disposable PostgreSQL integration tests.
 
