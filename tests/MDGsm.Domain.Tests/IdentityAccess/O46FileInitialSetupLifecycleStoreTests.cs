@@ -279,14 +279,14 @@ public sealed class O46FileInitialSetupLifecycleStoreTests
         {
             var original = CreateV1State(fixture.InstallationId, fixture.OperationId);
             await File.WriteAllBytesAsync(fixture.Path, Encoding.UTF8.GetBytes("{"));
-            await File.WriteAllBytesAsync(fixture.Path + ".lifecycle-write-backup", original);
+            await File.WriteAllBytesAsync(fixture.Path + ".owner-write-backup", original);
             var store = new O46FileInitialSetupLifecycleStore(fixture.Path, fixture.InstallationId);
 
             var lifecycle = await store.LoadAsync(fixture.InstallationId, fixture.OperationId, CancellationToken.None);
 
             Assert.NotNull(lifecycle);
             Assert.Equal(InitialSetupStage.NotStarted, lifecycle.Stage);
-            Assert.False(File.Exists(fixture.Path + ".lifecycle-write-backup"));
+            Assert.False(File.Exists(fixture.Path + ".owner-write-backup"));
             using var persisted = JsonDocument.Parse(await File.ReadAllBytesAsync(fixture.Path));
             Assert.Equal(2, persisted.RootElement.GetProperty("SchemaVersion").GetInt32());
         }
