@@ -2,7 +2,7 @@
 
 **Document ID:** MDGSM-DESKTOP-AUTHENTICATED-ACCESS-AND-DASHBOARD-CONTRACT-001  
 **Version / Date:** 0.1 / 2026-12-15  
-**Status:** IMPLEMENTATION PROPOSAL — Product Owner decision, module-owner acceptance, independent review and exact-head evidence remain required  
+**Status:** OWNER DECISION RECORDED — full, immutable Product Owner authority accepted on 2026-12-15; module-owner implementation acceptance, independent review and exact-head evidence remain required  
 **Prerequisites:** Section 7 contracts and implementation work packages #222–#226; IdentityAccess contracts; Organization access-scope ownership  
 **Scope:** Section 8 — ordinary Login, effective permissions and owner scope, protected Dashboard entry, logout/expiry and fresh Login
 
@@ -109,7 +109,7 @@ Rules:
 The current scope evidence and first-run physical receipt work are still in Draft dependencies #209–#216. Until the Organization canonical reader and public contract exist and pass their gates, Section 8 cannot claim effective resource scope or Owner installation-wide data access has been implemented.
 ## 6. Dashboard entry and data integrity
 
-A business Dashboard shell can be constructed only from a valid authenticated session and a fresh authorization result allowing `dashboard.read`. A parameterless public MainWindow path is not acceptable.
+A business Dashboard shell can be constructed only from a valid authenticated session and fresh server-derived authorization: immutable `BoundOwnerFullAccess` for the Product Owner, or an explicit `dashboard.read` grant plus required scope for an ordinary account. A parameterless public MainWindow path is not acceptable.
 
 The menu and visible widget set should be projected from current effective capabilities for usability, but this projection is not a security boundary. Opening a hidden route, calling an API directly, changing a local menu JSON file or replaying an old response must not bypass server authorization.
 
@@ -136,7 +136,7 @@ A permission revoke or assignment change must affect the next protected API requ
 Publish the read-only, session-bound access context. Resolve the bound Owner's full approved non-bootstrap catalog permission set and installation-wide scope from the immutable binding after the respective runtime gates pass; keep ordinary principals on explicit permission/scope grants. Expose a separately typed Owner decision and protect the endpoint with ordinary session middleware. Do not query Organization private data.
 
 ### PR B — Organization Owner scope reader
-Publish the read-only effective Branch/Warehouse scope contract and backed reader for the exact current AccountId, backed by authoritative initial resource and assignment records. This work cannot bypass #209–#216 or use synthetic/test-only scope as production evidence.
+Publish the read-only Branch/Warehouse validation contract and backed reader. For the bound Owner, validate installation containment/resource integrity while preserving full installation-wide Owner access independently of mutable assignment rows; for ordinary accounts, validate exact account assignments and scope grants. This work cannot bypass #209–#216 or use synthetic/test-only scope as production evidence.
 
 ### PR C — Desktop Dashboard authorization and Owner access-management surface
 Consume the shared session established by #225, the IdentityAccess access context and Organization scope. For a bound Owner, require a valid session and BoundOwner result plus installation scope; its approved catalog default includes `dashboard.read` once runtime gates pass. For non-owners require explicit `dashboard.read` and scope. Provide the Owner-facing account/role/permission management surface through PR D. Prevent unauthorized MainWindow construction/navigation, project permissions for usability, and remove or segregate synthetic preview values from the operational Dashboard.
@@ -164,10 +164,10 @@ All packages are preparation proposals until their exact code heads pass tests, 
 | Attempt to create a second Owner or transfer the immutable binding | Rejected |
 | Bound Owner requests a Bootstrap-only or hard-denied operation | Denied; no ordinary session receives bootstrap authority |
 | Current exact `dashboard.read` grant | Dashboard shell may open; widget APIs still enforce their own permission and scope |
-| Product Owner binding matches current AccountId/session | Owner identity is recognized separately; no extra role or blanket scope is inferred |
-| Product Owner binding missing, mismatched or unavailable | Owner-specific access denied/unavailable; no role-name fallback |
-| Branch/Warehouse assignment active and matches owner-owned resources | Only that Organization scope may be used |
-| Assignment missing, inactive, revoked, ambiguous or Organization unavailable | Affected access fails closed; no `all` fallback |
+| Product Owner binding matches current AccountId/session | All present/future application permissions and installation-wide application scope are effective and cannot be reduced by another user |
+| Product Owner binding missing, mismatched or unavailable | Owner authority is unavailable and access is blocked; no role-name fallback |
+| Bound Product Owner has valid installation binding | All application resources within the installation are in scope; later-user assignment changes cannot reduce Owner access |
+| Ordinary user's assignment missing, inactive, revoked, ambiguous or Organization unavailable | Affected access fails closed; no `all` fallback |
 | Permission revoked after Login | Next API request denied even if Desktop menu projection is stale |
 | Assignment revoked or resource moved | Next protected request uses current Organization evidence and is denied where no longer assigned |
 | Explicit Logout | Server revocation attempted; local token/context cleared; Login shown |
@@ -183,5 +183,9 @@ No additional Wizard inputs/pages; no changes to the accepted first-run resource
 HTTP Login remains disabled by default until the existing deployment and security gates, configuration/key custody, TLS and owner acceptance are separately satisfied.
 
 **Owner policy:** Product Owner full approved application permission, installation-wide scope and management of all later user access are accepted by the Product Owner decision dated 2026-12-15 and formalized in `MDG-IDENTITYACCESS-PRODUCT-OWNER-PRINCIPAL-BINDING-001 v0.3`.
+
+## 11. Product Owner decision recorded — 2026-12-15
+
+The uniquely bound Owner has every present and future application permission and all application-level access within the installation. This authority cannot be revoked, reduced, disabled, deleted, replaced or transferred by any later user or ordinary role/permission/assignment change. The Owner can increase, reduce and revoke the permissions and Organization assignments of every later user. This is a dedicated immutable IdentityAccess authority decision, not a mutable role grant. Session expiry/logout still closes only the current authenticated session. Operating-system, database-administrator, infrastructure, deployment-signing and private-key custody privileges remain outside the application authority boundary.
 
 **END — MDGSM-DESKTOP-AUTHENTICATED-ACCESS-AND-DASHBOARD-CONTRACT-001 v0.1**
