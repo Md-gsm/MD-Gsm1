@@ -184,6 +184,9 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
     {
         RequireExactProperties(properties, "protocolVersion", "operation");
 
+        var setupGate = _setupReceiptWriter is null
+            ? (O46OwnerBootstrapSetupGateStatus?)null
+            : await ReadSetupGateStatusAsync(cancellationToken);
         var recovery = await _application.RecoverInitialOwnerAsync(binding, cancellationToken);
         if (recovery.Claim is not null)
         {
@@ -226,7 +229,10 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
         }
 
         return SerializeReply(new O46OwnerBootstrapPipeReply(
-            ProtocolVersion, "no-recovery-required"));
+            ProtocolVersion,
+            setupGate == O46OwnerBootstrapSetupGateStatus.RecoveryRequired
+                ? "recovery-not-available"
+                : "no-recovery-required"));
     }
 
     private async Task<byte[]> DispatchClaimAsync(
