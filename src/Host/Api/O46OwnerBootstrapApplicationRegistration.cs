@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Runtime.Versioning;
 using MDGsm.IdentityAccess.Application;
 using MDGsm.Infrastructure.IdentityAccess.Bootstrap;
+using MDGsm.Application.Setup;
 using MDGsm.Infrastructure.Persistence;
 using MDGsm.Persons.Application;
 using Microsoft.Extensions.Configuration;
@@ -71,7 +72,7 @@ public static class O46OwnerBootstrapApplicationRegistration
         {
             if (setupStateBytes.Length is <= 0 or > 64 * 1024)
                 throw new InvalidDataException("The Central Setup lifecycle state changed size while being read.");
-            setupOperationId = O46CentralSetupStateDocument.ReadSetupOperationId(setupStateBytes, installationId);
+            setupOperationId = O46CentralSetupStateDocument.ReadSetupOperationIdForServiceStartup(setupStateBytes, installationId);
         }
         finally
         {
@@ -80,6 +81,11 @@ public static class O46OwnerBootstrapApplicationRegistration
 
         services.AddSingleton<IO46OwnerBootstrapSetupReceiptWriter>(_ =>
             new O46FileOwnerBootstrapSetupReceiptWriter(setupStatePath, installationId));
+
+        // Platform and O-46 share this exact installer-owned file and writer gate.
+        // No second state file or independent Owner-only write path is introduced.
+        services.AddSingleton<IInitialSetupLifecycleStore>(_ =>
+            new O46FileInitialSetupLifecycleStore(setupStatePath, installationId));
 
         if (securityProfile.Kind == O46SecurityProfileKind.SoftwareKsp)
         {
