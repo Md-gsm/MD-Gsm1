@@ -553,6 +553,7 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
             var backupHasOwnerReceipt = HasOwnerBoundReceipt(backup, setupOperationId);
 
             byte[]? current = null;
+            InitialSetupLifecycle? currentLifecycle = null;
             var currentValid = false;
             long currentVersion = -1;
             var currentSchema = 0;
