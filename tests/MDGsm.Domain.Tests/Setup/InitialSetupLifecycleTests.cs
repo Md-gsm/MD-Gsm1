@@ -85,6 +85,7 @@ public sealed class InitialSetupLifecycleTests
         Assert.Equal(InitialSetupStage.NotStarted, pending.Stage);
         Assert.Equal(1, pending.Version);
         Assert.Equal(SetupAttemptStatus.InProgress, pending.PendingAttempt!.Status);
+        Assert.Equal(InitialSetupLifecycle.RunningProcessInstanceId, pending.PendingAttempt.ProcessInstanceId);
         Assert.Same(pending, pending.BeginAttempt(
             pending.Version, attemptId, InitialSetupStage.OwnerBound,
             SetupReceiptOwner.IdentityAccess, Fingerprint, Now));
@@ -111,6 +112,7 @@ public sealed class InitialSetupLifecycleTests
         state = state.MarkAttemptOutcomeUnknown(state.Version, attemptId);
 
         Assert.Equal(SetupAttemptStatus.OutcomeUnknown, state.PendingAttempt!.Status);
+        Assert.Equal(InitialSetupLifecycle.RunningProcessInstanceId, state.PendingAttempt.ProcessInstanceId);
         Assert.Same(state, state.MarkAttemptOutcomeUnknown(state.Version, attemptId));
 
         var receipt = Receipt(InitialSetupStage.OwnerBound, SetupReceiptOwner.IdentityAccess, 1);
