@@ -20,6 +20,12 @@ Expose a read-only, session-bound projection of the current IdentityAccess princ
 
 No new account, session, role, permission or owner-binding persistence is introduced by this work package.
 
+## Verified scope-grant implementation gap
+
+The current physical IdentityAccess baseline does not yet implement the scope contract described by the policy documents: migration `0003_identityaccess_core.sql` defines `identity.role_permissions` as a role/permission pair without `scope_kind` or `scope_id`; the current public `PermissionDecision` reports Allowed/Denied/Unavailable but no effective scope grant. The permission evaluator is therefore evidence of an exact live permission grant only, not proof of per-permission Branch/Warehouse scope.
+
+This package must not manufacture scope from a role label, Product Owner binding, Organization assignment alone, a client selector or a fallback `all`. Before the overall Section 8 access context can be called complete, IdentityAccess must publish and implement the separately accepted per-permission scope-grant contract through its own physical gates, and Organization must validate each referenced Branch/Warehouse against its authoritative active assignment records. No schema, migration slot or grant seed is reserved by this documentation package. If the required scope grant is not available, mark that access dimension Unavailable and block the affected data route.
+
 ## Proposed read-only API shape
 
 Subject to current Host/API route conventions, implement a versioned protected read endpoint such as:
