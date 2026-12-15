@@ -1,0 +1,196 @@
+-- Disposable PostgreSQL 18 proof for Migration 0009.
+-- Run only against the CI database already marked MDGSM_DISPOSABLE_TEST_DB.
+BEGIN;
+
+DO $proof$
+DECLARE
+    v_installation uuid := '10000000-0000-7000-8000-000000000001';
+    v_operation uuid := '20000000-0000-7000-8000-000000000001';
+    v_period uuid := '30000000-0000-7000-8000-000000000001';
+    v_following_period uuid := '30000000-0000-7000-8000-000000000002';
+    v_rollback_period uuid := '30000000-0000-7000-8000-000000000003';
+    v_fingerprint bytea := decode(repeat('ab', 32), 'hex');
+    v_stored bytea;
+    v_created timestamptz;
+BEGIN
+    IF (SELECT count(*) FROM information_schema.tables
+         WHERE table_schema = 'accounting' AND table_type = 'BASE TABLE') <> 2 THEN
+        RAISE EXCEPTION 'Migration 0009 must create exactly the two approved Accounting tables.';
+    END IF;
+
+    INSERT INTO accounting.fiscal_periods
+        (period_id, starts_on, ends_on, status, version)
+    VALUES
+        (v_period, DATE '2026-03-21', DATE '2027-03-20', 'Open', 1);
+
+    INSERT INTO accounting.initial_fiscal_period_receipts
+        (setup_operation_id, installation_id, period_id,
+         payload_fingerprint_version, payload_fingerprint)
+    VALUES
+        (v_operation, v_installation, v_period, 1, v_fingerprint);
+
+    SELECT payload_fingerprint, created_at_utc
+      INTO v_stored, v_created
+      FROM accounting.initial_fiscal_period_receipts
+     WHERE installation_id = v_installation
+       AND setup_operation_id = v_operation
+       AND period_id = v_period;
+
+    IF v_stored IS DISTINCT FROM v_fingerprint OR v_created IS NULL OR NOT isfinite(v_created) THEN
+        RAISE EXCEPTION 'The durable receipt did not preserve the fingerprint and database UTC timestamp.';
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM accounting.fiscal_periods
+         WHERE period_id = v_period
+           AND starts_on = DATE '2026-03-21'
+           AND ends_on = DATE '2027-03-20'
+           AND status = 'Open' AND version = 1
+           AND last_changed_by IS NULL
+           AND last_changed_at_utc IS NULL
+           AND last_audit_event_id IS NULL
+    ) THEN
+        RAISE EXCEPTION 'Initial Jalali-derived FiscalPeriod state is not persisted as Open/version 1.';
+    END IF;
+
+    -- Repeating the exact receipt identity must not create another period or receipt.
+    INSERT INTO accounting.initial_fiscal_period_receipts
+        (setup_operation_id, installation_id, period_id,
+         payload_fingerprint_version, payload_fingerprint)
+    VALUES
+        (v_operation, v_installation, v_period, 1, v_fingerprint)
+    ON CONFLICT (setup_operation_id) DO NOTHING;
+
+    IF (SELECT count(*) FROM accounting.initial_fiscal_period_receipts
+         WHERE installation_id = v_installation) <> 1 THEN
+        RAISE EXCEPTION 'Exact replay produced a duplicate receipt.';
+    END IF;
+
+    IF v_stored = decode(repeat('cd', 32), 'hex') THEN
+        RAISE EXCEPTION 'Test fixture fingerprint unexpectedly equals the changed replay fingerprint.';
+    END IF;
+
+    -- Inclusive range semantics: next day is allowed; overlap on the end date is rejected.
+    INSERT INTO accounting.fiscal_periods
+        (period_id, starts_on, ends_on, status, version)
+    VALUES
+        (v_following_period, DATE '2027-03-21', DATE '2028-03-20', 'Open', 1);
+
+    BEGIN
+        INSERT INTO accounting.fiscal_periods
+            (period_id, starts_on, ends_on, status, version)
+        VALUES
+            ('30000000-0000-7000-8000-000000000010',
+             DATE '2027-03-20', DATE '2028-03-19', 'Open', 1);
+        RAISE EXCEPTION 'Expected inclusive overlapping period range to be rejected.';
+    EXCEPTION WHEN exclusion_violation THEN
+        NULL;
+    END;
+
+    BEGIN
+        INSERT INTO accounting.fiscal_periods
+            (period_id, starts_on, ends_on, status, version)
+        VALUES
+            ('30000000-0000-7000-8000-000000000011',
+             DATE '2028-03-21', DATE '2028-03-20', 'Open', 1);
+        RAISE EXCEPTION 'Expected reversed date range to be rejected.';
+    EXCEPTION WHEN check_violation THEN
+        NULL;
+    END;
+
+    BEGIN
+        INSERT INTO accounting.fiscal_periods
+            (period_id, starts_on, ends_on, status, version)
+        VALUES
+            ('30000000-0000-7000-8000-000000000012',
+             DATE '2028-03-21', 'infinity'::date, 'Open', 1);
+        RAISE EXCEPTION 'Expected infinite date to be rejected.';
+    EXCEPTION WHEN check_violation THEN
+        NULL;
+    END;
+
+    -- One InstallationId can have only one initial period.
+    BEGIN
+        INSERT INTO accounting.fiscal_periods
+            (period_id, starts_on, ends_on, status, version)
+        VALUES (v_rollback_period, DATE '2028-03-21', DATE '2029-03-20', 'Open', 1);
+        INSERT INTO accounting.initial_fiscal_period_receipts
+            (setup_operation_id, installation_id, period_id,
+             payload_fingerprint_version, payload_fingerprint)
+        VALUES
+            ('20000000-0000-7000-8000-000000000002',
+             v_installation, v_rollback_period, 1, v_fingerprint);
+        RAISE EXCEPTION 'Expected duplicate InstallationId to be rejected.';
+    EXCEPTION WHEN unique_violation THEN
+        NULL;
+    END;
+
+    IF EXISTS (SELECT 1 FROM accounting.fiscal_periods WHERE period_id = v_rollback_period) THEN
+        RAISE EXCEPTION 'Failed receipt insert did not roll back its FiscalPeriod in the same transaction scope.';
+    END IF;
+
+    -- A SetupOperationId cannot be reused under another InstallationId.
+    BEGIN
+        INSERT INTO accounting.initial_fiscal_period_receipts
+            (setup_operation_id, installation_id, period_id,
+             payload_fingerprint_version, payload_fingerprint)
+        VALUES
+            (v_operation,
+             '10000000-0000-7000-8000-000000000002',
+             v_following_period, 1, v_fingerprint);
+        RAISE EXCEPTION 'Expected duplicate SetupOperationId to be rejected.';
+    EXCEPTION WHEN unique_violation THEN
+        NULL;
+    END;
+
+    -- Receipt and FiscalPeriod records cannot be rewritten or removed.
+    BEGIN
+        UPDATE accounting.initial_fiscal_period_receipts
+           SET payload_fingerprint = decode(repeat('cd', 32), 'hex')
+         WHERE setup_operation_id = v_operation;
+        RAISE EXCEPTION 'Expected receipt UPDATE to be rejected.';
+    EXCEPTION WHEN object_not_in_prerequisite_state THEN
+        NULL;
+    END;
+
+    BEGIN
+        DELETE FROM accounting.initial_fiscal_period_receipts
+         WHERE setup_operation_id = v_operation;
+        RAISE EXCEPTION 'Expected receipt DELETE to be rejected.';
+    EXCEPTION WHEN object_not_in_prerequisite_state THEN
+        NULL;
+    END;
+
+    BEGIN
+        EXECUTE 'TRUNCATE accounting.initial_fiscal_period_receipts';
+        RAISE EXCEPTION 'Expected receipt TRUNCATE to be rejected.';
+    EXCEPTION WHEN object_not_in_prerequisite_state THEN
+        NULL;
+    END;
+
+    BEGIN
+        UPDATE accounting.fiscal_periods
+           SET ends_on = DATE '2027-03-21'
+         WHERE period_id = v_period;
+        RAISE EXCEPTION 'Expected FiscalPeriod UPDATE to be rejected in this migration slice.';
+    EXCEPTION WHEN object_not_in_prerequisite_state THEN
+        NULL;
+    END;
+
+    BEGIN
+        DELETE FROM accounting.fiscal_periods WHERE period_id = v_period;
+        RAISE EXCEPTION 'Expected FiscalPeriod DELETE to be rejected.';
+    EXCEPTION WHEN object_not_in_prerequisite_state THEN
+        NULL;
+    END;
+
+    BEGIN
+        EXECUTE 'TRUNCATE accounting.fiscal_periods';
+        RAISE EXCEPTION 'Expected FiscalPeriod TRUNCATE to be rejected.';
+    EXCEPTION WHEN object_not_in_prerequisite_state THEN
+        NULL;
+    END;
+END;
+$proof$;
+
+ROLLBACK;
