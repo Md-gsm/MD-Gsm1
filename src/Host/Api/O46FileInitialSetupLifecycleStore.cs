@@ -16,7 +16,7 @@ namespace MDGsm.Api;
 public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleStore
 {
     private const int MaximumStateBytes = 64 * 1024;
-    private const string LifecycleBackupSuffix = ".lifecycle-write-backup";
+    private const string LifecycleBackupSuffix = ".owner-write-backup";
     private const string OwnerBackupSuffix = ".owner-write-backup";
     private static readonly JsonDocumentOptions JsonOptions = new()
     {
@@ -524,6 +524,15 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
         return result;
     }
 
+    // Caller must already hold CentralSetupStateWriteLock for this InstallationId.
+    internal ValueTask RecoverSharedBackupUnderLockAsync(
+        Guid setupOperationId,
+        CancellationToken cancellationToken)
+    {
+        ValidateScope(_installationId, setupOperationId);
+        return RecoverInterruptedLifecycleWriteAsync(setupOperationId, cancellationToken);
+    }
+
     private async ValueTask RecoverInterruptedLifecycleWriteAsync(Guid setupOperationId, CancellationToken cancellationToken)
     {
         var backupPath = _setupStatePath + LifecycleBackupSuffix;
@@ -531,58 +540,120 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
             return;
 
         if ((File.GetAttributes(backupPath) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
-            throw new InvalidDataException("Central Setup lifecycle recovery snapshot is not a regular file.");
+            throw new InvalidDataException("Central Setup shared recovery snapshot is not a regular file.");
 
         var backup = await File.ReadAllBytesAsync(backupPath, cancellationToken).ConfigureAwait(false);
         try
         {
             if (backup.Length is <= 0 or > MaximumStateBytes)
-                throw new InvalidDataException("Central Setup lifecycle recovery snapshot exceeds its fixed size limit.");
+                throw new InvalidDataException("Central Setup shared recovery snapshot exceeds its fixed size limit.");
             var backupVersion = ReadSnapshotVersion(backup, setupOperationId);
             var backupSchema = ReadSchemaVersion(backup);
+            var backupHasOwnerReceipt = HasOwnerBoundReceipt(backup, setupOperationId);
 
             byte[]? current = null;
+            var currentValid = false;
+            long currentVersion = -1;
+            var currentSchema = 0;
+            var currentHasOwnerReceipt = false;
             try
             {
                 current = await ReadStateBytesAsync(cancellationToken).ConfigureAwait(false);
-                var currentVersion = ReadSnapshotVersion(current, setupOperationId);
-                var currentSchema = ReadSchemaVersion(current);
-                if (currentSchema == 2 &&
-                    ((backupSchema == 1 && currentVersion == backupVersion) ||
-                     (backupSchema == 2 && currentVersion == checked(backupVersion + 1))))
-                {
-                    DeleteLifecycleBackup();
-                    return;
-                }
+                currentSchema = ReadSchemaVersion(current);
+                currentVersion = ReadSnapshotVersion(current, setupOperationId);
+                currentHasOwnerReceipt = HasOwnerBoundReceipt(current, setupOperationId);
+                currentValid = true;
             }
             catch (Exception exception) when (exception is JsonException or InvalidDataException or IOException)
             {
-                // An invalid or partial in-place write is restored from the
-                // bounded, installation-bound prior snapshot below.
+                // A partial in-place write is restored from the shared prior snapshot.
+            }
+
+            try
+            {
+                if (currentValid)
+                {
+                    if (currentSchema == 2 && backupSchema == 1)
+                    {
+                        // The v1→v2 migration is itself a committed file transition;
+                        // it intentionally keeps the lifecycle Version unchanged.
+                        DeleteLifecycleBackup();
+                        return;
+                    }
+
+                    if (currentVersion > backupVersion)
+                    {
+                        // Version is monotonic. A valid newer state is the committed
+                        // result of the interrupted write, including later idempotent
+                        // transitions that may have completed before backup cleanup.
+                        DeleteLifecycleBackup();
+                        return;
+                    }
+
+                    if (currentSchema == backupSchema && currentVersion == backupVersion &&
+                        CryptographicOperations.FixedTimeEquals(current!, backup))
+                    {
+                        DeleteLifecycleBackup();
+                        return;
+                    }
+
+                    if (currentSchema == 2 && backupSchema == 2 &&
+                        currentVersion == backupVersion &&
+                        currentHasOwnerReceipt && !backupHasOwnerReceipt)
+                    {
+                        // O-46 can project its committed Owner receipt without advancing
+                        // Platform Version. The pending lifecycle attempt remains for the
+                        // coordinator to reconcile against IdentityAccess PostgreSQL.
+                        DeleteLifecycleBackup();
+                        return;
+                    }
+
+                    if (currentSchema != backupSchema || currentVersion != backupVersion)
+                        throw new InvalidDataException("Central Setup shared recovery snapshot conflicts with the current schema or Version.");
+
+                    throw new InvalidDataException("Central Setup current state differs at the same Version without a recognized committed Owner receipt.");
+                }
+
+                await WriteExistingStateFileAsync(backup, CancellationToken.None).ConfigureAwait(false);
+                var restored = await ReadStateBytesAsync(CancellationToken.None).ConfigureAwait(false);
+                try
+                {
+                    if (!CryptographicOperations.FixedTimeEquals(restored, backup))
+                        throw new IOException("Central Setup recovery did not restore the exact previous snapshot.");
+                }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(restored);
+                }
+                DeleteLifecycleBackup();
             }
             finally
             {
                 if (current is not null)
                     CryptographicOperations.ZeroMemory(current);
             }
-
-            await WriteExistingStateFileAsync(backup, CancellationToken.None).ConfigureAwait(false);
-            var restored = await ReadStateBytesAsync(CancellationToken.None).ConfigureAwait(false);
-            try
-            {
-                if (!CryptographicOperations.FixedTimeEquals(restored, backup))
-                    throw new IOException("Central Setup lifecycle recovery did not restore the exact previous snapshot.");
-            }
-            finally
-            {
-                CryptographicOperations.ZeroMemory(restored);
-            }
-            DeleteLifecycleBackup();
         }
         finally
         {
             CryptographicOperations.ZeroMemory(backup);
         }
+    }
+
+    private bool HasOwnerBoundReceipt(byte[] bytes, Guid setupOperationId)
+    {
+        using var document = JsonDocument.Parse(bytes, JsonOptions);
+        var root = document.RootElement;
+        if (ReadUuid(root, "InstallationId") != _installationId ||
+            ReadUuid(root, "SetupOperationId") != setupOperationId)
+            throw new InvalidDataException("Central Setup recovery snapshot belongs to another installation or operation.");
+        if (!root.TryGetProperty("Receipts", out var receipts) ||
+            receipts.ValueKind != JsonValueKind.Object ||
+            !receipts.TryGetProperty("OwnerBound", out var owner) ||
+            owner.ValueKind != JsonValueKind.Object)
+            return false;
+        return string.Equals(ReadString(owner, "Status"), "Committed", StringComparison.Ordinal) &&
+            ReadOptionalUuid(owner, "ReceiptId") == setupOperationId &&
+            ReadOptionalUuid(owner, "SetupOperationId") == setupOperationId;
     }
 
     private long ReadSnapshotVersion(byte[] bytes, Guid setupOperationId)
