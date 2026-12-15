@@ -73,7 +73,7 @@ No legal-company profile, national/economic identifier, registered address, phon
 
 ### 3.3 Migration 0029 — OrganizationCreated receipt
 
-Sole owner: Organization. WG-0 reserved this number and receipt-only scope in PR #203. Status remains RESERVED — SQL NOT AUTHORIZED.
+Sole owner: Organization. WG-0 reserved this receipt-only slot in PR #203; the PR merged to `main` on 2026-12-14 at commit `88fde14344f4a1ad6c4ed84b6b49484ba24bb389`. The reservation is canonical on `main` and its status remains `RESERVED — SQL NOT AUTHORIZED`; the merge grants no SQL-authoring or schema-application authority.
 
 The reserved object is one immutable Organization-owned receipt table, its installation-wide uniqueness witness, and local integrity/index objects needed to reference the Organization root, Unit, Branch, Warehouse, verified Owner AccountId and both assignment identities.
 
@@ -219,21 +219,34 @@ Migration 0018 has Organization-owned append-only guard functions. Reusing `orga
 
 ## 8. First-Run History through Migration 0018
 
-The accepted first-run transaction order includes immutable Organization relationship history. The existing `OrganizationHistoryRecord` contract requires a server EventId, actor, resource, operation code, reason, UTC times, aggregate version, idempotency key, correlation ID and at least one typed OrganizationHistoryChange.
+The accepted first-run transaction order includes immutable Organization relationship history. The existing `OrganizationHistoryRecord` contract requires a server EventId, actor, optional subject/approver, approval mode, resource, lowercase dot-separated operation code, reason, UTC times, positive aggregate version, idempotency key, correlation ID and at least one typed OrganizationHistoryChange.
 
-Candidate initial history facts, requiring Organization acceptance before the Writer:
-| Resource | Candidate typed after-values | Approval mode |
-|---|---|---|
-| Organization root | StatusCode=ACTIVE | NotRequired |
-| SHOP OrganizationUnit | BusinessCode=SHOP; Name=entered shop name; StatusCode=ACTIVE | NotRequired |
-| MAIN Branch | BusinessCode=MAIN; Name=«شعبه اصلی»; StatusCode=Active | NotRequired |
-| DEFAULT Warehouse | BusinessCode=DEFAULT; Name=«انبار پیش‌فرض»; BranchId=MAIN; StatusCode=Active | NotRequired |
-| AccountBranchAssignment | AccountReference=verified Owner; BranchId=MAIN; AssignmentStatus=Active | ProductOwnerDirect |
-| AccountWarehouseAssignment | AccountReference=verified Owner; WarehouseId=DEFAULT; AssignmentStatus=Active | ProductOwnerDirect |
+The detailed six-fact candidate mapping is maintained in companion PR #212 (`MDG-ORGANIZATION-FIRST-RUN-HISTORY-EVENT-CONTRACT-001 v0.1`). The mapping below summarizes the exact currently proposed resource kinds, code grammar and field serialization; it is not an Organization acceptance or permission to implement the Writer.
 
-The two assignment history records preserve actor and subject (they may be the same verified Owner), mode PRODUCT_OWNER_DIRECT, reason, correlation and idempotency. No second approver is used for this bounded policy. This is Organization history attribution, not an IdentityAccess Role or Permission grant.
+| Resource | ResourceKind value | Candidate operation code | Typed after-values | Approval mode |
+|---|---:|---|---|---|
+| Organization root | 1 | `organization.first.run.root.created` | `StatusCode=ACTIVE` | NotRequired |
+| SHOP OrganizationUnit | 2 | `organization.first.run.shop.unit.created` | `BusinessCode=SHOP`; `Name=normalized ShopDisplayName`; `StatusCode=ACTIVE` | NotRequired |
+| MAIN Branch | 5 | `organization.first.run.main.branch.created` | `BusinessCode=MAIN`; `Name=شعبه اصلی`; `StatusCode=1` | NotRequired |
+| DEFAULT Warehouse | 6 | `organization.first.run.default.warehouse.created` | `BusinessCode=DEFAULT`; `Name=انبار پیش‌فرض`; `BranchId=actual MAIN BranchId in lowercase D format`; `StatusCode=1` | NotRequired |
+| AccountBranchAssignment | 8 | `organization.first.run.owner.branch.assignment.created` | `AccountReference=verified OwnerAccountId in lowercase D format`; `BranchId=actual MAIN BranchId in lowercase D format`; `AssignmentStatus=1` | ProductOwnerDirect |
+| AccountWarehouseAssignment | 9 | `organization.first.run.owner.warehouse.assignment.created` | `AccountReference=verified OwnerAccountId in lowercase D format`; `WarehouseId=actual DEFAULT WarehouseId in lowercase D format`; `AssignmentStatus=1` | ProductOwnerDirect |
 
-Exact operation-code strings, initial aggregate-version values and idempotency-key derivation require Organization acceptance against the existing 0018 SQL constraints. Do not invent these values inside the Writer. No History table, direct SQL bypass or untyped JSON before/after blob is permitted.
+### 8.1 Exact 0018 compatibility requirements
+
+- The six operation codes must pass both the current .NET `OrganizationHistoryRecord` validator and Migration 0018's PostgreSQL CHECK: lowercase dot-separated ASCII segments, each beginning with `a-z` and continuing only with `a-z` or `0-9`. Underscores, hyphens, uppercase characters and empty segments are invalid.
+- The allowed field codes are existing enum values only: `StatusCode=1`, `BusinessCode=2`, `Name=3`, `BranchId=12`, `WarehouseId=13`, `AccountReference=15`, `AssignmentStatus=16`. No new History field code or untyped JSON before/after blob is proposed.
+- Organization and OrganizationUnit status strings are exactly `ACTIVE`. Branch/Warehouse use `OrganizationResourceStatus.Active=1`; assignments use `AssignmentStatus.Active=1`; serialize those numeric enum values as invariant-culture decimal text `1`, not localized text or enum member names.
+- UUID typed scalar values use the server-generated canonical lowercase `Guid.ToString("D")` representation. The IDs are generated by the owning command; the values are never supplied by the Wizard.
+- Each of the six records has its own server-generated UUIDv7 EventId and resource identity. The EventId is not the ResourceId.
+- The actor of all six records is the verified Owner AccountId. Root/Unit/Branch/Warehouse use `NotRequired` with null Subject and Approver. The two assignments use `ProductOwnerDirect`, Subject = the same verified Owner AccountId and null Approver; actor may equal subject only for these two resource kinds.
+- Candidate reasons are fixed, non-PII source constants: `Initial Organization resources created by the attended first-run setup operation.` for the first four facts and `Initial Owner resource assignment approved by the Product Owner first-run policy.` for the assignments. They are proposals pending Organization acceptance.
+- Candidate one-operation correlation uses the trusted SetupOperationId as CorrelationId and one server UTC operation timestamp for OccurredAtUtc/EffectiveAtUtc across all six records. Each new aggregate starts at version 1 only after Organization confirms that its physical row_version also starts at 1.
+- The command idempotency key remains the existing v2 Application key: `setup.organization.created.v2:{InstallationId:D}:{SetupOperationId:D}`. A candidate resource History key appends `:history:{ResourceKind-invariant-decimal}:{ResourceId:D}`, matching 0018's uniqueness on resource kind + resource ID + idempotency key. Exact derivation and initial aggregate version remain subject to Organization acceptance.
+
+The two assignment history records preserve actor and subject (they may be the same verified Owner), mode `PRODUCT_OWNER_DIRECT`, reason, correlation and idempotency. No second approver is used for this bounded policy. This is Organization history attribution, not an IdentityAccess Role or Permission grant.
+
+No History table, direct SQL bypass, duplicate ledger or migration 0018 change is included. The existing History writer must append all six records through the caller-owned transaction.
 
 ## 9. Cross-migration dependencies and order
 
