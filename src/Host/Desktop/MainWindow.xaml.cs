@@ -16,6 +16,7 @@ public partial class MainWindow : Window
 {
     private readonly DispatcherTimer _menuCloseTimer;
     private readonly DispatcherTimer _clockTimer;
+    private readonly AuthenticatedIdentityAccessSession _authenticatedSession;
     private MenuRoot? _activeMenu;
     private Button? _activeMenuAnchor;
     private Popup? _activeGroupPopup;
@@ -33,13 +34,16 @@ public partial class MainWindow : Window
     public ObservableCollection<StatisticBarRow> PartStatistics { get; } = [];
     public ObservableCollection<StatisticBarRow> RepairStatistics { get; } = [];
 
-    public MainWindow()
+    internal MainWindow(AuthenticatedIdentityAccessSession session)
     {
+        ArgumentNullException.ThrowIfNull(session);
+        if (!session.IsUsable)
+            throw new InvalidOperationException("An active authenticated IdentityAccess session is required.");
+
+        _authenticatedSession = session;
         InitializeComponent();
         DataContext = this;
-        InitializePersonsWorkspace();
-        SeedReceptionRows();
-        SeedDashboardStatistics();
+        InitializePersonsWorkspace(session);
 
         var catalog = LoadMenuCatalog();
         foreach (var menu in catalog.MainMenus)
@@ -49,11 +53,21 @@ public partial class MainWindow : Window
 
         RefreshReceptionRows();
         UpdatePersianClock();
+        StatusText.Text = session.IsProductOwner ? "مالک اصلی وارد شده است." : "نشست کاربری معتبر است.";
+        DetailsText.Text = "داده‌های عملیاتی فقط پس از اتصال سرویس‌های مربوط نمایش داده می‌شوند؛ هیچ رکورد یا آماری به‌صورت نمونه ساخته نمی‌شود.";
 
         _menuCloseTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
         _menuCloseTimer.Tick += MenuCloseTimer_Tick;
         _clockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
-        _clockTimer.Tick += (_, _) => UpdatePersianClock();
+        _clockTimer.Tick += (_, _) =>
+        {
+            UpdatePersianClock();
+            if (!_authenticatedSession.IsUsable)
+            {
+                StatusText.Text = "نشست منقضی شده است؛ برنامه در حال خروج امن است.";
+                Close();
+            }
+        };
         _clockTimer.Start();
     }
 
@@ -487,77 +501,6 @@ public partial class MainWindow : Window
         };
         StatusText.Text = $"«{title}» در این پیش‌نمایش فقط نمایشی است.";
         DetailsText.Text = "این عملیات هنوز صفحه یا داده عملیاتی ندارد.";
-    }
-
-    private void SeedReceptionRows()
-    {
-        // These are synthetic UI-only fixtures. Contact values are masked and are not business data.
-        _allReceptionRows.AddRange(
-        [
-            new ReceptionRow("REC-1012", "مشتری نمونه الف", "Samsung A54", "تعویض ال‌سی‌دی اورجینال روی کاری", "مهندس رضایی", "عادی", "امروز · ساعت ۱۶:۰۰", "۱,۲۵۰,۰۰۰ تومان", "در حال بررسی", "tech", true, "۰۹۱۲•••۱۲۳۳", true),
-            new ReceptionRow("REC-1009", "مشتری نمونه ب", "Samsung S23 Ultra", "تعویض گلس پشت و شیشه دوربین", "مهندس کاظمی", "عادی", "امروز · ساعت ۱۶:۰۰", "۲,۲۰۰,۰۰۰ تومان", "در حال بررسی", "tech", false, "۰۹۱۲•••۴۵۶۷", true),
-            new ReceptionRow("REC-1011", "همکار نمونه الف", "Samsung S23 Ultra", "سرویس آنتن و رفع نویز شبکه", "مهندس رضایی", "همکار", "امروز · ساعت ۱۷:۳۰", "۳,۸۰۰,۰۰۰ تومان", "منتظر قطعه", "partner", false, "۰۹۳۵•••۸۹۰۰", true),
-            new ReceptionRow("REC-1010", "مشتری نمونه پ", "Xiaomi 13T Pro", "تعویض باتری و فلت شارژ", "مهندس حسینی", "عادی", "امروز · ساعت ۱۹:۰۰", "۱,۶۵۰,۰۰۰ تومان", "آماده تحویل", "tech", false, "۰۹۱۹•••۴۵۵۶", true),
-            new ReceptionRow("REC-1007", "مشتری نمونه ت", "Samsung A54", "تعمیر برد و رفع خاموشی", "مهندس کاظمی", "عادی", "امروز · ساعت ۱۷:۰۰", "۵۵۰,۰۰۰ تومان", "آماده تحویل", "tech", false, "۰۹۳۰•••۱۴۴۷", true),
-            new ReceptionRow("REC-1008", "همکار نمونه ب", "iPhone 12", "بررسی برد و شارژ", "مهندس حسینی", "همکار", "فردا · ساعت ۱۵:۰۰", "۲,۲۰۰,۰۰۰ تومان", "منتظر قطعه", "partner", false, "۰۹۱۰•••۷۷۸۸", false),
-            new ReceptionRow("REC-1006", "مشتری نمونه ث", "Galaxy S21", "تعمیر مسیر تصویر", "مهندس رضایی", "عادی", "فردا · ساعت ۱۲:۰۰", "۲,۴۰۰,۰۰۰ تومان", "در حال بررسی", "tech", false, "۰۹۱۳•••۰۲۱۴", false),
-            new ReceptionRow("REC-1005", "همکار نمونه پ", "iPhone 11", "تعویض سوکت شارژ", "مهندس کاظمی", "همکار", "فردا · ساعت ۱۱:۰۰", "۹۵۰,۰۰۰ تومان", "آماده تحویل", "partner", false, "۰۹۳۶•••۱۰۲۰", false),
-            new ReceptionRow("REC-1004", "مشتری نمونه ج", "Nokia G21", "رفع مشکل صدا", "مهندس حسینی", "عادی", "امروز · ساعت ۲۰:۰۰", "۵۵۰,۰۰۰ تومان", "آماده تحویل", "other", false, "۰۹۰۰•••۰۰۰۴", true),
-            new ReceptionRow("REC-1003", "مشتری نمونه چ", "Galaxy A14", "تعویض شیشه دوربین", "مهندس رضایی", "عادی", "فردا · ساعت ۱۶:۰۰", "۷۵۰,۰۰۰ تومان", "تحویل داده شده", "other", false, "۰۹۰۰•••۰۰۰۳", false),
-            new ReceptionRow("REC-1002", "مشتری نمونه ح", "Huawei Nova 9", "بررسی مصرف باتری", "مهندس حسینی", "عادی", "پس‌فردا", "۶۰۰,۰۰۰ تومان", "در حال بررسی", "other", false, "۰۹۰۰•••۰۰۰۲", false),
-            new ReceptionRow("REC-1001", "مشتری نمونه خ", "Galaxy A52", "رفع ایراد میکروفون", "مهندس کاظمی", "عادی", "امروز · ساعت ۲۰:۳۰", "۸۰۰,۰۰۰ تومان", "آماده تحویل", "tech", false, "۰۹۰۰•••۰۰۰۱", false)
-        ]);
-    }
-
-
-    private void SeedDashboardStatistics()
-    {
-        // Synthetic chart fixtures matching the category density of the HTML reference.
-        var parts = new (string Label, int Count)[]
-        {
-            ("ال‌سی‌دی", 48), ("باتری", 39), ("سوکت", 32), ("فلت", 28),
-            ("گلس", 24), ("آی‌سی", 19), ("اسپیکر", 15), ("دوربین", 12),
-            ("فریم", 9), ("آنتنا", 7)
-        };
-        var repairs = new (string Label, int Count)[]
-        {
-            ("LCD", 52), ("باتری", 41), ("سوکت شارژ", 35), ("نرم‌افزاری", 31),
-            ("تعویض گلس", 27), ("آب‌خوردگی", 22), ("ریبال", 18), ("سواپ آی‌سی", 14),
-            ("اسپیکر", 11), ("دوربین", 8)
-        };
-
-        var partPalette = new[]
-        {
-            CreateFrozenBrush("#3B82F6"), CreateFrozenBrush("#10B981"), CreateFrozenBrush("#F59E0B"),
-            CreateFrozenBrush("#F43F5E"), CreateFrozenBrush("#A855F7"), CreateFrozenBrush("#06B6D4"),
-            CreateFrozenBrush("#4F46E5"), CreateFrozenBrush("#14B8A6"), CreateFrozenBrush("#F97316"),
-            CreateFrozenBrush("#94A3B8")
-        };
-        var repairPalette = new[]
-        {
-            CreateFrozenBrush("#3B82F6"), CreateFrozenBrush("#10B981"), CreateFrozenBrush("#F59E0B"),
-            CreateFrozenBrush("#F97316"), CreateFrozenBrush("#06B6D4"), CreateFrozenBrush("#8B5CF6"),
-            CreateFrozenBrush("#6366F1"), CreateFrozenBrush("#14B8A6"), CreateFrozenBrush("#EC4899"),
-            CreateFrozenBrush("#94A3B8")
-        };
-
-        var maxPart = parts.Max(x => x.Count);
-        for (var index = 0; index < parts.Length; index++)
-        {
-            var item = parts[index];
-            var percent = item.Count * 100d / maxPart;
-            PartStatistics.Add(new StatisticBarRow(item.Label, ToPersianDigits(item.Count), percent,
-                Math.Max(18d, item.Count * 140d / maxPart), partPalette[index]));
-        }
-
-        var maxRepair = repairs.Max(x => x.Count);
-        for (var index = 0; index < repairs.Length; index++)
-        {
-            var item = repairs[index];
-            var percent = item.Count * 100d / maxRepair;
-            RepairStatistics.Add(new StatisticBarRow(item.Label, ToPersianDigits(item.Count), percent,
-                Math.Max(18d, item.Count * 140d / maxRepair), repairPalette[index]));
-        }
     }
 
     private static SolidColorBrush CreateFrozenBrush(string color)
