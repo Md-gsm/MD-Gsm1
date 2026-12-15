@@ -88,7 +88,7 @@ public static class O46OwnerBootstrapApplicationRegistration
         }
 
         services.AddSingleton<IO46OwnerBootstrapSetupReceiptWriter>(_ =>
-            new O46FileOwnerBootstrapSetupReceiptWriter(setupStatePath, installationId));
+            new O46FileOwnerBootstrapSetupReceiptWriter(setupStatePath, installationId, setupOperationId));
 
         // Platform and O-46 share this exact installer-owned file and writer gate.
         // No second state file or independent Owner-only write path is introduced.
