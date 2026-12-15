@@ -734,6 +734,7 @@ public static class O46CentralSetupStateDocument
                 ReadUuidV7(pending, "SetupOperationId") != operationId)
                 throw new InvalidDataException("PendingAttempt is bound to another installation or operation.");
             _ = ReadUuidV7(pending, "AttemptId");
+            _ = ReadUuidV7(pending, "ProcessInstanceId");
 
             var expectedStageText = RequireString(pending, "ExpectedStage");
             var expectedOwnerText = RequireString(pending, "ExpectedOwner");
