@@ -803,7 +803,15 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
         if (!info.Exists || info.Length is <= 0 or > MaximumStateBytes)
             throw new InvalidDataException("Central Setup lifecycle file is missing or outside its fixed size limit.");
 
-        var bytes = await File.ReadAllBytesAsync(_setupStatePath, cancellationToken).ConfigureAwait(false);
+        await using var stream = new FileStream(
+            _setupStatePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite,
+            4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        if (stream.Length is <= 0 or > MaximumStateBytes)
+            throw new InvalidDataException("Central Setup lifecycle file is outside its fixed size limit.");
+
+        using var buffer = new MemoryStream(checked((int)stream.Length));
+        await stream.CopyToAsync(buffer, cancellationToken).ConfigureAwait(false);
+        var bytes = buffer.ToArray();
         if (bytes.Length is <= 0 or > MaximumStateBytes)
         {
             CryptographicOperations.ZeroMemory(bytes);
