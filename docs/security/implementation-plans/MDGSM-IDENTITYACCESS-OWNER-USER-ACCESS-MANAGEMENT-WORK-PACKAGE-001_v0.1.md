@@ -51,6 +51,8 @@ The management API and Desktop surface must support:
 
 No public registration route is created. Login remains username/password only; email and mobile are not login identifiers. The first Product Owner is not created by this ordinary management API and cannot be replaced by it.
 
+**Ownership boundary for Organization assignments:** this IdentityAccess package owns later-user accounts, role memberships and per-account permission/scope grants only. It must not create, change or revoke Branch/Warehouse assignment rows or keep a duplicate Organization assignment. The Owner-facing Desktop invokes Organization's separately owned assignment commands in PR #233 for that dimension; IdentityAccess may validate and pass typed non-owner AccountId references through public Contracts but does not write Organization data. An explicit `ALL` per-permission grant is an IdentityAccess grant limited to this InstallationId and only where the permission/catalog policy allows it; Organization validates canonical resources and installation containment through #233/#229.
+
 ## Per-account grant model and physical gate
 
 A user's access must not be changed by editing a shared role's `role_permissions` rows as a shortcut. Role changes apply only to that account's membership. Individual permission changes must be account-specific and have an authoritative IdentityAccess-owned record/contract.
