@@ -176,17 +176,19 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
                 // the durable snapshot, the previous command may have committed
                 // without returning its acknowledgement. Persist OutcomeUnknown
                 // before any coordinator can issue another module command.
-                var unknown = state.MarkAttemptOutcomeUnknown(state.Version, pending.AttemptId);
+                var recovery = state
+                    .MarkAttemptOutcomeUnknown(state.Version, pending.AttemptId)
+                    .RequireRecovery("process-incarnation-changed");
                 var original = bytes.ToArray();
                 try
                 {
-                    await PersistLockedAsync(stateStream, original, unknown, cancellationToken).ConfigureAwait(false);
+                    await PersistLockedAsync(stateStream, original, recovery, cancellationToken).ConfigureAwait(false);
                 }
                 finally
                 {
                     CryptographicOperations.ZeroMemory(original);
                 }
-                state = unknown;
+                state = recovery;
             }
 
             return state;
