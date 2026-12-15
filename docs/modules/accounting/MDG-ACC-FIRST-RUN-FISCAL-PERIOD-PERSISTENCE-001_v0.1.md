@@ -22,6 +22,7 @@ This is a narrowing of the original Migration 0009 proposal. COA metadata, Journ
 The sixth Wizard input is one Jalali year. Existing `InitialFiscalPeriodInput` converts Jalali 01/01 and the last valid day of Esfand to inclusive Gregorian `DateOnly` boundaries. The SQL stores only:
 
 - `period_id`: application-generated UUID;
+- `organization_id`: opaque Organization-owned identifier returned only by the verified OrganizationCreated receipt; no FK to the Organization schema is created;
 - `starts_on`, `ends_on`: finite inclusive Gregorian dates;
 - `status`: initially `Open`;
 - `version`: initially 1.
@@ -30,11 +31,12 @@ No Label or Code column is invented. The table rejects invalid ranges and overla
 
 ## 3. Durable receipt contract
 
-The receipt's stable identity is `SetupOperationId`. Each InstallationId, SetupOperationId and FiscalPeriodId can appear in at most one initial receipt. The foreign key to FiscalPeriod uses `ON DELETE RESTRICT`. The table has no UPDATE, DELETE or TRUNCATE path.
+The receipt's stable identity is `SetupOperationId`. Each InstallationId, OrganizationId, SetupOperationId and FiscalPeriodId can appear in at most one initial receipt. Its `organization_id` is the same opaque Organization-owned identifier stored on FiscalPeriod. A composite FK inside Accounting proves that the receipt's OrganizationId matches its period; there is no FK or direct dependency on Organization tables. The table has no UPDATE, DELETE or TRUNCATE path.
 
 Stored receipt fields:
 
 - `installation_id` and `setup_operation_id`: the same Platform identifiers carried through the First-Run lifecycle;
+- `organization_id`: the exact OrganizationId read from the committed OrganizationCreated receipt;
 - `period_id`: the committed Accounting period;
 - `payload_fingerprint_version`: exactly 1;
 - `payload_fingerprint`: exactly 32 bytes (SHA-256);
@@ -44,9 +46,9 @@ Stored receipt fields:
 
 The application computes SHA-256 over these exact UTF-8 bytes, with no BOM and no trailing newline:
 
-`MDGSM.ACCOUNTING.INITIAL_FISCAL_PERIOD|v1|PERSIAN|{jalaliYear:0000}|{startsOn:yyyy-MM-dd}|{endsOn:yyyy-MM-dd}`
+`MDGSM.ACCOUNTING.INITIAL_FISCAL_PERIOD|v1|PERSIAN|{organizationId:D}|{jalaliYear:0000}|{startsOn:yyyy-MM-dd}|{endsOn:yyyy-MM-dd}`
 
-All numeric and date values use invariant ASCII digits. The dates are the Gregorian inclusive boundaries derived from `PersianCalendar`.
+`organizationId` is the lowercase canonical UUID `D` representation. All numeric and date values use invariant ASCII digits. The dates are the Gregorian inclusive boundaries derived from `PersianCalendar`.
 
 For the same InstallationId and SetupOperationId, the same version and digest is an exact replay and returns the original FiscalPeriod. A changed version or digest is a conflict. A second setup operation for an installation, reuse of a SetupOperationId by another installation, or a second receipt for the same period is rejected by unique constraints. The SQL constraints serialize uniqueness; the future writer must compare the stored fingerprint and recover an unknown commit by reading this authoritative receipt on a new connection.
 
@@ -54,7 +56,7 @@ The FiscalPeriod insert and receipt insert must occur in one Accounting-owned Po
 
 ## 4. Ownership and authorization boundaries
 
-Accounting owns both tables and the write transaction. Platform only supplies InstallationId and SetupOperationId and verifies the returned receipt. No cross-module foreign key is added. The receipt contains no owner credentials, email, password, shop data or customer data.
+Accounting owns both tables and the write transaction. Platform only supplies InstallationId and SetupOperationId and verifies the returned receipt. No cross-module foreign key is added. The `OrganizationId` is a reference only; Accounting does not create, update or own Organization records. The receipt contains no owner credentials, email, password, shop data or customer data.
 
 This migration creates no role, LOGIN, membership, grant, credential, API/Host registration, worker, Runtime, G1, release or production deployment action. The database migration runner is the only migration execution path; the migration itself does not apply itself at API startup.
 
