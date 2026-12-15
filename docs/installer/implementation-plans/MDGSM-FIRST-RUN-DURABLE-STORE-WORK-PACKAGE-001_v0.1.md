@@ -3,7 +3,7 @@
 **Date:** 2026-12-15  
 **Parent contract:** PR #217  
 **Dependency:** Work Package A / PR A  
-**Status:** PREPARED — storage implementation and test evidence remain outstanding
+**Status:** IMPLEMENTED IN PR #239 — exact-head CI, independent review and Product Owner acceptance remain pending
 
 ## Objective
 
@@ -21,7 +21,7 @@ Do not create a second lifecycle file, per-module state database, or new migrati
 
 ### 2. Versioned document
 
-- Introduce an explicitly versioned successor document format that can represent lifecycle Version, committed Stage/receipts, PendingStep, OutcomeUnknown and bounded RecoveryRequired codes.
+- Introduce an explicitly versioned successor document format that can represent lifecycle Version, committed Stage/receipts, PendingAttempt with ProcessInstanceId, OutcomeUnknown and bounded RecoveryRequired codes.
 - Convert existing schema v1 in place only when every existing identity, receipt and timestamp can be preserved exactly.
 - Never regenerate InstallationId or SetupOperationId during repair, update, restart or conversion.
 - Retain the original file and enter recovery when conversion is ambiguous; no reset or best-effort data loss.
@@ -41,7 +41,7 @@ Place the generic store in the Platform/BuildingBlocks persistence boundary. O-4
 
 ## Required tests
 
-- Load/save/reload exact round-trip and process restart.
+- Load/save/reload exact round-trip and process restart; a prior process's InProgress attempt must atomically become OutcomeUnknown on first load in a new process incarnation.
 - Schema v1→v2 preserving all IDs, receipts, timestamps, owner and ACL.
 - Unsupported version, malformed JSON, duplicate keys, reparse path and unexpected file rejection.
 - Concurrent writers, lock timeout, stale version, exact retry and conflicting retry.
