@@ -1,3 +1,4 @@
+using System.IO;
 using System.Net.Http;
 using MDGsm.Client;
 using MDGsm.IdentityAccess.Contracts;

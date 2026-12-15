@@ -426,7 +426,7 @@ public partial class MainWindow
             PersonsResultText.Text = GetPersonsErrorMessage(ex);
             if (ex.StatusCode == HttpStatusCode.Unauthorized)
             {
-                ClearPersonsSession();
+                Close();
                 UpdatePersonsAuthenticationView();
             }
             else
@@ -514,7 +514,7 @@ public partial class MainWindow
                 : GetPersonsErrorMessage(ex);
             if (ex.StatusCode == HttpStatusCode.Unauthorized)
             {
-                ClearPersonsSession();
+                Close();
                 UpdatePersonsAuthenticationView();
             }
         }
