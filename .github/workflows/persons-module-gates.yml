@@ -169,6 +169,19 @@ jobs:
           psql -d "$identity_db" -v ON_ERROR_STOP=1 -c "GRANT CREATE ON SCHEMA public TO mdgsm_schema_owner;"
           echo "IDENTITYACCESS_TEST_DB=$identity_db" >> "$GITHUB_ENV"
           echo "IdentityAccessTestConnectionString=Host=127.0.0.1;Port=5432;Database=$identity_db;Username=postgres;Timeout=15;Command Timeout=120" >> "$GITHUB_ENV"
+          # Keep schema-absence and test-owned O-46 DDL proofs isolated from the
+          # migration-backed IdentityAccess runtime database above. These two
+          # fixtures deliberately do not receive Migration 0010.
+          identity_lookup_db="mdgsm_identityaccess_disposable_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}1"
+          identity_bootstrap_db="mdgsm_identityaccess_disposable_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}2"
+          [[ "$identity_lookup_db" =~ ^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+$ ]]
+          [[ "$identity_bootstrap_db" =~ ^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+$ ]]
+          psql -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"$identity_lookup_db\";"
+          psql -d postgres -v ON_ERROR_STOP=1 -c "COMMENT ON DATABASE \"$identity_lookup_db\" IS 'MDGSM_DISPOSABLE_TEST_DB; IdentityAccess integration test only; missing-table lookup proof';"
+          psql -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"$identity_bootstrap_db\";"
+          psql -d postgres -v ON_ERROR_STOP=1 -c "COMMENT ON DATABASE \"$identity_bootstrap_db\" IS 'MDGSM_DISPOSABLE_TEST_DB; IdentityAccess integration test only; test-owned bootstrap relation proof';"
+          echo "IdentityAccessLookupTestConnectionString=Host=127.0.0.1;Port=5432;Database=$identity_lookup_db;Username=postgres;Timeout=15;Command Timeout=120" >> "$GITHUB_ENV"
+          echo "IdentityAccessBootstrapTestConnectionString=Host=127.0.0.1;Port=5432;Database=$identity_bootstrap_db;Username=postgres;Timeout=15;Command Timeout=120" >> "$GITHUB_ENV"
       - name: Apply migrations through the application-owned runner and verify idempotence
         shell: bash
         run: |
