@@ -281,6 +281,25 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
         value[propertyName]?.GetValue<string>()
         ?? throw new InvalidDataException("Central Setup property '" + propertyName + "' is missing.");
 
+    private string GetWriteBackupPath() => _setupStatePath + ".owner-write-backup";
+
+    private async Task<bool> HasValidRecoverySnapshotAsync(Guid receiptId, CancellationToken cancellationToken)
+    {
+        var backupPath = GetWriteBackupPath();
+        if (!File.Exists(backupPath))
+            return false;
+
+        var backupBytes = await ReadWriteBackupAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return IsValidNotStartedSnapshot(backupBytes, receiptId);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(backupBytes);
+        }
+    }
+
     private async Task RecoverInterruptedWriteAsync(Guid receiptId, CancellationToken cancellationToken)
     {
         var backupPath = GetWriteBackupPath();
@@ -437,13 +456,14 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
         var temporaryPath = backupPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            await using (var stream = new FileStream(
-                temporaryPath,
-                FileMode.CreateNew,
-                FileAccess.Write,
-                FileShare.None,
-                4096,
-                FileOptions.WriteThrough | FileOptions.Asynchronous))
+            await using (var stream = new FileStream(temporaryPath, new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew,
+                Access = FileAccess.Write,
+                Share = FileShare.None,
+                BufferSize = 4096,
+                Options = FileOptions.WriteThrough | FileOptions.Asynchronous
+            }))
             {
                 await stream.WriteAsync(originalBytes, cancellationToken).ConfigureAwait(false);
                 await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
@@ -473,13 +493,14 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                stream = new FileStream(
-                    _setupStatePath,
-                    FileMode.Open,
-                    FileAccess.Write,
-                    FileShare.None,
-                    4096,
-                    FileOptions.WriteThrough | FileOptions.Asynchronous);
+                stream = new FileStream(_setupStatePath, new FileStreamOptions
+                {
+                    Mode = FileMode.Open,
+                    Access = FileAccess.Write,
+                    Share = FileShare.None,
+                    BufferSize = 4096,
+                    Options = FileOptions.WriteThrough | FileOptions.Asynchronous
+                });
             }
             catch (IOException exception) when (
                 (exception.HResult & 0xFFFF) is 32 or 33 &&
