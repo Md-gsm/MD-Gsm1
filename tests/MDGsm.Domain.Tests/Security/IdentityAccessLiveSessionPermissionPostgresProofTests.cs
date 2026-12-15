@@ -168,8 +168,13 @@ public sealed class IdentityAccessLiveSessionPermissionPostgresProofTests
                 "UPDATE identity.permissions SET is_active=false WHERE permission_id=@id;",
                 ("id", ownerOnlyPermissionId));
             Assert.False(await store.HasPermissionAsync(account, ownerOnlyPermissionKey, default));
-            Assert.False(await store.HasPermissionForLiveSessionAsync(
+            // The product Owner binding is immutable and grants every known,
+            // active ordinary permission independently of employee role grants.
+            // Disabling the unrelated persons.read catalog key must not remove
+            // the Owner's still-active reports.read authority.
+            Assert.True(await store.HasPermissionForLiveSessionAsync(
                 account, sessionId, 2, ownerOnlyPermissionKey, default));
+            Assert.True(await store.HasPermissionAsync(account, ownerOnlyPermissionKey, default));
             await ExecuteAsync(cs,
                 "UPDATE identity.permissions SET is_active=true WHERE permission_id=@id;",
                 ("id", ownerOnlyPermissionId));
