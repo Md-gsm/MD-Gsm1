@@ -56,7 +56,7 @@ A versioned, read-only Host/API access-context response is needed for Desktop pr
 
 The response must not accept caller-supplied AccountId, role, owner flag, permission list, branch, warehouse, scope or assignment as authority. It must not return password material, bearer tokens, private persistence data or another user's grants. For the verified bound Owner only, IdentityAccess resolves the catalog-defined owner-default permission set and installation-wide scope from the immutable binding; this is not stored as a mutable self-grant. The access-context endpoint itself must require the same live session validation as all protected routes; missing, expired, revoked or version-mismatched sessions return 401, and unavailable authoritative dependencies fail closed.
 
-The exact route and DTO version are to be fixed in the IdentityAccess/Host-owned implementation PR after checking current route composition and contract conventions. This document does not pre-authorize an unreviewed route or new database schema.
+The exact route and DTO version are to be fixed in the IdentityAccess/Host-owned implementation PR after checking current route composition and contract conventions. Owner-controlled account/role/permission/scope operations are a separate IdentityAccess command boundary in #232, not an interactive client-side permission edit. This document does not pre-authorize an unreviewed route or new database schema.
 
 ### 4.2 Permission semantics
 
@@ -138,16 +138,16 @@ Publish the read-only, session-bound access context. Resolve the bound Owner's f
 ### PR B — Organization Owner scope reader
 Publish the read-only Branch/Warehouse validation contract and backed reader. For the bound Owner, validate installation containment/resource integrity while preserving full installation-wide Owner access independently of mutable assignment rows; for ordinary accounts, validate exact account assignments and scope grants. This work cannot bypass #209–#216 or use synthetic/test-only scope as production evidence.
 
-### PR C — Desktop Dashboard authorization and Owner access-management surface
-Consume the shared session established by #225, the IdentityAccess access context and Organization scope. For a bound Owner, require a valid session and BoundOwner result plus installation scope; its approved catalog default includes `dashboard.read` once runtime gates pass. For non-owners require explicit `dashboard.read` and scope. Provide the Owner-facing account/role/permission management surface through PR D. Prevent unauthorized MainWindow construction/navigation, project permissions for usability, and remove or segregate synthetic preview values from the operational Dashboard.
+### PR C — Owner-controlled user access administration (#232)
+Implement IdentityAccess-owned commands/endpoints for the bound Owner to create/manage later users and change their role memberships, per-account permission overrides and scopes. Reject all ordinary attempts to alter, disable, delete or reduce the bound Owner. Audit every non-owner access change. Never allow a second Owner or transfer. New per-account grant/scope persistence requires its own data design, WG-0/DBA registration, migration reservation and explicit SQL authorization; no such physical change is authorized by this Section 8 preparation contract.
 
-### PR D — Owner-controlled user access administration
-Implement IdentityAccess-owned commands/endpoints for the bound Owner to create/manage later users and change their role memberships, per-permission grants and scopes. Reject all ordinary attempts to alter, disable, delete or reduce the bound Owner. Audit every non-owner access change. Never allow a second Owner or transfer.
+### PR D — Desktop Dashboard authorization and Owner access-management UI (#230)
+Consume the shared session established by #225, the IdentityAccess access context and Organization scope. For a bound Owner, require a valid session and `BoundOwnerFullAccess` plus installation containment; no mutable `dashboard.read` grant or per-permission scope row is required. For non-owners require explicit `dashboard.read` and scope. Integrate the Owner-facing user/access workspace with #232 APIs. Prevent unauthorized MainWindow construction/navigation, project permissions for usability, and remove or segregate synthetic preview values from the operational Dashboard.
 
-### PR E — End-to-end permission/scope/session proof
+### PR E — End-to-end permission/scope/session proof (#231)
 Add integration and Windows UI tests for Owner automatic full application access, non-owner permission/scope allow/deny, Owner management of later users, Branch/Warehouse boundaries, Dashboard entry, Logout, lease expiry and fresh Login. Extend #225/#226 evidence rather than duplicating their basic Login/startup responsibilities.
 
-All packages are preparation proposals until their exact code heads pass tests, independent review and Product Owner acceptance. The Owner policy is recorded in binding successor v0.3 and is not an unresolved role/grant-mapping question.
+All packages are preparation proposals until their exact code heads pass tests, independent review and Product Owner acceptance. The Owner policy is recorded in binding successor v0.3 and is not an unresolved role/grant-mapping question. The execution order is #228 → #229 → #232 → #230 → #231 after the Section 7 #225/#226 prerequisites and required data-owner gates.
 
 ## 9. Acceptance matrix
 
