@@ -164,6 +164,7 @@ public sealed class O46CentralSetupStateDocumentTests
                 ["ExpectedStage"] = "OwnerBound",
                 ["ExpectedOwner"] = "IdentityAccess",
                 ["AttemptId"] = attemptId.ToString("D"),
+                ["ProcessInstanceId"] = Guid.CreateVersion7().ToString("D"),
                 ["PayloadFingerprint"] = fingerprint,
                 ["StartedAtUtc"] = DateTimeOffset.UtcNow.ToString("O"),
                 ["Status"] = "OutcomeUnknown"
