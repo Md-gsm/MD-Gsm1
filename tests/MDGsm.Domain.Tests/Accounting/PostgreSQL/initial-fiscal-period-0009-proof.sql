@@ -213,7 +213,7 @@ BEGIN
     END;
 
     BEGIN
-        EXECUTE 'TRUNCATE accounting.fiscal_periods';
+        EXECUTE 'TRUNCATE accounting.initial_fiscal_period_receipts, accounting.fiscal_periods';
         RAISE EXCEPTION 'Expected FiscalPeriod TRUNCATE to be rejected.';
     EXCEPTION WHEN object_not_in_prerequisite_state THEN
         NULL;
