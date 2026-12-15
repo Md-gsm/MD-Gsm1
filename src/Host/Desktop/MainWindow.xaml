@@ -715,51 +715,11 @@
               </StackPanel>
             </DockPanel>
 
-            <Border x:Name="PersonsLoginPanel" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="12" Padding="18" Margin="0,0,0,15">
-              <StackPanel>
-                <TextBlock Text="ورود امن به سامانه" Foreground="#1C2E49" FontWeight="Bold" FontSize="17"/>
-                <TextBlock Text="برای مشاهده و ثبت اشخاص، با حساب کاربری نرم‌افزار وارد شوید. رمز عبور و توکن فقط در حافظه همین اجرا نگهداری می‌شوند." Foreground="#64748B" FontSize="13.5" Margin="0,5,0,13" TextWrapping="Wrap"/>
-                <Grid>
-                  <Grid.ColumnDefinitions><ColumnDefinition Width="1*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="1*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                  <StackPanel Grid.Column="0">
-                    <TextBlock Text="نام کاربری" Foreground="#475569" Margin="0,0,0,5"/>
-                    <TextBox x:Name="PersonsUsernameBox" Height="38" Padding="10,7" FontSize="14.3" MaxLength="80"/>
-                  </StackPanel>
-                  <StackPanel Grid.Column="2">
-                    <TextBlock Text="گذرواژه" Foreground="#475569" Margin="0,0,0,5"/>
-                    <PasswordBox x:Name="PersonsLoginPasswordBox" Height="38" Padding="10,7" FontSize="14.3" MaxLength="128"/>
-                  </StackPanel>
-                  <Button x:Name="PersonsLoginButton" Grid.Column="4" Content="ورود" Click="PersonsLoginButton_Click"
-                          VerticalAlignment="Bottom" Height="38" MinWidth="110" Padding="18,6"
-                          Background="#2563EB" Foreground="#FFFFFF" BorderBrush="#2563EB" FontWeight="SemiBold"/>
-                </Grid>
-                <TextBlock x:Name="PersonsLoginMessageText" Foreground="#B45309" FontSize="13.5" Margin="0,10,0,0" TextWrapping="Wrap"/>
-              </StackPanel>
-            </Border>
-
-            <Border x:Name="PersonsPasswordChangePanel" Visibility="Collapsed" Background="#FFFBEB" BorderBrush="#FCD34D" BorderThickness="1" CornerRadius="12" Padding="18" Margin="0,0,0,15">
-              <StackPanel>
-                <TextBlock Text="تغییر گذرواژه الزامی است" Foreground="#92400E" FontWeight="Bold" FontSize="17"/>
-                <TextBlock Text="حساب شما اجازه انجام عملیات اشخاص را تا زمان تغییر گذرواژه نمی‌دهد. گذرواژه جدید باید حداقل ۱۲ و حداکثر ۱۲۸ نویسه داشته باشد." Foreground="#92400E" FontSize="13.5" Margin="0,5,0,13" TextWrapping="Wrap"/>
-                <Grid>
-                  <Grid.ColumnDefinitions><ColumnDefinition Width="1*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="1*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="1*"/></Grid.ColumnDefinitions>
-                  <StackPanel Grid.Column="0"><TextBlock Text="گذرواژه فعلی" Foreground="#475569" Margin="0,0,0,5"/><PasswordBox x:Name="PersonsCurrentPasswordBox" Height="38" Padding="10,7" MaxLength="128"/></StackPanel>
-                  <StackPanel Grid.Column="2"><TextBlock Text="گذرواژه جدید" Foreground="#475569" Margin="0,0,0,5"/><PasswordBox x:Name="PersonsNewPasswordBox" Height="38" Padding="10,7" MaxLength="128"/></StackPanel>
-                  <StackPanel Grid.Column="4"><TextBlock Text="تکرار گذرواژه جدید" Foreground="#475569" Margin="0,0,0,5"/><PasswordBox x:Name="PersonsConfirmPasswordBox" Height="38" Padding="10,7" MaxLength="128"/></StackPanel>
-                </Grid>
-                <StackPanel Orientation="Horizontal" Margin="0,13,0,0">
-                  <Button x:Name="PersonsChangePasswordButton" Content="تغییر و ورود مجدد" Click="PersonsChangePasswordButton_Click"
-                          Background="#B45309" Foreground="#FFFFFF" BorderBrush="#B45309" Padding="16,8" FontWeight="SemiBold"/>
-                  <TextBlock x:Name="PersonsPasswordMessageText" Foreground="#92400E" VerticalAlignment="Center" Margin="12,0,0,0"/>
-                </StackPanel>
-              </StackPanel>
-            </Border>
-
             <StackPanel x:Name="PersonsWorkspacePanel" Visibility="Collapsed">
               <Border Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,0,0,14">
                 <DockPanel>
                   <TextBlock x:Name="PersonsSignedInAsText" Text="نشست فعال" Foreground="#334155" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                  <Button DockPanel.Dock="Left" Content="خروج امن" Click="PersonsLogoutButton_Click"
+                  <Button DockPanel.Dock="Left" Content="خروج از حساب" Click="PersonsLogoutButton_Click"
                           Background="#FFFFFF" Foreground="#475569" BorderBrush="#CBD5E1" Padding="12,5"/>
                 </DockPanel>
               </Border>
