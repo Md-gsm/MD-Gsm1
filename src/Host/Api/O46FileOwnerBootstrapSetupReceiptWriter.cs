@@ -53,6 +53,7 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
                     bytes,
                     new JsonDocumentOptions { MaxDepth = 8, AllowTrailingCommas = false, CommentHandling = JsonCommentHandling.Disallow });
                 EnsureUniqueProperties(document.RootElement);
+                O46CentralSetupStateDocument.Validate(bytes, _installationId);
                 var root = document.RootElement;
                 if (root.ValueKind != JsonValueKind.Object ||
                     ReadInt32(root, "SchemaVersion") is not (1 or 2) ||
@@ -371,7 +372,7 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
             EnsureUniqueProperties(document.RootElement);
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object ||
-                ReadInt32(root, "SchemaVersion") != 1 ||
+                ReadInt32(root, "SchemaVersion") is not (1 or 2) ||
                 ParseUuidV7(ReadString(root, "InstallationId"), "InstallationId") != _installationId ||
                 ParseUuidV7(ReadString(root, "SetupOperationId"), "SetupOperationId") != receiptId ||
                 !root.TryGetProperty("Receipts", out var receipts) ||
