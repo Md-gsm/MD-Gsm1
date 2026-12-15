@@ -109,7 +109,7 @@ Before calling an owner module write, Platform must durably append a `PendingAtt
 
 A pending marker is not a committed receipt and must never advance `Status`. `ProcessInstanceId` is non-secret provenance only; it is not an authorization token and cannot authorize a module operation by itself.
 
-On the first load by a different process incarnation, a persisted `InProgress` marker is atomically changed to `OutcomeUnknown` and the lifecycle Version is incremented. Repeated reads in that same process do not repeatedly advance Version. Platform must reconcile the previous attempt before presenting the next step or allowing an exact retry. A timeout, broken connection, cancellation after dispatch, or lost commit acknowledgement is `OutcomeUnknown`, not proof of rollback.
+On the first load by a different process incarnation, a persisted `InProgress` marker is atomically changed to `OutcomeUnknown`, the lifecycle enters `RecoveryRequired` with the non-secret reason `process-incarnation-changed`, and Version advances once for that durable snapshot. Repeated reads in the same process do not repeatedly advance Version. Platform must reconcile the previous attempt before presenting the next step or allowing an exact retry. A timeout, broken connection, cancellation after dispatch, or lost commit acknowledgement is `OutcomeUnknown`, not proof of rollback.
 
 The pending marker must not contain secret or reconstructable credential material. If exact retry input is required by an owning module and cannot be recovered from that module's own protected state, the Wizard may request the required non-secret input again; it must compare the newly submitted payload fingerprint with the pending fingerprint before retrying.
 
