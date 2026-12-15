@@ -292,8 +292,8 @@ public sealed class O46FileInitialSetupLifecycleStoreTests
             Assert.Equal(InitialSetupStage.OrganizationCreated, resolved.Stage);
             Assert.Equal(2, resolved.Version);
             Assert.Equal(2, resolved.Receipts.Count);
-            var persistedOwner = Assert.Single(resolved.Receipts.Where(x => x.Stage == InitialSetupStage.OwnerBound));
-            var persistedOrganization = Assert.Single(resolved.Receipts.Where(x => x.Stage == InitialSetupStage.OrganizationCreated));
+            var persistedOwner = Assert.Single(resolved.Receipts, x => x.Stage == InitialSetupStage.OwnerBound);
+            var persistedOrganization = Assert.Single(resolved.Receipts, x => x.Stage == InitialSetupStage.OrganizationCreated);
             Assert.Equal(accountId, persistedOwner.ResourceReferences.AccountId);
             Assert.Null(persistedOwner.ResourceReferences.OwnerAccountId);
             Assert.Equal(accountId, persistedOrganization.ResourceReferences.OwnerAccountId);
