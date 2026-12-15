@@ -309,7 +309,7 @@
     <!-- Cascading hover menu is a Popup anchored below the hovered top-level menu; it overlays the page and never creates a tab. -->
     <Popup x:Name="RootMenuPopup" Placement="Custom" AllowsTransparency="True" StaysOpen="True" PopupAnimation="Fade" />
 
-    <!-- Dashboard rebuilt from the supplied visual reference; all row/chart values are synthetic display fixtures. -->
+    <!-- Dashboard preserves the visual structure but never invents operational values. -->
     <Grid Grid.Row="1" Background="#F1F5F9">
       <ScrollViewer x:Name="DashboardView" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                     SizeChanged="DashboardView_SizeChanged">
@@ -323,8 +323,8 @@
                 </Border>
                 <StackPanel VerticalAlignment="Center" Margin="0,0,13,0">
                   <TextBlock Text="کل پذیرش‌های ثبت‌شده" Foreground="#64748B" FontSize="14.3"/>
-                  <TextBlock Text="۱۲" Foreground="#0F172A" FontSize="29.7" FontWeight="Black" Margin="0,3,0,1"/>
-                  <TextBlock Text="۶ دستگاه امروز" Foreground="#2563EB" FontSize="13.2" FontWeight="SemiBold"/>
+                  <TextBlock Text="—" Foreground="#0F172A" FontSize="29.7" FontWeight="Black" Margin="0,3,0,1"/>
+                  <TextBlock Text="داده عملیاتی دریافت نشده" Foreground="#2563EB" FontSize="13.2" FontWeight="SemiBold"/>
                 </StackPanel>
               </DockPanel>
             </Border>
@@ -335,8 +335,8 @@
                 </Border>
                 <StackPanel VerticalAlignment="Center" Margin="0,0,13,0">
                   <TextBlock Text="تحویل فوری و امروز" Foreground="#64748B" FontSize="14.3"/>
-                  <TextBlock Text="۵" Foreground="#EA580C" FontSize="29.7" FontWeight="Black" Margin="0,3,0,1"/>
-                  <TextBlock Text="نیازمند بررسی سریع" Foreground="#E11D48" FontSize="13.2" FontWeight="SemiBold"/>
+                  <TextBlock Text="—" Foreground="#EA580C" FontSize="29.7" FontWeight="Black" Margin="0,3,0,1"/>
+                  <TextBlock Text="سرویس پذیرش متصل نیست" Foreground="#E11D48" FontSize="13.2" FontWeight="SemiBold"/>
                 </StackPanel>
               </DockPanel>
             </Border>
@@ -347,8 +347,8 @@
                 </Border>
                 <StackPanel VerticalAlignment="Center" Margin="0,0,13,0">
                   <TextBlock Text="آماده تحویل به مشتری" Foreground="#64748B" FontSize="14.3"/>
-                  <TextBlock Text="۴" Foreground="#059669" FontSize="29.7" FontWeight="Black" Margin="0,3,0,1"/>
-                  <TextBlock Text="پیامک ارسال‌شده: ۴" Foreground="#059669" FontSize="13.2" FontWeight="SemiBold"/>
+                  <TextBlock Text="—" Foreground="#059669" FontSize="29.7" FontWeight="Black" Margin="0,3,0,1"/>
+                  <TextBlock Text="آمار در دسترس نیست" Foreground="#059669" FontSize="13.2" FontWeight="SemiBold"/>
                 </StackPanel>
               </DockPanel>
             </Border>
@@ -359,8 +359,8 @@
                 </Border>
                 <StackPanel VerticalAlignment="Center" Margin="0,0,13,0">
                   <TextBlock Text="کارمزد دریافتی امروز" Foreground="#64748B" FontSize="14.3"/>
-                  <TextBlock Text="۴,۲۵۰,۰۰۰ تومان" Foreground="#0F172A" FontSize="22" FontWeight="Black" Margin="0,3,0,1"/>
-                  <TextBlock Text="+۱۵٪ نسبت به روز قبل · مقدار نمونه" Foreground="#0D9488" FontSize="13.2" FontWeight="SemiBold"/>
+                  <TextBlock Text="—" Foreground="#0F172A" FontSize="22" FontWeight="Black" Margin="0,3,0,1"/>
+                  <TextBlock Text="سرویس مالی متصل نیست" Foreground="#0D9488" FontSize="13.2" FontWeight="SemiBold"/>
                 </StackPanel>
               </DockPanel>
             </Border>
@@ -373,19 +373,19 @@
                 <WrapPanel FlowDirection="RightToLeft" HorizontalAlignment="Stretch">
                   <Button x:Name="TabDeliveryToday" Tag="deliveryToday" Click="ReceptionTabButton_Click" Style="{StaticResource ReceptionTabButtonStyle}"
                           Background="#EFF6FF" Foreground="#1D4ED8" FontWeight="SemiBold">
-                    <StackPanel Orientation="Horizontal"><TextBlock Text="✓" Foreground="#059669" Margin="0,0,6,0"/><TextBlock Text="تحویل امروز"/><Border Background="#D1FAE5" CornerRadius="9" Padding="6,1" Margin="7,0,0,0"><TextBlock x:Name="TabDeliveryTodayCount" Text="۴" Foreground="#047857" FontSize="13.2"/></Border></StackPanel>
+                    <StackPanel Orientation="Horizontal"><TextBlock Text="✓" Foreground="#059669" Margin="0,0,6,0"/><TextBlock Text="تحویل امروز"/><Border Background="#D1FAE5" CornerRadius="9" Padding="6,1" Margin="7,0,0,0"><TextBlock x:Name="TabDeliveryTodayCount" Text="—" Foreground="#047857" FontSize="13.2"/></Border></StackPanel>
                   </Button>
                   <Button x:Name="TabIntakeToday" Tag="intakeToday" Click="ReceptionTabButton_Click" Style="{StaticResource ReceptionTabButtonStyle}">
-                    <StackPanel Orientation="Horizontal"><TextBlock Text="＋" Foreground="#2563EB" Margin="0,0,6,0"/><TextBlock Text="ورودی امروز"/><Border Background="#DBEAFE" CornerRadius="9" Padding="6,1" Margin="7,0,0,0"><TextBlock x:Name="TabIntakeTodayCount" Text="۶" Foreground="#1D4ED8" FontSize="13.2"/></Border></StackPanel>
+                    <StackPanel Orientation="Horizontal"><TextBlock Text="＋" Foreground="#2563EB" Margin="0,0,6,0"/><TextBlock Text="ورودی امروز"/><Border Background="#DBEAFE" CornerRadius="9" Padding="6,1" Margin="7,0,0,0"><TextBlock x:Name="TabIntakeTodayCount" Text="—" Foreground="#1D4ED8" FontSize="13.2"/></Border></StackPanel>
                   </Button>
                   <Button x:Name="TabTech" Tag="tech" Click="ReceptionTabButton_Click" Style="{StaticResource ReceptionTabButtonStyle}">
-                    <StackPanel Orientation="Horizontal"><TextBlock Text="⚙" Foreground="#D97706" Margin="0,0,6,0"/><TextBlock Text="مراحل تعمیر نزد تکنسین‌ها"/><Border Background="#E2E8F0" CornerRadius="9" Padding="6,1" Margin="7,0,0,0"><TextBlock x:Name="TabTechCount" Text="۶" Foreground="#334155" FontSize="13.2"/></Border></StackPanel>
+                    <StackPanel Orientation="Horizontal"><TextBlock Text="⚙" Foreground="#D97706" Margin="0,0,6,0"/><TextBlock Text="مراحل تعمیر نزد تکنسین‌ها"/><Border Background="#E2E8F0" CornerRadius="9" Padding="6,1" Margin="7,0,0,0"><TextBlock x:Name="TabTechCount" Text="—" Foreground="#334155" FontSize="13.2"/></Border></StackPanel>
                   </Button>
                   <Button x:Name="TabPartner" Tag="partner" Click="ReceptionTabButton_Click" Style="{StaticResource ReceptionTabButtonStyle}">
-                    <StackPanel Orientation="Horizontal"><TextBlock Text="♧" Foreground="#9333EA" Margin="0,0,6,0"/><TextBlock Text="گوشی‌های ورودی همکاران"/><Border Background="#E2E8F0" CornerRadius="9" Padding="6,1" Margin="7,0,0,0"><TextBlock x:Name="TabPartnerCount" Text="۳" Foreground="#334155" FontSize="13.2"/></Border></StackPanel>
+                    <StackPanel Orientation="Horizontal"><TextBlock Text="♧" Foreground="#9333EA" Margin="0,0,6,0"/><TextBlock Text="گوشی‌های ورودی همکاران"/><Border Background="#E2E8F0" CornerRadius="9" Padding="6,1" Margin="7,0,0,0"><TextBlock x:Name="TabPartnerCount" Text="—" Foreground="#334155" FontSize="13.2"/></Border></StackPanel>
                   </Button>
                   <Button x:Name="TabAll" Tag="all" Click="ReceptionTabButton_Click" Style="{StaticResource ReceptionTabButtonStyle}">
-                    <StackPanel Orientation="Horizontal"><TextBlock Text="▤" Foreground="#475569" Margin="0,0,6,0"/><TextBlock Text="کلیه گوشی‌های ورودی (لیست کامل)"/><Border Background="#E2E8F0" CornerRadius="9" Padding="6,1" Margin="7,0,0,0"><TextBlock x:Name="TabAllCount" Text="۱۲" Foreground="#334155" FontSize="13.2"/></Border></StackPanel>
+                    <StackPanel Orientation="Horizontal"><TextBlock Text="▤" Foreground="#475569" Margin="0,0,6,0"/><TextBlock Text="کلیه گوشی‌های ورودی (لیست کامل)"/><Border Background="#E2E8F0" CornerRadius="9" Padding="6,1" Margin="7,0,0,0"><TextBlock x:Name="TabAllCount" Text="—" Foreground="#334155" FontSize="13.2"/></Border></StackPanel>
                   </Button>
                 </WrapPanel>
               </Border>
@@ -397,7 +397,7 @@
                     <TextBlock Text="⌕" FontSize="20.9" Foreground="#94A3B8" VerticalAlignment="Center" Margin="0,0,8,0"/>
                     <TextBox x:Name="ReceptionSearchBox" TextChanged="ReceptionSearchBox_TextChanged" BorderThickness="0" Background="Transparent"
                              Foreground="#334155" FontSize="14.3" VerticalContentAlignment="Center"
-                             ToolTip="جست‌وجو در رکوردهای نمایشی" />
+                             ToolTip="جست‌وجو در رکوردهای پذیرش" />
                   </DockPanel>
                 </Border>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" FlowDirection="RightToLeft">
@@ -522,6 +522,9 @@
                   </DataGridTemplateColumn>
                 </DataGrid.Columns>
               </DataGrid>
+                <TextBlock Text="سرویس پذیرش هنوز داده‌ای بارگذاری نکرده است؛ خالی بودن این فهرست به معنی نبود رکورد در پایگاه داده نیست."
+                           Foreground="#64748B" FontSize="12.5" TextWrapping="Wrap"
+                           HorizontalAlignment="Center" Margin="12,10,12,10"/>
             </StackPanel>
           </Border>
 
@@ -542,55 +545,10 @@
                   <StackPanel Orientation="Horizontal" Margin="0,0,12,5"><Rectangle Width="18" Height="3" Fill="#10B981" VerticalAlignment="Center" Margin="0,0,5,0"/><TextBlock Text="ورودی ۲ هفته قبل" Foreground="#64748B" FontSize="12.1"/></StackPanel>
                   <StackPanel Orientation="Horizontal" Margin="0,0,12,5"><Rectangle Width="18" Height="3" Fill="#F59E0B" VerticalAlignment="Center" Margin="0,0,5,0"/><TextBlock Text="ورودی ۳ هفته قبل" Foreground="#64748B" FontSize="12.1"/></StackPanel>
                 </WrapPanel>
-                <Border Background="#FFFFFF" Height="178" CornerRadius="8" ClipToBounds="True">
-                  <Grid>
-                    <Viewbox Stretch="Fill" IsHitTestVisible="False">
-                      <Canvas Width="850" Height="190">
-                        <Line X1="42" Y1="22" X2="840" Y2="22" Stroke="#E2E8F0" StrokeThickness="1"/>
-                        <Line X1="42" Y1="50" X2="840" Y2="50" Stroke="#E2E8F0" StrokeThickness="1"/>
-                        <Line X1="42" Y1="78" X2="840" Y2="78" Stroke="#E2E8F0" StrokeThickness="1"/>
-                        <Line X1="42" Y1="106" X2="840" Y2="106" Stroke="#E2E8F0" StrokeThickness="1"/>
-                        <Line X1="42" Y1="134" X2="840" Y2="134" Stroke="#E2E8F0" StrokeThickness="1"/>
-                        <Line X1="42" Y1="162" X2="840" Y2="162" Stroke="#CBD5E1" StrokeThickness="1"/>
-                        <TextBlock Canvas.Left="8" Canvas.Top="14" Text="۲۵" FontSize="13.2" Foreground="#94A3B8"/>
-                        <TextBlock Canvas.Left="8" Canvas.Top="42" Text="۲۰" FontSize="13.2" Foreground="#94A3B8"/>
-                        <TextBlock Canvas.Left="8" Canvas.Top="70" Text="۱۵" FontSize="13.2" Foreground="#94A3B8"/>
-                        <TextBlock Canvas.Left="8" Canvas.Top="98" Text="۱۰" FontSize="13.2" Foreground="#94A3B8"/>
-                        <TextBlock Canvas.Left="14" Canvas.Top="126" Text="۵" FontSize="13.2" Foreground="#94A3B8"/>
-                        <TextBlock Canvas.Left="14" Canvas.Top="154" Text="۰" FontSize="13.2" Foreground="#94A3B8"/>
-                        <Polygon Points="55,83 185,61 315,72 445,39 575,57 705,22 825,94 825,162 55,162"
-                                 Fill="#2563EB" Opacity="0.07"/>
-                        <Polyline Points="55,83 185,61 315,72 445,39 575,57 705,22 825,94"
-                                  Stroke="#2563EB" StrokeThickness="3" StrokeLineJoin="Round"/>
-                        <Polyline Points="55,101 185,79 315,91 445,58 575,73 705,50 825,111"
-                                  Stroke="#2563EB" StrokeThickness="2" StrokeDashArray="5,3" StrokeLineJoin="Round"/>
-                        <Polyline Points="55,116 185,100 315,108 445,84 575,88 705,76 825,126"
-                                  Stroke="#F43F5E" StrokeThickness="2.5" StrokeLineJoin="Round"/>
-                        <Polyline Points="55,126 185,111 315,119 445,97 575,105 705,91 825,135"
-                                  Stroke="#FB7185" StrokeThickness="2" StrokeDashArray="4,3" StrokeLineJoin="Round"/>
-                        <Polyline Points="55,119 185,102 315,112 445,107 575,86 705,99 825,132"
-                                  Stroke="#10B981" StrokeThickness="2" StrokeLineJoin="Round"/>
-                        <Polyline Points="55,136 185,125 315,130 445,117 575,122 705,108 825,147"
-                                  Stroke="#F59E0B" StrokeThickness="2" StrokeLineJoin="Round"/>
-                        <Ellipse Canvas.Left="50" Canvas.Top="78" Width="10" Height="10" Fill="#2563EB" Stroke="White" StrokeThickness="2"/>
-                        <Ellipse Canvas.Left="180" Canvas.Top="56" Width="10" Height="10" Fill="#2563EB" Stroke="White" StrokeThickness="2"/>
-                        <Ellipse Canvas.Left="310" Canvas.Top="67" Width="10" Height="10" Fill="#2563EB" Stroke="White" StrokeThickness="2"/>
-                        <Ellipse Canvas.Left="440" Canvas.Top="34" Width="10" Height="10" Fill="#2563EB" Stroke="White" StrokeThickness="2"/>
-                        <Ellipse Canvas.Left="570" Canvas.Top="52" Width="10" Height="10" Fill="#2563EB" Stroke="White" StrokeThickness="2"/>
-                        <Ellipse Canvas.Left="700" Canvas.Top="17" Width="10" Height="10" Fill="#2563EB" Stroke="White" StrokeThickness="2"/>
-                        <Ellipse Canvas.Left="820" Canvas.Top="89" Width="10" Height="10" Fill="#2563EB" Stroke="White" StrokeThickness="2"/>
-                      </Canvas>
-                    </Viewbox>
-                    <UniformGrid Columns="7" VerticalAlignment="Bottom" Margin="42,0,10,2" FlowDirection="LeftToRight">
-                      <TextBlock Text="شنبه" Foreground="#94A3B8" FontSize="12.1" HorizontalAlignment="Center"/>
-                      <TextBlock Text="یکشنبه" Foreground="#94A3B8" FontSize="12.1" HorizontalAlignment="Center"/>
-                      <TextBlock Text="دوشنبه" Foreground="#94A3B8" FontSize="12.1" HorizontalAlignment="Center"/>
-                      <TextBlock Text="سه‌شنبه" Foreground="#94A3B8" FontSize="12.1" HorizontalAlignment="Center"/>
-                      <TextBlock Text="چهارشنبه" Foreground="#94A3B8" FontSize="12.1" HorizontalAlignment="Center"/>
-                      <TextBlock Text="پنجشنبه" Foreground="#94A3B8" FontSize="12.1" HorizontalAlignment="Center"/>
-                      <TextBlock Text="جمعه" Foreground="#94A3B8" FontSize="12.1" HorizontalAlignment="Center"/>
-                    </UniformGrid>
-                  </Grid>
+                <Border Background="#FFFFFF" Height="178" CornerRadius="8" BorderBrush="#E2E8F0" BorderThickness="1" Padding="16">
+                  <TextBlock Text="برای نمایش روند ورود و تعمیرات، اتصال سرویس پذیرش و دریافت داده‌های واقعی لازم است."
+                             Foreground="#64748B" FontSize="13.2" TextWrapping="Wrap"
+                             HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"/>
                 </Border>
               </StackPanel>
             </Border>
@@ -598,21 +556,11 @@
             <Border Grid.Column="2" Style="{StaticResource CardBorderStyle}" Padding="17">
               <StackPanel>
                 <TextBlock Text="وضعیت و بار کاری تکنسین‌ها" Foreground="#1E293B" FontSize="15.4" FontWeight="Bold" Margin="0,0,0,13"/>
-                <StackPanel Margin="0,0,0,12">
-                  <DockPanel Margin="0,0,0,6"><TextBlock Text="مهندس رضایی (سخت‌افزار)" Foreground="#475569" FontSize="13.2" FontWeight="SemiBold"/><TextBlock Text="۴ فعال" Foreground="#2563EB" FontSize="13.2" DockPanel.Dock="Left"/></DockPanel>
-                  <ProgressBar Value="75" Height="7" Foreground="#2563EB" Background="#E2E8F0" BorderThickness="0"/>
-                  <DockPanel Margin="0,5,0,0"><TextBlock Text="۳۸ ورودی" Foreground="#64748B" FontSize="12.1"/><TextBlock Text="۲۹ تحویل" Foreground="#64748B" FontSize="12.1" DockPanel.Dock="Left"/></DockPanel>
-                </StackPanel>
-                <StackPanel Margin="0,0,0,12">
-                  <DockPanel Margin="0,0,0,6"><TextBlock Text="مهندس حسینی (نرم‌افزار)" Foreground="#475569" FontSize="13.2" FontWeight="SemiBold"/><TextBlock Text="۲ فعال" Foreground="#059669" FontSize="13.2" DockPanel.Dock="Left"/></DockPanel>
-                  <ProgressBar Value="42" Height="7" Foreground="#10B981" Background="#E2E8F0" BorderThickness="0"/>
-                  <DockPanel Margin="0,5,0,0"><TextBlock Text="۲۱ ورودی" Foreground="#64748B" FontSize="12.1"/><TextBlock Text="۱۷ تحویل" Foreground="#64748B" FontSize="12.1" DockPanel.Dock="Left"/></DockPanel>
-                </StackPanel>
-                <StackPanel>
-                  <DockPanel Margin="0,0,0,6"><TextBlock Text="مهندس کاظمی (تعویض گلس)" Foreground="#475569" FontSize="13.2" FontWeight="SemiBold"/><TextBlock Text="۳ فعال" Foreground="#D97706" FontSize="13.2" DockPanel.Dock="Left"/></DockPanel>
-                  <ProgressBar Value="63" Height="7" Foreground="#F59E0B" Background="#E2E8F0" BorderThickness="0"/>
-                  <DockPanel Margin="0,5,0,0"><TextBlock Text="۲۷ ورودی" Foreground="#64748B" FontSize="12.1"/><TextBlock Text="۲۲ تحویل" Foreground="#64748B" FontSize="12.1" DockPanel.Dock="Left"/></DockPanel>
-                </StackPanel>
+                <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="14" MinHeight="150">
+                  <TextBlock Text="اطلاعات تکنسین‌ها و ظرفیت کاری هنوز از سرویس سازمانی دریافت نشده است."
+                             Foreground="#64748B" FontSize="13.2" TextWrapping="Wrap"
+                             HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"/>
+                </Border>
                 <Button Content="＋ ارجاع دستگاه جدید به تکنسین" Click="QuickActionButton_Click" Tag="QCK-04"
                         HorizontalAlignment="Stretch" Padding="10,8" Margin="0,14,0,0"
                         Background="#2563EB" Foreground="#FFFFFF" BorderBrush="#2563EB" FontSize="13.2" FontWeight="SemiBold"/>
@@ -626,13 +574,13 @@
               <DockPanel Margin="0,0,0,14">
                 <StackPanel DockPanel.Dock="Right">
                   <TextBlock Text="گزارشات آماری مصرف قطعات و انواعی از تعمیرات (نمودار ستونی عمودی)" Foreground="#1E293B" FontSize="16.5" FontWeight="Bold"/>
-                  <TextBlock Text="نمودارهای نمایشی · گزارش ماه جاری و سالانه" Foreground="#64748B" FontSize="13.2" Margin="0,4,0,0"/>
+                  <TextBlock Text="گزارش واقعی پس از اتصال سرویس داده نمایش داده می‌شود" Foreground="#64748B" FontSize="13.2" Margin="0,4,0,0"/>
                 </StackPanel>
                 <ComboBox DockPanel.Dock="Left" Width="190" Height="29" FontSize="13.2" SelectedIndex="0"
                           Background="#F8FAFC" Foreground="#334155" BorderBrush="#CBD5E1"
-                          ToolTip="فیلتر نمایشی گزارش؛ داده‌ها ساختگی هستند">
-                  <ComboBoxItem Content="گزارش ماه جاری (آبان ۱۴۰۵)"/>
-                  <ComboBoxItem Content="گزارش سالانه (۱۴۰۵)"/>
+                          ToolTip="فیلتر گزارش پس از اتصال سرویس داده فعال می‌شود">
+                  <ComboBoxItem Content="گزارش ماه جاری"/>
+                  <ComboBoxItem Content="گزارش سالانه"/>
                 </ComboBox>
               </DockPanel>
               <UniformGrid Columns="2">
@@ -689,8 +637,8 @@
               </UniformGrid>
               <Border BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="0,10,0,0" Margin="0,12,0,0">
                 <DockPanel>
-                  <TextBlock Text="مجموع کل قطعات و تعمیرات ثبت‌شده در این دوره: ۲۹۱ مورد (نمونه)" Foreground="#64748B" FontSize="13.2"/>
-                  <TextBlock Text="بر پایه داده‌های ساختگی" Foreground="#94A3B8" FontSize="13.2" DockPanel.Dock="Left"/>
+                  <TextBlock Text="مجموع داده‌های قطعات و تعمیرات: دریافت نشده" Foreground="#64748B" FontSize="13.2"/>
+                  <TextBlock Text="گزارش هنوز داده‌ای از سرویس دریافت نکرده است" Foreground="#94A3B8" FontSize="13.2" DockPanel.Dock="Left"/>
                 </DockPanel>
               </Border>
             </StackPanel>
@@ -1112,17 +1060,17 @@
       </Grid>
     </Grid>
 
-    <!-- Compact footer follows the HTML reference; live status remains demo-only. -->
+    <!-- Compact footer displays only application status and values loaded from authoritative services. -->
     <Border Grid.Row="2" Background="#0F172A" BorderBrush="#1E293B" BorderThickness="0,1,0,0" Padding="18,0">
       <DockPanel VerticalAlignment="Center" FlowDirection="RightToLeft">
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-          <TextBlock Text="سال مالی: ۱۴۰۵" Foreground="#CBD5E1" FontSize="13.2" VerticalAlignment="Center" Margin="0,0,15,0"/>
+          <TextBlock Text="دوره مالی: اطلاعات دریافت نشده" Foreground="#CBD5E1" FontSize="13.2" VerticalAlignment="Center" Margin="0,0,15,0"/>
           <TextBlock Text="نسخه پیش‌نمایش ۰٫۲٫۶" Foreground="#94A3B8" FontSize="13.2" VerticalAlignment="Center" Margin="0,0,15,0"/>
-          <TextBlock Text="شرکت: داده نمونه" Foreground="#CBD5E1" FontSize="13.2" VerticalAlignment="Center"/>
+          <TextBlock Text="فروشگاه: اطلاعات دریافت نشده" Foreground="#CBD5E1" FontSize="13.2" VerticalAlignment="Center"/>
         </StackPanel>
         <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" FlowDirection="RightToLeft">
           <Ellipse Width="7" Height="7" Fill="#10B981" Margin="0,0,7,0" VerticalAlignment="Center"/>
-          <TextBlock Text="مدیر سیستم · محیط نمایشی" Foreground="#CBD5E1" FontSize="13.2" VerticalAlignment="Center" Margin="0,0,7,0"/>
+          <TextBlock Text="نشست احرازشده" Foreground="#CBD5E1" FontSize="13.2" VerticalAlignment="Center" Margin="0,0,7,0"/>
           <TextBlock x:Name="StatusText" Text="آماده" Foreground="#93C5FD" FontSize="13.2" VerticalAlignment="Center" Margin="14,0,0,0"/>
           <TextBlock x:Name="DetailsText" Text="" Visibility="Collapsed" Foreground="#94A3B8" FontSize="13.2" VerticalAlignment="Center" Margin="12,0,0,0"/>
         </StackPanel>
