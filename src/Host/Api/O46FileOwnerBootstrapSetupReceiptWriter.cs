@@ -172,10 +172,29 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
         }
     }
 
-    public async Task RecordOwnerBoundAsync(
+    public Task RecordOwnerBoundAsync(
         Guid accountId,
         Guid receiptId,
+        CancellationToken cancellationToken = default) =>
+        RecordOwnerBoundCoreAsync(accountId, receiptId, null, cancellationToken);
+
+    public Task RecordOwnerBoundAsync(
+        Guid accountId,
+        Guid receiptId,
+        string payloadFingerprint,
         CancellationToken cancellationToken = default)
+    {
+        if (!IsSha256Fingerprint(payloadFingerprint))
+            throw new ArgumentException("The committed IdentityAccess Claim fingerprint must be a SHA-256 digest.", nameof(payloadFingerprint));
+        return RecordOwnerBoundCoreAsync(
+            accountId, receiptId, payloadFingerprint.ToLowerInvariant(), cancellationToken);
+    }
+
+    private async Task RecordOwnerBoundCoreAsync(
+        Guid accountId,
+        Guid receiptId,
+        string? payloadFingerprint,
+        CancellationToken cancellationToken)
     {
         if (accountId == Guid.Empty)
             throw new ArgumentException("The committed Owner AccountId is required.", nameof(accountId));
@@ -224,6 +243,13 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
                 ValidateOwnerReceipt(existingOwner, setupInstallationId, setupOperationId, accountId, receiptId);
                 if (status is not ("OwnerBound" or "OrganizationCreated" or "InitialFiscalPeriodCreated" or "Completed" or "RecoveryRequired"))
                     throw new InvalidDataException("The Central Setup lifecycle state conflicts with its existing OwnerBound receipt.");
+                if (schemaVersion == 2 && payloadFingerprint is not null)
+                {
+                    var existingFingerprint = ReadJsonString(existingOwner, "PayloadFingerprint");
+                    if (!IsSha256Fingerprint(existingFingerprint) ||
+                        !string.Equals(existingFingerprint, payloadFingerprint, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("The existing OwnerBound receipt belongs to a different IdentityAccess Claim fingerprint.");
+                }
                 DeleteWriteBackupIfPresent();
                 return;
             }
@@ -270,15 +296,17 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
                         ReadJsonString(pending, "SetupOperationId") != setupOperationId.ToString("D"))
                         throw new InvalidDataException("The pending Platform attempt does not authorize this Owner receipt projection.");
                     fingerprint = ReadJsonString(pending, "PayloadFingerprint");
-                    if (fingerprint.Length != 64 || fingerprint.Any(c => !Uri.IsHexDigit(c)))
-                        throw new InvalidDataException("The pending Owner attempt fingerprint is invalid.");
+                    if (!IsSha256Fingerprint(fingerprint) ||
+                        payloadFingerprint is null ||
+                        !string.Equals(fingerprint, payloadFingerprint, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("The IdentityAccess Claim fingerprint does not match the exact pending OwnerBound attempt.");
                     // Keep the Platform version unchanged. The later exact receipt
                     // reconciliation clears this pending attempt and advances Version.
                 }
                 else
                 {
-                    fingerprint = ComputeOwnerProjectionFingerprint(
-                        setupInstallationId, setupOperationId, accountId, receiptId);
+                    fingerprint = payloadFingerprint ??
+                        ComputeOwnerProjectionFingerprint(setupInstallationId, setupOperationId, accountId, receiptId);
                     var currentVersion = state["Version"]?.GetValue<long>() ?? 0L;
                     state["Version"] = Math.Max(currentVersion, 2L);
                 }
@@ -353,6 +381,9 @@ public sealed class O46FileOwnerBootstrapSetupReceiptWriter : IO46OwnerBootstrap
             CryptographicOperations.ZeroMemory(originalBytes);
         }
     }
+
+    private static bool IsSha256Fingerprint(string? value) =>
+        value is { Length: 64 } && value.All(Uri.IsHexDigit);
 
     private static string ComputeOwnerProjectionFingerprint(
         Guid installationId,
