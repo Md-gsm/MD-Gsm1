@@ -45,10 +45,10 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
         ValidateScope(installationId, setupOperationId);
         await using var writeLease = await CentralSetupStateWriteLock.AcquireAsync(
             _setupStatePath, _installationId, cancellationToken).ConfigureAwait(false);
-        await RecoverInterruptedLifecycleWriteAsync(setupOperationId, cancellationToken).ConfigureAwait(false);
+        await RecoverInterruptedLifecycleWriteAsync(setupOperationId, writeLease.Stream, cancellationToken).ConfigureAwait(false);
         if (File.Exists(_setupStatePath + OwnerBackupSuffix))
             throw new InvalidDataException("An interrupted O-46 Owner receipt write must be reconciled before Platform lifecycle reads.");
-        return await LoadLockedAsync(setupOperationId, cancellationToken).ConfigureAwait(false);
+        return await LoadLockedAsync(setupOperationId, writeLease.Stream, cancellationToken).ConfigureAwait(false);
     }
 
     public ValueTask<bool> TryBeginAttemptAsync(
@@ -104,11 +104,11 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
 
         await using var writeLease = await CentralSetupStateWriteLock.AcquireAsync(
             _setupStatePath, _installationId, cancellationToken).ConfigureAwait(false);
-        await RecoverInterruptedLifecycleWriteAsync(expected.SetupOperationId, cancellationToken).ConfigureAwait(false);
+        await RecoverInterruptedLifecycleWriteAsync(expected.SetupOperationId, writeLease.Stream, cancellationToken).ConfigureAwait(false);
         if (File.Exists(_setupStatePath + OwnerBackupSuffix))
             throw new InvalidDataException("An interrupted O-46 Owner receipt write must be reconciled before Platform lifecycle mutations.");
 
-        var current = await LoadLockedAsync(expected.SetupOperationId, cancellationToken).ConfigureAwait(false)
+        var current = await LoadLockedAsync(expected.SetupOperationId, writeLease.Stream, cancellationToken).ConfigureAwait(false)
             ?? throw new FileNotFoundException("The installer-owned Central Setup lifecycle file is missing.", _setupStatePath);
         if (!expected.MatchesSnapshot(current))
             return false;
@@ -117,10 +117,10 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
         if (next.MatchesSnapshot(current))
             return true;
 
-        var originalBytes = await ReadStateBytesAsync(cancellationToken).ConfigureAwait(false);
+        var originalBytes = await ReadStateBytesAsync(writeLease.Stream, cancellationToken).ConfigureAwait(false);
         try
         {
-            await PersistLockedAsync(originalBytes, next, cancellationToken).ConfigureAwait(false);
+            await PersistLockedAsync(writeLease.Stream, originalBytes, next, cancellationToken).ConfigureAwait(false);
             return true;
         }
         finally
@@ -131,12 +131,13 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
 
     private async ValueTask<InitialSetupLifecycle?> LoadLockedAsync(
         Guid setupOperationId,
+        FileStream stateStream,
         CancellationToken cancellationToken)
     {
         if (!File.Exists(_setupStatePath))
             return null;
 
-        var bytes = await ReadStateBytesAsync(cancellationToken).ConfigureAwait(false);
+        var bytes = await ReadStateBytesAsync(stateStream, cancellationToken).ConfigureAwait(false);
         try
         {
             using var document = JsonDocument.Parse(bytes, JsonOptions);
@@ -161,7 +162,7 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
                 var original = bytes.ToArray();
                 try
                 {
-                    await PersistLockedAsync(original, state, cancellationToken).ConfigureAwait(false);
+                    await PersistLockedAsync(stateStream, original, state, cancellationToken).ConfigureAwait(false);
                 }
                 finally
                 {
@@ -354,6 +355,7 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
     }
 
     private async ValueTask PersistLockedAsync(
+        FileStream stateStream,
         byte[] originalBytes,
         InitialSetupLifecycle lifecycle,
         CancellationToken cancellationToken)
@@ -379,8 +381,8 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
             await CreateLifecycleBackupAsync(originalBytes, cancellationToken).ConfigureAwait(false);
             try
             {
-                await WriteExistingStateFileAsync(bytes, cancellationToken).ConfigureAwait(false);
-                var readback = await ReadStateBytesAsync(CancellationToken.None).ConfigureAwait(false);
+                await WriteExistingStateFileAsync(stateStream, bytes, cancellationToken).ConfigureAwait(false);
+                var readback = await ReadStateBytesAsync(stateStream, CancellationToken.None).ConfigureAwait(false);
                 try
                 {
                     var verified = ReadVersionTwoDocument(readback, lifecycle.SetupOperationId);
@@ -397,8 +399,8 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
             {
                 try
                 {
-                    await WriteExistingStateFileAsync(originalBytes, CancellationToken.None).ConfigureAwait(false);
-                    var restored = await ReadStateBytesAsync(CancellationToken.None).ConfigureAwait(false);
+                    await WriteExistingStateFileAsync(stateStream, originalBytes, CancellationToken.None).ConfigureAwait(false);
+                    var restored = await ReadStateBytesAsync(stateStream, CancellationToken.None).ConfigureAwait(false);
                     try
                     {
                         if (!CryptographicOperations.FixedTimeEquals(restored, originalBytes))
@@ -527,13 +529,14 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
     // Caller must already hold CentralSetupStateWriteLock for this InstallationId.
     internal ValueTask RecoverSharedBackupUnderLockAsync(
         Guid setupOperationId,
+        FileStream stateStream,
         CancellationToken cancellationToken)
     {
         ValidateScope(_installationId, setupOperationId);
-        return RecoverInterruptedLifecycleWriteAsync(setupOperationId, cancellationToken);
+        return RecoverInterruptedLifecycleWriteAsync(setupOperationId, stateStream, cancellationToken);
     }
 
-    private async ValueTask RecoverInterruptedLifecycleWriteAsync(Guid setupOperationId, CancellationToken cancellationToken)
+    private async ValueTask RecoverInterruptedLifecycleWriteAsync(Guid setupOperationId, FileStream stateStream, CancellationToken cancellationToken)
     {
         var backupPath = _setupStatePath + LifecycleBackupSuffix;
         if (!File.Exists(backupPath))
@@ -560,7 +563,7 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
             var currentHasOwnerReceipt = false;
             try
             {
-                current = await ReadStateBytesAsync(cancellationToken).ConfigureAwait(false);
+                current = await ReadStateBytesAsync(stateStream, cancellationToken).ConfigureAwait(false);
                 currentSchema = ReadSchemaVersion(current);
                 currentLifecycle = ReadSnapshotLifecycle(current, setupOperationId);
                 currentVersion = currentLifecycle.Version;
@@ -608,8 +611,8 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
                     throw new InvalidDataException("Central Setup shared recovery snapshot conflicts with the current lifecycle snapshot.");
                 }
 
-                await WriteExistingStateFileAsync(backup, CancellationToken.None).ConfigureAwait(false);
-                var restored = await ReadStateBytesAsync(CancellationToken.None).ConfigureAwait(false);
+                await WriteExistingStateFileAsync(stateStream, backup, CancellationToken.None).ConfigureAwait(false);
+                var restored = await ReadStateBytesAsync(stateStream, CancellationToken.None).ConfigureAwait(false);
                 try
                 {
                     if (!CryptographicOperations.FixedTimeEquals(restored, backup))
@@ -766,36 +769,18 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
         }
     }
 
-    private async ValueTask WriteExistingStateFileAsync(byte[] bytes, CancellationToken cancellationToken)
+    private async ValueTask WriteExistingStateFileAsync(FileStream stateStream, byte[] bytes, CancellationToken cancellationToken)
     {
         if (bytes.Length is <= 0 or > MaximumStateBytes)
             throw new InvalidDataException("Central Setup lifecycle write payload is outside its size limit.");
 
-        FileStream? stream = null;
-        var deadline = DateTimeOffset.UtcNow.AddSeconds(10);
-        while (stream is null)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            try
-            {
-                stream = new FileStream(
-                    _setupStatePath, FileMode.Open, FileAccess.Write, FileShare.ReadWrite,
-                    4096, FileOptions.WriteThrough | FileOptions.Asynchronous);
-            }
-            catch (IOException exception) when (IsTransientSharingViolation(exception) && DateTimeOffset.UtcNow < deadline)
-            {
-                await Task.Delay(TimeSpan.FromMilliseconds(50), cancellationToken).ConfigureAwait(false);
-            }
-        }
-
-        var writable = stream ?? throw new IOException("Unable to acquire the Central Setup state file for writing.");
-        await using (writable.ConfigureAwait(false))
-        {
-            writable.SetLength(0);
-            await writable.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
-            await writable.FlushAsync(cancellationToken).ConfigureAwait(false);
-            writable.Flush(flushToDisk: true);
-        }
+        cancellationToken.ThrowIfCancellationRequested();
+        stateStream.Position = 0;
+        stateStream.SetLength(0);
+        stateStream.Position = 0;
+        await stateStream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
+        await stateStream.FlushAsync(cancellationToken).ConfigureAwait(false);
+        stateStream.Flush(flushToDisk: true);
     }
 
     private static bool IsTransientSharingViolation(IOException exception)
@@ -806,21 +791,19 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
             : nativeError is 11 or 13;
     }
 
-    private async ValueTask<byte[]> ReadStateBytesAsync(CancellationToken cancellationToken)
+    private async ValueTask<byte[]> ReadStateBytesAsync(FileStream stateStream, CancellationToken cancellationToken)
     {
         EnsureRegularStateFile();
         var info = new FileInfo(_setupStatePath);
         if (!info.Exists || info.Length is <= 0 or > MaximumStateBytes)
             throw new InvalidDataException("Central Setup lifecycle file is missing or outside its fixed size limit.");
 
-        await using var stream = new FileStream(
-            _setupStatePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite,
-            4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        if (stream.Length is <= 0 or > MaximumStateBytes)
+        if (stateStream.Length is <= 0 or > MaximumStateBytes)
             throw new InvalidDataException("Central Setup lifecycle file is outside its fixed size limit.");
 
-        using var buffer = new MemoryStream(checked((int)stream.Length));
-        await stream.CopyToAsync(buffer, cancellationToken).ConfigureAwait(false);
+        stateStream.Position = 0;
+        using var buffer = new MemoryStream(checked((int)stateStream.Length));
+        await stateStream.CopyToAsync(buffer, cancellationToken).ConfigureAwait(false);
         var bytes = buffer.ToArray();
         if (bytes.Length is <= 0 or > MaximumStateBytes)
         {
