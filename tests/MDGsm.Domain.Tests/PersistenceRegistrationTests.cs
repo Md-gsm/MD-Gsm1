@@ -92,6 +92,10 @@ public sealed class PersistenceRegistrationTests
             descriptor.ImplementationType == typeof(MDGsm.IdentityAccess.Application.BootstrapOnlyTransactionAuthorizationEvaluator) &&
             descriptor.Lifetime == ServiceLifetime.Scoped);
         Assert.Contains(services, descriptor =>
+            descriptor.ServiceType == typeof(MDGsm.IdentityAccess.Contracts.IIdentityAccessBootstrapOwnerBindingContract) &&
+            descriptor.ImplementationType == typeof(MDGsm.Infrastructure.IdentityAccess.IdentityAccessAuthorizationContractAdapter) &&
+            descriptor.Lifetime == ServiceLifetime.Scoped);
+        Assert.Contains(services, descriptor =>
             descriptor.ServiceType == typeof(PostgresTemporaryWorkflowStore) &&
             descriptor.Lifetime == ServiceLifetime.Singleton);
         Assert.Contains(services, descriptor =>
