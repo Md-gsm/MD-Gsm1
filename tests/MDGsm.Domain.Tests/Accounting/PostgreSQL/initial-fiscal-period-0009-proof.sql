@@ -91,7 +91,7 @@ BEGIN
     -- A receipt cannot point to a FiscalPeriod that does not exist.
     BEGIN
         INSERT INTO accounting.initial_fiscal_period_receipts
-            (setup_operation_id, installation_id, period_id,
+            (setup_operation_id, installation_id, organization_id, period_id,
              payload_fingerprint_version, payload_fingerprint)
         VALUES
             ('20000000-0000-7000-8000-000000000003',
@@ -166,7 +166,7 @@ BEGIN
             (period_id, organization_id, starts_on, ends_on, status, version)
         VALUES (v_rollback_period, v_organization, DATE '2028-03-21', DATE '2029-03-20', 'Open', 1);
         INSERT INTO accounting.initial_fiscal_period_receipts
-            (setup_operation_id, installation_id, period_id,
+            (setup_operation_id, installation_id, organization_id, period_id,
              payload_fingerprint_version, payload_fingerprint)
         VALUES
             ('20000000-0000-7000-8000-000000000002',
@@ -183,7 +183,7 @@ BEGIN
     -- A SetupOperationId cannot be reused under another InstallationId.
     BEGIN
         INSERT INTO accounting.initial_fiscal_period_receipts
-            (setup_operation_id, installation_id, period_id,
+            (setup_operation_id, installation_id, organization_id, period_id,
              payload_fingerprint_version, payload_fingerprint)
         VALUES
             (v_operation,
