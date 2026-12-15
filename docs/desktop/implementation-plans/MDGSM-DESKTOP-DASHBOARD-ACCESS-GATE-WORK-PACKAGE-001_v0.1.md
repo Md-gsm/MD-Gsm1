@@ -1,14 +1,14 @@
-# Desktop Dashboard Authorization Gate — Work Package C v0.1
+# Desktop Dashboard Authorization Gate — Work Package D v0.1
 
 **Date:** 2026-12-15  
 **Parent contract:** PR #227  
-**Consumers:** Section 7 global session (#225) and startup router (#226), IdentityAccess access context (#228), Organization scope reader (#229)  
+**Consumers:** Section 7 global session (#225) and startup router (#226), IdentityAccess access context (#228), Organization scope reader (#229), Owner-controlled user access APIs (#232)  
 **Data owner:** Desktop owns only presentation/navigation; IdentityAccess and Organization remain security/data authorities  
 **Status:** PREPARED — WPF runtime integration and UI tests remain outstanding
 
 ## Objective
 
-Make the existing Desktop Dashboard shell reachable only through one ordinary IdentityAccess session and a current server-derived authorization context. The first-run Product Owner must be identified by the immutable server-side binding and receives full present/future application permissions and installation-wide application scope through `BoundOwnerFullAccess`; no mutable `dashboard.read` grant, role seed or assignment row is required. Ordinary users still require explicit permission and Organization scope. No local role, permission or owner flag may open the Dashboard.
+Make the existing Desktop Dashboard shell reachable only through one ordinary IdentityAccess session and a current server-derived authorization context. The first-run Product Owner must be identified by the immutable server-side binding and receives full present/future application permissions and installation-wide application scope through `BoundOwnerFullAccess`; no mutable `dashboard.read` grant, role seed or assignment row is required. Ordinary users still require explicit permission and Organization scope. No local role, permission or owner flag may open the Dashboard. This package also integrates the Owner-facing user/access management UI with the IdentityAccess management APIs defined in #232; Desktop never authors or enforces permissions locally.
 
 ## Required startup hand-off
 
@@ -16,7 +16,7 @@ The implementation must compose the existing Section 7 lifecycle rather than add
 1. #226 classifies setup state and routes a completed installation to the global Login window.
 2. #225 authenticates with the existing IdentityAccess API and creates one in-memory session context; PasswordChange requires a new Login.
 3. After Login, the Desktop requests the current session's access context from #228.
-4. It obtains IdentityAccess's explicit per-permission scope grants and passes only those exact references through the API Host's Organization validation boundary from #229.
+4. For a `BoundOwnerFullAccess` principal, it passes the typed IdentityAccess Owner capability and exact InstallationId to the Organization validation boundary from #229; for an ordinary principal it passes only exact IdentityAccess per-permission scope grants.
 5. The Desktop opens `MainWindow` for the bound Owner only when the live normal session and `BoundOwnerFullAccess` result are verified and the installation resources are valid. For ordinary users, it requires explicit `dashboard.read` and current Organization scope.
 6. If authentication is valid but Dashboard permission is Denied, show a non-business access-denied state with an available Logout action. If an authoritative dependency is Unavailable, remain in a blocked/retry state. Neither case may instantiate or reveal the business Dashboard.
 
@@ -43,6 +43,16 @@ For later non-owner accounts, the same general rule applies: their own session, 
 - The current menu catalog has no exact `RequiredPermissionKey` field. Do not infer a permission from display text, `OwnerDomain`, menu ID or source screenshot. Each action can be projected as available only after an explicit reviewed mapping to a known permission key and a real owner-module endpoint. Unmapped or not-yet-implemented actions remain unavailable.
 - Hiding a menu item is only usability. Every protected route and data endpoint must independently re-evaluate IdentityAccess permission and Organization scope on the server.
 
+## Owner user and access management UI
+
+After the Owner Dashboard is authorized, the Desktop must expose an Owner-only account/access management workspace backed by PR #232. The UI is a consumer of server-authoritative APIs; it is not itself an authority source.
+
+The bound Owner can create and view later user accounts, enable/disable eligible accounts, assign/revoke approved employee roles, grant/revoke account-specific permissions and scopes when the IdentityAccess physical/API gates are available, reset eligible non-owner credentials and revoke their sessions. The UI should display each user's effective server-resolved access so the Owner can see the result of changes.
+
+The UI must visually and functionally separate the immutable Product Owner account from ordinary accounts. It must not expose any operation that disables/deletes the bound Owner, changes the bound AccountId, modifies the installation binding, transfers ownership, creates a second Owner or reduces Owner default permissions/scope.
+
+All commands are sent to IdentityAccess or Organization's owner-owned API with the authenticated current session, reason and expected version where required. The server rechecks the exact bound Owner principal and performs audit. The Desktop never writes role/permission tables or Organization persistence. The UI must not simulate per-user grants by editing a shared role's permissions. If #232's account-specific grant/scope contract is not physically available yet, the corresponding UI action remains visibly unavailable, not approximated by a global role change.
+
 ## Synthetic Dashboard preview boundary
 
 The current `MainWindow` seeds reception rows and dashboard statistics in memory. Those values are not real business records and must not be presented as live store data after authentication.
@@ -61,11 +71,14 @@ The implementation must remove synthetic data from the operational route or isol
 ## Tests
 
 - A parameterless or unauthenticated MainWindow cannot be constructed/shown.
+- The Owner-only user/access management workspace is visible only after a live `BoundOwnerFullAccess` result; ordinary users cannot invoke its APIs or reach it through direct navigation.
 - Successful Login alone is not enough: without `dashboard.read`, no Dashboard shell appears.
 - A bound Owner with a live normal session and `BoundOwnerFullAccess` opens the shell without a mutable `dashboard.read` grant or per-permission scope row.
 - An ordinary session with a live explicit `dashboard.read` grant may open the shell only after relevant Organization scope is resolved.
 - Owner binding `Unavailable`, mismatch, missing or duplicate binding never falls back to `super_admin`, username or Wizard receipt; the Owner's full authority cannot be changed through later-user management.
-- The Owner may create/manage later accounts and increase, reduce or revoke their roles, permissions and Organization assignments; such operations cannot change the Owner principal.
+- The Owner may create/manage later accounts and increase, reduce or revoke their roles, permissions and Organization assignments through #232; such operations cannot change the Owner principal.
+- Owner account/access UI calls use only authenticated IdentityAccess/Organization APIs; no direct persistence access or local permission editing is permitted.
+- Changing a shared role must not be used to simulate changing one user's specific permission; per-account override/scope features remain unavailable until #232's separate IdentityAccess physical gate passes.
 - Missing/revoked/ambiguous Branch or Warehouse assignment blocks ordinary-user access; a bound Owner retains installation-wide scope if the resource itself remains valid and belongs to the installation. Warehouse access for ordinary users is never inferred from Branch assignment alone.
 - Client-edited menu JSON, local permission flags, guessed permission keys or forged scope IDs cannot open a protected screen or return protected data.
 - Menu actions without a reviewed permission mapping and a real endpoint remain unavailable.
@@ -81,6 +94,7 @@ The implementation must remove synthetic data from the operational route or isol
 - PR #225 and #226 (Section 7 global Login/session and startup/no-reentry); both are currently Draft plans only.
 - PR #228 (IdentityAccess principal, immutable `BoundOwnerFullAccess` and ordinary permission/scope context). The current Product Owner binding resolver remains Unavailable; ordinary per-permission scope storage/evaluation is also incomplete.
 - PR #229 and Organization first-run/database/receipt chain #209–#216. Canonical Branch/Warehouse records and assignments are not yet accepted as production runtime evidence.
+- PR #232 Owner-controlled account/role/permission/scope management API; it requires separate per-account grant/scope data design, WG-0/DBA migration reservation and explicit SQL authorization before physical implementation.
 - The Owner policy is decided in #227: full present/future application authority from the immutable binding, not a mutable role/permission seed. No Owner `super_admin` or `dashboard.read` grant is needed or created.
 - Real data-owner API endpoints for most Dashboard widgets are not yet available; this package only authorizes the shell and demonstrably implemented surfaces.
 
