@@ -325,6 +325,10 @@ public sealed class InitialSetupLifecycle
             rebuilt = rebuilt.Apply(receipt);
         }
 
+        // Preserve the last committed business stage separately from the
+        // RecoveryRequired marker. The pending attempt is still bound to the
+        // next stage after that committed receipt prefix.
+        var committedStage = rebuilt.Stage;
         if (stage == InitialSetupStage.RecoveryRequired)
         {
             if (string.IsNullOrWhiteSpace(recoveryCode))
@@ -335,7 +339,7 @@ public sealed class InitialSetupLifecycle
         {
             if (recoveryCode is not null)
                 throw new ArgumentException("A non-recovery snapshot cannot contain a recovery code.", nameof(recoveryCode));
-            if (rebuilt.Stage != stage)
+            if (committedStage != stage)
                 throw new InvalidDataException("Persisted lifecycle status does not match its contiguous module receipt prefix.");
         }
 
@@ -347,23 +351,23 @@ public sealed class InitialSetupLifecycle
                 pendingAttempt.SetupOperationId != setupOperationId)
                 throw new InvalidDataException("Persisted pending attempt belongs to another installation or operation.");
 
-            var effectiveStage = stage == InitialSetupStage.RecoveryRequired ? rebuilt.Stage : stage;
             var sameStageReceipt = ordered.SingleOrDefault(x => x.Stage == pendingAttempt.ExpectedStage);
-            if (pendingAttempt.ExpectedStage != effectiveStage &&
-                pendingAttempt.ExpectedStage != GetNextStage(effectiveStage))
+            if (pendingAttempt.ExpectedStage != committedStage &&
+                pendingAttempt.ExpectedStage != GetNextStage(committedStage))
                 throw new InvalidDataException("Persisted pending attempt is not the current or next lifecycle stage.");
             if (sameStageReceipt is not null && !pendingAttempt.Matches(sameStageReceipt))
                 throw new InvalidDataException("Persisted pending attempt conflicts with the committed receipt for its stage.");
+            if (stage == InitialSetupStage.RecoveryRequired &&
+                pendingAttempt.Status != SetupAttemptStatus.OutcomeUnknown)
+                throw new InvalidDataException("A RecoveryRequired pending attempt must be OutcomeUnknown.");
         }
 
-        var pendingReceiptAlreadyProjected = pendingAttempt is not null &&
-            ordered.Any(pendingAttempt.Matches);
-        var minimumVersion = checked(ordered.Length * 2L -
-            (pendingReceiptAlreadyProjected ? 1L : 0L) +
-            (stage == InitialSetupStage.RecoveryRequired ? 1L : 0L) +
-            (pendingAttempt is not null && !pendingReceiptAlreadyProjected ? 1L : 0L));
-        if (version < minimumVersion)
-            throw new InvalidDataException("Persisted lifecycle version is lower than the receipt and pending-attempt history.");
+        // Version is an optimistic-concurrency revision, not a count of receipt
+        // events: recovery may reconcile several authoritative module receipts
+        // in one atomic Platform snapshot transition.
+        if (version == 0 &&
+            (stage != InitialSetupStage.NotStarted || ordered.Length != 0 || pendingAttempt is not null))
+            throw new InvalidDataException("A non-empty lifecycle snapshot must have a positive version.");
 
         return new InitialSetupLifecycle(
             installationId, setupOperationId, stage, version,
