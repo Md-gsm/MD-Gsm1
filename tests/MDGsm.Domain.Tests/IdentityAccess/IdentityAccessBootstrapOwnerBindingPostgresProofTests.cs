@@ -14,7 +14,7 @@ namespace MDGsm.Domain.Tests.IdentityAccess;
 /// <summary>
 /// Disposable PostgreSQL proof for the pre-login owner-binding evidence contract.
 /// Test-only relation DDL is created and removed in a database carrying the explicit
-/// IdentityAccessTestConnectionString disposable marker. No application migration is changed.
+/// IdentityAccessBootstrapTestConnectionString disposable marker. No application migration is changed.
 /// </summary>
 [Collection("IdentityAccessPostgres")]
 public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
@@ -177,7 +177,7 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
 
     private static async Task<string> OpenMarkedDisposableDatabaseAsync()
     {
-        var connectionString = Environment.GetEnvironmentVariable("IdentityAccessTestConnectionString");
+        var connectionString = Environment.GetEnvironmentVariable("IdentityAccessBootstrapTestConnectionString");
         Assert.False(string.IsNullOrWhiteSpace(connectionString),
             "Bootstrap owner proof requires the dedicated disposable IdentityAccess PostgreSQL database.");
 
