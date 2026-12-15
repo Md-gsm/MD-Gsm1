@@ -316,8 +316,8 @@ public sealed class O46FileInitialSetupLifecycleStoreTests
                 store.TryBeginAttemptAsync(initial, Guid.CreateVersion7(), InitialSetupStage.OwnerBound,
                     SetupReceiptOwner.IdentityAccess, Fingerprint, Now, CancellationToken.None).AsTask());
 
-            Assert.Single(results.Where(x => x));
-            Assert.Single(results.Where(x => !x));
+            Assert.Single(results, x => x);
+            Assert.Single(results, x => !x);
             var persisted = (await store.LoadAsync(fixture.InstallationId, fixture.OperationId, CancellationToken.None))!;
             Assert.Equal(1, persisted.Version);
             Assert.NotNull(persisted.PendingAttempt);
