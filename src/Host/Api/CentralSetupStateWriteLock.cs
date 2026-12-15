@@ -17,6 +17,9 @@ internal static class CentralSetupStateWriteLock
         ArgumentException.ThrowIfNullOrWhiteSpace(setupStatePath);
         if (installationId == Guid.Empty)
             throw new ArgumentException("InstallationId is required for the Central Setup writer lock.", nameof(installationId));
+        if (OperatingSystem.IsMacOS())
+            throw new PlatformNotSupportedException(
+                "Central Setup byte-range locking is supported on Windows and Linux; macOS is not a supported API host.");
 
         await ProcessGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         FileStream? lockStream = null;
@@ -83,8 +86,15 @@ internal static class CentralSetupStateWriteLock
 
             try
             {
-                try { lockStream.Unlock(0, 1); }
-                finally { lockStream.Dispose(); }
+                try
+                {
+                    if (!OperatingSystem.IsMacOS())
+                        lockStream.Unlock(0, 1);
+                }
+                finally
+                {
+                    lockStream.Dispose();
+                }
             }
             finally
             {
