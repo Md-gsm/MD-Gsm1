@@ -313,7 +313,7 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
         var response = await dispatcher.DispatchAsync(request, Binding);
 
         Assert.All(request, value => Assert.Equal(0, value));
-        Assert.Equal(0, receiptWriter.GateReads);
+        Assert.Equal(1, receiptWriter.GateReads);
         Assert.Equal(1, application.RecoverCalls);
         Assert.Equal(0, application.IssueCalls);
         Assert.Equal(0, application.ClaimCalls);
@@ -422,7 +422,7 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
         {
             Failure = new OperationCanceledException("test-only")
         };
-        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application);
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, new FakeSetupReceiptWriter());
         var challenge = RandomNumberGenerator.GetBytes(32);
         var request = CreateClaimRequest(challenge);
 
@@ -466,7 +466,7 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
         {
             Failure = new InvalidOperationException("test-only")
         };
-        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application);
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, new FakeSetupReceiptWriter());
         var challenge = RandomNumberGenerator.GetBytes(32);
         var request = CreateClaimRequest(challenge);
 
