@@ -360,6 +360,62 @@ public sealed class O46FileInitialSetupLifecycleStoreTests
     }
 
     [Fact]
+    public async Task Owner_pipe_gate_tracks_notstarted_inprogress_unknown_and_committed_owner_states()
+    {
+        var fixture = NewFixture();
+        try
+        {
+            await File.WriteAllBytesAsync(fixture.Path, CreateV1State(fixture.InstallationId, fixture.OperationId));
+            var store = new O46FileInitialSetupLifecycleStore(fixture.Path, fixture.InstallationId);
+            var ownerWriter = new O46FileOwnerBootstrapSetupReceiptWriter(
+                fixture.Path, fixture.InstallationId, fixture.OperationId);
+
+            Assert.Equal(
+                O46OwnerBootstrapSetupGateStatus.OwnerBootstrapAllowed,
+                await ownerWriter.GetSetupGateStatusAsync());
+
+            var state = (await store.LoadAsync(fixture.InstallationId, fixture.OperationId, CancellationToken.None))!;
+            var attemptId = Guid.CreateVersion7();
+            Assert.True(await store.TryBeginAttemptAsync(
+                state, attemptId, InitialSetupStage.OwnerBound,
+                SetupReceiptOwner.IdentityAccess, Fingerprint, Now, CancellationToken.None));
+            Assert.Equal(
+                O46OwnerBootstrapSetupGateStatus.OwnerBootstrapAllowed,
+                await ownerWriter.GetSetupGateStatusAsync());
+
+            state = (await store.LoadAsync(fixture.InstallationId, fixture.OperationId, CancellationToken.None))!;
+            Assert.True(await store.TryMarkAttemptOutcomeUnknownAsync(
+                state, attemptId, CancellationToken.None));
+            Assert.Equal(
+                O46OwnerBootstrapSetupGateStatus.RecoveryRequired,
+                await ownerWriter.GetSetupGateStatusAsync());
+
+            state = (await store.LoadAsync(fixture.InstallationId, fixture.OperationId, CancellationToken.None))!;
+            Assert.True(await store.TryRequireRecoveryAsync(
+                state, "owner-claim-outcome-unknown", CancellationToken.None));
+            var accountId = Guid.CreateVersion7();
+            await ownerWriter.RecordOwnerBoundAsync(accountId, fixture.OperationId, CancellationToken.None);
+
+            Assert.Equal(
+                O46OwnerBootstrapSetupGateStatus.RecoveryRequired,
+                await ownerWriter.GetSetupGateStatusAsync());
+
+            var projected = (await store.LoadAsync(fixture.InstallationId, fixture.OperationId, CancellationToken.None))!;
+            var ownerReceipt = Assert.Single(projected.Receipts);
+            Assert.True(await store.TryResolveRecoveryAsync(
+                projected, new[] { ownerReceipt }, CancellationToken.None));
+
+            Assert.Equal(
+                O46OwnerBootstrapSetupGateStatus.OwnerAlreadyBound,
+                await ownerWriter.GetSetupGateStatusAsync());
+        }
+        finally
+        {
+            Directory.Delete(fixture.Directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Concurrent_expected_version_writers_allow_only_one_pending_attempt()
     {
         var fixture = NewFixture();
