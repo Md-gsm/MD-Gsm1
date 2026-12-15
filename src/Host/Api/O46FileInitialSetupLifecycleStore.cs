@@ -693,7 +693,7 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
                      newPending.Status != SetupAttemptStatus.OutcomeUnknown))
                     return false;
             }
-            else if (!current.Receipts.Any(oldPending.Matches))
+            else if (!current.Receipts.Any(receipt => PendingMatchesReceipt(oldPending, receipt)))
             {
                 return false;
             }
@@ -701,6 +701,15 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
 
         return true;
     }
+
+    private static bool PendingMatchesReceipt(
+        InitialSetupPendingAttempt pending,
+        SetupStepReceipt receipt) =>
+        pending.InstallationId == receipt.InstallationId &&
+        pending.SetupOperationId == receipt.SetupOperationId &&
+        pending.ExpectedStage == receipt.Stage &&
+        pending.ExpectedOwner == receipt.Owner &&
+        string.Equals(pending.PayloadFingerprint, receipt.PayloadFingerprint, StringComparison.Ordinal);
 
     private static int ProgressRank(InitialSetupLifecycle lifecycle)
     {
