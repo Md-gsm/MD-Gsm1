@@ -9,7 +9,7 @@ internal static class CentralSetupStateWriteLock
 {
     private static readonly SemaphoreSlim ProcessGate = new(1, 1);
 
-    public static async ValueTask<IAsyncDisposable> AcquireAsync(
+    public static async ValueTask<Lease> AcquireAsync(
         string setupStatePath,
         Guid installationId,
         CancellationToken cancellationToken)
@@ -75,9 +75,11 @@ internal static class CentralSetupStateWriteLock
             : nativeError is 11 or 13;
     }
 
-    private sealed class Lease(FileStream lockStream) : IAsyncDisposable
+    internal sealed class Lease(FileStream lockStream) : IAsyncDisposable
     {
         private int _disposed;
+
+        public FileStream Stream { get; } = lockStream;
 
         public ValueTask DisposeAsync()
         {
