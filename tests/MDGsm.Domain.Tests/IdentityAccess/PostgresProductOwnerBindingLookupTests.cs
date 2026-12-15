@@ -15,7 +15,7 @@ public sealed class PostgresProductOwnerBindingLookupTests
     [Fact, Trait("Category", "Integration")]
     public async Task Lookup_distinguishes_bound_and_unbound_accounts_and_never_treats_missing_table_as_unbound()
     {
-        var connectionString = Environment.GetEnvironmentVariable("IdentityAccessTestConnectionString");
+        var connectionString = Environment.GetEnvironmentVariable("IdentityAccessLookupTestConnectionString");
         Assert.False(string.IsNullOrWhiteSpace(connectionString),
             "Product Owner binding lookup requires the dedicated disposable PostgreSQL database.");
 
