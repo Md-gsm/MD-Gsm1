@@ -150,6 +150,72 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
         CryptographicOperations.ZeroMemory(response);
     }
 
+    [Theory]
+    [InlineData("issue", O46OwnerBootstrapSetupGateStatus.RecoveryRequired, "recovery-required")]
+    [InlineData("claim", O46OwnerBootstrapSetupGateStatus.RecoveryRequired, "recovery-required")]
+    [InlineData("issue", O46OwnerBootstrapSetupGateStatus.OwnerAlreadyBound, "denied")]
+    [InlineData("claim", O46OwnerBootstrapSetupGateStatus.OwnerAlreadyBound, "denied")]
+    public async Task Normal_owner_issue_and_claim_are_blocked_by_the_durable_central_setup_gate(
+        string operation,
+        O46OwnerBootstrapSetupGateStatus gateStatus,
+        string expectedWireStatus)
+    {
+        var application = new FakeApplication();
+        var receiptWriter = new FakeSetupReceiptWriter { SetupGateStatus = gateStatus };
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, receiptWriter);
+        var challenge = RandomNumberGenerator.GetBytes(32);
+        var request = operation == "issue"
+            ? Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+            {
+                protocolVersion = O46OwnerBootstrapPipeDispatcher.ProtocolVersion,
+                operation = "issue",
+                username = "owner",
+                password = "test-only-secret",
+                displayName = "Owner",
+                email = "owner@example.invalid"
+            }))
+            : CreateClaimRequest(challenge);
+
+        var response = await dispatcher.DispatchAsync(request, Binding);
+
+        Assert.All(request, value => Assert.Equal(0, value));
+        Assert.Equal(1, receiptWriter.GateReads);
+        Assert.Equal(0, application.IssueCalls);
+        Assert.Equal(0, application.ClaimCalls);
+        Assert.Equal(0, receiptWriter.WriteCalls);
+        using var document = JsonDocument.Parse(response);
+        Assert.Equal(expectedWireStatus, document.RootElement.GetProperty("status").GetString());
+        CryptographicOperations.ZeroMemory(challenge);
+        CryptographicOperations.ZeroMemory(response);
+    }
+
+    [Fact]
+    public async Task Status_reports_platform_recovery_even_when_o46_journal_has_no_recovery()
+    {
+        var application = new FakeApplication();
+        var receiptWriter = new FakeSetupReceiptWriter
+        {
+            SetupGateStatus = O46OwnerBootstrapSetupGateStatus.RecoveryRequired
+        };
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, receiptWriter);
+        var request = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+        {
+            protocolVersion = O46OwnerBootstrapPipeDispatcher.ProtocolVersion,
+            operation = "status"
+        }));
+
+        var response = await dispatcher.DispatchAsync(request, Binding);
+
+        Assert.All(request, value => Assert.Equal(0, value));
+        Assert.Equal(1, receiptWriter.GateReads);
+        Assert.Equal(0, application.IssueCalls);
+        Assert.Equal(0, application.ClaimCalls);
+        Assert.Equal(0, receiptWriter.WriteCalls);
+        using var document = JsonDocument.Parse(response);
+        Assert.Equal("recovery-required", document.RootElement.GetProperty("status").GetString());
+        CryptographicOperations.ZeroMemory(response);
+    }
+
     [Fact]
     public async Task Status_operation_is_read_only_and_returns_only_recovery_classification()
     {
@@ -205,7 +271,10 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
                 null,
                 new O46ClaimOwnerResult("COMMITTED_MATCH", AccountGuid, ReceiptId))
         };
-        var receiptWriter = new FakeSetupReceiptWriter();
+        var receiptWriter = new FakeSetupReceiptWriter
+        {
+            SetupGateStatus = O46OwnerBootstrapSetupGateStatus.RecoveryRequired
+        };
         var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, receiptWriter);
         var request = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
         {
@@ -216,6 +285,7 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
         var response = await dispatcher.DispatchAsync(request, Binding);
 
         Assert.All(request, value => Assert.Equal(0, value));
+        Assert.Equal(0, receiptWriter.GateReads);
         Assert.Equal(1, application.RecoverCalls);
         Assert.Equal(0, application.IssueCalls);
         Assert.Equal(0, application.ClaimCalls);
@@ -302,7 +372,7 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
         {
             Failure = new UnauthorizedAccessException("test-only")
         };
-        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application);
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, new FakeSetupReceiptWriter());
         var challenge = RandomNumberGenerator.GetBytes(32);
         var request = CreateClaimRequest(challenge);
 
@@ -396,6 +466,17 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
         public Guid AccountId { get; private set; }
         public Guid ReceiptId { get; private set; }
         public Exception? Failure { get; init; }
+        public O46OwnerBootstrapSetupGateStatus SetupGateStatus { get; init; } =
+            O46OwnerBootstrapSetupGateStatus.OwnerBootstrapAllowed;
+        public int GateReads { get; private set; }
+
+        public Task<O46OwnerBootstrapSetupGateStatus> GetSetupGateStatusAsync(
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            GateReads++;
+            return Task.FromResult(SetupGateStatus);
+        }
 
         public Task RecordOwnerBoundAsync(
             Guid accountId,
