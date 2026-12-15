@@ -141,13 +141,16 @@ Publish the read-only Branch/Warehouse validation contract and backed reader. Fo
 ### PR C — Owner-controlled user access administration (#232)
 Implement IdentityAccess-owned commands/endpoints for the bound Owner to create/manage later users and change their role memberships, per-account permission overrides and scopes. Reject all ordinary attempts to alter, disable, delete or reduce the bound Owner. Audit every non-owner access change. Never allow a second Owner or transfer. New per-account grant/scope persistence requires its own data design, WG-0/DBA registration, migration reservation and explicit SQL authorization; no such physical change is authorized by this Section 8 preparation contract.
 
-### PR D — Desktop Dashboard authorization and Owner access-management UI (#230)
-Consume the shared session established by #225, the IdentityAccess access context and Organization scope. For a bound Owner, require a valid session and `BoundOwnerFullAccess` plus installation containment; no mutable `dashboard.read` grant or per-permission scope row is required. For non-owners require explicit `dashboard.read` and scope. Integrate the Owner-facing user/access workspace with #232 APIs. Prevent unauthorized MainWindow construction/navigation, project permissions for usability, and remove or segregate synthetic preview values from the operational Dashboard.
+### PR D — Organization Owner-managed user assignment commands (#233)
+Implement Organization-owned commands for the bound Owner to create, change and revoke Branch/Warehouse assignments for every later non-owner account. Keep these writes within Organization; the Owner's initial assignment evidence remains protected. The read-only scope reader in #229 remains separate, and all assignment commands use the typed IdentityAccess Owner authority, current target AccountId, reason, idempotency, expected version and immutable audit.
 
-### PR E — End-to-end permission/scope/session proof (#231)
-Add integration and Windows UI tests for Owner automatic full application access, non-owner permission/scope allow/deny, Owner management of later users, Branch/Warehouse boundaries, Dashboard entry, Logout, lease expiry and fresh Login. Extend #225/#226 evidence rather than duplicating their basic Login/startup responsibilities.
+### PR E — Desktop Dashboard authorization and Owner access-management UI (#230)
+Consume the shared session established by #225, the IdentityAccess access context and Organization scope. For a bound Owner, require a valid session and `BoundOwnerFullAccess` plus installation containment; no mutable `dashboard.read` grant or per-permission scope row is required. For non-owners require explicit `dashboard.read` and scope. Integrate #232 for account/role/per-permission grants and #233 for Branch/Warehouse assignments. Prevent unauthorized MainWindow construction/navigation, project permissions for usability, and remove or segregate synthetic preview values from the operational Dashboard.
 
-All packages are preparation proposals until their exact code heads pass tests, independent review and Product Owner acceptance. The Owner policy is recorded in binding successor v0.3 and is not an unresolved role/grant-mapping question. The execution order is #228 → #229 → #232 → #230 → #231 after the Section 7 #225/#226 prerequisites and required data-owner gates.
+### PR F — End-to-end permission/scope/session proof (#231)
+Add integration and Windows UI tests for Owner automatic full application access, non-owner permission/scope allow/deny, Owner management of later users, Branch/Warehouse assignment changes, Dashboard entry, Logout, lease expiry and fresh Login. Extend #225/#226 evidence rather than duplicating their basic Login/startup responsibilities.
+
+All packages are preparation proposals until their exact code heads pass tests, independent review and Product Owner acceptance. The Owner policy is recorded in binding successor v0.3 and is not an unresolved role/grant-mapping question. The execution order is #228 → #229 → #232 → #233 → #230 → #231 after the Section 7 #225/#226 prerequisites and required data-owner gates.
 
 ## 9. Acceptance matrix
 
