@@ -1870,8 +1870,29 @@ function Invoke-SetupCompletionNetworkActivationTest {
         }
 
         $createdAt = [DateTimeOffset]::UtcNow.ToString('O')
+        $ownerAccountId = [string]$ownerReceipt.AccountId
         $organizationReceiptId = '018f0000-0000-7000-8000-000000000091'
         $fiscalPeriodReceiptId = '018f0000-0000-7000-8000-000000000092'
+        $completedReceiptId = '018f0000-0000-7000-8000-000000000093'
+        $organizationId = '018f0000-0000-7000-8000-000000000094'
+        $organizationUnitId = '018f0000-0000-7000-8000-000000000095'
+        $branchId = '018f0000-0000-7000-8000-000000000096'
+        $warehouseId = '018f0000-0000-7000-8000-000000000097'
+        $branchAssignmentId = '018f0000-0000-7000-8000-000000000098'
+        $warehouseAssignmentId = '018f0000-0000-7000-8000-000000000099'
+        $fiscalPeriodId = '018f0000-0000-7000-8000-00000000009a'
+        $organizationFingerprint = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+        $fiscalPeriodFingerprint = 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc'
+        $completedFingerprint = 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd'
+
+        # Build a complete disposable v2 lifecycle fixture. The privileged network
+        # task independently validates the owner-issued receipt, every module
+        # receipt, resource continuity and the Platform Completed projection.
+        $initialState.SchemaVersion = 2
+        $initialState.Version = 8
+        $initialState.PendingAttempt = $null
+        $initialState.RecoveryCode = $null
+        $initialState.RecoveryReason = $null
         $initialState.Status = 'Completed'
         $initialState.UpdatedAtUtc = $createdAt
         $initialState.CompletedAtUtc = $createdAt
@@ -1879,11 +1900,45 @@ function Invoke-SetupCompletionNetworkActivationTest {
             OwnerBound = $ownerReceipt
             OrganizationCreated = [pscustomobject][ordered]@{
                 Status = 'Committed'; InstallationId = $installationId; SetupOperationId = $setupOperationId
-                ReceiptId = $organizationReceiptId; CreatedAtUtc = $createdAt
+                Owner = 'Organization'; ReceiptId = $organizationReceiptId; ModuleReceiptId = $organizationReceiptId
+                PayloadFingerprint = $organizationFingerprint; CommittedAtUtc = $createdAt; CreatedAtUtc = $createdAt
+                OrganizationId = $organizationId; OrganizationUnitId = $organizationUnitId
+                BranchId = $branchId; WarehouseId = $warehouseId; OwnerAccountId = $ownerAccountId
+                AccountBranchAssignmentId = $branchAssignmentId; AccountWarehouseAssignmentId = $warehouseAssignmentId
+                ResourceReferences = [pscustomobject][ordered]@{
+                    AccountId = $ownerAccountId; OrganizationId = $organizationId
+                    OrganizationUnitId = $organizationUnitId; BranchId = $branchId; WarehouseId = $warehouseId
+                    OwnerAccountId = $ownerAccountId; AccountBranchAssignmentId = $branchAssignmentId
+                    AccountWarehouseAssignmentId = $warehouseAssignmentId
+                }
             }
             InitialFiscalPeriodCreated = [pscustomobject][ordered]@{
                 Status = 'Committed'; InstallationId = $installationId; SetupOperationId = $setupOperationId
-                ReceiptId = $fiscalPeriodReceiptId; CreatedAtUtc = $createdAt
+                Owner = 'Accounting'; ReceiptId = $fiscalPeriodReceiptId; ModuleReceiptId = $fiscalPeriodReceiptId
+                PayloadFingerprint = $fiscalPeriodFingerprint; CommittedAtUtc = $createdAt; CreatedAtUtc = $createdAt
+                OrganizationId = $organizationId; FiscalPeriodId = $fiscalPeriodId
+                ResourceReferences = [pscustomobject][ordered]@{
+                    OrganizationId = $organizationId; FiscalPeriodId = $fiscalPeriodId
+                }
+            }
+            Completed = [pscustomobject][ordered]@{
+                Status = 'Committed'; InstallationId = $installationId; SetupOperationId = $setupOperationId
+                Owner = 'Platform'; ReceiptId = $completedReceiptId; ModuleReceiptId = $completedReceiptId
+                PayloadFingerprint = $completedFingerprint; CommittedAtUtc = $createdAt; CreatedAtUtc = $createdAt
+                AccountId = $ownerAccountId; OwnerAccountId = $ownerAccountId
+                OrganizationId = $organizationId; OrganizationUnitId = $organizationUnitId
+                BranchId = $branchId; WarehouseId = $warehouseId
+                AccountBranchAssignmentId = $branchAssignmentId
+                AccountWarehouseAssignmentId = $warehouseAssignmentId
+                FiscalPeriodId = $fiscalPeriodId
+                ResourceReferences = [pscustomobject][ordered]@{
+                    AccountId = $ownerAccountId; OwnerAccountId = $ownerAccountId
+                    OrganizationId = $organizationId; OrganizationUnitId = $organizationUnitId
+                    BranchId = $branchId; WarehouseId = $warehouseId
+                    AccountBranchAssignmentId = $branchAssignmentId
+                    AccountWarehouseAssignmentId = $warehouseAssignmentId
+                    FiscalPeriodId = $fiscalPeriodId
+                }
             }
         }
 

@@ -89,7 +89,14 @@ public sealed record O46IssueChallengeResult(
 public sealed record O46ClaimOwnerResult(
     string Outcome,
     Guid AccountId,
-    Guid? ReceiptId);
+    Guid? ReceiptId)
+{
+    /// <summary>
+    /// Exact SHA-256 request fingerprint passed to the fixed PostgreSQL Claim
+    /// routine. This is safe receipt evidence; it never contains credentials.
+    /// </summary>
+    public string? PayloadFingerprint { get; init; }
+}
 
 /// <summary>
 /// Signals that a routine result may have committed but the client did not
@@ -636,7 +643,10 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable, IO46OwnerBoot
             if (string.IsNullOrWhiteSpace(outcome) || accountId == Guid.Empty || !validOutcome)
                 throw new InvalidOperationException("The O-46 Claim routine returned an invalid result.");
 
-            return new O46ClaimOwnerResult(outcome, accountId, receiptId);
+            return new O46ClaimOwnerResult(outcome, accountId, receiptId)
+            {
+                PayloadFingerprint = Convert.ToHexString(fingerprint).ToLowerInvariant()
+            };
             }, cancellationToken);
         }
         finally

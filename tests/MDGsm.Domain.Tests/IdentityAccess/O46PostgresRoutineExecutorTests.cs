@@ -266,12 +266,14 @@ public sealed class O46PostgresRoutineExecutorTests
             var exactReplay = replayResults[0];
             Assert.Equal(accountId, exactReplay.AccountId);
             Assert.Equal(setupOperationId, exactReplay.ReceiptId);
+            Assert.Equal(Convert.ToHexString(claimFingerprint).ToLowerInvariant(), exactReplay.PayloadFingerprint);
 
             var committedMatch = await executorA.ClaimAsync(
                 coldProbe with { ChallengeId = replacementChallengeId });
             Assert.Equal("COMMITTED_MATCH", committedMatch.Outcome);
             Assert.Equal(accountId, committedMatch.AccountId);
             Assert.Equal(setupOperationId, committedMatch.ReceiptId);
+            Assert.Equal(Convert.ToHexString(claimFingerprint).ToLowerInvariant(), committedMatch.PayloadFingerprint);
 
             // A completed InstallationId is terminal: a second SetupOperationId
             // cannot obtain another Owner-bootstrap Challenge for this installation.

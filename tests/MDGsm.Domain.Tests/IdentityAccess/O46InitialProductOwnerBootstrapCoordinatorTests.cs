@@ -216,7 +216,8 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
     [Fact]
     public async Task Pipe_dispatcher_maps_database_failures_to_sanitized_unavailable_and_clears_request()
     {
-        var dispatcher = new O46OwnerBootstrapPipeDispatcher(new FailingDatabaseBootstrapApplication());
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(
+            new FailingDatabaseBootstrapApplication(), new CapturingSetupReceiptWriter());
         var binding = ValidBinding;
         byte[] request = Encoding.UTF8.GetBytes(
             """{"protocolVersion":1,"operation":"issue","username":"owner","password":"Sensitive-Password-Sentinel","displayName":"Initial Owner","email":"owner@example.invalid"}""");
@@ -982,6 +983,13 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         public Guid AccountId { get; private set; }
         public Guid ReceiptId { get; private set; }
 
+        public Task<O46OwnerBootstrapSetupGateStatus> GetSetupGateStatusAsync(
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(O46OwnerBootstrapSetupGateStatus.OwnerBootstrapAllowed);
+        }
+
         public Task RecordOwnerBoundAsync(
             Guid accountId,
             Guid receiptId,
@@ -1121,7 +1129,10 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
             {
                 if (_receiptId is not null)
                     return Task.FromResult(new O46ClaimOwnerResult(
-                        "COMMITTED_MATCH", request.AccountId, _receiptId.Value));
+                        "COMMITTED_MATCH", request.AccountId, _receiptId.Value)
+                    {
+                        PayloadFingerprint = Convert.ToHexString(request.RequestFingerprint).ToLowerInvariant()
+                    });
 
                 _issuedVerifier = null;
                 return Task.FromResult(new O46ClaimOwnerResult(
@@ -1147,7 +1158,10 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
             return Task.FromResult(new O46ClaimOwnerResult(
                 ClaimRequests.Count > 2 ? "COMMITTED_MATCH" : "CLAIMED_NOW",
                 request.AccountId,
-                _receiptId.Value));
+                _receiptId.Value)
+            {
+                PayloadFingerprint = Convert.ToHexString(request.RequestFingerprint).ToLowerInvariant()
+            });
         }
     }
 

@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Runtime.Versioning;
 using MDGsm.IdentityAccess.Application;
 using MDGsm.Infrastructure.IdentityAccess.Bootstrap;
+using MDGsm.Application.Setup;
 using MDGsm.Infrastructure.Persistence;
 using MDGsm.Persons.Application;
 using Microsoft.Extensions.Configuration;
@@ -57,6 +58,14 @@ public static class O46OwnerBootstrapApplicationRegistration
         var setupStatePath = Path.GetFullPath(Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
             "MD-Gsm", "Provisioning", "Setup", "setup-state.json"));
+
+        // The Owner and Platform writers update this one file in place and keep
+        // a protected prior snapshot. Reconcile that shared snapshot before the
+        // API tries to parse SetupOperationId; otherwise a process death between
+        // SetLength/Write and read-back could prevent the recovery service itself
+        // from starting.
+        RecoverInterruptedCentralSetupStateBeforeO46Startup(setupStatePath, installationId);
+
         if (!File.Exists(setupStatePath))
             throw new FileNotFoundException("The installer-owned Central Setup lifecycle state is missing; O-46 cannot start.", setupStatePath);
         var setupStateAttributes = File.GetAttributes(setupStatePath);
@@ -71,7 +80,7 @@ public static class O46OwnerBootstrapApplicationRegistration
         {
             if (setupStateBytes.Length is <= 0 or > 64 * 1024)
                 throw new InvalidDataException("The Central Setup lifecycle state changed size while being read.");
-            setupOperationId = O46CentralSetupStateDocument.ReadSetupOperationId(setupStateBytes, installationId);
+            setupOperationId = O46CentralSetupStateDocument.ReadSetupOperationIdForServiceStartup(setupStateBytes, installationId);
         }
         finally
         {
@@ -79,7 +88,12 @@ public static class O46OwnerBootstrapApplicationRegistration
         }
 
         services.AddSingleton<IO46OwnerBootstrapSetupReceiptWriter>(_ =>
-            new O46FileOwnerBootstrapSetupReceiptWriter(setupStatePath, installationId));
+            new O46FileOwnerBootstrapSetupReceiptWriter(setupStatePath, installationId, setupOperationId));
+
+        // Platform and O-46 share this exact installer-owned file and writer gate.
+        // No second state file or independent Owner-only write path is introduced.
+        services.AddSingleton<IInitialSetupLifecycleStore>(_ =>
+            new O46FileInitialSetupLifecycleStore(setupStatePath, installationId));
 
         if (securityProfile.Kind == O46SecurityProfileKind.SoftwareKsp)
         {
@@ -164,5 +178,53 @@ public static class O46OwnerBootstrapApplicationRegistration
                 setupOperationId));
 
         return services;
+    }
+
+    private static void RecoverInterruptedCentralSetupStateBeforeO46Startup(
+        string setupStatePath,
+        Guid installationId)
+    {
+        var backupPath = setupStatePath + ".owner-write-backup";
+        if (!File.Exists(backupPath))
+            return;
+
+        var attributes = File.GetAttributes(backupPath);
+        if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+            throw new InvalidDataException("The shared Central Setup recovery snapshot is not a regular file.");
+        var backupInfo = new FileInfo(backupPath);
+        if (!backupInfo.Exists || backupInfo.Length is <= 0 or > 64 * 1024)
+            throw new InvalidDataException("The shared Central Setup recovery snapshot is outside its fixed size limit.");
+
+        var backupBytes = File.ReadAllBytes(backupPath);
+        Guid setupOperationId;
+        try
+        {
+            if (backupBytes.Length is <= 0 or > 64 * 1024)
+                throw new InvalidDataException("The shared Central Setup recovery snapshot changed size while being read.");
+            // The protected backup is the prior committed snapshot. Its immutable
+            // operation ID selects the lifecycle projection to reconcile; it does
+            // not authorize an Owner claim or a new operation.
+            setupOperationId = O46CentralSetupStateDocument.ReadSetupOperationIdForServiceStartup(
+                backupBytes, installationId);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(backupBytes);
+        }
+
+        var lifecycleStore = new O46FileInitialSetupLifecycleStore(setupStatePath, installationId);
+        var lease = CentralSetupStateWriteLock.AcquireAsync(
+            setupStatePath, installationId, CancellationToken.None)
+            .AsTask().GetAwaiter().GetResult();
+        try
+        {
+            lifecycleStore.RecoverSharedBackupUnderLockAsync(
+                setupOperationId, lease.Stream, CancellationToken.None)
+                .AsTask().GetAwaiter().GetResult();
+        }
+        finally
+        {
+            lease.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
     }
 }
