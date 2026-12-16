@@ -177,7 +177,8 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
             command, CreateLocalProof(seed), CancellationToken.None);
         Assert.Equal(FirstRunOrganizationOutcome.Replayed, exactRetry.Outcome);
         Assert.Equal(recovered.Receipt.ReceiptId, exactRetry.Receipt!.ReceiptId);
-        await AssertPersistedResourceSetAsync(database.ConnectionString, seed, recovered.Receipt);
+        await AssertPersistedResourceSetAsync(
+            database.ConnectionString, seed, recovered.Receipt, "فروشگاه بازیابی COMMIT");
     }
 
     [Fact]
