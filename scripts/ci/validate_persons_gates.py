@@ -311,7 +311,7 @@ def run_architecture(root: Path) -> None:
         },
         "Host/Desktop/MDGsm.Desktop.csproj": {"MDGsm.Client", "MDGsm.Host.Client"},
     }
-    modules = ("Persons", "RepairOperations", "Finance", "Accounting", "AuditSecurity")
+    modules = ("Persons", "Organization", "RepairOperations", "Finance", "Accounting", "AuditSecurity")
     for module in modules:
         expected_projects[f"Modules/{module}/Contracts/MDGsm.{module}.Contracts.csproj"] = set()
     expected_projects["Modules/IdentityAccess/Contracts/MDGsm.IdentityAccess.Contracts.csproj"] = {
@@ -345,7 +345,7 @@ def run_architecture(root: Path) -> None:
 
     expected_projects["Modules/Organization/Domain/MDGsm.Organization.Domain.csproj"] = set()
     expected_projects["Modules/Organization/Application/MDGsm.Organization.Application.csproj"] = {
-        "MDGsm.Organization.Domain", "MDGsm.Setup.Contracts", "MDGsm.IdentityAccess.Contracts"
+        "MDGsm.Organization.Domain", "MDGsm.Organization.Contracts", "MDGsm.Setup.Contracts", "MDGsm.IdentityAccess.Contracts"
     }
     expected_projects["Modules/Organization/Infrastructure/MDGsm.Organization.Infrastructure.csproj"] = {
         "MDGsm.Organization.Application", "MDGsm.Organization.Domain"
@@ -422,6 +422,7 @@ def run_architecture(root: Path) -> None:
         root / "src/Modules/RepairOperations/Contracts/README.md",
         root / "src/Modules/Finance/Contracts/README.md",
         root / "src/Modules/Accounting/Contracts/README.md",
+        root / "src/Modules/Organization/Contracts/README.md",
     ]
     if not target.exists() or any(not path.exists() for path in required_readmes):
         raise GateFailure("Modular target specification or required Host/Contracts boundary documentation is missing.")
