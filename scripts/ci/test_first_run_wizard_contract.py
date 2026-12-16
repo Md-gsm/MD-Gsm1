@@ -26,6 +26,14 @@ class FirstRunWizardContractTests(unittest.TestCase):
         self.assertIn('AutomationProperties.SetAutomationId(_shopName, "Setup.ShopName")', WIZARD)
         self.assertIn('AutomationProperties.SetAutomationId(_fiscalYear, "Setup.JalaliFiscalYear")', WIZARD)
 
+    def test_all_six_inputs_share_one_visible_form_and_one_normal_submit(self):
+        self.assertEqual(WIZARD.count("new StackPanel"), 1)
+        self.assertEqual(WIZARD.count("_submit.Click += Submit_Click;"), 1)
+        self.assertEqual(WIZARD.count("Content = new ScrollViewer"), 1)
+        self.assertIn("هر شش ورودی راه‌اندازی در همین یک فرم دریافت می‌شوند", WIZARD)
+        self.assertNotIn("TabControl", WIZARD)
+        self.assertNotIn("NavigationService", WIZARD)
+
     def test_display_name_and_jalali_year_defaults_are_initialized_once(self):
         self.assertIn('Text = "مدیر"', WIZARD)
         self.assertIn("new PersianCalendar().GetYear(DateTime.Now)", WIZARD)
