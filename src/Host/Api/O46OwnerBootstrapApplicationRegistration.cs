@@ -111,7 +111,7 @@ public static class O46OwnerBootstrapApplicationRegistration
         // adapters. The central NpgsqlDataSource was created once by
         // AddMdGsmPersistence; Organization reuses it and Accounting is already
         // registered by that same persistence composition.
-        services.AddOrganizationPostgresPersistence();
+        services.AddOrganizationFirstRunBootstrapPersistence();
         services.AddScoped<InitialSetupLocalContinuationProofContext>();
         services.AddScoped<IInitialSetupOwnerReceiptReader, PostgresInitialSetupOwnerReceiptReader>();
         services.AddScoped<IInitialSetupOrganizationBootstrapPort, PostgresInitialSetupOrganizationBootstrapPort>();
