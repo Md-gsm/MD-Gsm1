@@ -88,6 +88,13 @@ public static class O46OwnerBootstrapApplicationRegistration
             CryptographicOperations.ZeroMemory(setupStateBytes);
         }
 
+        var authorizedOperatorSid = section["AuthorizedOperatorSid"];
+        if (!string.IsNullOrWhiteSpace(authorizedOperatorSid))
+        {
+            services.AddSingleton(new InitialSetupInstallationContext(
+                installationId, setupOperationId, authorizedOperatorSid));
+        }
+
         services.AddSingleton<IO46OwnerBootstrapSetupReceiptWriter>(_ =>
             new O46FileOwnerBootstrapSetupReceiptWriter(setupStatePath, installationId, setupOperationId));
 
