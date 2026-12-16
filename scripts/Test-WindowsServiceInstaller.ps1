@@ -3394,14 +3394,31 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not restart MDGsmApi after the stopped-s
 Assert-ServiceReady 'rollback-restored-stopped'
 
 Write-Host '== Repair by rerunning the actual system-wide installer =='
+$durableSetupStatePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\Setup\setup-state.json'
+if (-not (Test-Path -LiteralPath $durableSetupStatePath -PathType Leaf)) {
+    throw 'The installer-owned durable Setup lifecycle file is missing before Repair.'
+}
+$setupStateBeforeRepairHash = (Get-FileHash -LiteralPath $durableSetupStatePath -Algorithm SHA256).Hash
+$setupStateBeforeRepair = Get-Content -LiteralPath $durableSetupStatePath -Raw | ConvertFrom-Json
+if ([string]$setupStateBeforeRepair.InstallationId -cne [string]$script:initialInstallationId) {
+    throw 'The durable Setup lifecycle is not bound to the persistent InstallationId before Repair.'
+}
 Invoke-SystemInstaller 'repair'
 Assert-ServiceReady 'repair'
 Assert-KeyProvisionedMarker 'repair'
 Assert-DatabaseProvisioning 'repair'
+if (-not (Test-Path -LiteralPath $durableSetupStatePath -PathType Leaf) -or
+    (Get-FileHash -LiteralPath $durableSetupStatePath -Algorithm SHA256).Hash -cne $setupStateBeforeRepairHash) {
+    throw 'Installer Repair removed, reset or rewrote the durable Setup lifecycle state.'
+}
 
 Write-Host '== Uninstall and verify all persistent server state is preserved =='
 Invoke-SystemUninstaller 'first-uninstall'
 Assert-KeyProvisionedMarker 'first-uninstall'
+if (-not (Test-Path -LiteralPath $durableSetupStatePath -PathType Leaf) -or
+    (Get-FileHash -LiteralPath $durableSetupStatePath -Algorithm SHA256).Hash -cne $setupStateBeforeRepairHash) {
+    throw 'API uninstall removed or changed the durable Setup lifecycle state.'
+}
 $journalRootAfterUninstall = Join-Path (Join-Path $env:ProgramData 'MD-Gsm\IdentityAccess\O46\Journal') ([Guid]::ParseExact([string]$script:initialInstallationId, 'D').ToString('N'))
 if (-not (Test-O46JournalRootEntryExists -Path $journalRootAfterUninstall -AllowRecordedServiceSid)) {
     throw 'API uninstall removed the protected O-46 Journal bound to the persistent InstallationId.'
@@ -3425,6 +3442,10 @@ Invoke-SystemInstaller 'post-uninstall-reinstall'
 Assert-ServiceReady 'post-uninstall-reinstall'
 Assert-KeyProvisionedMarker 'post-uninstall-reinstall'
 Assert-DatabaseProvisioning 'post-uninstall-reinstall'
+if (-not (Test-Path -LiteralPath $durableSetupStatePath -PathType Leaf) -or
+    (Get-FileHash -LiteralPath $durableSetupStatePath -Algorithm SHA256).Hash -cne $setupStateBeforeRepairHash) {
+    throw 'Post-uninstall reinstall removed or reset the durable Setup lifecycle state.'
+}
 if (-not (Test-O46JournalRootEntryExists -Path $journalRootAfterUninstall)) {
     throw 'Post-uninstall Central Setup did not preserve and re-verify the existing O-46 Journal.'
 }
