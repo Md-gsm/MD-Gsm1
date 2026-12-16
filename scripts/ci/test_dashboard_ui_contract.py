@@ -139,6 +139,17 @@ class DashboardUiContractTests(unittest.TestCase):
         self.assertIn("return;", session_branch)
         self.assertNotIn("ClearPendingTokenAsync", session_branch)
         self.assertNotIn("_connection?.Dispose()", session_branch)
+
+        reentrant_guard_start = closing.index("if (_closeStarted)")
+        reentrant_guard_end = closing.index("_closeStarted = true;", reentrant_guard_start)
+        reentrant_guard = closing[reentrant_guard_start:reentrant_guard_end]
+        close_started = closing.index("_closeStarted = true;")
+        cleanup_start = closing.index("await ClearPendingTokenAsync();")
+        dispose = closing.index("_connection?.Dispose();", cleanup_start)
+        self.assertIn("e.Cancel = true;", reentrant_guard)
+        self.assertIn("return;", reentrant_guard)
+        self.assertLess(close_started, cleanup_start)
+        self.assertLess(cleanup_start, dispose)
         self.assertIn("await ClearPendingTokenAsync();", pending_close)
         self.assertIn("_connection?.Dispose();", pending_close)
 
