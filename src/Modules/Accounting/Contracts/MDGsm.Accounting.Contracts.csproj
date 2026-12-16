@@ -4,4 +4,10 @@
     <AssemblyName>MDGsm.Accounting.Contracts</AssemblyName>
     <RootNamespace>MDGsm.Accounting.Contracts</RootNamespace>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\Organization\Contracts\MDGsm.Organization.Contracts.csproj" />
+    <InternalsVisibleTo Include="MDGsm.Accounting.Application" />
+    <InternalsVisibleTo Include="MDGsm.Accounting.Infrastructure" />
+    <InternalsVisibleTo Include="MDGsm.Domain.Tests" />
+  </ItemGroup>
 </Project>

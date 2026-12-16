@@ -7,5 +7,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Domain\MDGsm.Accounting.Domain.csproj" />
     <ProjectReference Include="..\Contracts\MDGsm.Accounting.Contracts.csproj" />
+    <ProjectReference Include="..\..\Organization\Contracts\MDGsm.Organization.Contracts.csproj" />
+    <InternalsVisibleTo Include="MDGsm.Accounting.Infrastructure" />
   </ItemGroup>
 </Project>

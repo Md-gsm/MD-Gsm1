@@ -484,7 +484,7 @@ SourceDocument = "TEST_SOURCE_DOCUMENT",
     }
 
     private static FiscalPeriod OpenPeriod(Guid? id = null) =>
-        new(id ?? Guid.CreateVersion7(), new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), FiscalPeriodStatus.Open);
+        new(id ?? Guid.CreateVersion7(), Guid.CreateVersion7(), new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), FiscalPeriodStatus.Open);
 
     private static PostingIdentity Identity(string purpose) =>
         PostingIdentity.Create("Sales", "sale-1", "delivered", purpose, "1");

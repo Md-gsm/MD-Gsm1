@@ -209,7 +209,7 @@ public sealed class AccountCanonicalGateTests
         var service = new PostingPreflightService(
             new RuleCatalog(null),
             new AccountCatalog([]),
-            new PeriodCatalog(new(Guid.CreateVersion7(), new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), FiscalPeriodStatus.Open)));
+            new PeriodCatalog(new(Guid.CreateVersion7(), Guid.CreateVersion7(), new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), FiscalPeriodStatus.Open)));
 
         var result = await service.EvaluateAsync(new("FE-18", TestDate, true, null));
 

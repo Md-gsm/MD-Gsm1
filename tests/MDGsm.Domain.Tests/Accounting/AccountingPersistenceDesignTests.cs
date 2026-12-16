@@ -16,6 +16,7 @@ public sealed class AccountingPersistenceDesignTests
     public void Journal_requires_and_retains_an_explicit_coa_snapshot()
     {
         var periodId = Guid.CreateVersion7();
+        var organizationId = Guid.CreateVersion7();
         var snapshotId = Guid.CreateVersion7();
         var journal = Journal.CreateDraft(
             Guid.CreateVersion7(), periodId, snapshotId, Date,
@@ -24,7 +25,7 @@ public sealed class AccountingPersistenceDesignTests
 
         Assert.Equal(snapshotId, journal.CoaSnapshotId);
         Assert.Equal(snapshotId, journal.Finalize(
-            new FiscalPeriod(periodId, new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), FiscalPeriodStatus.Open),
+            new FiscalPeriod(periodId, organizationId, new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), FiscalPeriodStatus.Open),
             "actor-1", Utc, "audit-finalize").CoaSnapshotId);
     }
 
@@ -33,13 +34,14 @@ public sealed class AccountingPersistenceDesignTests
     public void Journal_reversal_retains_the_original_coa_snapshot()
     {
         var periodId = Guid.CreateVersion7();
+        var organizationId = Guid.CreateVersion7();
         var snapshotId = Guid.CreateVersion7();
         var draft = Journal.CreateDraft(
             Guid.CreateVersion7(), periodId, snapshotId, Date,
             PostingIdentity.Create("Sales", "sale-1", "handover", "SALE", "1"),
             Lines(), "SALE-1", "actor-1", Utc, "audit-create");
         var finalized = draft.Finalize(
-            new FiscalPeriod(periodId, new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), FiscalPeriodStatus.Open),
+            new FiscalPeriod(periodId, organizationId, new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), FiscalPeriodStatus.Open),
             "actor-1", Utc, "audit-finalize");
 
         var reversal = finalized.CreateReversal(
