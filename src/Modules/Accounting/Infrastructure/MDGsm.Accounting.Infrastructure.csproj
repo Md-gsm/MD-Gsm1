@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <AssemblyName>MDGsm.Accounting.Infrastructure</AssemblyName>
+    <RootNamespace>MDGsm.Accounting.Infrastructure</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\Application\MDGsm.Accounting.Application.csproj" />
+    <ProjectReference Include="..\Domain\MDGsm.Accounting.Domain.csproj" />
+    <ProjectReference Include="..\Contracts\MDGsm.Accounting.Contracts.csproj" />
+    <PackageReference Include="Npgsql" Version="10.0.3" />
+  </ItemGroup>
+</Project>
