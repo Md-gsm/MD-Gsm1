@@ -297,7 +297,8 @@ def run_architecture(root: Path) -> None:
         "BuildingBlocks/MDGsm.Infrastructure/MDGsm.Infrastructure.csproj": {
             "MDGsm.Application", "MDGsm.Setup.Contracts", "MDGsm.IdentityAccess.Application",
             "MDGsm.AuditSecurity.Application", "MDGsm.AuditSecurity.Contracts",
-            "MDGsm.Persons.Application", "MDGsm.Persons.Infrastructure"
+            "MDGsm.Persons.Application", "MDGsm.Persons.Infrastructure",
+            "MDGsm.Accounting.Application", "MDGsm.Accounting.Infrastructure"
         },
         "BuildingBlocks/MDGsm.Setup.Contracts/MDGsm.Setup.Contracts.csproj": set(),
         "BuildingBlocks/MDGsm.Client/MDGsm.Client.csproj": set(),
@@ -331,6 +332,9 @@ def run_architecture(root: Path) -> None:
     }
     expected_projects["Modules/Accounting/Application/MDGsm.Accounting.Application.csproj"] = {
         "MDGsm.Accounting.Domain", "MDGsm.Accounting.Contracts", "MDGsm.Organization.Contracts"
+    }
+    expected_projects["Modules/Accounting/Infrastructure/MDGsm.Accounting.Infrastructure.csproj"] = {
+        "MDGsm.Accounting.Application", "MDGsm.Accounting.Domain", "MDGsm.Accounting.Contracts"
     }
 
     # IdentityAccess is the first module allowed to add internal layers on its
