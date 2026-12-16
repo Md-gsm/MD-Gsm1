@@ -52,7 +52,7 @@ internal static class O46OwnerBootstrapStartup
             return O46StartupRoute.Wizard;
         }
         catch (Exception exception) when (
-            exception is JsonException or IOException or UnauthorizedAccessException or InvalidDataException)
+            exception is JsonException or IOException or UnauthorizedAccessException)
         {
             return O46StartupRoute.Blocked;
         }
@@ -197,7 +197,7 @@ internal static class O46OwnerBootstrapStartup
             return (owner, organization, fiscalPeriod, statusText == "Completed", true);
         }
         catch (Exception exception) when (
-            exception is JsonException or IOException or UnauthorizedAccessException or InvalidDataException)
+            exception is JsonException or IOException or UnauthorizedAccessException)
         {
             return (false, false, false, false, false);
         }
