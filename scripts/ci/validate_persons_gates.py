@@ -199,12 +199,40 @@ def run_spec(root: Path) -> None:
         raise GateFailure(f"GitHub Actions must be pinned to full commit SHAs: {unpinned}")
     if "concurrency:" not in wf or "cancel-in-progress: true" not in wf:
         raise GateFailure("Required workflow must serialize/cancel superseded runs with concurrency.")
-    if "POSTGRES_HOST_AUTH_METHOD: trust" not in wf:
-        raise GateFailure("Linux PostgreSQL service must use isolated runner-local trust authentication, not a repository-stored password.")
     if re.search(r"(?im)^\s*(?:POSTGRES_PASSWORD|PGPASSWORD)\s*:", wf) or re.search(r"(?i)Password\s*=", wf):
         raise GateFailure("The public CI workflow must not embed a static PostgreSQL password or password-bearing connection string.")
-    if "image: postgres:18.6-bookworm@sha256:5c4783a8cc3f0074912164f94dfa1be4e043438f0f707cf968d7af9a0d31a2c8" not in wf:
+    linux_job_for_bootstrap = re.search(
+        r"(?ms)^  persons-postgres-migrations:\s*\n(?P<body>.*?)(?=^  [A-Za-z0-9_-]+:\s*$|\Z)", wf
+    )
+    if not linux_job_for_bootstrap:
+        raise GateFailure("The required Linux PostgreSQL migration job is missing.")
+    linux_job_body = linux_job_for_bootstrap.group("body")
+    if "services:" in linux_job_body:
+        raise GateFailure("Linux PostgreSQL must be started by the isolated Docker bootstrap step, not pre-pulled as a GitHub service.")
+    if "bash scripts/ci/start-postgres18-linux.sh" not in linux_job_body:
+        raise GateFailure("Linux PostgreSQL job must run the shared isolated PostgreSQL 18.6 bootstrap script.")
+    if "mdgsm.disposable" not in linux_job_body or "docker rm --force mdgsm-postgres18" not in linux_job_body:
+        raise GateFailure("Linux PostgreSQL job must remove only its explicitly owned disposable container after all tests.")
+    postgres_bootstrap = root / "scripts/ci/start-postgres18-linux.sh"
+    postgres_bootstrap_text = postgres_bootstrap.read_text(encoding="utf-8", errors="replace") if postgres_bootstrap.exists() else ""
+    if not postgres_bootstrap_text:
+        raise GateFailure("The isolated Linux PostgreSQL bootstrap script is missing.")
+    if "postgres:18.6-bookworm@sha256:5c4783a8cc3f0074912164f94dfa1be4e043438f0f707cf968d7af9a0d31a2c8" not in postgres_bootstrap_text:
         raise GateFailure("PostgreSQL integration smoke test must use the approved immutable PostgreSQL 18.6 Bookworm digest.")
+    required_bootstrap_controls = (
+        """printf '{ "auths": {} }\\n' > "$docker_config/config.json" """.rstrip(),
+        'docker --config "$docker_config" pull "$POSTGRES_IMAGE"',
+        "--publish 127.0.0.1:5432:5432",
+        "--env POSTGRES_HOST_AUTH_METHOD=trust",
+        '--health-cmd "pg_isready -U postgres -d postgres"',
+        "SHOW server_version_num;",
+        'version_num" != "180006"',
+    )
+    missing_bootstrap_controls = [control for control in required_bootstrap_controls if control not in postgres_bootstrap_text]
+    if missing_bootstrap_controls:
+        raise GateFailure(f"Linux PostgreSQL bootstrap is missing isolation, loopback, health or exact-version controls: {missing_bootstrap_controls}")
+    if re.search(r"(?im)^\s*(?:POSTGRES_PASSWORD|PGPASSWORD)\s*=", postgres_bootstrap_text) or re.search(r"(?i)Password\s*=", postgres_bootstrap_text):
+        raise GateFailure("The Linux PostgreSQL bootstrap must not embed a static password or password-bearing connection string.")
     # Do not allow PR/push path filters that could silently omit required checks.
     if re.search(r"(?m)^\s{4}paths(-ignore)?:", wf):
         raise GateFailure("Path-based workflow filters are prohibited for required Persons gates.")

@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Globalization;
 using System.Text.Json;
 
 namespace MDGsm.Desktop;
@@ -30,7 +31,11 @@ internal static class O46OwnerBootstrapStartup
                 installation.ValueKind == JsonValueKind.String &&
                 !string.IsNullOrWhiteSpace(installation.GetString());
 
-            return enabled && hasProfile && hasInstallation;
+            // The installer flag is a one-time bootstrap entry hint, not a
+            // permanent mode switch. Once the authoritative Central Setup
+            // lifecycle is Completed, every normal launch must go through Login.
+            return enabled && hasProfile && hasInstallation &&
+                !ReadSetupProgress().Completed;
         }
         catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
         {
@@ -86,6 +91,21 @@ internal static class O46OwnerBootstrapStartup
     {
         try
         {
+            // A setup-state file is authoritative only for the installation currently
+            // configured by the installer. This prevents a stale prior-install state
+            // from suppressing the first-run Wizard for a different InstallationId.
+            var settingsPath = Path.Combine(AppContext.BaseDirectory, "appsettings.json");
+            if (!File.Exists(settingsPath))
+                return (false, false, false, false);
+
+            using var settings = JsonDocument.Parse(File.ReadAllText(settingsPath));
+            if (!TryGetBootstrap(settings.RootElement, out var bootstrap) ||
+                !bootstrap.TryGetProperty("InstallationId", out var expectedInstallation) ||
+                expectedInstallation.ValueKind != JsonValueKind.String ||
+                string.IsNullOrWhiteSpace(expectedInstallation.GetString()))
+                return (false, false, false, false);
+
+            var expectedInstallationId = expectedInstallation.GetString()!;
             var path = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
                 "MD-Gsm", "Provisioning", "Setup", "setup-state.json");
@@ -97,7 +117,8 @@ internal static class O46OwnerBootstrapStartup
             if (root.ValueKind != JsonValueKind.Object ||
                 !root.TryGetProperty("SchemaVersion", out var schemaVersion) ||
                 schemaVersion.ValueKind != JsonValueKind.Number ||
-                schemaVersion.GetInt32() is not (1 or 2) ||
+                !schemaVersion.TryGetInt32(out var schemaVersionNumber) ||
+                schemaVersionNumber is not (1 or 2) ||
                 !root.TryGetProperty("InstallationId", out var installation) ||
                 installation.ValueKind != JsonValueKind.String ||
                 !root.TryGetProperty("SetupOperationId", out var operation) ||
@@ -108,13 +129,19 @@ internal static class O46OwnerBootstrapStartup
 
             var installationId = installation.GetString();
             var operationId = operation.GetString();
-            if (string.IsNullOrWhiteSpace(installationId) || string.IsNullOrWhiteSpace(operationId))
+            if (string.IsNullOrWhiteSpace(installationId) ||
+                !string.Equals(installationId, expectedInstallationId, StringComparison.Ordinal) ||
+                string.IsNullOrWhiteSpace(operationId))
                 return (false, false, false, false);
 
-            var owner = IsCommittedReceipt(receipts, "OwnerBound", installationId, operationId);
-            var organization = IsCommittedReceipt(receipts, "OrganizationCreated", installationId, operationId);
-            var fiscalPeriod = IsCommittedReceipt(receipts, "InitialFiscalPeriodCreated", installationId, operationId);
+            var owner = IsCommittedReceipt(receipts, "OwnerBound", installationId, operationId, schemaVersionNumber);
+            var organization = IsCommittedReceipt(receipts, "OrganizationCreated", installationId, operationId, schemaVersionNumber);
+            var fiscalPeriod = IsCommittedReceipt(receipts, "InitialFiscalPeriodCreated", installationId, operationId, schemaVersionNumber);
+            var completedReceipt = schemaVersionNumber == 2 &&
+                IsCommittedReceipt(receipts, "Completed", installationId, operationId, schemaVersionNumber);
             var completed = owner && organization && fiscalPeriod &&
+                (schemaVersionNumber == 1 ||
+                    (completedReceipt && CompletedReferencesMatch(receipts))) &&
                 root.TryGetProperty("Status", out var status) &&
                 status.ValueKind == JsonValueKind.String &&
                 string.Equals(status.GetString(), "Completed", StringComparison.Ordinal);
@@ -131,7 +158,8 @@ internal static class O46OwnerBootstrapStartup
         JsonElement receipts,
         string name,
         string installationId,
-        string setupOperationId)
+        string setupOperationId,
+        int schemaVersion)
     {
         if (!receipts.TryGetProperty(name, out var receipt) ||
             receipt.ValueKind != JsonValueKind.Object ||
@@ -145,6 +173,36 @@ internal static class O46OwnerBootstrapStartup
             receiptOperation.ValueKind != JsonValueKind.String ||
             !string.Equals(receiptOperation.GetString(), setupOperationId, StringComparison.Ordinal))
             return false;
+
+        if (schemaVersion == 2)
+        {
+            var expectedOwner = name switch
+            {
+                "OwnerBound" => "IdentityAccess",
+                "OrganizationCreated" => "Organization",
+                "InitialFiscalPeriodCreated" => "Accounting",
+                "Completed" => "Platform",
+                _ => null
+            };
+            if (expectedOwner is null ||
+                !receipt.TryGetProperty("Owner", out var receiptOwner) ||
+                receiptOwner.ValueKind != JsonValueKind.String ||
+                !string.Equals(receiptOwner.GetString(), expectedOwner, StringComparison.Ordinal) ||
+                !receipt.TryGetProperty("ModuleReceiptId", out var moduleReceiptId) ||
+                moduleReceiptId.ValueKind != JsonValueKind.String ||
+                !Guid.TryParseExact(moduleReceiptId.GetString(), "D", out var parsedModuleReceiptId) ||
+                parsedModuleReceiptId == Guid.Empty ||
+                !receipt.TryGetProperty("PayloadFingerprint", out var fingerprint) ||
+                fingerprint.ValueKind != JsonValueKind.String ||
+                !IsSha256Fingerprint(fingerprint.GetString()) ||
+                !receipt.TryGetProperty("CommittedAtUtc", out var committedAt) ||
+                committedAt.ValueKind != JsonValueKind.String ||
+                !DateTimeOffset.TryParse(
+                    committedAt.GetString(), CultureInfo.InvariantCulture,
+                    DateTimeStyles.None, out var parsedCommittedAt) ||
+                parsedCommittedAt.Offset != TimeSpan.Zero)
+                return false;
+        }
 
         if (string.Equals(name, "OwnerBound", StringComparison.Ordinal))
         {
@@ -160,6 +218,66 @@ internal static class O46OwnerBootstrapStartup
                 return false;
         }
 
+        return true;
+    }
+
+    private static bool CompletedReferencesMatch(JsonElement receipts)
+    {
+        if (!receipts.TryGetProperty("OwnerBound", out var owner) ||
+            !receipts.TryGetProperty("OrganizationCreated", out var organization) ||
+            !receipts.TryGetProperty("InitialFiscalPeriodCreated", out var fiscalPeriod) ||
+            !receipts.TryGetProperty("Completed", out var completed))
+            return false;
+
+        var accountId = ReadReceiptGuid(owner, "AccountId");
+        var organizationId = ReadReceiptGuid(organization, "OrganizationId");
+        var organizationUnitId = ReadReceiptGuid(organization, "OrganizationUnitId");
+        var branchId = ReadReceiptGuid(organization, "BranchId");
+        var warehouseId = ReadReceiptGuid(organization, "WarehouseId");
+        var branchAssignmentId = ReadReceiptGuid(organization, "AccountBranchAssignmentId");
+        var warehouseAssignmentId = ReadReceiptGuid(organization, "AccountWarehouseAssignmentId");
+        var fiscalPeriodId = ReadReceiptGuid(fiscalPeriod, "FiscalPeriodId");
+
+        return accountId.HasValue &&
+            organizationId.HasValue &&
+            organizationUnitId.HasValue &&
+            branchId.HasValue &&
+            warehouseId.HasValue &&
+            branchAssignmentId.HasValue &&
+            warehouseAssignmentId.HasValue &&
+            fiscalPeriodId.HasValue &&
+            ReadReceiptGuid(organization, "OwnerAccountId") == accountId &&
+            ReadReceiptGuid(fiscalPeriod, "OrganizationId") == organizationId &&
+            ReadReceiptGuid(completed, "AccountId") == accountId &&
+            ReadReceiptGuid(completed, "OwnerAccountId") == accountId &&
+            ReadReceiptGuid(completed, "OrganizationId") == organizationId &&
+            ReadReceiptGuid(completed, "OrganizationUnitId") == organizationUnitId &&
+            ReadReceiptGuid(completed, "BranchId") == branchId &&
+            ReadReceiptGuid(completed, "WarehouseId") == warehouseId &&
+            ReadReceiptGuid(completed, "AccountBranchAssignmentId") == branchAssignmentId &&
+            ReadReceiptGuid(completed, "AccountWarehouseAssignmentId") == warehouseAssignmentId &&
+            ReadReceiptGuid(completed, "FiscalPeriodId") == fiscalPeriodId;
+    }
+
+    private static Guid? ReadReceiptGuid(JsonElement receipt, string propertyName)
+    {
+        return receipt.TryGetProperty(propertyName, out var value) &&
+            value.ValueKind == JsonValueKind.String &&
+            Guid.TryParseExact(value.GetString(), "D", out var parsed) &&
+            parsed != Guid.Empty
+                ? parsed
+                : null;
+    }
+
+    private static bool IsSha256Fingerprint(string? value)
+    {
+        if (value is not { Length: 64 })
+            return false;
+        foreach (var character in value)
+        {
+            if (!Uri.IsHexDigit(character))
+                return false;
+        }
         return true;
     }
 

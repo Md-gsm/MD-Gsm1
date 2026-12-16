@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using MDGsm.Api.Security;
 using MDGsm.IdentityAccess.Application;
+using MDGsm.IdentityAccess.Contracts;
 using MDGsm.IdentityAccess.Domain;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
@@ -54,6 +55,14 @@ public sealed class SessionAuthenticationMiddlewareTests
         Assert.True(called);
         Assert.Equal(1, sessions.HeartbeatCalls);
         Assert.Equal(0, sessions.ActivityCalls);
+        Assert.True(context.Response.Headers.TryGetValue(
+            IdentityAccessHttpHeaders.SessionLeaseExpiresAtUtc, out var leaseHeader));
+        Assert.True(DateTimeOffset.TryParse(
+            leaseHeader.ToString(),
+            System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.RoundtripKind,
+            out var leaseExpiry));
+        Assert.True(leaseExpiry > DateTimeOffset.UtcNow);
     }
 
     [Theory]

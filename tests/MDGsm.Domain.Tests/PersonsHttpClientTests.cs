@@ -46,6 +46,38 @@ public sealed class PersonsHttpClientTests
     }
 
     [Fact]
+    public async Task IdentityAccessHeartbeat_SendsBearerAndReturnsDatabaseLeaseExpiry()
+    {
+        var expectedExpiry = DateTimeOffset.UtcNow.AddMinutes(3);
+        using var http = CreateClient(request =>
+        {
+            Assert.Equal(HttpMethod.Post, request.Method);
+            Assert.Equal("/api/v1/identity/heartbeat", request.RequestUri!.AbsolutePath);
+            Assert.Equal("Bearer", request.Headers.Authorization?.Scheme);
+            Assert.Equal("opaque-token", request.Headers.Authorization?.Parameter);
+            var response = new HttpResponseMessage(HttpStatusCode.NoContent);
+            response.Headers.TryAddWithoutValidation(
+                IdentityAccessHttpHeaders.SessionLeaseExpiresAtUtc,
+                expectedExpiry.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+            return response;
+        });
+        var client = new IdentityAccessApiClient(http);
+
+        var leaseExpiry = await client.HeartbeatAsync("opaque-token");
+
+        Assert.Equal(expectedExpiry, leaseExpiry);
+    }
+
+    [Fact]
+    public async Task IdentityAccessHeartbeat_RejectsSuccessWithoutServerLeaseExpiry()
+    {
+        using var http = CreateClient(_ => new HttpResponseMessage(HttpStatusCode.NoContent));
+        var client = new IdentityAccessApiClient(http);
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => client.HeartbeatAsync("opaque-token"));
+    }
+
+    [Fact]
     public async Task Logout_SendsBearerToIdentityAccess()
     {
         using var http = CreateClient(request =>
