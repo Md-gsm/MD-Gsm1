@@ -140,7 +140,7 @@ public sealed class OrganizationScopeResolverPostgresTests
                 using var reader=new StreamReader(stream,Encoding.UTF8);
                 await using(var ddl=new NpgsqlCommand(reader.ReadToEnd(),c,t))await ddl.ExecuteNonQueryAsync();
                 await using(var version=new NpgsqlCommand("SELECT fixture_version FROM organization.__scope_fixture_version WHERE singleton=true;",c,t))
-                    if((int?)await version.ExecuteScalarAsync()!=2)throw new InvalidOperationException("Fixture version mismatch.");
+                    if((int?)await version.ExecuteScalarAsync()!=3)throw new InvalidOperationException("Fixture version mismatch.");
                 var actor=Guid.CreateVersion7();
                 await using(var organization=new NpgsqlCommand("""
                   INSERT INTO organization.organizations
