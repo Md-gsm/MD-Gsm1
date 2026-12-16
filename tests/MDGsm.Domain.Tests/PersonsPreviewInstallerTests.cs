@@ -168,6 +168,31 @@ public sealed class PersonsPreviewInstallerTests
     }
 
     [Fact]
+    public void Login_window_transfers_live_connection_to_session_before_closing()
+    {
+        var root = FindSolutionRoot();
+        var loginCode = File.ReadAllText(Path.Combine(root, "src", "Host", "Desktop", "LoginWindow.xaml.cs"));
+        var closingStart = loginCode.IndexOf("protected override async void OnClosing", StringComparison.Ordinal);
+        Assert.True(closingStart >= 0, "The Login window must own its pending-session close behavior.");
+
+        var closingMethod = loginCode[closingStart..];
+        var transferStart = closingMethod.IndexOf("if (Session is not null)", StringComparison.Ordinal);
+        var unauthenticatedCloseStart = closingMethod.IndexOf("e.Cancel = true;", StringComparison.Ordinal);
+        Assert.True(transferStart >= 0, "A successful login must transfer the connection to the app-wide session.");
+        Assert.True(unauthenticatedCloseStart > transferStart);
+
+        var transferBranch = closingMethod[transferStart..unauthenticatedCloseStart];
+        Assert.Contains("_closeCompleted = true;", transferBranch);
+        Assert.Contains("base.OnClosing(e);", transferBranch);
+        Assert.DoesNotContain("ClearPendingTokenAsync", transferBranch);
+        Assert.DoesNotContain("_connection?.Dispose()", transferBranch);
+
+        var unauthenticatedCloseBranch = closingMethod[unauthenticatedCloseStart..];
+        Assert.Contains("await ClearPendingTokenAsync();", unauthenticatedCloseBranch);
+        Assert.Contains("_connection?.Dispose();", unauthenticatedCloseBranch);
+    }
+
+    [Fact]
     public void Windows_installer_uses_program_files_and_installs_api_as_a_local_service()
     {
         var root = FindSolutionRoot();
