@@ -18,7 +18,7 @@ public sealed class FirstRunStartupNoReentryTests
         Assert.Contains("InitialSetupStartupRouter.Classify(", startup);
         Assert.Contains("InitialSetupStartupRoute.Login => O46StartupRoute.Login", startup);
         Assert.Contains("InitialSetupStartupRoute.Wizard => O46StartupRoute.Wizard", startup);
-        Assert.Contains("InitialSetupStartupRoute.Blocked", startup);
+        Assert.Contains("_ => O46StartupRoute.Blocked", startup);
         Assert.Contains("ClassifyStartup() == O46StartupRoute.Wizard", startup);
         Assert.Contains("O46OwnerBootstrapStartup.ClassifyStartup()", app);
         Assert.Contains("startupRoute == O46StartupRoute.Blocked", app);
