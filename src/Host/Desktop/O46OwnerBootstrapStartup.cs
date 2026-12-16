@@ -97,7 +97,7 @@ internal static class O46OwnerBootstrapStartup
             if (root.ValueKind != JsonValueKind.Object ||
                 !root.TryGetProperty("SchemaVersion", out var schemaVersion) ||
                 schemaVersion.ValueKind != JsonValueKind.Number ||
-                schemaVersion.GetInt32() != 1 ||
+                schemaVersion.GetInt32() is not (1 or 2) ||
                 !root.TryGetProperty("InstallationId", out var installation) ||
                 installation.ValueKind != JsonValueKind.String ||
                 !root.TryGetProperty("SetupOperationId", out var operation) ||

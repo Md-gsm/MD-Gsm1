@@ -119,6 +119,7 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
     {
         RequireExactProperties(properties,
             "protocolVersion", "operation", "username", "password", "displayName", "email");
+        await EnsureOwnerBootstrapAllowedAsync(cancellationToken);
 
         var input = new O46InitialProductOwnerInput(
             ReadRequiredString(properties, "username", 256),
@@ -158,6 +159,13 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
         CancellationToken cancellationToken)
     {
         RequireExactProperties(properties, "protocolVersion", "operation");
+        if (_setupReceiptWriter is not null)
+        {
+            var setupGate = await ReadSetupGateStatusAsync(cancellationToken);
+            if (setupGate == O46OwnerBootstrapSetupGateStatus.RecoveryRequired)
+                return SerializeReply(new O46OwnerBootstrapPipeReply(
+                    ProtocolVersion, "recovery-required"));
+        }
         var status = await _application.InspectRecoveryStatusAsync(binding, cancellationToken);
         var wireStatus = status switch
         {
@@ -176,6 +184,9 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
     {
         RequireExactProperties(properties, "protocolVersion", "operation");
 
+        var setupGate = _setupReceiptWriter is null
+            ? (O46OwnerBootstrapSetupGateStatus?)null
+            : await ReadSetupGateStatusAsync(cancellationToken);
         var recovery = await _application.RecoverInitialOwnerAsync(binding, cancellationToken);
         if (recovery.Claim is not null)
         {
@@ -183,12 +194,14 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
                 recovery.Claim.Outcome != "COMMITTED_MATCH" ||
                 recovery.Claim.AccountId == Guid.Empty ||
                 recovery.Claim.ReceiptId is null ||
-                recovery.Claim.ReceiptId == Guid.Empty)
+                recovery.Claim.ReceiptId == Guid.Empty ||
+                !IsSha256Fingerprint(recovery.Claim.PayloadFingerprint))
                 throw new InvalidDataException("The O-46 explicit recovery result is inconsistent.");
 
             await RecordOwnerBoundAsync(
                 recovery.Claim.AccountId,
                 recovery.Claim.ReceiptId.Value,
+                recovery.Claim.PayloadFingerprint!,
                 cancellationToken);
             return SerializeReply(new O46OwnerBootstrapPipeReply(
                 ProtocolVersion,
@@ -218,7 +231,10 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
         }
 
         return SerializeReply(new O46OwnerBootstrapPipeReply(
-            ProtocolVersion, "no-recovery-required"));
+            ProtocolVersion,
+            setupGate == O46OwnerBootstrapSetupGateStatus.RecoveryRequired
+                ? "recovery-not-available"
+                : "no-recovery-required"));
     }
 
     private async Task<byte[]> DispatchClaimAsync(
@@ -248,6 +264,11 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
             if (rawChallenge.Length != 32)
                 throw new FormatException("The O-46 challenge must decode to exactly 32 bytes.");
 
+            // Validate request shape before reading the durable gate so malformed
+            // input remains invalid-request; no application command is dispatched
+            // until the exact Central Setup state permits ordinary Owner mutation.
+            await EnsureOwnerBootstrapAllowedAsync(cancellationToken);
+
             var result = await _application.ClaimInitialOwnerAsync(
                 challengeId, rawChallenge, binding, cancellationToken);
             var status = result.Outcome switch
@@ -255,11 +276,13 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
                 "CLAIMED_NOW" or "COMMITTED_MATCH" => "claimed",
                 _ => throw new InvalidDataException("The O-46 Claim routine returned an unsupported success outcome.")
             };
-            if (result.AccountId == Guid.Empty || result.ReceiptId is null || result.ReceiptId == Guid.Empty)
-                throw new InvalidDataException("The O-46 Claim success result has no durable AccountId/ReceiptId.");
+            if (result.AccountId == Guid.Empty || result.ReceiptId is null || result.ReceiptId == Guid.Empty ||
+                !IsSha256Fingerprint(result.PayloadFingerprint))
+                throw new InvalidDataException("The O-46 Claim success result has no durable AccountId/ReceiptId/fingerprint.");
             await RecordOwnerBoundAsync(
                 result.AccountId,
                 result.ReceiptId.Value,
+                result.PayloadFingerprint!,
                 cancellationToken);
             return SerializeReply(new O46OwnerBootstrapPipeReply(
                 ProtocolVersion,
@@ -273,16 +296,57 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
         }
     }
 
+    private async Task EnsureOwnerBootstrapAllowedAsync(CancellationToken cancellationToken)
+    {
+        var gate = await ReadSetupGateStatusAsync(cancellationToken);
+        switch (gate)
+        {
+            case O46OwnerBootstrapSetupGateStatus.OwnerBootstrapAllowed:
+                return;
+            case O46OwnerBootstrapSetupGateStatus.RecoveryRequired:
+                throw new O46BootstrapRecoveryActionRequiredException();
+            case O46OwnerBootstrapSetupGateStatus.OwnerAlreadyBound:
+                throw new UnauthorizedAccessException(
+                    "The Central Setup lifecycle already contains an Owner receipt; a second Owner bootstrap is prohibited.");
+            default:
+                throw new InvalidDataException("The Central Setup Owner mutation gate returned an unsupported status.");
+        }
+    }
+
+    private async Task<O46OwnerBootstrapSetupGateStatus> ReadSetupGateStatusAsync(
+        CancellationToken cancellationToken)
+    {
+        var writer = _setupReceiptWriter
+            ?? throw new InvalidOperationException(
+                "O-46 Issue/Claim requires the installer-bound Central Setup mutation gate.");
+        try
+        {
+            return await writer.GetSetupGateStatusAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (NotSupportedException exception)
+        {
+            throw new InvalidOperationException(
+                "O-46 Owner mutation was denied because the Central Setup gate is unavailable.", exception);
+        }
+    }
+
     private async Task RecordOwnerBoundAsync(
         Guid accountId,
         Guid receiptId,
+        string payloadFingerprint,
         CancellationToken cancellationToken)
     {
         var writer = _setupReceiptWriter
             ?? throw new InvalidOperationException(
                 "O-46 cannot report a committed Owner claim without the Central Setup receipt writer.");
-        await writer.RecordOwnerBoundAsync(accountId, receiptId, cancellationToken);
+        if (!IsSha256Fingerprint(payloadFingerprint))
+            throw new InvalidDataException("The O-46 committed Claim fingerprint is invalid.");
+        await writer.RecordOwnerBoundAsync(
+            accountId, receiptId, payloadFingerprint, cancellationToken).ConfigureAwait(false);
     }
+
+    private static bool IsSha256Fingerprint(string? value) =>
+        value is { Length: 64 } && value.All(Uri.IsHexDigit);
 
     private static IReadOnlyDictionary<string, JsonElement> ReadUniqueObjectProperties(
         JsonElement root)

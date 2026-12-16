@@ -223,29 +223,72 @@ function Test-CentralSetupCompletion($OldConfig) {
         $state = Get-Content -LiteralPath $setupStatePath -Raw | ConvertFrom-Json -ErrorAction Stop
         $installationId = [string]$state.InstallationId
         $setupOperationId = [string]$state.SetupOperationId
-        if ([int]$state.SchemaVersion -ne 1 -or
+        $schemaVersion = 0
+        if (-not [int]::TryParse([string]$state.SchemaVersion, [ref]$schemaVersion) -or
+            $schemaVersion -notin @(1, 2) -or
             [string]$state.Status -cne 'Completed' -or
             $installationId -cne $expectedInstallationId -or
             -not (Test-SetupUuidV7 $installationId) -or
-            -not (Test-SetupUuidV7 $setupOperationId)) {
+            -not (Test-SetupUuidV7 $setupOperationId) -or
+            $null -eq $state.Receipts) {
             return $false
         }
 
-        foreach ($receiptName in @('OwnerBound', 'OrganizationCreated', 'InitialFiscalPeriodCreated')) {
+        if ($schemaVersion -eq 2) {
+            $version = 0L
+            if (-not [long]::TryParse([string]$state.Version, [ref]$version) -or
+                $version -le 0 -or
+                $null -ne $state.PendingAttempt -or
+                $null -ne $state.RecoveryCode) {
+                return $false
+            }
+        }
+
+        $expectedOwners = @{
+            OwnerBound = 'IdentityAccess'
+            OrganizationCreated = 'Organization'
+            InitialFiscalPeriodCreated = 'Accounting'
+            Completed = 'Platform'
+        }
+        $receiptNames = if ($schemaVersion -eq 2) {
+            @('OwnerBound', 'OrganizationCreated', 'InitialFiscalPeriodCreated', 'Completed')
+        } else {
+            @('OwnerBound', 'OrganizationCreated', 'InitialFiscalPeriodCreated')
+        }
+
+        foreach ($receiptName in $receiptNames) {
             $receiptProperty = $state.Receipts.PSObject.Properties[$receiptName]
             if ($null -eq $receiptProperty -or $null -eq $receiptProperty.Value) { return $false }
 
             $receipt = $receiptProperty.Value
             if ([string]$receipt.Status -cne 'Committed' -or
                 [string]$receipt.InstallationId -cne $installationId -or
-                [string]$receipt.SetupOperationId -cne $setupOperationId -or
-                -not (Test-SetupUuidV7 ([string]$receipt.ReceiptId))) {
+                [string]$receipt.SetupOperationId -cne $setupOperationId) {
                 return $false
             }
 
-            $createdAt = [DateTimeOffset]::MinValue
-            if (-not [DateTimeOffset]::TryParse([string]$receipt.CreatedAtUtc, [ref]$createdAt)) {
-                return $false
+            if ($schemaVersion -eq 2) {
+                if ([string]$receipt.Owner -cne $expectedOwners[$receiptName] -or
+                    -not (Test-SetupUuidV7 ([string]$receipt.ModuleReceiptId)) -or
+                    ([string]$receipt.PayloadFingerprint -notmatch '^[0-9a-fA-F]{64}$')) {
+                    return $false
+                }
+                $committedAt = [DateTimeOffset]::MinValue
+                if (-not [DateTimeOffset]::TryParse(
+                    [string]$receipt.CommittedAtUtc,
+                    [Globalization.CultureInfo]::InvariantCulture,
+                    [Globalization.DateTimeStyles]::None,
+                    [ref]$committedAt) -or $committedAt.Offset -ne [TimeSpan]::Zero) {
+                    return $false
+                }
+            } else {
+                if (-not (Test-SetupUuidV7 ([string]$receipt.ReceiptId))) {
+                    return $false
+                }
+                $committedAt = [DateTimeOffset]::MinValue
+                if (-not [DateTimeOffset]::TryParse([string]$receipt.CreatedAtUtc, [ref]$committedAt)) {
+                    return $false
+                }
             }
         }
 
@@ -255,6 +298,68 @@ function Test-CentralSetupCompletion($OldConfig) {
             -not [Guid]::TryParse([string]$ownerReceipt.AccountId, [ref]$ownerAccountId) -or
             $ownerAccountId -eq [Guid]::Empty) {
             return $false
+        }
+
+        if ($schemaVersion -eq 2) {
+            $knownReceiptNames = @('OwnerBound', 'OrganizationCreated', 'InitialFiscalPeriodCreated', 'Completed')
+            foreach ($receiptProperty in $state.Receipts.PSObject.Properties) {
+                if ($receiptProperty.Name -cnotin $knownReceiptNames) { return $false }
+            }
+
+            $organizationReceipt = $state.Receipts.OrganizationCreated
+            $fiscalPeriodReceipt = $state.Receipts.InitialFiscalPeriodCreated
+            $completedReceipt = $state.Receipts.Completed
+
+            $organizationId = [Guid]::Empty
+            $organizationUnitId = [Guid]::Empty
+            $branchId = [Guid]::Empty
+            $warehouseId = [Guid]::Empty
+            $branchAssignmentId = [Guid]::Empty
+            $warehouseAssignmentId = [Guid]::Empty
+            if (-not [Guid]::TryParse([string]$organizationReceipt.OrganizationId, [ref]$organizationId) -or
+                $organizationId -eq [Guid]::Empty -or
+                -not (Test-SetupUuidV7 ([string]$organizationReceipt.OrganizationId)) -or
+                -not [Guid]::TryParse([string]$organizationReceipt.OrganizationUnitId, [ref]$organizationUnitId) -or
+                $organizationUnitId -eq [Guid]::Empty -or
+                -not [Guid]::TryParse([string]$organizationReceipt.BranchId, [ref]$branchId) -or
+                $branchId -eq [Guid]::Empty -or
+                -not [Guid]::TryParse([string]$organizationReceipt.WarehouseId, [ref]$warehouseId) -or
+                $warehouseId -eq [Guid]::Empty -or
+                -not [Guid]::TryParse([string]$organizationReceipt.AccountBranchAssignmentId, [ref]$branchAssignmentId) -or
+                $branchAssignmentId -eq [Guid]::Empty -or
+                -not [Guid]::TryParse([string]$organizationReceipt.AccountWarehouseAssignmentId, [ref]$warehouseAssignmentId) -or
+                $warehouseAssignmentId -eq [Guid]::Empty -or
+                [string]$organizationReceipt.OwnerAccountId -cne $ownerAccountId.ToString('D')) {
+                return $false
+            }
+
+            $fiscalOrganizationId = [Guid]::Empty
+            $fiscalPeriodId = [Guid]::Empty
+            if (-not [Guid]::TryParse([string]$fiscalPeriodReceipt.OrganizationId, [ref]$fiscalOrganizationId) -or
+                $fiscalOrganizationId -ne $organizationId -or
+                -not [Guid]::TryParse([string]$fiscalPeriodReceipt.FiscalPeriodId, [ref]$fiscalPeriodId) -or
+                $fiscalPeriodId -eq [Guid]::Empty -or
+                -not (Test-SetupUuidV7 ([string]$fiscalPeriodReceipt.FiscalPeriodId))) {
+                return $false
+            }
+
+            $completedAccountId = [Guid]::Empty
+            $completedOrganizationId = [Guid]::Empty
+            $completedPeriodId = [Guid]::Empty
+            if (-not [Guid]::TryParse([string]$completedReceipt.AccountId, [ref]$completedAccountId) -or
+                $completedAccountId -ne $ownerAccountId -or
+                [string]$completedReceipt.OwnerAccountId -cne $ownerAccountId.ToString('D') -or
+                -not [Guid]::TryParse([string]$completedReceipt.OrganizationId, [ref]$completedOrganizationId) -or
+                $completedOrganizationId -ne $organizationId -or
+                [string]$completedReceipt.OrganizationUnitId -cne $organizationUnitId.ToString('D') -or
+                [string]$completedReceipt.BranchId -cne $branchId.ToString('D') -or
+                [string]$completedReceipt.WarehouseId -cne $warehouseId.ToString('D') -or
+                [string]$completedReceipt.AccountBranchAssignmentId -cne $branchAssignmentId.ToString('D') -or
+                [string]$completedReceipt.AccountWarehouseAssignmentId -cne $warehouseAssignmentId.ToString('D') -or
+                -not [Guid]::TryParse([string]$completedReceipt.FiscalPeriodId, [ref]$completedPeriodId) -or
+                $completedPeriodId -ne $fiscalPeriodId) {
+                return $false
+            }
         }
 
         $completedAt = [DateTimeOffset]::MinValue
