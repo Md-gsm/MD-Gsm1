@@ -1,4 +1,5 @@
 using MDGsm.IdentityAccess.Application;
+using MDGsm.Client;
 using System.Net;
 using System.Text.Json;
 using System.Net.Http.Headers;
@@ -7,6 +8,7 @@ using MDGsm.IdentityAccess.Contracts;
 using MDGsm.Domain.Tests;
 using MDGsm.Persons.Contracts;
 using MDGsm.IdentityAccess.Domain;
+using MDGsm.Host.Client;
 using MDGsm.Infrastructure.IdentityAccess;
 using MDGsm.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Hosting;
@@ -351,6 +353,8 @@ public sealed class IdentityAccessHttpEndToEndTests
         var partyUrl = "/api/v2/persons/" + Guid.CreateVersion7().ToString("D");
         var noToken = await client.GetAsync(partyUrl);
         Assert.Equal(HttpStatusCode.Unauthorized, noToken.StatusCode);
+        var anonymousAccessContext = await client.GetAsync("/api/v1/identity/access-context");
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymousAccessContext.StatusCode);
 
         var anonymousNaturalParty = new CreateNaturalPartyRequest(
             "آزمایشی", "بدون نشست", ["Customer"], null, null, null, null, null, null,
@@ -427,6 +431,8 @@ public sealed class IdentityAccessHttpEndToEndTests
 
         var blockedUntilPasswordChange = await client.GetAsync(partyUrl);
         Assert.Equal(HttpStatusCode.Forbidden, blockedUntilPasswordChange.StatusCode);
+        var accessContextDuringForcedPasswordChange = await client.GetAsync("/api/v1/identity/access-context");
+        Assert.Equal(HttpStatusCode.Forbidden, accessContextDuringForcedPasswordChange.StatusCode);
 
         var changed = await client.PostAsJsonAsync("/api/v1/identity/password/change",
             new ChangePasswordRequest(initialPassword, changedPassword));
@@ -503,6 +509,13 @@ public sealed class IdentityAccessHttpEndToEndTests
             new AuthenticationHeaderValue("Bearer", searchHostSession.AccessToken);
         var searchHostHeartbeat = await searchClient.PostAsync("/api/v1/identity/heartbeat", content: null);
         Assert.Equal(HttpStatusCode.NoContent, searchHostHeartbeat.StatusCode);
+        var employeeAccessContext = await new IdentityAccessApiClient(searchClient)
+            .GetCurrentProductOwnerAuthorityAsync(searchHostSession.AccessToken);
+        Assert.Equal(ProductOwnerAuthorityStatus.NotOwner, employeeAccessContext.Status);
+        Assert.Equal(accountId, employeeAccessContext.PrincipalAccountId);
+        Assert.Matches("^[A-Za-z0-9_-]{43}$", searchHostSession.AccessToken);
+        Assert.NotEqual(Guid.Empty, employeeAccessContext.PrincipalSessionId);
+        Assert.Null(employeeAccessContext.BindingVersion);
 
         // A valid session is not sufficient: the current Technician has no
         // identity.credentials.reset grant and cannot reset the Manager account.
@@ -604,6 +617,42 @@ public sealed class IdentityAccessHttpEndToEndTests
         Assert.NotNull(ownerSession);
         ownerClient.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", ownerSession!.AccessToken);
+        var ownerAccessContext = await new IdentityAccessApiClient(ownerClient)
+            .GetCurrentProductOwnerAuthorityAsync(ownerSession.AccessToken);
+        Assert.Equal(ProductOwnerAuthorityStatus.BoundOwner, ownerAccessContext.Status);
+        Assert.True(ownerAccessContext.IsBoundOwner);
+        Assert.Equal(protectedProductOwnerAccountId, ownerAccessContext.PrincipalAccountId);
+        Assert.Equal(1L, ownerAccessContext.BindingVersion);
+        Assert.NotEqual(Guid.Empty, ownerAccessContext.PrincipalSessionId);
+
+        // The API must turn an unavailable binding authority into HTTP 503 rather than
+        // returning a non-owner decision or granting a default role-based fallback.
+        using var unavailableFactory = new WebApplicationFactory<global::Program>()
+            .WithWebHostBuilder(web =>
+            {
+                web.ConfigureAppConfiguration((_, config) =>
+                    config.AddInMemoryCollection(new Dictionary<string, string?>
+                    {
+                        ["ConnectionStrings:MDGsmDatabase"] = connectionString,
+                        ["IdentityAccess:PrivacyHmacKey"] = privacyKey,
+                        ["IdentityAccess:HttpLoginEnabled"] = "true"
+                    }));
+                web.ConfigureTestServices(services =>
+                {
+                    services.RemoveAll<DbContextOptions<MdGsmDbContext>>();
+                    services.RemoveAll<MdGsmDbContext>();
+                    services.AddDbContext<MdGsmDbContext>(options => options.UseNpgsql(connectionString));
+                    services.RemoveAll<NpgsqlDataSource>();
+                    services.AddSingleton(_ => NpgsqlDataSource.Create(connectionString));
+                    services.RemoveAll<IProductOwnerBindingLookup>();
+                    services.AddSingleton<IProductOwnerBindingLookup>(new UnavailableProductOwnerBindingLookup());
+                });
+            });
+        using var unavailableClient = unavailableFactory.CreateClient();
+        var unavailableException = await Assert.ThrowsAsync<ApiClientException>(() =>
+            new IdentityAccessApiClient(unavailableClient)
+                .GetCurrentProductOwnerAuthorityAsync(ownerSession.AccessToken));
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, unavailableException.StatusCode);
 
         var disabledAccount = await ownerClient.PostAsJsonAsync(
             "/api/v1/identity/accounts/status",
@@ -1121,6 +1170,17 @@ public sealed class IdentityAccessHttpEndToEndTests
             return Task.FromResult(accountId.Value == boundOwnerAccountId
                 ? ProductOwnerBindingLookupStatus.BoundOwner
                 : ProductOwnerBindingLookupStatus.NotBound);
+        }
+    }
+
+    private sealed class UnavailableProductOwnerBindingLookup : IProductOwnerBindingLookup
+    {
+        public Task<ProductOwnerBindingLookupStatus> GetStatusAsync(
+            AccountId accountId,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(ProductOwnerBindingLookupStatus.Unavailable);
         }
     }
 

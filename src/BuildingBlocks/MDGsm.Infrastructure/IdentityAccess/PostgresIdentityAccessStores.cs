@@ -98,25 +98,75 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
   var digest=Convert.FromHexString(sourceDigest);RequireDigest(digest,nameof(sourceDigest));
   return await db.IdentityLoginAttempts.CountAsync(x=>x.SourceKeyDigest==digest&&x.Outcome!="success"&&x.OccurredAtUtc>now.AddMinutes(-5),ct)>=20;
  }
- public Task<bool> HasPermissionAsync(AccountId id,string permissionKey,CancellationToken ct)
+ public async Task<bool> HasPermissionAsync(AccountId id,string permissionKey,CancellationToken ct)
  {
   ct.ThrowIfCancellationRequested();
-  if(PermissionCatalog.IsBootstrapOnly(permissionKey)) return Task.FromResult(false);
-  if(!PermissionCatalog.IsKnown(permissionKey)) return Task.FromResult(false);
-  return (from account in db.IdentityAccounts
-   join ar in db.IdentityAccountRoles on account.AccountId equals ar.AccountId
-   join rp in db.IdentityRolePermissions on ar.RoleId equals rp.RoleId
-   join p in db.IdentityPermissions on rp.PermissionId equals p.PermissionId
-   where account.AccountId==id.Value && account.IsEnabled && p.PermissionKey==permissionKey && p.IsActive
-   select p.PermissionId).AnyAsync(ct);
+  if(PermissionCatalog.IsBootstrapOnly(permissionKey)) return false;
+  if(!PermissionCatalog.IsKnown(permissionKey)) return false;
+
+  if(await IsProductOwnerBindingTableAvailableAsync(ct))
+  {
+   var ownerAllowed = await db.Database.SqlQuery<bool>($"""
+    SELECT EXISTS
+    (
+     SELECT 1
+     FROM identity.product_owner_bindings b
+     JOIN identity.accounts a ON a.account_id=b.account_id
+     JOIN identity.permissions p ON p.permission_key={permissionKey} AND p.is_active
+     WHERE b.account_id={id.Value}
+       AND a.is_enabled
+    ) AS "Value"
+    """).SingleAsync(ct);
+   if(ownerAllowed) return true;
+  }
+
+  return await db.Database.SqlQuery<bool>($"""
+   SELECT EXISTS
+   (
+     SELECT 1
+     FROM identity.accounts a
+     JOIN identity.account_roles ar ON ar.account_id=a.account_id
+     JOIN identity.role_permissions rp ON rp.role_id=ar.role_id
+     JOIN identity.permissions p ON p.permission_id=rp.permission_id
+     WHERE a.account_id={id.Value}
+       AND a.is_enabled
+       AND p.permission_key={permissionKey}
+       AND p.is_active
+   ) AS "Value"
+   """).SingleAsync(ct);
  }
- public Task<bool> HasPermissionForLiveSessionAsync(
+ public async Task<bool> HasPermissionForLiveSessionAsync(
   AccountId accountId,Guid sessionId,long credentialVersion,string permissionKey,CancellationToken ct)
  {
   ct.ThrowIfCancellationRequested();
-  if(PermissionCatalog.IsBootstrapOnly(permissionKey)) return Task.FromResult(false);
-  if(!PermissionCatalog.IsKnown(permissionKey)) return Task.FromResult(false);
-  return db.Database.SqlQuery<bool>($"""
+  if(PermissionCatalog.IsBootstrapOnly(permissionKey)) return false;
+  if(!PermissionCatalog.IsKnown(permissionKey)) return false;
+
+  if(await IsProductOwnerBindingTableAvailableAsync(ct))
+  {
+   var ownerAllowed = await db.Database.SqlQuery<bool>($"""
+    SELECT EXISTS
+    (
+     SELECT 1
+     FROM identity.product_owner_bindings b
+     JOIN identity.accounts a ON a.account_id=b.account_id
+     JOIN identity.sessions s ON s.account_id=a.account_id
+     JOIN identity.permissions p ON p.permission_key={permissionKey} AND p.is_active
+     WHERE b.account_id={accountId.Value}
+       AND a.is_enabled
+       AND a.credential_version={credentialVersion}
+       AND s.session_id={sessionId}
+       AND s.revoked_at_utc IS NULL
+       AND s.lease_expires_at_utc>clock_timestamp()
+       AND s.last_seen_at_utc>clock_timestamp()-interval '15 minutes'
+       AND s.created_at_utc>clock_timestamp()-interval '12 hours'
+       AND s.credential_version_at_issue={credentialVersion}
+    ) AS "Value"
+    """).SingleAsync(ct);
+   if(ownerAllowed) return true;
+  }
+
+  return await db.Database.SqlQuery<bool>($"""
    SELECT EXISTS
    (
      SELECT 1
@@ -139,6 +189,11 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
    ) AS "Value"
    """).SingleAsync(ct);
  }
+
+ private async Task<bool> IsProductOwnerBindingTableAvailableAsync(CancellationToken ct) =>
+  await db.Database.SqlQuery<bool>(
+   $"SELECT pg_catalog.to_regclass('identity.product_owner_bindings') IS NOT NULL AS \"Value\"")
+   .SingleAsync(ct);
  public Task<bool> HasRoleAsync(AccountId id,string roleKey,CancellationToken ct)=>
   (from ar in db.IdentityAccountRoles join role in db.IdentityRoles on ar.RoleId equals role.RoleId where ar.AccountId==id.Value&&role.RoleKey==roleKey select role.RoleId).AnyAsync(ct);
  public async Task AppendAsync(string eventType,AccountId? actor,AccountId? subject,string outcome,string correlationId,CancellationToken ct)

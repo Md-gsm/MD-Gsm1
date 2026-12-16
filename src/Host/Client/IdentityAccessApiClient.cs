@@ -48,6 +48,43 @@ public sealed class IdentityAccessApiClient(HttpClient httpClient)
         }
     }
 
+    public async Task<ProductOwnerAuthorityDecision> GetCurrentProductOwnerAuthorityAsync(
+        string accessToken,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(accessToken);
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, "api/v1/identity/access-context");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        using var response = await httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+            throw await CreateExceptionAsync(response, cancellationToken).ConfigureAwait(false);
+
+        try
+        {
+            var authority = await response.Content.ReadFromJsonAsync<ProductOwnerAuthorityDecision>(
+                JsonOptions, cancellationToken).ConfigureAwait(false);
+            if (authority is null
+                || authority.ContractVersion != ModuleContractVersion.Current
+                || authority.PrincipalAccountId is not { } accountId || accountId == Guid.Empty
+                || authority.PrincipalSessionId is not { } sessionId || sessionId == Guid.Empty)
+                throw new InvalidDataException("IdentityAccess returned an incomplete access-context response.");
+
+            if (authority.Status == ProductOwnerAuthorityStatus.BoundOwner && !authority.IsBoundOwner)
+                throw new InvalidDataException("IdentityAccess returned an invalid Product Owner binding decision.");
+            if (authority.Status == ProductOwnerAuthorityStatus.NotOwner && authority.BindingVersion is not null)
+                throw new InvalidDataException("IdentityAccess returned an inconsistent non-owner decision.");
+            if (authority.Status is not (ProductOwnerAuthorityStatus.BoundOwner or ProductOwnerAuthorityStatus.NotOwner))
+                throw new InvalidDataException("IdentityAccess returned an unavailable access-context decision.");
+
+            return authority;
+        }
+        catch (JsonException)
+        {
+            throw new InvalidDataException("IdentityAccess returned an invalid access-context response.");
+        }
+    }
+
     public async Task ChangeOwnPasswordAsync(
         string accessToken,
         string currentPassword,

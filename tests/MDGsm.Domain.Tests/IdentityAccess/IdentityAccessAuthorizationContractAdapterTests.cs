@@ -123,20 +123,63 @@ public sealed class IdentityAccessAuthorizationContractAdapterTests
     }
 
     [Fact]
-    public async Task Product_owner_authority_fails_closed_until_protected_binding_is_implemented()
+    public async Task Product_owner_authority_uses_the_immutable_binding_and_validated_session()
     {
-        var adapter = Create(actorId: PrincipalId, permissionResult: true);
+        var adapter = Create(PrincipalId, true, ProductOwnerBindingLookupStatus.BoundOwner);
+
+        var decision = await adapter.ResolveCurrentProductOwnerAuthorityAsync(default);
+
+        Assert.Equal(ProductOwnerAuthorityStatus.BoundOwner, decision.Status);
+        Assert.True(decision.IsBoundOwner);
+        Assert.Equal(PrincipalId, decision.PrincipalAccountId);
+        Assert.Equal(SessionId, decision.PrincipalSessionId);
+        Assert.Equal(1L, decision.BindingVersion);
+        Assert.Equal("immutable_installation_owner_binding_v1", decision.ReasonCode);
+    }
+
+    [Fact]
+    public async Task Product_owner_authority_reports_not_owner_for_an_unbound_authenticated_account()
+    {
+        var adapter = Create(PrincipalId, true, ProductOwnerBindingLookupStatus.NotBound);
+
+        var decision = await adapter.ResolveCurrentProductOwnerAuthorityAsync(default);
+
+        Assert.Equal(ProductOwnerAuthorityStatus.NotOwner, decision.Status);
+        Assert.False(decision.IsBoundOwner);
+        Assert.Equal(PrincipalId, decision.PrincipalAccountId);
+        Assert.Equal(SessionId, decision.PrincipalSessionId);
+        Assert.Null(decision.BindingVersion);
+    }
+
+    [Fact]
+    public async Task Product_owner_authority_fails_closed_when_binding_storage_is_unavailable()
+    {
+        var adapter = Create(PrincipalId, true, ProductOwnerBindingLookupStatus.Unavailable);
 
         var decision = await adapter.ResolveCurrentProductOwnerAuthorityAsync(default);
 
         Assert.Equal(ProductOwnerAuthorityStatus.Unavailable, decision.Status);
         Assert.False(decision.IsBoundOwner);
         Assert.Null(decision.BindingVersion);
-        Assert.Equal("owner_binding_not_implemented", decision.ReasonCode);
+        Assert.Equal("owner_binding_unavailable", decision.ReasonCode);
     }
 
-    private static IdentityAccessAuthorizationContractAdapter Create(Guid actorId, bool permissionResult) =>
-        new(new Actor(() => actorId), new AuthorizationStore(permissionResult));
+    private static IdentityAccessAuthorizationContractAdapter Create(
+        Guid actorId,
+        bool permissionResult,
+        ProductOwnerBindingLookupStatus ownerStatus = ProductOwnerBindingLookupStatus.Unavailable) =>
+        new(new Actor(() => actorId), new AuthorizationStore(permissionResult), new FixedOwnerBindingLookup(ownerStatus));
+
+    private sealed class FixedOwnerBindingLookup(ProductOwnerBindingLookupStatus status) : IProductOwnerBindingLookup
+    {
+        public Task<ProductOwnerBindingLookupStatus> GetStatusAsync(
+            AccountId accountId,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(status);
+        }
+    }
 
     private sealed class Actor(Func<Guid> resolve) : IValidatedRequestPrincipalAccessor
     {

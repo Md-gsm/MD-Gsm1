@@ -415,6 +415,28 @@ app.MapGet("/health/ready", async (IServiceProvider services, IConfiguration con
 app.MapGet("/api/v1/system/info", (HttpContext context) =>
     Results.Ok(new ApiResponse<SystemInfo>(new SystemInfo("MD-Gsm", "v1", "foundation"), context.TraceIdentifier)));
 
+app.MapGet("/api/v1/identity/access-context", async (
+    IIdentityAccessAuthorizationContract authorization,
+    CancellationToken cancellationToken) =>
+{
+    var principal = await authorization.ResolveCurrentPrincipalAsync(cancellationToken);
+    if (principal.Status == PrincipalDecisionStatus.Unauthenticated)
+        return Results.Unauthorized();
+    if (!principal.IsAuthenticated)
+        return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+
+    var owner = await authorization.ResolveCurrentProductOwnerAuthorityAsync(cancellationToken);
+    if (owner.Status == ProductOwnerAuthorityStatus.Unavailable)
+        return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+
+    if (owner.PrincipalAccountId != principal.AccountId
+        || owner.PrincipalSessionId != principal.SessionId
+        || owner.ContractVersion != MDGsm.IdentityAccess.Contracts.ModuleContractVersion.Current)
+        return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+
+    return Results.Ok(owner);
+});
+
 app.MapPost("/api/v1/identity/login", async (
     LoginRequest request,
     HttpContext context,
@@ -946,13 +968,19 @@ if (builder.Configuration.GetValue<bool>("Persons:SearchApiEnabled") &&
 
     app.MapPost("/api/v2/persons/search/actors/{actorId}/unlock", async (
         string actorId, AdminSearchUnlockRequest request, HttpContext context,
-        IAuthenticatedActorContext admin, [FromServices] IRolePermissionStore permissions,
+        IAuthenticatedActorContext admin, IIdentityAccessAuthorizationContract authorization,
         [FromServices] IPersonsSearchControl searchControl, CancellationToken cancellationToken) =>
     {
         if (!Guid.TryParse(actorId, out var targetActor) || targetActor == Guid.Empty)
             return (IResult)Results.BadRequest(new { error = "actor_id_invalid" });
-        var adminAccount = AccountId.From(admin.AccountId);
-        if (!await permissions.HasRoleAsync(adminAccount, RoleCatalog.SuperAdmin, cancellationToken))
+
+        var owner = await authorization.ResolveCurrentProductOwnerAuthorityAsync(cancellationToken);
+        if (owner.Status == ProductOwnerAuthorityStatus.Unavailable
+            || owner.PrincipalAccountId != admin.AccountId
+            || owner.PrincipalSessionId != admin.SessionId
+            || owner.ContractVersion != MDGsm.IdentityAccess.Contracts.ModuleContractVersion.Current)
+            return (IResult)Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        if (!owner.IsBoundOwner)
             return (IResult)Results.StatusCode(StatusCodes.Status403Forbidden);
         try
         {
