@@ -53,7 +53,7 @@ public sealed class InitialSetupPersistentCompletionTests
                 new SetupResourceReferences(AccountId: accountId));
             var organizationReceipt = new SetupStepReceipt(
                 installationId, operationId, InitialSetupStage.OrganizationCreated,
-                SetupReceiptOwner.Organization, operationId, OrganizationFingerprint, Now.AddMinutes(1),
+                SetupReceiptOwner.Organization, Guid.CreateVersion7(), OrganizationFingerprint, Now.AddMinutes(1),
                 new SetupResourceReferences(
                     AccountId: accountId,
                     OrganizationId: organizationId,
