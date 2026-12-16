@@ -278,11 +278,29 @@ class PersonsGatePolicyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             dst = Path(tmp) / "repo"
             shutil.copytree(ROOT, dst, ignore=shutil.ignore_patterns(".git", "bin", "obj", "TestResults", "__pycache__"))
-            workflow_path = dst / ".github/workflows/persons-module-gates.yml"
-            workflow = workflow_path.read_text(encoding="utf-8")
-            workflow = workflow.replace("@sha256:5c4783a8cc3f0074912164f94dfa1be4e043438f0f707cf968d7af9a0d31a2c8", "", 1)
-            workflow_path.write_text(workflow, encoding="utf-8")
+            bootstrap_path = dst / "scripts/ci/start-postgres18-linux.sh"
+            bootstrap = bootstrap_path.read_text(encoding="utf-8")
+            bootstrap = bootstrap.replace("@sha256:5c4783a8cc3f0074912164f94dfa1be4e043438f0f707cf968d7af9a0d31a2c8", "", 1)
+            bootstrap_path.write_text(bootstrap, encoding="utf-8")
             with self.assertRaisesRegex(gates.GateFailure, "immutable PostgreSQL 18.6 Bookworm digest"):
+                gates.run_spec(dst)
+
+    def test_postgres_bootstrap_uses_isolated_docker_config_and_loopback_only(self):
+        bootstrap = (ROOT / "scripts/ci/start-postgres18-linux.sh").read_text(encoding="utf-8")
+        self.assertIn('docker --config "$docker_config" pull "$POSTGRES_IMAGE"', bootstrap)
+        self.assertIn('--publish 127.0.0.1:5432:5432', bootstrap)
+        self.assertIn('--health-cmd "pg_isready -U postgres -d postgres"', bootstrap)
+        self.assertIn('version_num" != "180006"', bootstrap)
+        self.assertIn('docker rm --force mdgsm-postgres18', (ROOT / ".github/workflows/persons-module-gates.yml").read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as tmp:
+            dst = Path(tmp) / "repo"
+            shutil.copytree(ROOT, dst, ignore=shutil.ignore_patterns(".git", "bin", "obj", "TestResults", "__pycache__"))
+            bootstrap_path = dst / "scripts/ci/start-postgres18-linux.sh"
+            content = bootstrap_path.read_text(encoding="utf-8").replace(
+                "--publish 127.0.0.1:5432:5432", "--publish 0.0.0.0:5432:5432", 1
+            )
+            bootstrap_path.write_text(content, encoding="utf-8")
+            with self.assertRaisesRegex(gates.GateFailure, "isolation, loopback, health or exact-version controls"):
                 gates.run_spec(dst)
 
     def test_windows_postgres_credentials_use_a_protected_option_file(self):
@@ -308,16 +326,17 @@ class PersonsGatePolicyTests(unittest.TestCase):
     def test_public_ci_workflow_does_not_embed_a_static_postgres_password(self):
         workflow_path = ROOT / ".github/workflows/persons-module-gates.yml"
         workflow = workflow_path.read_text(encoding="utf-8")
-        self.assertIn("POSTGRES_HOST_AUTH_METHOD: trust", workflow)
-        self.assertNotIn("POSTGRES_PASSWORD:", workflow)
-        self.assertNotIn("PGPASSWORD:", workflow)
-        self.assertNotRegex(workflow, r"(?i)Password\s*=")
+        bootstrap = (ROOT / "scripts/ci/start-postgres18-linux.sh").read_text(encoding="utf-8")
+        self.assertIn("--env POSTGRES_HOST_AUTH_METHOD=trust", bootstrap)
+        self.assertNotIn("POSTGRES_PASSWORD=", bootstrap)
+        self.assertNotIn("PGPASSWORD=", bootstrap)
+        self.assertNotRegex(workflow + bootstrap, r"(?i)Password\\s*=")
         with tempfile.TemporaryDirectory() as tmp:
             dst = Path(tmp) / "repo"
             shutil.copytree(ROOT, dst, ignore=shutil.ignore_patterns(".git", "bin", "obj", "TestResults", "__pycache__"))
             bad = dst / ".github/workflows/persons-module-gates.yml"
             content = bad.read_text(encoding="utf-8")
-            content = content.replace("POSTGRES_HOST_AUTH_METHOD: trust", "POSTGRES_HOST_AUTH_METHOD: trust\n          POSTGRES_PASSWORD: static_test_password", 1)
+            content = content.replace("      PGUSER: postgres", "      PGUSER: postgres\\n      POSTGRES_PASSWORD: static_test_password", 1)
             bad.write_text(content, encoding="utf-8")
             with self.assertRaisesRegex(gates.GateFailure, "must not embed a static PostgreSQL password"):
                 gates.run_spec(dst)
