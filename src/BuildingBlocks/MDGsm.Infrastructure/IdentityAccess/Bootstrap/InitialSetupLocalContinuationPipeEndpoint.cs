@@ -121,7 +121,17 @@ public sealed class InitialSetupLocalContinuationPipeEndpoint : IDisposable
         ArgumentNullException.ThrowIfNull(serializeResponse);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var request = _server.ReadAuthenticatedRequest(HandshakeRequest.Length);
+        O46AuthenticatedPipeRequest request;
+        try
+        {
+            request = _server.ReadAuthenticatedRequest(HandshakeRequest.Length);
+        }
+        catch
+        {
+            _server.DisconnectClient();
+            throw;
+        }
+
         byte[]? responseBytes = null;
         try
         {
