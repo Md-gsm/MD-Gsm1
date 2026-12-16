@@ -60,6 +60,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MDGsm.Organization.Infrastr
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MDGsm.Setup.Contracts", "src\BuildingBlocks\MDGsm.Setup.Contracts\MDGsm.Setup.Contracts.csproj", "{A7B2C301-7C1D-4C55-9F10-000000000027}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MDGsm.Organization.Contracts", "src\Modules\Organization\Contracts\MDGsm.Organization.Contracts.csproj", "{A7B2C301-7C1D-4C55-9F10-000000000028}"
+EndProject
 Global
  GlobalSection(SolutionConfigurationPlatforms) = preSolution
   Debug|Any CPU = Debug|Any CPU
@@ -182,5 +184,9 @@ Global
   {A7B2C301-7C1D-4C55-9F10-000000000027}.Debug|Any CPU.Build.0 = Debug|Any CPU
   {A7B2C301-7C1D-4C55-9F10-000000000027}.Release|Any CPU.ActiveCfg = Release|Any CPU
   {A7B2C301-7C1D-4C55-9F10-000000000027}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A7B2C301-7C1D-4C55-9F10-000000000028}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A7B2C301-7C1D-4C55-9F10-000000000028}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A7B2C301-7C1D-4C55-9F10-000000000028}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A7B2C301-7C1D-4C55-9F10-000000000028}.Release|Any CPU.Build.0 = Release|Any CPU
  EndGlobalSection
 EndGlobal
