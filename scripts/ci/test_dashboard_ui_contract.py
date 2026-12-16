@@ -108,13 +108,55 @@ class DashboardUiContractTests(unittest.TestCase):
         self.assertIn('<Setter Property="VerticalContentAlignment" Value="Center"/>', XAML)
         self.assertIn('ElementStyle="{StaticResource AlignedDataGridTextStyle}"', XAML)
 
+    def test_completed_v2_setup_never_reenters_wizard_and_routes_to_login(self):
+        startup = (ROOT / "src/Host/Desktop/O46OwnerBootstrapStartup.cs").read_text(encoding="utf-8")
+        app = (ROOT / "src/Host/Desktop/App.xaml.cs").read_text(encoding="utf-8")
+
+        self.assertIn("!ReadSetupProgress().Completed", startup)
+        self.assertIn("schemaVersionNumber is not (1 or 2)", startup)
+        self.assertIn('IsCommittedReceipt(receipts, "Completed"', startup)
+        self.assertIn("CompletedReferencesMatch(receipts)", startup)
+        self.assertIn('string.Equals(status.GetString(), "Completed"', startup)
+        self.assertIn("new LoginWindow()", app)
+        self.assertIn("new MainWindow(session)", app)
+        self.assertNotIn("new MainWindow()", app)
+
+    def test_successful_login_handoff_keeps_the_shared_session_alive(self):
+        login = (ROOT / "src/Host/Desktop/LoginWindow.xaml.cs").read_text(encoding="utf-8")
+        closing_start = login.index("protected override async void OnClosing")
+        closing = login[closing_start:]
+
+        session_branch_start = closing.index("if (Session is not null)")
+        pending_close_start = closing.index("e.Cancel = true;")
+        session_branch = closing[session_branch_start:pending_close_start]
+        pending_close = closing[pending_close_start:]
+
+        self.assertLess(session_branch_start, pending_close_start)
+        self.assertIn("_closeCompleted = true;", session_branch)
+        self.assertIn("base.OnClosing(e);", session_branch)
+        self.assertIn("return;", session_branch)
+        self.assertNotIn("ClearPendingTokenAsync", session_branch)
+        self.assertNotIn("_connection?.Dispose()", session_branch)
+        self.assertIn("await ClearPendingTokenAsync();", pending_close)
+        self.assertIn("_connection?.Dispose();", pending_close)
+
     def test_persons_workspace_is_authenticated_and_uses_the_server_api(self):
         workspace = (ROOT / "src/Host/Desktop/PersonsWorkspace.cs").read_text(encoding="utf-8")
         api_client = (ROOT / "src/Host/Client/PersonsApiClient.cs").read_text(encoding="utf-8")
 
-        self.assertIn('x:Name="PersonsLoginPanel"', XAML)
-        self.assertIn('x:Name="PersonsPasswordChangePanel"', XAML)
+        self.assertNotIn('PersonsLoginPanel', XAML)
+        self.assertNotIn('PersonsPasswordChangePanel', XAML)
         self.assertIn('x:Name="PersonsWorkspacePanel"', XAML)
+        login_xaml = (ROOT / "src/Host/Desktop/LoginWindow.xaml").read_text(encoding="utf-8")
+        login_cs = (ROOT / "src/Host/Desktop/LoginWindow.xaml.cs").read_text(encoding="utf-8")
+        app_cs = (ROOT / "src/Host/Desktop/App.xaml.cs").read_text(encoding="utf-8")
+        self.assertIn('x:Name="UsernameBox"', login_xaml)
+        self.assertIn('x:Name="PasswordBox"', login_xaml)
+        self.assertIn("GetCurrentProductOwnerAuthorityAsync", login_cs)
+        self.assertIn("ChangeOwnPasswordAsync", login_cs)
+        self.assertIn("new LoginWindow()", app_cs)
+        self.assertIn("new MainWindow(session)", app_cs)
+        self.assertNotIn("new MainWindow()", app_cs)
         self.assertIn('x:Name="NaturalGivenNameBox"', XAML)
         self.assertIn('x:Name="LegalNameBox"', XAML)
         self.assertIn('x:Name="PersonsCandidatesPanel"', XAML)
@@ -127,10 +169,10 @@ class DashboardUiContractTests(unittest.TestCase):
         self.assertIn('Binding="{Binding IsMerged}"', XAML)
         self.assertIn('Binding="{Binding HasActiveMobile}"', XAML)
         self.assertIn("ShowPersonsWorkspace();", CS)
-        self.assertIn("IdentityAccessApiClient", workspace)
         self.assertIn("PersonsApiClient", workspace)
-        self.assertIn("PersonsLoginButton_Click", workspace)
-        self.assertIn("PersonsChangePasswordButton_Click", workspace)
+        self.assertIn("InitializePersonsWorkspace(AuthenticatedIdentityAccessSession session)", workspace)
+        self.assertNotIn("PersonsLoginButton_Click", workspace)
+        self.assertNotIn("PersonsChangePasswordButton_Click", workspace)
         self.assertIn("QuickRegisterNaturalAsync", workspace)
         self.assertIn("QuickRegisterLegalAsync", workspace)
         self.assertIn('Idempotency-Key', api_client)

@@ -1,0 +1,288 @@
+using System.ComponentModel;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Text.Json;
+using System.Windows;
+using MDGsm.Client;
+using MDGsm.IdentityAccess.Contracts;
+
+namespace MDGsm.Desktop;
+
+public partial class LoginWindow : Window
+{
+    private readonly DesktopApiConnection? _connection;
+    private string? _pendingAccessToken;
+    private string? _signedInUsername;
+    private DateTimeOffset _pendingExpiresAtUtc;
+    private bool _closeCompleted;
+
+    internal AuthenticatedIdentityAccessSession? Session { get; private set; }
+
+    public LoginWindow()
+    {
+        InitializeComponent();
+
+        try
+        {
+            _connection = DesktopApiConnection.CreateFromApplicationSettings();
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
+        {
+            LoginButton.IsEnabled = false;
+            ChangePasswordButton.IsEnabled = false;
+            MessageText.Text = exception.Message;
+        }
+    }
+
+    internal AuthenticatedIdentityAccessSession? TakeSession()
+    {
+        var session = Session;
+        Session = null;
+        return session;
+    }
+
+    private async void LoginButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_connection is null)
+        {
+            MessageText.Text = "اتصال API آماده نیست؛ تنظیمات معتبر سرور لازم است.";
+            return;
+        }
+
+        var username = UsernameBox.Text.Trim();
+        var password = PasswordBox.Password;
+        if (username.Length == 0 || password.Length == 0)
+        {
+            MessageText.Text = "نام کاربری و گذرواژه را وارد کنید.";
+            return;
+        }
+
+        LoginButton.IsEnabled = false;
+        MessageText.Text = "در حال اعتبارسنجی حساب و نشست...";
+        try
+        {
+            await BeginLoginAsync(username, password);
+        }
+        catch (ApiClientException exception)
+        {
+            await ClearPendingTokenAsync();
+            MessageText.Text = DescribeApiError(exception);
+            PasswordBox.Clear();
+            LoginPanel.Visibility = Visibility.Visible;
+            PasswordChangePanel.Visibility = Visibility.Collapsed;
+        }
+        catch (HttpRequestException)
+        {
+            await ClearPendingTokenAsync();
+            MessageText.Text = "ارتباط امن با API برقرار نشد؛ وضعیت سرور و شبکه را بررسی کنید.";
+            PasswordBox.Clear();
+            LoginPanel.Visibility = Visibility.Visible;
+            PasswordChangePanel.Visibility = Visibility.Collapsed;
+        }
+        catch (TaskCanceledException)
+        {
+            await ClearPendingTokenAsync();
+            MessageText.Text = "مهلت ارتباط با API تمام شد؛ ورود انجام نشد.";
+            PasswordBox.Clear();
+            LoginPanel.Visibility = Visibility.Visible;
+            PasswordChangePanel.Visibility = Visibility.Collapsed;
+        }
+        catch (InvalidDataException)
+        {
+            await ClearPendingTokenAsync();
+            MessageText.Text = "پاسخ هویت یا وضعیت دسترسی از سرور معتبر نبود؛ داشبورد باز نمی‌شود.";
+            PasswordBox.Clear();
+            LoginPanel.Visibility = Visibility.Visible;
+            PasswordChangePanel.Visibility = Visibility.Collapsed;
+        }
+        finally
+        {
+            LoginButton.IsEnabled = true;
+        }
+    }
+
+    private async Task BeginLoginAsync(string username, string password)
+    {
+        var login = await _connection!.IdentityAccessClient.LoginAsync(
+            username, password, _connection.ClientInstanceId);
+        _pendingAccessToken = login.AccessToken;
+        _pendingExpiresAtUtc = login.ExpiresAtUtc;
+        _signedInUsername = username;
+
+        if (login.MustChangePassword)
+        {
+            LoginPanel.Visibility = Visibility.Collapsed;
+            PasswordChangePanel.Visibility = Visibility.Visible;
+            CurrentPasswordBox.Password = password;
+            NewPasswordBox.Clear();
+            ConfirmPasswordBox.Clear();
+            MessageText.Text = "تغییر گذرواژه برای ادامه اجباری است.";
+            return;
+        }
+
+        await CompleteAuthenticatedLoginAsync();
+    }
+
+    private async void ChangePasswordButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_connection is null || string.IsNullOrWhiteSpace(_pendingAccessToken))
+        {
+            MessageText.Text = "نشست تغییر گذرواژه معتبر نیست؛ دوباره وارد شوید.";
+            return;
+        }
+
+        var currentPassword = CurrentPasswordBox.Password;
+        var newPassword = NewPasswordBox.Password;
+        var confirmation = ConfirmPasswordBox.Password;
+        if (newPassword.Length is < 12 or > 128 ||
+            !string.Equals(newPassword, confirmation, StringComparison.Ordinal) ||
+            string.Equals(currentPassword, newPassword, StringComparison.Ordinal))
+        {
+            MessageText.Text = "گذرواژه جدید باید ۱۲ تا ۱۲۸ نویسه باشد، با تکرار آن یکسان و با گذرواژه فعلی متفاوت باشد.";
+            return;
+        }
+
+        ChangePasswordButton.IsEnabled = false;
+        MessageText.Text = "در حال تغییر گذرواژه و ورود مجدد...";
+        var passwordChanged = false;
+        try
+        {
+            await _connection.IdentityAccessClient.ChangeOwnPasswordAsync(
+                _pendingAccessToken, currentPassword, newPassword);
+            passwordChanged = true;
+            _pendingAccessToken = null;
+
+            var login = await _connection.IdentityAccessClient.LoginAsync(
+                _signedInUsername!, newPassword, _connection.ClientInstanceId);
+            _pendingAccessToken = login.AccessToken;
+            _pendingExpiresAtUtc = login.ExpiresAtUtc;
+            if (login.MustChangePassword)
+                throw new InvalidDataException("IdentityAccess still requires a password change.");
+
+            await CompleteAuthenticatedLoginAsync();
+        }
+        catch (ApiClientException exception)
+        {
+            await ClearPendingTokenAsync();
+            LoginPanel.Visibility = Visibility.Visible;
+            PasswordChangePanel.Visibility = Visibility.Collapsed;
+            PasswordBox.Clear();
+            MessageText.Text = passwordChanged
+                ? "گذرواژه تغییر کرده است، اما ورود مجدد کامل نشد. با گذرواژه جدید دوباره وارد شوید."
+                : DescribeApiError(exception);
+        }
+        catch (HttpRequestException)
+        {
+            await ClearPendingTokenAsync();
+            LoginPanel.Visibility = Visibility.Visible;
+            PasswordChangePanel.Visibility = Visibility.Collapsed;
+            PasswordBox.Clear();
+            MessageText.Text = passwordChanged
+                ? "گذرواژه تغییر کرده است، اما ارتباط برای ورود مجدد قطع شد. دوباره با گذرواژه جدید وارد شوید."
+                : "ارتباط با API قطع شد؛ نتیجه تغییر گذرواژه قابل تأیید نیست.";
+        }
+        catch (TaskCanceledException)
+        {
+            await ClearPendingTokenAsync();
+            LoginPanel.Visibility = Visibility.Visible;
+            PasswordChangePanel.Visibility = Visibility.Collapsed;
+            PasswordBox.Clear();
+            MessageText.Text = passwordChanged
+                ? "گذرواژه تغییر کرده است، اما ورود مجدد کامل نشد؛ با گذرواژه جدید دوباره وارد شوید."
+                : "مهلت ارتباط با API تمام شد؛ وضعیت تغییر گذرواژه قابل تأیید نیست.";
+        }
+        catch (InvalidDataException)
+        {
+            await ClearPendingTokenAsync();
+            LoginPanel.Visibility = Visibility.Visible;
+            PasswordChangePanel.Visibility = Visibility.Collapsed;
+            PasswordBox.Clear();
+            MessageText.Text = passwordChanged
+                ? "گذرواژه تغییر کرده است، اما وضعیت نشست جدید معتبر نبود. با گذرواژه جدید دوباره وارد شوید."
+                : "پاسخ هویت از سرور معتبر نبود؛ داشبورد باز نمی‌شود.";
+        }
+        finally
+        {
+            ChangePasswordButton.IsEnabled = true;
+        }
+    }
+
+    private async Task CompleteAuthenticatedLoginAsync()
+    {
+        if (_connection is null || string.IsNullOrWhiteSpace(_pendingAccessToken))
+            throw new InvalidDataException("Authenticated token is missing.");
+
+        var authority = await _connection.IdentityAccessClient.GetCurrentProductOwnerAuthorityAsync(
+            _pendingAccessToken);
+        Session = new AuthenticatedIdentityAccessSession(
+            _connection,
+            _pendingAccessToken,
+            _signedInUsername!,
+            _pendingExpiresAtUtc,
+            authority);
+
+        _pendingAccessToken = null;
+        DialogResult = true;
+    }
+
+    private async Task ClearPendingTokenAsync()
+    {
+        var token = _pendingAccessToken;
+        _pendingAccessToken = null;
+        if (string.IsNullOrWhiteSpace(token) || _connection is null)
+            return;
+
+        try
+        {
+            await _connection.IdentityAccessClient.LogoutAsync(token);
+        }
+        catch (Exception)
+        {
+            // A failed revoke cannot preserve a local token; the lease is the server fallback.
+        }
+    }
+
+    private static string DescribeApiError(ApiClientException exception) =>
+        exception.StatusCode switch
+        {
+            HttpStatusCode.Unauthorized => "نام کاربری یا گذرواژه معتبر نیست.",
+            HttpStatusCode.Forbidden => "این حساب اجازه ورود به این بخش را ندارد.",
+            HttpStatusCode.ServiceUnavailable => "سرویس هویت یا وضعیت مالک از سرور قابل تأیید نیست؛ ورود متوقف شد.",
+            _ => "ورود توسط سرور تأیید نشد. وضعیت اتصال و حساب را بررسی کنید."
+        };
+
+    protected override async void OnClosing(CancelEventArgs e)
+    {
+        if (_closeCompleted)
+        {
+            base.OnClosing(e);
+            return;
+        }
+
+        // A successful login transfers ownership of the live connection to the
+        // app-wide session. Let WPF close the modal window normally; do not revoke
+        // or dispose the connection that the Dashboard is about to receive.
+        if (Session is not null)
+        {
+            _closeCompleted = true;
+            base.OnClosing(e);
+            return;
+        }
+
+        // Cancellation or window-close before authentication must revoke any
+        // pending token and dispose the connection before allowing the window to close.
+        e.Cancel = true;
+        try
+        {
+            await ClearPendingTokenAsync();
+        }
+        finally
+        {
+            _connection?.Dispose();
+            _closeCompleted = true;
+            Close();
+        }
+    }
+}
