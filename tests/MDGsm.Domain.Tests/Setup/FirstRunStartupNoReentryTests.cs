@@ -14,14 +14,16 @@ public sealed class FirstRunStartupNoReentryTests
         var app = File.ReadAllText(Path.Combine(root, "src", "Host", "Desktop", "App.xaml.cs"));
         var wizard = File.ReadAllText(Path.Combine(root, "src", "Host", "Desktop", "O46OwnerBootstrapWizardWindow.cs"));
 
-        Assert.Contains("if (!progress.IsValid)", startup);
-        Assert.Contains("if (progress.Completed)", startup);
-        Assert.Contains("return O46StartupRoute.Login;", startup);
-        Assert.Contains("return O46StartupRoute.Wizard;", startup);
-        Assert.Contains("return O46StartupRoute.Blocked;", startup);
+        Assert.Contains("var progress = ReadSetupProgress();", startup);
+        Assert.Contains("InitialSetupStartupRouter.Classify(", startup);
+        Assert.Contains("InitialSetupStartupRoute.Login => O46StartupRoute.Login", startup);
+        Assert.Contains("InitialSetupStartupRoute.Wizard => O46StartupRoute.Wizard", startup);
+        Assert.Contains("InitialSetupStartupRoute.Blocked", startup);
         Assert.Contains("ClassifyStartup() == O46StartupRoute.Wizard", startup);
         Assert.Contains("O46OwnerBootstrapStartup.ClassifyStartup()", app);
         Assert.Contains("startupRoute == O46StartupRoute.Blocked", app);
+        Assert.Contains("SetupCompleted += async", app);
+        Assert.Contains("ShowLoginFlowAsync(wizard)", app);
         Assert.Contains("O46OwnerBootstrapStartup.ClassifyStartup() != O46StartupRoute.Wizard", wizard);
     }
 
