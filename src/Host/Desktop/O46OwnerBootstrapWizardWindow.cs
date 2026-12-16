@@ -48,6 +48,10 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
 
     public O46OwnerBootstrapWizardWindow()
     {
+        if (O46OwnerBootstrapStartup.ClassifyStartup() != O46StartupRoute.Wizard)
+            throw new InvalidOperationException(
+                "The first-run Wizard can only be created for a valid, incomplete installer-bound setup lifecycle.");
+
         AutomationProperties.SetAutomationId(_username, "O46.Username");
         AutomationProperties.SetAutomationId(_password, "O46.Password");
         AutomationProperties.SetAutomationId(_displayName, "O46.DisplayName");
