@@ -326,8 +326,11 @@ def run_architecture(root: Path) -> None:
         "MDGsm.Persons.Application", "MDGsm.Persons.Domain", "MDGsm.Persons.Contracts"
     }
     expected_projects["Modules/Accounting/Domain/MDGsm.Accounting.Domain.csproj"] = set()
+    expected_projects["Modules/Accounting/Contracts/MDGsm.Accounting.Contracts.csproj"] = {
+        "MDGsm.Organization.Contracts"
+    }
     expected_projects["Modules/Accounting/Application/MDGsm.Accounting.Application.csproj"] = {
-        "MDGsm.Accounting.Domain", "MDGsm.Accounting.Contracts"
+        "MDGsm.Accounting.Domain", "MDGsm.Accounting.Contracts", "MDGsm.Organization.Contracts"
     }
 
     # IdentityAccess is the first module allowed to add internal layers on its
