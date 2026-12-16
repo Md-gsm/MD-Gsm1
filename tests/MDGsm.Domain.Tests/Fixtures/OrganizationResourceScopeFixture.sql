@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS organization.__scope_fixture_version (
 );
 
 INSERT INTO organization.__scope_fixture_version(singleton, fixture_version)
-VALUES (true, 2)
+VALUES (true, 3)
 ON CONFLICT (singleton) DO UPDATE SET fixture_version = EXCLUDED.fixture_version;
 
 DO $fixture$
@@ -46,10 +46,42 @@ BEGIN
            AND column_name = 'revoked_at_utc'
     ) OR NOT EXISTS (
         SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'organization' AND table_name = 'account_branch_assignments'
+           AND column_name = 'assignment_reason'
+    ) OR NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'organization' AND table_name = 'account_branch_assignments'
+           AND column_name = 'correlation_id'
+    ) OR NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'organization' AND table_name = 'account_branch_assignments'
+           AND column_name = 'revoked_by_account_id'
+    ) OR NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'organization' AND table_name = 'account_branch_assignments'
+           AND column_name = 'revocation_reason'
+    ) OR NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'organization' AND table_name = 'account_warehouse_assignments'
+           AND column_name = 'assignment_reason'
+    ) OR NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'organization' AND table_name = 'account_warehouse_assignments'
+           AND column_name = 'correlation_id'
+    ) OR NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'organization' AND table_name = 'account_warehouse_assignments'
+           AND column_name = 'revoked_by_account_id'
+    ) OR NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'organization' AND table_name = 'account_warehouse_assignments'
+           AND column_name = 'revocation_reason'
+    ) OR NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
          WHERE table_schema = 'organization' AND table_name = 'account_warehouse_assignments'
            AND column_name = 'row_version'
     ) THEN
-        RAISE EXCEPTION 'Organization scope fixture does not match Migration 0019 assignment columns';
+        RAISE EXCEPTION 'Organization scope fixture does not match Migration 0019 assignment provenance/revocation columns';
     END IF;
 END;
 $fixture$;

@@ -137,6 +137,17 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
             "DELETE FROM organization.branches WHERE branch_id = @id;",
             "55000",
             ("id", created.Receipt.BranchId));
+        await AssertDatabaseErrorAsync(
+            database.ConnectionString,
+            "UPDATE organization.account_branch_assignments SET assignment_reason = 'changed' WHERE assignment_id = @id;",
+            "55000",
+            ("id", created.Receipt.AccountBranchAssignmentId));
+        await AssertDatabaseErrorAsync(
+            database.ConnectionString,
+            "UPDATE organization.account_warehouse_assignments SET correlation_id = @correlation WHERE assignment_id = @id;",
+            "55000",
+            ("id", created.Receipt.AccountWarehouseAssignmentId),
+            ("correlation", Guid.CreateVersion7()));
     }
 
     [Fact]
@@ -467,9 +478,17 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
                 (SELECT count(*) FROM organization.branches WHERE organization_id = @organization),
                 (SELECT count(*) FROM organization.warehouses WHERE organization_id = @organization),
                 (SELECT count(*) FROM organization.account_branch_assignments
-                    WHERE account_id = @owner AND branch_id = @branch AND lifecycle_state = 'ACTIVE'),
+                    WHERE account_id = @owner AND branch_id = @branch AND lifecycle_state = 'ACTIVE'
+                      AND assigned_by_account_id = @owner
+                      AND assignment_reason = @assignment_reason
+                      AND correlation_id = @operation
+                      AND revoked_at_utc IS NULL AND revoked_by_account_id IS NULL AND revocation_reason IS NULL),
                 (SELECT count(*) FROM organization.account_warehouse_assignments
-                    WHERE account_id = @owner AND warehouse_id = @warehouse AND lifecycle_state = 'ACTIVE'),
+                    WHERE account_id = @owner AND warehouse_id = @warehouse AND lifecycle_state = 'ACTIVE'
+                      AND assigned_by_account_id = @owner
+                      AND assignment_reason = @assignment_reason
+                      AND correlation_id = @operation
+                      AND revoked_at_utc IS NULL AND revoked_by_account_id IS NULL AND revocation_reason IS NULL),
                 (SELECT count(*) FROM organization.first_run_receipts
                     WHERE installation_id = @installation AND step_code = 'OrganizationCreated'),
                 (SELECT count(*) FROM organization.relationship_history
@@ -482,6 +501,7 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
             resources.Parameters.AddWithValue("branch", receipt.BranchId);
             resources.Parameters.AddWithValue("warehouse", receipt.WarehouseId);
             resources.Parameters.AddWithValue("operation", seed.SetupOperationId);
+            resources.Parameters.AddWithValue("assignment_reason", "Initial first-run Organization bootstrap");
             await using var reader = await resources.ExecuteReaderAsync();
             Assert.True(await reader.ReadAsync());
             for (var index = 0; index < 7; index++)

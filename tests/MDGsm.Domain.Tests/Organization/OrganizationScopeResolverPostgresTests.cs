@@ -27,19 +27,25 @@ public sealed class OrganizationScopeResolverPostgresTests
         await using(var timeout=new NpgsqlCommand("SET lock_timeout='150ms';",other))await timeout.ExecuteNonQueryAsync();
         await using(var update=new NpgsqlCommand("""
           UPDATE organization.account_branch_assignments SET lifecycle_state='REVOKED',revoked_at_utc=clock_timestamp(),
+          revoked_by_account_id=@revoked_by,revocation_reason=@revocation_reason,
           row_version=row_version+1 WHERE assignment_id=@id;
           """,other))
         {
             update.Parameters.AddWithValue("id",assignment);
+            update.Parameters.AddWithValue("revoked_by",Guid.CreateVersion7());
+            update.Parameters.AddWithValue("revocation_reason","lock proof");
             var ex=await Assert.ThrowsAsync<PostgresException>(()=>update.ExecuteNonQueryAsync());
             Assert.Equal(PostgresErrorCodes.LockNotAvailable,ex.SqlState);
         }
         await scope.Commit();
         await using var after=new NpgsqlCommand("""
           UPDATE organization.account_branch_assignments SET lifecycle_state='REVOKED',revoked_at_utc=clock_timestamp(),
+          revoked_by_account_id=@revoked_by,revocation_reason=@revocation_reason,
           row_version=row_version+1 WHERE assignment_id=@id;
           """,other);
         after.Parameters.AddWithValue("id",assignment);
+        after.Parameters.AddWithValue("revoked_by",Guid.CreateVersion7());
+        after.Parameters.AddWithValue("revocation_reason","lock proof complete");
         Assert.Equal(1,await after.ExecuteNonQueryAsync());
     }
 
@@ -192,17 +198,26 @@ public sealed class OrganizationScopeResolverPostgresTests
         {
             var id=Guid.CreateVersion7();await using var c=await DS.OpenConnectionAsync();await using var t=await c.BeginTransactionAsync();
             await using(var cmd=new NpgsqlCommand("""
-              INSERT INTO organization.account_branch_assignments(assignment_id,account_id,branch_id,lifecycle_state,assigned_by_account_id)
-              VALUES(@id,@account,@branch,'ACTIVE',@actor);
+              INSERT INTO organization.account_branch_assignments
+                (assignment_id,account_id,branch_id,lifecycle_state,assigned_by_account_id,assignment_reason,correlation_id)
+              VALUES(@id,@account,@branch,'ACTIVE',@actor,'test assignment',@correlation);
               """,c,t))
             {
                 cmd.Parameters.AddWithValue("id",id);cmd.Parameters.AddWithValue("account",account);cmd.Parameters.AddWithValue("branch",ActiveBranch);
-                cmd.Parameters.AddWithValue("actor",Guid.CreateVersion7());await cmd.ExecuteNonQueryAsync();
+                cmd.Parameters.AddWithValue("actor",Guid.CreateVersion7());
+                cmd.Parameters.AddWithValue("correlation",Guid.CreateVersion7());await cmd.ExecuteNonQueryAsync();
             }
             if(revoke)await using(var cmd=new NpgsqlCommand("""
               UPDATE organization.account_branch_assignments SET lifecycle_state='REVOKED',revoked_at_utc=clock_timestamp(),
+              revoked_by_account_id=@revoked_by,revocation_reason=@revocation_reason,
               row_version=row_version+1 WHERE assignment_id=@id;
-              """,c,t)){cmd.Parameters.AddWithValue("id",id);await cmd.ExecuteNonQueryAsync();}
+              """,c,t))
+            {
+                cmd.Parameters.AddWithValue("id",id);
+                cmd.Parameters.AddWithValue("revoked_by",Guid.CreateVersion7());
+                cmd.Parameters.AddWithValue("revocation_reason","test revocation");
+                await cmd.ExecuteNonQueryAsync();
+            }
             await t.CommitAsync();return id;
         }
         public async Task<Guid> AddWarehouse(Guid branch,string status)
@@ -222,12 +237,13 @@ public sealed class OrganizationScopeResolverPostgresTests
         {
             var id=Guid.CreateVersion7();await using var c=await DS.OpenConnectionAsync();await using var t=await c.BeginTransactionAsync();
             await using var cmd=new NpgsqlCommand("""
-              INSERT INTO organization.account_warehouse_assignments(assignment_id,account_id,warehouse_id,lifecycle_state,assigned_by_account_id)
-              VALUES(@id,@account,@warehouse,'ACTIVE',@actor);
+              INSERT INTO organization.account_warehouse_assignments
+                (assignment_id,account_id,warehouse_id,lifecycle_state,assigned_by_account_id,assignment_reason,correlation_id)
+              VALUES(@id,@account,@warehouse,'ACTIVE',@actor,'test assignment',@correlation);
               """,c,t)
             {
                 Parameters={new NpgsqlParameter("id",id),new NpgsqlParameter("account",account),new NpgsqlParameter("warehouse",warehouse),
-                    new NpgsqlParameter("actor",Guid.CreateVersion7())}
+                    new NpgsqlParameter("actor",Guid.CreateVersion7()),new NpgsqlParameter("correlation",Guid.CreateVersion7())}
             };
             await cmd.ExecuteNonQueryAsync();await t.CommitAsync();return id;
         }

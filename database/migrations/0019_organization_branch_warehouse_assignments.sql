@@ -99,7 +99,11 @@ CREATE TABLE organization.account_branch_assignments (
     row_version bigint NOT NULL DEFAULT 1,
     assigned_at_utc timestamptz NOT NULL DEFAULT clock_timestamp(),
     assigned_by_account_id uuid NOT NULL,
+    assignment_reason text NOT NULL,
+    correlation_id uuid NOT NULL,
     revoked_at_utc timestamptz NULL,
+    revoked_by_account_id uuid NULL,
+    revocation_reason text NULL,
 
     CONSTRAINT ck_organization_branch_assignments_id
         CHECK (assignment_id <> '00000000-0000-0000-0000-000000000000'::uuid),
@@ -107,9 +111,27 @@ CREATE TABLE organization.account_branch_assignments (
         CHECK (account_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     CONSTRAINT ck_organization_branch_assignments_actor
         CHECK (assigned_by_account_id <> '00000000-0000-0000-0000-000000000000'::uuid),
+    CONSTRAINT ck_organization_branch_assignments_reason
+        CHECK (btrim(assignment_reason) <> ''),
+    CONSTRAINT ck_organization_branch_assignments_correlation
+        CHECK (correlation_id <> '00000000-0000-0000-0000-000000000000'::uuid),
+    CONSTRAINT ck_organization_branch_assignments_revoked_actor
+        CHECK (revoked_by_account_id IS NULL
+            OR revoked_by_account_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     CONSTRAINT ck_organization_branch_assignments_state
-        CHECK ((lifecycle_state = 'ACTIVE' AND revoked_at_utc IS NULL)
-            OR (lifecycle_state = 'REVOKED' AND revoked_at_utc IS NOT NULL)),
+        CHECK (
+            (lifecycle_state = 'ACTIVE'
+                AND revoked_at_utc IS NULL
+                AND revoked_by_account_id IS NULL
+                AND revocation_reason IS NULL)
+            OR
+            (lifecycle_state = 'REVOKED'
+                AND revoked_at_utc IS NOT NULL
+                AND revoked_at_utc >= assigned_at_utc
+                AND revoked_by_account_id IS NOT NULL
+                AND revocation_reason IS NOT NULL
+                AND btrim(revocation_reason) <> '')
+        ),
     CONSTRAINT ck_organization_branch_assignments_version
         CHECK (row_version > 0),
     CONSTRAINT uq_organization_branch_assignment_receipt
@@ -135,7 +157,11 @@ CREATE TABLE organization.account_warehouse_assignments (
     row_version bigint NOT NULL DEFAULT 1,
     assigned_at_utc timestamptz NOT NULL DEFAULT clock_timestamp(),
     assigned_by_account_id uuid NOT NULL,
+    assignment_reason text NOT NULL,
+    correlation_id uuid NOT NULL,
     revoked_at_utc timestamptz NULL,
+    revoked_by_account_id uuid NULL,
+    revocation_reason text NULL,
 
     CONSTRAINT ck_organization_warehouse_assignments_id
         CHECK (assignment_id <> '00000000-0000-0000-0000-000000000000'::uuid),
@@ -143,9 +169,27 @@ CREATE TABLE organization.account_warehouse_assignments (
         CHECK (account_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     CONSTRAINT ck_organization_warehouse_assignments_actor
         CHECK (assigned_by_account_id <> '00000000-0000-0000-0000-000000000000'::uuid),
+    CONSTRAINT ck_organization_warehouse_assignments_reason
+        CHECK (btrim(assignment_reason) <> ''),
+    CONSTRAINT ck_organization_warehouse_assignments_correlation
+        CHECK (correlation_id <> '00000000-0000-0000-0000-000000000000'::uuid),
+    CONSTRAINT ck_organization_warehouse_assignments_revoked_actor
+        CHECK (revoked_by_account_id IS NULL
+            OR revoked_by_account_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     CONSTRAINT ck_organization_warehouse_assignments_state
-        CHECK ((lifecycle_state = 'ACTIVE' AND revoked_at_utc IS NULL)
-            OR (lifecycle_state = 'REVOKED' AND revoked_at_utc IS NOT NULL)),
+        CHECK (
+            (lifecycle_state = 'ACTIVE'
+                AND revoked_at_utc IS NULL
+                AND revoked_by_account_id IS NULL
+                AND revocation_reason IS NULL)
+            OR
+            (lifecycle_state = 'REVOKED'
+                AND revoked_at_utc IS NOT NULL
+                AND revoked_at_utc >= assigned_at_utc
+                AND revoked_by_account_id IS NOT NULL
+                AND revocation_reason IS NOT NULL
+                AND btrim(revocation_reason) <> '')
+        ),
     CONSTRAINT ck_organization_warehouse_assignments_version
         CHECK (row_version > 0),
     CONSTRAINT uq_organization_warehouse_assignment_receipt
@@ -173,14 +217,19 @@ BEGIN
        OR NEW.account_id IS DISTINCT FROM OLD.account_id
        OR NEW.branch_id IS DISTINCT FROM OLD.branch_id
        OR NEW.assigned_at_utc IS DISTINCT FROM OLD.assigned_at_utc
-       OR NEW.assigned_by_account_id IS DISTINCT FROM OLD.assigned_by_account_id THEN
+       OR NEW.assigned_by_account_id IS DISTINCT FROM OLD.assigned_by_account_id
+       OR NEW.assignment_reason IS DISTINCT FROM OLD.assignment_reason
+       OR NEW.correlation_id IS DISTINCT FROM OLD.correlation_id THEN
         RAISE EXCEPTION 'Account-to-Branch assignment identity is immutable'
             USING ERRCODE = '55000';
     END IF;
     IF OLD.lifecycle_state <> 'ACTIVE'
        OR NEW.lifecycle_state <> 'REVOKED'
        OR NEW.row_version <> OLD.row_version + 1
-       OR NEW.revoked_at_utc IS NULL THEN
+       OR NEW.revoked_at_utc IS NULL
+       OR NEW.revoked_by_account_id IS NULL
+       OR NEW.revocation_reason IS NULL
+       OR btrim(NEW.revocation_reason) = '' THEN
         RAISE EXCEPTION 'An active Account-to-Branch assignment can only be revoked with one version increment'
             USING ERRCODE = '23514';
     END IF;
@@ -198,14 +247,19 @@ BEGIN
        OR NEW.account_id IS DISTINCT FROM OLD.account_id
        OR NEW.warehouse_id IS DISTINCT FROM OLD.warehouse_id
        OR NEW.assigned_at_utc IS DISTINCT FROM OLD.assigned_at_utc
-       OR NEW.assigned_by_account_id IS DISTINCT FROM OLD.assigned_by_account_id THEN
+       OR NEW.assigned_by_account_id IS DISTINCT FROM OLD.assigned_by_account_id
+       OR NEW.assignment_reason IS DISTINCT FROM OLD.assignment_reason
+       OR NEW.correlation_id IS DISTINCT FROM OLD.correlation_id THEN
         RAISE EXCEPTION 'Account-to-Warehouse assignment identity is immutable'
             USING ERRCODE = '55000';
     END IF;
     IF OLD.lifecycle_state <> 'ACTIVE'
        OR NEW.lifecycle_state <> 'REVOKED'
        OR NEW.row_version <> OLD.row_version + 1
-       OR NEW.revoked_at_utc IS NULL THEN
+       OR NEW.revoked_at_utc IS NULL
+       OR NEW.revoked_by_account_id IS NULL
+       OR NEW.revocation_reason IS NULL
+       OR btrim(NEW.revocation_reason) = '' THEN
         RAISE EXCEPTION 'An active Account-to-Warehouse assignment can only be revoked with one version increment'
             USING ERRCODE = '23514';
     END IF;
@@ -258,9 +312,9 @@ COMMENT ON TABLE organization.branches IS
 COMMENT ON TABLE organization.warehouses IS
     'Organization-owned logical Warehouse masters. Every Warehouse is bound to one current Branch; Branch assignment does not imply Warehouse access.';
 COMMENT ON TABLE organization.account_branch_assignments IS
-    'Explicit current Account-to-Branch assignment. AccountId is an opaque IdentityAccess reference; revocation is terminal and re-grant requires a new AssignmentId.';
+    'Explicit current Account-to-Branch assignment. AccountId is opaque; the assignment reason and correlation are immutable, and revocation preserves actor/reason evidence. Re-grant requires a new AssignmentId.';
 COMMENT ON TABLE organization.account_warehouse_assignments IS
-    'Independent explicit Account-to-Warehouse assignment. Branch assignment never implies Warehouse access; revocation is terminal and re-grant requires a new AssignmentId.';
+    'Independent explicit Account-to-Warehouse assignment. Branch assignment never implies Warehouse access; reason/correlation and revocation actor/reason evidence are preserved. Re-grant requires a new AssignmentId.';
 
 REVOKE ALL ON ALL TABLES IN SCHEMA organization FROM PUBLIC;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA organization FROM PUBLIC;

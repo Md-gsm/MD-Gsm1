@@ -22,6 +22,7 @@ namespace MDGsm.Organization.Infrastructure;
 public sealed class PostgresFirstRunOrganizationBootstrapService : IFirstRunOrganizationBootstrapService
 {
     private const string LockNamespace = "MDGSM.ORGANIZATION.FIRST_RUN.ORGANIZATION_CREATED|v2|";
+    private const string InitialAssignmentReason = "Initial first-run Organization bootstrap";
     private readonly IOrganizationUnitOfWork _unitOfWork;
     private readonly IOrganizationHistoryWriter _history;
     private readonly IOrganizationFirstRunBootstrapAuthorization _bootstrapAuthorization;
@@ -165,10 +166,12 @@ public sealed class PostgresFirstRunOrganizationBootstrapService : IFirstRunOrga
                     ownerAccountId, createdAtUtc, cancellationToken);
                 await InsertBranchAssignmentAsync(
                     postgres.Connection, postgres.Transaction, branchAssignment,
-                    ownerAccountId, createdAtUtc, cancellationToken);
+                    ownerAccountId, InitialAssignmentReason, payload.SetupOperationId,
+                    createdAtUtc, cancellationToken);
                 await InsertWarehouseAssignmentAsync(
                     postgres.Connection, postgres.Transaction, warehouseAssignment,
-                    ownerAccountId, createdAtUtc, cancellationToken);
+                    ownerAccountId, InitialAssignmentReason, payload.SetupOperationId,
+                    createdAtUtc, cancellationToken);
 
                 await AppendInitialHistoryAsync(
                     transaction, command, organization, shopUnit, branch, warehouse,
@@ -449,14 +452,18 @@ public sealed class PostgresFirstRunOrganizationBootstrapService : IFirstRunOrga
         NpgsqlTransaction transaction,
         AccountBranchAssignment assignment,
         Guid ownerAccountId,
+        string assignmentReason,
+        Guid correlationId,
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
         await using var command = new NpgsqlCommand("""
             INSERT INTO organization.account_branch_assignments
                 (assignment_id, account_id, branch_id, lifecycle_state, row_version,
-                 assigned_at_utc, assigned_by_account_id, revoked_at_utc)
-            VALUES (@id, @account, @branch, @state, 1, @assigned, @actor, NULL);
+                 assigned_at_utc, assigned_by_account_id, assignment_reason, correlation_id,
+                 revoked_at_utc, revoked_by_account_id, revocation_reason)
+            VALUES (@id, @account, @branch, @state, 1, @assigned, @actor, @reason, @correlation,
+                    NULL, NULL, NULL);
             """, connection, transaction);
         command.Parameters.Add("id", NpgsqlDbType.Uuid).Value = assignment.Id.Value;
         command.Parameters.Add("account", NpgsqlDbType.Uuid).Value = assignment.Account.Value;
@@ -464,6 +471,8 @@ public sealed class PostgresFirstRunOrganizationBootstrapService : IFirstRunOrga
         command.Parameters.Add("state", NpgsqlDbType.Text).Value = assignment.Status.ToString().ToUpperInvariant();
         command.Parameters.Add("assigned", NpgsqlDbType.TimestampTz).Value = now;
         command.Parameters.Add("actor", NpgsqlDbType.Uuid).Value = ownerAccountId;
+        command.Parameters.Add("reason", NpgsqlDbType.Text).Value = assignmentReason;
+        command.Parameters.Add("correlation", NpgsqlDbType.Uuid).Value = correlationId;
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
@@ -472,14 +481,18 @@ public sealed class PostgresFirstRunOrganizationBootstrapService : IFirstRunOrga
         NpgsqlTransaction transaction,
         AccountWarehouseAssignment assignment,
         Guid ownerAccountId,
+        string assignmentReason,
+        Guid correlationId,
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
         await using var command = new NpgsqlCommand("""
             INSERT INTO organization.account_warehouse_assignments
                 (assignment_id, account_id, warehouse_id, lifecycle_state, row_version,
-                 assigned_at_utc, assigned_by_account_id, revoked_at_utc)
-            VALUES (@id, @account, @warehouse, @state, 1, @assigned, @actor, NULL);
+                 assigned_at_utc, assigned_by_account_id, assignment_reason, correlation_id,
+                 revoked_at_utc, revoked_by_account_id, revocation_reason)
+            VALUES (@id, @account, @warehouse, @state, 1, @assigned, @actor, @reason, @correlation,
+                    NULL, NULL, NULL);
             """, connection, transaction);
         command.Parameters.Add("id", NpgsqlDbType.Uuid).Value = assignment.Id.Value;
         command.Parameters.Add("account", NpgsqlDbType.Uuid).Value = assignment.Account.Value;
@@ -487,6 +500,8 @@ public sealed class PostgresFirstRunOrganizationBootstrapService : IFirstRunOrga
         command.Parameters.Add("state", NpgsqlDbType.Text).Value = assignment.Status.ToString().ToUpperInvariant();
         command.Parameters.Add("assigned", NpgsqlDbType.TimestampTz).Value = now;
         command.Parameters.Add("actor", NpgsqlDbType.Uuid).Value = ownerAccountId;
+        command.Parameters.Add("reason", NpgsqlDbType.Text).Value = assignmentReason;
+        command.Parameters.Add("correlation", NpgsqlDbType.Uuid).Value = correlationId;
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
@@ -504,7 +519,7 @@ public sealed class PostgresFirstRunOrganizationBootstrapService : IFirstRunOrga
         CancellationToken cancellationToken)
     {
         var actor = AccountReference.From(ownerAccountId);
-        var reason = "Initial first-run Organization bootstrap";
+        var reason = InitialAssignmentReason;
         var correlation = command.Payload.SetupOperationId;
         var key = command.Payload.IdempotencyKey;
         var effectiveAtUtc = command.Context.RequestedAtUtc;
