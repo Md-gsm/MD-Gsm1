@@ -673,6 +673,7 @@ public partial class MainWindow : Window
     }
 
     private bool _personsLogoutCompletedBeforeClose;
+    private bool _authenticatedSessionCloseStarted;
 
     protected override async void OnClosing(CancelEventArgs e)
     {
@@ -682,7 +683,15 @@ public partial class MainWindow : Window
             return;
         }
 
-        // Keep the WPF dispatcher alive until the server has had a chance to revoke this session.
+        // Only the first close request may perform the asynchronous app-wide logout.
+        // Re-entrant close requests must remain cancelled until that cleanup finishes.
+        if (_authenticatedSessionCloseStarted)
+        {
+            e.Cancel = true;
+            return;
+        }
+
+        _authenticatedSessionCloseStarted = true;
         e.Cancel = true;
         try
         {

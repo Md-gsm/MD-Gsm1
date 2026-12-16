@@ -140,6 +140,25 @@ class DashboardUiContractTests(unittest.TestCase):
         self.assertIn("await ClearPendingTokenAsync();", pending_close)
         self.assertIn("_connection?.Dispose();", pending_close)
 
+    def test_dashboard_close_revokes_the_app_session_only_once(self):
+        main = (ROOT / "src/Host/Desktop/MainWindow.xaml.cs").read_text(encoding="utf-8")
+        closing_start = main.index("protected override async void OnClosing")
+        closing = main[closing_start:]
+
+        reentrant_guard_start = closing.index("if (_authenticatedSessionCloseStarted)")
+        reentrant_guard_end = closing.index("_authenticatedSessionCloseStarted = true;", reentrant_guard_start)
+        reentrant_guard = closing[reentrant_guard_start:reentrant_guard_end]
+        started = closing.index("_authenticatedSessionCloseStarted = true;")
+        revoke = closing.index("await ClosePersonsWorkspaceAsync();")
+        completed = closing.index("_personsLogoutCompletedBeforeClose = true;")
+        close = closing.index("Close();", completed)
+
+        self.assertIn("e.Cancel = true;", reentrant_guard)
+        self.assertIn("return;", reentrant_guard)
+        self.assertLess(started, revoke)
+        self.assertLess(revoke, completed)
+        self.assertLess(completed, close)
+
     def test_persons_workspace_is_authenticated_and_uses_the_server_api(self):
         workspace = (ROOT / "src/Host/Desktop/PersonsWorkspace.cs").read_text(encoding="utf-8")
         api_client = (ROOT / "src/Host/Client/PersonsApiClient.cs").read_text(encoding="utf-8")
