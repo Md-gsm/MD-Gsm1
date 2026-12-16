@@ -187,9 +187,22 @@ public sealed class PersonsPreviewInstallerTests
         Assert.DoesNotContain("ClearPendingTokenAsync", transferBranch);
         Assert.DoesNotContain("_connection?.Dispose()", transferBranch);
 
-        var unauthenticatedCloseBranch = closingMethod[unauthenticatedCloseStart..];
-        Assert.Contains("await ClearPendingTokenAsync();", unauthenticatedCloseBranch);
-        Assert.Contains("_connection?.Dispose();", unauthenticatedCloseBranch);
+        Assert.Contains("if (_authenticationOperationInProgress)", closingMethod);
+        Assert.Contains("_closeRequested = true;", closingMethod);
+        Assert.Contains("await CompleteUnauthenticatedCloseAsync();", closingMethod);
+
+        var cleanupStart = loginCode.IndexOf(
+            "private async Task CompleteUnauthenticatedCloseAsync()", StringComparison.Ordinal);
+        var cleanupEnd = loginCode.IndexOf(
+            "private async Task ClearPendingTokenAsync()", cleanupStart, StringComparison.Ordinal);
+        Assert.True(cleanupStart >= 0, "Unauthenticated close must use one shared cleanup method.");
+        Assert.True(cleanupEnd > cleanupStart);
+        var cleanupMethod = loginCode[cleanupStart..cleanupEnd];
+        var revoke = cleanupMethod.IndexOf("await ClearPendingTokenAsync();", StringComparison.Ordinal);
+        var dispose = cleanupMethod.IndexOf("_connection?.Dispose();", StringComparison.Ordinal);
+        Assert.Contains("_closeStarted = true;", cleanupMethod);
+        Assert.True(revoke >= 0, "The pending token must be revoked before closing the connection.");
+        Assert.True(dispose > revoke, "The shared HTTP connection must be disposed after token revocation.");
     }
 
     [Fact]
