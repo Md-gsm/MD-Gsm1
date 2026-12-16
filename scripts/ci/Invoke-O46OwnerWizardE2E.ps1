@@ -53,8 +53,69 @@ if (-not [string]::Equals($actualWizardUser, $WizardExpectedUser, [StringCompari
     throw 'The retained WPF Owner Wizard identity differs from the original Setup identity.'
 }
 
+function Read-O46SetupStateJson {
+    param(
+        [Parameter(Mandatory = $true)][string] $Path,
+        [ValidateRange(1, 30000)][int] $LockTimeoutMilliseconds = 5000,
+        [switch] $ReturnNullWhenBusy
+    )
+
+    # O46FileOwnerBootstrapSetupReceiptWriter deliberately takes an exclusive
+    # FileShare.None lease while it updates the SYSTEM-owned lifecycle file.
+    # This CI observer must wait for that lease; it must not weaken the
+    # production writer lock or fail the live Wizard test on a transient read.
+    $deadline = [DateTime]::UtcNow.AddMilliseconds($LockTimeoutMilliseconds)
+    $readShare = [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete
+    do {
+        $stream = $null
+        $reader = $null
+        try {
+            $stream = [System.IO.File]::Open(
+                $Path,
+                [System.IO.FileMode]::Open,
+                [System.IO.FileAccess]::Read,
+                $readShare)
+            $reader = [System.IO.StreamReader]::new(
+                $stream,
+                [System.Text.Encoding]::UTF8,
+                $true)
+            $jsonText = $reader.ReadToEnd()
+            $reader.Dispose()
+            $reader = $null
+            $stream = $null
+
+            if ([string]::IsNullOrWhiteSpace($jsonText)) {
+                throw 'The installer-owned Central Setup state file is empty.'
+            }
+            return (ConvertFrom-Json -InputObject $jsonText -ErrorAction Stop)
+        }
+        catch [System.IO.IOException] {
+            if ([DateTime]::UtcNow -ge $deadline) {
+                if ($ReturnNullWhenBusy) {
+                    return $null
+                }
+                throw 'The installer-owned Central Setup state remained exclusively locked beyond the bounded read window.'
+            }
+            Start-Sleep -Milliseconds 100
+        }
+        finally {
+            if ($null -ne $reader) {
+                $reader.Dispose()
+            }
+            elseif ($null -ne $stream) {
+                $stream.Dispose()
+            }
+        }
+    } while ([DateTime]::UtcNow -lt $deadline)
+
+    if ($ReturnNullWhenBusy) {
+        return $null
+    }
+    throw 'The installer-owned Central Setup state could not be read within the bounded read window.'
+}
+
 $databaseState = Get-Content -LiteralPath $DatabaseStatePath -Raw | ConvertFrom-Json
-$setupState = Get-Content -LiteralPath $SetupStatePath -Raw | ConvertFrom-Json
+$setupState = Read-O46SetupStateJson -Path $SetupStatePath -LockTimeoutMilliseconds 5000
 if ($databaseState.Status -ne 'ready' -or
     $databaseState.DatabaseName -ne 'mdgsm' -or
     [int]$databaseState.PostgreSqlMajor -ne 18 -or
@@ -347,8 +408,10 @@ public static class MDGsmO46WizardNativeWindow {
         if ($wizard.HasExited) {
             throw 'The actual WPF Owner Wizard exited during the first Owner registration.'
         }
-        $currentSetupState = Get-Content -LiteralPath $SetupStatePath -Raw | ConvertFrom-Json
-        if ($null -ne $currentSetupState.Receipts -and $null -ne $currentSetupState.Receipts.OwnerBound) {
+        $currentSetupState = Read-O46SetupStateJson -Path $SetupStatePath -LockTimeoutMilliseconds 500 -ReturnNullWhenBusy
+        if ($null -ne $currentSetupState -and
+            $null -ne $currentSetupState.Receipts -and
+            $null -ne $currentSetupState.Receipts.OwnerBound) {
             $candidateReceipt = $currentSetupState.Receipts.OwnerBound
             if ($candidateReceipt.Status -eq 'Committed') {
                 $ownerReceipt = $candidateReceipt
@@ -412,7 +475,7 @@ SELECT
         throw ('The PostgreSQL Owner claim field-by-field verification failed. Username follows NFC + invariant uppercase normalization. SafeCounts=' + $ownerDatabaseProof)
     }
 
-    $finalSetupState = Get-Content -LiteralPath $SetupStatePath -Raw | ConvertFrom-Json
+    $finalSetupState = Read-O46SetupStateJson -Path $SetupStatePath -LockTimeoutMilliseconds 10000
     $finalReceipt = $finalSetupState.Receipts.OwnerBound
     if ($finalSetupState.Status -cne 'OwnerBound' -or
         $finalSetupState.Status -eq 'Completed' -or
