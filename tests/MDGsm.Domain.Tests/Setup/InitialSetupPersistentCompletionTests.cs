@@ -92,6 +92,14 @@ public sealed class InitialSetupPersistentCompletionTests
             Assert.True(restored.MustHandOffToLogin);
             Assert.Null(restored.PendingAttempt);
             Assert.Equal(4, restored.Receipts.Count);
+            Assert.Equal(
+                InitialSetupStartupRoute.Login,
+                InitialSetupStartupRouter.Classify(
+                    lifecycleStateValid: true,
+                    setupCompleted: restored.MustHandOffToLogin,
+                    showWizardHint: true,
+                    securityProfileValid: true,
+                    installationIdentityValid: true));
 
             var restartedCoordinator = new InitialSetupModuleCoordinator(
                 restartedStore, restartedStore, owner, organization, accounting);
