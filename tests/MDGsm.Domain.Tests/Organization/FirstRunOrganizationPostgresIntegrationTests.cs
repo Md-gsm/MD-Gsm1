@@ -491,6 +491,33 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
 
         // The receipt must be bound to the same InstallationId as its root,
         // and there can be only one OrganizationCreated receipt per root.
+        // R1 permits at most one ACTIVE Branch for the Organization.
+        await AssertDatabaseErrorAsync(
+            database.ConnectionString,
+            """
+            INSERT INTO organization.branches
+                (branch_id, organization_id, branch_code, branch_name, lifecycle_state,
+                 created_by_account_id, updated_by_account_id)
+            VALUES (@branch, @organization, 'SECOND', 'Second active branch', 'ACTIVE', @owner, @owner);
+            """,
+            PostgresErrorCodes.UniqueViolation,
+            ("branch", Guid.CreateVersion7()),
+            ("organization", receipt.OrganizationId),
+            ("owner", seed.AccountId));
+
+        await using (var branchIndex = new NpgsqlCommand("""
+            SELECT pg_get_indexdef(indexrelid)
+              FROM pg_index
+             WHERE indrelid = 'organization.branches'::regclass
+               AND indexrelid = 'organization.ux_organization_branches_one_active_per_org'::regclass;
+            """, connection))
+        {
+            var definition = (string?)await branchIndex.ExecuteScalarAsync();
+            Assert.Equal(
+                "CREATE UNIQUE INDEX ux_organization_branches_one_active_per_org ON organization.branches USING btree (organization_id) WHERE (lifecycle_state = 'ACTIVE'::text)",
+                definition);
+        }
+
         // The entire installation database is a single-shop database:
         // a different InstallationId must not allow a second Organization root.
         await AssertDatabaseErrorAsync(

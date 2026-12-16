@@ -42,6 +42,12 @@ CREATE TABLE organization.branches (
 CREATE INDEX ix_organization_branches_org_state
     ON organization.branches (organization_id, lifecycle_state, branch_code);
 
+-- R1 is a single-branch product: historical inactive/archived branches may be
+-- retained, but at most one branch per Organization may be ACTIVE at any time.
+CREATE UNIQUE INDEX ux_organization_branches_one_active_per_org
+    ON organization.branches (organization_id)
+    WHERE lifecycle_state = 'ACTIVE';
+
 CREATE TABLE organization.warehouses (
     warehouse_id uuid PRIMARY KEY,
     organization_id uuid NOT NULL,
