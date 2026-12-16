@@ -341,7 +341,7 @@ jobs:
             if [[ "$label" == "true" ]]; then
               docker rm --force mdgsm-postgres18
             else
-              printf '%s\\n' "Refusing to remove an unowned container named mdgsm-postgres18." >&2
+              echo "Refusing to remove an unowned container named mdgsm-postgres18." >&2
               exit 1
             fi
           fi
