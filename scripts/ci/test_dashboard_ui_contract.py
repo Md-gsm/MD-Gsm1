@@ -116,7 +116,7 @@ class DashboardUiContractTests(unittest.TestCase):
         self.assertIn("InitialSetupStartupRouter.Classify(", startup)
         self.assertIn("InitialSetupStartupRoute.Login => O46StartupRoute.Login", startup)
         self.assertIn("InitialSetupStartupRoute.Wizard => O46StartupRoute.Wizard", startup)
-        self.assertIn("InitialSetupStartupRoute.Blocked", startup)
+        self.assertIn("_ => O46StartupRoute.Blocked", startup)
         self.assertIn('TryGetBootstrap(settings.RootElement, out var bootstrap)', startup)
         self.assertIn('string.Equals(installationId, expectedInstallationId, StringComparison.Ordinal)', startup)
         self.assertIn("schemaVersionNumber is not (1 or 2)", startup)
