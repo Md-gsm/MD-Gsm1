@@ -55,6 +55,11 @@ public sealed class InitialSetupLocalContinuationPipeHostedService(
             stoppingToken).ConfigureAwait(false);
         if (state is null)
             throw new InvalidDataException("The installer-bound first-run lifecycle state is missing.");
+        if (state.InstallationId != _installation.InstallationId ||
+            state.SetupOperationId != _installation.SetupOperationId)
+        {
+            throw new InvalidDataException("The loaded first-run lifecycle belongs to a different installer-bound Setup operation.");
+        }
         if (state.Stage == InitialSetupStage.Completed)
         {
             _logger.LogInformation("First-run Setup is already Completed; the continuation pipe remains closed.");
