@@ -31,6 +31,9 @@
 | 0006 | `0006_finance_party_accounts.sql` | Finance-owned unique Party subledger account identity; no cross-module FK or balance duplication |
 | 0007 | `0007_persons_temporary_workflows.sql` | Temporary workflow metadata and encrypted payload lifecycle |
 | 0008 | `0008_persons_party_merge.sql` | Persons-owned Party merge operation records and merge-state columns |
+| 0009 | `0009_accounting_core.sql` | Accounting-owned first-run FiscalPeriod linked by opaque OrganizationId and immutable InitialFiscalPeriodCreated receipt only; no cross-module FK, COA/Journal/Posting/Tax/Outbox, grants or runtime |
+
+Migration 0009 has been narrowed by the Product Owner's 2026-12-15 authorization to the initial FiscalPeriod, its opaque OrganizationId link to the committed OrganizationCreated receipt, and its immutable setup receipt only; see `docs/modules/accounting/MDG-ACC-FIRST-RUN-FISCAL-PERIOD-PERSISTENCE-001_v0.1.md`. Its Linux/Windows PostgreSQL 18 disposable proof remains a required gate; this does not authorize applying it to a persistent or production database.
 
 The duplicate national-identifier migration from the older PR #47 branch was not imported because main already owns version 0004. The unused row-version follow-up was folded out before application; migration 0006 is the single initial Finance schema migration. The eight-version sequence was validated on disposable PostgreSQL 18 Linux/Windows CI. Exact main SHA `f011c94d52bc06c7e213abb6e480180e9ea73f40` later passed push CI (Persons 13/13, CodeQL and Charter; 15/15 check-runs). This remains disposable CI only.
 
