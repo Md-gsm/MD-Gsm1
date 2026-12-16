@@ -71,12 +71,27 @@ public sealed class InitialSetupLocalContinuationPipeHostedService(
             try
             {
                 await Task.Run(endpoint.WaitForClient, stoppingToken).ConfigureAwait(false);
-                var reply = await Task.Run(
-                    async () => await endpoint.AuthenticateOneClientAndRespondAsync(
-                        ProcessClientAsync,
-                        SerializeReply,
-                        stoppingToken).ConfigureAwait(false),
-                    stoppingToken).ConfigureAwait(false);
+                InitialSetupContinuationPipeReply reply;
+                try
+                {
+                    reply = await Task.Run(
+                        async () => await endpoint.AuthenticateOneClientAndRespondAsync(
+                            ProcessClientAsync,
+                            SerializeReply,
+                            stoppingToken).ConfigureAwait(false),
+                        stoppingToken).ConfigureAwait(false);
+                }
+                catch (IOException exception)
+                {
+                    // A client may close while a durable operation is running.
+                    // The coordinator's receipts make the operation replayable;
+                    // keep the local endpoint alive so the next Wizard launch
+                    // can read back the result instead of losing the service.
+                    _logger.LogWarning(
+                        "The continuation client disconnected before receiving its response. The durable Setup state will be reconciled on retry. HResult=0x{HResult:X8}",
+                        unchecked((uint)exception.HResult));
+                    continue;
+                }
 
                 _logger.LogInformation(
                     "First-run continuation completed one request. Status={Status}; Stage={Stage}; Version={Version}",
