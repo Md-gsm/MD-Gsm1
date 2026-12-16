@@ -142,6 +142,22 @@ class DashboardUiContractTests(unittest.TestCase):
         self.assertIn("await ClearPendingTokenAsync();", pending_close)
         self.assertIn("_connection?.Dispose();", pending_close)
 
+    def test_dashboard_refreshes_transport_lease_from_identityaccess(self):
+        main = (ROOT / "src/Host/Desktop/MainWindow.xaml.cs").read_text(encoding="utf-8")
+        session = (ROOT / "src/Host/Desktop/AuthenticatedIdentityAccessSession.cs").read_text(encoding="utf-8")
+        client = (ROOT / "src/Host/Client/IdentityAccessApiClient.cs").read_text(encoding="utf-8")
+        middleware = (ROOT / "src/Host/Api/Security/SessionAuthenticationMiddleware.cs").read_text(encoding="utf-8")
+        headers = (ROOT / "src/Modules/IdentityAccess/Contracts/IdentityAccessDtos.cs").read_text(encoding="utf-8")
+
+        self.assertIn("_clockTimer.Tick += async", main)
+        self.assertIn("await _authenticatedSession.RefreshLeaseAsync()", main)
+        self.assertIn("IdentityAccessClient.HeartbeatAsync(token)", session)
+        self.assertIn("IdentityAccessHttpHeaders.SessionLeaseExpiresAtUtc", client)
+        self.assertIn("IdentityAccessHttpHeaders.SessionLeaseExpiresAtUtc", middleware)
+        self.assertIn("X-MDGsm-Session-Lease-Expires-At", headers)
+        self.assertNotIn("TimeSpan.FromSeconds(180)", main)
+        self.assertNotIn("TimeSpan.FromMinutes(3)", session)
+
     def test_dashboard_close_revokes_the_app_session_only_once(self):
         main = (ROOT / "src/Host/Desktop/MainWindow.xaml.cs").read_text(encoding="utf-8")
         closing_start = main.index("protected override async void OnClosing")

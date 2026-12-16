@@ -452,6 +452,14 @@ public sealed class IdentityAccessHttpEndToEndTests
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", active.AccessToken);
         var heartbeat = await client.PostAsync("/api/v1/identity/heartbeat", content: null);
         Assert.Equal(HttpStatusCode.NoContent, heartbeat.StatusCode);
+        Assert.True(heartbeat.Headers.TryGetValues(
+            IdentityAccessHttpHeaders.SessionLeaseExpiresAtUtc, out var leaseValues));
+        Assert.True(DateTimeOffset.TryParse(
+            leaseValues!.Single(),
+            System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.RoundtripKind,
+            out var renewedLeaseExpiry));
+        Assert.True(renewedLeaseExpiry > DateTimeOffset.UtcNow);
 
         // Exercise the real Search endpoint with its feature flag enabled. This second
         // host uses the marked disposable DB's test-admin connection so the Persons

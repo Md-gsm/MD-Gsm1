@@ -1,6 +1,7 @@
 using System.Net.Http.Headers;
 using System.Security.Claims;
 using MDGsm.IdentityAccess.Application;
+using MDGsm.IdentityAccess.Contracts;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 
@@ -97,15 +98,24 @@ public sealed class SessionAuthenticationMiddleware(RequestDelegate next)
         // Background heartbeat refreshes only the transport lease. A user-initiated
         // protected request records activity separately, so idle heartbeats cannot keep a
         // session alive indefinitely.
+        var newLeaseExpiresAtUtc = now.Add(policy.LeaseDuration);
         var renewed = isHeartbeatRequest
             ? await sessions.TryHeartbeatAsync(
-                digest, identity.CredentialVersion, now, now.Add(policy.LeaseDuration), context.RequestAborted)
+                digest, identity.CredentialVersion, now, newLeaseExpiresAtUtc, context.RequestAborted)
             : await sessions.TryRecordActivityAsync(
-                digest, identity.CredentialVersion, now, now.Add(policy.LeaseDuration), context.RequestAborted);
+                digest, identity.CredentialVersion, now, newLeaseExpiresAtUtc, context.RequestAborted);
         if (!renewed)
         {
             await Unauthorized(context);
             return;
+        }
+
+        // Send the database-generated expiry so Desktop never guesses or hard-codes
+        // the technical lease duration. Heartbeat does not update LastSeen/user activity.
+        if (isHeartbeatRequest)
+        {
+            context.Response.Headers[IdentityAccessHttpHeaders.SessionLeaseExpiresAtUtc] =
+                newLeaseExpiresAtUtc.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
         }
 
         var accountId = identity.AccountId.Value.ToString("D");

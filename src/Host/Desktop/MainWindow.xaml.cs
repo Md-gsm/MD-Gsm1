@@ -60,14 +60,30 @@ public partial class MainWindow : Window
         _menuCloseTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
         _menuCloseTimer.Tick += MenuCloseTimer_Tick;
         _clockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
-        _clockTimer.Tick += (_, _) =>
+        _clockTimer.Tick += async (_, _) =>
         {
             UpdatePersianClock();
             if (!_authenticatedSession.IsUsable)
             {
                 StatusText.Text = "نشست منقضی شده است؛ برنامه در حال خروج امن است.";
                 Close();
+                return;
             }
+
+            var renewed = await _authenticatedSession.RefreshLeaseAsync();
+            if (!renewed && !_authenticatedSession.IsUsable)
+            {
+                StatusText.Text = "نشست منقضی یا لغو شده است؛ برنامه در حال خروج امن است.";
+                Close();
+                return;
+            }
+
+            if (!renewed)
+                StatusText.Text = "ارتباط با سرویس احراز هویت برقرار نیست؛ تمدید نشست دوباره تلاش می‌شود.";
+            else if (StatusText.Text.StartsWith("ارتباط با سرویس احراز هویت", StringComparison.Ordinal))
+                StatusText.Text = _authenticatedSession.IsProductOwner
+                    ? "مالک اصلی وارد شده است."
+                    : "نشست کاربری معتبر است.";
         };
         _clockTimer.Start();
     }

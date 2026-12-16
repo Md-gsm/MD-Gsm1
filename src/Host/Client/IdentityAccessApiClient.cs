@@ -1,4 +1,5 @@
 using System.Net.Http.Headers;
+using System.Globalization;
 using System.Net.Http.Json;
 using System.Text.Json;
 using MDGsm.IdentityAccess.Contracts;
@@ -46,6 +47,34 @@ public sealed class IdentityAccessApiClient(HttpClient httpClient)
         {
             throw new InvalidDataException("IdentityAccess returned an invalid login response.");
         }
+    }
+
+    public async Task<DateTimeOffset> HeartbeatAsync(
+        string accessToken,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(accessToken);
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, "api/v1/identity/heartbeat");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        using var response = await httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+            throw await CreateExceptionAsync(response, cancellationToken).ConfigureAwait(false);
+
+        if (!response.Headers.TryGetValues(IdentityAccessHttpHeaders.SessionLeaseExpiresAtUtc, out var values))
+            throw new InvalidDataException("IdentityAccess did not return the renewed session lease expiry.");
+
+        var leaseValues = values.ToArray();
+        if (leaseValues.Length != 1
+            || !DateTimeOffset.TryParse(
+                leaseValues[0],
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.RoundtripKind,
+                out var leaseExpiresAtUtc)
+            || leaseExpiresAtUtc <= DateTimeOffset.UtcNow)
+            throw new InvalidDataException("IdentityAccess returned an invalid session lease expiry.");
+
+        return leaseExpiresAtUtc;
     }
 
     public async Task<ProductOwnerAuthorityDecision> GetCurrentProductOwnerAuthorityAsync(
