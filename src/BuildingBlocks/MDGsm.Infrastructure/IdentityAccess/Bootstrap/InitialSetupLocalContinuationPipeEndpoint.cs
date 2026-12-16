@@ -91,7 +91,8 @@ public sealed class InitialSetupLocalContinuationPipeEndpoint : IDisposable
         var request = _server.ReadAuthenticatedRequest(HandshakeRequest.Length);
         try
         {
-            if (!CryptographicOperations.FixedTimeEquals(request.Payload, HandshakeRequest))
+            if (request.Payload.Length != HandshakeRequest.Length ||
+                !CryptographicOperations.FixedTimeEquals(request.Payload, HandshakeRequest))
                 throw new UnauthorizedAccessException("The Setup continuation handshake payload is invalid.");
 
             var authenticated = new AuthenticatedLocalSetupPipeClient(request.ClientBinding);
@@ -135,7 +136,8 @@ public sealed class InitialSetupLocalContinuationPipeEndpoint : IDisposable
         byte[]? responseBytes = null;
         try
         {
-            if (!CryptographicOperations.FixedTimeEquals(request.Payload, HandshakeRequest))
+            if (request.Payload.Length != HandshakeRequest.Length ||
+                !CryptographicOperations.FixedTimeEquals(request.Payload, HandshakeRequest))
                 throw new UnauthorizedAccessException("The Setup continuation handshake payload is invalid.");
 
             var authenticated = new AuthenticatedLocalSetupPipeClient(request.ClientBinding);
