@@ -544,7 +544,7 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
 
     private async Task ContinueSetupAsync()
     {
-        if (!_ownerBound || _inputSnapshotInvalid || _setupCompletionSignaled)
+        if (!_ownerBound || _inputSnapshotInvalid || _validatedShopName is null || !_validatedJalaliFiscalYear.HasValue || _setupCompletionSignaled)
             return;
 
         try
