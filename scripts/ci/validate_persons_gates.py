@@ -211,6 +211,8 @@ def run_spec(root: Path) -> None:
         raise GateFailure("Linux PostgreSQL must be started by the isolated Docker bootstrap step, not pre-pulled as a GitHub service.")
     if "bash scripts/ci/start-postgres18-linux.sh" not in linux_job_body:
         raise GateFailure("Linux PostgreSQL job must run the shared isolated PostgreSQL 18.6 bootstrap script.")
+    if "mdgsm.disposable" not in linux_job_body or "docker rm --force mdgsm-postgres18" not in linux_job_body:
+        raise GateFailure("Linux PostgreSQL job must remove only its explicitly owned disposable container after all tests.")
     postgres_bootstrap = root / "scripts/ci/start-postgres18-linux.sh"
     postgres_bootstrap_text = postgres_bootstrap.read_text(encoding="utf-8", errors="replace") if postgres_bootstrap.exists() else ""
     if not postgres_bootstrap_text:
