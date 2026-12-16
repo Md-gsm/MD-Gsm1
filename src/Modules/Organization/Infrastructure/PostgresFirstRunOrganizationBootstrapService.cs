@@ -17,7 +17,7 @@ namespace MDGsm.Organization.Infrastructure;
 /// The caller supplies only an opaque, server-minted local-continuation proof;
 /// Owner identity and the one-shot BOOTSTRAP_ONLY capability are verified on
 /// the exact transaction that writes the masters, two assignments, history
-/// and final immutable receipt. This adapter is not registered in the API host.
+/// and final immutable receipt. The host may register it only in the explicit pre-login Setup composition; it is not exposed as an ordinary API route.
 /// </summary>
 public sealed class PostgresFirstRunOrganizationBootstrapService : IFirstRunOrganizationBootstrapService
 {
