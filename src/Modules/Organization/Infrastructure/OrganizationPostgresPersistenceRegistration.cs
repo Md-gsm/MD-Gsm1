@@ -45,6 +45,7 @@ public static class OrganizationPostgresPersistenceRegistration
         services.AddScoped<IOrganizationRetentionEvidenceReader, PostgresOrganizationRetentionEvidenceReader>();
         services.AddScoped<IOrganizationRetentionPolicy, OrganizationRetentionPolicyService>();
         services.AddScoped<OrganizationAtomicOperationService>();
+        services.AddScoped<IFirstRunOrganizationBootstrapService, PostgresFirstRunOrganizationBootstrapService>();
         return services;
     }
 }

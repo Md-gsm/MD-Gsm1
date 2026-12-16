@@ -16,9 +16,22 @@ BEGIN
       FROM pg_class c
       JOIN pg_namespace n ON n.oid = c.relnamespace
      WHERE n.nspname = 'organization'
-       AND c.relkind = 'r';
+       AND c.relkind = 'r'
+       AND c.relname IN (
+           'relationship_history',
+           'relationship_history_changes',
+           'legal_hold_cases',
+           'legal_hold_decisions',
+           'legal_hold_idempotency',
+           'legal_hold_coverage_evidence',
+           'retention_schedules',
+           'retention_schedule_rules',
+           'retention_classification_evidence',
+           'retention_classification_classes',
+           'retention_trigger_evidence'
+       );
     IF v_table_count <> 11 THEN
-        RAISE EXCEPTION 'Expected 11 Migration 0018 tables, found %', v_table_count;
+        RAISE EXCEPTION 'Expected all 11 Migration 0018-owned tables to exist, found %', v_table_count;
     END IF;
 
     SELECT count(*) INTO v_public_acl_count

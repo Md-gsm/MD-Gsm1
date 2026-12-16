@@ -298,7 +298,8 @@ def run_architecture(root: Path) -> None:
             "MDGsm.Application", "MDGsm.Setup.Contracts", "MDGsm.IdentityAccess.Application",
             "MDGsm.AuditSecurity.Application", "MDGsm.AuditSecurity.Contracts",
             "MDGsm.Persons.Application", "MDGsm.Persons.Infrastructure",
-            "MDGsm.Accounting.Application", "MDGsm.Accounting.Infrastructure"
+            "MDGsm.Accounting.Application", "MDGsm.Accounting.Infrastructure",
+            "MDGsm.Organization.Application"
         },
         "BuildingBlocks/MDGsm.Setup.Contracts/MDGsm.Setup.Contracts.csproj": set(),
         "BuildingBlocks/MDGsm.Client/MDGsm.Client.csproj": set(),

@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="MDGsm.Organization.Application" />
+    <InternalsVisibleTo Include="MDGsm.Organization.Infrastructure" />
     <InternalsVisibleTo Include="MDGsm.Domain.Tests" />
   </ItemGroup>
 </Project>
