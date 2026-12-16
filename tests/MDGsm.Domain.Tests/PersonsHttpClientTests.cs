@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using MDGsm.Client;
 using MDGsm.Host.Client;
+using MDGsm.IdentityAccess.Contracts;
 using MDGsm.Persons.Contracts;
 using Xunit;
 
@@ -110,6 +111,66 @@ public sealed class PersonsHttpClientTests
 
         Assert.Equal("SelectionRequired", result.Outcome);
         Assert.Empty(result.Candidates);
+    }
+
+    [Fact]
+    public async Task GetCurrentProductOwnerAuthority_SendsBearerAndReturnsBoundOwnerDecision()
+    {
+        var accountId = Guid.CreateVersion7();
+        var sessionId = Guid.CreateVersion7();
+        var expected = new ProductOwnerAuthorityDecision(
+            ProductOwnerAuthorityStatus.BoundOwner,
+            accountId,
+            sessionId,
+            1L,
+            ModuleContractVersion.Current,
+            "immutable_installation_owner_binding_v1");
+        using var http = CreateClient(request =>
+        {
+            Assert.Equal(HttpMethod.Get, request.Method);
+            Assert.Equal("/api/v1/identity/access-context", request.RequestUri!.AbsolutePath);
+            Assert.Equal("Bearer", request.Headers.Authorization?.Scheme);
+            Assert.Equal("opaque-token", request.Headers.Authorization?.Parameter);
+            return Json(HttpStatusCode.OK,
+                JsonSerializer.Serialize(expected, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        });
+        var client = new IdentityAccessApiClient(http);
+
+        var result = await client.GetCurrentProductOwnerAuthorityAsync("opaque-token");
+
+        Assert.Equal(expected, result);
+        Assert.True(result.IsBoundOwner);
+    }
+
+    [Fact]
+    public async Task GetCurrentProductOwnerAuthority_RejectsInconsistentNonOwnerBindingVersion()
+    {
+        var inconsistent = new ProductOwnerAuthorityDecision(
+            ProductOwnerAuthorityStatus.NotOwner,
+            Guid.CreateVersion7(),
+            Guid.CreateVersion7(),
+            1L,
+            ModuleContractVersion.Current,
+            "invalid-test-response");
+        using var http = CreateClient(_ => Json(HttpStatusCode.OK,
+            JsonSerializer.Serialize(inconsistent, new JsonSerializerOptions(JsonSerializerDefaults.Web))));
+        var client = new IdentityAccessApiClient(http);
+
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            client.GetCurrentProductOwnerAuthorityAsync("opaque-token"));
+    }
+
+    [Fact]
+    public async Task GetCurrentProductOwnerAuthority_PropagatesUnavailableHttpStatus()
+    {
+        using var http = CreateClient(_ => Json(HttpStatusCode.ServiceUnavailable,
+            "{\"error\":\"identity_owner_binding_unavailable\"}"));
+        var client = new IdentityAccessApiClient(http);
+
+        var exception = await Assert.ThrowsAsync<ApiClientException>(() =>
+            client.GetCurrentProductOwnerAuthorityAsync("opaque-token"));
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, exception.StatusCode);
     }
 
     [Fact]
