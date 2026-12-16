@@ -8,11 +8,23 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
-        if (O46OwnerBootstrapStartup.IsWizardModeEnabled())
+        var startupRoute = O46OwnerBootstrapStartup.ClassifyStartup();
+        if (startupRoute == O46StartupRoute.Wizard)
         {
             var wizard = new O46OwnerBootstrapWizardWindow();
             MainWindow = wizard;
             wizard.Show();
+            return;
+        }
+
+        if (startupRoute == O46StartupRoute.Blocked)
+        {
+            MessageBox.Show(
+                O46OwnerBootstrapStartup.GetStartupBlockedStatusText(),
+                "MD-Gsm — وضعیت راه‌اندازی",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+            Shutdown();
             return;
         }
 
