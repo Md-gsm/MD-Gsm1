@@ -3,6 +3,7 @@ using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using MDGsm.Application.Setup;
 
 namespace MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 
@@ -13,7 +14,8 @@ namespace MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 /// </summary>
 public sealed class O46OwnerBootstrapPipeDispatcher(
     IO46OwnerBootstrapApplication application,
-    IO46OwnerBootstrapSetupReceiptWriter? setupReceiptWriter = null)
+    IO46OwnerBootstrapSetupReceiptWriter? setupReceiptWriter = null,
+    IInitialSetupInputSnapshotStore? inputSnapshotStore = null)
 {
     public const int ProtocolVersion = 1;
 
@@ -28,6 +30,8 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
         application ?? throw new ArgumentNullException(nameof(application));
     private readonly IO46OwnerBootstrapSetupReceiptWriter? _setupReceiptWriter =
         setupReceiptWriter;
+    private readonly IInitialSetupInputSnapshotStore? _inputSnapshotStore =
+        inputSnapshotStore;
 
     public async Task<byte[]> DispatchAsync(
         byte[] requestPayload,
@@ -56,6 +60,7 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
 
             return operation switch
             {
+                "prepare" => await DispatchPrepareAsync(properties, clientBinding, cancellationToken),
                 "issue" => await DispatchIssueAsync(properties, clientBinding, cancellationToken),
                 "claim" => await DispatchClaimAsync(properties, clientBinding, cancellationToken),
                 "recover" => await DispatchRecoverAsync(properties, clientBinding, cancellationToken),
@@ -112,6 +117,50 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
         }
     }
 
+    private async Task<byte[]> DispatchPrepareAsync(
+        IReadOnlyDictionary<string, JsonElement> properties,
+        WindowsLogonSessionBinding binding,
+        CancellationToken cancellationToken)
+    {
+        RequireExactProperties(properties,
+            "protocolVersion", "operation", "shopDisplayName", "jalaliFiscalYear");
+        var store = _inputSnapshotStore
+            ?? throw new InvalidOperationException("The Platform first-run input snapshot store is not registered.");
+        var shopDisplayName = ReadRequiredString(properties, "shopDisplayName", 200).Trim();
+        var jalaliFiscalYear = ReadRequiredInt32(properties, "jalaliFiscalYear");
+        var existing = await store.ReadAsync(cancellationToken).ConfigureAwait(false);
+        // The lifecycle gate is authoritative once an Owner receipt exists. The
+        // O-46 Journal alone may report NoRecoveryRequired after a successful
+        // claim; that must not reopen the Platform-owned Shop/FiscalYear inputs.
+        var setupGate = await ReadSetupGateStatusAsync(cancellationToken).ConfigureAwait(false);
+        var recoveryStatus = await _application.InspectRecoveryStatusAsync(
+            binding, cancellationToken).ConfigureAwait(false);
+
+        if (setupGate != O46OwnerBootstrapSetupGateStatus.OwnerBootstrapAllowed ||
+            recoveryStatus != O46OwnerBootstrapRecoveryStatus.NoRecoveryRequired)
+        {
+            if (existing is null ||
+                !StringComparer.Ordinal.Equals(existing.ShopDisplayName, shopDisplayName) ||
+                existing.JalaliFiscalYear != jalaliFiscalYear)
+                throw new InvalidOperationException(
+                    "First-run inputs are immutable once Owner binding, recovery or a later setup transition has started.");
+            return SerializeReply(new O46OwnerBootstrapPipeReply(
+                ProtocolVersion,
+                "prepared",
+                SetupOperationId: existing.SetupOperationId));
+        }
+
+        var snapshot = await store.SaveAsync(
+            shopDisplayName,
+            jalaliFiscalYear,
+            cancellationToken).ConfigureAwait(false);
+
+        return SerializeReply(new O46OwnerBootstrapPipeReply(
+            ProtocolVersion,
+            "prepared",
+            SetupOperationId: snapshot.SetupOperationId));
+    }
+
     private async Task<byte[]> DispatchIssueAsync(
         IReadOnlyDictionary<string, JsonElement> properties,
         WindowsLogonSessionBinding binding,
@@ -120,6 +169,7 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
         RequireExactProperties(properties,
             "protocolVersion", "operation", "username", "password", "displayName", "email");
         await EnsureOwnerBootstrapAllowedAsync(cancellationToken);
+        var inputSnapshot = await EnsureFirstRunInputsPreparedAsync(cancellationToken);
 
         var input = new O46InitialProductOwnerInput(
             ReadRequiredString(properties, "username", 256),
@@ -135,6 +185,8 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
 
         using var issued = start.Challenge
             ?? throw new InvalidDataException("The O-46 start operation returned neither a challenge nor a committed claim.");
+        if (issued.SetupOperationId != inputSnapshot.SetupOperationId)
+            throw new InvalidDataException("The O-46 challenge and durable first-run inputs belong to different SetupOperationIds.");
 
         var rawChallenge = issued.RawChallenge.ToArray();
         try
@@ -183,6 +235,11 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
         CancellationToken cancellationToken)
     {
         RequireExactProperties(properties, "protocolVersion", "operation");
+        // Recovery can finalize an already-committed Owner claim. The exact
+        // non-secret Shop/FiscalYear snapshot must therefore be present and
+        // bound before invoking the O-46 recovery command, not checked after
+        // the database/Journal transition has already been reconciled.
+        var inputSnapshot = await EnsureFirstRunInputsPreparedAsync(cancellationToken);
 
         var setupGate = _setupReceiptWriter is null
             ? (O46OwnerBootstrapSetupGateStatus?)null
@@ -195,8 +252,9 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
                 recovery.Claim.AccountId == Guid.Empty ||
                 recovery.Claim.ReceiptId is null ||
                 recovery.Claim.ReceiptId == Guid.Empty ||
+                recovery.Claim.ReceiptId != inputSnapshot.SetupOperationId ||
                 !IsSha256Fingerprint(recovery.Claim.PayloadFingerprint))
-                throw new InvalidDataException("The O-46 explicit recovery result is inconsistent.");
+                throw new InvalidDataException("The O-46 explicit recovery result is inconsistent or belongs to another staged SetupOperationId.");
 
             await RecordOwnerBoundAsync(
                 recovery.Claim.AccountId,
@@ -213,6 +271,8 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
         if (recovery.Challenge is not null)
         {
             using var issued = recovery.Challenge;
+            if (issued.SetupOperationId != inputSnapshot.SetupOperationId)
+                throw new InvalidDataException("The recovered O-46 challenge belongs to another staged SetupOperationId.");
             var rawChallenge = issued.RawChallenge.ToArray();
             try
             {
@@ -268,6 +328,7 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
             // input remains invalid-request; no application command is dispatched
             // until the exact Central Setup state permits ordinary Owner mutation.
             await EnsureOwnerBootstrapAllowedAsync(cancellationToken);
+            var inputSnapshot = await EnsureFirstRunInputsPreparedAsync(cancellationToken);
 
             var result = await _application.ClaimInitialOwnerAsync(
                 challengeId, rawChallenge, binding, cancellationToken);
@@ -277,8 +338,9 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
                 _ => throw new InvalidDataException("The O-46 Claim routine returned an unsupported success outcome.")
             };
             if (result.AccountId == Guid.Empty || result.ReceiptId is null || result.ReceiptId == Guid.Empty ||
+                result.ReceiptId != inputSnapshot.SetupOperationId ||
                 !IsSha256Fingerprint(result.PayloadFingerprint))
-                throw new InvalidDataException("The O-46 Claim success result has no durable AccountId/ReceiptId/fingerprint.");
+                throw new InvalidDataException("The O-46 Claim success result has no durable AccountId/ReceiptId/fingerprint for the staged SetupOperationId.");
             await RecordOwnerBoundAsync(
                 result.AccountId,
                 result.ReceiptId.Value,
@@ -294,6 +356,16 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
         {
             CryptographicOperations.ZeroMemory(rawChallenge);
         }
+    }
+
+    private async Task<InitialSetupInputSnapshot> EnsureFirstRunInputsPreparedAsync(
+        CancellationToken cancellationToken)
+    {
+        var store = _inputSnapshotStore
+            ?? throw new InvalidOperationException("The Platform first-run input snapshot store is not registered.");
+        return await store.ReadAsync(cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException(
+                "Shop display name and Jalali fiscal year must be durably staged before Owner issue or claim.");
     }
 
     private async Task EnsureOwnerBootstrapAllowedAsync(CancellationToken cancellationToken)

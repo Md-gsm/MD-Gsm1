@@ -92,8 +92,12 @@ public static class O46OwnerBootstrapApplicationRegistration
 
         // Platform and O-46 share this exact installer-owned file and writer gate.
         // No second state file or independent Owner-only write path is introduced.
-        services.AddSingleton<IInitialSetupLifecycleStore>(_ =>
+        services.AddSingleton<O46FileInitialSetupLifecycleStore>(_ =>
             new O46FileInitialSetupLifecycleStore(setupStatePath, installationId));
+        services.AddSingleton<IInitialSetupLifecycleStore>(provider =>
+            provider.GetRequiredService<O46FileInitialSetupLifecycleStore>());
+        services.AddSingleton<IInitialSetupInputSnapshotStore>(provider =>
+            provider.GetRequiredService<O46FileInitialSetupLifecycleStore>());
 
         if (securityProfile.Kind == O46SecurityProfileKind.SoftwareKsp)
         {

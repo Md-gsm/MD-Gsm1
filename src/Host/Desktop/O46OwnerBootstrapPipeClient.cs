@@ -55,6 +55,28 @@ internal sealed class O46OwnerBootstrapPipeClient
         }
     }
 
+    public async Task<O46PipeReply> PrepareInitialSetupInputsAsync(
+        string shopDisplayName,
+        int jalaliFiscalYear,
+        CancellationToken cancellationToken)
+    {
+        var request = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            protocolVersion = ProtocolVersion,
+            operation = "prepare",
+            shopDisplayName,
+            jalaliFiscalYear
+        }, JsonOptions);
+        try
+        {
+            return await SendAsync(request, cancellationToken);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(request);
+        }
+    }
+
     public async Task<O46PipeReply> GetRecoveryStatusAsync(CancellationToken cancellationToken)
     {
         var request = JsonSerializer.SerializeToUtf8Bytes(new

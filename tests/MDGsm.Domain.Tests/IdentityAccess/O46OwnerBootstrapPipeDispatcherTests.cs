@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using MDGsm.IdentityAccess.Application;
+using MDGsm.Application.Setup;
 using MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 using Xunit;
 
@@ -26,11 +27,146 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
     [Fact]
+    public async Task Prepare_operation_persists_shop_and_jalali_year_before_owner_issue()
+    {
+        var application = new FakeApplication();
+        var inputStore = new FakeInputSnapshotStore();
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(
+            application, new FakeSetupReceiptWriter(), inputStore);
+        var request = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+        {
+            protocolVersion = O46OwnerBootstrapPipeDispatcher.ProtocolVersion,
+            operation = "prepare",
+            shopDisplayName = "فروشگاه نمونه",
+            jalaliFiscalYear = 1405
+        }));
+
+        var response = await dispatcher.DispatchAsync(request, Binding);
+
+        Assert.Equal(1, inputStore.SaveCalls);
+        Assert.Equal("فروشگاه نمونه", inputStore.ShopDisplayName);
+        Assert.Equal(1405, inputStore.JalaliFiscalYear);
+        Assert.Equal(0, application.IssueCalls);
+        Assert.Equal(0, application.ClaimCalls);
+        Assert.All(request, value => Assert.Equal(0, value));
+        using var document = JsonDocument.Parse(response);
+        Assert.Equal("prepared", document.RootElement.GetProperty("status").GetString());
+        Assert.Equal(inputStore.SetupOperationId, document.RootElement.GetProperty("setupOperationId").GetGuid());
+        CryptographicOperations.ZeroMemory(response);
+    }
+
+    [Fact]
+    public async Task Owner_issue_is_blocked_until_shop_and_fiscal_year_snapshot_is_durable()
+    {
+        var application = new FakeApplication();
+        var inputStore = new FakeInputSnapshotStore { HasSnapshot = false };
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(
+            application, new FakeSetupReceiptWriter(), inputStore);
+        var request = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+        {
+            protocolVersion = O46OwnerBootstrapPipeDispatcher.ProtocolVersion,
+            operation = "issue",
+            username = "owner",
+            password = "test-only-secret",
+            displayName = "Owner",
+            email = "owner@example.invalid"
+        }));
+
+        var response = await dispatcher.DispatchAsync(request, Binding);
+
+        Assert.Equal(0, application.IssueCalls);
+        Assert.All(request, value => Assert.Equal(0, value));
+        using var document = JsonDocument.Parse(response);
+        Assert.Equal("unavailable", document.RootElement.GetProperty("status").GetString());
+        CryptographicOperations.ZeroMemory(response);
+    }
+
+    [Fact]
+    public async Task Prepare_operation_fails_closed_when_platform_snapshot_store_is_missing()
+    {
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(new FakeApplication());
+        var request = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+        {
+            protocolVersion = O46OwnerBootstrapPipeDispatcher.ProtocolVersion,
+            operation = "prepare",
+            shopDisplayName = "فروشگاه نمونه",
+            jalaliFiscalYear = 1405
+        }));
+
+        var response = await dispatcher.DispatchAsync(request, Binding);
+
+        using var document = JsonDocument.Parse(response);
+        Assert.Equal("unavailable", document.RootElement.GetProperty("status").GetString());
+        Assert.All(request, value => Assert.Equal(0, value));
+        CryptographicOperations.ZeroMemory(response);
+    }
+
+    [Fact]
+    public async Task Prepare_allows_exact_replay_after_owner_is_bound_without_writing_again()
+    {
+        var application = new FakeApplication();
+        var inputStore = new FakeInputSnapshotStore();
+        var receiptWriter = new FakeSetupReceiptWriter
+        {
+            SetupGateStatus = O46OwnerBootstrapSetupGateStatus.OwnerAlreadyBound
+        };
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(
+            application, receiptWriter, inputStore);
+        var request = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+        {
+            protocolVersion = O46OwnerBootstrapPipeDispatcher.ProtocolVersion,
+            operation = "prepare",
+            shopDisplayName = "فروشگاه آزمون",
+            jalaliFiscalYear = 1405
+        }));
+
+        var response = await dispatcher.DispatchAsync(request, Binding);
+
+        using var document = JsonDocument.Parse(response);
+        Assert.Equal("prepared", document.RootElement.GetProperty("status").GetString());
+        Assert.Equal(inputStore.SetupOperationId,
+            document.RootElement.GetProperty("setupOperationId").GetGuid());
+        Assert.Equal(0, inputStore.SaveCalls);
+        Assert.Equal(1, receiptWriter.GateReads);
+        Assert.All(request, value => Assert.Equal(0, value));
+        CryptographicOperations.ZeroMemory(response);
+    }
+
+    [Fact]
+    public async Task Prepare_rejects_changed_inputs_after_owner_is_bound()
+    {
+        var application = new FakeApplication();
+        var inputStore = new FakeInputSnapshotStore();
+        var receiptWriter = new FakeSetupReceiptWriter
+        {
+            SetupGateStatus = O46OwnerBootstrapSetupGateStatus.OwnerAlreadyBound
+        };
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(
+            application, receiptWriter, inputStore);
+        var request = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+        {
+            protocolVersion = O46OwnerBootstrapPipeDispatcher.ProtocolVersion,
+            operation = "prepare",
+            shopDisplayName = "فروشگاه تغییر یافته",
+            jalaliFiscalYear = 1406
+        }));
+
+        var response = await dispatcher.DispatchAsync(request, Binding);
+
+        using var document = JsonDocument.Parse(response);
+        Assert.Equal("unavailable", document.RootElement.GetProperty("status").GetString());
+        Assert.Equal(0, inputStore.SaveCalls);
+        Assert.Equal(1, receiptWriter.GateReads);
+        Assert.All(request, value => Assert.Equal(0, value));
+        CryptographicOperations.ZeroMemory(response);
+    }
+
+    [Fact]
     public async Task Valid_claim_dispatches_only_the_bounded_challenge_and_zeroes_all_request_buffers()
     {
         var application = new FakeApplication();
         var receiptWriter = new FakeSetupReceiptWriter();
-        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, receiptWriter);
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, receiptWriter, new FakeInputSnapshotStore());
         var challenge = RandomNumberGenerator.GetBytes(32);
         var request = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
         {
@@ -166,7 +302,7 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
     {
         var application = new FakeApplication();
         var receiptWriter = new FakeSetupReceiptWriter { SetupGateStatus = gateStatus };
-        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, receiptWriter);
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, receiptWriter, new FakeInputSnapshotStore());
         var challenge = RandomNumberGenerator.GetBytes(32);
         var request = operation == "issue"
             ? Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
@@ -201,7 +337,7 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
         {
             SetupGateStatus = O46OwnerBootstrapSetupGateStatus.RecoveryRequired
         };
-        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, receiptWriter);
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, receiptWriter, new FakeInputSnapshotStore());
         var request = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
         {
             protocolVersion = O46OwnerBootstrapPipeDispatcher.ProtocolVersion,
@@ -225,7 +361,7 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
     {
         var application = new FakeApplication();
         var receiptWriter = new FakeSetupReceiptWriter();
-        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, receiptWriter);
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, receiptWriter, new FakeInputSnapshotStore());
         var request = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
         {
             protocolVersion = O46OwnerBootstrapPipeDispatcher.ProtocolVersion,
@@ -248,7 +384,7 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
     {
         var application = new FakeApplication();
         var receiptWriter = new FakeSetupReceiptWriter();
-        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, receiptWriter);
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, receiptWriter, new FakeInputSnapshotStore());
         var request = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
         {
             protocolVersion = O46OwnerBootstrapPipeDispatcher.ProtocolVersion,
@@ -267,6 +403,39 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
     }
 
     [Fact]
+    public async Task Explicit_recover_is_blocked_before_journal_reconciliation_when_durable_inputs_are_missing()
+    {
+        var application = new FakeApplication
+        {
+            RecoveryResult = new O46OwnerBootstrapStartResult(
+                null,
+                new O46ClaimOwnerResult("COMMITTED_MATCH", AccountGuid, ReceiptId)
+                { PayloadFingerprint = ClaimFingerprint })
+        };
+        var receiptWriter = new FakeSetupReceiptWriter
+        {
+            SetupGateStatus = O46OwnerBootstrapSetupGateStatus.RecoveryRequired
+        };
+        var inputStore = new FakeInputSnapshotStore { HasSnapshot = false };
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, receiptWriter, inputStore);
+        var request = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+        {
+            protocolVersion = O46OwnerBootstrapPipeDispatcher.ProtocolVersion,
+            operation = "recover"
+        }));
+
+        var response = await dispatcher.DispatchAsync(request, Binding);
+
+        Assert.All(request, value => Assert.Equal(0, value));
+        Assert.Equal(0, application.RecoverCalls);
+        Assert.Equal(0, receiptWriter.GateReads);
+        Assert.Equal(0, receiptWriter.WriteCalls);
+        using var document = JsonDocument.Parse(response);
+        Assert.Equal("unavailable", document.RootElement.GetProperty("status").GetString());
+        CryptographicOperations.ZeroMemory(response);
+    }
+
+    [Fact]
     public async Task Recover_reports_platform_recovery_not_available_when_o46_has_no_recovery_record()
     {
         var application = new FakeApplication();
@@ -274,7 +443,7 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
         {
             SetupGateStatus = O46OwnerBootstrapSetupGateStatus.RecoveryRequired
         };
-        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, receiptWriter);
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, receiptWriter, new FakeInputSnapshotStore());
         var request = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
         {
             protocolVersion = O46OwnerBootstrapPipeDispatcher.ProtocolVersion,
@@ -308,7 +477,7 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
         {
             SetupGateStatus = O46OwnerBootstrapSetupGateStatus.RecoveryRequired
         };
-        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, receiptWriter);
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, receiptWriter, new FakeInputSnapshotStore());
         var request = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
         {
             protocolVersion = O46OwnerBootstrapPipeDispatcher.ProtocolVersion,
@@ -348,7 +517,7 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
         {
             Failure = new IOException("test-only owner-bound receipt write failure")
         };
-        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, receiptWriter);
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, receiptWriter, new FakeInputSnapshotStore());
         var request = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
         {
             protocolVersion = O46OwnerBootstrapPipeDispatcher.ProtocolVersion,
@@ -382,7 +551,7 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
                 new O46ClaimOwnerResult("CLAIMED_NOW", AccountGuid, ReceiptId))
         };
         var receiptWriter = new FakeSetupReceiptWriter();
-        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, receiptWriter);
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, receiptWriter, new FakeInputSnapshotStore());
         var request = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
         {
             protocolVersion = O46OwnerBootstrapPipeDispatcher.ProtocolVersion,
@@ -408,7 +577,7 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
         {
             Failure = new UnauthorizedAccessException("test-only")
         };
-        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, new FakeSetupReceiptWriter());
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, new FakeSetupReceiptWriter(), new FakeInputSnapshotStore());
         var challenge = RandomNumberGenerator.GetBytes(32);
         var request = CreateClaimRequest(challenge);
 
@@ -430,7 +599,7 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
         {
             Failure = new OperationCanceledException("test-only")
         };
-        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, new FakeSetupReceiptWriter());
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, new FakeSetupReceiptWriter(), new FakeInputSnapshotStore());
         var challenge = RandomNumberGenerator.GetBytes(32);
         var request = CreateClaimRequest(challenge);
 
@@ -451,7 +620,7 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
         {
             Failure = new IOException("test-only setup state write failure")
         };
-        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, receiptWriter);
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, receiptWriter, new FakeInputSnapshotStore());
         var challenge = RandomNumberGenerator.GetBytes(32);
         var request = CreateClaimRequest(challenge);
 
@@ -474,7 +643,7 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
         {
             Failure = new InvalidOperationException("test-only")
         };
-        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, new FakeSetupReceiptWriter());
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, new FakeSetupReceiptWriter(), new FakeInputSnapshotStore());
         var challenge = RandomNumberGenerator.GetBytes(32);
         var request = CreateClaimRequest(challenge);
 
@@ -495,6 +664,49 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
             challengeId = ChallengeId.ToString("D"),
             challenge = Convert.ToBase64String(challenge)
         }));
+
+    private sealed class FakeInputSnapshotStore : IInitialSetupInputSnapshotStore
+    {
+        private InitialSetupInputSnapshot? _snapshot =
+            InitialSetupInputSnapshot.Create(
+                Guid.Parse("018f0000-0000-7000-8000-000000000046"),
+                O46OwnerBootstrapPipeDispatcherTests.ReceiptId,
+                "فروشگاه آزمون",
+                1405,
+                DateTimeOffset.UtcNow);
+
+        public int SaveCalls { get; private set; }
+        public string? ShopDisplayName { get; private set; }
+        public int? JalaliFiscalYear { get; private set; }
+        public bool HasSnapshot { get; set; } = true;
+        public Guid SetupOperationId =>
+            O46OwnerBootstrapPipeDispatcherTests.ReceiptId;
+
+        public ValueTask<InitialSetupInputSnapshot> SaveAsync(
+            string shopDisplayName,
+            int jalaliFiscalYear,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            SaveCalls++;
+            ShopDisplayName = shopDisplayName;
+            JalaliFiscalYear = jalaliFiscalYear;
+            var snapshot = InitialSetupInputSnapshot.Create(
+                Guid.Parse("018f0000-0000-7000-8000-000000000046"),
+                SetupOperationId,
+                shopDisplayName,
+                jalaliFiscalYear,
+                DateTimeOffset.UtcNow);
+            _snapshot = snapshot;
+            return ValueTask.FromResult(snapshot);
+        }
+
+        public ValueTask<InitialSetupInputSnapshot?> ReadAsync(CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return ValueTask.FromResult(HasSnapshot ? _snapshot : null);
+        }
+    }
 
     private sealed class FakeSetupReceiptWriter : IO46OwnerBootstrapSetupReceiptWriter
     {

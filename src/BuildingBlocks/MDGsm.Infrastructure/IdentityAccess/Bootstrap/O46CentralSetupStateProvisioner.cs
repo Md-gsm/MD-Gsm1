@@ -595,6 +595,7 @@ public static class O46CentralSetupStateDocument
             ?? throw new InvalidDataException("Central Setup lifecycle Status is missing.");
         var receipts = root.GetProperty("Receipts");
         var operationId = ReadUuidV7(root, "SetupOperationId");
+        ValidateFirstRunInputs(root, expectedInstallationId, operationId);
 
         var recoveryCode = root.TryGetProperty("RecoveryCode", out var recoveryElement) &&
             recoveryElement.ValueKind == JsonValueKind.String
@@ -803,6 +804,52 @@ public static class O46CentralSetupStateDocument
 
     private static JsonElement? FindReceipt(JsonElement receipts, string name) =>
         receipts.TryGetProperty(name, out var receipt) ? receipt : null;
+
+    private static void ValidateFirstRunInputs(
+        JsonElement root,
+        Guid expectedInstallationId,
+        Guid setupOperationId)
+    {
+        if (!root.TryGetProperty("FirstRunInputs", out var inputs) ||
+            inputs.ValueKind == JsonValueKind.Null)
+            return;
+        if (inputs.ValueKind != JsonValueKind.Object ||
+            !inputs.TryGetProperty("ContractVersion", out var contractVersion) ||
+            contractVersion.ValueKind != JsonValueKind.Number ||
+            !contractVersion.TryGetInt32(out var version) ||
+            version != 1)
+            throw new InvalidDataException("Central Setup FirstRunInputs contract is malformed or unsupported.");
+
+        if (ReadUuidV7(inputs, "InstallationId") != expectedInstallationId ||
+            ReadUuidV7(inputs, "SetupOperationId") != setupOperationId)
+            throw new InvalidDataException("Central Setup FirstRunInputs is bound to another installation or operation.");
+
+        var shopDisplayName = RequireString(inputs, "ShopDisplayName");
+        if (shopDisplayName.Length > 200 ||
+            !string.Equals(shopDisplayName, shopDisplayName.Trim(), StringComparison.Ordinal) ||
+            shopDisplayName.Any(char.IsControl))
+            throw new InvalidDataException("Central Setup ShopDisplayName must be trimmed, control-free and at most 200 characters.");
+
+        if (!inputs.TryGetProperty("JalaliFiscalYear", out var jalaliYearElement) ||
+            jalaliYearElement.ValueKind != JsonValueKind.Number ||
+            !jalaliYearElement.TryGetInt32(out var jalaliYear))
+            throw new InvalidDataException("Central Setup JalaliFiscalYear must be an integer.");
+        _ = new PersianCalendar().GetDaysInMonth(jalaliYear, 12);
+        ValidateTimestamp(inputs, "CapturedAtUtc");
+
+        var snapshot = InitialSetupInputSnapshot.Create(
+            expectedInstallationId,
+            setupOperationId,
+            shopDisplayName,
+            jalaliYear,
+            DateTimeOffset.Parse(
+                RequireString(inputs, "CapturedAtUtc"),
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.RoundtripKind));
+        var storedFingerprint = RequireString(inputs, "PayloadFingerprint");
+        if (!string.Equals(snapshot.PayloadFingerprint, storedFingerprint, StringComparison.Ordinal))
+            throw new InvalidDataException("Central Setup FirstRunInputs fingerprint does not match its canonical non-secret values.");
+    }
 
     private static void ValidateReceiptCommon(JsonElement receipt, Guid installationId, Guid operationId)
     {

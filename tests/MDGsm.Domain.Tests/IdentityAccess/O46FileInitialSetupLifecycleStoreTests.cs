@@ -71,6 +71,127 @@ public sealed class O46FileInitialSetupLifecycleStoreTests
     }
 
     [Fact]
+    public async Task First_run_inputs_are_persisted_and_restored_after_store_recreation()
+    {
+        var fixture = NewFixture();
+        try
+        {
+            await File.WriteAllBytesAsync(fixture.Path, CreateV1State(fixture.InstallationId, fixture.OperationId));
+            var firstStore = new O46FileInitialSetupLifecycleStore(fixture.Path, fixture.InstallationId);
+
+            var saved = await firstStore.SaveAsync("فروشگاه نمونه", 1405, CancellationToken.None);
+
+            var restartedStore = new O46FileInitialSetupLifecycleStore(fixture.Path, fixture.InstallationId);
+            var restored = await restartedStore.ReadAsync(CancellationToken.None);
+
+            Assert.NotNull(restored);
+            Assert.Equal(fixture.InstallationId, restored.InstallationId);
+            Assert.Equal(fixture.OperationId, restored.SetupOperationId);
+            Assert.Equal("فروشگاه نمونه", restored.ShopDisplayName);
+            Assert.Equal(1405, restored.JalaliFiscalYear);
+            Assert.Equal(saved.PayloadFingerprint, restored.PayloadFingerprint);
+
+            using var persisted = JsonDocument.Parse(await File.ReadAllBytesAsync(fixture.Path));
+            var inputs = persisted.RootElement.GetProperty("FirstRunInputs");
+            Assert.Equal(1, inputs.GetProperty("ContractVersion").GetInt32());
+            Assert.Equal("فروشگاه نمونه", inputs.GetProperty("ShopDisplayName").GetString());
+            Assert.Equal(1405, inputs.GetProperty("JalaliFiscalYear").GetInt32());
+        }
+        finally
+        {
+            Directory.Delete(fixture.Directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task First_run_inputs_are_idempotent_but_immutable_after_owner_attempt_begins()
+    {
+        var fixture = NewFixture();
+        try
+        {
+            await File.WriteAllBytesAsync(fixture.Path, CreateV1State(fixture.InstallationId, fixture.OperationId));
+            var store = new O46FileInitialSetupLifecycleStore(fixture.Path, fixture.InstallationId);
+            var saved = await store.SaveAsync("فروشگاه نمونه", 1405, CancellationToken.None);
+
+            var initial = (await store.LoadAsync(
+                fixture.InstallationId, fixture.OperationId, CancellationToken.None))!;
+            Assert.True(await store.TryBeginAttemptAsync(
+                initial,
+                Guid.CreateVersion7(),
+                InitialSetupStage.OwnerBound,
+                SetupReceiptOwner.IdentityAccess,
+                Fingerprint,
+                Now,
+                CancellationToken.None));
+
+            var replay = await store.SaveAsync("فروشگاه نمونه", 1405, CancellationToken.None);
+            Assert.Equal(saved.PayloadFingerprint, replay.PayloadFingerprint);
+            await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+                await store.SaveAsync("نام فروشگاه دیگر", 1406, CancellationToken.None));
+        }
+        finally
+        {
+            Directory.Delete(fixture.Directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task First_run_inputs_remain_immutable_after_owner_receipt_is_committed()
+    {
+        var fixture = NewFixture();
+        var accountId = Guid.CreateVersion7();
+        try
+        {
+            await File.WriteAllBytesAsync(
+                fixture.Path,
+                CreateV1State(fixture.InstallationId, fixture.OperationId));
+            var store = new O46FileInitialSetupLifecycleStore(
+                fixture.Path, fixture.InstallationId);
+            var saved = await store.SaveAsync(
+                "فروشگاه نمونه", 1405, CancellationToken.None);
+
+            var initial = (await store.LoadAsync(
+                fixture.InstallationId,
+                fixture.OperationId,
+                CancellationToken.None))!;
+            Assert.True(await store.TryBeginAttemptAsync(
+                initial,
+                Guid.CreateVersion7(),
+                InitialSetupStage.OwnerBound,
+                SetupReceiptOwner.IdentityAccess,
+                Fingerprint,
+                Now,
+                CancellationToken.None));
+
+            var ownerWriter = new O46FileOwnerBootstrapSetupReceiptWriter(
+                fixture.Path, fixture.InstallationId);
+            await ownerWriter.RecordOwnerBoundAsync(
+                accountId,
+                fixture.OperationId,
+                Fingerprint,
+                CancellationToken.None);
+
+            var exactReplay = await store.SaveAsync(
+                "فروشگاه نمونه", 1405, CancellationToken.None);
+            Assert.Equal(saved.PayloadFingerprint, exactReplay.PayloadFingerprint);
+
+            await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+                await store.SaveAsync(
+                    "نام فروشگاه تغییر یافته", 1406, CancellationToken.None));
+
+            var restored = await store.ReadAsync(CancellationToken.None);
+            Assert.NotNull(restored);
+            Assert.Equal(saved.PayloadFingerprint, restored.PayloadFingerprint);
+            Assert.Equal("فروشگاه نمونه", restored.ShopDisplayName);
+            Assert.Equal(1405, restored.JalaliFiscalYear);
+        }
+        finally
+        {
+            Directory.Delete(fixture.Directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task V1_owner_receipt_migration_preserves_account_receipt_and_timestamp()
     {
         var fixture = NewFixture();
