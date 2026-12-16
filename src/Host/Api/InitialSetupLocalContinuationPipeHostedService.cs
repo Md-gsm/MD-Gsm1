@@ -99,7 +99,8 @@ public sealed class InitialSetupLocalContinuationPipeHostedService(
                     reply.Stage,
                     reply.Version);
 
-                if (StringComparer.Ordinal.Equals(reply.Status, InitialSetupCoordinatorStatus.Completed.ToString()))
+                if (StringComparer.Ordinal.Equals(reply.Status, InitialSetupCoordinatorStatus.Completed.ToString()) &&
+                    StringComparer.Ordinal.Equals(reply.Stage, InitialSetupStage.Completed.ToString()))
                     break;
             }
             catch (Exception) when (stoppingToken.IsCancellationRequested)
