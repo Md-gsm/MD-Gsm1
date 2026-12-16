@@ -72,7 +72,8 @@ internal sealed class InitialSetupLocalContinuationPipeClient
                 ?? throw new InvalidDataException("پاسخ ادامه راه‌اندازی خالی است.");
             if (reply.ProtocolVersion != ProtocolVersion ||
                 string.IsNullOrWhiteSpace(reply.Status) ||
-                string.IsNullOrWhiteSpace(reply.Stage))
+                string.IsNullOrWhiteSpace(reply.Stage) ||
+                reply.Version < 0)
             {
                 throw new InvalidDataException("نسخه یا وضعیت پاسخ ادامه راه‌اندازی معتبر نیست.");
             }
