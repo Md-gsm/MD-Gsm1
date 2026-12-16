@@ -553,7 +553,8 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
             var reply = await _continuationClient.ContinueAsync(CancellationToken.None);
             _progressStatus.Text = O46OwnerBootstrapStartup.GetSetupProgressText();
 
-            if (StringComparer.Ordinal.Equals(reply.Status, "Completed"))
+            if (StringComparer.Ordinal.Equals(reply.Status, "Completed") &&
+                StringComparer.Ordinal.Equals(reply.Stage, "Completed"))
             {
                 if (O46OwnerBootstrapStartup.ClassifyStartup() != O46StartupRoute.Login)
                 {
