@@ -22,7 +22,7 @@ public sealed class InitialSetupStartupRouterTests
             securityProfileValid: true,
             installationIdentityValid: true);
 
-        Assert.Equal(InitialSetupStartupRoute.Login, route, $"Scenario: {scenario}");
+        Assert.True(route == InitialSetupStartupRoute.Login, $"Scenario '{scenario}' must route to Login.");
     }
 
     [Fact]
