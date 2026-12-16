@@ -74,4 +74,13 @@ jobs:
       - name: Remove disposable PostgreSQL container
         if: always()
         shell: bash
-        run: docker rm --force mdgsm-postgres18 >/dev/null 2>&1 || true
+        run: |
+          if docker container inspect mdgsm-postgres18 >/dev/null 2>&1; then
+            label="$(docker inspect --format '{{ index .Config.Labels "mdgsm.disposable" }}' mdgsm-postgres18)"
+            if [[ "$label" == "true" ]]; then
+              docker rm --force mdgsm-postgres18
+            else
+              printf '%s\\n' "Refusing to remove an unowned container named mdgsm-postgres18." >&2
+              exit 1
+            fi
+          fi
