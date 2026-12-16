@@ -16,8 +16,20 @@ public static class OrganizationPostgresPersistenceRegistration
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(dataSource);
-
         services.AddSingleton(dataSource);
+        return services.AddOrganizationPostgresPersistence();
+    }
+
+    /// <summary>
+    /// Registers Organization adapters against the NpgsqlDataSource already
+    /// owned by the host. This avoids creating a second pool when Platform
+    /// composes first-run Organization with the central API persistence.
+    /// </summary>
+    public static IServiceCollection AddOrganizationPostgresPersistence(
+        this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
         services.AddScoped<PostgresOrganizationUnitOfWork>();
         services.AddScoped<IOrganizationUnitOfWork>(
             provider => provider.GetRequiredService<PostgresOrganizationUnitOfWork>());
