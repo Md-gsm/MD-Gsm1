@@ -21,6 +21,27 @@ public static class OrganizationPostgresPersistenceRegistration
     }
 
     /// <summary>
+    /// Registers only the Organization-owned first-run bootstrap writer and
+    /// its transaction/history dependencies. This narrow composition is safe
+    /// for the pre-login Setup flow and does not activate ordinary Organization
+    /// runtime handlers, resolvers, retention or API capabilities.
+    /// </summary>
+    public static IServiceCollection AddOrganizationFirstRunBootstrapPersistence(
+        this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        services.AddScoped<PostgresOrganizationUnitOfWork>();
+        services.AddScoped<IOrganizationUnitOfWork>(
+            provider => provider.GetRequiredService<PostgresOrganizationUnitOfWork>());
+        services.AddScoped<PostgresOrganizationHistoryStore>();
+        services.AddScoped<IOrganizationHistoryWriter>(
+            provider => provider.GetRequiredService<PostgresOrganizationHistoryStore>());
+        services.AddScoped<IFirstRunOrganizationBootstrapService, PostgresFirstRunOrganizationBootstrapService>();
+        return services;
+    }
+
+    /// <summary>
     /// Registers Organization adapters against the NpgsqlDataSource already
     /// owned by the host. This avoids creating a second pool when Platform
     /// composes first-run Organization with the central API persistence.
