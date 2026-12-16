@@ -141,17 +141,20 @@ class DashboardUiContractTests(unittest.TestCase):
         self.assertNotIn("_connection?.Dispose()", session_branch)
 
         reentrant_guard_start = closing.index("if (_closeStarted)")
-        reentrant_guard_end = closing.index("_closeStarted = true;", reentrant_guard_start)
+        reentrant_guard_end = closing.index("return;", reentrant_guard_start) + len("return;")
         reentrant_guard = closing[reentrant_guard_start:reentrant_guard_end]
-        close_started = closing.index("_closeStarted = true;")
-        cleanup_start = closing.index("await ClearPendingTokenAsync();")
-        dispose = closing.index("_connection?.Dispose();", cleanup_start)
+        helper_start = login.index("private async Task CompleteUnauthenticatedCloseAsync()")
+        helper_end = login.index("private async Task ClearPendingTokenAsync()", helper_start)
+        close_helper = login[helper_start:helper_end]
+        close_started = close_helper.index("_closeStarted = true;")
+        cleanup_start = close_helper.index("await ClearPendingTokenAsync();")
+        dispose = close_helper.index("_connection?.Dispose();")
         self.assertIn("e.Cancel = true;", reentrant_guard)
         self.assertIn("return;", reentrant_guard)
         self.assertLess(close_started, cleanup_start)
         self.assertLess(cleanup_start, dispose)
-        self.assertIn("await ClearPendingTokenAsync();", pending_close)
-        self.assertIn("_connection?.Dispose();", pending_close)
+        self.assertIn("await CompleteUnauthenticatedCloseAsync();", pending_close)
+        self.assertIn("finally", close_helper)
 
     def test_login_close_is_deferred_until_inflight_authentication_finishes(self):
         login = (ROOT / "src/Host/Desktop/LoginWindow.xaml.cs").read_text(encoding="utf-8")
