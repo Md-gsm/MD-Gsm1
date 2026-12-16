@@ -15,6 +15,8 @@ public partial class LoginWindow : Window
     private string? _pendingAccessToken;
     private string? _signedInUsername;
     private DateTimeOffset _pendingExpiresAtUtc;
+    private bool _authenticationOperationInProgress;
+    private bool _closeRequested;
     private bool _closeStarted;
     private bool _closeCompleted;
 
@@ -46,6 +48,9 @@ public partial class LoginWindow : Window
 
     private async void LoginButton_Click(object sender, RoutedEventArgs e)
     {
+        if (_authenticationOperationInProgress || _closeRequested)
+            return;
+
         if (_connection is null)
         {
             MessageText.Text = "اتصال API آماده نیست؛ تنظیمات معتبر سرور لازم است.";
@@ -61,6 +66,7 @@ public partial class LoginWindow : Window
         }
 
         LoginButton.IsEnabled = false;
+        _authenticationOperationInProgress = true;
         MessageText.Text = "در حال اعتبارسنجی حساب و نشست...";
         try
         {
@@ -100,7 +106,11 @@ public partial class LoginWindow : Window
         }
         finally
         {
-            LoginButton.IsEnabled = true;
+            _authenticationOperationInProgress = false;
+            if (_closeRequested)
+                await CompleteUnauthenticatedCloseAsync();
+            else
+                LoginButton.IsEnabled = true;
         }
     }
 
@@ -111,6 +121,11 @@ public partial class LoginWindow : Window
         _pendingAccessToken = login.AccessToken;
         _pendingExpiresAtUtc = login.ExpiresAtUtc;
         _signedInUsername = username;
+
+        // If the user requested close while Login was in flight, leave the new
+        // token pending so the single close path can revoke it before disposal.
+        if (_closeRequested)
+            return;
 
         if (login.MustChangePassword)
         {
@@ -128,6 +143,9 @@ public partial class LoginWindow : Window
 
     private async void ChangePasswordButton_Click(object sender, RoutedEventArgs e)
     {
+        if (_authenticationOperationInProgress || _closeRequested)
+            return;
+
         if (_connection is null || string.IsNullOrWhiteSpace(_pendingAccessToken))
         {
             MessageText.Text = "نشست تغییر گذرواژه معتبر نیست؛ دوباره وارد شوید.";
@@ -146,6 +164,7 @@ public partial class LoginWindow : Window
         }
 
         ChangePasswordButton.IsEnabled = false;
+        _authenticationOperationInProgress = true;
         MessageText.Text = "در حال تغییر گذرواژه و ورود مجدد...";
         var passwordChanged = false;
         try
@@ -155,10 +174,17 @@ public partial class LoginWindow : Window
             passwordChanged = true;
             _pendingAccessToken = null;
 
+            // Password change may already have committed; do not start a second
+            // Login when the user has asked to close the window.
+            if (_closeRequested)
+                return;
+
             var login = await _connection.IdentityAccessClient.LoginAsync(
                 _signedInUsername!, newPassword, _connection.ClientInstanceId);
             _pendingAccessToken = login.AccessToken;
             _pendingExpiresAtUtc = login.ExpiresAtUtc;
+            if (_closeRequested)
+                return;
             if (login.MustChangePassword)
                 throw new InvalidDataException("IdentityAccess still requires a password change.");
 
@@ -206,7 +232,11 @@ public partial class LoginWindow : Window
         }
         finally
         {
-            ChangePasswordButton.IsEnabled = true;
+            _authenticationOperationInProgress = false;
+            if (_closeRequested)
+                await CompleteUnauthenticatedCloseAsync();
+            else
+                ChangePasswordButton.IsEnabled = true;
         }
     }
 
@@ -217,6 +247,9 @@ public partial class LoginWindow : Window
 
         var authority = await _connection.IdentityAccessClient.GetCurrentProductOwnerAuthorityAsync(
             _pendingAccessToken);
+        if (_closeRequested)
+            return;
+
         Session = new AuthenticatedIdentityAccessSession(
             _connection,
             _pendingAccessToken,
@@ -226,6 +259,24 @@ public partial class LoginWindow : Window
 
         _pendingAccessToken = null;
         DialogResult = true;
+    }
+
+    private async Task CompleteUnauthenticatedCloseAsync()
+    {
+        if (_closeStarted || Session is not null)
+            return;
+
+        _closeStarted = true;
+        try
+        {
+            await ClearPendingTokenAsync();
+        }
+        finally
+        {
+            _connection?.Dispose();
+            _closeCompleted = true;
+            Close();
+        }
     }
 
     private async Task ClearPendingTokenAsync()
@@ -272,6 +323,15 @@ public partial class LoginWindow : Window
             return;
         }
 
+        // Do not tear down the shared connection while Login, access-context
+        // lookup or the first-login password change is still in flight.
+        if (_authenticationOperationInProgress)
+        {
+            _closeRequested = true;
+            e.Cancel = true;
+            return;
+        }
+
         // Re-entrant close requests must not dispose the shared HttpClient while
         // the first request is still awaiting server-side token revocation.
         if (_closeStarted)
@@ -280,19 +340,9 @@ public partial class LoginWindow : Window
             return;
         }
 
-        _closeStarted = true;
         // Cancellation or window-close before authentication must revoke any
         // pending token and dispose the connection before allowing the window to close.
         e.Cancel = true;
-        try
-        {
-            await ClearPendingTokenAsync();
-        }
-        finally
-        {
-            _connection?.Dispose();
-            _closeCompleted = true;
-            Close();
-        }
+        await CompleteUnauthenticatedCloseAsync();
     }
 }
