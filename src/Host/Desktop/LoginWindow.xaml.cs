@@ -15,6 +15,7 @@ public partial class LoginWindow : Window
     private string? _pendingAccessToken;
     private string? _signedInUsername;
     private DateTimeOffset _pendingExpiresAtUtc;
+    private bool _closeStarted;
     private bool _closeCompleted;
 
     internal AuthenticatedIdentityAccessSession? Session { get; private set; }
@@ -271,6 +272,15 @@ public partial class LoginWindow : Window
             return;
         }
 
+        // Re-entrant close requests must not dispose the shared HttpClient while
+        // the first request is still awaiting server-side token revocation.
+        if (_closeStarted)
+        {
+            e.Cancel = true;
+            return;
+        }
+
+        _closeStarted = true;
         // Cancellation or window-close before authentication must revoke any
         // pending token and dispose the connection before allowing the window to close.
         e.Cancel = true;
