@@ -37,9 +37,11 @@ CREATE TABLE organization.first_run_receipts (
         CHECK (octet_length(payload_fingerprint) = 32),
     CONSTRAINT uq_organization_first_run_installation_step
         UNIQUE (installation_id, step_code),
+    CONSTRAINT uq_organization_first_run_receipt_organization
+        UNIQUE (organization_id),
     CONSTRAINT fk_organization_first_run_receipt_organization
-        FOREIGN KEY (organization_id)
-        REFERENCES organization.organizations (organization_id)
+        FOREIGN KEY (organization_id, installation_id)
+        REFERENCES organization.organizations (organization_id, installation_id)
         ON DELETE RESTRICT,
     CONSTRAINT fk_organization_first_run_receipt_unit
         FOREIGN KEY (organization_unit_id, organization_id)

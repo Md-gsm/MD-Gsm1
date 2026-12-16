@@ -489,6 +489,32 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
             Assert.Equal(6L, reader.GetInt64(7));
         }
 
+        // The receipt must be bound to the same InstallationId as its root,
+        // and there can be only one OrganizationCreated receipt per root.
+        await using (var organizationBinding = new NpgsqlCommand("""
+            SELECT pg_get_constraintdef(oid)
+              FROM pg_constraint
+             WHERE conrelid = 'organization.first_run_receipts'::regclass
+               AND conname = 'fk_organization_first_run_receipt_organization';
+            """, connection))
+        {
+            var definition = (string?)await organizationBinding.ExecuteScalarAsync();
+            Assert.Equal(
+                "FOREIGN KEY (organization_id, installation_id) REFERENCES organization.organizations(organization_id, installation_id) ON DELETE RESTRICT",
+                definition);
+        }
+
+        await using (var rootReceiptUniqueness = new NpgsqlCommand("""
+            SELECT pg_get_constraintdef(oid)
+              FROM pg_constraint
+             WHERE conrelid = 'organization.first_run_receipts'::regclass
+               AND conname = 'uq_organization_first_run_receipt_organization';
+            """, connection))
+        {
+            var definition = (string?)await rootReceiptUniqueness.ExecuteScalarAsync();
+            Assert.Equal("UNIQUE (organization_id)", definition);
+        }
+
         await using (var names = new NpgsqlCommand("""
             SELECT o.status_code,
                    u.unit_code, u.unit_name, u.status_code,
