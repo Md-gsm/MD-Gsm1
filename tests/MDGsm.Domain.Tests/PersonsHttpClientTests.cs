@@ -123,7 +123,7 @@ public sealed class PersonsHttpClientTests
             accountId,
             sessionId,
             1L,
-            ModuleContractVersion.Current,
+            MDGsm.IdentityAccess.Contracts.ModuleContractVersion.Current,
             "immutable_installation_owner_binding_v1");
         using var http = CreateClient(request =>
         {
@@ -150,7 +150,7 @@ public sealed class PersonsHttpClientTests
             Guid.CreateVersion7(),
             Guid.CreateVersion7(),
             1L,
-            ModuleContractVersion.Current,
+            MDGsm.IdentityAccess.Contracts.ModuleContractVersion.Current,
             "invalid-test-response");
         using var http = CreateClient(_ => Json(HttpStatusCode.OK,
             JsonSerializer.Serialize(inconsistent, new JsonSerializerOptions(JsonSerializerDefaults.Web))));
