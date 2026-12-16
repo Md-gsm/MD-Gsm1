@@ -5,6 +5,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using MDGsm.Setup.Contracts;
+using MDGsm.Organization.Contracts;
 
 namespace MDGsm.Organization.Application;
 
