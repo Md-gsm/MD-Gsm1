@@ -512,7 +512,7 @@ public sealed class IdentityAccessHttpEndToEndTests
             .GetCurrentProductOwnerAuthorityAsync(searchHostSession.AccessToken);
         Assert.Equal(ProductOwnerAuthorityStatus.NotOwner, employeeAccessContext.Status);
         Assert.Equal(accountId, employeeAccessContext.PrincipalAccountId);
-        Assert.Equal(searchHostSession.AccessToken.Length, 43);
+        Assert.Matches("^[A-Za-z0-9_-]{43}$", searchHostSession.AccessToken);
         Assert.NotEqual(Guid.Empty, employeeAccessContext.PrincipalSessionId);
         Assert.Null(employeeAccessContext.BindingVersion);
 
