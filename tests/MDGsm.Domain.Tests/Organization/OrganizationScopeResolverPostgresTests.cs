@@ -12,6 +12,8 @@ public sealed class OrganizationScopeResolverPostgresTests
 {
     private static readonly Guid ActiveBranch=Guid.Parse("10000000-0000-7000-8000-000000000001");
     private static readonly Guid InactiveBranch=Guid.Parse("10000000-0000-7000-8000-000000000002");
+    private static readonly Guid TestOrganization=Guid.Parse("10000000-0000-7000-8000-000000000003");
+    private static readonly Guid TestInstallation=Guid.Parse("10000000-0000-7000-8000-000000000004");
     private const string ResourceName="MDGsm.TestFixtures.Organization.ResourceScope.sql";
 
     [Fact,Trait("Category","Integration")]
@@ -25,19 +27,19 @@ public sealed class OrganizationScopeResolverPostgresTests
         await using(var timeout=new NpgsqlCommand("SET lock_timeout='150ms';",other))await timeout.ExecuteNonQueryAsync();
         await using(var update=new NpgsqlCommand("""
           UPDATE organization.account_branch_assignments SET lifecycle_state='REVOKED',revoked_at_utc=clock_timestamp(),
-          revoked_by_account_id=@actor,revocation_reason='lock proof',row_version=row_version+1 WHERE assignment_id=@id;
+          row_version=row_version+1 WHERE assignment_id=@id;
           """,other))
         {
-            update.Parameters.AddWithValue("actor",Guid.CreateVersion7());update.Parameters.AddWithValue("id",assignment);
+            update.Parameters.AddWithValue("id",assignment);
             var ex=await Assert.ThrowsAsync<PostgresException>(()=>update.ExecuteNonQueryAsync());
             Assert.Equal(PostgresErrorCodes.LockNotAvailable,ex.SqlState);
         }
         await scope.Commit();
         await using var after=new NpgsqlCommand("""
           UPDATE organization.account_branch_assignments SET lifecycle_state='REVOKED',revoked_at_utc=clock_timestamp(),
-          revoked_by_account_id=@actor,revocation_reason='lock proof complete',row_version=row_version+1 WHERE assignment_id=@id;
+          row_version=row_version+1 WHERE assignment_id=@id;
           """,other);
-        after.Parameters.AddWithValue("actor",Guid.CreateVersion7());after.Parameters.AddWithValue("id",assignment);
+        after.Parameters.AddWithValue("id",assignment);
         Assert.Equal(1,await after.ExecuteNonQueryAsync());
     }
 
@@ -132,13 +134,55 @@ public sealed class OrganizationScopeResolverPostgresTests
                 using var reader=new StreamReader(stream,Encoding.UTF8);
                 await using(var ddl=new NpgsqlCommand(reader.ReadToEnd(),c,t))await ddl.ExecuteNonQueryAsync();
                 await using(var version=new NpgsqlCommand("SELECT fixture_version FROM organization.__scope_fixture_version WHERE singleton=true;",c,t))
-                    if((int?)await version.ExecuteScalarAsync()!=1)throw new InvalidOperationException("Fixture version mismatch.");
+                    if((int?)await version.ExecuteScalarAsync()!=2)throw new InvalidOperationException("Fixture version mismatch.");
+                var actor=Guid.CreateVersion7();
+                await using(var organization=new NpgsqlCommand("""
+                  INSERT INTO organization.organizations
+                    (organization_id,installation_id,status_code,created_by_account_id,updated_by_account_id)
+                  VALUES(@organization,@installation,'ACTIVE',@actor,@actor)
+                  ON CONFLICT(organization_id) DO NOTHING;
+                  """,c,t))
+                {
+                    organization.Parameters.AddWithValue("organization",TestOrganization);
+                    organization.Parameters.AddWithValue("installation",TestInstallation);
+                    organization.Parameters.AddWithValue("actor",actor);
+                    await organization.ExecuteNonQueryAsync();
+                }
+                await using(var verifyOrganization=new NpgsqlCommand("""
+                  SELECT count(*) FROM organization.organizations
+                  WHERE organization_id=@organization AND installation_id=@installation;
+                  """,c,t))
+                {
+                    verifyOrganization.Parameters.AddWithValue("organization",TestOrganization);
+                    verifyOrganization.Parameters.AddWithValue("installation",TestInstallation);
+                    if((long)(await verifyOrganization.ExecuteScalarAsync()??0L)!=1L)
+                        throw new InvalidOperationException("Organization scope fixture root does not match the migration-owned Organization row.");
+                }
                 await using(var seed=new NpgsqlCommand("""
-                  INSERT INTO organization.branches(branch_id,branch_code,display_name,lifecycle_state,created_by_account_id,updated_by_account_id)
-                  VALUES(@a,'R1-MAIN','R1 Main','ACTIVE',@actor,@actor),(@i,'R1-INACTIVE','Inactive','INACTIVE',@actor,@actor)
+                  INSERT INTO organization.branches
+                    (branch_id,organization_id,branch_code,branch_name,lifecycle_state,created_by_account_id,updated_by_account_id)
+                  VALUES(@a,@organization,'R1-MAIN','R1 Main','ACTIVE',@actor,@actor),
+                        (@i,@organization,'R1-INACTIVE','Inactive','INACTIVE',@actor,@actor)
                   ON CONFLICT(branch_id) DO NOTHING;
                   """,c,t))
-                {seed.Parameters.AddWithValue("a",ActiveBranch);seed.Parameters.AddWithValue("i",InactiveBranch);seed.Parameters.AddWithValue("actor",Guid.CreateVersion7());await seed.ExecuteNonQueryAsync();}
+                {
+                    seed.Parameters.AddWithValue("a",ActiveBranch);
+                    seed.Parameters.AddWithValue("i",InactiveBranch);
+                    seed.Parameters.AddWithValue("organization",TestOrganization);
+                    seed.Parameters.AddWithValue("actor",actor);
+                    await seed.ExecuteNonQueryAsync();
+                }
+                await using(var verifyBranches=new NpgsqlCommand("""
+                  SELECT count(*) FROM organization.branches
+                  WHERE organization_id=@organization AND branch_id IN (@active,@inactive);
+                  """,c,t))
+                {
+                    verifyBranches.Parameters.AddWithValue("organization",TestOrganization);
+                    verifyBranches.Parameters.AddWithValue("active",ActiveBranch);
+                    verifyBranches.Parameters.AddWithValue("inactive",InactiveBranch);
+                    if((long)(await verifyBranches.ExecuteScalarAsync()??0L)!=2L)
+                        throw new InvalidOperationException("Organization scope fixture branches do not match the migration-owned Organization row.");
+                }
                 await t.CommitAsync();return new TestEnv(ds);
             }
             catch{await ds.DisposeAsync();throw;}
@@ -148,28 +192,28 @@ public sealed class OrganizationScopeResolverPostgresTests
         {
             var id=Guid.CreateVersion7();await using var c=await DS.OpenConnectionAsync();await using var t=await c.BeginTransactionAsync();
             await using(var cmd=new NpgsqlCommand("""
-              INSERT INTO organization.account_branch_assignments(assignment_id,account_id,branch_id,lifecycle_state,assigned_by_account_id,assignment_reason,correlation_id)
-              VALUES(@id,@account,@branch,'ACTIVE',@actor,'test assignment',@correlation);
+              INSERT INTO organization.account_branch_assignments(assignment_id,account_id,branch_id,lifecycle_state,assigned_by_account_id)
+              VALUES(@id,@account,@branch,'ACTIVE',@actor);
               """,c,t))
             {
                 cmd.Parameters.AddWithValue("id",id);cmd.Parameters.AddWithValue("account",account);cmd.Parameters.AddWithValue("branch",ActiveBranch);
-                cmd.Parameters.AddWithValue("actor",Guid.CreateVersion7());cmd.Parameters.AddWithValue("correlation",Guid.CreateVersion7());await cmd.ExecuteNonQueryAsync();
+                cmd.Parameters.AddWithValue("actor",Guid.CreateVersion7());await cmd.ExecuteNonQueryAsync();
             }
             if(revoke)await using(var cmd=new NpgsqlCommand("""
               UPDATE organization.account_branch_assignments SET lifecycle_state='REVOKED',revoked_at_utc=clock_timestamp(),
-              revoked_by_account_id=@actor,revocation_reason='revoked',row_version=row_version+1 WHERE assignment_id=@id;
-              """,c,t)){cmd.Parameters.AddWithValue("actor",Guid.CreateVersion7());cmd.Parameters.AddWithValue("id",id);await cmd.ExecuteNonQueryAsync();}
+              row_version=row_version+1 WHERE assignment_id=@id;
+              """,c,t)){cmd.Parameters.AddWithValue("id",id);await cmd.ExecuteNonQueryAsync();}
             await t.CommitAsync();return id;
         }
         public async Task<Guid> AddWarehouse(Guid branch,string status)
         {
             var id=Guid.CreateVersion7();var code="W"+Guid.NewGuid().ToString("N");await using var c=await DS.OpenConnectionAsync();await using var t=await c.BeginTransactionAsync();
             await using var cmd=new NpgsqlCommand("""
-              INSERT INTO organization.warehouses(warehouse_id,branch_id,warehouse_code,display_name,lifecycle_state,created_by_account_id,updated_by_account_id)
-              VALUES(@id,@branch,@code,@name,@status,@actor,@actor);
+              INSERT INTO organization.warehouses(warehouse_id,organization_id,branch_id,warehouse_code,warehouse_name,lifecycle_state,created_by_account_id,updated_by_account_id)
+              VALUES(@id,@organization,@branch,@code,@name,@status,@actor,@actor);
               """,c,t)
             {
-                Parameters={new NpgsqlParameter("id",id),new NpgsqlParameter("branch",branch),new NpgsqlParameter("code",code),
+                Parameters={new NpgsqlParameter("id",id),new NpgsqlParameter("organization",TestOrganization),new NpgsqlParameter("branch",branch),new NpgsqlParameter("code",code),
                     new NpgsqlParameter("name","Test Warehouse "+code),new NpgsqlParameter("status",status),new NpgsqlParameter("actor",Guid.CreateVersion7())}
             };
             await cmd.ExecuteNonQueryAsync();await t.CommitAsync();return id;
@@ -178,12 +222,12 @@ public sealed class OrganizationScopeResolverPostgresTests
         {
             var id=Guid.CreateVersion7();await using var c=await DS.OpenConnectionAsync();await using var t=await c.BeginTransactionAsync();
             await using var cmd=new NpgsqlCommand("""
-              INSERT INTO organization.account_warehouse_assignments(assignment_id,account_id,warehouse_id,lifecycle_state,assigned_by_account_id,assignment_reason,correlation_id)
-              VALUES(@id,@account,@warehouse,'ACTIVE',@actor,'test assignment',@correlation);
+              INSERT INTO organization.account_warehouse_assignments(assignment_id,account_id,warehouse_id,lifecycle_state,assigned_by_account_id)
+              VALUES(@id,@account,@warehouse,'ACTIVE',@actor);
               """,c,t)
             {
                 Parameters={new NpgsqlParameter("id",id),new NpgsqlParameter("account",account),new NpgsqlParameter("warehouse",warehouse),
-                    new NpgsqlParameter("actor",Guid.CreateVersion7()),new NpgsqlParameter("correlation",Guid.CreateVersion7())}
+                    new NpgsqlParameter("actor",Guid.CreateVersion7())}
             };
             await cmd.ExecuteNonQueryAsync();await t.CommitAsync();return id;
         }
