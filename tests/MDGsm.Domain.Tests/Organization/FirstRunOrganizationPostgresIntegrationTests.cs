@@ -170,7 +170,8 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
         var committed = await service.ReadCommittedReceiptAsync(seed.InstallationId, CancellationToken.None);
         Assert.NotNull(committed);
         Assert.Equal(recovered.Receipt.ReceiptId, committed!.ReceiptId);
-        await AssertPersistedResourceSetAsync(database.ConnectionString, seed, recovered.Receipt);
+        await AssertPersistedResourceSetAsync(
+            database.ConnectionString, seed, recovered.Receipt, "فروشگاه بازیابی COMMIT");
 
         var exactRetry = await CreateService(dataSource, seed.AccountId).ExecuteAsync(
             command, CreateLocalProof(seed), CancellationToken.None);
@@ -452,7 +453,8 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
     private static async Task AssertPersistedResourceSetAsync(
         string connectionString,
         OwnerSeed seed,
-        FirstRunOrganizationReceipt receipt)
+        FirstRunOrganizationReceipt receipt,
+        string shopName = "فروشگاه اصلی")
     {
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
@@ -516,7 +518,7 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
             Assert.True(await reader.ReadAsync());
             Assert.Equal("ACTIVE", reader.GetString(0));
             Assert.Equal("SHOP", reader.GetString(1));
-            Assert.Equal("فروشگاه اصلی", reader.GetString(2));
+            Assert.Equal(shopName, reader.GetString(2));
             Assert.Equal("ACTIVE", reader.GetString(3));
             Assert.Equal("MAIN", reader.GetString(4));
             Assert.Equal("شعبه اصلی", reader.GetString(5));
