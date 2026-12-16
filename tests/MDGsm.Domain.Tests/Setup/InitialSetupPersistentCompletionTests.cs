@@ -102,18 +102,29 @@ public sealed class InitialSetupPersistentCompletionTests
             Assert.Equal(1, accounting.ExecuteCount);
 
             await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            {
                 await restartedStore.TryBeginAttemptAsync(
                     restored, Guid.CreateVersion7(), InitialSetupStage.OwnerBound,
                     SetupReceiptOwner.IdentityAccess, OwnerFingerprint, Now.AddMinutes(3),
-                    CancellationToken.None));
+                    CancellationToken.None);
+            });
 
             await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            {
                 await restartedStore.TryRequireRecoveryAsync(
-                    restored, "late-recovery-after-completion", CancellationToken.None));
+                    restored, "late-recovery-after-completion", CancellationToken.None);
+            });
 
+            var changedOwnerReceipt = new SetupStepReceipt(
+                installationId, operationId, InitialSetupStage.OwnerBound,
+                SetupReceiptOwner.IdentityAccess, Guid.CreateVersion7(),
+                new string('d', 64), Now.AddMinutes(4),
+                ownerReceipt.ResourceReferences);
             await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            {
                 await restartedStore.TryAppendAsync(
-                    restored, ownerReceipt, CancellationToken.None));
+                    restored, changedOwnerReceipt, CancellationToken.None);
+            });
         }
         finally
         {
