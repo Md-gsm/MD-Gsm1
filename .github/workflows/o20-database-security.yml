@@ -5,6 +5,8 @@ on:
     paths:
       - ".github/workflows/o20-database-security.yml"
       - ".github/workflows/persons-module-gates.yml"
+      - "SHA256SUMS.txt"
+      - "scripts/ci/start-postgres18-linux.sh"
       - "database/operations/identityaccess-runtime-role-grants.sql"
       - "scripts/ci/o20*"
       - "scripts/ci/test_o20*"
