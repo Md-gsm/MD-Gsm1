@@ -34,7 +34,7 @@ internal sealed class InitialSetupLocalContinuationPipeClient
             throw new PlatformNotSupportedException("ادامه راه‌اندازی فقط روی میزبان Windows مجاز است.");
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromMinutes(2));
+        timeout.CancelAfter(TimeSpan.FromMinutes(10));
 
         const PipeAccessRights clientRights =
             PipeAccessRights.ReadData |
