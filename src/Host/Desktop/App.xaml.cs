@@ -12,6 +12,7 @@ public partial class App : Application
         if (startupRoute == O46StartupRoute.Wizard)
         {
             var wizard = new O46OwnerBootstrapWizardWindow();
+            wizard.SetupCompleted += async (_, _) => await ShowLoginFlowAsync(wizard);
             MainWindow = wizard;
             wizard.Show();
             return;
@@ -28,9 +29,17 @@ public partial class App : Application
             return;
         }
 
-        // Do not allow WPF's last-window behavior to shut down between the modal Login
-        // dialog and the authenticated Dashboard window.
+        await ShowLoginFlowAsync(null);
+    }
+
+    private async Task ShowLoginFlowAsync(Window? completedWizard)
+    {
+        // Keep the process alive while replacing the completed Wizard with Login,
+        // then with the authenticated Dashboard. A cancelled Login exits; the
+        // next launch still routes to Login because Completed is terminal.
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        completedWizard?.Hide();
+
         var loginWindow = new LoginWindow();
         MainWindow = loginWindow;
         var loginResult = loginWindow.ShowDialog();
@@ -40,6 +49,7 @@ public partial class App : Application
         {
             if (session is not null)
                 await session.CloseAsync();
+            completedWizard?.Close();
             Shutdown();
             return;
         }
@@ -50,10 +60,12 @@ public partial class App : Application
             MainWindow = dashboard;
             ShutdownMode = ShutdownMode.OnMainWindowClose;
             dashboard.Show();
+            completedWizard?.Close();
         }
         catch (Exception)
         {
             await session.CloseAsync();
+            completedWizard?.Close();
             MessageBox.Show(
                 "ساخت داشبورد با نشست احرازشده ممکن نشد. نشست بسته شد؛ برنامه را دوباره اجرا کنید.",
                 "MD-Gsm",
