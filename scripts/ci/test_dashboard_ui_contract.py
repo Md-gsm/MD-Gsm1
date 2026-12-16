@@ -153,6 +153,23 @@ class DashboardUiContractTests(unittest.TestCase):
         self.assertIn("await ClearPendingTokenAsync();", pending_close)
         self.assertIn("_connection?.Dispose();", pending_close)
 
+    def test_login_close_is_deferred_until_inflight_authentication_finishes(self):
+        login = (ROOT / "src/Host/Desktop/LoginWindow.xaml.cs").read_text(encoding="utf-8")
+        closing_start = login.index("protected override async void OnClosing")
+        closing = login[closing_start:]
+
+        self.assertIn("if (_authenticationOperationInProgress)", closing)
+        self.assertIn("_closeRequested = true;", closing)
+        self.assertIn("await CompleteUnauthenticatedCloseAsync();", closing)
+        self.assertIn("if (_closeRequested)", login)
+        self.assertIn("_authenticationOperationInProgress = false;", login)
+        self.assertIn("await ClearPendingTokenAsync();", login)
+        authority_start = login.index("private async Task CompleteAuthenticatedLoginAsync")
+        session_start = login.index("Session = new AuthenticatedIdentityAccessSession(", authority_start)
+        close_check = login.index("if (_closeRequested)", authority_start)
+        self.assertLess(close_check, session_start)
+        self.assertIn("if (_closeRequested)\n                return;", login)
+
     def test_dashboard_refreshes_transport_lease_from_identityaccess(self):
         main = (ROOT / "src/Host/Desktop/MainWindow.xaml.cs").read_text(encoding="utf-8")
         session = (ROOT / "src/Host/Desktop/AuthenticatedIdentityAccessSession.cs").read_text(encoding="utf-8")
