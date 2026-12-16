@@ -29,6 +29,7 @@ public sealed record PeriodReopenAuthorization(
 
 public sealed record FiscalPeriod(
     Guid PeriodId,
+    Guid OrganizationId,
     DateOnly StartsOn,
     DateOnly EndsOn,
     FiscalPeriodStatus Status,
@@ -37,7 +38,7 @@ public sealed record FiscalPeriod(
     string? LastAuditEventId = null)
 {
     public bool AllowsPosting(DateOnly date) =>
-        PeriodId != Guid.Empty && StartsOn <= EndsOn &&
+        PeriodId != Guid.Empty && OrganizationId != Guid.Empty && StartsOn <= EndsOn &&
         Status == FiscalPeriodStatus.Open && date >= StartsOn && date <= EndsOn;
 
     public FiscalPeriod Close(PeriodCloseEvidence evidence, string actorId, DateTimeOffset changedAtUtc, string auditEventId)
