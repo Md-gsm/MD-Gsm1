@@ -37,6 +37,7 @@
     <ProjectReference Include="..\..\src\Modules\Accounting\Contracts\MDGsm.Accounting.Contracts.csproj" />
     <ProjectReference Include="..\..\src\Modules\Accounting\Domain\MDGsm.Accounting.Domain.csproj" />
     <ProjectReference Include="..\..\src\Modules\Accounting\Application\MDGsm.Accounting.Application.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Accounting\Infrastructure\MDGsm.Accounting.Infrastructure.csproj" />
     <ProjectReference Include="..\O46PcpProbeServiceHost\O46PcpProbeServiceHost.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
