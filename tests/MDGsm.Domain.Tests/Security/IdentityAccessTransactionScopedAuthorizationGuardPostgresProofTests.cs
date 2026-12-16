@@ -401,6 +401,225 @@ public sealed class IdentityAccessTransactionScopedAuthorizationGuardPostgresPro
         }
     }
 
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task Immutable_product_owner_permission_is_evaluated_and_locked_in_the_callers_transaction()
+    {
+        var cs = await OpenMarkedDisposableDatabaseAsync();
+        var accountId = Guid.CreateVersion7();
+        var installationId = Guid.CreateVersion7();
+        var setupOperationId = Guid.CreateVersion7();
+        var sessionId = Guid.CreateVersion7();
+        var clientInstanceId = Guid.CreateVersion7();
+        var tokenDigest = SHA256.HashData(Guid.NewGuid().ToByteArray());
+        var suffix = Guid.NewGuid().ToString("N");
+        var loginName = "o20owner-tx-" + suffix;
+        var permissionId = Guid.Empty;
+        var permissionCreatedByTest = false;
+        var originalPermissionIsActive = true;
+        const string permissionKey = "reports.read";
+
+        try
+        {
+            await ExecuteAsync(cs, """
+                INSERT INTO identity.accounts
+                    (account_id,login_name,login_name_normalized,password_hash,password_hash_version,
+                     must_change_password,is_enabled,is_bootstrap_account,credential_version,failed_attempt_count,
+                     created_at_utc,updated_at_utc)
+                VALUES (@account,@login,@normalized,'test-only-hash',1,false,true,false,11,0,clock_timestamp(),clock_timestamp());
+                """,
+                ("account", accountId), ("login", loginName), ("normalized", loginName.ToUpperInvariant()));
+
+            await ExecuteAsync(cs, """
+                INSERT INTO identity.product_owner_bindings
+                    (installation_id,account_id,setup_operation_id)
+                VALUES (@installation,@account,@operation);
+                """,
+                ("installation", installationId), ("account", accountId), ("operation", setupOperationId));
+
+            var insertedPermission = await ScalarGuidNullableAsync(cs, """
+                INSERT INTO identity.permissions(permission_id,permission_key,display_name,risk_level,is_active)
+                VALUES (@permission,@key,'Owner transaction permission proof','standard',true)
+                ON CONFLICT (permission_key) DO NOTHING
+                RETURNING permission_id;
+                """,
+                ("permission", Guid.CreateVersion7()), ("key", permissionKey));
+
+            if (insertedPermission is { } inserted)
+            {
+                permissionId = inserted;
+                permissionCreatedByTest = true;
+            }
+            else
+            {
+                permissionId = await ScalarGuidAsync(cs,
+                    "SELECT permission_id FROM identity.permissions WHERE permission_key=@key;",
+                    ("key", permissionKey));
+                originalPermissionIsActive = bool.Parse(await ScalarStringAsync(cs,
+                    "SELECT is_active::text FROM identity.permissions WHERE permission_id=@id;",
+                    ("id", permissionId)));
+                await ExecuteAsync(cs,
+                    "UPDATE identity.permissions SET is_active=true WHERE permission_id=@id;",
+                    ("id", permissionId));
+            }
+
+            await ExecuteAsync(cs, """
+                INSERT INTO identity.sessions
+                    (session_id,account_id,token_digest,created_at_utc,last_seen_at_utc,lease_expires_at_utc,
+                     credential_version_at_issue,client_instance_id)
+                VALUES
+                    (@session,@account,@digest,clock_timestamp(),clock_timestamp(),
+                     clock_timestamp()+interval '5 minutes',11,@client);
+                """,
+                ("session", sessionId), ("account", accountId), ("digest", tokenDigest), ("client", clientInstanceId));
+
+            // This proves the successful path is the immutable Owner binding, not a role grant.
+            Assert.Equal("0", await ScalarStringAsync(cs,
+                "SELECT count(*)::text FROM identity.account_roles WHERE account_id=@account;",
+                ("account", accountId)));
+
+            var options = new DbContextOptionsBuilder<MdGsmDbContext>().UseNpgsql(cs).Options;
+            await using var db = new MdGsmDbContext(options);
+            var stores = new PostgresIdentityAccessStores(db);
+            var adapter = new IdentityAccessAuthorizationContractAdapter(
+                new FixedPrincipal(accountId, sessionId, 11), stores);
+
+            async Task<PermissionDecision> EvaluateInOwnTransactionAsync(string key)
+            {
+                await using var connection = new NpgsqlConnection(cs);
+                await connection.OpenAsync();
+                await using var transaction = await connection.BeginTransactionAsync();
+                var result = await adapter.EvaluateCurrentPermissionInTransactionAsync(
+                    key, connection, transaction, CancellationToken.None);
+                await transaction.CommitAsync();
+                return result;
+            }
+
+            var unknown = await EvaluateInOwnTransactionAsync("identity.owner.permission.not-approved");
+            Assert.Equal(PermissionDecisionStatus.Denied, unknown.Status);
+            Assert.Equal("unknown_permission_key", unknown.ReasonCode);
+
+            var bootstrapOnly = await EvaluateInOwnTransactionAsync(
+                MDGsm.IdentityAccess.Domain.PermissionCatalog.BootstrapInitialOwnerResourceAssignments);
+            Assert.Equal(PermissionDecisionStatus.Denied, bootstrapOnly.Status);
+            Assert.Equal("bootstrap_only_requires_dedicated_prelogin_evaluator", bootstrapOnly.ReasonCode);
+
+            // The Owner authorization decision and all four source rows are retained
+            // by the same transaction that will persist the protected mutation.
+            await using (var ownerConnection = new NpgsqlConnection(cs))
+            {
+                await ownerConnection.OpenAsync();
+                await using var ownerTransaction = await ownerConnection.BeginTransactionAsync();
+                var ownerDecision = await adapter.EvaluateCurrentPermissionInTransactionAsync(
+                    permissionKey, ownerConnection, ownerTransaction, CancellationToken.None);
+
+                Assert.Equal(PermissionDecisionStatus.Allowed, ownerDecision.Status);
+                Assert.Equal(accountId, ownerDecision.PrincipalAccountId);
+                Assert.Equal(sessionId, ownerDecision.PrincipalSessionId);
+                Assert.Equal(11L, ownerDecision.PrincipalVersion);
+                Assert.Equal("immutable_installation_owner_binding", ownerDecision.ReasonCode);
+
+                var waiters = Enumerable.Range(0, 4)
+                    .Select(_ => new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously))
+                    .ToArray();
+                var competingReaders = new[]
+                {
+                    StartCompetingWriterAsync(cs, waiters[0],
+                        "SELECT installation_id FROM identity.product_owner_bindings WHERE installation_id=@id FOR UPDATE;",
+                        ("id", installationId)),
+                    StartCompetingWriterAsync(cs, waiters[1],
+                        "SELECT account_id FROM identity.accounts WHERE account_id=@id FOR UPDATE;",
+                        ("id", accountId)),
+                    StartCompetingWriterAsync(cs, waiters[2],
+                        "SELECT session_id FROM identity.sessions WHERE session_id=@id FOR UPDATE;",
+                        ("id", sessionId)),
+                    StartCompetingWriterAsync(cs, waiters[3],
+                        "SELECT permission_id FROM identity.permissions WHERE permission_id=@id FOR UPDATE;",
+                        ("id", permissionId))
+                };
+                var competingPids = await Task.WhenAll(waiters.Select(waiter => waiter.Task));
+                try
+                {
+                    await WaitForAllBlockedAsync(cs, competingPids);
+                    await ownerTransaction.CommitAsync();
+                    await Task.WhenAll(competingReaders);
+                }
+                finally
+                {
+                    try { await ownerTransaction.RollbackAsync(); }
+                    catch (InvalidOperationException) { /* Already committed or rolled back. */ }
+                    catch (PostgresException) { /* Connection was aborted during the proof. */ }
+                    try { await Task.WhenAll(competingReaders).WaitAsync(TimeSpan.FromSeconds(10)); }
+                    catch (Exception) { /* The outer test reports the original lock assertion. */ }
+                }
+            }
+
+            await ExecuteAsync(cs,
+                "UPDATE identity.sessions SET revoked_at_utc=clock_timestamp(),revoke_reason='owner transaction proof' WHERE session_id=@id;",
+                ("id", sessionId));
+            var revoked = await EvaluateInOwnTransactionAsync(permissionKey);
+            Assert.Equal(PermissionDecisionStatus.Denied, revoked.Status);
+
+            await ExecuteAsync(cs, """
+                UPDATE identity.sessions
+                SET revoked_at_utc=NULL,revoke_reason=NULL,lease_expires_at_utc=clock_timestamp()+interval '5 minutes'
+                WHERE session_id=@id;
+                """,
+                ("id", sessionId));
+            await ExecuteAsync(cs,
+                "UPDATE identity.sessions SET lease_expires_at_utc=clock_timestamp()-interval '1 second' WHERE session_id=@id;",
+                ("id", sessionId));
+            var expired = await EvaluateInOwnTransactionAsync(permissionKey);
+            Assert.Equal(PermissionDecisionStatus.Denied, expired.Status);
+
+            await ExecuteAsync(cs,
+                "UPDATE identity.sessions SET lease_expires_at_utc=clock_timestamp()+interval '5 minutes' WHERE session_id=@id;",
+                ("id", sessionId));
+            await ExecuteAsync(cs,
+                "UPDATE identity.accounts SET credential_version=12 WHERE account_id=@id;",
+                ("id", accountId));
+            var credentialMismatch = await EvaluateInOwnTransactionAsync(permissionKey);
+            Assert.Equal(PermissionDecisionStatus.Denied, credentialMismatch.Status);
+
+            await ExecuteAsync(cs,
+                "UPDATE identity.accounts SET credential_version=11,is_enabled=false WHERE account_id=@id;",
+                ("id", accountId));
+            var disabledAccount = await EvaluateInOwnTransactionAsync(permissionKey);
+            Assert.Equal(PermissionDecisionStatus.Denied, disabledAccount.Status);
+
+            await ExecuteAsync(cs,
+                "UPDATE identity.accounts SET is_enabled=true WHERE account_id=@id;",
+                ("id", accountId));
+            await ExecuteAsync(cs,
+                "UPDATE identity.permissions SET is_active=false WHERE permission_id=@id;",
+                ("id", permissionId));
+            var inactivePermission = await EvaluateInOwnTransactionAsync(permissionKey);
+            Assert.Equal(PermissionDecisionStatus.Denied, inactivePermission.Status);
+        }
+        finally
+        {
+            await ExecuteAsync(cs, "DELETE FROM identity.sessions WHERE session_id=@id;", ("id", sessionId));
+            await ExecuteAsync(cs, "DELETE FROM identity.product_owner_bindings WHERE installation_id=@id;", ("id", installationId));
+            if (permissionCreatedByTest)
+            {
+                await ExecuteAsync(cs, """
+                    DELETE FROM identity.permissions p
+                    WHERE p.permission_id=@id
+                      AND NOT EXISTS (SELECT 1 FROM identity.role_permissions rp WHERE rp.permission_id=p.permission_id);
+                    """,
+                    ("id", permissionId));
+            }
+            else if (permissionId != Guid.Empty)
+            {
+                await ExecuteAsync(cs,
+                    "UPDATE identity.permissions SET is_active=@active WHERE permission_id=@id;",
+                    ("active", originalPermissionIsActive), ("id", permissionId));
+            }
+            await ExecuteAsync(cs, "DELETE FROM identity.accounts WHERE account_id=@id;", ("id", accountId));
+        }
+    }
+
     private static async Task<long> StartCompetingWriterAsync(
         string cs,
         TaskCompletionSource<long> backendPid,
