@@ -142,6 +142,37 @@ BEGIN
         NULL;
     END;
 
+    -- Period identity and receipt timestamps must be finite and non-empty.
+    BEGIN
+        INSERT INTO accounting.fiscal_periods
+            (period_id, organization_id, starts_on, ends_on, status, version)
+        VALUES
+            ('00000000-0000-0000-0000-000000000000', v_other_organization,
+             DATE '2030-03-21', DATE '2031-03-20', 'Open', 1);
+        RAISE EXCEPTION 'Expected an empty FiscalPeriodId to be rejected.';
+    EXCEPTION WHEN check_violation THEN
+        NULL;
+    END;
+
+    BEGIN
+        INSERT INTO accounting.fiscal_periods
+            (period_id, organization_id, starts_on, ends_on, status, version)
+        VALUES
+            ('30000000-0000-7000-8000-000000000013', v_other_organization,
+             DATE '2032-03-21', DATE '2033-03-20', 'Open', 1);
+        INSERT INTO accounting.initial_fiscal_period_receipts
+            (setup_operation_id, installation_id, organization_id, period_id,
+             payload_fingerprint_version, payload_fingerprint, created_at_utc)
+        VALUES
+            ('20000000-0000-7000-8000-000000000013',
+             '10000000-0000-7000-8000-000000000013',
+             v_other_organization, '30000000-0000-7000-8000-000000000013',
+             1, v_fingerprint, 'infinity'::timestamptz);
+        RAISE EXCEPTION 'Expected an infinite Accounting receipt timestamp to be rejected.';
+    EXCEPTION WHEN check_violation THEN
+        NULL;
+    END;
+
     -- The receipt must not bind a different OrganizationId to an existing period.
     BEGIN
         INSERT INTO accounting.fiscal_periods

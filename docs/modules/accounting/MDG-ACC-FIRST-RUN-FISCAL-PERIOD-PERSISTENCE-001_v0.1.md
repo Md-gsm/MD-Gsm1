@@ -27,7 +27,7 @@ The sixth Wizard input is one Jalali year. Existing `InitialFiscalPeriodInput` c
 - `status`: initially `Open`;
 - `version`: initially 1.
 
-No Label or Code column is invented. The table rejects invalid ranges and overlapping inclusive date ranges, regardless of period status. The initial-state trigger requires Open/version 1 and NULL last-change metadata. This migration intentionally blocks UPDATE, DELETE and TRUNCATE on FiscalPeriod; status transitions are not enabled until the separately authorized period-transition persistence slice exists. It does not fabricate an AuditSecurity event. The nullable last-change fields remain available for the future transition contract.
+No Label or Code column is invented. The table rejects an empty period identifier, invalid ranges and overlapping inclusive date ranges, regardless of period status. The initial-state trigger requires Open/version 1 and NULL last-change metadata. The future transition metadata tuple is all-null or fully populated with a finite UTC timestamp; the receipt timestamp is also finite. This migration intentionally blocks UPDATE, DELETE and TRUNCATE on FiscalPeriod; status transitions are not enabled until the separately authorized period-transition persistence slice exists. It does not fabricate an AuditSecurity event. The nullable last-change fields remain available for the future transition contract.
 
 ## 3. Durable receipt contract
 

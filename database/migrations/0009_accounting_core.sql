@@ -17,6 +17,8 @@ CREATE TABLE accounting.fiscal_periods (
     last_changed_at_utc timestamptz NULL,
     last_audit_event_id text NULL,
 
+    CONSTRAINT ck_accounting_fiscal_periods_period_id
+        CHECK (period_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     CONSTRAINT ck_accounting_fiscal_periods_organization_id
         CHECK (organization_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     CONSTRAINT uq_accounting_fiscal_periods_organization_period
@@ -36,8 +38,11 @@ CREATE TABLE accounting.fiscal_periods (
             )
             OR
             (
-                btrim(last_changed_by) <> ''
+                last_changed_by IS NOT NULL
+                AND btrim(last_changed_by) <> ''
                 AND last_changed_at_utc IS NOT NULL
+                AND isfinite(last_changed_at_utc)
+                AND last_audit_event_id IS NOT NULL
                 AND btrim(last_audit_event_id) <> ''
             )
         ),
@@ -57,6 +62,8 @@ CREATE TABLE accounting.initial_fiscal_period_receipts (
     payload_fingerprint bytea NOT NULL,
     created_at_utc timestamptz NOT NULL DEFAULT clock_timestamp(),
 
+    CONSTRAINT ck_accounting_initial_period_receipt_period_id
+        CHECK (period_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     CONSTRAINT ck_accounting_initial_period_receipt_organization_id
         CHECK (organization_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     CONSTRAINT ck_accounting_initial_period_receipt_installation_id
@@ -65,6 +72,8 @@ CREATE TABLE accounting.initial_fiscal_period_receipts (
         CHECK (setup_operation_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     CONSTRAINT ck_accounting_initial_period_receipt_fingerprint_version
         CHECK (payload_fingerprint_version = 1),
+    CONSTRAINT ck_accounting_initial_period_receipt_created_at_finite
+        CHECK (isfinite(created_at_utc)),
     CONSTRAINT ck_accounting_initial_period_receipt_fingerprint_length
         CHECK (octet_length(payload_fingerprint) = 32),
     CONSTRAINT fk_accounting_initial_period_receipt_period
