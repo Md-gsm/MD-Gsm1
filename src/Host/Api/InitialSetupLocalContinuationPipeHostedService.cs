@@ -95,6 +95,15 @@ public sealed class InitialSetupLocalContinuationPipeHostedService(
                     _logger.LogWarning(
                         "The continuation client disconnected before receiving its response. The durable Setup state will be reconciled on retry. HResult=0x{HResult:X8}",
                         unchecked((uint)exception.HResult));
+                    var afterDisconnect = await _lifecycleStore.LoadAsync(
+                        _installation.InstallationId,
+                        _installation.SetupOperationId,
+                        stoppingToken).ConfigureAwait(false);
+                    if (afterDisconnect?.Stage == InitialSetupStage.Completed &&
+                        afterDisconnect.MustHandOffToLogin)
+                    {
+                        break;
+                    }
                     continue;
                 }
 
@@ -164,6 +173,31 @@ public sealed class InitialSetupLocalContinuationPipeHostedService(
                 _installation.InstallationId,
                 _installation.SetupOperationId,
                 cancellationToken).ConfigureAwait(false);
+
+            if (result.Status == InitialSetupCoordinatorStatus.Completed)
+            {
+                var durableCompletion = await _lifecycleStore.LoadAsync(
+                    _installation.InstallationId,
+                    _installation.SetupOperationId,
+                    cancellationToken).ConfigureAwait(false);
+                if (durableCompletion?.Stage != InitialSetupStage.Completed ||
+                    !durableCompletion.MustHandOffToLogin)
+                {
+                    return new InitialSetupContinuationPipeReply(
+                        1,
+                        InitialSetupCoordinatorStatus.RecoveryRequired.ToString(),
+                        InitialSetupStage.RecoveryRequired.ToString(),
+                        durableCompletion?.Version ?? result.Version,
+                        "completed_lifecycle_readback_failed");
+                }
+
+                return new InitialSetupContinuationPipeReply(
+                    1,
+                    InitialSetupCoordinatorStatus.Completed.ToString(),
+                    InitialSetupStage.Completed.ToString(),
+                    durableCompletion.Version,
+                    null);
+            }
 
             return new InitialSetupContinuationPipeReply(
                 1,
