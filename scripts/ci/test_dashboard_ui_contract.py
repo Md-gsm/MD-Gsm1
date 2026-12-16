@@ -125,6 +125,7 @@ class DashboardUiContractTests(unittest.TestCase):
         self.assertIn('statusText == "Completed"', startup)
         self.assertIn("startupRoute == O46StartupRoute.Blocked", app)
         self.assertIn("SetupCompleted += async", app)
+        self.assertIn("await ContinueSetupAsync();", wizard)
         self.assertIn("ShowLoginFlowAsync(wizard)", app)
         self.assertIn("new LoginWindow()", app)
         self.assertIn("new MainWindow(session)", app)
