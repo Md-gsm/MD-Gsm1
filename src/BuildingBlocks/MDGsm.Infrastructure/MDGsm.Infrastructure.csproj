@@ -15,6 +15,7 @@
     <ProjectReference Include="..\..\Modules\Accounting\Application\MDGsm.Accounting.Application.csproj" />
     <ProjectReference Include="..\..\Modules\Accounting\Infrastructure\MDGsm.Accounting.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Modules\Organization\Application\MDGsm.Organization.Application.csproj" />
+    <ProjectReference Include="..\..\Modules\Organization\Infrastructure\MDGsm.Organization.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Modules\Persons\Application\MDGsm.Persons.Application.csproj" />
     <ProjectReference Include="..\..\Modules\Persons\Infrastructure\MDGsm.Persons.Infrastructure.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.4" />
