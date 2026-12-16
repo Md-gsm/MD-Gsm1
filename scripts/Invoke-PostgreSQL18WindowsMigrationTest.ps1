@@ -187,6 +187,10 @@ try {
     & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~PostgresOrganizationAdaptersIntegrationTests" --logger "console;verbosity=normal"
     if ($LASTEXITCODE -ne 0) { throw 'Organization PostgreSQL persistence adapter integration proof failed on Windows PostgreSQL 18.' }
 
+    Write-Host 'Running Accounting initial FiscalPeriod PostgreSQL persistence integration proof on Windows PostgreSQL 18...'
+    & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~InitialFiscalPeriodPostgresIntegrationTests" --logger "console;verbosity=normal"
+    if ($LASTEXITCODE -ne 0) { throw 'Accounting initial FiscalPeriod persistence integration proof failed on Windows PostgreSQL 18.' }
+
     Write-Host 'Running first-run PostgreSQL 18 engine-mechanics proofs on Windows...'
     & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~PostgresFirstRunEngineMechanicsTests" --logger "console;verbosity=normal"
     if ($LASTEXITCODE -ne 0) { throw 'First-run PostgreSQL 18 engine-mechanics proof failed on Windows.' }
