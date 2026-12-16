@@ -1,5 +1,6 @@
 using System.Runtime.Versioning;
 using MDGsm.Infrastructure.IdentityAccess.Bootstrap;
+using MDGsm.Application.Setup;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -36,6 +37,13 @@ public static class O46OwnerBootstrapPipeRegistration
         {
             throw new InvalidOperationException(
                 "O-46 Pipe activation requires the protected Central Setup OwnerBound receipt writer.");
+        }
+
+        if (!services.Any(descriptor =>
+            descriptor.ServiceType == typeof(IInitialSetupInputSnapshotStore)))
+        {
+            throw new InvalidOperationException(
+                "O-46 Pipe activation requires the shared Platform first-run input snapshot store.");
         }
 
         var operatorSid = configuration["IdentityAccess:O46Bootstrap:AuthorizedOperatorSid"];

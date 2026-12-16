@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using MDGsm.Infrastructure.IdentityAccess.Bootstrap;
+using MDGsm.Application.Setup;
 using Xunit;
 
 namespace MDGsm.Domain.Tests.IdentityAccess;
@@ -332,6 +333,60 @@ public sealed class O46CentralSetupStateDocumentTests
         finally
         {
             System.Security.Cryptography.CryptographicOperations.ZeroMemory(bytes);
+        }
+    }
+
+    [Fact]
+    public void First_run_input_snapshot_is_bound_to_installation_operation_and_canonical_fingerprint()
+    {
+        var initial = O46CentralSetupStateDocument.CreateInitialState(InstallationId);
+        try
+        {
+            var root = JsonNode.Parse(initial)!.AsObject();
+            root["SchemaVersion"] = 2;
+            root["Version"] = 0;
+            root["RecoveryCode"] = null;
+            root["PendingAttempt"] = null;
+            root["CompletedAtUtc"] = null;
+            var operationId = root["SetupOperationId"]!.GetValue<Guid>();
+            var snapshot = InitialSetupInputSnapshot.Create(
+                InstallationId, operationId, "فروشگاه نمونه", 1405, DateTimeOffset.UtcNow);
+            root["FirstRunInputs"] = new JsonObject
+            {
+                ["ContractVersion"] = 1,
+                ["InstallationId"] = InstallationId.ToString("D"),
+                ["SetupOperationId"] = operationId.ToString("D"),
+                ["ShopDisplayName"] = snapshot.ShopDisplayName,
+                ["JalaliFiscalYear"] = snapshot.JalaliFiscalYear,
+                ["PayloadFingerprint"] = snapshot.PayloadFingerprint,
+                ["CapturedAtUtc"] = snapshot.CapturedAtUtc.ToString("O")
+            };
+            var valid = Encoding.UTF8.GetBytes(root.ToJsonString());
+            try
+            {
+                O46CentralSetupStateDocument.Validate(valid, InstallationId);
+            }
+            finally
+            {
+                System.Security.Cryptography.CryptographicOperations.ZeroMemory(valid);
+            }
+
+            root["FirstRunInputs"]!["PayloadFingerprint"] =
+                "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+            var invalid = Encoding.UTF8.GetBytes(root.ToJsonString());
+            try
+            {
+                Assert.Throws<InvalidDataException>(() =>
+                    O46CentralSetupStateDocument.Validate(invalid, InstallationId));
+            }
+            finally
+            {
+                System.Security.Cryptography.CryptographicOperations.ZeroMemory(invalid);
+            }
+        }
+        finally
+        {
+            System.Security.Cryptography.CryptographicOperations.ZeroMemory(initial);
         }
     }
 

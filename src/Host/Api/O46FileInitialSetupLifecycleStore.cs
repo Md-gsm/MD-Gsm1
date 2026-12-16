@@ -13,7 +13,7 @@ namespace MDGsm.Api;
 /// Module-owned receipts remain projections only: the coordinator must reconcile
 /// them with the authoritative IdentityAccess, Organization and Accounting stores.
 /// </summary>
-public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleStore
+public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleStore, IInitialSetupInputSnapshotStore
 {
     private const int MaximumStateBytes = 64 * 1024;
     private const string LifecycleBackupSuffix = ".owner-write-backup";
@@ -35,6 +35,130 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
             throw new ArgumentException("Installer-bound InstallationId is required.", nameof(installationId));
         _setupStatePath = Path.GetFullPath(setupStatePath);
         _installationId = installationId;
+    }
+
+    public async ValueTask<InitialSetupInputSnapshot> SaveAsync(
+        string shopDisplayName,
+        int jalaliFiscalYear,
+        CancellationToken cancellationToken)
+    {
+        await using var writeLease = await CentralSetupStateWriteLock.AcquireAsync(
+            _setupStatePath, _installationId, cancellationToken).ConfigureAwait(false);
+        var setupOperationId = await ReadOperationIdFromStateFileAsync(writeLease.Stream, cancellationToken).ConfigureAwait(false);
+        await RecoverInterruptedLifecycleWriteAsync(setupOperationId, writeLease.Stream, cancellationToken).ConfigureAwait(false);
+        if (File.Exists(_setupStatePath + OwnerBackupSuffix))
+            throw new InvalidDataException("An interrupted O-46 Owner receipt write must be reconciled before first-run inputs can be changed.");
+
+        var lifecycle = await LoadLockedAsync(setupOperationId, writeLease.Stream, cancellationToken).ConfigureAwait(false)
+            ?? throw new FileNotFoundException("The installer-owned Central Setup lifecycle file is missing.", _setupStatePath);
+        var originalBytes = await ReadStateBytesAsync(writeLease.Stream, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var snapshot = InitialSetupInputSnapshot.Create(
+                _installationId, setupOperationId, shopDisplayName, jalaliFiscalYear, DateTimeOffset.UtcNow);
+            var existing = ReadInputSnapshot(originalBytes, setupOperationId);
+            if (existing is not null && existing.Matches(snapshot))
+                return existing;
+
+            var hasOrganizationReceipt = lifecycle.Receipts.Any(receipt =>
+                receipt.Stage is InitialSetupStage.OrganizationCreated or
+                    InitialSetupStage.InitialFiscalPeriodCreated or InitialSetupStage.Completed);
+            // The snapshot is frozen as soon as the Owner receipt is committed.
+            // Exact replay was handled above; only the initial NotStarted state may
+            // stage or replace non-secret inputs before IdentityAccess begins.
+            var canReplace = lifecycle.Stage == InitialSetupStage.NotStarted &&
+                lifecycle.PendingAttempt is null &&
+                !hasOrganizationReceipt;
+            if (!canReplace)
+                throw new InvalidOperationException(
+                    "First-run inputs are immutable after an Organization attempt, recovery transition or later module receipt has started.");
+
+            await PersistInputSnapshotLockedAsync(
+                writeLease.Stream, originalBytes, snapshot, cancellationToken).ConfigureAwait(false);
+            return snapshot;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(originalBytes);
+        }
+    }
+
+    public async ValueTask<InitialSetupInputSnapshot?> ReadAsync(CancellationToken cancellationToken)
+    {
+        await using var writeLease = await CentralSetupStateWriteLock.AcquireAsync(
+            _setupStatePath, _installationId, cancellationToken).ConfigureAwait(false);
+        var setupOperationId = await ReadOperationIdFromStateFileAsync(writeLease.Stream, cancellationToken).ConfigureAwait(false);
+        await RecoverInterruptedLifecycleWriteAsync(setupOperationId, writeLease.Stream, cancellationToken).ConfigureAwait(false);
+        if (File.Exists(_setupStatePath + OwnerBackupSuffix))
+            throw new InvalidDataException("An interrupted O-46 Owner receipt write must be reconciled before first-run input reads.");
+
+        _ = await LoadLockedAsync(setupOperationId, writeLease.Stream, cancellationToken).ConfigureAwait(false);
+        var bytes = await ReadStateBytesAsync(writeLease.Stream, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return ReadInputSnapshot(bytes, setupOperationId);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(bytes);
+        }
+    }
+
+    private async ValueTask<Guid> ReadOperationIdFromStateFileAsync(
+        FileStream stateStream,
+        CancellationToken cancellationToken)
+    {
+        byte[]? current = null;
+        Exception? currentFailure = null;
+        try
+        {
+            current = await ReadStateBytesAsync(stateStream, cancellationToken).ConfigureAwait(false);
+            return O46CentralSetupStateDocument.ReadSetupOperationIdForServiceStartup(current, _installationId);
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or JsonException or ArgumentException or FormatException)
+        {
+            currentFailure = exception;
+        }
+        finally
+        {
+            if (current is not null)
+                CryptographicOperations.ZeroMemory(current);
+        }
+
+        // If a prior in-place write was interrupted, either writer's protected
+        // backup carries the immutable operation ID needed for reconciliation.
+        foreach (var backupPath in new[]
+        {
+            _setupStatePath + LifecycleBackupSuffix,
+            _setupStatePath + OwnerBackupSuffix
+        })
+        {
+            if (!File.Exists(backupPath))
+                continue;
+            var attributes = File.GetAttributes(backupPath);
+            if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+                throw new InvalidDataException("Central Setup recovery snapshot is not a regular file.");
+            var backup = await File.ReadAllBytesAsync(backupPath, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                if (backup.Length is <= 0 or > MaximumStateBytes)
+                    throw new InvalidDataException("Central Setup recovery snapshot exceeds its fixed size limit.");
+                return O46CentralSetupStateDocument.ReadSetupOperationIdForServiceStartup(backup, _installationId);
+            }
+            catch (Exception exception) when (
+                exception is IOException or InvalidDataException or JsonException or ArgumentException or FormatException)
+            {
+                currentFailure = exception;
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(backup);
+            }
+        }
+
+        throw new InvalidDataException(
+            "Central Setup state is unreadable and no valid protected recovery snapshot is available.",
+            currentFailure);
     }
 
     public async ValueTask<InitialSetupLifecycle?> LoadAsync(
@@ -372,6 +496,115 @@ public sealed class O46FileInitialSetupLifecycleStore : IInitialSetupLifecycleSt
             resources.AccountWarehouseAssignmentId?.ToString("D") ?? "-",
             resources.FiscalPeriodId?.ToString("D") ?? "-");
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical))).ToLowerInvariant();
+    }
+
+    private static InitialSetupInputSnapshot? ReadInputSnapshot(
+        byte[] bytes,
+        Guid setupOperationId)
+    {
+        using var document = JsonDocument.Parse(bytes, JsonOptions);
+        var root = document.RootElement;
+        if (!root.TryGetProperty("FirstRunInputs", out var inputs) ||
+            inputs.ValueKind == JsonValueKind.Null)
+            return null;
+        if (inputs.ValueKind != JsonValueKind.Object ||
+            ReadInt32(inputs, "ContractVersion") != 1)
+            throw new InvalidDataException("Central Setup FirstRunInputs contract is malformed or unsupported.");
+
+        var installationId = ReadUuid(inputs, "InstallationId");
+        var storedOperationId = ReadUuid(inputs, "SetupOperationId");
+        if (storedOperationId != setupOperationId)
+            throw new InvalidDataException("Central Setup FirstRunInputs belongs to another operation.");
+        var snapshot = InitialSetupInputSnapshot.Create(
+            installationId,
+            storedOperationId,
+            ReadString(inputs, "ShopDisplayName"),
+            ReadInt32(inputs, "JalaliFiscalYear"),
+            ReadTimestamp(inputs, "CapturedAtUtc"));
+        var storedFingerprint = ReadString(inputs, "PayloadFingerprint");
+        if (!string.Equals(snapshot.PayloadFingerprint, storedFingerprint, StringComparison.Ordinal))
+            throw new InvalidDataException("Central Setup FirstRunInputs fingerprint does not match its canonical non-secret values.");
+        return snapshot;
+    }
+
+    private async ValueTask PersistInputSnapshotLockedAsync(
+        FileStream stateStream,
+        byte[] originalBytes,
+        InitialSetupInputSnapshot snapshot,
+        CancellationToken cancellationToken)
+    {
+        using var originalDocument = JsonDocument.Parse(originalBytes, JsonOptions);
+        EnsureUniqueProperties(originalDocument.RootElement);
+        if (ReadUuid(originalDocument.RootElement, "InstallationId") != _installationId ||
+            ReadUuid(originalDocument.RootElement, "SetupOperationId") != snapshot.SetupOperationId)
+            throw new InvalidDataException("First-run input snapshot does not match the installer-owned Central Setup operation.");
+
+        var root = JsonNode.Parse(originalBytes) as JsonObject
+            ?? throw new InvalidDataException("Central Setup lifecycle root must be a JSON object.");
+        root["FirstRunInputs"] = new JsonObject
+        {
+            ["ContractVersion"] = 1,
+            ["InstallationId"] = snapshot.InstallationId.ToString("D"),
+            ["SetupOperationId"] = snapshot.SetupOperationId.ToString("D"),
+            ["ShopDisplayName"] = snapshot.ShopDisplayName,
+            ["JalaliFiscalYear"] = snapshot.JalaliFiscalYear,
+            ["PayloadFingerprint"] = snapshot.PayloadFingerprint,
+            ["CapturedAtUtc"] = snapshot.CapturedAtUtc.ToString("O", CultureInfo.InvariantCulture)
+        };
+        var bytes = Encoding.UTF8.GetBytes(root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        if (bytes.Length is <= 0 or > MaximumStateBytes)
+            throw new InvalidDataException("Central Setup first-run input snapshot exceeds its fixed size limit.");
+
+        try
+        {
+            await CreateLifecycleBackupAsync(originalBytes, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await WriteExistingStateFileAsync(stateStream, bytes, cancellationToken).ConfigureAwait(false);
+                var readback = await ReadStateBytesAsync(stateStream, CancellationToken.None).ConfigureAwait(false);
+                try
+                {
+                    O46CentralSetupStateDocument.Validate(readback, _installationId);
+                    var verified = ReadInputSnapshot(readback, snapshot.SetupOperationId);
+                    if (verified is null || !snapshot.Matches(verified))
+                        throw new InvalidDataException("Central Setup first-run input snapshot exact read-back failed.");
+                }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(readback);
+                }
+                DeleteLifecycleBackup();
+            }
+            catch
+            {
+                try
+                {
+                    await WriteExistingStateFileAsync(stateStream, originalBytes, CancellationToken.None).ConfigureAwait(false);
+                    var restored = await ReadStateBytesAsync(stateStream, CancellationToken.None).ConfigureAwait(false);
+                    try
+                    {
+                        if (!CryptographicOperations.FixedTimeEquals(restored, originalBytes))
+                            throw new IOException("Central Setup input snapshot rollback could not restore the exact original bytes.");
+                    }
+                    finally
+                    {
+                        CryptographicOperations.ZeroMemory(restored);
+                    }
+                    DeleteLifecycleBackup();
+                }
+                catch (Exception restoreException)
+                {
+                    throw new IOException(
+                        "Central Setup input snapshot write failed and its protected recovery snapshot was retained.",
+                        restoreException);
+                }
+                throw;
+            }
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(bytes);
+        }
     }
 
     private async ValueTask PersistLockedAsync(

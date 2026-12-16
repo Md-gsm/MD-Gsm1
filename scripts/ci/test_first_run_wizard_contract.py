@@ -49,9 +49,29 @@ class FirstRunWizardContractTests(unittest.TestCase):
         submit = WIZARD[WIZARD.index("private async void Submit_Click"):WIZARD.index("private async void Recover_Click")]
         self.assertIn("string.IsNullOrWhiteSpace(shopName)", submit)
         self.assertIn("TryParseJalaliYear(_fiscalYear.Text, out var fiscalYear)", submit)
-        self.assertLess(submit.index("TryParseJalaliYear"), submit.index("_client.IssueAsync("))
+        self.assertLess(submit.index("TryParseJalaliYear"), submit.index("_client.PrepareInitialSetupInputsAsync("))
+        self.assertLess(submit.index("_client.PrepareInitialSetupInputsAsync("), submit.index("_client.IssueAsync("))
         self.assertIn("_validatedShopName = shopName;", submit)
         self.assertIn("_validatedJalaliFiscalYear = fiscalYear;", submit)
+        self.assertIn('prepared.Status != "prepared"', submit)
+
+    def test_persisted_inputs_are_restored_and_invalid_snapshot_fails_closed(self):
+        self.assertIn("FirstRunInputSnapshotReader.Read()", WIZARD)
+        self.assertIn("savedInputs.IsPresent", WIZARD)
+        self.assertIn("savedInputs.IsValid", WIZARD)
+        self.assertIn("_inputSnapshotInvalid", WIZARD)
+        loaded = WIZARD[WIZARD.index("private async void Wizard_Loaded"):WIZARD.index("private async void Submit_Click")]
+        self.assertIn("_submit.IsEnabled = !_inputSnapshotInvalid;", loaded)
+        self.assertIn("_recover.IsEnabled = !_inputSnapshotInvalid;", loaded)
+
+    def test_local_pipe_separates_platform_input_staging_from_owner_credentials(self):
+        client = (ROOT / "src/Host/Desktop/O46OwnerBootstrapPipeClient.cs").read_text(encoding="utf-8")
+        dispatcher = (ROOT / "src/BuildingBlocks/MDGsm.Infrastructure/IdentityAccess/Bootstrap/O46OwnerBootstrapPipeDispatcher.cs").read_text(encoding="utf-8")
+        self.assertIn('operation = "prepare"', client)
+        self.assertIn('"prepare" => await DispatchPrepareAsync', dispatcher)
+        self.assertIn("var store = _inputSnapshotStore", dispatcher)
+        self.assertIn("store.SaveAsync(", dispatcher)
+        self.assertIn('"username", "password", "displayName", "email"', dispatcher)
 
     def test_owner_pipe_receives_only_identityaccess_owned_values(self):
         self.assertRegex(
@@ -63,7 +83,7 @@ class FirstRunWizardContractTests(unittest.TestCase):
     def test_owner_bound_is_not_reported_as_setup_completed(self):
         self.assertIn("private bool _ownerBound;", WIZARD)
         self.assertIn("Setup کامل نیست.", WIZARD)
-        self.assertIn("هنوز در دیتابیس ثبت نشده‌اند.", WIZARD)
+        self.assertIn("تا ثبت رسیدهای واقعی Organization و Accounting در پایگاه داده، Setup کامل نیست.", WIZARD)
         self.assertNotIn("private bool _completed;", WIZARD)
 
 

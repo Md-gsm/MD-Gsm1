@@ -42,6 +42,7 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
     private Guid? _pendingChallengeId;
     private byte[]? _pendingChallenge;
     private bool _ownerBound;
+    private bool _inputSnapshotInvalid;
     private string? _validatedShopName;
     private int? _validatedJalaliFiscalYear;
 
@@ -67,10 +68,28 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         Background = Brushes.White;
         ResizeMode = ResizeMode.NoResize;
 
-        // Capture the current local Jalali year once when this form is created.
-        // The value remains stable for the lifetime of the open Wizard.
-        var localJalaliYear = new PersianCalendar().GetYear(DateTime.Now);
-        _fiscalYear.Text = ToPersianDigits(localJalaliYear.ToString(CultureInfo.InvariantCulture));
+        // Restore the server-owned durable snapshot after a process restart.
+        // Only when no snapshot exists do we capture the local Jalali default.
+        var savedInputs = FirstRunInputSnapshotReader.Read();
+        if (!savedInputs.IsValid)
+        {
+            _inputSnapshotInvalid = true;
+            _status.Text = "اطلاعات پایدار نام فروشگاه و سال مالی قابل اعتبارسنجی نیست؛ هیچ ورودی جدیدی جایگزین آن نمی‌شود. ابتدا وضعیت بازیابی را بررسی کنید.";
+            _submit.IsEnabled = false;
+        }
+        else if (savedInputs.IsPresent)
+        {
+            _shopName.Text = savedInputs.ShopDisplayName ?? string.Empty;
+            if (savedInputs.JalaliFiscalYear is int savedYear)
+                _fiscalYear.Text = ToPersianDigits(savedYear.ToString(CultureInfo.InvariantCulture));
+            _validatedShopName = savedInputs.ShopDisplayName;
+            _validatedJalaliFiscalYear = savedInputs.JalaliFiscalYear;
+        }
+        else
+        {
+            var localJalaliYear = new PersianCalendar().GetYear(DateTime.Now);
+            _fiscalYear.Text = ToPersianDigits(localJalaliYear.ToString(CultureInfo.InvariantCulture));
+        }
 
         var panel = new StackPanel { Margin = new Thickness(34), VerticalAlignment = VerticalAlignment.Top };
         panel.Children.Add(new TextBlock
@@ -203,16 +222,23 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
             if (_ownerBound)
                 return;
 
-            _status.Text = status.Status switch
+            if (_inputSnapshotInvalid)
             {
-                "recovery-required" =>
-                    "عملیات قبلی در مرحلهٔ Claim مالک متوقف شده است. برای ادامهٔ همان ثبت، دکمهٔ «تکمیل بازیابی ثبت مالک» را انتخاب کنید؛ حساب یا مالک جدیدی ساخته نمی‌شود.",
-                "recovery-not-available" =>
-                    "عملیات قبلی هنوز به مرحلهٔ Claim مالک نرسیده است و از مسیر بازیابی قابل ادامه نیست. وضعیت حفظ شده و هیچ تغییری اعمال نشده است.",
-                "suspended-after-service-restart" => DescribeFailure(status.Status),
-                "no-recovery-required" => _status.Text,
-                _ => DescribeFailure(status.Status)
-            };
+                _status.Text = "اطلاعات پایدار نام فروشگاه و سال مالی قابل اعتبارسنجی نیست؛ هیچ ورودی جدیدی جایگزین آن نمی‌شود و مسیر Owner/Recovery تا بررسی وضعیت Platform مسدود است.";
+            }
+            else
+            {
+                _status.Text = status.Status switch
+                {
+                    "recovery-required" =>
+                        "عملیات قبلی در مرحلهٔ Claim مالک متوقف شده است. برای ادامهٔ همان ثبت، دکمهٔ «تکمیل بازیابی ثبت مالک» را انتخاب کنید؛ حساب یا مالک جدیدی ساخته نمی‌شود.",
+                    "recovery-not-available" =>
+                        "عملیات قبلی هنوز به مرحلهٔ Claim مالک نرسیده است و از مسیر بازیابی قابل ادامه نیست. وضعیت حفظ شده و هیچ تغییری اعمال نشده است.",
+                    "suspended-after-service-restart" => DescribeFailure(status.Status),
+                    "no-recovery-required" => _status.Text,
+                    _ => DescribeFailure(status.Status)
+                };
+            }
         }
         catch (OperationCanceledException)
         {
@@ -234,15 +260,15 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         {
             if (!_ownerBound)
             {
-                _submit.IsEnabled = true;
-                _recover.IsEnabled = true;
+                _submit.IsEnabled = !_inputSnapshotInvalid;
+                _recover.IsEnabled = !_inputSnapshotInvalid;
             }
         }
     }
 
     private async void Submit_Click(object sender, RoutedEventArgs e)
     {
-        if (_ownerBound || _submit.IsEnabled == false)
+        if (_ownerBound || _inputSnapshotInvalid || _submit.IsEnabled == false)
             return;
 
         _submit.IsEnabled = false;
@@ -264,11 +290,16 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
             var email = _email.Text.Trim();
             var shopName = _shopName.Text.Trim();
 
-            if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password) ||
-                string.IsNullOrWhiteSpace(displayName) || string.IsNullOrWhiteSpace(email) ||
-                string.IsNullOrWhiteSpace(shopName))
+            if (string.IsNullOrWhiteSpace(shopName) ||
+                (!_ownerBound &&
+                    (string.IsNullOrWhiteSpace(username) ||
+                     string.IsNullOrWhiteSpace(password) ||
+                     string.IsNullOrWhiteSpace(displayName) ||
+                     string.IsNullOrWhiteSpace(email))))
             {
-                _status.Text = "هر شش ورودی الزامی هستند؛ نام فروشگاه را نیز وارد کنید.";
+                _status.Text = _ownerBound
+                    ? "نام فروشگاه را وارد کنید."
+                    : "هر شش ورودی الزامی هستند؛ نام فروشگاه را نیز وارد کنید.";
                 return;
             }
 
@@ -278,12 +309,21 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
                 return;
             }
 
-            // Keep the accepted Organization/Accounting inputs with this Wizard
-            // operation. The O-46 Pipe request below intentionally carries only
-            // IdentityAccess-owned Owner fields; it must not receive shop/year data.
+            // Persist the non-secret Organization/Accounting inputs through the
+            // authenticated local pipe before any Owner claim can be attempted.
+            // O-46 still receives only IdentityAccess-owned Owner fields.
+            _status.Text = "در حال ذخیره پایدار نام فروشگاه و سال مالی…";
+            var prepared = await _client.PrepareInitialSetupInputsAsync(
+                shopName, fiscalYear, CancellationToken.None);
+            if (prepared.Status != "prepared" ||
+                prepared.SetupOperationId is null || prepared.SetupOperationId == Guid.Empty)
+            {
+                _status.Text = DescribeFailure(prepared.Status);
+                return;
+            }
+
             _validatedShopName = shopName;
             _validatedJalaliFiscalYear = fiscalYear;
-
             _status.Text = "در حال اتصال به سرویس محلی امن…";
             var issue = await _client.IssueAsync(
                 username, password, displayName, email, CancellationToken.None);
@@ -469,15 +509,18 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         _username.IsEnabled = false;
         _displayName.IsEnabled = false;
         _email.IsEnabled = false;
+        var inputsPersisted = _validatedShopName is not null && _validatedJalaliFiscalYear.HasValue;
         _shopName.IsEnabled = false;
         _fiscalYear.IsEnabled = false;
         _submit.Content = buttonText;
         _submit.IsEnabled = false;
         _recover.IsEnabled = false;
         _progressStatus.Text = O46OwnerBootstrapStartup.GetSetupProgressText();
-        var continuationStatus = _validatedShopName is not null && _validatedJalaliFiscalYear.HasValue
-            ? $"نام فروشگاه «{_validatedShopName}» و سال مالی {ToPersianDigits(_validatedJalaliFiscalYear.Value.ToString(CultureInfo.InvariantCulture))} در فرم دریافت شدند؛ اما هنوز در دیتابیس ثبت نشده‌اند. مسیر اجرایی Organization و Accounting و رسیدهای آن‌ها باید تکمیل شود؛ بنابراین Setup کامل نیست."
-            : "مالک از قبل ثبت شده است؛ این نسخه هنوز مسیر اجرایی ثبت نام فروشگاه و دوره مالی را ندارد. مالک یا Setup جدیدی ساخته نمی‌شود.";
+        var continuationStatus = _inputSnapshotInvalid
+            ? "Snapshot پایدار نام فروشگاه و سال مالی نامعتبر است؛ هیچ مقدار جدیدی جایگزین آن نمی‌شود و ادامه فقط از مسیر بازیابی Platform مجاز خواهد بود."
+            : inputsPersisted
+                ? $"نام فروشگاه «{_validatedShopName}» و سال مالی {ToPersianDigits(_validatedJalaliFiscalYear!.Value.ToString(CultureInfo.InvariantCulture))} در وضعیت پایدار محلی ذخیره شده‌اند؛ اما تا ثبت رسیدهای واقعی Organization و Accounting در پایگاه داده، Setup کامل نیست."
+                : "مالک ثبت شده است اما Snapshot پایدار نام فروشگاه و سال مالی موجود نیست. مسیر O-46 یک‌بارمصرف بسته است؛ هیچ ثبت مالک دوم یا بازنویسی خودکاری انجام نمی‌شود و ادامه فقط از مسیر بازیابی Platform مجاز خواهد بود.";
         _status.Text = message + Environment.NewLine + continuationStatus;
     }
 

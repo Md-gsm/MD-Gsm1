@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using MDGsm.IdentityAccess.Application;
+using MDGsm.Application.Setup;
 using MDGsm.IdentityAccess.Domain;
 using MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 using Xunit;
@@ -76,7 +77,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         };
         var hasher = new FakePasswordHasher();
         var coordinator = new O46InitialProductOwnerBootstrapCoordinator(
-            journal, routines, hasher, service, InstallationId);
+            journal, routines, hasher, service, InstallationId, SetupOperationId);
 
         using var issued = await coordinator.IssueInitialOwnerAsync(ValidInput, binding);
 
@@ -148,9 +149,9 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         var routines = new FakeRoutinePort();
         var hasher = new FakePasswordHasher();
         var application = new O46InitialProductOwnerBootstrapCoordinator(
-            journal, routines, hasher, service, InstallationId);
+            journal, routines, hasher, service, InstallationId, SetupOperationId);
         var setupReceiptWriter = new CapturingSetupReceiptWriter();
-        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, setupReceiptWriter);
+        var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, setupReceiptWriter, new FakeInputSnapshotStore());
 
         byte[] issueRequest = Encoding.UTF8.GetBytes(
             """{"protocolVersion":1,"operation":"issue","username":"owner","password":"LongEnoughPassword!2026","displayName":"Initial Owner","email":"owner@example.invalid"}""");
@@ -217,7 +218,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
     public async Task Pipe_dispatcher_maps_database_failures_to_sanitized_unavailable_and_clears_request()
     {
         var dispatcher = new O46OwnerBootstrapPipeDispatcher(
-            new FailingDatabaseBootstrapApplication(), new CapturingSetupReceiptWriter());
+            new FailingDatabaseBootstrapApplication(), new CapturingSetupReceiptWriter(), new FakeInputSnapshotStore());
         var binding = ValidBinding;
         byte[] request = Encoding.UTF8.GetBytes(
             """{"protocolVersion":1,"operation":"issue","username":"owner","password":"Sensitive-Password-Sentinel","displayName":"Initial Owner","email":"owner@example.invalid"}""");
@@ -975,6 +976,35 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         var json = JsonSerializer.Serialize(payload);
         Assert.DoesNotContain("rawChallenge", json, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("challengeVerifier", json, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private sealed class FakeInputSnapshotStore : IInitialSetupInputSnapshotStore
+    {
+        private InitialSetupInputSnapshot? _snapshot =
+            InitialSetupInputSnapshot.Create(
+                InstallationId,
+                SetupOperationId,
+                "فروشگاه آزمون",
+                1405,
+                DateTimeOffset.UtcNow);
+
+        public ValueTask<InitialSetupInputSnapshot> SaveAsync(
+            string shopDisplayName,
+            int jalaliFiscalYear,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var snapshot = InitialSetupInputSnapshot.Create(
+                InstallationId, O46InitialProductOwnerBootstrapCoordinatorTests.SetupOperationId, shopDisplayName, jalaliFiscalYear, DateTimeOffset.UtcNow);
+            _snapshot = snapshot;
+            return ValueTask.FromResult(snapshot);
+        }
+
+        public ValueTask<InitialSetupInputSnapshot?> ReadAsync(CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return ValueTask.FromResult(_snapshot);
+        }
     }
 
     private sealed class CapturingSetupReceiptWriter : IO46OwnerBootstrapSetupReceiptWriter
