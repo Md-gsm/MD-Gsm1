@@ -99,7 +99,8 @@ public sealed class InitialSetupLocalContinuationPipeHostedService(
                         _installation.InstallationId,
                         _installation.SetupOperationId,
                         stoppingToken).ConfigureAwait(false);
-                    if (afterDisconnect?.Stage == InitialSetupStage.Completed &&
+                    if (afterDisconnect is not null &&
+                        afterDisconnect.Stage == InitialSetupStage.Completed &&
                         afterDisconnect.MustHandOffToLogin)
                     {
                         break;
@@ -180,7 +181,8 @@ public sealed class InitialSetupLocalContinuationPipeHostedService(
                     _installation.InstallationId,
                     _installation.SetupOperationId,
                     cancellationToken).ConfigureAwait(false);
-                if (durableCompletion?.Stage != InitialSetupStage.Completed ||
+                if (durableCompletion is null ||
+                    durableCompletion.Stage != InitialSetupStage.Completed ||
                     !durableCompletion.MustHandOffToLogin)
                 {
                     return new InitialSetupContinuationPipeReply(
