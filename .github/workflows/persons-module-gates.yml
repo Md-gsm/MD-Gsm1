@@ -229,6 +229,9 @@ jobs:
       - name: Run Accounting Migration 0009 initial FiscalPeriod PostgreSQL 18 disposable proof
         shell: bash
         run: bash scripts/ci/test_accounting_initial_fiscal_period_0009.sh
+      - name: Run Accounting initial FiscalPeriod PostgreSQL persistence integration proof
+        shell: bash
+        run: dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --no-restore --filter "FullyQualifiedName~InitialFiscalPeriodPostgresIntegrationTests" --logger "console;verbosity=normal"
       - name: Run bounded Organization Migration 0018 PostgreSQL 18 disposable proof
         shell: bash
         run: bash scripts/ci/test_organization_migration_0018.sh
@@ -280,7 +283,7 @@ jobs:
           set -euo pipefail
           results_dir="$RUNNER_TEMP/identityaccess-runtime-http-e2e"
           mkdir -p "$results_dir"
-          dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --filter "Category=Integration&FullyQualifiedName!~O20SupportIdentityPostgresProofTests&FullyQualifiedName!~O20RuntimeLoginMappingPostgresProofTests&FullyQualifiedName!~O20EmergencyAccessPostgresProofTests&FullyQualifiedName!~O20OutboxWorkerLeastPrivilegePostgresProofTests" --no-restore --logger "console;verbosity=normal" --logger "trx;LogFileName=identityaccess-runtime-http-e2e.trx" --results-directory "$results_dir"
+          dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --filter "Category=Integration&FullyQualifiedName!~InitialFiscalPeriodPostgresIntegrationTests&FullyQualifiedName!~O20SupportIdentityPostgresProofTests&FullyQualifiedName!~O20RuntimeLoginMappingPostgresProofTests&FullyQualifiedName!~O20EmergencyAccessPostgresProofTests&FullyQualifiedName!~O20OutboxWorkerLeastPrivilegePostgresProofTests" --no-restore --logger "console;verbosity=normal" --logger "trx;LogFileName=identityaccess-runtime-http-e2e.trx" --results-directory "$results_dir"
       - name: Upload F-03 HTTP runtime identity evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

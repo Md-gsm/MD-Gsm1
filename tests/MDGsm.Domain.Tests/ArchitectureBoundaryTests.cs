@@ -23,6 +23,8 @@ public sealed class ArchitectureBoundaryTests
             "..\\..\\Modules\\AuditSecurity\\Contracts\\MDGsm.AuditSecurity.Contracts.csproj",
             "..\\..\\Modules\\Persons\\Application\\MDGsm.Persons.Application.csproj",
             "..\\..\\Modules\\Persons\\Infrastructure\\MDGsm.Persons.Infrastructure.csproj",
+            "..\\..\\Modules\\Accounting\\Application\\MDGsm.Accounting.Application.csproj",
+            "..\\..\\Modules\\Accounting\\Infrastructure\\MDGsm.Accounting.Infrastructure.csproj",
             "..\\MDGsm.Setup.Contracts\\MDGsm.Setup.Contracts.csproj");
         AssertReferences(root, "src/BuildingBlocks/MDGsm.Client/MDGsm.Client.csproj");
     }
@@ -49,6 +51,12 @@ public sealed class ArchitectureBoundaryTests
             "..\\Domain\\MDGsm.AuditSecurity.Domain.csproj",
             "..\\Contracts\\MDGsm.AuditSecurity.Contracts.csproj");
         AssertReferences(root, "src/Modules/Accounting/Domain/MDGsm.Accounting.Domain.csproj");
+        AssertReferences(
+            root,
+            "src/Modules/Accounting/Infrastructure/MDGsm.Accounting.Infrastructure.csproj",
+            "..\\Application\\MDGsm.Accounting.Application.csproj",
+            "..\\Domain\\MDGsm.Accounting.Domain.csproj",
+            "..\\Contracts\\MDGsm.Accounting.Contracts.csproj");
         AssertReferences(
             root,
             "src/Modules/Accounting/Application/MDGsm.Accounting.Application.csproj",

@@ -3,6 +3,7 @@ using MDGsm.Persons.Infrastructure;
 using MDGsm.IdentityAccess.Application;
 using MDGsm.IdentityAccess.Contracts;
 using MDGsm.Infrastructure.IdentityAccess;
+using MDGsm.Accounting.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -44,6 +45,7 @@ public static class PersistenceRegistration
         services.AddDbContext<MdGsmDbContext>(options =>
             options.UseNpgsql(connectionString, npgsql => npgsql.EnableRetryOnFailure(maxRetryCount: 3)));
         services.AddSingleton(_ => NpgsqlDataSource.Create(connectionString));
+        services.AddAccountingPostgresPersistence();
         services.AddPersonsInfrastructure();
 
         // The installer provisions an empty database by design and does not apply
