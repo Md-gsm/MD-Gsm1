@@ -355,6 +355,7 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
                 MarkOwnerBound(
                     "ثبت مالک قبلی با Receipt و Binding تغییرناپذیر تأیید شد. اکنون مراحل سازمان و دوره مالی در همین راه‌اندازی دنبال می‌شوند.",
                     "مالک قبلاً ثبت شده است");
+                await ContinueSetupAsync();
                 return;
             }
 
@@ -441,6 +442,7 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
                 MarkOwnerBound(
                     "بازیابی ثبت مالک با Receipt دقیق PostgreSQL و رسید نصب تکمیل شد. مراحل سازمان و دوره مالی همچنان جداگانه دنبال می‌شوند.",
                     "مالک ثبت شد");
+                await ContinueSetupAsync();
                 return;
             }
 
@@ -514,6 +516,7 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         MarkOwnerBound(
             "مالک اولیه با موفقیت ثبت و به این Installation متصل شد. مراحل تنظیم سازمان و دوره مالی در ادامهٔ همین راه‌اندازی قرار دارند؛ تا تکمیل آن‌ها Setup کامل اعلام نمی‌شود.",
             "مالک ثبت شد");
+        await ContinueSetupAsync();
     }
 
     private void MarkOwnerBound(string message, string buttonText)
@@ -579,7 +582,7 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
             if (!string.IsNullOrWhiteSpace(reply.ReasonCode))
                 _status.Text += Environment.NewLine + "کد وضعیت: " + reply.ReasonCode;
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or TimeoutException)
+        catch (Exception)
         {
             _status.Text = "اتصال محلی یا تکمیل ماژول‌ها ناموفق بود. وضعیت پایدار حفظ شده است؛ برای Retry از همین مرحله استفاده کنید.";
         }
