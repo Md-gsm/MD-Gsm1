@@ -1,4 +1,5 @@
 using MDGsm.IdentityAccess.Application;
+using MDGsm.Client;
 using System.Net;
 using System.Text.Json;
 using System.Net.Http.Headers;
