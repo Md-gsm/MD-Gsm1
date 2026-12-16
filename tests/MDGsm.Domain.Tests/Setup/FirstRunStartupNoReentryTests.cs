@@ -23,6 +23,7 @@ public sealed class FirstRunStartupNoReentryTests
         Assert.Contains("O46OwnerBootstrapStartup.ClassifyStartup()", app);
         Assert.Contains("startupRoute == O46StartupRoute.Blocked", app);
         Assert.Contains("SetupCompleted += async", app);
+        Assert.Contains("await ContinueSetupAsync();", wizard);
         Assert.Contains("ShowLoginFlowAsync(wizard)", app);
         Assert.Contains("O46OwnerBootstrapStartup.ClassifyStartup() != O46StartupRoute.Wizard", wizard);
     }
