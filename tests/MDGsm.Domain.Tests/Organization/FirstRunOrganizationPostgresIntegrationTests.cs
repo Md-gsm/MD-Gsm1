@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Threading;
@@ -105,6 +106,24 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
         Assert.NotNull(changed.ExistingReceipt);
         Assert.Equal(created.Receipt.ReceiptId, changed.ExistingReceipt!.ReceiptId);
 
+        // A new operation cannot initialize this installation a second time.
+        var secondSetupOperationId = Guid.CreateVersion7();
+        var secondOperation = CreateCommand(
+            seed.InstallationId, secondSetupOperationId, seed.AccountId, "فروشگاه دوم");
+        var secondOperationProof = new InitialSetupLocalContinuationProof(
+            seed.InstallationId,
+            secondSetupOperationId,
+            seed.AccountId,
+            secondSetupOperationId,
+            Guid.CreateVersion7(),
+            InitialSetupLocalContinuationContractVersion.Current);
+        var alreadyInitialized = await CreateService(dataSource, seed.AccountId).ExecuteAsync(
+            secondOperation, secondOperationProof, CancellationToken.None);
+        Assert.Equal(FirstRunOrganizationOutcome.AlreadyInitialized, alreadyInitialized.Outcome);
+        Assert.Null(alreadyInitialized.Receipt);
+        Assert.NotNull(alreadyInitialized.ExistingReceipt);
+        Assert.Equal(created.Receipt.ReceiptId, alreadyInitialized.ExistingReceipt!.ReceiptId);
+
         await AssertPersistedResourceSetAsync(
             database.ConnectionString, seed, created.Receipt!);
 
@@ -118,6 +137,46 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
             "DELETE FROM organization.branches WHERE branch_id = @id;",
             "55000",
             ("id", created.Receipt.BranchId));
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task Commit_acknowledgement_lost_after_database_commit_reconciles_the_original_receipt()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        await new DatabaseMigrationRunner().ApplyPendingAsync(
+            database.ConnectionString, requireDisposableMarker: true);
+        var seed = await SeedOwnerAsync(database.ConnectionString, bindOwner: true);
+        await using var dataSource = NpgsqlDataSource.Create(database.ConnectionString);
+
+        var command = CreateCommand(
+            seed.InstallationId, seed.SetupOperationId, seed.AccountId, "فروشگاه بازیابی COMMIT");
+        var unitOfWork = new CommitAcknowledgementLostUnitOfWork(
+            new PostgresOrganizationUnitOfWork(dataSource));
+        var service = CreateService(dataSource, seed.AccountId, unitOfWork);
+
+        // The wrapped UoW commits to PostgreSQL, then suppresses the successful
+        // return at the application boundary. The service must open a fresh UoW
+        // and use the authoritative receipt rather than retrying any INSERT.
+        var recovered = await service.ExecuteAsync(
+            command, CreateLocalProof(seed), CancellationToken.None);
+
+        Assert.Equal(FirstRunOrganizationOutcome.Replayed, recovered.Outcome);
+        Assert.True(recovered.CanAdvanceWizard);
+        Assert.NotNull(recovered.Receipt);
+        Assert.Equal(command.Payload.SetupOperationId, recovered.Receipt!.SetupOperationId);
+        Assert.Equal(seed.InstallationId, recovered.Receipt.InstallationId);
+
+        var committed = await service.ReadCommittedReceiptAsync(seed.InstallationId, CancellationToken.None);
+        Assert.NotNull(committed);
+        Assert.Equal(recovered.Receipt.ReceiptId, committed!.ReceiptId);
+        await AssertPersistedResourceSetAsync(database.ConnectionString, seed, recovered.Receipt);
+
+        var exactRetry = await CreateService(dataSource, seed.AccountId).ExecuteAsync(
+            command, CreateLocalProof(seed), CancellationToken.None);
+        Assert.Equal(FirstRunOrganizationOutcome.Replayed, exactRetry.Outcome);
+        Assert.Equal(recovered.Receipt.ReceiptId, exactRetry.Receipt!.ReceiptId);
+        await AssertPersistedResourceSetAsync(database.ConnectionString, seed, recovered.Receipt);
     }
 
     [Fact]
@@ -228,7 +287,8 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
 
     private static PostgresFirstRunOrganizationBootstrapService CreateService(
         NpgsqlDataSource dataSource,
-        Guid accountId)
+        Guid accountId,
+        IOrganizationUnitOfWork? unitOfWork = null)
     {
         var adapter = new IdentityAccessAuthorizationContractAdapter(
             new TestPrincipalAccessor(accountId),
@@ -236,7 +296,7 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
         var evaluator = new BootstrapOnlyTransactionAuthorizationEvaluator(adapter);
         var bootstrapAuthorization = new OrganizationFirstRunBootstrapAuthorizationBridge(evaluator);
         return new PostgresFirstRunOrganizationBootstrapService(
-            new PostgresOrganizationUnitOfWork(dataSource),
+            unitOfWork ?? new PostgresOrganizationUnitOfWork(dataSource),
             new PostgresOrganizationHistoryStore(dataSource),
             bootstrapAuthorization,
             dataSource);
@@ -509,6 +569,41 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
         Assert.True(await reader.ReadAsync());
         for (var index = 0; index < 8; index++)
             Assert.Equal(0L, reader.GetInt64(index));
+    }
+
+    // Commits to PostgreSQL first, then injects the caller-visible loss of the
+    // acknowledgement. This exercises the service's real fresh-UoW reconciliation
+    // path without claiming to simulate a TCP packet drop.
+    private sealed class CommitAcknowledgementLostUnitOfWork(IOrganizationUnitOfWork inner)
+        : IOrganizationUnitOfWork
+    {
+        public async ValueTask<IOrganizationTransaction> BeginAsync(CancellationToken cancellationToken)
+        {
+            var transaction = await inner.BeginAsync(cancellationToken);
+            if (transaction is not IPostgresOrganizationTransaction postgres)
+                throw new InvalidOperationException("The Organization integration proof requires the PostgreSQL transaction adapter.");
+            return new CommitAcknowledgementLostTransaction(postgres);
+        }
+    }
+
+    private sealed class CommitAcknowledgementLostTransaction(IPostgresOrganizationTransaction inner)
+        : IPostgresOrganizationTransaction
+    {
+        public NpgsqlConnection Connection => inner.Connection;
+        public NpgsqlTransaction Transaction => inner.Transaction;
+        public bool IsCompleted => inner.IsCompleted;
+
+        public async ValueTask CommitAsync(CancellationToken cancellationToken)
+        {
+            await inner.CommitAsync(cancellationToken);
+            throw new IOException(
+                "Integration-test fault injection: PostgreSQL committed, but the client did not receive the successful COMMIT acknowledgement.");
+        }
+
+        public ValueTask RollbackAsync(CancellationToken cancellationToken) =>
+            inner.RollbackAsync(cancellationToken);
+
+        public ValueTask DisposeAsync() => inner.DisposeAsync();
     }
 
     private sealed class TestDatabase(string adminConnectionString, string databaseName, string connectionString)
