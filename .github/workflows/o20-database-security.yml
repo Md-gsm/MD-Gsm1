@@ -28,26 +28,15 @@ jobs:
     name: o20-postgresql-18-security-proofs
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    services:
-      postgres:
-        image: postgres:18.6-bookworm@sha256:5c4783a8cc3f0074912164f94dfa1be4e043438f0f707cf968d7af9a0d31a2c8
-        env:
-          POSTGRES_HOST_AUTH_METHOD: trust
-          POSTGRES_USER: postgres
-          POSTGRES_DB: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 15
     env:
       PGHOST: 127.0.0.1
       PGPORT: "5432"
       PGUSER: postgres
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Start pinned PostgreSQL 18.6 disposable container
+        shell: bash
+        run: bash scripts/ci/start-postgres18-linux.sh
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
         with:
           dotnet-version: 10.0.x
@@ -130,3 +119,16 @@ jobs:
           retention-days: 14
       - name: Verify source checksum manifest
         run: python scripts/ci/verify_source_checksums.py
+      - name: Remove disposable PostgreSQL container
+        if: always()
+        shell: bash
+        run: |
+          if docker container inspect mdgsm-postgres18 >/dev/null 2>&1; then
+            label="$(docker inspect --format '{{ index .Config.Labels "mdgsm.disposable" }}' mdgsm-postgres18)"
+            if [[ "$label" == "true" ]]; then
+              docker rm --force mdgsm-postgres18
+            else
+              echo "Refusing to remove an unowned container named mdgsm-postgres18." >&2
+              exit 1
+            fi
+          fi
