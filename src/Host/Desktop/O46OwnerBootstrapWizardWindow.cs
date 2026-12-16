@@ -83,7 +83,7 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         });
         panel.Children.Add(new TextBlock
         {
-            Text = "اطلاعات مالک فقط از طریق کانال محلی احراز‌شده ارسال می‌شود. نام فروشگاه و سال مالی نیز در همین فرم دریافت می‌شوند و هرکدام فقط به ماژول مالک خود تعلق دارند.",
+            Text = "هر شش ورودی راه‌اندازی در همین یک فرم دریافت می‌شوند؛ صفحهٔ جداگانه‌ای برای نام فروشگاه یا سال مالی وجود ندارد. اطلاعات هر بخش فقط به ماژول مالک خود تعلق دارد.",
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 0, 0, 22),
             Foreground = new SolidColorBrush(Color.FromRgb(71, 85, 105))
