@@ -513,7 +513,7 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
         // and there can be only one OrganizationCreated receipt per root.
         // R1 permits at most one ACTIVE Branch for the Organization.
         await AssertDatabaseErrorAsync(
-            database.ConnectionString,
+            connectionString,
             """
             INSERT INTO organization.branches
                 (branch_id, organization_id, branch_code, branch_name, lifecycle_state,
@@ -521,9 +521,12 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
             VALUES (@branch, @organization, 'SECOND', 'Second active branch', 'ACTIVE', @owner, @owner);
             """,
             PostgresErrorCodes.UniqueViolation,
-            ("branch", Guid.CreateVersion7()),
-            ("organization", receipt.OrganizationId),
-            ("owner", seed.AccountId));
+            new (string Name, object Value)[]
+            {
+                ("branch", Guid.CreateVersion7()),
+                ("organization", receipt.OrganizationId),
+                ("owner", seed.AccountId)
+            });
 
         await using (var branchIndex = new NpgsqlCommand("""
             SELECT pg_get_indexdef(indexrelid)
@@ -541,7 +544,7 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
         // The entire installation database is a single-shop database:
         // a different InstallationId must not allow a second Organization root.
         await AssertDatabaseErrorAsync(
-            database.ConnectionString,
+            connectionString,
             """
             INSERT INTO organization.organizations
                 (organization_id, installation_id, status_code,
@@ -549,9 +552,12 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
             VALUES (@organization, @installation, 'ACTIVE', @owner, @owner);
             """,
             PostgresErrorCodes.UniqueViolation,
-            ("organization", Guid.CreateVersion7()),
-            ("installation", Guid.CreateVersion7()),
-            ("owner", seed.AccountId));
+            new (string Name, object Value)[]
+            {
+                ("organization", Guid.CreateVersion7()),
+                ("installation", Guid.CreateVersion7()),
+                ("owner", seed.AccountId)
+            });
 
         await using (var singletonIndex = new NpgsqlCommand("""
             SELECT pg_get_indexdef(indexrelid)
