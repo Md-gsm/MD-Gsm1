@@ -84,7 +84,7 @@ public sealed class PostgresInitialSetupOrganizationBootstrapPort(
         if (receipt.InstallationId != installationId ||
             receipt.SetupOperationId != setupOperationId ||
             receipt.OwnerAccountId == Guid.Empty ||
-            receipt.ReceiptId != setupOperationId ||
+            receipt.ReceiptId == Guid.Empty ||
             !StringComparer.Ordinal.Equals(receipt.StepCode, FirstRunOrganizationReceipt.CurrentStepCode) ||
             receipt.ContractVersion != FirstRunOrganizationReceipt.CurrentContractVersion)
         {
