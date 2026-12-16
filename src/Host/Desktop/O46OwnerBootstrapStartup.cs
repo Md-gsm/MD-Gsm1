@@ -38,18 +38,17 @@ internal static class O46OwnerBootstrapStartup
             // corrupt, unsupported or cross-installation state must never be
             // interpreted as a fresh installation and must never reopen Wizard.
             var progress = ReadSetupProgress();
-            if (!progress.IsValid)
-                return O46StartupRoute.Blocked;
-
-            // Completed is a terminal hand-off. The stale installer hint is
-            // deliberately ignored and every subsequent launch enters Login.
-            if (progress.Completed)
-                return O46StartupRoute.Login;
-
-            if (!showWizard || !hasProfile || !hasInstallation)
-                return O46StartupRoute.Blocked;
-
-            return O46StartupRoute.Wizard;
+            return InitialSetupStartupRouter.Classify(
+                lifecycleStateValid: progress.IsValid,
+                setupCompleted: progress.Completed,
+                showWizardHint: showWizard,
+                securityProfileValid: hasProfile,
+                installationIdentityValid: hasInstallation) switch
+            {
+                InitialSetupStartupRoute.Wizard => O46StartupRoute.Wizard,
+                InitialSetupStartupRoute.Login => O46StartupRoute.Login,
+                _ => O46StartupRoute.Blocked
+            };
         }
         catch (Exception exception) when (
             exception is JsonException or IOException or UnauthorizedAccessException)
