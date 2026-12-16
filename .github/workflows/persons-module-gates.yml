@@ -256,7 +256,7 @@ jobs:
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-restore
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-build
           history="$(psql -d "$IDENTITYACCESS_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;")"
-          test "$history" = '15|18'
+          test "$history" = '16|18'
           owner_binding_table="$(psql -d "$IDENTITYACCESS_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM information_schema.tables WHERE table_schema='identity' AND table_name='product_owner_bindings' AND table_type='BASE TABLE';")"
           test "$owner_binding_table" = '1'
       - name: Test dedicated LOGIN against runtime privilege contract after O-20-G baseline
