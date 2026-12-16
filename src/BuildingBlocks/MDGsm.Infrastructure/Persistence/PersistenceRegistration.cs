@@ -5,6 +5,7 @@ using MDGsm.IdentityAccess.Contracts;
 using MDGsm.Infrastructure.IdentityAccess;
 using MDGsm.Accounting.Infrastructure;
 using MDGsm.Organization.Application;
+using MDGsm.Organization.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -85,6 +86,18 @@ public static class PersistenceRegistration
         services.AddScoped<IIdentityAccessBootstrapOnlyAuthorizationEvaluator, BootstrapOnlyTransactionAuthorizationEvaluator>();
         services.AddScoped<IOrganizationFirstRunBootstrapAuthorization, OrganizationFirstRunBootstrapAuthorizationBridge>();
         return services;
+    }
+
+    /// <summary>
+    /// Explicitly composes only the Organization first-run bootstrap writer.
+    /// This does not enable ordinary Organization runtime endpoints or
+    /// resolvers; the caller must be the installer-gated pre-login Setup host.
+    /// </summary>
+    public static IServiceCollection AddOrganizationFirstRunBootstrapPersistence(
+        this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return OrganizationPostgresPersistenceRegistration.AddOrganizationFirstRunBootstrapPersistence(services);
     }
 
     public static IServiceCollection AddIdentityAccessSecurity(
