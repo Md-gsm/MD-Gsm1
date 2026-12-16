@@ -491,6 +491,34 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
 
         // The receipt must be bound to the same InstallationId as its root,
         // and there can be only one OrganizationCreated receipt per root.
+        // The entire installation database is a single-shop database:
+        // a different InstallationId must not allow a second Organization root.
+        await AssertDatabaseErrorAsync(
+            database.ConnectionString,
+            """
+            INSERT INTO organization.organizations
+                (organization_id, installation_id, status_code,
+                 created_by_account_id, updated_by_account_id)
+            VALUES (@organization, @installation, 'ACTIVE', @owner, @owner);
+            """,
+            PostgresErrorCodes.UniqueViolation,
+            ("organization", Guid.CreateVersion7()),
+            ("installation", Guid.CreateVersion7()),
+            ("owner", seed.AccountId));
+
+        await using (var singletonIndex = new NpgsqlCommand("""
+            SELECT pg_get_indexdef(indexrelid)
+              FROM pg_index
+             WHERE indrelid = 'organization.organizations'::regclass
+               AND indexrelid = 'organization.ux_organization_singleton'::regclass;
+            """, connection))
+        {
+            var definition = (string?)await singletonIndex.ExecuteScalarAsync();
+            Assert.Equal(
+                "CREATE UNIQUE INDEX ux_organization_singleton ON organization.organizations USING btree ((true))",
+                definition);
+        }
+
         await using (var organizationBinding = new NpgsqlCommand("""
             SELECT pg_get_constraintdef(oid)
               FROM pg_constraint

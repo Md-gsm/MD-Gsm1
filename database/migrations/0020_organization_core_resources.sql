@@ -31,6 +31,13 @@ CREATE TABLE organization.organizations (
         UNIQUE (organization_id, installation_id)
 );
 
+-- This database belongs to exactly one installed shop. InstallationId
+-- uniqueness alone would still allow a second root under a different id.
+-- A constant-expression unique index enforces the accepted database singleton
+-- at the PostgreSQL boundary, including under concurrent inserts.
+CREATE UNIQUE INDEX ux_organization_singleton
+    ON organization.organizations ((true));
+
 CREATE TABLE organization.organization_units (
     organization_unit_id uuid PRIMARY KEY,
     organization_id uuid NOT NULL,
