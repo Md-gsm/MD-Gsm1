@@ -113,6 +113,8 @@ class DashboardUiContractTests(unittest.TestCase):
         app = (ROOT / "src/Host/Desktop/App.xaml.cs").read_text(encoding="utf-8")
 
         self.assertIn("!ReadSetupProgress().Completed", startup)
+        self.assertIn('TryGetBootstrap(settings.RootElement, out var bootstrap)', startup)
+        self.assertIn('string.Equals(installationId, expectedInstallationId, StringComparison.Ordinal)', startup)
         self.assertIn("schemaVersionNumber is not (1 or 2)", startup)
         self.assertIn('IsCommittedReceipt(receipts, "Completed"', startup)
         self.assertIn("CompletedReferencesMatch(receipts)", startup)
