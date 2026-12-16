@@ -91,6 +91,21 @@ internal static class O46OwnerBootstrapStartup
     {
         try
         {
+            // A setup-state file is authoritative only for the installation currently
+            // configured by the installer. This prevents a stale prior-install state
+            // from suppressing the first-run Wizard for a different InstallationId.
+            var settingsPath = Path.Combine(AppContext.BaseDirectory, "appsettings.json");
+            if (!File.Exists(settingsPath))
+                return (false, false, false, false);
+
+            using var settings = JsonDocument.Parse(File.ReadAllText(settingsPath));
+            if (!TryGetBootstrap(settings.RootElement, out var bootstrap) ||
+                !bootstrap.TryGetProperty("InstallationId", out var expectedInstallation) ||
+                expectedInstallation.ValueKind != JsonValueKind.String ||
+                string.IsNullOrWhiteSpace(expectedInstallation.GetString()))
+                return (false, false, false, false);
+
+            var expectedInstallationId = expectedInstallation.GetString()!;
             var path = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
                 "MD-Gsm", "Provisioning", "Setup", "setup-state.json");
@@ -114,7 +129,9 @@ internal static class O46OwnerBootstrapStartup
 
             var installationId = installation.GetString();
             var operationId = operation.GetString();
-            if (string.IsNullOrWhiteSpace(installationId) || string.IsNullOrWhiteSpace(operationId))
+            if (string.IsNullOrWhiteSpace(installationId) ||
+                !string.Equals(installationId, expectedInstallationId, StringComparison.Ordinal) ||
+                string.IsNullOrWhiteSpace(operationId))
                 return (false, false, false, false);
 
             var owner = IsCommittedReceipt(receipts, "OwnerBound", installationId, operationId, schemaVersionNumber);
