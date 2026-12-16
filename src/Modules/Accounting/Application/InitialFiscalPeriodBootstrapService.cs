@@ -107,6 +107,12 @@ public sealed class InitialFiscalPeriodBootstrapService : IInitialFiscalPeriodBo
         StringComparer.Ordinal.Equals(receipt.StepCode, FirstRunOrganizationReceipt.CurrentStepCode) &&
         receipt.ContractVersion == FirstRunOrganizationReceipt.CurrentContractVersion;
 
+    public static string CreatePayloadFingerprint(Guid organizationId, int jalaliYear)
+    {
+        var input = InitialFiscalPeriodInput.CreateFromPersianYear(jalaliYear);
+        return ComputeFingerprint(organizationId, input);
+    }
+
     private static string ComputeFingerprint(
         Guid organizationId,
         InitialFiscalPeriodInput input)
