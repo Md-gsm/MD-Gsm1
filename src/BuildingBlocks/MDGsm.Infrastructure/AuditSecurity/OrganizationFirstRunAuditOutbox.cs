@@ -103,11 +103,18 @@ public sealed class OrganizationFirstRunAuditOutbox : IOrganizationFirstRunAudit
                 record.Actor != first.Actor || record.CorrelationId != first.CorrelationId))
             throw new InvalidOperationException("All first-run History facts must share the same verified Owner actor and SetupOperation correlation.");
 
+        // Validate the entire six-fact envelope before the first Writer call.
+        // This prevents a malformed later fact from producing a partial set of
+        // source intents when the caller inspects/catches the validation failure.
+        foreach (var operation in RequiredOperations)
+        {
+            ValidateHistoryFact(operation, RequiredFacts[operation], byOperation[operation]);
+        }
+
         foreach (var operation in RequiredOperations)
         {
             var history = byOperation[operation];
             var definition = RequiredFacts[operation];
-            ValidateHistoryFact(operation, definition, history);
             var eventType = _options.RegisteredEventTypesByHistoryOperation[operation];
             var isAssignment = definition.IsOwnerSelfAssignment;
             var submission = new AuditEventSubmission(
