@@ -151,6 +151,7 @@ public sealed class InitialSetupPersistentCompletionTests
     private sealed class OrganizationPort(SetupStepReceipt receipt, string fingerprint)
         : IInitialSetupOrganizationBootstrapPort
     {
+        private bool _committed;
         public int ExecuteCount { get; private set; }
 
         public string CreatePayloadFingerprint(Guid installationId, Guid setupOperationId,
@@ -160,17 +161,19 @@ public sealed class InitialSetupPersistentCompletionTests
             string shopDisplayName, Guid verifiedOwnerAccountId, CancellationToken cancellationToken)
         {
             ExecuteCount++;
+            _committed = true;
             return ValueTask.CompletedTask;
         }
 
         public ValueTask<SetupStepReceipt?> ReadCommittedReceiptAsync(
             Guid installationId, Guid setupOperationId, CancellationToken cancellationToken) =>
-            ValueTask.FromResult<SetupStepReceipt?>(receipt);
+            ValueTask.FromResult(_committed ? receipt : null);
     }
 
     private sealed class AccountingPort(SetupStepReceipt receipt, string fingerprint)
         : IInitialSetupFiscalPeriodBootstrapPort
     {
+        private bool _committed;
         public int ExecuteCount { get; private set; }
 
         public string CreatePayloadFingerprint(Guid installationId, Guid setupOperationId,
@@ -180,11 +183,12 @@ public sealed class InitialSetupPersistentCompletionTests
             int jalaliFiscalYear, Guid verifiedOrganizationId, CancellationToken cancellationToken)
         {
             ExecuteCount++;
+            _committed = true;
             return ValueTask.CompletedTask;
         }
 
         public ValueTask<SetupStepReceipt?> ReadCommittedReceiptAsync(
             Guid installationId, Guid setupOperationId, CancellationToken cancellationToken) =>
-            ValueTask.FromResult<SetupStepReceipt?>(receipt);
+            ValueTask.FromResult(_committed ? receipt : null);
     }
 }
