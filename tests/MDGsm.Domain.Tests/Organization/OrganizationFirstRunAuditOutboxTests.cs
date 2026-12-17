@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Data.Common;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -272,7 +273,8 @@ public sealed class OrganizationFirstRunAuditOutboxTests
 
     private sealed class TestDbConnection : DbConnection
     {
-        public override string? ConnectionString { get; set; } = "in-memory";
+        [AllowNull]
+        public override string ConnectionString { get; set; } = "in-memory";
         public override string Database => "outbox-tests";
         public override string DataSource => "in-memory";
         public override string ServerVersion => "1";
@@ -289,7 +291,7 @@ public sealed class OrganizationFirstRunAuditOutboxTests
     private sealed class TestDbTransaction(DbConnection connection) : DbTransaction
     {
         public override IsolationLevel IsolationLevel => IsolationLevel.ReadCommitted;
-        protected override DbConnection DbConnection => connection;
+        protected override DbConnection? DbConnection => connection;
         public override void Commit() => throw new NotSupportedException();
         public override void Rollback() => throw new NotSupportedException();
     }
