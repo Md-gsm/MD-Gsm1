@@ -155,8 +155,11 @@ public sealed class OrganizationFirstRunAuditOutboxTests
     public async Task Enqueue_requires_explicit_complete_unique_event_type_registration()
     {
         var writer = new CapturingWriter();
-        var incomplete = CreateOptions() with
+        var incomplete = new OrganizationFirstRunAuditOutboxOptions
         {
+            AuditStreamId = StreamId,
+            SourceModuleCode = "organization",
+            OutcomeCode = "succeeded",
             RegisteredEventTypesByHistoryOperation = new Dictionary<string, string>
             {
                 [Operations[0]] = "organization.first.run.root.created"
