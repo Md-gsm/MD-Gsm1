@@ -82,14 +82,22 @@ BEGIN
         RAISE EXCEPTION 'Migration 0018 created % cross-schema foreign keys', v_cross_schema_fk_count;
     END IF;
 
+    -- Migration 0018 remains Outbox-free; source Outbox is owned by the
+    -- independently recorded Migration 0030. This proof runs after the full
+    -- migration sequence, so table presence is expected and must not be
+    -- mistaken for scope expansion of 0018.
     SELECT count(*) INTO v_outbox_count
       FROM pg_class c
       JOIN pg_namespace n ON n.oid = c.relnamespace
      WHERE n.nspname = 'organization'
        AND c.relkind = 'r'
-       AND c.relname ILIKE '%outbox%';
-    IF v_outbox_count <> 0 THEN
-        RAISE EXCEPTION 'Migration 0018 must not create source Outbox tables';
+       AND c.relname IN ('audit_outbox_events', 'audit_outbox_delivery');
+
+    IF v_outbox_count <> 2
+       OR (SELECT count(*) FROM mdgsm_migration_history
+            WHERE migration_version = 30
+              AND migration_name = '0030_organization_audit_outbox') <> 1 THEN
+        RAISE EXCEPTION 'Organization source Outbox must be created by separately recorded Migration 0030';
     END IF;
 END;
 $proof$;

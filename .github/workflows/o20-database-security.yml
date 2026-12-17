@@ -12,6 +12,7 @@ on:
       - "database/migrations/0030_organization_audit_outbox.sql"
       - "scripts/ci/test_organization_migration_0030.sh"
       - "tests/MDGsm.Domain.Tests/Organization/PostgreSQL/organization_migration_0030_proof.sql"
+      - "tests/MDGsm.Domain.Tests/Organization/PostgreSQL/organization_migration_0018_proof.sql"
       - "scripts/ci/o20*"
       - "scripts/ci/test_o20*"
       - "scripts/ci/run_postgres_restore_poc.sh"
