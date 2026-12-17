@@ -8,6 +8,7 @@ param(
     [string] $ProvisioningSqlDirectory,
     [string] $OperationsSqlDirectory,
     [string] $DatabaseMigratorPath,
+    [string] $ApplicationMigrationScriptPath,
     [string] $VCRedistPath,
     [ValidateSet('Prepare', 'Database', 'Install', 'Restore')][string] $Phase = 'Install'
 )
@@ -579,6 +580,10 @@ function Invoke-DatabasePhase {
         -not (Test-Path -LiteralPath $DatabaseMigratorPath -PathType Leaf)) {
         throw 'The self-contained application database migrator is missing from Setup temporary files.'
     }
+    if ([string]::IsNullOrWhiteSpace($ApplicationMigrationScriptPath) -or
+        -not (Test-Path -LiteralPath $ApplicationMigrationScriptPath -PathType Leaf)) {
+        throw 'The application migration activation script is missing from Setup temporary files.'
+    }
     if ([string]::IsNullOrWhiteSpace($OperationsSqlDirectory)) {
         $OperationsSqlDirectory = $ProvisioningSqlDirectory
     }
@@ -602,7 +607,8 @@ function Invoke-DatabasePhase {
         '" -PostgreSqlArchivePath "' + $PostgreSqlArchivePath +
         '" -ProvisioningSqlDirectory "' + $ProvisioningSqlDirectory + '"' +
         ' -OperationsSqlDirectory "' + $OperationsSqlDirectory + '"' +
-        ' -DatabaseMigratorPath "' + $DatabaseMigratorPath + '"'
+        ' -DatabaseMigratorPath "' + $DatabaseMigratorPath + '"' +
+        ' -ApplicationMigrationScriptPath "' + $ApplicationMigrationScriptPath + '"'
     $startInfo = @{
         FilePath = $powerShellPath
         ArgumentList = $arguments
@@ -648,7 +654,7 @@ function Invoke-DatabasePhase {
         -not [string]::Equals(([string]$dbService.StartName).Trim(), 'NT AUTHORITY\LocalService', [StringComparison]::OrdinalIgnoreCase)) {
         throw 'The PostgreSQL provisioning postconditions did not prove a running 18.7 LocalService cluster and ready API LOGIN.'
     }
-    Write-SetupLog 'PASS: offline PostgreSQL archive, application migrations, restricted Runtime ACLs, managed Windows service, cluster state and protected API LOGIN are ready.'
+    Write-SetupLog 'PASS: offline PostgreSQL archive, restricted migration identity, all application migrations, module Runtime ACLs, managed Windows service, cluster state and protected API LOGIN are ready.'
 }
 
 function Invoke-InstallPhase {
@@ -744,7 +750,7 @@ function Invoke-InstallPhase {
             -not [string]::Equals(([string]$postgresService.StartName).Trim(), 'NT AUTHORITY\LocalService', [StringComparison]::OrdinalIgnoreCase)) {
             throw 'The Database phase did not prove the expected ready PostgreSQL 18.7 service and API LOGIN.'
         }
-        Write-SetupLog 'PASS: offline PostgreSQL 18.7, all application migrations and restricted Runtime grants verified before API startup.'
+        Write-SetupLog 'PASS: offline PostgreSQL 18.7, Migration 0030, all application schemas and restricted IdentityAccess/Organization/Accounting Runtime grants verified before API startup.'
 
         $script:setupStage = 'protect durable Central Setup lifecycle receipts'
 
