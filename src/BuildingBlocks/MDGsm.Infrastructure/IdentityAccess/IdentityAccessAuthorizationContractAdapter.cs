@@ -325,6 +325,9 @@ public sealed class IdentityAccessAuthorizationContractAdapter(
         {
             Guid accountId;
             Guid boundSetupOperationId;
+            int claimFingerprintVersion;
+            string claimFingerprint;
+            DateTimeOffset claimCommittedAtUtc;
 
             // Lock the canonical immutable installation binding first. A local
             // OwnerBound file or a caller-provided AccountId is never consulted.
@@ -413,7 +416,8 @@ public sealed class IdentityAccessAuthorizationContractAdapter(
                            o.payload_fingerprint,
                            c.purpose,
                            c.consumed_at_utc,
-                           c.revoked_at_utc
+                           c.revoked_at_utc,
+                           o.completed_at_utc
                     FROM identity.bootstrap_operations AS o
                     JOIN identity.bootstrap_challenges AS c
                       ON c.challenge_id = o.challenge_id
@@ -442,18 +446,24 @@ public sealed class IdentityAccessAuthorizationContractAdapter(
                 var challengeConsumed = !reader.IsDBNull(4);
                 var challengeRevoked = !reader.IsDBNull(5);
                 var hasAnotherReceipt = await reader.ReadAsync(cancellationToken);
+                var completedAtUtc = reader.GetFieldValue<DateTimeOffset>(6);
 
                 if (challengeId == Guid.Empty || fingerprintVersion != 1 || fingerprint.Length != 32
                     || purpose != "OWNER_BOOTSTRAP" || !challengeConsumed || challengeRevoked
-                    || hasAnotherReceipt)
+                    || completedAtUtc.Offset != TimeSpan.Zero || hasAnotherReceipt)
                 {
                     return BootstrapDecision(BootstrapOwnerBindingStatus.Unavailable, null, null, null,
                         "owner_claim_receipt_or_challenge_inconsistent");
                 }
+
+                claimFingerprintVersion = fingerprintVersion;
+                claimFingerprint = Convert.ToHexString(fingerprint).ToLowerInvariant();
+                claimCommittedAtUtc = completedAtUtc;
             }
 
             return BootstrapDecision(BootstrapOwnerBindingStatus.BoundOwner,
-                installationId, setupOperationId, accountId, "durable_binding_and_claim_verified");
+                installationId, setupOperationId, accountId, "durable_binding_and_claim_verified",
+                claimFingerprintVersion, claimFingerprint, claimCommittedAtUtc);
         }
         catch (OperationCanceledException)
         {
@@ -473,9 +483,13 @@ public sealed class IdentityAccessAuthorizationContractAdapter(
         Guid? installationId,
         Guid? setupOperationId,
         Guid? accountId,
-        string reasonCode) =>
+        string reasonCode,
+        int? claimPayloadFingerprintVersion = null,
+        string? claimPayloadFingerprint = null,
+        DateTimeOffset? claimCommittedAtUtc = null) =>
         new(status, installationId, setupOperationId, accountId,
-            BootstrapOwnerBindingContractVersion.Current, reasonCode);
+            BootstrapOwnerBindingContractVersion.Current, reasonCode,
+            claimPayloadFingerprintVersion, claimPayloadFingerprint, claimCommittedAtUtc);
 
     private static void AddParameter(DbCommand command, string name, object value)
     {

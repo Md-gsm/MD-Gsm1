@@ -1,20 +1,17 @@
 using System;
 using System.Data;
 using System.IO;
-using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using MDGsm.Application.Setup;
 using MDGsm.IdentityAccess.Contracts;
 using Npgsql;
-using NpgsqlTypes;
 
 namespace MDGsm.Api;
 
 /// <summary>
-/// Reads the immutable Owner binding and O-46 Claim receipt from IdentityAccess.
-/// The Platform JSON lifecycle projection is never used as the source of Owner
-/// identity or receipt fingerprint.
+/// Converts the IdentityAccess-owned, same-transaction binding/Claim contract
+/// into Platform's lifecycle receipt. Host never queries IdentityAccess private tables.
 /// </summary>
 public sealed class PostgresInitialSetupOwnerReceiptReader(
     NpgsqlDataSource dataSource,
@@ -50,49 +47,15 @@ public sealed class PostgresInitialSetupOwnerReceiptReader(
             binding.InstallationId != installationId ||
             binding.SetupOperationId != setupOperationId ||
             binding.AccountId is not { } accountId ||
-            accountId == Guid.Empty)
-        {
-            throw new InvalidDataException(
-                "IdentityAccess could not prove the exact enabled Product Owner binding for this Setup operation.");
-        }
-
-        await using var command = new NpgsqlCommand(
-            """
-            SELECT setup_operation_id, account_id, payload_fingerprint_version,
-                   payload_fingerprint, completed_at_utc
-              FROM identity.bootstrap_operations
-             WHERE installation_id = @installation_id
-               AND setup_operation_id = @setup_operation_id;
-            """,
-            connection,
-            transaction);
-        command.Parameters.Add("installation_id", NpgsqlDbType.Uuid).Value = installationId;
-        command.Parameters.Add("setup_operation_id", NpgsqlDbType.Uuid).Value = setupOperationId;
-
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        if (!await reader.ReadAsync(cancellationToken))
-            throw new InvalidDataException("The IdentityAccess Owner binding has no matching append-only O-46 Claim receipt.");
-
-        var storedOperationId = reader.GetGuid(0);
-        var storedAccountId = reader.GetGuid(1);
-        var fingerprintVersion = reader.GetInt16(2);
-        var fingerprintBytes = reader.GetFieldValue<byte[]>(3);
-        var committedAtUtc = reader.GetFieldValue<DateTimeOffset>(4);
-
-        if (await reader.ReadAsync(cancellationToken))
-            throw new InvalidDataException("IdentityAccess returned more than one O-46 Claim receipt for one Setup operation.");
-
-        if (storedOperationId != setupOperationId ||
-            storedAccountId != accountId ||
-            fingerprintVersion != 1 ||
-            fingerprintBytes.Length != 32 ||
+            accountId == Guid.Empty ||
+            binding.ClaimPayloadFingerprintVersion != 1 ||
+            !IsSha256Fingerprint(binding.ClaimPayloadFingerprint) ||
+            binding.ClaimCommittedAtUtc is not { } committedAtUtc ||
             committedAtUtc.Offset != TimeSpan.Zero)
         {
-            throw new InvalidDataException("The O-46 Claim receipt does not match the verified Owner binding.");
+            throw new InvalidDataException(
+                "IdentityAccess could not return the exact enabled Product Owner binding and immutable O-46 Claim receipt through its public contract.");
         }
-
-        var fingerprint = Convert.ToHexString(fingerprintBytes).ToLowerInvariant();
-        CryptographicOperations.ZeroMemory(fingerprintBytes);
 
         return new SetupStepReceipt(
             installationId,
@@ -100,8 +63,22 @@ public sealed class PostgresInitialSetupOwnerReceiptReader(
             InitialSetupStage.OwnerBound,
             SetupReceiptOwner.IdentityAccess,
             setupOperationId,
-            fingerprint,
+            binding.ClaimPayloadFingerprint!,
             committedAtUtc,
             new SetupResourceReferences(AccountId: accountId));
+    }
+
+    private static bool IsSha256Fingerprint(string? fingerprint)
+    {
+        if (fingerprint is not { Length: 64 })
+            return false;
+
+        foreach (var character in fingerprint)
+        {
+            if (!Uri.IsHexDigit(character))
+                return false;
+        }
+
+        return true;
     }
 }

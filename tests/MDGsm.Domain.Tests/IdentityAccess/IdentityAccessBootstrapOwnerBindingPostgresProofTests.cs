@@ -46,7 +46,7 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
             await InsertAccountAsync(connectionString, incompleteAccountId, "incompleteproof" + token);
             await InsertBindingAsync(connectionString, installationId, ownerAccountId, setupOperationId);
             await InsertBindingAsync(connectionString, incompleteInstallationId, incompleteAccountId, incompleteSetupOperationId);
-            await InsertConsumedChallengeAndClaimAsync(
+            var expectedClaimFingerprint = await InsertConsumedChallengeAndClaimAsync(
                 connectionString, installationId, ownerAccountId, setupOperationId, challengeId);
 
             var adapter = new IdentityAccessAuthorizationContractAdapter(
@@ -65,6 +65,10 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
             Assert.Equal(setupOperationId, valid.SetupOperationId);
             Assert.Equal(ownerAccountId, valid.AccountId);
             Assert.Equal(BootstrapOwnerBindingContractVersion.Current, valid.BindingContractVersion);
+            Assert.Equal(1, valid.ClaimPayloadFingerprintVersion);
+            Assert.Equal(expectedClaimFingerprint, valid.ClaimPayloadFingerprint);
+            Assert.NotNull(valid.ClaimCommittedAtUtc);
+            Assert.Equal(TimeSpan.Zero, valid.ClaimCommittedAtUtc!.Value.Offset);
             Assert.Equal("durable_binding_and_claim_verified", valid.ReasonCode);
 
             var unknownInstallation = await adapter.ResolveInitialOwnerBindingInTransactionAsync(
@@ -289,7 +293,7 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
         await command.ExecuteNonQueryAsync();
     }
 
-    private static async Task InsertConsumedChallengeAndClaimAsync(
+    private static async Task<string> InsertConsumedChallengeAndClaimAsync(
         string connectionString,
         Guid installationId,
         Guid accountId,
@@ -297,6 +301,7 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
         Guid challengeId)
     {
         var fingerprint = System.Security.Cryptography.SHA256.HashData(Guid.NewGuid().ToByteArray());
+        var fingerprintHex = Convert.ToHexString(fingerprint).ToLowerInvariant();
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
         await using var transaction = await connection.BeginTransactionAsync();
@@ -334,6 +339,7 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
         }
 
         await transaction.CommitAsync();
+        return fingerprintHex;
     }
 
     private static async Task WaitForLockWaitAsync(
