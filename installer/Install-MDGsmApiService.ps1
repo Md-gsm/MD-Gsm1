@@ -6,6 +6,8 @@ param(
     [string] $PostgreSqlArchivePath,
     [string] $ProvisionerPath,
     [string] $ProvisioningSqlDirectory,
+    [string] $MigratorPath,
+    [string] $MigrationExecutorPath,
     [string] $VCRedistPath,
     [ValidateSet('Prepare', 'Database', 'Install', 'Restore')][string] $Phase = 'Install'
 )
@@ -552,6 +554,12 @@ function Invoke-DatabasePhase {
         -not (Test-Path -LiteralPath $ProvisioningSqlDirectory -PathType Container)) {
         throw 'The bundled SQL provisioning directory is missing from Setup temporary files.'
     }
+    foreach ($requiredPath in @($MigratorPath, $MigrationExecutorPath)) {
+        if ([string]::IsNullOrWhiteSpace($requiredPath) -or
+            -not (Test-Path -LiteralPath $requiredPath -PathType Leaf)) {
+            throw 'The self-contained application migration runner or its deployment executor is missing from Setup temporary files.'
+        }
+    }
     foreach ($sqlName in @('0000-create-database.sql', '0001-create-runtime-group.sql',
             '0002-create-api-login.sql', '0003-grant-connect.sql')) {
         $sqlPath = Join-Path $ProvisioningSqlDirectory $sqlName
@@ -578,14 +586,16 @@ function Invoke-DatabasePhase {
         throw 'The bundled SQL provisioning directory is missing from Setup temporary files.'
     }
 
-    Write-SetupLog 'Running offline PostgreSQL 18.7 provisioning from the archive embedded in the signed Setup package. No target-host download or application schema migration is performed.'
+    Write-SetupLog 'Running offline PostgreSQL 18.7 provisioning and application-owned schema migrations from the signed Central Setup package.'
     $stdoutPath = Join-Path $env:TEMP ('MDGsm-Postgres-Provision-' + [Guid]::NewGuid().ToString('N') + '.out.log')
     $stderrPath = Join-Path $env:TEMP ('MDGsm-Postgres-Provision-' + [Guid]::NewGuid().ToString('N') + '.err.log')
     $powerShellPath = Join-Path $PSHOME 'powershell.exe'
     $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $ProvisionerPath +
         '" -InstallDirectory "' + $InstallDirectory +
         '" -PostgreSqlArchivePath "' + $PostgreSqlArchivePath +
-        '" -ProvisioningSqlDirectory "' + $ProvisioningSqlDirectory + '"'
+        '" -ProvisioningSqlDirectory "' + $ProvisioningSqlDirectory +
+        '" -MigratorPath "' + $MigratorPath +
+        '" -MigrationExecutorPath "' + $MigrationExecutorPath + '"'
     $startInfo = @{
         FilePath = $powerShellPath
         ArgumentList = $arguments
@@ -631,7 +641,7 @@ function Invoke-DatabasePhase {
         -not [string]::Equals(([string]$dbService.StartName).Trim(), 'NT AUTHORITY\LocalService', [StringComparison]::OrdinalIgnoreCase)) {
         throw 'The PostgreSQL provisioning postconditions did not prove a running 18.7 LocalService cluster and ready API LOGIN.'
     }
-    Write-SetupLog 'PASS: offline PostgreSQL archive, managed Windows service, cluster state and protected API LOGIN are ready.'
+    Write-SetupLog 'PASS: offline PostgreSQL archive, complete application migration ledger, dedicated migration identity, managed Windows service, cluster state and protected API LOGIN are ready.'
 }
 
 function Invoke-InstallPhase {
