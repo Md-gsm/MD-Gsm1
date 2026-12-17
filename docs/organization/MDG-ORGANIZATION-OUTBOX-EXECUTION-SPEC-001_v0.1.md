@@ -1,0 +1,151 @@
+# Organization First-Run Source Outbox — Execution Specification
+
+| Field | Value |
+|---|---|
+| Document | MDG-ORGANIZATION-OUTBOX-EXECUTION-SPEC-001 |
+| Version / date | 0.1 / 2026-12-17 |
+| Governing architecture | MDG-ARCH-MASTER-001 v3.0.4 |
+| Parent contract | MDG-ORGANIZATION-AUDIT-EVENT-OUTBOX-CONTRACT-001 v0.4 |
+| Source-neutral contract | MDG-AUDITSECURITY-SOURCE-OUTBOX-CONTRACT-001 v1.0 |
+| Implementation branch | feature/organization-outbox-wg0-implementation-20261217 |
+| Status | IMPLEMENTATION PROPOSAL — OWNER / CROSS-OWNER ACCEPTANCE OPEN |
+| WG-0 | NOT RESERVED |
+| Migration number / path | NOT SELECTED |
+| SQL / DDL / EF physical mapping | NOT AUTHORIZED |
+| Runtime delivery / worker / G1 | NOT AUTHORIZED |
+
+## 1. Purpose
+
+This specification defines the executable source-side behavior required to add Organization-owned AuditIntent/Outbox to the existing First-Run Organization transaction. It supplements, and does not silently amend, the v0.4 proposal. It is intentionally implementation-specific: method boundaries, call order, invariants, failure behavior, test evidence and activation gates are normative for this implementation proposal.
+
+The implementation must not claim a complete Organization transaction until source intents and initial delivery rows participate in the same PostgreSQL transaction as Organization facts, Migration 0018 History facts and the immutable OrganizationCreated receipt.
+
+## 2. Exact transaction order
+
+The only allowed First-Run Organization write order is:
+
+1. Acquire the existing installation-scoped serialization lock.
+2. Reconcile the authoritative OrganizationCreated receipt; exact replay remains read-only.
+3. Validate and consume the one-use local continuation proof.
+4. Evaluate and consume IdentityAccess BOOTSTRAP_ONLY authorization on the exact caller-owned PostgreSQL transaction.
+5. Insert Organization root and SHOP unit.
+6. Insert MAIN Branch and DEFAULT Warehouse.
+7. Insert the two distinct Product Owner assignment facts.
+8. Append exactly six immutable Migration 0018 History records.
+9. Enqueue exactly six source-local AuditEventSubmission intents and their six initial delivery rows through IAuditEventOutboxWriter, using the same open NpgsqlConnection and NpgsqlTransaction.
+10. Insert OrganizationCreated receipt as the final SQL write.
+11. Commit once.
+
+No second connection, transaction, commit, savepoint-based partial success, remote request, worker claim, ACK wait or delivery retry is permitted inside this transaction. Any exception before commit aborts all Organization facts, History, source intents, delivery rows and receipt together. Unknown commit outcome is reconciled only through the immutable OrganizationCreated receipt; the command is never blindly re-executed.
+
+## 3. Source code contract implemented in this branch
+
+### 3.1 Application boundary
+
+IOrganizationFirstRunAuditOutbox is an Organization Application port. It accepts the exact DbConnection and DbTransaction already owned by the Organization UnitOfWork, plus the six authoritative OrganizationHistoryRecord objects. It does not expose AuditSecurity persistence types to Organization Domain or Application and does not own transaction lifecycle.
+
+The PostgreSQL Organization command invokes this port immediately after all six History appends and immediately before the final OrganizationCreated receipt insert.
+
+### 3.2 Shared Infrastructure bridge
+
+OrganizationFirstRunAuditOutbox maps the six History operation codes to AuditEventSubmission values and delegates each to the published IAuditEventOutboxWriter. The bridge validates the exact six-fact set, unique History EventIds, the same open connection/transaction, a non-empty accepted AuditStreamId, the accepted source/outcome codes and a complete six-entry event-type registration map.
+
+The bridge emits no free-form Metadata. The canonicalizer remains the published AuditSecurity Contracts v1 implementation. SourceEventId is the exact immutable History EventId; CorrelationId is the trusted SetupOperationId already stored in that History fact; Actor and Subject are copied from the server-verified History attribution. The bridge does not derive a stream identity, CausationId, EventTypeCode or OutcomeCode from user input.
+
+EventId is generated server-side as UUIDv7 for each intent. Exact first-run retries do not regenerate or enqueue events because the OrganizationCreated receipt is reconciled before the write path. An unknown commit is resolved by the same receipt, not by resubmitting a new set of EventIds.
+
+### 3.3 Fail-closed activation
+
+The default persistence composition registers UnavailableOrganizationFirstRunAuditOutbox. Therefore a composition that has not received the required event registration, stream identity, physical schema and custody approvals cannot silently skip Outbox work or report Organization creation as successful.
+
+The concrete bridge exists as source code but is not registered for live use. The test-only recording port in the existing Organization PostgreSQL suite verifies the hand-off boundary and six-fact shape only; it is not PostgreSQL Outbox persistence evidence.
+
+## 4. Six History-to-Audit facts
+
+The implementation requires an exact mapping for these operation codes. The EventTypeCode values in the parent v0.4 document remain candidates until AuditSecurity registers and accepts them; they are not hard-coded as active registrations here.
+
+| Organization History operation | Required source intent |
+|---|---|
+| organization.first.run.created | one root-created intent |
+| organization.unit.first.run.created | one SHOP-unit-created intent |
+| organization.branch.first.run.created | one MAIN-Branch-created intent |
+| organization.warehouse.first.run.created | one DEFAULT-Warehouse-created intent |
+| organization.assignment.branch.first.run.created | one Product Owner Branch assignment intent |
+| organization.assignment.warehouse.first.run.created | one Product Owner Warehouse assignment intent |
+
+Each submission has empty Metadata. The two assignment facts preserve the Product Owner direct attribution in Organization History and use the exact server-derived Actor/Subject references. No reason text, account display name, shop name, password, credential, token or personal data is copied into Audit Metadata.
+
+## 5. Physical contract candidate for WG-0 review
+
+The physical design remains the two-table source-local layout already specified by AuditSecurity Source Outbox v1.0:
+
+- immutable `organization.audit_outbox_events`: canonical source envelope, canonical intent digest and creation timestamp;
+- mutable `organization.audit_outbox_delivery`: delivery state, attempts, next-attempt time, lease expiry/token, worker marker, last failure code, ACK reference and update timestamp.
+
+The exact columns, types, nullability, constraints, indexes, trigger behavior, ownership, grants and worker column-level privileges must be reconciled against the existing generic PostgresAuditEventOutboxStore and accepted by Organization, AuditSecurity, Platform, Security and DBA before WG-0 assigns a migration slot.
+
+The source schema must enforce:
+- one immutable event per EventId;
+- EventId replay with equal digest is idempotent and creates no second delivery row;
+- EventId replay with changed digest is an integrity conflict;
+- every event has exactly one initial delivery row;
+- delivery state cannot exist without its immutable event;
+- source intent cannot be updated/deleted/truncated by source or worker identities;
+- worker updates are limited to accepted delivery columns and valid current lease;
+- stale/expired lease cannot ACK, retry or quarantine;
+- all FK/unique/check constraints are local to Organization's own schema.
+
+No SQL or EF mapping is included in this branch. No Migration number or file path is selected.
+
+## 6. Delivery boundary
+
+This implementation only writes local source intents inside the Organization transaction. It does not register a dispatcher, worker, hosted service, endpoint, API route, worker identity, LOGIN, ACL role, grant, credential or certificate.
+
+After a separately accepted worker is enabled, delivery must be at-least-once. Claim commits before network I/O. The same EventId and exact canonical intent are used for retries. Durable ACK must match EventId, AuditStreamId, ContractVersion, sequence, IntentDigest and EventHash. ACK state changes only under the exact unexpired lease. A transport timeout is an unknown outcome, not proof of rejection.
+
+## 7. Mandatory proof matrix
+
+| Proof | Required assertion |
+|---|---|
+| Transaction identity | Outbox writer receives the exact open NpgsqlConnection and active NpgsqlTransaction used by the Organization UnitOfWork |
+| Atomic commit | all six source intents and six delivery rows commit with Organization facts, six History records and final receipt |
+| Atomic rollback | failure on any Outbox insert or final receipt leaves zero rows from the whole First-Run transaction |
+| Exact replay | same EventId + same digest retains one event and one delivery row |
+| Payload collision | same EventId + changed digest fails and does not mutate the original intent |
+| Missing delivery | existing event without delivery state fails closed |
+| Catalog gate | missing, unregistered or duplicate event type blocks before any Organization receipt can be committed |
+| Stream gate | empty or unaccepted AuditStreamId blocks before any Organization receipt can be committed |
+| Metadata | non-empty Metadata rejected until exact per-event allow-list acceptance exists |
+| Canonicalization | Contract and Domain golden vectors match byte-for-byte; NFC, strict UTF-8 and UTC microsecond rules match |
+| Concurrency | two concurrent first-run attempts produce one resource set, six History facts and six source intents |
+| Unknown commit | a lost COMMIT acknowledgement reconciles the original receipt and does not enqueue a second set |
+| Lease / ACK | worker cannot ACK after lease expiry or with mismatched stream, version, digest or hash |
+| ACL | effective PostgreSQL 18 privileges prove source append-only and worker delivery-column-only access |
+| Platform parity | disposable PostgreSQL 18 proof passes on Linux and Windows |
+
+All PostgreSQL proofs must create and use marker-verified disposable databases. No persistent/customer database is permitted.
+
+## 8. Required decisions before physical reservation or live activation
+
+1. Organization accepts the exact six History-to-Audit fact mapping and same-transaction writer boundary.
+2. AuditSecurity registers the six exact EventTypeCodes, source module, schema version, outcome values, metadata policy and durable ACK semantics.
+3. Platform and AuditSecurity accept AuditStreamId ownership/generation, EventId replay semantics and the CausationId decision (or explicitly accept its absence for these facts).
+4. Security/DBA accept table custody, immutable-intent enforcement, worker effective privileges, retention and Legal Hold interaction.
+5. Architecture accepts the dependency/composition direction for the shared Infrastructure bridge.
+6. Product Owner decides whether pending canonical AuditSecurity ACK blocks overall Wizard Completed. Local source commit is not central ledger acceptance.
+7. WG-0 independently checks the current canonical Migration Sequence Registry and all concurrent reservations, then assigns one unique Organization-owned slot. This specification does not propose a number.
+8. A separate explicit Product Owner authorization is required before SQL authoring. A later separate gate is required before any persistent database apply.
+
+## 9. Explicit prohibitions
+
+Until the above decisions are accepted, do not:
+- replace the fail-closed registration with the concrete bridge in production composition;
+- add a source Outbox migration or SQL/DDL/EF mapping;
+- alter Migrations 0018, 0019, 0020 or 0029;
+- register the six candidate event types as if approved;
+- provision a worker LOGIN, ACL role, grant, secret, credential or certificate;
+- register a worker, dispatcher, API endpoint or Host service;
+- claim the First-Run Organization transaction is complete or allow Wizard Completed based only on the OrganizationCreated receipt;
+- enable Runtime, G1, LAN, production apply, release or Go-Live.
+
+**END — MDG-ORGANIZATION-OUTBOX-EXECUTION-SPEC-001 v0.1**
