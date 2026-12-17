@@ -173,6 +173,15 @@ try {
     & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~PersonsFinancialFieldArchiveMigrationTests" --logger "console;verbosity=normal"
     if ($LASTEXITCODE -ne 0) { throw 'Seeded Migration 0016 archive integration proof failed on Windows PostgreSQL 18.' }
 
+    Write-Host 'Applying least-privilege IdentityAccess and Organization first-run runtime grants on Windows PostgreSQL 18...'
+    $identityGrantsPath = Join-Path $PSScriptRoot '..\database\operations\identityaccess-runtime-role-grants.sql'
+    $organizationGrantsPath = Join-Path $PSScriptRoot '..\database\operations\organization-first-run-runtime-role-grants.sql'
+    foreach ($grantFile in @($identityGrantsPath, $organizationGrantsPath)) {
+        if (-not (Test-Path -LiteralPath $grantFile)) { throw "Runtime grant script not found: $grantFile" }
+        & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -f $grantFile
+        if ($LASTEXITCODE -ne 0) { throw "Runtime least-privilege grant script failed: $grantFile" }
+    }
+
     Write-Host 'Running the bounded Organization Migration 0018 schema and invariant proof on Windows PostgreSQL 18...'
     $organizationProofPath = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Organization\PostgreSQL\organization_migration_0018_proof.sql'
     if (-not (Test-Path -LiteralPath $organizationProofPath)) { throw "Organization Migration 0018 SQL proof was not found: $organizationProofPath" }
