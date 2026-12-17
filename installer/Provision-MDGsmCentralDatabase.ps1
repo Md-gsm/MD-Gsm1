@@ -6,6 +6,7 @@ param(
     [string] $OperationsSqlDirectory = (Join-Path $PSScriptRoot '..\database\operations'),
     [string] $DatabaseMigratorPath = (Join-Path $PSScriptRoot '..\artifacts\windows-publish\migrator\MDGsm.DbMigrator.exe'),
     [string] $ApplicationMigrationScriptPath = (Join-Path $PSScriptRoot 'Apply-MDGsmApplicationMigrations.ps1'),
+    [switch] $SkipApplicationMigrations,
     [string] $ProtectedConnectionFile = (Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api\database-connection.dpapi')
 )
 
@@ -559,22 +560,24 @@ function Assert-ProvisioningSqlBundle {
             throw ("A required bundled SQL provisioning file is empty: " + $fileName)
         }
     }
-    foreach ($fileName in @(
-        'identityaccess-runtime-role-grants.sql',
-        'organization-first-run-runtime-role-grants.sql',
-        'accounting-first-run-runtime-role-grants.sql'
-    )) {
-        $path = Join-Path $OperationsSqlDirectory $fileName
-        if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or
-            (Get-Item -LiteralPath $path).Length -le 0) {
-            throw ("A required application Runtime grants file is missing or empty: " + $fileName)
+    if (-not $SkipApplicationMigrations) {
+        foreach ($fileName in @(
+            'identityaccess-runtime-role-grants.sql',
+            'organization-first-run-runtime-role-grants.sql',
+            'accounting-first-run-runtime-role-grants.sql'
+        )) {
+            $path = Join-Path $OperationsSqlDirectory $fileName
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or
+                (Get-Item -LiteralPath $path).Length -le 0) {
+                throw ("A required application Runtime grants file is missing or empty: " + $fileName)
+            }
         }
-    }
-    if (-not (Test-Path -LiteralPath $DatabaseMigratorPath -PathType Leaf)) {
-        throw 'The self-contained application database migrator is missing from Setup.'
-    }
-    if (-not (Test-Path -LiteralPath $ApplicationMigrationScriptPath -PathType Leaf)) {
-        throw 'The application migration activation script is missing from Setup.'
+        if (-not (Test-Path -LiteralPath $DatabaseMigratorPath -PathType Leaf)) {
+            throw 'The self-contained application database migrator is missing from Setup.'
+        }
+        if (-not (Test-Path -LiteralPath $ApplicationMigrationScriptPath -PathType Leaf)) {
+            throw 'The application migration activation script is missing from Setup.'
+        }
     }
 }
 
@@ -1278,25 +1281,29 @@ WHERE n.nspname='identity_bootstrap';
         throw 'O-46 roles/schema are only partially provisioned; installer Repair is fail-closed and will not complete or repair the DBA operation.'
     }
 
-    $migrationArguments = @{
-        Port = [int]$state.Port
-        ClusterAdminSecretPath = $adminSecretPath
-        OperationsSqlDirectory = $OperationsSqlDirectory
-        DatabaseMigratorPath = $DatabaseMigratorPath
-        MigrationSecretPath = $migrationSecretPath
-    }
-    if ($script:freshInstallAttempt) { $migrationArguments['IsFreshInstall'] = $true }
-    $migrationStageOutput = @(& $ApplicationMigrationScriptPath @migrationArguments)
-    foreach ($migrationLine in $migrationStageOutput) { Write-Host ('Application migration stage: ' + [string]$migrationLine) }
+    if (-not $SkipApplicationMigrations) {
+        $migrationArguments = @{
+            Port = [int]$state.Port
+            ClusterAdminSecretPath = $adminSecretPath
+            OperationsSqlDirectory = $OperationsSqlDirectory
+            DatabaseMigratorPath = $DatabaseMigratorPath
+            MigrationSecretPath = $migrationSecretPath
+        }
+        if ($script:freshInstallAttempt) { $migrationArguments['IsFreshInstall'] = $true }
+        $migrationStageOutput = @(& $ApplicationMigrationScriptPath @migrationArguments)
+        foreach ($migrationLine in $migrationStageOutput) { Write-Host ('Application migration stage: ' + [string]$migrationLine) }
         $migrationVerifiedAtUtc = [DateTime]::UtcNow.ToString('o')
-    if ($state -is [System.Collections.IDictionary]) {
-        $state['ApplicationMigrationCount'] = 20
-        $state['ApplicationMigrationMaxVersion'] = 30
-        $state['ApplicationMigrationsVerifiedAtUtc'] = $migrationVerifiedAtUtc
+        if ($state -is [System.Collections.IDictionary]) {
+            $state['ApplicationMigrationCount'] = 20
+            $state['ApplicationMigrationMaxVersion'] = 30
+            $state['ApplicationMigrationsVerifiedAtUtc'] = $migrationVerifiedAtUtc
+        } else {
+            $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationCount -Value 20 -Force
+            $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationMaxVersion -Value 30 -Force
+            $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationsVerifiedAtUtc -Value $migrationVerifiedAtUtc -Force
+        }
     } else {
-        $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationCount -Value 20 -Force
-        $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationMaxVersion -Value 30 -Force
-        $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationsVerifiedAtUtc -Value $migrationVerifiedAtUtc -Force
+        Write-Host 'Application migrations intentionally skipped for the isolated PostgreSQL maintenance-host proof.'
     }
 
     $grantConnectSql = Get-ProvisioningSql '0003-grant-connect.sql'
@@ -1313,7 +1320,9 @@ WHERE n.nspname='identity_bootstrap';
     Write-State $state
     Write-Host 'PASS: managed PostgreSQL 18.7 verified; mdgsm database and least-privilege API LOGIN provisioned; connection secret DPAPI-protected and ACL-restricted.'
     $script:freshInstallAttempt = $false
-    Write-Host 'Application migrations 0001-0030 and restricted IdentityAccess/Organization/Accounting Runtime ACLs are applied and verified.'
+    if (-not $SkipApplicationMigrations) {
+        Write-Host 'Application migrations 0001-0030 and restricted IdentityAccess/Organization/Accounting Runtime ACLs are applied and verified.'
+    }
 }
 catch {
     $failure = $_
