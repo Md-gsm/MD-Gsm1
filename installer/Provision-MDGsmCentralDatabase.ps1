@@ -1288,9 +1288,16 @@ WHERE n.nspname='identity_bootstrap';
     if ($script:freshInstallAttempt) { $migrationArguments['IsFreshInstall'] = $true }
     $migrationStageOutput = @(& $ApplicationMigrationScriptPath @migrationArguments)
     foreach ($migrationLine in $migrationStageOutput) { Write-Host ('Application migration stage: ' + [string]$migrationLine) }
-    $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationCount -Value 20 -Force
-    $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationMaxVersion -Value 30 -Force
-    $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationsVerifiedAtUtc -Value ([DateTime]::UtcNow.ToString('o')) -Force
+        $migrationVerifiedAtUtc = [DateTime]::UtcNow.ToString('o')
+    if ($state -is [System.Collections.IDictionary]) {
+        $state['ApplicationMigrationCount'] = 20
+        $state['ApplicationMigrationMaxVersion'] = 30
+        $state['ApplicationMigrationsVerifiedAtUtc'] = $migrationVerifiedAtUtc
+    } else {
+        $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationCount -Value 20 -Force
+        $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationMaxVersion -Value 30 -Force
+        $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationsVerifiedAtUtc -Value $migrationVerifiedAtUtc -Force
+    }
 
     $grantConnectSql = Get-ProvisioningSql '0003-grant-connect.sql'
     Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword $grantConnectSql | Out-Null
