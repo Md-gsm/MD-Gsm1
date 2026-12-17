@@ -38,7 +38,8 @@ $syntaxTargets = @(
     (Join-Path $PSScriptRoot '..\installer\Initialize-MDGsmCertificateProvider.ps1'),
     (Join-Path $PSScriptRoot '..\installer\Initialize-MDGsmO46DatabaseAuthorization.ps1'),
     (Join-Path $PSScriptRoot '..\installer\Initialize-MDGsmO46JournalDirectory.ps1'),
-    (Join-Path $PSScriptRoot 'ci\Invoke-O46OwnerWizardE2E.ps1')
+    (Join-Path $PSScriptRoot 'ci\Invoke-O46OwnerWizardE2E.ps1'),
+    (Join-Path $PSScriptRoot 'ci\Invoke-O46SetupCompletionE2E.ps1')
 )
 foreach ($syntaxTarget in $syntaxTargets) {
     $resolvedSyntaxTarget = [System.IO.Path]::GetFullPath($syntaxTarget)
@@ -3568,6 +3569,48 @@ if (-not (Test-Path -LiteralPath $setupLogAfterReinstall -PathType Leaf) -or
     -not (Get-Content -LiteralPath $setupLogAfterReinstall -Raw).Contains('O46_JOURNAL_DIRECTORY=ALREADY_EXACT')) {
     throw 'Reinstall did not prove preservation of the existing protected Persons key and exact O-46 Journal without reprovisioning.'
 }
+
+$setupCompletionE2eScript = Join-Path $PSScriptRoot 'ci\Invoke-O46SetupCompletionE2E.ps1'
+if (-not (Test-Path -LiteralPath $setupCompletionE2eScript -PathType Leaf)) {
+    throw 'The real Setup completion-to-Login E2E script is missing.'
+}
+$completionDesktopPath = Join-Path $installDirectory 'MDGsm.Desktop.exe'
+$completionSetupStatePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\Setup\setup-state.json'
+$completionDatabaseStatePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-state.json'
+$completionAdminSecretPath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-admin.dpapi'
+$completionPsqlPath = Join-Path (Join-Path $env:ProgramFiles 'MD-Gsm-PostgreSQL\18') 'bin\psql.exe'
+$completionExpectedUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+$completionExpectedSessionId = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
+
+Write-Host '== Complete the genuine OwnerBound setup through the real WPF Wizard and verify PostgreSQL receipts =='
+& $setupCompletionE2eScript -Mode Complete -DesktopPath $completionDesktopPath -SetupStatePath $completionSetupStatePath -DatabaseStatePath $completionDatabaseStatePath -DatabaseAdminSecretPath $completionAdminSecretPath -PsqlPath $completionPsqlPath -ExpectedUser $completionExpectedUser -ExpectedSessionId $completionExpectedSessionId
+$setupCompletedStateHash = (Get-FileHash -LiteralPath $completionSetupStatePath -Algorithm SHA256).Hash
+
+Write-Host '== Verify Completed remains terminal after actual installer Repair =='
+Invoke-SystemInstaller 'repair-after-completed'
+Assert-ServiceReady 'repair-after-completed'
+Assert-KeyProvisionedMarker 'repair-after-completed'
+Assert-DatabaseProvisioning 'repair-after-completed'
+if ((Get-FileHash -LiteralPath $completionSetupStatePath -Algorithm SHA256).Hash -cne $setupCompletedStateHash) {
+    throw 'Installer Repair rewrote the terminal Completed Setup lifecycle.'
+}
+& $setupCompletionE2eScript -Mode LoginOnly -DesktopPath $completionDesktopPath -SetupStatePath $completionSetupStatePath -DatabaseStatePath $completionDatabaseStatePath -DatabaseAdminSecretPath $completionAdminSecretPath -PsqlPath $completionPsqlPath -ExpectedUser $completionExpectedUser -ExpectedSessionId $completionExpectedSessionId
+
+Write-Host '== Verify Completed lifecycle survives uninstall and reinstall without Wizard re-entry =='
+Invoke-SystemUninstaller 'completed-state-uninstall'
+if (-not (Test-Path -LiteralPath $completionSetupStatePath -PathType Leaf) -or
+    (Get-FileHash -LiteralPath $completionSetupStatePath -Algorithm SHA256).Hash -cne $setupCompletedStateHash) {
+    throw 'Uninstall removed or modified the terminal Completed Setup lifecycle.'
+}
+Invoke-SystemInstaller 'completed-state-reinstall'
+Assert-ServiceReady 'completed-state-reinstall'
+Assert-KeyProvisionedMarker 'completed-state-reinstall'
+Assert-DatabaseProvisioning 'completed-state-reinstall'
+if ((Get-FileHash -LiteralPath $completionSetupStatePath -Algorithm SHA256).Hash -cne $setupCompletedStateHash) {
+    throw 'Reinstall removed, reset or rewrote the terminal Completed Setup lifecycle.'
+}
+& $setupCompletionE2eScript -Mode LoginOnly -DesktopPath $completionDesktopPath -SetupStatePath $completionSetupStatePath -DatabaseStatePath $completionDatabaseStatePath -DatabaseAdminSecretPath $completionAdminSecretPath -PsqlPath $completionPsqlPath -ExpectedUser $completionExpectedUser -ExpectedSessionId $completionExpectedSessionId
+Write-Host 'PASS: Completed Setup stayed terminal through Desktop restart, installer Repair, uninstall and reinstall; all subsequent launches opened Login directly.'
 
 Write-Host '== Final cleanup of the disposable Windows runner =='
 Invoke-SystemUninstaller 'final-cleanup'
