@@ -4,6 +4,9 @@
 #ifndef ApiPublishDir
   #define ApiPublishDir AddBackslash(SourcePath) + "..\artifacts\windows-publish\api"
 #endif
+#ifndef MigratorPublishDir
+  #define MigratorPublishDir AddBackslash(SourcePath) + "..\artifacts\windows-publish\migrator"
+#endif
 #ifndef OutputDir
   #define OutputDir AddBackslash(SourcePath) + "..\artifacts\installer"
 #endif
@@ -27,7 +30,7 @@ AppId={{D64C41D7-3B82-4B64-94F9-5FA4FCD9E130}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher={#AppPublisher}
-AppComments=Controlled Windows installation candidate. API service uses LocalService and a service-specific SID. Persons promotion remains feature-gated; no database migration is executed.
+AppComments=Central Setup installs PostgreSQL 18, applies checksum-verified application migrations with the dedicated migration_runner identity, and verifies the API runtime privilege boundary before starting the API service.
 DefaultDirName={autopf}\MD-Gsm
 DisableDirPage=yes
 DefaultGroupName={#AppName}
@@ -56,6 +59,7 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 [Files]
 Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#ApiPublishDir}\*"; DestDir: "{app}\Api"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#MigratorPublishDir}\MDGsm.DbMigrator.exe"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#SourcePath}\Install-MDGsmApiService.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourcePath}\Invoke-MDGsmO46SecurityProfile.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourcePath}\Provision-MDGsmCentralDatabase.ps1"; DestDir: "{app}"; Flags: ignoreversion
@@ -67,6 +71,8 @@ Source: "{#SourcePath}\..\database\provisioning\0000-create-database.sql"; DestD
 Source: "{#SourcePath}\..\database\provisioning\0001-create-runtime-group.sql"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#SourcePath}\..\database\provisioning\0002-create-api-login.sql"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#SourcePath}\..\database\provisioning\0003-grant-connect.sql"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "{#SourcePath}\..\database\operations\identityaccess-runtime-role-grants.sql"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "{#SourcePath}\..\database\operations\organization-first-run-runtime-role-grants.sql"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#SourcePath}\Export-MDGsmCentralPostgreSqlReadOnlyAttestation.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourcePath}\Configure-MDGsmNetwork.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourcePath}\Initialize-MDGsmCertificateProvider.ps1"; DestDir: "{app}"; Flags: ignoreversion
@@ -86,6 +92,7 @@ var
   PostgreSqlArchiveTempPath: String;
   VCRedistTempPath: String;
   PostgreSqlProvisionerTempPath: String;
+  MigratorTempPath: String;
   ProvisioningSqlTempDirectory: String;
 
 function IsWizardLaunchSmokeTest(): Boolean;
@@ -110,15 +117,19 @@ begin
   PostgreSqlArchiveTempPath := ExpandConstant('{tmp}\postgresql-18.7-2-windows-x64-binaries.zip');
   VCRedistTempPath := ExpandConstant('{tmp}\vc_redist.x64.exe');
   PostgreSqlProvisionerTempPath := ExpandConstant('{tmp}\Provision-MDGsmCentralDatabase.ps1');
+  MigratorTempPath := ExpandConstant('{tmp}\MDGsm.DbMigrator.exe');
   ProvisioningSqlTempDirectory := ExpandConstant('{tmp}');
   ExtractTemporaryFile('Install-MDGsmApiService.ps1');
   ExtractTemporaryFile('Provision-MDGsmCentralDatabase.ps1');
+  ExtractTemporaryFile('MDGsm.DbMigrator.exe');
   ExtractTemporaryFile('postgresql-18.7-2-windows-x64-binaries.zip');
   ExtractTemporaryFile('vc_redist.x64.exe');
   ExtractTemporaryFile('0000-create-database.sql');
   ExtractTemporaryFile('0001-create-runtime-group.sql');
   ExtractTemporaryFile('0002-create-api-login.sql');
   ExtractTemporaryFile('0003-grant-connect.sql');
+  ExtractTemporaryFile('identityaccess-runtime-role-grants.sql');
+  ExtractTemporaryFile('organization-first-run-runtime-role-grants.sql');
   Result := True;
 end;
 
@@ -140,6 +151,7 @@ begin
     '" -PostgreSqlArchivePath "' + PostgreSqlArchiveTempPath +
     '" -ProvisionerPath "' + PostgreSqlProvisionerTempPath +
     '" -ProvisioningSqlDirectory "' + ProvisioningSqlTempDirectory +
+    '" -MigratorPath "' + MigratorTempPath +
     '" -VCRedistPath "' + VCRedistTempPath +
     '" -Phase "' + Phase + '" > "' + ServiceSetupOutputLogPath + '" 2>&1"';
   if not Exec(CommandInterpreter, Parameters, ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) then
