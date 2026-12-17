@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
@@ -26,17 +27,20 @@ public sealed class PostgresFirstRunOrganizationBootstrapService : IFirstRunOrga
     private readonly IOrganizationUnitOfWork _unitOfWork;
     private readonly IOrganizationHistoryWriter _history;
     private readonly IOrganizationFirstRunBootstrapAuthorization _bootstrapAuthorization;
+    private readonly IOrganizationFirstRunAuditOutbox _firstRunAuditOutbox;
     private readonly NpgsqlDataSource _dataSource;
 
     public PostgresFirstRunOrganizationBootstrapService(
         IOrganizationUnitOfWork unitOfWork,
         IOrganizationHistoryWriter history,
         IOrganizationFirstRunBootstrapAuthorization bootstrapAuthorization,
+        IOrganizationFirstRunAuditOutbox firstRunAuditOutbox,
         NpgsqlDataSource dataSource)
     {
         _unitOfWork = unitOfWork ?? throw new ArgumentNullException(nameof(unitOfWork));
         _history = history ?? throw new ArgumentNullException(nameof(history));
         _bootstrapAuthorization = bootstrapAuthorization ?? throw new ArgumentNullException(nameof(bootstrapAuthorization));
+        _firstRunAuditOutbox = firstRunAuditOutbox ?? throw new ArgumentNullException(nameof(firstRunAuditOutbox));
         _dataSource = dataSource ?? throw new ArgumentNullException(nameof(dataSource));
     }
 
@@ -173,10 +177,15 @@ public sealed class PostgresFirstRunOrganizationBootstrapService : IFirstRunOrga
                     ownerAccountId, InitialAssignmentReason, payload.SetupOperationId,
                     createdAtUtc, cancellationToken);
 
-                await AppendInitialHistoryAsync(
+                var initialHistory = await AppendInitialHistoryAsync(
                     transaction, command, organization, shopUnit, branch, warehouse,
                     branchAssignment, warehouseAssignment, ownerAccountId,
                     createdAtUtc, cancellationToken);
+
+                // All six source-local audit intents and their initial delivery rows are
+                // part of this exact transaction; no remote delivery occurs here.
+                await _firstRunAuditOutbox.EnqueueAsync(
+                    postgres.Connection, postgres.Transaction, initialHistory, cancellationToken);
 
                 // The receipt is deliberately the final INSERT in this transaction.
                 var receipt = await InsertReceiptAsync(
@@ -505,7 +514,7 @@ public sealed class PostgresFirstRunOrganizationBootstrapService : IFirstRunOrga
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
-    private async ValueTask AppendInitialHistoryAsync(
+    private async ValueTask<IReadOnlyList<OrganizationHistoryRecord>> AppendInitialHistoryAsync(
         IOrganizationTransaction transaction,
         OrganizationCommand<CreateFirstRunOrganizationCommand> command,
         MDGsm.Organization.Domain.Organization organization,
@@ -523,59 +532,61 @@ public sealed class PostgresFirstRunOrganizationBootstrapService : IFirstRunOrga
         var correlation = command.Payload.SetupOperationId;
         var key = command.Payload.IdempotencyKey;
         var effectiveAtUtc = command.Context.RequestedAtUtc;
+        var records = new List<OrganizationHistoryRecord>(6);
 
-        await _history.AppendAsync(HistoryRecord(
+        async ValueTask AppendAsync(OrganizationHistoryRecord record)
+        {
+            records.Add(record);
+            await _history.AppendAsync(record, transaction, cancellationToken);
+        }
+
+        await AppendAsync(HistoryRecord(
             actor, null, OrganizationHistoryApprovalMode.NotRequired,
             new OrganizationResourceReference(OrganizationResourceKind.Organization, organization.Id.Value),
             "organization.first.run.created", reason, occurredAtUtc, effectiveAtUtc, key + ":organization", correlation,
-            OrganizationHistoryChange.Create(OrganizationHistoryField.StatusCode, null, organization.Status.Code)),
-            transaction, cancellationToken);
+            OrganizationHistoryChange.Create(OrganizationHistoryField.StatusCode, null, organization.Status.Code)));
 
-        await _history.AppendAsync(HistoryRecord(
+        await AppendAsync(HistoryRecord(
             actor, null, OrganizationHistoryApprovalMode.NotRequired,
             new OrganizationResourceReference(OrganizationResourceKind.OrganizationUnit, unit.Id.Value),
             "organization.unit.first.run.created", reason, occurredAtUtc, effectiveAtUtc, key + ":unit", correlation,
             OrganizationHistoryChange.Create(OrganizationHistoryField.BusinessCode, null, unit.UnitCode.Value),
             OrganizationHistoryChange.Create(OrganizationHistoryField.Name, null, unit.UnitName),
-            OrganizationHistoryChange.Create(OrganizationHistoryField.StatusCode, null, unit.Status.Code)),
-            transaction, cancellationToken);
+            OrganizationHistoryChange.Create(OrganizationHistoryField.StatusCode, null, unit.Status.Code)));
 
-        await _history.AppendAsync(HistoryRecord(
+        await AppendAsync(HistoryRecord(
             actor, null, OrganizationHistoryApprovalMode.NotRequired,
             new OrganizationResourceReference(OrganizationResourceKind.Branch, branch.Id.Value),
             "organization.branch.first.run.created", reason, occurredAtUtc, effectiveAtUtc, key + ":branch", correlation,
             OrganizationHistoryChange.Create(OrganizationHistoryField.BusinessCode, null, branch.Code.Value),
             OrganizationHistoryChange.Create(OrganizationHistoryField.Name, null, branch.Name),
-            OrganizationHistoryChange.Create(OrganizationHistoryField.StatusCode, null, branch.Status.ToString().ToUpperInvariant())),
-            transaction, cancellationToken);
+            OrganizationHistoryChange.Create(OrganizationHistoryField.StatusCode, null, branch.Status.ToString().ToUpperInvariant())));
 
-        await _history.AppendAsync(HistoryRecord(
+        await AppendAsync(HistoryRecord(
             actor, null, OrganizationHistoryApprovalMode.NotRequired,
             new OrganizationResourceReference(OrganizationResourceKind.Warehouse, warehouse.Id.Value),
             "organization.warehouse.first.run.created", reason, occurredAtUtc, effectiveAtUtc, key + ":warehouse", correlation,
             OrganizationHistoryChange.Create(OrganizationHistoryField.BusinessCode, null, warehouse.Code.Value),
             OrganizationHistoryChange.Create(OrganizationHistoryField.Name, null, warehouse.Name),
             OrganizationHistoryChange.Create(OrganizationHistoryField.BranchId, null, warehouse.BranchId.Value.ToString("D")),
-            OrganizationHistoryChange.Create(OrganizationHistoryField.StatusCode, null, warehouse.Status.ToString().ToUpperInvariant())),
-            transaction, cancellationToken);
+            OrganizationHistoryChange.Create(OrganizationHistoryField.StatusCode, null, warehouse.Status.ToString().ToUpperInvariant())));
 
-        await _history.AppendAsync(HistoryRecord(
+        await AppendAsync(HistoryRecord(
             actor, actor, OrganizationHistoryApprovalMode.ProductOwnerDirect,
             new OrganizationResourceReference(OrganizationResourceKind.AccountBranchAssignment, branchAssignment.Id.Value),
             "organization.assignment.branch.first.run.created", reason, occurredAtUtc, effectiveAtUtc,
             key + ":branch-assignment", correlation,
             OrganizationHistoryChange.Create(OrganizationHistoryField.AccountReference, null, ownerAccountId.ToString("D")),
-            OrganizationHistoryChange.Create(OrganizationHistoryField.AssignmentStatus, null, branchAssignment.Status.ToString().ToUpperInvariant())),
-            transaction, cancellationToken);
+            OrganizationHistoryChange.Create(OrganizationHistoryField.AssignmentStatus, null, branchAssignment.Status.ToString().ToUpperInvariant())));
 
-        await _history.AppendAsync(HistoryRecord(
+        await AppendAsync(HistoryRecord(
             actor, actor, OrganizationHistoryApprovalMode.ProductOwnerDirect,
             new OrganizationResourceReference(OrganizationResourceKind.AccountWarehouseAssignment, warehouseAssignment.Id.Value),
             "organization.assignment.warehouse.first.run.created", reason, occurredAtUtc, effectiveAtUtc,
             key + ":warehouse-assignment", correlation,
             OrganizationHistoryChange.Create(OrganizationHistoryField.AccountReference, null, ownerAccountId.ToString("D")),
-            OrganizationHistoryChange.Create(OrganizationHistoryField.AssignmentStatus, null, warehouseAssignment.Status.ToString().ToUpperInvariant())),
-            transaction, cancellationToken);
+            OrganizationHistoryChange.Create(OrganizationHistoryField.AssignmentStatus, null, warehouseAssignment.Status.ToString().ToUpperInvariant())));
+        return records;
     }
 
     private static OrganizationHistoryRecord HistoryRecord(
