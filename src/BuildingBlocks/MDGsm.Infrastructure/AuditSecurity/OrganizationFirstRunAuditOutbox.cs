@@ -38,8 +38,6 @@ public sealed class OrganizationFirstRunAuditOutboxOptions
 /// </summary>
 public sealed class OrganizationFirstRunAuditOutbox : IOrganizationFirstRunAuditOutbox
 {
-    private const string RequiredSourceModuleCode = "organization";
-    private const string RequiredSuccessOutcomeCode = "succeeded";
     private sealed record FirstRunFactDefinition(
         OrganizationResourceKind ResourceKind,
         OrganizationHistoryApprovalMode ApprovalMode,
@@ -190,8 +188,10 @@ public sealed class OrganizationFirstRunAuditOutbox : IOrganizationFirstRunAudit
     {
         if (_options.AuditStreamId == Guid.Empty)
             throw new InvalidOperationException("Organization AuditStreamId has not been accepted and configured.");
-        if (!string.Equals(_options.SourceModuleCode, RequiredSourceModuleCode, StringComparison.Ordinal))
-            throw new InvalidOperationException("First-run source events must use the fixed registered Organization source module code.");
+        // Exact literal source-module code is owned by AuditSecurity registration.
+        // Organization supplies that accepted value through composition; this mapper
+        // does not invent or default a code before the cross-owner registration gate.
+        ArgumentException.ThrowIfNullOrWhiteSpace(_options.SourceModuleCode);
         ArgumentNullException.ThrowIfNull(_registrations);
 
         if (_registrations.Count != RequiredOperations.Length)
@@ -208,8 +208,9 @@ public sealed class OrganizationFirstRunAuditOutbox : IOrganizationFirstRunAudit
                 throw new InvalidOperationException("AuditSecurity schema and canonicalization versions must be positive and explicitly accepted.");
             if (registration.CausationId == Guid.Empty)
                 throw new InvalidOperationException("A configured CausationId must be a non-empty accepted identifier; use explicit null only when that decision is accepted.");
-            if (!string.Equals(registration.OutcomeCode, RequiredSuccessOutcomeCode, StringComparison.Ordinal))
-                throw new InvalidOperationException("First-run resource and assignment creation events must use the fixed succeeded OutcomeCode.");
+            // The exact success literal is registered per EventType by AuditSecurity.
+            // Require an explicit non-empty accepted value without guessing that literal here.
+            ArgumentException.ThrowIfNullOrWhiteSpace(registration.OutcomeCode);
         }
     }
 }
