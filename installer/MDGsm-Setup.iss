@@ -73,6 +73,7 @@ Source: "{#SourcePath}\..\database\provisioning\0003-grant-connect.sql"; DestDir
 Source: "{#SourcePath}\..\database\operations\identityaccess-runtime-role-grants.sql"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#SourcePath}\..\database\operations\organization-first-run-runtime-role-grants.sql"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#SourcePath}\..\database\operations\accounting-first-run-runtime-role-grants.sql"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "{#SourcePath}\Apply-MDGsmApplicationMigrations.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#MigratorExePath}"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#SourcePath}\Export-MDGsmCentralPostgreSqlReadOnlyAttestation.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourcePath}\Configure-MDGsmNetwork.ps1"; DestDir: "{app}"; Flags: ignoreversion
@@ -94,6 +95,7 @@ var
   VCRedistTempPath: String;
   PostgreSqlProvisionerTempPath: String;
   DatabaseMigratorTempPath: String;
+  ApplicationMigrationScriptTempPath: String;
   ProvisioningSqlTempDirectory: String;
 
 function IsWizardLaunchSmokeTest(): Boolean;
@@ -119,6 +121,7 @@ begin
   VCRedistTempPath := ExpandConstant('{tmp}\vc_redist.x64.exe');
   PostgreSqlProvisionerTempPath := ExpandConstant('{tmp}\Provision-MDGsmCentralDatabase.ps1');
   DatabaseMigratorTempPath := ExpandConstant('{tmp}\MDGsm.DbMigrator.exe');
+  ApplicationMigrationScriptTempPath := ExpandConstant('{tmp}\Apply-MDGsmApplicationMigrations.ps1');
   ProvisioningSqlTempDirectory := ExpandConstant('{tmp}');
   ExtractTemporaryFile('Install-MDGsmApiService.ps1');
   ExtractTemporaryFile('Provision-MDGsmCentralDatabase.ps1');
@@ -132,6 +135,7 @@ begin
   ExtractTemporaryFile('organization-first-run-runtime-role-grants.sql');
   ExtractTemporaryFile('accounting-first-run-runtime-role-grants.sql');
   ExtractTemporaryFile('MDGsm.DbMigrator.exe');
+  ExtractTemporaryFile('Apply-MDGsmApplicationMigrations.ps1');
   Result := True;
 end;
 
@@ -155,6 +159,7 @@ begin
     '" -ProvisioningSqlDirectory "' + ProvisioningSqlTempDirectory +
     '" -OperationsSqlDirectory "' + ProvisioningSqlTempDirectory +
     '" -DatabaseMigratorPath "' + DatabaseMigratorTempPath +
+    '" -ApplicationMigrationScriptPath "' + ApplicationMigrationScriptTempPath +
     '" -VCRedistPath "' + VCRedistTempPath +
     '" -Phase "' + Phase + '" > "' + ServiceSetupOutputLogPath + '" 2>&1"';
   if not Exec(CommandInterpreter, Parameters, ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) then
