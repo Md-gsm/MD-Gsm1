@@ -339,7 +339,11 @@ function Assert-OfflineProvisioningContract {
     $repositoryRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
     $archive = Join-Path $repositoryRoot 'artifacts\dependencies\postgresql-18.7-2-windows-x64-binaries.zip'
     $sqlDirectory = Join-Path $repositoryRoot 'database\provisioning'
+    $operationsDirectory = Join-Path $repositoryRoot 'database\operations'
     $provisionerPath = Join-Path $repositoryRoot 'installer\Provision-MDGsmCentralDatabase.ps1'
+    $migrationExecutorPath = Join-Path $repositoryRoot 'installer\Invoke-MDGsmApplicationMigrations.ps1'
+    $migratorProject = Join-Path $repositoryRoot 'tools\MDGsm.DbMigrator\MDGsm.DbMigrator.csproj'
+    $migratorExecutable = Join-Path $repositoryRoot 'artifacts\windows-publish\migrator\MDGsm.DbMigrator.exe'
     $expectedArchiveHash = '74f3740a2e7844118857f297c2067d226f8f2b0652de96022ce54bb27cd60a79'
 
     if (-not (Test-Path -LiteralPath $archive -PathType Leaf)) {
@@ -357,6 +361,24 @@ function Assert-OfflineProvisioningContract {
             throw ("A bundled SQL provisioning template is missing: " + $sqlFile)
         }
     }
+    foreach ($sqlFile in @('identityaccess-runtime-role-grants.sql','organization-first-run-runtime-role-grants.sql')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $operationsDirectory $sqlFile) -PathType Leaf)) {
+            throw ("A bundled runtime privilege script is missing: " + $sqlFile)
+        }
+    }
+    foreach ($requiredPath in @($migrationExecutorPath, $migratorProject, $migratorExecutable)) {
+        if (-not (Test-Path -LiteralPath $requiredPath -PathType Leaf)) {
+            throw ("A bundled application migration component is missing: " + $requiredPath)
+        }
+    }
+
+    $migrationExecutorSource = Get-Content -LiteralPath $migrationExecutorPath -Raw
+    if ($migrationExecutorSource -notmatch 'migration_runner' -or
+        $migrationExecutorSource -notmatch 'mdgsm_schema_owner' -or
+        $migrationExecutorSource -notmatch 'APPLY-TO-NON-DISPOSABLE-DATABASE' -or
+        $migrationExecutorSource -notmatch 'ReadToEndAsync') {
+        throw 'The application migration executor does not satisfy the protected-credential, fixed-identity and bounded-run contract.'
+    }
 
     $source = Get-Content -LiteralPath $provisionerPath -Raw
     if ($source -match '(?i)Invoke-WebRequest|get\.enterprisedb\.com|MDGsmPgSvc|ServicePassword') {
@@ -364,6 +386,10 @@ function Assert-OfflineProvisioningContract {
     }
     if ($source -notmatch 'PostgreSqlArchivePath' -or
         $source -notmatch 'ProvisioningSqlDirectory' -or
+        $source -notmatch 'MigratorPath' -or
+        $source -notmatch 'MigrationExecutorPath' -or
+        $source -notmatch 'Invoke-MDGsmApplicationMigrations' -or
+        $source -match 'No application schema migrations were executed' -or
         $source -notmatch 'postgresql-18\.7-2-windows-x64-binaries\.zip') {
         throw 'The central PostgreSQL provisioner does not bind to the embedded archive and bundled SQL directory.'
     }
@@ -378,7 +404,7 @@ function Assert-OfflineProvisioningContract {
             }
         }
     } finally { $archiveHandle.Dispose() }
-    Write-Host 'PASS: offline PostgreSQL archive SHA-256, EDB binary set, bundled SQL templates and no target-host downloader.'
+    Write-Host 'PASS: offline PostgreSQL archive, DbMigrator payload, migration executor, fixed grants and no target-host downloader.'
 }
 
 Assert-OfflineProvisioningContract
