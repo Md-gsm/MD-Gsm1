@@ -3,14 +3,32 @@ param(
     [Parameter(Mandatory = $true)][string] $InstallDirectory,
     [Parameter(Mandatory = $true)][string] $PostgreSqlArchivePath,
     [Parameter(Mandatory = $true)][string] $ProvisioningSqlDirectory,
-    [string] $OperationsSqlDirectory = (Join-Path $PSScriptRoot '..\database\operations'),
-    [string] $DatabaseMigratorPath = (Join-Path $PSScriptRoot '..\artifacts\windows-publish\migrator\MDGsm.DbMigrator.exe'),
-    [string] $ApplicationMigrationScriptPath = (Join-Path $PSScriptRoot 'Apply-MDGsmApplicationMigrations.ps1'),
+    [string] $OperationsSqlDirectory,
+    [string] $DatabaseMigratorPath,
+    [string] $ApplicationMigrationScriptPath,
     [switch] $SkipApplicationMigrations,
     [string] $ProtectedConnectionFile = (Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api\database-connection.dpapi')
 )
 
 $ErrorActionPreference = 'Stop'
+
+# Windows PowerShell 5.1 evaluates parameter defaults before $PSScriptRoot
+# is populated. Resolve script-relative defaults only after parameter binding.
+$provisionerDirectory = Split-Path -Parent $MyInvocation.MyCommand.Path
+if ([string]::IsNullOrWhiteSpace($provisionerDirectory)) {
+    throw 'The central PostgreSQL provisioner script path could not be resolved.'
+}
+if ([string]::IsNullOrWhiteSpace($OperationsSqlDirectory)) {
+    $OperationsSqlDirectory = [System.IO.Path]::GetFullPath(
+        (Join-Path $provisionerDirectory '..\database\operations'))
+}
+if ([string]::IsNullOrWhiteSpace($DatabaseMigratorPath)) {
+    $DatabaseMigratorPath = Join-Path $provisionerDirectory '..\artifacts\windows-publish\migrator\MDGsm.DbMigrator.exe'
+}
+if ([string]::IsNullOrWhiteSpace($ApplicationMigrationScriptPath)) {
+    $ApplicationMigrationScriptPath = Join-Path $provisionerDirectory 'Apply-MDGsmApplicationMigrations.ps1'
+}
+
 Add-Type -AssemblyName System.Security -ErrorAction Stop
 $pgServiceName = 'MDGsmPostgreSQL18'
 $pgInstallRoot = Join-Path $env:ProgramFiles 'MD-Gsm-PostgreSQL\18'
