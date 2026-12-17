@@ -233,10 +233,21 @@ try {
         $provisionerStdout = $provisionerStdoutTask.GetAwaiter().GetResult()
         $provisionerStderr = $provisionerStderrTask.GetAwaiter().GetResult()
         if ($provisionerProcess.ExitCode -ne 0) {
-            # Do not echo raw child output; provisioner output may contain
-            # installation paths or database diagnostics.
+            # The provisioner emits one deliberately redacted failure line.
+            # Forward only that line; never echo raw stdout/stderr from the child.
+            $safeFailureLines = @($provisionerStdout -split '\r?\n' |
+                Where-Object { $_ -match '^PROVISIONING FAILURE: ' } |
+                ForEach-Object {
+                    $line = [string]$_
+                    if ($line.Length -gt 1200) { $line.Substring(0, 1200) } else { $line }
+                })
+            $failureSummary = if ($safeFailureLines.Count -gt 0) {
+                $safeFailureLines -join ' | '
+            } else {
+                'No redacted provisioner failure detail was emitted.'
+            }
             throw ('The Windows PowerShell Central PostgreSQL provisioner failed with exit code ' +
-                [string]$provisionerProcess.ExitCode + '.')
+                [string]$provisionerProcess.ExitCode + '. ' + $failureSummary)
         }
 
         if ($provisionerStdout -notmatch 'PASS: managed PostgreSQL 18\.7 verified') {
