@@ -2436,8 +2436,12 @@ function Invoke-LegacyStateResumeRegression {
     $apiServiceName = 'MDGsmApi'
     $archivePath = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\artifacts\dependencies\postgresql-18.7-2-windows-x64-binaries.zip'))
     $provisionerPath = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\installer\Provision-MDGsmCentralDatabase.ps1'))
-    $sourceSqlDirectory = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\database\provisioning'))
+    $sourceProvisioningDirectory = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\database\provisioning'))
+    $sourceOperationsDirectory = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\database\operations'))
     $testRoot = Join-Path $env:TEMP ('MDGsm-FreshProvisioning-Rollback-' + [Guid]::NewGuid().ToString('N'))
+    $sourceSqlDirectory = Join-Path $testRoot 'complete-sql-bundle'
+    $migratorPath = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\artifacts\windows-publish\migrator\MDGsm.DbMigrator.exe'))
+    $migrationExecutorPath = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\installer\Invoke-MDGsmApplicationMigrations.ps1'))
     $missingSqlDirectory = Join-Path $testRoot 'missing-sql'
     $invalidSqlDirectory = Join-Path $testRoot 'invalid-sql'
     $forbiddenPaths = @($provisioningRoot, $postgresDataRoot, $pgInstallRoot, $connectionFile)
@@ -2454,14 +2458,22 @@ function Invoke-LegacyStateResumeRegression {
             throw ('Fresh-provisioning rollback regression requires no pre-existing product service: ' + $serviceName)
         }
     }
-    foreach ($requiredPath in @($archivePath, $provisionerPath, (Join-Path $sourceSqlDirectory '0000-create-database.sql'),
-            (Join-Path $sourceSqlDirectory '0001-create-runtime-group.sql'), (Join-Path $sourceSqlDirectory '0002-create-api-login.sql'),
-            (Join-Path $sourceSqlDirectory '0003-grant-connect.sql'))) {
+    foreach ($requiredPath in @($archivePath, $provisionerPath, $migratorPath, $migrationExecutorPath,
+            (Join-Path $sourceProvisioningDirectory '0000-create-database.sql'),
+            (Join-Path $sourceProvisioningDirectory '0001-create-runtime-group.sql'),
+            (Join-Path $sourceProvisioningDirectory '0002-create-api-login.sql'),
+            (Join-Path $sourceProvisioningDirectory '0003-grant-connect.sql'),
+            (Join-Path $sourceOperationsDirectory 'identityaccess-runtime-role-grants.sql'),
+            (Join-Path $sourceOperationsDirectory 'organization-first-run-runtime-role-grants.sql'))) {
         if (-not (Test-Path -LiteralPath $requiredPath -PathType Leaf)) {
             throw ('A required regression input is missing: ' + $requiredPath)
         }
     }
 
+    New-Item -ItemType Directory -Path $sourceSqlDirectory -Force | Out-Null
+    Copy-Item -Path (Join-Path $sourceProvisioningDirectory '*') -Destination $sourceSqlDirectory -Force
+    Copy-Item -Path (Join-Path $sourceOperationsDirectory 'identityaccess-runtime-role-grants.sql') -Destination $sourceSqlDirectory -Force
+    Copy-Item -Path (Join-Path $sourceOperationsDirectory 'organization-first-run-runtime-role-grants.sql') -Destination $sourceSqlDirectory -Force
     New-Item -ItemType Directory -Path $missingSqlDirectory -Force | Out-Null
     New-Item -ItemType Directory -Path $invalidSqlDirectory -Force | Out-Null
     Copy-Item -Path (Join-Path $sourceSqlDirectory '*') -Destination $missingSqlDirectory -Force
@@ -2520,7 +2532,8 @@ function Invoke-LegacyStateResumeRegression {
         # remove fields absent in historical State and prove Repair/resume keeps
         # the same initialized cluster and creates missing compatibility fields.
         $provisionArguments = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$provisionerPath,
-            '-InstallDirectory',$installDirectory,'-PostgreSqlArchivePath',$archivePath,'-ProvisioningSqlDirectory',$sourceSqlDirectory)
+            '-InstallDirectory',$installDirectory,'-PostgreSqlArchivePath',$archivePath,'-ProvisioningSqlDirectory',$sourceSqlDirectory,
+            '-MigratorPath',$migratorPath,'-MigrationExecutorPath',$migrationExecutorPath)
         $provisionOutput = & $powerShell51 @provisionArguments 2>&1
         $provisionExitCode = $LASTEXITCODE
         if ($provisionExitCode -ne 0) {
