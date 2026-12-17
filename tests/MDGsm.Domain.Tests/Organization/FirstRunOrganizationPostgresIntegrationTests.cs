@@ -509,7 +509,8 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
         await AssertDatabaseErrorAsync(
             connectionString,
             "UPDATE organization.audit_outbox_delivery SET state='ACKNOWLEDGED', ack_reference='forged' WHERE event_id=@id;",
-            "23514",
+            // PENDING -> ACKNOWLEDGED is rejected by the delivery-state transition trigger.
+            "55000",
             ("id", eventId));
     }
 
