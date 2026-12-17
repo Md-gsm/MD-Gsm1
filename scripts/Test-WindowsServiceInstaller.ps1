@@ -3579,8 +3579,11 @@ $completionSetupStatePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\Setu
 $completionDatabaseStatePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-state.json'
 $completionAdminSecretPath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-admin.dpapi'
 $completionPsqlPath = Join-Path (Join-Path $env:ProgramFiles 'MD-Gsm-PostgreSQL\18') 'bin\psql.exe'
-$completionExpectedUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
-$completionExpectedSessionId = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
+$completionExpectedUser = [string]$script:initialWizardUser
+$completionExpectedSessionId = [int]$script:initialWizardSessionId
+if ([string]::IsNullOrWhiteSpace($completionExpectedUser) -or $completionExpectedSessionId -lt 1) {
+    throw 'The original interactive WPF Setup identity/session was not retained for continuation E2E.'
+}
 
 Write-Host '== Complete the genuine OwnerBound setup through the real WPF Wizard and verify PostgreSQL receipts =='
 & $setupCompletionE2eScript -Mode Complete -DesktopPath $completionDesktopPath -SetupStatePath $completionSetupStatePath -DatabaseStatePath $completionDatabaseStatePath -DatabaseAdminSecretPath $completionAdminSecretPath -PsqlPath $completionPsqlPath -ExpectedUser $completionExpectedUser -ExpectedSessionId $completionExpectedSessionId
