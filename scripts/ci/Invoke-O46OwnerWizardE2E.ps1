@@ -17,8 +17,6 @@ if ($env:GITHUB_ACTIONS -cne 'true' -or [string]::IsNullOrWhiteSpace($env:RUNNER
 
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\\..')).Path
 $fixtureScripts = @(
-    (Join-Path $repositoryRoot 'database\migrations\0003_identityaccess_core.sql'),
-    (Join-Path $repositoryRoot 'database\migrations\0010_identityaccess_owner_bootstrap.sql'),
     (Join-Path $repositoryRoot 'scripts\maintenance\o46-provision.sql'),
     (Join-Path $repositoryRoot 'scripts\maintenance\o46-install-routines.sql'),
     (Join-Path $repositoryRoot 'scripts\maintenance\o46-activate-executor.sql')
@@ -243,24 +241,36 @@ try {
     }
     $env:PGPASSWORD = $adminPassword
 
+    # Central Setup now runs all application-owned migrations before starting
+    # the API. The O-46 Owner E2E must therefore require the migrated IdentityAccess
+    # contract and an unused first-run state; it must never demand or recreate an
+    # empty application schema after successful installation.
     $initialSchemaState = Invoke-O46FixturePsqlQuery -Database 'mdgsm' -Sql @'
 SELECT CASE
-    WHEN pg_catalog.to_regclass('identity.accounts') IS NULL
-     AND pg_catalog.to_regclass('identity.bootstrap_challenges') IS NULL
-     AND pg_catalog.to_regclass('identity.product_owner_bindings') IS NULL
-    THEN 'EMPTY'
-    ELSE 'NOT_EMPTY'
+    WHEN pg_catalog.to_regclass('identity.accounts') IS NOT NULL
+     AND pg_catalog.to_regclass('identity.bootstrap_challenges') IS NOT NULL
+     AND pg_catalog.to_regclass('identity.product_owner_bindings') IS NOT NULL
+     AND pg_catalog.to_regclass('identity.bootstrap_operations') IS NOT NULL
+     AND pg_catalog.to_regclass('identity.security_audit_events') IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM identity.accounts WHERE is_bootstrap_account)
+     AND NOT EXISTS (SELECT 1 FROM identity.bootstrap_challenges)
+     AND NOT EXISTS (SELECT 1 FROM identity.product_owner_bindings)
+     AND NOT EXISTS (SELECT 1 FROM identity.bootstrap_operations)
+    THEN 'MIGRATED_EMPTY'
+    ELSE 'MIGRATION_OR_FIRST_RUN_STATE_INVALID'
 END;
 '@
-    if ($initialSchemaState -cne 'EMPTY') {
-        throw 'The E2E fixture requires the fresh, schema-empty CI PostgreSQL database; it will not alter an existing application schema.'
+    if ($initialSchemaState -cne 'MIGRATED_EMPTY') {
+        throw 'The E2E fixture requires the application-owned IdentityAccess migrations and a pristine first-Owner state; it will not drop, recreate, or alter an existing application schema.'
     }
 
     # The preceding test exercised the explicit, idempotent CI-only DBA
     # initializer. Return its role/schema setup to the exact dormant state
     # required by the reviewed Provision -> Install -> Activate sequence.
-    # Provision deliberately rejects a pre-granted Executor schema USAGE; the
-    # official Install step re-grants that capability after the two routines exist.
+    # Application migrations are already installed by Central Setup and are
+    # intentionally not replayed here. Provision deliberately rejects a
+    # pre-granted Executor schema USAGE; the official Install step re-grants
+    # that capability after the two routines exist.
     Invoke-O46FixturePsqlQuery -Database 'postgres' -Sql 'REVOKE mdgsm_bootstrap_executor FROM mdgsm_api_runtime;' | Out-Null
     Invoke-O46FixturePsqlQuery -Database 'mdgsm' -Sql 'REVOKE USAGE ON SCHEMA identity_bootstrap FROM mdgsm_bootstrap_executor;' | Out-Null
 
@@ -280,8 +290,9 @@ END;
         throw 'The CI-only DBA fixture did not return to the exact dormant O-46 Provision boundary.'
     }
 
-    Invoke-O46FixturePsqlFile -Database 'mdgsm' -Path (Join-Path $repositoryRoot 'database\migrations\0003_identityaccess_core.sql')
-    Invoke-O46FixturePsqlFile -Database 'mdgsm' -Path (Join-Path $repositoryRoot 'database\migrations\0010_identityaccess_owner_bootstrap.sql')
+    # Migrations 0003/0010 are supplied by the real application migrator
+    # during Setup. Only the separately reviewed O-46 runtime routines are
+    # installed by this isolated CI phase.
     Invoke-O46FixturePsqlFile -Database 'mdgsm' -Path (Join-Path $repositoryRoot 'scripts\maintenance\o46-provision.sql')
     Invoke-O46FixturePsqlFile -Database 'mdgsm' -Path (Join-Path $repositoryRoot 'scripts\maintenance\o46-install-routines.sql')
 

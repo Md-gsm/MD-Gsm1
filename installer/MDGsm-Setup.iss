@@ -13,6 +13,9 @@
 #ifndef VCRedistPath
   #define VCRedistPath AddBackslash(SourcePath) + "..\artifacts\dependencies\vc_redist.x64.exe"
 #endif
+#ifndef MigratorExePath
+  #define MigratorExePath AddBackslash(SourcePath) + "..\artifacts\windows-publish\migrator\MDGsm.DbMigrator.exe"
+#endif
 #ifndef TestDatabaseFailure
   #define TestDatabaseFailure 0
 #endif
@@ -27,7 +30,7 @@ AppId={{D64C41D7-3B82-4B64-94F9-5FA4FCD9E130}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher={#AppPublisher}
-AppComments=Controlled Windows installation candidate. API service uses LocalService and a service-specific SID. Persons promotion remains feature-gated; no database migration is executed.
+AppComments=Controlled Windows installation candidate. API service uses LocalService and a service-specific SID. Application migrations are applied by the restricted Setup migration identity before the API service starts.
 DefaultDirName={autopf}\MD-Gsm
 DisableDirPage=yes
 DefaultGroupName={#AppName}
@@ -67,6 +70,11 @@ Source: "{#SourcePath}\..\database\provisioning\0000-create-database.sql"; DestD
 Source: "{#SourcePath}\..\database\provisioning\0001-create-runtime-group.sql"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#SourcePath}\..\database\provisioning\0002-create-api-login.sql"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#SourcePath}\..\database\provisioning\0003-grant-connect.sql"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "{#SourcePath}\..\database\operations\identityaccess-runtime-role-grants.sql"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "{#SourcePath}\..\database\operations\organization-first-run-runtime-role-grants.sql"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "{#SourcePath}\..\database\operations\accounting-first-run-runtime-role-grants.sql"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "{#SourcePath}\Apply-MDGsmApplicationMigrations.ps1"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "{#MigratorExePath}"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#SourcePath}\Export-MDGsmCentralPostgreSqlReadOnlyAttestation.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourcePath}\Configure-MDGsmNetwork.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourcePath}\Initialize-MDGsmCertificateProvider.ps1"; DestDir: "{app}"; Flags: ignoreversion
@@ -86,6 +94,8 @@ var
   PostgreSqlArchiveTempPath: String;
   VCRedistTempPath: String;
   PostgreSqlProvisionerTempPath: String;
+  DatabaseMigratorTempPath: String;
+  ApplicationMigrationScriptTempPath: String;
   ProvisioningSqlTempDirectory: String;
 
 function IsWizardLaunchSmokeTest(): Boolean;
@@ -110,6 +120,8 @@ begin
   PostgreSqlArchiveTempPath := ExpandConstant('{tmp}\postgresql-18.7-2-windows-x64-binaries.zip');
   VCRedistTempPath := ExpandConstant('{tmp}\vc_redist.x64.exe');
   PostgreSqlProvisionerTempPath := ExpandConstant('{tmp}\Provision-MDGsmCentralDatabase.ps1');
+  DatabaseMigratorTempPath := ExpandConstant('{tmp}\MDGsm.DbMigrator.exe');
+  ApplicationMigrationScriptTempPath := ExpandConstant('{tmp}\Apply-MDGsmApplicationMigrations.ps1');
   ProvisioningSqlTempDirectory := ExpandConstant('{tmp}');
   ExtractTemporaryFile('Install-MDGsmApiService.ps1');
   ExtractTemporaryFile('Provision-MDGsmCentralDatabase.ps1');
@@ -119,6 +131,11 @@ begin
   ExtractTemporaryFile('0001-create-runtime-group.sql');
   ExtractTemporaryFile('0002-create-api-login.sql');
   ExtractTemporaryFile('0003-grant-connect.sql');
+  ExtractTemporaryFile('identityaccess-runtime-role-grants.sql');
+  ExtractTemporaryFile('organization-first-run-runtime-role-grants.sql');
+  ExtractTemporaryFile('accounting-first-run-runtime-role-grants.sql');
+  ExtractTemporaryFile('MDGsm.DbMigrator.exe');
+  ExtractTemporaryFile('Apply-MDGsmApplicationMigrations.ps1');
   Result := True;
 end;
 
@@ -140,6 +157,9 @@ begin
     '" -PostgreSqlArchivePath "' + PostgreSqlArchiveTempPath +
     '" -ProvisionerPath "' + PostgreSqlProvisionerTempPath +
     '" -ProvisioningSqlDirectory "' + ProvisioningSqlTempDirectory +
+    '" -OperationsSqlDirectory "' + ProvisioningSqlTempDirectory +
+    '" -DatabaseMigratorPath "' + DatabaseMigratorTempPath +
+    '" -ApplicationMigrationScriptPath "' + ApplicationMigrationScriptTempPath +
     '" -VCRedistPath "' + VCRedistTempPath +
     '" -Phase "' + Phase + '" > "' + ServiceSetupOutputLogPath + '" 2>&1"';
   if not Exec(CommandInterpreter, Parameters, ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) then
@@ -225,7 +245,7 @@ begin
          (Pos('"RemoteAccessEnabled": true', NetworkConfigText) > 0) then
       begin
         MsgBox(
-          'زیرساخت سرور مرکزی، PostgreSQL، API، HTTPS و پوشهٔ محافظت‌شدهٔ Journal نصب و بررسی شد.' + #13#10 + #13#10 +
+          'زیرساخت سرور مرکزی، PostgreSQL، Migrationهای برنامه، مجوزهای محدود Runtime، API، HTTPS و پوشهٔ محافظت‌شدهٔ Journal نصب و بررسی شد.' + #13#10 + #13#10 +
           'شناسهٔ نصب پایدار نگهداری می‌شود و آماده‌سازی Journal در همین نصب‌کننده انجام شده است.' + #13#10 +
           'ویزارد راه‌اندازی مالک به‌صورت خودکار پس از پایان نصب باز می‌شود. فعال شدن ویزارد وابسته به اجرای فیزیکی آزمون PCP/TPM نیست؛ وضعیت پروفایل قفل در خود ویزارد نمایش داده می‌شود. آزمون سخت‌افزاری بعداً ادامه پیدا می‌کند و سطح حفاظت نرم‌افزاری به‌عنوان TPM ثبت نمی‌شود.' + #13#10 + #13#10 +
           'برای اتصال رایانه‌های دیگر، فایل اتصال زیر را از طریق فلش مورد اعتماد یا مسیر امن به آن رایانه منتقل کنید و در نصب‌کنندهٔ Client انتخاب کنید:' + #13#10 +

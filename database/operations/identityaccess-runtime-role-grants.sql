@@ -28,6 +28,10 @@ REVOKE ALL ON SCHEMA identity FROM PUBLIC;
 REVOKE ALL ON ALL TABLES IN SCHEMA identity FROM PUBLIC;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA identity FROM PUBLIC;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA identity FROM PUBLIC;
+REVOKE ALL ON SCHEMA identity FROM mdgsm_runtime;
+REVOKE ALL ON ALL TABLES IN SCHEMA identity FROM mdgsm_runtime;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA identity FROM mdgsm_runtime;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA identity FROM mdgsm_runtime;
 GRANT USAGE ON SCHEMA identity TO mdgsm_runtime;
 
 -- Read-only authorization catalog and assignments; grants/role assignments remain owner-controlled.
