@@ -55,6 +55,9 @@ BEGIN
     IF NOT has_schema_privilege(current_user, 'organization', 'USAGE') THEN
         RAISE EXCEPTION 'mdgsm_runtime lacks Organization schema USAGE';
     END IF;
+    IF has_schema_privilege(current_user, 'organization', 'CREATE') THEN
+        RAISE EXCEPTION 'mdgsm_runtime must not have Organization schema CREATE';
+    END IF;
 
     FOREACH object_name IN ARRAY ARRAY[
         'organization.organizations',
