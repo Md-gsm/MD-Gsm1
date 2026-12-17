@@ -32,6 +32,16 @@ public sealed class OrganizationFirstRunAuditOutbox(
         OrganizationHistoryApprovalMode ApprovalMode,
         bool IsOwnerSelfAssignment);
 
+    private static readonly string[] RequiredOperations =
+    [
+        "organization.first.run.created",
+        "organization.unit.first.run.created",
+        "organization.branch.first.run.created",
+        "organization.warehouse.first.run.created",
+        "organization.assignment.branch.first.run.created",
+        "organization.assignment.warehouse.first.run.created"
+    ];
+
     private static readonly IReadOnlyDictionary<string, FirstRunFactDefinition> RequiredFacts =
         new Dictionary<string, FirstRunFactDefinition>(StringComparer.Ordinal)
         {
@@ -49,6 +59,17 @@ public sealed class OrganizationFirstRunAuditOutbox(
                 new(OrganizationResourceKind.AccountWarehouseAssignment, OrganizationHistoryApprovalMode.ProductOwnerDirect, true)
         };
 
+    private readonly IAuditEventOutboxWriter _writer;
+    private readonly OrganizationFirstRunAuditOutboxOptions _options;
+
+    public OrganizationFirstRunAuditOutbox(
+        IAuditEventOutboxWriter writer,
+        OrganizationFirstRunAuditOutboxOptions options)
+    {
+        _writer = writer ?? throw new ArgumentNullException(nameof(writer));
+        _options = options ?? throw new ArgumentNullException(nameof(options));
+    }
+
     public async Task EnqueueAsync(
         DbConnection connection,
         DbTransaction transaction,
@@ -64,19 +85,19 @@ public sealed class OrganizationFirstRunAuditOutbox(
             || !ReferenceEquals(transaction.Connection, connection))
             throw new InvalidOperationException("Organization Outbox requires the exact open caller transaction.");
 
-        if (historyRecords.Count != RequiredFacts.Count)
+        if (historyRecords.Count != RequiredOperations.Length)
             throw new InvalidOperationException("The first-run audit fact set is incomplete.");
         if (historyRecords.Any(record => record is null))
             throw new InvalidOperationException("The first-run audit fact set cannot contain null records.");
         if (historyRecords.Select(record => record.OperationCode).Distinct(StringComparer.Ordinal).Count()
-                != RequiredFacts.Count
-            || historyRecords.Select(record => record.EventId).Distinct().Count() != RequiredFacts.Count
+                != RequiredOperations.Length
+            || historyRecords.Select(record => record.EventId).Distinct().Count() != RequiredOperations.Length
             || historyRecords.Select(record => record.IdempotencyKey).Distinct(StringComparer.Ordinal).Count()
-                != RequiredFacts.Count)
+                != RequiredOperations.Length)
             throw new InvalidOperationException("First-run History operation, EventId and idempotency identities must be unique.");
 
         var byOperation = historyRecords.ToDictionary(x => x.OperationCode, StringComparer.Ordinal);
-        if (RequiredFacts.Keys.Any(operation => !byOperation.ContainsKey(operation)))
+        if (RequiredOperations.Any(operation => !byOperation.ContainsKey(operation)))
             throw new InvalidOperationException("The first-run audit fact set is not the accepted six-fact set.");
 
         var first = historyRecords[0];
@@ -84,16 +105,16 @@ public sealed class OrganizationFirstRunAuditOutbox(
                 record.Actor != first.Actor || record.CorrelationId != first.CorrelationId))
             throw new InvalidOperationException("All first-run History facts must share the same verified Owner actor and SetupOperation correlation.");
 
-        foreach (var operation in RequiredFacts.Keys)
+        foreach (var operation in RequiredOperations)
         {
             var history = byOperation[operation];
             var definition = RequiredFacts[operation];
             ValidateHistoryFact(operation, definition, history);
-            var eventType = options.RegisteredEventTypesByHistoryOperation[operation];
+            var eventType = _options.RegisteredEventTypesByHistoryOperation[operation];
             var isAssignment = definition.IsOwnerSelfAssignment;
             var submission = new AuditEventSubmission(
                 Guid.CreateVersion7(),
-                options.AuditStreamId,
+                _options.AuditStreamId,
                 1,
                 1,
                 "SHA-256",
@@ -105,15 +126,15 @@ public sealed class OrganizationFirstRunAuditOutbox(
                 isAssignment
                     ? history.Subject?.Value ?? throw new InvalidOperationException("A Product Owner assignment audit fact requires its subject Account.")
                     : null,
-                options.SourceModuleCode,
+                _options.SourceModuleCode,
                 history.EventId,
                 history.CorrelationId,
                 null,
-                options.OutcomeCode,
+                _options.OutcomeCode,
                 new Dictionary<string, string>(),
                 ModuleContractVersion.Current);
 
-            await writer.EnqueueAsync(connection, transaction, submission, cancellationToken);
+            await _writer.EnqueueAsync(connection, transaction, submission, cancellationToken);
         }
     }
 
@@ -138,19 +159,19 @@ public sealed class OrganizationFirstRunAuditOutbox(
 
     private void ValidateOptions()
     {
-        if (options.AuditStreamId == Guid.Empty)
+        if (_options.AuditStreamId == Guid.Empty)
             throw new InvalidOperationException("Organization AuditStreamId has not been accepted and configured.");
-        ArgumentException.ThrowIfNullOrWhiteSpace(options.SourceModuleCode);
-        ArgumentException.ThrowIfNullOrWhiteSpace(options.OutcomeCode);
-        ArgumentNullException.ThrowIfNull(options.RegisteredEventTypesByHistoryOperation);
+        ArgumentException.ThrowIfNullOrWhiteSpace(_options.SourceModuleCode);
+        ArgumentException.ThrowIfNullOrWhiteSpace(_options.OutcomeCode);
+        ArgumentNullException.ThrowIfNull(_options.RegisteredEventTypesByHistoryOperation);
 
-        if (options.RegisteredEventTypesByHistoryOperation.Count != RequiredFacts.Count
-            || RequiredFacts.Keys.Any(operation =>
-                !options.RegisteredEventTypesByHistoryOperation.TryGetValue(operation, out var code)
+        if (_options.RegisteredEventTypesByHistoryOperation.Count != RequiredOperations.Length
+            || RequiredOperations.Any(operation =>
+                !_options.RegisteredEventTypesByHistoryOperation.TryGetValue(operation, out var code)
                 || string.IsNullOrWhiteSpace(code)))
             throw new InvalidOperationException("All six AuditSecurity event types must be explicitly registered before Outbox activation.");
 
-        var values = options.RegisteredEventTypesByHistoryOperation.Values.ToArray();
+        var values = _options.RegisteredEventTypesByHistoryOperation.Values.ToArray();
         if (values.Distinct(StringComparer.Ordinal).Count() != values.Length)
             throw new InvalidOperationException("First-run AuditSecurity event type registrations must be unique.");
     }
