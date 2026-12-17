@@ -404,7 +404,10 @@ SELECT (
 
     $postcondition = Invoke-Psql 'mdgsm' 'postgres' $script:adminPassword @'
 SELECT (
-    to_regclass('organization.audit_outbox_events') IS NOT NULL
+    (SELECT count(*) FROM pg_catalog.pg_namespace n
+      WHERE n.nspname IN ('identity','organization','accounting')
+        AND pg_catalog.pg_get_userbyid(n.nspowner)='mdgsm_schema_owner') = 3
+    AND to_regclass('organization.audit_outbox_events') IS NOT NULL
     AND to_regclass('organization.audit_outbox_delivery') IS NOT NULL
     AND to_regclass('organization.first_run_receipts') IS NOT NULL
     AND to_regclass('accounting.initial_fiscal_period_receipts') IS NOT NULL
@@ -415,6 +418,7 @@ SELECT (
     AND NOT has_table_privilege('mdgsm_runtime','organization.audit_outbox_events','UPDATE')
     AND has_schema_privilege('mdgsm_runtime','accounting','USAGE')
     AND NOT has_schema_privilege('mdgsm_runtime','accounting','CREATE')
+    AND has_schema_privilege('mdgsm_runtime','identity','USAGE')
     AND NOT has_schema_privilege('mdgsm_runtime','identity','CREATE')
     AND has_table_privilege('mdgsm_runtime','accounting.fiscal_periods','INSERT')
     AND NOT has_table_privilege('mdgsm_runtime','accounting.fiscal_periods','UPDATE')
