@@ -15,12 +15,24 @@ namespace MDGsm.Infrastructure.AuditSecurity;
 /// No default stream, event registration or outcome is supplied: composition must provide
 /// values accepted by Organization, AuditSecurity, Platform and Security before activation.
 /// </summary>
+/// <summary>
+/// Explicit event registration facts supplied only by an accepted AuditSecurity/Platform composition.
+/// CausationId is required as a decision field; null is an explicit no-causation decision, not an implicit default.
+/// </summary>
+public sealed record OrganizationFirstRunAuditEventRegistration
+{
+    public required string EventTypeCode { get; init; }
+    public required short SchemaVersion { get; init; }
+    public required short CanonicalizationVersion { get; init; }
+    public required string OutcomeCode { get; init; }
+    public required Guid? CausationId { get; init; }
+}
+
 public sealed class OrganizationFirstRunAuditOutboxOptions
 {
     public required Guid AuditStreamId { get; init; }
     public required string SourceModuleCode { get; init; }
-    public required string OutcomeCode { get; init; }
-    public required IReadOnlyDictionary<string, string> RegisteredEventTypesByHistoryOperation { get; init; }
+    public required IReadOnlyDictionary<string, OrganizationFirstRunAuditEventRegistration> AcceptedRegistrationsByHistoryOperation { get; init; }
 }
 
 public sealed class OrganizationFirstRunAuditOutbox : IOrganizationFirstRunAuditOutbox
@@ -28,7 +40,8 @@ public sealed class OrganizationFirstRunAuditOutbox : IOrganizationFirstRunAudit
     private sealed record FirstRunFactDefinition(
         OrganizationResourceKind ResourceKind,
         OrganizationHistoryApprovalMode ApprovalMode,
-        bool IsOwnerSelfAssignment);
+        bool IsOwnerSelfAssignment,
+        string CandidateEventTypeCode);
 
     private static readonly string[] RequiredOperations =
     [
@@ -44,17 +57,17 @@ public sealed class OrganizationFirstRunAuditOutbox : IOrganizationFirstRunAudit
         new Dictionary<string, FirstRunFactDefinition>(StringComparer.Ordinal)
         {
             ["organization.first.run.created"] =
-                new(OrganizationResourceKind.Organization, OrganizationHistoryApprovalMode.NotRequired, false),
+                new(OrganizationResourceKind.Organization, OrganizationHistoryApprovalMode.NotRequired, false, "organization.first.run.root.created"),
             ["organization.unit.first.run.created"] =
-                new(OrganizationResourceKind.OrganizationUnit, OrganizationHistoryApprovalMode.NotRequired, false),
+                new(OrganizationResourceKind.OrganizationUnit, OrganizationHistoryApprovalMode.NotRequired, false, "organization.first.run.shop.unit.created"),
             ["organization.branch.first.run.created"] =
-                new(OrganizationResourceKind.Branch, OrganizationHistoryApprovalMode.NotRequired, false),
+                new(OrganizationResourceKind.Branch, OrganizationHistoryApprovalMode.NotRequired, false, "organization.first.run.main.branch.created"),
             ["organization.warehouse.first.run.created"] =
-                new(OrganizationResourceKind.Warehouse, OrganizationHistoryApprovalMode.NotRequired, false),
+                new(OrganizationResourceKind.Warehouse, OrganizationHistoryApprovalMode.NotRequired, false, "organization.first.run.default.warehouse.created"),
             ["organization.assignment.branch.first.run.created"] =
-                new(OrganizationResourceKind.AccountBranchAssignment, OrganizationHistoryApprovalMode.ProductOwnerDirect, true),
+                new(OrganizationResourceKind.AccountBranchAssignment, OrganizationHistoryApprovalMode.ProductOwnerDirect, true, "organization.first.run.product.owner.direct.branch.assignment.created"),
             ["organization.assignment.warehouse.first.run.created"] =
-                new(OrganizationResourceKind.AccountWarehouseAssignment, OrganizationHistoryApprovalMode.ProductOwnerDirect, true)
+                new(OrganizationResourceKind.AccountWarehouseAssignment, OrganizationHistoryApprovalMode.ProductOwnerDirect, true, "organization.first.run.product.owner.direct.warehouse.assignment.created")
         };
 
     private readonly IAuditEventOutboxWriter _writer;
@@ -115,15 +128,15 @@ public sealed class OrganizationFirstRunAuditOutbox : IOrganizationFirstRunAudit
         {
             var history = byOperation[operation];
             var definition = RequiredFacts[operation];
-            var eventType = _options.RegisteredEventTypesByHistoryOperation[operation];
+            var registration = _options.AcceptedRegistrationsByHistoryOperation[operation];
             var isAssignment = definition.IsOwnerSelfAssignment;
             var submission = new AuditEventSubmission(
                 Guid.CreateVersion7(),
                 _options.AuditStreamId,
-                1,
-                1,
+                registration.SchemaVersion,
+                registration.CanonicalizationVersion,
                 "SHA-256",
-                eventType,
+                registration.EventTypeCode,
                 history.OccurredAtUtc,
                 "account",
                 history.Actor.Value,
@@ -134,8 +147,8 @@ public sealed class OrganizationFirstRunAuditOutbox : IOrganizationFirstRunAudit
                 _options.SourceModuleCode,
                 history.EventId,
                 history.CorrelationId,
-                null,
-                _options.OutcomeCode,
+                registration.CausationId,
+                registration.OutcomeCode,
                 new Dictionary<string, string>(),
                 ModuleContractVersion.Current);
 
@@ -167,17 +180,21 @@ public sealed class OrganizationFirstRunAuditOutbox : IOrganizationFirstRunAudit
         if (_options.AuditStreamId == Guid.Empty)
             throw new InvalidOperationException("Organization AuditStreamId has not been accepted and configured.");
         ArgumentException.ThrowIfNullOrWhiteSpace(_options.SourceModuleCode);
-        ArgumentException.ThrowIfNullOrWhiteSpace(_options.OutcomeCode);
-        ArgumentNullException.ThrowIfNull(_options.RegisteredEventTypesByHistoryOperation);
+        ArgumentNullException.ThrowIfNull(_options.AcceptedRegistrationsByHistoryOperation);
 
-        if (_options.RegisteredEventTypesByHistoryOperation.Count != RequiredOperations.Length
-            || RequiredOperations.Any(operation =>
-                !_options.RegisteredEventTypesByHistoryOperation.TryGetValue(operation, out var code)
-                || string.IsNullOrWhiteSpace(code)))
-            throw new InvalidOperationException("All six AuditSecurity event types must be explicitly registered before Outbox activation.");
+        if (_options.AcceptedRegistrationsByHistoryOperation.Count != RequiredOperations.Length)
+            throw new InvalidOperationException("Exactly six accepted AuditSecurity first-run event registrations are required.");
 
-        var values = _options.RegisteredEventTypesByHistoryOperation.Values.ToArray();
-        if (values.Distinct(StringComparer.Ordinal).Count() != values.Length)
-            throw new InvalidOperationException("First-run AuditSecurity event type registrations must be unique.");
+        foreach (var operation in RequiredOperations)
+        {
+            if (!_options.AcceptedRegistrationsByHistoryOperation.TryGetValue(operation, out var registration)
+                || registration is null)
+                throw new InvalidOperationException("A required accepted AuditSecurity registration is missing for " + operation + ".");
+            if (!string.Equals(registration.EventTypeCode, RequiredFacts[operation].CandidateEventTypeCode, StringComparison.Ordinal))
+                throw new InvalidOperationException("The accepted AuditSecurity EventTypeCode does not match the reviewed first-run fact mapping for " + operation + ".");
+            if (registration.SchemaVersion < 1 || registration.CanonicalizationVersion < 1)
+                throw new InvalidOperationException("AuditSecurity schema and canonicalization versions must be positive and explicitly accepted.");
+            ArgumentException.ThrowIfNullOrWhiteSpace(registration.OutcomeCode);
+        }
     }
 }
