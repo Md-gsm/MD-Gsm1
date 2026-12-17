@@ -312,7 +312,29 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
             unitOfWork ?? new PostgresOrganizationUnitOfWork(dataSource),
             new PostgresOrganizationHistoryStore(dataSource),
             bootstrapAuthorization,
+            new RecordingFirstRunAuditOutbox(),
             dataSource);
+    }
+
+    // The existing Organization persistence proof predates physical Outbox custody.
+    // This recording port verifies the exact transaction boundary and six-fact hand-off;
+    // it deliberately does not claim PostgreSQL Outbox persistence or delivery evidence.
+    private sealed class RecordingFirstRunAuditOutbox : IOrganizationFirstRunAuditOutbox
+    {
+        public Task EnqueueAsync(
+            System.Data.Common.DbConnection connection,
+            System.Data.Common.DbTransaction transaction,
+            IReadOnlyList<OrganizationHistoryRecord> historyRecords,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Assert.Equal(System.Data.ConnectionState.Open, connection.State);
+            Assert.Same(connection, transaction.Connection);
+            Assert.Equal(6, historyRecords.Count);
+            Assert.Equal(6, historyRecords.Select(x => x.EventId).Distinct().Count());
+            Assert.All(historyRecords, record => Assert.NotEqual(Guid.Empty, record.CorrelationId));
+            return Task.CompletedTask;
+        }
     }
 
     private static OrganizationCommand<CreateFirstRunOrganizationCommand> CreateCommand(
