@@ -242,14 +242,23 @@ try {
             throw 'The protected migration LOGIN credential is invalid.'
         }
         $acl = Get-Acl -LiteralPath $MigrationSecretPath -ErrorAction Stop
+        $adminSid = (Get-SetupAdminSid).Value
+        $expectedSids = @($adminSid, 'S-1-5-18')
         if (-not $acl.AreAccessRulesProtected -or @($acl.Access).Count -ne 2) {
             throw 'The existing migration credential file ACL is not the exact Setup/SYSTEM boundary.'
         }
-        $secretSids = @($acl.Access | ForEach-Object {
-            $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value
-        })
-        $adminSid = (Get-SetupAdminSid).Value
-        if (($secretSids -notcontains $adminSid) -or ($secretSids -notcontains 'S-1-5-18')) {
+        $seenSids = @{}
+        foreach ($rule in $acl.Access) {
+            $sid = $rule.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value
+            if ($sid -notin $expectedSids -or
+                $rule.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow -or
+                $rule.IsInherited -or
+                [int]$rule.FileSystemRights -ne [int][System.Security.AccessControl.FileSystemRights]::FullControl) {
+                throw 'The existing migration credential file ACL contains an unexpected principal or right.'
+            }
+            $seenSids[$sid] = $true
+        }
+        if (-not $seenSids.ContainsKey($adminSid) -or -not $seenSids.ContainsKey('S-1-5-18')) {
             throw 'The existing migration credential file ACL is missing Setup or SYSTEM.'
         }
     }
