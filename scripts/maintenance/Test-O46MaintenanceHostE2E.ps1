@@ -210,7 +210,8 @@ try {
         '-File', $provisioner,
         '-InstallDirectory', $installDirectory,
         '-PostgreSqlArchivePath', $PostgreSqlArchivePath,
-        '-ProvisioningSqlDirectory', $sqlProvisioningDirectory
+        '-ProvisioningSqlDirectory', $sqlProvisioningDirectory,
+        '-SkipApplicationMigrations'
     )) {
         $provisionerStart.ArgumentList.Add([string]$argument)
     }
