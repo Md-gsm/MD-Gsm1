@@ -3,8 +3,8 @@ param(
     [Parameter(Mandatory = $true)][string] $InstallDirectory,
     [Parameter(Mandatory = $true)][string] $PostgreSqlArchivePath,
     [Parameter(Mandatory = $true)][string] $ProvisioningSqlDirectory,
-    [Parameter(Mandatory = $true)][string] $MigratorPath,
-    [Parameter(Mandatory = $true)][string] $MigrationExecutorPath,
+    [string] $MigratorPath,
+    [string] $MigrationExecutorPath,
     [string] $ProtectedConnectionFile = (Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api\database-connection.dpapi')
 )
 
@@ -1252,7 +1252,9 @@ WHERE n.nspname='identity_bootstrap';
     $grantConnectSql = Get-ProvisioningSql '0003-grant-connect.sql'
     Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword $grantConnectSql | Out-Null
 
-    if (-not (Test-Path -LiteralPath $MigratorPath -PathType Leaf) -or
+    if ([string]::IsNullOrWhiteSpace($MigratorPath) -or
+        [string]::IsNullOrWhiteSpace($MigrationExecutorPath) -or
+        -not (Test-Path -LiteralPath $MigratorPath -PathType Leaf) -or
         -not (Test-Path -LiteralPath $MigrationExecutorPath -PathType Leaf)) {
         throw 'The packaged application migration executable or deployment executor is missing.'
     }
