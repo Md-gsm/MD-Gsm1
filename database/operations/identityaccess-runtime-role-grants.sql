@@ -80,7 +80,7 @@ GRANT EXECUTE ON FUNCTION identity.resolve_initial_owner_binding_evidence(uuid, 
 
 -- Verify the actual Runtime boundary after all grants, not only the SQL intent.
 SET ROLE mdgsm_runtime;
-DO $
+DO $$
 DECLARE
     object_name text;
 BEGIN
@@ -116,7 +116,7 @@ BEGIN
         END IF;
     END LOOP;
 END
-$;
+$$;
 RESET ROLE;
 
 -- Intentionally absent: CREATE/ALTER/DROP, table ownership, DELETE, TRUNCATE,
