@@ -232,7 +232,7 @@ public sealed class OrganizationFirstRunAuditOutboxTests
         Guid correlationId)
     {
         var actor = AccountReference.From(actorId);
-        var subject = subjectId.HasValue ? AccountReference.From(subjectId.Value) : null;
+        AccountReference? subject = subjectId.HasValue ? AccountReference.From(subjectId.Value) : null;
         return OrganizationHistoryRecord.Create(
             Guid.CreateVersion7(),
             actor,
@@ -272,7 +272,7 @@ public sealed class OrganizationFirstRunAuditOutboxTests
 
     private sealed class TestDbConnection : DbConnection
     {
-        public override string ConnectionString { get; set; } = "in-memory";
+        public override string? ConnectionString { get; set; } = "in-memory";
         public override string Database => "outbox-tests";
         public override string DataSource => "in-memory";
         public override string ServerVersion => "1";
