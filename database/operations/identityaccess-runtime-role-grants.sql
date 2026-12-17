@@ -72,5 +72,52 @@ GRANT INSERT ON identity.security_audit_events TO mdgsm_runtime;
 GRANT SELECT ON identity.system_settings TO mdgsm_runtime;
 GRANT UPDATE (updated_at_utc) ON identity.system_settings TO mdgsm_runtime;
 
+-- The immutable O-46 binding/Claim/Challenge evidence is read and locked only
+-- through the IdentityAccess-owned SECURITY DEFINER function. The API Runtime
+-- receives EXECUTE on this exact signature and no direct table privileges.
+GRANT EXECUTE ON FUNCTION identity.resolve_initial_owner_binding_evidence(uuid, uuid)
+    TO mdgsm_runtime;
+
+-- Verify the actual Runtime boundary after all grants, not only the SQL intent.
+SET ROLE mdgsm_runtime;
+DO $
+DECLARE
+    object_name text;
+BEGIN
+    IF NOT has_function_privilege(
+        current_user,
+        'identity.resolve_initial_owner_binding_evidence(uuid, uuid)',
+        'EXECUTE') THEN
+        RAISE EXCEPTION 'mdgsm_runtime lacks the fixed O-46 Owner evidence reader EXECUTE privilege';
+    END IF;
+
+    IF (
+        SELECT pg_catalog.pg_get_userbyid(proowner)
+        FROM pg_catalog.pg_proc
+        WHERE oid = 'identity.resolve_initial_owner_binding_evidence(uuid, uuid)'::regprocedure
+    ) IS DISTINCT FROM 'mdgsm_schema_owner' THEN
+        RAISE EXCEPTION 'O-46 Owner evidence reader must be owned by mdgsm_schema_owner';
+    END IF;
+
+    FOREACH object_name IN ARRAY ARRAY[
+        'identity.product_owner_bindings',
+        'identity.bootstrap_operations',
+        'identity.bootstrap_challenges'
+    ]
+    LOOP
+        IF has_table_privilege(current_user, object_name, 'SELECT')
+           OR has_table_privilege(current_user, object_name, 'INSERT')
+           OR has_table_privilege(current_user, object_name, 'UPDATE')
+           OR has_table_privilege(current_user, object_name, 'DELETE')
+           OR has_table_privilege(current_user, object_name, 'TRUNCATE')
+           OR has_table_privilege(current_user, object_name, 'REFERENCES')
+           OR has_table_privilege(current_user, object_name, 'TRIGGER') THEN
+            RAISE EXCEPTION 'mdgsm_runtime must not have direct table privileges on %', object_name;
+        END IF;
+    END LOOP;
+END
+$;
+RESET ROLE;
+
 -- Intentionally absent: CREATE/ALTER/DROP, table ownership, DELETE, TRUNCATE,
 -- permission/role catalog writes, account inserts, schema CREATE, and sequence grants.
