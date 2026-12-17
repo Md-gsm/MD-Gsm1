@@ -4,6 +4,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using MDGsm.Api;
+using MDGsm.Client.Setup;
 using MDGsm.Application.Setup;
 using Xunit;
 
