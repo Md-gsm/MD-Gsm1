@@ -26,6 +26,17 @@ public sealed class OrganizationFirstRunAuditOutboxTests
         "organization.assignment.warehouse.first.run.created"
     ];
 
+    private static readonly IReadOnlyDictionary<string, string> CandidateEventTypes =
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [Operations[0]] = "organization.first.run.root.created",
+            [Operations[1]] = "organization.first.run.shop.unit.created",
+            [Operations[2]] = "organization.first.run.main.branch.created",
+            [Operations[3]] = "organization.first.run.default.warehouse.created",
+            [Operations[4]] = "organization.first.run.product.owner.direct.branch.assignment.created",
+            [Operations[5]] = "organization.first.run.product.owner.direct.warehouse.assignment.created"
+        };
+
     [Fact]
     public async Task Enqueue_maps_exact_six_history_facts_using_the_callers_transaction()
     {
@@ -56,6 +67,7 @@ public sealed class OrganizationFirstRunAuditOutboxTests
             Assert.Equal(ModuleContractVersion.Current, submission.ContractVersion);
             Assert.Equal(1, submission.SchemaVersion);
             Assert.Equal(1, submission.CanonicalizationVersion);
+            Assert.Equal(CandidateEventTypes[record.OperationCode], submission.EventTypeCode);
             Assert.Equal("SHA-256", submission.HashAlgorithmCode);
             Assert.Empty(submission.Metadata);
 
@@ -160,10 +172,9 @@ public sealed class OrganizationFirstRunAuditOutboxTests
         {
             AuditStreamId = StreamId,
             SourceModuleCode = "organization",
-            OutcomeCode = "succeeded",
-            RegisteredEventTypesByHistoryOperation = new Dictionary<string, string>
+            AcceptedRegistrationsByHistoryOperation = new Dictionary<string, OrganizationFirstRunAuditEventRegistration>
             {
-                [Operations[0]] = "organization.first.run.root.created"
+                [Operations[0]] = RegistrationFor(Operations[0])
             }
         };
         var sut = new OrganizationFirstRunAuditOutbox(writer, incomplete);
@@ -171,6 +182,71 @@ public sealed class OrganizationFirstRunAuditOutboxTests
         using var transaction = new TestDbTransaction(connection);
 
         await Assert.ThrowsAsync<InvalidOperationException>(
+            () => sut.EnqueueAsync(connection, transaction, CreateHistoryFacts(), CancellationToken.None));
+        Assert.Empty(writer.Submissions);
+    }
+
+    [Fact]
+    public async Task Enqueue_rejects_an_event_type_that_does_not_match_the_accepted_first_run_fact_mapping()
+    {
+        var registrations = CreateRegistrations();
+        registrations[Operations[2]] = registrations[Operations[2]] with
+        {
+            EventTypeCode = "organization.branch.created"
+        };
+        var options = new OrganizationFirstRunAuditOutboxOptions
+        {
+            AuditStreamId = StreamId,
+            SourceModuleCode = "organization",
+            AcceptedRegistrationsByHistoryOperation = registrations
+        };
+        var writer = new CapturingWriter();
+        var sut = new OrganizationFirstRunAuditOutbox(writer, options);
+        using var connection = new TestDbConnection();
+        using var transaction = new TestDbTransaction(connection);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => sut.EnqueueAsync(connection, transaction, CreateHistoryFacts(), CancellationToken.None));
+        Assert.Empty(writer.Submissions);
+    }
+
+    [Fact]
+    public async Task Enqueue_rejects_unaccepted_schema_version_and_missing_outcome()
+    {
+        var registrations = CreateRegistrations();
+        registrations[Operations[1]] = registrations[Operations[1]] with
+        {
+            SchemaVersion = 0
+        };
+        var invalidSchema = new OrganizationFirstRunAuditOutboxOptions
+        {
+            AuditStreamId = StreamId,
+            SourceModuleCode = "organization",
+            AcceptedRegistrationsByHistoryOperation = registrations
+        };
+        var writer = new CapturingWriter();
+        var sut = new OrganizationFirstRunAuditOutbox(writer, invalidSchema);
+        using var connection = new TestDbConnection();
+        using var transaction = new TestDbTransaction(connection);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => sut.EnqueueAsync(connection, transaction, CreateHistoryFacts(), CancellationToken.None));
+        Assert.Empty(writer.Submissions);
+
+        registrations = CreateRegistrations();
+        registrations[Operations[1]] = registrations[Operations[1]] with
+        {
+            OutcomeCode = " "
+        };
+        var missingOutcome = new OrganizationFirstRunAuditOutboxOptions
+        {
+            AuditStreamId = StreamId,
+            SourceModuleCode = "organization",
+            AcceptedRegistrationsByHistoryOperation = registrations
+        };
+        sut = new OrganizationFirstRunAuditOutbox(writer, missingOutcome);
+
+        await Assert.ThrowsAsync<ArgumentException>(
             () => sut.EnqueueAsync(connection, transaction, CreateHistoryFacts(), CancellationToken.None));
         Assert.Empty(writer.Submissions);
     }
@@ -193,15 +269,23 @@ public sealed class OrganizationFirstRunAuditOutboxTests
     private static readonly Guid OwnerId = Guid.CreateVersion7();
     private static readonly Guid CorrelationId = Guid.CreateVersion7();
 
+    private static OrganizationFirstRunAuditEventRegistration RegistrationFor(string operation) => new()
+    {
+        EventTypeCode = CandidateEventTypes[operation],
+        SchemaVersion = 1,
+        CanonicalizationVersion = 1,
+        OutcomeCode = "succeeded",
+        CausationId = null
+    };
+
+    private static Dictionary<string, OrganizationFirstRunAuditEventRegistration> CreateRegistrations() =>
+        Operations.ToDictionary(operation => operation, RegistrationFor, StringComparer.Ordinal);
+
     private static OrganizationFirstRunAuditOutboxOptions CreateOptions() => new()
     {
         AuditStreamId = StreamId,
         SourceModuleCode = "organization",
-        OutcomeCode = "succeeded",
-        RegisteredEventTypesByHistoryOperation = Operations.ToDictionary(
-            operation => operation,
-            operation => operation.Replace(".created", ".audit.created", StringComparison.Ordinal),
-            StringComparer.Ordinal)
+        AcceptedRegistrationsByHistoryOperation = CreateRegistrations()
     };
 
     private static List<OrganizationHistoryRecord> CreateHistoryFacts()
