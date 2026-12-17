@@ -38,6 +38,8 @@ public sealed class OrganizationFirstRunAuditOutboxOptions
 /// </summary>
 public sealed class OrganizationFirstRunAuditOutbox : IOrganizationFirstRunAuditOutbox
 {
+    private const string RequiredSourceModuleCode = "organization";
+    private const string RequiredSuccessOutcomeCode = "succeeded";
     private sealed record FirstRunFactDefinition(
         OrganizationResourceKind ResourceKind,
         OrganizationHistoryApprovalMode ApprovalMode,
@@ -188,7 +190,8 @@ public sealed class OrganizationFirstRunAuditOutbox : IOrganizationFirstRunAudit
     {
         if (_options.AuditStreamId == Guid.Empty)
             throw new InvalidOperationException("Organization AuditStreamId has not been accepted and configured.");
-        ArgumentException.ThrowIfNullOrWhiteSpace(_options.SourceModuleCode);
+        if (!string.Equals(_options.SourceModuleCode, RequiredSourceModuleCode, StringComparison.Ordinal))
+            throw new InvalidOperationException("First-run source events must use the fixed registered Organization source module code.");
         ArgumentNullException.ThrowIfNull(_registrations);
 
         if (_registrations.Count != RequiredOperations.Length)
@@ -205,7 +208,8 @@ public sealed class OrganizationFirstRunAuditOutbox : IOrganizationFirstRunAudit
                 throw new InvalidOperationException("AuditSecurity schema and canonicalization versions must be positive and explicitly accepted.");
             if (registration.CausationId == Guid.Empty)
                 throw new InvalidOperationException("A configured CausationId must be a non-empty accepted identifier; use explicit null only when that decision is accepted.");
-            ArgumentException.ThrowIfNullOrWhiteSpace(registration.OutcomeCode);
+            if (!string.Equals(registration.OutcomeCode, RequiredSuccessOutcomeCode, StringComparison.Ordinal))
+                throw new InvalidOperationException("First-run resource and assignment creation events must use the fixed succeeded OutcomeCode.");
         }
     }
 }
