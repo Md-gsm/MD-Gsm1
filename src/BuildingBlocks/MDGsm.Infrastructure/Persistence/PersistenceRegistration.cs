@@ -4,6 +4,7 @@ using MDGsm.IdentityAccess.Application;
 using MDGsm.IdentityAccess.Contracts;
 using MDGsm.Infrastructure.IdentityAccess;
 using MDGsm.Infrastructure.AuditSecurity;
+using MDGsm.AuditSecurity.Contracts;
 using MDGsm.Accounting.Infrastructure;
 using MDGsm.Organization.Application;
 using Microsoft.EntityFrameworkCore;
