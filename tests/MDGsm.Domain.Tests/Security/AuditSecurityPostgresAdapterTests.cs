@@ -4,6 +4,8 @@ using MDGsm.AuditSecurity.Application;
 using MDGsm.AuditSecurity.Contracts;
 using MDGsm.AuditSecurity.Domain;
 using MDGsm.Infrastructure.AuditSecurity;
+using MDGsm.Organization.Application;
+using MDGsm.Organization.Domain;
 using Npgsql;
 using Xunit;
 
@@ -225,6 +227,95 @@ public sealed class AuditSecurityPostgresAdapterTests
             await outboxStore.MarkAcknowledgedAsync(reclaimedLease, expiringReceipt, CancellationToken.None);
 
             Assert.True((await verifier.VerifyAsync(streamId, CancellationToken.None)).IsValid);
+
+            // Exercise the real Organization History-to-Audit mapper against the published
+            // source-local Npgsql writer. These are isolated disposable test schemas and
+            // synthetic accepted-registration fixtures, not production event registrations.
+            var organizationHistory = CreateOrganizationFirstRunHistoryFacts();
+            var historyIds = organizationHistory.Select(record => record.EventId).ToArray();
+            var registrations = CreateOrganizationFirstRunAuditRegistrations();
+            var organizationOutbox = new OrganizationFirstRunAuditOutbox(
+                outboxStore,
+                new OrganizationFirstRunAuditOutboxOptions
+                {
+                    AuditStreamId = streamId,
+                    SourceModuleCode = "organization",
+                    AcceptedRegistrationsByHistoryOperation = registrations
+                });
+
+            await using (var organizationRollbackConnection = new NpgsqlConnection(connectionString))
+            {
+                await organizationRollbackConnection.OpenAsync();
+                await using var organizationRollback = await organizationRollbackConnection.BeginTransactionAsync();
+                foreach (var record in organizationHistory)
+                    await InsertSourceFactAsync(organizationRollbackConnection, organizationRollback, sourceSchema, record.EventId);
+                await organizationOutbox.EnqueueAsync(
+                    organizationRollbackConnection, organizationRollback, organizationHistory, CancellationToken.None);
+                await organizationRollback.RollbackAsync();
+            }
+
+            Assert.Equal(0L, await ScalarAsync(connectionString,
+                $"SELECT count(*) FROM {Q(sourceSchema)}.audit_outbox_events WHERE source_event_id=ANY(@ids);",
+                historyIds));
+
+            await using (var organizationConnection = new NpgsqlConnection(connectionString))
+            {
+                await organizationConnection.OpenAsync();
+                await using var organizationTransaction = await organizationConnection.BeginTransactionAsync();
+                foreach (var record in organizationHistory)
+                    await InsertSourceFactAsync(organizationConnection, organizationTransaction, sourceSchema, record.EventId);
+                await organizationOutbox.EnqueueAsync(
+                    organizationConnection, organizationTransaction, organizationHistory, CancellationToken.None);
+                await organizationTransaction.CommitAsync();
+            }
+
+            Assert.Equal(6L, await ScalarAsync(connectionString,
+                $"SELECT count(*) FROM {Q(sourceSchema)}.audit_outbox_events WHERE source_event_id=ANY(@ids);",
+                historyIds));
+            Assert.Equal(6L, await ScalarAsync(connectionString,
+                $"""
+                SELECT count(*)
+                FROM {Q(sourceSchema)}.audit_outbox_events e
+                JOIN {Q(sourceSchema)}.audit_outbox_delivery d ON d.event_id=e.event_id
+                WHERE e.source_event_id=ANY(@ids)
+                  AND d.state='PENDING'
+                  AND e.source_module_code='organization'
+                  AND e.metadata_json='{{}}'::jsonb
+                  AND e.causation_id IS NULL;
+                """,
+                historyIds));
+
+            var storedEventTypes = new Dictionary<Guid, string>();
+            await using (var verifyOrganizationOutbox = new NpgsqlConnection(connectionString))
+            {
+                await verifyOrganizationOutbox.OpenAsync();
+                await using var verify = new NpgsqlCommand(
+                    $"""
+                    SELECT source_event_id,event_type_code,actor_id,subject_id,metadata_json::text
+                    FROM {Q(sourceSchema)}.audit_outbox_events
+                    WHERE source_event_id=ANY(@ids);
+                    """,
+                    verifyOrganizationOutbox);
+                verify.Parameters.AddWithValue("ids", historyIds);
+                await using var reader = await verify.ExecuteReaderAsync();
+                while (await reader.ReadAsync())
+                {
+                    var sourceEventId = reader.GetGuid(0);
+                    var record = organizationHistory.Single(item => item.EventId == sourceEventId);
+                    Assert.Equal(record.Actor.Value, reader.GetGuid(2));
+                    var isOwnerAssignment = record.ApprovalMode == OrganizationHistoryApprovalMode.ProductOwnerDirect;
+                    Assert.Equal(isOwnerAssignment, !reader.IsDBNull(3));
+                    if (isOwnerAssignment)
+                        Assert.Equal(record.Subject!.Value.Value, reader.GetGuid(3));
+                    Assert.Equal("{}", reader.GetString(4));
+                    storedEventTypes.Add(sourceEventId, reader.GetString(1));
+                }
+            }
+
+            var expectedEventTypes = CreateOrganizationFirstRunEventTypes();
+            Assert.Equal(6, storedEventTypes.Count);
+            foreach (var record in organizationHistory)
+                Assert.Equal(expectedEventTypes[record.OperationCode], storedEventTypes[record.EventId]);
         }
         finally
         {
@@ -237,6 +328,69 @@ public sealed class AuditSecurityPostgresAdapterTests
                 $"DROP ROLE IF EXISTS {Q(workerLogin)}; DROP ROLE IF EXISTS {Q(workerAclRole)};", cleanup);
             await command.ExecuteNonQueryAsync();
         }
+    }
+
+    private static IReadOnlyDictionary<string, string> CreateOrganizationFirstRunEventTypes() =>
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["organization.first.run.created"] = "organization.first.run.root.created",
+            ["organization.unit.first.run.created"] = "organization.first.run.shop.unit.created",
+            ["organization.branch.first.run.created"] = "organization.first.run.main.branch.created",
+            ["organization.warehouse.first.run.created"] = "organization.first.run.default.warehouse.created",
+            ["organization.assignment.branch.first.run.created"] = "organization.first.run.product.owner.direct.branch.assignment.created",
+            ["organization.assignment.warehouse.first.run.created"] = "organization.first.run.product.owner.direct.warehouse.assignment.created"
+        };
+
+    private static IReadOnlyDictionary<string, OrganizationFirstRunAuditEventRegistration>
+        CreateOrganizationFirstRunAuditRegistrations()
+    {
+        var eventTypes = CreateOrganizationFirstRunEventTypes();
+        return eventTypes.ToDictionary(
+            item => item.Key,
+            item => new OrganizationFirstRunAuditEventRegistration
+            {
+                EventTypeCode = item.Value,
+                SchemaVersion = 1,
+                CanonicalizationVersion = 1,
+                OutcomeCode = "succeeded",
+                CausationId = null
+            },
+            StringComparer.Ordinal);
+    }
+
+    private static List<OrganizationHistoryRecord> CreateOrganizationFirstRunHistoryFacts()
+    {
+        var owner = AccountReference.From(Guid.CreateVersion7());
+        var correlation = Guid.CreateVersion7();
+        var facts = new (string Operation, OrganizationResourceKind Kind, OrganizationHistoryApprovalMode Mode, bool OwnerSubject)[]
+        {
+            ("organization.first.run.created", OrganizationResourceKind.Organization, OrganizationHistoryApprovalMode.NotRequired, false),
+            ("organization.unit.first.run.created", OrganizationResourceKind.OrganizationUnit, OrganizationHistoryApprovalMode.NotRequired, false),
+            ("organization.branch.first.run.created", OrganizationResourceKind.Branch, OrganizationHistoryApprovalMode.NotRequired, false),
+            ("organization.warehouse.first.run.created", OrganizationResourceKind.Warehouse, OrganizationHistoryApprovalMode.NotRequired, false),
+            ("organization.assignment.branch.first.run.created", OrganizationResourceKind.AccountBranchAssignment, OrganizationHistoryApprovalMode.ProductOwnerDirect, true),
+            ("organization.assignment.warehouse.first.run.created", OrganizationResourceKind.AccountWarehouseAssignment, OrganizationHistoryApprovalMode.ProductOwnerDirect, true)
+        };
+
+        return facts.Select(fact =>
+        {
+            AccountReference? subject = fact.OwnerSubject ? owner : null;
+            return OrganizationHistoryRecord.Create(
+                Guid.CreateVersion7(),
+                owner,
+                subject,
+                null,
+                fact.Mode,
+                new OrganizationResourceReference(fact.Kind, Guid.CreateVersion7()),
+                fact.Operation,
+                "Disposable Organization Outbox integration proof",
+                DateTimeOffset.UtcNow,
+                DateTimeOffset.UtcNow,
+                1,
+                "organization-first-run:" + fact.Operation + ":" + Guid.NewGuid().ToString("N"),
+                correlation,
+                [OrganizationHistoryChange.Create(OrganizationHistoryField.StatusCode, null, "ACTIVE")]);
+        }).ToList();
     }
 
     private static async Task CreateAuditSchemaAsync(string cs, string schema)
@@ -404,6 +558,15 @@ public sealed class AuditSecurityPostgresAdapterTests
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand(sql, connection);
         command.Parameters.AddWithValue("id", id);
+        return Convert.ToInt64(await command.ExecuteScalarAsync());
+    }
+
+    private static async Task<long> ScalarAsync(string cs, string sql, Guid[] ids)
+    {
+        await using var connection = new NpgsqlConnection(cs);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.AddWithValue("ids", ids);
         return Convert.ToInt64(await command.ExecuteScalarAsync());
     }
 
