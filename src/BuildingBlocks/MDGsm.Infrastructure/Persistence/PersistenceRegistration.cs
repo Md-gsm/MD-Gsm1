@@ -3,6 +3,7 @@ using MDGsm.Persons.Infrastructure;
 using MDGsm.IdentityAccess.Application;
 using MDGsm.IdentityAccess.Contracts;
 using MDGsm.Infrastructure.IdentityAccess;
+using MDGsm.Infrastructure.AuditSecurity;
 using MDGsm.Accounting.Infrastructure;
 using MDGsm.Organization.Application;
 using Microsoft.EntityFrameworkCore;
@@ -84,6 +85,9 @@ public static class PersistenceRegistration
         // database is configured. No HTTP route or Host activation is introduced here.
         services.AddScoped<IIdentityAccessBootstrapOnlyAuthorizationEvaluator, BootstrapOnlyTransactionAuthorizationEvaluator>();
         services.AddScoped<IOrganizationFirstRunBootstrapAuthorization, OrganizationFirstRunBootstrapAuthorizationBridge>();
+        // Outbox remains fail-closed until the separate Organization source schema,
+        // event registration and owner/security/platform gates are accepted.
+        services.AddScoped<IOrganizationFirstRunAuditOutbox, UnavailableOrganizationFirstRunAuditOutbox>();
         return services;
     }
 
