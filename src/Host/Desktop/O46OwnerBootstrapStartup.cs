@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using System.Globalization;
 using System.Text.Json;
-using MDGsm.Application.Setup;
+using MDGsm.Client.Setup;
 
 namespace MDGsm.Desktop;
 

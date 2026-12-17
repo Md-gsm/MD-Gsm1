@@ -1,4 +1,4 @@
-using MDGsm.Application.Setup;
+using MDGsm.Client.Setup;
 using Xunit;
 
 namespace MDGsm.Domain.Tests.Setup;

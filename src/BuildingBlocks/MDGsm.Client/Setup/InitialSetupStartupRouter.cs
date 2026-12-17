@@ -1,4 +1,4 @@
-namespace MDGsm.Application.Setup;
+namespace MDGsm.Client.Setup;
 
 /// <summary>
 /// Pure startup routing policy over the installer-bound durable lifecycle.
