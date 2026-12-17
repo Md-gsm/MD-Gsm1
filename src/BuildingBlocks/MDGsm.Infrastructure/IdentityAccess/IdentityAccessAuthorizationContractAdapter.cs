@@ -445,8 +445,8 @@ public sealed class IdentityAccessAuthorizationContractAdapter(
                 var purpose = reader.GetString(3);
                 var challengeConsumed = !reader.IsDBNull(4);
                 var challengeRevoked = !reader.IsDBNull(5);
-                var hasAnotherReceipt = await reader.ReadAsync(cancellationToken);
                 var completedAtUtc = reader.GetFieldValue<DateTimeOffset>(6);
+                var hasAnotherReceipt = await reader.ReadAsync(cancellationToken);
 
                 if (challengeId == Guid.Empty || fingerprintVersion != 1 || fingerprint.Length != 32
                     || purpose != "OWNER_BOOTSTRAP" || !challengeConsumed || challengeRevoked
