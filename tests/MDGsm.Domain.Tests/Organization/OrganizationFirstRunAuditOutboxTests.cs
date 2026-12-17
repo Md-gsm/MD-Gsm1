@@ -165,7 +165,7 @@ public sealed class OrganizationFirstRunAuditOutboxTests
     }
 
     [Fact]
-    public async Task Enqueue_requires_explicit_complete_unique_event_type_registration()
+    public async Task Enqueue_requires_an_explicit_accepted_registration_for_every_history_operation()
     {
         var writer = new CapturingWriter();
         var incomplete = new OrganizationFirstRunAuditOutboxOptions
