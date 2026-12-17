@@ -143,7 +143,7 @@ jobs:
           foreach ($event in $moduleFailures) {
             Write-Host ("SETUP_MODULE_EVENT time=" + $event.TimeCreated.ToUniversalTime().ToString('o') + "; EventId=" + $event.Id)
             foreach ($line in ($event.Message -split "\r?\n")) {
-              if ($line -match 'First-run module continuation failed closed|FailureType=|HResult=') {
+              if ($line -match 'First-run module continuation failed closed|FailureType=|FailureChain=|HResult=|StackTrace=') {
                 Write-Host ("SETUP_MODULE_DIAGNOSTIC " + $line.Trim())
               }
             }
