@@ -35,8 +35,8 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
 
         var firstMigrationRun = await migrationRunner.ApplyPendingAsync(
             database.ConnectionString, requireDisposableMarker: true);
-        Assert.Equal(20, firstMigrationRun.NewlyAppliedVersions.Count);
-        Assert.Equal(30, firstMigrationRun.NewlyAppliedVersions.Max());
+        Assert.Equal(21, firstMigrationRun.NewlyAppliedVersions.Count);
+        Assert.Equal(31, firstMigrationRun.NewlyAppliedVersions.Max());
 
         var secondMigrationRun = await migrationRunner.ApplyPendingAsync(
             database.ConnectionString, requireDisposableMarker: true);
