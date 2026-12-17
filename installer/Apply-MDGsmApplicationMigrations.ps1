@@ -327,7 +327,7 @@ WHERE member.rolname='migration_runner';
     }
 
     Invoke-Psql 'postgres' 'postgres' $script:adminPassword 'GRANT CONNECT ON DATABASE mdgsm TO migration_runner;' | Out-Null
-    Invoke-Psql 'mdgsm' 'postgres' $script:adminPassword 'REVOKE CREATE ON DATABASE mdgsm FROM PUBLIC; REVOKE CREATE ON SCHEMA public FROM PUBLIC; GRANT CREATE ON DATABASE mdgsm TO mdgsm_schema_owner; GRANT CREATE ON SCHEMA public TO mdgsm_schema_owner;' | Out-Null
+    Invoke-Psql 'mdgsm' 'postgres' $script:adminPassword 'REVOKE CREATE ON DATABASE mdgsm FROM PUBLIC; REVOKE CREATE ON DATABASE mdgsm FROM mdgsm_runtime; REVOKE CREATE ON SCHEMA public FROM PUBLIC; REVOKE CREATE ON SCHEMA public FROM mdgsm_runtime; GRANT CREATE ON DATABASE mdgsm TO mdgsm_schema_owner; GRANT CREATE ON SCHEMA public TO mdgsm_schema_owner;' | Out-Null
 
     $identityBoundary = Invoke-Psql 'mdgsm' 'postgres' $script:adminPassword @'
 SELECT (
@@ -335,6 +335,8 @@ SELECT (
     AND has_schema_privilege('mdgsm_schema_owner','public','CREATE')
     AND NOT has_database_privilege('migration_runner','mdgsm','CREATE')
     AND NOT has_schema_privilege('migration_runner','public','CREATE')
+    AND NOT has_database_privilege('mdgsm_runtime','mdgsm','CREATE')
+    AND NOT has_schema_privilege('mdgsm_runtime','public','CREATE')
 )::text;
 '@
     if ($identityBoundary -ne 'true') {
@@ -407,10 +409,13 @@ SELECT (
     AND to_regclass('organization.first_run_receipts') IS NOT NULL
     AND to_regclass('accounting.initial_fiscal_period_receipts') IS NOT NULL
     AND has_schema_privilege('mdgsm_runtime','organization','USAGE')
+    AND NOT has_schema_privilege('mdgsm_runtime','organization','CREATE')
     AND has_table_privilege('mdgsm_runtime','organization.audit_outbox_events','SELECT')
     AND has_table_privilege('mdgsm_runtime','organization.audit_outbox_events','INSERT')
     AND NOT has_table_privilege('mdgsm_runtime','organization.audit_outbox_events','UPDATE')
     AND has_schema_privilege('mdgsm_runtime','accounting','USAGE')
+    AND NOT has_schema_privilege('mdgsm_runtime','accounting','CREATE')
+    AND NOT has_schema_privilege('mdgsm_runtime','identity','CREATE')
     AND has_table_privilege('mdgsm_runtime','accounting.fiscal_periods','INSERT')
     AND NOT has_table_privilege('mdgsm_runtime','accounting.fiscal_periods','UPDATE')
     AND has_table_privilege('mdgsm_runtime','identity.accounts','SELECT')
