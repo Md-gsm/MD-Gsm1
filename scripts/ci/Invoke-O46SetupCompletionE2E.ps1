@@ -100,7 +100,7 @@ function Assert-Receipt($Receipt, [string] $Owner, [string] $InstallationId, [st
     }
     $committed = [DateTimeOffset]::MinValue
     if (-not [DateTimeOffset]::TryParse([string]$Receipt.CommittedAtUtc,
-        [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$committed) -or
+        [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::None, [ref]$committed) -or
         $committed.Offset -ne [TimeSpan]::Zero) { throw ('The receipt timestamp is not UTC for ' + $Owner) }
 }
 function Assert-CompletedState {
@@ -144,14 +144,14 @@ function Wait-Completed([int] $Seconds = 360) {
     throw ('Real Setup did not reach Completed. LastStatus=' + $last + '; UIStatus=' + $message)
 }
 function Unprotect-AdminSecret {
-    $cipher = [IO.File]::ReadAllBytes($DatabaseAdminSecretPath)
+    $cipher = [System.IO.File]::ReadAllBytes($DatabaseAdminSecretPath)
     $plain = $null
     try {
-        $plain = [Security.Cryptography.ProtectedData]::Unprotect(
+        $plain = [System.Security.Cryptography.ProtectedData]::Unprotect(
             $cipher, $null, [Security.Cryptography.DataProtectionScope]::LocalMachine)
-        return ([Text.Encoding]::UTF8.GetString($plain) | ConvertFrom-Json)
+        return ([System.Text.Encoding]::UTF8.GetString($plain) | ConvertFrom-Json)
     } finally {
-        [Array]::Clear($cipher, 0, $cipher.Length)
+        [System.Array]::Clear($cipher, 0, $cipher.Length)
         if ($null -ne $plain) { [Array]::Clear($plain, 0, $plain.Length) }
     }
 }
@@ -235,10 +235,51 @@ if ($Mode -eq 'Complete') {
         Start-Sleep -Milliseconds 200
     } while ([DateTime]::UtcNow -lt $until)
     if ($null -eq $button -or -not $button.Current.IsEnabled) { throw 'Post-OwnerBound Continue action remained disabled.' }
-    $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-    Write-Host 'Invoked the real WPF Continue button using Windows UI Automation.'
+    Write-Host 'Starting the real WPF Continue action using Windows UI Automation.'
+    $completionDeadline = [DateTime]::UtcNow.AddSeconds(360)
+    $lastContinueInvocation = [DateTime]::MinValue
+    $completed = $null
+    do {
+        $currentState = Read-State -Transient
+        if ($null -ne $currentState -and [string]$currentState.Status -ceq 'Completed') {
+            $completed = Assert-CompletedState
+            break
+        }
 
-    $completed = Wait-Completed 360
+        $wizard.Refresh()
+        if ($wizard.HasExited -or $wizard.MainWindowHandle -eq [IntPtr]::Zero) {
+            $loginProcess = @((Get-DesktopProcesses) | Where-Object {
+                $_.Refresh()
+                $_.MainWindowTitle -ceq $loginTitle
+            } | Select-Object -First 1)
+            if ($loginProcess.Count -gt 0) {
+                throw 'The Desktop displayed Login before the durable Completed receipt could be read back.'
+            }
+            throw 'The real Setup Wizard exited before durable completion was verified.'
+        }
+
+        if ($wizard.MainWindowTitle -cne $wizardTitle) {
+            throw ('The real Setup Wizard changed to an unexpected window before Completed: ' + $wizard.MainWindowTitle)
+        }
+
+        $root = [System.Windows.Automation.AutomationElement]::FromHandle($wizard.MainWindowHandle)
+        $button = Find-Control $root 'O46.Submit'
+        if ($button.Current.Name -cne 'ادامه راه‌اندازی') {
+            throw 'The real WPF Wizard lost the explicit post-OwnerBound Continue action.'
+        }
+        if ($button.Current.IsEnabled -and
+            ([DateTime]::UtcNow - $lastContinueInvocation).TotalSeconds -ge 3) {
+            $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+            $lastContinueInvocation = [DateTime]::UtcNow
+            Write-Host 'Invoked the real WPF Continue/Retry action; waiting for the durable module receipts.'
+        }
+
+        Start-Sleep -Milliseconds 500
+    } while ([DateTime]::UtcNow -lt $completionDeadline)
+
+    if ($null -eq $completed) {
+        $completed = Wait-Completed 1
+    }
     Assert-PostgreSqlRows
     $login = Wait-Window $loginTitle 90 -RejectWizard
     Write-Host ('PASS: OwnerBound -> OrganizationCreated -> InitialFiscalPeriodCreated -> durable Completed. SetupOperationId=' + [string]$completed.SetupOperationId)
