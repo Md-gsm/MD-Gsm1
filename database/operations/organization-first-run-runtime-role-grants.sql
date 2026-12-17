@@ -26,21 +26,11 @@ $$;
 
 REVOKE ALL ON SCHEMA organization FROM PUBLIC;
 REVOKE ALL ON ALL TABLES IN SCHEMA organization FROM PUBLIC;
+REVOKE ALL ON SCHEMA organization FROM mdgsm_runtime;
+REVOKE ALL ON ALL TABLES IN SCHEMA organization FROM mdgsm_runtime;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA organization FROM mdgsm_runtime;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA organization FROM mdgsm_runtime;
 GRANT USAGE ON SCHEMA organization TO mdgsm_runtime;
-
-REVOKE ALL PRIVILEGES ON TABLE
-    organization.organizations,
-    organization.organization_units,
-    organization.branches,
-    organization.warehouses,
-    organization.account_branch_assignments,
-    organization.account_warehouse_assignments,
-    organization.relationship_history,
-    organization.relationship_history_changes,
-    organization.first_run_receipts,
-    organization.audit_outbox_events,
-    organization.audit_outbox_delivery
-FROM mdgsm_runtime;
 
 GRANT SELECT, INSERT ON TABLE
     organization.organizations,
@@ -64,6 +54,9 @@ DECLARE
 BEGIN
     IF NOT has_schema_privilege(current_user, 'organization', 'USAGE') THEN
         RAISE EXCEPTION 'mdgsm_runtime lacks Organization schema USAGE';
+    END IF;
+    IF has_schema_privilege(current_user, 'organization', 'CREATE') THEN
+        RAISE EXCEPTION 'mdgsm_runtime must not have Organization schema CREATE';
     END IF;
 
     FOREACH object_name IN ARRAY ARRAY[

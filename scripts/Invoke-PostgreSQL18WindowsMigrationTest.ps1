@@ -139,8 +139,8 @@ try {
     $firstRun = @(& dotnet run --project $migratorProject --configuration Release 2>&1)
     $firstExitCode = $LASTEXITCODE
     $firstRun | ForEach-Object { Write-Host $_ }
-    if ($firstExitCode -ne 0 -or (($firstRun -join "`n") -notmatch 'newlyApplied=19')) {
-        throw 'The first application migration run did not apply all nineteen registered migrations.'
+    if ($firstExitCode -ne 0 -or (($firstRun -join "`n") -notmatch 'newlyApplied=20')) {
+        throw 'The first application migration run did not apply all twenty registered migrations.'
     }
 
     Write-Host 'Re-running the application-owned migration runner to verify idempotence and checksum validation...'
@@ -152,7 +152,7 @@ try {
     }
 
     $history = & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
-    if ($LASTEXITCODE -ne 0 -or "$history".Trim() -ne '19|29') { throw "Migration history verification failed: '$history'." }
+    if ($LASTEXITCODE -ne 0 -or "$history".Trim() -ne '20|30') { throw "Migration history verification failed: '$history'." }
     Write-Host 'Running the Migration 0009 initial FiscalPeriod and durable receipt PostgreSQL proof on Windows...'
     $fiscalPeriodProof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Accounting\PostgreSQL\initial-fiscal-period-0009-proof.sql'
     if (-not (Test-Path -LiteralPath $fiscalPeriodProof)) { throw "Migration 0009 proof file not found: $fiscalPeriodProof" }
@@ -173,6 +173,19 @@ try {
     & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~PersonsFinancialFieldArchiveMigrationTests" --logger "console;verbosity=normal"
     if ($LASTEXITCODE -ne 0) { throw 'Seeded Migration 0016 archive integration proof failed on Windows PostgreSQL 18.' }
 
+    Write-Host 'Applying least-privilege IdentityAccess, Organization and Accounting first-run runtime grants on Windows PostgreSQL 18...'
+    $identityGrantsPath = Join-Path $PSScriptRoot '..\database\operations\identityaccess-runtime-role-grants.sql'
+    $organizationGrantsPath = Join-Path $PSScriptRoot '..\database\operations\organization-first-run-runtime-role-grants.sql'
+    $accountingGrantsPath = Join-Path $PSScriptRoot '..\database\operations\accounting-first-run-runtime-role-grants.sql'
+    foreach ($grantFile in @($identityGrantsPath, $organizationGrantsPath, $accountingGrantsPath)) {
+        if (-not (Test-Path -LiteralPath $grantFile)) { throw "Runtime grant script not found: $grantFile" }
+        & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -f $grantFile
+        if ($LASTEXITCODE -ne 0) { throw "Runtime least-privilege grant script failed: $grantFile" }
+    }
+
+    $runtimeGrantProof = & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT (has_schema_privilege('mdgsm_runtime','identity','USAGE') AND has_schema_privilege('mdgsm_runtime','organization','USAGE') AND has_schema_privilege('mdgsm_runtime','accounting','USAGE') AND NOT has_schema_privilege('mdgsm_runtime','organization','CREATE') AND NOT has_schema_privilege('mdgsm_runtime','accounting','CREATE') AND NOT has_schema_privilege('mdgsm_runtime','identity','CREATE') AND has_table_privilege('mdgsm_runtime','organization.audit_outbox_events','SELECT') AND has_table_privilege('mdgsm_runtime','organization.audit_outbox_events','INSERT') AND NOT has_table_privilege('mdgsm_runtime','organization.audit_outbox_events','UPDATE') AND has_table_privilege('mdgsm_runtime','accounting.fiscal_periods','SELECT') AND has_table_privilege('mdgsm_runtime','accounting.fiscal_periods','INSERT') AND NOT has_table_privilege('mdgsm_runtime','accounting.fiscal_periods','UPDATE') AND has_table_privilege('mdgsm_runtime','identity.accounts','SELECT') AND NOT has_table_privilege('mdgsm_runtime','identity.accounts','INSERT'))::text;"
+    if ($LASTEXITCODE -ne 0 -or "$runtimeGrantProof".Trim() -ne 'true') { throw 'IdentityAccess/Organization/Accounting Runtime ACL proof failed on Windows PostgreSQL 18.' }
+
     Write-Host 'Running the bounded Organization Migration 0018 schema and invariant proof on Windows PostgreSQL 18...'
     $organizationProofPath = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Organization\PostgreSQL\organization_migration_0018_proof.sql'
     if (-not (Test-Path -LiteralPath $organizationProofPath)) { throw "Organization Migration 0018 SQL proof was not found: $organizationProofPath" }
@@ -187,6 +200,12 @@ try {
     # the verified runner DB only as the trusted PostgreSQL cluster connection from
     # which that short-lived database can be created.
     $env:IdentityAccessTestConnectionString = "Host=127.0.0.1;Port=$port;Database=$databaseName;Username=postgres;Password=$databasePassword;Timeout=15;Command Timeout=120"
+    Write-Host 'Running Organization Migration 0030 source Outbox schema proof on Windows PostgreSQL 18...'
+    $outboxProofPath = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Organization\PostgreSQL\organization_migration_0030_proof.sql'
+    if (-not (Test-Path -LiteralPath $outboxProofPath)) { throw "Organization Migration 0030 proof file was not found: $outboxProofPath" }
+    & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -f $outboxProofPath
+    if ($LASTEXITCODE -ne 0) { throw 'Organization Migration 0030 source Outbox schema proof failed on Windows PostgreSQL 18.' }
+
     Write-Host 'Running First-Run Organization PostgreSQL 18 persistence, atomicity, replay, binding and concurrency proof on Windows...'
     & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~FirstRunOrganizationPostgresIntegrationTests" --logger "console;verbosity=normal"
     if ($LASTEXITCODE -ne 0) { throw 'First-Run Organization PostgreSQL 18 persistence proof failed on Windows.' }
@@ -215,7 +234,7 @@ try {
     & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~AuditSecurityPostgresAdapterTests" --logger "console;verbosity=normal"
     if ($LASTEXITCODE -ne 0) { throw 'AuditSecurity PostgreSQL adapter/Outbox integration proof failed on Windows PostgreSQL 18.' }
 
-    Write-Host 'PASS: PostgreSQL 18 on Windows, migration replay/idempotence, Persons Migration 0016, Organization Migration 0018 SQL and adapter proofs, and AuditSecurity adapter/Outbox parity proof.' -ForegroundColor Green
+    Write-Host 'PASS: PostgreSQL 18 on Windows, migration replay/idempotence through 0030, Persons Migration 0016, IdentityAccess/Organization/Accounting Runtime ACLs, Organization Migration 0018/0030 proofs, and AuditSecurity adapter/Outbox parity proof.' -ForegroundColor Green
 }
 finally {
     if ($auditDatabaseCreated -and (Test-Path -LiteralPath $psqlPath) -and $auditDatabaseName -match '^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+$') {

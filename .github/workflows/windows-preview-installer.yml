@@ -14,6 +14,7 @@ on:
       - 'src/BuildingBlocks/**'
       - 'src/Modules/**'
       - 'database/migrations/**'
+      - 'database/operations/**'
       - 'tools/MDGsm.DbMigrator/**'
       - 'tests/**'
       - 'installer/**'
@@ -56,6 +57,7 @@ jobs:
             'installer/Initialize-MDGsmO46DatabaseAuthorization.ps1',
             'installer/Initialize-MDGsmO46JournalDirectory.ps1',
             'installer/Provision-MDGsmCentralDatabase.ps1',
+            'installer/Apply-MDGsmApplicationMigrations.ps1',
             'installer/Export-MDGsmCentralPostgreSqlReadOnlyAttestation.ps1',
             'installer/MDGsm-Setup.iss',
             'installer/Invoke-MDGsmO46SecurityProfile.ps1',
@@ -78,6 +80,7 @@ jobs:
         run: |
           $scripts = @(
             'installer/Provision-MDGsmCentralDatabase.ps1',
+            'installer/Apply-MDGsmApplicationMigrations.ps1',
             'installer/Initialize-MDGsmO46DatabaseAuthorization.ps1',
             'installer/Export-MDGsmCentralPostgreSqlReadOnlyAttestation.ps1',
             'installer/Install-MDGsmApiService.ps1',

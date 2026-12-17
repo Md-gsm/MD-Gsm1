@@ -210,7 +210,8 @@ try {
         '-File', $provisioner,
         '-InstallDirectory', $installDirectory,
         '-PostgreSqlArchivePath', $PostgreSqlArchivePath,
-        '-ProvisioningSqlDirectory', $sqlProvisioningDirectory
+        '-ProvisioningSqlDirectory', $sqlProvisioningDirectory,
+        '-SkipApplicationMigrations'
     )) {
         $provisionerStart.ArgumentList.Add([string]$argument)
     }
@@ -232,10 +233,38 @@ try {
         $provisionerStdout = $provisionerStdoutTask.GetAwaiter().GetResult()
         $provisionerStderr = $provisionerStderrTask.GetAwaiter().GetResult()
         if ($provisionerProcess.ExitCode -ne 0) {
-            # Do not echo raw child output; provisioner output may contain
-            # installation paths or database diagnostics.
+            # Forward the provisioner's deliberately redacted failure line from
+            # either stream. If the script failed before its catch ran (for
+            # example, a Windows PowerShell 5.1 parse/binding error), surface
+            # only narrowly filtered host diagnostics with secret-like values
+            # removed; never echo raw child output.
+            $childLines = @($provisionerStdout -split '\r?\n') + @($provisionerStderr -split '\r?\n')
+            $safeFailureLines = @($childLines |
+                Where-Object { $_ -match '^PROVISIONING FAILURE: ' } |
+                ForEach-Object {
+                    $line = [string]$_
+                    $line = $line -replace '(?i)(password|pwd|PGPASSWORD)(\s*[:=]\s*)[^; ,]+', '$1$2[REDACTED]'
+                    if ($line.Length -gt 1200) { $line.Substring(0, 1200) } else { $line }
+                })
+            if ($safeFailureLines.Count -eq 0) {
+                $safeFailureLines = @($childLines |
+                    Where-Object {
+                        $_ -match 'ParserError|A parameter cannot be found|Unexpected token|Missing closing|At .*\.ps1|FullyQualifiedErrorId|CategoryInfo'
+                    } |
+                    ForEach-Object {
+                        $line = [string]$_
+                        $line = $line -replace '(?i)(password|pwd|PGPASSWORD)(\s*[:=]\s*)[^; ,]+', '$1$2[REDACTED]'
+                        if ($line.Length -gt 500) { $line.Substring(0, 500) } else { $line }
+                    } |
+                    Select-Object -First 12)
+            }
+            $failureSummary = if ($safeFailureLines.Count -gt 0) {
+                $safeFailureLines -join ' | '
+            } else {
+                'No redacted provisioner or PowerShell host diagnostic was emitted.'
+            }
             throw ('The Windows PowerShell Central PostgreSQL provisioner failed with exit code ' +
-                [string]$provisionerProcess.ExitCode + '.')
+                [string]$provisionerProcess.ExitCode + '. ' + $failureSummary)
         }
 
         if ($provisionerStdout -notmatch 'PASS: managed PostgreSQL 18\.7 verified') {

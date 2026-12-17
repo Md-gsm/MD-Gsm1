@@ -14,6 +14,7 @@ $publishRoot = Join-Path $repoRoot 'artifacts\windows-publish'
 $desktopPublishDir = Join-Path $publishRoot 'desktop'
 $apiPublishDir = Join-Path $publishRoot 'api'
 $migratorPublishDir = Join-Path $publishRoot 'migrator'
+$migratorExe = Join-Path $migratorPublishDir 'MDGsm.DbMigrator.exe'
 $outputDir = Join-Path $repoRoot 'artifacts\installer'
 $dependenciesDir = Join-Path $repoRoot 'artifacts\dependencies'
 $postgreSqlArchiveName = 'postgresql-18.7-2-windows-x64-binaries.zip'
@@ -27,7 +28,7 @@ $vcRedistPath = Join-Path $dependenciesDir $vcRedistName
 $issFile = Join-Path $repoRoot 'installer\MDGsm-Setup.iss'
 $clientIssFile = Join-Path $repoRoot 'installer\MDGsm-Client.iss'
 $centralProvisioner = Join-Path $repoRoot 'installer\Provision-MDGsmCentralDatabase.ps1'
-$migrationExecutor = Join-Path $repoRoot 'installer\Invoke-MDGsmApplicationMigrations.ps1'
+$applicationMigrationScript = Join-Path $repoRoot 'installer\Apply-MDGsmApplicationMigrations.ps1'
 $o46DbaProvisioner = Join-Path $repoRoot 'installer\Initialize-MDGsmO46DatabaseAuthorization.ps1'
 $o46JournalDirectoryProvisioner = Join-Path $repoRoot 'installer\Initialize-MDGsmO46JournalDirectory.ps1'
 $networkProvisioner = Join-Path $repoRoot 'installer\Configure-MDGsmNetwork.ps1'
@@ -43,11 +44,14 @@ $sqlProvisioningFiles = @(
     (Join-Path $repoRoot 'database\provisioning\0000-create-database.sql'),
     (Join-Path $repoRoot 'database\provisioning\0001-create-runtime-group.sql'),
     (Join-Path $repoRoot 'database\provisioning\0002-create-api-login.sql'),
-    (Join-Path $repoRoot 'database\provisioning\0003-grant-connect.sql'),
-    (Join-Path $repoRoot 'database\operations\identityaccess-runtime-role-grants.sql'),
-    (Join-Path $repoRoot 'database\operations\organization-first-run-runtime-role-grants.sql')
+    (Join-Path $repoRoot 'database\provisioning\0003-grant-connect.sql')
 )
-foreach ($requiredPath in @($solution, $desktopProject, $apiProject, $migratorProject, $issFile, $clientIssFile, $centralProvisioner, $migrationExecutor, $o46DbaProvisioner, $o46JournalDirectoryProvisioner, $networkProvisioner, $clientConnectionImporter, $clientTrustUninstaller, $desktopSettingsFile, $apiProductionSettingsFile) + $sqlProvisioningFiles) {
+$runtimeGrantFiles = @(
+    (Join-Path $repoRoot 'database\operations\identityaccess-runtime-role-grants.sql'),
+    (Join-Path $repoRoot 'database\operations\organization-first-run-runtime-role-grants.sql'),
+    (Join-Path $repoRoot 'database\operations\accounting-first-run-runtime-role-grants.sql')
+)
+foreach ($requiredPath in @($solution, $desktopProject, $apiProject, $migratorProject, $issFile, $clientIssFile, $centralProvisioner, $applicationMigrationScript, $o46DbaProvisioner, $o46JournalDirectoryProvisioner, $networkProvisioner, $clientConnectionImporter, $clientTrustUninstaller, $desktopSettingsFile, $apiProductionSettingsFile) + $sqlProvisioningFiles + $runtimeGrantFiles) {
     if (-not (Test-Path -LiteralPath $requiredPath)) { throw "Required build input was not found: $requiredPath" }
 }
 
@@ -182,6 +186,8 @@ finally {
 Write-Host '== Restore ==' -ForegroundColor Cyan
 & dotnet restore $solution
 if ($LASTEXITCODE -ne 0) { throw 'Restore failed.' }
+& dotnet restore $migratorProject --runtime win-x64
+if ($LASTEXITCODE -ne 0) { throw 'The application database migrator restore failed.' }
 
 Write-Host '== Release build ==' -ForegroundColor Cyan
 & dotnet build $solution --configuration Release --no-restore
@@ -207,11 +213,10 @@ Write-Host '== Publish self-contained Windows x64 API service ==' -ForegroundCol
 & dotnet publish $apiProject --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=false -p:PublishReadyToRun=false -p:IncludeNativeLibrariesForSelfExtract=true -o $apiPublishDir
 if ($LASTEXITCODE -ne 0) { throw 'Self-contained API publish failed.' }
 
-Write-Host '== Publish self-contained Windows x64 database migration runner ==' -ForegroundColor Cyan
-& dotnet publish $migratorProject --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishReadyToRun=false -p:IncludeNativeLibrariesForSelfExtract=true -o $migratorPublishDir
-if ($LASTEXITCODE -ne 0) { throw 'Self-contained database migration runner publish failed.' }
-$migratorExe = Join-Path $migratorPublishDir 'MDGsm.DbMigrator.exe'
-if (-not (Test-Path -LiteralPath $migratorExe -PathType Leaf)) { throw 'The self-contained migration runner executable is missing.' }
+Write-Host '== Publish self-contained Windows x64 application database migrator ==' -ForegroundColor Cyan
+& dotnet publish $migratorProject --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishTrimmed=false -o $migratorPublishDir --no-restore
+if ($LASTEXITCODE -ne 0) { throw 'Self-contained application database migrator publish failed.' }
+if (-not (Test-Path -LiteralPath $migratorExe -PathType Leaf)) { throw 'Self-contained application database migrator executable is missing.' }
 
 $desktopExe = Join-Path $desktopPublishDir 'MDGsm.Desktop.exe'
 $apiExe = Join-Path $apiPublishDir 'MDGsm.Api.exe'
@@ -227,7 +232,7 @@ foreach ($requiredFile in @(
 }
 
 Write-Host '== Compile system-wide Windows installer =='
-& $InnoSetupPath "/DPublishDir=$desktopPublishDir" "/DApiPublishDir=$apiPublishDir" "/DMigratorPublishDir=$migratorPublishDir" "/DOutputDir=$outputDir" "/DPostgreSqlArchivePath=$postgreSqlArchivePath" "/DVCRedistPath=$vcRedistPath" $issFile
+& $InnoSetupPath "/DPublishDir=$desktopPublishDir" "/DApiPublishDir=$apiPublishDir" "/DMigratorExePath=$migratorExe" "/DOutputDir=$outputDir" "/DPostgreSqlArchivePath=$postgreSqlArchivePath" "/DVCRedistPath=$vcRedistPath" $issFile
 if ($LASTEXITCODE -ne 0) { throw 'Central-server Inno Setup compilation failed.' }
 
 $centralInstaller = Join-Path $outputDir 'MD-Gsm-Setup-v0.3.1.exe'
@@ -244,7 +249,7 @@ if (-not (Test-Path -LiteralPath $clientInstaller)) { throw 'Client-only install
 $failureTestOutputDir = Join-Path $outputDir 'failure-test'
 New-Item -ItemType Directory -Path $failureTestOutputDir -Force | Out-Null
 Write-Host '== Compile controlled Database-phase failure test installer =='
-& $InnoSetupPath "/DTestDatabaseFailure=1" "/DPublishDir=$desktopPublishDir" "/DApiPublishDir=$apiPublishDir" "/DMigratorPublishDir=$migratorPublishDir" "/DOutputDir=$outputDir" "/DPostgreSqlArchivePath=$postgreSqlArchivePath" "/DVCRedistPath=$vcRedistPath" "/O$failureTestOutputDir" "/FMD-Gsm-DatabaseFailure-Test" $issFile
+& $InnoSetupPath "/DTestDatabaseFailure=1" "/DPublishDir=$desktopPublishDir" "/DApiPublishDir=$apiPublishDir" "/DMigratorExePath=$migratorExe" "/DOutputDir=$outputDir" "/DPostgreSqlArchivePath=$postgreSqlArchivePath" "/DVCRedistPath=$vcRedistPath" "/O$failureTestOutputDir" "/FMD-Gsm-DatabaseFailure-Test" $issFile
 if ($LASTEXITCODE -ne 0) { throw 'Controlled Database-phase failure test installer compilation failed.' }
 $databaseFailureTestInstaller = Join-Path $failureTestOutputDir 'MD-Gsm-DatabaseFailure-Test.exe'
 if (-not (Test-Path -LiteralPath $databaseFailureTestInstaller)) { throw 'Controlled Database-phase failure test installer was not produced.' }
@@ -255,4 +260,4 @@ foreach ($installer in @($centralInstaller, $clientInstaller)) {
     Set-Content -LiteralPath ($installer + '.sha256') -Value $hashLine -Encoding ASCII
     Write-Host "PASS: Windows installer created: $installer" -ForegroundColor Green
 }
-Write-Host 'Central Setup embeds PostgreSQL 18.7, self-contained Desktop/API/DbMigrator payloads and fixed SQL templates; it applies the compiled application migrations with the dedicated migration identity before API activation. The target host performs no dependency download.' -ForegroundColor Green
+Write-Host 'Central Setup embeds PostgreSQL 18.7, self-contained .NET 10 Desktop/API/database migrator payloads, and the isolated migration-stage script. Setup applies all application migrations and exact IdentityAccess/Organization/Accounting Runtime grants before API startup using a protected, restricted migration identity. Client Setup installs only Desktop and imports the trusted HTTPS bundle.' -ForegroundColor Yellow

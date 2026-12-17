@@ -3,12 +3,32 @@ param(
     [Parameter(Mandatory = $true)][string] $InstallDirectory,
     [Parameter(Mandatory = $true)][string] $PostgreSqlArchivePath,
     [Parameter(Mandatory = $true)][string] $ProvisioningSqlDirectory,
-    [string] $MigratorPath,
-    [string] $MigrationExecutorPath,
+    [string] $OperationsSqlDirectory,
+    [string] $DatabaseMigratorPath,
+    [string] $ApplicationMigrationScriptPath,
+    [switch] $SkipApplicationMigrations,
     [string] $ProtectedConnectionFile = (Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api\database-connection.dpapi')
 )
 
 $ErrorActionPreference = 'Stop'
+
+# Windows PowerShell 5.1 evaluates parameter defaults before $PSScriptRoot
+# is populated. Resolve script-relative defaults only after parameter binding.
+$provisionerDirectory = Split-Path -Parent $MyInvocation.MyCommand.Path
+if ([string]::IsNullOrWhiteSpace($provisionerDirectory)) {
+    throw 'The central PostgreSQL provisioner script path could not be resolved.'
+}
+if ([string]::IsNullOrWhiteSpace($OperationsSqlDirectory)) {
+    $OperationsSqlDirectory = [System.IO.Path]::GetFullPath(
+        (Join-Path $provisionerDirectory '..\database\operations'))
+}
+if ([string]::IsNullOrWhiteSpace($DatabaseMigratorPath)) {
+    $DatabaseMigratorPath = Join-Path $provisionerDirectory '..\artifacts\windows-publish\migrator\MDGsm.DbMigrator.exe'
+}
+if ([string]::IsNullOrWhiteSpace($ApplicationMigrationScriptPath)) {
+    $ApplicationMigrationScriptPath = Join-Path $provisionerDirectory 'Apply-MDGsmApplicationMigrations.ps1'
+}
+
 Add-Type -AssemblyName System.Security -ErrorAction Stop
 $pgServiceName = 'MDGsmPostgreSQL18'
 $pgInstallRoot = Join-Path $env:ProgramFiles 'MD-Gsm-PostgreSQL\18'
@@ -20,7 +40,8 @@ $statePath = Join-Path $stateDirectory 'cluster-state.json'
 $setupStateDirectory = Join-Path $provisioningRoot 'Setup'
 $setupStatePath = Join-Path $setupStateDirectory 'setup-state.json'
 $adminSecretPath = Join-Path $stateDirectory 'cluster-admin.dpapi'
-$migrationSecretPath = Join-Path $stateDirectory 'migration-login.dpapi'
+$migrationSecretsDirectory = Join-Path $env:ProgramData 'MD-Gsm\Secrets\Migration'
+$migrationSecretPath = Join-Path $migrationSecretsDirectory 'migration-login.dpapi'
 $archiveName = 'postgresql-18.7-2-windows-x64-binaries.zip'
 $expectedPostgreSqlVersion = '18.7'
 $expectedArchiveSha256 = '74f3740a2e7844118857f297c2067d226f8f2b0652de96022ce54bb27cd60a79'
@@ -39,6 +60,7 @@ $script:createdPostgreSqlDataRoot = $false
 $script:createdProtectedConnectionFile = $false
 $script:createdSecretsDirectory = $false
 $script:createdApiSecretsDirectory = $false
+$script:createdMigrationSecretsDirectory = $false
 
 function Get-CurrentAdminSid {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -546,7 +568,7 @@ function Get-ProvisioningSql([string] $FileName, [hashtable] $Tokens = @{}) {
 }
 
 function Assert-ProvisioningSqlBundle {
-    foreach ($fileName in @('0000-create-database.sql','0001-create-runtime-group.sql','0002-create-api-login.sql','0003-grant-connect.sql','identityaccess-runtime-role-grants.sql','organization-first-run-runtime-role-grants.sql')) {
+    foreach ($fileName in @('0000-create-database.sql','0001-create-runtime-group.sql','0002-create-api-login.sql','0003-grant-connect.sql')) {
         $sql = if ($fileName -eq '0002-create-api-login.sql') {
             Get-ProvisioningSql $fileName @{ '__MDGSM_API_PASSWORD_SQL_LITERAL__' = (ConvertTo-SqlLiteral 'MDGSM_PREFLIGHT_ONLY') }
         } else {
@@ -554,6 +576,25 @@ function Assert-ProvisioningSqlBundle {
         }
         if ([string]::IsNullOrWhiteSpace([string]$sql)) {
             throw ("A required bundled SQL provisioning file is empty: " + $fileName)
+        }
+    }
+    if (-not $SkipApplicationMigrations) {
+        foreach ($fileName in @(
+            'identityaccess-runtime-role-grants.sql',
+            'organization-first-run-runtime-role-grants.sql',
+            'accounting-first-run-runtime-role-grants.sql'
+        )) {
+            $path = Join-Path $OperationsSqlDirectory $fileName
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or
+                (Get-Item -LiteralPath $path).Length -le 0) {
+                throw ("A required application Runtime grants file is missing or empty: " + $fileName)
+            }
+        }
+        if (-not (Test-Path -LiteralPath $DatabaseMigratorPath -PathType Leaf)) {
+            throw 'The self-contained application database migrator is missing from Setup.'
+        }
+        if (-not (Test-Path -LiteralPath $ApplicationMigrationScriptPath -PathType Leaf)) {
+            throw 'The application migration activation script is missing from Setup.'
         }
     }
 }
@@ -854,6 +895,7 @@ function Invoke-FreshPostgreSqlProvisioningRollback {
     $failures = [System.Collections.Generic.List[string]]::new()
     $targets = @()
     if ($script:createdProtectedConnectionFile) { $targets += $ProtectedConnectionFile }
+    if (Test-Path -LiteralPath $migrationSecretPath -PathType Leaf) { $targets += $migrationSecretPath }
     if ($script:createdPostgreSqlStateDirectory) { $targets += $stateDirectory }
     if ($script:createdPostgreSqlInstallRoot) { $targets += $pgInstallRoot }
     if ($script:createdPostgreSqlDataRoot) { $targets += $pgDataRoot }
@@ -866,6 +908,12 @@ function Invoke-FreshPostgreSqlProvisioningRollback {
     }
     $apiSecretsDirectory = Split-Path -Parent $ProtectedConnectionFile
     $secretsDirectory = Split-Path -Parent $apiSecretsDirectory
+    if ($script:createdMigrationSecretsDirectory -and
+        (Test-Path -LiteralPath $migrationSecretsDirectory -PathType Container) -and
+        @(Get-ChildItem -LiteralPath $migrationSecretsDirectory -Force -ErrorAction SilentlyContinue).Count -eq 0) {
+        try { Remove-Item -LiteralPath $migrationSecretsDirectory -Force -ErrorAction Stop }
+        catch { $failures.Add(($migrationSecretsDirectory + ': ' + $_.Exception.Message)) }
+    }
     if ($script:createdApiSecretsDirectory -and
         (Test-Path -LiteralPath $apiSecretsDirectory -PathType Container) -and
         @(Get-ChildItem -LiteralPath $apiSecretsDirectory -Force -ErrorAction SilentlyContinue).Count -eq 0) {
@@ -906,6 +954,7 @@ try {
         $secretsDirectory = Split-Path -Parent $apiSecretsDirectory
         $script:createdApiSecretsDirectory = -not (Test-Path -LiteralPath $apiSecretsDirectory -PathType Container)
         $script:createdSecretsDirectory = -not (Test-Path -LiteralPath $secretsDirectory -PathType Container)
+        $script:createdMigrationSecretsDirectory = -not (Test-Path -LiteralPath $migrationSecretsDirectory -PathType Container)
         $script:freshInstallAttempt = $true
     }
 
@@ -972,6 +1021,7 @@ try {
             $script:createdPostgreSqlInstallRoot = (Test-Path -LiteralPath $pgInstallRoot)
             $script:createdPostgreSqlDataRoot = (Test-Path -LiteralPath $pgDataRoot)
             $script:createdProtectedConnectionFile = (Test-Path -LiteralPath $ProtectedConnectionFile -PathType Leaf)
+            $script:createdMigrationSecretsDirectory = -not (Test-Path -LiteralPath $migrationSecretsDirectory -PathType Container)
         }
         Assert-ProvisioningSqlBundle
         if ($null -eq $state.ProvisionerVersion -and $null -eq $service -and
@@ -1249,17 +1299,33 @@ WHERE n.nspname='identity_bootstrap';
         throw 'O-46 roles/schema are only partially provisioned; installer Repair is fail-closed and will not complete or repair the DBA operation.'
     }
 
+    if (-not $SkipApplicationMigrations) {
+        $migrationArguments = @{
+            Port = [int]$state.Port
+            ClusterAdminSecretPath = $adminSecretPath
+            OperationsSqlDirectory = $OperationsSqlDirectory
+            DatabaseMigratorPath = $DatabaseMigratorPath
+            MigrationSecretPath = $migrationSecretPath
+        }
+        if ($script:freshInstallAttempt) { $migrationArguments['IsFreshInstall'] = $true }
+        $migrationStageOutput = @(& $ApplicationMigrationScriptPath @migrationArguments)
+        foreach ($migrationLine in $migrationStageOutput) { Write-Host ('Application migration stage: ' + [string]$migrationLine) }
+        $migrationVerifiedAtUtc = [DateTime]::UtcNow.ToString('o')
+        if ($state -is [System.Collections.IDictionary]) {
+            $state['ApplicationMigrationCount'] = 20
+            $state['ApplicationMigrationMaxVersion'] = 30
+            $state['ApplicationMigrationsVerifiedAtUtc'] = $migrationVerifiedAtUtc
+        } else {
+            $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationCount -Value 20 -Force
+            $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationMaxVersion -Value 30 -Force
+            $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationsVerifiedAtUtc -Value $migrationVerifiedAtUtc -Force
+        }
+    } else {
+        Write-Host 'Application migrations intentionally skipped for the isolated PostgreSQL maintenance-host proof.'
+    }
+
     $grantConnectSql = Get-ProvisioningSql '0003-grant-connect.sql'
     Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword $grantConnectSql | Out-Null
-
-    if ([string]::IsNullOrWhiteSpace($MigratorPath) -or
-        [string]::IsNullOrWhiteSpace($MigrationExecutorPath) -or
-        -not (Test-Path -LiteralPath $MigratorPath -PathType Leaf) -or
-        -not (Test-Path -LiteralPath $MigrationExecutorPath -PathType Leaf)) {
-        throw 'The packaged application migration executable or deployment executor is missing.'
-    }
-    . $MigrationExecutorPath
-    Invoke-MDGsmApplicationMigrations -AdminPassword $script:clusterSecrets.SuperuserPassword -DatabaseName $databaseName -DatabasePort ([int]$state.Port) -MigrationSecretPath $migrationSecretPath -MigratorPath $MigratorPath -ProvisioningSqlDirectory $ProvisioningSqlDirectory | Out-Null
 
     $apiIdentity = Invoke-Psql 'mdgsm' 'mdgsm_api_runtime' $apiPassword "SELECT session_user || '|' || current_user || '|' || current_database() || '|' || (current_setting('server_version_num')::integer / 10000)::text || '|' || host(inet_server_addr());"
     $expectedApiIdentity = 'mdgsm_api_runtime|mdgsm_api_runtime|mdgsm|18|127.0.0.1'
@@ -1269,10 +1335,12 @@ WHERE n.nspname='identity_bootstrap';
 
     $state.Status = 'ready'
     $state.RuntimeIdentityVerifiedAtUtc = [DateTime]::UtcNow.ToString('o')
-    $state.ApplicationMigrationsVerifiedAtUtc = [DateTime]::UtcNow.ToString('o')
     Write-State $state
-    Write-Host 'PASS: managed PostgreSQL 18.7, application migrations, migration identity and bounded API runtime grants are verified; protected credentials are preserved.'
+    Write-Host 'PASS: managed PostgreSQL 18.7 verified; mdgsm database and least-privilege API LOGIN provisioned; connection secret DPAPI-protected and ACL-restricted.'
     $script:freshInstallAttempt = $false
+    if (-not $SkipApplicationMigrations) {
+        Write-Host 'Application migrations 0001-0030 and restricted IdentityAccess/Organization/Accounting Runtime ACLs are applied and verified.'
+    }
 }
 catch {
     $failure = $_
