@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Linq;
 using System.Data.Common;
 using System.Threading;
@@ -72,6 +73,7 @@ public sealed class OrganizationFirstRunAuditOutbox : IOrganizationFirstRunAudit
 
     private readonly IAuditEventOutboxWriter _writer;
     private readonly OrganizationFirstRunAuditOutboxOptions _options;
+    private readonly IReadOnlyDictionary<string, OrganizationFirstRunAuditEventRegistration> _registrations;
 
     public OrganizationFirstRunAuditOutbox(
         IAuditEventOutboxWriter writer,
@@ -79,6 +81,13 @@ public sealed class OrganizationFirstRunAuditOutbox : IOrganizationFirstRunAudit
     {
         _writer = writer ?? throw new ArgumentNullException(nameof(writer));
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        ArgumentNullException.ThrowIfNull(options.AcceptedRegistrationsByHistoryOperation);
+        var registrationSnapshot = options.AcceptedRegistrationsByHistoryOperation.ToDictionary(
+            item => item.Key,
+            item => item.Value,
+            StringComparer.Ordinal);
+        _registrations = new ReadOnlyDictionary<string, OrganizationFirstRunAuditEventRegistration>(
+            registrationSnapshot);
     }
 
     public async Task EnqueueAsync(
@@ -128,7 +137,7 @@ public sealed class OrganizationFirstRunAuditOutbox : IOrganizationFirstRunAudit
         {
             var history = byOperation[operation];
             var definition = RequiredFacts[operation];
-            var registration = _options.AcceptedRegistrationsByHistoryOperation[operation];
+            var registration = _registrations[operation];
             var isAssignment = definition.IsOwnerSelfAssignment;
             var submission = new AuditEventSubmission(
                 Guid.CreateVersion7(),
@@ -180,14 +189,14 @@ public sealed class OrganizationFirstRunAuditOutbox : IOrganizationFirstRunAudit
         if (_options.AuditStreamId == Guid.Empty)
             throw new InvalidOperationException("Organization AuditStreamId has not been accepted and configured.");
         ArgumentException.ThrowIfNullOrWhiteSpace(_options.SourceModuleCode);
-        ArgumentNullException.ThrowIfNull(_options.AcceptedRegistrationsByHistoryOperation);
+        ArgumentNullException.ThrowIfNull(_registrations);
 
-        if (_options.AcceptedRegistrationsByHistoryOperation.Count != RequiredOperations.Length)
+        if (_registrations.Count != RequiredOperations.Length)
             throw new InvalidOperationException("Exactly six accepted AuditSecurity first-run event registrations are required.");
 
         foreach (var operation in RequiredOperations)
         {
-            if (!_options.AcceptedRegistrationsByHistoryOperation.TryGetValue(operation, out var registration)
+            if (!_registrations.TryGetValue(operation, out var registration)
                 || registration is null)
                 throw new InvalidOperationException("A required accepted AuditSecurity registration is missing for " + operation + ".");
             if (!string.Equals(registration.EventTypeCode, RequiredFacts[operation].CandidateEventTypeCode, StringComparison.Ordinal))
