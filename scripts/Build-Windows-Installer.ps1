@@ -186,7 +186,7 @@ finally {
 Write-Host '== Restore ==' -ForegroundColor Cyan
 & dotnet restore $solution
 if ($LASTEXITCODE -ne 0) { throw 'Restore failed.' }
-& dotnet restore $migratorProject
+& dotnet restore $migratorProject --runtime win-x64
 if ($LASTEXITCODE -ne 0) { throw 'The application database migrator restore failed.' }
 
 Write-Host '== Release build ==' -ForegroundColor Cyan
