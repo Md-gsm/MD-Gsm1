@@ -10,6 +10,7 @@
     <InformationalVersion>0.2.10-preview</InformationalVersion>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\BuildingBlocks\MDGsm.Application\MDGsm.Application.csproj" />
     <ProjectReference Include="..\..\BuildingBlocks\MDGsm.Client\MDGsm.Client.csproj" />
     <ProjectReference Include="..\Client\MDGsm.Host.Client.csproj" />
     <None Update="appsettings.json" CopyToOutputDirectory="PreserveNewest" />

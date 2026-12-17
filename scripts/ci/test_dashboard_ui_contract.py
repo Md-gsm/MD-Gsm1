@@ -111,6 +111,7 @@ class DashboardUiContractTests(unittest.TestCase):
     def test_completed_v2_setup_never_reenters_wizard_and_routes_to_login(self):
         startup = (ROOT / "src/Host/Desktop/O46OwnerBootstrapStartup.cs").read_text(encoding="utf-8")
         app = (ROOT / "src/Host/Desktop/App.xaml.cs").read_text(encoding="utf-8")
+        wizard = (ROOT / "src/Host/Desktop/O46OwnerBootstrapWizardWindow.cs").read_text(encoding="utf-8")
 
         self.assertIn("var progress = ReadSetupProgress();", startup)
         self.assertIn("InitialSetupStartupRouter.Classify(", startup)
