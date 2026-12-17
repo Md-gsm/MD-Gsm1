@@ -249,7 +249,7 @@ public sealed class OrganizationFirstRunAuditOutboxTests
         };
         sut = new OrganizationFirstRunAuditOutbox(writer, missingOutcome);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(
+        await Assert.ThrowsAsync<ArgumentException>(
             () => sut.EnqueueAsync(connection, transaction, CreateHistoryFacts(), CancellationToken.None));
         Assert.Empty(writer.Submissions);
 
