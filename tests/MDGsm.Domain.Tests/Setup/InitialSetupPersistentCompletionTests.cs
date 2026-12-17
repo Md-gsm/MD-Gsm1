@@ -40,7 +40,7 @@ public sealed class InitialSetupPersistentCompletionTests
               "Receipts": {}
             }
             """;
-            await File.WriteAllTextAsync(statePath, v1, Encoding.UTF8);
+            await File.WriteAllTextAsync(statePath, v1, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
 
             var firstStore = new O46FileInitialSetupLifecycleStore(statePath, installationId);
             _ = await firstStore.LoadAsync(installationId, operationId, CancellationToken.None);
