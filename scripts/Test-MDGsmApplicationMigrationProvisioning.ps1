@@ -121,10 +121,23 @@ WHERE n.nspname='public' AND c.relname='mdgsm_migration_history' AND c.relkind='
     if ($LASTEXITCODE -ne 0 -or (@($migrationIdentity) -join '').Trim() -cne 'migration_runner|migration_runner|mdgsm|127.0.0.1') {
         throw 'The protected migration LOGIN cannot authenticate to the exact local PostgreSQL database.'
     }
-    $setRoleProbe = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U migration_runner -d mdgsm -t -A -c 'SET ROLE mdgsm_schema_owner; SELECT current_user; RESET ROLE;'
-    if ($LASTEXITCODE -ne 0 -or (@($setRoleProbe) -join [Environment]::NewLine) -notmatch '(?m)^mdgsm_schema_owner$') {
-        throw 'The migration LOGIN cannot SET ROLE to the approved schema owner.'
+    # Prove the SET-only membership through PostgreSQL itself. Quiet mode suppresses
+    # SET/ROLLBACK command tags so the only success output is current_user. ON_ERROR_STOP
+    # makes an actual SET ROLE privilege error fail the probe instead of allowing psql
+    # to continue with later statements and obscure the root cause.
+    $setRoleProbe = & $psql -X -q -w -v ON_ERROR_STOP=1 -h 127.0.0.1 -p ([string]$state.Port) -U migration_runner -d mdgsm -t -A -c 'BEGIN; SET LOCAL ROLE mdgsm_schema_owner; SELECT current_user; ROLLBACK;' 2>&1
+    $setRoleExitCode = $LASTEXITCODE
+    $setRoleOutput = (@($setRoleProbe | ForEach-Object { [string]$_ }) -join [Environment]::NewLine).Trim()
+    if ($setRoleExitCode -ne 0 -or $setRoleOutput -cne 'mdgsm_schema_owner') {
+        Write-Host ('MIGRATION_SET_ROLE_PROBE_FAILED: exit=' + $setRoleExitCode)
+        foreach ($diagnosticLine in ($setRoleOutput -split '\\r?\\n')) {
+            if (-not [string]::IsNullOrWhiteSpace($diagnosticLine)) {
+                Write-Host ('MIGRATION_SET_ROLE_DIAGNOSTIC: ' + $diagnosticLine)
+            }
+        }
+        throw 'The migration LOGIN cannot SET ROLE to the approved schema owner; see the safe PostgreSQL probe diagnostic above.'
     }
+    Write-Host 'PASS: migration_runner performed SET LOCAL ROLE mdgsm_schema_owner in a disposable transaction.'
 
     if ("$outboxExists".Trim() -eq 'true') {
         $outboxRuntimeSql = @'
