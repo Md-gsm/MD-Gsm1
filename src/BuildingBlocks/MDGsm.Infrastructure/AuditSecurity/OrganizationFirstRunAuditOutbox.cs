@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
 using System.Data.Common;
+using System.Threading;
 using System.Threading.Tasks;
 using MDGsm.AuditSecurity.Contracts;
 using MDGsm.Organization.Application;
@@ -23,9 +23,7 @@ public sealed class OrganizationFirstRunAuditOutboxOptions
     public required IReadOnlyDictionary<string, string> RegisteredEventTypesByHistoryOperation { get; init; }
 }
 
-public sealed class OrganizationFirstRunAuditOutbox(
-    IAuditEventOutboxWriter writer,
-    OrganizationFirstRunAuditOutboxOptions options) : IOrganizationFirstRunAuditOutbox
+public sealed class OrganizationFirstRunAuditOutbox : IOrganizationFirstRunAuditOutbox
 {
     private sealed record FirstRunFactDefinition(
         OrganizationResourceKind ResourceKind,
