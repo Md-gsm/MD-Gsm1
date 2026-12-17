@@ -345,7 +345,6 @@ function Assert-OfflineProvisioningContract {
     $migratorExe = Join-Path $repositoryRoot 'artifacts\windows-publish\migrator\MDGsm.DbMigrator.exe'
     $migrationSetupScript = Join-Path $repositoryRoot 'installer\Apply-MDGsmApplicationMigrations.ps1'
     $provisionerPath = Join-Path $repositoryRoot 'installer\Provision-MDGsmCentralDatabase.ps1'
-    $migrationExecutorPath = Join-Path $repositoryRoot 'installer\Invoke-MDGsmApplicationMigrations.ps1'
     $migratorProject = Join-Path $repositoryRoot 'tools\MDGsm.DbMigrator\MDGsm.DbMigrator.csproj'
     $migratorExecutable = Join-Path $repositoryRoot 'artifacts\windows-publish\migrator\MDGsm.DbMigrator.exe'
     $expectedArchiveHash = '74f3740a2e7844118857f297c2067d226f8f2b0652de96022ce54bb27cd60a79'
@@ -375,7 +374,7 @@ function Assert-OfflineProvisioningContract {
         }
     }
 
-    $migrationExecutorSource = Get-Content -LiteralPath $migrationExecutorPath -Raw
+    $migrationExecutorSource = Get-Content -LiteralPath $migrationSetupScript -Raw
     if ($migrationExecutorSource -notmatch 'migration_runner' -or
         $migrationExecutorSource -notmatch 'mdgsm_schema_owner' -or
         $migrationExecutorSource -notmatch 'APPLY-TO-NON-DISPOSABLE-DATABASE' -or
@@ -389,9 +388,9 @@ function Assert-OfflineProvisioningContract {
     }
     if ($source -notmatch 'PostgreSqlArchivePath' -or
         $source -notmatch 'ProvisioningSqlDirectory' -or
-        $source -notmatch 'MigratorPath' -or
-        $source -notmatch 'MigrationExecutorPath' -or
-        $source -notmatch 'Invoke-MDGsmApplicationMigrations' -or
+        $source -notmatch 'DatabaseMigratorPath' -or
+        $source -notmatch 'ApplicationMigrationScriptPath' -or
+        $source -notmatch 'Apply-MDGsmApplicationMigrations' -or
         $source -match 'No application schema migrations were executed' -or
         $source -notmatch 'postgresql-18\.7-2-windows-x64-binaries\.zip') {
         throw 'The central PostgreSQL provisioner does not bind to the embedded archive and bundled SQL directory.'
@@ -1177,7 +1176,7 @@ function Assert-DatabaseProvisioning([string] $Phase) {
     } elseif ($connectionHash -ne $script:initialRuntimeConnectionHash) {
         throw "The protected API database credential changed during '$Phase'; Repair/Reinstall must preserve it."
     }
-    $migrationCredentialPath = Join-Path (Split-Path -Parent $statePath) 'migration-login.dpapi'
+    $migrationCredentialPath = $migrationCredentialFile
     if (-not (Test-Path -LiteralPath $migrationCredentialPath -PathType Leaf)) {
         throw "The protected migration LOGIN credential is missing after '$Phase'."
     }
@@ -2518,14 +2517,15 @@ function Invoke-LegacyStateResumeRegression {
     $testRoot = Join-Path $env:TEMP ('MDGsm-FreshProvisioning-Rollback-' + [Guid]::NewGuid().ToString('N'))
     $sourceSqlDirectory = Join-Path $testRoot 'complete-sql-bundle'
     $migratorPath = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\artifacts\windows-publish\migrator\MDGsm.DbMigrator.exe'))
-    $migrationExecutorPath = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\installer\Invoke-MDGsmApplicationMigrations.ps1'))
+    $migrationSetupScript = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\installer\Apply-MDGsmApplicationMigrations.ps1'))
+    $migrationCredentialFile = Join-Path $env:ProgramData 'MD-Gsm\Secrets\Migration\migration-login.dpapi'
     $missingSqlDirectory = Join-Path $testRoot 'missing-sql'
     $invalidSqlDirectory = Join-Path $testRoot 'invalid-sql'
     $forbiddenPaths = @($provisioningRoot, $postgresDataRoot, $pgInstallRoot, $connectionFile)
     $legacyFixtureServiceCreated = $false
     $legacyFixtureStateCreated = $false
 
-    foreach ($path in @($provisioningRoot, $postgresDataRoot, $pgInstallRoot, $connectionFile)) {
+    foreach ($path in @($provisioningRoot, $postgresDataRoot, $pgInstallRoot, $connectionFile, $migrationCredentialFile)) {
         if (Test-Path -LiteralPath $path) {
             throw ('Fresh-provisioning rollback regression requires an untouched runner; refusing to alter pre-existing path: ' + $path)
         }
@@ -2535,13 +2535,14 @@ function Invoke-LegacyStateResumeRegression {
             throw ('Fresh-provisioning rollback regression requires no pre-existing product service: ' + $serviceName)
         }
     }
-    foreach ($requiredPath in @($archivePath, $provisionerPath, $migratorPath, $migrationExecutorPath,
+    foreach ($requiredPath in @($archivePath, $provisionerPath, $migratorPath, $migrationSetupScript,
             (Join-Path $sourceProvisioningDirectory '0000-create-database.sql'),
             (Join-Path $sourceProvisioningDirectory '0001-create-runtime-group.sql'),
             (Join-Path $sourceProvisioningDirectory '0002-create-api-login.sql'),
             (Join-Path $sourceProvisioningDirectory '0003-grant-connect.sql'),
             (Join-Path $sourceOperationsDirectory 'identityaccess-runtime-role-grants.sql'),
-            (Join-Path $sourceOperationsDirectory 'organization-first-run-runtime-role-grants.sql'))) {
+            (Join-Path $sourceOperationsDirectory 'organization-first-run-runtime-role-grants.sql'),
+            (Join-Path $sourceOperationsDirectory 'accounting-first-run-runtime-role-grants.sql'))) {
         if (-not (Test-Path -LiteralPath $requiredPath -PathType Leaf)) {
             throw ('A required regression input is missing: ' + $requiredPath)
         }
@@ -2549,8 +2550,6 @@ function Invoke-LegacyStateResumeRegression {
 
     New-Item -ItemType Directory -Path $sourceSqlDirectory -Force | Out-Null
     Copy-Item -Path (Join-Path $sourceProvisioningDirectory '*') -Destination $sourceSqlDirectory -Force
-    Copy-Item -Path (Join-Path $sourceOperationsDirectory 'identityaccess-runtime-role-grants.sql') -Destination $sourceSqlDirectory -Force
-    Copy-Item -Path (Join-Path $sourceOperationsDirectory 'organization-first-run-runtime-role-grants.sql') -Destination $sourceSqlDirectory -Force
     New-Item -ItemType Directory -Path $missingSqlDirectory -Force | Out-Null
     New-Item -ItemType Directory -Path $invalidSqlDirectory -Force | Out-Null
     Copy-Item -Path (Join-Path $sourceSqlDirectory '*') -Destination $missingSqlDirectory -Force
@@ -2561,7 +2560,9 @@ function Invoke-LegacyStateResumeRegression {
         # credentials are created.
         Remove-Item -LiteralPath (Join-Path $missingSqlDirectory '0003-grant-connect.sql') -Force
         $missingArguments = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$provisionerPath,
-            '-InstallDirectory',$installDirectory,'-PostgreSqlArchivePath',$archivePath,'-ProvisioningSqlDirectory',$missingSqlDirectory)
+            '-InstallDirectory',$installDirectory,'-PostgreSqlArchivePath',$archivePath,'-ProvisioningSqlDirectory',$missingSqlDirectory,
+            '-OperationsSqlDirectory',$sourceOperationsDirectory,'-DatabaseMigratorPath',$migratorPath,
+            '-ApplicationMigrationScriptPath',$migrationSetupScript)
         $missingOutput = & $powerShell51 @missingArguments 2>&1
         $missingExitCode = $LASTEXITCODE
         $missingDiagnostic = @($missingOutput | ForEach-Object { [string]$_ }) -join [Environment]::NewLine
@@ -2586,7 +2587,9 @@ function Invoke-LegacyStateResumeRegression {
             'THIS IS NOT VALID SQL;\n',
             [System.Text.UTF8Encoding]::new($false))
         $invalidArguments = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$provisionerPath,
-            '-InstallDirectory',$installDirectory,'-PostgreSqlArchivePath',$archivePath,'-ProvisioningSqlDirectory',$invalidSqlDirectory)
+            '-InstallDirectory',$installDirectory,'-PostgreSqlArchivePath',$archivePath,'-ProvisioningSqlDirectory',$invalidSqlDirectory,
+            '-OperationsSqlDirectory',$sourceOperationsDirectory,'-DatabaseMigratorPath',$migratorPath,
+            '-ApplicationMigrationScriptPath',$migrationSetupScript)
         $invalidOutput = & $powerShell51 @invalidArguments 2>&1
         $invalidExitCode = $LASTEXITCODE
         $invalidDiagnostic = @($invalidOutput | ForEach-Object { [string]$_ }) -join [Environment]::NewLine
@@ -2610,7 +2613,8 @@ function Invoke-LegacyStateResumeRegression {
         # the same initialized cluster and creates missing compatibility fields.
         $provisionArguments = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$provisionerPath,
             '-InstallDirectory',$installDirectory,'-PostgreSqlArchivePath',$archivePath,'-ProvisioningSqlDirectory',$sourceSqlDirectory,
-            '-MigratorPath',$migratorPath,'-MigrationExecutorPath',$migrationExecutorPath)
+            '-OperationsSqlDirectory',$sourceOperationsDirectory,'-DatabaseMigratorPath',$migratorPath,
+            '-ApplicationMigrationScriptPath',$migrationSetupScript)
         $provisionOutput = & $powerShell51 @provisionArguments 2>&1
         $provisionExitCode = $LASTEXITCODE
         if ($provisionExitCode -ne 0) {

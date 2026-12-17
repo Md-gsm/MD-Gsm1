@@ -11,7 +11,7 @@ $psql = Join-Path $pgRoot 'bin\psql.exe'
 $stateDirectory = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL'
 $statePath = Join-Path $stateDirectory 'cluster-state.json'
 $adminSecretPath = Join-Path $stateDirectory 'cluster-admin.dpapi'
-$migrationSecretPath = Join-Path $stateDirectory 'migration-login.dpapi'
+$migrationSecretPath = Join-Path $env:ProgramData 'MD-Gsm\Secrets\Migration\migration-login.dpapi'
 $runtimeSecretPath = Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api\database-connection.dpapi'
 
 foreach ($required in @($psql,$statePath,$adminSecretPath,$migrationSecretPath,$runtimeSecretPath)) {
