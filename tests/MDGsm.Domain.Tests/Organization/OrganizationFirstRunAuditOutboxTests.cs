@@ -255,6 +255,54 @@ public sealed class OrganizationFirstRunAuditOutboxTests
     }
 
     [Fact]
+    public async Task Enqueue_uses_an_immutable_ordinal_snapshot_of_accepted_registrations()
+    {
+        var registrations = CreateRegistrations();
+        var options = new OrganizationFirstRunAuditOutboxOptions
+        {
+            AuditStreamId = StreamId,
+            SourceModuleCode = "organization",
+            AcceptedRegistrationsByHistoryOperation = registrations
+        };
+        var writer = new CapturingWriter();
+        var sut = new OrganizationFirstRunAuditOutbox(writer, options);
+        registrations[Operations[2]] = registrations[Operations[2]] with
+        {
+            EventTypeCode = "organization.branch.created"
+        };
+        using var connection = new TestDbConnection();
+        using var transaction = new TestDbTransaction(connection);
+
+        await sut.EnqueueAsync(connection, transaction, CreateHistoryFacts(), CancellationToken.None);
+
+        Assert.Equal(6, writer.Submissions.Count);
+        Assert.Equal(CandidateEventTypes[Operations[2]], writer.Submissions[2].EventTypeCode);
+    }
+
+    [Fact]
+    public async Task Enqueue_rejects_case_insensitive_registration_keys_when_exact_codes_are_missing()
+    {
+        var caseInsensitive = CreateRegistrations().ToDictionary(
+            item => item.Key.ToUpperInvariant(),
+            item => item.Value,
+            StringComparer.OrdinalIgnoreCase);
+        var options = new OrganizationFirstRunAuditOutboxOptions
+        {
+            AuditStreamId = StreamId,
+            SourceModuleCode = "organization",
+            AcceptedRegistrationsByHistoryOperation = caseInsensitive
+        };
+        var writer = new CapturingWriter();
+        var sut = new OrganizationFirstRunAuditOutbox(writer, options);
+        using var connection = new TestDbConnection();
+        using var transaction = new TestDbTransaction(connection);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => sut.EnqueueAsync(connection, transaction, CreateHistoryFacts(), CancellationToken.None));
+        Assert.Empty(writer.Submissions);
+    }
+
+    [Fact]
     public async Task Enqueue_rejects_an_empty_non_null_causation_identifier()
     {
         var registrations = CreateRegistrations();
