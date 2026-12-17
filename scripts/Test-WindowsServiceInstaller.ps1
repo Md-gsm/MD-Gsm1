@@ -28,6 +28,7 @@ $powerShell51 = Join-Path $env:windir 'System32\WindowsPowerShell\v1.0\powershel
 # provisioning attempt on the disposable runner.
 $syntaxTargets = @(
     (Join-Path $PSScriptRoot '..\installer\Provision-MDGsmCentralDatabase.ps1'),
+    (Join-Path $PSScriptRoot '..\installer\Apply-MDGsmApplicationMigrations.ps1'),
     (Join-Path $PSScriptRoot '..\installer\Export-MDGsmCentralPostgreSqlReadOnlyAttestation.ps1'),
     (Join-Path $PSScriptRoot '..\installer\Install-MDGsmApiService.ps1'),
     (Join-Path $PSScriptRoot '..\installer\Invoke-MDGsmO46SecurityProfile.ps1'),
@@ -339,6 +340,9 @@ function Assert-OfflineProvisioningContract {
     $repositoryRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
     $archive = Join-Path $repositoryRoot 'artifacts\dependencies\postgresql-18.7-2-windows-x64-binaries.zip'
     $sqlDirectory = Join-Path $repositoryRoot 'database\provisioning'
+    $operationsDirectory = Join-Path $repositoryRoot 'database\operations'
+    $migratorExe = Join-Path $repositoryRoot 'artifacts\windows-publish\migrator\MDGsm.DbMigrator.exe'
+    $migrationSetupScript = Join-Path $repositoryRoot 'installer\Apply-MDGsmApplicationMigrations.ps1'
     $provisionerPath = Join-Path $repositoryRoot 'installer\Provision-MDGsmCentralDatabase.ps1'
     $expectedArchiveHash = '74f3740a2e7844118857f297c2067d226f8f2b0652de96022ce54bb27cd60a79'
 
@@ -355,6 +359,15 @@ function Assert-OfflineProvisioningContract {
     foreach ($sqlFile in @('0000-create-database.sql','0001-create-runtime-group.sql','0002-create-api-login.sql','0003-grant-connect.sql')) {
         if (-not (Test-Path -LiteralPath (Join-Path $sqlDirectory $sqlFile) -PathType Leaf)) {
             throw ("A bundled SQL provisioning template is missing: " + $sqlFile)
+        }
+    }
+    if (-not (Test-Path -LiteralPath $migratorExe -PathType Leaf) -or
+        -not (Test-Path -LiteralPath $migrationSetupScript -PathType Leaf)) {
+        throw 'The Windows build did not stage the self-contained database migrator and migration activation script.'
+    }
+    foreach ($grantFile in @('identityaccess-runtime-role-grants.sql','organization-first-run-runtime-role-grants.sql','accounting-first-run-runtime-role-grants.sql')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $operationsDirectory $grantFile) -PathType Leaf)) {
+            throw ('A required application Runtime grants file is missing: ' + $grantFile)
         }
     }
 
@@ -378,7 +391,7 @@ function Assert-OfflineProvisioningContract {
             }
         }
     } finally { $archiveHandle.Dispose() }
-    Write-Host 'PASS: offline PostgreSQL archive SHA-256, EDB binary set, bundled SQL templates and no target-host downloader.'
+    Write-Host 'PASS: offline PostgreSQL archive SHA-256, EDB binary set, bundled SQL templates, migration executable/script, module Runtime grants and no target-host downloader.'
 }
 
 Assert-OfflineProvisioningContract
@@ -1255,6 +1268,15 @@ function Assert-DatabaseProvisioning([string] $Phase) {
         $adminBundle = $null
     }
 
+    $migrationSecretAcl = Get-Acl -LiteralPath $migrationCredentialFile
+    $migrationSecretSids = @($migrationSecretAcl.Access | ForEach-Object {
+        $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value
+    })
+    if (-not $migrationSecretAcl.AreAccessRulesProtected -or $migrationSecretSids.Count -ne 2 -or
+        ($migrationSecretSids -notcontains [string]$state.ProvisioningAdminSid) -or
+        ($migrationSecretSids -notcontains 'S-1-5-18')) {
+        throw 'The migration DPAPI credential ACL must be restricted to the original Setup administrator and SYSTEM.'
+    }
     $secretAcl = Get-Acl -LiteralPath $connectionFile
     $identities = @($secretAcl.Access | ForEach-Object { $_.IdentityReference.Value })
     if (-not ($identities -contains 'NT SERVICE\MDGsmApi') -or
