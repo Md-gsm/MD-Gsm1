@@ -16,6 +16,7 @@ $keyMarkerName = 'Provisioned'
 $serviceSetupScript = Join-Path $installDirectory 'Install-MDGsmApiService.ps1'
 $serviceStatePath = Join-Path $env:TEMP 'MD-Gsm-Service-Rollback-Test.json'
 $script:initialInstallationId = $null
+$script:initialMigrationCredentialHash = $null
 $script:initialWizardProcess = $null
 $script:initialWizardUser = $null
 $script:initialWizardSessionId = $null
@@ -1143,6 +1144,16 @@ function Assert-DatabaseProvisioning([string] $Phase) {
     } elseif ($connectionHash -ne $script:initialRuntimeConnectionHash) {
         throw "The protected API database credential changed during '$Phase'; Repair/Reinstall must preserve it."
     }
+    $migrationCredentialPath = Join-Path (Split-Path -Parent $statePath) 'migration-login.dpapi'
+    if (-not (Test-Path -LiteralPath $migrationCredentialPath -PathType Leaf)) {
+        throw "The protected migration LOGIN credential is missing after '$Phase'."
+    }
+    $migrationCredentialHash = (Get-FileHash -LiteralPath $migrationCredentialPath -Algorithm SHA256).Hash
+    if ($null -eq $script:initialMigrationCredentialHash) {
+        $script:initialMigrationCredentialHash = $migrationCredentialHash
+    } elseif ($migrationCredentialHash -ne $script:initialMigrationCredentialHash) {
+        throw "The protected migration LOGIN credential changed during '$Phase'; Repair/Reinstall must preserve it."
+    }
 
     $adminBundle = (Unprotect-TestSecret $adminSecretPath) | ConvertFrom-Json
     $connectionString = Unprotect-TestSecret $connectionFile
@@ -1203,8 +1214,8 @@ function Assert-DatabaseProvisioning([string] $Phase) {
             throw 'The mdgsm_runtime role has members other than mdgsm_api_runtime.'
         }
         $migrationHistory = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d mdgsm -t -A -c "SELECT count(*) FROM pg_tables WHERE schemaname='public' AND tablename='mdgsm_migration_history';"
-        if ($LASTEXITCODE -ne 0 -or "$migrationHistory".Trim() -ne '0') {
-            throw 'Installer unexpectedly applied application schema migrations.'
+        if ($LASTEXITCODE -ne 0 -or "$migrationHistory".Trim() -ne '1') {
+            throw 'Central Setup did not apply the application migration-history ledger before API activation.'
         }
 
         $env:PGPASSWORD = $runtimePassword
@@ -1394,7 +1405,12 @@ function Assert-DatabaseProvisioning([string] $Phase) {
     if ($apiSettings -match 'Password=|mdgsm_api_runtime.{0,30}Password') {
         throw 'The API checked-in production configuration contains a database credential.'
     }
-    Write-Host ("PASS: PostgreSQL 18.7 identity, dedicated service SID, exact data-root/data-directory DACLs, loopback-only listener, API LOGIN/membership, protected secret preservation, read-only catalog export and no schema migrations verified after '$Phase'.")
+    $migrationProvisioningProof = Join-Path $PSScriptRoot 'Test-MDGsmApplicationMigrationProvisioning.ps1'
+    if (-not (Test-Path -LiteralPath $migrationProvisioningProof -PathType Leaf)) {
+        throw 'The Windows real-migration provisioning proof script is missing.'
+    }
+    & $migrationProvisioningProof -Phase $Phase
+    Write-Host ("PASS: PostgreSQL 18.7 identity, application migrations, migration_runner → mdgsm_schema_owner, API LOGIN/membership, protected secret preservation, read-only catalog export and exact service/DACL checks verified after '$Phase'.")
 }
 
 function Unprotect-TestSecret([string] $Path) {
