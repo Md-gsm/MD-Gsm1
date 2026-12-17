@@ -11,11 +11,6 @@ using MDGsm.Organization.Domain;
 namespace MDGsm.Infrastructure.AuditSecurity;
 
 /// <summary>
-/// Maps the six accepted first-run History facts to source-local AuditSecurity intents.
-/// No default stream, event registration or outcome is supplied: composition must provide
-/// values accepted by Organization, AuditSecurity, Platform and Security before activation.
-/// </summary>
-/// <summary>
 /// Explicit event registration facts supplied only by an accepted AuditSecurity/Platform composition.
 /// CausationId is required as a decision field; null is an explicit no-causation decision, not an implicit default.
 /// </summary>
@@ -35,6 +30,11 @@ public sealed class OrganizationFirstRunAuditOutboxOptions
     public required IReadOnlyDictionary<string, OrganizationFirstRunAuditEventRegistration> AcceptedRegistrationsByHistoryOperation { get; init; }
 }
 
+/// <summary>
+/// Maps the six accepted first-run History facts to source-local AuditSecurity intents.
+/// No default stream, event registration or outcome is supplied: composition must provide
+/// values accepted by Organization, AuditSecurity, Platform and Security before activation.
+/// </summary>
 public sealed class OrganizationFirstRunAuditOutbox : IOrganizationFirstRunAuditOutbox
 {
     private sealed record FirstRunFactDefinition(
