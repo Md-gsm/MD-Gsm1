@@ -194,6 +194,8 @@ public sealed class OrganizationFirstRunAuditOutbox : IOrganizationFirstRunAudit
                 throw new InvalidOperationException("The accepted AuditSecurity EventTypeCode does not match the reviewed first-run fact mapping for " + operation + ".");
             if (registration.SchemaVersion < 1 || registration.CanonicalizationVersion < 1)
                 throw new InvalidOperationException("AuditSecurity schema and canonicalization versions must be positive and explicitly accepted.");
+            if (registration.CausationId == Guid.Empty)
+                throw new InvalidOperationException("A configured CausationId must be a non-empty accepted identifier; use explicit null only when that decision is accepted.");
             ArgumentException.ThrowIfNullOrWhiteSpace(registration.OutcomeCode);
         }
     }
