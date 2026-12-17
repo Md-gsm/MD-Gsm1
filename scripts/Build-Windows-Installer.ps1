@@ -28,6 +28,7 @@ $vcRedistPath = Join-Path $dependenciesDir $vcRedistName
 $issFile = Join-Path $repoRoot 'installer\MDGsm-Setup.iss'
 $clientIssFile = Join-Path $repoRoot 'installer\MDGsm-Client.iss'
 $centralProvisioner = Join-Path $repoRoot 'installer\Provision-MDGsmCentralDatabase.ps1'
+$applicationMigrationScript = Join-Path $repoRoot 'installer\Apply-MDGsmApplicationMigrations.ps1'
 $o46DbaProvisioner = Join-Path $repoRoot 'installer\Initialize-MDGsmO46DatabaseAuthorization.ps1'
 $o46JournalDirectoryProvisioner = Join-Path $repoRoot 'installer\Initialize-MDGsmO46JournalDirectory.ps1'
 $networkProvisioner = Join-Path $repoRoot 'installer\Configure-MDGsmNetwork.ps1'
@@ -50,7 +51,7 @@ $runtimeGrantFiles = @(
     (Join-Path $repoRoot 'database\operations\organization-first-run-runtime-role-grants.sql'),
     (Join-Path $repoRoot 'database\operations\accounting-first-run-runtime-role-grants.sql')
 )
-foreach ($requiredPath in @($solution, $desktopProject, $apiProject, $migratorProject, $issFile, $clientIssFile, $centralProvisioner, $o46DbaProvisioner, $o46JournalDirectoryProvisioner, $networkProvisioner, $clientConnectionImporter, $clientTrustUninstaller, $desktopSettingsFile, $apiProductionSettingsFile) + $sqlProvisioningFiles + $runtimeGrantFiles) {
+foreach ($requiredPath in @($solution, $desktopProject, $apiProject, $migratorProject, $issFile, $clientIssFile, $centralProvisioner, $applicationMigrationScript, $o46DbaProvisioner, $o46JournalDirectoryProvisioner, $networkProvisioner, $clientConnectionImporter, $clientTrustUninstaller, $desktopSettingsFile, $apiProductionSettingsFile) + $sqlProvisioningFiles + $runtimeGrantFiles) {
     if (-not (Test-Path -LiteralPath $requiredPath)) { throw "Required build input was not found: $requiredPath" }
 }
 
@@ -259,4 +260,4 @@ foreach ($installer in @($centralInstaller, $clientInstaller)) {
     Set-Content -LiteralPath ($installer + '.sha256') -Value $hashLine -Encoding ASCII
     Write-Host "PASS: Windows installer created: $installer" -ForegroundColor Green
 }
-Write-Host 'Central Setup embeds PostgreSQL 18.7, self-contained .NET 10 Desktop/API/database migrator payloads, and SQL/Runtime grants. Setup applies the application migrations to the managed database before API startup using a restricted migration identity. Client Setup installs only Desktop and imports the trusted HTTPS bundle.' -ForegroundColor Yellow
+Write-Host 'Central Setup embeds PostgreSQL 18.7, self-contained .NET 10 Desktop/API/database migrator payloads, and the isolated migration-stage script. Setup applies all application migrations and exact IdentityAccess/Organization/Accounting Runtime grants before API startup using a protected, restricted migration identity. Client Setup installs only Desktop and imports the trusted HTTPS bundle.' -ForegroundColor Yellow
