@@ -2,7 +2,6 @@ using System.Collections.Generic;
 using System.Data.Common;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Data.Common;
 using MDGsm.Organization.Domain;
 
 namespace MDGsm.Organization.Application;
