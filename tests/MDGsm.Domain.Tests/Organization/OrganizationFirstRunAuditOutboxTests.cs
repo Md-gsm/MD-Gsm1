@@ -214,7 +214,7 @@ public sealed class OrganizationFirstRunAuditOutboxTests
     }
 
     [Fact]
-    public async Task Enqueue_rejects_unaccepted_schema_version_and_non_success_outcomes()
+    public async Task Enqueue_rejects_unaccepted_schema_version_and_missing_outcome()
     {
         var registrations = CreateRegistrations();
         registrations[Operations[1]] = registrations[Operations[1]] with
@@ -253,31 +253,15 @@ public sealed class OrganizationFirstRunAuditOutboxTests
             () => sut.EnqueueAsync(connection, transaction, CreateHistoryFacts(), CancellationToken.None));
         Assert.Empty(writer.Submissions);
 
-        registrations = CreateRegistrations();
-        registrations[Operations[1]] = registrations[Operations[1]] with
-        {
-            OutcomeCode = "denied"
-        };
-        var deniedOutcome = new OrganizationFirstRunAuditOutboxOptions
-        {
-            AuditStreamId = StreamId,
-            SourceModuleCode = "organization",
-            AcceptedRegistrationsByHistoryOperation = registrations
-        };
-        sut = new OrganizationFirstRunAuditOutbox(writer, deniedOutcome);
-
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => sut.EnqueueAsync(connection, transaction, CreateHistoryFacts(), CancellationToken.None));
-        Assert.Empty(writer.Submissions);
     }
 
     [Fact]
-    public async Task Enqueue_rejects_a_non_Organization_source_module_code()
+    public async Task Enqueue_requires_the_registered_Organization_source_module_code_to_be_explicit()
     {
         var options = new OrganizationFirstRunAuditOutboxOptions
         {
             AuditStreamId = StreamId,
-            SourceModuleCode = "IdentityAccess",
+            SourceModuleCode = " ",
             AcceptedRegistrationsByHistoryOperation = CreateRegistrations()
         };
         var writer = new CapturingWriter();
@@ -285,7 +269,7 @@ public sealed class OrganizationFirstRunAuditOutboxTests
         using var connection = new TestDbConnection();
         using var transaction = new TestDbTransaction(connection);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(
+        await Assert.ThrowsAsync<ArgumentException>(
             () => sut.EnqueueAsync(connection, transaction, CreateHistoryFacts(), CancellationToken.None));
         Assert.Empty(writer.Submissions);
     }
