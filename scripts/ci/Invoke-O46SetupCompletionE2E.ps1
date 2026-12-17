@@ -148,11 +148,11 @@ function Unprotect-AdminSecret {
     $plain = $null
     try {
         $plain = [System.Security.Cryptography.ProtectedData]::Unprotect(
-            $cipher, $null, [Security.Cryptography.DataProtectionScope]::LocalMachine)
+            $cipher, $null, [System.Security.Cryptography.DataProtectionScope]::LocalMachine)
         return ([System.Text.Encoding]::UTF8.GetString($plain) | ConvertFrom-Json)
     } finally {
         [System.Array]::Clear($cipher, 0, $cipher.Length)
-        if ($null -ne $plain) { [Array]::Clear($plain, 0, $plain.Length) }
+        if ($null -ne $plain) { [System.Array]::Clear($plain, 0, $plain.Length) }
     }
 }
 function Assert-PostgreSqlRows {
@@ -264,7 +264,7 @@ if ($Mode -eq 'Complete') {
 
         $root = [System.Windows.Automation.AutomationElement]::FromHandle($wizard.MainWindowHandle)
         $button = Find-Control $root 'O46.Submit'
-        if ($button.Current.Name -cne 'ادامه راه‌اندازی') {
+        if ($button.Current.Name -cne $continueLabel) {
             throw 'The real WPF Wizard lost the explicit post-OwnerBound Continue action.'
         }
         if ($button.Current.IsEnabled -and
@@ -282,6 +282,9 @@ if ($Mode -eq 'Complete') {
     }
     Assert-PostgreSqlRows
     $login = Wait-Window $loginTitle 90 -RejectWizard
+    if ($login.Id -ne $wizard.Id) {
+        throw 'The first-run Wizard and ordinary Login were not displayed by the same Desktop process.'
+    }
     Write-Host ('PASS: OwnerBound -> OrganizationCreated -> InitialFiscalPeriodCreated -> durable Completed. SetupOperationId=' + [string]$completed.SetupOperationId)
     Write-Host 'PASS: PostgreSQL 18 first-run records: Owner=1, Organization=1, Unit=1, Branch=1, Warehouse=1, Owner assignments=2, History=6, Outbox=6, PENDING deliveries=6, FiscalPeriod=1, Accounting receipt=1.'
     Write-Host 'PASS: the same WPF process handed off from Setup Wizard to the ordinary Login window.'
