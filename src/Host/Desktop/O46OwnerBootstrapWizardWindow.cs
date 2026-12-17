@@ -525,6 +525,7 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         _ownerBound = true;
         _password.Clear();
         _username.IsEnabled = false;
+        _password.IsEnabled = false;
         _displayName.IsEnabled = false;
         _email.IsEnabled = false;
         var inputsPersisted = _validatedShopName is not null && _validatedJalaliFiscalYear.HasValue;
