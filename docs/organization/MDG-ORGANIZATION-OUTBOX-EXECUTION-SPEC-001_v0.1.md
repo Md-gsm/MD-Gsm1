@@ -48,30 +48,34 @@ The PostgreSQL Organization command invokes this port immediately after all six 
 
 ### 3.2 Shared Infrastructure bridge
 
-OrganizationFirstRunAuditOutbox maps the six History operation codes to AuditEventSubmission values and delegates each to the published IAuditEventOutboxWriter. The bridge validates the exact six-fact set, unique History EventIds, the same open connection/transaction, a non-empty accepted AuditStreamId, the accepted source/outcome codes and a complete six-entry event-type registration map.
+OrganizationFirstRunAuditOutbox maps the six History operation codes to AuditEventSubmission values and delegates each to the published IAuditEventOutboxWriter. The bridge validates the exact six-fact set, unique History EventIds and idempotency keys, one server-verified Owner actor and SetupOperation correlation, the exact open caller connection/transaction and a non-empty configured AuditStreamId. It requires six explicit per-operation registration objects. Each object carries the exact candidate EventTypeCode, accepted schema and canonicalization versions, fixed success OutcomeCode and an explicit nullable CausationId decision. The EventTypeCode must match the six-fact mapping in §4 exactly; no arbitrary operation-to-event remapping is accepted. Blank outcomes, non-positive versions, missing registrations and extra registrations fail before the first Writer call.
 
-The bridge emits no free-form Metadata. The canonicalizer remains the published AuditSecurity Contracts v1 implementation. SourceEventId is the exact immutable History EventId; CorrelationId is the trusted SetupOperationId already stored in that History fact; Actor and Subject are copied from the server-verified History attribution. The bridge does not derive a stream identity, CausationId, EventTypeCode or OutcomeCode from user input.
+The six EventTypeCodes remain NOT REGISTERED in the governing v0.4 proposal. The registration object is a composition input that may be supplied only after the external registration/acceptance decisions are completed; it is not evidence that the current registry already contains those codes. The live composition remains fail-closed and does not register the concrete bridge.
 
-EventId is generated server-side as UUIDv7 for each intent. Exact first-run retries do not regenerate or enqueue events because the OrganizationCreated receipt is reconciled before the write path. An unknown commit is resolved by the same receipt, not by resubmitting a new set of EventIds.
+The bridge emits no free-form Metadata. The canonicalizer remains the published AuditSecurity Contracts v1 implementation. SourceEventId is the exact immutable History EventId; CorrelationId is the trusted SetupOperationId already stored in that History fact; Actor and Subject are copied from the server-verified History attribution. CausationId is taken only from the explicit per-operation registration decision; null is not silently selected by the bridge. The bridge does not derive a stream identity, EventTypeCode or OutcomeCode from user input.
+
+EventId is generated server-side as UUIDv7 for each intent, still subject to the Platform/AuditSecurity identity decision. Exact first-run retries do not regenerate or enqueue events because the OrganizationCreated receipt is reconciled before the write path. An unknown commit is resolved by the same receipt, not by resubmitting a new set of EventIds.
 
 ### 3.3 Fail-closed activation
 
 The default persistence composition registers UnavailableOrganizationFirstRunAuditOutbox. Therefore a composition that has not received the required event registration, stream identity, physical schema and custody approvals cannot silently skip Outbox work or report Organization creation as successful.
 
-The concrete bridge exists as source code but is not registered for live use. The test-only recording port in the existing Organization PostgreSQL suite verifies the hand-off boundary and six-fact shape only; it is not PostgreSQL Outbox persistence evidence.
+The concrete bridge exists as source code but is not registered for live use. Unit tests cover the six-fact shape, exact candidate EventType mapping, attribution, pre-validation and same-transaction hand-off. A disposable PostgreSQL integration proof now runs that bridge against the existing generic PostgresAuditEventOutboxStore: it verifies six initial event/delivery rows, the exact SourceEventId/EventType mapping, caller-transaction rollback and commit, empty Metadata and explicit null CausationId. The integration fixture creates temporary test schemas/tables directly; it is not Organization production-schema migration evidence, does not execute the full Organization resource/History/receipt adapter against PostgreSQL, and does not prove production registry acceptance.
 
 ## 4. Six History-to-Audit facts
 
-The implementation requires an exact mapping for these operation codes. The EventTypeCode values in the parent v0.4 document remain candidates until AuditSecurity registers and accepts them; they are not hard-coded as active registrations here.
+The implementation maps the six current History operation codes to the exact six EventTypeCode candidates recorded in the parent v0.4 proposal. The candidate codes remain NOT REGISTERED; this table is a fixed mapping guard, not an active registration.
 
-| Organization History operation | Required source intent |
-|---|---|
-| organization.first.run.created | one root-created intent |
-| organization.unit.first.run.created | one SHOP-unit-created intent |
-| organization.branch.first.run.created | one MAIN-Branch-created intent |
-| organization.warehouse.first.run.created | one DEFAULT-Warehouse-created intent |
-| organization.assignment.branch.first.run.created | one Product Owner Branch assignment intent |
-| organization.assignment.warehouse.first.run.created | one Product Owner Warehouse assignment intent |
+| Organization History operation | Exact candidate EventTypeCode | Approval attribution |
+|---|---|---|
+| organization.first.run.created | organization.first.run.root.created | NotRequired |
+| organization.unit.first.run.created | organization.first.run.shop.unit.created | NotRequired |
+| organization.branch.first.run.created | organization.first.run.main.branch.created | NotRequired |
+| organization.warehouse.first.run.created | organization.first.run.default.warehouse.created | NotRequired |
+| organization.assignment.branch.first.run.created | organization.first.run.product.owner.direct.branch.assignment.created | PRODUCT_OWNER_DIRECT |
+| organization.assignment.warehouse.first.run.created | organization.first.run.product.owner.direct.warehouse.assignment.created | PRODUCT_OWNER_DIRECT |
+
+The six-operation order is fixed in source code. The complete History envelope is validated for exact operation/resource/approval semantics, unique EventId and idempotency identities, and shared Owner actor/SetupOperation correlation before the first call to IAuditEventOutboxWriter.
 
 Each submission has empty Metadata. The two assignment facts preserve the Product Owner direct attribution in Organization History and use the exact server-derived Actor/Subject references. No reason text, account display name, shop name, password, credential, token or personal data is copied into Audit Metadata.
 
@@ -108,12 +112,13 @@ After a separately accepted worker is enabled, delivery must be at-least-once. C
 | Proof | Required assertion |
 |---|---|
 | Transaction identity | Outbox writer receives the exact open NpgsqlConnection and active NpgsqlTransaction used by the Organization UnitOfWork |
-| Atomic commit | all six source intents and six delivery rows commit with Organization facts, six History records and final receipt |
-| Atomic rollback | failure on any Outbox insert or final receipt leaves zero rows from the whole First-Run transaction |
+| Mapper/writer atomic commit (disposable) | all six source intents and six initial delivery rows commit with the six fixture source facts in the exact caller transaction |
+| Mapper/writer atomic rollback (disposable) | rolling back the caller transaction removes all six source intents, six delivery rows and six fixture source facts |
+| Full Organization transaction (not yet proven) | production PostgreSQL proof must show Outbox, actual Organization facts, six Migration 0018 History records and final OrganizationCreated receipt commit/rollback together |
 | Exact replay | same EventId + same digest retains one event and one delivery row |
 | Payload collision | same EventId + changed digest fails and does not mutate the original intent |
 | Missing delivery | existing event without delivery state fails closed |
-| Catalog gate | missing, unregistered or duplicate event type blocks before any Organization receipt can be committed |
+| Registration gate | missing/incomplete accepted registration objects, a candidate EventTypeCode mismatch, non-positive schema/canonicalization version or blank OutcomeCode blocks before the first Writer call; actual AuditSecurity registry acceptance remains an external gate |
 | Stream gate | empty or unaccepted AuditStreamId blocks before any Organization receipt can be committed |
 | Metadata | non-empty Metadata rejected until exact per-event allow-list acceptance exists |
 | Canonicalization | Contract and Domain golden vectors match byte-for-byte; NFC, strict UTF-8 and UTC microsecond rules match |
