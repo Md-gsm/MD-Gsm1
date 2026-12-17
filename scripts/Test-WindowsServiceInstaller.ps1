@@ -1269,12 +1269,23 @@ function Assert-DatabaseProvisioning([string] $Phase) {
     }
 
     $migrationSecretAcl = Get-Acl -LiteralPath $migrationCredentialFile
-    $migrationSecretSids = @($migrationSecretAcl.Access | ForEach-Object {
-        $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value
-    })
-    if (-not $migrationSecretAcl.AreAccessRulesProtected -or $migrationSecretSids.Count -ne 2 -or
-        ($migrationSecretSids -notcontains [string]$state.ProvisioningAdminSid) -or
-        ($migrationSecretSids -notcontains 'S-1-5-18')) {
+    $expectedMigrationSids = @([string]$state.ProvisioningAdminSid, 'S-1-5-18')
+    $seenMigrationSids = @{}
+    if (-not $migrationSecretAcl.AreAccessRulesProtected -or @($migrationSecretAcl.Access).Count -ne 2) {
+        throw 'The migration DPAPI credential ACL must be protected and contain exactly two explicit principals.'
+    }
+    foreach ($rule in $migrationSecretAcl.Access) {
+        $sid = $rule.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value
+        if ($sid -notin $expectedMigrationSids -or
+            $rule.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow -or
+            $rule.IsInherited -or
+            [int]$rule.FileSystemRights -ne [int][System.Security.AccessControl.FileSystemRights]::FullControl) {
+            throw 'The migration DPAPI credential ACL contains an unexpected principal or right.'
+        }
+        $seenMigrationSids[$sid] = $true
+    }
+    if (-not $seenMigrationSids.ContainsKey([string]$state.ProvisioningAdminSid) -or
+        -not $seenMigrationSids.ContainsKey('S-1-5-18')) {
         throw 'The migration DPAPI credential ACL must be restricted to the original Setup administrator and SYSTEM.'
     }
     $secretAcl = Get-Acl -LiteralPath $connectionFile
