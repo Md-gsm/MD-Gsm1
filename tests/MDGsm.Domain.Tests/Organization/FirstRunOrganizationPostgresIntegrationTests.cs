@@ -211,6 +211,34 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
 
     [Fact]
     [Trait("Category", "Integration")]
+    public async Task Failure_after_partial_source_outbox_inserts_rolls_back_all_Organization_and_Outbox_writes()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        await new DatabaseMigrationRunner().ApplyPendingAsync(
+            database.ConnectionString, requireDisposableMarker: true);
+        await CreateOrganizationFirstRunAuditOutboxTablesAsync(database.ConnectionString);
+        var seed = await SeedOwnerAsync(database.ConnectionString, bindOwner: true);
+        await using var dataSource = NpgsqlDataSource.Create(database.ConnectionString);
+
+        var postgresWriter = new PostgresAuditEventOutboxStore(dataSource, "organization");
+        var failingWriter = new FailAfterNOrganizationAuditEventOutboxWriter(postgresWriter, failOnCall: 3);
+        var auditOutbox = CreatePostgresFirstRunAuditOutbox(dataSource, failingWriter);
+        var command = CreateCommand(
+            seed.InstallationId, seed.SetupOperationId, seed.AccountId, "فروشگاه Outbox ناموفق");
+
+        var result = await CreateService(
+            dataSource, seed.AccountId, firstRunAuditOutbox: auditOutbox).ExecuteAsync(
+                command, CreateLocalProof(seed), CancellationToken.None);
+
+        Assert.Equal(FirstRunOrganizationOutcome.Unavailable, result.Outcome);
+        Assert.Null(result.Receipt);
+        Assert.Null(result.ExistingReceipt);
+        await AssertNoFirstRunWritesAsync(database.ConnectionString, seed.InstallationId);
+        await AssertNoFirstRunAuditOutboxRowsAsync(database.ConnectionString);
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
     public async Task Failure_while_inserting_the_final_receipt_rolls_back_every_Organization_fact_and_history_event()
     {
         await using var database = await TestDatabase.CreateAsync();
@@ -339,7 +367,8 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
     }
 
     private static OrganizationFirstRunAuditOutbox CreatePostgresFirstRunAuditOutbox(
-        NpgsqlDataSource dataSource)
+        NpgsqlDataSource dataSource,
+        IAuditEventOutboxWriter? writer = null)
     {
         var eventTypes = new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -362,7 +391,7 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
             },
             StringComparer.Ordinal);
         return new OrganizationFirstRunAuditOutbox(
-            new PostgresAuditEventOutboxStore(dataSource, "organization"),
+            writer ?? new PostgresAuditEventOutboxStore(dataSource, "organization"),
             new OrganizationFirstRunAuditOutboxOptions
             {
                 AuditStreamId = Guid.CreateVersion7(),
@@ -495,6 +524,25 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
 
     // Tests that do not construct test Outbox custody retain a recording port to verify
     // the Application boundary without claiming PostgreSQL Outbox persistence.
+    private sealed class FailAfterNOrganizationAuditEventOutboxWriter(
+        IAuditEventOutboxWriter inner,
+        int failOnCall) : IAuditEventOutboxWriter
+    {
+        private int _callCount;
+
+        public Task EnqueueAsync(
+            System.Data.Common.DbConnection sourceConnection,
+            System.Data.Common.DbTransaction sourceTransaction,
+            AuditEventSubmission submission,
+            CancellationToken cancellationToken)
+        {
+            if (Interlocked.Increment(ref _callCount) == failOnCall)
+                throw new InvalidOperationException("Intentional PostgreSQL source Outbox writer failure after partial inserts.");
+            return inner.EnqueueAsync(
+                sourceConnection, sourceTransaction, submission, cancellationToken);
+        }
+    }
+
     private sealed class RecordingFirstRunAuditOutbox : IOrganizationFirstRunAuditOutbox
     {
         public Task EnqueueAsync(
