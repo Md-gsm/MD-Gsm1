@@ -19,6 +19,7 @@ $script:initialInstallationId = $null
 $script:initialWizardProcess = $null
 $script:initialWizardUser = $null
 $script:initialWizardSessionId = $null
+$script:initialMigrationCredentialHash = $null
 
 $powerShell51 = Join-Path $env:windir 'System32\WindowsPowerShell\v1.0\powershell.exe'
 
@@ -1113,7 +1114,8 @@ function Assert-DatabaseProvisioning([string] $Phase) {
     $statePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-state.json'
     $adminSecretPath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-admin.dpapi'
     $connectionFile = Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api\database-connection.dpapi'
-    foreach ($required in @($psql, $statePath, $adminSecretPath, $connectionFile, $o46DbaTool)) {
+    $migrationCredentialFile = Join-Path $env:ProgramData 'MD-Gsm\Secrets\Migration\migration-login.dpapi'
+    foreach ($required in @($psql, $statePath, $adminSecretPath, $connectionFile, $migrationCredentialFile, $o46DbaTool)) {
         if (-not (Test-Path -LiteralPath $required -PathType Leaf)) {
             throw "A required central database provisioning file is missing after '$Phase'."
         }
@@ -1127,7 +1129,10 @@ function Assert-DatabaseProvisioning([string] $Phase) {
         [string]::IsNullOrWhiteSpace([string]$state.PostgreSqlSystemIdentifier) -or
         [string]$state.PostgreSqlSystemIdentifier -notmatch '^\d{10,20}$' -or
         [string]::IsNullOrWhiteSpace([string]$state.InstallationId) -or
-        [string]$state.InstallationId -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$') {
+        [string]$state.InstallationId -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$' -or
+        [int]$state.ApplicationMigrationCount -ne 20 -or
+        [int]$state.ApplicationMigrationMaxVersion -ne 30 -or
+        [string]::IsNullOrWhiteSpace([string]$state.ApplicationMigrationsVerifiedAtUtc)) {
         throw "The central PostgreSQL state does not record the approved ready identity, immutable cluster ID and UUIDv7 InstallationId after '$Phase'."
     }
     if ($null -eq $script:initialInstallationId) {
@@ -1146,6 +1151,14 @@ function Assert-DatabaseProvisioning([string] $Phase) {
 
     $adminBundle = (Unprotect-TestSecret $adminSecretPath) | ConvertFrom-Json
     $connectionString = Unprotect-TestSecret $connectionFile
+    $migrationPassword = Unprotect-TestSecret $migrationCredentialFile
+    if ($migrationPassword -notmatch '^[A-Za-z0-9_-]{40,80}$') { throw 'The protected Setup migration credential is malformed.' }
+    $migrationCredentialHash = (Get-FileHash -LiteralPath $migrationCredentialFile -Algorithm SHA256).Hash
+    if ($null -eq $script:initialMigrationCredentialHash) {
+        $script:initialMigrationCredentialHash = $migrationCredentialHash
+    } elseif ($migrationCredentialHash -ne $script:initialMigrationCredentialHash) {
+        throw 'The protected migration LOGIN credential changed during Repair/reinstall.'
+    }
     $pattern = '^Host=127\.0\.0\.1;Port=(\d{4,5});Database=mdgsm;Username=mdgsm_api_runtime;Password=([A-Za-z0-9_-]{40,80});Timeout=15;Command Timeout=30;Pooling=true$'
     if ($connectionString -notmatch $pattern -or [int]$Matches[1] -ne [int]$state.Port) {
         throw "The protected API connection secret does not match the expected local product identity after '$Phase'."
@@ -1202,9 +1215,22 @@ function Assert-DatabaseProvisioning([string] $Phase) {
         if ($LASTEXITCODE -ne 0 -or "$runtimeGroupUnexpectedMemberCount".Trim() -ne '0') {
             throw 'The mdgsm_runtime role has members other than mdgsm_api_runtime.'
         }
-        $migrationHistory = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d mdgsm -t -A -c "SELECT count(*) FROM pg_tables WHERE schemaname='public' AND tablename='mdgsm_migration_history';"
-        if ($LASTEXITCODE -ne 0 -or "$migrationHistory".Trim() -ne '0') {
-            throw 'Installer unexpectedly applied application schema migrations.'
+        $migrationHistory = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d mdgsm -t -A -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
+        if ($LASTEXITCODE -ne 0 -or "$migrationHistory".Trim() -ne '20|30') {
+            throw 'The installer did not apply all registered migrations through 0030.'
+        }
+        $migrationObjects = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d mdgsm -t -A -c "SELECT (to_regclass('organization.audit_outbox_events') IS NOT NULL AND to_regclass('organization.audit_outbox_delivery') IS NOT NULL AND to_regclass('accounting.initial_fiscal_period_receipts') IS NOT NULL AND to_regclass('identity.product_owner_bindings') IS NOT NULL)::text;"
+        if ($LASTEXITCODE -ne 0 -or "$migrationObjects".Trim() -ne 'true') {
+            throw 'The installed database is missing Organization Outbox, Accounting receipt or IdentityAccess owner-binding schema.'
+        }
+        $runtimeApplicationGrants = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d mdgsm -t -A -c "SELECT (has_schema_privilege('mdgsm_runtime','organization','USAGE') AND has_table_privilege('mdgsm_runtime','organization.audit_outbox_events','SELECT') AND has_table_privilege('mdgsm_runtime','organization.audit_outbox_events','INSERT') AND NOT has_table_privilege('mdgsm_runtime','organization.audit_outbox_events','UPDATE') AND has_schema_privilege('mdgsm_runtime','accounting','USAGE') AND has_table_privilege('mdgsm_runtime','accounting.fiscal_periods','INSERT') AND NOT has_table_privilege('mdgsm_runtime','accounting.fiscal_periods','UPDATE') AND has_table_privilege('mdgsm_runtime','identity.accounts','SELECT') AND NOT has_table_privilege('mdgsm_runtime','identity.accounts','INSERT'))::text;"
+        if ($LASTEXITCODE -ne 0 -or "$runtimeApplicationGrants".Trim() -ne 'true') {
+            throw 'Least-privilege IdentityAccess/Organization/Accounting Runtime ACL verification failed.'
+        }
+        $env:PGPASSWORD = $migrationPassword
+        $migrationIdentity = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U migration_runner -d mdgsm -t -A -c "SELECT session_user || '|' || current_user || '|' || current_database() || '|' || (current_setting('server_version_num')::integer / 10000)::text;"
+        if ($LASTEXITCODE -ne 0 -or (@($migrationIdentity) -join '').Trim() -ne 'migration_runner|migration_runner|mdgsm|18') {
+            throw 'The protected migration LOGIN failed its live PostgreSQL identity proof.'
         }
 
         $env:PGPASSWORD = $runtimePassword
@@ -1223,6 +1249,7 @@ function Assert-DatabaseProvisioning([string] $Phase) {
         if ($null -eq $oldPassword) { Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue }
         else { $env:PGPASSWORD = $oldPassword }
         $runtimePassword = $null
+        $migrationPassword = $null
         $adminPassword = $null
         $connectionString = $null
         $adminBundle = $null
@@ -3412,9 +3439,12 @@ if ([string]$stateAfterUninstall.InstallationId -cne [string]$script:initialInst
 }
 $pgServiceAfterUninstall = Get-Service -Name 'MDGsmPostgreSQL18' -ErrorAction SilentlyContinue
 $connectionFileAfterUninstall = Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api\database-connection.dpapi'
+$migrationCredentialAfterUninstall = Join-Path $env:ProgramData 'MD-Gsm\Secrets\Migration\migration-login.dpapi'
 if ($null -eq $pgServiceAfterUninstall -or $pgServiceAfterUninstall.Status -ne 'Running' -or
     -not (Test-Path -LiteralPath $connectionFileAfterUninstall -PathType Leaf) -or
-    (Get-FileHash -LiteralPath $connectionFileAfterUninstall -Algorithm SHA256).Hash -ne $script:initialRuntimeConnectionHash) {
+    (Get-FileHash -LiteralPath $connectionFileAfterUninstall -Algorithm SHA256).Hash -ne $script:initialRuntimeConnectionHash -or
+    -not (Test-Path -LiteralPath $migrationCredentialAfterUninstall -PathType Leaf) -or
+    (Get-FileHash -LiteralPath $migrationCredentialAfterUninstall -Algorithm SHA256).Hash -ne $script:initialMigrationCredentialHash) {
     throw 'API uninstall removed or changed the central PostgreSQL cluster or protected runtime credential.'
 }
 
