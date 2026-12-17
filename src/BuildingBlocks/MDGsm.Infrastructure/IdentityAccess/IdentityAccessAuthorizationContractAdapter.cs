@@ -323,147 +323,85 @@ public sealed class IdentityAccessAuthorizationContractAdapter(
 
         try
         {
-            Guid accountId;
-            Guid boundSetupOperationId;
-            int claimFingerprintVersion;
-            string claimFingerprint;
-            DateTimeOffset claimCommittedAtUtc;
+            // Runtime cannot SELECT or UPDATE the O-46 binding/Claim/Challenge tables.
+            // IdentityAccess owns this fixed SECURITY DEFINER function; it takes the
+            // original FOR SHARE locks as mdgsm_schema_owner on this caller transaction.
+            await using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                SELECT status_code,
+                       resolved_installation_id,
+                       resolved_setup_operation_id,
+                       resolved_account_id,
+                       claim_payload_fingerprint_version,
+                       claim_payload_fingerprint,
+                       claim_committed_at_utc,
+                       reason_code
+                FROM identity.resolve_initial_owner_binding_evidence(
+                    @installation_id, @setup_operation_id);
+                """;
+            AddParameter(command, "@installation_id", installationId);
+            AddParameter(command, "@setup_operation_id", setupOperationId);
 
-            // Lock the canonical immutable installation binding first. A local
-            // OwnerBound file or a caller-provided AccountId is never consulted.
-            await using (var bindingCommand = connection.CreateCommand())
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            if (!await reader.ReadAsync(cancellationToken))
             {
-                bindingCommand.Transaction = transaction;
-                bindingCommand.CommandText = """
-                    SELECT installation_id, account_id, setup_operation_id
-                    FROM identity.product_owner_bindings
-                    WHERE installation_id = @installation_id
-                    FOR SHARE;
-                    """;
-                AddParameter(bindingCommand, "@installation_id", installationId);
+                return BootstrapDecision(BootstrapOwnerBindingStatus.Unavailable, null, null, null,
+                    "bootstrap_owner_binding_reader_returned_no_row");
+            }
 
-                await using var reader = await bindingCommand.ExecuteReaderAsync(cancellationToken);
-                if (!await reader.ReadAsync(cancellationToken))
-                {
-                    return BootstrapDecision(BootstrapOwnerBindingStatus.NotBound, null, null, null,
-                        "installation_owner_binding_not_found");
-                }
+            var statusCode = reader.GetString(0);
+            Guid? resolvedInstallationId = reader.IsDBNull(1) ? null : reader.GetGuid(1);
+            Guid? resolvedSetupOperationId = reader.IsDBNull(2) ? null : reader.GetGuid(2);
+            Guid? resolvedAccountId = reader.IsDBNull(3) ? null : reader.GetGuid(3);
+            int? fingerprintVersion = reader.IsDBNull(4) ? null : reader.GetInt16(4);
+            var fingerprint = reader.IsDBNull(5) ? null : reader.GetString(5);
+            DateTimeOffset? committedAtUtc = reader.IsDBNull(6)
+                ? null
+                : reader.GetFieldValue<DateTimeOffset>(6);
+            var reasonCode = reader.GetString(7);
 
-                if (reader.GetGuid(0) != installationId)
+            if (await reader.ReadAsync(cancellationToken))
+            {
+                return BootstrapDecision(BootstrapOwnerBindingStatus.Unavailable, null, null, null,
+                    "bootstrap_owner_binding_reader_returned_multiple_rows");
+            }
+
+            var status = statusCode switch
+            {
+                "BoundOwner" => BootstrapOwnerBindingStatus.BoundOwner,
+                "NotBound" => BootstrapOwnerBindingStatus.NotBound,
+                "Denied" => BootstrapOwnerBindingStatus.Denied,
+                "Unavailable" => BootstrapOwnerBindingStatus.Unavailable,
+                _ => BootstrapOwnerBindingStatus.Unavailable
+            };
+
+            if (status == BootstrapOwnerBindingStatus.BoundOwner)
+            {
+                if (resolvedInstallationId != installationId
+                    || resolvedSetupOperationId != setupOperationId
+                    || resolvedAccountId is not { } accountId
+                    || accountId == Guid.Empty
+                    || fingerprintVersion != 1
+                    || !IsSha256Fingerprint(fingerprint)
+                    || committedAtUtc is not { } committed
+                    || committed.Offset != TimeSpan.Zero
+                    || !StringComparer.Ordinal.Equals(reasonCode, "durable_binding_and_claim_verified"))
                 {
                     return BootstrapDecision(BootstrapOwnerBindingStatus.Unavailable, null, null, null,
-                        "installation_binding_identity_mismatch");
-                }
-
-                accountId = reader.GetGuid(1);
-                boundSetupOperationId = reader.GetGuid(2);
-                if (accountId == Guid.Empty || boundSetupOperationId == Guid.Empty
-                    || await reader.ReadAsync(cancellationToken))
-                {
-                    return BootstrapDecision(BootstrapOwnerBindingStatus.Unavailable, null, null, null,
-                        "installation_binding_cardinality_or_identity_invalid");
+                        "bootstrap_owner_binding_reader_result_invalid");
                 }
             }
 
-            if (boundSetupOperationId != setupOperationId)
-            {
-                return BootstrapDecision(BootstrapOwnerBindingStatus.Denied, null, null, null,
-                    "setup_operation_mismatch");
-            }
-
-            // The account row is locked independently. A missing row is inconsistent
-            // with the binding's FK and is therefore Unavailable, never NotBound.
-            await using (var accountCommand = connection.CreateCommand())
-            {
-                accountCommand.Transaction = transaction;
-                accountCommand.CommandText = """
-                    SELECT is_enabled
-                    FROM identity.accounts
-                    WHERE account_id = @account_id
-                    FOR SHARE;
-                    """;
-                AddParameter(accountCommand, "@account_id", accountId);
-
-                await using var reader = await accountCommand.ExecuteReaderAsync(cancellationToken);
-                if (!await reader.ReadAsync(cancellationToken))
-                {
-                    return BootstrapDecision(BootstrapOwnerBindingStatus.Unavailable, null, null, null,
-                        "bound_owner_account_missing");
-                }
-
-                var isEnabled = reader.GetBoolean(0);
-                if (await reader.ReadAsync(cancellationToken))
-                {
-                    return BootstrapDecision(BootstrapOwnerBindingStatus.Unavailable, null, null, null,
-                        "bound_owner_account_cardinality_invalid");
-                }
-
-                if (!isEnabled)
-                {
-                    return BootstrapDecision(BootstrapOwnerBindingStatus.Denied, null, null, null,
-                        "bound_owner_account_disabled");
-                }
-            }
-
-            // The append-only claim receipt and the exact consumed challenge must
-            // agree with both IDs and the AccountId from the locked binding row.
-            await using (var claimCommand = connection.CreateCommand())
-            {
-                claimCommand.Transaction = transaction;
-                claimCommand.CommandText = """
-                    SELECT o.challenge_id,
-                           o.payload_fingerprint_version,
-                           o.payload_fingerprint,
-                           c.purpose,
-                           c.consumed_at_utc,
-                           c.revoked_at_utc,
-                           o.completed_at_utc
-                    FROM identity.bootstrap_operations AS o
-                    JOIN identity.bootstrap_challenges AS c
-                      ON c.challenge_id = o.challenge_id
-                     AND c.installation_id = o.installation_id
-                     AND c.setup_operation_id = o.setup_operation_id
-                    WHERE o.installation_id = @installation_id
-                      AND o.setup_operation_id = @setup_operation_id
-                      AND o.account_id = @account_id
-                    FOR SHARE OF o, c;
-                    """;
-                AddParameter(claimCommand, "@installation_id", installationId);
-                AddParameter(claimCommand, "@setup_operation_id", setupOperationId);
-                AddParameter(claimCommand, "@account_id", accountId);
-
-                await using var reader = await claimCommand.ExecuteReaderAsync(cancellationToken);
-                if (!await reader.ReadAsync(cancellationToken))
-                {
-                    return BootstrapDecision(BootstrapOwnerBindingStatus.Unavailable, null, null, null,
-                        "matching_owner_claim_receipt_or_challenge_missing");
-                }
-
-                var challengeId = reader.GetGuid(0);
-                var fingerprintVersion = reader.GetInt16(1);
-                var fingerprint = reader.GetFieldValue<byte[]>(2);
-                var purpose = reader.GetString(3);
-                var challengeConsumed = !reader.IsDBNull(4);
-                var challengeRevoked = !reader.IsDBNull(5);
-                var completedAtUtc = reader.GetFieldValue<DateTimeOffset>(6);
-                var hasAnotherReceipt = await reader.ReadAsync(cancellationToken);
-
-                if (challengeId == Guid.Empty || fingerprintVersion != 1 || fingerprint.Length != 32
-                    || purpose != "OWNER_BOOTSTRAP" || !challengeConsumed || challengeRevoked
-                    || completedAtUtc.Offset != TimeSpan.Zero || hasAnotherReceipt)
-                {
-                    return BootstrapDecision(BootstrapOwnerBindingStatus.Unavailable, null, null, null,
-                        "owner_claim_receipt_or_challenge_inconsistent");
-                }
-
-                claimFingerprintVersion = fingerprintVersion;
-                claimFingerprint = Convert.ToHexString(fingerprint).ToLowerInvariant();
-                claimCommittedAtUtc = completedAtUtc;
-            }
-
-            return BootstrapDecision(BootstrapOwnerBindingStatus.BoundOwner,
-                installationId, setupOperationId, accountId, "durable_binding_and_claim_verified",
-                claimFingerprintVersion, claimFingerprint, claimCommittedAtUtc);
+            return BootstrapDecision(
+                status,
+                resolvedInstallationId,
+                resolvedSetupOperationId,
+                resolvedAccountId,
+                reasonCode,
+                fingerprintVersion,
+                fingerprint,
+                committedAtUtc);
         }
         catch (OperationCanceledException)
         {
@@ -471,11 +409,26 @@ public sealed class IdentityAccessAuthorizationContractAdapter(
         }
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
-            // Missing schema, denied access, corrupt evidence, timeout and provider
-            // failure all fail closed. None is converted to NotBound or BoundOwner.
+            // The IdentityAccess function is fail-closed. Missing migration,
+            // denied EXECUTE, malformed evidence or provider failure never becomes
+            // NotBound or BoundOwner.
             return BootstrapDecision(BootstrapOwnerBindingStatus.Unavailable, null, null, null,
                 "bootstrap_owner_binding_unavailable");
         }
+    }
+
+    private static bool IsSha256Fingerprint(string? fingerprint)
+    {
+        if (fingerprint is not { Length: 64 })
+            return false;
+
+        foreach (var character in fingerprint)
+        {
+            if (!Uri.IsHexDigit(character))
+                return false;
+        }
+
+        return true;
     }
 
     private static BootstrapOwnerBindingDecision BootstrapDecision(
