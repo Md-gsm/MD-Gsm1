@@ -21,8 +21,9 @@ Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 Add-Type -AssemblyName System.Security
 
-$wizardTitle = 'راه‌اندازی اولیه سرور — MD-Gsm'
-$loginTitle = 'MD-Gsm · ورود'
+$wizardTitle = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('2LHYp9mH4oCM2KfZhtiv2KfYstuMINin2YjZhNuM2Ycg2LPYsdmI2LEg4oCUIE1ELUdzbQ=='))
+$loginTitle = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('TUQtR3NtIMK3INmI2LHZiNiv'))
+$continueLabel = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('2KfYr9in2YXZhyDYsdin2YfigIzYp9mG2K/Yp9iy24w='))
 
 function Read-State([switch] $Transient) {
     try {
@@ -229,7 +230,7 @@ if ($Mode -eq 'Complete') {
         if ($wizard.HasExited -or $wizard.MainWindowHandle -eq [IntPtr]::Zero) { throw 'The real Setup Wizard exited before Continue.' }
         $root = [System.Windows.Automation.AutomationElement]::FromHandle($wizard.MainWindowHandle)
         $button = Find-Control $root 'O46.Submit'
-        if ($button.Current.Name -cne 'ادامه راه‌اندازی') { throw 'Wizard is not showing the post-OwnerBound Continue action.' }
+        if ($button.Current.Name -cne $continueLabel) { throw 'Wizard is not showing the post-OwnerBound Continue action.' }
         if ($button.Current.IsEnabled) { break }
         Start-Sleep -Milliseconds 200
     } while ([DateTime]::UtcNow -lt $until)
@@ -240,7 +241,7 @@ if ($Mode -eq 'Complete') {
     $completed = Wait-Completed 360
     Assert-PostgreSqlRows
     $login = Wait-Window $loginTitle 90 -RejectWizard
-    Write-Host ('PASS: OwnerBound → OrganizationCreated → InitialFiscalPeriodCreated → durable Completed. SetupOperationId=' + [string]$completed.SetupOperationId)
+    Write-Host ('PASS: OwnerBound -> OrganizationCreated -> InitialFiscalPeriodCreated -> durable Completed. SetupOperationId=' + [string]$completed.SetupOperationId)
     Write-Host 'PASS: PostgreSQL 18 first-run records: Owner=1, Organization=1, Unit=1, Branch=1, Warehouse=1, Owner assignments=2, History=6, Outbox=6, PENDING deliveries=6, FiscalPeriod=1, Accounting receipt=1.'
     Write-Host 'PASS: the same WPF process handed off from Setup Wizard to the ordinary Login window.'
     Close-Login $login
