@@ -27,6 +27,7 @@ $vcRedistPath = Join-Path $dependenciesDir $vcRedistName
 $issFile = Join-Path $repoRoot 'installer\MDGsm-Setup.iss'
 $clientIssFile = Join-Path $repoRoot 'installer\MDGsm-Client.iss'
 $centralProvisioner = Join-Path $repoRoot 'installer\Provision-MDGsmCentralDatabase.ps1'
+$migrationExecutor = Join-Path $repoRoot 'installer\Invoke-MDGsmApplicationMigrations.ps1'
 $o46DbaProvisioner = Join-Path $repoRoot 'installer\Initialize-MDGsmO46DatabaseAuthorization.ps1'
 $o46JournalDirectoryProvisioner = Join-Path $repoRoot 'installer\Initialize-MDGsmO46JournalDirectory.ps1'
 $networkProvisioner = Join-Path $repoRoot 'installer\Configure-MDGsmNetwork.ps1'
@@ -46,7 +47,7 @@ $sqlProvisioningFiles = @(
     (Join-Path $repoRoot 'database\operations\identityaccess-runtime-role-grants.sql'),
     (Join-Path $repoRoot 'database\operations\organization-first-run-runtime-role-grants.sql')
 )
-foreach ($requiredPath in @($solution, $desktopProject, $apiProject, $migratorProject, $issFile, $clientIssFile, $centralProvisioner, $o46DbaProvisioner, $o46JournalDirectoryProvisioner, $networkProvisioner, $clientConnectionImporter, $clientTrustUninstaller, $desktopSettingsFile, $apiProductionSettingsFile) + $sqlProvisioningFiles) {
+foreach ($requiredPath in @($solution, $desktopProject, $apiProject, $migratorProject, $issFile, $clientIssFile, $centralProvisioner, $migrationExecutor, $o46DbaProvisioner, $o46JournalDirectoryProvisioner, $networkProvisioner, $clientConnectionImporter, $clientTrustUninstaller, $desktopSettingsFile, $apiProductionSettingsFile) + $sqlProvisioningFiles) {
     if (-not (Test-Path -LiteralPath $requiredPath)) { throw "Required build input was not found: $requiredPath" }
 }
 
