@@ -492,7 +492,19 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
             "DELETE FROM organization.audit_outbox_delivery WHERE event_id=@id;",
             "55000",
             ("id", eventId));
-        await AssertDatabaseErrorAsync(connectionString, "TRUNCATE organization.audit_outbox_events;", "55000");
+        // PostgreSQL rejects truncating the immutable event parent before trigger execution
+        // because audit_outbox_delivery has an FK to it. SQLSTATE 0A000 is the expected
+        // native FK protection; no rows are removed.
+        await AssertDatabaseErrorAsync(connectionString, "TRUNCATE organization.audit_outbox_events;", "0A000");
+        await using (var verifyOutboxAfterRejectedTruncate = new NpgsqlConnection(connectionString))
+        {
+            await verifyOutboxAfterRejectedTruncate.OpenAsync();
+            await using var verifyEventCount = new NpgsqlCommand(
+                "SELECT count(*) FROM organization.audit_outbox_events;",
+                verifyOutboxAfterRejectedTruncate);
+            Assert.Equal(6L, (long)(await verifyEventCount.ExecuteScalarAsync()
+                ?? throw new InvalidOperationException("The Organization Outbox event count could not be read.")));
+        }
         await AssertDatabaseErrorAsync(connectionString, "TRUNCATE organization.audit_outbox_delivery;", "55000");
         await AssertDatabaseErrorAsync(
             connectionString,
