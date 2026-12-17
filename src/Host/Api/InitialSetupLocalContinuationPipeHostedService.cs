@@ -214,10 +214,28 @@ public sealed class InitialSetupLocalContinuationPipeHostedService(
         }
         catch (Exception exception)
         {
+            // The public Pipe response intentionally remains generic and does not
+            // disclose module/database details to the interactive Desktop client.
+            // Write a safe diagnostic chain and stack to the protected Windows
+            // Application event log so disposable E2E failures can be traced
+            // without logging exception messages, SQL text, credentials or payloads.
+            var failureChain = new System.Collections.Generic.List<string>(capacity: 4);
+            for (Exception? current = exception; current is not null && failureChain.Count < 8; current = current.InnerException)
+            {
+                failureChain.Add(
+                    current.GetType().FullName + ":0x" +
+                    unchecked((uint)current.HResult).ToString("X8", System.Globalization.CultureInfo.InvariantCulture));
+            }
+
+            var failureStackTrace = exception.StackTrace ?? "(stack trace unavailable)";
+            const int maximumDiagnosticStackTraceLength = 8192;
+            if (failureStackTrace.Length > maximumDiagnosticStackTraceLength)
+                failureStackTrace = failureStackTrace[..maximumDiagnosticStackTraceLength];
+
             _logger.LogError(
-                "First-run module continuation failed closed. FailureType={FailureType}; HResult=0x{HResult:X8}",
-                exception.GetType().Name,
-                unchecked((uint)exception.HResult));
+                "First-run module continuation failed closed. FailureChain={FailureChain}; StackTrace={StackTrace}",
+                string.Join(" -> ", failureChain),
+                failureStackTrace);
             return new InitialSetupContinuationPipeReply(
                 1,
                 InitialSetupCoordinatorStatus.RecoveryRequired.ToString(),
