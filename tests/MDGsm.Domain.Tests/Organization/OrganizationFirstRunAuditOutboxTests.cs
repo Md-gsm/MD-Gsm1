@@ -49,6 +49,9 @@ public sealed class OrganizationFirstRunAuditOutboxTests
         await sut.EnqueueAsync(connection, transaction, history, CancellationToken.None);
 
         Assert.Equal(6, writer.Submissions.Count);
+        Assert.Equal(
+            Operations.Select(operation => CandidateEventTypes[operation]),
+            writer.Submissions.Select(submission => submission.EventTypeCode));
         Assert.Same(connection, writer.LastConnection);
         Assert.Same(transaction, writer.LastTransaction);
         Assert.Equal(6, writer.Submissions.Select(x => x.EventId).Distinct().Count());
