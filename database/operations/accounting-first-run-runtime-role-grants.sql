@@ -24,12 +24,11 @@ $$;
 
 REVOKE ALL ON SCHEMA accounting FROM PUBLIC;
 REVOKE ALL ON ALL TABLES IN SCHEMA accounting FROM PUBLIC;
+REVOKE ALL ON SCHEMA accounting FROM mdgsm_runtime;
+REVOKE ALL ON ALL TABLES IN SCHEMA accounting FROM mdgsm_runtime;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA accounting FROM mdgsm_runtime;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA accounting FROM mdgsm_runtime;
 GRANT USAGE ON SCHEMA accounting TO mdgsm_runtime;
-
-REVOKE ALL PRIVILEGES ON TABLE
-    accounting.fiscal_periods,
-    accounting.initial_fiscal_period_receipts
-FROM mdgsm_runtime;
 
 GRANT SELECT, INSERT ON TABLE
     accounting.fiscal_periods,
