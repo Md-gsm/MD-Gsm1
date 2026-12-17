@@ -3,6 +3,8 @@ param(
     [Parameter(Mandatory = $true)][string] $InstallDirectory,
     [Parameter(Mandatory = $true)][string] $PostgreSqlArchivePath,
     [Parameter(Mandatory = $true)][string] $ProvisioningSqlDirectory,
+    [Parameter(Mandatory = $true)][string] $MigratorPath,
+    [Parameter(Mandatory = $true)][string] $MigrationExecutorPath,
     [string] $ProtectedConnectionFile = (Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api\database-connection.dpapi')
 )
 
@@ -18,6 +20,7 @@ $statePath = Join-Path $stateDirectory 'cluster-state.json'
 $setupStateDirectory = Join-Path $provisioningRoot 'Setup'
 $setupStatePath = Join-Path $setupStateDirectory 'setup-state.json'
 $adminSecretPath = Join-Path $stateDirectory 'cluster-admin.dpapi'
+$migrationSecretPath = Join-Path $stateDirectory 'migration-login.dpapi'
 $archiveName = 'postgresql-18.7-2-windows-x64-binaries.zip'
 $expectedPostgreSqlVersion = '18.7'
 $expectedArchiveSha256 = '74f3740a2e7844118857f297c2067d226f8f2b0652de96022ce54bb27cd60a79'
@@ -543,7 +546,7 @@ function Get-ProvisioningSql([string] $FileName, [hashtable] $Tokens = @{}) {
 }
 
 function Assert-ProvisioningSqlBundle {
-    foreach ($fileName in @('0000-create-database.sql','0001-create-runtime-group.sql','0002-create-api-login.sql','0003-grant-connect.sql')) {
+    foreach ($fileName in @('0000-create-database.sql','0001-create-runtime-group.sql','0002-create-api-login.sql','0003-grant-connect.sql','identityaccess-runtime-role-grants.sql','organization-first-run-runtime-role-grants.sql')) {
         $sql = if ($fileName -eq '0002-create-api-login.sql') {
             Get-ProvisioningSql $fileName @{ '__MDGSM_API_PASSWORD_SQL_LITERAL__' = (ConvertTo-SqlLiteral 'MDGSM_PREFLIGHT_ONLY') }
         } else {
@@ -1249,6 +1252,13 @@ WHERE n.nspname='identity_bootstrap';
     $grantConnectSql = Get-ProvisioningSql '0003-grant-connect.sql'
     Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword $grantConnectSql | Out-Null
 
+    if (-not (Test-Path -LiteralPath $MigratorPath -PathType Leaf) -or
+        -not (Test-Path -LiteralPath $MigrationExecutorPath -PathType Leaf)) {
+        throw 'The packaged application migration executable or deployment executor is missing.'
+    }
+    . $MigrationExecutorPath
+    Invoke-MDGsmApplicationMigrations -AdminPassword $script:clusterSecrets.SuperuserPassword -DatabaseName $databaseName -DatabasePort ([int]$state.Port) -MigrationSecretPath $migrationSecretPath -MigratorPath $MigratorPath -ProvisioningSqlDirectory $ProvisioningSqlDirectory | Out-Null
+
     $apiIdentity = Invoke-Psql 'mdgsm' 'mdgsm_api_runtime' $apiPassword "SELECT session_user || '|' || current_user || '|' || current_database() || '|' || (current_setting('server_version_num')::integer / 10000)::text || '|' || host(inet_server_addr());"
     $expectedApiIdentity = 'mdgsm_api_runtime|mdgsm_api_runtime|mdgsm|18|127.0.0.1'
     if ($apiIdentity -cne $expectedApiIdentity) {
@@ -1257,10 +1267,10 @@ WHERE n.nspname='identity_bootstrap';
 
     $state.Status = 'ready'
     $state.RuntimeIdentityVerifiedAtUtc = [DateTime]::UtcNow.ToString('o')
+    $state.ApplicationMigrationsVerifiedAtUtc = [DateTime]::UtcNow.ToString('o')
     Write-State $state
-    Write-Host 'PASS: managed PostgreSQL 18.7 verified; mdgsm database and least-privilege API LOGIN provisioned; connection secret DPAPI-protected and ACL-restricted.'
+    Write-Host 'PASS: managed PostgreSQL 18.7, application migrations, migration identity and bounded API runtime grants are verified; protected credentials are preserved.'
     $script:freshInstallAttempt = $false
-    Write-Host 'No application schema migrations were executed.'
 }
 catch {
     $failure = $_
