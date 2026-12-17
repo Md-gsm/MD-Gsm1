@@ -67,6 +67,7 @@ Source: "{#SourcePath}\Initialize-MDGsmO46JournalDirectory.ps1"; DestDir: "{app}
 Source: "{#PostgreSqlArchivePath}"; DestDir: "{tmp}"; Flags: dontcopy nocompression
 Source: "{#VCRedistPath}"; DestDir: "{tmp}"; Flags: dontcopy nocompression
 Source: "{#SourcePath}\Provision-MDGsmCentralDatabase.ps1"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "{#SourcePath}\Invoke-MDGsmApplicationMigrations.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#SourcePath}\..\database\provisioning\0000-create-database.sql"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#SourcePath}\..\database\provisioning\0001-create-runtime-group.sql"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#SourcePath}\..\database\provisioning\0002-create-api-login.sql"; DestDir: "{tmp}"; Flags: dontcopy
@@ -93,6 +94,7 @@ var
   VCRedistTempPath: String;
   PostgreSqlProvisionerTempPath: String;
   MigratorTempPath: String;
+  MigrationExecutorTempPath: String;
   ProvisioningSqlTempDirectory: String;
 
 function IsWizardLaunchSmokeTest(): Boolean;
@@ -118,9 +120,11 @@ begin
   VCRedistTempPath := ExpandConstant('{tmp}\vc_redist.x64.exe');
   PostgreSqlProvisionerTempPath := ExpandConstant('{tmp}\Provision-MDGsmCentralDatabase.ps1');
   MigratorTempPath := ExpandConstant('{tmp}\MDGsm.DbMigrator.exe');
+  MigrationExecutorTempPath := ExpandConstant('{tmp}\Invoke-MDGsmApplicationMigrations.ps1');
   ProvisioningSqlTempDirectory := ExpandConstant('{tmp}');
   ExtractTemporaryFile('Install-MDGsmApiService.ps1');
   ExtractTemporaryFile('Provision-MDGsmCentralDatabase.ps1');
+  ExtractTemporaryFile('Invoke-MDGsmApplicationMigrations.ps1');
   ExtractTemporaryFile('MDGsm.DbMigrator.exe');
   ExtractTemporaryFile('postgresql-18.7-2-windows-x64-binaries.zip');
   ExtractTemporaryFile('vc_redist.x64.exe');
@@ -152,6 +156,7 @@ begin
     '" -ProvisionerPath "' + PostgreSqlProvisionerTempPath +
     '" -ProvisioningSqlDirectory "' + ProvisioningSqlTempDirectory +
     '" -MigratorPath "' + MigratorTempPath +
+    '" -MigrationExecutorPath "' + MigrationExecutorTempPath +
     '" -VCRedistPath "' + VCRedistTempPath +
     '" -Phase "' + Phase + '" > "' + ServiceSetupOutputLogPath + '" 2>&1"';
   if not Exec(CommandInterpreter, Parameters, ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) then
