@@ -104,6 +104,7 @@ function Protect-MigrationSecret([string] $Value, [string] $Path) {
         $stream = [System.IO.File]::Open(
             $Path, [System.IO.FileMode]::CreateNew,
             [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+        $script:createdMigrationSecret = $true
         try { $stream.Write($cipher, 0, $cipher.Length) }
         finally { $stream.Dispose() }
         Set-PrivateFileAcl $Path
@@ -433,7 +434,7 @@ SELECT (
     Write-Host 'PASS: all application schemas, Organization Outbox and restricted module Runtime ACLs are live in database mdgsm.'
 }
 catch {
-    if ($IsFreshInstall -and $script:createdMigrationSecret -and
+    if ($script:createdMigrationSecret -and
         (Test-Path -LiteralPath $MigrationSecretPath -PathType Leaf)) {
         Remove-Item -LiteralPath $MigrationSecretPath -Force -ErrorAction SilentlyContinue
         $directory = Split-Path -Parent $MigrationSecretPath
