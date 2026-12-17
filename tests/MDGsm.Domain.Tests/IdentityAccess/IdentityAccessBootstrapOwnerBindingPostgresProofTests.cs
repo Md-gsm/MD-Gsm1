@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using MDGsm.IdentityAccess.Application;
@@ -32,6 +33,8 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
         var incompleteSetupOperationId = Guid.CreateVersion7();
         var challengeId = Guid.CreateVersion7();
         var token = Guid.NewGuid().ToString("N");
+        var functionOwnerRole = "mdgsm_owner_reader_owner_" + token[..12];
+        var runtimeRole = "mdgsm_owner_reader_runtime_" + token[..12];
 
         var options = new DbContextOptionsBuilder<MdGsmDbContext>()
             .UseNpgsql(connectionString)
@@ -39,7 +42,7 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
         await using (var context = new MdGsmDbContext(options))
             await context.Database.EnsureCreatedAsync();
 
-        await CreateTestRelationsAsync(connectionString);
+        await CreateTestRelationsAsync(connectionString, functionOwnerRole, runtimeRole);
         try
         {
             await InsertAccountAsync(connectionString, ownerAccountId, "ownerproof" + token);
@@ -54,6 +57,31 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
 
             await using var connection = new NpgsqlConnection(connectionString);
             await connection.OpenAsync();
+            await using (var setRuntimeRole = new NpgsqlCommand(
+                "SET ROLE " + QuoteIdentifier(runtimeRole) + ";", connection))
+                await setRuntimeRole.ExecuteNonQueryAsync();
+
+            await using (var privileges = new NpgsqlCommand("""
+                SELECT
+                    has_function_privilege(current_user,
+                        'identity.resolve_initial_owner_binding_evidence(uuid, uuid)', 'EXECUTE'),
+                    has_table_privilege(current_user, 'identity.product_owner_bindings', 'SELECT'),
+                    has_table_privilege(current_user, 'identity.product_owner_bindings', 'UPDATE'),
+                    has_table_privilege(current_user, 'identity.bootstrap_operations', 'SELECT'),
+                    has_table_privilege(current_user, 'identity.bootstrap_operations', 'UPDATE'),
+                    has_table_privilege(current_user, 'identity.bootstrap_challenges', 'SELECT'),
+                    has_table_privilege(current_user, 'identity.bootstrap_challenges', 'UPDATE');
+                """, connection))
+            await using (var privilegeReader = await privileges.ExecuteReaderAsync())
+            {
+                Assert.True(await privilegeReader.ReadAsync());
+                Assert.True(privilegeReader.GetBoolean(0), "Runtime must execute the scoped IdentityAccess function.");
+                for (var index = 1; index < 7; index++)
+                    Assert.False(privilegeReader.GetBoolean(index), "Runtime must not have direct access to O-46 evidence tables.");
+            }
+
+            // No direct SELECT or UPDATE is available to this Runtime role. The exact
+            // transaction-scoped evidence proof must succeed through the definer function.
             await using var transaction = await connection.BeginTransactionAsync();
 
             var valid = await adapter.ResolveInitialOwnerBindingInTransactionAsync(
@@ -136,6 +164,9 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
 
             await using var proofConnection = new NpgsqlConnection(proofConnectionBuilder.ConnectionString);
             await proofConnection.OpenAsync();
+            await using (var setProofRuntimeRole = new NpgsqlCommand(
+                "SET ROLE " + QuoteIdentifier(runtimeRole) + ";", proofConnection))
+                await setProofRuntimeRole.ExecuteNonQueryAsync();
             await using var proofTransaction = await proofConnection.BeginTransactionAsync();
             var replayRaceTask = adapter.ResolveInitialOwnerBindingInTransactionAsync(
                 installationId, setupOperationId, proofConnection, proofTransaction, CancellationToken.None);
@@ -175,7 +206,7 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
         }
         finally
         {
-            await DropTestRelationsAndAccountsAsync(connectionString, ownerAccountId, incompleteAccountId);
+            await DropTestRelationsAndAccountsAsync(connectionString, ownerAccountId, incompleteAccountId, functionOwnerRole, runtimeRole);
         }
     }
 
@@ -198,7 +229,10 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
         return connectionString!;
     }
 
-    private static async Task CreateTestRelationsAsync(string connectionString)
+    private static async Task CreateTestRelationsAsync(
+        string connectionString,
+        string functionOwnerRole,
+        string runtimeRole)
     {
         const string sql = """
             CREATE TABLE identity.product_owner_bindings
@@ -250,8 +284,53 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
 
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
-        await using var command = new NpgsqlCommand(sql, connection);
-        await command.ExecuteNonQueryAsync();
+        await using (var command = new NpgsqlCommand(sql, connection))
+            await command.ExecuteNonQueryAsync();
+
+        var quotedOwner = QuoteIdentifier(functionOwnerRole);
+        var quotedRuntime = QuoteIdentifier(runtimeRole);
+        var roleSql = $"""
+            CREATE ROLE {quotedOwner} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
+            CREATE ROLE {quotedRuntime} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
+            GRANT USAGE, CREATE ON SCHEMA identity TO {quotedOwner};
+            GRANT SELECT, UPDATE ON
+                identity.accounts,
+                identity.product_owner_bindings,
+                identity.bootstrap_operations,
+                identity.bootstrap_challenges
+                TO {quotedOwner};
+            SET ROLE {quotedOwner};
+            """;
+        await using (var createRoles = new NpgsqlCommand(roleSql, connection))
+            await createRoles.ExecuteNonQueryAsync();
+
+        var root = FindRepositoryRoot();
+        var migrationPath = Path.Combine(root, "database", "migrations",
+            "0031_identityaccess_owner_binding_evidence_reader.sql");
+        var migrationSql = await File.ReadAllTextAsync(migrationPath);
+        await using (var createFunction = new NpgsqlCommand(migrationSql, connection))
+            await createFunction.ExecuteNonQueryAsync();
+
+        var finishSql = $"""
+            RESET ROLE;
+            GRANT USAGE ON SCHEMA identity TO {quotedRuntime};
+            GRANT EXECUTE ON FUNCTION identity.resolve_initial_owner_binding_evidence(uuid, uuid)
+                TO {quotedRuntime};
+            """;
+        await using var finish = new NpgsqlCommand(finishSql, connection);
+        await finish.ExecuteNonQueryAsync();
+    }
+
+    private static string QuoteIdentifier(string value) =>
+        "\"" + value.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
+
+    private static string FindRepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "MDGsm.sln")))
+            directory = directory.Parent;
+        return directory?.FullName
+            ?? throw new InvalidOperationException("MDGsm.sln was not found above the PostgreSQL proof output directory.");
     }
 
     private static async Task InsertAccountAsync(string connectionString, Guid accountId, string loginName)
@@ -405,18 +484,31 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
     }
 
     private static async Task DropTestRelationsAndAccountsAsync(
-        string connectionString, Guid ownerAccountId, Guid incompleteAccountId)
+        string connectionString,
+        Guid ownerAccountId,
+        Guid incompleteAccountId,
+        string functionOwnerRole,
+        string runtimeRole)
     {
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
         await using (var drop = new NpgsqlCommand("""
+            DROP FUNCTION IF EXISTS identity.resolve_initial_owner_binding_evidence(uuid, uuid);
             DROP TABLE IF EXISTS identity.bootstrap_operations;
             DROP TABLE IF EXISTS identity.bootstrap_challenges;
             DROP TABLE IF EXISTS identity.product_owner_bindings;
             """, connection))
-        {
             await drop.ExecuteNonQueryAsync();
-        }
+
+        await using (var dropOwned = new NpgsqlCommand(
+            "DROP OWNED BY " + QuoteIdentifier(runtimeRole) + "; DROP OWNED BY " + QuoteIdentifier(functionOwnerRole) + ";",
+            connection))
+            await dropOwned.ExecuteNonQueryAsync();
+
+        await using (var dropRoles = new NpgsqlCommand(
+            "DROP ROLE " + QuoteIdentifier(runtimeRole) + "; DROP ROLE " + QuoteIdentifier(functionOwnerRole) + ";",
+            connection))
+            await dropRoles.ExecuteNonQueryAsync();
 
         await using var delete = new NpgsqlCommand(
             "DELETE FROM identity.accounts WHERE account_id = ANY(@accounts);", connection);
