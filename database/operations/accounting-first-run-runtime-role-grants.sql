@@ -41,6 +41,9 @@ BEGIN
     IF NOT has_schema_privilege(current_user, 'accounting', 'USAGE') THEN
         RAISE EXCEPTION 'mdgsm_runtime lacks Accounting schema USAGE';
     END IF;
+    IF has_schema_privilege(current_user, 'accounting', 'CREATE') THEN
+        RAISE EXCEPTION 'mdgsm_runtime must not have Accounting schema CREATE';
+    END IF;
 
     IF NOT has_table_privilege(current_user, 'accounting.fiscal_periods', 'SELECT')
        OR NOT has_table_privilege(current_user, 'accounting.fiscal_periods', 'INSERT')
