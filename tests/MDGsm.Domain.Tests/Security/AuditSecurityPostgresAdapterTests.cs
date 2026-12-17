@@ -280,7 +280,8 @@ public sealed class AuditSecurityPostgresAdapterTests
                 WHERE e.source_event_id=ANY(@ids)
                   AND d.state='PENDING'
                   AND e.source_module_code='organization'
-                  AND jsonb_object_length(e.metadata_json)=0
+                  AND jsonb_typeof(e.metadata_json)='object'
+                  AND NOT EXISTS (SELECT 1 FROM jsonb_each(e.metadata_json))
                   AND e.causation_id IS NULL;
                 """,
                 historyIds));
