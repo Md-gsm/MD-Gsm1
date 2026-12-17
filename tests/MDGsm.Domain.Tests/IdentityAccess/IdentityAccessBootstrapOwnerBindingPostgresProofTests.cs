@@ -14,8 +14,10 @@ namespace MDGsm.Domain.Tests.IdentityAccess;
 
 /// <summary>
 /// Disposable PostgreSQL proof for the pre-login owner-binding evidence contract.
-/// Test-only relation DDL is created and removed in a database carrying the explicit
-/// IdentityAccessBootstrapTestConnectionString disposable marker. No application migration is changed.
+/// Test-only relations and roles are created and removed in a database carrying the
+/// explicit IdentityAccessBootstrapTestConnectionString marker. The exact production
+/// Migration 0031 function is applied under a restricted test owner role; the caller
+/// proves it can execute through a separate Runtime role with no direct O-46 table ACLs.
 /// </summary>
 [Collection("IdentityAccessPostgres")]
 public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
