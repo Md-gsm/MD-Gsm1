@@ -9,6 +9,7 @@ on:
       - "scripts/ci/start-postgres18-linux.sh"
       - "database/operations/identityaccess-runtime-role-grants.sql"
       - "database/operations/organization-first-run-runtime-role-grants.sql"
+      - "database/operations/accounting-first-run-runtime-role-grants.sql"
       - "database/migrations/0030_organization_audit_outbox.sql"
       - "scripts/ci/test_organization_migration_0030.sh"
       - "tests/MDGsm.Domain.Tests/Organization/PostgreSQL/organization_migration_0030_proof.sql"
@@ -88,6 +89,7 @@ jobs:
           psql -d "$MDGSM_TEST_DB" -v ON_ERROR_STOP=1 -c "CREATE ROLE mdgsm_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;"
           psql -d "$MDGSM_TEST_DB" -v ON_ERROR_STOP=1 -f database/operations/identityaccess-runtime-role-grants.sql
           psql -d "$MDGSM_TEST_DB" -v ON_ERROR_STOP=1 -f database/operations/organization-first-run-runtime-role-grants.sql
+          psql -d "$MDGSM_TEST_DB" -v ON_ERROR_STOP=1 -f database/operations/accounting-first-run-runtime-role-grants.sql
       - name: Run O-20 source identity, runtime mapping, emergency and worker proofs
         run: >
           dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj
