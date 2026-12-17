@@ -60,7 +60,14 @@ EventId is generated server-side as UUIDv7 for each intent, still subject to the
 
 The default persistence composition registers UnavailableOrganizationFirstRunAuditOutbox. Therefore a composition that has not received the required event registration, stream identity, physical schema and custody approvals cannot silently skip Outbox work or report Organization creation as successful.
 
-The concrete bridge exists as source code but is not registered for live use. Unit tests cover the six-fact shape, exact candidate EventType mapping, attribution, pre-validation and same-transaction hand-off. A disposable PostgreSQL integration proof now runs that bridge against the existing generic PostgresAuditEventOutboxStore: it verifies six initial event/delivery rows, the exact SourceEventId/EventType mapping, caller-transaction rollback and commit, empty Metadata and explicit null CausationId. The integration fixture creates temporary test schemas/tables directly; it is not Organization production-schema migration evidence, does not execute the full Organization resource/History/receipt adapter against PostgreSQL, and does not prove production registry acceptance.
+The concrete bridge exists as source code but is not registered for live use. Unit tests cover the six-fact shape, exact candidate EventType mapping, attribution, pre-validation, fixed-order emission and immutable ordinal registration snapshot.
+
+Two disposable PostgreSQL integration layers now exercise the code:
+
+1. AuditSecurityPostgresAdapterTests invokes the Organization mapper and the real generic PostgresAuditEventOutboxStore against disposable source tables. It verifies six initial event/delivery rows, exact SourceEventId/EventType/Actor/Subject mapping, empty Metadata, explicit null CausationId, and caller-transaction commit/rollback.
+2. FirstRunOrganizationPostgresIntegrationTests invokes the actual PostgresFirstRunOrganizationBootstrapService with the concrete Organization mapper and the real PostgresAuditEventOutboxStore. Its test fixture creates only the two source-local Outbox tables in a marker-verified disposable database; it does not add a product Migration. The full bootstrap proof verifies that the six Organization resources, six Migration 0018 History records, six source intents, six PENDING delivery rows and final OrganizationCreated receipt commit together. Separate cases prove concurrent Created/Replayed behavior, later exact retry without duplicate Outbox rows, unknown COMMIT acknowledgement reconciliation without re-enqueue, and failure of the final receipt insert rolling back all Organization/History/Outbox writes.
+
+These proofs exercise the full application transaction in a disposable test database with test-only Outbox DDL; they are not production-schema migration/custody evidence, do not prove actual EventType registry acceptance or canonical AuditSecurity ACK/delivery, and do not authorize a production slot or apply.
 
 ## 4. Six History-to-Audit facts
 
@@ -114,7 +121,10 @@ After a separately accepted worker is enabled, delivery must be at-least-once. C
 | Transaction identity | Outbox writer receives the exact open NpgsqlConnection and active NpgsqlTransaction used by the Organization UnitOfWork |
 | Mapper/writer atomic commit (disposable) | all six source intents and six initial delivery rows commit with the six fixture source facts in the exact caller transaction |
 | Mapper/writer atomic rollback (disposable) | rolling back the caller transaction removes all six source intents, six delivery rows and six fixture source facts |
-| Full Organization transaction (not yet proven) | production PostgreSQL proof must show Outbox, actual Organization facts, six Migration 0018 History records and final OrganizationCreated receipt commit/rollback together |
+| Full Organization transaction (disposable, proven) | the actual PostgresFirstRunOrganizationBootstrapService, six Organization facts, six Migration 0018 History records, six Outbox intents, six PENDING delivery rows and final OrganizationCreated receipt commit together; an injected final-receipt failure rolls all of them back |
+| Concurrent first run and later exact replay | concurrent Created/Replayed requests produce one receipt/resource set/six Outbox intents; later exact retry does not increase event or delivery counts |
+| Unknown commit | a lost COMMIT acknowledgement reconciles the committed receipt and does not enqueue a second set |
+| Production physical custody (not proven/authorized) | after physical contract acceptance and a separately authorized Migration, production PostgreSQL proof must repeat full atomicity against the accepted Organization source tables and privileges |
 | Exact replay | same EventId + same digest retains one event and one delivery row |
 | Payload collision | same EventId + changed digest fails and does not mutate the original intent |
 | Missing delivery | existing event without delivery state fails closed |
@@ -122,8 +132,8 @@ After a separately accepted worker is enabled, delivery must be at-least-once. C
 | Stream gate | empty or unaccepted AuditStreamId blocks before any Organization receipt can be committed |
 | Metadata | non-empty Metadata rejected until exact per-event allow-list acceptance exists |
 | Canonicalization | Contract and Domain golden vectors match byte-for-byte; NFC, strict UTF-8 and UTC microsecond rules match |
-| Concurrency | two concurrent first-run attempts produce one resource set, six History facts and six source intents |
-| Unknown commit | a lost COMMIT acknowledgement reconciles the original receipt and does not enqueue a second set |
+| Concurrency | two concurrent first-run attempts produce one resource set, six History facts, six source intents and six delivery rows |
+| Unknown commit | a lost COMMIT acknowledgement reconciles the original receipt and does not enqueue a second set; the disposable end-to-end proof verifies no second Outbox set |
 | Lease / ACK | worker cannot ACK after lease expiry or with mismatched stream, version, digest or hash |
 | ACL | effective PostgreSQL 18 privileges prove source append-only and worker delivery-column-only access |
 | Platform parity | disposable PostgreSQL 18 proof passes on Linux and Windows |
