@@ -255,6 +255,30 @@ public sealed class OrganizationFirstRunAuditOutboxTests
     }
 
     [Fact]
+    public async Task Enqueue_rejects_an_empty_non_null_causation_identifier()
+    {
+        var registrations = CreateRegistrations();
+        registrations[Operations[0]] = registrations[Operations[0]] with
+        {
+            CausationId = Guid.Empty
+        };
+        var options = new OrganizationFirstRunAuditOutboxOptions
+        {
+            AuditStreamId = StreamId,
+            SourceModuleCode = "organization",
+            AcceptedRegistrationsByHistoryOperation = registrations
+        };
+        var writer = new CapturingWriter();
+        var sut = new OrganizationFirstRunAuditOutbox(writer, options);
+        using var connection = new TestDbConnection();
+        using var transaction = new TestDbTransaction(connection);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => sut.EnqueueAsync(connection, transaction, CreateHistoryFacts(), CancellationToken.None));
+        Assert.Empty(writer.Submissions);
+    }
+
+    [Fact]
     public async Task Enqueue_rejects_a_transaction_that_does_not_belong_to_the_supplied_connection()
     {
         var writer = new CapturingWriter();
