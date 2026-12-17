@@ -24,6 +24,7 @@ public static class PersistenceRegistration
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
         services.AddPersonsKeyProvider(configuration);
+        services.AddScoped<IOrganizationFirstRunAuditOutbox, UnavailableOrganizationFirstRunAuditOutbox>();
 
         // The API maps disabled-by-default IdentityAccess endpoints even before a
         // database is configured. Register fail-closed ports so Minimal API can
@@ -47,6 +48,24 @@ public static class PersistenceRegistration
         services.AddDbContext<MdGsmDbContext>(options =>
             options.UseNpgsql(connectionString, npgsql => npgsql.EnableRetryOnFailure(maxRetryCount: 3)));
         services.AddSingleton(_ => NpgsqlDataSource.Create(connectionString));
+        services.AddSingleton<PostgresAuditEventOutboxStore>(provider =>
+            new PostgresAuditEventOutboxStore(
+                provider.GetRequiredService<NpgsqlDataSource>(),
+                "organization"));
+        services.AddSingleton<IAuditEventOutboxWriter>(provider =>
+            provider.GetRequiredService<PostgresAuditEventOutboxStore>());
+        services.AddScoped<IOrganizationFirstRunAuditOutbox>(provider =>
+            new OrganizationFirstRunAuditOutbox(
+                provider.GetRequiredService<IAuditEventOutboxWriter>(),
+                new OrganizationFirstRunAuditOutboxOptions
+                {
+                    AuditStreamId = Guid.Empty,
+                    AuditStreamIdResolver = records => records.Single(record =>
+                        StringComparer.Ordinal.Equals(record.OperationCode, "organization.first.run.created"))
+                        .Resource.Id,
+                    SourceModuleCode = "organization",
+                    AcceptedRegistrationsByHistoryOperation = CreateOrganizationFirstRunAuditRegistrations()
+                }));
         services.AddAccountingPostgresPersistence();
         services.AddPersonsInfrastructure();
 
@@ -85,10 +104,33 @@ public static class PersistenceRegistration
         // database is configured. No HTTP route or Host activation is introduced here.
         services.AddScoped<IIdentityAccessBootstrapOnlyAuthorizationEvaluator, BootstrapOnlyTransactionAuthorizationEvaluator>();
         services.AddScoped<IOrganizationFirstRunBootstrapAuthorization, OrganizationFirstRunBootstrapAuthorizationBridge>();
-        // Outbox remains fail-closed until the separate Organization source schema,
-        // event registration and owner/security/platform gates are accepted.
-        services.AddScoped<IOrganizationFirstRunAuditOutbox, UnavailableOrganizationFirstRunAuditOutbox>();
         return services;
+    }
+
+    private static IReadOnlyDictionary<string, OrganizationFirstRunAuditEventRegistration>
+        CreateOrganizationFirstRunAuditRegistrations()
+    {
+        var eventTypes = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["organization.first.run.created"] = "organization.first.run.root.created",
+            ["organization.unit.first.run.created"] = "organization.first.run.shop.unit.created",
+            ["organization.branch.first.run.created"] = "organization.first.run.main.branch.created",
+            ["organization.warehouse.first.run.created"] = "organization.first.run.default.warehouse.created",
+            ["organization.assignment.branch.first.run.created"] = "organization.first.run.product.owner.direct.branch.assignment.created",
+            ["organization.assignment.warehouse.first.run.created"] = "organization.first.run.product.owner.direct.warehouse.assignment.created"
+        };
+
+        return eventTypes.ToDictionary(
+            item => item.Key,
+            item => new OrganizationFirstRunAuditEventRegistration
+            {
+                EventTypeCode = item.Value,
+                SchemaVersion = 1,
+                CanonicalizationVersion = 1,
+                OutcomeCode = "succeeded",
+                CausationId = null
+            },
+            StringComparer.Ordinal);
     }
 
     public static IServiceCollection AddIdentityAccessSecurity(

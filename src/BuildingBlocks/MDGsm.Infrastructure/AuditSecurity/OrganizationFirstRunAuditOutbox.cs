@@ -27,6 +27,7 @@ public sealed record OrganizationFirstRunAuditEventRegistration
 public sealed class OrganizationFirstRunAuditOutboxOptions
 {
     public required Guid AuditStreamId { get; init; }
+    public Func<IReadOnlyList<OrganizationHistoryRecord>, Guid>? AuditStreamIdResolver { get; init; }
     public required string SourceModuleCode { get; init; }
     public required IReadOnlyDictionary<string, OrganizationFirstRunAuditEventRegistration> AcceptedRegistrationsByHistoryOperation { get; init; }
 }
@@ -133,6 +134,12 @@ public sealed class OrganizationFirstRunAuditOutbox : IOrganizationFirstRunAudit
             ValidateHistoryFact(operation, RequiredFacts[operation], byOperation[operation]);
         }
 
+        var auditStreamId = _options.AuditStreamIdResolver is null
+            ? _options.AuditStreamId
+            : _options.AuditStreamIdResolver(historyRecords);
+        if (auditStreamId == Guid.Empty)
+            throw new InvalidOperationException("The Organization root AuditStreamId could not be resolved.");
+
         foreach (var operation in RequiredOperations)
         {
             var history = byOperation[operation];
@@ -141,7 +148,7 @@ public sealed class OrganizationFirstRunAuditOutbox : IOrganizationFirstRunAudit
             var isAssignment = definition.IsOwnerSelfAssignment;
             var submission = new AuditEventSubmission(
                 Guid.CreateVersion7(),
-                _options.AuditStreamId,
+                auditStreamId,
                 registration.SchemaVersion,
                 registration.CanonicalizationVersion,
                 "SHA-256",
@@ -186,7 +193,7 @@ public sealed class OrganizationFirstRunAuditOutbox : IOrganizationFirstRunAudit
 
     private void ValidateOptions()
     {
-        if (_options.AuditStreamId == Guid.Empty)
+        if (_options.AuditStreamId == Guid.Empty && _options.AuditStreamIdResolver is null)
             throw new InvalidOperationException("Organization AuditStreamId has not been accepted and configured.");
         // Exact literal source-module code is owned by AuditSecurity registration.
         // Organization supplies that accepted value through composition; this mapper

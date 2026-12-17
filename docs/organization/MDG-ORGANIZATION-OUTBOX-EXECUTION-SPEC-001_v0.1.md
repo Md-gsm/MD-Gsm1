@@ -8,11 +8,11 @@
 | Parent contract | MDG-ORGANIZATION-AUDIT-EVENT-OUTBOX-CONTRACT-001 v0.4 |
 | Source-neutral contract | MDG-AUDITSECURITY-SOURCE-OUTBOX-CONTRACT-001 v1.0 |
 | Implementation branch | feature/organization-outbox-wg0-implementation-20261217 |
-| Status | IMPLEMENTATION PROPOSAL — OWNER / CROSS-OWNER ACCEPTANCE OPEN |
-| WG-0 | NOT RESERVED |
-| Migration number / path | NOT SELECTED |
-| SQL / DDL / EF physical mapping | NOT AUTHORIZED |
-| Runtime delivery / worker / G1 | NOT AUTHORIZED |
+| Status | IMPLEMENTATION IN PR #248 — MIGRATION 0030 + LINUX/WINDOWS POSTGRESQL PROOFS ADDED |
+| WG-0 | 0030 assigned in PR #248; Registry update included in this PR |
+| Migration number / path | 0030 / `database/migrations/0030_organization_audit_outbox.sql` |
+| SQL / DDL / EF physical mapping | SQL/DDL implemented in this PR; disposable proof pending exact-head CI |
+| Runtime delivery / worker / G1 | Worker/remote delivery remains disabled; local source write is composed with Organization persistence |
 
 ## 1. Purpose
 
@@ -165,3 +165,8 @@ Until the above decisions are accepted, do not:
 - enable Runtime, G1, LAN, production apply, release or Go-Live.
 
 **END — MDG-ORGANIZATION-OUTBOX-EXECUTION-SPEC-001 v0.1**
+
+
+## Implementation update — 2026-12-17
+
+Migration 0030 now owns `organization.audit_outbox_events` and `organization.audit_outbox_delivery`. First-Run integration tests use the application-owned Migration 0030 on PostgreSQL 18; the former synthetic Outbox table fixture has been removed. The stable AuditStreamId is resolved from the Organization root History fact. Worker identity, grants, remote dispatch and canonical ACK integration are not activated in this implementation.

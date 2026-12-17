@@ -35,14 +35,13 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
 
         var firstMigrationRun = await migrationRunner.ApplyPendingAsync(
             database.ConnectionString, requireDisposableMarker: true);
-        Assert.Equal(19, firstMigrationRun.NewlyAppliedVersions.Count);
-        Assert.Equal(29, firstMigrationRun.NewlyAppliedVersions.Max());
+        Assert.Equal(20, firstMigrationRun.NewlyAppliedVersions.Count);
+        Assert.Equal(30, firstMigrationRun.NewlyAppliedVersions.Max());
 
         var secondMigrationRun = await migrationRunner.ApplyPendingAsync(
             database.ConnectionString, requireDisposableMarker: true);
         Assert.Empty(secondMigrationRun.NewlyAppliedVersions);
 
-        await CreateOrganizationFirstRunAuditOutboxTablesAsync(database.ConnectionString);
         var seed = await SeedOwnerAsync(database.ConnectionString, bindOwner: true);
         await using var dataSource = NpgsqlDataSource.Create(database.ConnectionString);
         var auditOutbox = CreatePostgresFirstRunAuditOutbox(dataSource);
@@ -94,6 +93,7 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
         await AssertPersistedResourceSetAsync(
             database.ConnectionString, seed, created.Receipt!);
         await AssertPersistedFirstRunAuditOutboxAsync(database.ConnectionString);
+        await AssertOrganizationAuditOutboxAppendOnlyAsync(database.ConnectionString);
 
         // A separate exact retry after the first two requests must return the
         // same database receipt and must not create another resource or assignment.
@@ -169,7 +169,6 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
         await using var database = await TestDatabase.CreateAsync();
         await new DatabaseMigrationRunner().ApplyPendingAsync(
             database.ConnectionString, requireDisposableMarker: true);
-        await CreateOrganizationFirstRunAuditOutboxTablesAsync(database.ConnectionString);
         var seed = await SeedOwnerAsync(database.ConnectionString, bindOwner: true);
         await using var dataSource = NpgsqlDataSource.Create(database.ConnectionString);
         var auditOutbox = CreatePostgresFirstRunAuditOutbox(dataSource);
@@ -216,7 +215,6 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
         await using var database = await TestDatabase.CreateAsync();
         await new DatabaseMigrationRunner().ApplyPendingAsync(
             database.ConnectionString, requireDisposableMarker: true);
-        await CreateOrganizationFirstRunAuditOutboxTablesAsync(database.ConnectionString);
         var seed = await SeedOwnerAsync(database.ConnectionString, bindOwner: true);
         await using var dataSource = NpgsqlDataSource.Create(database.ConnectionString);
 
@@ -244,7 +242,6 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
         await using var database = await TestDatabase.CreateAsync();
         await new DatabaseMigrationRunner().ApplyPendingAsync(
             database.ConnectionString, requireDisposableMarker: true);
-        await CreateOrganizationFirstRunAuditOutboxTablesAsync(database.ConnectionString);
         var seed = await SeedOwnerAsync(database.ConnectionString, bindOwner: true);
         await using var dataSource = NpgsqlDataSource.Create(database.ConnectionString);
         var auditOutbox = CreatePostgresFirstRunAuditOutbox(dataSource);
@@ -394,63 +391,13 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
             writer ?? new PostgresAuditEventOutboxStore(dataSource, "organization"),
             new OrganizationFirstRunAuditOutboxOptions
             {
-                AuditStreamId = Guid.CreateVersion7(),
+                AuditStreamId = Guid.Empty,
+                AuditStreamIdResolver = records => records.Single(record =>
+                    StringComparer.Ordinal.Equals(record.OperationCode, "organization.first.run.created"))
+                    .Resource.Id,
                 SourceModuleCode = "organization",
                 AcceptedRegistrationsByHistoryOperation = registrations
             });
-    }
-
-    // Test-only source Outbox custody. Migration 0018 deliberately does not create these
-    // tables; this fixture lets the end-to-end Organization transaction exercise the real
-    // mapper and generic PostgreSQL Outbox writer without inventing a product Migration.
-    private static async Task CreateOrganizationFirstRunAuditOutboxTablesAsync(string connectionString)
-    {
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync();
-        await using var command = new NpgsqlCommand(
-            """
-            CREATE TABLE organization.audit_outbox_events
-            (
-                event_id uuid PRIMARY KEY,
-                audit_stream_id uuid NOT NULL,
-                schema_version smallint NOT NULL,
-                canonicalization_version smallint NOT NULL,
-                hash_algorithm_code text NOT NULL,
-                event_type_code text NOT NULL,
-                occurred_at_utc timestamptz NOT NULL,
-                actor_type_code text NOT NULL,
-                actor_id uuid NOT NULL,
-                subject_type_code text NULL,
-                subject_id uuid NULL,
-                source_module_code text NOT NULL,
-                source_event_id uuid NOT NULL,
-                correlation_id uuid NOT NULL,
-                causation_id uuid NULL,
-                outcome_code text NOT NULL,
-                metadata_json jsonb NOT NULL,
-                contract_version text NOT NULL,
-                intent_digest bytea NOT NULL CHECK(octet_length(intent_digest)=32),
-                created_at_utc timestamptz NOT NULL DEFAULT clock_timestamp()
-            );
-            CREATE TABLE organization.audit_outbox_delivery
-            (
-                event_id uuid PRIMARY KEY REFERENCES organization.audit_outbox_events(event_id),
-                state text NOT NULL DEFAULT 'PENDING'
-                    CHECK(state IN ('PENDING','IN_FLIGHT','ACKNOWLEDGED','QUARANTINED')),
-                attempts integer NOT NULL DEFAULT 0 CHECK(attempts>=0),
-                next_attempt_at_utc timestamptz NOT NULL DEFAULT clock_timestamp(),
-                lease_expires_at_utc timestamptz NULL,
-                lease_token uuid NULL,
-                claimed_by text NULL,
-                ack_reference text NULL,
-                last_failure_code text NULL,
-                quarantine_reason text NULL,
-                quarantined_at_utc timestamptz NULL,
-                updated_at_utc timestamptz NOT NULL DEFAULT clock_timestamp()
-            );
-            """,
-            connection);
-        await command.ExecuteNonQueryAsync();
     }
 
     private static async Task AssertPersistedFirstRunAuditOutboxAsync(string connectionString)
@@ -475,6 +422,18 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
                       AND e.source_event_id=h.event_id
                       AND e.correlation_id=h.correlation_id
                       AND e.actor_id=h.actor_account_id
+                      AND e.audit_stream_id=(
+                          SELECT root.resource_id
+                            FROM organization.relationship_history root
+                           WHERE root.correlation_id=h.correlation_id
+                             AND root.operation_code='organization.first.run.created'
+                           ORDER BY root.event_id
+                           LIMIT 1)
+                      AND (get_byte(uuid_send(e.event_id), 6) >> 4)=7
+                      AND e.schema_version=1
+                      AND e.canonicalization_version=1
+                      AND e.hash_algorithm_code='SHA-256'
+                      AND e.contract_version='1.0'
                       AND e.event_type_code=CASE h.operation_code
                           WHEN 'organization.first.run.created' THEN 'organization.first.run.root.created'
                           WHEN 'organization.unit.first.run.created' THEN 'organization.first.run.shop.unit.created'
@@ -486,7 +445,7 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
                       END
                       AND (
                           (h.approval_mode=3 AND e.subject_type_code='account' AND e.subject_id=h.subject_account_id)
-                          OR (h.approval_mode<>3 AND e.subject_type_code IS NULL AND e.subject_id IS NULL)
+                          OR (h.approval_mode=1 AND e.subject_type_code IS NULL AND e.subject_id IS NULL)
                       )
                       AND e.metadata_json='{}'::jsonb
                       AND e.causation_id IS NULL
@@ -503,6 +462,43 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
         Assert.Equal(6L, reader.GetInt64(2));
         Assert.Equal(6L, reader.GetInt64(3));
         Assert.Equal(6L, reader.GetInt64(4));
+    }
+
+    private static async Task AssertOrganizationAuditOutboxAppendOnlyAsync(string connectionString)
+    {
+        Guid eventId;
+        await using (var connection = new NpgsqlConnection(connectionString))
+        {
+            await connection.OpenAsync();
+            await using var read = new NpgsqlCommand(
+                "SELECT event_id FROM organization.audit_outbox_events ORDER BY event_id LIMIT 1;",
+                connection);
+            eventId = (Guid)(await read.ExecuteScalarAsync()
+                ?? throw new InvalidOperationException("The migrated Organization Outbox contains no event."));
+        }
+
+        await AssertDatabaseErrorAsync(
+            connectionString,
+            "UPDATE organization.audit_outbox_events SET outcome_code='tampered' WHERE event_id=@id;",
+            "55000",
+            ("id", eventId));
+        await AssertDatabaseErrorAsync(
+            connectionString,
+            "DELETE FROM organization.audit_outbox_events WHERE event_id=@id;",
+            "55000",
+            ("id", eventId));
+        await AssertDatabaseErrorAsync(
+            connectionString,
+            "DELETE FROM organization.audit_outbox_delivery WHERE event_id=@id;",
+            "55000",
+            ("id", eventId));
+        await AssertDatabaseErrorAsync(connectionString, "TRUNCATE organization.audit_outbox_events;", "55000");
+        await AssertDatabaseErrorAsync(connectionString, "TRUNCATE organization.audit_outbox_delivery;", "55000");
+        await AssertDatabaseErrorAsync(
+            connectionString,
+            "UPDATE organization.audit_outbox_delivery SET state='ACKNOWLEDGED', ack_reference='forged' WHERE event_id=@id;",
+            "23514",
+            ("id", eventId));
     }
 
     private static async Task AssertNoFirstRunAuditOutboxRowsAsync(string connectionString)
