@@ -174,13 +174,43 @@ function Invoke-ApiLoginReadOnlyCatalog([string] $PsqlPath, [string] $Port, [str
 
 Assert-ElevatedAdministrator
 
-$service = Get-CimInstance -ClassName Win32_Service -Filter "Name='$serviceName'" -ErrorAction Stop
-$serviceState = ([string]$service.State).Trim()
-$serviceStartName = ([string]$service.StartName).Trim()
-if ($serviceState -cne 'Running' -or
-    -not [string]::Equals($serviceStartName, 'NT AUTHORITY\LocalService', [System.StringComparison]::OrdinalIgnoreCase)) {
-    $serviceProcessId = [uint32]$service.ProcessId
-    throw ("The MDGsmApi Windows service identity is invalid. State='{0}'; StartName='{1}'; ProcessId={2}." -f
+$serviceDeadline = [DateTime]::UtcNow.AddSeconds(15)
+$previousServiceProcessId = [uint32]0
+$service = $null
+$serviceState = 'NotObserved'
+$serviceStartName = ''
+$serviceProcessId = [uint32]0
+do {
+    $service = Get-CimInstance -ClassName Win32_Service -Filter "Name='$serviceName'" -ErrorAction Stop
+    if ($null -eq $service) {
+        $serviceState = 'Absent'
+        $serviceStartName = ''
+        $serviceProcessId = [uint32]0
+        $previousServiceProcessId = [uint32]0
+    } else {
+        $serviceState = ([string]$service.State).Trim()
+        $serviceStartName = ([string]$service.StartName).Trim()
+        $serviceProcessId = [uint32]$service.ProcessId
+        $validServiceIdentity = [string]::Equals(
+            $serviceStartName,
+            'NT AUTHORITY\LocalService',
+            [System.StringComparison]::OrdinalIgnoreCase)
+        if ($serviceState -ceq 'Running' -and $validServiceIdentity -and $serviceProcessId -gt 0) {
+            if ($previousServiceProcessId -eq $serviceProcessId) { break }
+            $previousServiceProcessId = $serviceProcessId
+        } else {
+            $previousServiceProcessId = [uint32]0
+        }
+    }
+    Start-Sleep -Milliseconds 250
+} while ([DateTime]::UtcNow -lt $serviceDeadline)
+
+if ($null -eq $service -or
+    $serviceState -cne 'Running' -or
+    -not [string]::Equals($serviceStartName, 'NT AUTHORITY\LocalService', [System.StringComparison]::OrdinalIgnoreCase) -or
+    $serviceProcessId -eq 0 -or
+    $previousServiceProcessId -ne $serviceProcessId) {
+    throw ("The MDGsmApi Windows service identity is invalid or unstable. State='{0}'; StartName='{1}'; ProcessId={2}." -f
         $serviceState, $serviceStartName, $serviceProcessId)
 }
 
