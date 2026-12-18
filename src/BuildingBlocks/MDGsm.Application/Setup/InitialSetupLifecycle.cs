@@ -657,7 +657,11 @@ public sealed class InitialSetupLifecycle
             pending);
     }
 
-    private static bool MatchesVerifiedReceipt(
+    /// <summary>
+    /// Compares a Platform receipt projection with the authoritative receipt from its owning module.
+    /// The OwnerBound projection timestamp is local projection time; all other immutable receipt fields must match.
+    /// </summary>
+    public static bool MatchesVerifiedReceipt(
         SetupStepReceipt projectedReceipt,
         SetupStepReceipt authoritativeReceipt)
     {
