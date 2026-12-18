@@ -24,11 +24,17 @@ public sealed class ProtectedIdentityAccessPrivacyHmacKeyConfigurationTests
         {
             File.WriteAllBytes(path, protectedBytes);
             var configuration = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    [HmacPrivacyDigest.ConfigurationKey] = Convert.ToBase64String(new byte[32])
+                })
                 .AddProtectedIdentityAccessPrivacyHmacKey(path)
                 .Build();
 
             Assert.Equal(encoded,
                 configuration[HmacPrivacyDigest.ConfigurationKey]);
+            Assert.Equal(32,
+                new HmacPrivacyDigest(configuration).ComputeSha256("login-source-proof").Length);
         }
         finally
         {
