@@ -617,7 +617,7 @@ public sealed class InitialSetupLifecycle
         foreach (var previousReceipt in _receipts.Values)
         {
             var verifiedPrevious = ordered.SingleOrDefault(x => x.Stage == previousReceipt.Stage);
-            if (verifiedPrevious is null || verifiedPrevious != previousReceipt)
+            if (verifiedPrevious is null || !MatchesVerifiedReceipt(previousReceipt, verifiedPrevious))
                 throw new InvalidOperationException(
                     "Recovery evidence omitted or changed a previously committed module receipt; the lifecycle must remain RecoveryRequired.");
         }
@@ -655,6 +655,32 @@ public sealed class InitialSetupLifecycle
             new Dictionary<InitialSetupStage, SetupStepReceipt>(rebuilt._receipts),
             null,
             pending);
+    }
+
+    private static bool MatchesVerifiedReceipt(
+        SetupStepReceipt projectedReceipt,
+        SetupStepReceipt authoritativeReceipt)
+    {
+        // O-46 writes the OwnerBound projection only after the IdentityAccess
+        // Claim and Journal commit. Its CommittedAtUtc is therefore the
+        // Platform projection-write time, while the authoritative reader
+        // returns IdentityAccess claim_committed_at_utc. Those timestamps are
+        // expected to differ; all immutable receipt identity and payload fields
+        // must still match exactly. For Organization and Accounting, Platform
+        // persists the authoritative module timestamp unchanged.
+        var timestampMatches =
+            projectedReceipt.Stage == InitialSetupStage.OwnerBound ||
+            projectedReceipt.CommittedAtUtc == authoritativeReceipt.CommittedAtUtc;
+
+        return timestampMatches &&
+            projectedReceipt.InstallationId == authoritativeReceipt.InstallationId &&
+            projectedReceipt.SetupOperationId == authoritativeReceipt.SetupOperationId &&
+            projectedReceipt.Stage == authoritativeReceipt.Stage &&
+            projectedReceipt.Owner == authoritativeReceipt.Owner &&
+            projectedReceipt.ModuleReceiptId == authoritativeReceipt.ModuleReceiptId &&
+            StringComparer.Ordinal.Equals(
+                projectedReceipt.PayloadFingerprint, authoritativeReceipt.PayloadFingerprint) &&
+            projectedReceipt.ResourceReferences == authoritativeReceipt.ResourceReferences;
     }
 
     public InitialSetupLifecycle RequireRecovery(string recoveryCode)
