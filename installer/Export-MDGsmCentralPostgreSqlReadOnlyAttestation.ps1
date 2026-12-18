@@ -10,6 +10,7 @@ Add-Type -AssemblyName System.Security -ErrorAction Stop
 
 $serviceName = 'MDGsmApi'
 $connectionFile = Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api\database-connection.dpapi'
+$identityAccessPrivacyHmacKeyFile = Join-Path (Split-Path -Parent $connectionFile) 'identityaccess-privacy-hmac.dpapi'
 $statePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-state.json'
 
 function Assert-ElevatedAdministrator {
@@ -137,6 +138,104 @@ function Unprotect-ConnectionString([string] $Path, [string] $InstallerSid) {
     finally {
         [System.Array]::Clear($cipher, 0, $cipher.Length)
         if ($null -ne $plain) { [System.Array]::Clear($plain, 0, $plain.Length) }
+    }
+}
+
+function Get-IdentityAccessPrivacyHmacKeyEvidence(
+    [string] $Path,
+    [string] $InstallerSid
+) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        throw 'The protected IdentityAccess privacy HMAC key file is missing.'
+    }
+
+    $acl = Get-Acl -LiteralPath $Path -ErrorAction Stop
+    $serviceSid = Get-ServiceSid $serviceName
+    $systemSid = 'S-1-5-18'
+    try {
+        $expectedInstallerSid = [System.Security.Principal.SecurityIdentifier]::new($InstallerSid).Value
+    }
+    catch {
+        throw 'The installer state does not contain a valid provisioning administrator SID for the IdentityAccess privacy HMAC key ACL.'
+    }
+
+    if (-not $acl.AreAccessRulesProtected) {
+        throw 'The protected IdentityAccess privacy HMAC key file inherits ACLs; explicit protected ACLs are required.'
+    }
+    $access = @($acl.Access)
+    $allowedSids = @($serviceSid, $systemSid, $expectedInstallerSid) | Select-Object -Unique
+    foreach ($ace in $access) {
+        $sid = Get-Sid $ace.IdentityReference
+        if ($ace.IsInherited -or
+            $ace.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow -or
+            $allowedSids -notcontains $sid) {
+            throw 'The protected IdentityAccess privacy HMAC key file contains an inherited, denied, or unapproved ACL entry.'
+        }
+    }
+
+    $serviceAces = @($access | Where-Object { (Get-Sid $_.IdentityReference) -eq $serviceSid })
+    $systemAces = @($access | Where-Object { (Get-Sid $_.IdentityReference) -eq $systemSid })
+    $installerAces = @($access | Where-Object { (Get-Sid $_.IdentityReference) -eq $expectedInstallerSid })
+    $readRights = [int][System.Security.AccessControl.FileSystemRights]::Read
+    $synchronizeRights = [int][System.Security.AccessControl.FileSystemRights]::Synchronize
+    $expectedServiceReadRights = $readRights -bor $synchronizeRights
+    $fullControlRights = [int][System.Security.AccessControl.FileSystemRights]::FullControl
+    if ($access.Count -ne 3 -or
+        $serviceAces.Count -ne 1 -or $systemAces.Count -ne 1 -or $installerAces.Count -ne 1 -or
+        [int]$serviceAces[0].FileSystemRights -ne $expectedServiceReadRights -or
+        [int]$systemAces[0].FileSystemRights -ne $fullControlRights -or
+        [int]$installerAces[0].FileSystemRights -ne $fullControlRights) {
+        throw 'The protected IdentityAccess privacy HMAC key ACL must be exactly three entries: service Read, SYSTEM and original installer FullControl.'
+    }
+
+    $ownerSid = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+    if ($ownerSid -cne $expectedInstallerSid) {
+        throw 'The protected IdentityAccess privacy HMAC key file owner does not match the recorded original provisioning administrator.'
+    }
+
+    $cipher = $null
+    $plain = $null
+    $key = $null
+    $encoded = $null
+    try {
+        $cipher = [System.IO.File]::ReadAllBytes($Path)
+        if ($cipher.Length -lt 32 -or $cipher.Length -gt 4096) {
+            throw 'The protected IdentityAccess privacy HMAC key file has an invalid size.'
+        }
+        $plain = [System.Security.Cryptography.ProtectedData]::Unprotect(
+            $cipher, $null, [System.Security.Cryptography.DataProtectionScope]::LocalMachine)
+        $encoded = ([System.Text.UTF8Encoding]::new($false, $true)).GetString($plain)
+        $key = [Convert]::FromBase64String($encoded)
+        if ($key.Length -ne 32 -or
+            -not [string]::Equals([Convert]::ToBase64String($key), $encoded, [StringComparison]::Ordinal)) {
+            throw 'The protected IdentityAccess privacy HMAC key is not canonical Base64 for exactly 256 bits.'
+        }
+        $fileAcl = @($access | ForEach-Object {
+            $rightsMask = [int]$_.FileSystemRights
+            $rightsLabel = [string]$_.FileSystemRights
+            if ($rightsMask -eq $expectedServiceReadRights) { $rightsLabel = 'Read' }
+            [pscustomobject]@{
+                Sid = (Get-Sid $_.IdentityReference)
+                Rights = $rightsLabel
+                RightsMask = $rightsMask
+                AccessType = [string]$_.AccessControlType
+                Inherited = [bool]$_.IsInherited
+            }
+        })
+        return [pscustomobject]@{
+            Status = 'VALID_256_BIT'
+            OwnerSid = $ownerSid
+            FileAcl = $fileAcl
+        }
+    }
+    catch {
+        throw 'The protected IdentityAccess privacy HMAC key could not be DPAPI-decrypted or failed 256-bit validation.'
+    }
+    finally {
+        if ($null -ne $cipher) { [System.Array]::Clear($cipher, 0, $cipher.Length) }
+        if ($null -ne $plain) { [System.Array]::Clear($plain, 0, $plain.Length) }
+        if ($null -ne $key) { [System.Array]::Clear($key, 0, $key.Length) }
+        $encoded = $null
     }
 }
 
@@ -355,6 +454,7 @@ $postgresDataDirectoryAclEvidence = @($postgresDataDirectoryAces | ForEach-Objec
 })
 
 $protectedConnection = Unprotect-ConnectionString $connectionFile ([string]$state.ProvisioningAdminSid)
+$identityAccessPrivacyHmacKey = Get-IdentityAccessPrivacyHmacKeyEvidence $identityAccessPrivacyHmacKeyFile ([string]$state.ProvisioningAdminSid)
 
 $connectionString = [string]$protectedConnection.ConnectionString
 $connectionFileAcl = @($protectedConnection.FileAcl)
@@ -995,6 +1095,9 @@ try {
         }
         protectedConnectionFileOwnerSid = [string]$protectedConnection.OwnerSid
         protectedConnectionFileAcl = $connectionFileAcl
+        identityAccessPrivacyHmacKeyStatus = [string]$identityAccessPrivacyHmacKey.Status
+        identityAccessPrivacyHmacKeyOwnerSid = [string]$identityAccessPrivacyHmacKey.OwnerSid
+        identityAccessPrivacyHmacKeyFileAcl = @($identityAccessPrivacyHmacKey.FileAcl)
         installerState = [ordered]@{
             databaseName = [string]$state.DatabaseName
             runtimeLogin = [string]$state.RuntimeLogin
@@ -1037,5 +1140,6 @@ finally {
     $apiPassword = $null
     $connectionString = $null
     $protectedConnection = $null
+    $identityAccessPrivacyHmacKey = $null
     $databaseEvidence = $null
 }
