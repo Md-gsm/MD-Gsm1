@@ -7,22 +7,25 @@ param(
     [Parameter(Mandatory = $true)][string] $DatabaseAdminSecretPath,
     [Parameter(Mandatory = $true)][string] $PsqlPath,
     [Parameter(Mandatory = $true)][string] $ExpectedUser,
-    [Parameter(Mandatory = $true)][int] $ExpectedSessionId
+    [Parameter(Mandatory = $true)][int] $ExpectedSessionId,
+    [Parameter(Mandatory = $true)][string] $OwnerCredentialProofPath
 )
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -cne 'true' -or [string]::IsNullOrWhiteSpace($env:RUNNER_TEMP)) {
     throw 'This WPF completion E2E is restricted to a disposable GitHub Actions Windows runner.'
 }
-foreach ($path in @($DesktopPath, $SetupStatePath, $DatabaseStatePath, $DatabaseAdminSecretPath, $PsqlPath)) {
+foreach ($path in @($DesktopPath, $SetupStatePath, $DatabaseStatePath, $DatabaseAdminSecretPath, $PsqlPath, $OwnerCredentialProofPath)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw ('Required E2E input missing: ' + [IO.Path]::GetFileName($path)) }
 }
 if ($ExpectedSessionId -lt 1 -or [string]::IsNullOrWhiteSpace($ExpectedUser)) { throw 'Exact interactive user/session is required.' }
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 Add-Type -AssemblyName System.Security
+Add-Type -AssemblyName System.Windows.Forms
 
 $wizardTitle = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('2LHYp9mH4oCM2KfZhtiv2KfYstuMINin2YjZhNuM2Ycg2LPYsdmI2LEg4oCUIE1ELUdzbQ=='))
 $loginTitle = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('TUQtR3NtIMK3INmI2LHZiNiv'))
+$dashboardTitle = 'MD-Gsm'
 $continueLabel = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('2KfYr9in2YXZhyDYsdin2YfigIzYp9mG2K/Yp9iy24w='))
 
 function Read-State([switch] $Transient) {
@@ -83,7 +86,7 @@ function Find-Control($Root, [string] $Id) {
     $condition = [System.Windows.Automation.PropertyCondition]::new(
         [System.Windows.Automation.AutomationElement]::AutomationIdProperty, $Id)
     $element = $Root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
-    if ($null -eq $element) { throw ('Wizard AutomationId not found: ' + $Id) }
+    if ($null -eq $element) { throw ('WPF AutomationId not found: ' + $Id) }
     return $element
 }
 function Assert-Receipt($Receipt, [string] $Owner, [string] $InstallationId, [string] $OperationId) {
@@ -155,6 +158,42 @@ function Unprotect-AdminSecret {
         if ($null -ne $plain) { [System.Array]::Clear($plain, 0, $plain.Length) }
     }
 }
+function Read-OwnerLoginProof {
+    $proofFullPath = [System.IO.Path]::GetFullPath($OwnerCredentialProofPath)
+    $runnerTempFullPath = [System.IO.Path]::GetFullPath($env:RUNNER_TEMP)
+    $proofParent = [System.IO.Path]::GetDirectoryName($proofFullPath)
+    $separatorChars = [char[]]@([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar)
+    if (-not [string]::Equals($proofParent.TrimEnd($separatorChars), $runnerTempFullPath.TrimEnd($separatorChars),
+        [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw 'The encrypted Owner Login proof is outside the disposable runner temp directory.'
+    }
+    $currentIdentity = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+    if (-not [string]::Equals($currentIdentity, $ExpectedUser, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Owner Login proof decryption must run as the exact original interactive Setup user.'
+    }
+    $cipher = [System.IO.File]::ReadAllBytes($proofFullPath)
+    $plain = $null
+    $jsonText = $null
+    $payload = $null
+    try {
+        $plain = [System.Security.Cryptography.ProtectedData]::Unprotect(
+            $cipher, $null, [System.Security.Cryptography.DataProtectionScope]::CurrentUser)
+        $jsonText = [System.Text.Encoding]::UTF8.GetString($plain)
+        $payload = ConvertFrom-Json -InputObject $jsonText -ErrorAction Stop
+        if ([int]$payload.SchemaVersion -ne 1 -or
+            [string]$payload.Username -notmatch '^ciowner[0-9a-f]{12}$' -or
+            [string]$payload.Password -notmatch '^CIOwner[0-9a-f]{12}$') {
+            throw 'The encrypted Owner Login proof has an invalid schema or test credential shape.'
+        }
+        return [pscustomobject]@{ Username = [string]$payload.Username; Password = [string]$payload.Password }
+    }
+    finally {
+        [System.Array]::Clear($cipher, 0, $cipher.Length)
+        if ($null -ne $plain) { [System.Array]::Clear($plain, 0, $plain.Length) }
+        $jsonText = $null
+        $payload = $null
+    }
+}
 function Assert-PostgreSqlRows {
     $db = Get-Content -LiteralPath $DatabaseStatePath -Raw | ConvertFrom-Json
     $s = Read-State
@@ -202,6 +241,123 @@ function Close-Login($Process) {
         if (-not $Process.CloseMainWindow() -or -not $Process.WaitForExit(15000)) { throw 'The ordinary Login window did not close normally.' }
     }
 }
+function Invoke-SetupDatabaseQuery([string] $Sql) {
+    $db = Get-Content -LiteralPath $DatabaseStatePath -Raw | ConvertFrom-Json
+    if ($db.Status -ne 'ready' -or $db.DatabaseName -cne 'mdgsm' -or [int]$db.PostgreSqlMajor -ne 18) {
+        throw 'The installed PostgreSQL cluster is not ready for Owner Login verification.'
+    }
+    $port = [int]$db.Port
+    if ($port -lt 5432 -or $port -gt 5500) { throw 'PostgreSQL port is outside the product range.' }
+    $admin = Unprotect-AdminSecret
+    $old = [Environment]::GetEnvironmentVariable('PGPASSWORD', 'Process')
+    try {
+        [Environment]::SetEnvironmentVariable('PGPASSWORD', [string]$admin.SuperuserPassword, 'Process')
+        $output = & $PsqlPath -X -w -h 127.0.0.1 -p ([string]$port) -U postgres -d mdgsm -v ON_ERROR_STOP=1 -t -A -q -c $Sql 2>&1
+        $exitCode = $LASTEXITCODE
+        if ($exitCode -ne 0) {
+            $diagnosticLines = @($output | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) }).Count
+            throw ('Owner Login PostgreSQL proof query failed. ExitCode=' + [string]$exitCode +
+                '; DiagnosticLineCount=' + [string]$diagnosticLines + '.')
+        }
+        return ((@($output | ForEach-Object { [string]$_ }) -join '').Trim())
+    }
+    finally {
+        [Environment]::SetEnvironmentVariable('PGPASSWORD', $old, 'Process')
+        $admin = $null
+    }
+}
+function Assert-OwnerDatabaseSession([string] $Username, [bool] $ExpectLiveSession) {
+    $normalized = $Username.Normalize([System.Text.NormalizationForm]::FormC).ToUpperInvariant()
+    if ($normalized -notmatch '^CIOWNER[0-9A-F]{12}$') {
+        throw 'Owner Login proof username is outside the generated CI-only identifier shape.'
+    }
+    $sql = @"
+SELECT
+ count(DISTINCT a.account_id)::text || '|' ||
+ count(DISTINCT a.account_id) FILTER (WHERE a.is_enabled AND a.is_bootstrap_account)::text || '|' ||
+ count(DISTINCT b.account_id)::text || '|' ||
+ count(DISTINCT s.session_id) FILTER (
+   WHERE s.revoked_at_utc IS NULL
+     AND s.lease_expires_at_utc > clock_timestamp()
+     AND s.last_seen_at_utc > clock_timestamp() - interval '15 minutes'
+     AND s.created_at_utc > clock_timestamp() - interval '12 hours'
+ )::text || '|' ||
+ count(DISTINCT s.session_id) FILTER (WHERE s.revoked_at_utc IS NOT NULL)::text
+FROM identity.accounts a
+LEFT JOIN identity.product_owner_bindings b ON b.account_id = a.account_id
+LEFT JOIN identity.sessions s ON s.account_id = a.account_id
+WHERE a.is_bootstrap_account = TRUE
+  AND a.login_name_normalized = '$normalized';
+"@
+    $actual = Invoke-SetupDatabaseQuery -Sql $sql
+    $parts = @($actual -split '\|')
+    if ($parts.Count -ne 5 -or $parts[0] -cne '1' -or $parts[1] -cne '1' -or $parts[2] -cne '1') {
+        throw ('PostgreSQL did not prove exactly one enabled, immutably bound Owner account. SafeCounts=' + $actual)
+    }
+    $liveSessions = [int]$parts[3]
+    $revokedSessions = [int]$parts[4]
+    if ($ExpectLiveSession) {
+        if ($liveSessions -ne 1) {
+            throw ('Successful Owner Login did not create exactly one live PostgreSQL session. SafeCounts=' + $actual)
+        }
+    }
+    elseif ($liveSessions -ne 0 -or $revokedSessions -lt 1) {
+        throw ('Dashboard close did not revoke the Owner PostgreSQL session. SafeCounts=' + $actual)
+    }
+}
+function Invoke-OwnerLoginAndAssertDashboard($LoginProcess) {
+    $proof = Read-OwnerLoginProof
+    $result = $null
+    try {
+        $root = [System.Windows.Automation.AutomationElement]::FromHandle($LoginProcess.MainWindowHandle)
+        $usernameControl = Find-Control $root 'IdentityAccess.Login.Username'
+        $passwordControl = Find-Control $root 'IdentityAccess.Login.Password'
+        $submitControl = Find-Control $root 'IdentityAccess.Login.Submit'
+        $usernameValue = [System.Windows.Automation.ValuePattern]$usernameControl.GetCurrentPattern(
+            [System.Windows.Automation.ValuePattern]::Pattern)
+        $usernameValue.SetValue($proof.Username)
+        $passwordControl.SetFocus()
+        [System.Windows.Forms.SendKeys]::SendWait($proof.Password)
+        if ($usernameValue.Current.Value -cne $proof.Username -or -not $submitControl.Current.IsEnabled) {
+            throw 'The actual WPF Login form did not accept the generated Owner username/password input.'
+        }
+        $submitControl.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        $dashboard = Wait-Window $dashboardTitle 90 -RejectWizard
+        if ($dashboard.Id -ne $LoginProcess.Id) {
+            throw 'The ordinary Login-to-Dashboard transition created or selected a different Desktop process.'
+        }
+        $dashboardRoot = [System.Windows.Automation.AutomationElement]::FromHandle($dashboard.MainWindowHandle)
+        $ownerStatus = Find-Control $dashboardRoot 'Dashboard.Status'
+        if ($ownerStatus.Current.Name -cne 'مالک اصلی وارد شده است.') {
+            throw 'The Dashboard did not receive the server-validated immutable Product Owner authority.'
+        }
+        Assert-OwnerDatabaseSession -Username $proof.Username -ExpectLiveSession $true
+        $result = [pscustomobject]@{ Process = $dashboard; Username = [string]$proof.Username }
+        Write-Host 'PASS: real WPF Login accepted the Wizard-created Owner credentials; IdentityAccess verified the immutable Owner Binding and the same Desktop process displayed the Owner Dashboard.'
+        Write-Host 'PASS: PostgreSQL 18 contains exactly one enabled bound Owner and one live session for successful Login.'
+    }
+    finally {
+        if ($null -ne $proof) {
+            $proof.Password = $null
+            $proof.Username = $null
+        }
+        $proof = $null
+    }
+    return $result
+}
+function Close-DashboardAndAssertLogout($DashboardResult) {
+    $process = $DashboardResult.Process
+    $username = [string]$DashboardResult.Username
+    $process.Refresh()
+    if (-not $process.HasExited) {
+        if (-not $process.CloseMainWindow() -or -not $process.WaitForExit(30000)) {
+            throw 'The authenticated Owner Dashboard did not close normally and revoke its session.'
+        }
+    }
+    Start-Sleep -Milliseconds 400
+    Assert-OwnerDatabaseSession -Username $username -ExpectLiveSession $false
+    Write-Host 'PASS: closing the real Owner Dashboard revoked its PostgreSQL-backed IdentityAccess session.'
+}
 function Assert-LoginAfterRestart {
     $before = Assert-CompletedState
     Start-DesktopIfMissing
@@ -209,7 +365,8 @@ function Assert-LoginAfterRestart {
     $after = Assert-CompletedState
     if ([string]$before.InstallationId -cne [string]$after.InstallationId -or
         [string]$before.SetupOperationId -cne [string]$after.SetupOperationId) { throw 'Setup identity changed during Desktop restart.' }
-    Close-Login $login
+    $dashboard = Invoke-OwnerLoginAndAssertDashboard $login
+    Close-DashboardAndAssertLogout $dashboard
 }
 
 $startingState = Read-State
@@ -288,9 +445,10 @@ if ($Mode -eq 'Complete') {
     Write-Host ('PASS: OwnerBound -> OrganizationCreated -> InitialFiscalPeriodCreated -> durable Completed. SetupOperationId=' + [string]$completed.SetupOperationId)
     Write-Host 'PASS: PostgreSQL 18 first-run records: Owner=1, Organization=1, Unit=1, Branch=1, Warehouse=1, Owner assignments=2, History=6, Outbox=6, PENDING deliveries=6, FiscalPeriod=1, Accounting receipt=1.'
     Write-Host 'PASS: the same WPF process handed off from Setup Wizard to the ordinary Login window.'
-    Close-Login $login
+    $dashboard = Invoke-OwnerLoginAndAssertDashboard $login
+    Close-DashboardAndAssertLogout $dashboard
     Assert-LoginAfterRestart
-    Write-Host 'PASS: after closing and restarting Desktop, Login opens directly; the first-run Wizard is not re-entered.'
+    Write-Host 'PASS: after Desktop restart, the Wizard did not re-enter and the Wizard-created Owner authenticated to Dashboard again.'
 }
 else {
     $completed = Assert-CompletedState
@@ -298,5 +456,7 @@ else {
     $login = Wait-Window $loginTitle 90 -RejectWizard
     Assert-CompletedState | Out-Null
     Write-Host ('PASS: completed installation opened Login directly after Repair/Reinstall. SetupOperationId=' + [string]$completed.SetupOperationId)
-    Close-Login $login
+    $dashboard = Invoke-OwnerLoginAndAssertDashboard $login
+    Close-DashboardAndAssertLogout $dashboard
+    Write-Host 'PASS: Wizard-created Owner credentials remained valid after Repair/Reinstall and opened Dashboard; logout revoked the session.'
 }
