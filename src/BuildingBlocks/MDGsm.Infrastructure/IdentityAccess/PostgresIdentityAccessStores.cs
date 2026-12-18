@@ -148,14 +148,25 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
   if(PermissionCatalog.IsBootstrapOnly(permissionKey)) return false;
   if(!PermissionCatalog.IsKnown(permissionKey)) return false;
 
-  if(await IsLiveProductOwnerPermissionReaderAvailableAsync(ct))
+  if(await IsProductOwnerAccountReaderAvailableAsync(ct))
   {
-   var ownerAllowed = await db.Database.SqlQuery<bool>($"""
-    SELECT identity.has_live_product_owner_permission(
-     {accountId.Value}, {sessionId}, {credentialVersion}, {permissionKey}
-    ) AS "Value"
+   var isBoundOwner = await db.Database.SqlQuery<bool>($"""
+    SELECT identity.is_product_owner_account({accountId.Value}) AS "Value"
     """).SingleAsync(ct);
-   if(ownerAllowed) return true;
+   if(isBoundOwner)
+   {
+    // Owner identity is permanent, but operational permission is not. Once the
+    // account is identified as the immutable Owner, a disabled account or invalid
+    // session must be denied here; never fall back to ordinary role grants.
+    if(!await IsLiveProductOwnerPermissionReaderAvailableAsync(ct))
+     return false;
+
+    return await db.Database.SqlQuery<bool>($"""
+     SELECT identity.has_live_product_owner_permission(
+      {accountId.Value}, {sessionId}, {credentialVersion}, {permissionKey}
+     ) AS "Value"
+     """).SingleAsync(ct);
+   }
   }
 
   return await db.Database.SqlQuery<bool>($"""
