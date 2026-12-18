@@ -883,10 +883,12 @@ function Wait-ForStableApiService([string] $Phase) {
 
 function Assert-ServiceReady([string] $Phase) {
     $service = Wait-ForStableApiService $Phase
-    if ($service.StartName -ne 'NT AUTHORITY\LocalService') {
+    $configuredServiceAccount = ([string]$service.StartName).Trim()
+    if ($null -eq $service -or
+        -not [string]::Equals($configuredServiceAccount, 'NT AUTHORITY\LocalService', [StringComparison]::OrdinalIgnoreCase)) {
         $diagnostics = Get-ServiceFailureDiagnostics $Phase
         Write-Host ("SERVICE IDENTITY DIAGNOSTICS after phase '$Phase':" + [Environment]::NewLine + $diagnostics)
-        throw "MDGsmApi is not running as LocalService after phase '$Phase'."
+        throw ("MDGsmApi is not running as LocalService after phase '{0}'. StartName='{1}'." -f $Phase, $configuredServiceAccount)
     }
 
     try {
