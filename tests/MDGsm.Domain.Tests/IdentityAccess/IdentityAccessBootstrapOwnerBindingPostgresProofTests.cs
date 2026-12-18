@@ -35,7 +35,10 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
         var incompleteSetupOperationId = Guid.CreateVersion7();
         var challengeId = Guid.CreateVersion7();
         var token = Guid.NewGuid().ToString("N");
-        var functionOwnerRole = "mdgsm_owner_reader_owner_" + token[..12];
+        // Migration 0031 deliberately pins SECURITY DEFINER ownership to the
+        // product's canonical schema owner. Apply the exact production migration
+        // under this role rather than a random test-only owner.
+        const string functionOwnerRole = "mdgsm_schema_owner";
         var runtimeRole = "mdgsm_owner_reader_runtime_" + token[..12];
 
         var options = new DbContextOptionsBuilder<MdGsmDbContext>()
@@ -292,7 +295,26 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
         var quotedOwner = QuoteIdentifier(functionOwnerRole);
         var quotedRuntime = QuoteIdentifier(runtimeRole);
         var roleSql = $"""
-            CREATE ROLE {quotedOwner} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
+            DO $role$
+            BEGIN
+                IF NOT EXISTS (
+                    SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'mdgsm_schema_owner'
+                ) THEN
+                    CREATE ROLE mdgsm_schema_owner
+                        NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT;
+                END IF;
+                IF NOT EXISTS (
+                    SELECT 1
+                    FROM pg_catalog.pg_roles
+                    WHERE rolname = 'mdgsm_schema_owner'
+                      AND NOT rolcanlogin AND NOT rolsuper AND NOT rolcreatedb
+                      AND NOT rolcreaterole AND NOT rolreplication AND NOT rolbypassrls
+                      AND NOT rolinherit
+                ) THEN
+                    RAISE EXCEPTION 'The canonical migration schema-owner role has unexpected attributes.';
+                END IF;
+            END
+            $role$;
             CREATE ROLE {quotedRuntime} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
             GRANT USAGE, CREATE ON SCHEMA identity TO {quotedOwner};
             GRANT SELECT, UPDATE ON
@@ -503,12 +525,12 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
             await drop.ExecuteNonQueryAsync();
 
         await using (var dropOwned = new NpgsqlCommand(
-            "DROP OWNED BY " + QuoteIdentifier(runtimeRole) + "; DROP OWNED BY " + QuoteIdentifier(functionOwnerRole) + ";",
+            "DROP OWNED BY " + QuoteIdentifier(runtimeRole) + ";",
             connection))
             await dropOwned.ExecuteNonQueryAsync();
 
         await using (var dropRoles = new NpgsqlCommand(
-            "DROP ROLE " + QuoteIdentifier(runtimeRole) + "; DROP ROLE " + QuoteIdentifier(functionOwnerRole) + ";",
+            "DROP ROLE " + QuoteIdentifier(runtimeRole) + ";",
             connection))
             await dropRoles.ExecuteNonQueryAsync();
 
