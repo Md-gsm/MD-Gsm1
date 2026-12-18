@@ -429,7 +429,9 @@ app.MapGet("/api/v1/identity/access-context", async (
         logger.LogWarning(
             "IdentityAccess access-context unavailable; PrincipalStatus={PrincipalStatus}; ReasonCode={ReasonCode}.",
             principal.Status, principal.ReasonCode);
-        return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        return Results.Json(
+            new { error = "identity_access_principal_unavailable" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
     }
 
     var owner = await authorization.ResolveCurrentProductOwnerAuthorityAsync(cancellationToken);
@@ -438,7 +440,9 @@ app.MapGet("/api/v1/identity/access-context", async (
         logger.LogWarning(
             "IdentityAccess access-context unavailable; OwnerStatus={OwnerStatus}; ReasonCode={ReasonCode}; PrincipalStatus={PrincipalStatus}.",
             owner.Status, owner.ReasonCode, principal.Status);
-        return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        return Results.Json(
+            new { error = "identity_owner_binding_unavailable" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
     }
 
     if (owner.PrincipalAccountId != principal.AccountId
@@ -450,7 +454,9 @@ app.MapGet("/api/v1/identity/access-context", async (
             owner.PrincipalAccountId == principal.AccountId,
             owner.PrincipalSessionId == principal.SessionId,
             owner.ContractVersion == MDGsm.IdentityAccess.Contracts.ModuleContractVersion.Current);
-        return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        return Results.Json(
+            new { error = "identity_access_context_mismatch" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
     }
 
     return Results.Ok(owner);
