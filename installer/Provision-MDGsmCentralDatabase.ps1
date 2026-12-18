@@ -12,6 +12,10 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+# Windows PowerShell 5.1 may disable module auto-loading in service/installer hosts.
+# Load the ACL cmdlets explicitly before any Get-Acl use.
+Import-Module Microsoft.PowerShell.Security -ErrorAction Stop
+
 # Windows PowerShell 5.1 evaluates parameter defaults before $PSScriptRoot
 # is populated. Resolve script-relative defaults only after parameter binding.
 $provisionerDirectory = Split-Path -Parent $MyInvocation.MyCommand.Path
