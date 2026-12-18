@@ -171,6 +171,33 @@ FROM (VALUES
         }
     }
 
+    # Exercise the fixed Owner readers using the exact LOGIN and protected credential
+    # consumed by the running API service. This proves effective inherited grants and
+    # the SECURITY DEFINER function body, not merely mdgsm_runtime's ACL in isolation.
+    $apiRuntimeReaderSql = @'
+SELECT
+    session_user || '|' || current_user || '|' ||
+    pg_catalog.has_schema_privilege(current_user,'identity','USAGE')::text || '|' ||
+    pg_catalog.has_function_privilege(current_user,'identity.is_product_owner_account(uuid)','EXECUTE')::text || '|' ||
+    pg_catalog.has_function_privilege(current_user,'identity.has_live_product_owner_permission(uuid,uuid,bigint,text)','EXECUTE')::text || '|' ||
+    identity.is_product_owner_account('00000000-0000-7000-8000-000000000001'::uuid)::text || '|' ||
+    identity.has_live_product_owner_permission(
+        '00000000-0000-7000-8000-000000000001'::uuid,
+        '00000000-0000-7000-8000-000000000002'::uuid,
+        1,
+        'reports.read')::text;
+'@
+    $env:PGPASSWORD = $runtimePassword
+    $apiRuntimeReaderProbe = & $psql -X -q -w -v ON_ERROR_STOP=1 -h 127.0.0.1 -p ([string]$state.Port) -U mdgsm_api_runtime -d mdgsm -t -A -c $apiRuntimeReaderSql 2>&1
+    $apiRuntimeReaderExitCode = $LASTEXITCODE
+    $apiRuntimeReaderOutput = (@($apiRuntimeReaderProbe | ForEach-Object { [string]$_ }) -join '').Trim()
+    if ($apiRuntimeReaderExitCode -ne 0 -or
+        $apiRuntimeReaderOutput -cne 'mdgsm_api_runtime|mdgsm_api_runtime|true|true|true|false|false') {
+        Write-Host ('API_OWNER_READER_PROBE_FAILED: exit=' + $apiRuntimeReaderExitCode)
+        throw 'The exact API LOGIN cannot execute the bounded IdentityAccess Owner readers or their SECURITY DEFINER body.'
+    }
+    Write-Host 'PASS: actual mdgsm_api_runtime LOGIN executes both fixed Owner readers with inherited Runtime ACLs and no direct Owner-table grants.'
+
     Write-Host ("PASS: real PostgreSQL migration ledger, migration_runner SET-only identity, owner ACLs, DPAPI credential custody and API grants verified after '{0}'." -f $Phase)
 }
 finally {
