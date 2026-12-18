@@ -50,6 +50,7 @@ $databaseName = 'mdgsm'
 $runtimeLogin = 'mdgsm_api_runtime'
 $runtimeGroup = 'mdgsm_runtime'
 $apiServiceSid = 'NT SERVICE\MDGsmApi'
+$identityAccessPrivacyHmacKeyFile = Join-Path (Split-Path -Parent $ProtectedConnectionFile) 'identityaccess-privacy-hmac.dpapi'
 $psqlPath = Join-Path $pgInstallRoot 'bin\psql.exe'
 $pgIsReadyPath = Join-Path $pgInstallRoot 'bin\pg_isready.exe'
 $script:freshInstallAttempt = $false
@@ -58,6 +59,7 @@ $script:createdPostgreSqlStateDirectory = $false
 $script:createdPostgreSqlInstallRoot = $false
 $script:createdPostgreSqlDataRoot = $false
 $script:createdProtectedConnectionFile = $false
+$script:createdIdentityAccessPrivacyHmacKeyFile = $false
 $script:createdSecretsDirectory = $false
 $script:createdApiSecretsDirectory = $false
 $script:createdMigrationSecretsDirectory = $false
@@ -181,6 +183,122 @@ function Unprotect-Text([string] $Path) {
     finally {
         [System.Array]::Clear($cipher, 0, $cipher.Length)
         if ($null -ne $plain) { [System.Array]::Clear($plain, 0, $plain.Length) }
+    }
+}
+
+function Assert-IdentityAccessPrivacyHmacKeyFile(
+    [string] $Path,
+    [string] $ExpectedProvisioningAdminSid
+) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        throw 'The protected IdentityAccess privacy HMAC key file is missing.'
+    }
+
+    $encoded = $null
+    $keyBytes = $null
+    try {
+        $encoded = Unprotect-Text $Path
+        $keyBytes = [Convert]::FromBase64String($encoded)
+        if ($keyBytes.Length -ne 32 -or
+            -not [string]::Equals(
+                [Convert]::ToBase64String($keyBytes), $encoded, [StringComparison]::Ordinal)) {
+            throw 'The protected IdentityAccess privacy HMAC key is not canonical Base64 for exactly 256 random bits.'
+        }
+    }
+    catch {
+        throw 'The protected IdentityAccess privacy HMAC key failed DPAPI or 256-bit format validation; refusing to replace it.'
+    }
+    finally {
+        if ($null -ne $keyBytes) {
+            [System.Security.Cryptography.CryptographicOperations]::ZeroMemory($keyBytes)
+        }
+        $encoded = $null
+    }
+
+    $acl = Get-Acl -LiteralPath $Path -ErrorAction Stop
+    if (-not $acl.AreAccessRulesProtected) {
+        throw 'The protected IdentityAccess privacy HMAC key file inherits access; refusing to use it.'
+    }
+
+    try {
+        $ownerSid = ([System.Security.Principal.NTAccount]::new([string]$acl.Owner)).Translate(
+            [System.Security.Principal.SecurityIdentifier]).Value
+        $adminSid = [System.Security.Principal.SecurityIdentifier]::new(
+            $ExpectedProvisioningAdminSid).Value
+    }
+    catch {
+        throw 'The protected IdentityAccess privacy HMAC key file has no valid recorded owner identity.'
+    }
+
+    $systemSid = 'S-1-5-18'
+    $serviceSid = (Get-AccountSid $apiServiceSid).Value
+    if ($ownerSid -cne $adminSid) {
+        throw 'The protected IdentityAccess privacy HMAC key file owner differs from the original provisioning administrator.'
+    }
+
+    $rules = @($acl.Access)
+    if ($rules.Count -ne 3) {
+        throw 'The protected IdentityAccess privacy HMAC key ACL must contain exactly three explicit entries.'
+    }
+
+    $fullControl = [int][System.Security.AccessControl.FileSystemRights]::FullControl
+    $serviceRead = [int]([System.Security.AccessControl.FileSystemRights]::Read -bor
+        [System.Security.AccessControl.FileSystemRights]::Synchronize)
+    $seen = @{}
+    foreach ($rule in $rules) {
+        $sid = $rule.IdentityReference.Translate(
+            [System.Security.Principal.SecurityIdentifier]).Value
+        if ($sid -notin @($adminSid, $systemSid, $serviceSid) -or
+            $rule.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow -or
+            $rule.IsInherited -or
+            $rule.InheritanceFlags -ne [System.Security.AccessControl.InheritanceFlags]::None -or
+            $rule.PropagationFlags -ne [System.Security.AccessControl.PropagationFlags]::None -or
+            $seen.ContainsKey($sid)) {
+            throw 'The protected IdentityAccess privacy HMAC key ACL contains an unexpected, inherited, deny or duplicate entry.'
+        }
+
+        $expectedRights = if ($sid -eq $serviceSid) { $serviceRead } else { $fullControl }
+        if ([int]$rule.FileSystemRights -ne $expectedRights) {
+            throw 'The protected IdentityAccess privacy HMAC key ACL grants an unexpected permission.'
+        }
+        $seen[$sid] = $true
+    }
+
+    foreach ($sid in @($adminSid, $systemSid, $serviceSid)) {
+        if (-not $seen.ContainsKey($sid)) {
+            throw 'The protected IdentityAccess privacy HMAC key ACL is missing an authorized principal.'
+        }
+    }
+}
+
+function New-IdentityAccessPrivacyHmacKeyFile(
+    [string] $Path,
+    [string] $ExpectedProvisioningAdminSid
+) {
+    if (-not $script:freshInstallAttempt) {
+        throw 'The IdentityAccess privacy HMAC key is missing on an existing installation; Repair will not silently create or rotate it.'
+    }
+    if (Test-Path -LiteralPath $Path) {
+        throw 'The IdentityAccess privacy HMAC key already exists; Setup will not overwrite or rotate it.'
+    }
+
+    $keyBytes = [byte[]]::new(32)
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    $encoded = $null
+    try {
+        $rng.GetBytes($keyBytes)
+        $encoded = [Convert]::ToBase64String($keyBytes)
+        # Mark ownership before CreateNew so a partial file is removed by
+        # first-install rollback. Protect-Text uses DPAPI LocalMachine and the
+        # exact Admin/SYSTEM/API-service read-only ACL used for the DB secret.
+        $script:createdIdentityAccessPrivacyHmacKeyFile = $true
+        Protect-Text $encoded $Path $true
+        Assert-IdentityAccessPrivacyHmacKeyFile $Path $ExpectedProvisioningAdminSid
+    }
+    finally {
+        $rng.Dispose()
+        [System.Security.Cryptography.CryptographicOperations]::ZeroMemory($keyBytes)
+        $encoded = $null
     }
 }
 
@@ -895,6 +1013,7 @@ function Invoke-FreshPostgreSqlProvisioningRollback {
     $failures = [System.Collections.Generic.List[string]]::new()
     $targets = @()
     if ($script:createdProtectedConnectionFile) { $targets += $ProtectedConnectionFile }
+    if ($script:createdIdentityAccessPrivacyHmacKeyFile) { $targets += $identityAccessPrivacyHmacKeyFile }
     if (Test-Path -LiteralPath $migrationSecretPath -PathType Leaf) { $targets += $migrationSecretPath }
     if ($script:createdPostgreSqlStateDirectory) { $targets += $stateDirectory }
     if ($script:createdPostgreSqlInstallRoot) { $targets += $pgInstallRoot }
@@ -927,7 +1046,7 @@ function Invoke-FreshPostgreSqlProvisioningRollback {
         catch { $failures.Add(($secretsDirectory + ': ' + $_.Exception.Message)) }
     }
     if ($failures.Count -gt 0) { throw ('Fresh-install rollback was incomplete: ' + ($failures -join ' | ')) }
-    Write-Output 'ROLLBACK: first-install PostgreSQL service, binaries, data, provisioning state, maintenance secret and new API credential removed; existing ready installations are preserved.'
+    Write-Output 'ROLLBACK: first-install PostgreSQL service, binaries, data, provisioning state, maintenance secret, API credential and new IdentityAccess privacy HMAC key removed; existing ready installations are preserved.'
 }
 
 
@@ -948,6 +1067,9 @@ try {
         }
         if (Test-Path -LiteralPath $ProtectedConnectionFile -PathType Leaf) {
             throw 'A protected API database credential exists without the matching PostgreSQL state file; refusing to adopt or delete it.'
+        }
+        if (Test-Path -LiteralPath $identityAccessPrivacyHmacKeyFile -PathType Leaf) {
+            throw 'A protected IdentityAccess privacy HMAC key exists without the matching PostgreSQL state file; refusing to adopt or delete it.'
         }
         Assert-ProvisioningSqlBundle
         $apiSecretsDirectory = Split-Path -Parent $ProtectedConnectionFile
@@ -1021,6 +1143,7 @@ try {
             $script:createdPostgreSqlInstallRoot = (Test-Path -LiteralPath $pgInstallRoot)
             $script:createdPostgreSqlDataRoot = (Test-Path -LiteralPath $pgDataRoot)
             $script:createdProtectedConnectionFile = (Test-Path -LiteralPath $ProtectedConnectionFile -PathType Leaf)
+            $script:createdIdentityAccessPrivacyHmacKeyFile = (Test-Path -LiteralPath $identityAccessPrivacyHmacKeyFile -PathType Leaf)
             $script:createdMigrationSecretsDirectory = -not (Test-Path -LiteralPath $migrationSecretsDirectory -PathType Container)
         }
         Assert-ProvisioningSqlBundle
@@ -1124,6 +1247,18 @@ try {
         # owned before CreateNew/ACL so rollback also removes a partial write.
         $script:createdProtectedConnectionFile = $true
         Protect-Text $connectionString $ProtectedConnectionFile $true
+    }
+
+    if (Test-Path -LiteralPath $identityAccessPrivacyHmacKeyFile -PathType Leaf) {
+        # Existing HMAC identities are immutable. Verify DPAPI, exact 256-bit
+        # material, original Setup owner, and service-read-only ACL on every
+        # Repair/resume; never silently replace a lost or malformed key.
+        Assert-IdentityAccessPrivacyHmacKeyFile $identityAccessPrivacyHmacKeyFile ([string]$state.ProvisioningAdminSid)
+        Write-Host 'PASS: existing IdentityAccess privacy HMAC key decrypted and its exact service-read-only ACL verified; no rotation performed.'
+    }
+    else {
+        New-IdentityAccessPrivacyHmacKeyFile $identityAccessPrivacyHmacKeyFile ([string]$state.ProvisioningAdminSid)
+        Write-Host 'PASS: independent 256-bit IdentityAccess privacy HMAC key was created once, DPAPI-protected and ACL-restricted for MDGsmApi.'
     }
 
     $runtimeExists = Get-RoleExists $runtimeLogin $script:clusterSecrets.SuperuserPassword
@@ -1336,7 +1471,7 @@ WHERE n.nspname='identity_bootstrap';
     $state.Status = 'ready'
     $state.RuntimeIdentityVerifiedAtUtc = [DateTime]::UtcNow.ToString('o')
     Write-State $state
-    Write-Host 'PASS: managed PostgreSQL 18.7 verified; mdgsm database and least-privilege API LOGIN provisioned; connection secret DPAPI-protected and ACL-restricted.'
+    Write-Host 'PASS: managed PostgreSQL 18.7 verified; mdgsm database and least-privilege API LOGIN provisioned; database and independent IdentityAccess privacy HMAC secrets DPAPI-protected and ACL-restricted.'
     $script:freshInstallAttempt = $false
     if (-not $SkipApplicationMigrations) {
         Write-Host 'Application migrations 0001-0031 and restricted IdentityAccess/Organization/Accounting Runtime ACLs are applied and verified.'
@@ -1356,6 +1491,9 @@ catch {
     if (-not [string]::IsNullOrWhiteSpace([string]$apiPassword)) {
         $secretValues += [string]$apiPassword
     }
+    if (-not [string]::IsNullOrWhiteSpace([string]$encoded)) {
+        $secretValues += [string]$encoded
+    }
     foreach ($secretValue in $secretValues) {
         if (-not [string]::IsNullOrWhiteSpace($secretValue)) {
             $safeMessage = $safeMessage.Replace($secretValue, '[REDACTED]')
@@ -1370,5 +1508,6 @@ finally {
     $script:clusterSecrets = $null
     $apiPassword = $null
     $connectionString = $null
+    $encoded = $null
     if ($null -ne $env:PGPASSWORD) { Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue }
 }
