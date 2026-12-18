@@ -210,7 +210,7 @@ function Assert-IdentityAccessPrivacyHmacKeyFile(
     }
     finally {
         if ($null -ne $keyBytes) {
-            [System.Security.Cryptography.CryptographicOperations]::ZeroMemory($keyBytes)
+            [System.Array]::Clear($keyBytes, 0, $keyBytes.Length)
         }
         $encoded = $null
     }
