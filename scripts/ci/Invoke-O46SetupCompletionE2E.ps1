@@ -309,20 +309,75 @@ function Invoke-OwnerLoginAndAssertDashboard($LoginProcess) {
     $proof = Read-OwnerLoginProof
     $result = $null
     try {
+        $shell = New-Object -ComObject WScript.Shell
+        if (-not $shell.AppActivate([int]$LoginProcess.Id)) {
+            throw 'Could not activate the actual WPF Login window in the original interactive Setup session.'
+        }
+        Start-Sleep -Milliseconds 250
+
         $root = [System.Windows.Automation.AutomationElement]::FromHandle($LoginProcess.MainWindowHandle)
         $usernameControl = Find-Control $root 'IdentityAccess.Login.Username'
         $passwordControl = Find-Control $root 'IdentityAccess.Login.Password'
         $submitControl = Find-Control $root 'IdentityAccess.Login.Submit'
+        $messageControl = Find-Control $root 'IdentityAccess.Login.Message'
         $usernameValue = [System.Windows.Automation.ValuePattern]$usernameControl.GetCurrentPattern(
             [System.Windows.Automation.ValuePattern]::Pattern)
         $usernameValue.SetValue($proof.Username)
+
         $passwordControl.SetFocus()
-        [System.Windows.Forms.SendKeys]::SendWait($proof.Password)
-        if ($usernameValue.Current.Value -cne $proof.Username -or -not $submitControl.Current.IsEnabled) {
-            throw 'The actual WPF Login form did not accept the generated Owner username/password input.'
+        $focusDeadline = [DateTime]::UtcNow.AddSeconds(5)
+        while (-not $passwordControl.Current.HasKeyboardFocus -and [DateTime]::UtcNow -lt $focusDeadline) {
+            $null = $shell.AppActivate([int]$LoginProcess.Id)
+            $passwordControl.SetFocus()
+            Start-Sleep -Milliseconds 100
         }
+        if (-not $passwordControl.Current.HasKeyboardFocus) {
+            throw 'The actual WPF PasswordBox did not acquire keyboard focus; the test will not submit an empty password.'
+        }
+        # The generated test password is strictly ASCII alphanumeric, so SendKeys
+        # has no reserved metacharacters (+, ^, %, ~, braces or parentheses).
+        [System.Windows.Forms.SendKeys]::SendWait($proof.Password)
+        Start-Sleep -Milliseconds 200
+        if ($usernameValue.Current.Value -cne $proof.Username -or -not $submitControl.Current.IsEnabled) {
+            throw 'The actual WPF Login form did not retain the generated Owner username or enable its submit control.'
+        }
+
         $submitControl.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-        $dashboard = Wait-Window $dashboardTitle 90 -RejectWizard
+        $dashboard = $null
+        $loginDeadline = [DateTime]::UtcNow.AddSeconds(90)
+        $lastLoginMessage = ''
+        do {
+            foreach ($candidate in @(Get-DesktopProcesses)) {
+                $candidate.Refresh()
+                if ($candidate.MainWindowTitle -ceq $dashboardTitle) {
+                    Assert-DesktopOwner $candidate
+                    $dashboard = $candidate
+                    break
+                }
+                if ($candidate.MainWindowTitle -ceq $loginTitle) {
+                    $loginRoot = [System.Windows.Automation.AutomationElement]::FromHandle($candidate.MainWindowHandle)
+                    $loginMessage = [string](Find-Control $loginRoot 'IdentityAccess.Login.Message').Current.Name
+                    $loginButton = Find-Control $loginRoot 'IdentityAccess.Login.Submit'
+                    if (-not [string]::IsNullOrWhiteSpace($loginMessage)) {
+                        $lastLoginMessage = $loginMessage
+                    }
+                    if ($loginButton.Current.IsEnabled -and
+                        -not [string]::IsNullOrWhiteSpace($lastLoginMessage) -and
+                        $lastLoginMessage -cne 'در حال اعتبارسنجی حساب و نشست...') {
+                        throw ('The real WPF Login rejected the Owner attempt. Safe UI status: ' + $lastLoginMessage)
+                    }
+                }
+            }
+            if ($null -ne $dashboard) { break }
+            Start-Sleep -Milliseconds 250
+        } while ([DateTime]::UtcNow -lt $loginDeadline)
+
+        if ($null -eq $dashboard) {
+            if (-not [string]::IsNullOrWhiteSpace($lastLoginMessage)) {
+                throw ('The real WPF Login did not transition to Dashboard. Last safe UI status: ' + $lastLoginMessage)
+            }
+            throw 'The real WPF Login did not transition to Dashboard within 90 seconds; no safe UI error message was exposed.'
+        }
         if ($dashboard.Id -ne $LoginProcess.Id) {
             throw 'The ordinary Login-to-Dashboard transition created or selected a different Desktop process.'
         }
