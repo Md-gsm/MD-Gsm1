@@ -336,6 +336,18 @@ public sealed class InitialSetupLifecycleTests
             authoritativeOwner.ResourceReferences);
         Assert.Throws<InvalidOperationException>(() =>
             recovery.ResolveRecovery(new[] { conflictingOwner }));
+
+        var conflictingAccount = new SetupStepReceipt(
+            authoritativeOwner.InstallationId,
+            authoritativeOwner.SetupOperationId,
+            authoritativeOwner.Stage,
+            authoritativeOwner.Owner,
+            authoritativeOwner.ModuleReceiptId,
+            authoritativeOwner.PayloadFingerprint,
+            authoritativeOwner.CommittedAtUtc,
+            new SetupResourceReferences(AccountId: Guid.NewGuid()));
+        Assert.Throws<InvalidOperationException>(() =>
+            recovery.ResolveRecovery(new[] { conflictingAccount }));
     }
 
     [Fact]
