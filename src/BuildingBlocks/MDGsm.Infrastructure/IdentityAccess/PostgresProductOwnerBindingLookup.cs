@@ -11,11 +11,15 @@ namespace MDGsm.Infrastructure.IdentityAccess;
 /// owner-reserved IdentityAccess schema. Missing schema/table, denied access,
 /// or unavailable PostgreSQL is never interpreted as "not bound".
 /// </summary>
-public sealed class PostgresProductOwnerBindingLookup(NpgsqlDataSource dataSource)
+public sealed class PostgresProductOwnerBindingLookup(
+    NpgsqlDataSource dataSource,
+    ILogger<PostgresProductOwnerBindingLookup>? logger = null)
     : IProductOwnerBindingLookup, IProductOwnerBindingReader
 {
     private readonly NpgsqlDataSource _dataSource =
         dataSource ?? throw new ArgumentNullException(nameof(dataSource));
+
+    private readonly ILogger<PostgresProductOwnerBindingLookup>? _logger = logger;
 
     public async Task<ProductOwnerBindingReadResult> FindByInstallationIdAsync(
         Guid installationId,
@@ -98,6 +102,11 @@ public sealed class PostgresProductOwnerBindingLookup(NpgsqlDataSource dataSourc
         catch (PostgresException exception) when (
             exception.SqlState is "42P01" or "3F000" or "42501" or "42883")
         {
+            // Log only a failure category and PostgreSQL SQLSTATE. Do not log
+            // connection data, AccountId, function arguments or secret material.
+            _logger?.LogWarning(
+                "Product Owner binding lookup unavailable; FailureType={FailureType}; SqlState={SqlState}.",
+                exception.GetType().Name, exception.SqlState);
             // The narrow owner reader is installed by Migration 0031. Never
             // convert a missing function/schema or denied execute into NotBound
             // and thereby permit an administrative reset.
@@ -106,6 +115,12 @@ public sealed class PostgresProductOwnerBindingLookup(NpgsqlDataSource dataSourc
         catch (Exception exception) when (
             exception is DbException or TimeoutException)
         {
+            var sqlState = exception is PostgresException postgresException
+                ? postgresException.SqlState
+                : "not-available";
+            _logger?.LogWarning(
+                "Product Owner binding lookup unavailable; FailureType={FailureType}; SqlState={SqlState}.",
+                exception.GetType().Name, sqlState);
             return ProductOwnerBindingLookupStatus.Unavailable;
         }
     }
