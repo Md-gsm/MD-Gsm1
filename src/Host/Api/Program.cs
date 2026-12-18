@@ -261,6 +261,18 @@ if (!string.IsNullOrWhiteSpace(protectedDatabaseConnectionFile))
 {
     builder.Configuration.AddProtectedDatabaseConnectionString(protectedDatabaseConnectionFile);
 }
+
+var protectedIdentityAccessPrivacyHmacKeyFile =
+    builder.Configuration[ProtectedIdentityAccessPrivacyHmacKeyConfiguration.ProtectedFileConfigurationKey];
+if (!string.IsNullOrWhiteSpace(protectedIdentityAccessPrivacyHmacKeyFile))
+{
+    // Added after appsettings/environment providers so the LocalMachine-DPAPI
+    // value is authoritative and cannot be replaced by a generic environment
+    // override. The provider fails startup closed if the file is absent/invalid.
+    builder.Configuration.AddProtectedIdentityAccessPrivacyHmacKey(
+        protectedIdentityAccessPrivacyHmacKeyFile);
+}
+
 builder.Services.AddMdGsmPersistence(builder.Configuration);
 builder.Host.UseWindowsService(options =>
     options.ServiceName = PersonsApiServiceIdentity.ApiServiceName);
