@@ -512,6 +512,19 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
             ?? throw new InvalidOperationException("MDGsm.sln was not found above the PostgreSQL proof output directory.");
     }
 
+    private static async Task ExecuteAsync(
+        string connectionString,
+        string sql,
+        params (string Name, object Value)[] parameters)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(sql, connection);
+        foreach (var (name, value) in parameters)
+            command.Parameters.AddWithValue(name, value);
+        await command.ExecuteNonQueryAsync();
+    }
+
     private static async Task InsertAccountAsync(string connectionString, Guid accountId, string loginName)
     {
         const string sql = """
