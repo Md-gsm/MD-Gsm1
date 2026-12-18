@@ -21,6 +21,13 @@ $script:initialWizardProcess = $null
 $script:initialWizardUser = $null
 $script:initialWizardSessionId = $null
 $script:initialMigrationCredentialHash = $null
+if ([string]::IsNullOrWhiteSpace($env:RUNNER_TEMP)) {
+    throw 'The Windows installer integration requires the disposable GitHub Actions runner temp directory.'
+}
+$ownerCredentialProofPath = Join-Path $env:RUNNER_TEMP 'MDGsm-O46-OwnerLoginProof.dpapi'
+if (Test-Path -LiteralPath $ownerCredentialProofPath) {
+    Remove-Item -LiteralPath $ownerCredentialProofPath -Force -ErrorAction Stop
+}
 
 $powerShell51 = Join-Path $env:windir 'System32\WindowsPowerShell\v1.0\powershell.exe'
 
@@ -3291,7 +3298,7 @@ $e2eDatabaseStatePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreS
 $e2eDatabaseAdminSecretPath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-admin.dpapi'
 $e2ePsqlPath = Join-Path (Join-Path $env:ProgramFiles 'MD-Gsm-PostgreSQL\18') 'bin\psql.exe'
 $e2eSetupStatePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\Setup\setup-state.json'
-& $ownerWizardE2eScript -WizardProcessId $script:initialWizardProcess.Id -WizardExpectedUser $script:initialWizardUser -WizardExpectedSessionId $script:initialWizardSessionId -SetupStatePath $e2eSetupStatePath -DatabaseStatePath $e2eDatabaseStatePath -DatabaseAdminSecretPath $e2eDatabaseAdminSecretPath -PsqlPath $e2ePsqlPath -ApiServiceName $serviceName
+& $ownerWizardE2eScript -WizardProcessId $script:initialWizardProcess.Id -WizardExpectedUser $script:initialWizardUser -WizardExpectedSessionId $script:initialWizardSessionId -SetupStatePath $e2eSetupStatePath -DatabaseStatePath $e2eDatabaseStatePath -DatabaseAdminSecretPath $e2eDatabaseAdminSecretPath -PsqlPath $e2ePsqlPath -ApiServiceName $serviceName -OwnerCredentialProofPath $ownerCredentialProofPath
 Assert-ServiceReady 'after-o46-owner-wizard-e2e'
 $script:initialWizardProcess = $null
 Write-Host 'PASS: Actual WPF form → authenticated Pipe → fixed PostgreSQL routines → immutable Owner binding → Central Setup OwnerBound receipt.'
@@ -3588,7 +3595,7 @@ if ([string]::IsNullOrWhiteSpace($completionExpectedUser) -or $completionExpecte
 }
 
 Write-Host '== Complete the genuine OwnerBound setup through the real WPF Wizard and verify PostgreSQL receipts =='
-& $setupCompletionE2eScript -Mode Complete -DesktopPath $completionDesktopPath -SetupStatePath $completionSetupStatePath -DatabaseStatePath $completionDatabaseStatePath -DatabaseAdminSecretPath $completionAdminSecretPath -PsqlPath $completionPsqlPath -ExpectedUser $completionExpectedUser -ExpectedSessionId $completionExpectedSessionId
+& $setupCompletionE2eScript -Mode Complete -DesktopPath $completionDesktopPath -SetupStatePath $completionSetupStatePath -DatabaseStatePath $completionDatabaseStatePath -DatabaseAdminSecretPath $completionAdminSecretPath -PsqlPath $completionPsqlPath -ExpectedUser $completionExpectedUser -ExpectedSessionId $completionExpectedSessionId -OwnerCredentialProofPath $ownerCredentialProofPath
 $setupCompletedStateHash = (Get-FileHash -LiteralPath $completionSetupStatePath -Algorithm SHA256).Hash
 
 Write-Host '== Verify Completed remains terminal after actual installer Repair =='
@@ -3599,7 +3606,7 @@ Assert-DatabaseProvisioning 'repair-after-completed'
 if ((Get-FileHash -LiteralPath $completionSetupStatePath -Algorithm SHA256).Hash -cne $setupCompletedStateHash) {
     throw 'Installer Repair rewrote the terminal Completed Setup lifecycle.'
 }
-& $setupCompletionE2eScript -Mode LoginOnly -DesktopPath $completionDesktopPath -SetupStatePath $completionSetupStatePath -DatabaseStatePath $completionDatabaseStatePath -DatabaseAdminSecretPath $completionAdminSecretPath -PsqlPath $completionPsqlPath -ExpectedUser $completionExpectedUser -ExpectedSessionId $completionExpectedSessionId
+& $setupCompletionE2eScript -Mode LoginOnly -DesktopPath $completionDesktopPath -SetupStatePath $completionSetupStatePath -DatabaseStatePath $completionDatabaseStatePath -DatabaseAdminSecretPath $completionAdminSecretPath -PsqlPath $completionPsqlPath -ExpectedUser $completionExpectedUser -ExpectedSessionId $completionExpectedSessionId -OwnerCredentialProofPath $ownerCredentialProofPath
 
 Write-Host '== Verify Completed lifecycle survives uninstall and reinstall without Wizard re-entry =='
 Invoke-SystemUninstaller 'completed-state-uninstall'
@@ -3614,8 +3621,12 @@ Assert-DatabaseProvisioning 'completed-state-reinstall'
 if ((Get-FileHash -LiteralPath $completionSetupStatePath -Algorithm SHA256).Hash -cne $setupCompletedStateHash) {
     throw 'Reinstall removed, reset or rewrote the terminal Completed Setup lifecycle.'
 }
-& $setupCompletionE2eScript -Mode LoginOnly -DesktopPath $completionDesktopPath -SetupStatePath $completionSetupStatePath -DatabaseStatePath $completionDatabaseStatePath -DatabaseAdminSecretPath $completionAdminSecretPath -PsqlPath $completionPsqlPath -ExpectedUser $completionExpectedUser -ExpectedSessionId $completionExpectedSessionId
+& $setupCompletionE2eScript -Mode LoginOnly -DesktopPath $completionDesktopPath -SetupStatePath $completionSetupStatePath -DatabaseStatePath $completionDatabaseStatePath -DatabaseAdminSecretPath $completionAdminSecretPath -PsqlPath $completionPsqlPath -ExpectedUser $completionExpectedUser -ExpectedSessionId $completionExpectedSessionId -OwnerCredentialProofPath $ownerCredentialProofPath
 Write-Host 'PASS: Completed Setup stayed terminal through Desktop restart, installer Repair, uninstall and reinstall; all subsequent launches opened Login directly.'
+if (Test-Path -LiteralPath $ownerCredentialProofPath) {
+    Remove-Item -LiteralPath $ownerCredentialProofPath -Force -ErrorAction Stop
+}
+Write-Host 'PASS: CurrentUser-DPAPI Owner Login proof removed after initial, restart, repair and reinstall authentication checks.'
 
 Write-Host '== Final cleanup of the disposable Windows runner =='
 Invoke-SystemUninstaller 'final-cleanup'
