@@ -660,9 +660,70 @@ function Exit-NetworkReconfigurationLock {
 }
 
 function Write-JsonAtomically([string] $Path, $Value) {
-    $temporaryPath = $Path + '.tmp'
-    [System.IO.File]::WriteAllText($temporaryPath, ($Value | ConvertTo-Json -Depth 12), [System.Text.UTF8Encoding]::new($false))
-    Move-Item -LiteralPath $temporaryPath -Destination $Path -Force
+    $directory = Split-Path -Parent $Path
+    if ([string]::IsNullOrWhiteSpace($directory) -or -not [System.IO.Directory]::Exists($directory)) {
+        throw 'The target directory for an atomic network configuration write does not exist.'
+    }
+
+    # Stage in the destination directory so the final rename/replace stays on
+    # the same volume. A unique name also prevents stale temp files from a
+    # previous interrupted SYSTEM task from being reused.
+    $temporaryPath = Join-Path $directory (
+        '.' + [System.IO.Path]::GetFileName($Path) + '.' +
+        [Guid]::NewGuid().ToString('N') + '.tmp')
+    $json = ConvertTo-Json -InputObject $Value -Depth 12
+    $bytes = [System.Text.UTF8Encoding]::new($false).GetBytes($json)
+    $stream = $null
+
+    try {
+        try {
+            $stream = [System.IO.FileStream]::new(
+                $temporaryPath,
+                [System.IO.FileMode]::CreateNew,
+                [System.IO.FileAccess]::Write,
+                [System.IO.FileShare]::None,
+                4096,
+                [System.IO.FileOptions]::WriteThrough)
+            $stream.Write($bytes, 0, $bytes.Length)
+            $stream.Flush($true)
+        } finally {
+            if ($null -ne $stream) {
+                $stream.Dispose()
+                $stream = $null
+            }
+            [System.Array]::Clear($bytes, 0, $bytes.Length)
+        }
+
+        if ([System.IO.File]::Exists($Path)) {
+            # File.Replace performs the destination replacement atomically and
+            # retains the existing destination's security descriptor/metadata.
+            # Do not delete the live config first: a failed replacement must
+            # leave the last known-good network configuration intact.
+            [System.IO.File]::Replace($temporaryPath, $Path, $null)
+        } else {
+            try {
+                [System.IO.File]::Move($temporaryPath, $Path)
+            } catch [System.IO.IOException] {
+                # Another writer may have created the destination after the
+                # existence check. Replace it atomically rather than falling
+                # back to a delete-then-move sequence.
+                if ([System.IO.File]::Exists($Path)) {
+                    [System.IO.File]::Replace($temporaryPath, $Path, $null)
+                } else {
+                    throw
+                }
+            }
+        }
+    } finally {
+        if ([System.IO.File]::Exists($temporaryPath)) {
+            try {
+                [System.IO.File]::Delete($temporaryPath)
+            } catch {
+                Write-NetworkLog ('Could not remove a staged network configuration file after completion. ExceptionType=' +
+                    $_.Exception.GetType().FullName)
+            }
+        }
+    }
 }
 
 function ConvertTo-CanonicalIpv4Network([string] $AddressSpecification) {
