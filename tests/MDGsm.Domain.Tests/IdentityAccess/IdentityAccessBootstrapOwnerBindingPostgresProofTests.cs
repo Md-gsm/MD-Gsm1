@@ -121,6 +121,12 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
                 Options = "-c role=" + runtimeRole
             };
             await using var runtimeDataSource = NpgsqlDataSource.Create(runtimeConnectionBuilder.ConnectionString);
+            await using (var runtimeRoleConnection = await runtimeDataSource.OpenConnectionAsync())
+            await using (var currentUserCommand = new NpgsqlCommand("SELECT current_user;", runtimeRoleConnection))
+            {
+                Assert.Equal(runtimeRole, (string?)await currentUserCommand.ExecuteScalarAsync());
+            }
+
             var runtimeOwnerLookup = new PostgresProductOwnerBindingLookup(runtimeDataSource);
             var runtimeDbOptions = new DbContextOptionsBuilder<MdGsmDbContext>()
                 .UseNpgsql(runtimeDataSource)
