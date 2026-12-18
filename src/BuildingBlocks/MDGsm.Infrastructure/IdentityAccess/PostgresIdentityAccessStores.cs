@@ -104,18 +104,17 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
   if(PermissionCatalog.IsBootstrapOnly(permissionKey)) return false;
   if(!PermissionCatalog.IsKnown(permissionKey)) return false;
 
-  if(await IsProductOwnerBindingTableAvailableAsync(ct))
+  if(await IsProductOwnerAccountReaderAvailableAsync(ct))
   {
    var ownerAllowed = await db.Database.SqlQuery<bool>($"""
-    SELECT EXISTS
-    (
-     SELECT 1
-     FROM identity.product_owner_bindings b
-     JOIN identity.accounts a ON a.account_id=b.account_id
-     JOIN identity.permissions p ON p.permission_key={permissionKey} AND p.is_active
-     WHERE b.account_id={id.Value}
-       AND a.is_enabled
-    ) AS "Value"
+    SELECT identity.is_product_owner_account({id.Value})
+       AND EXISTS
+       (
+        SELECT 1
+        FROM identity.permissions p
+        WHERE p.permission_key={permissionKey}
+          AND p.is_active
+       ) AS "Value"
     """).SingleAsync(ct);
    if(ownerAllowed) return true;
   }
@@ -142,25 +141,11 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
   if(PermissionCatalog.IsBootstrapOnly(permissionKey)) return false;
   if(!PermissionCatalog.IsKnown(permissionKey)) return false;
 
-  if(await IsProductOwnerBindingTableAvailableAsync(ct))
+  if(await IsLiveProductOwnerPermissionReaderAvailableAsync(ct))
   {
    var ownerAllowed = await db.Database.SqlQuery<bool>($"""
-    SELECT EXISTS
-    (
-     SELECT 1
-     FROM identity.product_owner_bindings b
-     JOIN identity.accounts a ON a.account_id=b.account_id
-     JOIN identity.sessions s ON s.account_id=a.account_id
-     JOIN identity.permissions p ON p.permission_key={permissionKey} AND p.is_active
-     WHERE b.account_id={accountId.Value}
-       AND a.is_enabled
-       AND a.credential_version={credentialVersion}
-       AND s.session_id={sessionId}
-       AND s.revoked_at_utc IS NULL
-       AND s.lease_expires_at_utc>clock_timestamp()
-       AND s.last_seen_at_utc>clock_timestamp()-interval '15 minutes'
-       AND s.created_at_utc>clock_timestamp()-interval '12 hours'
-       AND s.credential_version_at_issue={credentialVersion}
+    SELECT identity.has_live_product_owner_permission(
+     {accountId.Value}, {sessionId}, {credentialVersion}, {permissionKey}
     ) AS "Value"
     """).SingleAsync(ct);
    if(ownerAllowed) return true;
@@ -190,9 +175,14 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
    """).SingleAsync(ct);
  }
 
- private async Task<bool> IsProductOwnerBindingTableAvailableAsync(CancellationToken ct) =>
+ private async Task<bool> IsProductOwnerAccountReaderAvailableAsync(CancellationToken ct) =>
   await db.Database.SqlQuery<bool>(
-   $"SELECT pg_catalog.to_regclass('identity.product_owner_bindings') IS NOT NULL AS \"Value\"")
+   $"SELECT pg_catalog.to_regprocedure('identity.is_product_owner_account(uuid)') IS NOT NULL AS \"Value\"")
+   .SingleAsync(ct);
+
+ private async Task<bool> IsLiveProductOwnerPermissionReaderAvailableAsync(CancellationToken ct) =>
+  await db.Database.SqlQuery<bool>(
+   $"SELECT pg_catalog.to_regprocedure('identity.has_live_product_owner_permission(uuid,uuid,bigint,text)') IS NOT NULL AS \"Value\"")
    .SingleAsync(ct);
  public Task<bool> HasRoleAsync(AccountId id,string roleKey,CancellationToken ct)=>
   (from ar in db.IdentityAccountRoles join role in db.IdentityRoles on ar.RoleId equals role.RoleId where ar.AccountId==id.Value&&role.RoleKey==roleKey select role.RoleId).AnyAsync(ct);
