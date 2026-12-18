@@ -3,6 +3,7 @@ using MDGsm.IdentityAccess.Application;
 using MDGsm.IdentityAccess.Domain;
 using Npgsql;
 using NpgsqlTypes;
+using Microsoft.Extensions.Logging;
 
 namespace MDGsm.Infrastructure.IdentityAccess;
 
