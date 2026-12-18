@@ -13,7 +13,7 @@ namespace MDGsm.Domain.Tests.IdentityAccess;
 public sealed class PostgresProductOwnerBindingLookupTests
 {
     [Fact, Trait("Category", "Integration")]
-    public async Task Lookup_distinguishes_bound_and_unbound_accounts_and_never_treats_missing_table_as_unbound()
+    public async Task Lookup_requires_the_scoped_owner_reader_and_never_reads_runtime_binding_tables_directly()
     {
         var connectionString = Environment.GetEnvironmentVariable("IdentityAccessLookupTestConnectionString");
         Assert.False(string.IsNullOrWhiteSpace(connectionString),
@@ -124,9 +124,12 @@ public sealed class PostgresProductOwnerBindingLookupTests
                 await transaction.CommitAsync();
             }
 
-            Assert.Equal(ProductOwnerBindingLookupStatus.BoundOwner,
+            // A table-only fixture without Migration 0031's SECURITY DEFINER
+            // reader must not be interpreted as either a bound or unbound decision.
+            // Runtime authority is available only through the fixed function grant.
+            Assert.Equal(ProductOwnerBindingLookupStatus.Unavailable,
                 await lookup.GetStatusAsync(AccountId.From(accountId), CancellationToken.None));
-            Assert.Equal(ProductOwnerBindingLookupStatus.NotBound,
+            Assert.Equal(ProductOwnerBindingLookupStatus.Unavailable,
                 await lookup.GetStatusAsync(AccountId.From(unknown.Value), CancellationToken.None));
 
             var found = await bindingReader.FindByInstallationIdAsync(
