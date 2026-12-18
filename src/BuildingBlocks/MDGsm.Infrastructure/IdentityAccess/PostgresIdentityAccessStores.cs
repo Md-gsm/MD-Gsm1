@@ -111,6 +111,13 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
        AND EXISTS
        (
         SELECT 1
+        FROM identity.accounts a
+        WHERE a.account_id={id.Value}
+          AND a.is_enabled
+       )
+       AND EXISTS
+       (
+        SELECT 1
         FROM identity.permissions p
         WHERE p.permission_key={permissionKey}
           AND p.is_active
