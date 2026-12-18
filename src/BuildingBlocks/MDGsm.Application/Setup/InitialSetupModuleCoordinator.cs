@@ -199,7 +199,8 @@ public sealed class InitialSetupModuleCoordinator
                         InitialSetupStage.RecoveryRequired, 0, "owner-projection-reconciliation-conflict")
                     : Result(state, InitialSetupCoordinatorStatus.RecoveryRequired);
         }
-        else if (state.Receipts.Single(x => x.Stage == InitialSetupStage.OwnerBound) != ownerReceipt)
+        else if (!InitialSetupLifecycle.MatchesVerifiedReceipt(
+                     state.Receipts.Single(x => x.Stage == InitialSetupStage.OwnerBound), ownerReceipt))
         {
             return await RequireRecoveryAndReturnAsync(state, "owner-receipt-projection-mismatch", cancellationToken)
                 .ConfigureAwait(false);
