@@ -417,22 +417,40 @@ app.MapGet("/api/v1/system/info", (HttpContext context) =>
 
 app.MapGet("/api/v1/identity/access-context", async (
     IIdentityAccessAuthorizationContract authorization,
+    ILogger<Program> logger,
     CancellationToken cancellationToken) =>
 {
     var principal = await authorization.ResolveCurrentPrincipalAsync(cancellationToken);
     if (principal.Status == PrincipalDecisionStatus.Unauthenticated)
         return Results.Unauthorized();
     if (!principal.IsAuthenticated)
+    {
+        logger.LogWarning(
+            "IdentityAccess access-context unavailable; PrincipalStatus={PrincipalStatus}; ReasonCode={ReasonCode}.",
+            principal.Status, principal.ReasonCode);
         return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+    }
 
     var owner = await authorization.ResolveCurrentProductOwnerAuthorityAsync(cancellationToken);
     if (owner.Status == ProductOwnerAuthorityStatus.Unavailable)
+    {
+        logger.LogWarning(
+            "IdentityAccess access-context unavailable; OwnerStatus={OwnerStatus}; ReasonCode={ReasonCode}; PrincipalStatus={PrincipalStatus}.",
+            owner.Status, owner.ReasonCode, principal.Status);
         return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+    }
 
     if (owner.PrincipalAccountId != principal.AccountId
         || owner.PrincipalSessionId != principal.SessionId
         || owner.ContractVersion != MDGsm.IdentityAccess.Contracts.ModuleContractVersion.Current)
+    {
+        logger.LogWarning(
+            "IdentityAccess access-context unavailable; PrincipalMatch={PrincipalMatch}; SessionMatch={SessionMatch}; ContractMatch={ContractMatch}.",
+            owner.PrincipalAccountId == principal.AccountId,
+            owner.PrincipalSessionId == principal.SessionId,
+            owner.ContractVersion == MDGsm.IdentityAccess.Contracts.ModuleContractVersion.Current);
         return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+    }
 
     return Results.Ok(owner);
 });
