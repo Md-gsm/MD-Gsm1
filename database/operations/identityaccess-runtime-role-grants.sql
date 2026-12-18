@@ -84,9 +84,14 @@ GRANT SELECT ON identity.accounts, identity.product_owner_bindings,
     TO mdgsm_schema_owner;
 
 -- PostgreSQL requires UPDATE privilege on at least one column of each relation
--- participating in SELECT ... FOR SHARE. Give the NOLOGIN function owner only
--- a harmless metadata column on each locked relation; no authority-bearing
--- fields are writable through this role.
+-- participating in SELECT ... FOR SHARE. Add only the metadata-column grants
+-- needed when these functions run against relations not owned by the function
+-- owner (notably disposable compatibility fixtures). In the product database,
+-- mdgsm_schema_owner is itself the trusted NOLOGIN owner of IdentityAccess
+-- relations and therefore has the inherent rights of an object owner. This is
+-- not a claim that those ownership rights are narrowed by column grants:
+-- the security boundary is that mdgsm_runtime receives EXECUTE-only access
+-- to fixed read/lock functions and no direct table privileges.
 GRANT UPDATE (updated_at_utc) ON identity.accounts TO mdgsm_schema_owner;
 GRANT UPDATE (bound_at_utc) ON identity.product_owner_bindings TO mdgsm_schema_owner;
 GRANT UPDATE (completed_at_utc) ON identity.bootstrap_operations TO mdgsm_schema_owner;
