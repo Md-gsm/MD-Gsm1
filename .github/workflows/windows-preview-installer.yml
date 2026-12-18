@@ -22,6 +22,7 @@ on:
       - 'scripts/Build-Windows-Installer.ps1'
       - 'scripts/Test-WindowsServiceInstaller.ps1'
       - 'scripts/ci/Invoke-O46OwnerWizardE2E.ps1'
+      - 'scripts/ci/Invoke-O46SetupCompletionE2E.ps1'
       - 'MDGsm.sln'
       - '.github/workflows/windows-preview-installer.yml'
       - '.github/workflows/o46-postgresql18-windows-proof.yml'
@@ -69,6 +70,8 @@ jobs:
             'installer/Install-MDGsmApiService.ps1',
             'installer/Uninstall-MDGsmApiService.ps1',
             'src/Host/Api/Program.cs',
+            'src/Host/Desktop/LoginWindow.xaml',
+            'src/Host/Desktop/MainWindow.xaml',
             'src/Host/Api/O46SetupCompletionNetworkReevaluationHostedService.cs',
             '.github/workflows/windows-preview-installer.yml'
           )
