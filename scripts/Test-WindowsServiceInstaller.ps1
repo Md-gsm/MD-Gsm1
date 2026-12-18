@@ -844,7 +844,7 @@ function Wait-ForStableApiService([string] $Phase) {
         $lastObservedState = if ($null -eq $candidate) { 'Absent' } else { [string]$candidate.State }
         if ($null -ne $candidate -and
             $candidate.State -eq 'Running' -and
-            [string]::Equals([string]$candidate.StartName, 'NT AUTHORITY\LocalService', [StringComparison]::OrdinalIgnoreCase) -and
+            [string]::Equals(([string]$candidate.StartName).Trim(), 'NT AUTHORITY\LocalService', [StringComparison]::OrdinalIgnoreCase) -and
             [int]$candidate.ProcessId -gt 0) {
             try {
                 if (Test-Path -LiteralPath $networkConfigPath -PathType Leaf) {
@@ -857,7 +857,7 @@ function Wait-ForStableApiService([string] $Phase) {
                             $confirmed = Get-CimInstance Win32_Service -Filter "Name='$serviceName'" -ErrorAction SilentlyContinue
                             if ($null -ne $confirmed -and
                                 $confirmed.State -eq 'Running' -and
-                                [string]::Equals([string]$confirmed.StartName, 'NT AUTHORITY\LocalService', [StringComparison]::OrdinalIgnoreCase) -and
+                                [string]::Equals(([string]$confirmed.StartName).Trim(), 'NT AUTHORITY\LocalService', [StringComparison]::OrdinalIgnoreCase) -and
                                 [int]$confirmed.ProcessId -eq [int]$candidate.ProcessId) {
                                 return $confirmed
                             }
