@@ -291,6 +291,54 @@ public sealed class InitialSetupLifecycleTests
     }
 
     [Fact]
+    public void Recovery_accepts_authoritative_owner_commit_timestamp_instead_of_projection_timestamp()
+    {
+        var projectedOwner = new SetupStepReceipt(
+            InstallationId, OperationId, InitialSetupStage.OwnerBound,
+            SetupReceiptOwner.IdentityAccess, OperationId, Fingerprint,
+            Now, References(InitialSetupStage.OwnerBound));
+        var afterOwner = Append(
+            InitialSetupLifecycle.Start(InstallationId, OperationId), projectedOwner);
+        var attemptId = Guid.CreateVersion7();
+        var unknownOrganizationAttempt = afterOwner
+            .BeginAttempt(afterOwner.Version, attemptId,
+                InitialSetupStage.OrganizationCreated, SetupReceiptOwner.Organization,
+                Fingerprint, Now.AddMinutes(1))
+            .MarkAttemptOutcomeUnknown(afterOwner.Version + 1, attemptId);
+        var recovery = unknownOrganizationAttempt.RequireRecovery("organization-commit-unknown");
+
+        // The module timestamp is the real IdentityAccess DB commit time; the
+        // original projection timestamp is when O-46 wrote OwnerBound locally.
+        var authoritativeOwner = new SetupStepReceipt(
+            projectedOwner.InstallationId,
+            projectedOwner.SetupOperationId,
+            projectedOwner.Stage,
+            projectedOwner.Owner,
+            projectedOwner.ModuleReceiptId,
+            projectedOwner.PayloadFingerprint,
+            Now.AddMilliseconds(-25),
+            projectedOwner.ResourceReferences);
+
+        var resolved = recovery.ResolveRecovery(new[] { authoritativeOwner });
+
+        Assert.Equal(InitialSetupStage.OwnerBound, resolved.Stage);
+        Assert.Equal(authoritativeOwner, Assert.Single(resolved.Receipts));
+        Assert.Equal(SetupAttemptStatus.OutcomeUnknown, resolved.PendingAttempt!.Status);
+
+        var conflictingOwner = new SetupStepReceipt(
+            authoritativeOwner.InstallationId,
+            authoritativeOwner.SetupOperationId,
+            authoritativeOwner.Stage,
+            authoritativeOwner.Owner,
+            authoritativeOwner.ModuleReceiptId,
+            new string('b', 64),
+            authoritativeOwner.CommittedAtUtc,
+            authoritativeOwner.ResourceReferences);
+        Assert.Throws<InvalidOperationException>(() =>
+            recovery.ResolveRecovery(new[] { conflictingOwner }));
+    }
+
+    [Fact]
     public void Recovery_without_matching_receipt_preserves_unknown_attempt_for_exact_retry()
     {
         var attemptId = Guid.CreateVersion7();
