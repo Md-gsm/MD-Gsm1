@@ -75,6 +75,9 @@ GRANT UPDATE (updated_at_utc) ON identity.system_settings TO mdgsm_runtime;
 -- The SECURITY DEFINER functions below are owned by mdgsm_schema_owner.
 -- Give that NOLOGIN role only the SELECT access required by the fixed readers;
 -- the API Runtime itself receives EXECUTE only and no direct binding-table ACL.
+-- SECURITY DEFINER owner needs schema USAGE as well as exact table reads.
+-- This remains a NOLOGIN migration/schema identity; no Runtime schema access is widened.
+GRANT USAGE ON SCHEMA identity TO mdgsm_schema_owner;
 GRANT SELECT ON identity.accounts, identity.product_owner_bindings,
     identity.bootstrap_operations, identity.bootstrap_challenges,
     identity.sessions, identity.permissions
