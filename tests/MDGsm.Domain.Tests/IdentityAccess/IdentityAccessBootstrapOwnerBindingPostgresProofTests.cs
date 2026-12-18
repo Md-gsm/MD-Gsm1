@@ -480,13 +480,23 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
                 identity.account_roles,
                 identity.role_permissions
                 TO {quotedRuntime};
-            GRANT SELECT, UPDATE ON
+            GRANT SELECT ON
                 identity.accounts,
                 identity.product_owner_bindings,
                 identity.bootstrap_operations,
-                identity.bootstrap_challenges
+                identity.bootstrap_challenges,
+                identity.sessions,
+                identity.permissions
                 TO {quotedOwner};
-            GRANT SELECT ON identity.sessions, identity.permissions TO {quotedOwner};
+            -- FOR SHARE needs UPDATE on at least one column per relation.
+            -- Keep this limited to non-authority metadata and never give the
+            -- NOLOGIN function owner broad UPDATE on these security tables.
+            GRANT UPDATE (updated_at_utc) ON identity.accounts TO {quotedOwner};
+            GRANT UPDATE (bound_at_utc) ON identity.product_owner_bindings TO {quotedOwner};
+            GRANT UPDATE (completed_at_utc) ON identity.bootstrap_operations TO {quotedOwner};
+            GRANT UPDATE (created_at_utc) ON identity.bootstrap_challenges TO {quotedOwner};
+            GRANT UPDATE (last_seen_at_utc) ON identity.sessions TO {quotedOwner};
+            GRANT UPDATE (display_name) ON identity.permissions TO {quotedOwner};
             SET ROLE {quotedOwner};
             """;
         await using (var createRoles = new NpgsqlCommand(roleSql, connection))
