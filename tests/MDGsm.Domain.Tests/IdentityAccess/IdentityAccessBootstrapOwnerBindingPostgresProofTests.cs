@@ -466,7 +466,14 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
             CREATE ROLE {quotedRuntime} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
             GRANT USAGE, CREATE ON SCHEMA identity TO {quotedOwner};
             GRANT USAGE ON SCHEMA identity TO {quotedRuntime};
-            GRANT SELECT ON identity.accounts, identity.sessions, identity.permissions TO {quotedRuntime};
+            GRANT SELECT ON
+                identity.accounts,
+                identity.sessions,
+                identity.permissions,
+                identity.roles,
+                identity.account_roles,
+                identity.role_permissions
+                TO {quotedRuntime};
             GRANT SELECT, UPDATE ON
                 identity.accounts,
                 identity.product_owner_bindings,
