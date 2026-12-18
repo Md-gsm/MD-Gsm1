@@ -195,16 +195,14 @@ BEGIN
         RETURN FALSE;
     END IF;
 
-    -- Keep the immutable binding and enabled Account stable for the caller's
-    -- transaction. A normal read ends this lock with its statement transaction;
-    -- a caller-supplied write transaction retains it until commit or rollback.
+    -- Product Owner identity is the immutable binding, not the current Account
+    -- enabled/disabled state. Administration, recovery and account-management
+    -- guards must still recognize the Owner even while the account is disabled.
+    -- Operational permissions separately require an enabled Account and live Session.
     PERFORM 1
       FROM identity.product_owner_bindings AS binding
-      JOIN identity.accounts AS account
-        ON account.account_id = binding.account_id
      WHERE binding.account_id = p_account_id
-       AND account.is_enabled
-     FOR SHARE OF binding, account;
+     FOR SHARE OF binding;
 
     RETURN FOUND;
 END;
@@ -215,7 +213,7 @@ ALTER FUNCTION identity.is_product_owner_account(uuid)
 REVOKE ALL ON FUNCTION identity.is_product_owner_account(uuid) FROM PUBLIC;
 
 COMMENT ON FUNCTION identity.is_product_owner_account(uuid) IS
-    'IdentityAccess-owned SECURITY DEFINER lookup for an enabled immutable Product Owner account. Runtime receives EXECUTE only; the function locks the binding and Account rows in the caller transaction.';
+    'IdentityAccess-owned SECURITY DEFINER lookup for immutable Product Owner binding identity, independent of Account enabled state. Runtime receives EXECUTE only; the function locks the binding row in the caller transaction.';
 
 CREATE FUNCTION identity.has_live_product_owner_permission(
     p_account_id uuid,
