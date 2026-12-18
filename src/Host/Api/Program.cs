@@ -264,11 +264,13 @@ if (!string.IsNullOrWhiteSpace(protectedDatabaseConnectionFile))
 
 var protectedIdentityAccessPrivacyHmacKeyFile =
     builder.Configuration[ProtectedIdentityAccessPrivacyHmacKeyConfiguration.ProtectedFileConfigurationKey];
-if (!string.IsNullOrWhiteSpace(protectedIdentityAccessPrivacyHmacKeyFile))
+if (OperatingSystem.IsWindows() &&
+    !string.IsNullOrWhiteSpace(protectedIdentityAccessPrivacyHmacKeyFile))
 {
-    // Added after appsettings/environment providers so the LocalMachine-DPAPI
-    // value is authoritative and cannot be replaced by a generic environment
-    // override. The provider fails startup closed if the file is absent/invalid.
+    // Windows central installs use the machine-protected file, added after
+    // appsettings/environment providers so the DPAPI value is authoritative.
+    // Other deployment platforms use their external secret store/environment
+    // provider; Production readiness still requires a valid 256-bit HMAC key.
     builder.Configuration.AddProtectedIdentityAccessPrivacyHmacKey(
         protectedIdentityAccessPrivacyHmacKeyFile);
 }
