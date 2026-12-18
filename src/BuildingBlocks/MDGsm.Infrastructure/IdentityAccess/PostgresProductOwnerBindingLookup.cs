@@ -83,12 +83,7 @@ public sealed class PostgresProductOwnerBindingLookup(NpgsqlDataSource dataSourc
             await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken);
             await using var command = new NpgsqlCommand(
                 """
-                SELECT EXISTS
-                (
-                    SELECT 1
-                    FROM identity.product_owner_bindings
-                    WHERE account_id = @account_id
-                );
+                SELECT identity.is_product_owner_account(@account_id);
                 """,
                 connection);
             command.Parameters.Add("account_id", NpgsqlDbType.Uuid).Value = accountId.Value;
@@ -101,11 +96,11 @@ public sealed class PostgresProductOwnerBindingLookup(NpgsqlDataSource dataSourc
                 : ProductOwnerBindingLookupStatus.Unavailable;
         }
         catch (PostgresException exception) when (
-            exception.SqlState is "42P01" or "3F000" or "42501")
+            exception.SqlState is "42P01" or "3F000" or "42501" or "42883")
         {
-            // Migration 0010 remains reserved and may not yet be installed on
-            // this database. Never convert a missing schema/table or denied read
-            // into NotBound and permit an administrative reset.
+            // The narrow owner reader is installed by Migration 0031. Never
+            // convert a missing function/schema or denied execute into NotBound
+            // and thereby permit an administrative reset.
             return ProductOwnerBindingLookupStatus.Unavailable;
         }
         catch (Exception exception) when (
