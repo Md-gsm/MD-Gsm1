@@ -92,6 +92,22 @@ GRANT EXECUTE ON FUNCTION identity.is_product_owner_account(uuid)
 GRANT EXECUTE ON FUNCTION identity.has_live_product_owner_permission(uuid, uuid, bigint, text)
     TO mdgsm_runtime;
 
+-- Verify the function owner can resolve the IdentityAccess schema and read
+-- only the exact rows needed by these SECURITY DEFINER functions.
+DO $$
+BEGIN
+    IF NOT has_schema_privilege('mdgsm_schema_owner', 'identity', 'USAGE') THEN
+        RAISE EXCEPTION 'mdgsm_schema_owner requires USAGE on the IdentityAccess schema for fixed SECURITY DEFINER readers';
+    END IF;
+    IF NOT has_table_privilege('mdgsm_schema_owner', 'identity.product_owner_bindings', 'SELECT')
+       OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.accounts', 'SELECT')
+       OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.sessions', 'SELECT')
+       OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.permissions', 'SELECT') THEN
+        RAISE EXCEPTION 'mdgsm_schema_owner lacks one or more exact SELECT privileges required by Owner readers';
+    END IF;
+END
+$$;
+
 -- Verify the actual Runtime boundary after all grants, not only the SQL intent.
 SET ROLE mdgsm_runtime;
 DO $$
