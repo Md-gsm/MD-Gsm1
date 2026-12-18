@@ -83,6 +83,17 @@ GRANT SELECT ON identity.accounts, identity.product_owner_bindings,
     identity.sessions, identity.permissions
     TO mdgsm_schema_owner;
 
+-- PostgreSQL requires UPDATE privilege on at least one column of each relation
+-- participating in SELECT ... FOR SHARE. Give the NOLOGIN function owner only
+-- a harmless metadata column on each locked relation; no authority-bearing
+-- fields are writable through this role.
+GRANT UPDATE (updated_at_utc) ON identity.accounts TO mdgsm_schema_owner;
+GRANT UPDATE (bound_at_utc) ON identity.product_owner_bindings TO mdgsm_schema_owner;
+GRANT UPDATE (completed_at_utc) ON identity.bootstrap_operations TO mdgsm_schema_owner;
+GRANT UPDATE (created_at_utc) ON identity.bootstrap_challenges TO mdgsm_schema_owner;
+GRANT UPDATE (last_seen_at_utc) ON identity.sessions TO mdgsm_schema_owner;
+GRANT UPDATE (display_name) ON identity.permissions TO mdgsm_schema_owner;
+
 -- Immutable O-46 evidence and normal-session Owner authority are read/locked
 -- only through fixed IdentityAccess-owned functions.
 GRANT EXECUTE ON FUNCTION identity.resolve_initial_owner_binding_evidence(uuid, uuid)
@@ -101,9 +112,20 @@ BEGIN
     END IF;
     IF NOT has_table_privilege('mdgsm_schema_owner', 'identity.product_owner_bindings', 'SELECT')
        OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.accounts', 'SELECT')
+       OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.bootstrap_operations', 'SELECT')
+       OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.bootstrap_challenges', 'SELECT')
        OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.sessions', 'SELECT')
        OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.permissions', 'SELECT') THEN
         RAISE EXCEPTION 'mdgsm_schema_owner lacks one or more exact SELECT privileges required by Owner readers';
+    END IF;
+
+    IF NOT has_column_privilege('mdgsm_schema_owner', 'identity.accounts', 'updated_at_utc', 'UPDATE')
+       OR NOT has_column_privilege('mdgsm_schema_owner', 'identity.product_owner_bindings', 'bound_at_utc', 'UPDATE')
+       OR NOT has_column_privilege('mdgsm_schema_owner', 'identity.bootstrap_operations', 'completed_at_utc', 'UPDATE')
+       OR NOT has_column_privilege('mdgsm_schema_owner', 'identity.bootstrap_challenges', 'created_at_utc', 'UPDATE')
+       OR NOT has_column_privilege('mdgsm_schema_owner', 'identity.sessions', 'last_seen_at_utc', 'UPDATE')
+       OR NOT has_column_privilege('mdgsm_schema_owner', 'identity.permissions', 'display_name', 'UPDATE') THEN
+        RAISE EXCEPTION 'mdgsm_schema_owner lacks the minimal column UPDATE grants required by FOR SHARE row locks';
     END IF;
 END
 $$;
