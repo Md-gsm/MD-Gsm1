@@ -73,6 +73,9 @@ public sealed class SessionAuthenticationMiddleware(
                 policies is not null,
                 databaseClock is not null);
             context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            await context.Response.WriteAsJsonAsync(
+                new { error = "identity_session_dependencies_unavailable" },
+                context.RequestAborted);
             return;
         }
 
