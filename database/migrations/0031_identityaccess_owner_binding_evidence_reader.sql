@@ -179,3 +179,99 @@ REVOKE ALL ON FUNCTION identity.resolve_initial_owner_binding_evidence(uuid, uui
 
 COMMENT ON FUNCTION identity.resolve_initial_owner_binding_evidence(uuid, uuid) IS
     'IdentityAccess-owned SECURITY DEFINER read/lock boundary for the immutable O-46 installation Owner binding, enabled Account, append-only Claim and consumed Challenge. Runtime callers receive EXECUTE only and no direct privileges on the three bootstrap evidence tables.';
+
+
+-- Normal-session Owner authority is exposed through bounded functions as well.
+-- The Runtime role never receives direct SELECT on the immutable binding table.
+CREATE FUNCTION identity.is_product_owner_account(p_account_id uuid)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, identity, pg_temp
+AS $function$
+BEGIN
+    IF p_account_id IS NULL
+       OR p_account_id = '00000000-0000-0000-0000-000000000000'::uuid THEN
+        RETURN FALSE;
+    END IF;
+
+    -- Keep the immutable binding and enabled Account stable for the caller's
+    -- transaction. A normal read ends this lock with its statement transaction;
+    -- a caller-supplied write transaction retains it until commit or rollback.
+    PERFORM 1
+      FROM identity.product_owner_bindings AS binding
+      JOIN identity.accounts AS account
+        ON account.account_id = binding.account_id
+     WHERE binding.account_id = p_account_id
+       AND account.is_enabled
+     FOR SHARE OF binding, account;
+
+    RETURN FOUND;
+END;
+$function$;
+
+ALTER FUNCTION identity.is_product_owner_account(uuid)
+    OWNER TO mdgsm_schema_owner;
+REVOKE ALL ON FUNCTION identity.is_product_owner_account(uuid) FROM PUBLIC;
+
+COMMENT ON FUNCTION identity.is_product_owner_account(uuid) IS
+    'IdentityAccess-owned SECURITY DEFINER lookup for an enabled immutable Product Owner account. Runtime receives EXECUTE only; the function locks the binding and Account rows in the caller transaction.';
+
+CREATE FUNCTION identity.has_live_product_owner_permission(
+    p_account_id uuid,
+    p_session_id uuid,
+    p_credential_version bigint,
+    p_permission_key text
+)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, identity, pg_temp
+AS $function$
+BEGIN
+    IF p_account_id IS NULL
+       OR p_account_id = '00000000-0000-0000-0000-000000000000'::uuid
+       OR p_session_id IS NULL
+       OR p_session_id = '00000000-0000-0000-0000-000000000000'::uuid
+       OR p_credential_version IS NULL
+       OR p_credential_version <= 0
+       OR p_permission_key IS NULL
+       OR p_permission_key = 'organization.bootstrap.assign_initial_owner_resources' THEN
+        RETURN FALSE;
+    END IF;
+
+    IF NOT identity.is_product_owner_account(p_account_id) THEN
+        RETURN FALSE;
+    END IF;
+
+    -- Owner authority is still bounded by the exact live Account/Session,
+    -- credential version, active permission catalog entry and ordinary-session
+    -- age/lease rules. FOR SHARE preserves these facts through a caller UoW.
+    PERFORM 1
+      FROM identity.accounts AS account
+      JOIN identity.sessions AS session
+        ON session.account_id = account.account_id
+      JOIN identity.permissions AS permission
+        ON permission.permission_key = p_permission_key
+       AND permission.is_active
+     WHERE account.account_id = p_account_id
+       AND account.is_enabled
+       AND account.credential_version = p_credential_version
+       AND session.session_id = p_session_id
+       AND session.revoked_at_utc IS NULL
+       AND session.lease_expires_at_utc > clock_timestamp()
+       AND session.last_seen_at_utc > clock_timestamp() - interval '15 minutes'
+       AND session.created_at_utc > clock_timestamp() - interval '12 hours'
+       AND session.credential_version_at_issue = p_credential_version
+     FOR SHARE OF account, session, permission;
+
+    RETURN FOUND;
+END;
+$function$;
+
+ALTER FUNCTION identity.has_live_product_owner_permission(uuid, uuid, bigint, text)
+    OWNER TO mdgsm_schema_owner;
+REVOKE ALL ON FUNCTION identity.has_live_product_owner_permission(uuid, uuid, bigint, text) FROM PUBLIC;
+
+COMMENT ON FUNCTION identity.has_live_product_owner_permission(uuid, uuid, bigint, text) IS
+    'IdentityAccess-owned SECURITY DEFINER evaluator for a known ordinary permission of the immutable Product Owner. It locks the Owner binding, Account, exact live Session and active Permission until the caller transaction ends. Runtime receives EXECUTE only.';
