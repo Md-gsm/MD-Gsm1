@@ -200,6 +200,25 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
             Assert.False(await runtimeAuthorizationStore.HasPermissionForLiveSessionAsync(
                 MDGsm.IdentityAccess.Domain.AccountId.From(ownerAccountId), sessionId, 1, "reports.read", CancellationToken.None));
 
+            await using (var disabledOwnerConnection = await runtimeDataSource.OpenConnectionAsync())
+            await using (var disabledOwnerTransaction = await disabledOwnerConnection.BeginTransactionAsync())
+            {
+                var disabledOwnerAdapter = new IdentityAccessAuthorizationContractAdapter(
+                    new FixedPrincipalAccessor(ownerAccountId, sessionId, 1),
+                    new TestAuthorizationStore());
+                var disabledOwnerPermission =
+                    await disabledOwnerAdapter.EvaluateCurrentPermissionInTransactionAsync(
+                        "reports.read",
+                        disabledOwnerConnection,
+                        disabledOwnerTransaction,
+                        CancellationToken.None);
+                Assert.Equal(PermissionDecisionStatus.Denied, disabledOwnerPermission.Status);
+                Assert.Equal(
+                    "immutable_owner_session_or_permission_not_active",
+                    disabledOwnerPermission.ReasonCode);
+                await disabledOwnerTransaction.CommitAsync();
+            }
+
             await ExecuteAsync(connectionString,
                 "UPDATE identity.accounts SET is_enabled = true WHERE account_id = @account_id;",
                 ("account_id", ownerAccountId));
