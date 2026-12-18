@@ -147,7 +147,20 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
                     has_table_privilege(current_user, 'identity.bootstrap_operations', 'SELECT'),
                     has_table_privilege(current_user, 'identity.bootstrap_operations', 'UPDATE'),
                     has_table_privilege(current_user, 'identity.bootstrap_challenges', 'SELECT'),
-                    has_table_privilege(current_user, 'identity.bootstrap_challenges', 'UPDATE');
+                    has_table_privilege(current_user, 'identity.bootstrap_challenges', 'UPDATE'),
+                    has_schema_privilege('mdgsm_schema_owner', 'identity', 'USAGE'),
+                    has_column_privilege('mdgsm_schema_owner', 'identity.accounts', 'updated_at_utc', 'UPDATE'),
+                    has_column_privilege('mdgsm_schema_owner', 'identity.product_owner_bindings', 'bound_at_utc', 'UPDATE'),
+                    has_column_privilege('mdgsm_schema_owner', 'identity.bootstrap_operations', 'completed_at_utc', 'UPDATE'),
+                    has_column_privilege('mdgsm_schema_owner', 'identity.bootstrap_challenges', 'created_at_utc', 'UPDATE'),
+                    has_column_privilege('mdgsm_schema_owner', 'identity.sessions', 'last_seen_at_utc', 'UPDATE'),
+                    has_column_privilege('mdgsm_schema_owner', 'identity.permissions', 'display_name', 'UPDATE'),
+                    has_column_privilege('mdgsm_schema_owner', 'identity.accounts', 'password_hash', 'UPDATE'),
+                    has_column_privilege('mdgsm_schema_owner', 'identity.product_owner_bindings', 'account_id', 'UPDATE'),
+                    has_column_privilege('mdgsm_schema_owner', 'identity.bootstrap_operations', 'payload_fingerprint', 'UPDATE'),
+                    has_column_privilege('mdgsm_schema_owner', 'identity.bootstrap_challenges', 'verifier_digest', 'UPDATE'),
+                    has_column_privilege('mdgsm_schema_owner', 'identity.sessions', 'revoked_at_utc', 'UPDATE'),
+                    has_column_privilege('mdgsm_schema_owner', 'identity.permissions', 'is_active', 'UPDATE');
                 """, connection))
             await using (var privilegeReader = await privileges.ExecuteReaderAsync())
             {
@@ -157,6 +170,12 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
                 Assert.True(privilegeReader.GetBoolean(2), "Runtime must execute the scoped live Owner-permission reader.");
                 for (var index = 3; index < 9; index++)
                     Assert.False(privilegeReader.GetBoolean(index), "Runtime must not have direct access to O-46 evidence tables.");
+
+                Assert.True(privilegeReader.GetBoolean(9), "The fixed function owner requires USAGE on IdentityAccess schema.");
+                for (var index = 10; index < 16; index++)
+                    Assert.True(privilegeReader.GetBoolean(index), "The fixed function owner requires one harmless column UPDATE privilege per row-locked relation.");
+                for (var index = 16; index < 22; index++)
+                    Assert.False(privilegeReader.GetBoolean(index), "The fixed function owner must not update credential, binding, claim, challenge verifier, session revocation or permission authority columns.");
             }
 
             // Exercise the actual production lookup and both persistence permission
