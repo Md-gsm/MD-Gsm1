@@ -166,39 +166,68 @@ public sealed class IdentityAccessAuthorizationContractAdapter(
 
         try
         {
-            // Migration 0031 exposes the immutable binding and exact live-session
-            // proof through an IdentityAccess-owned SECURITY DEFINER reader. This
-            // preserves FOR SHARE locks on this caller-owned transaction without
-            // granting API Runtime direct SELECT on the protected binding table.
-            bool ownerPermissionReaderAvailable;
+            // Resolve immutable Owner identity first on this same transaction.
+            // If the current principal is the bound Owner, its decision is final:
+            // a disabled account, invalid session or inactive permission returns
+            // Denied and must never fall through to ordinary role grants.
+            bool ownerAccountReaderAvailable;
             await using (var availabilityCommand = connection.CreateCommand())
             {
                 availabilityCommand.Transaction = transaction;
                 availabilityCommand.CommandText =
-                    "SELECT pg_catalog.to_regprocedure('identity.has_live_product_owner_permission(uuid,uuid,bigint,text)') IS NOT NULL;";
-                ownerPermissionReaderAvailable = Convert.ToBoolean(
+                    "SELECT pg_catalog.to_regprocedure('identity.is_product_owner_account(uuid)') IS NOT NULL;";
+                ownerAccountReaderAvailable = Convert.ToBoolean(
                     await availabilityCommand.ExecuteScalarAsync(cancellationToken));
             }
 
-            if (ownerPermissionReaderAvailable)
+            if (ownerAccountReaderAvailable)
             {
-                await using var ownerCommand = connection.CreateCommand();
-                ownerCommand.Transaction = transaction;
-                ownerCommand.CommandText =
-                    "SELECT identity.has_live_product_owner_permission(@account_id, @session_id, @credential_version, @permission_key);";
-                AddParameter(ownerCommand, "@account_id", accountId);
-                AddParameter(ownerCommand, "@session_id", sessionId);
-                AddParameter(ownerCommand, "@credential_version", credentialVersion);
-                AddParameter(ownerCommand, "@permission_key", permissionKey);
+                await using var ownerIdentityCommand = connection.CreateCommand();
+                ownerIdentityCommand.Transaction = transaction;
+                ownerIdentityCommand.CommandText =
+                    "SELECT identity.is_product_owner_account(@account_id);";
+                AddParameter(ownerIdentityCommand, "@account_id", accountId);
+                var isBoundOwner = Convert.ToBoolean(
+                    await ownerIdentityCommand.ExecuteScalarAsync(cancellationToken));
 
-                var ownerAllowed = Convert.ToBoolean(
-                    await ownerCommand.ExecuteScalarAsync(cancellationToken));
-                if (ownerAllowed)
+                if (isBoundOwner)
                 {
+                    bool ownerPermissionReaderAvailable;
+                    await using (var availabilityCommand = connection.CreateCommand())
+                    {
+                        availabilityCommand.Transaction = transaction;
+                        availabilityCommand.CommandText =
+                            "SELECT pg_catalog.to_regprocedure('identity.has_live_product_owner_permission(uuid,uuid,bigint,text)') IS NOT NULL;";
+                        ownerPermissionReaderAvailable = Convert.ToBoolean(
+                            await availabilityCommand.ExecuteScalarAsync(cancellationToken));
+                    }
+
+                    if (!ownerPermissionReaderAvailable)
+                    {
+                        return new PermissionDecision(
+                            PermissionDecisionStatus.Unavailable, permissionKey, accountId, sessionId,
+                            credentialVersion, ModuleContractVersion.Current,
+                            "immutable_owner_permission_reader_unavailable");
+                    }
+
+                    await using var ownerCommand = connection.CreateCommand();
+                    ownerCommand.Transaction = transaction;
+                    ownerCommand.CommandText =
+                        "SELECT identity.has_live_product_owner_permission(@account_id, @session_id, @credential_version, @permission_key);";
+                    AddParameter(ownerCommand, "@account_id", accountId);
+                    AddParameter(ownerCommand, "@session_id", sessionId);
+                    AddParameter(ownerCommand, "@credential_version", credentialVersion);
+                    AddParameter(ownerCommand, "@permission_key", permissionKey);
+
+                    var ownerAllowed = Convert.ToBoolean(
+                        await ownerCommand.ExecuteScalarAsync(cancellationToken));
                     return new PermissionDecision(
-                        PermissionDecisionStatus.Allowed, permissionKey, accountId, sessionId,
-                        credentialVersion, ModuleContractVersion.Current,
-                        "immutable_installation_owner_binding");
+                        ownerAllowed ? PermissionDecisionStatus.Allowed : PermissionDecisionStatus.Denied,
+                        permissionKey, accountId, sessionId, credentialVersion,
+                        ModuleContractVersion.Current,
+                        ownerAllowed
+                            ? "immutable_installation_owner_binding"
+                            : "immutable_owner_session_or_permission_not_active");
                 }
             }
 
