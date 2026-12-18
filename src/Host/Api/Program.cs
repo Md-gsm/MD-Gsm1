@@ -416,7 +416,42 @@ app.MapGet("/health/ready", async (IServiceProvider services, IConfiguration con
             return (IResult)Results.Json(new { status = "not-ready", reason = "database-identity-mismatch" }, statusCode: StatusCodes.Status503ServiceUnavailable);
         }
 
-        return Results.Ok(new { status = "ready", dependency = "postgresql", serverMajor, identity = "verified" });
+        var identityAccessLoginEnabled =
+            configuration.GetValue<bool>("IdentityAccess:HttpLoginEnabled");
+        if (app.Environment.IsProduction() && !identityAccessLoginEnabled)
+        {
+            app.Logger.LogError(
+                "IdentityAccess HTTP Login is disabled in Production; refusing to report API readiness.");
+            return (IResult)Results.Json(
+                new { status = "not-ready", reason = "identityaccess-login-disabled" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+
+        if (identityAccessLoginEnabled)
+        {
+            try
+            {
+                _ = services.GetRequiredService<IPrivacyDigest>();
+            }
+            catch (Exception exception)
+            {
+                app.Logger.LogError(
+                    "IdentityAccess privacy HMAC key is unavailable. ExceptionType={ExceptionType}",
+                    exception.GetType().Name);
+                return (IResult)Results.Json(
+                    new { status = "not-ready", reason = "identityaccess-privacy-key-unavailable" },
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+        }
+
+        return Results.Ok(new
+        {
+            status = "ready",
+            dependency = "postgresql",
+            serverMajor,
+            identity = "verified",
+            identityAccess = identityAccessLoginEnabled ? "ready" : "not-required"
+        });
     }
     catch (Exception ex) when (ex is not OperationCanceledException)
     {
