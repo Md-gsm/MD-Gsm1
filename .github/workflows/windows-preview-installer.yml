@@ -160,18 +160,18 @@ jobs:
             }
           }
           $identityAccessFailures = @($events | Where-Object {
-            $_.Message -match 'IdentityAccess access-context unavailable|Product Owner binding lookup unavailable'
+            $_.Message -match 'IdentityAccess access-context unavailable|Product Owner binding lookup unavailable|IdentityAccess session middleware dependencies unavailable'
           } | Select-Object -First 20)
           foreach ($event in $identityAccessFailures) {
             Write-Host ("IDENTITYACCESS_EVENT time=" + $event.TimeCreated.ToUniversalTime().ToString('o') + "; EventId=" + $event.Id)
             foreach ($line in ($event.Message -split "\r?\n")) {
-              if ($line -match 'IdentityAccess access-context unavailable|Product Owner binding lookup unavailable|PrincipalStatus=|OwnerStatus=|ReasonCode=|FailureType=|SqlState=|PrincipalMatch=|SessionMatch=|ContractMatch=') {
+              if ($line -match 'IdentityAccess access-context unavailable|Product Owner binding lookup unavailable|IdentityAccess session middleware dependencies unavailable|PrincipalStatus=|OwnerStatus=|ReasonCode=|FailureType=|SqlState=|PrincipalMatch=|SessionMatch=|ContractMatch=|TokenFactoryRegistered=|SessionResolverRegistered=|SessionStoreRegistered=|PolicyStoreRegistered=|DatabaseClockRegistered=') {
                 Write-Host ("IDENTITYACCESS_DIAGNOSTIC " + $line.Trim())
               }
             }
           }
           if ($moduleFailures.Count -eq 0 -and $pipeFailures.Count -eq 0 -and $identityAccessFailures.Count -eq 0) {
-            Write-Host 'No O-46 Pipe, first-run continuation or IdentityAccess owner/access-context failure event was found from MDGsm.Api in the last 20 minutes.'
+            Write-Host 'No O-46 Pipe, first-run continuation, Session Middleware dependency or IdentityAccess owner/access-context failure event was found from MDGsm.Api in the last 20 minutes.'
           }
       - name: Upload Windows installer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
