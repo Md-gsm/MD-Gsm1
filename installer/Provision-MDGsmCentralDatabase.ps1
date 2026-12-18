@@ -281,6 +281,11 @@ function New-IdentityAccessPrivacyHmacKeyFile(
     if (Test-Path -LiteralPath $Path) {
         throw 'The IdentityAccess privacy HMAC key already exists; Setup will not overwrite or rotate it.'
     }
+    $currentProvisioningAdminSid = (Get-CurrentAdminSid).Value
+    if ($currentProvisioningAdminSid -cne ([System.Security.Principal.SecurityIdentifier]::new(
+            $ExpectedProvisioningAdminSid)).Value) {
+        throw 'The interrupted IdentityAccess privacy HMAC provisioning must resume under the original provisioning administrator.'
+    }
 
     $keyBytes = [byte[]]::new(32)
     $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
@@ -297,7 +302,7 @@ function New-IdentityAccessPrivacyHmacKeyFile(
     }
     finally {
         $rng.Dispose()
-        [System.Security.Cryptography.CryptographicOperations]::ZeroMemory($keyBytes)
+        [System.Array]::Clear($keyBytes, 0, $keyBytes.Length)
         $encoded = $null
     }
 }
