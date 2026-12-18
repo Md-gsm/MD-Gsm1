@@ -671,8 +671,9 @@ function Write-JsonAtomically([string] $Path, $Value) {
     $fileName = [System.IO.Path]::GetFileName($Path)
     $uniqueSuffix = [Guid]::NewGuid().ToString('N')
     $temporaryPath = Join-Path $directory ('.' + $fileName + '.' + $uniqueSuffix + '.tmp')
-    # File.Replace requires a valid backup path on Windows/.NET Framework;
-    # passing $null can throw ArgumentException even though no backup is wanted.
+    # Preserve the previous destination under a unique same-directory backup
+    # until File.Replace returns successfully. This gives recovery a last-known-
+    # good copy without moving the replacement across filesystem volumes.
     $backupPath = Join-Path $directory ('.' + $fileName + '.' + $uniqueSuffix + '.bak')
     $json = ConvertTo-Json -InputObject $Value -Depth 12
     $bytes = [System.Text.UTF8Encoding]::new($false).GetBytes($json)
