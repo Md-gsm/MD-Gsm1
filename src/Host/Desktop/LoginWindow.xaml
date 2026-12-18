@@ -46,8 +46,8 @@
                             BorderBrush="#B45309" FontWeight="SemiBold"/>
                 </StackPanel>
 
-                <TextBlock x:Name="MessageText" Foreground="#B45309" TextWrapping="Wrap"
-                           Margin="0,16,0,0"/>
+                <TextBlock x:Name="MessageText" AutomationProperties.AutomationId="IdentityAccess.Login.Message"
+                           Foreground="#B45309" TextWrapping="Wrap" Margin="0,16,0,0"/>
             </StackPanel>
         </Border>
     </Grid>
