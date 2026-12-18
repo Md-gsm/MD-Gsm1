@@ -175,16 +175,20 @@ function Invoke-ApiLoginReadOnlyCatalog([string] $PsqlPath, [string] $Port, [str
 Assert-ElevatedAdministrator
 
 $service = Get-CimInstance -ClassName Win32_Service -Filter "Name='$serviceName'" -ErrorAction Stop
-if ($service.State -ne 'Running' -or
-    -not [string]::Equals([string]$service.StartName, 'NT AUTHORITY\LocalService', [System.StringComparison]::OrdinalIgnoreCase)) {
-    throw 'The MDGsmApi Windows service is not running under the approved LocalService identity.'
+$serviceState = ([string]$service.State).Trim()
+$serviceStartName = ([string]$service.StartName).Trim()
+if ($serviceState -cne 'Running' -or
+    -not [string]::Equals($serviceStartName, 'NT AUTHORITY\LocalService', [System.StringComparison]::OrdinalIgnoreCase)) {
+    $serviceProcessId = [uint32]$service.ProcessId
+    throw ("The MDGsmApi Windows service identity is invalid. State='{0}'; StartName='{1}'; ProcessId={2}." -f
+        $serviceState, $serviceStartName, $serviceProcessId)
 }
 
 $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
 if ($state.Status -ne 'ready' -or $state.DatabaseName -ne 'mdgsm' -or
     $state.RuntimeLogin -ne 'mdgsm_api_runtime' -or [int]$state.PostgreSqlMajor -ne 18 -or
     [string]$state.PostgreSqlFullVersion -ne '18.7' -or
-    [string]$state.ServiceStartName -ne 'NT AUTHORITY\LocalService' -or
+    -not [string]::Equals(([string]$state.ServiceStartName).Trim(), 'NT AUTHORITY\LocalService', [System.StringComparison]::OrdinalIgnoreCase) -or
     [string]$state.PostgreSqlSystemIdentifier -notmatch '^\d{10,20}$') {
     throw 'The local PostgreSQL installer state is incomplete or does not carry the immutable cluster identity.'
 }
