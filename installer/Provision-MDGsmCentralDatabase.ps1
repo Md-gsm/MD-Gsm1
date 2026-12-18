@@ -12,9 +12,14 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# Windows PowerShell 5.1 may disable module auto-loading in service/installer hosts.
-# Load the ACL cmdlets explicitly before any Get-Acl use.
-Import-Module Microsoft.PowerShell.Security -ErrorAction Stop
+# Read filesystem ACLs through the .NET Framework APIs used by the supported
+# Windows PowerShell 5.1 installer host. Importing Microsoft.PowerShell.Security
+# can fail before provisioning starts when its format data is already loaded.
+function Get-PathAccessControl([string] $Path, [bool] $IsDirectory = $false) {
+    if ([string]::IsNullOrWhiteSpace($Path)) { throw 'An ACL path is required.' }
+    if ($IsDirectory) { return [System.IO.Directory]::GetAccessControl($Path) }
+    return [System.IO.File]::GetAccessControl($Path)
+}
 
 # Windows PowerShell 5.1 evaluates parameter defaults before $PSScriptRoot
 # is populated. Resolve script-relative defaults only after parameter binding.
@@ -219,7 +224,7 @@ function Assert-IdentityAccessPrivacyHmacKeyFile(
         $encoded = $null
     }
 
-    $acl = Get-Acl -LiteralPath $Path -ErrorAction Stop
+    $acl = Get-PathAccessControl -Path $Path
     if (-not $acl.AreAccessRulesProtected) {
         throw 'The protected IdentityAccess privacy HMAC key file inherits access; refusing to use it.'
     }
@@ -432,7 +437,7 @@ function Assert-SetupLifecycleAcl(
     if ([string]::IsNullOrWhiteSpace($ExpectedApiServiceSid)) {
         throw 'The exact MDGsmApi Service SID is required to verify the O-46 lifecycle ACL.'
     }
-    $acl = Get-Acl -LiteralPath $Path -ErrorAction Stop
+    $acl = Get-PathAccessControl -Path $Path -IsDirectory:$IsDirectory
     if (-not $acl.AreAccessRulesProtected) {
         throw 'The existing Central Setup lifecycle ACL is not protected from inheritance.'
     }
