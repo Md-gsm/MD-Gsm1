@@ -1439,6 +1439,26 @@ function Assert-DatabaseProvisioning([string] $Phase) {
             throw 'The protected API connection file ACL must be exactly three explicit entries: service Read, SYSTEM and original installer FullControl.'
         }
 
+        $privacyHmacKeyPath = Join-Path (Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api') 'identityaccess-privacy-hmac.dpapi'
+        $privacyHmacKeyAces = @($attestation.identityAccessPrivacyHmacKeyFileAcl)
+        $privacyHmacKeyServiceAces = @($privacyHmacKeyAces | Where-Object { [string]$_.sid -eq $connectionServiceSid })
+        $privacyHmacKeySystemAces = @($privacyHmacKeyAces | Where-Object { [string]$_.sid -eq 'S-1-5-18' })
+        $privacyHmacKeyInstallerAces = @($privacyHmacKeyAces | Where-Object { [string]$_.sid -eq [string]$state.ProvisioningAdminSid })
+        if (-not (Test-Path -LiteralPath $privacyHmacKeyPath -PathType Leaf) -or
+            [string]$attestation.identityAccessPrivacyHmacKeyStatus -cne 'VALID_256_BIT' -or
+            [string]$attestation.identityAccessPrivacyHmacKeyOwnerSid -cne [string]$state.ProvisioningAdminSid -or
+            $privacyHmacKeyAces.Count -ne 3 -or
+            $privacyHmacKeyServiceAces.Count -ne 1 -or $privacyHmacKeySystemAces.Count -ne 1 -or $privacyHmacKeyInstallerAces.Count -ne 1 -or
+            [string]$privacyHmacKeyServiceAces[0].rights -ne 'Read' -or
+            [int]$privacyHmacKeyServiceAces[0].rightsMask -ne $expectedConnectionReadMask -or
+            [string]$privacyHmacKeySystemAces[0].rights -ne 'FullControl' -or
+            [int]$privacyHmacKeySystemAces[0].rightsMask -ne $expectedConnectionFullControlMask -or
+            [string]$privacyHmacKeyInstallerAces[0].rights -ne 'FullControl' -or
+            [int]$privacyHmacKeyInstallerAces[0].rightsMask -ne $expectedConnectionFullControlMask -or
+            @($privacyHmacKeyAces | Where-Object { [bool]$_.inherited }).Count -ne 0) {
+            throw 'The protected IdentityAccess privacy HMAC key must be a validated 256-bit DPAPI secret with the exact service Read / SYSTEM and original installer FullControl ACL.'
+        }
+
         $dataRootAces = @($postgresDataRootAcl.accessControlEntries)
         $installerAces = @($dataRootAces | Where-Object { [string]$_.sid -eq [string]$state.ProvisioningAdminSid })
         $systemAces = @($dataRootAces | Where-Object { [string]$_.sid -eq 'S-1-5-18' })
