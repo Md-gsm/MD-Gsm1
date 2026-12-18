@@ -12,6 +12,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+# File.GetAccessControl and Directory.GetAccessControl return the same FileSystemSecurity
+# model consumed by the existing owner, inheritance and exact-ACE verification below.
 # Read filesystem ACLs through the .NET Framework APIs used by the supported
 # Windows PowerShell 5.1 installer host. Importing Microsoft.PowerShell.Security
 # can fail before provisioning starts when its format data is already loaded.
