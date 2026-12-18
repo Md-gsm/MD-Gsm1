@@ -665,15 +665,19 @@ function Write-JsonAtomically([string] $Path, $Value) {
         throw 'The target directory for an atomic network configuration write does not exist.'
     }
 
-    # Stage in the destination directory so the final rename/replace stays on
-    # the same volume. A unique name also prevents stale temp files from a
-    # previous interrupted SYSTEM task from being reused.
-    $temporaryPath = Join-Path $directory (
-        '.' + [System.IO.Path]::GetFileName($Path) + '.' +
-        [Guid]::NewGuid().ToString('N') + '.tmp')
+    # Stage beside the destination so commit is a same-volume filesystem
+    # operation. Unique names prevent stale files from interrupted tasks from
+    # being reused.
+    $fileName = [System.IO.Path]::GetFileName($Path)
+    $uniqueSuffix = [Guid]::NewGuid().ToString('N')
+    $temporaryPath = Join-Path $directory ('.' + $fileName + '.' + $uniqueSuffix + '.tmp')
+    # File.Replace requires a valid backup path on Windows/.NET Framework;
+    # passing $null can throw ArgumentException even though no backup is wanted.
+    $backupPath = Join-Path $directory ('.' + $fileName + '.' + $uniqueSuffix + '.bak')
     $json = ConvertTo-Json -InputObject $Value -Depth 12
     $bytes = [System.Text.UTF8Encoding]::new($false).GetBytes($json)
     $stream = $null
+    $replacementCommitted = $false
 
     try {
         try {
@@ -695,20 +699,22 @@ function Write-JsonAtomically([string] $Path, $Value) {
         }
 
         if ([System.IO.File]::Exists($Path)) {
-            # File.Replace performs the destination replacement atomically and
-            # retains the existing destination's security descriptor/metadata.
-            # Do not delete the live config first: a failed replacement must
-            # leave the last known-good network configuration intact.
-            [System.IO.File]::Replace($temporaryPath, $Path, $null)
+            # Replace is atomic. Keep the old file in a uniquely named backup
+            # until the replacement returns successfully, then remove that
+            # backup. A failure never deletes the last known-good destination.
+            [System.IO.File]::Replace($temporaryPath, $Path, $backupPath)
+            $replacementCommitted = $true
         } else {
             try {
                 [System.IO.File]::Move($temporaryPath, $Path)
+                $replacementCommitted = $true
             } catch [System.IO.IOException] {
                 # Another writer may have created the destination after the
-                # existence check. Replace it atomically rather than falling
-                # back to a delete-then-move sequence.
+                # existence check. Retry with atomic replacement and a real
+                # backup path; never use delete-then-move.
                 if ([System.IO.File]::Exists($Path)) {
-                    [System.IO.File]::Replace($temporaryPath, $Path, $null)
+                    [System.IO.File]::Replace($temporaryPath, $Path, $backupPath)
+                    $replacementCommitted = $true
                 } else {
                     throw
                 }
@@ -719,7 +725,15 @@ function Write-JsonAtomically([string] $Path, $Value) {
             try {
                 [System.IO.File]::Delete($temporaryPath)
             } catch {
-                Write-NetworkLog ('Could not remove a staged network configuration file after completion. ExceptionType=' +
+                Write-NetworkLog ('Could not remove a staged network configuration file. ExceptionType=' +
+                    $_.Exception.GetType().FullName)
+            }
+        }
+        if ($replacementCommitted -and [System.IO.File]::Exists($backupPath)) {
+            try {
+                [System.IO.File]::Delete($backupPath)
+            } catch {
+                Write-NetworkLog ('Could not remove the retired network configuration backup. ExceptionType=' +
                     $_.Exception.GetType().FullName)
             }
         }
