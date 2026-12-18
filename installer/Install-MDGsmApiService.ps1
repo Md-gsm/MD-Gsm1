@@ -202,6 +202,7 @@ function Wait-ApiReadiness {
                 $healthy = ($payload.status -eq 'ready' -and
                     $payload.dependency -eq 'postgresql' -and
                     $payload.identity -eq 'verified' -and
+                    $payload.identityAccess -eq 'ready' -and
                     $payload.serverMajor -eq 18)
             }
         } catch {
