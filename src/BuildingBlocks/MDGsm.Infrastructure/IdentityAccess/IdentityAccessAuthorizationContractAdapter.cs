@@ -166,61 +166,35 @@ public sealed class IdentityAccessAuthorizationContractAdapter(
 
         try
         {
-            // Bounded legacy/test databases may intentionally omit Migration 0010.
-            // Only the immutable-owner path is unavailable there; ordinary explicit role
-            // grants remain evaluable and never inherit Owner privileges.
-            bool ownerBindingTableAvailable;
+            // Migration 0031 exposes the immutable binding and exact live-session
+            // proof through an IdentityAccess-owned SECURITY DEFINER reader. This
+            // preserves FOR SHARE locks on this caller-owned transaction without
+            // granting API Runtime direct SELECT on the protected binding table.
+            bool ownerPermissionReaderAvailable;
             await using (var availabilityCommand = connection.CreateCommand())
             {
                 availabilityCommand.Transaction = transaction;
                 availabilityCommand.CommandText =
-                    "SELECT pg_catalog.to_regclass('identity.product_owner_bindings') IS NOT NULL;";
-                ownerBindingTableAvailable = Convert.ToBoolean(
+                    "SELECT pg_catalog.to_regprocedure('identity.has_live_product_owner_permission(uuid,uuid,bigint,text)') IS NOT NULL;";
+                ownerPermissionReaderAvailable = Convert.ToBoolean(
                     await availabilityCommand.ExecuteScalarAsync(cancellationToken));
             }
 
-            if (ownerBindingTableAvailable)
+            if (ownerPermissionReaderAvailable)
             {
-                // Product Owner is an immutable installation binding, not a role grant.
-                // Lock the binding, account and exact live session on the caller transaction.
                 await using var ownerCommand = connection.CreateCommand();
                 ownerCommand.Transaction = transaction;
-                ownerCommand.CommandText = """
-                    SELECT b.account_id, s.session_id, p.permission_id
-                    FROM identity.product_owner_bindings AS b
-                    JOIN identity.accounts AS a ON a.account_id = b.account_id
-                    JOIN identity.sessions AS s ON s.account_id = a.account_id
-                    JOIN identity.permissions AS p
-                      ON p.permission_key = @permission_key AND p.is_active
-                    WHERE b.account_id = @account_id
-                      AND a.is_enabled
-                      AND a.credential_version = @credential_version
-                      AND s.session_id = @session_id
-                      AND s.revoked_at_utc IS NULL
-                      AND s.lease_expires_at_utc > clock_timestamp()
-                      AND s.last_seen_at_utc > clock_timestamp() - interval '15 minutes'
-                      AND s.created_at_utc > clock_timestamp() - interval '12 hours'
-                      AND s.credential_version_at_issue = @credential_version
-                    FOR SHARE OF b, a, s, p;
-                    """;
+                ownerCommand.CommandText =
+                    "SELECT identity.has_live_product_owner_permission(@account_id, @session_id, @credential_version, @permission_key);";
                 AddParameter(ownerCommand, "@account_id", accountId);
-                AddParameter(ownerCommand, "@permission_key", permissionKey);
                 AddParameter(ownerCommand, "@session_id", sessionId);
                 AddParameter(ownerCommand, "@credential_version", credentialVersion);
+                AddParameter(ownerCommand, "@permission_key", permissionKey);
 
-                await using var ownerReader = await ownerCommand.ExecuteReaderAsync(cancellationToken);
-                if (await ownerReader.ReadAsync(cancellationToken))
+                var ownerAllowed = Convert.ToBoolean(
+                    await ownerCommand.ExecuteScalarAsync(cancellationToken));
+                if (ownerAllowed)
                 {
-                    if (ownerReader.GetGuid(0) != accountId || ownerReader.GetGuid(1) != sessionId
-                        || ownerReader.GetGuid(2) == Guid.Empty
-                        || await ownerReader.ReadAsync(cancellationToken))
-                    {
-                        return new PermissionDecision(
-                            PermissionDecisionStatus.Unavailable, permissionKey, accountId, sessionId,
-                            credentialVersion, ModuleContractVersion.Current,
-                            "owner_binding_cardinality_or_identity_invalid");
-                    }
-
                     return new PermissionDecision(
                         PermissionDecisionStatus.Allowed, permissionKey, accountId, sessionId,
                         credentialVersion, ModuleContractVersion.Current,
