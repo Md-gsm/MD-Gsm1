@@ -668,8 +668,11 @@ public sealed class InitialSetupLifecycle
         // expected to differ; all immutable receipt identity and payload fields
         // must still match exactly. For Organization and Accounting, Platform
         // persists the authoritative module timestamp unchanged.
+        var ownerProjectionTimestampIsLocal =
+            projectedReceipt.Stage == InitialSetupStage.OwnerBound &&
+            projectedReceipt.Owner == SetupReceiptOwner.IdentityAccess;
         var timestampMatches =
-            projectedReceipt.Stage == InitialSetupStage.OwnerBound ||
+            ownerProjectionTimestampIsLocal ||
             projectedReceipt.CommittedAtUtc == authoritativeReceipt.CommittedAtUtc;
 
         return timestampMatches &&
