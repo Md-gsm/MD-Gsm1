@@ -72,10 +72,21 @@ GRANT INSERT ON identity.security_audit_events TO mdgsm_runtime;
 GRANT SELECT ON identity.system_settings TO mdgsm_runtime;
 GRANT UPDATE (updated_at_utc) ON identity.system_settings TO mdgsm_runtime;
 
--- The immutable O-46 binding/Claim/Challenge evidence is read and locked only
--- through the IdentityAccess-owned SECURITY DEFINER function. The API Runtime
--- receives EXECUTE on this exact signature and no direct table privileges.
+-- The SECURITY DEFINER functions below are owned by mdgsm_schema_owner.
+-- Give that NOLOGIN role only the SELECT access required by the fixed readers;
+-- the API Runtime itself receives EXECUTE only and no direct binding-table ACL.
+GRANT SELECT ON identity.accounts, identity.product_owner_bindings,
+    identity.bootstrap_operations, identity.bootstrap_challenges,
+    identity.sessions, identity.permissions
+    TO mdgsm_schema_owner;
+
+-- Immutable O-46 evidence and normal-session Owner authority are read/locked
+-- only through fixed IdentityAccess-owned functions.
 GRANT EXECUTE ON FUNCTION identity.resolve_initial_owner_binding_evidence(uuid, uuid)
+    TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION identity.is_product_owner_account(uuid)
+    TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION identity.has_live_product_owner_permission(uuid, uuid, bigint, text)
     TO mdgsm_runtime;
 
 -- Verify the actual Runtime boundary after all grants, not only the SQL intent.
@@ -87,16 +98,29 @@ BEGIN
     IF NOT has_function_privilege(
         current_user,
         'identity.resolve_initial_owner_binding_evidence(uuid, uuid)',
+        'EXECUTE')
+       OR NOT has_function_privilege(
+        current_user,
+        'identity.is_product_owner_account(uuid)',
+        'EXECUTE')
+       OR NOT has_function_privilege(
+        current_user,
+        'identity.has_live_product_owner_permission(uuid, uuid, bigint, text)',
         'EXECUTE') THEN
-        RAISE EXCEPTION 'mdgsm_runtime lacks the fixed O-46 Owner evidence reader EXECUTE privilege';
+        RAISE EXCEPTION 'mdgsm_runtime lacks one or more fixed IdentityAccess Owner reader EXECUTE privileges';
     END IF;
 
-    IF (
-        SELECT pg_catalog.pg_get_userbyid(proowner)
-        FROM pg_catalog.pg_proc
-        WHERE oid = 'identity.resolve_initial_owner_binding_evidence(uuid, uuid)'::regprocedure
-    ) IS DISTINCT FROM 'mdgsm_schema_owner' THEN
-        RAISE EXCEPTION 'O-46 Owner evidence reader must be owned by mdgsm_schema_owner';
+    IF EXISTS (
+        SELECT 1
+        FROM pg_catalog.pg_proc AS function
+        WHERE function.oid IN (
+            'identity.resolve_initial_owner_binding_evidence(uuid, uuid)'::regprocedure,
+            'identity.is_product_owner_account(uuid)'::regprocedure,
+            'identity.has_live_product_owner_permission(uuid, uuid, bigint, text)'::regprocedure
+        )
+          AND pg_catalog.pg_get_userbyid(function.proowner) <> 'mdgsm_schema_owner'
+    ) THEN
+        RAISE EXCEPTION 'All IdentityAccess Owner reader functions must be owned by mdgsm_schema_owner';
     END IF;
 
     FOREACH object_name IN ARRAY ARRAY[
