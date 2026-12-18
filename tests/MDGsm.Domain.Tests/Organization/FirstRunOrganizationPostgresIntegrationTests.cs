@@ -43,10 +43,72 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
         Assert.Empty(secondMigrationRun.NewlyAppliedVersions);
 
         var seed = await SeedOwnerAsync(database.ConnectionString, bindOwner: true);
+
+        // Diagnose the IdentityAccess reader independently before exercising the
+        // Organization bridge. Keep the failing decision's bounded reason code in
+        // the assertion so a future migration/contract regression is actionable.
+        var bindingAdapter = new IdentityAccessAuthorizationContractAdapter(
+            new TestPrincipalAccessor(seed.AccountId),
+            new TestAuthorizationStore());
+        await using (var bindingConnection = new NpgsqlConnection(database.ConnectionString))
+        {
+            await bindingConnection.OpenAsync();
+            await using var bindingTransaction = await bindingConnection.BeginTransactionAsync();
+            var bindingDecision = await bindingAdapter.ResolveInitialOwnerBindingInTransactionAsync(
+                seed.InstallationId,
+                seed.SetupOperationId,
+                bindingConnection,
+                bindingTransaction,
+                CancellationToken.None);
+            Assert.True(
+                bindingDecision.IsBoundOwner,
+                "IdentityAccess Owner evidence rejected the valid seeded claim: " +
+                bindingDecision.Status + "/" + bindingDecision.ReasonCode +
+                "; contract=" + bindingDecision.BindingContractVersion);
+            await bindingTransaction.RollbackAsync();
+        }
+
         await using var dataSource = NpgsqlDataSource.Create(database.ConnectionString);
         var auditOutbox = CreatePostgresFirstRunAuditOutbox(dataSource);
 
         var command = CreateCommand(seed.InstallationId, seed.SetupOperationId, seed.AccountId, "فروشگاه اصلی");
+
+        // Exercise the exact BOOTSTRAP_ONLY request/capability boundary independently
+        // so failures distinguish invalid IdentityAccess evidence from a command
+        // contract or one-use capability mismatch.
+        var authorizationRequest = new BootstrapOnlyTransactionAuthorizationRequest(
+            seed.InstallationId,
+            seed.SetupOperationId,
+            command.Payload.StepCode,
+            command.Payload.ContractVersion,
+            FirstRunOrganizationBootstrapValues.BootstrapPermissionKey,
+            FirstRunOrganizationBootstrapValues.AuthorizationMode,
+            command.Payload.ComputePayloadFingerprint(seed.AccountId));
+        var evaluator = new BootstrapOnlyTransactionAuthorizationEvaluator(bindingAdapter);
+        await using (var authorizationConnection = new NpgsqlConnection(database.ConnectionString))
+        {
+            await authorizationConnection.OpenAsync();
+            await using var authorizationTransaction = await authorizationConnection.BeginTransactionAsync();
+            var capability = await evaluator.EvaluateAsync(
+                authorizationRequest,
+                CreateLocalProof(seed),
+                authorizationConnection,
+                authorizationTransaction,
+                CancellationToken.None);
+            Assert.NotNull(capability);
+            Assert.True(capability!.TryConsumeFor(
+                authorizationConnection,
+                authorizationTransaction,
+                authorizationRequest.InstallationId,
+                authorizationRequest.SetupOperationId,
+                seed.AccountId,
+                authorizationRequest.StepCode,
+                authorizationRequest.ContractVersion,
+                authorizationRequest.PermissionKey,
+                authorizationRequest.AuthorizationMode,
+                authorizationRequest.PayloadFingerprint));
+            await authorizationTransaction.RollbackAsync();
+        }
 
         // Each concurrent request owns a distinct scoped UnitOfWork instance,
         // but both use the same connection pool and server-side installation lock.
