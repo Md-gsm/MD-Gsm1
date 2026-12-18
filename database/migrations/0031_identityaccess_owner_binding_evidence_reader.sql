@@ -169,6 +169,10 @@ BEGIN
 END;
 $function$;
 
+-- Pin ownership explicitly rather than relying on the migration session's current role.
+ALTER FUNCTION identity.resolve_initial_owner_binding_evidence(uuid, uuid)
+    OWNER TO mdgsm_schema_owner;
+
 -- No PUBLIC, table, write or ownership privilege is granted here. The exact
 -- mdgsm_runtime EXECUTE grant is applied by the controlled runtime-grants script.
 REVOKE ALL ON FUNCTION identity.resolve_initial_owner_binding_evidence(uuid, uuid) FROM PUBLIC;
