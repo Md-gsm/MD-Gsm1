@@ -34,6 +34,11 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
         var incompleteInstallationId = Guid.CreateVersion7();
         var incompleteSetupOperationId = Guid.CreateVersion7();
         var challengeId = Guid.CreateVersion7();
+        var sessionId = Guid.CreateVersion7();
+        var clientInstanceId = Guid.CreateVersion7();
+        var sessionTokenDigest = System.Security.Cryptography.SHA256.HashData(Guid.NewGuid().ToByteArray());
+        var permissionId = Guid.Empty;
+        var permissionCreated = false;
         var token = Guid.NewGuid().ToString("N");
         // Migration 0031 deliberately pins SECURITY DEFINER ownership to the
         // product's canonical schema owner. Apply the exact production migration
@@ -57,6 +62,51 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
             var expectedClaimFingerprint = await InsertConsumedChallengeAndClaimAsync(
                 connectionString, installationId, ownerAccountId, setupOperationId, challengeId);
 
+            await using (var permissionConnection = new NpgsqlConnection(connectionString))
+            {
+                await permissionConnection.OpenAsync();
+                await using (var lookup = new NpgsqlCommand(
+                    "SELECT permission_id FROM identity.permissions WHERE permission_key = 'reports.read';",
+                    permissionConnection))
+                {
+                    var existing = await lookup.ExecuteScalarAsync();
+                    if (existing is Guid existingId)
+                    {
+                        permissionId = existingId;
+                    }
+                    else
+                    {
+                        permissionId = Guid.CreateVersion7();
+                        permissionCreated = true;
+                        await using var insert = new NpgsqlCommand("""
+                            INSERT INTO identity.permissions
+                                (permission_id, permission_key, display_name, risk_level, is_active)
+                            VALUES (@permission_id, 'reports.read', 'Owner reader proof permission', 'standard', true);
+                            """, permissionConnection);
+                        insert.Parameters.AddWithValue("permission_id", permissionId);
+                        await insert.ExecuteNonQueryAsync();
+                    }
+                }
+            }
+
+            await using (var sessionConnection = new NpgsqlConnection(connectionString))
+            {
+                await sessionConnection.OpenAsync();
+                await using var insertSession = new NpgsqlCommand("""
+                    INSERT INTO identity.sessions
+                        (session_id, account_id, token_digest, created_at_utc, last_seen_at_utc,
+                         lease_expires_at_utc, credential_version_at_issue, client_instance_id)
+                    VALUES
+                        (@session_id, @account_id, @token_digest, clock_timestamp(), clock_timestamp(),
+                         clock_timestamp() + interval '5 minutes', 1, @client_instance_id);
+                    """, sessionConnection);
+                insertSession.Parameters.AddWithValue("session_id", sessionId);
+                insertSession.Parameters.AddWithValue("account_id", ownerAccountId);
+                insertSession.Parameters.AddWithValue("token_digest", sessionTokenDigest);
+                insertSession.Parameters.AddWithValue("client_instance_id", clientInstanceId);
+                await insertSession.ExecuteNonQueryAsync();
+            }
+
             var adapter = new IdentityAccessAuthorizationContractAdapter(
                 new TestPrincipalAccessor(), new TestAuthorizationStore());
 
@@ -70,6 +120,10 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
                 SELECT
                     has_function_privilege(current_user,
                         'identity.resolve_initial_owner_binding_evidence(uuid, uuid)', 'EXECUTE'),
+                    has_function_privilege(current_user,
+                        'identity.is_product_owner_account(uuid)', 'EXECUTE'),
+                    has_function_privilege(current_user,
+                        'identity.has_live_product_owner_permission(uuid, uuid, bigint, text)', 'EXECUTE'),
                     has_table_privilege(current_user, 'identity.product_owner_bindings', 'SELECT'),
                     has_table_privilege(current_user, 'identity.product_owner_bindings', 'UPDATE'),
                     has_table_privilege(current_user, 'identity.bootstrap_operations', 'SELECT'),
@@ -80,14 +134,49 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
             await using (var privilegeReader = await privileges.ExecuteReaderAsync())
             {
                 Assert.True(await privilegeReader.ReadAsync());
-                Assert.True(privilegeReader.GetBoolean(0), "Runtime must execute the scoped IdentityAccess function.");
-                for (var index = 1; index < 7; index++)
+                Assert.True(privilegeReader.GetBoolean(0), "Runtime must execute the scoped O-46 evidence function.");
+                Assert.True(privilegeReader.GetBoolean(1), "Runtime must execute the scoped Owner-account reader.");
+                Assert.True(privilegeReader.GetBoolean(2), "Runtime must execute the scoped live Owner-permission reader.");
+                for (var index = 3; index < 9; index++)
                     Assert.False(privilegeReader.GetBoolean(index), "Runtime must not have direct access to O-46 evidence tables.");
             }
 
-            // No direct SELECT or UPDATE is available to this Runtime role. The exact
-            // transaction-scoped evidence proof must succeed through the definer function.
+            // No direct SELECT or UPDATE is available to this Runtime role. Both the
+            // pre-login evidence proof and normal-session Owner authorization must use
+            // the bounded definer functions on this exact connection.
             await using var transaction = await connection.BeginTransactionAsync();
+
+            await using (var ownerStatus = new NpgsqlCommand(
+                "SELECT identity.is_product_owner_account(@account_id), identity.is_product_owner_account(@unknown_account_id);",
+                connection, transaction))
+            {
+                ownerStatus.Parameters.AddWithValue("account_id", ownerAccountId);
+                ownerStatus.Parameters.AddWithValue("unknown_account_id", Guid.CreateVersion7());
+                await using var reader = await ownerStatus.ExecuteReaderAsync();
+                Assert.True(await reader.ReadAsync());
+                Assert.True(reader.GetBoolean(0), "The fixed reader must recognize the immutable enabled Owner.");
+                Assert.False(reader.GetBoolean(1), "An unbound AccountId must not become Product Owner.");
+            }
+
+            var normalPermissionAdapter = new IdentityAccessAuthorizationContractAdapter(
+                new FixedPrincipalAccessor(ownerAccountId, sessionId, 1),
+                new TestAuthorizationStore());
+            var ownerPermission = await normalPermissionAdapter.EvaluateCurrentPermissionInTransactionAsync(
+                "reports.read", connection, transaction, CancellationToken.None);
+            Assert.Equal(PermissionDecisionStatus.Allowed, ownerPermission.Status);
+            Assert.Equal("immutable_installation_owner_binding", ownerPermission.ReasonCode);
+
+            await using (var bootstrapPermission = new NpgsqlCommand(
+                "SELECT identity.has_live_product_owner_permission(@account_id, @session_id, 1, @permission_key);",
+                connection, transaction))
+            {
+                bootstrapPermission.Parameters.AddWithValue("account_id", ownerAccountId);
+                bootstrapPermission.Parameters.AddWithValue("session_id", sessionId);
+                bootstrapPermission.Parameters.AddWithValue("permission_key",
+                    MDGsm.IdentityAccess.Domain.PermissionCatalog.BootstrapInitialOwnerResourceAssignments);
+                Assert.False((bool)(await bootstrapPermission.ExecuteScalarAsync())!,
+                    "The live Owner reader must never allow BOOTSTRAP_ONLY permissions.");
+            }
 
             var valid = await adapter.ResolveInitialOwnerBindingInTransactionAsync(
                 installationId, setupOperationId, connection, transaction, CancellationToken.None);
@@ -135,6 +224,12 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
             await AssertUpdateBlockedAsync(connectionString,
                 "UPDATE identity.bootstrap_challenges SET operator_sid = operator_sid WHERE challenge_id = @id;",
                 ("id", challengeId));
+            await AssertUpdateBlockedAsync(connectionString,
+                "UPDATE identity.sessions SET last_seen_at_utc = last_seen_at_utc WHERE session_id = @id;",
+                ("id", sessionId));
+            await AssertUpdateBlockedAsync(connectionString,
+                "UPDATE identity.permissions SET is_active = is_active WHERE permission_id = @id;",
+                ("id", permissionId));
 
             await transaction.CommitAsync();
 
@@ -143,6 +238,12 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
             await AssertUpdateAvailableAsync(connectionString,
                 "UPDATE identity.product_owner_bindings SET bound_at_utc = bound_at_utc WHERE installation_id = @id;",
                 ("id", installationId));
+            await AssertUpdateAvailableAsync(connectionString,
+                "UPDATE identity.sessions SET last_seen_at_utc = last_seen_at_utc WHERE session_id = @id;",
+                ("id", sessionId));
+            await AssertUpdateAvailableAsync(connectionString,
+                "UPDATE identity.permissions SET is_active = is_active WHERE permission_id = @id;",
+                ("id", permissionId));
 
             // O-46 exact Claim replay locks the Challenge first, then performs
             // plain reads of the existing Claim receipt and immutable Owner binding.
@@ -211,7 +312,9 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
         }
         finally
         {
-            await DropTestRelationsAndAccountsAsync(connectionString, ownerAccountId, incompleteAccountId, functionOwnerRole, runtimeRole);
+            await DropTestRelationsAndAccountsAsync(
+                connectionString, ownerAccountId, incompleteAccountId, sessionId,
+                permissionId, permissionCreated, functionOwnerRole, runtimeRole);
         }
     }
 
@@ -323,6 +426,7 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
                 identity.bootstrap_operations,
                 identity.bootstrap_challenges
                 TO {quotedOwner};
+            GRANT SELECT ON identity.sessions, identity.permissions TO {quotedOwner};
             SET ROLE {quotedOwner};
             """;
         await using (var createRoles = new NpgsqlCommand(roleSql, connection))
@@ -339,6 +443,10 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
             RESET ROLE;
             GRANT USAGE ON SCHEMA identity TO {quotedRuntime};
             GRANT EXECUTE ON FUNCTION identity.resolve_initial_owner_binding_evidence(uuid, uuid)
+                TO {quotedRuntime};
+            GRANT EXECUTE ON FUNCTION identity.is_product_owner_account(uuid)
+                TO {quotedRuntime};
+            GRANT EXECUTE ON FUNCTION identity.has_live_product_owner_permission(uuid, uuid, bigint, text)
                 TO {quotedRuntime};
             """;
         await using var finish = new NpgsqlCommand(finishSql, connection);
@@ -511,12 +619,17 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
         string connectionString,
         Guid ownerAccountId,
         Guid incompleteAccountId,
+        Guid sessionId,
+        Guid permissionId,
+        bool permissionCreated,
         string functionOwnerRole,
         string runtimeRole)
     {
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
         await using (var drop = new NpgsqlCommand("""
+            DROP FUNCTION IF EXISTS identity.has_live_product_owner_permission(uuid, uuid, bigint, text);
+            DROP FUNCTION IF EXISTS identity.is_product_owner_account(uuid);
             DROP FUNCTION IF EXISTS identity.resolve_initial_owner_binding_evidence(uuid, uuid);
             DROP TABLE IF EXISTS identity.bootstrap_operations;
             DROP TABLE IF EXISTS identity.bootstrap_challenges;
@@ -534,6 +647,21 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
             connection))
             await dropRoles.ExecuteNonQueryAsync();
 
+        await using (var deleteSession = new NpgsqlCommand(
+            "DELETE FROM identity.sessions WHERE session_id = @session_id;", connection))
+        {
+            deleteSession.Parameters.AddWithValue("session_id", sessionId);
+            await deleteSession.ExecuteNonQueryAsync();
+        }
+
+        if (permissionCreated)
+        {
+            await using var deletePermission = new NpgsqlCommand(
+                "DELETE FROM identity.permissions WHERE permission_id = @permission_id;", connection);
+            deletePermission.Parameters.AddWithValue("permission_id", permissionId);
+            await deletePermission.ExecuteNonQueryAsync();
+        }
+
         await using var delete = new NpgsqlCommand(
             "DELETE FROM identity.accounts WHERE account_id = ANY(@accounts);", connection);
         delete.Parameters.AddWithValue("accounts", new[] { ownerAccountId, incompleteAccountId });
@@ -546,6 +674,17 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
         public Guid SessionId => Guid.Empty;
         public long CredentialVersion => 0;
         public DateTimeOffset AuthenticatedAtUtc => default;
+    }
+
+    private sealed class FixedPrincipalAccessor(
+        Guid accountId,
+        Guid sessionId,
+        long credentialVersion) : IValidatedRequestPrincipalAccessor
+    {
+        public Guid AccountId => accountId;
+        public Guid SessionId => sessionId;
+        public long CredentialVersion => credentialVersion;
+        public DateTimeOffset AuthenticatedAtUtc => DateTimeOffset.UtcNow;
     }
 
     private sealed class TestAuthorizationStore : IRequestAuthorizationStore
