@@ -116,6 +116,18 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
                 "SET ROLE " + QuoteIdentifier(runtimeRole) + ";", connection))
                 await setRuntimeRole.ExecuteNonQueryAsync();
 
+            var runtimeConnectionBuilder = new NpgsqlConnectionStringBuilder(connectionString)
+            {
+                Options = "-c role=" + runtimeRole
+            };
+            await using var runtimeDataSource = NpgsqlDataSource.Create(runtimeConnectionBuilder.ConnectionString);
+            var runtimeOwnerLookup = new PostgresProductOwnerBindingLookup(runtimeDataSource);
+            var runtimeDbOptions = new DbContextOptionsBuilder<MdGsmDbContext>()
+                .UseNpgsql(runtimeDataSource)
+                .Options;
+            await using var runtimeDb = new MdGsmDbContext(runtimeDbOptions);
+            var runtimeAuthorizationStore = new PostgresIdentityAccessStores(runtimeDb);
+
             await using (var privileges = new NpgsqlCommand("""
                 SELECT
                     has_function_privilege(current_user,
@@ -140,6 +152,39 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
                 for (var index = 3; index < 9; index++)
                     Assert.False(privilegeReader.GetBoolean(index), "Runtime must not have direct access to O-46 evidence tables.");
             }
+
+            // Exercise the actual production lookup and both persistence permission
+            // paths under a connection whose startup role is mdgsm_runtime-equivalent.
+            Assert.Equal(ProductOwnerBindingLookupStatus.BoundOwner,
+                await runtimeOwnerLookup.GetStatusAsync(
+                    MDGsm.IdentityAccess.Domain.AccountId.From(ownerAccountId), CancellationToken.None));
+            Assert.Equal(ProductOwnerBindingLookupStatus.NotBound,
+                await runtimeOwnerLookup.GetStatusAsync(
+                    MDGsm.IdentityAccess.Domain.AccountId.From(Guid.CreateVersion7()), CancellationToken.None));
+
+            await ExecuteAsync(connectionString,
+                "UPDATE identity.accounts SET is_enabled = false WHERE account_id = @account_id;",
+                ("account_id", ownerAccountId));
+            // Owner identity must remain protected for reset/disable administration
+            // even while its account is disabled, but operational permission must stop.
+            Assert.Equal(ProductOwnerBindingLookupStatus.BoundOwner,
+                await runtimeOwnerLookup.GetStatusAsync(
+                    MDGsm.IdentityAccess.Domain.AccountId.From(ownerAccountId), CancellationToken.None));
+            Assert.False(await runtimeAuthorizationStore.HasPermissionAsync(
+                MDGsm.IdentityAccess.Domain.AccountId.From(ownerAccountId), "reports.read", CancellationToken.None));
+            Assert.False(await runtimeAuthorizationStore.HasPermissionForLiveSessionAsync(
+                MDGsm.IdentityAccess.Domain.AccountId.From(ownerAccountId), sessionId, 1, "reports.read", CancellationToken.None));
+
+            await ExecuteAsync(connectionString,
+                "UPDATE identity.accounts SET is_enabled = true WHERE account_id = @account_id;",
+                ("account_id", ownerAccountId));
+            Assert.Equal(ProductOwnerBindingLookupStatus.BoundOwner,
+                await runtimeOwnerLookup.GetStatusAsync(
+                    MDGsm.IdentityAccess.Domain.AccountId.From(ownerAccountId), CancellationToken.None));
+            Assert.True(await runtimeAuthorizationStore.HasPermissionAsync(
+                MDGsm.IdentityAccess.Domain.AccountId.From(ownerAccountId), "reports.read", CancellationToken.None));
+            Assert.True(await runtimeAuthorizationStore.HasPermissionForLiveSessionAsync(
+                MDGsm.IdentityAccess.Domain.AccountId.From(ownerAccountId), sessionId, 1, "reports.read", CancellationToken.None));
 
             // No direct SELECT or UPDATE is available to this Runtime role. Both the
             // pre-login evidence proof and normal-session Owner authorization must use
@@ -420,6 +465,8 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
             $role$;
             CREATE ROLE {quotedRuntime} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
             GRANT USAGE, CREATE ON SCHEMA identity TO {quotedOwner};
+            GRANT USAGE ON SCHEMA identity TO {quotedRuntime};
+            GRANT SELECT ON identity.accounts, identity.sessions, identity.permissions TO {quotedRuntime};
             GRANT SELECT, UPDATE ON
                 identity.accounts,
                 identity.product_owner_bindings,
