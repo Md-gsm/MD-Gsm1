@@ -661,6 +661,7 @@ public sealed class IdentityAccessHttpEndToEndTests
             new IdentityAccessApiClient(unavailableClient)
                 .GetCurrentProductOwnerAuthorityAsync(ownerSession.AccessToken));
         Assert.Equal(HttpStatusCode.ServiceUnavailable, unavailableException.StatusCode);
+        Assert.Equal("identity_owner_binding_unavailable", unavailableException.ErrorCode);
 
         var disabledAccount = await ownerClient.PostAsJsonAsync(
             "/api/v1/identity/accounts/status",
