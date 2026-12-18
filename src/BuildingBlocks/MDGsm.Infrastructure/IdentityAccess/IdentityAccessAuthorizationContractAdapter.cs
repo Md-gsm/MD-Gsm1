@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Npgsql;
 using MDGsm.IdentityAccess.Application;
 using MDGsm.IdentityAccess.Contracts;
 using MDGsm.IdentityAccess.Domain;
@@ -407,13 +408,31 @@ public sealed class IdentityAccessAuthorizationContractAdapter(
         {
             throw;
         }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        catch (PostgresException exception) when (!cancellationToken.IsCancellationRequested)
         {
-            // The IdentityAccess function is fail-closed. Missing migration,
-            // denied EXECUTE, malformed evidence or provider failure never becomes
-            // NotBound or BoundOwner.
+            // SQLSTATE is a bounded provider diagnostic. Never include SQL text,
+            // server messages, parameter values or credentials in the decision.
             return BootstrapDecision(BootstrapOwnerBindingStatus.Unavailable, null, null, null,
-                "bootstrap_owner_binding_unavailable");
+                "bootstrap_owner_binding_postgres_" + exception.SqlState);
+        }
+        catch (NpgsqlException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return BootstrapDecision(BootstrapOwnerBindingStatus.Unavailable, null, null, null,
+                "bootstrap_owner_binding_provider_unavailable");
+        }
+        catch (DbException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return BootstrapDecision(BootstrapOwnerBindingStatus.Unavailable, null, null, null,
+                "bootstrap_owner_binding_database_unavailable");
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            var typeName = exception.GetType().Name;
+            if (string.IsNullOrWhiteSpace(typeName) || typeName.Length > 48 ||
+                typeName.Any(character => !char.IsAsciiLetterOrDigit(character)))
+                typeName = "unknown";
+            return BootstrapDecision(BootstrapOwnerBindingStatus.Unavailable, null, null, null,
+                "bootstrap_owner_binding_unexpected_" + typeName.ToLowerInvariant());
         }
     }
 
