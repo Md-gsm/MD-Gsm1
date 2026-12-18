@@ -353,9 +353,8 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
                 }
 
                 MarkOwnerBound(
-                    "ثبت مالک قبلی با Receipt و Binding تغییرناپذیر تأیید شد. اکنون مراحل سازمان و دوره مالی در همین راه‌اندازی دنبال می‌شوند.",
+                    "ثبت مالک قبلی با Receipt و Binding تغییرناپذیر تأیید شد. برای ادامه، دکمهٔ «ادامه راه‌اندازی» را انتخاب کنید.",
                     "مالک قبلاً ثبت شده است");
-                await ContinueSetupAsync();
                 return;
             }
 
@@ -440,9 +439,8 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
                 }
 
                 MarkOwnerBound(
-                    "بازیابی ثبت مالک با Receipt دقیق PostgreSQL و رسید نصب تکمیل شد. مراحل سازمان و دوره مالی همچنان جداگانه دنبال می‌شوند.",
+                    "بازیابی ثبت مالک با Receipt دقیق PostgreSQL و رسید نصب تکمیل شد. برای اجرای مراحل Organization و Accounting، دکمهٔ «ادامه راه‌اندازی» را انتخاب کنید.",
                     "مالک ثبت شد");
-                await ContinueSetupAsync();
                 return;
             }
 
@@ -514,9 +512,8 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         }
 
         MarkOwnerBound(
-            "مالک اولیه با موفقیت ثبت و به این Installation متصل شد. مراحل تنظیم سازمان و دوره مالی در ادامهٔ همین راه‌اندازی قرار دارند؛ تا تکمیل آن‌ها Setup کامل اعلام نمی‌شود.",
+            "مالک اولیه با موفقیت ثبت و به این Installation متصل شد. رسید OwnerBound پایدار است؛ برای ایجاد سازمان و دوره مالی، دکمهٔ «ادامه راه‌اندازی» را انتخاب کنید.",
             "مالک ثبت شد");
-        await ContinueSetupAsync();
     }
 
     private void MarkOwnerBound(string message, string buttonText)
