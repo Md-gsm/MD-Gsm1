@@ -222,6 +222,13 @@ try {
     & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~PostgresFirstRunEngineMechanicsTests" --logger "console;verbosity=normal"
     if ($LASTEXITCODE -ne 0) { throw 'First-run PostgreSQL 18 engine-mechanics proof failed on Windows.' }
 
+    Write-Host 'Proving the actual AuditSecurity 0011/0022 migrations, durable ACK replay and immutability on the migrated disposable PostgreSQL database...'
+    $env:IdentityAccessTestConnectionString = "Host=127.0.0.1;Port=$port;Database=$databaseName;Username=postgres;Password=$databasePassword;Timeout=15;Command Timeout=120"
+    $env:MDGSM_AUDITSECURITY_MIGRATION_PROOF = "true"
+    & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~AuditSecurityLedgerMigrationIntegrationTests" --logger "console;verbosity=normal"
+    if ($LASTEXITCODE -ne 0) { throw 'AuditSecurity migrations 0011/0022 durable acknowledgement and immutability proof failed on Windows PostgreSQL 18.' }
+    Remove-Item Env:MDGSM_AUDITSECURITY_MIGRATION_PROOF -ErrorAction SilentlyContinue
+
     Write-Host 'Creating a separate marker-verified PostgreSQL 18 database for the AuditSecurity adapter parity proof...'
     & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE $auditDatabaseName;"
     if ($LASTEXITCODE -ne 0) { throw 'Could not create the AuditSecurity disposable PostgreSQL database.' }
