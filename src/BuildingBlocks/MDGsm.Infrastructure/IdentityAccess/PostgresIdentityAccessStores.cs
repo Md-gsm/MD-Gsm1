@@ -118,6 +118,22 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
    ) AS "Value"
    """).SingleAsync(ct);
  }
+ public async Task<bool> HasPermissionForLiveSessionInScopeAsync(
+  AccountId accountId,Guid sessionId,long credentialVersion,string permissionKey,
+  string scopeKind,Guid? scopeId,CancellationToken ct)
+ {
+  ct.ThrowIfCancellationRequested();
+  if(PermissionCatalog.IsBootstrapOnly(permissionKey)||!PermissionCatalog.IsKnown(permissionKey))return false;
+  if(sessionId==Guid.Empty||credentialVersion<1)return false;
+  if(scopeKind is not ("global" or "self" or "assigned" or "branch" or "warehouse"))return false;
+  if((scopeKind is "branch" or "warehouse")!=scopeId.HasValue)return false;
+  if(scopeId==Guid.Empty)return false;
+  return await db.Database.SqlQuery<bool>($"""
+   SELECT identity.has_live_account_permission_for_scope(
+    {accountId.Value},{sessionId},{credentialVersion},{permissionKey},{scopeKind},{scopeId}
+   ) AS "Value"
+   """).SingleAsync(ct);
+ }
  public Task<bool> HasRoleAsync(AccountId id,string roleKey,CancellationToken ct)=>
   (from ar in db.IdentityAccountRoles join role in db.IdentityRoles on ar.RoleId equals role.RoleId where ar.AccountId==id.Value&&role.RoleKey==roleKey select role.RoleId).AnyAsync(ct);
  public async Task AppendAsync(string eventType,AccountId? actor,AccountId? subject,string outcome,string correlationId,CancellationToken ct)
