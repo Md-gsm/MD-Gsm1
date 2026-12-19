@@ -85,7 +85,8 @@ function Test-LeafCertificate(
     if ($null -eq $rsa) { return $false }
     try {
         if ($rsa.KeySize -lt 3072 -or $rsa -isnot [System.Security.Cryptography.RSACng]) { return $false }
-        if ($rsa.Key.ExportPolicy -ne [Security.Cryptography.CngExportPolicies]::None) { return $false }
+        if ($rsa.Key.Provider.Provider -cne 'Microsoft Software Key Storage Provider' -or
+            $rsa.Key.ExportPolicy -ne [Security.Cryptography.CngExportPolicies]::None) { return $false }
     } finally {
         $rsa.Dispose()
     }
