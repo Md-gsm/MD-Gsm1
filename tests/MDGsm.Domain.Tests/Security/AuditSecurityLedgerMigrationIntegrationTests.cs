@@ -1,4 +1,5 @@
 using MDGsm.AuditSecurity.Application;
+using MDGsm.AuditSecurity.Contracts;
 using MDGsm.AuditSecurity.Domain;
 using MDGsm.Infrastructure.AuditSecurity;
 using Npgsql;
