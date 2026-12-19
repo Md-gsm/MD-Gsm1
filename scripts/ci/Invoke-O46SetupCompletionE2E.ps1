@@ -64,15 +64,37 @@ function Start-DesktopIfMissing {
         Write-Host ('Started installed Desktop. PID=' + $p.Id)
     }
 }
-function Wait-Window([string] $Title, [int] $Seconds = 90, [switch] $RejectWizard) {
+function Wait-Window(
+    [string] $Title,
+    [int] $Seconds = 90,
+    [switch] $RejectWizard,
+    [switch] $AllowWizardTransition
+) {
     $until = [DateTime]::UtcNow.AddSeconds($Seconds)
+    $wizardObservedDuringTransition = $false
     do {
         foreach ($p in @(Get-DesktopProcesses)) {
             try {
                 $p.Refresh()
                 $observed = [string]$p.MainWindowTitle
-                if ($RejectWizard -and $observed -ceq $wizardTitle) { throw 'Completed installation reopened the first-run Wizard.' }
-                if ($observed -ceq $Title) { Assert-DesktopOwner $p; return $p }
+                if ($observed -ceq $wizardTitle) {
+                    if ($RejectWizard -and -not $AllowWizardTransition) {
+                        throw 'Completed installation reopened the first-run Wizard.'
+                    }
+                    if ($AllowWizardTransition) {
+                        # The same Wizard remains the MainWindow while the App waits
+                        # for six consecutive secure API readiness responses. It is
+                        # expected to stay visible until the verified Login handoff.
+                        $wizardObservedDuringTransition = $true
+                    }
+                }
+                if ($observed -ceq $Title) {
+                    Assert-DesktopOwner $p
+                    if ($AllowWizardTransition -and $wizardObservedDuringTransition) {
+                        Write-Host 'PASS: the existing Wizard remained visible only during the bounded secure-readiness handoff; Login then appeared in the same Desktop process.'
+                    }
+                    return $p
+                }
             } catch {
                 if ($_.Exception.Message -like 'Completed installation reopened*') { throw }
             }
@@ -80,6 +102,9 @@ function Wait-Window([string] $Title, [int] $Seconds = 90, [switch] $RejectWizar
         Start-Sleep -Milliseconds 250
     } while ([DateTime]::UtcNow -lt $until)
     $titles = @((Get-DesktopProcesses | ForEach-Object { $_.Refresh(); 'PID=' + $_.Id + '; Title=' + $_.MainWindowTitle }) -join ' | ')
+    if ($AllowWizardTransition -and $wizardObservedDuringTransition) {
+        throw ("The existing WPF Wizard did not hand off to Login within the secure-readiness deadline. The API may not have reached six consecutive stable responses, or the Completed route was rejected. Observed: " + $titles)
+    }
     throw ("Expected Desktop window '" + $Title + "' did not appear. Observed: " + $titles)
 }
 function Find-ControlOptional($Root, [string] $Id) {
@@ -639,7 +664,10 @@ if ($Mode -eq 'Complete') {
     }
     Assert-PostgreSqlRows
     Assert-AuditSecurityDelivery
-    $login = Wait-Window $loginTitle 90 -RejectWizard
+    # The current Wizard is intentionally kept visible while App.xaml.cs
+    # verifies six consecutive health/ready responses on one HTTPS endpoint.
+    # RejectWizard remains mandatory after an ordinary process restart below.
+    $login = Wait-Window $loginTitle 90 -AllowWizardTransition
     if ($login.Id -ne $wizard.Id) {
         throw 'The first-run Wizard and ordinary Login were not displayed by the same Desktop process.'
     }
