@@ -510,6 +510,9 @@ AS $function$
 DECLARE
     v_permission_id uuid;
     v_grant_id uuid;
+    v_existing_grant_id uuid;
+    v_existing_effect text;
+    v_existing_reason text;
 BEGIN
     IF NOT identity.has_live_product_owner_permission(
         p_actor_account_id, p_actor_session_id, p_actor_credential_version, 'identity.permissions.manage') THEN
@@ -540,18 +543,38 @@ BEGIN
         RAISE EXCEPTION 'Target account is missing or disabled' USING ERRCODE = 'P0002';
     END IF;
 
+    -- Exact replay returns the same committed grant. A changed effect or reason
+    -- never edits the original grant: close its active interval and append a new row.
+    SELECT grant_row.account_permission_grant_id,
+           grant_row.effect,
+           grant_row.grant_reason
+      INTO v_existing_grant_id, v_existing_effect, v_existing_reason
+      FROM identity.account_permission_grants AS grant_row
+     WHERE grant_row.account_id = p_target_account_id
+       AND grant_row.permission_id = v_permission_id
+       AND grant_row.scope_kind = p_scope_kind
+       AND grant_row.scope_id IS NOT DISTINCT FROM p_scope_id
+       AND grant_row.revoked_at_utc IS NULL
+     FOR UPDATE;
+    IF FOUND THEN
+        IF v_existing_effect = p_effect AND v_existing_reason = p_reason THEN
+            RETURN v_existing_grant_id;
+        END IF;
+
+        UPDATE identity.account_permission_grants
+           SET revoked_at_utc = clock_timestamp(),
+               revoked_by_account_id = p_actor_account_id,
+               revoke_reason = 'superseded by a subsequent Owner permission decision'
+         WHERE account_permission_grant_id = v_existing_grant_id
+           AND revoked_at_utc IS NULL;
+    END IF;
+
     INSERT INTO identity.account_permission_grants
         (account_permission_grant_id, account_id, permission_id, effect, scope_kind, scope_id,
          granted_by_account_id, granted_at_utc, grant_reason)
     VALUES
         (uuidv7(), p_target_account_id, v_permission_id, p_effect, p_scope_kind, p_scope_id,
          p_actor_account_id, clock_timestamp(), p_reason)
-    ON CONFLICT (account_id, permission_id, scope_kind, scope_id) WHERE revoked_at_utc IS NULL
-    DO UPDATE SET
-        effect = EXCLUDED.effect,
-        granted_by_account_id = EXCLUDED.granted_by_account_id,
-        granted_at_utc = EXCLUDED.granted_at_utc,
-        grant_reason = EXCLUDED.grant_reason
     RETURNING account_permission_grant_id INTO v_grant_id;
 
     INSERT INTO identity.security_audit_events
