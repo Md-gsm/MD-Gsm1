@@ -726,7 +726,7 @@ GRANT EXECUTE ON FUNCTION identity.owner_revoke_account_sessions(uuid, uuid, big
 COMMENT ON FUNCTION identity.has_live_account_permission(uuid, uuid, bigint, text) IS
     'Current IdentityAccess authorization for ordinary accounts. Exact session and credential version are validated and permission/grant/role rows are locked FOR SHARE; explicit global account override wins over the role baseline. Immutable Product Owner authority delegates to Migration 0031.';
 COMMENT ON FUNCTION identity.owner_set_account_permission_grant(uuid, uuid, bigint, uuid, text, text, text, uuid, text) IS
-    'Owner-only, live-session checked upsert for one account permission override. Organization remains authoritative for Branch/Warehouse resource existence and assignment validation; these opaque IDs never replace that validation.';
+    'Owner-only, live-session checked append-only override replacement. Exact replay returns the same active GrantId; a changed effect/reason closes the prior row and appends a new row. Organization remains authoritative for Branch/Warehouse resource existence and assignment validation; opaque scope IDs never replace that validation.';
 
 
 -- Owner-only read projections for the management workspace. The API never receives
