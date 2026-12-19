@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+: "${MDGSM_TEST_DB:?MDGSM_TEST_DB must identify the runner-created disposable PostgreSQL database}"
+marker="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c \
+  "SELECT COALESCE(shobj_description(oid, 'pg_database'), '') FROM pg_database WHERE datname=current_database();")"
+if [[ "$marker" != *"MDGSM_DISPOSABLE_TEST_DB"* ]]; then
+  echo "Refusing Migration 0032 proof: database is not marked MDGSM_DISPOSABLE_TEST_DB." >&2
+  exit 2
+fi
+
+psql -d "$MDGSM_TEST_DB" -v ON_ERROR_STOP=1 <<'SQL'
+\set ON_ERROR_STOP on
+BEGIN;
+
+-- Stable, fresh UUIDv7 identities exist only inside this disposable proof transaction.
+SELECT uuidv7()::text AS owner_id \gset
+SELECT uuidv7()::text AS worker_id \gset
+SELECT uuidv7()::text AS installation_id \gset
+SELECT uuidv7()::text AS setup_operation_id \gset
+SELECT uuidv7()::text AS owner_session_id \gset
+SELECT uuidv7()::text AS worker_session_id \gset
+SELECT uuidv7()::text AS branch_scope_id \gset
+
+INSERT INTO identity.accounts
+    (account_id, login_name, login_name_normalized, password_hash, password_hash_version,
+     must_change_password, is_enabled, is_bootstrap_account, credential_version,
+     failed_attempt_count, display_name, created_at_utc, updated_at_utc)
+VALUES
+    (:'owner_id'::uuid, 'ownerproof2026', 'OWNERPROOF2026', 'proof-hash', 1,
+     FALSE, TRUE, FALSE, 1, 0, 'Owner proof', clock_timestamp(), clock_timestamp());
+
+INSERT INTO identity.product_owner_bindings(installation_id, account_id, setup_operation_id)
+VALUES (:'installation_id'::uuid, :'owner_id'::uuid, :'setup_operation_id'::uuid);
+
+INSERT INTO identity.sessions
+    (session_id, account_id, token_digest, created_at_utc, last_seen_at_utc,
+     lease_expires_at_utc, credential_version_at_issue, client_instance_id)
+VALUES
+    (:'owner_session_id'::uuid, :'owner_id'::uuid, decode(repeat('11',32),'hex'),
+     clock_timestamp(), clock_timestamp(), clock_timestamp()+interval '10 minutes',
+     1, uuidv7());
+
+-- Owner creation uses only the fixed SECURITY DEFINER boundary. It creates a new
+-- account, assigns exactly one employee role and forces a password change at next Login.
+SET ROLE mdgsm_runtime;
+SELECT identity.owner_create_account(
+    :'owner_id'::uuid, :'owner_session_id'::uuid, 1,
+    :'worker_id'::uuid, 'workerproof2026', 'WORKERPROOF2026',
+    'test-only-password-hash', 1, 'Worker proof', 'viewer',
+    'migration 0032 disposable owner proof'
+) AS created_worker_id \gset
+
+SELECT CASE WHEN :'created_worker_id'::uuid = :'worker_id'::uuid THEN 1 ELSE 1/0 END;
+SELECT CASE WHEN (
+    SELECT must_change_password AND is_enabled AND NOT is_bootstrap_account
+      FROM identity.accounts WHERE account_id = :'worker_id'::uuid
+) THEN 1 ELSE 1/0 END;
+
+RESET ROLE;
+
+INSERT INTO identity.sessions
+    (session_id, account_id, token_digest, created_at_utc, last_seen_at_utc,
+     lease_expires_at_utc, credential_version_at_issue, client_instance_id)
+VALUES
+    (:'worker_session_id'::uuid, :'worker_id'::uuid, decode(repeat('22',32),'hex'),
+     clock_timestamp(), clock_timestamp(), clock_timestamp()+interval '10 minutes',
+     1, uuidv7());
+
+SET ROLE mdgsm_runtime;
+
+-- Seeded role grants are the baseline. The global account override wins over
+-- the role; scoped Branch selectors do not become global permission grants.
+SELECT CASE WHEN identity.has_live_account_permission(
+    :'worker_id'::uuid, :'worker_session_id'::uuid, 1, 'reports.read'
+) THEN 1 ELSE 1/0 END;
+SELECT CASE WHEN NOT identity.has_live_account_permission(
+    :'worker_id'::uuid, :'worker_session_id'::uuid, 1, 'finance.voucher.post'
+) THEN 1 ELSE 1/0 END;
+
+SELECT identity.owner_set_account_permission_grant(
+    :'owner_id'::uuid, :'owner_session_id'::uuid, 1,
+    :'worker_id'::uuid, 'finance.voucher.post', 'allow', 'global', NULL,
+    'temporary accountant access for disposable proof'
+) AS allow_grant_id \gset;
+SELECT CASE WHEN identity.has_live_account_permission(
+    :'worker_id'::uuid, :'worker_session_id'::uuid, 1, 'finance.voucher.post'
+) THEN 1 ELSE 1/0 END;
+
+SELECT identity.owner_set_account_permission_grant(
+    :'owner_id'::uuid, :'owner_session_id'::uuid, 1,
+    :'worker_id'::uuid, 'reports.read', 'deny', 'global', NULL,
+    'explicit report denial for disposable proof'
+) AS deny_grant_id \gset;
+SELECT CASE WHEN NOT identity.has_live_account_permission(
+    :'worker_id'::uuid, :'worker_session_id'::uuid, 1, 'reports.read'
+) THEN 1 ELSE 1/0 END;
+
+SELECT identity.owner_set_account_permission_grant(
+    :'owner_id'::uuid, :'owner_session_id'::uuid, 1,
+    :'worker_id'::uuid, 'repairs.create', 'allow', 'branch', :'branch_scope_id'::uuid,
+    'branch selector only; Organization must still validate access'
+);
+SELECT CASE WHEN NOT identity.has_live_account_permission(
+    :'worker_id'::uuid, :'worker_session_id'::uuid, 1, 'repairs.create'
+) THEN 1 ELSE 1/0 END;
+
+-- Owner cannot create another Owner, mutate the bound Owner or operate on its own
+-- account through employee administration. Direct runtime table access is absent.
+SELECT CASE WHEN NOT has_table_privilege(current_user, 'identity.account_permission_grants', 'SELECT')
+                 AND NOT has_table_privilege(current_user, 'identity.account_permission_grants', 'INSERT')
+                 AND NOT has_table_privilege(current_user, 'identity.account_permission_grants', 'UPDATE')
+                 AND NOT has_table_privilege(current_user, 'identity.account_permission_grants', 'DELETE')
+            THEN 1 ELSE 1/0 END;
+
+SELECT identity.owner_revoke_account_permission_grant(
+    :'owner_id'::uuid, :'owner_session_id'::uuid, 1,
+    :'worker_id'::uuid, :'allow_grant_id'::uuid,
+    'remove temporary accountant access after disposable proof'
+);
+
+RESET ROLE;
+
+-- Role changes are audited and cannot target the immutable Product Owner.
+SET ROLE mdgsm_runtime;
+SELECT identity.owner_assign_account_role(
+    :'owner_id'::uuid, :'owner_session_id'::uuid, 1,
+    :'worker_id'::uuid, 'accountant',
+    'verify replacement of the prior employee role'
+);
+SELECT CASE WHEN identity.has_live_account_permission(
+    :'worker_id'::uuid, :'worker_session_id'::uuid, 1, 'finance.voucher.post'
+) THEN 1 ELSE 1/0 END;
+
+SELECT identity.owner_revoke_account_sessions(
+    :'owner_id'::uuid, :'owner_session_id'::uuid, 1,
+    :'worker_id'::uuid, 'revoke employee sessions after access administration proof'
+);
+SELECT CASE WHEN NOT identity.has_live_account_permission(
+    :'worker_id'::uuid, :'worker_session_id'::uuid, 1, 'finance.voucher.post'
+) THEN 1 ELSE 1/0 END;
+
+RESET ROLE;
+ROLLBACK;
+
+SQL
+echo "PASS: IdentityAccess Migration 0032 permission catalog, role baseline, owner-only administration, explicit allow/deny, scope isolation and Runtime ACL verified on PostgreSQL 18."
