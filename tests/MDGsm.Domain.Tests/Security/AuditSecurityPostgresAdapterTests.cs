@@ -1,9 +1,18 @@
 using System.Security.Cryptography;
+using System.Net;
+using System.Net.Http.Json;
 using System.Text;
 using MDGsm.AuditSecurity.Application;
 using MDGsm.AuditSecurity.Contracts;
 using MDGsm.AuditSecurity.Domain;
 using MDGsm.Infrastructure.AuditSecurity;
+using MDGsm.Api.AuditSecurity;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using MDGsm.Organization.Application;
 using MDGsm.Organization.Domain;
 using Npgsql;
@@ -45,7 +54,9 @@ public sealed class AuditSecurityPostgresAdapterTests
         var suffix = Guid.NewGuid().ToString("N")[..12];
         var auditSchema = "audit_adapter_" + suffix;
         var sourceSchema = "source_outbox_" + suffix;
-        await using var dataSource = NpgsqlDataSource.Create(connectionString);
+        var ingestionLogin = AuditEventIngestionIdentity.PostgreSqlLogin;
+        var ingestionAclRole = AuditEventIngestionIdentity.PostgreSqlAclRole;
+        var ingestionPassword = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         var workerLogin = "audit_delivery_worker_" + suffix;
         var workerAclRole = "mdgsm_audit_delivery_worker_" + suffix;
         var workerPassword = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
@@ -53,6 +64,22 @@ public sealed class AuditSecurityPostgresAdapterTests
         {
             await CreateAuditSchemaAsync(connectionString, auditSchema);
             await CreateSourceOutboxSchemaAsync(connectionString, sourceSchema);
+            await CreateIngestionRoleAsync(
+                connectionString, auditSchema, ingestionLogin, ingestionAclRole, ingestionPassword);
+            var ingestionConnectionBuilder = new NpgsqlConnectionStringBuilder(connectionString)
+            {
+                Username = ingestionLogin,
+                Password = ingestionPassword
+            };
+            await using var dataSource = NpgsqlDataSource.Create(ingestionConnectionBuilder.ConnectionString);
+            var privilegeVerifier = new AuditSecurityIngestionDatabasePrivilegeVerifier(
+                dataSource,
+                auditSchema,
+                databaseName,
+                NullLogger<AuditSecurityIngestionDatabasePrivilegeVerifier>.Instance);
+            await privilegeVerifier.VerifyAsync(CancellationToken.None);
+            await AssertIngestionLeastPrivilegeAsync(
+                ingestionConnectionBuilder.ConnectionString, auditSchema, sourceSchema);
             await CreateWorkerRoleAsync(connectionString, sourceSchema, workerLogin, workerAclRole, workerPassword);
             var workerBuilder = new NpgsqlConnectionStringBuilder(connectionString)
             {
@@ -193,16 +220,118 @@ public sealed class AuditSecurityPostgresAdapterTests
                 await transaction.RollbackAsync();
             }
 
-            var leases = await outboxStore.ClaimBatchAsync(
-                AuditEventOutboxWorkerIdentity.LogicalIdentity, 10, TimeSpan.FromMinutes(1), CancellationToken.None);
-            var lease = Assert.Single(leases);
-            Assert.Equal(sourceEvent.EventId, lease.EventId);
+            var unexpectedWorkerRole = "audit_delivery_worker_extra_" + suffix;
+            await ExecuteAsync(connectionString,
+                $"CREATE ROLE {Q(unexpectedWorkerRole)} NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;");
+            await ExecuteAsync(connectionString,
+                $"GRANT {Q(unexpectedWorkerRole)} TO {Q(workerLogin)} WITH ADMIN FALSE, INHERIT FALSE, SET TRUE;");
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                outboxStore.ClaimBatchAsync(
+                    AuditEventOutboxWorkerIdentity.LogicalIdentity,
+                    10,
+                    TimeSpan.FromMinutes(1),
+                    CancellationToken.None));
+            await ExecuteAsync(connectionString,
+                $"REVOKE {Q(unexpectedWorkerRole)} FROM {Q(workerLogin)};");
+            await ExecuteAsync(connectionString, $"DROP ROLE {Q(unexpectedWorkerRole)};");
+
+            var unexpectedWorkerLogin = "audit_delivery_worker_shadow_" + suffix;
+            await ExecuteAsync(connectionString,
+                $"CREATE ROLE {Q(unexpectedWorkerLogin)} LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;");
+            await ExecuteAsync(connectionString,
+                $"GRANT {Q(workerAclRole)} TO {Q(unexpectedWorkerLogin)} WITH ADMIN FALSE, INHERIT FALSE, SET TRUE;");
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                outboxStore.ClaimBatchAsync(
+                    AuditEventOutboxWorkerIdentity.LogicalIdentity,
+                    10,
+                    TimeSpan.FromMinutes(1),
+                    CancellationToken.None));
+            await ExecuteAsync(connectionString,
+                $"REVOKE {Q(workerAclRole)} FROM {Q(unexpectedWorkerLogin)};");
+            await ExecuteAsync(connectionString, $"DROP ROLE {Q(unexpectedWorkerLogin)};");
 
             var ingestion = new AuditEventIngestionContractAdapter(appender);
-            var receipt = await ingestion.AppendAsync(lease.Submission, CancellationToken.None);
-            await outboxStore.MarkAcknowledgedAsync(lease, receipt, CancellationToken.None);
+            var ingestionBuilder = WebApplication.CreateBuilder();
+            ingestionBuilder.WebHost.UseTestServer();
+            ingestionBuilder.Configuration.AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["AuditSecurity:Ingestion:Enabled"] = "true"
+                });
+            ingestionBuilder.Services.AddSingleton<IAuditEventIngestionContract>(ingestion);
+
+            await using var ingestionApp = ingestionBuilder.Build();
+            // Record the endpoint result for useful diagnostics if the source cannot persist ACK.
+            var lastIngestionStatusCode = 0;
+            // The test-only marker stands in for a successful Kestrel mTLS handshake.
+            // Production middleware sets this item only after validating the peer leaf/root
+            // SHA-256 fingerprints, Client Authentication EKU and certificate chain.
+            ingestionApp.Use(async (context, next) =>
+            {
+                var authenticated = context.Request.IsHttps
+                    && string.Equals(
+                        context.Request.Headers["X-Test-Machine-Authenticated"],
+                        "test-only",
+                        StringComparison.Ordinal);
+                if (!authenticated)
+                {
+                    // Simulate the production certificate middleware's pre-endpoint rejection.
+                    // This must short-circuit before the endpoint attempts to read any body bytes.
+                    context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                    await context.Response.WriteAsJsonAsync(
+                        new { error = "machine_authentication_required" },
+                        context.RequestAborted);
+                    return;
+                }
+
+                context.Items[AuditSecurityMachineAuthenticationMiddleware.AuthenticatedItemKey] = true;
+                await next(context);
+                lastIngestionStatusCode = context.Response.StatusCode;
+            });
+            ingestionApp.MapAuditSecurityIngestion();
+            await ingestionApp.StartAsync();
+
+            // The real machine-auth middleware is independently tested to reject HTTPS
+            // requests without a pinned client certificate before reading the body. Here we
+            // exercise the authenticated HTTP route and end-to-end durable ACK path.
+            using var ingestionHttpClient = ingestionApp.GetTestClient();
+            ingestionHttpClient.BaseAddress = new Uri("https://audit.test/");
+            ingestionHttpClient.DefaultRequestHeaders.Add("X-Test-Machine-Authenticated", "test-only");
+
+            var dispatcher = new AuditEventOutboxDispatcher(
+                outboxStore,
+                new HttpAuditEventIngestionClient(ingestionHttpClient),
+                TimeProvider.System,
+                new AuditOutboxWorkerOptions(
+                    BatchSize: 10,
+                    LeaseDuration: TimeSpan.FromMinutes(1),
+                    MaximumAttempts: 5,
+                    MaximumEventAge: TimeSpan.FromDays(1),
+                    InitialRetryDelay: TimeSpan.FromSeconds(1),
+                    MaximumRetryDelay: TimeSpan.FromMinutes(1)));
+
+            var dispatchResult = await dispatcher.DispatchBatchAsync(CancellationToken.None);
+            var deliveryDiagnostic = await ScalarTextAsync(connectionString, $"""
+                SELECT state || '|' || COALESCE(last_failure_code,'') || '|' || COALESCE(quarantine_reason,'')
+                FROM {Q(sourceSchema)}.audit_outbox_delivery
+                WHERE event_id=@id;
+                """, sourceEvent.EventId);
+            var centralEventCount = await ScalarAsync(connectionString,
+                $"SELECT count(*) FROM {Q(auditSchema)}.events WHERE event_id=@id;", sourceEvent.EventId);
+            var centralAcknowledgementCount = await ScalarAsync(connectionString,
+                $"SELECT count(*) FROM {Q(auditSchema)}.acknowledgements WHERE event_id=@id;", sourceEvent.EventId);
+            Assert.Equal(1, dispatchResult.Claimed);
+            Assert.True(
+                dispatchResult.Acknowledged == 1,
+                $"Expected one durable ACK. Claimed={dispatchResult.Claimed}; Acknowledged={dispatchResult.Acknowledged}; Retried={dispatchResult.Retried}; Quarantined={dispatchResult.Quarantined}; HttpStatus={lastIngestionStatusCode}; SourceDelivery={deliveryDiagnostic}; CentralEvents={centralEventCount}; CentralAcknowledgements={centralAcknowledgementCount}.");
+            Assert.Equal(0, dispatchResult.Retried);
+            Assert.Equal(0, dispatchResult.Quarantined);
             Assert.Equal("ACKNOWLEDGED", await ScalarTextAsync(connectionString,
                 $"SELECT state FROM {Q(sourceSchema)}.audit_outbox_delivery WHERE event_id=@id;", sourceEvent.EventId));
+            Assert.Equal(1L, await ScalarAsync(connectionString,
+                $"SELECT count(*) FROM {Q(auditSchema)}.events WHERE event_id=@id;", sourceEvent.EventId));
+            Assert.Equal(1L, await ScalarAsync(connectionString,
+                $"SELECT count(*) FROM {Q(auditSchema)}.acknowledgements WHERE event_id=@id;", sourceEvent.EventId));
 
             var noFurtherClaims = await outboxStore.ClaimBatchAsync(
                 AuditEventOutboxWorkerIdentity.LogicalIdentity, 10, TimeSpan.FromMinutes(1), CancellationToken.None);
@@ -329,8 +458,10 @@ public sealed class AuditSecurityPostgresAdapterTests
             await cleanup.OpenAsync();
             await using var command = new NpgsqlCommand(
                 $"DROP SCHEMA IF EXISTS {Q(sourceSchema)} CASCADE; DROP SCHEMA IF EXISTS {Q(auditSchema)} CASCADE; " +
-                $"REVOKE CONNECT ON DATABASE {Q(databaseName)} FROM {Q(workerLogin)}; " +
+                $"REVOKE CONNECT ON DATABASE {Q(databaseName)} FROM {Q(ingestionLogin)}, {Q(workerLogin)}; " +
+                $"REVOKE {Q(ingestionAclRole)} FROM {Q(ingestionLogin)}; " +
                 $"REVOKE {Q(workerAclRole)} FROM {Q(workerLogin)}; " +
+                $"DROP ROLE IF EXISTS {Q(ingestionLogin)}; DROP ROLE IF EXISTS {Q(ingestionAclRole)}; " +
                 $"DROP ROLE IF EXISTS {Q(workerLogin)}; DROP ROLE IF EXISTS {Q(workerAclRole)};", cleanup);
             await command.ExecuteNonQueryAsync();
         }
@@ -510,6 +641,95 @@ public sealed class AuditSecurityPostgresAdapterTests
             """);
     }
 
+    private static async Task CreateIngestionRoleAsync(
+        string cs,
+        string auditSchema,
+        string login,
+        string aclRole,
+        string password)
+    {
+        await ExecuteAsync(cs, $"""
+            CREATE ROLE {Q(aclRole)} NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+            """);
+        await ExecuteAsync(cs, $"""
+            CREATE ROLE {Q(login)} LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS
+            PASSWORD '{password}';
+            """);
+        await ExecuteAsync(cs, $"GRANT {Q(aclRole)} TO {Q(login)} WITH ADMIN FALSE, INHERIT TRUE, SET TRUE;");
+        var databaseName = new NpgsqlConnectionStringBuilder(cs).Database;
+        if (string.IsNullOrWhiteSpace(databaseName))
+            throw new InvalidOperationException("The disposable PostgreSQL database name is required.");
+        await ExecuteAsync(cs, $"GRANT CONNECT ON DATABASE {Q(databaseName)} TO {Q(login)};");
+        await ExecuteAsync(cs, $"GRANT USAGE ON SCHEMA {Q(auditSchema)} TO {Q(aclRole)};");
+        await ExecuteAsync(cs, $"GRANT SELECT, INSERT, UPDATE ON {Q(auditSchema)}.stream_heads TO {Q(aclRole)};");
+        await ExecuteAsync(cs, $"GRANT SELECT, INSERT ON {Q(auditSchema)}.events TO {Q(aclRole)};");
+        await ExecuteAsync(cs, $"GRANT SELECT, INSERT ON {Q(auditSchema)}.acknowledgements TO {Q(aclRole)};");
+    }
+
+    private static async Task AssertIngestionLeastPrivilegeAsync(
+        string connectionString,
+        string auditSchema,
+        string sourceSchema)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(
+            """
+            SELECT
+                session_user = 'audit_security_ingest'
+                AND NOT r.rolsuper
+                AND NOT r.rolcreatedb
+                AND NOT r.rolcreaterole
+                AND NOT r.rolreplication
+                AND NOT r.rolbypassrls
+                AND has_schema_privilege(session_user, @audit_schema, 'USAGE')
+                AND NOT has_schema_privilege(session_user, @audit_schema, 'CREATE')
+                AND has_table_privilege(session_user, @stream_heads, 'SELECT')
+                AND has_table_privilege(session_user, @stream_heads, 'INSERT')
+                AND has_table_privilege(session_user, @stream_heads, 'UPDATE')
+                AND NOT has_table_privilege(session_user, @stream_heads, 'DELETE')
+                AND has_table_privilege(session_user, @events, 'SELECT')
+                AND has_table_privilege(session_user, @events, 'INSERT')
+                AND NOT has_table_privilege(session_user, @events, 'UPDATE')
+                AND NOT has_table_privilege(session_user, @events, 'DELETE')
+                AND has_table_privilege(session_user, @acknowledgements, 'SELECT')
+                AND has_table_privilege(session_user, @acknowledgements, 'INSERT')
+                AND NOT has_table_privilege(session_user, @acknowledgements, 'UPDATE')
+                AND NOT has_table_privilege(session_user, @acknowledgements, 'DELETE')
+                AND NOT has_schema_privilege(session_user, @source_schema, 'USAGE')
+            FROM pg_roles r
+            WHERE r.rolname = session_user;
+            """,
+            connection);
+        command.Parameters.AddWithValue("audit_schema", auditSchema);
+        command.Parameters.AddWithValue("source_schema", sourceSchema);
+        command.Parameters.AddWithValue("stream_heads", $"{auditSchema}.stream_heads");
+        command.Parameters.AddWithValue("events", $"{auditSchema}.events");
+        command.Parameters.AddWithValue("acknowledgements", $"{auditSchema}.acknowledgements");
+        Assert.True((bool)(await command.ExecuteScalarAsync())!);
+
+        await using var cannotReadOutbox = new NpgsqlCommand(
+            $"SELECT state FROM {Q(sourceSchema)}.audit_outbox_delivery LIMIT 1;",
+            connection);
+        var outboxDenied = await Assert.ThrowsAsync<PostgresException>(
+            () => cannotReadOutbox.ExecuteScalarAsync());
+        Assert.Equal("42501", outboxDenied.SqlState);
+
+        await using var cannotMutateEvents = new NpgsqlCommand(
+            $"UPDATE {Q(auditSchema)}.events SET outcome_code='tampered' WHERE false;",
+            connection);
+        var eventUpdateDenied = await Assert.ThrowsAsync<PostgresException>(
+            () => cannotMutateEvents.ExecuteNonQueryAsync());
+        Assert.Equal("42501", eventUpdateDenied.SqlState);
+
+        await using var cannotDeleteAcknowledgements = new NpgsqlCommand(
+            $"DELETE FROM {Q(auditSchema)}.acknowledgements WHERE false;",
+            connection);
+        var acknowledgementDeleteDenied = await Assert.ThrowsAsync<PostgresException>(
+            () => cannotDeleteAcknowledgements.ExecuteNonQueryAsync());
+        Assert.Equal("42501", acknowledgementDeleteDenied.SqlState);
+    }
+
     private static async Task CreateWorkerRoleAsync(
         string cs, string schema, string login, string aclRole, string password)
     {
@@ -604,4 +824,5 @@ public sealed class AuditSecurityPostgresAdapterTests
     }
 
     private static string Q(string identifier) => "\"" + identifier + "\"";
+
 }
