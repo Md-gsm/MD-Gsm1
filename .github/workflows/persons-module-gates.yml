@@ -281,7 +281,6 @@ jobs:
       - name: Run Persons PostgreSQL integration and F-03 HTTP runtime identity proof
         shell: bash
         env:
-          MDGSM_INVENTORY_HARNESS_EVIDENCE_DIR: ${{ runner.temp }}/inventory-harness-evidence
           MDGSM_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           MDGSM_RUNTIME_IDENTITY_EVIDENCE_PATH: ${{ runner.temp }}/identityaccess-runtime-http-evidence.json
         run: |
@@ -336,16 +335,6 @@ jobs:
       - name: Run isolated Accounting AP-03/AP-04 PostgreSQL 18 proof
         shell: bash
         run: bash scripts/ci/test_accounting_postgres_ap03_ap04.sh
-      - name: Upload Inventory PostgreSQL harness evidence
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: inventory-postgres-harness-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/inventory-harness-evidence/*.json
-            ${{ runner.temp }}/inventory-harness-evidence/*.sha256
-          if-no-files-found: warn
-          retention-days: 14
       - name: Remove disposable PostgreSQL container
         if: always()
         shell: bash
