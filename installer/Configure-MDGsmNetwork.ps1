@@ -1252,19 +1252,26 @@ try {
     Write-NetworkLog ('Firewall configuration failed; remote exposure was removed and the API remains HTTPS loopback-only. Reason: ' + $firewallFailure)
 }
 
-if ($changed -and (($RenewOnly -or $ReevaluateOnly) -or [bool]$auditMachineCertificate.CertificateRotated)) {
-    $service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
-    if ($null -ne $service -and $service.Status -eq 'Running') {
-        try {
+$service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
+$shouldEnsureApiService = $null -ne $service -and (
+    (($RenewOnly -or $ReevaluateOnly) -and ($changed -or $service.Status -ne 'Running')) -or
+    ([bool]$auditMachineCertificate.CertificateRotated -and $service.Status -eq 'Running')
+)
+if ($shouldEnsureApiService) {
+    try {
+        if ($service.Status -eq 'Running') {
             Restart-Service -Name $serviceName -Force
-            $deadline = (Get-Date).AddSeconds(40)
-            do {
-                Start-Sleep -Milliseconds 500
-                $service.Refresh()
-            } while ($service.Status -ne 'Running' -and (Get-Date) -lt $deadline)
-            if ($service.Status -ne 'Running') {
-                throw 'MDGsmApi did not return to Running after the TLS/network configuration changed.'
-            }
+        } else {
+            Start-Service -Name $serviceName
+        }
+        $deadline = (Get-Date).AddSeconds(40)
+        do {
+            Start-Sleep -Milliseconds 500
+            $service.Refresh()
+        } while ($service.Status -ne 'Running' -and (Get-Date) -lt $deadline)
+        if ($service.Status -ne 'Running') {
+            throw 'MDGsmApi did not return to Running after the TLS/network configuration changed.'
+        }
             $healthUri = [Uri]::new([Uri]$apiBaseUrl, 'health/live').AbsoluteUri
             $healthy = $false
             $healthDeadline = (Get-Date).AddSeconds(30)
