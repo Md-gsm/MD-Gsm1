@@ -301,10 +301,7 @@ public sealed class PostgresAuditEventOutboxStore : IAuditEventOutboxWriter, IAu
         try
         {
             var initial = await ReadDatabaseIdentityAsync(connection, cancellationToken);
-            if (!string.Equals(initial.SessionUser, _workerLoginName, StringComparison.Ordinal)
-                || !string.Equals(initial.CurrentUser, _workerLoginName, StringComparison.Ordinal))
-                throw new UnauthorizedAccessException(
-                    "Worker connection pool returned an unexpected PostgreSQL session identity or a contaminated role state.");
+            ValidateWorkerDatabaseIdentity(initial, expectedCurrentUser: _workerLoginName);
 
             await using (var setRole = new NpgsqlCommand(
                 $"SET ROLE {QuoteRole(_workerAclRoleName)};", connection))
@@ -313,10 +310,7 @@ public sealed class PostgresAuditEventOutboxStore : IAuditEventOutboxWriter, IAu
             }
 
             var active = await ReadDatabaseIdentityAsync(connection, cancellationToken);
-            if (!string.Equals(active.SessionUser, _workerLoginName, StringComparison.Ordinal)
-                || !string.Equals(active.CurrentUser, _workerAclRoleName, StringComparison.Ordinal))
-                throw new UnauthorizedAccessException(
-                    "Worker PostgreSQL session_user/current_user did not match the approved SET ROLE boundary.");
+            ValidateWorkerDatabaseIdentity(active, expectedCurrentUser: _workerAclRoleName);
 
             return connection;
         }
@@ -327,23 +321,143 @@ public sealed class PostgresAuditEventOutboxStore : IAuditEventOutboxWriter, IAu
         }
     }
 
-    private static async Task<(string SessionUser, string CurrentUser)> ReadDatabaseIdentityAsync(
+    private sealed record WorkerDatabaseIdentity(
+        string SessionUser,
+        string CurrentUser,
+        bool LoginCanLogin,
+        bool LoginIsSuperuser,
+        bool LoginCanCreateDatabase,
+        bool LoginCanCreateRole,
+        bool LoginCanReplicate,
+        bool LoginBypassesRls,
+        bool LoginInherits,
+        bool AclCanLogin,
+        bool AclIsSuperuser,
+        bool AclCanCreateDatabase,
+        bool AclCanCreateRole,
+        bool AclCanReplicate,
+        bool AclBypassesRls,
+        bool AclInherits,
+        long LoginMembershipCount,
+        long ApprovedSetOnlyMembershipCount,
+        long AclParentMembershipCount);
+
+    private async Task<WorkerDatabaseIdentity> ReadDatabaseIdentityAsync(
         NpgsqlConnection connection,
         CancellationToken cancellationToken)
     {
-        await using var command = new NpgsqlCommand("SELECT session_user, current_user;", connection);
+        await using var command = new NpgsqlCommand("""
+            SELECT
+                session_user,
+                current_user,
+                login.rolcanlogin,
+                login.rolsuper,
+                login.rolcreatedb,
+                login.rolcreaterole,
+                login.rolreplication,
+                login.rolbypassrls,
+                login.rolinherit,
+                acl.rolcanlogin,
+                acl.rolsuper,
+                acl.rolcreatedb,
+                acl.rolcreaterole,
+                acl.rolreplication,
+                acl.rolbypassrls,
+                acl.rolinherit,
+                (
+                    SELECT count(*)
+                    FROM pg_catalog.pg_auth_members membership
+                    WHERE membership.member = login.oid
+                ),
+                (
+                    SELECT count(*)
+                    FROM pg_catalog.pg_auth_members membership
+                    WHERE membership.member = login.oid
+                      AND membership.roleid = acl.oid
+                      AND NOT membership.admin_option
+                      AND NOT membership.inherit_option
+                      AND membership.set_option
+                ),
+                (
+                    SELECT count(*)
+                    FROM pg_catalog.pg_auth_members membership
+                    WHERE membership.member = acl.oid
+                )
+            FROM pg_catalog.pg_roles login
+            JOIN pg_catalog.pg_roles acl
+              ON acl.rolname = @acl_role
+            WHERE login.rolname = session_user;
+            """, connection);
+        command.Parameters.AddWithValue("acl_role", _workerAclRoleName);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         if (!await reader.ReadAsync(cancellationToken))
-            throw new UnauthorizedAccessException("PostgreSQL did not return the active worker identity.");
-        return (reader.GetString(0), reader.GetString(1));
+            throw new UnauthorizedAccessException(
+                "PostgreSQL did not return the designated worker login and ACL role.");
+
+        return new WorkerDatabaseIdentity(
+            reader.GetString(0),
+            reader.GetString(1),
+            reader.GetBoolean(2),
+            reader.GetBoolean(3),
+            reader.GetBoolean(4),
+            reader.GetBoolean(5),
+            reader.GetBoolean(6),
+            reader.GetBoolean(7),
+            reader.GetBoolean(8),
+            reader.GetBoolean(9),
+            reader.GetBoolean(10),
+            reader.GetBoolean(11),
+            reader.GetBoolean(12),
+            reader.GetBoolean(13),
+            reader.GetBoolean(14),
+            reader.GetBoolean(15),
+            reader.GetInt64(16),
+            reader.GetInt64(17),
+            reader.GetInt64(18));
     }
 
-    private static async Task ResetWorkerRoleAsync(
+    private void ValidateWorkerDatabaseIdentity(
+        WorkerDatabaseIdentity identity,
+        string expectedCurrentUser)
+    {
+        var loginSafe = identity.LoginCanLogin
+            && !identity.LoginIsSuperuser
+            && !identity.LoginCanCreateDatabase
+            && !identity.LoginCanCreateRole
+            && !identity.LoginCanReplicate
+            && !identity.LoginBypassesRls
+            && !identity.LoginInherits;
+        var aclSafe = !identity.AclCanLogin
+            && !identity.AclIsSuperuser
+            && !identity.AclCanCreateDatabase
+            && !identity.AclCanCreateRole
+            && !identity.AclCanReplicate
+            && !identity.AclBypassesRls
+            && !identity.AclInherits;
+        var exactMembership = identity.LoginMembershipCount == 1
+            && identity.ApprovedSetOnlyMembershipCount == 1
+            && identity.AclParentMembershipCount == 0;
+
+        if (!string.Equals(identity.SessionUser, _workerLoginName, StringComparison.Ordinal)
+            || !string.Equals(identity.CurrentUser, expectedCurrentUser, StringComparison.Ordinal)
+            || !loginSafe
+            || !aclSafe
+            || !exactMembership)
+        {
+            throw new UnauthorizedAccessException(
+                "Audit delivery worker PostgreSQL identity, role attributes or exact SET-only membership do not match the approved boundary.");
+        }
+    }
+
+    private async Task ResetWorkerRoleAsync(
         NpgsqlConnection connection,
         CancellationToken cancellationToken)
     {
         await using var command = new NpgsqlCommand("RESET ROLE;", connection);
         await command.ExecuteNonQueryAsync(cancellationToken);
+
+        var reset = await ReadDatabaseIdentityAsync(connection, cancellationToken);
+        ValidateWorkerDatabaseIdentity(reset, expectedCurrentUser: _workerLoginName);
     }
 
     private static string ValidateRoleName(string roleName, string parameterName)
