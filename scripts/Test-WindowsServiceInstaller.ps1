@@ -37,6 +37,7 @@ $powerShell51 = Join-Path $env:windir 'System32\WindowsPowerShell\v1.0\powershel
 $syntaxTargets = @(
     (Join-Path $PSScriptRoot '..\installer\Provision-MDGsmCentralDatabase.ps1'),
     (Join-Path $PSScriptRoot '..\installer\Provision-MDGsmAuditSecurityDeliveryIdentities.ps1'),
+    (Join-Path $PSScriptRoot '..\installer\Provision-MDGsmAuditSecurityMachineCertificate.ps1'),
     (Join-Path $PSScriptRoot '..\installer\Apply-MDGsmApplicationMigrations.ps1'),
     (Join-Path $PSScriptRoot '..\installer\Export-MDGsmCentralPostgreSqlReadOnlyAttestation.ps1'),
     (Join-Path $PSScriptRoot '..\installer\Install-MDGsmApiService.ps1'),
@@ -2973,6 +2974,26 @@ Assert-ServiceReady 'initial-install'
 
 $initialNetworkConfigPath = Join-Path $env:ProgramData 'MD-Gsm\Network\api-network.json'
 $initialNetworkConfig = Get-Content -LiteralPath $initialNetworkConfigPath -Raw | ConvertFrom-Json
+$initialAuditSecurity = $initialNetworkConfig.AuditSecurity
+$expectedIngestionConnection = Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api\audit-ingestion-connection.dpapi'
+$expectedWorkerConnection = Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api\audit-outbox-worker-connection.dpapi'
+if ($initialAuditSecurity.Ingestion.Enabled -isnot [bool] -or -not [bool]$initialAuditSecurity.Ingestion.Enabled -or
+    $initialAuditSecurity.OutboxWorker.Enabled -isnot [bool] -or -not [bool]$initialAuditSecurity.OutboxWorker.Enabled -or
+    [string]$initialAuditSecurity.Ingestion.ProtectedConnectionFile -cne $expectedIngestionConnection -or
+    [string]$initialAuditSecurity.OutboxWorker.ProtectedConnectionFile -cne $expectedWorkerConnection -or
+    ([string]$initialAuditSecurity.MutualTls.ClientCertificateSha256Fingerprint -replace '[^0-9A-Fa-f]', '').Length -ne 64 -or
+    ([string]$initialAuditSecurity.MutualTls.RootCaSha256Fingerprint -replace '[^0-9A-Fa-f]', '').Length -ne 64) {
+    throw 'The installer did not enable AuditSecurity delivery with the exact DPAPI connection files and SHA-256 mTLS pins.'
+}
+$auditCertificateProvisioner = Join-Path $installDirectory 'Provision-MDGsmAuditSecurityMachineCertificate.ps1'
+$auditCertificateProof = @(& $auditCertificateProvisioner -RootCaThumbprint ([string]$initialNetworkConfig.Network.RootCaThumbprint) -ProtectedApiSecretsDirectory (Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api') -ExpectedLeafSha256Fingerprint ([string]$initialAuditSecurity.MutualTls.ClientCertificateSha256Fingerprint) -ExpectedRootSha256Fingerprint ([string]$initialAuditSecurity.MutualTls.RootCaSha256Fingerprint))
+if ($auditCertificateProof.Count -ne 1 -or
+    [string]$auditCertificateProof[0].ClientCertificateSha256Fingerprint -cne [string]$initialAuditSecurity.MutualTls.ClientCertificateSha256Fingerprint -or
+    [string]$auditCertificateProof[0].RootCaSha256Fingerprint -cne [string]$initialAuditSecurity.MutualTls.RootCaSha256Fingerprint -or
+    [bool]$auditCertificateProof[0].KeyExportable) {
+    throw 'The installed AuditSecurity client certificate failed independent DPAPI, key ACL, non-exportability or chain validation.'
+}
+Write-Host 'PASS: both DPAPI delivery identities and the non-exportable machine mTLS client certificate are validated; ingestion and Outbox worker are enabled.'
 $initialBootstrap = $initialNetworkConfig.IdentityAccess.O46Bootstrap
 $initialDatabaseStatePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-state.json'
 $initialDatabaseState = Get-Content -LiteralPath $initialDatabaseStatePath -Raw | ConvertFrom-Json
