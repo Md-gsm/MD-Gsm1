@@ -59,3 +59,11 @@ public sealed record OwnerAccountPermissionGrant(
 public sealed record OwnerAccountMutationResponse(Guid AccountId);
 public sealed record OwnerPermissionGrantMutationResponse(Guid GrantId);
 public sealed record OwnerSessionRevocationResponse(int RevokedSessionCount);
+
+public sealed record IdentityAccessPermissionContext(
+    Guid AccountId,
+    Guid SessionId,
+    long CredentialVersion,
+    bool IsProductOwner,
+    string ContractVersion,
+    IReadOnlyList<string> PermissionKeys);
