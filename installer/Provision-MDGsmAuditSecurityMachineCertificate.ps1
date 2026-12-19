@@ -183,7 +183,7 @@ function Set-ExactPrivateKeyAcl(
         $system, [Security.AccessControl.FileSystemRights]::FullControl,
         [Security.AccessControl.AccessControlType]::Allow))
     $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
-        $service, [Security.AccessControl.FileSystemRights]::Read,
+        $service, ([Security.AccessControl.FileSystemRights]::Read -bor [Security.AccessControl.FileSystemRights]::Synchronize),
         [Security.AccessControl.AccessControlType]::Allow))
     Set-Acl -LiteralPath $keyFile -AclObject $acl
     Assert-ExactPrivateKeyAcl $keyFile $AdminSid $ServiceSid
@@ -243,7 +243,8 @@ if ($root.NotBefore.ToUniversalTime() -gt $now -or $root.NotAfter.ToUniversalTim
 }
 $rootConstraints = @($root.Extensions | Where-Object { $_.Oid.Value -eq '2.5.29.19' })
 $rootUsage = @($root.Extensions | Where-Object { $_.Oid.Value -eq '2.5.29.15' })
-if ($rootConstraints.Count -ne 1 -or
+if (-not [string]::Equals($root.SignatureAlgorithm.Value, '1.2.840.113549.1.1.11', [StringComparison]::Ordinal) -or
+    $rootConstraints.Count -ne 1 -or
     -not ([System.Security.Cryptography.X509Certificates.X509BasicConstraintsExtension]$rootConstraints[0]).CertificateAuthority -or
     $rootUsage.Count -ne 1 -or
     (([System.Security.Cryptography.X509Certificates.X509KeyUsageExtension]$rootUsage[0]).KeyUsages -band [Security.Cryptography.X509Certificates.X509KeyUsageFlags]::KeyCertSign) -eq 0) {
@@ -252,7 +253,10 @@ if ($rootConstraints.Count -ne 1 -or
 $rootRsa = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($root)
 if ($null -eq $rootRsa) { throw 'The existing MD-Gsm API Root CA private key is unavailable.' }
 try {
-    if ($rootRsa.KeySize -lt 3072) { throw 'The existing MD-Gsm API Root CA key is weaker than RSA-3072.' }
+    if ($rootRsa.KeySize -lt 3072 -or $rootRsa -isnot [System.Security.Cryptography.RSACng] -or
+        $rootRsa.Key.ExportPolicy -ne [Security.Cryptography.CngExportPolicies]::None) {
+        throw 'The existing MD-Gsm API Root CA must use a non-exportable machine CNG key of at least RSA-3072.'
+    }
 } finally {
     $rootRsa.Dispose()
 }
