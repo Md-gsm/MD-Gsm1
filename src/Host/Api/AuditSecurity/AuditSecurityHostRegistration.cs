@@ -108,9 +108,10 @@ public static class AuditSecurityHostRegistration
                 "The Outbox worker requires a DPAPI-protected, separately provisioned source delivery connection.");
 
         var parsed = new NpgsqlConnectionStringBuilder(connectionString);
+        var workerDatabaseName = parsed.Database ?? string.Empty;
         if (parsed.Host is not ("127.0.0.1" or "::1" or "localhost")
             || parsed.Port is < 1 or > 65535
-            || !string.Equals(expectedDatabaseName, "mdgsm", StringComparison.Ordinal)
+            || !string.Equals(workerDatabaseName, "mdgsm", StringComparison.Ordinal)
             || !string.Equals(
                 parsed.Username,
                 AuditEventOutboxWorkerIdentity.PostgreSqlLogin,
