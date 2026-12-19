@@ -340,6 +340,7 @@ public sealed class PostgresAuditEventOutboxStore : IAuditEventOutboxWriter, IAu
         bool AclInherits,
         long LoginMembershipCount,
         long ApprovedSetOnlyMembershipCount,
+        long AclMemberCount,
         long AclParentMembershipCount);
 
     private async Task<WorkerDatabaseIdentity> ReadDatabaseIdentityAsync(
@@ -381,6 +382,11 @@ public sealed class PostgresAuditEventOutboxStore : IAuditEventOutboxWriter, IAu
                 (
                     SELECT count(*)
                     FROM pg_catalog.pg_auth_members membership
+                    WHERE membership.roleid = acl.oid
+                ),
+                (
+                    SELECT count(*)
+                    FROM pg_catalog.pg_auth_members membership
                     WHERE membership.member = acl.oid
                 )
             FROM pg_catalog.pg_roles login
@@ -413,7 +419,8 @@ public sealed class PostgresAuditEventOutboxStore : IAuditEventOutboxWriter, IAu
             reader.GetBoolean(15),
             reader.GetInt64(16),
             reader.GetInt64(17),
-            reader.GetInt64(18));
+            reader.GetInt64(18),
+            reader.GetInt64(19));
     }
 
     private void ValidateWorkerDatabaseIdentity(
@@ -436,6 +443,7 @@ public sealed class PostgresAuditEventOutboxStore : IAuditEventOutboxWriter, IAu
             && !identity.AclInherits;
         var exactMembership = identity.LoginMembershipCount == 1
             && identity.ApprovedSetOnlyMembershipCount == 1
+            && identity.AclMemberCount == 1
             && identity.AclParentMembershipCount == 0;
 
         if (!string.Equals(identity.SessionUser, _workerLoginName, StringComparison.Ordinal)
