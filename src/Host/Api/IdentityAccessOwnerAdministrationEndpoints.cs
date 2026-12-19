@@ -26,6 +26,8 @@ public static class IdentityAccessOwnerAdministrationEndpoints
             "/api/v1/identity/owner/accounts/{accountId:guid}/permission-grants",
             ListAccountGrantsAsync);
         endpoints.MapPost("/api/v1/identity/owner/accounts", CreateAccountAsync);
+        endpoints.MapPost("/api/v1/identity/owner/accounts/{accountId:guid}/status", SetAccountEnabledAsync);
+        endpoints.MapPost("/api/v1/identity/owner/accounts/{accountId:guid}/password/reset", ResetAccountPasswordAsync);
         endpoints.MapPut("/api/v1/identity/owner/accounts/{accountId:guid}/role", AssignRoleAsync);
         endpoints.MapPut(
             "/api/v1/identity/owner/accounts/{accountId:guid}/permission-grants",
@@ -403,6 +405,90 @@ public static class IdentityAccessOwnerAdministrationEndpoints
         catch (NpgsqlException)
         {
             return Results.Json(new { error = "identity_owner_management_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+    }
+
+    private static async Task<IResult> SetAccountEnabledAsync(
+        Guid accountId,
+        OwnerSetAccountEnabledRequest request,
+        NpgsqlDataSource dataSource,
+        IAuthenticatedActorContext actor,
+        CancellationToken cancellationToken)
+    {
+        if (accountId == Guid.Empty || request.AccountId != accountId || !ReasonIsValid(request.Reason))
+            return Results.BadRequest(new { error = "owner_account_status_payload_invalid" });
+
+        try
+        {
+            await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+            await using var command = new NpgsqlCommand(
+                "SELECT identity.owner_set_account_enabled(" +
+                "@actor, @session, @credential_version, @target, @is_enabled, @reason);",
+                connection);
+            AddActor(command, actor);
+            command.Parameters.AddWithValue("target", accountId);
+            command.Parameters.AddWithValue("is_enabled", request.IsEnabled);
+            command.Parameters.AddWithValue("reason", request.Reason.Trim());
+            var changed = await command.ExecuteScalarAsync(cancellationToken);
+            return changed is true
+                ? Results.NoContent()
+                : Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+        catch (PostgresException exception)
+        {
+            return MapDatabaseFailure(exception);
+        }
+        catch (NpgsqlException)
+        {
+            return Results.Json(new { error = "identity_owner_management_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+    }
+
+    private static async Task<IResult> ResetAccountPasswordAsync(
+        Guid accountId,
+        OwnerResetAccountPasswordRequest request,
+        NpgsqlDataSource dataSource,
+        IAuthenticatedActorContext actor,
+        IPasswordHasher passwordHasher,
+        CancellationToken cancellationToken)
+    {
+        if (accountId == Guid.Empty || request.AccountId != accountId || !ReasonIsValid(request.Reason))
+            return Results.BadRequest(new { error = "owner_password_reset_payload_invalid" });
+        if (!PasswordPolicy.IsValid(request.TemporaryPassword))
+            return Results.BadRequest(new { error = "password_policy_failed" });
+
+        try
+        {
+            var passwordHash = passwordHasher.Hash(request.TemporaryPassword);
+            await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+            await using var command = new NpgsqlCommand(
+                "SELECT identity.owner_reset_account_password(" +
+                "@actor, @session, @credential_version, @target, @password_hash, @password_hash_version, @reason);",
+                connection);
+            AddActor(command, actor);
+            command.Parameters.AddWithValue("target", accountId);
+            command.Parameters.AddWithValue("password_hash", passwordHash);
+            command.Parameters.AddWithValue("password_hash_version", passwordHasher.CurrentVersion);
+            command.Parameters.AddWithValue("reason", request.Reason.Trim());
+            var reset = await command.ExecuteScalarAsync(cancellationToken);
+            return reset is true
+                ? Results.NoContent()
+                : Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+        catch (PostgresException exception)
+        {
+            return MapDatabaseFailure(exception);
+        }
+        catch (NpgsqlException)
+        {
+            return Results.Json(new { error = "identity_owner_management_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (InvalidOperationException)
+        {
+            return Results.Json(new { error = "identity_owner_password_reset_unavailable" },
                 statusCode: StatusCodes.Status503ServiceUnavailable);
         }
     }
