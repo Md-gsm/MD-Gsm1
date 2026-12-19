@@ -113,6 +113,7 @@ GRANT EXECUTE ON FUNCTION identity.has_live_product_owner_permission(uuid, uuid,
 GRANT SELECT, INSERT, UPDATE ON identity.account_permission_grants TO mdgsm_schema_owner;
 GRANT EXECUTE ON FUNCTION identity.has_account_permission(uuid, text) TO mdgsm_runtime;
 GRANT EXECUTE ON FUNCTION identity.has_live_account_permission(uuid, uuid, bigint, text) TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION identity.has_live_account_permission_for_scope(uuid, uuid, bigint, text, text, uuid) TO mdgsm_runtime;
 GRANT EXECUTE ON FUNCTION identity.owner_create_account(uuid, uuid, bigint, uuid, text, text, text, smallint, text, text, text)
     TO mdgsm_runtime;
 GRANT EXECUTE ON FUNCTION identity.owner_assign_account_role(uuid, uuid, bigint, uuid, text, text)
@@ -175,6 +176,7 @@ BEGIN
         'EXECUTE')
        OR NOT has_function_privilege(current_user, 'identity.has_account_permission(uuid, text)', 'EXECUTE')
        OR NOT has_function_privilege(current_user, 'identity.has_live_account_permission(uuid, uuid, bigint, text)', 'EXECUTE')
+       OR NOT has_function_privilege(current_user, 'identity.has_live_account_permission_for_scope(uuid, uuid, bigint, text, text, uuid)', 'EXECUTE')
        OR NOT has_function_privilege(current_user, 'identity.owner_create_account(uuid, uuid, bigint, uuid, text, text, text, smallint, text, text, text)', 'EXECUTE')
        OR NOT has_function_privilege(current_user, 'identity.owner_assign_account_role(uuid, uuid, bigint, uuid, text, text)', 'EXECUTE')
        OR NOT has_function_privilege(current_user, 'identity.owner_set_account_permission_grant(uuid, uuid, bigint, uuid, text, text, text, uuid, text)', 'EXECUTE')
