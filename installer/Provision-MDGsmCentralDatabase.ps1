@@ -77,6 +77,8 @@ $script:createdProtectedConnectionFile = $false
 $script:createdIdentityAccessPrivacyHmacKeyFile = $false
 $script:createdSecretsDirectory = $false
 $script:createdApiSecretsDirectory = $false
+$script:createdAuditIngestionConnectionFile = $false
+$script:createdAuditWorkerConnectionFile = $false
 $script:createdMigrationSecretsDirectory = $false
 
 function Get-CurrentAdminSid {
@@ -1050,6 +1052,14 @@ function Invoke-FreshPostgreSqlProvisioningRollback {
     }
     $apiSecretsDirectory = Split-Path -Parent $ProtectedConnectionFile
     $secretsDirectory = Split-Path -Parent $apiSecretsDirectory
+    if ($script:createdAuditIngestionConnectionFile -and (Test-Path -LiteralPath $auditIngestionConnectionFile -PathType Leaf)) {
+        try { Remove-Item -LiteralPath $auditIngestionConnectionFile -Force -ErrorAction Stop }
+        catch { $failures.Add(($auditIngestionConnectionFile + ': ' + $_.Exception.Message)) }
+    }
+    if ($script:createdAuditWorkerConnectionFile -and (Test-Path -LiteralPath $auditWorkerConnectionFile -PathType Leaf)) {
+        try { Remove-Item -LiteralPath $auditWorkerConnectionFile -Force -ErrorAction Stop }
+        catch { $failures.Add(($auditWorkerConnectionFile + ': ' + $_.Exception.Message)) }
+    }
     if ($script:createdMigrationSecretsDirectory -and
         (Test-Path -LiteralPath $migrationSecretsDirectory -PathType Container) -and
         @(Get-ChildItem -LiteralPath $migrationSecretsDirectory -Force -ErrorAction SilentlyContinue).Count -eq 0) {
@@ -1462,8 +1472,15 @@ WHERE n.nspname='identity_bootstrap';
     }
 
     if (-not $SkipApplicationMigrations) {
-        $auditProvisioningOutput = @(& $auditSecurityIdentityProvisionerPath -Port ([int]$state.Port) -ClusterAdminSecretPath $adminSecretPath -ProtectedApiSecretsDirectory $apiSecretsDirectory -ProvisioningAdminSid ([string]$state.ProvisioningAdminSid) -PsqlPath $psqlPath -ProvisioningSqlPath (Join-Path $ProvisioningSqlDirectory '0003-auditsecurity-delivery-identities.sql'))
-        foreach ($line in $auditProvisioningOutput) { Write-Host ('AuditSecurity identity stage: ' + [string]$line) }
+        $hadAuditIngestionConnectionFile = Test-Path -LiteralPath $auditIngestionConnectionFile -PathType Leaf
+        $hadAuditWorkerConnectionFile = Test-Path -LiteralPath $auditWorkerConnectionFile -PathType Leaf
+        try {
+            $auditProvisioningOutput = @(& $auditSecurityIdentityProvisionerPath -Port ([int]$state.Port) -ClusterAdminSecretPath $adminSecretPath -ProtectedApiSecretsDirectory $apiSecretsDirectory -ProvisioningAdminSid ([string]$state.ProvisioningAdminSid) -PsqlPath $psqlPath -ProvisioningSqlPath (Join-Path $ProvisioningSqlDirectory '0003-auditsecurity-delivery-identities.sql'))
+            foreach ($line in $auditProvisioningOutput) { Write-Host ('AuditSecurity identity stage: ' + [string]$line) }
+        } finally {
+            $script:createdAuditIngestionConnectionFile = (-not $hadAuditIngestionConnectionFile) -and (Test-Path -LiteralPath $auditIngestionConnectionFile -PathType Leaf)
+            $script:createdAuditWorkerConnectionFile = (-not $hadAuditWorkerConnectionFile) -and (Test-Path -LiteralPath $auditWorkerConnectionFile -PathType Leaf)
+        }
         $migrationArguments = @{
             Port = [int]$state.Port
             ClusterAdminSecretPath = $adminSecretPath
