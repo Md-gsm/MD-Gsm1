@@ -36,6 +36,7 @@ $powerShell51 = Join-Path $env:windir 'System32\WindowsPowerShell\v1.0\powershel
 # provisioning attempt on the disposable runner.
 $syntaxTargets = @(
     (Join-Path $PSScriptRoot '..\installer\Provision-MDGsmCentralDatabase.ps1'),
+    (Join-Path $PSScriptRoot '..\installer\Provision-MDGsmAuditSecurityDeliveryIdentities.ps1'),
     (Join-Path $PSScriptRoot '..\installer\Apply-MDGsmApplicationMigrations.ps1'),
     (Join-Path $PSScriptRoot '..\installer\Export-MDGsmCentralPostgreSqlReadOnlyAttestation.ps1'),
     (Join-Path $PSScriptRoot '..\installer\Install-MDGsmApiService.ps1'),
@@ -2571,6 +2572,7 @@ function Invoke-LegacyStateResumeRegression {
             (Join-Path $sourceProvisioningDirectory '0002-create-api-login.sql'),
             (Join-Path $sourceProvisioningDirectory '0003-grant-connect.sql'),
             (Join-Path $sourceProvisioningDirectory '0003-auditsecurity-delivery-identities.sql'),
+            (Join-Path $PSScriptRoot '..\installer\Provision-MDGsmAuditSecurityDeliveryIdentities.ps1'),
             (Join-Path $sourceOperationsDirectory 'identityaccess-runtime-role-grants.sql'),
             (Join-Path $sourceOperationsDirectory 'organization-first-run-runtime-role-grants.sql'),
             (Join-Path $sourceOperationsDirectory 'accounting-first-run-runtime-role-grants.sql'))) {
