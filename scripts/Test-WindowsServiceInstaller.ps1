@@ -367,7 +367,7 @@ function Assert-OfflineProvisioningContract {
     if (-not (Test-Path -LiteralPath $sqlDirectory -PathType Container)) {
         throw 'The SQL provisioning templates are not present in the source package.'
     }
-    foreach ($sqlFile in @('0000-create-database.sql','0001-create-runtime-group.sql','0002-create-api-login.sql','0003-grant-connect.sql')) {
+    foreach ($sqlFile in @('0000-create-database.sql','0001-create-runtime-group.sql','0002-create-api-login.sql','0003-grant-connect.sql','0003-auditsecurity-delivery-identities.sql')) {
         if (-not (Test-Path -LiteralPath (Join-Path $sqlDirectory $sqlFile) -PathType Leaf)) {
             throw ("A bundled SQL provisioning template is missing: " + $sqlFile)
         }
@@ -1168,8 +1168,8 @@ function Assert-DatabaseProvisioning([string] $Phase) {
         [string]$state.PostgreSqlSystemIdentifier -notmatch '^\d{10,20}$' -or
         [string]::IsNullOrWhiteSpace([string]$state.InstallationId) -or
         [string]$state.InstallationId -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$' -or
-        [int]$state.ApplicationMigrationCount -ne 21 -or
-        [int]$state.ApplicationMigrationMaxVersion -ne 31 -or
+        [int]$state.ApplicationMigrationCount -ne 24 -or
+        [int]$state.ApplicationMigrationMaxVersion -ne 32 -or
         [string]::IsNullOrWhiteSpace([string]$state.ApplicationMigrationsVerifiedAtUtc)) {
         throw "The central PostgreSQL state does not record the approved ready identity, immutable cluster ID and UUIDv7 InstallationId after '$Phase'."
     }
@@ -2570,6 +2570,7 @@ function Invoke-LegacyStateResumeRegression {
             (Join-Path $sourceProvisioningDirectory '0001-create-runtime-group.sql'),
             (Join-Path $sourceProvisioningDirectory '0002-create-api-login.sql'),
             (Join-Path $sourceProvisioningDirectory '0003-grant-connect.sql'),
+            (Join-Path $sourceProvisioningDirectory '0003-auditsecurity-delivery-identities.sql'),
             (Join-Path $sourceOperationsDirectory 'identityaccess-runtime-role-grants.sql'),
             (Join-Path $sourceOperationsDirectory 'organization-first-run-runtime-role-grants.sql'),
             (Join-Path $sourceOperationsDirectory 'accounting-first-run-runtime-role-grants.sql'))) {
