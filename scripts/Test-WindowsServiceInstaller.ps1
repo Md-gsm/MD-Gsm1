@@ -391,14 +391,14 @@ function Assert-OfflineProvisioningContract {
     }
 
     $source = Get-Content -LiteralPath $provisionerPath -Raw
-    $apiInstallerPath = Join-Path $repositoryRoot 'installer\\Install-MDGsmApiService.ps1'
+    $apiInstallerPath = Join-Path $repositoryRoot 'installer\Install-MDGsmApiService.ps1'
     $apiInstallerSource = Get-Content -LiteralPath $apiInstallerPath -Raw
-    $networkProvisionerPath = Join-Path $repositoryRoot 'installer\\Configure-MDGsmNetwork.ps1'
+    $networkProvisionerPath = Join-Path $repositoryRoot 'installer\Configure-MDGsmNetwork.ps1'
     $networkProvisionerSource = Get-Content -LiteralPath $networkProvisionerPath -Raw
-    if ($source -notmatch 'auditsecurity-runtime-role-grants\\.sql' -or
+    if ($source -notmatch 'auditsecurity-runtime-role-grants\.sql' -or
         $source -notmatch 'audit_security_ingest' -or
         $source -notmatch 'mdgsm_audit_delivery_worker' -or
-        $apiInstallerSource -notmatch 'auditsecurity-runtime-role-grants\\.sql') {
+        $apiInstallerSource -notmatch 'auditsecurity-runtime-role-grants\.sql') {
         throw 'The offline installer does not provision and require the dedicated AuditSecurity database identities and grants.'
     }
     if ($networkProvisionerSource -notmatch 'Get-OrCreateAuditSecurityClientCertificate' -or
@@ -406,7 +406,7 @@ function Assert-OfflineProvisioningContract {
         $networkProvisionerSource -notmatch 'Add-ServiceReadAccessToPrivateKey') {
         throw 'The offline network provisioner does not create and protect the pinned AuditSecurity mTLS client certificate.'
     }
-    if ($source -match '(?i)Invoke-WebRequest|get\\.enterprisedb\\.com|MDGsmPgSvc|ServicePassword') {
+    if ($source -match '(?i)Invoke-WebRequest|get\.enterprisedb\.com|MDGsmPgSvc|ServicePassword') {
         throw 'The end-user PostgreSQL provisioner still contains an online download or product-owned Windows password account path.'
     }
     if ($source -notmatch 'PostgreSqlArchivePath' -or
