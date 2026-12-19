@@ -56,11 +56,12 @@ public static class AuditSecurityHostRegistration
         if (parsed.Host is not ("127.0.0.1" or "::1" or "localhost")
             || parsed.Port is < 1 or > 65535
             || !string.Equals(parsed.Database, "mdgsm", StringComparison.Ordinal)
+            || string.IsNullOrWhiteSpace(parsed.Username)
             || !string.Equals(
                 parsed.Username,
                 AuditEventIngestionIdentity.PostgreSqlLogin,
                 StringComparison.Ordinal)
-            || prohibitedLogins.Contains(parsed.Username)
+            || prohibitedLogins.Contains(parsed.Username!)
             || string.IsNullOrWhiteSpace(parsed.Password))
             throw new InvalidOperationException(
                 "AuditSecurity ingestion must use the exact dedicated audit_security_ingest LOGIN; API/runtime/bootstrap identities are prohibited.");
