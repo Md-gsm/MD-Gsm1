@@ -1,5 +1,6 @@
 using System.Net.Security;
 using MDGsm.AuditSecurity.Contracts;
+using MDGsm.AuditSecurity.Application;
 using MDGsm.Api.AuditSecurity;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
