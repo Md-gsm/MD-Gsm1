@@ -94,6 +94,17 @@ SELECT CASE WHEN NOT identity.has_live_account_permission(
     :'worker_id'::uuid, :'worker_session_id'::uuid, 1, 'finance.voucher.post'
 ) THEN 1 ELSE 1/0 END;
 
+SELECT CASE WHEN (
+    SELECT count(*) FROM identity.list_live_account_permissions(
+        :'worker_id'::uuid, :'worker_session_id'::uuid, 1
+    ) WHERE permission_key IN ('dashboard.read', 'reports.read')
+) = 2 THEN 1 ELSE 1/0 END;
+SELECT CASE WHEN NOT EXISTS (
+    SELECT 1 FROM identity.list_live_account_permissions(
+        :'worker_id'::uuid, :'worker_session_id'::uuid, 1
+    ) WHERE permission_key = 'finance.voucher.post'
+) THEN 1 ELSE 1/0 END;
+
 SELECT identity.owner_set_account_permission_grant(
     :'owner_id'::uuid, :'owner_session_id'::uuid, 1,
     :'worker_id'::uuid, 'finance.voucher.post', 'allow', 'global', NULL,
@@ -110,6 +121,12 @@ SELECT identity.owner_set_account_permission_grant(
 ) AS deny_grant_id \gset
 SELECT CASE WHEN NOT identity.has_live_account_permission(
     :'worker_id'::uuid, :'worker_session_id'::uuid, 1, 'reports.read'
+) THEN 1 ELSE 1/0 END;
+
+SELECT CASE WHEN NOT EXISTS (
+    SELECT 1 FROM identity.list_live_account_permissions(
+        :'worker_id'::uuid, :'worker_session_id'::uuid, 1
+    ) WHERE permission_key = 'reports.read'
 ) THEN 1 ELSE 1/0 END;
 
 SELECT identity.owner_set_account_permission_grant(
