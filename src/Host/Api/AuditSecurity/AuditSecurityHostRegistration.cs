@@ -110,7 +110,7 @@ public static class AuditSecurityHostRegistration
         var parsed = new NpgsqlConnectionStringBuilder(connectionString);
         if (parsed.Host is not ("127.0.0.1" or "::1" or "localhost")
             || parsed.Port is < 1 or > 65535
-            || !string.Equals(parsed.Database, "mdgsm", StringComparison.Ordinal)
+            || !string.Equals(expectedDatabaseName, "mdgsm", StringComparison.Ordinal)
             || !string.Equals(
                 parsed.Username,
                 AuditEventOutboxWorkerIdentity.PostgreSqlLogin,
