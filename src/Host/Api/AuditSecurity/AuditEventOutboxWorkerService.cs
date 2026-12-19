@@ -7,14 +7,17 @@ namespace MDGsm.Api.AuditSecurity;
 /// Executes bounded at-least-once Outbox batches. Network I/O is delegated to the authenticated
 /// ingestion client; local ACK state is written only after a matching durable central receipt.
 /// </summary>
+public sealed record AuditOutboxWorkerRuntimeSettings(TimeSpan PollInterval);
+
 public sealed class AuditEventOutboxWorkerService(
     AuditEventOutboxDispatcher dispatcher,
     TimeProvider timeProvider,
     ILogger<AuditEventOutboxWorkerService> logger,
-    TimeSpan pollInterval) : BackgroundService
+    AuditOutboxWorkerRuntimeSettings runtimeSettings) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        var pollInterval = runtimeSettings.PollInterval;
         if (pollInterval <= TimeSpan.Zero || pollInterval > TimeSpan.FromMinutes(5))
             throw new InvalidOperationException("AuditSecurity Outbox worker poll interval is invalid.");
 
