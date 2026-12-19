@@ -387,7 +387,7 @@ BEGIN
     IF p_account_id IS NULL OR substring(p_account_id::text, 15, 1) <> '7'
        OR p_login_name IS NULL OR length(btrim(p_login_name)) = 0
        OR p_login_name_normalized IS NULL OR length(btrim(p_login_name_normalized)) = 0
-       OR p_password_hash IS NULL OR length(p_password_hash) = 0 OR p_password_hash_version < 1
+       OR p_password_hash IS NULL OR length(p_password_hash) = 0 OR p_password_hash_version IS NULL OR p_password_hash_version < 1
        OR p_display_name IS NULL OR length(btrim(p_display_name)) = 0
        OR p_reason IS NULL OR length(btrim(p_reason)) NOT BETWEEN 3 AND 500 THEN
         RAISE EXCEPTION 'Invalid account creation payload' USING ERRCODE = '22023';
@@ -418,7 +418,7 @@ BEGIN
     INSERT INTO identity.security_audit_events
         (event_id, occurred_at_utc, actor_account_id, subject_account_id, event_type, outcome, correlation_id, details)
     VALUES
-        (gen_random_uuid(), clock_timestamp(), p_actor_account_id, p_account_id,
+        (uuidv7(), clock_timestamp(), p_actor_account_id, p_account_id,
          'identity.account.created', 'success', 'owner-account-management',
          jsonb_build_object('role_key', p_role_key, 'reason', p_reason));
 
@@ -484,7 +484,7 @@ BEGIN
     INSERT INTO identity.security_audit_events
         (event_id, occurred_at_utc, actor_account_id, subject_account_id, event_type, outcome, correlation_id, details)
     VALUES
-        (gen_random_uuid(), clock_timestamp(), p_actor_account_id, p_target_account_id,
+        (uuidv7(), clock_timestamp(), p_actor_account_id, p_target_account_id,
          'identity.account.role_changed', 'success', 'owner-account-management',
          jsonb_build_object('previous_roles', v_previous_roles, 'new_role', p_role_key, 'reason', p_reason));
     RETURN TRUE;
@@ -544,7 +544,7 @@ BEGIN
         (account_permission_grant_id, account_id, permission_id, effect, scope_kind, scope_id,
          granted_by_account_id, granted_at_utc, grant_reason)
     VALUES
-        (gen_random_uuid(), p_target_account_id, v_permission_id, p_effect, p_scope_kind, p_scope_id,
+        (uuidv7(), p_target_account_id, v_permission_id, p_effect, p_scope_kind, p_scope_id,
          p_actor_account_id, clock_timestamp(), p_reason)
     ON CONFLICT (account_id, permission_id, scope_kind, scope_id) WHERE revoked_at_utc IS NULL
     DO UPDATE SET
@@ -557,7 +557,7 @@ BEGIN
     INSERT INTO identity.security_audit_events
         (event_id, occurred_at_utc, actor_account_id, subject_account_id, event_type, outcome, correlation_id, details)
     VALUES
-        (gen_random_uuid(), clock_timestamp(), p_actor_account_id, p_target_account_id,
+        (uuidv7(), clock_timestamp(), p_actor_account_id, p_target_account_id,
          'identity.account.permission_override_set', 'success', 'owner-account-management',
          jsonb_build_object('permission_key', p_permission_key, 'effect', p_effect,
                             'scope_kind', p_scope_kind, 'scope_id', p_scope_id, 'reason', p_reason));
@@ -615,7 +615,7 @@ BEGIN
     INSERT INTO identity.security_audit_events
         (event_id, occurred_at_utc, actor_account_id, subject_account_id, event_type, outcome, correlation_id, details)
     VALUES
-        (gen_random_uuid(), clock_timestamp(), p_actor_account_id, p_target_account_id,
+        (uuidv7(), clock_timestamp(), p_actor_account_id, p_target_account_id,
          'identity.account.permission_override_revoked', 'success', 'owner-account-management',
          jsonb_build_object('permission_key', v_permission_key, 'scope_kind', v_scope_kind, 'reason', p_reason));
 
@@ -660,7 +660,7 @@ BEGIN
     INSERT INTO identity.security_audit_events
         (event_id, occurred_at_utc, actor_account_id, subject_account_id, event_type, outcome, correlation_id, details)
     VALUES
-        (gen_random_uuid(), clock_timestamp(), p_actor_account_id, p_target_account_id,
+        (uuidv7(), clock_timestamp(), p_actor_account_id, p_target_account_id,
          'identity.account.sessions_revoked', 'success', 'owner-account-management',
          jsonb_build_object('revoked_count', v_revoked_count, 'reason', p_reason));
 
