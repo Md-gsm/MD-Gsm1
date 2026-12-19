@@ -1,9 +1,9 @@
-using System.Diagnostics;
+using System.Collections.Frozen;\nusing System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Http;
 using MDGsm.Client;
-using MDGsm.IdentityAccess.Contracts;
+using MDGsm.IdentityAccess.Contracts;\nusing MDGsm.IdentityAccess.Domain;
 
 namespace MDGsm.Desktop;
 
@@ -23,12 +23,14 @@ internal sealed class AuthenticatedIdentityAccessSession
         string accessToken,
         string username,
         DateTimeOffset expiresAtUtc,
-        ProductOwnerAuthorityDecision ownerAuthority)
+        ProductOwnerAuthorityDecision ownerAuthority,
+        IdentityAccessPermissionContext permissionContext)
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentException.ThrowIfNullOrWhiteSpace(accessToken);
         ArgumentException.ThrowIfNullOrWhiteSpace(username);
         ArgumentNullException.ThrowIfNull(ownerAuthority);
+        ArgumentNullException.ThrowIfNull(permissionContext);
 
         if (expiresAtUtc <= DateTimeOffset.UtcNow)
             throw new InvalidDataException("IdentityAccess returned an expired session.");
@@ -38,6 +40,14 @@ internal sealed class AuthenticatedIdentityAccessSession
             throw new InvalidDataException("IdentityAccess did not return a valid access context for this session.");
         if (ownerAuthority.IsBoundOwner && ownerAuthority.BindingVersion is not > 0)
             throw new InvalidDataException("IdentityAccess returned an invalid Owner binding.");
+        if (permissionContext.AccountId != accountId
+            || permissionContext.SessionId != sessionId
+            || permissionContext.ContractVersion != ModuleContractVersion.Current
+            || permissionContext.IsProductOwner != ownerAuthority.IsBoundOwner
+            || permissionContext.PermissionKeys is null
+            || permissionContext.PermissionKeys.Any(string.IsNullOrWhiteSpace)
+            || permissionContext.PermissionKeys.Contains(PermissionCatalog.BootstrapInitialOwnerResourceAssignments))
+            throw new InvalidDataException("IdentityAccess permission context does not match the authenticated session.");
 
         Connection = connection;
         _accessToken = accessToken;
@@ -46,6 +56,7 @@ internal sealed class AuthenticatedIdentityAccessSession
         AccountId = accountId;
         SessionId = sessionId;
         IsProductOwner = ownerAuthority.IsBoundOwner;
+        PermissionKeys = permissionContext.PermissionKeys.ToFrozenSet(StringComparer.Ordinal);
     }
 
     internal DesktopApiConnection Connection { get; }
@@ -62,6 +73,11 @@ internal sealed class AuthenticatedIdentityAccessSession
     internal Guid SessionId { get; }
 
     internal bool IsProductOwner { get; }
+
+    internal IReadOnlySet<string> PermissionKeys { get; }
+
+    internal bool HasPermission(string permissionKey) =>
+        IsUsable && PermissionKeys.Contains(permissionKey);
 
     /// <summary>
     /// True only when the server subsequently rejects a heartbeat for this exact
