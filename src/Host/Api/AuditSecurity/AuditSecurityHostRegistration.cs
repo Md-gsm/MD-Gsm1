@@ -77,6 +77,7 @@ public static class AuditSecurityHostRegistration
             new AuditSecurityIngestionDatabasePrivilegeVerifier(
                 provider.GetRequiredKeyedService<NpgsqlDataSource>(IngestionDataSourceKey),
                 "audit_security",
+                parsed.Database,
                 provider.GetRequiredService<ILogger<AuditSecurityIngestionDatabasePrivilegeVerifier>>()));
         services.AddSingleton<IHostedService>(provider =>
             provider.GetRequiredService<AuditSecurityIngestionDatabasePrivilegeVerifier>());
