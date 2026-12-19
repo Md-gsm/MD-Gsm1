@@ -37,8 +37,7 @@ public sealed class AuditSecurityMachineAuthenticationMiddleware(
             bodySize.MaxRequestBodySize = MaximumRequestBodyBytes;
 
         if (context.Request.ContentLength is > MaximumRequestBodyBytes
-            || !context.Request.IsHttps
-            || !context.Connection.IsEncrypted)
+            || !context.Request.IsHttps)
         {
             await RejectAsync(context, "machine_authentication_required");
             return;
