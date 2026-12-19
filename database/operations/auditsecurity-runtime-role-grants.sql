@@ -55,7 +55,18 @@ GRANT SELECT, INSERT ON audit_security.acknowledgements TO audit_security_ingest
 
 GRANT USAGE ON SCHEMA organization TO mdgsm_audit_delivery_worker;
 GRANT SELECT ON organization.audit_outbox_events TO mdgsm_audit_delivery_worker;
-GRANT SELECT, UPDATE ON organization.audit_outbox_delivery TO mdgsm_audit_delivery_worker;
+GRANT SELECT ON organization.audit_outbox_delivery TO mdgsm_audit_delivery_worker;
+REVOKE UPDATE ON organization.audit_outbox_delivery FROM audit_delivery_worker, mdgsm_audit_delivery_worker;
+REVOKE UPDATE (
+    event_id, state, attempts, next_attempt_at_utc, lease_expires_at_utc,
+    lease_token, claimed_by, ack_reference, last_failure_code,
+    quarantine_reason, quarantined_at_utc, updated_at_utc
+) ON organization.audit_outbox_delivery FROM audit_delivery_worker, mdgsm_audit_delivery_worker;
+GRANT UPDATE (
+    state, attempts, next_attempt_at_utc, lease_expires_at_utc,
+    lease_token, claimed_by, ack_reference, last_failure_code,
+    quarantine_reason, quarantined_at_utc, updated_at_utc
+) ON organization.audit_outbox_delivery TO mdgsm_audit_delivery_worker;
 
 -- The source worker must never access the central canonical ledger. The central
 -- ingestion identity must never access source-module Outbox tables.
