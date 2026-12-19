@@ -82,7 +82,7 @@ SELECT identity.owner_set_account_permission_grant(
     :'owner_id'::uuid, :'owner_session_id'::uuid, 1,
     :'worker_id'::uuid, 'finance.voucher.post', 'allow', 'global', NULL,
     'temporary accountant access for disposable proof'
-) AS allow_grant_id \gset;
+) AS allow_grant_id \gset
 SELECT CASE WHEN identity.has_live_account_permission(
     :'worker_id'::uuid, :'worker_session_id'::uuid, 1, 'finance.voucher.post'
 ) THEN 1 ELSE 1/0 END;
@@ -91,7 +91,7 @@ SELECT identity.owner_set_account_permission_grant(
     :'owner_id'::uuid, :'owner_session_id'::uuid, 1,
     :'worker_id'::uuid, 'reports.read', 'deny', 'global', NULL,
     'explicit report denial for disposable proof'
-) AS deny_grant_id \gset;
+) AS deny_grant_id \gset
 SELECT CASE WHEN NOT identity.has_live_account_permission(
     :'worker_id'::uuid, :'worker_session_id'::uuid, 1, 'reports.read'
 ) THEN 1 ELSE 1/0 END;
