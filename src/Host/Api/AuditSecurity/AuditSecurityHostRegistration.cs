@@ -1,6 +1,7 @@
 using MDGsm.AuditSecurity.Application;
 using MDGsm.AuditSecurity.Contracts;
 using MDGsm.Infrastructure.AuditSecurity;
+using MDGsm.Infrastructure.Persistence;
 using Npgsql;
 
 namespace MDGsm.Api.AuditSecurity;
@@ -121,6 +122,7 @@ public static class AuditSecurityHostRegistration
                 "The AuditSecurity Outbox worker requires the pinned API server root CA thumbprint.");
         }
 
+        var normalizedApiBaseAddress = new Uri(apiBaseAddress.ToString().TrimEnd('/') + "/", UriKind.Absolute);
         var handler = new HttpClientHandler
         {
             ClientCertificateOptions = ClientCertificateOption.Manual,
@@ -131,7 +133,7 @@ public static class AuditSecurityHostRegistration
         handler.ClientCertificates.Add(clientCertificate);
         var httpClient = new HttpClient(handler, disposeHandler: true)
         {
-            BaseAddress = apiBaseAddress,
+            BaseAddress = normalizedApiBaseAddress,
             Timeout = TimeSpan.FromSeconds(30)
         };
 
@@ -158,7 +160,7 @@ public static class AuditSecurityHostRegistration
             new PostgresAuditEventOutboxStore(
                 provider.GetRequiredKeyedService<NpgsqlDataSource>(OutboxDataSourceKey),
                 "organization"));
-        services.AddKeyedSingleton(WorkerHttpClientKey, httpClient);
+        services.AddKeyedSingleton<HttpClient>(WorkerHttpClientKey, _ => httpClient);
         services.AddSingleton(workerOptions);
         services.AddSingleton<AuditEventOutboxDispatcher>(provider =>
             new AuditEventOutboxDispatcher(
@@ -167,7 +169,7 @@ public static class AuditSecurityHostRegistration
                     provider.GetRequiredKeyedService<HttpClient>(WorkerHttpClientKey)),
                 provider.GetRequiredService<TimeProvider>(),
                 provider.GetRequiredService<AuditOutboxWorkerOptions>()));
-        services.AddSingleton(TimeSpan.FromSeconds(pollSeconds));
+        services.AddSingleton(new AuditOutboxWorkerRuntimeSettings(TimeSpan.FromSeconds(pollSeconds)));
         services.AddHostedService<AuditEventOutboxWorkerService>();
         return services;
     }
