@@ -1,9 +1,11 @@
-using System.Collections.Frozen;\nusing System.Diagnostics;
+using System.Collections.Frozen;
+using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Http;
 using MDGsm.Client;
-using MDGsm.IdentityAccess.Contracts;\nusing MDGsm.IdentityAccess.Domain;
+using MDGsm.IdentityAccess.Contracts;
+using MDGsm.IdentityAccess.Domain;
 
 namespace MDGsm.Desktop;
 
