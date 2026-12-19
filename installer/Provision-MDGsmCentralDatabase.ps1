@@ -1112,6 +1112,10 @@ try {
         if (Test-Path -LiteralPath $identityAccessPrivacyHmacKeyFile -PathType Leaf) {
             throw 'A protected IdentityAccess privacy HMAC key exists without the matching PostgreSQL state file; refusing to adopt or delete it.'
         }
+        if ((Test-Path -LiteralPath $auditIngestionConnectionFile -PathType Leaf) -or
+            (Test-Path -LiteralPath $auditWorkerConnectionFile -PathType Leaf)) {
+            throw 'Protected AuditSecurity connection files exist without the matching PostgreSQL state file; refusing to adopt or delete them.'
+        }
         Assert-ProvisioningSqlBundle
         $apiSecretsDirectory = Split-Path -Parent $ProtectedConnectionFile
         $secretsDirectory = Split-Path -Parent $apiSecretsDirectory
@@ -1513,7 +1517,7 @@ WHERE n.nspname='identity_bootstrap';
     $state.Status = 'ready'
     $state.RuntimeIdentityVerifiedAtUtc = [DateTime]::UtcNow.ToString('o')
     Write-State $state
-    Write-Host 'PASS: managed PostgreSQL 18.7 verified; mdgsm database and least-privilege API LOGIN provisioned; database and independent IdentityAccess privacy HMAC secrets DPAPI-protected and ACL-restricted.'
+    Write-Host 'PASS: managed PostgreSQL 18.7 verified; mdgsm database and least-privilege API LOGIN provisioned; database, IdentityAccess privacy HMAC and AuditSecurity delivery connection secrets DPAPI-protected and ACL-restricted.'
     $script:freshInstallAttempt = $false
     if (-not $SkipApplicationMigrations) {
         Write-Host 'Application migrations 0001-0032 and restricted IdentityAccess/Organization/Accounting/AuditSecurity delivery ACLs are applied and verified.'
@@ -1629,7 +1633,7 @@ WHERE rolname IN (
     if ($roleCount -eq 4 -and $fileCount -ne 2) {
         throw 'AuditSecurity PostgreSQL roles exist but protected connection files are missing; refusing credential reset or recreation.'
     }
-    if ($roleCount -eq 0 -and $fileCount -eq 0 -and -not $script:freshInstallAttempt) {
+    if ($roleCount -eq 0 -and $fileCount -eq 0) {
         throw 'AuditSecurity service identities are missing on a completed installation; Repair will not silently create new identities.'
     }
 
@@ -2910,8 +2914,8 @@ WHERE n.nspname='identity_bootstrap';
         foreach ($migrationLine in $migrationStageOutput) { Write-Host ('Application migration stage: ' + [string]$migrationLine) }
         $migrationVerifiedAtUtc = [DateTime]::UtcNow.ToString('o')
         if ($state -is [System.Collections.IDictionary]) {
-            $state['ApplicationMigrationCount'] = 21
-            $state['ApplicationMigrationMaxVersion'] = 31
+            $state['ApplicationMigrationCount'] = 24
+            $state['ApplicationMigrationMaxVersion'] = 32
             $state['ApplicationMigrationsVerifiedAtUtc'] = $migrationVerifiedAtUtc
         } else {
             $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationCount -Value 21 -Force
@@ -2937,7 +2941,7 @@ WHERE n.nspname='identity_bootstrap';
     Write-Host 'PASS: managed PostgreSQL 18.7 verified; mdgsm database and least-privilege API LOGIN provisioned; database and independent IdentityAccess privacy HMAC secrets DPAPI-protected and ACL-restricted.'
     $script:freshInstallAttempt = $false
     if (-not $SkipApplicationMigrations) {
-        Write-Host 'Application migrations 0001-0031 and restricted IdentityAccess/Organization/Accounting Runtime ACLs are applied and verified.'
+        Write-Host 'Application migrations 0001-0032 and restricted IdentityAccess/Organization/Accounting/AuditSecurity delivery ACLs are applied and verified.'
     }
 }
 catch {
