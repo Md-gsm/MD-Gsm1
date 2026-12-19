@@ -3,6 +3,7 @@ using MDGsm.AuditSecurity.Contracts;
 using MDGsm.Infrastructure.AuditSecurity;
 using MDGsm.Infrastructure.Persistence;
 using Npgsql;
+using Microsoft.Extensions.Hosting;
 
 namespace MDGsm.Api.AuditSecurity;
 
@@ -72,6 +73,13 @@ public static class AuditSecurityHostRegistration
         services.AddSingleton<IAuditEventStore>(provider =>
             new PostgresAuditEventStore(
                 provider.GetRequiredKeyedService<NpgsqlDataSource>(IngestionDataSourceKey)));
+        services.AddSingleton<AuditSecurityIngestionDatabasePrivilegeVerifier>(provider =>
+            new AuditSecurityIngestionDatabasePrivilegeVerifier(
+                provider.GetRequiredKeyedService<NpgsqlDataSource>(IngestionDataSourceKey),
+                "audit_security",
+                provider.GetRequiredService<ILogger<AuditSecurityIngestionDatabasePrivilegeVerifier>>()));
+        services.AddSingleton<IHostedService>(provider =>
+            provider.GetRequiredService<AuditSecurityIngestionDatabasePrivilegeVerifier>());
         services.AddSingleton<IAuditEventMetadataPolicy, EmptyOnlyAuditEventMetadataPolicy>();
         services.AddSingleton<AuditEventAppender>();
         services.AddSingleton<IAuditEventIngestionContract, AuditEventIngestionContractAdapter>();
