@@ -241,12 +241,12 @@ public sealed class AuditSecurityPostgresAdapterTests
 
             using var unauthenticatedHttpClient = ingestionApp.GetTestClient();
             unauthenticatedHttpClient.BaseAddress = new Uri("https://audit.test/");
-            using (var unauthenticatedResponse = await unauthenticatedHttpClient.PostAsync(
+            using (var unauthenticatedResponse = await unauthenticatedHttpClient.PostAsJsonAsync(
                 "api/v1/audit/events",
-                new StringContent("{", Encoding.UTF8, "application/json"),
+                sourceEvent,
                 CancellationToken.None))
             {
-                // Authentication must reject before Minimal API attempts to parse malformed JSON.
+                // A valid envelope without the machine-authentication marker must still be rejected.
                 Assert.Equal(HttpStatusCode.Unauthorized, unauthenticatedResponse.StatusCode);
             }
             Assert.Equal(0L, await ScalarAsync(connectionString,
