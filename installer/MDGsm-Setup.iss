@@ -66,6 +66,7 @@ Source: "{#SourcePath}\Initialize-MDGsmO46JournalDirectory.ps1"; DestDir: "{app}
 Source: "{#PostgreSqlArchivePath}"; DestDir: "{tmp}"; Flags: dontcopy nocompression
 Source: "{#VCRedistPath}"; DestDir: "{tmp}"; Flags: dontcopy nocompression
 Source: "{#SourcePath}\Provision-MDGsmCentralDatabase.ps1"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "{#SourcePath}\Provision-MDGsmAuditSecurityDeliveryIdentities.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#SourcePath}\..\database\provisioning\0000-create-database.sql"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#SourcePath}\..\database\provisioning\0001-create-runtime-group.sql"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#SourcePath}\..\database\provisioning\0002-create-api-login.sql"; DestDir: "{tmp}"; Flags: dontcopy
@@ -126,6 +127,7 @@ begin
   ProvisioningSqlTempDirectory := ExpandConstant('{tmp}');
   ExtractTemporaryFile('Install-MDGsmApiService.ps1');
   ExtractTemporaryFile('Provision-MDGsmCentralDatabase.ps1');
+  ExtractTemporaryFile('Provision-MDGsmAuditSecurityDeliveryIdentities.ps1');
   ExtractTemporaryFile('postgresql-18.7-2-windows-x64-binaries.zip');
   ExtractTemporaryFile('vc_redist.x64.exe');
   ExtractTemporaryFile('0000-create-database.sql');
