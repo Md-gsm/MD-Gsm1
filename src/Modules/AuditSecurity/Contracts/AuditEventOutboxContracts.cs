@@ -5,6 +5,7 @@ namespace MDGsm.AuditSecurity.Contracts;
 public static class AuditEventIngestionIdentity
 {
     public const string PostgreSqlLogin = "audit_security_ingest";
+    public const string PostgreSqlAclRole = "mdgsm_audit_security_ingest";
 }
 
 public static class AuditEventOutboxWorkerIdentity
