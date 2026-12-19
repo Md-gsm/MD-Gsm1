@@ -159,8 +159,8 @@ function Unprotect-Text([string] $Path) {
             $cipher, $null, [Security.Cryptography.DataProtectionScope]::LocalMachine)
         return [Text.UTF8Encoding]::new($false, $true).GetString($plain)
     } finally {
-        [Security.Cryptography.CryptographicOperations]::ZeroMemory($cipher)
-        if ($null -ne $plain) { [Security.Cryptography.CryptographicOperations]::ZeroMemory($plain) }
+        [System.Array]::Clear($cipher, 0, $cipher.Length)
+        if ($null -ne $plain) { [System.Array]::Clear($plain, 0, $plain.Length) }
     }
 }
 
@@ -180,8 +180,8 @@ function Protect-Text([string] $Text, [string] $Path, [string] $AdminSid, [strin
         finally { $stream.Dispose() }
         Set-ExactAcl $Path $false $AdminSid $ServiceSid
     } finally {
-        [Security.Cryptography.CryptographicOperations]::ZeroMemory($plain)
-        if ($null -ne $cipher) { [Security.Cryptography.CryptographicOperations]::ZeroMemory($cipher) }
+        [System.Array]::Clear($plain, 0, $plain.Length)
+        if ($null -ne $cipher) { [System.Array]::Clear($cipher, 0, $cipher.Length) }
     }
 }
 
@@ -207,7 +207,7 @@ function New-Password {
     try {
         return [Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_')
     } finally {
-        [Security.Cryptography.CryptographicOperations]::ZeroMemory($bytes)
+        [System.Array]::Clear($bytes, 0, $bytes.Length)
     }
 }
 
@@ -295,8 +295,8 @@ try {
             $cipher, $null, [Security.Cryptography.DataProtectionScope]::LocalMachine)
         $adminPassword = [Text.UTF8Encoding]::new($false, $true).GetString($plain)
     } finally {
-        [Security.Cryptography.CryptographicOperations]::ZeroMemory($cipher)
-        if ($null -ne $plain) { [Security.Cryptography.CryptographicOperations]::ZeroMemory($plain) }
+        [System.Array]::Clear($cipher, 0, $cipher.Length)
+        if ($null -ne $plain) { [System.Array]::Clear($plain, 0, $plain.Length) }
     }
     if ([string]::IsNullOrWhiteSpace($adminPassword)) {
         throw 'The protected PostgreSQL cluster administrator secret is empty.'
