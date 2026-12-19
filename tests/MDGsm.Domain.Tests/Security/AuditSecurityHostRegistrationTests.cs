@@ -115,6 +115,25 @@ public sealed class AuditSecurityHostRegistrationTests
     }
 
     [Fact]
+    public void Outbox_worker_requires_the_same_sha256_root_pin_for_client_and_server_tls()
+    {
+        var services = new ServiceCollection();
+        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        {
+            ["AuditSecurity:Ingestion:Enabled"] = "true",
+            ["AuditSecurity:OutboxWorker:Enabled"] = "true",
+            ["AuditSecurity:MutualTls:ClientCertificateSha256Fingerprint"] = new string('A', 64),
+            ["AuditSecurity:MutualTls:RootCaSha256Fingerprint"] = new string('B', 64),
+            ["AuditSecurity:OutboxWorker:ConnectionString"] =
+                "Host=127.0.0.1;Port=5432;Database=mdgsm;Username=audit_delivery_worker;Password=disposable-test-only",
+            ["Network:ApiBaseUrl"] = "https://127.0.0.1:5081/"
+        });
+
+        Assert.Throws<InvalidOperationException>(
+            () => services.AddAuditSecurityOutboxWorker(configuration));
+    }
+
+    [Fact]
     public void Machine_client_and_worker_server_root_pins_use_sha256_while_legacy_desktop_pin_remains_sha1()
     {
         Assert.True(AuditSecurityClientCertificateValidator.HasValidSha256Fingerprint(new string('A', 64)));
