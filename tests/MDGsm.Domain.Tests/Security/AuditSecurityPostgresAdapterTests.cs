@@ -75,7 +75,7 @@ public sealed class AuditSecurityPostgresAdapterTests
             var privilegeVerifier = new AuditSecurityIngestionDatabasePrivilegeVerifier(
                 dataSource,
                 auditSchema,
-                ingestionConnectionBuilder.Database,
+                databaseName,
                 NullLogger<AuditSecurityIngestionDatabasePrivilegeVerifier>.Instance);
             await privilegeVerifier.VerifyAsync(CancellationToken.None);
             await AssertIngestionLeastPrivilegeAsync(
