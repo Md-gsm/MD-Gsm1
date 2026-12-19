@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Configuration;
+using MDGsm.AuditSecurity.Contracts;
 using Npgsql;
 
 namespace MDGsm.Infrastructure.Persistence;
