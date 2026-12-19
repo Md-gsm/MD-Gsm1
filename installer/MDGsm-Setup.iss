@@ -66,10 +66,12 @@ Source: "{#SourcePath}\Initialize-MDGsmO46JournalDirectory.ps1"; DestDir: "{app}
 Source: "{#PostgreSqlArchivePath}"; DestDir: "{tmp}"; Flags: dontcopy nocompression
 Source: "{#VCRedistPath}"; DestDir: "{tmp}"; Flags: dontcopy nocompression
 Source: "{#SourcePath}\Provision-MDGsmCentralDatabase.ps1"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "{#SourcePath}\Provision-MDGsmAuditSecurityDeliveryIdentities.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#SourcePath}\..\database\provisioning\0000-create-database.sql"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#SourcePath}\..\database\provisioning\0001-create-runtime-group.sql"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#SourcePath}\..\database\provisioning\0002-create-api-login.sql"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#SourcePath}\..\database\provisioning\0003-grant-connect.sql"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "{#SourcePath}\..\database\provisioning\0003-auditsecurity-delivery-identities.sql"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#SourcePath}\..\database\operations\identityaccess-runtime-role-grants.sql"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#SourcePath}\..\database\operations\organization-first-run-runtime-role-grants.sql"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#SourcePath}\..\database\operations\accounting-first-run-runtime-role-grants.sql"; DestDir: "{tmp}"; Flags: dontcopy
@@ -125,12 +127,14 @@ begin
   ProvisioningSqlTempDirectory := ExpandConstant('{tmp}');
   ExtractTemporaryFile('Install-MDGsmApiService.ps1');
   ExtractTemporaryFile('Provision-MDGsmCentralDatabase.ps1');
+  ExtractTemporaryFile('Provision-MDGsmAuditSecurityDeliveryIdentities.ps1');
   ExtractTemporaryFile('postgresql-18.7-2-windows-x64-binaries.zip');
   ExtractTemporaryFile('vc_redist.x64.exe');
   ExtractTemporaryFile('0000-create-database.sql');
   ExtractTemporaryFile('0001-create-runtime-group.sql');
   ExtractTemporaryFile('0002-create-api-login.sql');
   ExtractTemporaryFile('0003-grant-connect.sql');
+  ExtractTemporaryFile('0003-auditsecurity-delivery-identities.sql');
   ExtractTemporaryFile('identityaccess-runtime-role-grants.sql');
   ExtractTemporaryFile('organization-first-run-runtime-role-grants.sql');
   ExtractTemporaryFile('accounting-first-run-runtime-role-grants.sql');

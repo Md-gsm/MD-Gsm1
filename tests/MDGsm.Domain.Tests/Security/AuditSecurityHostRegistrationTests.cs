@@ -1,5 +1,6 @@
 using System.Net.Security;
 using MDGsm.AuditSecurity.Contracts;
+using MDGsm.AuditSecurity.Application;
 using MDGsm.Api.AuditSecurity;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
@@ -71,6 +72,30 @@ public sealed class AuditSecurityHostRegistrationTests
 
         Assert.Throws<InvalidOperationException>(
             () => services.AddAuditSecurityIngestion(configuration));
+    }
+
+    [Fact]
+    public void Ingestion_accepts_only_the_dedicated_audit_ingestion_login()
+    {
+        var services = new ServiceCollection();
+        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        {
+            ["AuditSecurity:Ingestion:Enabled"] = "true",
+            ["Network:Mode"] = "Https",
+            ["AuditSecurity:MutualTls:ClientCertificateSha256Fingerprint"] = new string('A', 64),
+            ["AuditSecurity:MutualTls:RootCaSha256Fingerprint"] = new string('B', 64),
+            ["AuditSecurity:Ingestion:ConnectionString"] =
+                "Host=127.0.0.1;Port=5432;Database=mdgsm;Username=audit_ingestion;Password=disposable-test-only;Pooling=true;Maximum Pool Size=20"
+        });
+
+        services.AddAuditSecurityIngestion(configuration);
+
+        Assert.Contains(
+            services,
+            descriptor => descriptor.ServiceType == typeof(IAuditEventIngestionContract));
+        Assert.Contains(
+            services,
+            descriptor => descriptor.ServiceType == typeof(IAuditEventStore));
     }
 
     [Fact]

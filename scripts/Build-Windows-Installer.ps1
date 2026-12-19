@@ -28,6 +28,7 @@ $vcRedistPath = Join-Path $dependenciesDir $vcRedistName
 $issFile = Join-Path $repoRoot 'installer\MDGsm-Setup.iss'
 $clientIssFile = Join-Path $repoRoot 'installer\MDGsm-Client.iss'
 $centralProvisioner = Join-Path $repoRoot 'installer\Provision-MDGsmCentralDatabase.ps1'
+$auditSecurityIdentityProvisioner = Join-Path $repoRoot 'installer\Provision-MDGsmAuditSecurityDeliveryIdentities.ps1'
 $applicationMigrationScript = Join-Path $repoRoot 'installer\Apply-MDGsmApplicationMigrations.ps1'
 $o46DbaProvisioner = Join-Path $repoRoot 'installer\Initialize-MDGsmO46DatabaseAuthorization.ps1'
 $o46JournalDirectoryProvisioner = Join-Path $repoRoot 'installer\Initialize-MDGsmO46JournalDirectory.ps1'
@@ -44,14 +45,15 @@ $sqlProvisioningFiles = @(
     (Join-Path $repoRoot 'database\provisioning\0000-create-database.sql'),
     (Join-Path $repoRoot 'database\provisioning\0001-create-runtime-group.sql'),
     (Join-Path $repoRoot 'database\provisioning\0002-create-api-login.sql'),
-    (Join-Path $repoRoot 'database\provisioning\0003-grant-connect.sql')
+    (Join-Path $repoRoot 'database\provisioning\0003-grant-connect.sql'),
+    (Join-Path $repoRoot 'database\provisioning\0003-auditsecurity-delivery-identities.sql')
 )
 $runtimeGrantFiles = @(
     (Join-Path $repoRoot 'database\operations\identityaccess-runtime-role-grants.sql'),
     (Join-Path $repoRoot 'database\operations\organization-first-run-runtime-role-grants.sql'),
     (Join-Path $repoRoot 'database\operations\accounting-first-run-runtime-role-grants.sql')
 )
-foreach ($requiredPath in @($solution, $desktopProject, $apiProject, $migratorProject, $issFile, $clientIssFile, $centralProvisioner, $applicationMigrationScript, $o46DbaProvisioner, $o46JournalDirectoryProvisioner, $networkProvisioner, $clientConnectionImporter, $clientTrustUninstaller, $desktopSettingsFile, $apiProductionSettingsFile) + $sqlProvisioningFiles + $runtimeGrantFiles) {
+foreach ($requiredPath in @($solution, $desktopProject, $apiProject, $migratorProject, $issFile, $clientIssFile, $centralProvisioner, $applicationMigrationScript, $o46DbaProvisioner, $o46JournalDirectoryProvisioner, $networkProvisioner, $clientConnectionImporter, $clientTrustUninstaller, $desktopSettingsFile, $apiProductionSettingsFile, $auditSecurityIdentityProvisioner) + $sqlProvisioningFiles + $runtimeGrantFiles) {
     if (-not (Test-Path -LiteralPath $requiredPath)) { throw "Required build input was not found: $requiredPath" }
 }
 

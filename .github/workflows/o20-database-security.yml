@@ -68,6 +68,14 @@ jobs:
           psql -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE mdgsm_schema_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT;"
           psql -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE migration_runner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT;"
           psql -d postgres -v ON_ERROR_STOP=1 -c "GRANT mdgsm_schema_owner TO migration_runner WITH ADMIN FALSE, INHERIT FALSE, SET TRUE;"
+          audit_ingestion_password="$(openssl rand -hex 32)"
+          audit_worker_password="$(openssl rand -hex 32)"
+          export MDGSM_AUDIT_INGESTION_PASSWORD="$audit_ingestion_password"
+          export MDGSM_AUDIT_WORKER_PASSWORD="$audit_worker_password"
+          psql -d postgres -v ON_ERROR_STOP=1 -f database/provisioning/0003-auditsecurity-delivery-identities.sql
+          echo "MDGSM_AUDIT_INGESTION_TEST_PASSWORD=$audit_ingestion_password" >> "$GITHUB_ENV"
+          echo "MDGSM_AUDIT_WORKER_TEST_PASSWORD=$audit_worker_password" >> "$GITHUB_ENV"
+          unset MDGSM_AUDIT_INGESTION_PASSWORD MDGSM_AUDIT_WORKER_PASSWORD
           psql -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"$db\";"
           psql -d postgres -v ON_ERROR_STOP=1 -c "COMMENT ON DATABASE \"$db\" IS 'MDGSM_DISPOSABLE_TEST_DB; O-20 database security CI';"
           psql -d "$db" -v ON_ERROR_STOP=1 -c "GRANT CREATE ON DATABASE \"$db\" TO mdgsm_schema_owner;"
@@ -87,7 +95,7 @@ jobs:
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-restore
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-build
           history="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;")"
-          test "$history" = '23|31'
+          test "$history" = '24|32'
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_organization_migration_0030.sh
           schema_version="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(version)::text FROM mdgsm_schema_version;")"
           test "$schema_version" = '1|1'

@@ -365,8 +365,8 @@ SELECT (
         Write-Host 'PASS: application migrations applied by migration_runner with SET-only schema-owner authority.'
 
         $history = Invoke-Psql 'mdgsm' 'postgres' $script:adminPassword "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
-        if ($history -ne '23|31') {
-            throw 'The application migration history is incomplete or does not end at Migration 0031.'
+        if ($history -ne '24|32') {
+            throw 'The application migration history is incomplete or does not end at Migration 0032.'
         }
 
         $secondOutput = @(& $DatabaseMigratorPath '--allow-unmarked-database' 2>&1)
@@ -440,6 +440,24 @@ SELECT (
     AND NOT has_table_privilege('mdgsm_runtime','identity.bootstrap_operations','UPDATE')
     AND NOT has_table_privilege('mdgsm_runtime','identity.bootstrap_challenges','SELECT')
     AND NOT has_table_privilege('mdgsm_runtime','identity.bootstrap_challenges','UPDATE')
+    AND has_schema_privilege('mdgsm_audit_ingestion_writer','audit_security','USAGE')
+    AND NOT has_schema_privilege('mdgsm_audit_ingestion_writer','audit_security','CREATE')
+    AND has_table_privilege('mdgsm_audit_ingestion_writer','audit_security.events','SELECT')
+    AND has_table_privilege('mdgsm_audit_ingestion_writer','audit_security.events','INSERT')
+    AND NOT has_table_privilege('mdgsm_audit_ingestion_writer','audit_security.events','UPDATE')
+    AND NOT has_table_privilege('mdgsm_audit_ingestion_writer','audit_security.events','DELETE')
+    AND has_table_privilege('mdgsm_audit_ingestion_writer','audit_security.acknowledgements','INSERT')
+    AND has_column_privilege('mdgsm_audit_ingestion_writer','audit_security.stream_heads','head_hash','UPDATE')
+    AND NOT has_column_privilege('mdgsm_audit_ingestion_writer','audit_security.stream_heads','audit_stream_id','UPDATE')
+    AND has_schema_privilege('mdgsm_audit_delivery_worker','organization','USAGE')
+    AND NOT has_schema_privilege('mdgsm_audit_delivery_worker','organization','CREATE')
+    AND has_table_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_events','SELECT')
+    AND NOT has_table_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_events','UPDATE')
+    AND has_table_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','SELECT')
+    AND has_column_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','state','UPDATE')
+    AND NOT has_column_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','event_id','UPDATE')
+    AND NOT has_table_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','DELETE')
+    AND NOT has_table_privilege('mdgsm_audit_delivery_worker','organization.organizations','SELECT')
 )::text;
 '@
     if ($postcondition -ne 'true') {

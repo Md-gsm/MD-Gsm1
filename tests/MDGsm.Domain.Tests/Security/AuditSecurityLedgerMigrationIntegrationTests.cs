@@ -1,4 +1,5 @@
 using MDGsm.AuditSecurity.Application;
+using MDGsm.AuditSecurity.Contracts;
 using MDGsm.AuditSecurity.Domain;
 using MDGsm.Infrastructure.AuditSecurity;
 using Npgsql;
@@ -35,7 +36,8 @@ public sealed class AuditSecurityLedgerMigrationIntegrationTests
         await using var dataSource = NpgsqlDataSource.Create(connectionString);
         await VerifyDisposableDatabaseAndMigrationsAsync(dataSource);
         await VerifyLeastPrivilegeBoundaryAsync(dataSource);
-        await VerifyAppendAndDurableReplayAsync(dataSource);
+        await VerifyWorkerRoleBoundaryAsync(connectionString);
+        await VerifyAppendAndDurableReplayAsync(connectionString, dataSource);
     }
 
     private static async Task VerifyDisposableDatabaseAndMigrationsAsync(NpgsqlDataSource dataSource)
@@ -50,10 +52,10 @@ public sealed class AuditSecurityLedgerMigrationIntegrationTests
         }
 
         await using (var migrations = new NpgsqlCommand(
-            "SELECT count(*) FROM mdgsm_migration_history WHERE migration_version IN (11,22);",
+            "SELECT count(*) FROM mdgsm_migration_history WHERE migration_version IN (11,22,32);",
             connection))
         {
-            Assert.Equal(2L, (long)(await migrations.ExecuteScalarAsync())!);
+            Assert.Equal(3L, (long)(await migrations.ExecuteScalarAsync())!);
         }
 
         await using (var owner = new NpgsqlCommand(
@@ -80,6 +82,44 @@ public sealed class AuditSecurityLedgerMigrationIntegrationTests
         {
             Assert.Equal(3L, (long)(await tables.ExecuteScalarAsync())!);
         }
+
+        await using (var roles = new NpgsqlCommand(
+            """
+            SELECT
+                (SELECT rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole
+                        AND NOT rolreplication AND NOT rolbypassrls AND NOT rolinherit
+                 FROM pg_catalog.pg_roles WHERE rolname='audit_ingestion')
+                AND
+                (SELECT rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole
+                        AND NOT rolreplication AND NOT rolbypassrls AND NOT rolinherit
+                 FROM pg_catalog.pg_roles WHERE rolname='audit_delivery_worker')
+                AND
+                (SELECT NOT rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole
+                        AND NOT rolreplication AND NOT rolbypassrls AND NOT rolinherit
+                 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_audit_ingestion_writer')
+                AND
+                (SELECT NOT rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole
+                        AND NOT rolreplication AND NOT rolbypassrls AND NOT rolinherit
+                 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_audit_delivery_worker')
+                AND
+                (SELECT count(*)=1 FROM pg_catalog.pg_auth_members m
+                 JOIN pg_catalog.pg_roles member ON member.oid=m.member
+                 JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid
+                 WHERE member.rolname='audit_ingestion'
+                   AND granted.rolname='mdgsm_audit_ingestion_writer'
+                   AND NOT m.inherit_option AND m.set_option AND NOT m.admin_option)
+                AND
+                (SELECT count(*)=1 FROM pg_catalog.pg_auth_members m
+                 JOIN pg_catalog.pg_roles member ON member.oid=m.member
+                 JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid
+                 WHERE member.rolname='audit_delivery_worker'
+                   AND granted.rolname='mdgsm_audit_delivery_worker'
+                   AND NOT m.inherit_option AND m.set_option AND NOT m.admin_option);
+            """,
+            connection))
+        {
+            Assert.True((bool)(await roles.ExecuteScalarAsync())!);
+        }
     }
 
     private static async Task VerifyLeastPrivilegeBoundaryAsync(NpgsqlDataSource dataSource)
@@ -100,9 +140,71 @@ public sealed class AuditSecurityLedgerMigrationIntegrationTests
         Assert.False((bool)(await command.ExecuteScalarAsync())!);
     }
 
-    private static async Task VerifyAppendAndDurableReplayAsync(NpgsqlDataSource dataSource)
+    private static async Task VerifyWorkerRoleBoundaryAsync(string adminConnectionString)
     {
-        var store = new PostgresAuditEventStore(dataSource);
+        var password = Environment.GetEnvironmentVariable("MDGSM_AUDIT_WORKER_TEST_PASSWORD");
+        Assert.False(string.IsNullOrWhiteSpace(password),
+            "The disposable AuditSecurity worker LOGIN password is required for the exact-role proof.");
+        var builder = new NpgsqlConnectionStringBuilder(adminConnectionString)
+        {
+            Username = AuditEventOutboxWorkerIdentity.PostgreSqlLogin,
+            Password = password
+        };
+        await using var connection = new NpgsqlConnection(builder.ConnectionString);
+        await connection.OpenAsync();
+        await using (var initial = new NpgsqlCommand("SELECT session_user,current_user;", connection))
+        await using (var reader = await initial.ExecuteReaderAsync())
+        {
+            Assert.True(await reader.ReadAsync());
+            Assert.Equal(AuditEventOutboxWorkerIdentity.PostgreSqlLogin, reader.GetString(0));
+            Assert.Equal(AuditEventOutboxWorkerIdentity.PostgreSqlLogin, reader.GetString(1));
+        }
+
+        await using (var denied = new NpgsqlCommand(
+            "SELECT event_id FROM organization.audit_outbox_delivery LIMIT 1;", connection))
+            await Assert.ThrowsAsync<PostgresException>(() => denied.ExecuteScalarAsync());
+
+        await using (var setRole = new NpgsqlCommand(
+            $"SET ROLE {AuditEventOutboxWorkerIdentity.PostgreSqlAclRole};", connection))
+            await setRole.ExecuteNonQueryAsync();
+
+        await using (var identity = new NpgsqlCommand("SELECT session_user,current_user;", connection))
+        await using (var reader = await identity.ExecuteReaderAsync())
+        {
+            Assert.True(await reader.ReadAsync());
+            Assert.Equal(AuditEventOutboxWorkerIdentity.PostgreSqlLogin, reader.GetString(0));
+            Assert.Equal(AuditEventOutboxWorkerIdentity.PostgreSqlAclRole, reader.GetString(1));
+        }
+
+        await using (var readable = new NpgsqlCommand(
+            "SELECT count(*) FROM organization.audit_outbox_delivery;", connection))
+            Assert.True((long)(await readable.ExecuteScalarAsync())! >= 0);
+
+        await using (var denied = new NpgsqlCommand(
+            "SELECT organization_id FROM organization.organizations LIMIT 1;", connection))
+            await Assert.ThrowsAsync<PostgresException>(() => denied.ExecuteScalarAsync());
+
+        await using (var reset = new NpgsqlCommand("RESET ROLE;", connection))
+            await reset.ExecuteNonQueryAsync();
+    }
+
+    private static async Task VerifyAppendAndDurableReplayAsync(
+        string adminConnectionString,
+        NpgsqlDataSource adminDataSource)
+    {
+        var password = Environment.GetEnvironmentVariable("MDGSM_AUDIT_INGESTION_TEST_PASSWORD");
+        Assert.False(string.IsNullOrWhiteSpace(password),
+            "The disposable AuditSecurity ingestion LOGIN password is required for the exact-role proof.");
+        var builder = new NpgsqlConnectionStringBuilder(adminConnectionString)
+        {
+            Username = AuditEventIngestionIdentity.PostgreSqlLogin,
+            Password = password
+        };
+        await using var ingestionDataSource = NpgsqlDataSource.Create(builder.ConnectionString);
+        var store = new PostgresAuditEventStore(
+            ingestionDataSource,
+            loginName: AuditEventIngestionIdentity.PostgreSqlLogin,
+            aclRoleName: AuditEventIngestionIdentity.PostgreSqlAclRole);
         var appender = new AuditEventAppender(store, new EmptyOnlyAuditEventMetadataPolicy());
         var eventId = Guid.CreateVersion7();
         var streamId = Guid.CreateVersion7();
@@ -129,7 +231,7 @@ public sealed class AuditSecurityLedgerMigrationIntegrationTests
         Assert.False(first.Duplicate);
         Assert.Equal(1L, first.Sequence);
 
-        var storedReceipt = await ReadAcknowledgementAsync(dataSource, eventId);
+        var storedReceipt = await ReadAcknowledgementAsync(adminDataSource, eventId);
         Assert.Equal(1L, storedReceipt.Count);
         Assert.Equal(first.Sequence, storedReceipt.Sequence);
         Assert.Equal(first.IntentDigestHex, storedReceipt.IntentDigestHex);
@@ -141,21 +243,21 @@ public sealed class AuditSecurityLedgerMigrationIntegrationTests
         Assert.Equal(first.EventHashHex, replay.EventHashHex);
         Assert.Equal(first.IntentDigestHex, replay.IntentDigestHex);
 
-        var afterReplay = await ReadAcknowledgementAsync(dataSource, eventId);
+        var afterReplay = await ReadAcknowledgementAsync(adminDataSource, eventId);
         Assert.Equal(1L, afterReplay.Count);
         Assert.Equal(storedReceipt.Sequence, afterReplay.Sequence);
         Assert.Equal(storedReceipt.IntentDigestHex, afterReplay.IntentDigestHex);
         Assert.Equal(storedReceipt.EventHashHex, afterReplay.EventHashHex);
 
         await AssertMutationRejectedAsync(
-            dataSource,
+            adminDataSource,
             "UPDATE audit_security.events SET outcome_code='tampered' WHERE event_id=@event_id;",
             eventId);
         await AssertMutationRejectedAsync(
-            dataSource,
+            adminDataSource,
             "DELETE FROM audit_security.acknowledgements WHERE event_id=@event_id;",
             eventId);
-        await AssertMutationRejectedAsync(dataSource, "TRUNCATE TABLE audit_security.acknowledgements;", null);
+        await AssertMutationRejectedAsync(adminDataSource, "TRUNCATE TABLE audit_security.acknowledgements;", null);
 
         var snapshot = await store.ReadSnapshotAsync(streamId, CancellationToken.None);
         Assert.Single(snapshot.Events);

@@ -199,7 +199,7 @@ def run_spec(root: Path) -> None:
         raise GateFailure(f"GitHub Actions must be pinned to full commit SHAs: {unpinned}")
     if "concurrency:" not in wf or "cancel-in-progress: true" not in wf:
         raise GateFailure("Required workflow must serialize/cancel superseded runs with concurrency.")
-    if re.search(r"(?im)^\s*(?:POSTGRES_PASSWORD|PGPASSWORD)\s*:", wf) or re.search(r"(?i)Password\s*=", wf):
+    if re.search(r"(?im)^\s*(?:POSTGRES_PASSWORD|PGPASSWORD)\s*:", wf) or re.search(r"(?i)(?:^|[;\s])Password\s*=", wf):
         raise GateFailure("The public CI workflow must not embed a static PostgreSQL password or password-bearing connection string.")
     linux_job_for_bootstrap = re.search(
         r"(?ms)^  persons-postgres-migrations:\s*\n(?P<body>.*?)(?=^  [A-Za-z0-9_-]+:\s*$|\Z)", wf

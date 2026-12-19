@@ -57,6 +57,10 @@ public static class AuditSecurityHostRegistration
             || parsed.Port is < 1 or > 65535
             || !string.Equals(parsed.Database, "mdgsm", StringComparison.Ordinal)
             || string.IsNullOrWhiteSpace(parsed.Username)
+            || !string.Equals(
+                parsed.Username,
+                AuditEventIngestionIdentity.PostgreSqlLogin,
+                StringComparison.Ordinal)
             || prohibitedLogins.Contains(parsed.Username)
             || string.IsNullOrWhiteSpace(parsed.Password))
             throw new InvalidOperationException(
@@ -67,7 +71,9 @@ public static class AuditSecurityHostRegistration
             IngestionDataSourceKey, (_, _) => NpgsqlDataSource.Create(parsed.ConnectionString));
         services.AddSingleton<IAuditEventStore>(provider =>
             new PostgresAuditEventStore(
-                provider.GetRequiredKeyedService<NpgsqlDataSource>(IngestionDataSourceKey)));
+                provider.GetRequiredKeyedService<NpgsqlDataSource>(IngestionDataSourceKey),
+                loginName: AuditEventIngestionIdentity.PostgreSqlLogin,
+                aclRoleName: AuditEventIngestionIdentity.PostgreSqlAclRole));
         services.AddSingleton<IAuditEventMetadataPolicy, EmptyOnlyAuditEventMetadataPolicy>();
         services.AddSingleton<AuditEventAppender>();
         services.AddSingleton<IAuditEventIngestionContract, AuditEventIngestionContractAdapter>();

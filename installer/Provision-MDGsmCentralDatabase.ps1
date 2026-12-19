@@ -61,7 +61,11 @@ $databaseName = 'mdgsm'
 $runtimeLogin = 'mdgsm_api_runtime'
 $runtimeGroup = 'mdgsm_runtime'
 $apiServiceSid = 'NT SERVICE\MDGsmApi'
-$identityAccessPrivacyHmacKeyFile = Join-Path (Split-Path -Parent $ProtectedConnectionFile) 'identityaccess-privacy-hmac.dpapi'
+$apiSecretsDirectory = Split-Path -Parent $ProtectedConnectionFile
+$auditIngestionConnectionFile = Join-Path $apiSecretsDirectory 'audit-ingestion-connection.dpapi'
+$auditWorkerConnectionFile = Join-Path $apiSecretsDirectory 'audit-outbox-worker-connection.dpapi'
+$auditSecurityIdentityProvisionerPath = Join-Path $provisionerDirectory 'Provision-MDGsmAuditSecurityDeliveryIdentities.ps1'
+$identityAccessPrivacyHmacKeyFile = Join-Path $apiSecretsDirectory 'identityaccess-privacy-hmac.dpapi'
 $psqlPath = Join-Path $pgInstallRoot 'bin\psql.exe'
 $pgIsReadyPath = Join-Path $pgInstallRoot 'bin\pg_isready.exe'
 $script:freshInstallAttempt = $false
@@ -73,6 +77,8 @@ $script:createdProtectedConnectionFile = $false
 $script:createdIdentityAccessPrivacyHmacKeyFile = $false
 $script:createdSecretsDirectory = $false
 $script:createdApiSecretsDirectory = $false
+$script:createdAuditIngestionConnectionFile = $false
+$script:createdAuditWorkerConnectionFile = $false
 $script:createdMigrationSecretsDirectory = $false
 
 function Get-CurrentAdminSid {
@@ -702,7 +708,7 @@ function Get-ProvisioningSql([string] $FileName, [hashtable] $Tokens = @{}) {
 }
 
 function Assert-ProvisioningSqlBundle {
-    foreach ($fileName in @('0000-create-database.sql','0001-create-runtime-group.sql','0002-create-api-login.sql','0003-grant-connect.sql')) {
+    foreach ($fileName in @('0000-create-database.sql','0001-create-runtime-group.sql','0002-create-api-login.sql','0003-grant-connect.sql','0003-auditsecurity-delivery-identities.sql')) {
         $sql = if ($fileName -eq '0002-create-api-login.sql') {
             Get-ProvisioningSql $fileName @{ '__MDGSM_API_PASSWORD_SQL_LITERAL__' = (ConvertTo-SqlLiteral 'MDGSM_PREFLIGHT_ONLY') }
         } else {
@@ -729,6 +735,9 @@ function Assert-ProvisioningSqlBundle {
         }
         if (-not (Test-Path -LiteralPath $ApplicationMigrationScriptPath -PathType Leaf)) {
             throw 'The application migration activation script is missing from Setup.'
+        }
+        if (-not (Test-Path -LiteralPath $auditSecurityIdentityProvisionerPath -PathType Leaf)) {
+            throw 'The AuditSecurity delivery identity provisioner is missing from Setup.'
         }
     }
 }
@@ -1043,6 +1052,14 @@ function Invoke-FreshPostgreSqlProvisioningRollback {
     }
     $apiSecretsDirectory = Split-Path -Parent $ProtectedConnectionFile
     $secretsDirectory = Split-Path -Parent $apiSecretsDirectory
+    if ($script:createdAuditIngestionConnectionFile -and (Test-Path -LiteralPath $auditIngestionConnectionFile -PathType Leaf)) {
+        try { Remove-Item -LiteralPath $auditIngestionConnectionFile -Force -ErrorAction Stop }
+        catch { $failures.Add(($auditIngestionConnectionFile + ': ' + $_.Exception.Message)) }
+    }
+    if ($script:createdAuditWorkerConnectionFile -and (Test-Path -LiteralPath $auditWorkerConnectionFile -PathType Leaf)) {
+        try { Remove-Item -LiteralPath $auditWorkerConnectionFile -Force -ErrorAction Stop }
+        catch { $failures.Add(($auditWorkerConnectionFile + ': ' + $_.Exception.Message)) }
+    }
     if ($script:createdMigrationSecretsDirectory -and
         (Test-Path -LiteralPath $migrationSecretsDirectory -PathType Container) -and
         @(Get-ChildItem -LiteralPath $migrationSecretsDirectory -Force -ErrorAction SilentlyContinue).Count -eq 0) {
@@ -1086,6 +1103,10 @@ try {
         }
         if (Test-Path -LiteralPath $identityAccessPrivacyHmacKeyFile -PathType Leaf) {
             throw 'A protected IdentityAccess privacy HMAC key exists without the matching PostgreSQL state file; refusing to adopt or delete it.'
+        }
+        if ((Test-Path -LiteralPath $auditIngestionConnectionFile -PathType Leaf) -or
+            (Test-Path -LiteralPath $auditWorkerConnectionFile -PathType Leaf)) {
+            throw 'Protected AuditSecurity connection files exist without the matching PostgreSQL state file; refusing to adopt or delete them.'
         }
         Assert-ProvisioningSqlBundle
         $apiSecretsDirectory = Split-Path -Parent $ProtectedConnectionFile
@@ -1451,6 +1472,15 @@ WHERE n.nspname='identity_bootstrap';
     }
 
     if (-not $SkipApplicationMigrations) {
+        $hadAuditIngestionConnectionFile = Test-Path -LiteralPath $auditIngestionConnectionFile -PathType Leaf
+        $hadAuditWorkerConnectionFile = Test-Path -LiteralPath $auditWorkerConnectionFile -PathType Leaf
+        try {
+            $auditProvisioningOutput = @(& $auditSecurityIdentityProvisionerPath -Port ([int]$state.Port) -ClusterAdminSecretPath $adminSecretPath -ProtectedApiSecretsDirectory $apiSecretsDirectory -ProvisioningAdminSid ([string]$state.ProvisioningAdminSid) -PsqlPath $psqlPath -ProvisioningSqlPath (Join-Path $ProvisioningSqlDirectory '0003-auditsecurity-delivery-identities.sql'))
+            foreach ($line in $auditProvisioningOutput) { Write-Host ('AuditSecurity identity stage: ' + [string]$line) }
+        } finally {
+            $script:createdAuditIngestionConnectionFile = (-not $hadAuditIngestionConnectionFile) -and (Test-Path -LiteralPath $auditIngestionConnectionFile -PathType Leaf)
+            $script:createdAuditWorkerConnectionFile = (-not $hadAuditWorkerConnectionFile) -and (Test-Path -LiteralPath $auditWorkerConnectionFile -PathType Leaf)
+        }
         $migrationArguments = @{
             Port = [int]$state.Port
             ClusterAdminSecretPath = $adminSecretPath
@@ -1463,12 +1493,12 @@ WHERE n.nspname='identity_bootstrap';
         foreach ($migrationLine in $migrationStageOutput) { Write-Host ('Application migration stage: ' + [string]$migrationLine) }
         $migrationVerifiedAtUtc = [DateTime]::UtcNow.ToString('o')
         if ($state -is [System.Collections.IDictionary]) {
-            $state['ApplicationMigrationCount'] = 21
-            $state['ApplicationMigrationMaxVersion'] = 31
+            $state['ApplicationMigrationCount'] = 24
+            $state['ApplicationMigrationMaxVersion'] = 32
             $state['ApplicationMigrationsVerifiedAtUtc'] = $migrationVerifiedAtUtc
         } else {
-            $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationCount -Value 21 -Force
-            $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationMaxVersion -Value 31 -Force
+            $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationCount -Value 24 -Force
+            $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationMaxVersion -Value 32 -Force
             $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationsVerifiedAtUtc -Value $migrationVerifiedAtUtc -Force
         }
     } else {
@@ -1490,7 +1520,7 @@ WHERE n.nspname='identity_bootstrap';
     Write-Host 'PASS: managed PostgreSQL 18.7 verified; mdgsm database and least-privilege API LOGIN provisioned; database and independent IdentityAccess privacy HMAC secrets DPAPI-protected and ACL-restricted.'
     $script:freshInstallAttempt = $false
     if (-not $SkipApplicationMigrations) {
-        Write-Host 'Application migrations 0001-0031 and restricted IdentityAccess/Organization/Accounting Runtime ACLs are applied and verified.'
+        Write-Host 'Application migrations 0001-0032 and restricted IdentityAccess/Organization/Accounting/AuditSecurity delivery ACLs are applied and verified.'
     }
 }
 catch {

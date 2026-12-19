@@ -25,11 +25,21 @@ public sealed class PostgresAuditEventStore : IAuditEventStore
 
     private readonly NpgsqlDataSource _dataSource;
     private readonly string _schema;
+    private readonly string? _loginName;
+    private readonly string? _aclRoleName;
 
-    public PostgresAuditEventStore(NpgsqlDataSource dataSource, string schemaName = "audit_security")
+    public PostgresAuditEventStore(
+        NpgsqlDataSource dataSource,
+        string schemaName = "audit_security",
+        string? loginName = null,
+        string? aclRoleName = null)
     {
         _dataSource = dataSource ?? throw new ArgumentNullException(nameof(dataSource));
         _schema = QuoteSchema(schemaName);
+        if (string.IsNullOrWhiteSpace(loginName) != string.IsNullOrWhiteSpace(aclRoleName))
+            throw new ArgumentException("Ingestion LOGIN and ACL role must be supplied together.");
+        _loginName = loginName is null ? null : ValidateRoleName(loginName, nameof(loginName));
+        _aclRoleName = aclRoleName is null ? null : ValidateRoleName(aclRoleName, nameof(aclRoleName));
     }
 
     public async Task<IAuditAppendTransaction> BeginAppendTransactionAsync(
@@ -39,7 +49,7 @@ public sealed class PostgresAuditEventStore : IAuditEventStore
         if (auditStreamId == Guid.Empty)
             throw new ArgumentException("Audit stream ID is required.", nameof(auditStreamId));
 
-        var connection = await _dataSource.OpenConnectionAsync(cancellationToken);
+        var connection = await OpenIngestionConnectionAsync(cancellationToken);
         NpgsqlTransaction? transaction = null;
         try
         {
@@ -52,13 +62,13 @@ public sealed class PostgresAuditEventStore : IAuditEventStore
             ensure.Parameters.AddWithValue("stream_id", auditStreamId);
             ensure.Parameters.AddWithValue("genesis_hash", AuditEventCanonicalizer.GenesisHash);
             await ensure.ExecuteNonQueryAsync(cancellationToken);
-            return new AppendTransaction(connection, transaction, _schema, auditStreamId);
+            return new AppendTransaction(connection, transaction, _schema, auditStreamId, _aclRoleName);
         }
         catch
         {
             if (transaction is not null)
                 await transaction.DisposeAsync();
-            await connection.DisposeAsync();
+            await ResetIngestionRoleAndDisposeAsync(connection, cancellationToken);
             throw;
         }
     }
@@ -70,7 +80,7 @@ public sealed class PostgresAuditEventStore : IAuditEventStore
         if (auditStreamId == Guid.Empty)
             throw new ArgumentException("Audit stream ID is required.", nameof(auditStreamId));
 
-        await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken);
+        await using var connection = await OpenIngestionConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(
             IsolationLevel.RepeatableRead, cancellationToken);
 
@@ -104,8 +114,100 @@ public sealed class PostgresAuditEventStore : IAuditEventStore
         }
 
         await transaction.CommitAsync(cancellationToken);
+        if (_aclRoleName is not null)
+            await ResetIngestionRoleAsync(connection, cancellationToken);
         return new AuditStreamSnapshot(head, events);
     }
+
+    private async Task<NpgsqlConnection> OpenIngestionConnectionAsync(CancellationToken cancellationToken)
+    {
+        var connection = await _dataSource.OpenConnectionAsync(cancellationToken);
+        if (_loginName is null || _aclRoleName is null)
+            return connection;
+
+        try
+        {
+            var initial = await ReadDatabaseIdentityAsync(connection, cancellationToken);
+            if (!string.Equals(initial.SessionUser, _loginName, StringComparison.Ordinal)
+                || !string.Equals(initial.CurrentUser, _loginName, StringComparison.Ordinal))
+                throw new UnauthorizedAccessException(
+                    "Audit ingestion connection pool returned an unexpected PostgreSQL identity or contaminated role state.");
+
+            await using (var setRole = new NpgsqlCommand(
+                $"SET ROLE {QuoteRole(_aclRoleName)};", connection))
+            {
+                await setRole.ExecuteNonQueryAsync(cancellationToken);
+            }
+
+            var active = await ReadDatabaseIdentityAsync(connection, cancellationToken);
+            if (!string.Equals(active.SessionUser, _loginName, StringComparison.Ordinal)
+                || !string.Equals(active.CurrentUser, _aclRoleName, StringComparison.Ordinal))
+                throw new UnauthorizedAccessException(
+                    "Audit ingestion PostgreSQL session_user/current_user did not match the approved SET ROLE boundary.");
+
+            return connection;
+        }
+        catch
+        {
+            await connection.DisposeAsync();
+            throw;
+        }
+    }
+
+    private static async Task<(string SessionUser, string CurrentUser)> ReadDatabaseIdentityAsync(
+        NpgsqlConnection connection,
+        CancellationToken cancellationToken)
+    {
+        await using var command = new NpgsqlCommand("SELECT session_user, current_user;", connection);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
+            throw new UnauthorizedAccessException("PostgreSQL did not return the active Audit ingestion identity.");
+        return (reader.GetString(0), reader.GetString(1));
+    }
+
+    private static async Task ResetIngestionRoleAsync(
+        NpgsqlConnection connection,
+        CancellationToken cancellationToken)
+    {
+        await using var command = new NpgsqlCommand("RESET ROLE;", connection);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+        await using var verify = new NpgsqlCommand("SELECT session_user, current_user;", connection);
+        await using var reader = await verify.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken)
+            || !string.Equals(reader.GetString(0), reader.GetString(1), StringComparison.Ordinal))
+            throw new UnauthorizedAccessException("Audit ingestion PostgreSQL role did not reset to its LOGIN identity.");
+    }
+
+    private async Task ResetIngestionRoleAndDisposeAsync(
+        NpgsqlConnection connection,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (_aclRoleName is not null)
+                await ResetIngestionRoleAsync(connection, cancellationToken);
+        }
+        catch
+        {
+            await connection.CloseAsync();
+        }
+        finally
+        {
+            await connection.DisposeAsync();
+        }
+    }
+
+    private static string ValidateRoleName(string roleName, string parameterName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(roleName);
+        if (roleName.Length > 63 || roleName[0] is >= '0' and <= '9'
+            || roleName.Any(character =>
+                !(character is >= 'a' and <= 'z' or >= '0' and <= '9' or '_')))
+            throw new ArgumentException("PostgreSQL role names must be canonical lowercase identifiers.", parameterName);
+        return roleName;
+    }
+
+    private static string QuoteRole(string roleName) => "\"" + roleName + "\"";
 
     private static AuditEventRecord ReadRecord(NpgsqlDataReader reader)
     {
@@ -143,7 +245,8 @@ public sealed class PostgresAuditEventStore : IAuditEventStore
         NpgsqlConnection connection,
         NpgsqlTransaction transaction,
         string schema,
-        Guid streamId) : IAuditAppendTransaction
+        Guid streamId,
+        string? aclRoleName) : IAuditAppendTransaction
     {
         private AuditAppendState? _lockedState;
         private bool _eventInserted;
@@ -387,6 +490,17 @@ public sealed class PostgresAuditEventStore : IAuditEventStore
                 return;
             _disposed = true;
             await transaction.DisposeAsync();
+            if (aclRoleName is not null)
+            {
+                try
+                {
+                    await ResetIngestionRoleAsync(connection, CancellationToken.None);
+                }
+                catch
+                {
+                    await connection.CloseAsync();
+                }
+            }
             await connection.DisposeAsync();
         }
 

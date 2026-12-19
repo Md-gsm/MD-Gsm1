@@ -24,6 +24,8 @@ if ($auditDatabaseName -notmatch '^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+
 # not command-line arguments. The file is deleted immediately after installation.
 $databasePassword = 'MdGsmDb' + [Guid]::NewGuid().ToString('N')
 $migrationPassword = [Convert]::ToHexString([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).ToLowerInvariant()
+$auditIngestionPassword = [Convert]::ToHexString([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).ToLowerInvariant()
+$auditWorkerPassword = [Convert]::ToHexString([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).ToLowerInvariant()
 $servicePassword = 'MdGsmSvc' + [Guid]::NewGuid().ToString('N')
 $optionFilePath = Join-Path $downloadDirectory 'postgresql-installer-options.txt'
 $previousPgPassword = $env:PGPASSWORD
@@ -32,6 +34,8 @@ $previousAuditConnectionString = $env:IdentityAccessTestConnectionString
 $previousFirstRunAclConnectionString = $env:MDGSM_FIRST_RUN_ACL_CONNECTION_STRING
 $previousMigrationLoginRole = $env:MDGSM_MIGRATION_LOGIN_ROLE
 $previousMigrationOwnerRole = $env:MDGSM_MIGRATION_OWNER_ROLE
+$previousAuditIngestionPassword = $env:MDGSM_AUDIT_INGESTION_TEST_PASSWORD
+$previousAuditWorkerPassword = $env:MDGSM_AUDIT_WORKER_TEST_PASSWORD
 $databaseCreated = $false
 $auditDatabaseCreated = $false
 $psqlPath = Join-Path $installRoot 'bin\psql.exe'
@@ -118,6 +122,19 @@ try {
     & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "GRANT mdgsm_schema_owner TO migration_runner WITH ADMIN FALSE, INHERIT FALSE, SET TRUE;"
     if ($LASTEXITCODE -ne 0) { throw 'Could not register the explicit SET ROLE membership.' }
 
+    $env:MDGSM_AUDIT_INGESTION_PASSWORD = $auditIngestionPassword
+    $env:MDGSM_AUDIT_WORKER_PASSWORD = $auditWorkerPassword
+    $auditRoleProvisioningSql = Join-Path $PSScriptRoot '..\database\provisioning\0003-auditsecurity-delivery-identities.sql'
+    if (-not (Test-Path -LiteralPath $auditRoleProvisioningSql -PathType Leaf)) {
+        throw 'AuditSecurity disposable delivery-role provisioning SQL is missing.'
+    }
+    & $psqlPath -X -w -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -f $auditRoleProvisioningSql
+    if ($LASTEXITCODE -ne 0) { throw 'Could not provision the exact disposable AuditSecurity delivery identities.' }
+    Remove-Item Env:MDGSM_AUDIT_INGESTION_PASSWORD -ErrorAction SilentlyContinue
+    Remove-Item Env:MDGSM_AUDIT_WORKER_PASSWORD -ErrorAction SilentlyContinue
+    $env:MDGSM_AUDIT_INGESTION_TEST_PASSWORD = $auditIngestionPassword
+    $env:MDGSM_AUDIT_WORKER_TEST_PASSWORD = $auditWorkerPassword
+
     & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE $databaseName;"
     if ($LASTEXITCODE -ne 0) { throw 'Could not create the uniquely named disposable PostgreSQL database.' }
     $databaseCreated = $true
@@ -139,8 +156,8 @@ try {
     $firstRun = @(& dotnet run --project $migratorProject --configuration Release 2>&1)
     $firstExitCode = $LASTEXITCODE
     $firstRun | ForEach-Object { Write-Host $_ }
-    if ($firstExitCode -ne 0 -or (($firstRun -join "`n") -notmatch 'newlyApplied=23')) {
-        throw 'The first application migration run did not apply all twenty-three registered migrations.'
+    if ($firstExitCode -ne 0 -or (($firstRun -join "`n") -notmatch 'newlyApplied=24')) {
+        throw 'The first application migration run did not apply all twenty-four registered migrations.'
     }
 
     Write-Host 'Re-running the application-owned migration runner to verify idempotence and checksum validation...'
@@ -152,7 +169,7 @@ try {
     }
 
     $history = & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
-    if ($LASTEXITCODE -ne 0 -or "$history".Trim() -ne '23|31') { throw "Migration history verification failed: '$history'." }
+    if ($LASTEXITCODE -ne 0 -or "$history".Trim() -ne '24|32') { throw "Migration history verification failed: '$history'." }
     Write-Host 'Running the Migration 0009 initial FiscalPeriod and durable receipt PostgreSQL proof on Windows...'
     $fiscalPeriodProof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Accounting\PostgreSQL\initial-fiscal-period-0009-proof.sql'
     if (-not (Test-Path -LiteralPath $fiscalPeriodProof)) { throw "Migration 0009 proof file not found: $fiscalPeriodProof" }
@@ -222,11 +239,11 @@ try {
     & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~PostgresFirstRunEngineMechanicsTests" --logger "console;verbosity=normal"
     if ($LASTEXITCODE -ne 0) { throw 'First-run PostgreSQL 18 engine-mechanics proof failed on Windows.' }
 
-    Write-Host 'Proving the actual AuditSecurity 0011/0022 migrations, durable ACK replay and immutability on the migrated disposable PostgreSQL database...'
+    Write-Host 'Proving the actual AuditSecurity 0011/0022/0032 migrations, durable ACK replay, delivery ACLs and immutability on the migrated disposable PostgreSQL database...'
     $env:IdentityAccessTestConnectionString = "Host=127.0.0.1;Port=$port;Database=$databaseName;Username=postgres;Password=$databasePassword;Timeout=15;Command Timeout=120"
     $env:MDGSM_AUDITSECURITY_MIGRATION_PROOF = "true"
     & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~AuditSecurityLedgerMigrationIntegrationTests" --logger "console;verbosity=normal"
-    if ($LASTEXITCODE -ne 0) { throw 'AuditSecurity migrations 0011/0022 durable acknowledgement and immutability proof failed on Windows PostgreSQL 18.' }
+    if ($LASTEXITCODE -ne 0) { throw 'AuditSecurity migrations 0011/0022/0032 durable acknowledgement and delivery-role proof failed on Windows PostgreSQL 18.' }
     Remove-Item Env:MDGSM_AUDITSECURITY_MIGRATION_PROOF -ErrorAction SilentlyContinue
 
     Write-Host 'Creating a separate marker-verified PostgreSQL 18 database for the AuditSecurity adapter parity proof...'
@@ -241,7 +258,7 @@ try {
     & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~AuditSecurityPostgresAdapterTests" --logger "console;verbosity=normal"
     if ($LASTEXITCODE -ne 0) { throw 'AuditSecurity PostgreSQL adapter/Outbox integration proof failed on Windows PostgreSQL 18.' }
 
-    Write-Host 'PASS: PostgreSQL 18 on Windows, migration replay/idempotence through 0030, Persons Migration 0016, IdentityAccess/Organization/Accounting Runtime ACLs, Organization Migration 0018/0030 proofs, and AuditSecurity adapter/Outbox parity proof.' -ForegroundColor Green
+    Write-Host 'PASS: PostgreSQL 18 on Windows, migration replay/idempotence through 0032, Persons Migration 0016, IdentityAccess/Organization/Accounting Runtime ACLs, Organization Migration 0018/0030 proofs, and AuditSecurity delivery identity/ACL and adapter/Outbox parity proof.' -ForegroundColor Green
 }
 finally {
     if ($auditDatabaseCreated -and (Test-Path -LiteralPath $psqlPath) -and $auditDatabaseName -match '^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+$') {
@@ -275,6 +292,12 @@ finally {
     else { $env:MDGSM_MIGRATION_LOGIN_ROLE = $previousMigrationLoginRole }
     if ($null -eq $previousMigrationOwnerRole) { Remove-Item Env:MDGSM_MIGRATION_OWNER_ROLE -ErrorAction SilentlyContinue }
     else { $env:MDGSM_MIGRATION_OWNER_ROLE = $previousMigrationOwnerRole }
+    if ($null -eq $previousAuditIngestionPassword) { Remove-Item Env:MDGSM_AUDIT_INGESTION_TEST_PASSWORD -ErrorAction SilentlyContinue }
+    else { $env:MDGSM_AUDIT_INGESTION_TEST_PASSWORD = $previousAuditIngestionPassword }
+    if ($null -eq $previousAuditWorkerPassword) { Remove-Item Env:MDGSM_AUDIT_WORKER_TEST_PASSWORD -ErrorAction SilentlyContinue }
+    else { $env:MDGSM_AUDIT_WORKER_TEST_PASSWORD = $previousAuditWorkerPassword }
+    Remove-Item Env:MDGSM_AUDIT_INGESTION_PASSWORD -ErrorAction SilentlyContinue
+    Remove-Item Env:MDGSM_AUDIT_WORKER_PASSWORD -ErrorAction SilentlyContinue
     if (Test-Path -LiteralPath $optionFilePath) { Remove-Item -LiteralPath $optionFilePath -Force -ErrorAction SilentlyContinue }
     $databasePassword = $null
     $migrationPassword = $null

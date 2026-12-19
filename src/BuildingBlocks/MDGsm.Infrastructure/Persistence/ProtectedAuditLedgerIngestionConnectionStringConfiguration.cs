@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Configuration;
+using MDGsm.AuditSecurity.Contracts;
 using Npgsql;
 
 namespace MDGsm.Infrastructure.Persistence;
@@ -72,6 +73,10 @@ public static class ProtectedAuditLedgerIngestionConnectionStringConfiguration
                     || parsed.Port is < 1 or > 65535
                     || !string.Equals(parsed.Database, "mdgsm", StringComparison.Ordinal)
                     || string.IsNullOrWhiteSpace(parsed.Username)
+                    || !string.Equals(
+                        parsed.Username,
+                        AuditEventIngestionIdentity.PostgreSqlLogin,
+                        StringComparison.Ordinal)
                     || ProhibitedLogins.Contains(parsed.Username)
                     || string.IsNullOrWhiteSpace(parsed.Password)
                     || parsed.Pooling is false
