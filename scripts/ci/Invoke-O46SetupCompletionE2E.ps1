@@ -204,11 +204,8 @@ function Assert-PostgreSqlRows {
         [string]$db.InstallationId -cne [string]$s.InstallationId) { throw 'PostgreSQL database is not bound to this installation.' }
     $port = [int]$db.Port
     if ($port -lt 5432 -or $port -gt 5500) { throw 'PostgreSQL port is outside the product range.' }
-    $admin = Unprotect-AdminSecret
-    $old = [Environment]::GetEnvironmentVariable('PGPASSWORD', 'Process')
-    try {
-        [Environment]::SetEnvironmentVariable('PGPASSWORD', [string]$admin.SuperuserPassword, 'Process')
-        $sql = @'
+
+    $setupSql = @'
 SELECT
  (SELECT count(*) FROM identity.accounts WHERE is_bootstrap_account=TRUE)::text || '|' ||
  (SELECT count(*) FROM organization.organizations)::text || '|' ||
@@ -222,21 +219,49 @@ SELECT
  (SELECT count(*) FROM organization.audit_outbox_events WHERE source_module_code='organization')::text || '|' ||
  (SELECT count(*) FROM organization.audit_outbox_delivery d
     JOIN organization.audit_outbox_events e USING(event_id)
-   WHERE e.source_module_code='organization' AND d.state='PENDING')::text || '|' ||
+   WHERE e.source_module_code='organization')::text || '|' ||
  (SELECT count(*) FROM accounting.fiscal_periods)::text || '|' ||
  (SELECT count(*) FROM accounting.initial_fiscal_period_receipts)::text;
 '@
-        $result = & $PsqlPath -X -w -h 127.0.0.1 -p ([string]$port) -U postgres -d mdgsm -v ON_ERROR_STOP=1 -t -A -q -c $sql 2>&1
-        $code = $LASTEXITCODE
-        $actual = (@($result | ForEach-Object { [string]$_ }) -join '').Trim()
-        $expected = '1|1|1|1|1|1|1|1|6|6|6|1|1'
-        if ($code -ne 0 -or $actual -cne $expected) {
-            throw ('PostgreSQL first-run row proof failed. ExitCode=' + $code + '; Expected=' + $expected + '; Actual=' + $actual)
-        }
-    } finally {
-        [Environment]::SetEnvironmentVariable('PGPASSWORD', $old, 'Process')
-        $admin = $null
+    $actual = Invoke-SetupDatabaseQuery -Sql $setupSql
+    $expected = '1|1|1|1|1|1|1|1|6|6|6|1|1'
+    if ($actual -cne $expected) {
+        throw ('PostgreSQL first-run row proof failed. Expected=' + $expected + '; Actual=' + $actual)
     }
+
+    $deliverySql = @'
+SELECT
+ count(*) FILTER (WHERE d.state='ACKNOWLEDGED')::text || '|' ||
+ (SELECT count(*) FROM audit_security.events e
+   WHERE e.event_id IN (
+       SELECT o.event_id FROM organization.audit_outbox_events o
+        WHERE o.source_module_code='organization'
+   ))::text || '|' ||
+ (SELECT count(*) FROM audit_security.acknowledgements a
+   WHERE a.event_id IN (
+       SELECT o.event_id FROM organization.audit_outbox_events o
+        WHERE o.source_module_code='organization'
+   ))::text || '|' ||
+ count(*) FILTER (WHERE d.state='PENDING')::text || '|' ||
+ count(*) FILTER (WHERE d.state='QUARANTINED')::text
+FROM organization.audit_outbox_delivery d
+JOIN organization.audit_outbox_events o USING(event_id)
+WHERE o.source_module_code='organization';
+'@
+    $expectedDelivery = '6|6|6|0|0'
+    $deadline = [DateTime]::UtcNow.AddSeconds(120)
+    $deliveryState = 'not_checked'
+    do {
+        $deliveryState = Invoke-SetupDatabaseQuery -Sql $deliverySql
+        if ($deliveryState -ceq $expectedDelivery) { break }
+        Start-Sleep -Milliseconds 500
+    } while ([DateTime]::UtcNow -lt $deadline)
+
+    if ($deliveryState -cne $expectedDelivery) {
+        throw ('Real AuditSecurity Outbox delivery did not reach six durable acknowledgements. Expected=' +
+            $expectedDelivery + '; Actual=' + $deliveryState)
+    }
+    Write-Host 'PASS: six Organization Outbox events were delivered over machine mTLS, persisted in the AuditSecurity ledger, and acknowledged durably; no pending or quarantined deliveries remain.'
 }
 function Close-Login($Process) {
     $Process.Refresh()
