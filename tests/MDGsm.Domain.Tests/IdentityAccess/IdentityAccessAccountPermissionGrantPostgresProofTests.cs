@@ -113,6 +113,13 @@ public sealed class IdentityAccessAccountPermissionGrantPostgresProofTests
             Assert.False(await store.HasPermissionAsync(account, "repairs.create", default));
             Assert.False(await store.HasPermissionForLiveSessionAsync(
                 account, sessionId, 1, "repairs.create", default));
+            var selectedBranch = await ReadLatestScopeIdAsync(connectionString, accountId, "repairs.create");
+            Assert.True(await store.HasPermissionForLiveSessionInScopeAsync(
+                account, sessionId, 1, "repairs.create", "branch", selectedBranch, default));
+            Assert.False(await store.HasPermissionForLiveSessionInScopeAsync(
+                account, sessionId, 1, "repairs.create", "branch", Guid.CreateVersion7(), default));
+            Assert.False(await store.HasPermissionForLiveSessionInScopeAsync(
+                account, sessionId, 1, "repairs.create", "warehouse", selectedBranch, default));
 
             // Bootstrap-only authority remains an unconditional hard deny even if
             // a malformed historical grant row is inserted directly in the fixture.
@@ -180,6 +187,24 @@ public sealed class IdentityAccessAccountPermissionGrantPostgresProofTests
             ("scope_id", scopeId is null ? DBNull.Value : scopeId.Value),
             ("granted_by", grantedByAccountId),
             ("permission_key", permissionKey));
+    }
+
+    private static async Task<Guid> ReadLatestScopeIdAsync(string connectionString, Guid accountId, string permissionKey)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand("""
+            SELECT scope_id
+              FROM identity.account_permission_grants grant_row
+              JOIN identity.permissions permission ON permission.permission_id = grant_row.permission_id
+             WHERE grant_row.account_id = @account
+               AND permission.permission_key = @permission
+               AND grant_row.scope_kind = 'branch'
+               AND grant_row.revoked_at_utc IS NULL;
+            """, connection);
+        command.Parameters.AddWithValue("account", accountId);
+        command.Parameters.AddWithValue("permission", permissionKey);
+        return (Guid)(await command.ExecuteScalarAsync())!;
     }
 
     private sealed class TestPrincipalAccessor(Guid accountId, Guid sessionId, long credentialVersion)
