@@ -654,7 +654,7 @@ function Get-OrCreateAuditSecurityClientCertificate(
         }
         $priorMatches = @($named | Where-Object {
             $_.Issuer -eq $Root.Subject -and $_.HasPrivateKey -and
-            $_.NotBefore -le $now -and $_.NotAfter -gt $now -and
+            $_.NotBefore -le $now -and
             (Test-ClientAuthenticationUsage $_) -and (Test-Rsa3072OrStronger $_) -and
             (Get-CertificateSha256Fingerprint $_) -ceq $expectedPrior
         })
