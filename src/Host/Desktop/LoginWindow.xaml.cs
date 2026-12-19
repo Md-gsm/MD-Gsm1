@@ -276,6 +276,8 @@ public partial class LoginWindow : Window
 
         var authority = await _connection.IdentityAccessClient.GetCurrentProductOwnerAuthorityAsync(
             _pendingAccessToken);
+        var permissionContext = await _connection.IdentityAccessClient.GetCurrentPermissionContextAsync(
+            _pendingAccessToken);
         if (_closeRequested)
             return;
 
@@ -284,7 +286,8 @@ public partial class LoginWindow : Window
             _pendingAccessToken,
             _signedInUsername!,
             _pendingExpiresAtUtc,
-            authority);
+            authority,
+            permissionContext);
 
         _pendingAccessToken = null;
         DialogResult = true;
