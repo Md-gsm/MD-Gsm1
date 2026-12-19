@@ -29,14 +29,32 @@ public static class AuditSecurityClientCertificateValidator
             || !IsWithinValidity(certificate))
             return false;
 
-        using var chain = new X509Chain();
-        chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
-        chain.ChainPolicy.VerificationFlags = X509VerificationFlags.NoFlag;
-        chain.ChainPolicy.ApplicationPolicy.Add(new Oid(ClientAuthenticationOid));
-        if (!chain.Build(certificate))
-            return false;
+        X509Chain? ownedChain = null;
+        try
+        {
+            var chain = suppliedChain;
+            if (chain is null)
+            {
+                ownedChain = new X509Chain();
+                ownedChain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+                ownedChain.ChainPolicy.VerificationFlags = X509VerificationFlags.NoFlag;
+                ownedChain.ChainPolicy.ApplicationPolicy.Add(new Oid(ClientAuthenticationOid));
+                if (!ownedChain.Build(certificate))
+                    return false;
+                chain = ownedChain;
+            }
 
-        return HasPinnedRootSha256(chain, expectedRootSha256Fingerprint);
+            if (chain.ChainElements.Count < 2
+                || chain.ChainStatus.Any(status => status.Status != X509ChainStatusFlags.NoError)
+                || !HasSha256Fingerprint(chain.ChainElements[0].Certificate, expectedLeafSha256Fingerprint))
+                return false;
+
+            return HasPinnedRootSha256(chain, expectedRootSha256Fingerprint);
+        }
+        finally
+        {
+            ownedChain?.Dispose();
+        }
     }
 
     /// <summary>
