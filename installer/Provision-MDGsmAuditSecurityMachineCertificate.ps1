@@ -54,7 +54,8 @@ function Test-ClientAuthenticationUsage($Certificate) {
     $extensions = @($Certificate.Extensions | Where-Object { $_.Oid.Value -eq '2.5.29.37' })
     if ($extensions.Count -ne 1) { return $false }
     $eku = [System.Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension]$extensions[0]
-    return (@($eku.EnhancedKeyUsages | Where-Object { $_.Value -eq $clientAuthenticationOid }).Count -eq 1)
+    return ($eku.EnhancedKeyUsages.Count -eq 1 -and
+        @($eku.EnhancedKeyUsages | Where-Object { $_.Value -eq $clientAuthenticationOid }).Count -eq 1)
 }
 
 function Test-LeafCertificate(
@@ -79,7 +80,7 @@ function Test-LeafCertificate(
     $keyUsageExtensions = @($Certificate.Extensions | Where-Object { $_.Oid.Value -eq '2.5.29.15' })
     if ($keyUsageExtensions.Count -ne 1) { return $false }
     $keyUsage = [System.Security.Cryptography.X509Certificates.X509KeyUsageExtension]$keyUsageExtensions[0]
-    if (($keyUsage.KeyUsages -band [Security.Cryptography.X509Certificates.X509KeyUsageFlags]::DigitalSignature) -eq 0) { return $false }
+    if ($keyUsage.KeyUsages -ne [Security.Cryptography.X509Certificates.X509KeyUsageFlags]::DigitalSignature) { return $false }
 
     $rsa = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($Certificate)
     if ($null -eq $rsa) { return $false }
