@@ -75,6 +75,17 @@
             <StackPanel Margin="16">
               <TextBlock x:Name="SelectedAccountText" Text="ابتدا یک حساب را از فهرست انتخاب کنید."
                          FontSize="15" FontWeight="Bold" TextWrapping="Wrap" Margin="0,0,0,10"/>
+              <Button x:Name="ToggleAccountStatusButton" Content="فعال/غیرفعال‌سازی حساب"
+                      Click="ToggleAccountStatusButton_Click" HorizontalAlignment="Stretch"
+                      Padding="8,7" Margin="0,0,0,10" Background="#B45309"
+                      Foreground="White" BorderBrush="#B45309"/>
+              <Separator Margin="0,2,0,8"/>
+              <TextBlock Text="بازنشانی گذرواژه کارمند" FontSize="14" FontWeight="Bold" Margin="0,0,0,6"/>
+              <PasswordBox x:Name="ResetPasswordBox" Margin="0,4,0,6" Padding="8"/>
+              <Button Content="ثبت گذرواژه موقت و الزام تغییر در ورود بعدی"
+                      Click="ResetAccountPasswordButton_Click" Padding="8,7"
+                      Margin="0,0,0,10" Background="#7C2D12"
+                      Foreground="White" BorderBrush="#7C2D12"/>
               <TextBlock Text="نقش کاربر" Foreground="#475569"/>
               <DockPanel Margin="0,4,0,8">
                 <Button DockPanel.Dock="Left" Content="ثبت نقش" Click="AssignRoleButton_Click"
