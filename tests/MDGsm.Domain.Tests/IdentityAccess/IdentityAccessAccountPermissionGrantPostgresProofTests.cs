@@ -1,4 +1,6 @@
+using MDGsm.IdentityAccess.Application;
 using MDGsm.IdentityAccess.Domain;
+using MDGsm.IdentityAccess.Contracts;
 using MDGsm.Infrastructure.IdentityAccess;
 using MDGsm.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -62,6 +64,18 @@ public sealed class IdentityAccessAccountPermissionGrantPostgresProofTests
             Assert.True(await store.HasPermissionAsync(account, "reports.read", default));
             Assert.True(await store.HasPermissionForLiveSessionAsync(
                 account, sessionId, 1, "reports.read", default));
+
+            await using (var transactionConnection = new NpgsqlConnection(connectionString))
+            {
+                await transactionConnection.OpenAsync();
+                await using var transaction = await transactionConnection.BeginTransactionAsync();
+                var authorization = new IdentityAccessAuthorizationContractAdapter(
+                    new TestPrincipalAccessor(accountId, sessionId, 1), store);
+                var decision = await authorization.EvaluateCurrentPermissionInTransactionAsync(
+                    "reports.read", transactionConnection, transaction, default);
+                Assert.True(decision.IsAllowed);
+                await transaction.RollbackAsync();
+            }
             Assert.False(await store.HasPermissionAsync(account, "finance.voucher.post", default));
             Assert.False(await store.HasPermissionForLiveSessionAsync(
                 account, sessionId, 1, "finance.voucher.post", default));
@@ -72,6 +86,17 @@ public sealed class IdentityAccessAccountPermissionGrantPostgresProofTests
             Assert.False(await store.HasPermissionAsync(account, "reports.read", default));
             Assert.False(await store.HasPermissionForLiveSessionAsync(
                 account, sessionId, 1, "reports.read", default));
+            await using (var transactionConnection = new NpgsqlConnection(connectionString))
+            {
+                await transactionConnection.OpenAsync();
+                await using var transaction = await transactionConnection.BeginTransactionAsync();
+                var authorization = new IdentityAccessAuthorizationContractAdapter(
+                    new TestPrincipalAccessor(accountId, sessionId, 1), store);
+                var decision = await authorization.EvaluateCurrentPermissionInTransactionAsync(
+                    "reports.read", transactionConnection, transaction, default);
+                Assert.False(decision.IsAllowed);
+                await transaction.RollbackAsync();
+            }
 
             // A global explicit allow adds a permission absent from the Viewer role.
             await InsertGrantAsync(connectionString, accountId, accountId,
@@ -155,6 +180,15 @@ public sealed class IdentityAccessAccountPermissionGrantPostgresProofTests
             ("scope_id", scopeId is null ? DBNull.Value : scopeId.Value),
             ("granted_by", grantedByAccountId),
             ("permission_key", permissionKey));
+    }
+
+    private sealed class TestPrincipalAccessor(Guid accountId, Guid sessionId, long credentialVersion)
+        : IValidatedRequestPrincipalAccessor
+    {
+        public Guid AccountId => accountId;
+        public Guid SessionId => sessionId;
+        public long CredentialVersion => credentialVersion;
+        public DateTimeOffset AuthenticatedAtUtc => DateTimeOffset.UtcNow;
     }
 
     private static async Task<string> OpenMarkedDisposableDatabaseAsync()
