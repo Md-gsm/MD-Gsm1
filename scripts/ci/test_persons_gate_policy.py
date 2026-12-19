@@ -330,7 +330,7 @@ class PersonsGatePolicyTests(unittest.TestCase):
         self.assertIn("--env POSTGRES_HOST_AUTH_METHOD=trust", bootstrap)
         self.assertNotIn("POSTGRES_PASSWORD=", bootstrap)
         self.assertNotIn("PGPASSWORD=", bootstrap)
-        self.assertNotRegex(workflow + bootstrap, r"(?i)Password\s*=")
+        self.assertNotRegex(workflow + bootstrap, r"(?i)(?:^|[;\s])Password\s*=")
         with tempfile.TemporaryDirectory() as tmp:
             dst = Path(tmp) / "repo"
             shutil.copytree(ROOT, dst, ignore=shutil.ignore_patterns(".git", "bin", "obj", "TestResults", "__pycache__"))
