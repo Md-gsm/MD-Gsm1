@@ -3031,6 +3031,7 @@ $noCertificateHandler.AllowAutoRedirect = $false
 $noCertificateHandler.UseProxy = $false
 $noCertificateHandler.ClientCertificateOptions = [System.Net.Http.ClientCertificateOption]::Manual
 $noCertificateClient = [System.Net.Http.HttpClient]::new($noCertificateHandler, $true)
+$noCertificateResponse = $null
 try {
     $noCertificateResponse = $noCertificateClient.PostAsync($ingestionUri, $probeBody).GetAwaiter().GetResult()
     if ([int]$noCertificateResponse.StatusCode -ne 401) {
@@ -3049,6 +3050,7 @@ $authenticatedHandler.ClientCertificateOptions = [System.Net.Http.ClientCertific
 $authenticatedHandler.ClientCertificates.Add($clientCertificate)
 $authenticatedClient = [System.Net.Http.HttpClient]::new($authenticatedHandler, $true)
 $authenticatedBody = [System.Net.Http.StringContent]::new('{}', [Text.Encoding]::UTF8, 'application/json')
+$authenticatedResponse = $null
 try {
     $authenticatedResponse = $authenticatedClient.PostAsync($ingestionUri, $authenticatedBody).GetAwaiter().GetResult()
     if ([int]$authenticatedResponse.StatusCode -notin @(400, 422)) {
