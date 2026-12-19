@@ -1,7 +1,9 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Text.Json;
 using System.Windows;
 using MDGsm.Client;
@@ -80,8 +82,9 @@ public partial class LoginWindow : Window
             LoginPanel.Visibility = Visibility.Visible;
             PasswordChangePanel.Visibility = Visibility.Collapsed;
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException exception)
         {
+            TraceTransportFailure("login", exception);
             await ClearPendingTokenAsync();
             MessageText.Text = "ارتباط امن با API برقرار نشد؛ وضعیت سرور و شبکه را بررسی کنید.";
             PasswordBox.Clear();
@@ -200,8 +203,9 @@ public partial class LoginWindow : Window
                 ? "گذرواژه تغییر کرده است، اما ورود مجدد کامل نشد. با گذرواژه جدید دوباره وارد شوید."
                 : DescribeApiError(exception);
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException exception)
         {
+            TraceTransportFailure("password-change", exception);
             await ClearPendingTokenAsync();
             LoginPanel.Visibility = Visibility.Visible;
             PasswordChangePanel.Visibility = Visibility.Collapsed;
@@ -294,6 +298,35 @@ public partial class LoginWindow : Window
         {
             // A failed revoke cannot preserve a local token; the lease is the server fallback.
         }
+    }
+
+
+    private void TraceTransportFailure(string operation, HttpRequestException exception)
+    {
+        var endpoint = _connection?.HttpClient.BaseAddress;
+        var inner = exception.InnerException;
+        SocketException? socketFailure = null;
+        for (var depth = 0; inner is not null && depth < 4; depth++, inner = inner.InnerException)
+        {
+            if (inner is SocketException socket)
+            {
+                socketFailure = socket;
+                break;
+            }
+        }
+
+        // Deliberately omit the hostname, URL, credentials, bearer token, request
+        // body, server response and exception message. The category and socket
+        // status are enough to distinguish proxy, TLS, DNS and transport failures.
+        Trace.TraceWarning(
+            "IdentityAccess {0} transport failed. HttpRequestError={1}; EndpointScheme={2}; EndpointPort={3}; InnerExceptionType={4}; SocketError={5}; InnerHResult={6}.",
+            operation,
+            exception.HttpRequestError,
+            endpoint?.Scheme ?? "unknown",
+            endpoint?.Port ?? 0,
+            exception.InnerException?.GetType().Name ?? "none",
+            socketFailure?.SocketErrorCode.ToString() ?? "none",
+            exception.InnerException?.HResult.ToString("X8") ?? "none");
     }
 
     private static string DescribeApiError(ApiClientException exception)
