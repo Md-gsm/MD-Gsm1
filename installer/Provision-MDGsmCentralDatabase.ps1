@@ -60,8 +60,14 @@ $postgresServiceAccount = 'NT AUTHORITY\LocalService'
 $databaseName = 'mdgsm'
 $runtimeLogin = 'mdgsm_api_runtime'
 $runtimeGroup = 'mdgsm_runtime'
+$auditIngestionLogin = 'audit_security_ingest'
+$auditDeliveryWorkerLogin = 'audit_delivery_worker'
+$auditDeliveryWorkerAclRole = 'mdgsm_audit_delivery_worker'
+$apiSecretsDirectory = Split-Path -Parent $ProtectedConnectionFile
+$auditIngestionConnectionFile = Join-Path $apiSecretsDirectory 'audit-security-ingestion.dpapi'
+$auditDeliveryWorkerConnectionFile = Join-Path $apiSecretsDirectory 'audit-security-outbox-worker.dpapi'
 $apiServiceSid = 'NT SERVICE\MDGsmApi'
-$identityAccessPrivacyHmacKeyFile = Join-Path (Split-Path -Parent $ProtectedConnectionFile) 'identityaccess-privacy-hmac.dpapi'
+$identityAccessPrivacyHmacKeyFile = Join-Path $apiSecretsDirectory 'identityaccess-privacy-hmac.dpapi'
 $psqlPath = Join-Path $pgInstallRoot 'bin\psql.exe'
 $pgIsReadyPath = Join-Path $pgInstallRoot 'bin\pg_isready.exe'
 $script:freshInstallAttempt = $false
@@ -71,6 +77,8 @@ $script:createdPostgreSqlInstallRoot = $false
 $script:createdPostgreSqlDataRoot = $false
 $script:createdProtectedConnectionFile = $false
 $script:createdIdentityAccessPrivacyHmacKeyFile = $false
+$script:createdAuditIngestionConnectionFile = $false
+$script:createdAuditDeliveryWorkerConnectionFile = $false
 $script:createdSecretsDirectory = $false
 $script:createdApiSecretsDirectory = $false
 $script:createdMigrationSecretsDirectory = $false
@@ -743,6 +751,78 @@ function Get-RoleExists([string] $Role, [string] $AdminPassword) {
     return ($result -eq '1')
 }
 
+function Ensure-AuditSecurityLogin(
+    [string] $Login,
+    [string] $SecretPath,
+    [int] $Port,
+    [string] $AdminPassword
+) {
+    $roleExists = Get-RoleExists $Login $AdminPassword
+    $password = $null
+
+    if (Test-Path -LiteralPath $SecretPath -PathType Leaf) {
+        $connectionString = Unprotect-Text $SecretPath
+        if ($connectionString -notmatch '(?i)(?:^|;)Host=127\.0\.0\.1(?:;|$)' -or
+            $connectionString -notmatch ('(?i)(?:^|;)Port=' + [string]$Port + '(?:;|$)') -or
+            $connectionString -notmatch '(?i)(?:^|;)Database=mdgsm(?:;|$)' -or
+            $connectionString -notmatch ('(?i)(?:^|;)Username=' + [regex]::Escape($Login) + '(?:;|$)')) {
+            throw ('The protected AuditSecurity connection file does not match the exact local database identity: ' + $Login)
+        }
+        $passwordMatch = [regex]::Match($connectionString, '(?i)(?:^|;)Password=([^;]+)')
+        if (-not $passwordMatch.Success) {
+            throw ('The protected AuditSecurity connection file has no password for identity: ' + $Login)
+        }
+        $password = $passwordMatch.Groups[1].Value
+        if (-not $roleExists) {
+            $createSql = 'CREATE ROLE ' + $Login + ' LOGIN PASSWORD ' + (ConvertTo-SqlLiteral $password) +
+                ' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT CONNECTION LIMIT 4;'
+            Invoke-Psql 'postgres' 'postgres' $AdminPassword $createSql | Out-Null
+            $roleExists = $true
+        }
+    } else {
+        if ($roleExists) {
+            throw ('The AuditSecurity PostgreSQL LOGIN exists but its protected credential is missing; refusing password reset: ' + $Login)
+        }
+        $password = New-RandomPassword
+        $connectionString = 'Host=127.0.0.1;Port=' + [string]$Port +
+            ';Database=mdgsm;Username=' + $Login + ';Password=' + $password +
+            ';Timeout=15;Command Timeout=30;Pooling=true;Maximum Pool Size=20'
+        $createdFile = $false
+        try {
+            Protect-Text $connectionString $SecretPath $true
+            $createdFile = $true
+            if ($SecretPath -eq $auditIngestionConnectionFile) {
+                $script:createdAuditIngestionConnectionFile = $true
+            } elseif ($SecretPath -eq $auditDeliveryWorkerConnectionFile) {
+                $script:createdAuditDeliveryWorkerConnectionFile = $true
+            }
+            $createSql = 'CREATE ROLE ' + $Login + ' LOGIN PASSWORD ' + (ConvertTo-SqlLiteral $password) +
+                ' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT CONNECTION LIMIT 4;'
+            Invoke-Psql 'postgres' 'postgres' $AdminPassword $createSql | Out-Null
+            $roleExists = $true
+        } catch {
+            if ($createdFile -and (Test-Path -LiteralPath $SecretPath -PathType Leaf)) {
+                Remove-Item -LiteralPath $SecretPath -Force -ErrorAction SilentlyContinue
+                if ($SecretPath -eq $auditIngestionConnectionFile) { $script:createdAuditIngestionConnectionFile = $false }
+                if ($SecretPath -eq $auditDeliveryWorkerConnectionFile) { $script:createdAuditDeliveryWorkerConnectionFile = $false }
+            }
+            throw
+        }
+    }
+
+    $attributes = Invoke-Psql 'postgres' 'postgres' $AdminPassword @"
+SELECT (rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole
+        AND NOT rolreplication AND NOT rolbypassrls AND NOT rolinherit
+        AND rolconnlimit=4)::text
+FROM pg_catalog.pg_roles WHERE rolname='$Login';
+"@
+    if ($attributes -ne 'true') {
+        throw ('The AuditSecurity LOGIN has unexpected PostgreSQL attributes: ' + $Login)
+    }
+
+    return $password
+}
+
 function Get-DatabaseExists([string] $AdminPassword) {
     $result = Invoke-Psql 'postgres' 'postgres' $AdminPassword "SELECT count(*) FROM pg_database WHERE datname = '$databaseName';"
     return ($result -eq '1')
@@ -1030,6 +1110,8 @@ function Invoke-FreshPostgreSqlProvisioningRollback {
     $targets = @()
     if ($script:createdProtectedConnectionFile) { $targets += $ProtectedConnectionFile }
     if ($script:createdIdentityAccessPrivacyHmacKeyFile) { $targets += $identityAccessPrivacyHmacKeyFile }
+    if ($script:createdAuditIngestionConnectionFile) { $targets += $auditIngestionConnectionFile }
+    if ($script:createdAuditDeliveryWorkerConnectionFile) { $targets += $auditDeliveryWorkerConnectionFile }
     if (Test-Path -LiteralPath $migrationSecretPath -PathType Leaf) { $targets += $migrationSecretPath }
     if ($script:createdPostgreSqlStateDirectory) { $targets += $stateDirectory }
     if ($script:createdPostgreSqlInstallRoot) { $targets += $pgInstallRoot }
@@ -1473,6 +1555,52 @@ WHERE n.nspname='identity_bootstrap';
         }
     } else {
         Write-Host 'Application migrations intentionally skipped for the isolated PostgreSQL maintenance-host proof.'
+    }
+
+    if (-not $SkipApplicationMigrations) {
+        $auditIngestionPassword = Ensure-AuditSecurityLogin -Login $auditIngestionLogin -SecretPath $auditIngestionConnectionFile -Port ([int]$state.Port) -AdminPassword $script:clusterSecrets.SuperuserPassword
+        $auditDeliveryWorkerPassword = Ensure-AuditSecurityLogin -Login $auditDeliveryWorkerLogin -SecretPath $auditDeliveryWorkerConnectionFile -Port ([int]$state.Port) -AdminPassword $script:clusterSecrets.SuperuserPassword
+
+        $auditSecurityGrantsSql = Get-ProvisioningSql 'auditsecurity-runtime-role-grants.sql'
+        Invoke-Psql 'mdgsm' 'postgres' $script:clusterSecrets.SuperuserPassword $auditSecurityGrantsSql | Out-Null
+
+        $workerMembershipQuery = @"
+SELECT CASE
+    WHEN count(*)=0 THEN 'missing'
+    WHEN count(*)=1
+         AND count(*) FILTER (WHERE parent.rolname='$auditDeliveryWorkerAclRole'
+                              AND NOT m.inherit_option AND m.set_option AND NOT m.admin_option)=1
+        THEN 'exact'
+    ELSE 'invalid'
+END
+FROM pg_catalog.pg_auth_members m
+JOIN pg_catalog.pg_roles parent ON parent.oid=m.roleid
+JOIN pg_catalog.pg_roles member ON member.oid=m.member
+WHERE member.rolname='$auditDeliveryWorkerLogin';
+"@
+        $workerMembership = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword $workerMembershipQuery
+        if ($workerMembership -eq 'missing') {
+            Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "GRANT $auditDeliveryWorkerAclRole TO $auditDeliveryWorkerLogin WITH ADMIN FALSE, INHERIT FALSE, SET TRUE;" | Out-Null
+            $workerMembership = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword $workerMembershipQuery
+        }
+        if ($workerMembership -ne 'exact') {
+            throw 'The audit_delivery_worker LOGIN does not have exactly one SET-only membership in mdgsm_audit_delivery_worker.'
+        }
+
+        $ingestionMembershipCount = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT count(*)::text FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles member ON member.oid=m.member JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid WHERE member.rolname='$auditIngestionLogin' OR granted.rolname='$auditIngestionLogin';"
+        if ($ingestionMembershipCount -ne '0') {
+            throw 'The audit_security_ingest LOGIN must have no role memberships.'
+        }
+
+        $workerIdentity = Invoke-Psql 'mdgsm' $auditDeliveryWorkerLogin $auditDeliveryWorkerPassword "SET ROLE $auditDeliveryWorkerAclRole; SELECT session_user || '|' || current_user || '|' || current_database(); RESET ROLE;"
+        if ($workerIdentity -notmatch 'audit_delivery_worker\|mdgsm_audit_delivery_worker\|mdgsm') {
+            throw 'The AuditSecurity delivery worker failed its exact session_user/current_user identity proof.'
+        }
+        $ingestionIdentity = Invoke-Psql 'mdgsm' $auditIngestionLogin $auditIngestionPassword "SELECT session_user || '|' || current_user || '|' || current_database();"
+        if ($ingestionIdentity -cne 'audit_security_ingest|audit_security_ingest|mdgsm') {
+            throw 'The AuditSecurity ingestion LOGIN failed its exact PostgreSQL identity proof.'
+        }
+        Write-Host 'PASS: AuditSecurity ingestion and Outbox worker LOGINs, DPAPI credentials, exact SET-only worker membership and least-privilege database grants are provisioned.'
     }
 
     $grantConnectSql = Get-ProvisioningSql '0003-grant-connect.sql'
