@@ -46,12 +46,22 @@ public sealed class HttpAuditEventIngestionClient(
                 || (int)response.StatusCode == 425)
                 throw new AuditEventTransientDeliveryException(failureCode);
 
-            if (response.StatusCode is HttpStatusCode.BadRequest
+            // These outcomes cannot be repaired by replaying the same immutable
+            // intent: malformed/unauthorized/conflicting requests and payload/media-size
+            // rejections must be quarantined rather than retried until the attempt limit.
+            if (response.StatusCode is HttpStatusCode.MovedPermanently
+                or HttpStatusCode.Redirect
+                or HttpStatusCode.SeeOther
+                or HttpStatusCode.TemporaryRedirect
+                or HttpStatusCode.PermanentRedirect
+                or HttpStatusCode.BadRequest
                 or HttpStatusCode.Unauthorized
                 or HttpStatusCode.Forbidden
+                or HttpStatusCode.NotFound
                 or HttpStatusCode.Conflict
-                or HttpStatusCode.UnprocessableEntity
-                or HttpStatusCode.NotFound)
+                or HttpStatusCode.RequestEntityTooLarge
+                or HttpStatusCode.UnsupportedMediaType
+                or HttpStatusCode.UnprocessableEntity)
                 throw new AuditEventDeliveryRejectedException(failureCode);
 
             throw new AuditEventTransientDeliveryException(failureCode);
