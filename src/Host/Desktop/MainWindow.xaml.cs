@@ -48,10 +48,25 @@ public partial class MainWindow : Window
         InitializePersonsWorkspace(session);
 
         var catalog = LoadMenuCatalog();
-        foreach (var menu in catalog.MainMenus)
+        if (catalog.MainMenus.Count != 11)
+            throw new InvalidDataException($"کاتالوگ مرجع باید ۱۱ منوی اصلی داشته باشد؛ تعداد فعلی {catalog.MainMenus.Count} است.");
+
+        foreach (var menu in FilterCatalogByPermissions(catalog, session.PermissionKeys))
             MainMenus.Add(menu);
-        if (MainMenus.Count != 11)
-            throw new InvalidDataException($"کاتالوگ باید ۱۱ منوی اصلی داشته باشد؛ تعداد فعلی {MainMenus.Count} است.");
+
+        foreach (var button in QuickActionsBlock.Children.OfType<Button>())
+        {
+            if (button.Tag is string tag && tag is "QCK-01" or "QCK-02")
+                button.Visibility = session.HasPermission("repairs.create")
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
+        }
+
+        if (MainMenus.Count == 0)
+        {
+            StatusText.Text = "هیچ منوی عملیاتی با مجوزهای فعال این حساب قابل نمایش نیست.";
+            DetailsText.Text = "دسترسی‌های این نشست از سرور دریافت شده‌اند؛ مالک سیستم باید مجوزهای لازم را اختصاص دهد.";
+        }
 
         RefreshReceptionRows();
         UpdatePersianClock();
@@ -114,6 +129,51 @@ public partial class MainWindow : Window
         DashboardView.InvalidateMeasure();
         DashboardView.UpdateLayout();
         ApplyDashboardResponsiveLayout();
+    }
+
+    private static IReadOnlyList<MenuRoot> FilterCatalogByPermissions(
+        MenuCatalogDocument catalog,
+        IReadOnlySet<string> permissions)
+    {
+        ArgumentNullException.ThrowIfNull(catalog);
+        ArgumentNullException.ThrowIfNull(permissions);
+
+        var filtered = new List<MenuRoot>();
+        foreach (var menu in catalog.MainMenus)
+        {
+            var groups = new List<MenuGroup>();
+            foreach (var group in menu.Groups)
+            {
+                if (group.DisplayMode.Equals("hidden", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var allowedItems = group.Items
+                    .Where(item => MenuPermissionMap.IsVisible(item.Id, permissions))
+                    .ToList();
+                if (allowedItems.Count == 0)
+                    continue;
+
+                groups.Add(new MenuGroup
+                {
+                    Title = group.Title,
+                    DisplayMode = group.DisplayMode,
+                    SeparatorBefore = group.SeparatorBefore,
+                    Items = allowedItems
+                });
+            }
+
+            if (groups.Count > 0)
+            {
+                filtered.Add(new MenuRoot
+                {
+                    Id = menu.Id,
+                    Title = menu.Title,
+                    Groups = groups
+                });
+            }
+        }
+
+        return filtered;
     }
 
     private static MenuCatalogDocument LoadMenuCatalog()
