@@ -108,6 +108,23 @@ public static class AuditSecurityClientCertificateValidator
         return selected;
     }
 
+    public static bool ValidateServerCertificateSha256(
+        X509Certificate? certificate,
+        X509Chain? chain,
+        SslPolicyErrors sslPolicyErrors,
+        string? expectedRootSha256Fingerprint)
+    {
+        if (sslPolicyErrors != SslPolicyErrors.None
+            || certificate is null
+            || chain is null
+            || chain.ChainElements.Count < 2)
+            return false;
+
+        return HasSha256Fingerprint(
+            chain.ChainElements[chain.ChainElements.Count - 1].Certificate,
+            expectedRootSha256Fingerprint);
+    }
+
     public static bool HasValidThumbprint(string? thumbprint) =>
         NormalizeThumbprint(thumbprint) is not null;
 
