@@ -365,10 +365,38 @@ function Invoke-OwnerLoginAndAssertDashboard($LoginProcess) {
         }
         Start-Sleep -Milliseconds 250
 
-        $root = [System.Windows.Automation.AutomationElement]::FromHandle($LoginProcess.MainWindowHandle)
-        $usernameControl = Find-Control $root 'IdentityAccess.Login.Username'
-        $passwordControl = Find-Control $root 'IdentityAccess.Login.Password'
-        $submitControl = Find-Control $root 'IdentityAccess.Login.Submit'
+        # Wait for the newly created WPF window's UI Automation tree to be published.
+        # MainWindowTitle can become visible before all AutomationIds are available,
+        # particularly after an installer Repair has restarted the Desktop process.
+        $controlDeadline = [DateTime]::UtcNow.AddSeconds(20)
+        $root = $null
+        $usernameControl = $null
+        $passwordControl = $null
+        $submitControl = $null
+        do {
+            $LoginProcess.Refresh()
+            if ($LoginProcess.MainWindowHandle -ne [IntPtr]::Zero) {
+                $candidateRoot = [System.Windows.Automation.AutomationElement]::FromHandle(
+                    $LoginProcess.MainWindowHandle)
+                $candidateUsername = Find-ControlOptional $candidateRoot 'IdentityAccess.Login.Username'
+                $candidatePassword = Find-ControlOptional $candidateRoot 'IdentityAccess.Login.Password'
+                $candidateSubmit = Find-ControlOptional $candidateRoot 'IdentityAccess.Login.Submit'
+                if ($null -ne $candidateUsername -and
+                    $null -ne $candidatePassword -and
+                    $null -ne $candidateSubmit) {
+                    $root = $candidateRoot
+                    $usernameControl = $candidateUsername
+                    $passwordControl = $candidatePassword
+                    $submitControl = $candidateSubmit
+                    break
+                }
+            }
+            Start-Sleep -Milliseconds 200
+        } while ([DateTime]::UtcNow -lt $controlDeadline)
+
+        if ($null -eq $submitControl) {
+            throw 'The WPF Login window did not publish its username, password and submit AutomationIds within 20 seconds.'
+        }
         $usernameValue = [System.Windows.Automation.ValuePattern]$usernameControl.GetCurrentPattern(
             [System.Windows.Automation.ValuePattern]::Pattern)
         $usernameValue.SetValue($proof.Username)
