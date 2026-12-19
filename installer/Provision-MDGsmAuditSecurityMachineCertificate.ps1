@@ -5,7 +5,8 @@ param(
     [Parameter(Mandatory = $true)][string] $ProvisioningAdminSid,
     [string] $ExpectedLeafSha256Fingerprint,
     [string] $ExpectedRootSha256Fingerprint,
-    [switch] $AllowInitialProvisioning
+    [switch] $AllowInitialProvisioning,
+    [switch] $AllowRotation
 )
 
 $ErrorActionPreference = 'Stop'
@@ -61,13 +62,14 @@ function Test-ClientAuthenticationUsage($Certificate) {
 function Test-LeafCertificate(
     [System.Security.Cryptography.X509Certificates.X509Certificate2] $Certificate,
     [System.Security.Cryptography.X509Certificates.X509Certificate2] $Root,
-    [string] $ExpectedFingerprint
+    [string] $ExpectedFingerprint,
+    [bool] $AllowExpired = $false
 ) {
     if ($null -eq $Certificate -or -not $Certificate.HasPrivateKey) { return $false }
     if ($Certificate.Subject -cne $certificateSubject -or $Certificate.Issuer -cne $Root.Subject) { return $false }
     $now = [DateTime]::UtcNow
     if ($Certificate.NotBefore.ToUniversalTime() -gt $now -or
-        $Certificate.NotAfter.ToUniversalTime() -le $now.AddDays(45)) { return $false }
+        (-not $AllowExpired -and $Certificate.NotAfter.ToUniversalTime() -le $now)) { return $false }
     if (-not [string]::Equals($Certificate.SignatureAlgorithm.Value, '1.2.840.113549.1.1.11', [StringComparison]::Ordinal)) { return $false }
     if (-not (Test-ClientAuthenticationUsage $Certificate)) { return $false }
 
@@ -103,7 +105,11 @@ function Test-LeafCertificate(
     $chain = [System.Security.Cryptography.X509Certificates.X509Chain]::new()
     try {
         $chain.ChainPolicy.RevocationMode = [Security.Cryptography.X509Certificates.X509RevocationMode]::NoCheck
-        $chain.ChainPolicy.VerificationFlags = [Security.Cryptography.X509Certificates.X509VerificationFlags]::NoFlag
+        $chain.ChainPolicy.VerificationFlags = if ($AllowExpired) {
+            [Security.Cryptography.X509Certificates.X509VerificationFlags]::IgnoreNotTimeValid
+        } else {
+            [Security.Cryptography.X509Certificates.X509VerificationFlags]::NoFlag
+        }
         $chain.ChainPolicy.ApplicationPolicy.Add([Security.Cryptography.Oid]::new($clientAuthenticationOid))
         if (-not $chain.Build($Certificate) -or $chain.ChainElements.Count -lt 2) { return $false }
         $chainRoot = $chain.ChainElements[$chain.ChainElements.Count - 1].Certificate
@@ -114,6 +120,20 @@ function Test-LeafCertificate(
     } finally {
         $chain.Dispose()
     }
+}
+
+function New-AuditSecurityClientCertificate(
+    [System.Security.Cryptography.X509Certificates.X509Certificate2] $Root,
+    [DateTime] $Now
+) {
+    $notAfter = $Now.AddDays(397)
+    if ($notAfter -ge $Root.NotAfter.ToUniversalTime()) {
+        $notAfter = $Root.NotAfter.ToUniversalTime().AddDays(-1)
+    }
+    if ($notAfter -le $Now.AddDays(45)) {
+        throw 'The existing MD-Gsm Root CA does not have enough remaining validity to issue an AuditSecurity client certificate.'
+    }
+    return New-SelfSignedCertificate -Type Custom -Subject $certificateSubject -Signer $Root -CertStoreLocation 'Cert:\LocalMachine\My' -Provider 'Microsoft Software Key Storage Provider' -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -KeyUsage DigitalSignature -KeyExportPolicy NonExportable -NotAfter $notAfter -TextExtension @('2.5.29.19={critical}{text}ca=0','2.5.29.37={text}1.3.6.1.5.5.7.3.2')
 }
 
 function Assert-ExactPrivateKeyAcl([string] $KeyFile, [string] $AdminSid, [string] $ServiceSid) {
@@ -135,7 +155,7 @@ function Assert-ExactPrivateKeyAcl([string] $KeyFile, [string] $AdminSid, [strin
     $expected = @{}
     $expected[$AdminSid] = [int][Security.AccessControl.FileSystemRights]::FullControl
     $expected['S-1-5-18'] = [int][Security.AccessControl.FileSystemRights]::FullControl
-    $expected[$ServiceSid] = [int][Security.AccessControl.FileSystemRights]::Read
+    $expected[$ServiceSid] = [int]([Security.AccessControl.FileSystemRights]::Read -bor [Security.AccessControl.FileSystemRights]::Synchronize)
     $seen = @{}
     foreach ($rule in $rules) {
         $sid = $rule.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value
@@ -358,33 +378,64 @@ $namedCertificates = @(
     Get-ChildItem -LiteralPath 'Cert:\LocalMachine\My' |
         Where-Object { $_.Subject -ceq $certificateSubject -or $_.Issuer -ceq $certificateSubject }
 )
-if ($namedCertificates.Count -gt 1) {
-    throw 'More than one AuditSecurity machine client certificate exists; explicit certificate rotation/reconciliation is required.'
+$expectedLeaf = $ExpectedLeafSha256Fingerprint.Replace(' ', '').ToUpperInvariant()
+$matchingCertificates = if ([string]::IsNullOrWhiteSpace($expectedLeaf)) {
+    @()
+} else {
+    @($namedCertificates | Where-Object {
+        [string]::Equals((Get-Sha256Fingerprint $_), $expectedLeaf, [StringComparison]::Ordinal)
+    })
+}
+if (-not [string]::IsNullOrWhiteSpace($expectedLeaf) -and $matchingCertificates.Count -ne 1) {
+    throw 'The previously pinned AuditSecurity machine client certificate is missing or ambiguous; silent replacement is blocked.'
+}
+if ([string]::IsNullOrWhiteSpace($expectedLeaf) -and $namedCertificates.Count -gt 1) {
+    throw 'Multiple unpinned AuditSecurity machine client certificates exist; explicit reconciliation is required.'
 }
 
 $createdCertificate = $false
+$certificateRotated = $false
+$previousCertificateThumbprint = $null
 $clientCertificate = $null
 try {
-    if ($namedCertificates.Count -eq 1) {
+    if (-not [string]::IsNullOrWhiteSpace($expectedLeaf)) {
+        $clientCertificate = $matchingCertificates[0]
+        $rotationDue = $clientCertificate.NotAfter.ToUniversalTime() -le $now.AddDays(45)
+        if ($rotationDue) {
+            if (-not $AllowRotation -or
+                -not (Test-LeafCertificate $clientCertificate $root $expectedLeaf $true)) {
+                throw 'The pinned AuditSecurity machine client certificate is near expiry or expired but did not pass safe rotation validation.'
+            }
+            $previousCertificateThumbprint = $clientCertificate.Thumbprint
+            $clientCertificate = New-AuditSecurityClientCertificate $root $now
+            $createdCertificate = $true
+            $certificateRotated = $true
+            if (-not (Test-LeafCertificate $clientCertificate $root '')) {
+                throw 'The newly rotated AuditSecurity client certificate failed its own key, EKU, validity or chain verification.'
+            }
+        } elseif (-not (Test-LeafCertificate $clientCertificate $root $expectedLeaf)) {
+            throw 'The existing AuditSecurity machine client certificate failed fingerprint, key, EKU, validity, ACL-chain or trust validation.'
+        }
+    } elseif ($namedCertificates.Count -eq 1) {
         $clientCertificate = $namedCertificates[0]
-        if (-not (Test-LeafCertificate $clientCertificate $root $ExpectedLeafSha256Fingerprint)) {
-            throw 'The existing AuditSecurity machine client certificate failed fingerprint, key, EKU, validity, ACL-chain or trust validation; automatic rotation is blocked.'
+        if (-not (Test-LeafCertificate $clientCertificate $root '')) {
+            if (-not $AllowInitialProvisioning -or -not $AllowRotation -or
+                -not (Test-LeafCertificate $clientCertificate $root '' $true)) {
+                throw 'The existing unpinned AuditSecurity machine client certificate failed validation; automatic replacement is blocked.'
+            }
+            $previousCertificateThumbprint = $clientCertificate.Thumbprint
+            $clientCertificate = New-AuditSecurityClientCertificate $root $now
+            $createdCertificate = $true
+            $certificateRotated = $true
+            if (-not (Test-LeafCertificate $clientCertificate $root '')) {
+                throw 'The newly rotated AuditSecurity client certificate failed its own key, EKU, validity or chain verification.'
+            }
         }
     } else {
-        if (-not $AllowInitialProvisioning -or
-            -not [string]::IsNullOrWhiteSpace($ExpectedLeafSha256Fingerprint)) {
+        if (-not $AllowInitialProvisioning) {
             throw 'The previously provisioned AuditSecurity machine client certificate is missing; silent replacement is blocked.'
         }
-
-        $notAfter = $now.AddDays(397)
-        if ($notAfter -ge $root.NotAfter.ToUniversalTime()) {
-            $notAfter = $root.NotAfter.ToUniversalTime().AddDays(-1)
-        }
-        if ($notAfter -le $now.AddDays(45)) {
-            throw 'The existing MD-Gsm Root CA does not have enough remaining validity to issue an AuditSecurity client certificate.'
-        }
-
-        $clientCertificate = New-SelfSignedCertificate -Type Custom -Subject $certificateSubject -Signer $root -CertStoreLocation 'Cert:\LocalMachine\My' -Provider 'Microsoft Software Key Storage Provider' -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -KeyUsage DigitalSignature -KeyExportPolicy NonExportable -NotAfter $notAfter -TextExtension @('2.5.29.19={critical}{text}ca=0','2.5.29.37={text}1.3.6.1.5.5.7.3.2')
+        $clientCertificate = New-AuditSecurityClientCertificate $root $now
         $createdCertificate = $true
         if (-not (Test-LeafCertificate $clientCertificate $root '')) {
             throw 'The newly issued AuditSecurity client certificate failed its own key, EKU, validity or chain verification.'
@@ -392,15 +443,18 @@ try {
     }
 
     Set-ExactPrivateKeyAcl $clientCertificate $adminSid $serviceSid
-    if (-not (Test-LeafCertificate $clientCertificate $root $ExpectedLeafSha256Fingerprint)) {
+    $finalFingerprint = Get-Sha256Fingerprint $clientCertificate
+    if (-not (Test-LeafCertificate $clientCertificate $root $finalFingerprint)) {
         throw 'The AuditSecurity machine client certificate failed final validation after applying its exact service private-key ACL.'
     }
 
     [pscustomobject]@{
-        ClientCertificateSha256Fingerprint = Get-Sha256Fingerprint $clientCertificate
+        ClientCertificateSha256Fingerprint = $finalFingerprint
         RootCaSha256Fingerprint = $rootFingerprint
         ClientCertificateNotAfterUtc = $clientCertificate.NotAfter.ToUniversalTime().ToString('o')
         ClientCertificateSubject = $clientCertificate.Subject
+        PreviousClientCertificateThumbprint = $previousCertificateThumbprint
+        CertificateRotated = $certificateRotated
         KeyProvider = 'Microsoft Software Key Storage Provider'
         KeyExportable = $false
     }
