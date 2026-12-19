@@ -14,7 +14,7 @@ namespace MDGsm.Infrastructure.IdentityAccess;
 public sealed class IdentityAccessAuthorizationContractAdapter(
     IValidatedRequestPrincipalAccessor principalAccessor,
     IRequestAuthorizationStore authorizationStore,
-    IProductOwnerBindingLookup? ownerBindingLookup = null) : IIdentityAccessAuthorizationContract, IIdentityAccessBootstrapOwnerBindingContract
+    IProductOwnerBindingLookup? ownerBindingLookup = null) : IIdentityAccessAuthorizationContract, IIdentityAccessScopedAuthorizationContract, IIdentityAccessBootstrapOwnerBindingContract
 {
     private readonly IProductOwnerBindingLookup _ownerBindingLookup =
         ownerBindingLookup ?? new UnavailableProductOwnerBindingLookup();
@@ -114,6 +114,161 @@ public sealed class IdentityAccessAuthorizationContractAdapter(
                 PermissionDecisionStatus.Unavailable, permissionKey, accountId, sessionId, credentialVersion,
                 ModuleContractVersion.Current, "authorization_store_unavailable");
         }
+    }
+
+    public async Task<PermissionDecision> EvaluateCurrentPermissionForScopeAsync(
+        string permissionKey,
+        string scopeKind,
+        Guid? scopeId,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(permissionKey) || !PermissionCatalog.IsKnown(permissionKey)
+            || PermissionCatalog.IsBootstrapOnly(permissionKey))
+        {
+            return new PermissionDecision(
+                PermissionDecisionStatus.Denied, permissionKey ?? string.Empty, null, null, null,
+                ModuleContractVersion.Current, "unknown_or_bootstrap_only_permission");
+        }
+        if (!IsValidScope(scopeKind, scopeId))
+        {
+            return new PermissionDecision(
+                PermissionDecisionStatus.Denied, permissionKey, null, null, null,
+                ModuleContractVersion.Current, "invalid_scope_selector");
+        }
+
+        var principal = await ResolveCurrentPrincipalAsync(cancellationToken);
+        if (!principal.IsAuthenticated
+            || principal.AccountId is not { } accountId
+            || principal.SessionId is not { } sessionId
+            || principal.PrincipalVersion is not { } credentialVersion)
+        {
+            var status = principal.Status == PrincipalDecisionStatus.Unavailable
+                ? PermissionDecisionStatus.Unavailable
+                : PermissionDecisionStatus.Denied;
+            return new PermissionDecision(
+                status, permissionKey, principal.AccountId, principal.SessionId, principal.PrincipalVersion,
+                ModuleContractVersion.Current,
+                principal.Status == PrincipalDecisionStatus.Unavailable
+                    ? "principal_resolution_unavailable"
+                    : "no_validated_session");
+        }
+
+        try
+        {
+            var allowed = await authorizationStore.HasPermissionForLiveSessionInScopeAsync(
+                AccountId.From(accountId), sessionId, credentialVersion,
+                permissionKey, scopeKind, scopeId, cancellationToken);
+            return new PermissionDecision(
+                allowed ? PermissionDecisionStatus.Allowed : PermissionDecisionStatus.Denied,
+                permissionKey, accountId, sessionId, credentialVersion,
+                ModuleContractVersion.Current,
+                allowed ? "live_session_and_exact_account_scope_grant"
+                        : "session_permission_or_scope_not_active");
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            return new PermissionDecision(
+                PermissionDecisionStatus.Unavailable, permissionKey, accountId, sessionId, credentialVersion,
+                ModuleContractVersion.Current, "scoped_authorization_store_unavailable");
+        }
+    }
+
+    public async Task<PermissionDecision> EvaluateCurrentPermissionForScopeInTransactionAsync(
+        string permissionKey,
+        string scopeKind,
+        Guid? scopeId,
+        DbConnection connection,
+        DbTransaction transaction,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(transaction);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (string.IsNullOrWhiteSpace(permissionKey) || !PermissionCatalog.IsKnown(permissionKey)
+            || PermissionCatalog.IsBootstrapOnly(permissionKey))
+        {
+            return new PermissionDecision(
+                PermissionDecisionStatus.Denied, permissionKey ?? string.Empty, null, null, null,
+                ModuleContractVersion.Current, "unknown_or_bootstrap_only_permission");
+        }
+        if (!IsValidScope(scopeKind, scopeId))
+        {
+            return new PermissionDecision(
+                PermissionDecisionStatus.Denied, permissionKey, null, null, null,
+                ModuleContractVersion.Current, "invalid_scope_selector");
+        }
+        if (connection.State != System.Data.ConnectionState.Open
+            || !ReferenceEquals(transaction.Connection, connection))
+        {
+            return new PermissionDecision(
+                PermissionDecisionStatus.Unavailable, permissionKey, null, null, null,
+                ModuleContractVersion.Current, "transaction_connection_mismatch");
+        }
+
+        var principal = await ResolveCurrentPrincipalAsync(cancellationToken);
+        if (!principal.IsAuthenticated
+            || principal.AccountId is not { } accountId
+            || principal.SessionId is not { } sessionId
+            || principal.PrincipalVersion is not { } credentialVersion)
+        {
+            var status = principal.Status == PrincipalDecisionStatus.Unavailable
+                ? PermissionDecisionStatus.Unavailable
+                : PermissionDecisionStatus.Denied;
+            return new PermissionDecision(
+                status, permissionKey, principal.AccountId, principal.SessionId, principal.PrincipalVersion,
+                ModuleContractVersion.Current,
+                principal.Status == PrincipalDecisionStatus.Unavailable
+                    ? "principal_resolution_unavailable"
+                    : "no_validated_session");
+        }
+
+        try
+        {
+            await using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                SELECT identity.has_live_account_permission_for_scope(
+                    @account_id, @session_id, @credential_version,
+                    @permission_key, @scope_kind, @scope_id);
+                """;
+            AddParameter(command, "@account_id", accountId);
+            AddParameter(command, "@session_id", sessionId);
+            AddParameter(command, "@credential_version", credentialVersion);
+            AddParameter(command, "@permission_key", permissionKey);
+            AddParameter(command, "@scope_kind", scopeKind);
+            AddParameter(command, "@scope_id", scopeId);
+            var allowed = Convert.ToBoolean(await command.ExecuteScalarAsync(cancellationToken));
+            return new PermissionDecision(
+                allowed ? PermissionDecisionStatus.Allowed : PermissionDecisionStatus.Denied,
+                permissionKey, accountId, sessionId, credentialVersion,
+                ModuleContractVersion.Current,
+                allowed ? "scoped_permission_and_organization_resolution_locked_until_transaction_end"
+                        : "session_permission_or_scope_not_active");
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            return new PermissionDecision(
+                PermissionDecisionStatus.Unavailable, permissionKey, accountId, sessionId, credentialVersion,
+                ModuleContractVersion.Current, "scoped_authorization_transaction_unavailable");
+        }
+    }
+
+    private static bool IsValidScope(string scopeKind, Guid? scopeId)
+    {
+        if (scopeKind is not ("global" or "self" or "assigned" or "branch" or "warehouse"))
+            return false;
+        if (scopeKind is "branch" or "warehouse")
+            return scopeId is { } id && id != Guid.Empty;
+        return scopeId is null;
     }
 
     public async Task<PermissionDecision> EvaluateCurrentPermissionInTransactionAsync(
