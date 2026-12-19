@@ -60,6 +60,14 @@ public sealed class IdentityAccessAccountPermissionGrantPostgresProofTests
             var store = new PostgresIdentityAccessStores(db);
             var account = AccountId.From(accountId);
 
+            // The API permission context and Desktop navigation use exactly this
+            // live-session effective list; explicit overrides must change it immediately.
+            var effectivePermissions = await ReadEffectivePermissionsAsync(
+                connectionString, accountId, sessionId, 1);
+            Assert.Contains("dashboard.read", effectivePermissions);
+            Assert.Contains("reports.read", effectivePermissions);
+            Assert.DoesNotContain("finance.voucher.post", effectivePermissions);
+
             // The seeded Viewer role grants report read and denies finance posting.
             Assert.True(await store.HasPermissionAsync(account, "reports.read", default));
             Assert.True(await store.HasPermissionForLiveSessionAsync(
@@ -86,6 +94,9 @@ public sealed class IdentityAccessAccountPermissionGrantPostgresProofTests
             Assert.False(await store.HasPermissionAsync(account, "reports.read", default));
             Assert.False(await store.HasPermissionForLiveSessionAsync(
                 account, sessionId, 1, "reports.read", default));
+            effectivePermissions = await ReadEffectivePermissionsAsync(
+                connectionString, accountId, sessionId, 1);
+            Assert.DoesNotContain("reports.read", effectivePermissions);
             await using (var transactionConnection = new NpgsqlConnection(connectionString))
             {
                 await transactionConnection.OpenAsync();
@@ -104,6 +115,9 @@ public sealed class IdentityAccessAccountPermissionGrantPostgresProofTests
             Assert.True(await store.HasPermissionAsync(account, "finance.voucher.post", default));
             Assert.True(await store.HasPermissionForLiveSessionAsync(
                 account, sessionId, 1, "finance.voucher.post", default));
+            effectivePermissions = await ReadEffectivePermissionsAsync(
+                connectionString, accountId, sessionId, 1);
+            Assert.Contains("finance.voucher.post", effectivePermissions);
 
             // Branch-scoped grant metadata is deliberately not treated as a global
             // permission result. Organization must resolve the branch and assignment
@@ -160,6 +174,24 @@ public sealed class IdentityAccessAccountPermissionGrantPostgresProofTests
                 "DELETE FROM identity.accounts WHERE account_id=@account;",
                 ("account", accountId));
         }
+    }
+
+    private static async Task<HashSet<string>> ReadEffectivePermissionsAsync(
+        string connectionString, Guid accountId, Guid sessionId, long credentialVersion)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(
+            "SELECT permission_key FROM identity.list_live_account_permissions(@account, @session, @version);",
+            connection);
+        command.Parameters.AddWithValue("account", accountId);
+        command.Parameters.AddWithValue("session", sessionId);
+        command.Parameters.AddWithValue("version", credentialVersion);
+        await using var reader = await command.ExecuteReaderAsync();
+        var values = new HashSet<string>(StringComparer.Ordinal);
+        while (await reader.ReadAsync())
+            values.Add(reader.GetString(0));
+        return values;
     }
 
     private static async Task InsertGrantAsync(
