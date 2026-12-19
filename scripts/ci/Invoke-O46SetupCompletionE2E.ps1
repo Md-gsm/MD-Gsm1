@@ -220,16 +220,13 @@ SELECT
  (SELECT count(*) FROM organization.first_run_receipts)::text || '|' ||
  (SELECT count(*) FROM organization.relationship_history)::text || '|' ||
  (SELECT count(*) FROM organization.audit_outbox_events WHERE source_module_code='organization')::text || '|' ||
- (SELECT count(*) FROM organization.audit_outbox_delivery d
-    JOIN organization.audit_outbox_events e USING(event_id)
-   WHERE e.source_module_code='organization' AND d.state='PENDING')::text || '|' ||
  (SELECT count(*) FROM accounting.fiscal_periods)::text || '|' ||
  (SELECT count(*) FROM accounting.initial_fiscal_period_receipts)::text;
 '@
         $result = & $PsqlPath -X -w -h 127.0.0.1 -p ([string]$port) -U postgres -d mdgsm -v ON_ERROR_STOP=1 -t -A -q -c $sql 2>&1
         $code = $LASTEXITCODE
         $actual = (@($result | ForEach-Object { [string]$_ }) -join '').Trim()
-        $expected = '1|1|1|1|1|1|1|1|6|6|6|1|1'
+        $expected = '1|1|1|1|1|1|1|1|6|6|1|1'
         if ($code -ne 0 -or $actual -cne $expected) {
             throw ('PostgreSQL first-run row proof failed. ExitCode=' + $code + '; Expected=' + $expected + '; Actual=' + $actual)
         }
@@ -238,6 +235,40 @@ SELECT
         $admin = $null
     }
 }
+function Assert-AuditSecurityDelivery([int] $TimeoutSeconds = 120) {
+    $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
+    $lastState = 'not_checked'
+    $sql = @'
+SELECT
+ (SELECT count(*) FROM organization.audit_outbox_delivery d
+    JOIN organization.audit_outbox_events e USING(event_id)
+   WHERE e.source_module_code='organization' AND d.state='PENDING')::text || '|' ||
+ (SELECT count(*) FROM organization.audit_outbox_delivery d
+    JOIN organization.audit_outbox_events e USING(event_id)
+   WHERE e.source_module_code='organization' AND d.state='IN_FLIGHT')::text || '|' ||
+ (SELECT count(*) FROM organization.audit_outbox_delivery d
+    JOIN organization.audit_outbox_events e USING(event_id)
+   WHERE e.source_module_code='organization' AND d.state='ACKNOWLEDGED')::text || '|' ||
+ (SELECT count(*) FROM organization.audit_outbox_delivery d
+    JOIN organization.audit_outbox_events e USING(event_id)
+   WHERE e.source_module_code='organization' AND d.state='QUARANTINED')::text || '|' ||
+ (SELECT count(*) FROM audit_security.events WHERE source_module_code='organization')::text || '|' ||
+ (SELECT count(*) FROM audit_security.acknowledgements a
+    JOIN audit_security.events e USING(event_id)
+   WHERE e.source_module_code='organization')::text;
+'@
+    do {
+        $lastState = Invoke-SetupDatabaseQuery $sql
+        if ($lastState -ceq '0|0|6|0|6|6') {
+            Write-Host 'PASS: all six Organization source Outbox events were delivered over pinned mTLS, committed to the immutable central AuditSecurity ledger, durably acknowledged and marked ACKNOWLEDGED locally.'
+            return
+        }
+        Start-Sleep -Milliseconds 500
+    } while ([DateTime]::UtcNow -lt $deadline)
+
+    throw ('AuditSecurity end-to-end delivery did not reach six matching durable acknowledgements. SafeStateCounts=' + $lastState)
+}
+
 function Close-Login($Process) {
     $Process.Refresh()
     if (-not $Process.HasExited) {
@@ -365,10 +396,38 @@ function Invoke-OwnerLoginAndAssertDashboard($LoginProcess) {
         }
         Start-Sleep -Milliseconds 250
 
-        $root = [System.Windows.Automation.AutomationElement]::FromHandle($LoginProcess.MainWindowHandle)
-        $usernameControl = Find-Control $root 'IdentityAccess.Login.Username'
-        $passwordControl = Find-Control $root 'IdentityAccess.Login.Password'
-        $submitControl = Find-Control $root 'IdentityAccess.Login.Submit'
+        # Wait for the newly created WPF window's UI Automation tree to be published.
+        # MainWindowTitle can become visible before all AutomationIds are available,
+        # particularly after an installer Repair has restarted the Desktop process.
+        $controlDeadline = [DateTime]::UtcNow.AddSeconds(20)
+        $root = $null
+        $usernameControl = $null
+        $passwordControl = $null
+        $submitControl = $null
+        do {
+            $LoginProcess.Refresh()
+            if ($LoginProcess.MainWindowHandle -ne [IntPtr]::Zero) {
+                $candidateRoot = [System.Windows.Automation.AutomationElement]::FromHandle(
+                    $LoginProcess.MainWindowHandle)
+                $candidateUsername = Find-ControlOptional $candidateRoot 'IdentityAccess.Login.Username'
+                $candidatePassword = Find-ControlOptional $candidateRoot 'IdentityAccess.Login.Password'
+                $candidateSubmit = Find-ControlOptional $candidateRoot 'IdentityAccess.Login.Submit'
+                if ($null -ne $candidateUsername -and
+                    $null -ne $candidatePassword -and
+                    $null -ne $candidateSubmit) {
+                    $root = $candidateRoot
+                    $usernameControl = $candidateUsername
+                    $passwordControl = $candidatePassword
+                    $submitControl = $candidateSubmit
+                    break
+                }
+            }
+            Start-Sleep -Milliseconds 200
+        } while ([DateTime]::UtcNow -lt $controlDeadline)
+
+        if ($null -eq $submitControl) {
+            throw 'The WPF Login window did not publish its username, password and submit AutomationIds within 20 seconds.'
+        }
         $usernameValue = [System.Windows.Automation.ValuePattern]$usernameControl.GetCurrentPattern(
             [System.Windows.Automation.ValuePattern]::Pattern)
         $usernameValue.SetValue($proof.Username)
@@ -548,12 +607,13 @@ if ($Mode -eq 'Complete') {
         $completed = Wait-Completed 1
     }
     Assert-PostgreSqlRows
+    Assert-AuditSecurityDelivery
     $login = Wait-Window $loginTitle 90 -RejectWizard
     if ($login.Id -ne $wizard.Id) {
         throw 'The first-run Wizard and ordinary Login were not displayed by the same Desktop process.'
     }
     Write-Host ('PASS: OwnerBound -> OrganizationCreated -> InitialFiscalPeriodCreated -> durable Completed. SetupOperationId=' + [string]$completed.SetupOperationId)
-    Write-Host 'PASS: PostgreSQL 18 first-run records: Owner=1, Organization=1, Unit=1, Branch=1, Warehouse=1, Owner assignments=2, History=6, Outbox=6, PENDING deliveries=6, FiscalPeriod=1, Accounting receipt=1.'
+    Write-Host 'PASS: PostgreSQL 18 first-run records: Owner=1, Organization=1, Unit=1, Branch=1, Warehouse=1, Owner assignments=2, History=6, Outbox=6, FiscalPeriod=1, Accounting receipt=1.'
     Write-Host 'PASS: the same WPF process handed off from Setup Wizard to the ordinary Login window.'
     $dashboard = Invoke-OwnerLoginAndAssertDashboard $login
     Close-DashboardAndAssertLogout $dashboard

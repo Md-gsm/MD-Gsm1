@@ -588,7 +588,7 @@ function Invoke-DatabasePhase {
     if ([string]::IsNullOrWhiteSpace($OperationsSqlDirectory)) {
         $OperationsSqlDirectory = $ProvisioningSqlDirectory
     }
-    foreach ($operationSqlName in @('identityaccess-runtime-role-grants.sql', 'organization-first-run-runtime-role-grants.sql', 'accounting-first-run-runtime-role-grants.sql')) {
+    foreach ($operationSqlName in @('identityaccess-runtime-role-grants.sql', 'organization-first-run-runtime-role-grants.sql', 'accounting-first-run-runtime-role-grants.sql', 'auditsecurity-runtime-role-grants.sql')) {
         $operationSqlPath = Join-Path $OperationsSqlDirectory $operationSqlName
         if (-not (Test-Path -LiteralPath $operationSqlPath -PathType Leaf) -or (Get-Item -LiteralPath $operationSqlPath).Length -le 0) {
             throw ('A required bundled Runtime grants file is missing or empty: ' + $operationSqlName)
@@ -751,7 +751,7 @@ function Invoke-InstallPhase {
             -not [string]::Equals(([string]$postgresService.StartName).Trim(), 'NT AUTHORITY\LocalService', [StringComparison]::OrdinalIgnoreCase)) {
             throw 'The Database phase did not prove the expected ready PostgreSQL 18.7 service and API LOGIN.'
         }
-        Write-SetupLog 'PASS: offline PostgreSQL 18.7, Migration 0030, all application schemas and restricted IdentityAccess/Organization/Accounting Runtime grants verified before API startup.'
+        Write-SetupLog 'PASS: offline PostgreSQL 18.7, all application migrations, restricted IdentityAccess/Organization/Accounting grants, AuditSecurity ingestion/Outbox roles and DPAPI credentials verified before API startup.'
 
         $script:setupStage = 'protect durable Central Setup lifecycle receipts'
 

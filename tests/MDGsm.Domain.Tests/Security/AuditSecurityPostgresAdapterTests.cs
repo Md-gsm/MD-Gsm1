@@ -1,4 +1,7 @@
 using System.Security.Cryptography;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
 using System.Text;
 using MDGsm.AuditSecurity.Application;
 using MDGsm.AuditSecurity.Contracts;
@@ -193,14 +196,29 @@ public sealed class AuditSecurityPostgresAdapterTests
                 await transaction.RollbackAsync();
             }
 
-            var leases = await outboxStore.ClaimBatchAsync(
-                AuditEventOutboxWorkerIdentity.LogicalIdentity, 10, TimeSpan.FromMinutes(1), CancellationToken.None);
-            var lease = Assert.Single(leases);
-            Assert.Equal(sourceEvent.EventId, lease.EventId);
-
             var ingestion = new AuditEventIngestionContractAdapter(appender);
-            var receipt = await ingestion.AppendAsync(lease.Submission, CancellationToken.None);
-            await outboxStore.MarkAcknowledgedAsync(lease, receipt, CancellationToken.None);
+            using var ingestionHttpClient = new HttpClient(
+                new AuditEventIngestionTestHandler(ingestion))
+            {
+                BaseAddress = new Uri("https://audit.test/")
+            };
+            var dispatcher = new AuditEventOutboxDispatcher(
+                outboxStore,
+                new HttpAuditEventIngestionClient(ingestionHttpClient),
+                TimeProvider.System,
+                new AuditOutboxWorkerOptions(
+                    BatchSize: 10,
+                    LeaseDuration: TimeSpan.FromMinutes(1),
+                    MaximumAttempts: 5,
+                    MaximumEventAge: TimeSpan.FromDays(1),
+                    InitialRetryDelay: TimeSpan.FromSeconds(1),
+                    MaximumRetryDelay: TimeSpan.FromMinutes(1)));
+
+            var dispatchResult = await dispatcher.DispatchBatchAsync(CancellationToken.None);
+            Assert.Equal(1, dispatchResult.Claimed);
+            Assert.Equal(1, dispatchResult.Acknowledged);
+            Assert.Equal(0, dispatchResult.Retried);
+            Assert.Equal(0, dispatchResult.Quarantined);
             Assert.Equal("ACKNOWLEDGED", await ScalarTextAsync(connectionString,
                 $"SELECT state FROM {Q(sourceSchema)}.audit_outbox_delivery WHERE event_id=@id;", sourceEvent.EventId));
 
@@ -604,4 +622,33 @@ public sealed class AuditSecurityPostgresAdapterTests
     }
 
     private static string Q(string identifier) => "\"" + identifier + "\"";
+    private sealed class AuditEventIngestionTestHandler(
+        IAuditEventIngestionContract ingestion) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            if (request.Method != HttpMethod.Post
+                || !string.Equals(
+                    request.RequestUri?.AbsolutePath,
+                    "/api/v1/audit/events",
+                    StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+
+            var submission = await request.Content!.ReadFromJsonAsync<AuditEventSubmission>(
+                cancellationToken: cancellationToken);
+            if (submission is null)
+                return new HttpResponseMessage(HttpStatusCode.BadRequest);
+
+            var receipt = await ingestion.AppendAsync(submission, cancellationToken);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(
+                    receipt,
+                    options: new JsonSerializerOptions(JsonSerializerDefaults.Web))
+            };
+        }
+    }
+
 }
