@@ -71,7 +71,15 @@ internal sealed class DesktopApiConnection : IDisposable
         var normalizedBaseAddress = new Uri(
             uri.AbsoluteUri.EndsWith("/", StringComparison.Ordinal) ? uri.AbsoluteUri : uri.AbsoluteUri + "/",
             UriKind.Absolute);
-        var httpClient = new HttpClient
+        // Desktop bearer credentials must go only to the configured API endpoint.
+        // Do not route local/LAN API traffic through an ambient workstation proxy,
+        // and never forward an authenticated request to an HTTP redirect target.
+        var handler = new HttpClientHandler
+        {
+            UseProxy = false,
+            AllowAutoRedirect = false
+        };
+        var httpClient = new HttpClient(handler, disposeHandler: true)
         {
             BaseAddress = normalizedBaseAddress,
             Timeout = TimeSpan.FromSeconds(timeoutSeconds)
