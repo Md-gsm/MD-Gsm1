@@ -216,15 +216,23 @@ public sealed class AuditSecurityPostgresAdapterTests
             // SHA-256 fingerprints, Client Authentication EKU and certificate chain.
             ingestionApp.Use(async (context, next) =>
             {
-                if (context.Request.IsHttps
+                var authenticated = context.Request.IsHttps
                     && string.Equals(
                         context.Request.Headers["X-Test-Machine-Authenticated"],
                         "test-only",
-                        StringComparison.Ordinal))
+                        StringComparison.Ordinal);
+                if (!authenticated)
                 {
-                    context.Items[AuditSecurityMachineAuthenticationMiddleware.AuthenticatedItemKey] = true;
+                    // Simulate the production certificate middleware's pre-endpoint rejection.
+                    // This must short-circuit before the endpoint attempts to read any body bytes.
+                    context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                    await context.Response.WriteAsJsonAsync(
+                        new { error = "machine_authentication_required" },
+                        context.RequestAborted);
+                    return;
                 }
 
+                context.Items[AuditSecurityMachineAuthenticationMiddleware.AuthenticatedItemKey] = true;
                 await next(context);
             });
             ingestionApp.MapAuditSecurityIngestion();
