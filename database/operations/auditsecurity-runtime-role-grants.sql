@@ -41,6 +41,8 @@ BEGIN
 END
 $$;
 
+GRANT CONNECT ON DATABASE mdgsm TO audit_security_ingest, audit_delivery_worker;
+
 GRANT USAGE ON SCHEMA audit_security TO audit_security_ingest;
 GRANT SELECT, INSERT, UPDATE ON audit_security.stream_heads TO audit_security_ingest;
 GRANT SELECT, INSERT ON audit_security.events TO audit_security_ingest;
