@@ -2,7 +2,7 @@ using System.Net.Http.Headers;
 using System.Globalization;
 using System.Net.Http.Json;
 using System.Text.Json;
-using MDGsm.IdentityAccess.Contracts;
+using MDGsm.IdentityAccess.Contracts;\nusing MDGsm.IdentityAccess.Domain;
 using MDGsm.Client;
 
 namespace MDGsm.Host.Client;
@@ -46,6 +46,40 @@ public sealed class IdentityAccessApiClient(HttpClient httpClient)
         catch (JsonException)
         {
             throw new InvalidDataException("IdentityAccess returned an invalid login response.");
+        }
+    }
+
+    public async Task<IdentityAccessPermissionContext> GetCurrentPermissionContextAsync(
+        string accessToken,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(accessToken);
+        using var request = new HttpRequestMessage(HttpMethod.Get, "api/v1/identity/access-context/permissions");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        using var response = await httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+            throw await CreateExceptionAsync(response, cancellationToken).ConfigureAwait(false);
+
+        try
+        {
+            var context = await response.Content.ReadFromJsonAsync<IdentityAccessPermissionContext>(
+                JsonOptions, cancellationToken).ConfigureAwait(false);
+            if (context is null
+                || context.AccountId == Guid.Empty
+                || context.SessionId == Guid.Empty
+                || context.CredentialVersion <= 0
+                || context.ContractVersion != ModuleContractVersion.Current
+                || context.PermissionKeys is null
+                || context.PermissionKeys.Any(key =>
+                    string.IsNullOrWhiteSpace(key)
+                    || key == PermissionCatalog.BootstrapInitialOwnerResourceAssignments)
+                || context.PermissionKeys.Distinct(StringComparer.Ordinal).Count() != context.PermissionKeys.Count)
+                throw new InvalidDataException("IdentityAccess returned an invalid effective permission context.");
+            return context;
+        }
+        catch (JsonException)
+        {
+            throw new InvalidDataException("IdentityAccess returned an invalid effective permission context.");
         }
     }
 
