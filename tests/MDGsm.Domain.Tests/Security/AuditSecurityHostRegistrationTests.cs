@@ -43,6 +43,24 @@ public sealed class AuditSecurityHostRegistrationTests
     }
 
     [Fact]
+    public void Ingestion_requires_the_exact_dedicated_database_login()
+    {
+        var services = new ServiceCollection();
+        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        {
+            ["AuditSecurity:Ingestion:Enabled"] = "true",
+            ["Network:Mode"] = "Https",
+            ["AuditSecurity:MutualTls:ClientCertificateSha256Fingerprint"] = new string('A', 64),
+            ["AuditSecurity:MutualTls:RootCaSha256Fingerprint"] = new string('B', 64),
+            ["AuditSecurity:Ingestion:ConnectionString"] =
+                "Host=127.0.0.1;Port=5432;Database=mdgsm;Username=unexpected_login;Password=secret"
+        });
+
+        Assert.Throws<InvalidOperationException>(
+            () => services.AddAuditSecurityIngestion(configuration));
+    }
+
+    [Fact]
     public void Ingestion_rejects_missing_machine_tls_configuration()
     {
         var services = new ServiceCollection();
