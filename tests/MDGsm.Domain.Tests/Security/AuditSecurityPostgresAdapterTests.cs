@@ -254,6 +254,8 @@ public sealed class AuditSecurityPostgresAdapterTests
             ingestionBuilder.Services.AddSingleton<IAuditEventIngestionContract>(ingestion);
 
             await using var ingestionApp = ingestionBuilder.Build();
+            // Record the endpoint result for useful diagnostics if the source cannot persist ACK.
+            var lastIngestionStatusCode = 0;
             // The test-only marker stands in for a successful Kestrel mTLS handshake.
             // Production middleware sets this item only after validating the peer leaf/root
             // SHA-256 fingerprints, Client Authentication EKU and certificate chain.
@@ -277,15 +279,10 @@ public sealed class AuditSecurityPostgresAdapterTests
 
                 context.Items[AuditSecurityMachineAuthenticationMiddleware.AuthenticatedItemKey] = true;
                 await next(context);
+                lastIngestionStatusCode = context.Response.StatusCode;
             });
             ingestionApp.MapAuditSecurityIngestion();
             await ingestionApp.StartAsync();
-            var lastIngestionStatusCode = 0;
-            ingestionApp.Use(async (context, next) =>
-            {
-                await next(context);
-                lastIngestionStatusCode = context.Response.StatusCode;
-            });
 
             // The real machine-auth middleware is independently tested to reject HTTPS
             // requests without a pinned client certificate before reading the body. Here we
