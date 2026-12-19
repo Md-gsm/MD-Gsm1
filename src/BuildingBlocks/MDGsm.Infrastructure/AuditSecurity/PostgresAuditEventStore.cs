@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using MDGsm.AuditSecurity.Application;
 using MDGsm.AuditSecurity.Domain;
+using MDGsm.AuditSecurity.Contracts;
 using Npgsql;
 using NpgsqlTypes;
 
@@ -146,7 +147,9 @@ public sealed class PostgresAuditEventStore : IAuditEventStore
     {
         private AuditAppendState? _lockedState;
         private bool _eventInserted;
+        private bool _eventFound;
         private bool _headAdvanced;
+        private bool _acknowledgementPersisted;
         private bool _committed;
         private bool _disposed;
 
@@ -202,7 +205,9 @@ public sealed class PostgresAuditEventStore : IAuditEventStore
                 """, connection, transaction);
             command.Parameters.AddWithValue("event_id", eventId);
             await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-            return await reader.ReadAsync(cancellationToken) ? ReadRecord(reader) : null;
+            var found = await reader.ReadAsync(cancellationToken);
+            _eventFound = found;
+            return found ? ReadRecord(reader) : null;
         }
 
         public async Task InsertEventAsync(AuditEventRecord record, CancellationToken cancellationToken)
@@ -291,11 +296,87 @@ public sealed class PostgresAuditEventStore : IAuditEventStore
             _headAdvanced = true;
         }
 
+        public async Task PersistAcknowledgementAsync(
+            AuditAppendReceipt receipt,
+            CancellationToken cancellationToken)
+        {
+            EnsureLocked();
+            ArgumentNullException.ThrowIfNull(receipt);
+            if (_acknowledgementPersisted)
+                throw new InvalidOperationException("A durable acknowledgement has already been persisted in this transaction.");
+            if (receipt.EventId == Guid.Empty || receipt.AuditStreamId != streamId || receipt.Sequence < 1
+                || !string.Equals(receipt.ContractVersion, ModuleContractVersion.Current, StringComparison.Ordinal))
+                throw new ArgumentException("The acknowledgement does not match the active AuditSecurity contract or stream.", nameof(receipt));
+
+            byte[] digest;
+            byte[] eventHash;
+            try
+            {
+                digest = Convert.FromHexString(receipt.IntentDigestHex);
+                eventHash = Convert.FromHexString(receipt.EventHashHex);
+            }
+            catch (FormatException exception)
+            {
+                throw new ArgumentException("The acknowledgement digest or event hash is malformed.", nameof(receipt), exception);
+            }
+            if (digest.Length != 32 || eventHash.Length != 32)
+                throw new ArgumentException("The acknowledgement digest and event hash must be SHA-256 values.", nameof(receipt));
+
+            await using (var insert = new NpgsqlCommand($"""
+                INSERT INTO {schema}.acknowledgements
+                (
+                    event_id,audit_stream_id,stream_sequence,contract_version,
+                    intent_digest,event_hash
+                )
+                SELECT e.event_id,e.audit_stream_id,e.stream_sequence,@contract_version,
+                       @intent_digest,@event_hash
+                FROM {schema}.events e
+                WHERE e.event_id=@event_id
+                  AND e.audit_stream_id=@stream_id
+                  AND e.stream_sequence=@sequence
+                  AND e.intent_digest=@intent_digest
+                  AND e.event_hash=@event_hash
+                ON CONFLICT (event_id) DO NOTHING;
+                """, connection, transaction))
+            {
+                insert.Parameters.AddWithValue("event_id", receipt.EventId);
+                insert.Parameters.AddWithValue("stream_id", receipt.AuditStreamId);
+                insert.Parameters.AddWithValue("sequence", receipt.Sequence);
+                insert.Parameters.AddWithValue("contract_version", receipt.ContractVersion);
+                insert.Parameters.AddWithValue("intent_digest", digest);
+                insert.Parameters.AddWithValue("event_hash", eventHash);
+                await insert.ExecuteNonQueryAsync(cancellationToken);
+            }
+
+            await using (var verify = new NpgsqlCommand($"""
+                SELECT audit_stream_id,stream_sequence,contract_version,intent_digest,event_hash
+                FROM {schema}.acknowledgements
+                WHERE event_id=@event_id;
+                """, connection, transaction))
+            {
+                verify.Parameters.AddWithValue("event_id", receipt.EventId);
+                await using var reader = await verify.ExecuteReaderAsync(cancellationToken);
+                if (!await reader.ReadAsync(cancellationToken)
+                    || reader.GetGuid(0) != receipt.AuditStreamId
+                    || reader.GetInt64(1) != receipt.Sequence
+                    || !string.Equals(reader.GetString(2), receipt.ContractVersion, StringComparison.Ordinal)
+                    || !CryptographicOperations.FixedTimeEquals(reader.GetFieldValue<byte[]>(3), digest)
+                    || !CryptographicOperations.FixedTimeEquals(reader.GetFieldValue<byte[]>(4), eventHash))
+                    throw new InvalidOperationException(
+                        "The central durable acknowledgement is missing or conflicts with the committed event.");
+            }
+
+            _acknowledgementPersisted = true;
+        }
+
         public async Task CommitAsync(CancellationToken cancellationToken)
         {
             EnsureLocked();
-            if (!_eventInserted || !_headAdvanced)
-                throw new InvalidOperationException("An append transaction cannot commit without both the event and its stream head.");
+            var isNewAppend = _eventInserted && _headAdvanced;
+            var isVerifiedReplay = _eventFound && !_eventInserted && !_headAdvanced;
+            if ((!isNewAppend && !isVerifiedReplay) || !_acknowledgementPersisted)
+                throw new InvalidOperationException(
+                    "An append transaction can commit only after a new event/head or verified replay and its durable acknowledgement.");
             await transaction.CommitAsync(cancellationToken);
             _committed = true;
         }
