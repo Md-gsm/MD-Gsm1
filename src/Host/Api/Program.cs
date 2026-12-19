@@ -403,6 +403,8 @@ app.UseStatusCodePages();
 if (auditSecurityIngestionEnabled)
     app.UseMiddleware<AuditSecurityMachineAuthenticationMiddleware>();
 app.UseMiddleware<SessionAuthenticationMiddleware>();
+if (builder.Services.Any(descriptor => descriptor.ServiceType == typeof(NpgsqlDataSource)))
+    app.MapIdentityAccessOwnerAdministration();
 var logger = app.Logger;
 logger.LogInformation("MD-Gsm API starting. Protected Persons requests require a validated PostgreSQL-backed session.");
 
