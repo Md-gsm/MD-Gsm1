@@ -2,6 +2,7 @@
 param(
     [Parameter(Mandatory = $true)][ValidatePattern('^[0-9A-Fa-f]{40}$')][string] $RootCaThumbprint,
     [Parameter(Mandatory = $true)][string] $ProtectedApiSecretsDirectory,
+    [Parameter(Mandatory = $true)][string] $ProvisioningAdminSid,
     [string] $ExpectedLeafSha256Fingerprint,
     [string] $ExpectedRootSha256Fingerprint,
     [switch] $AllowInitialProvisioning
@@ -15,13 +16,15 @@ $certificateSubject = 'CN=MD-Gsm AuditSecurity Outbox Worker'
 $ingestionConnectionFile = Join-Path $ProtectedApiSecretsDirectory 'audit-ingestion-connection.dpapi'
 $workerConnectionFile = Join-Path $ProtectedApiSecretsDirectory 'audit-outbox-worker-connection.dpapi'
 
-function Get-CurrentAdminSid {
+function Assert-PrivilegedProvisioningCaller {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-    $principal = [Security.Principal.WindowsPrincipal]::new($identity)
-    if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-        throw 'AuditSecurity machine certificate provisioning requires an elevated local administrator.'
+    $sid = $identity.User.Value
+    if ($sid -cne 'S-1-5-18') {
+        $principal = [Security.Principal.WindowsPrincipal]::new($identity)
+        if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+            throw 'AuditSecurity machine certificate provisioning requires LocalSystem or an elevated local administrator.'
+        }
     }
-    return $identity.User.Value
 }
 
 function Get-ServiceSid {
@@ -226,7 +229,11 @@ if (-not (Test-Path -LiteralPath $ProtectedApiSecretsDirectory -PathType Contain
 Assert-ProtectedConnectionFile $ingestionConnectionFile 'audit_ingestion'
 Assert-ProtectedConnectionFile $workerConnectionFile 'audit_delivery_worker'
 
-$adminSid = Get-CurrentAdminSid
+Assert-PrivilegedProvisioningCaller
+$adminSid = [Security.Principal.SecurityIdentifier]::new($ProvisioningAdminSid).Value
+if ($adminSid -in @('S-1-5-18', 'S-1-5-19', 'S-1-5-20', 'S-1-5-32-544')) {
+    throw 'The original Setup administrator SID is not a valid user principal for private-key ownership.'
+}
 $serviceSid = Get-ServiceSid
 $normalizedRootThumbprint = $RootCaThumbprint.Replace(' ', '').ToUpperInvariant()
 $rootMatches = @(
