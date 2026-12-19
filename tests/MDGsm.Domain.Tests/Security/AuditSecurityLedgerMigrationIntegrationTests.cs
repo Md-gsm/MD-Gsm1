@@ -1,7 +1,10 @@
 using MDGsm.AuditSecurity.Application;
+using MDGsm.AuditSecurity.Contracts;
+using MDGsm.Api.AuditSecurity;
 using MDGsm.AuditSecurity.Domain;
 using MDGsm.Infrastructure.AuditSecurity;
 using Npgsql;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace MDGsm.Domain.Tests.Security;
@@ -32,10 +35,10 @@ public sealed class AuditSecurityLedgerMigrationIntegrationTests
         Assert.Contains(builder.Host, new[] { "127.0.0.1", "localhost", "::1" });
         Assert.Matches("^mdgsm_(?:ci|identityaccess)_disposable_[0-9]+_[0-9]+$", builder.Database);
 
-        await using var dataSource = NpgsqlDataSource.Create(connectionString);
-        await VerifyDisposableDatabaseAndMigrationsAsync(dataSource);
-        await VerifyLeastPrivilegeBoundaryAsync(dataSource);
-        await VerifyAppendAndDurableReplayAsync(dataSource);
+        await using var adminDataSource = NpgsqlDataSource.Create(connectionString);
+        await VerifyDisposableDatabaseAndMigrationsAsync(adminDataSource);
+        await VerifyLeastPrivilegeBoundaryAsync(adminDataSource);
+        await VerifyAppendAndDurableReplayAsync(connectionString, adminDataSource);
     }
 
     private static async Task VerifyDisposableDatabaseAndMigrationsAsync(NpgsqlDataSource dataSource)
@@ -100,66 +103,184 @@ public sealed class AuditSecurityLedgerMigrationIntegrationTests
         Assert.False((bool)(await command.ExecuteScalarAsync())!);
     }
 
-    private static async Task VerifyAppendAndDurableReplayAsync(NpgsqlDataSource dataSource)
+    private static async Task VerifyAppendAndDurableReplayAsync(
+        string adminConnectionString,
+        NpgsqlDataSource adminDataSource)
     {
-        var store = new PostgresAuditEventStore(dataSource);
-        var appender = new AuditEventAppender(store, new EmptyOnlyAuditEventMetadataPolicy());
-        var eventId = Guid.CreateVersion7();
-        var streamId = Guid.CreateVersion7();
-        var intent = new AuditEventIntent(
-            eventId,
-            streamId,
-            1,
-            1,
-            "SHA-256",
-            "security.delivery.migration.proof",
-            DateTimeOffset.UtcNow,
-            "service",
-            Guid.CreateVersion7(),
-            null,
-            null,
-            "AuditSecurity",
-            Guid.CreateVersion7(),
-            Guid.CreateVersion7(),
-            null,
-            "succeeded",
-            new Dictionary<string, string>(StringComparer.Ordinal));
+        var databaseName = new NpgsqlConnectionStringBuilder(adminConnectionString).Database;
+        if (string.IsNullOrWhiteSpace(databaseName))
+            throw new InvalidOperationException("The migrated disposable database name is required.");
 
-        var first = await appender.AppendAsync(intent, CancellationToken.None);
-        Assert.False(first.Duplicate);
-        Assert.Equal(1L, first.Sequence);
+        var password = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+        await CreateIngestionLoginAsync(adminConnectionString, databaseName, password);
 
-        var storedReceipt = await ReadAcknowledgementAsync(dataSource, eventId);
-        Assert.Equal(1L, storedReceipt.Count);
-        Assert.Equal(first.Sequence, storedReceipt.Sequence);
-        Assert.Equal(first.IntentDigestHex, storedReceipt.IntentDigestHex);
-        Assert.Equal(first.EventHashHex, storedReceipt.EventHashHex);
+        try
+        {
+            var ingestionBuilder = new NpgsqlConnectionStringBuilder(adminConnectionString)
+            {
+                Username = AuditEventIngestionIdentity.PostgreSqlLogin,
+                Password = password,
+                ApplicationName = "MDGsm.AuditSecurity.MigrationProof"
+            };
+            await using var ingestionDataSource = NpgsqlDataSource.Create(ingestionBuilder.ConnectionString);
+            var privilegeVerifier = new AuditSecurityIngestionDatabasePrivilegeVerifier(
+                ingestionDataSource,
+                "audit_security",
+                databaseName,
+                NullLogger<AuditSecurityIngestionDatabasePrivilegeVerifier>.Instance);
+            await privilegeVerifier.VerifyAsync(CancellationToken.None);
 
-        var replay = await appender.AppendAsync(intent, CancellationToken.None);
-        Assert.True(replay.Duplicate);
-        Assert.Equal(first.Sequence, replay.Sequence);
-        Assert.Equal(first.EventHashHex, replay.EventHashHex);
-        Assert.Equal(first.IntentDigestHex, replay.IntentDigestHex);
+            var store = new PostgresAuditEventStore(ingestionDataSource);
+            var appender = new AuditEventAppender(store, new EmptyOnlyAuditEventMetadataPolicy());
+            var eventId = Guid.CreateVersion7();
+            var streamId = Guid.CreateVersion7();
+            var intent = new AuditEventIntent(
+                eventId,
+                streamId,
+                1,
+                1,
+                "SHA-256",
+                "security.delivery.migration.proof",
+                DateTimeOffset.UtcNow,
+                "service",
+                Guid.CreateVersion7(),
+                null,
+                null,
+                "AuditSecurity",
+                Guid.CreateVersion7(),
+                Guid.CreateVersion7(),
+                null,
+                "succeeded",
+                new Dictionary<string, string>(StringComparer.Ordinal));
 
-        var afterReplay = await ReadAcknowledgementAsync(dataSource, eventId);
-        Assert.Equal(1L, afterReplay.Count);
-        Assert.Equal(storedReceipt.Sequence, afterReplay.Sequence);
-        Assert.Equal(storedReceipt.IntentDigestHex, afterReplay.IntentDigestHex);
-        Assert.Equal(storedReceipt.EventHashHex, afterReplay.EventHashHex);
+            var first = await appender.AppendAsync(intent, CancellationToken.None);
+            Assert.False(first.Duplicate);
+            Assert.Equal(1L, first.Sequence);
 
-        await AssertMutationRejectedAsync(
-            dataSource,
-            "UPDATE audit_security.events SET outcome_code='tampered' WHERE event_id=@event_id;",
-            eventId);
-        await AssertMutationRejectedAsync(
-            dataSource,
-            "DELETE FROM audit_security.acknowledgements WHERE event_id=@event_id;",
-            eventId);
-        await AssertMutationRejectedAsync(dataSource, "TRUNCATE TABLE audit_security.acknowledgements;", null);
+            var storedReceipt = await ReadAcknowledgementAsync(ingestionDataSource, eventId);
+            Assert.Equal(1L, storedReceipt.Count);
+            Assert.Equal(first.Sequence, storedReceipt.Sequence);
+            Assert.Equal(first.IntentDigestHex, storedReceipt.IntentDigestHex);
+            Assert.Equal(first.EventHashHex, storedReceipt.EventHashHex);
 
-        var snapshot = await store.ReadSnapshotAsync(streamId, CancellationToken.None);
-        Assert.Single(snapshot.Events);
-        Assert.True(AuditHashChainVerifier.Verify(streamId, snapshot.Events, snapshot.Head).IsValid);
+            var replay = await appender.AppendAsync(intent, CancellationToken.None);
+            Assert.True(replay.Duplicate);
+            Assert.Equal(first.Sequence, replay.Sequence);
+            Assert.Equal(first.EventHashHex, replay.EventHashHex);
+            Assert.Equal(first.IntentDigestHex, replay.IntentDigestHex);
+
+            var afterReplay = await ReadAcknowledgementAsync(ingestionDataSource, eventId);
+            Assert.Equal(1L, afterReplay.Count);
+            Assert.Equal(storedReceipt.Sequence, afterReplay.Sequence);
+            Assert.Equal(storedReceipt.IntentDigestHex, afterReplay.IntentDigestHex);
+            Assert.Equal(storedReceipt.EventHashHex, afterReplay.EventHashHex);
+
+            await AssertPermissionDeniedAsync(
+                ingestionDataSource,
+                "UPDATE audit_security.events SET outcome_code='tampered' WHERE event_id=@event_id;",
+                eventId);
+            await AssertPermissionDeniedAsync(
+                ingestionDataSource,
+                "DELETE FROM audit_security.acknowledgements WHERE event_id=@event_id;",
+                eventId);
+            await AssertPermissionDeniedAsync(
+                ingestionDataSource,
+                "TRUNCATE TABLE audit_security.events;",
+                null);
+            await AssertPermissionDeniedAsync(
+                ingestionDataSource,
+                "TRUNCATE TABLE audit_security.acknowledgements;",
+                null);
+
+            // The object-owner test separately proves that immutable triggers still reject
+            // mutation even for an administrative connection with broad PostgreSQL privileges.
+            await AssertMutationRejectedAsync(
+                adminDataSource,
+                "UPDATE audit_security.events SET outcome_code='tampered' WHERE event_id=@event_id;",
+                eventId);
+            await AssertMutationRejectedAsync(
+                adminDataSource,
+                "DELETE FROM audit_security.acknowledgements WHERE event_id=@event_id;",
+                eventId);
+            await AssertMutationRejectedAsync(
+                adminDataSource,
+                "TRUNCATE TABLE audit_security.events;",
+                null);
+            await AssertMutationRejectedAsync(
+                adminDataSource,
+                "TRUNCATE TABLE audit_security.acknowledgements;",
+                null);
+
+            var snapshot = await store.ReadSnapshotAsync(streamId, CancellationToken.None);
+            Assert.Single(snapshot.Events);
+            Assert.True(AuditHashChainVerifier.Verify(streamId, snapshot.Events, snapshot.Head).IsValid);
+        }
+        finally
+        {
+            await CleanupIngestionLoginAsync(adminConnectionString, databaseName);
+        }
+    }
+
+    private static async Task CreateIngestionLoginAsync(
+        string adminConnectionString,
+        string databaseName,
+        string password)
+    {
+        await using var connection = new NpgsqlConnection(adminConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(
+            """
+            CREATE ROLE mdgsm_audit_security_ingest NOLOGIN NOINHERIT
+                NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+            CREATE ROLE audit_security_ingest LOGIN INHERIT
+                NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS
+                PASSWORD @password;
+            GRANT mdgsm_audit_security_ingest TO audit_security_ingest
+                WITH ADMIN FALSE, INHERIT TRUE, SET TRUE;
+            GRANT CONNECT ON DATABASE @database_name TO audit_security_ingest;
+            GRANT USAGE ON SCHEMA audit_security TO mdgsm_audit_security_ingest;
+            GRANT SELECT, INSERT, UPDATE ON audit_security.stream_heads TO mdgsm_audit_security_ingest;
+            GRANT SELECT, INSERT ON audit_security.events TO mdgsm_audit_security_ingest;
+            GRANT SELECT, INSERT ON audit_security.acknowledgements TO mdgsm_audit_security_ingest;
+            """,
+            connection);
+        command.Parameters.AddWithValue("password", password);
+        command.Parameters.AddWithValue("database_name", databaseName);
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private static async Task CleanupIngestionLoginAsync(
+        string adminConnectionString,
+        string databaseName)
+    {
+        await using var connection = new NpgsqlConnection(adminConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(
+            """
+            REVOKE ALL ON SCHEMA audit_security FROM mdgsm_audit_security_ingest;
+            REVOKE ALL ON ALL TABLES IN SCHEMA audit_security FROM mdgsm_audit_security_ingest;
+            REVOKE CONNECT ON DATABASE @database_name FROM audit_security_ingest;
+            REVOKE mdgsm_audit_security_ingest FROM audit_security_ingest;
+            DROP ROLE IF EXISTS audit_security_ingest;
+            DROP ROLE IF EXISTS mdgsm_audit_security_ingest;
+            """,
+            connection);
+        command.Parameters.AddWithValue("database_name", databaseName);
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private static async Task AssertPermissionDeniedAsync(
+        NpgsqlDataSource dataSource,
+        string sql,
+        Guid? eventId)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync();
+        await using var command = new NpgsqlCommand(sql, connection);
+        if (eventId.HasValue)
+            command.Parameters.AddWithValue("event_id", eventId.Value);
+        var exception = await Assert.ThrowsAsync<PostgresException>(
+            () => command.ExecuteNonQueryAsync());
+        Assert.Equal("42501", exception.SqlState);
     }
 
     private static async Task<(long Count, long Sequence, string IntentDigestHex, string EventHashHex)>
