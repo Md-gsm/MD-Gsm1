@@ -33,7 +33,7 @@ public sealed class SessionAuthenticationMiddleware(
         var isOwnerAdministrationRequest = context.Request.Path.StartsWithSegments(OwnerAdministrationPrefix, StringComparison.OrdinalIgnoreCase);
         var isPasswordChangeRequest = string.Equals(context.Request.Path.Value, PasswordChangePath, StringComparison.OrdinalIgnoreCase);
         var isHeartbeatRequest = string.Equals(context.Request.Path.Value, HeartbeatPath, StringComparison.OrdinalIgnoreCase);
-        var isAccessContextRequest = string.Equals(context.Request.Path.Value, AccessContextPath, StringComparison.OrdinalIgnoreCase);
+        var isAccessContextRequest = context.Request.Path.StartsWithSegments(AccessContextPath, StringComparison.OrdinalIgnoreCase);
         if (!isPersonsRequest && !isAccountManagementRequest && !isOwnerAdministrationRequest && !isPasswordChangeRequest && !isHeartbeatRequest && !isAccessContextRequest)
         {
             await next(context);
