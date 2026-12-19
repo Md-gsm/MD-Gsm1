@@ -12,6 +12,7 @@ namespace MDGsm.Api.AuditSecurity;
 public sealed class AuditSecurityIngestionDatabasePrivilegeVerifier(
     NpgsqlDataSource dataSource,
     string schemaName,
+    string expectedDatabaseName,
     ILogger<AuditSecurityIngestionDatabasePrivilegeVerifier> logger) : IHostedService
 {
     public async Task StartAsync(CancellationToken cancellationToken)
@@ -115,7 +116,7 @@ public sealed class AuditSecurityIngestionDatabasePrivilegeVerifier(
         command.Parameters.AddWithValue("schema_name", schemaName);
         command.Parameters.AddWithValue("expected_login", AuditEventIngestionIdentity.PostgreSqlLogin);
         command.Parameters.AddWithValue("expected_acl_role", AuditEventIngestionIdentity.PostgreSqlAclRole);
-        command.Parameters.AddWithValue("expected_database", "mdgsm");
+        command.Parameters.AddWithValue("expected_database", expectedDatabaseName);
 
         var valid = await command.ExecuteScalarAsync(cancellationToken) as bool? ?? false;
         if (!valid)
