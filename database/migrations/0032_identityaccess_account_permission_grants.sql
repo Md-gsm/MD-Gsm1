@@ -715,13 +715,6 @@ REVOKE ALL ON FUNCTION identity.owner_revoke_account_permission_grant(uuid, uuid
 REVOKE ALL ON FUNCTION identity.owner_revoke_account_sessions(uuid, uuid, bigint, uuid, text) FROM PUBLIC;
 
 GRANT SELECT, INSERT, UPDATE ON identity.account_permission_grants TO mdgsm_schema_owner;
-GRANT EXECUTE ON FUNCTION identity.has_account_permission(uuid, text) TO mdgsm_runtime;
-GRANT EXECUTE ON FUNCTION identity.has_live_account_permission(uuid, uuid, bigint, text) TO mdgsm_runtime;
-GRANT EXECUTE ON FUNCTION identity.owner_create_account(uuid, uuid, bigint, uuid, text, text, text, smallint, text, text, text) TO mdgsm_runtime;
-GRANT EXECUTE ON FUNCTION identity.owner_assign_account_role(uuid, uuid, bigint, uuid, text, text) TO mdgsm_runtime;
-GRANT EXECUTE ON FUNCTION identity.owner_set_account_permission_grant(uuid, uuid, bigint, uuid, text, text, text, uuid, text) TO mdgsm_runtime;
-GRANT EXECUTE ON FUNCTION identity.owner_revoke_account_permission_grant(uuid, uuid, bigint, uuid, uuid, text) TO mdgsm_runtime;
-GRANT EXECUTE ON FUNCTION identity.owner_revoke_account_sessions(uuid, uuid, bigint, uuid, text) TO mdgsm_runtime;
 
 COMMENT ON FUNCTION identity.has_live_account_permission(uuid, uuid, bigint, text) IS
     'Current IdentityAccess authorization for ordinary accounts. Exact session and credential version are validated and permission/grant/role rows are locked FOR SHARE; explicit global account override wins over the role baseline. Immutable Product Owner authority delegates to Migration 0031.';
@@ -880,10 +873,6 @@ REVOKE ALL ON FUNCTION identity.owner_list_assignable_roles(uuid, uuid, bigint) 
 REVOKE ALL ON FUNCTION identity.owner_list_manageable_permissions(uuid, uuid, bigint) FROM PUBLIC;
 REVOKE ALL ON FUNCTION identity.owner_list_account_permission_grants(uuid, uuid, bigint, uuid) FROM PUBLIC;
 
-GRANT EXECUTE ON FUNCTION identity.owner_list_accounts(uuid, uuid, bigint) TO mdgsm_runtime;
-GRANT EXECUTE ON FUNCTION identity.owner_list_assignable_roles(uuid, uuid, bigint) TO mdgsm_runtime;
-GRANT EXECUTE ON FUNCTION identity.owner_list_manageable_permissions(uuid, uuid, bigint) TO mdgsm_runtime;
-GRANT EXECUTE ON FUNCTION identity.owner_list_account_permission_grants(uuid, uuid, bigint, uuid) TO mdgsm_runtime;
 
 
 -- Source modules call this only after Organization has resolved the exact active
@@ -1055,7 +1044,6 @@ $function$;
 ALTER FUNCTION identity.list_live_account_permissions(uuid, uuid, bigint)
     OWNER TO mdgsm_schema_owner;
 REVOKE ALL ON FUNCTION identity.list_live_account_permissions(uuid, uuid, bigint) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION identity.list_live_account_permissions(uuid, uuid, bigint) TO mdgsm_runtime;
 
 COMMENT ON FUNCTION identity.list_live_account_permissions(uuid, uuid, bigint) IS
     'Returns only current effective permission keys for this exact live session, including explicit account allow/deny overrides and immutable Owner authority. Bootstrap-only permission is never included. Runtime receives EXECUTE only.';
@@ -1201,8 +1189,6 @@ ALTER FUNCTION identity.owner_reset_account_password(uuid, uuid, bigint, uuid, t
 
 REVOKE ALL ON FUNCTION identity.owner_set_account_enabled(uuid, uuid, bigint, uuid, boolean, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION identity.owner_reset_account_password(uuid, uuid, bigint, uuid, text, smallint, text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION identity.owner_set_account_enabled(uuid, uuid, bigint, uuid, boolean, text) TO mdgsm_runtime;
-GRANT EXECUTE ON FUNCTION identity.owner_reset_account_password(uuid, uuid, bigint, uuid, text, smallint, text) TO mdgsm_runtime;
 
 COMMENT ON FUNCTION identity.owner_set_account_enabled(uuid, uuid, bigint, uuid, boolean, text) IS
     'Owner-only account status transition. Prevents self/Owner targeting; increments CredentialVersion and revokes all target sessions on any real state change. Runtime receives EXECUTE only.';
