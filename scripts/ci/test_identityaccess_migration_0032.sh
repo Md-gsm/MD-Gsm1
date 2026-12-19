@@ -115,6 +115,58 @@ SELECT CASE WHEN identity.has_live_account_permission(
     :'worker_id'::uuid, :'worker_session_id'::uuid, 1, 'finance.voucher.post'
 ) THEN 1 ELSE 1/0 END;
 
+-- Exact command replay must return the original grant ID and leave its history intact.
+SELECT identity.owner_set_account_permission_grant(
+    :'owner_id'::uuid, :'owner_session_id'::uuid, 1,
+    :'worker_id'::uuid, 'finance.voucher.post', 'allow', 'global', NULL,
+    'temporary accountant access for disposable proof'
+) AS allow_replay_id \gset
+SELECT CASE WHEN :'allow_replay_id'::uuid = :'allow_grant_id'::uuid
+            THEN 1 ELSE 1/0 END;
+
+-- A changed decision closes the old row and appends a new grant instead of
+-- mutating the committed decision in place.
+SELECT identity.owner_set_account_permission_grant(
+    :'owner_id'::uuid, :'owner_session_id'::uuid, 1,
+    :'worker_id'::uuid, 'finance.voucher.post', 'deny', 'global', NULL,
+    'replace temporary finance permission with explicit deny'
+) AS finance_deny_grant_id \gset
+SELECT CASE WHEN NOT identity.has_live_account_permission(
+    :'worker_id'::uuid, :'worker_session_id'::uuid, 1, 'finance.voucher.post'
+) THEN 1 ELSE 1/0 END;
+SELECT CASE WHEN (
+    SELECT revoked_at_utc IS NOT NULL
+       AND revoked_by_account_id = :'owner_id'::uuid
+       AND revoke_reason = 'superseded by a subsequent Owner permission decision'
+      FROM identity.account_permission_grants
+     WHERE account_permission_grant_id = :'allow_grant_id'::uuid
+) THEN 1 ELSE 1/0 END;
+SELECT CASE WHEN :'finance_deny_grant_id'::uuid <> :'allow_grant_id'::uuid
+            THEN 1 ELSE 1/0 END;
+
+SELECT identity.owner_set_account_permission_grant(
+    :'owner_id'::uuid, :'owner_session_id'::uuid, 1,
+    :'worker_id'::uuid, 'finance.voucher.post', 'allow', 'global', NULL,
+    'restore temporary accountant access for disposable proof'
+) AS finance_allow_grant_id \gset
+SELECT CASE WHEN identity.has_live_account_permission(
+    :'worker_id'::uuid, :'worker_session_id'::uuid, 1, 'finance.voucher.post'
+) THEN 1 ELSE 1/0 END;
+SELECT CASE WHEN (
+    SELECT revoked_at_utc IS NOT NULL
+      FROM identity.account_permission_grants
+     WHERE account_permission_grant_id = :'finance_deny_grant_id'::uuid
+) THEN 1 ELSE 1/0 END;
+SELECT CASE WHEN (
+    SELECT count(*) = 1
+      FROM identity.account_permission_grants
+     WHERE account_id = :'worker_id'::uuid
+       AND permission_id = (SELECT permission_id FROM identity.permissions WHERE permission_key='finance.voucher.post')
+       AND scope_kind = 'global'
+       AND scope_id IS NULL
+       AND revoked_at_utc IS NULL
+) THEN 1 ELSE 1/0 END;
+
 SELECT identity.owner_set_account_permission_grant(
     :'owner_id'::uuid, :'owner_session_id'::uuid, 1,
     :'worker_id'::uuid, 'reports.read', 'deny', 'global', NULL,
@@ -155,7 +207,7 @@ SELECT CASE WHEN NOT has_table_privilege(current_user, 'identity.account_permiss
 
 SELECT identity.owner_revoke_account_permission_grant(
     :'owner_id'::uuid, :'owner_session_id'::uuid, 1,
-    :'worker_id'::uuid, :'allow_grant_id'::uuid,
+    :'worker_id'::uuid, :'finance_allow_grant_id'::uuid,
     'remove temporary accountant access after disposable proof'
 );
 
