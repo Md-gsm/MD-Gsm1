@@ -81,6 +81,19 @@ public partial class App : Application
             return;
         }
 
+        if (!session.HasPermission("dashboard.read"))
+        {
+            await session.CloseAsync();
+            completedWizard?.Close();
+            MessageBox.Show(
+                "حساب شما مجوز ورود به داشبورد را ندارد. مدیر سیستم باید دسترسی dashboard.read را برای این حساب فعال کند.",
+                "MD-Gsm — دسترسی ناکافی",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+            Shutdown();
+            return;
+        }
+
         try
         {
             var dashboard = new MainWindow(session);
