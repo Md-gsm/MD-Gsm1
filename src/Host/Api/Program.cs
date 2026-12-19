@@ -281,6 +281,19 @@ if (!string.IsNullOrWhiteSpace(protectedDatabaseConnectionFile))
     builder.Configuration.AddProtectedDatabaseConnectionString(protectedDatabaseConnectionFile);
 }
 
+if (auditSecurityIngestionEnabled)
+{
+    if (!OperatingSystem.IsWindows())
+        throw new PlatformNotSupportedException("AuditSecurity central ingestion is Windows-service-only.");
+    var protectedAuditIngestionConnectionFile =
+        builder.Configuration[ProtectedAuditLedgerIngestionConnectionStringConfiguration.ProtectedFileConfigurationKey];
+    if (string.IsNullOrWhiteSpace(protectedAuditIngestionConnectionFile))
+        throw new InvalidOperationException(
+            "AuditSecurity ingestion is enabled but its protected central connection file is not configured.");
+    builder.Configuration.AddProtectedAuditLedgerIngestionConnectionString(
+        protectedAuditIngestionConnectionFile);
+}
+
 if (auditSecurityOutboxWorkerEnabled)
 {
     if (!OperatingSystem.IsWindows())
