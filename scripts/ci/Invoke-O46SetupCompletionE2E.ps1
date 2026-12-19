@@ -308,7 +308,54 @@ WHERE a.is_bootstrap_account = TRUE
         throw ('Dashboard close did not revoke the Owner PostgreSQL session. SafeCounts=' + $actual)
     }
 }
+function Wait-ApiReadyForOwnerLogin([int] $TimeoutSeconds = 90) {
+    $networkConfigPath = Join-Path $env:ProgramData 'MD-Gsm\Network\api-network.json'
+    if (-not (Test-Path -LiteralPath $networkConfigPath -PathType Leaf)) {
+        throw 'Machine-local API network configuration is missing before the Owner Login proof.'
+    }
+
+    $networkConfig = Get-Content -LiteralPath $networkConfigPath -Raw | ConvertFrom-Json
+    $network = $networkConfig.Network
+    $apiUri = $null
+    if ($network.Mode -cne 'Https' -or [int]$network.Port -ne 5081 -or
+        [string]::IsNullOrWhiteSpace([string]$network.ApiBaseUrl) -or
+        [string]::IsNullOrWhiteSpace([string]$network.ServerName) -or
+        -not [Uri]::TryCreate([string]$network.ApiBaseUrl, [UriKind]::Absolute, [ref]$apiUri) -or
+        $apiUri.Scheme -cne 'https' -or $apiUri.Port -ne 5081 -or
+        $apiUri.Host -cne [string]$network.ServerName -or $apiUri.AbsolutePath -cne '/') {
+        throw 'The API endpoint configuration is not the exact machine-local HTTPS identity expected by the Owner Login proof.'
+    }
+
+    $healthUri = [Uri]::new($apiUri, 'health/ready')
+    $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
+    $lastFailureType = 'not_checked'
+    do {
+        try {
+            $response = Invoke-WebRequest -UseBasicParsing -Uri $healthUri.AbsoluteUri -TimeoutSec 5
+            if ($response.StatusCode -eq 200) {
+                $payload = $response.Content | ConvertFrom-Json
+                if ($payload.status -eq 'ready' -and
+                    $payload.dependency -eq 'postgresql' -and
+                    $payload.identity -eq 'verified' -and
+                    $payload.identityAccess -eq 'ready' -and
+                    [int]$payload.serverMajor -eq 18) {
+                    Write-Host 'PASS: machine-pinned HTTPS API and PostgreSQL 18 readiness were verified before submitting Owner credentials.'
+                    return
+                }
+                $lastFailureType = 'readiness_contract_mismatch'
+            } else {
+                $lastFailureType = 'http_status_' + [string]$response.StatusCode
+            }
+        } catch {
+            $lastFailureType = $_.Exception.GetType().Name
+        }
+        Start-Sleep -Milliseconds 500
+    } while ([DateTime]::UtcNow -lt $deadline)
+
+    throw ('The machine-pinned HTTPS API did not reach IdentityAccess/PostgreSQL readiness before Owner Login. LastFailureType=' + $lastFailureType)
+}
 function Invoke-OwnerLoginAndAssertDashboard($LoginProcess) {
+    Wait-ApiReadyForOwnerLogin
     $proof = Read-OwnerLoginProof
     $result = $null
     try {
