@@ -187,8 +187,8 @@ SELECT identity.owner_set_account_enabled(
     :'worker_id'::uuid, FALSE, 'disable worker for disposable status proof'
 );
 RESET ROLE;
-SELECT CASE WHEN NOT (SELECT NOT is_enabled AND credential_version = 2
-                        FROM identity.accounts WHERE account_id = :'worker_id'::uuid)
+SELECT CASE WHEN (SELECT NOT is_enabled AND credential_version = 2
+                    FROM identity.accounts WHERE account_id = :'worker_id'::uuid)
             THEN 1 ELSE 1/0 END;
 SET ROLE mdgsm_runtime;
 SELECT identity.owner_set_account_enabled(
@@ -196,8 +196,8 @@ SELECT identity.owner_set_account_enabled(
     :'worker_id'::uuid, TRUE, 're-enable worker for disposable status proof'
 );
 RESET ROLE;
-SELECT CASE WHEN NOT (SELECT is_enabled AND credential_version = 3
-                        FROM identity.accounts WHERE account_id = :'worker_id'::uuid)
+SELECT CASE WHEN (SELECT is_enabled AND credential_version = 3
+                    FROM identity.accounts WHERE account_id = :'worker_id'::uuid)
             THEN 1 ELSE 1/0 END;
 
 INSERT INTO identity.sessions
@@ -218,8 +218,8 @@ SELECT identity.owner_reset_account_password(
     'reset worker password for disposable password proof'
 );
 RESET ROLE;
-SELECT CASE WHEN NOT (SELECT must_change_password AND credential_version = 4
-                        FROM identity.accounts WHERE account_id = :'worker_id'::uuid)
+SELECT CASE WHEN (SELECT must_change_password AND credential_version = 4
+                    FROM identity.accounts WHERE account_id = :'worker_id'::uuid)
             THEN 1 ELSE 1/0 END;
 SET ROLE mdgsm_runtime;
 SELECT CASE WHEN NOT identity.has_live_account_permission(
