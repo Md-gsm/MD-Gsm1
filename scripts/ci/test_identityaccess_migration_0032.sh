@@ -20,6 +20,7 @@ SELECT uuidv7()::text AS installation_id \gset
 SELECT uuidv7()::text AS setup_operation_id \gset
 SELECT uuidv7()::text AS owner_session_id \gset
 SELECT uuidv7()::text AS worker_session_id \gset
+SELECT uuidv7()::text AS worker_session2_id \gset
 SELECT uuidv7()::text AS branch_scope_id \gset
 
 INSERT INTO identity.accounts
@@ -177,6 +178,52 @@ SELECT identity.owner_revoke_account_sessions(
 );
 SELECT CASE WHEN NOT identity.has_live_account_permission(
     :'worker_id'::uuid, :'worker_session_id'::uuid, 1, 'finance.voucher.post'
+) THEN 1 ELSE 1/0 END;
+
+-- Disable and re-enable must each increment CredentialVersion and revoke all
+-- pre-existing sessions. Re-enable does not resurrect the old bearer token.
+SELECT identity.owner_set_account_enabled(
+    :'owner_id'::uuid, :'owner_session_id'::uuid, 1,
+    :'worker_id'::uuid, FALSE, 'disable worker for disposable status proof'
+);
+RESET ROLE;
+SELECT CASE WHEN NOT (SELECT NOT is_enabled AND credential_version = 2
+                        FROM identity.accounts WHERE account_id = :'worker_id'::uuid)
+            THEN 1 ELSE 1/0 END;
+SET ROLE mdgsm_runtime;
+SELECT identity.owner_set_account_enabled(
+    :'owner_id'::uuid, :'owner_session_id'::uuid, 1,
+    :'worker_id'::uuid, TRUE, 're-enable worker for disposable status proof'
+);
+RESET ROLE;
+SELECT CASE WHEN NOT (SELECT is_enabled AND credential_version = 3
+                        FROM identity.accounts WHERE account_id = :'worker_id'::uuid)
+            THEN 1 ELSE 1/0 END;
+
+INSERT INTO identity.sessions
+    (session_id, account_id, token_digest, created_at_utc, last_seen_at_utc,
+     lease_expires_at_utc, credential_version_at_issue, client_instance_id)
+VALUES
+    (:'worker_session2_id'::uuid, :'worker_id'::uuid, decode(repeat('33',32),'hex'),
+     clock_timestamp(), clock_timestamp(), clock_timestamp()+interval '10 minutes',
+     3, uuidv7());
+
+SET ROLE mdgsm_runtime;
+SELECT CASE WHEN identity.has_live_account_permission(
+    :'worker_id'::uuid, :'worker_session2_id'::uuid, 3, 'finance.voucher.post'
+) THEN 1 ELSE 1/0 END;
+SELECT identity.owner_reset_account_password(
+    :'owner_id'::uuid, :'owner_session_id'::uuid, 1,
+    :'worker_id'::uuid, 'test-only-new-password-hash', 1,
+    'reset worker password for disposable password proof'
+);
+RESET ROLE;
+SELECT CASE WHEN NOT (SELECT must_change_password AND credential_version = 4
+                        FROM identity.accounts WHERE account_id = :'worker_id'::uuid)
+            THEN 1 ELSE 1/0 END;
+SET ROLE mdgsm_runtime;
+SELECT CASE WHEN NOT identity.has_live_account_permission(
+    :'worker_id'::uuid, :'worker_session2_id'::uuid, 3, 'finance.voucher.post'
 ) THEN 1 ELSE 1/0 END;
 
 RESET ROLE;
