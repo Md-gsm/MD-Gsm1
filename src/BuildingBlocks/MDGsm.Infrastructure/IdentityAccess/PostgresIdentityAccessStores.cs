@@ -101,7 +101,8 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
  public async Task<bool> HasPermissionAsync(AccountId id,string permissionKey,CancellationToken ct)
  {
   ct.ThrowIfCancellationRequested();
-  if(PermissionCatalog.IsBootstrapOnly(permissionKey)||!PermissionCatalog.IsKnown(permissionKey))return false;
+  if (PermissionCatalog.IsBootstrapOnly(permissionKey)) return false;
+  if (!PermissionCatalog.IsKnown(permissionKey)) return false;
   return await db.Database.SqlQuery<bool>($"""
    SELECT identity.has_account_permission({id.Value},{permissionKey}) AS "Value"
    """).SingleAsync(ct);
