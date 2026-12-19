@@ -237,7 +237,7 @@ function Invoke-Psql(
     try {
         $startInfo = [Diagnostics.ProcessStartInfo]::new()
         $startInfo.FileName = $PsqlPath
-        $startInfo.Arguments = '-X -w -h 127.0.0.1 -p ' + [string]$Port +
+        $startInfo.Arguments = '-X -w -q -h 127.0.0.1 -p ' + [string]$Port +
             ' -U "' + $User.Replace('"', '\"') + '" -d "' + $Database.Replace('"', '\"') +
             '" -v ON_ERROR_STOP=1 -t -A -f "' + $SqlFile + '"'
         $startInfo.UseShellExecute = $false
@@ -404,7 +404,7 @@ SELECT (
     }
     $ingestionSetRole = Invoke-Psql 'mdgsm' 'audit_ingestion' $ingestionPassword "SET ROLE mdgsm_audit_ingestion_writer; SELECT session_user || '|' || current_user; RESET ROLE;"
     if ($ingestionSetRole -cne 'audit_ingestion|mdgsm_audit_ingestion_writer') {
-        throw 'AuditSecurity ingestion LOGIN could not enter its exact NOLOGIN capability role.'
+        throw ('AuditSecurity ingestion LOGIN could not enter its exact NOLOGIN capability role. Result=' + $ingestionSetRole)
     }
 
     $workerIdentity = Invoke-Psql 'mdgsm' 'audit_delivery_worker' $workerPassword "SELECT session_user || '|' || current_user || '|' || current_database();"
@@ -413,7 +413,7 @@ SELECT (
     }
     $workerSetRole = Invoke-Psql 'mdgsm' 'audit_delivery_worker' $workerPassword "SET ROLE mdgsm_audit_delivery_worker; SELECT session_user || '|' || current_user; RESET ROLE;"
     if ($workerSetRole -cne 'audit_delivery_worker|mdgsm_audit_delivery_worker') {
-        throw 'AuditSecurity worker LOGIN could not enter its exact NOLOGIN capability role.'
+        throw ('AuditSecurity worker LOGIN could not enter its exact NOLOGIN capability role. Result=' + $workerSetRole)
     }
 
     Write-Output 'PASS: AuditSecurity ingestion and Outbox worker LOGINs use separate DPAPI LocalMachine files with exact Admin/SYSTEM/MDGsmApi ACLs and SET-only NOLOGIN capability roles.'
