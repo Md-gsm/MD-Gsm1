@@ -1036,3 +1036,152 @@ GRANT EXECUTE ON FUNCTION identity.list_live_account_permissions(uuid, uuid, big
 
 COMMENT ON FUNCTION identity.list_live_account_permissions(uuid, uuid, bigint) IS
     'Returns only current effective permission keys for this exact live session, including explicit account allow/deny overrides and immutable Owner authority. Bootstrap-only permission is never included. Runtime receives EXECUTE only.';
+
+
+-- Owner-only employee account status changes. Every actual transition invalidates
+-- existing sessions by advancing CredentialVersion and writing session revocations.
+CREATE OR REPLACE FUNCTION identity.owner_set_account_enabled(
+    p_actor_account_id uuid,
+    p_actor_session_id uuid,
+    p_actor_credential_version bigint,
+    p_target_account_id uuid,
+    p_is_enabled boolean,
+    p_reason text
+)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, identity, pg_temp
+AS $function$
+DECLARE
+    v_previous_enabled boolean;
+BEGIN
+    IF NOT identity.has_live_product_owner_permission(
+        p_actor_account_id, p_actor_session_id, p_actor_credential_version, 'identity.accounts.update') THEN
+        RAISE EXCEPTION 'Owner account status change denied' USING ERRCODE = '42501';
+    END IF;
+    IF p_target_account_id IS NULL OR p_target_account_id = p_actor_account_id
+       OR p_is_enabled IS NULL
+       OR p_reason IS NULL OR length(btrim(p_reason)) NOT BETWEEN 3 AND 500 THEN
+        RAISE EXCEPTION 'Invalid account status payload' USING ERRCODE = '22023';
+    END IF;
+    IF identity.is_product_owner_account(p_target_account_id) THEN
+        RAISE EXCEPTION 'The immutable Product Owner account cannot be disabled or edited' USING ERRCODE = '42501';
+    END IF;
+
+    SELECT account.is_enabled
+      INTO v_previous_enabled
+      FROM identity.accounts AS account
+     WHERE account.account_id = p_target_account_id
+     FOR UPDATE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Target account was not found' USING ERRCODE = 'P0002';
+    END IF;
+
+    IF v_previous_enabled = p_is_enabled THEN
+        RETURN TRUE;
+    END IF;
+
+    UPDATE identity.accounts
+       SET is_enabled = p_is_enabled,
+           credential_version = credential_version + 1,
+           failed_attempt_count = 0,
+           failure_window_started_at = NULL,
+           locked_until = NULL,
+           updated_at_utc = clock_timestamp()
+     WHERE account_id = p_target_account_id;
+
+    UPDATE identity.sessions
+       SET revoked_at_utc = clock_timestamp(),
+           revoke_reason = CASE WHEN p_is_enabled THEN 'owner_account_reenabled' ELSE 'owner_account_disabled' END
+     WHERE account_id = p_target_account_id
+       AND revoked_at_utc IS NULL;
+
+    INSERT INTO identity.security_audit_events
+        (event_id, occurred_at_utc, actor_account_id, subject_account_id, event_type, outcome, correlation_id, details)
+    VALUES
+        (uuidv7(), clock_timestamp(), p_actor_account_id, p_target_account_id,
+         'identity.account.enabled_changed', 'success', 'owner-account-management',
+         jsonb_build_object('previous_enabled', v_previous_enabled,
+                            'new_enabled', p_is_enabled, 'reason', p_reason));
+
+    RETURN TRUE;
+END;
+$function$;
+
+-- Owner-only password reset for a non-owner account. The caller supplies only
+-- an already-hashed password; no raw credential is persisted or placed in audit.
+CREATE OR REPLACE FUNCTION identity.owner_reset_account_password(
+    p_actor_account_id uuid,
+    p_actor_session_id uuid,
+    p_actor_credential_version bigint,
+    p_target_account_id uuid,
+    p_password_hash text,
+    p_password_hash_version smallint,
+    p_reason text
+)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, identity, pg_temp
+AS $function$
+BEGIN
+    IF NOT identity.has_live_product_owner_permission(
+        p_actor_account_id, p_actor_session_id, p_actor_credential_version, 'identity.credentials.reset') THEN
+        RAISE EXCEPTION 'Owner credential reset denied' USING ERRCODE = '42501';
+    END IF;
+    IF p_target_account_id IS NULL OR p_target_account_id = p_actor_account_id
+       OR p_password_hash IS NULL OR length(p_password_hash) = 0
+       OR p_password_hash_version IS NULL OR p_password_hash_version < 1
+       OR p_reason IS NULL OR length(btrim(p_reason)) NOT BETWEEN 3 AND 500 THEN
+        RAISE EXCEPTION 'Invalid account password reset payload' USING ERRCODE = '22023';
+    END IF;
+    IF identity.is_product_owner_account(p_target_account_id) THEN
+        RAISE EXCEPTION 'The immutable Product Owner credential cannot be reset through employee administration' USING ERRCODE = '42501';
+    END IF;
+
+    UPDATE identity.accounts
+       SET password_hash = p_password_hash,
+           password_hash_version = p_password_hash_version,
+           must_change_password = TRUE,
+           credential_version = credential_version + 1,
+           failed_attempt_count = 0,
+           failure_window_started_at = NULL,
+           locked_until = NULL,
+           updated_at_utc = clock_timestamp()
+     WHERE account_id = p_target_account_id;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Target account was not found' USING ERRCODE = 'P0002';
+    END IF;
+
+    UPDATE identity.sessions
+       SET revoked_at_utc = clock_timestamp(),
+           revoke_reason = 'owner_password_reset'
+     WHERE account_id = p_target_account_id
+       AND revoked_at_utc IS NULL;
+
+    INSERT INTO identity.security_audit_events
+        (event_id, occurred_at_utc, actor_account_id, subject_account_id, event_type, outcome, correlation_id, details)
+    VALUES
+        (uuidv7(), clock_timestamp(), p_actor_account_id, p_target_account_id,
+         'identity.account.password_reset', 'success', 'owner-account-management',
+         jsonb_build_object('must_change_password', TRUE, 'reason', p_reason));
+
+    RETURN TRUE;
+END;
+$function$;
+
+ALTER FUNCTION identity.owner_set_account_enabled(uuid, uuid, bigint, uuid, boolean, text)
+    OWNER TO mdgsm_schema_owner;
+ALTER FUNCTION identity.owner_reset_account_password(uuid, uuid, bigint, uuid, text, smallint, text)
+    OWNER TO mdgsm_schema_owner;
+
+REVOKE ALL ON FUNCTION identity.owner_set_account_enabled(uuid, uuid, bigint, uuid, boolean, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION identity.owner_reset_account_password(uuid, uuid, bigint, uuid, text, smallint, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION identity.owner_set_account_enabled(uuid, uuid, bigint, uuid, boolean, text) TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION identity.owner_reset_account_password(uuid, uuid, bigint, uuid, text, smallint, text) TO mdgsm_runtime;
+
+COMMENT ON FUNCTION identity.owner_set_account_enabled(uuid, uuid, bigint, uuid, boolean, text) IS
+    'Owner-only account status transition. Prevents self/Owner targeting; increments CredentialVersion and revokes all target sessions on any real state change. Runtime receives EXECUTE only.';
+COMMENT ON FUNCTION identity.owner_reset_account_password(uuid, uuid, bigint, uuid, text, smallint, text) IS
+    'Owner-only employee password reset. Accepts only password hash/version, forces change at next login, increments CredentialVersion and revokes all target sessions. Owner credentials remain on separate recovery flow.';
