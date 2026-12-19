@@ -43,6 +43,30 @@ public sealed class AuditSecurityHostRegistrationTests
     }
 
     [Fact]
+    public void Ingestion_registers_the_fail_closed_database_privilege_verifier()
+    {
+        var services = new ServiceCollection();
+        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        {
+            ["AuditSecurity:Ingestion:Enabled"] = "true",
+            ["Network:Mode"] = "Https",
+            ["AuditSecurity:MutualTls:ClientCertificateSha256Fingerprint"] = new string('A', 64),
+            ["AuditSecurity:MutualTls:RootCaSha256Fingerprint"] = new string('B', 64),
+            ["AuditSecurity:Ingestion:ConnectionString"] =
+                "Host=127.0.0.1;Port=5432;Database=mdgsm;Username=audit_security_ingest;Password=not-a-real-secret;Maximum Pool Size=20"
+        });
+
+        services.AddAuditSecurityIngestion(configuration);
+
+        Assert.Contains(
+            services,
+            descriptor => descriptor.ServiceType == typeof(AuditSecurityIngestionDatabasePrivilegeVerifier));
+        Assert.Contains(
+            services,
+            descriptor => descriptor.ServiceType == typeof(IHostedService));
+    }
+
+    [Fact]
     public void Ingestion_requires_the_exact_dedicated_database_login()
     {
         var services = new ServiceCollection();
