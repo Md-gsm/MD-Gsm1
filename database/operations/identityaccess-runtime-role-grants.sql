@@ -108,6 +108,22 @@ GRANT EXECUTE ON FUNCTION identity.is_product_owner_account(uuid)
 GRANT EXECUTE ON FUNCTION identity.has_live_product_owner_permission(uuid, uuid, bigint, text)
     TO mdgsm_runtime;
 
+-- Normal permission decisions and owner account administration are exposed only
+-- through fixed SECURITY DEFINER routines; the Runtime receives no table DML.
+GRANT SELECT, INSERT, UPDATE ON identity.account_permission_grants TO mdgsm_schema_owner;
+GRANT EXECUTE ON FUNCTION identity.has_account_permission(uuid, text) TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION identity.has_live_account_permission(uuid, uuid, bigint, text) TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION identity.owner_create_account(uuid, uuid, bigint, uuid, text, text, text, smallint, text, text, text)
+    TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION identity.owner_assign_account_role(uuid, uuid, bigint, uuid, text, text)
+    TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION identity.owner_set_account_permission_grant(uuid, uuid, bigint, uuid, text, text, text, uuid, text)
+    TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION identity.owner_revoke_account_permission_grant(uuid, uuid, bigint, uuid, uuid, text)
+    TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION identity.owner_revoke_account_sessions(uuid, uuid, bigint, uuid, text)
+    TO mdgsm_runtime;
+
 -- Verify the function owner can resolve the IdentityAccess schema and read
 -- only the exact rows needed by these SECURITY DEFINER functions.
 DO $$
@@ -152,8 +168,15 @@ BEGIN
        OR NOT has_function_privilege(
         current_user,
         'identity.has_live_product_owner_permission(uuid, uuid, bigint, text)',
-        'EXECUTE') THEN
-        RAISE EXCEPTION 'mdgsm_runtime lacks one or more fixed IdentityAccess Owner reader EXECUTE privileges';
+        'EXECUTE')
+       OR NOT has_function_privilege(current_user, 'identity.has_account_permission(uuid, text)', 'EXECUTE')
+       OR NOT has_function_privilege(current_user, 'identity.has_live_account_permission(uuid, uuid, bigint, text)', 'EXECUTE')
+       OR NOT has_function_privilege(current_user, 'identity.owner_create_account(uuid, uuid, bigint, uuid, text, text, text, smallint, text, text, text)', 'EXECUTE')
+       OR NOT has_function_privilege(current_user, 'identity.owner_assign_account_role(uuid, uuid, bigint, uuid, text, text)', 'EXECUTE')
+       OR NOT has_function_privilege(current_user, 'identity.owner_set_account_permission_grant(uuid, uuid, bigint, uuid, text, text, text, uuid, text)', 'EXECUTE')
+       OR NOT has_function_privilege(current_user, 'identity.owner_revoke_account_permission_grant(uuid, uuid, bigint, uuid, uuid, text)', 'EXECUTE')
+       OR NOT has_function_privilege(current_user, 'identity.owner_revoke_account_sessions(uuid, uuid, bigint, uuid, text)', 'EXECUTE') THEN
+        RAISE EXCEPTION 'mdgsm_runtime lacks one or more fixed IdentityAccess Owner/permission functions';
     END IF;
 
     IF EXISTS (
@@ -172,7 +195,8 @@ BEGIN
     FOREACH object_name IN ARRAY ARRAY[
         'identity.product_owner_bindings',
         'identity.bootstrap_operations',
-        'identity.bootstrap_challenges'
+        'identity.bootstrap_challenges',
+        'identity.account_permission_grants'
     ]
     LOOP
         IF has_table_privilege(current_user, object_name, 'SELECT')
@@ -189,5 +213,6 @@ END
 $$;
 RESET ROLE;
 
--- Intentionally absent: CREATE/ALTER/DROP, table ownership, DELETE, TRUNCATE,
--- permission/role catalog writes, account inserts, schema CREATE, and sequence grants.
+-- Intentionally absent from the Runtime: direct account/role/permission/grant
+-- table mutations, DELETE/TRUNCATE, DDL, table ownership, schema CREATE and
+-- sequence grants. Owner mutations are routed through the fixed functions above.
