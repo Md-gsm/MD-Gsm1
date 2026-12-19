@@ -2,7 +2,8 @@ using System.Net.Http.Headers;
 using System.Globalization;
 using System.Net.Http.Json;
 using System.Text.Json;
-using MDGsm.IdentityAccess.Contracts;\nusing MDGsm.IdentityAccess.Domain;
+using MDGsm.IdentityAccess.Contracts;
+using MDGsm.IdentityAccess.Domain;
 using MDGsm.Client;
 
 namespace MDGsm.Host.Client;
