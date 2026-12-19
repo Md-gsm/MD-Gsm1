@@ -280,6 +280,12 @@ public sealed class AuditSecurityPostgresAdapterTests
             });
             ingestionApp.MapAuditSecurityIngestion();
             await ingestionApp.StartAsync();
+            var lastIngestionStatusCode = 0;
+            ingestionApp.Use(async (context, next) =>
+            {
+                await next(context);
+                lastIngestionStatusCode = context.Response.StatusCode;
+            });
 
             // The real machine-auth middleware is independently tested to reject HTTPS
             // requests without a pinned client certificate before reading the body. Here we
@@ -301,8 +307,19 @@ public sealed class AuditSecurityPostgresAdapterTests
                     MaximumRetryDelay: TimeSpan.FromMinutes(1)));
 
             var dispatchResult = await dispatcher.DispatchBatchAsync(CancellationToken.None);
+            var deliveryDiagnostic = await ScalarTextAsync(connectionString, $"""
+                SELECT state || '|' || COALESCE(last_failure_code,'') || '|' || COALESCE(quarantine_reason,'')
+                FROM {Q(sourceSchema)}.audit_outbox_delivery
+                WHERE event_id=@id;
+                """, sourceEvent.EventId);
+            var centralEventCount = await ScalarAsync(connectionString,
+                $"SELECT count(*) FROM {Q(auditSchema)}.events WHERE event_id=@id;", sourceEvent.EventId);
+            var centralAcknowledgementCount = await ScalarAsync(connectionString,
+                $"SELECT count(*) FROM {Q(auditSchema)}.acknowledgements WHERE event_id=@id;", sourceEvent.EventId);
             Assert.Equal(1, dispatchResult.Claimed);
-            Assert.Equal(1, dispatchResult.Acknowledged);
+            Assert.True(
+                dispatchResult.Acknowledged == 1,
+                $"Expected one durable ACK. Claimed={dispatchResult.Claimed}; Acknowledged={dispatchResult.Acknowledged}; Retried={dispatchResult.Retried}; Quarantined={dispatchResult.Quarantined}; HttpStatus={lastIngestionStatusCode}; SourceDelivery={deliveryDiagnostic}; CentralEvents={centralEventCount}; CentralAcknowledgements={centralAcknowledgementCount}.");
             Assert.Equal(0, dispatchResult.Retried);
             Assert.Equal(0, dispatchResult.Quarantined);
             Assert.Equal("ACKNOWLEDGED", await ScalarTextAsync(connectionString,
