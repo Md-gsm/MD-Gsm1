@@ -1655,10 +1655,10 @@ WHERE rolname IN (
             }
             throw
         }
-    } else {
-        $ingestionPassword = Assert-AuditSecurityProtectedConnectionFile $auditIngestionConnectionFile $ExpectedProvisioningAdminSid 'audit_ingestion'
-        $workerPassword = Assert-AuditSecurityProtectedConnectionFile $auditWorkerConnectionFile $ExpectedProvisioningAdminSid 'audit_delivery_worker'
     }
+
+    $ingestionPassword = Assert-AuditSecurityProtectedConnectionFile $auditIngestionConnectionFile $ExpectedProvisioningAdminSid 'audit_ingestion'
+    $workerPassword = Assert-AuditSecurityProtectedConnectionFile $auditWorkerConnectionFile $ExpectedProvisioningAdminSid 'audit_delivery_worker'
 
     if ($roleCount -eq 0) {
         $env:MDGSM_AUDIT_INGESTION_PASSWORD = $ingestionPassword
