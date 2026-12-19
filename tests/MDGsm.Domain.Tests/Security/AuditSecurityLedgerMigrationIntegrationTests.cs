@@ -228,24 +228,24 @@ public sealed class AuditSecurityLedgerMigrationIntegrationTests
     {
         await using var connection = new NpgsqlConnection(adminConnectionString);
         await connection.OpenAsync();
-        await using var command = new NpgsqlCommand(
-            """
+        if (password.Length != 64 || password.Any(character =>
+            !(character is >= '0' and <= '9' or >= 'A' and <= 'F')))
+            throw new InvalidOperationException("The disposable ingestion password must be a random 256-bit HEX value.");
+        var quotedDatabase = "\"" + databaseName.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
+        await using var command = new NpgsqlCommand($"""
             CREATE ROLE mdgsm_audit_security_ingest NOLOGIN NOINHERIT
                 NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
             CREATE ROLE audit_security_ingest LOGIN INHERIT
                 NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS
-                PASSWORD @password;
+                PASSWORD '{password}';
             GRANT mdgsm_audit_security_ingest TO audit_security_ingest
                 WITH ADMIN FALSE, INHERIT TRUE, SET TRUE;
-            GRANT CONNECT ON DATABASE @database_name TO audit_security_ingest;
+            GRANT CONNECT ON DATABASE {quotedDatabase} TO audit_security_ingest;
             GRANT USAGE ON SCHEMA audit_security TO mdgsm_audit_security_ingest;
             GRANT SELECT, INSERT, UPDATE ON audit_security.stream_heads TO mdgsm_audit_security_ingest;
             GRANT SELECT, INSERT ON audit_security.events TO mdgsm_audit_security_ingest;
             GRANT SELECT, INSERT ON audit_security.acknowledgements TO mdgsm_audit_security_ingest;
-            """,
-            connection);
-        command.Parameters.AddWithValue("password", password);
-        command.Parameters.AddWithValue("database_name", databaseName);
+            """, connection);
         await command.ExecuteNonQueryAsync();
     }
 
@@ -255,17 +255,15 @@ public sealed class AuditSecurityLedgerMigrationIntegrationTests
     {
         await using var connection = new NpgsqlConnection(adminConnectionString);
         await connection.OpenAsync();
-        await using var command = new NpgsqlCommand(
-            """
+        var quotedDatabase = "\"" + databaseName.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
+        await using var command = new NpgsqlCommand($"""
             REVOKE ALL ON SCHEMA audit_security FROM mdgsm_audit_security_ingest;
             REVOKE ALL ON ALL TABLES IN SCHEMA audit_security FROM mdgsm_audit_security_ingest;
-            REVOKE CONNECT ON DATABASE @database_name FROM audit_security_ingest;
+            REVOKE CONNECT ON DATABASE {quotedDatabase} FROM audit_security_ingest;
             REVOKE mdgsm_audit_security_ingest FROM audit_security_ingest;
             DROP ROLE IF EXISTS audit_security_ingest;
             DROP ROLE IF EXISTS mdgsm_audit_security_ingest;
-            """,
-            connection);
-        command.Parameters.AddWithValue("database_name", databaseName);
+            """, connection);
         await command.ExecuteNonQueryAsync();
     }
 
