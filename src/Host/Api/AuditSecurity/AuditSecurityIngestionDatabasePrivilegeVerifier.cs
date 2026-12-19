@@ -129,22 +129,50 @@ public sealed class AuditSecurityIngestionDatabasePrivilegeVerifier(
                         WHERE relation_oid IS NOT NULL
                     ),
                     false)
-                AND to_regclass('organization.audit_outbox_events') IS NOT NULL
-                AND to_regclass('organization.audit_outbox_delivery') IS NOT NULL
-                AND NOT has_table_privilege(
-                    session_user, to_regclass('organization.audit_outbox_events'), 'SELECT')
-                AND NOT has_table_privilege(
-                    session_user, to_regclass('organization.audit_outbox_events'), 'INSERT')
-                AND NOT has_table_privilege(
-                    session_user, to_regclass('organization.audit_outbox_delivery'), 'SELECT')
-                AND NOT has_table_privilege(
-                    session_user, to_regclass('organization.audit_outbox_delivery'), 'INSERT')
-                AND NOT has_table_privilege(
-                    session_user, to_regclass('organization.audit_outbox_delivery'), 'UPDATE')
-                AND NOT has_table_privilege(
-                    session_user, to_regclass('organization.audit_outbox_delivery'), 'DELETE')
-                AND NOT has_table_privilege(
-                    session_user, to_regclass('organization.audit_outbox_delivery'), 'TRUNCATE')
+                AND (
+                    SELECT count(*) = 2
+                    FROM
+                    (
+                        SELECT relation.oid AS relation_oid
+                        FROM (VALUES
+                            ('audit_outbox_events'::text),
+                            ('audit_outbox_delivery'::text)
+                        ) AS required(relation_name)
+                        JOIN pg_catalog.pg_namespace namespace
+                          ON namespace.nspname = 'organization'
+                        JOIN pg_catalog.pg_class relation
+                          ON relation.relnamespace = namespace.oid
+                         AND relation.relname = required.relation_name
+                         AND relation.relkind = 'r'
+                    ) restricted_relations
+                )
+                AND COALESCE(
+                    (
+                        SELECT bool_and(
+                            NOT has_table_privilege(session_user, restricted_relations.relation_oid, 'SELECT')
+                            AND NOT has_table_privilege(session_user, restricted_relations.relation_oid, 'INSERT')
+                            AND NOT has_table_privilege(session_user, restricted_relations.relation_oid, 'UPDATE')
+                            AND NOT has_table_privilege(session_user, restricted_relations.relation_oid, 'DELETE')
+                            AND NOT has_table_privilege(session_user, restricted_relations.relation_oid, 'TRUNCATE')
+                            AND NOT has_table_privilege(session_user, restricted_relations.relation_oid, 'REFERENCES')
+                            AND NOT has_table_privilege(session_user, restricted_relations.relation_oid, 'TRIGGER')
+                        )
+                        FROM
+                        (
+                            SELECT relation.oid AS relation_oid
+                            FROM (VALUES
+                                ('audit_outbox_events'::text),
+                                ('audit_outbox_delivery'::text)
+                            ) AS required(relation_name)
+                            JOIN pg_catalog.pg_namespace namespace
+                              ON namespace.nspname = 'organization'
+                            JOIN pg_catalog.pg_class relation
+                              ON relation.relnamespace = namespace.oid
+                             AND relation.relname = required.relation_name
+                             AND relation.relkind = 'r'
+                        ) restricted_relations
+                    ),
+                    false)
             FROM pg_catalog.pg_roles login_role
             WHERE login_role.rolname::text = @expected_login;
             """,
