@@ -111,9 +111,9 @@ public sealed class AuditSecurityPostgresAdapterTests
                 ToSubmission(firstIntent)), first.IntentDigestHex);
             Assert.Equal(1L, await ScalarAsync(connectionString,
                 $"SELECT count(*) FROM {Q(auditSchema)}.acknowledgements WHERE event_id=@id;", first.EventId));
-            Assert.Equal(first.EventHashHex, await ScalarTextAsync(connectionString,
-                $"SELECT encode(event_hash,'hex') FROM {Q(auditSchema)}.acknowledgements WHERE event_id=@id;", first.EventId)
-                .ContinueWith(task => task.Result.ToUpperInvariant()));
+            var durableEventHash = await ScalarTextAsync(connectionString,
+                $"SELECT encode(event_hash,'hex') FROM {Q(auditSchema)}.acknowledgements WHERE event_id=@id;", first.EventId);
+            Assert.Equal(first.EventHashHex, durableEventHash.ToUpperInvariant());
 
             var changedIntent = firstIntent with { OutcomeCode = "denied" };
             await Assert.ThrowsAsync<AuditEventConflictException>(
@@ -441,22 +441,22 @@ public sealed class AuditSecurityPostgresAdapterTests
                 CONSTRAINT uq_events_event_stream_sequence UNIQUE(event_id,audit_stream_id,stream_sequence),
                 CONSTRAINT fk_events_stream FOREIGN KEY(audit_stream_id) REFERENCES {Q(schema)}.stream_heads(audit_stream_id)
             );
-            await ExecuteAsync(cs, $"""
-                CREATE TABLE {Q(schema)}.acknowledgements
-                (
-                    event_id uuid PRIMARY KEY,
-                    audit_stream_id uuid NOT NULL,
-                    stream_sequence bigint NOT NULL CHECK(stream_sequence>0),
-                    contract_version varchar(32) NOT NULL,
-                    intent_digest bytea NOT NULL CHECK(octet_length(intent_digest)=32),
-                    event_hash bytea NOT NULL CHECK(octet_length(event_hash)=32),
-                    acknowledged_at_utc timestamptz NOT NULL DEFAULT clock_timestamp(),
-                    CONSTRAINT uq_acknowledgements_stream_sequence UNIQUE(audit_stream_id,stream_sequence),
-                    CONSTRAINT fk_acknowledgements_event
-                        FOREIGN KEY(event_id,audit_stream_id,stream_sequence)
-                        REFERENCES {Q(schema)}.events(event_id,audit_stream_id,stream_sequence)
-                );
-                """);
+            """);
+        await ExecuteAsync(cs, $"""
+            CREATE TABLE {Q(schema)}.acknowledgements
+            (
+                event_id uuid PRIMARY KEY,
+                audit_stream_id uuid NOT NULL,
+                stream_sequence bigint NOT NULL CHECK(stream_sequence>0),
+                contract_version varchar(32) NOT NULL,
+                intent_digest bytea NOT NULL CHECK(octet_length(intent_digest)=32),
+                event_hash bytea NOT NULL CHECK(octet_length(event_hash)=32),
+                acknowledged_at_utc timestamptz NOT NULL DEFAULT clock_timestamp(),
+                CONSTRAINT uq_acknowledgements_stream_sequence UNIQUE(audit_stream_id,stream_sequence),
+                CONSTRAINT fk_acknowledgements_event
+                    FOREIGN KEY(event_id,audit_stream_id,stream_sequence)
+                    REFERENCES {Q(schema)}.events(event_id,audit_stream_id,stream_sequence)
+            );
             """);
     }
 
