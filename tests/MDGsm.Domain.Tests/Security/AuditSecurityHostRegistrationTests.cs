@@ -193,10 +193,13 @@ public sealed class AuditSecurityHostRegistrationTests
             new System.Security.Cryptography.X509Certificates.X509SubjectKeyIdentifierExtension(
                 clientRequest.PublicKey, critical: false));
 
-        using var publicClient = clientRequest.Create(
-            root, now.AddMinutes(-1), now.AddMinutes(5),
+        var issuerSignatureGenerator =
+            System.Security.Cryptography.X509Certificates.X509SignatureGenerator.CreateForRSA(
+                rootKey, System.Security.Cryptography.RSASignaturePadding.Pkcs1);
+        using var client = clientRequest.Create(
+            root.SubjectName, issuerSignatureGenerator,
+            now.AddMinutes(-1), now.AddMinutes(5),
             System.Security.Cryptography.RandomNumberGenerator.GetBytes(16));
-        using var client = publicClient.CopyWithPrivateKey(clientKey);
         using var chain = new System.Security.Cryptography.X509Certificates.X509Chain();
         chain.ChainPolicy.TrustMode =
             System.Security.Cryptography.X509Certificates.X509ChainTrustMode.CustomRootTrust;
