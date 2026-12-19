@@ -134,6 +134,7 @@ SELECT identity.owner_set_account_permission_grant(
 SELECT CASE WHEN NOT identity.has_live_account_permission(
     :'worker_id'::uuid, :'worker_session_id'::uuid, 1, 'finance.voucher.post'
 ) THEN 1 ELSE 1/0 END;
+RESET ROLE;
 SELECT CASE WHEN (
     SELECT revoked_at_utc IS NOT NULL
        AND revoked_by_account_id = :'owner_id'::uuid
@@ -143,6 +144,7 @@ SELECT CASE WHEN (
 ) THEN 1 ELSE 1/0 END;
 SELECT CASE WHEN :'finance_deny_grant_id'::uuid <> :'allow_grant_id'::uuid
             THEN 1 ELSE 1/0 END;
+SET ROLE mdgsm_runtime;
 
 SELECT identity.owner_set_account_permission_grant(
     :'owner_id'::uuid, :'owner_session_id'::uuid, 1,
@@ -152,6 +154,7 @@ SELECT identity.owner_set_account_permission_grant(
 SELECT CASE WHEN identity.has_live_account_permission(
     :'worker_id'::uuid, :'worker_session_id'::uuid, 1, 'finance.voucher.post'
 ) THEN 1 ELSE 1/0 END;
+RESET ROLE;
 SELECT CASE WHEN (
     SELECT revoked_at_utc IS NOT NULL
       FROM identity.account_permission_grants
@@ -166,6 +169,7 @@ SELECT CASE WHEN (
        AND scope_id IS NULL
        AND revoked_at_utc IS NULL
 ) THEN 1 ELSE 1/0 END;
+SET ROLE mdgsm_runtime;
 
 SELECT identity.owner_set_account_permission_grant(
     :'owner_id'::uuid, :'owner_session_id'::uuid, 1,
