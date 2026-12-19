@@ -666,9 +666,10 @@ function Get-OrCreateAuditSecurityClientCertificate(
             (Get-CertificateSha256Fingerprint $valid[0]) -ceq $expectedPrior) {
             $certificate = $valid[0]
         } elseif ($priorCertificate.NotAfter -le $now.AddDays(45)) {
-            # Renew only the leaf under the unchanged trusted root. The new
-            # SHA-256 pin is committed to the protected machine-local config.
-            $certificate = $null
+            # Reuse an already-created replacement after an interrupted config
+            # write; otherwise create one new leaf under the unchanged root.
+            if ($valid.Count -eq 1) { $certificate = $valid[0] }
+            else { $certificate = $null }
         } else {
             throw 'The AuditSecurity client certificate pin changed before its explicit renewal window.'
         }
