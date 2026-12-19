@@ -37,10 +37,11 @@ public static class AuditSecurityHostRegistration
             throw new InvalidOperationException(
                 "AuditSecurity ingestion requires pinned machine client and root certificate thumbprints.");
 
-        var connectionString = configuration["AuditSecurity:Ingestion:ConnectionString"];
+        var connectionString = configuration[
+            ProtectedAuditLedgerIngestionConnectionStringConfiguration.ConnectionStringKey];
         if (string.IsNullOrWhiteSpace(connectionString))
             throw new InvalidOperationException(
-                "AuditSecurity ingestion requires its separately provisioned database credential.");
+                "AuditSecurity ingestion requires its separately provisioned DPAPI-protected database credential.");
 
         var parsed = new NpgsqlConnectionStringBuilder(connectionString);
         var prohibitedLogins = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -49,6 +50,7 @@ public static class AuditSecurityHostRegistration
             "mdgsm_runtime",
             "migration_runner",
             "mdgsm_schema_owner",
+            "postgres",
             AuditEventOutboxWorkerIdentity.PostgreSqlLogin
         };
         if (parsed.Host is not ("127.0.0.1" or "::1" or "localhost")
