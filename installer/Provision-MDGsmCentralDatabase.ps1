@@ -784,15 +784,14 @@ function Ensure-AuditSecurityLogin(
         $connectionString = 'Host=127.0.0.1;Port=' + [string]$Port +
             ';Database=mdgsm;Username=' + $Login + ';Password=' + $password +
             ';Timeout=15;Command Timeout=30;Pooling=true;Maximum Pool Size=20'
-        $createdFile = $false
+        $createdFile = $true
+        if ($SecretPath -eq $auditIngestionConnectionFile) {
+            $script:createdAuditIngestionConnectionFile = $true
+        } elseif ($SecretPath -eq $auditDeliveryWorkerConnectionFile) {
+            $script:createdAuditDeliveryWorkerConnectionFile = $true
+        }
         try {
             Protect-Text $connectionString $SecretPath $true
-            $createdFile = $true
-            if ($SecretPath -eq $auditIngestionConnectionFile) {
-                $script:createdAuditIngestionConnectionFile = $true
-            } elseif ($SecretPath -eq $auditDeliveryWorkerConnectionFile) {
-                $script:createdAuditDeliveryWorkerConnectionFile = $true
-            }
             $createSql = 'CREATE ROLE ' + $Login + ' LOGIN PASSWORD ' + (ConvertTo-SqlLiteral $password) +
                 ' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT CONNECTION LIMIT 4;'
             Invoke-Psql 'postgres' 'postgres' $AdminPassword $createSql | Out-Null
