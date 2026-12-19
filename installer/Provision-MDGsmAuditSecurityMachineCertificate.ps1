@@ -40,7 +40,7 @@ function Get-Sha256Fingerprint([System.Security.Cryptography.X509Certificates.X5
     $algorithm = [Security.Cryptography.SHA256]::Create()
     try {
         $digest = $algorithm.ComputeHash($Certificate.RawData)
-        try { return [Convert]::ToHexString($digest) }
+        try { return [BitConverter]::ToString($digest).Replace('-', '') }
         finally { [Array]::Clear($digest, 0, $digest.Length) }
     } finally {
         $algorithm.Dispose()
@@ -127,11 +127,10 @@ function Assert-ExactPrivateKeyAcl([string] $KeyFile, [string] $AdminSid, [strin
     if ($rules.Count -ne 3) {
         throw 'The AuditSecurity client private key must have exactly three explicit ACL entries.'
     }
-    $expected = @{
-        $AdminSid = [int][Security.AccessControl.FileSystemRights]::FullControl
-        'S-1-5-18' = [int][Security.AccessControl.FileSystemRights]::FullControl
-        $ServiceSid = [int][Security.AccessControl.FileSystemRights]::Read
-    }
+    $expected = @{}
+    $expected[$AdminSid] = [int][Security.AccessControl.FileSystemRights]::FullControl
+    $expected['S-1-5-18'] = [int][Security.AccessControl.FileSystemRights]::FullControl
+    $expected[$ServiceSid] = [int][Security.AccessControl.FileSystemRights]::Read
     $seen = @{}
     foreach ($rule in $rules) {
         $sid = $rule.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value
@@ -317,7 +316,7 @@ try {
             throw 'The existing MD-Gsm Root CA does not have enough remaining validity to issue an AuditSecurity client certificate.'
         }
 
-        $clientCertificate = New-SelfSignedCertificate -Type Custom -Subject $certificateSubject -Signer $root -CertStoreLocation 'Cert:\LocalMachine\My' -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -KeyUsage DigitalSignature -KeyExportPolicy NonExportable -NotAfter $notAfter -TextExtension @('2.5.29.19={critical}{text}ca=0','2.5.29.37={text}1.3.6.1.5.5.7.3.2')
+        $clientCertificate = New-SelfSignedCertificate -Type Custom -Subject $certificateSubject -Signer $root -CertStoreLocation 'Cert:\LocalMachine\My' -Provider 'Microsoft Software Key Storage Provider' -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -KeyUsage DigitalSignature -KeyExportPolicy NonExportable -NotAfter $notAfter -TextExtension @('2.5.29.19={critical}{text}ca=0','2.5.29.37={text}1.3.6.1.5.5.7.3.2')
         $createdCertificate = $true
         if (-not (Test-LeafCertificate $clientCertificate $root '')) {
             throw 'The newly issued AuditSecurity client certificate failed its own key, EKU, validity or chain verification.'
