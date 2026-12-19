@@ -1645,7 +1645,7 @@ WHERE rolname IN (
             ';Timeout=15;Command Timeout=120;Pooling=true;Maximum Pool Size=20'
         $workerConnectionString = 'Host=127.0.0.1;Port=' + [string]$state.Port +
             ';Database=mdgsm;Username=audit_delivery_worker;Password=' + $workerPassword +
-            ';Timeout=15;Command Timeout=120;Pooling=true'
+            ';Timeout=15;Command Timeout=120;Pooling=true;Maximum Pool Size=20'
         $createdIngestionFile = $false
         try {
             Protect-Text $ingestionConnectionString $auditIngestionConnectionFile $true
