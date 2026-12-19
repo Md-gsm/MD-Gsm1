@@ -1623,7 +1623,9 @@ SELECT (
     AND pg_catalog.has_table_privilege('audit_security_ingest','audit_security.acknowledgements','SELECT')
     AND pg_catalog.has_table_privilege('audit_security_ingest','audit_security.acknowledgements','INSERT')
     AND NOT pg_catalog.has_table_privilege('audit_security_ingest','audit_security.acknowledgements','UPDATE')
+    AND NOT pg_catalog.has_schema_privilege('audit_security_ingest','organization','USAGE')
     AND NOT pg_catalog.has_table_privilege('audit_security_ingest','organization.audit_outbox_events','SELECT')
+    AND NOT pg_catalog.has_table_privilege('audit_security_ingest','organization.audit_outbox_delivery','SELECT')
     AND pg_catalog.has_schema_privilege('mdgsm_audit_delivery_worker','organization','USAGE')
     AND pg_catalog.has_table_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_events','SELECT')
     AND pg_catalog.has_table_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','SELECT')
@@ -1642,7 +1644,10 @@ SELECT (
     AND NOT pg_catalog.has_column_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','event_id','UPDATE')
     AND NOT pg_catalog.has_table_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_events','INSERT')
     AND NOT pg_catalog.has_table_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','DELETE')
+    AND NOT pg_catalog.has_schema_privilege('mdgsm_audit_delivery_worker','audit_security','USAGE')
+    AND NOT pg_catalog.has_table_privilege('mdgsm_audit_delivery_worker','audit_security.stream_heads','SELECT')
     AND NOT pg_catalog.has_table_privilege('mdgsm_audit_delivery_worker','audit_security.events','SELECT')
+    AND NOT pg_catalog.has_table_privilege('mdgsm_audit_delivery_worker','audit_security.acknowledgements','SELECT')
 )::text;
 "@
         if ($auditSecurityAclProof -cne 'true') {
