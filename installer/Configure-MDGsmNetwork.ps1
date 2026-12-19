@@ -674,7 +674,16 @@ function Get-OrCreateAuditSecurityClientCertificate(
             throw 'The AuditSecurity client certificate pin changed before its explicit renewal window.'
         }
     } elseif ($named.Count -gt 0 -and $valid.Count -eq 0) {
-        throw 'An unpinned or invalid AuditSecurity client certificate already exists; refusing silent adoption or replacement.'
+        $managedPriorCertificates = @($named | Where-Object {
+            $_.Issuer -eq $Root.Subject -and $_.HasPrivateKey -and
+            $_.NotBefore -le $now -and
+            (Test-ClientAuthenticationUsage $_) -and (Test-Rsa3072OrStronger $_)
+        })
+        if ($managedPriorCertificates.Count -eq 0) {
+            throw 'An unpinned AuditSecurity client certificate exists but cannot be proven as a product certificate under the exact installed root.'
+        }
+        # Reinstall removes the machine-local pin file but deliberately preserves
+        # product certificates and the root key. A proven old leaf may be renewed.
     }
 
     if ($null -eq $certificate -and $valid.Count -eq 1 -and $null -eq $priorCertificate) {
