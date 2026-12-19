@@ -233,60 +233,23 @@ public sealed class IdentityAccessAuthorizationContractAdapter(
 
             await using var command = connection.CreateCommand();
             command.Transaction = transaction;
-            command.CommandText = """
-                SELECT a.account_id, s.session_id, ar.role_id, rp.permission_id, p.permission_key
-                FROM identity.accounts AS a
-                JOIN identity.sessions AS s ON s.account_id = a.account_id
-                JOIN identity.account_roles AS ar ON ar.account_id = a.account_id
-                JOIN identity.roles AS r ON r.role_id = ar.role_id
-                JOIN identity.role_permissions AS rp ON rp.role_id = r.role_id
-                JOIN identity.permissions AS p ON p.permission_id = rp.permission_id
-                WHERE a.account_id = @account_id
-                  AND s.session_id = @session_id
-                  AND a.is_enabled
-                  AND a.credential_version = @credential_version
-                  AND s.credential_version_at_issue = @credential_version
-                  AND s.revoked_at_utc IS NULL
-                  AND s.lease_expires_at_utc > clock_timestamp()
-                  AND s.last_seen_at_utc > clock_timestamp() - interval '15 minutes'
-                  AND s.created_at_utc > clock_timestamp() - interval '12 hours'
-                  AND p.permission_key = @permission_key
-                  AND p.is_active
-                ORDER BY ar.role_id, rp.permission_id
-                FOR SHARE OF a, s, ar, r, rp, p;
-                """;
-
+            command.CommandText =
+                "SELECT identity.has_live_account_permission(@account_id, @session_id, @credential_version, @permission_key);";
             AddParameter(command, "@account_id", accountId);
             AddParameter(command, "@session_id", sessionId);
             AddParameter(command, "@credential_version", credentialVersion);
             AddParameter(command, "@permission_key", permissionKey);
 
-            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-            long authorizedGrantRows = 0;
-            while (await reader.ReadAsync(cancellationToken))
-            {
-                // Drain the complete permission-grant result. PostgreSQL acquires FOR SHARE
-                // row locks as result rows are visited; reading only the first row would leave
-                // additional role/membership/grant paths unlocked and allow a concurrent revoke
-                // to race a union-of-roles Allow decision.
-                if (reader.GetGuid(0) != accountId
-                    || reader.GetGuid(1) != sessionId
-                    || !string.Equals(reader.GetString(4), permissionKey, StringComparison.Ordinal))
-                {
-                    return new PermissionDecision(
-                        PermissionDecisionStatus.Unavailable, permissionKey, accountId, sessionId,
-                        credentialVersion, ModuleContractVersion.Current, "authorization_row_identity_mismatch");
-                }
-
-                authorizedGrantRows++;
-            }
-
-            var allowed = authorizedGrantRows > 0;
+            // The IdentityAccess-owned fixed reader locks the exact session,
+            // account, permission, per-account override and role-grant facts
+            // until this caller's transaction commits or rolls back. The API
+            // Runtime receives EXECUTE only; no direct role/grant table reads.
+            var allowed = Convert.ToBoolean(await command.ExecuteScalarAsync(cancellationToken));
             return new PermissionDecision(
                 allowed ? PermissionDecisionStatus.Allowed : PermissionDecisionStatus.Denied,
                 permissionKey, accountId, sessionId, credentialVersion, ModuleContractVersion.Current,
                 allowed
-                    ? "all_matching_permission_grants_locked_until_transaction_end"
+                    ? "live_account_permission_override_or_role_locked_until_transaction_end"
                     : "session_or_permission_not_active");
         }
         catch (OperationCanceledException)
