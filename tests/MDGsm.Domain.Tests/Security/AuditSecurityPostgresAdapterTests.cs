@@ -1,4 +1,6 @@
 using System.Security.Cryptography;
+using System.Net;
+using System.Net.Http.Json;
 using System.Text;
 using MDGsm.AuditSecurity.Application;
 using MDGsm.AuditSecurity.Contracts;
