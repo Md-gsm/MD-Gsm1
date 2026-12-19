@@ -724,7 +724,8 @@ function Assert-ProvisioningSqlBundle {
         foreach ($fileName in @(
             'identityaccess-runtime-role-grants.sql',
             'organization-first-run-runtime-role-grants.sql',
-            'accounting-first-run-runtime-role-grants.sql'
+            'accounting-first-run-runtime-role-grants.sql',
+            'auditsecurity-runtime-role-grants.sql'
         )) {
             $path = Join-Path $OperationsSqlDirectory $fileName
             if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or
@@ -1557,7 +1558,12 @@ WHERE n.nspname='identity_bootstrap';
         $auditIngestionPassword = Ensure-AuditSecurityLogin -Login $auditIngestionLogin -SecretPath $auditIngestionConnectionFile -Port ([int]$state.Port) -AdminPassword $script:clusterSecrets.SuperuserPassword
         $auditDeliveryWorkerPassword = Ensure-AuditSecurityLogin -Login $auditDeliveryWorkerLogin -SecretPath $auditDeliveryWorkerConnectionFile -Port ([int]$state.Port) -AdminPassword $script:clusterSecrets.SuperuserPassword
 
-        $auditSecurityGrantsSql = Get-ProvisioningSql 'auditsecurity-runtime-role-grants.sql'
+        $auditSecurityGrantsPath = Join-Path $OperationsSqlDirectory 'auditsecurity-runtime-role-grants.sql'
+        if (-not (Test-Path -LiteralPath $auditSecurityGrantsPath -PathType Leaf) -or
+            (Get-Item -LiteralPath $auditSecurityGrantsPath).Length -le 0) {
+            throw 'The AuditSecurity runtime grants SQL is missing or empty.'
+        }
+        $auditSecurityGrantsSql = [System.IO.File]::ReadAllText($auditSecurityGrantsPath, [System.Text.Encoding]::UTF8)
         Invoke-Psql 'mdgsm' 'postgres' $script:clusterSecrets.SuperuserPassword $auditSecurityGrantsSql | Out-Null
 
         $workerMembershipQuery = @"
