@@ -357,33 +357,64 @@ function Wait-ApiReadyForOwnerLogin([int] $TimeoutSeconds = 90) {
         throw 'The API endpoint configuration is not the exact machine-local HTTPS identity expected by the Owner Login proof.'
     }
 
-    $healthUri = [Uri]::new($apiUri, 'health/ready')
+    # Verify the exact appsettings.json endpoint that Desktop reads at LoginWindow
+    # construction. The machine-local network configuration is authoritative;
+    # stale desktop settings must never be treated as a successful readiness check.
+    $desktopSettingsPath = Join-Path (Split-Path -Parent $DesktopPath) 'appsettings.json'
+    if (-not (Test-Path -LiteralPath $desktopSettingsPath -PathType Leaf)) {
+        throw 'Installed Desktop appsettings.json is missing before Owner Login.'
+    }
+    $desktopSettings = Get-Content -LiteralPath $desktopSettingsPath -Raw | ConvertFrom-Json
+    $desktopApiUri = $null
+    if ([string]::IsNullOrWhiteSpace([string]$desktopSettings.Api.BaseUrl) -or
+        -not [Uri]::TryCreate([string]$desktopSettings.Api.BaseUrl, [UriKind]::Absolute, [ref]$desktopApiUri) -or
+        $desktopApiUri.AbsoluteUri -cne $apiUri.AbsoluteUri) {
+        throw 'Installed Desktop API endpoint does not exactly match the machine-local HTTPS endpoint.'
+    }
+
+    # Probe using the same direct, no-proxy, no-redirect transport contract as
+    # DesktopApiConnection. Invoke-WebRequest alone may use a different ambient
+    # proxy stack and is not sufficient proof for the actual WPF HttpClient.
+    $handler = [System.Net.Http.HttpClientHandler]::new()
+    $handler.UseProxy = $false
+    $handler.AllowAutoRedirect = $false
+    $httpClient = [System.Net.Http.HttpClient]::new($handler, $true)
+    $httpClient.BaseAddress = $apiUri
+    $httpClient.Timeout = [TimeSpan]::FromSeconds(5)
     $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
     $lastFailureType = 'not_checked'
-    do {
-        try {
-            $response = Invoke-WebRequest -UseBasicParsing -Uri $healthUri.AbsoluteUri -TimeoutSec 5
-            if ($response.StatusCode -eq 200) {
-                $payload = $response.Content | ConvertFrom-Json
-                if ($payload.status -eq 'ready' -and
-                    $payload.dependency -eq 'postgresql' -and
-                    $payload.identity -eq 'verified' -and
-                    $payload.identityAccess -eq 'ready' -and
-                    [int]$payload.serverMajor -eq 18) {
-                    Write-Host 'PASS: machine-pinned HTTPS API and PostgreSQL 18 readiness were verified before submitting Owner credentials.'
-                    return
+    try {
+        do {
+            $response = $null
+            try {
+                $response = $httpClient.GetAsync('health/ready').GetAwaiter().GetResult()
+                if ($response.StatusCode -eq [System.Net.HttpStatusCode]::OK) {
+                    $payloadText = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+                    $payload = $payloadText | ConvertFrom-Json
+                    if ($payload.status -eq 'ready' -and
+                        $payload.dependency -eq 'postgresql' -and
+                        $payload.identity -eq 'verified' -and
+                        $payload.identityAccess -eq 'ready' -and
+                        [int]$payload.serverMajor -eq 18) {
+                        Write-Host 'PASS: installed Desktop appsettings matches the machine-pinned HTTPS endpoint and a direct no-proxy HttpClient verified PostgreSQL 18/IdentityAccess readiness.'
+                        return
+                    }
+                    $lastFailureType = 'readiness_contract_mismatch'
+                } else {
+                    $lastFailureType = 'http_status_' + [string][int]$response.StatusCode
                 }
-                $lastFailureType = 'readiness_contract_mismatch'
-            } else {
-                $lastFailureType = 'http_status_' + [string]$response.StatusCode
+            } catch {
+                $lastFailureType = $_.Exception.GetType().Name
+            } finally {
+                if ($null -ne $response) { $response.Dispose() }
             }
-        } catch {
-            $lastFailureType = $_.Exception.GetType().Name
-        }
-        Start-Sleep -Milliseconds 500
-    } while ([DateTime]::UtcNow -lt $deadline)
+            Start-Sleep -Milliseconds 500
+        } while ([DateTime]::UtcNow -lt $deadline)
+    } finally {
+        $httpClient.Dispose()
+    }
 
-    throw ('The machine-pinned HTTPS API did not reach IdentityAccess/PostgreSQL readiness before Owner Login. LastFailureType=' + $lastFailureType)
+    throw ('The direct Desktop-equivalent HTTPS HttpClient did not reach IdentityAccess/PostgreSQL readiness. LastFailureType=' + $lastFailureType)
 }
 function Invoke-OwnerLoginAndAssertDashboard($LoginProcess) {
     Wait-ApiReadyForOwnerLogin
