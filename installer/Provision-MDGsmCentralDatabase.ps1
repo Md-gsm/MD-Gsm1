@@ -774,10 +774,7 @@ function Ensure-AuditSecurityLogin(
         }
         $password = $passwordMatch.Groups[1].Value
         if (-not $roleExists) {
-            $createSql = 'CREATE ROLE ' + $Login + ' LOGIN PASSWORD ' + (ConvertTo-SqlLiteral $password) +
-                ' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT CONNECTION LIMIT 4;'
-            Invoke-Psql 'postgres' 'postgres' $AdminPassword $createSql | Out-Null
-            $roleExists = $true
+            throw ('The protected AuditSecurity credential exists but its PostgreSQL LOGIN is missing; Repair will not silently recreate the principal: ' + $Login)
         }
     } else {
         if ($roleExists) {
