@@ -293,7 +293,11 @@ try {
     try {
         $plain = [Security.Cryptography.ProtectedData]::Unprotect(
             $cipher, $null, [Security.Cryptography.DataProtectionScope]::LocalMachine)
-        $adminPassword = [Text.UTF8Encoding]::new($false, $true).GetString($plain)
+        $secretBundleText = [Text.UTF8Encoding]::new($false, $true).GetString($plain)
+        $secretBundle = $secretBundleText | ConvertFrom-Json
+        $adminPassword = [string]$secretBundle.SuperuserPassword
+        $secretBundleText = $null
+        $secretBundle = $null
     } finally {
         [System.Array]::Clear($cipher, 0, $cipher.Length)
         if ($null -ne $plain) { [System.Array]::Clear($plain, 0, $plain.Length) }
