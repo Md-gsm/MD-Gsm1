@@ -21,6 +21,7 @@ public sealed class SessionAuthenticationMiddleware(
     private const string SessionAuthenticationType = "MDGsm.Session";
     private const string PersonsPrefix = "/api/v2/persons";
     private const string AccountsPrefix = "/api/v1/identity/accounts";
+    private const string OwnerAdministrationPrefix = "/api/v1/identity/owner";
     private const string PasswordChangePath = "/api/v1/identity/password/change";
     private const string HeartbeatPath = "/api/v1/identity/heartbeat";
     private const string AccessContextPath = "/api/v1/identity/access-context";
@@ -29,10 +30,11 @@ public sealed class SessionAuthenticationMiddleware(
     {
         var isPersonsRequest = context.Request.Path.StartsWithSegments(PersonsPrefix, StringComparison.OrdinalIgnoreCase);
         var isAccountManagementRequest = context.Request.Path.StartsWithSegments(AccountsPrefix, StringComparison.OrdinalIgnoreCase);
+        var isOwnerAdministrationRequest = context.Request.Path.StartsWithSegments(OwnerAdministrationPrefix, StringComparison.OrdinalIgnoreCase);
         var isPasswordChangeRequest = string.Equals(context.Request.Path.Value, PasswordChangePath, StringComparison.OrdinalIgnoreCase);
         var isHeartbeatRequest = string.Equals(context.Request.Path.Value, HeartbeatPath, StringComparison.OrdinalIgnoreCase);
         var isAccessContextRequest = string.Equals(context.Request.Path.Value, AccessContextPath, StringComparison.OrdinalIgnoreCase);
-        if (!isPersonsRequest && !isAccountManagementRequest && !isPasswordChangeRequest && !isHeartbeatRequest && !isAccessContextRequest)
+        if (!isPersonsRequest && !isAccountManagementRequest && !isOwnerAdministrationRequest && !isPasswordChangeRequest && !isHeartbeatRequest && !isAccessContextRequest)
         {
             await next(context);
             return;
