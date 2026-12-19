@@ -1,4 +1,5 @@
 using MDGsm.AuditSecurity.Domain;
+using MDGsm.AuditSecurity.Contracts;
 
 namespace MDGsm.AuditSecurity.Application;
 
@@ -32,6 +33,8 @@ public interface IAuditAppendTransaction : IAsyncDisposable
         long newSequence,
         ReadOnlyMemory<byte> newHeadHash,
         CancellationToken cancellationToken);
+    /// <summary>Persists the durable central receipt in the same transaction as the event/head, or repairs a missing receipt for an already committed verified event.</summary>
+    Task PersistAcknowledgementAsync(AuditAppendReceipt receipt, CancellationToken cancellationToken);
     Task CommitAsync(CancellationToken cancellationToken);
 }
 

@@ -139,8 +139,8 @@ try {
     $firstRun = @(& dotnet run --project $migratorProject --configuration Release 2>&1)
     $firstExitCode = $LASTEXITCODE
     $firstRun | ForEach-Object { Write-Host $_ }
-    if ($firstExitCode -ne 0 -or (($firstRun -join "`n") -notmatch 'newlyApplied=21')) {
-        throw 'The first application migration run did not apply all twenty-one registered migrations.'
+    if ($firstExitCode -ne 0 -or (($firstRun -join "`n") -notmatch 'newlyApplied=23')) {
+        throw 'The first application migration run did not apply all twenty-three registered migrations.'
     }
 
     Write-Host 'Re-running the application-owned migration runner to verify idempotence and checksum validation...'
@@ -152,7 +152,7 @@ try {
     }
 
     $history = & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
-    if ($LASTEXITCODE -ne 0 -or "$history".Trim() -ne '21|31') { throw "Migration history verification failed: '$history'." }
+    if ($LASTEXITCODE -ne 0 -or "$history".Trim() -ne '23|31') { throw "Migration history verification failed: '$history'." }
     Write-Host 'Running the Migration 0009 initial FiscalPeriod and durable receipt PostgreSQL proof on Windows...'
     $fiscalPeriodProof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Accounting\PostgreSQL\initial-fiscal-period-0009-proof.sql'
     if (-not (Test-Path -LiteralPath $fiscalPeriodProof)) { throw "Migration 0009 proof file not found: $fiscalPeriodProof" }
@@ -221,6 +221,13 @@ try {
     Write-Host 'Running first-run PostgreSQL 18 engine-mechanics proofs on Windows...'
     & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~PostgresFirstRunEngineMechanicsTests" --logger "console;verbosity=normal"
     if ($LASTEXITCODE -ne 0) { throw 'First-run PostgreSQL 18 engine-mechanics proof failed on Windows.' }
+
+    Write-Host 'Proving the actual AuditSecurity 0011/0022 migrations, durable ACK replay and immutability on the migrated disposable PostgreSQL database...'
+    $env:IdentityAccessTestConnectionString = "Host=127.0.0.1;Port=$port;Database=$databaseName;Username=postgres;Password=$databasePassword;Timeout=15;Command Timeout=120"
+    $env:MDGSM_AUDITSECURITY_MIGRATION_PROOF = "true"
+    & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~AuditSecurityLedgerMigrationIntegrationTests" --logger "console;verbosity=normal"
+    if ($LASTEXITCODE -ne 0) { throw 'AuditSecurity migrations 0011/0022 durable acknowledgement and immutability proof failed on Windows PostgreSQL 18.' }
+    Remove-Item Env:MDGSM_AUDITSECURITY_MIGRATION_PROOF -ErrorAction SilentlyContinue
 
     Write-Host 'Creating a separate marker-verified PostgreSQL 18 database for the AuditSecurity adapter parity proof...'
     & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE $auditDatabaseName;"

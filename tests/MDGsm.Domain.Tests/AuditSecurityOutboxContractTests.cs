@@ -1,3 +1,4 @@
+using System.Net;
 using System.Security.Cryptography;
 using MDGsm.AuditSecurity.Application;
 using MDGsm.AuditSecurity.Contracts;
@@ -92,6 +93,80 @@ public sealed class AuditSecurityOutboxContractTests
                 TimeSpan.FromDays(7), TimeSpan.FromSeconds(1), TimeSpan.FromMinutes(5)));
         var mismatchResult = await mismatch.DispatchBatchAsync(CancellationToken.None);
         Assert.Equal(1, mismatchResult.Quarantined);
+    }
+
+    [Fact]
+    public async Task Http_ingestion_client_quarantines_redirects_and_permanent_request_rejections()
+    {
+        var submission = CreateSubmission();
+        var permanentlyRejected = new[]
+        {
+            HttpStatusCode.MovedPermanently,
+            HttpStatusCode.Redirect,
+            HttpStatusCode.SeeOther,
+            HttpStatusCode.TemporaryRedirect,
+            HttpStatusCode.PermanentRedirect,
+            HttpStatusCode.RequestEntityTooLarge,
+            HttpStatusCode.UnsupportedMediaType,
+            HttpStatusCode.BadRequest,
+            HttpStatusCode.Unauthorized,
+            HttpStatusCode.Forbidden,
+            HttpStatusCode.Conflict,
+            HttpStatusCode.UnprocessableEntity
+        };
+
+        foreach (var statusCode in permanentlyRejected)
+        {
+            using var httpClient = new HttpClient(new FixedStatusHandler(statusCode))
+            {
+                BaseAddress = new Uri("https://audit.test/")
+            };
+            var client = new HttpAuditEventIngestionClient(httpClient);
+
+            var exception = await Assert.ThrowsAsync<AuditEventDeliveryRejectedException>(
+                () => client.AppendAsync(submission, CancellationToken.None));
+
+            Assert.Equal(
+                "http_" + ((int)statusCode).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                exception.ReasonCode);
+        }
+    }
+
+    [Fact]
+    public async Task Http_ingestion_client_keeps_server_overload_and_rate_limit_transient()
+    {
+        var submission = CreateSubmission();
+        foreach (var statusCode in new[]
+        {
+            HttpStatusCode.RequestTimeout,
+            HttpStatusCode.TooManyRequests,
+            HttpStatusCode.ServiceUnavailable
+        })
+        {
+            using var httpClient = new HttpClient(new FixedStatusHandler(statusCode))
+            {
+                BaseAddress = new Uri("https://audit.test/")
+            };
+            var client = new HttpAuditEventIngestionClient(httpClient);
+
+            var exception = await Assert.ThrowsAsync<AuditEventTransientDeliveryException>(
+                () => client.AppendAsync(submission, CancellationToken.None));
+
+            Assert.Equal(
+                "http_" + ((int)statusCode).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                exception.ReasonCode);
+        }
+    }
+
+    private sealed class FixedStatusHandler(HttpStatusCode statusCode) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(statusCode)
+            {
+                Content = new StringContent(string.Empty)
+            });
     }
 
     private static AuditEventSubmission CreateSubmission() => new(

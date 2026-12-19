@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Http;
@@ -62,6 +63,13 @@ internal sealed class AuthenticatedIdentityAccessSession
 
     internal bool IsProductOwner { get; }
 
+    /// <summary>
+    /// True only when the server subsequently rejects a heartbeat for this exact
+    /// token with 401 after the logout request. Logout's privacy-preserving 204
+    /// response alone is deliberately not treated as proof of revocation.
+    /// </summary>
+    internal bool ServerRevocationConfirmed { get; private set; }
+
     internal bool IsUsable =>
         Volatile.Read(ref _closed) == 0 &&
         !string.IsNullOrWhiteSpace(Volatile.Read(ref _accessToken)) &&
@@ -113,22 +121,71 @@ internal sealed class AuthenticatedIdentityAccessSession
         if (Interlocked.Exchange(ref _closed, 1) != 0)
             return;
 
+        // Remove the token from the UI/session object immediately. Keep the local
+        // variable only for this bounded, idempotent server-revocation handshake.
         var token = Interlocked.Exchange(ref _accessToken, null);
         await _heartbeatGate.WaitAsync();
         try
         {
             if (!string.IsNullOrWhiteSpace(token))
-                await Connection.IdentityAccessClient.LogoutAsync(token);
-        }
-        catch (Exception)
-        {
-            // Local credentials are always discarded; the server's lease expiry is the fallback
-            // when a revoke request cannot be confirmed during app shutdown.
+                ServerRevocationConfirmed = await LogoutAndConfirmRevocationAsync(token);
         }
         finally
         {
+            // Local credentials are discarded regardless of transport outcome.
+            // When the server is unreachable, PostgreSQL's lease expiry remains
+            // the fallback; callers can distinguish this from confirmed revocation.
             Connection.Dispose();
             _heartbeatGate.Release();
         }
+    }
+
+    private async Task<bool> LogoutAndConfirmRevocationAsync(string token)
+    {
+        var lastFailureType = "not_attempted";
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            try
+            {
+                await Connection.IdentityAccessClient.LogoutAsync(token);
+            }
+            catch (Exception exception) when (
+                exception is ApiClientException or HttpRequestException
+                    or TaskCanceledException or InvalidDataException)
+            {
+                // A failed Logout response does not prove that the server left the
+                // session active; the authoritative heartbeat check below decides.
+                lastFailureType = exception.GetType().Name;
+            }
+
+            try
+            {
+                // Logout deliberately returns the same 204 for unknown and already
+                // revoked tokens. A heartbeat using this exact token is the proof:
+                // 401 means PostgreSQL no longer accepts the session.
+                _ = await Connection.IdentityAccessClient.HeartbeatAsync(token);
+                lastFailureType = "session_still_live_after_logout";
+            }
+            catch (ApiClientException exception) when (
+                exception.StatusCode == HttpStatusCode.Unauthorized)
+            {
+                return true;
+            }
+            catch (Exception exception) when (
+                exception is ApiClientException or HttpRequestException
+                    or TaskCanceledException or InvalidDataException)
+            {
+                lastFailureType = exception.GetType().Name;
+            }
+
+            if (attempt == 0)
+                await Task.Delay(TimeSpan.FromMilliseconds(200));
+        }
+
+        // Do not write the token, request body, account identifier or server response.
+        Trace.TraceWarning(
+            "IdentityAccess session revocation could not be confirmed during Desktop shutdown. FailureType={0}.",
+            lastFailureType);
+        return false;
     }
 }

@@ -376,7 +376,7 @@ function Assert-OfflineProvisioningContract {
         -not (Test-Path -LiteralPath $migrationSetupScript -PathType Leaf)) {
         throw 'The Windows build did not stage the self-contained database migrator and migration activation script.'
     }
-    foreach ($grantFile in @('identityaccess-runtime-role-grants.sql','organization-first-run-runtime-role-grants.sql','accounting-first-run-runtime-role-grants.sql')) {
+    foreach ($grantFile in @('identityaccess-runtime-role-grants.sql','organization-first-run-runtime-role-grants.sql','accounting-first-run-runtime-role-grants.sql','auditsecurity-runtime-role-grants.sql')) {
         if (-not (Test-Path -LiteralPath (Join-Path $operationsDirectory $grantFile) -PathType Leaf)) {
             throw ('A required application Runtime grants file is missing: ' + $grantFile)
         }
@@ -391,6 +391,21 @@ function Assert-OfflineProvisioningContract {
     }
 
     $source = Get-Content -LiteralPath $provisionerPath -Raw
+    $apiInstallerPath = Join-Path $repositoryRoot 'installer\Install-MDGsmApiService.ps1'
+    $apiInstallerSource = Get-Content -LiteralPath $apiInstallerPath -Raw
+    $networkProvisionerPath = Join-Path $repositoryRoot 'installer\Configure-MDGsmNetwork.ps1'
+    $networkProvisionerSource = Get-Content -LiteralPath $networkProvisionerPath -Raw
+    if ($source -notmatch 'auditsecurity-runtime-role-grants\.sql' -or
+        $source -notmatch 'audit_security_ingest' -or
+        $source -notmatch 'mdgsm_audit_delivery_worker' -or
+        $apiInstallerSource -notmatch 'auditsecurity-runtime-role-grants\.sql') {
+        throw 'The offline installer does not provision and require the dedicated AuditSecurity database identities and grants.'
+    }
+    if ($networkProvisionerSource -notmatch 'Get-OrCreateAuditSecurityClientCertificate' -or
+        $networkProvisionerSource -notmatch 'ClientCertificateSha256Fingerprint' -or
+        $networkProvisionerSource -notmatch 'Add-ServiceReadAccessToPrivateKey') {
+        throw 'The offline network provisioner does not create and protect the pinned AuditSecurity mTLS client certificate.'
+    }
     if ($source -match '(?i)Invoke-WebRequest|get\.enterprisedb\.com|MDGsmPgSvc|ServicePassword') {
         throw 'The end-user PostgreSQL provisioner still contains an online download or product-owned Windows password account path.'
     }
@@ -1168,7 +1183,7 @@ function Assert-DatabaseProvisioning([string] $Phase) {
         [string]$state.PostgreSqlSystemIdentifier -notmatch '^\d{10,20}$' -or
         [string]::IsNullOrWhiteSpace([string]$state.InstallationId) -or
         [string]$state.InstallationId -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$' -or
-        [int]$state.ApplicationMigrationCount -ne 21 -or
+        [int]$state.ApplicationMigrationCount -ne 23 -or
         [int]$state.ApplicationMigrationMaxVersion -ne 31 -or
         [string]::IsNullOrWhiteSpace([string]$state.ApplicationMigrationsVerifiedAtUtc)) {
         throw "The central PostgreSQL state does not record the approved ready identity, immutable cluster ID and UUIDv7 InstallationId after '$Phase'."
@@ -1264,7 +1279,7 @@ function Assert-DatabaseProvisioning([string] $Phase) {
             throw 'The mdgsm_runtime role has members other than mdgsm_api_runtime.'
         }
         $migrationHistory = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d mdgsm -t -A -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
-        if ($LASTEXITCODE -ne 0 -or "$migrationHistory".Trim() -ne '21|31') {
+        if ($LASTEXITCODE -ne 0 -or "$migrationHistory".Trim() -ne '23|31') {
             throw 'The installer did not apply all registered migrations through 0031.'
         }
         $schemaOwnerCount = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d mdgsm -t -A -c "SELECT count(*)::text FROM pg_catalog.pg_namespace n WHERE n.nspname IN ('identity','organization','accounting') AND pg_catalog.pg_get_userbyid(n.nspowner)='mdgsm_schema_owner';"
@@ -2572,7 +2587,8 @@ function Invoke-LegacyStateResumeRegression {
             (Join-Path $sourceProvisioningDirectory '0003-grant-connect.sql'),
             (Join-Path $sourceOperationsDirectory 'identityaccess-runtime-role-grants.sql'),
             (Join-Path $sourceOperationsDirectory 'organization-first-run-runtime-role-grants.sql'),
-            (Join-Path $sourceOperationsDirectory 'accounting-first-run-runtime-role-grants.sql'))) {
+            (Join-Path $sourceOperationsDirectory 'accounting-first-run-runtime-role-grants.sql'),
+            (Join-Path $sourceOperationsDirectory 'auditsecurity-runtime-role-grants.sql'))) {
         if (-not (Test-Path -LiteralPath $requiredPath -PathType Leaf)) {
             throw ('A required regression input is missing: ' + $requiredPath)
         }

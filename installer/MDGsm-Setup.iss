@@ -73,6 +73,7 @@ Source: "{#SourcePath}\..\database\provisioning\0003-grant-connect.sql"; DestDir
 Source: "{#SourcePath}\..\database\operations\identityaccess-runtime-role-grants.sql"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#SourcePath}\..\database\operations\organization-first-run-runtime-role-grants.sql"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#SourcePath}\..\database\operations\accounting-first-run-runtime-role-grants.sql"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "{#SourcePath}\..\database\operations\auditsecurity-runtime-role-grants.sql"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#SourcePath}\Apply-MDGsmApplicationMigrations.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#MigratorExePath}"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#SourcePath}\Export-MDGsmCentralPostgreSqlReadOnlyAttestation.ps1"; DestDir: "{app}"; Flags: ignoreversion
@@ -134,6 +135,7 @@ begin
   ExtractTemporaryFile('identityaccess-runtime-role-grants.sql');
   ExtractTemporaryFile('organization-first-run-runtime-role-grants.sql');
   ExtractTemporaryFile('accounting-first-run-runtime-role-grants.sql');
+  ExtractTemporaryFile('auditsecurity-runtime-role-grants.sql');
   ExtractTemporaryFile('MDGsm.DbMigrator.exe');
   ExtractTemporaryFile('Apply-MDGsmApplicationMigrations.ps1');
   Result := True;
