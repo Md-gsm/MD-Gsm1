@@ -75,6 +75,30 @@ public sealed class AuditSecurityHostRegistrationTests
     }
 
     [Fact]
+    public void Ingestion_registers_startup_privilege_verification_only_for_the_exact_protected_identity()
+    {
+        var services = new ServiceCollection();
+        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        {
+            ["AuditSecurity:Ingestion:Enabled"] = "true",
+            ["Network:Mode"] = "Https",
+            ["AuditSecurity:MutualTls:ClientCertificateSha256Fingerprint"] = new string('A', 64),
+            ["AuditSecurity:MutualTls:RootCaSha256Fingerprint"] = new string('B', 64),
+            [ProtectedAuditLedgerIngestionConnectionStringConfiguration.ConnectionStringKey] =
+                "Host=127.0.0.1;Port=5432;Database=mdgsm;Username=audit_security_ingest;Password=not-a-real-secret;Maximum Pool Size=10"
+        });
+
+        services.AddAuditSecurityIngestion(configuration);
+
+        Assert.Contains(
+            services,
+            descriptor => descriptor.ServiceType == typeof(AuditSecurityIngestionDatabasePrivilegeVerifier));
+        Assert.Contains(
+            services,
+            descriptor => descriptor.ServiceType == typeof(IHostedService));
+    }
+
+    [Fact]
     public void Ingestion_rejects_the_api_runtime_database_identity()
     {
         var services = new ServiceCollection();
