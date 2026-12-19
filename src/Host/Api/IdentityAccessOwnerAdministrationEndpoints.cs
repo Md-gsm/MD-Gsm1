@@ -30,11 +30,11 @@ public static class IdentityAccessOwnerAdministrationEndpoints
         endpoints.MapPut(
             "/api/v1/identity/owner/accounts/{accountId:guid}/permission-grants",
             SetPermissionGrantAsync);
-        endpoints.MapDelete(
-            "/api/v1/identity/owner/accounts/{accountId:guid}/permission-grants/{grantId:guid}",
+        endpoints.MapPost(
+            "/api/v1/identity/owner/accounts/{accountId:guid}/permission-grants/{grantId:guid}/revoke",
             RevokePermissionGrantAsync);
-        endpoints.MapDelete(
-            "/api/v1/identity/owner/accounts/{accountId:guid}/sessions",
+        endpoints.MapPost(
+            "/api/v1/identity/owner/accounts/{accountId:guid}/sessions/revoke",
             RevokeSessionsAsync);
         return endpoints;
     }
