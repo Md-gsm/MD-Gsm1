@@ -73,10 +73,10 @@ BEGIN
 END
 $preflight$;
 
-REVOKE ALL ON SCHEMA audit_security FROM PUBLIC, mdgsm_audit_ingestion_writer;
-REVOKE ALL ON ALL TABLES IN SCHEMA audit_security FROM PUBLIC, mdgsm_audit_ingestion_writer;
-REVOKE ALL ON ALL SEQUENCES IN SCHEMA audit_security FROM PUBLIC, mdgsm_audit_ingestion_writer;
-REVOKE ALL ON ALL FUNCTIONS IN SCHEMA audit_security FROM PUBLIC, mdgsm_audit_ingestion_writer;
+REVOKE ALL ON SCHEMA audit_security FROM mdgsm_audit_ingestion_writer;
+REVOKE ALL ON ALL TABLES IN SCHEMA audit_security FROM mdgsm_audit_ingestion_writer;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA audit_security FROM mdgsm_audit_ingestion_writer;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA audit_security FROM mdgsm_audit_ingestion_writer;
 GRANT USAGE ON SCHEMA audit_security TO mdgsm_audit_ingestion_writer;
 GRANT SELECT, INSERT ON TABLE
     audit_security.stream_heads,
@@ -87,10 +87,10 @@ GRANT UPDATE (last_sequence, head_hash, updated_at_utc)
     ON TABLE audit_security.stream_heads
     TO mdgsm_audit_ingestion_writer;
 
-REVOKE ALL ON SCHEMA organization FROM PUBLIC, mdgsm_audit_delivery_worker;
-REVOKE ALL ON ALL TABLES IN SCHEMA organization FROM PUBLIC, mdgsm_audit_delivery_worker;
-REVOKE ALL ON ALL SEQUENCES IN SCHEMA organization FROM PUBLIC, mdgsm_audit_delivery_worker;
-REVOKE ALL ON ALL FUNCTIONS IN SCHEMA organization FROM PUBLIC, mdgsm_audit_delivery_worker;
+REVOKE ALL ON SCHEMA organization FROM mdgsm_audit_delivery_worker;
+REVOKE ALL ON ALL TABLES IN SCHEMA organization FROM mdgsm_audit_delivery_worker;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA organization FROM mdgsm_audit_delivery_worker;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA organization FROM mdgsm_audit_delivery_worker;
 GRANT USAGE ON SCHEMA organization TO mdgsm_audit_delivery_worker;
 GRANT SELECT ON TABLE
     organization.audit_outbox_events,
