@@ -43,6 +43,7 @@ public partial class MainWindow : Window
 
         _authenticatedSession = session;
         InitializeComponent();
+        OwnerAccessButton.Visibility = session.IsProductOwner ? Visibility.Visible : Visibility.Collapsed;
         DataContext = this;
         InitializePersonsWorkspace(session);
 
@@ -86,6 +87,22 @@ public partial class MainWindow : Window
                     : "نشست کاربری معتبر است.";
         };
         _clockTimer.Start();
+    }
+
+    private void OwnerAccessButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_authenticatedSession.IsUsable || !_authenticatedSession.IsProductOwner)
+        {
+            StatusText.Text = "مدیریت کاربران فقط برای مالک اصلی مجاز است.";
+            return;
+        }
+
+        var window = new OwnerAccessManagementWindow(_authenticatedSession)
+        {
+            Owner = this,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+        window.ShowDialog();
     }
 
     private void MainWindow_Loaded(object sender, RoutedEventArgs e)
