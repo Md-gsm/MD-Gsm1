@@ -62,6 +62,7 @@ Source: "{#ApiPublishDir}\*"; DestDir: "{app}\Api"; Flags: ignoreversion recurse
 Source: "{#SourcePath}\Install-MDGsmApiService.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourcePath}\Invoke-MDGsmO46SecurityProfile.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourcePath}\Provision-MDGsmCentralDatabase.ps1"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourcePath}\Provision-MDGsmAuditSecurityMachineCertificate.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourcePath}\Initialize-MDGsmO46JournalDirectory.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PostgreSqlArchivePath}"; DestDir: "{tmp}"; Flags: dontcopy nocompression
 Source: "{#VCRedistPath}"; DestDir: "{tmp}"; Flags: dontcopy nocompression
