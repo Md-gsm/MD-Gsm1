@@ -82,10 +82,13 @@ function Wait-Window([string] $Title, [int] $Seconds = 90, [switch] $RejectWizar
     $titles = @((Get-DesktopProcesses | ForEach-Object { $_.Refresh(); 'PID=' + $_.Id + '; Title=' + $_.MainWindowTitle }) -join ' | ')
     throw ("Expected Desktop window '" + $Title + "' did not appear. Observed: " + $titles)
 }
-function Find-Control($Root, [string] $Id) {
+function Find-ControlOptional($Root, [string] $Id) {
     $condition = [System.Windows.Automation.PropertyCondition]::new(
         [System.Windows.Automation.AutomationElement]::AutomationIdProperty, $Id)
-    $element = $Root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+    return $Root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+}
+function Find-Control($Root, [string] $Id) {
+    $element = Find-ControlOptional $Root $Id
     if ($null -eq $element) { throw ('WPF AutomationId not found: ' + $Id) }
     return $element
 }
@@ -319,7 +322,6 @@ function Invoke-OwnerLoginAndAssertDashboard($LoginProcess) {
         $usernameControl = Find-Control $root 'IdentityAccess.Login.Username'
         $passwordControl = Find-Control $root 'IdentityAccess.Login.Password'
         $submitControl = Find-Control $root 'IdentityAccess.Login.Submit'
-        $messageControl = Find-Control $root 'IdentityAccess.Login.Message'
         $usernameValue = [System.Windows.Automation.ValuePattern]$usernameControl.GetCurrentPattern(
             [System.Windows.Automation.ValuePattern]::Pattern)
         $usernameValue.SetValue($proof.Username)
@@ -356,7 +358,13 @@ function Invoke-OwnerLoginAndAssertDashboard($LoginProcess) {
                 }
                 if ($candidate.MainWindowTitle -ceq $loginTitle) {
                     $loginRoot = [System.Windows.Automation.AutomationElement]::FromHandle($candidate.MainWindowHandle)
-                    $loginMessage = [string](Find-Control $loginRoot 'IdentityAccess.Login.Message').Current.Name
+                    # WPF omits an empty TextBlock from the UI Automation tree.
+                    # The status is optional until the Login displays a message;
+                    # required credential and submit controls remain strict.
+                    $messageElement = Find-ControlOptional $loginRoot 'IdentityAccess.Login.Message'
+                    $loginMessage = if ($null -ne $messageElement) {
+                        [string]$messageElement.Current.Name
+                    } else { '' }
                     $loginButton = Find-Control $loginRoot 'IdentityAccess.Login.Submit'
                     if (-not [string]::IsNullOrWhiteSpace($loginMessage)) {
                         $lastLoginMessage = $loginMessage
