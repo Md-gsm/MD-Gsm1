@@ -751,7 +751,7 @@ function Invoke-InstallPhase {
             -not [string]::Equals(([string]$postgresService.StartName).Trim(), 'NT AUTHORITY\LocalService', [StringComparison]::OrdinalIgnoreCase)) {
             throw 'The Database phase did not prove the expected ready PostgreSQL 18.7 service and API LOGIN.'
         }
-        Write-SetupLog 'PASS: offline PostgreSQL 18.7, Migration 0030, all application schemas and restricted IdentityAccess/Organization/Accounting Runtime grants verified before API startup.'
+        Write-SetupLog 'PASS: offline PostgreSQL 18.7, all application migrations, restricted IdentityAccess/Organization/Accounting grants, AuditSecurity ingestion/Outbox roles and DPAPI credentials verified before API startup.'
 
         $script:setupStage = 'protect durable Central Setup lifecycle receipts'
 
