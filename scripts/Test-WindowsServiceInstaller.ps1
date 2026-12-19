@@ -376,7 +376,7 @@ function Assert-OfflineProvisioningContract {
         -not (Test-Path -LiteralPath $migrationSetupScript -PathType Leaf)) {
         throw 'The Windows build did not stage the self-contained database migrator and migration activation script.'
     }
-    foreach ($grantFile in @('identityaccess-runtime-role-grants.sql','organization-first-run-runtime-role-grants.sql','accounting-first-run-runtime-role-grants.sql')) {
+    foreach ($grantFile in @('identityaccess-runtime-role-grants.sql','organization-first-run-runtime-role-grants.sql','accounting-first-run-runtime-role-grants.sql','auditsecurity-runtime-role-grants.sql')) {
         if (-not (Test-Path -LiteralPath (Join-Path $operationsDirectory $grantFile) -PathType Leaf)) {
             throw ('A required application Runtime grants file is missing: ' + $grantFile)
         }
@@ -1168,7 +1168,7 @@ function Assert-DatabaseProvisioning([string] $Phase) {
         [string]$state.PostgreSqlSystemIdentifier -notmatch '^\d{10,20}$' -or
         [string]::IsNullOrWhiteSpace([string]$state.InstallationId) -or
         [string]$state.InstallationId -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$' -or
-        [int]$state.ApplicationMigrationCount -ne 21 -or
+        [int]$state.ApplicationMigrationCount -ne 23 -or
         [int]$state.ApplicationMigrationMaxVersion -ne 31 -or
         [string]::IsNullOrWhiteSpace([string]$state.ApplicationMigrationsVerifiedAtUtc)) {
         throw "The central PostgreSQL state does not record the approved ready identity, immutable cluster ID and UUIDv7 InstallationId after '$Phase'."
@@ -2572,7 +2572,8 @@ function Invoke-LegacyStateResumeRegression {
             (Join-Path $sourceProvisioningDirectory '0003-grant-connect.sql'),
             (Join-Path $sourceOperationsDirectory 'identityaccess-runtime-role-grants.sql'),
             (Join-Path $sourceOperationsDirectory 'organization-first-run-runtime-role-grants.sql'),
-            (Join-Path $sourceOperationsDirectory 'accounting-first-run-runtime-role-grants.sql'))) {
+            (Join-Path $sourceOperationsDirectory 'accounting-first-run-runtime-role-grants.sql'),
+            (Join-Path $sourceOperationsDirectory 'auditsecurity-runtime-role-grants.sql'))) {
         if (-not (Test-Path -LiteralPath $requiredPath -PathType Leaf)) {
             throw ('A required regression input is missing: ' + $requiredPath)
         }
