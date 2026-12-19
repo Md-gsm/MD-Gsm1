@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography.X509Certificates;
 using Microsoft.AspNetCore.Server.Kestrel.Https;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using MDGsm.Api.Security;
 using MDGsm.Application.Contracts;
@@ -260,6 +261,20 @@ if (!string.IsNullOrWhiteSpace(protectedDatabaseConnectionFile))
 {
     builder.Configuration.AddProtectedDatabaseConnectionString(protectedDatabaseConnectionFile);
 }
+
+var protectedIdentityAccessPrivacyHmacKeyFile =
+    builder.Configuration[ProtectedIdentityAccessPrivacyHmacKeyConfiguration.ProtectedFileConfigurationKey];
+if (OperatingSystem.IsWindows() &&
+    !string.IsNullOrWhiteSpace(protectedIdentityAccessPrivacyHmacKeyFile))
+{
+    // Windows central installs use the machine-protected file, added after
+    // appsettings/environment providers so the DPAPI value is authoritative.
+    // Other deployment platforms use their external secret store/environment
+    // provider; Production readiness still requires a valid 256-bit HMAC key.
+    builder.Configuration.AddProtectedIdentityAccessPrivacyHmacKey(
+        protectedIdentityAccessPrivacyHmacKeyFile);
+}
+
 builder.Services.AddMdGsmPersistence(builder.Configuration);
 builder.Host.UseWindowsService(options =>
     options.ServiceName = PersonsApiServiceIdentity.ApiServiceName);
@@ -403,7 +418,42 @@ app.MapGet("/health/ready", async (IServiceProvider services, IConfiguration con
             return (IResult)Results.Json(new { status = "not-ready", reason = "database-identity-mismatch" }, statusCode: StatusCodes.Status503ServiceUnavailable);
         }
 
-        return Results.Ok(new { status = "ready", dependency = "postgresql", serverMajor, identity = "verified" });
+        var identityAccessLoginEnabled =
+            configuration.GetValue<bool>("IdentityAccess:HttpLoginEnabled");
+        if (app.Environment.IsProduction() && !identityAccessLoginEnabled)
+        {
+            app.Logger.LogError(
+                "IdentityAccess HTTP Login is disabled in Production; refusing to report API readiness.");
+            return (IResult)Results.Json(
+                new { status = "not-ready", reason = "identityaccess-login-disabled" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+
+        if (identityAccessLoginEnabled)
+        {
+            try
+            {
+                _ = services.GetRequiredService<IPrivacyDigest>();
+            }
+            catch (Exception exception)
+            {
+                app.Logger.LogError(
+                    "IdentityAccess privacy HMAC key is unavailable. ExceptionType={ExceptionType}",
+                    exception.GetType().Name);
+                return (IResult)Results.Json(
+                    new { status = "not-ready", reason = "identityaccess-privacy-key-unavailable" },
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+        }
+
+        return Results.Ok(new
+        {
+            status = "ready",
+            dependency = "postgresql",
+            serverMajor,
+            identity = "verified",
+            identityAccess = identityAccessLoginEnabled ? "ready" : "not-required"
+        });
     }
     catch (Exception ex) when (ex is not OperationCanceledException)
     {
@@ -417,22 +467,46 @@ app.MapGet("/api/v1/system/info", (HttpContext context) =>
 
 app.MapGet("/api/v1/identity/access-context", async (
     IIdentityAccessAuthorizationContract authorization,
+    ILogger<Program> logger,
     CancellationToken cancellationToken) =>
 {
     var principal = await authorization.ResolveCurrentPrincipalAsync(cancellationToken);
     if (principal.Status == PrincipalDecisionStatus.Unauthenticated)
         return Results.Unauthorized();
     if (!principal.IsAuthenticated)
-        return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+    {
+        logger.LogWarning(
+            "IdentityAccess access-context unavailable; PrincipalStatus={PrincipalStatus}; ReasonCode={ReasonCode}.",
+            principal.Status, principal.ReasonCode);
+        return Results.Json(
+            new { error = "identity_access_principal_unavailable" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
 
     var owner = await authorization.ResolveCurrentProductOwnerAuthorityAsync(cancellationToken);
     if (owner.Status == ProductOwnerAuthorityStatus.Unavailable)
-        return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+    {
+        logger.LogWarning(
+            "IdentityAccess access-context unavailable; OwnerStatus={OwnerStatus}; ReasonCode={ReasonCode}; PrincipalStatus={PrincipalStatus}.",
+            owner.Status, owner.ReasonCode, principal.Status);
+        return Results.Json(
+            new { error = "identity_owner_binding_unavailable" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
 
     if (owner.PrincipalAccountId != principal.AccountId
         || owner.PrincipalSessionId != principal.SessionId
         || owner.ContractVersion != MDGsm.IdentityAccess.Contracts.ModuleContractVersion.Current)
-        return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+    {
+        logger.LogWarning(
+            "IdentityAccess access-context unavailable; PrincipalMatch={PrincipalMatch}; SessionMatch={SessionMatch}; ContractMatch={ContractMatch}.",
+            owner.PrincipalAccountId == principal.AccountId,
+            owner.PrincipalSessionId == principal.SessionId,
+            owner.ContractVersion == MDGsm.IdentityAccess.Contracts.ModuleContractVersion.Current);
+        return Results.Json(
+            new { error = "identity_access_context_mismatch" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
 
     return Results.Ok(owner);
 });

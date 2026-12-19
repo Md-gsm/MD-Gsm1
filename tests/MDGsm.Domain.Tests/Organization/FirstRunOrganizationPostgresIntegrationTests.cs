@@ -31,22 +31,80 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
     public async Task First_run_creates_exact_resources_assignments_history_and_receipt_once_then_replays()
     {
         await using var database = await TestDatabase.CreateAsync();
-        var migrationRunner = new DatabaseMigrationRunner();
+        var firstMigrationRun = await database.ApplyMigrationsAsync();
+        Assert.Equal(21, firstMigrationRun.NewlyAppliedVersions.Count);
+        Assert.Equal(31, firstMigrationRun.NewlyAppliedVersions.Max());
 
-        var firstMigrationRun = await migrationRunner.ApplyPendingAsync(
-            database.ConnectionString, requireDisposableMarker: true);
-        Assert.Equal(20, firstMigrationRun.NewlyAppliedVersions.Count);
-        Assert.Equal(30, firstMigrationRun.NewlyAppliedVersions.Max());
-
-        var secondMigrationRun = await migrationRunner.ApplyPendingAsync(
-            database.ConnectionString, requireDisposableMarker: true);
+        var secondMigrationRun = await database.ApplyMigrationsAsync();
         Assert.Empty(secondMigrationRun.NewlyAppliedVersions);
 
         var seed = await SeedOwnerAsync(database.ConnectionString, bindOwner: true);
+
+        // Diagnose the IdentityAccess reader independently before exercising the
+        // Organization bridge. Keep the failing decision's bounded reason code in
+        // the assertion so a future migration/contract regression is actionable.
+        var bindingAdapter = new IdentityAccessAuthorizationContractAdapter(
+            new TestPrincipalAccessor(seed.AccountId),
+            new TestAuthorizationStore());
+        await using (var bindingConnection = new NpgsqlConnection(database.ConnectionString))
+        {
+            await bindingConnection.OpenAsync();
+            await using var bindingTransaction = await bindingConnection.BeginTransactionAsync();
+            var bindingDecision = await bindingAdapter.ResolveInitialOwnerBindingInTransactionAsync(
+                seed.InstallationId,
+                seed.SetupOperationId,
+                bindingConnection,
+                bindingTransaction,
+                CancellationToken.None);
+            Assert.True(
+                bindingDecision.IsBoundOwner,
+                "IdentityAccess Owner evidence rejected the valid seeded claim: " +
+                bindingDecision.Status + "/" + bindingDecision.ReasonCode +
+                "; contract=" + bindingDecision.BindingContractVersion);
+            await bindingTransaction.RollbackAsync();
+        }
+
         await using var dataSource = NpgsqlDataSource.Create(database.ConnectionString);
         var auditOutbox = CreatePostgresFirstRunAuditOutbox(dataSource);
 
         var command = CreateCommand(seed.InstallationId, seed.SetupOperationId, seed.AccountId, "فروشگاه اصلی");
+
+        // Exercise the exact BOOTSTRAP_ONLY request/capability boundary independently
+        // so failures distinguish invalid IdentityAccess evidence from a command
+        // contract or one-use capability mismatch.
+        var authorizationRequest = new BootstrapOnlyTransactionAuthorizationRequest(
+            seed.InstallationId,
+            seed.SetupOperationId,
+            command.Payload.StepCode,
+            command.Payload.ContractVersion,
+            FirstRunOrganizationBootstrapValues.BootstrapPermissionKey,
+            FirstRunOrganizationBootstrapValues.AuthorizationMode,
+            command.Payload.ComputePayloadFingerprint(seed.AccountId));
+        var evaluator = new BootstrapOnlyTransactionAuthorizationEvaluator(bindingAdapter);
+        await using (var authorizationConnection = new NpgsqlConnection(database.ConnectionString))
+        {
+            await authorizationConnection.OpenAsync();
+            await using var authorizationTransaction = await authorizationConnection.BeginTransactionAsync();
+            var capability = await evaluator.EvaluateAsync(
+                authorizationRequest,
+                CreateLocalProof(seed),
+                authorizationConnection,
+                authorizationTransaction,
+                CancellationToken.None);
+            Assert.NotNull(capability);
+            Assert.True(capability!.TryConsumeFor(
+                authorizationConnection,
+                authorizationTransaction,
+                authorizationRequest.InstallationId,
+                authorizationRequest.SetupOperationId,
+                seed.AccountId,
+                authorizationRequest.StepCode,
+                authorizationRequest.ContractVersion,
+                authorizationRequest.PermissionKey,
+                authorizationRequest.AuthorizationMode,
+                authorizationRequest.PayloadFingerprint));
+            await authorizationTransaction.RollbackAsync();
+        }
 
         // Each concurrent request owns a distinct scoped UnitOfWork instance,
         // but both use the same connection pool and server-side installation lock.
@@ -167,8 +225,7 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
     public async Task Commit_acknowledgement_lost_after_database_commit_reconciles_the_original_receipt()
     {
         await using var database = await TestDatabase.CreateAsync();
-        await new DatabaseMigrationRunner().ApplyPendingAsync(
-            database.ConnectionString, requireDisposableMarker: true);
+        await database.ApplyMigrationsAsync();
         var seed = await SeedOwnerAsync(database.ConnectionString, bindOwner: true);
         await using var dataSource = NpgsqlDataSource.Create(database.ConnectionString);
         var auditOutbox = CreatePostgresFirstRunAuditOutbox(dataSource);
@@ -213,8 +270,7 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
     public async Task Failure_after_partial_source_outbox_inserts_rolls_back_all_Organization_and_Outbox_writes()
     {
         await using var database = await TestDatabase.CreateAsync();
-        await new DatabaseMigrationRunner().ApplyPendingAsync(
-            database.ConnectionString, requireDisposableMarker: true);
+        await database.ApplyMigrationsAsync();
         var seed = await SeedOwnerAsync(database.ConnectionString, bindOwner: true);
         await using var dataSource = NpgsqlDataSource.Create(database.ConnectionString);
 
@@ -240,8 +296,7 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
     public async Task Failure_while_inserting_the_final_receipt_rolls_back_every_Organization_fact_and_history_event()
     {
         await using var database = await TestDatabase.CreateAsync();
-        await new DatabaseMigrationRunner().ApplyPendingAsync(
-            database.ConnectionString, requireDisposableMarker: true);
+        await database.ApplyMigrationsAsync();
         var seed = await SeedOwnerAsync(database.ConnectionString, bindOwner: true);
         await using var dataSource = NpgsqlDataSource.Create(database.ConnectionString);
         var auditOutbox = CreatePostgresFirstRunAuditOutbox(dataSource);
@@ -283,8 +338,7 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
     public async Task Local_owner_proof_must_match_the_identityaccess_binding_account()
     {
         await using var database = await TestDatabase.CreateAsync();
-        await new DatabaseMigrationRunner().ApplyPendingAsync(
-            database.ConnectionString, requireDisposableMarker: true);
+        await database.ApplyMigrationsAsync();
         var seed = await SeedOwnerAsync(database.ConnectionString, bindOwner: true);
         await using var dataSource = NpgsqlDataSource.Create(database.ConnectionString);
 
@@ -311,7 +365,7 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
     {
         await using var database = await TestDatabase.CreateAsync();
         var migrationRunner = new DatabaseMigrationRunner();
-        await migrationRunner.ApplyPendingAsync(database.ConnectionString, requireDisposableMarker: true);
+        await database.ApplyMigrationsAsync();
 
         var seed = await SeedOwnerAsync(database.ConnectionString, bindOwner: false);
         await using var dataSource = NpgsqlDataSource.Create(database.ConnectionString);
@@ -971,19 +1025,37 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
         public ValueTask DisposeAsync() => inner.DisposeAsync();
     }
 
-    private sealed class TestDatabase(string adminConnectionString, string databaseName, string connectionString)
-        : IAsyncDisposable
+    private sealed class TestDatabase(
+        string adminConnectionString,
+        string databaseName,
+        string connectionString,
+        string migrationConnectionString) : IAsyncDisposable
     {
         public string ConnectionString { get; } = connectionString;
+
+        public Task<MigrationRunResult> ApplyMigrationsAsync() =>
+            new DatabaseMigrationRunner().ApplyPendingAsync(
+                migrationConnectionString,
+                requireDisposableMarker: true,
+                migrationLoginRole: "migration_runner",
+                schemaOwnerRole: "mdgsm_schema_owner");
 
         public static async Task<TestDatabase> CreateAsync()
         {
             var sourceConnectionString = Environment.GetEnvironmentVariable("IdentityAccessTestConnectionString");
             Assert.False(string.IsNullOrWhiteSpace(sourceConnectionString),
                 "First-run Organization PostgreSQL proof requires the marked IdentityAccess disposable database connection.");
+            var migrationSourceConnectionString = Environment.GetEnvironmentVariable("MDGSM_FIRST_RUN_ACL_CONNECTION_STRING");
+            Assert.False(string.IsNullOrWhiteSpace(migrationSourceConnectionString),
+                "First-run Organization PostgreSQL proof requires the dedicated migration_runner connection for disposable migrations.");
 
             var source = new NpgsqlConnectionStringBuilder(sourceConnectionString);
             Assert.Contains(source.Host, new[] { "127.0.0.1", "localhost", "::1" });
+            var migrationSource = new NpgsqlConnectionStringBuilder(migrationSourceConnectionString);
+            Assert.Contains(migrationSource.Host, new[] { "127.0.0.1", "localhost", "::1" });
+            Assert.Equal(source.Host, migrationSource.Host);
+            Assert.Equal(source.Port, migrationSource.Port);
+            Assert.Equal("migration_runner", migrationSource.Username);
 
             await using (var sourceConnection = new NpgsqlConnection(source.ConnectionString))
             {
@@ -1006,11 +1078,30 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
                     $"COMMENT ON DATABASE \"{databaseName}\" IS 'MDGSM_DISPOSABLE_TEST_DB; First-run Organization integration test';",
                     adminConnection);
                 await comment.ExecuteNonQueryAsync();
+                await using var grantDatabase = new NpgsqlCommand(
+                    $"GRANT CONNECT ON DATABASE \"{databaseName}\" TO migration_runner; GRANT CREATE ON DATABASE \"{databaseName}\" TO mdgsm_schema_owner;",
+                    adminConnection);
+                await grantDatabase.ExecuteNonQueryAsync();
             }
 
             source.Database = databaseName;
             source.ApplicationName = "MDGsm.FirstRun.Organization.Integration";
-            return new TestDatabase(admin.ConnectionString, databaseName, source.ConnectionString);
+            migrationSource.Database = databaseName;
+            migrationSource.ApplicationName = "MDGsm.FirstRun.Organization.Migrations";
+            await using (var ownerGrantConnection = new NpgsqlConnection(source.ConnectionString))
+            {
+                await ownerGrantConnection.OpenAsync();
+                await using var grantPublicSchema = new NpgsqlCommand(
+                    "GRANT CREATE ON SCHEMA public TO mdgsm_schema_owner;",
+                    ownerGrantConnection);
+                await grantPublicSchema.ExecuteNonQueryAsync();
+            }
+
+            return new TestDatabase(
+                admin.ConnectionString,
+                databaseName,
+                source.ConnectionString,
+                migrationSource.ConnectionString);
         }
 
         public async ValueTask DisposeAsync()

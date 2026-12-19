@@ -22,6 +22,7 @@ on:
       - 'scripts/Build-Windows-Installer.ps1'
       - 'scripts/Test-WindowsServiceInstaller.ps1'
       - 'scripts/ci/Invoke-O46OwnerWizardE2E.ps1'
+      - 'scripts/ci/Invoke-O46SetupCompletionE2E.ps1'
       - 'MDGsm.sln'
       - '.github/workflows/windows-preview-installer.yml'
       - '.github/workflows/o46-postgresql18-windows-proof.yml'
@@ -64,10 +65,13 @@ jobs:
             'scripts/Build-Windows-Installer.ps1',
             'scripts/Test-WindowsServiceInstaller.ps1',
             'scripts/ci/Invoke-O46OwnerWizardE2E.ps1',
+            'scripts/ci/Invoke-O46SetupCompletionE2E.ps1',
             'installer/Configure-MDGsmNetwork.ps1',
             'installer/Install-MDGsmApiService.ps1',
             'installer/Uninstall-MDGsmApiService.ps1',
             'src/Host/Api/Program.cs',
+            'src/Host/Desktop/LoginWindow.xaml',
+            'src/Host/Desktop/MainWindow.xaml',
             'src/Host/Api/O46SetupCompletionNetworkReevaluationHostedService.cs',
             '.github/workflows/windows-preview-installer.yml'
           )
@@ -89,7 +93,8 @@ jobs:
             'installer/Configure-MDGsmNetwork.ps1',
             'installer/Initialize-MDGsmCertificateProvider.ps1',
             'scripts/Test-WindowsServiceInstaller.ps1',
-            'scripts/ci/Invoke-O46OwnerWizardE2E.ps1'
+            'scripts/ci/Invoke-O46OwnerWizardE2E.ps1',
+            'scripts/ci/Invoke-O46SetupCompletionE2E.ps1'
           )
           foreach ($scriptPath in $scripts) {
             $resolvedPath = (Resolve-Path -LiteralPath $scriptPath -ErrorAction Stop).Path
@@ -129,9 +134,6 @@ jobs:
             Write-Warning ("Application event-log query failed; the installer failure remains primary. ExceptionType=" + $_.Exception.GetType().FullName)
           }
           $pipeFailures = @($events | Where-Object { $_.Message -match 'O-46 Pipe worker stopped fail-closed' } | Select-Object -First 10)
-          if ($pipeFailures.Count -eq 0) {
-            Write-Host 'No O-46 Pipe worker failure event was found from MDGsm.Api in the last 20 minutes.'
-          }
           foreach ($event in $pipeFailures) {
             Write-Host ("O46_PIPE_EVENT time=" + $event.TimeCreated.ToUniversalTime().ToString('o') + "; EventId=" + $event.Id)
             foreach ($line in ($event.Message -split "\r?\n")) {
@@ -139,6 +141,37 @@ jobs:
                 Write-Host ("O46_PIPE_DIAGNOSTIC " + $line.Trim())
               }
             }
+          }
+          $moduleFailures = @($events | Where-Object { $_.Message -match 'First-run module continuation failed closed' } | Select-Object -First 10)
+          foreach ($event in $moduleFailures) {
+            Write-Host ("SETUP_MODULE_EVENT time=" + $event.TimeCreated.ToUniversalTime().ToString('o') + "; EventId=" + $event.Id)
+            foreach ($line in ($event.Message -split "\r?\n")) {
+              if ($line -match 'First-run module continuation failed closed|FailureType=|FailureChain=|HResult=|StackTrace=') {
+                Write-Host ("SETUP_MODULE_DIAGNOSTIC " + $line.Trim())
+              }
+            }
+          }
+          $continuationReplies = @($events | Where-Object { $_.Message -match 'First-run continuation completed one request' } | Select-Object -First 20)
+          foreach ($event in $continuationReplies) {
+            foreach ($line in ($event.Message -split "\r?\n")) {
+              if ($line -match 'First-run continuation completed one request|Status=|Stage=|Version=') {
+                Write-Host ("SETUP_MODULE_REPLY " + $line.Trim())
+              }
+            }
+          }
+          $identityAccessFailures = @($events | Where-Object {
+            $_.Message -match 'IdentityAccess access-context unavailable|Product Owner binding lookup unavailable|IdentityAccess session middleware dependencies unavailable'
+          } | Select-Object -First 20)
+          foreach ($event in $identityAccessFailures) {
+            Write-Host ("IDENTITYACCESS_EVENT time=" + $event.TimeCreated.ToUniversalTime().ToString('o') + "; EventId=" + $event.Id)
+            foreach ($line in ($event.Message -split "\r?\n")) {
+              if ($line -match 'IdentityAccess access-context unavailable|Product Owner binding lookup unavailable|IdentityAccess session middleware dependencies unavailable|PrincipalStatus=|OwnerStatus=|ReasonCode=|FailureType=|SqlState=|PrincipalMatch=|SessionMatch=|ContractMatch=|TokenFactoryRegistered=|SessionResolverRegistered=|SessionStoreRegistered=|PolicyStoreRegistered=|DatabaseClockRegistered=') {
+                Write-Host ("IDENTITYACCESS_DIAGNOSTIC " + $line.Trim())
+              }
+            }
+          }
+          if ($moduleFailures.Count -eq 0 -and $pipeFailures.Count -eq 0 -and $identityAccessFailures.Count -eq 0) {
+            Write-Host 'No O-46 Pipe, first-run continuation, Session Middleware dependency or IdentityAccess owner/access-context failure event was found from MDGsm.Api in the last 20 minutes.'
           }
       - name: Upload Windows installer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

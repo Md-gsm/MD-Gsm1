@@ -296,14 +296,33 @@ public partial class LoginWindow : Window
         }
     }
 
-    private static string DescribeApiError(ApiClientException exception) =>
-        exception.StatusCode switch
+    private static string DescribeApiError(ApiClientException exception)
+    {
+        if (exception.StatusCode == HttpStatusCode.ServiceUnavailable)
+        {
+            return exception.ErrorCode switch
+            {
+                "identity_access_not_configured" =>
+                    "تنظیمات پایگاه داده یا کلید امن سرویس هویت کامل نیست؛ راه‌اندازی سرور باید بررسی شود.",
+                "identity_session_dependencies_unavailable" =>
+                    "وابستگی‌های داخلی احراز نشست در API ثبت نشده‌اند؛ پیکربندی سرویس هویت باید اصلاح شود.",
+                "identity_access_principal_unavailable" =>
+                    "نشست ورود تأیید شد، اما هویت معتبر درخواست از آن استخراج نشد.",
+                "identity_owner_binding_unavailable" =>
+                    "نشست معتبر است، اما سرویس نتوانست اتصال تغییرناپذیر مالک را از پایگاه داده تأیید کند.",
+                "identity_access_context_mismatch" =>
+                    "شناسه حساب یا نشست در پاسخ سرویس هویت با نشست ورود یکسان نیست؛ ورود متوقف شد.",
+                _ => "سرویس هویت یا وضعیت مالک از سرور قابل تأیید نیست؛ ورود متوقف شد."
+            };
+        }
+
+        return exception.StatusCode switch
         {
             HttpStatusCode.Unauthorized => "نام کاربری یا گذرواژه معتبر نیست.",
             HttpStatusCode.Forbidden => "این حساب اجازه ورود به این بخش را ندارد.",
-            HttpStatusCode.ServiceUnavailable => "سرویس هویت یا وضعیت مالک از سرور قابل تأیید نیست؛ ورود متوقف شد.",
             _ => "ورود توسط سرور تأیید نشد. وضعیت اتصال و حساب را بررسی کنید."
         };
+    }
 
     protected override async void OnClosing(CancelEventArgs e)
     {

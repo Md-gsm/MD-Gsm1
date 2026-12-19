@@ -26,6 +26,7 @@ public sealed class ArchitectureBoundaryTests
             "..\\..\\Modules\\Accounting\\Application\\MDGsm.Accounting.Application.csproj",
             "..\\..\\Modules\\Accounting\\Infrastructure\\MDGsm.Accounting.Infrastructure.csproj",
             "..\\..\\Modules\\Organization\\Application\\MDGsm.Organization.Application.csproj",
+            "..\\..\\Modules\\Organization\\Infrastructure\\MDGsm.Organization.Infrastructure.csproj",
             "..\\MDGsm.Setup.Contracts\\MDGsm.Setup.Contracts.csproj");
         AssertReferences(root, "src/BuildingBlocks/MDGsm.Client/MDGsm.Client.csproj");
     }

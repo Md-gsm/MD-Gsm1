@@ -3,6 +3,7 @@ using System.Security.Claims;
 using MDGsm.IdentityAccess.Application;
 using MDGsm.IdentityAccess.Contracts;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Configuration;
 
 namespace MDGsm.Api.Security;
@@ -12,8 +13,11 @@ namespace MDGsm.Api.Security;
 /// The token is digested and resolved against PostgreSQL; client-supplied actor IDs are ignored.
 /// Sessions requiring a password change are restricted to the password-change endpoint.
 /// </summary>
-public sealed class SessionAuthenticationMiddleware(RequestDelegate next)
+public sealed class SessionAuthenticationMiddleware(
+    RequestDelegate next,
+    ILogger<SessionAuthenticationMiddleware>? logger = null)
 {
+    private readonly ILogger<SessionAuthenticationMiddleware>? _logger = logger;
     private const string SessionAuthenticationType = "MDGsm.Session";
     private const string PersonsPrefix = "/api/v2/persons";
     private const string AccountsPrefix = "/api/v1/identity/accounts";
@@ -61,7 +65,17 @@ public sealed class SessionAuthenticationMiddleware(RequestDelegate next)
         var databaseClock = context.RequestServices.GetService<IDatabaseClock>();
         if (tokenFactory is null || resolver is null || sessions is null || policies is null || databaseClock is null)
         {
+            _logger?.LogError(
+                "IdentityAccess session middleware dependencies unavailable; TokenFactoryRegistered={TokenFactoryRegistered}; SessionResolverRegistered={SessionResolverRegistered}; SessionStoreRegistered={SessionStoreRegistered}; PolicyStoreRegistered={PolicyStoreRegistered}; DatabaseClockRegistered={DatabaseClockRegistered}.",
+                tokenFactory is not null,
+                resolver is not null,
+                sessions is not null,
+                policies is not null,
+                databaseClock is not null);
             context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            await context.Response.WriteAsJsonAsync(
+                new { error = "identity_session_dependencies_unavailable" },
+                context.RequestAborted);
             return;
         }
 

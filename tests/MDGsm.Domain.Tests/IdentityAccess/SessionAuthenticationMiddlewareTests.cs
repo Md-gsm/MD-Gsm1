@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text.Json;
 using MDGsm.Api.Security;
 using MDGsm.IdentityAccess.Application;
 using MDGsm.IdentityAccess.Contracts;
@@ -14,6 +15,29 @@ public sealed class SessionAuthenticationMiddlewareTests
 {
     private static readonly Guid TrustedAccount = Guid.Parse("01936f3e-7b2a-7abc-8def-0123456789ab");
     private static readonly Guid TrustedSession = Guid.Parse("01936f3e-7b2a-7abc-8def-0123456789ac");
+
+    [Fact]
+    public async Task Access_context_reports_a_stable_error_when_session_middleware_dependencies_are_missing()
+    {
+        var services = new ServiceCollection().BuildServiceProvider();
+        var context = CreateContext(services, "/api/v1/identity/access-context");
+        context.Request.Headers.Authorization = "Bearer " + new string('A', 43);
+
+        var called = false;
+        await new SessionAuthenticationMiddleware(_ =>
+        {
+            called = true;
+            return Task.CompletedTask;
+        }).InvokeAsync(context);
+
+        Assert.False(called);
+        Assert.Equal(StatusCodes.Status503ServiceUnavailable, context.Response.StatusCode);
+        context.Response.Body.Position = 0;
+        using var payload = await JsonDocument.ParseAsync(context.Response.Body);
+        Assert.Equal(
+            "identity_session_dependencies_unavailable",
+            payload.RootElement.GetProperty("error").GetString());
+    }
 
     [Fact]
     public async Task Installs_only_database_resolved_actor_and_renews_valid_session()

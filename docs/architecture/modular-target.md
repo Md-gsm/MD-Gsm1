@@ -44,6 +44,7 @@ The Persons module internal implementation remains transitional under BuildingBl
 - Each module publishes versioned Contracts. Consumers depend on Contracts, not another module's internal Domain or Infrastructure implementation.
 - Cross-module database atomicity follows ADR-0005.
 - Access-token behavior follows ADR-0006.
+- **Pre-login Setup composition:** Shared Infrastructure may reference the Organization Infrastructure assembly only to register the module-owned first-run bootstrap writer behind its Application contract. The API Host still depends on Shared Infrastructure rather than Organization Infrastructure directly; ordinary Organization runtime handlers, resolvers, retention and API capabilities remain unregistered by this narrow Setup composition.
 
 ## Platform baseline
 

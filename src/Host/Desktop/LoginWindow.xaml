@@ -1,7 +1,7 @@
 <Window x:Class="MDGsm.Desktop.LoginWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="MD-Gsm · ورود"
+        Title="MD-Gsm · ورود" AutomationProperties.AutomationId="IdentityAccess.Login.Window"
         Width="520" Height="610" MinWidth="480" MinHeight="540"
         WindowStartupLocation="CenterScreen" ResizeMode="NoResize"
         FlowDirection="RightToLeft" Background="#F1F5F9"
@@ -17,12 +17,12 @@
 
                 <StackPanel x:Name="LoginPanel">
                     <TextBlock Text="نام کاربری" Foreground="#334155" Margin="0,0,0,6"/>
-                    <TextBox x:Name="UsernameBox" Height="42" Padding="10,8"
-                             MaxLength="80" FontSize="15" />
+                    <TextBox x:Name="UsernameBox" AutomationProperties.AutomationId="IdentityAccess.Login.Username"
+                             Height="42" Padding="10,8" MaxLength="80" FontSize="15" />
                     <TextBlock Text="گذرواژه" Foreground="#334155" Margin="0,15,0,6"/>
-                    <PasswordBox x:Name="PasswordBox" Height="42" Padding="10,8"
-                                 MaxLength="128" FontSize="15"/>
-                    <Button x:Name="LoginButton" Content="ورود امن"
+                    <PasswordBox x:Name="PasswordBox" AutomationProperties.AutomationId="IdentityAccess.Login.Password"
+                                 Height="42" Padding="10,8" MaxLength="128" FontSize="15"/>
+                    <Button x:Name="LoginButton" AutomationProperties.AutomationId="IdentityAccess.Login.Submit" Content="ورود امن"
                             Click="LoginButton_Click" IsDefault="True"
                             Height="44" Margin="0,22,0,0"
                             Background="#2563EB" Foreground="#FFFFFF"
@@ -46,8 +46,8 @@
                             BorderBrush="#B45309" FontWeight="SemiBold"/>
                 </StackPanel>
 
-                <TextBlock x:Name="MessageText" Foreground="#B45309" TextWrapping="Wrap"
-                           Margin="0,16,0,0"/>
+                <TextBlock x:Name="MessageText" AutomationProperties.AutomationId="IdentityAccess.Login.Message"
+                           Foreground="#B45309" TextWrapping="Wrap" Margin="0,16,0,0"/>
             </StackPanel>
         </Border>
     </Grid>

@@ -87,6 +87,13 @@ public static class O46OwnerBootstrapApplicationRegistration
             CryptographicOperations.ZeroMemory(setupStateBytes);
         }
 
+        var authorizedOperatorSid = section["AuthorizedOperatorSid"];
+        if (!string.IsNullOrWhiteSpace(authorizedOperatorSid))
+        {
+            services.AddSingleton(new InitialSetupInstallationContext(
+                installationId, setupOperationId, authorizedOperatorSid));
+        }
+
         services.AddSingleton<IO46OwnerBootstrapSetupReceiptWriter>(_ =>
             new O46FileOwnerBootstrapSetupReceiptWriter(setupStatePath, installationId, setupOperationId));
 
@@ -98,6 +105,17 @@ public static class O46OwnerBootstrapApplicationRegistration
             provider.GetRequiredService<O46FileInitialSetupLifecycleStore>());
         services.AddSingleton<IInitialSetupInputSnapshotStore>(provider =>
             provider.GetRequiredService<O46FileInitialSetupLifecycleStore>());
+
+        // Platform now composes the actual owner-owned first-run persistence
+        // adapters. The central NpgsqlDataSource was created once by
+        // AddMdGsmPersistence; Organization reuses it and Accounting is already
+        // registered by that same persistence composition.
+        services.AddOrganizationFirstRunBootstrapPersistence();
+        services.AddScoped<InitialSetupLocalContinuationProofContext>();
+        services.AddScoped<IInitialSetupOwnerReceiptReader, PostgresInitialSetupOwnerReceiptReader>();
+        services.AddScoped<IInitialSetupOrganizationBootstrapPort, PostgresInitialSetupOrganizationBootstrapPort>();
+        services.AddScoped<IInitialSetupFiscalPeriodBootstrapPort, PostgresInitialSetupFiscalPeriodBootstrapPort>();
+        services.AddScoped<InitialSetupModuleCoordinator>();
 
         if (securityProfile.Kind == O46SecurityProfileKind.SoftwareKsp)
         {
@@ -177,6 +195,13 @@ public static class O46OwnerBootstrapApplicationRegistration
                 provider.GetRequiredService<IO46OwnerBootstrapJournal>(),
                 provider.GetRequiredService<IO46OwnerBootstrapRoutinePort>(),
                 provider.GetRequiredService<IPasswordHasher>(),
+                provider.GetRequiredService<O46ServiceProcessIdentity>(),
+                installationId,
+                setupOperationId));
+        services.AddSingleton<InitialSetupLocalContinuationVerifier>(provider =>
+            new InitialSetupLocalContinuationVerifier(
+                provider.GetRequiredService<IO46OwnerBootstrapJournal>(),
+                provider.GetRequiredService<IO46OwnerBootstrapSetupReceiptWriter>(),
                 provider.GetRequiredService<O46ServiceProcessIdentity>(),
                 installationId,
                 setupOperationId));

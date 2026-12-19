@@ -91,7 +91,8 @@ public sealed class InitialSetupLocalContinuationPipeEndpoint : IDisposable
         var request = _server.ReadAuthenticatedRequest(HandshakeRequest.Length);
         try
         {
-            if (!CryptographicOperations.FixedTimeEquals(request.Payload, HandshakeRequest))
+            if (request.Payload.Length != HandshakeRequest.Length ||
+                !CryptographicOperations.FixedTimeEquals(request.Payload, HandshakeRequest))
                 throw new UnauthorizedAccessException("The Setup continuation handshake payload is invalid.");
 
             var authenticated = new AuthenticatedLocalSetupPipeClient(request.ClientBinding);
@@ -102,6 +103,59 @@ public sealed class InitialSetupLocalContinuationPipeEndpoint : IDisposable
         finally
         {
             CryptographicOperations.ZeroMemory(request.Payload);
+            _server.DisconnectClient();
+        }
+    }
+
+    /// <summary>
+    /// Authenticates one local continuation client, keeps the pipe connection
+    /// open while the server completes the requested Platform orchestration,
+    /// then returns the bounded result on the same authenticated connection.
+    /// The callback receives only server-captured Windows identity evidence.
+    /// </summary>
+    public async Task<TResponse> AuthenticateOneClientAndRespondAsync<TResponse>(
+        Func<AuthenticatedLocalSetupPipeClient, CancellationToken, Task<TResponse>> handler,
+        Func<TResponse, byte[]> serializeResponse,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        ArgumentNullException.ThrowIfNull(serializeResponse);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        O46AuthenticatedPipeRequest request;
+        try
+        {
+            request = _server.ReadAuthenticatedRequest(HandshakeRequest.Length);
+        }
+        catch
+        {
+            _server.DisconnectClient();
+            throw;
+        }
+
+        byte[]? responseBytes = null;
+        try
+        {
+            if (request.Payload.Length != HandshakeRequest.Length ||
+                !CryptographicOperations.FixedTimeEquals(request.Payload, HandshakeRequest))
+                throw new UnauthorizedAccessException("The Setup continuation handshake payload is invalid.");
+
+            var authenticated = new AuthenticatedLocalSetupPipeClient(request.ClientBinding);
+            var response = await handler(authenticated, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            responseBytes = serializeResponse(response);
+            if (responseBytes is null || responseBytes.Length is 0 or > O46LocalNamedPipeServer.DefaultMaximumPayloadBytes)
+                throw new InvalidDataException("The Setup continuation response is outside its fixed size limit.");
+
+            _server.WriteResponse(responseBytes);
+            _server.FlushResponseToClient(TimeSpan.FromSeconds(45));
+            return response;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(request.Payload);
+            if (responseBytes is not null)
+                CryptographicOperations.ZeroMemory(responseBytes);
             _server.DisconnectClient();
         }
     }

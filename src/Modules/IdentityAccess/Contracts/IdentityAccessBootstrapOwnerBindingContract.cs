@@ -8,7 +8,7 @@ namespace MDGsm.IdentityAccess.Contracts;
 /// </summary>
 public static class BootstrapOwnerBindingContractVersion
 {
-    public const string Current = "1.0";
+    public const string Current = "1.1";
 }
 
 public enum BootstrapOwnerBindingStatus
@@ -22,6 +22,8 @@ public enum BootstrapOwnerBindingStatus
 /// <summary>
 /// Proves only that one installation and setup operation are bound to the returned
 /// AccountId by IdentityAccess' durable owner binding and matching O-46 claim receipt.
+/// Version 1.1 also returns the exact immutable claim fingerprint and commit timestamp
+/// from the same locked transaction, so consumers never query IdentityAccess private tables.
 /// It is not a session, local-operator authentication result, permission decision,
 /// or authorization to mutate Organization data.
 /// </summary>
@@ -31,7 +33,10 @@ public sealed record BootstrapOwnerBindingDecision(
     Guid? SetupOperationId,
     Guid? AccountId,
     string BindingContractVersion,
-    string ReasonCode)
+    string ReasonCode,
+    int? ClaimPayloadFingerprintVersion = null,
+    string? ClaimPayloadFingerprint = null,
+    DateTimeOffset? ClaimCommittedAtUtc = null)
 {
     public bool IsBoundOwner =>
         Status == BootstrapOwnerBindingStatus.BoundOwner

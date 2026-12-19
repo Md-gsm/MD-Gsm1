@@ -45,6 +45,16 @@ public static class O46OwnerBootstrapPipeRegistration
             throw new InvalidOperationException(
                 "O-46 Pipe activation requires the shared Platform first-run input snapshot store.");
         }
+        if (!services.Any(descriptor =>
+            descriptor.ServiceType == typeof(InitialSetupModuleCoordinator)) ||
+            !services.Any(descriptor =>
+                descriptor.ServiceType == typeof(InitialSetupLocalContinuationVerifier)) ||
+            !services.Any(descriptor =>
+                descriptor.ServiceType == typeof(InitialSetupInstallationContext)))
+        {
+            throw new InvalidOperationException(
+                "O-46 Pipe activation requires the complete Platform module coordinator and installer-bound local continuation composition.");
+        }
 
         var operatorSid = configuration["IdentityAccess:O46Bootstrap:AuthorizedOperatorSid"];
         if (string.IsNullOrWhiteSpace(operatorSid))
@@ -66,6 +76,7 @@ public static class O46OwnerBootstrapPipeRegistration
         services.AddSingleton<O46OwnerBootstrapPipeDispatcher>();
         services.AddSingleton<O46OwnerBootstrapPipeWorker>();
         services.AddHostedService<O46OwnerBootstrapPipeHostedService>();
+        services.AddHostedService<InitialSetupLocalContinuationPipeHostedService>();
         return services;
     }
  

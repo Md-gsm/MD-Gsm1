@@ -202,6 +202,7 @@ function Wait-ApiReadiness {
                 $healthy = ($payload.status -eq 'ready' -and
                     $payload.dependency -eq 'postgresql' -and
                     $payload.identity -eq 'verified' -and
+                    $payload.identityAccess -eq 'ready' -and
                     $payload.serverMajor -eq 18)
             }
         } catch {
@@ -864,8 +865,12 @@ function Invoke-InstallPhase {
 
         $script:setupStage = 'validate service account and start service'
         $service = Get-ServiceRecord
-        if ($service.StartName -ne $serviceAccount) {
-            throw "MDGsmApi is not configured to run as the approved LocalService account."
+        if ($null -eq $service) {
+            throw "MDGsmApi service registration disappeared before the LocalService identity check."
+        }
+        $configuredServiceAccount = ([string]$service.StartName).Trim()
+        if (-not [string]::Equals($configuredServiceAccount, $serviceAccount, [StringComparison]::OrdinalIgnoreCase)) {
+            throw ("MDGsmApi is not configured to run as the approved LocalService account. StartName='{0}'." -f $configuredServiceAccount)
         }
         Write-SetupLog 'Requesting MDGsmApi start through Service Control Manager.'
         Invoke-Sc @('start', $serviceName)

@@ -660,9 +660,85 @@ function Exit-NetworkReconfigurationLock {
 }
 
 function Write-JsonAtomically([string] $Path, $Value) {
-    $temporaryPath = $Path + '.tmp'
-    [System.IO.File]::WriteAllText($temporaryPath, ($Value | ConvertTo-Json -Depth 12), [System.Text.UTF8Encoding]::new($false))
-    Move-Item -LiteralPath $temporaryPath -Destination $Path -Force
+    $directory = Split-Path -Parent $Path
+    if ([string]::IsNullOrWhiteSpace($directory) -or -not [System.IO.Directory]::Exists($directory)) {
+        throw 'The target directory for an atomic network configuration write does not exist.'
+    }
+
+    # Stage beside the destination so commit is a same-volume filesystem
+    # operation. Unique names prevent stale files from interrupted tasks from
+    # being reused.
+    $fileName = [System.IO.Path]::GetFileName($Path)
+    $uniqueSuffix = [Guid]::NewGuid().ToString('N')
+    $temporaryPath = Join-Path $directory ('.' + $fileName + '.' + $uniqueSuffix + '.tmp')
+    # Preserve the previous destination under a unique same-directory backup
+    # until File.Replace returns successfully. This gives recovery a last-known-
+    # good copy without moving the replacement across filesystem volumes.
+    $backupPath = Join-Path $directory ('.' + $fileName + '.' + $uniqueSuffix + '.bak')
+    $json = ConvertTo-Json -InputObject $Value -Depth 12
+    $bytes = [System.Text.UTF8Encoding]::new($false).GetBytes($json)
+    $stream = $null
+    $replacementCommitted = $false
+
+    try {
+        try {
+            $stream = [System.IO.FileStream]::new(
+                $temporaryPath,
+                [System.IO.FileMode]::CreateNew,
+                [System.IO.FileAccess]::Write,
+                [System.IO.FileShare]::None,
+                4096,
+                [System.IO.FileOptions]::WriteThrough)
+            $stream.Write($bytes, 0, $bytes.Length)
+            $stream.Flush($true)
+        } finally {
+            if ($null -ne $stream) {
+                $stream.Dispose()
+                $stream = $null
+            }
+            [System.Array]::Clear($bytes, 0, $bytes.Length)
+        }
+
+        if ([System.IO.File]::Exists($Path)) {
+            # Replace is atomic. Keep the old file in a uniquely named backup
+            # until the replacement returns successfully, then remove that
+            # backup. A failure never deletes the last known-good destination.
+            [System.IO.File]::Replace($temporaryPath, $Path, $backupPath)
+            $replacementCommitted = $true
+        } else {
+            try {
+                [System.IO.File]::Move($temporaryPath, $Path)
+                $replacementCommitted = $true
+            } catch [System.IO.IOException] {
+                # Another writer may have created the destination after the
+                # existence check. Retry with atomic replacement and a real
+                # backup path; never use delete-then-move.
+                if ([System.IO.File]::Exists($Path)) {
+                    [System.IO.File]::Replace($temporaryPath, $Path, $backupPath)
+                    $replacementCommitted = $true
+                } else {
+                    throw
+                }
+            }
+        }
+    } finally {
+        if ([System.IO.File]::Exists($temporaryPath)) {
+            try {
+                [System.IO.File]::Delete($temporaryPath)
+            } catch {
+                Write-NetworkLog ('Could not remove a staged network configuration file. ExceptionType=' +
+                    $_.Exception.GetType().FullName)
+            }
+        }
+        if ($replacementCommitted -and [System.IO.File]::Exists($backupPath)) {
+            try {
+                [System.IO.File]::Delete($backupPath)
+            } catch {
+                Write-NetworkLog ('Could not remove the retired network configuration backup. ExceptionType=' +
+                    $_.Exception.GetType().FullName)
+            }
+        }
+    }
 }
 
 function ConvertTo-CanonicalIpv4Network([string] $AddressSpecification) {

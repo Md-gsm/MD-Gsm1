@@ -365,8 +365,8 @@ SELECT (
         Write-Host 'PASS: application migrations applied by migration_runner with SET-only schema-owner authority.'
 
         $history = Invoke-Psql 'mdgsm' 'postgres' $script:adminPassword "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
-        if ($history -ne '20|30') {
-            throw 'The application migration history is incomplete or does not end at Migration 0030.'
+        if ($history -ne '21|31') {
+            throw 'The application migration history is incomplete or does not end at Migration 0031.'
         }
 
         $secondOutput = @(& $DatabaseMigratorPath '--allow-unmarked-database' 2>&1)
@@ -425,10 +425,25 @@ SELECT (
     AND NOT has_table_privilege('mdgsm_runtime','accounting.fiscal_periods','UPDATE')
     AND has_table_privilege('mdgsm_runtime','identity.accounts','SELECT')
     AND NOT has_table_privilege('mdgsm_runtime','identity.accounts','INSERT')
+    AND has_function_privilege(
+        'mdgsm_runtime',
+        'identity.resolve_initial_owner_binding_evidence(uuid, uuid)',
+        'EXECUTE')
+    AND (
+        SELECT pg_catalog.pg_get_userbyid(proowner)='mdgsm_schema_owner'
+        FROM pg_catalog.pg_proc
+        WHERE oid='identity.resolve_initial_owner_binding_evidence(uuid, uuid)'::regprocedure
+    )
+    AND NOT has_table_privilege('mdgsm_runtime','identity.product_owner_bindings','SELECT')
+    AND NOT has_table_privilege('mdgsm_runtime','identity.product_owner_bindings','UPDATE')
+    AND NOT has_table_privilege('mdgsm_runtime','identity.bootstrap_operations','SELECT')
+    AND NOT has_table_privilege('mdgsm_runtime','identity.bootstrap_operations','UPDATE')
+    AND NOT has_table_privilege('mdgsm_runtime','identity.bootstrap_challenges','SELECT')
+    AND NOT has_table_privilege('mdgsm_runtime','identity.bootstrap_challenges','UPDATE')
 )::text;
 '@
     if ($postcondition -ne 'true') {
-        throw 'Post-migration Organization/Accounting/IdentityAccess Runtime ACL verification failed.'
+        throw 'Post-migration IdentityAccess/Organization/Accounting Runtime ACL or O-46 reader proof failed.'
     }
 
     Write-Host 'PASS: all application schemas, Organization Outbox and restricted module Runtime ACLs are live in database mdgsm.'

@@ -72,5 +72,122 @@ GRANT INSERT ON identity.security_audit_events TO mdgsm_runtime;
 GRANT SELECT ON identity.system_settings TO mdgsm_runtime;
 GRANT UPDATE (updated_at_utc) ON identity.system_settings TO mdgsm_runtime;
 
+-- The SECURITY DEFINER functions below are owned by mdgsm_schema_owner.
+-- Give that NOLOGIN role only the SELECT access required by the fixed readers;
+-- the API Runtime itself receives EXECUTE only and no direct binding-table ACL.
+-- SECURITY DEFINER owner needs schema USAGE as well as exact table reads.
+-- This remains a NOLOGIN migration/schema identity; no Runtime schema access is widened.
+GRANT USAGE ON SCHEMA identity TO mdgsm_schema_owner;
+GRANT SELECT ON identity.accounts, identity.product_owner_bindings,
+    identity.bootstrap_operations, identity.bootstrap_challenges,
+    identity.sessions, identity.permissions
+    TO mdgsm_schema_owner;
+
+-- PostgreSQL requires UPDATE privilege on at least one column of each relation
+-- participating in SELECT ... FOR SHARE. Add only the metadata-column grants
+-- needed when these functions run against relations not owned by the function
+-- owner (notably disposable compatibility fixtures). In the product database,
+-- mdgsm_schema_owner is itself the trusted NOLOGIN owner of IdentityAccess
+-- relations and therefore has the inherent rights of an object owner. This is
+-- not a claim that those ownership rights are narrowed by column grants:
+-- the security boundary is that mdgsm_runtime receives EXECUTE-only access
+-- to fixed read/lock functions and no direct table privileges.
+GRANT UPDATE (updated_at_utc) ON identity.accounts TO mdgsm_schema_owner;
+GRANT UPDATE (bound_at_utc) ON identity.product_owner_bindings TO mdgsm_schema_owner;
+GRANT UPDATE (completed_at_utc) ON identity.bootstrap_operations TO mdgsm_schema_owner;
+GRANT UPDATE (created_at_utc) ON identity.bootstrap_challenges TO mdgsm_schema_owner;
+GRANT UPDATE (last_seen_at_utc) ON identity.sessions TO mdgsm_schema_owner;
+GRANT UPDATE (display_name) ON identity.permissions TO mdgsm_schema_owner;
+
+-- Immutable O-46 evidence and normal-session Owner authority are read/locked
+-- only through fixed IdentityAccess-owned functions.
+GRANT EXECUTE ON FUNCTION identity.resolve_initial_owner_binding_evidence(uuid, uuid)
+    TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION identity.is_product_owner_account(uuid)
+    TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION identity.has_live_product_owner_permission(uuid, uuid, bigint, text)
+    TO mdgsm_runtime;
+
+-- Verify the function owner can resolve the IdentityAccess schema and read
+-- only the exact rows needed by these SECURITY DEFINER functions.
+DO $$
+BEGIN
+    IF NOT has_schema_privilege('mdgsm_schema_owner', 'identity', 'USAGE') THEN
+        RAISE EXCEPTION 'mdgsm_schema_owner requires USAGE on the IdentityAccess schema for fixed SECURITY DEFINER readers';
+    END IF;
+    IF NOT has_table_privilege('mdgsm_schema_owner', 'identity.product_owner_bindings', 'SELECT')
+       OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.accounts', 'SELECT')
+       OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.bootstrap_operations', 'SELECT')
+       OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.bootstrap_challenges', 'SELECT')
+       OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.sessions', 'SELECT')
+       OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.permissions', 'SELECT') THEN
+        RAISE EXCEPTION 'mdgsm_schema_owner lacks one or more exact SELECT privileges required by Owner readers';
+    END IF;
+
+    IF NOT has_column_privilege('mdgsm_schema_owner', 'identity.accounts', 'updated_at_utc', 'UPDATE')
+       OR NOT has_column_privilege('mdgsm_schema_owner', 'identity.product_owner_bindings', 'bound_at_utc', 'UPDATE')
+       OR NOT has_column_privilege('mdgsm_schema_owner', 'identity.bootstrap_operations', 'completed_at_utc', 'UPDATE')
+       OR NOT has_column_privilege('mdgsm_schema_owner', 'identity.bootstrap_challenges', 'created_at_utc', 'UPDATE')
+       OR NOT has_column_privilege('mdgsm_schema_owner', 'identity.sessions', 'last_seen_at_utc', 'UPDATE')
+       OR NOT has_column_privilege('mdgsm_schema_owner', 'identity.permissions', 'display_name', 'UPDATE') THEN
+        RAISE EXCEPTION 'mdgsm_schema_owner lacks the minimal column UPDATE grants required by FOR SHARE row locks';
+    END IF;
+END
+$$;
+
+-- Verify the actual Runtime boundary after all grants, not only the SQL intent.
+SET ROLE mdgsm_runtime;
+DO $$
+DECLARE
+    object_name text;
+BEGIN
+    IF NOT has_function_privilege(
+        current_user,
+        'identity.resolve_initial_owner_binding_evidence(uuid, uuid)',
+        'EXECUTE')
+       OR NOT has_function_privilege(
+        current_user,
+        'identity.is_product_owner_account(uuid)',
+        'EXECUTE')
+       OR NOT has_function_privilege(
+        current_user,
+        'identity.has_live_product_owner_permission(uuid, uuid, bigint, text)',
+        'EXECUTE') THEN
+        RAISE EXCEPTION 'mdgsm_runtime lacks one or more fixed IdentityAccess Owner reader EXECUTE privileges';
+    END IF;
+
+    IF EXISTS (
+        SELECT 1
+        FROM pg_catalog.pg_proc AS function
+        WHERE function.oid IN (
+            'identity.resolve_initial_owner_binding_evidence(uuid, uuid)'::regprocedure,
+            'identity.is_product_owner_account(uuid)'::regprocedure,
+            'identity.has_live_product_owner_permission(uuid, uuid, bigint, text)'::regprocedure
+        )
+          AND pg_catalog.pg_get_userbyid(function.proowner) <> 'mdgsm_schema_owner'
+    ) THEN
+        RAISE EXCEPTION 'All IdentityAccess Owner reader functions must be owned by mdgsm_schema_owner';
+    END IF;
+
+    FOREACH object_name IN ARRAY ARRAY[
+        'identity.product_owner_bindings',
+        'identity.bootstrap_operations',
+        'identity.bootstrap_challenges'
+    ]
+    LOOP
+        IF has_table_privilege(current_user, object_name, 'SELECT')
+           OR has_table_privilege(current_user, object_name, 'INSERT')
+           OR has_table_privilege(current_user, object_name, 'UPDATE')
+           OR has_table_privilege(current_user, object_name, 'DELETE')
+           OR has_table_privilege(current_user, object_name, 'TRUNCATE')
+           OR has_table_privilege(current_user, object_name, 'REFERENCES')
+           OR has_table_privilege(current_user, object_name, 'TRIGGER') THEN
+            RAISE EXCEPTION 'mdgsm_runtime must not have direct table privileges on %', object_name;
+        END IF;
+    END LOOP;
+END
+$$;
+RESET ROLE;
+
 -- Intentionally absent: CREATE/ALTER/DROP, table ownership, DELETE, TRUNCATE,
 -- permission/role catalog writes, account inserts, schema CREATE, and sequence grants.

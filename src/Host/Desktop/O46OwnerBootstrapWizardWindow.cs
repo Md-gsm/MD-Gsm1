@@ -39,15 +39,23 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
     private readonly Button _submit = new() { Content = "ثبت امن مالک اولیه", MinWidth = 160, Height = 40 };
     private readonly Button _recover = new() { Content = "تکمیل بازیابی ثبت مالک", MinWidth = 190, Height = 40 };
     private readonly O46OwnerBootstrapPipeClient _client = new();
+    private readonly InitialSetupLocalContinuationPipeClient _continuationClient = new();
     private Guid? _pendingChallengeId;
     private byte[]? _pendingChallenge;
     private bool _ownerBound;
+    private bool _setupCompletionSignaled;
+
+    public event EventHandler? SetupCompleted;
     private bool _inputSnapshotInvalid;
     private string? _validatedShopName;
     private int? _validatedJalaliFiscalYear;
 
     public O46OwnerBootstrapWizardWindow()
     {
+        if (O46OwnerBootstrapStartup.ClassifyStartup() != O46StartupRoute.Wizard)
+            throw new InvalidOperationException(
+                "The first-run Wizard can only be created for a valid, incomplete installer-bound setup lifecycle.");
+
         AutomationProperties.SetAutomationId(_username, "O46.Username");
         AutomationProperties.SetAutomationId(_password, "O46.Password");
         AutomationProperties.SetAutomationId(_displayName, "O46.DisplayName");
@@ -268,8 +276,15 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
 
     private async void Submit_Click(object sender, RoutedEventArgs e)
     {
-        if (_ownerBound || _inputSnapshotInvalid || _submit.IsEnabled == false)
+        if (_inputSnapshotInvalid || _submit.IsEnabled == false)
             return;
+
+        if (_ownerBound)
+        {
+            _submit.IsEnabled = false;
+            await ContinueSetupAsync();
+            return;
+        }
 
         _submit.IsEnabled = false;
         _recover.IsEnabled = false;
@@ -338,7 +353,7 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
                 }
 
                 MarkOwnerBound(
-                    "ثبت مالک قبلی با Receipt و Binding تغییرناپذیر تأیید شد. اکنون مراحل سازمان و دوره مالی در همین راه‌اندازی دنبال می‌شوند.",
+                    "ثبت مالک قبلی با Receipt و Binding تغییرناپذیر تأیید شد. برای ادامه، دکمهٔ «ادامه راه‌اندازی» را انتخاب کنید.",
                     "مالک قبلاً ثبت شده است");
                 return;
             }
@@ -424,7 +439,7 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
                 }
 
                 MarkOwnerBound(
-                    "بازیابی ثبت مالک با Receipt دقیق PostgreSQL و رسید نصب تکمیل شد. مراحل سازمان و دوره مالی همچنان جداگانه دنبال می‌شوند.",
+                    "بازیابی ثبت مالک با Receipt دقیق PostgreSQL و رسید نصب تکمیل شد. برای اجرای مراحل Organization و Accounting، دکمهٔ «ادامه راه‌اندازی» را انتخاب کنید.",
                     "مالک ثبت شد");
                 return;
             }
@@ -497,7 +512,7 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         }
 
         MarkOwnerBound(
-            "مالک اولیه با موفقیت ثبت و به این Installation متصل شد. مراحل تنظیم سازمان و دوره مالی در ادامهٔ همین راه‌اندازی قرار دارند؛ تا تکمیل آن‌ها Setup کامل اعلام نمی‌شود.",
+            "مالک اولیه با موفقیت ثبت و به این Installation متصل شد. رسید OwnerBound پایدار است؛ برای ایجاد سازمان و دوره مالی، دکمهٔ «ادامه راه‌اندازی» را انتخاب کنید.",
             "مالک ثبت شد");
     }
 
@@ -507,13 +522,14 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         _ownerBound = true;
         _password.Clear();
         _username.IsEnabled = false;
+        _password.IsEnabled = false;
         _displayName.IsEnabled = false;
         _email.IsEnabled = false;
         var inputsPersisted = _validatedShopName is not null && _validatedJalaliFiscalYear.HasValue;
         _shopName.IsEnabled = false;
         _fiscalYear.IsEnabled = false;
-        _submit.Content = buttonText;
-        _submit.IsEnabled = false;
+        _submit.Content = inputsPersisted ? "ادامه راه‌اندازی" : buttonText;
+        _submit.IsEnabled = inputsPersisted && !_inputSnapshotInvalid;
         _recover.IsEnabled = false;
         _progressStatus.Text = O46OwnerBootstrapStartup.GetSetupProgressText();
         var continuationStatus = _inputSnapshotInvalid
@@ -522,6 +538,59 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
                 ? $"نام فروشگاه «{_validatedShopName}» و سال مالی {ToPersianDigits(_validatedJalaliFiscalYear!.Value.ToString(CultureInfo.InvariantCulture))} در وضعیت پایدار محلی ذخیره شده‌اند؛ اما تا ثبت رسیدهای واقعی Organization و Accounting در پایگاه داده، Setup کامل نیست."
                 : "مالک ثبت شده است اما Snapshot پایدار نام فروشگاه و سال مالی موجود نیست. مسیر O-46 یک‌بارمصرف بسته است؛ هیچ ثبت مالک دوم یا بازنویسی خودکاری انجام نمی‌شود و ادامه فقط از مسیر بازیابی Platform مجاز خواهد بود.";
         _status.Text = message + Environment.NewLine + continuationStatus;
+    }
+
+    private async Task ContinueSetupAsync()
+    {
+        if (!_ownerBound || _inputSnapshotInvalid || _validatedShopName is null || !_validatedJalaliFiscalYear.HasValue || _setupCompletionSignaled)
+            return;
+
+        try
+        {
+            _status.Text = "در حال تأیید نشست محلی و تکمیل واقعی ماژول‌های Organization و Accounting…";
+            var reply = await _continuationClient.ContinueAsync(CancellationToken.None);
+            _progressStatus.Text = O46OwnerBootstrapStartup.GetSetupProgressText();
+
+            if (StringComparer.Ordinal.Equals(reply.Status, "Completed") &&
+                StringComparer.Ordinal.Equals(reply.Stage, "Completed"))
+            {
+                if (O46OwnerBootstrapStartup.ClassifyStartup() != O46StartupRoute.Login)
+                {
+                    _status.Text = "سرویس تکمیل را گزارش کرد، اما وضعیت پایدار نهایی برای ورود قابل تأیید نیست. Login باز نمی‌شود و Wizard نیز از ابتدا اجرا نخواهد شد.";
+                    return;
+                }
+
+                _setupCompletionSignaled = true;
+                _submit.IsEnabled = false;
+                _status.Text = "راه‌اندازی با رسیدهای پایدار هر سه ماژول تکمیل شد. در حال انتقال به ورود مالک…";
+                SetupCompleted?.Invoke(this, EventArgs.Empty);
+                return;
+            }
+
+            _status.Text = reply.Status switch
+            {
+                "OrganizationCreated" => "سازمان و منابع اولیه ثبت و تأیید شدند. ادامه ثبت دوره مالی از همان عملیات پایدار انجام می‌شود.",
+                "FiscalPeriodCreated" => "دوره مالی اولیه ثبت شد. سرویس در حال نهایی‌سازی رسید تکمیل Platform است.",
+                "RecoveryRequired" => "نتیجه یک مرحله نیازمند تطبیق امن است. وضعیت قبلی حفظ شده؛ با همان عملیات و نشست محلی دوباره تلاش کنید.",
+                "WaitingForOwner" => "رسید معتبر مالک در پایگاه داده هنوز قابل تأیید نیست؛ هیچ منبع جدیدی ساخته نشد.",
+                "Conflict" => "وضعیت پایدار مراحل با شواهد ماژول‌ها تطبیق ندارد؛ عملیات متوقف شد تا بازیابی امن انجام شود.",
+                "Denied" => "نشست محلی برای ادامه راه‌اندازی تأیید نشد.",
+                _ => "ادامه راه‌اندازی هنوز تکمیل نشده است. وضعیت: " + reply.Status
+            };
+
+            if (!string.IsNullOrWhiteSpace(reply.ReasonCode))
+                _status.Text += Environment.NewLine + "کد وضعیت: " + reply.ReasonCode;
+        }
+        catch (Exception)
+        {
+            _status.Text = "اتصال محلی یا تکمیل ماژول‌ها ناموفق بود. وضعیت پایدار حفظ شده است؛ برای Retry از همین مرحله استفاده کنید.";
+        }
+        finally
+        {
+            if (!_setupCompletionSignaled)
+                _submit.IsEnabled = _ownerBound && !_inputSnapshotInvalid &&
+                    _validatedShopName is not null && _validatedJalaliFiscalYear.HasValue;
+        }
     }
 
     private void ClearPendingChallenge()

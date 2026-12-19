@@ -26,6 +26,23 @@ public sealed class InitialSetupModuleCoordinatorTests
     }
 
     [Fact]
+    public async Task Continue_accepts_identityaccess_owner_commit_timestamp_distinct_from_platform_projection()
+    {
+        var authoritativeCommitTime = Now.AddMilliseconds(-25);
+        var fixture = new Fixture(authoritativeOwnerCommittedAtUtc: authoritativeCommitTime);
+
+        var result = await fixture.Coordinator.ContinueAsync(
+            InstallationId, OperationId, CancellationToken.None);
+
+        Assert.Equal(InitialSetupCoordinatorStatus.Completed, result.Status);
+        Assert.Equal(InitialSetupStage.Completed, result.Stage);
+        Assert.Equal(1, fixture.Organization.ExecuteCount);
+        Assert.Equal(1, fixture.Accounting.ExecuteCount);
+        Assert.Equal(4, fixture.Store.State!.Receipts.Count);
+        Assert.Null(fixture.Store.State.PendingAttempt);
+    }
+
+    [Fact]
     public async Task Exact_replay_after_completed_does_not_reinvoke_module_commands()
     {
         var fixture = new Fixture();
@@ -107,7 +124,7 @@ public sealed class InitialSetupModuleCoordinatorTests
         public InitialSetupModuleCoordinator Coordinator { get; }
         public bool OwnerReceiptMissing { get; init; }
 
-        public Fixture()
+        public Fixture(DateTimeOffset? authoritativeOwnerCommittedAtUtc = null)
         {
             var ownerReceipt = CreateOwnerReceipt();
             Store = new InMemoryLifecycleStore(
@@ -117,7 +134,18 @@ public sealed class InitialSetupModuleCoordinatorTests
                     .Apply(ownerReceipt));
             Inputs = new InputStore(InitialSetupInputSnapshot.Create(
                 InstallationId, OperationId, "فروشگاه آزمایشی", 1405, Now));
-            Owner = new OwnerReader(ownerReceipt, () => OwnerReceiptMissing);
+            var authoritativeOwnerReceipt = authoritativeOwnerCommittedAtUtc is { } committedAtUtc
+                ? new SetupStepReceipt(
+                    ownerReceipt.InstallationId,
+                    ownerReceipt.SetupOperationId,
+                    ownerReceipt.Stage,
+                    ownerReceipt.Owner,
+                    ownerReceipt.ModuleReceiptId,
+                    ownerReceipt.PayloadFingerprint,
+                    committedAtUtc,
+                    ownerReceipt.ResourceReferences)
+                : ownerReceipt;
+            Owner = new OwnerReader(authoritativeOwnerReceipt, () => OwnerReceiptMissing);
             Organization = new OrganizationPort(ownerReceipt.ResourceReferences.AccountId!.Value);
             Accounting = new AccountingPort();
             Coordinator = new InitialSetupModuleCoordinator(Store, Inputs, Owner, Organization, Accounting);

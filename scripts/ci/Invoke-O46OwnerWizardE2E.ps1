@@ -7,13 +7,15 @@ param(
     [Parameter(Mandatory = $true)][string] $DatabaseStatePath,
     [Parameter(Mandatory = $true)][string] $DatabaseAdminSecretPath,
     [Parameter(Mandatory = $true)][string] $PsqlPath,
-    [Parameter(Mandatory = $true)][string] $ApiServiceName
+    [Parameter(Mandatory = $true)][string] $ApiServiceName,
+    [Parameter(Mandatory = $true)][string] $OwnerCredentialProofPath
 )
 
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -cne 'true' -or [string]::IsNullOrWhiteSpace($env:RUNNER_TEMP)) {
     throw 'The real WPF Owner end-to-end fixture is restricted to a disposable GitHub Actions Windows runner.'
 }
+Add-Type -AssemblyName System.Security
 
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\\..')).Path
 $fixtureScripts = @(
@@ -486,6 +488,36 @@ SELECT
         throw ('The PostgreSQL Owner claim field-by-field verification failed. Username follows NFC + invariant uppercase normalization. SafeCounts=' + $ownerDatabaseProof)
     }
 
+    # Persist only a CurrentUser-DPAPI envelope so the later WPF Login test can
+    # use the exact Wizard credentials without arguments, plaintext files or logs.
+    $proofFullPath = [System.IO.Path]::GetFullPath($OwnerCredentialProofPath)
+    $runnerTempFullPath = [System.IO.Path]::GetFullPath($env:RUNNER_TEMP)
+    $proofParent = [System.IO.Path]::GetDirectoryName($proofFullPath)
+    $separatorChars = [char[]]@([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar)
+    if (-not [string]::Equals($proofParent.TrimEnd($separatorChars), $runnerTempFullPath.TrimEnd($separatorChars),
+        [System.StringComparison]::OrdinalIgnoreCase) -or (Test-Path -LiteralPath $proofFullPath)) {
+        throw 'The encrypted Owner Login proof must be a new file directly inside the disposable runner temp directory.'
+    }
+    $proofJson = [ordered]@{ SchemaVersion = 1; Username = $testUsername; Password = $testPassword } | ConvertTo-Json -Compress
+    $proofPlainBytes = [System.Text.Encoding]::UTF8.GetBytes($proofJson)
+    $proofCipherBytes = $null
+    $proofStream = $null
+    try {
+        $proofCipherBytes = [System.Security.Cryptography.ProtectedData]::Protect(
+            $proofPlainBytes, $null, [System.Security.Cryptography.DataProtectionScope]::CurrentUser)
+        $proofStream = [System.IO.FileStream]::new(
+            $proofFullPath, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write,
+            [System.IO.FileShare]::None, 4096, [System.IO.FileOptions]::WriteThrough)
+        $proofStream.Write($proofCipherBytes, 0, $proofCipherBytes.Length)
+        $proofStream.Flush($true)
+    }
+    finally {
+        if ($null -ne $proofStream) { $proofStream.Dispose() }
+        [System.Array]::Clear($proofPlainBytes, 0, $proofPlainBytes.Length)
+        if ($null -ne $proofCipherBytes) { [System.Array]::Clear($proofCipherBytes, 0, $proofCipherBytes.Length) }
+        $proofJson = $null
+    }
+
     $finalSetupState = Read-O46SetupStateJson -Path $SetupStatePath -LockTimeoutMilliseconds 10000
     $finalReceipt = $finalSetupState.Receipts.OwnerBound
     if ($finalSetupState.Status -cne 'OwnerBound' -or
@@ -514,10 +546,51 @@ SELECT
 
     $wizard.Refresh()
     Start-Sleep -Milliseconds 750
+
+    # OwnerBound permanently locks every captured input. Submit changes purpose
+    # to the explicit Continue/Retry action; it must not be asserted disabled.
+    $ownerInputIds = @(
+        'O46.Username',
+        'O46.Password',
+        'O46.DisplayName',
+        'O46.Email',
+        'Setup.ShopName',
+        'Setup.JalaliFiscalYear'
+    )
+    foreach ($automationId in $ownerInputIds) {
+        $ownerInput = Get-O46AutomationElement -Root $automationRoot -AutomationId $automationId
+        if ($ownerInput.Current.IsEnabled) {
+            throw ('The OwnerBound form left a captured first-run input editable: ' + $automationId)
+        }
+    }
+
     $recoverControl = Get-O46AutomationElement -Root $automationRoot -AutomationId 'O46.Recover'
-    $submitAfterClaim = Get-O46AutomationElement -Root $automationRoot -AutomationId 'O46.Submit'
-    if ($submitAfterClaim.Current.IsEnabled -or $recoverControl.Current.IsEnabled) {
-        throw 'The WPF Owner form remained enabled after the immutable OwnerBound receipt was committed.'
+    if ($recoverControl.Current.IsEnabled) {
+        throw 'Owner recovery remained available after the immutable OwnerBound receipt was committed.'
+    }
+
+    $continueDeadline = [DateTime]::UtcNow.AddSeconds(15)
+    $submitAfterClaim = $null
+    do {
+        $wizard.Refresh()
+        $submitAfterClaim = Get-O46AutomationElement -Root $automationRoot -AutomationId 'O46.Submit'
+        if ($submitAfterClaim.Current.Name -cne 'ادامه راه‌اندازی') {
+            throw 'The post-OwnerBound action was not relabeled as the explicit setup continuation.'
+        }
+        if ($submitAfterClaim.Current.IsEnabled) { break }
+        Start-Sleep -Milliseconds 200
+    } while ([DateTime]::UtcNow -lt $continueDeadline)
+
+    if (-not $submitAfterClaim.Current.IsEnabled) {
+        throw 'The setup continuation did not return to an enabled retry state within the bounded UI window.'
+    }
+
+    $postUiSetupState = Read-O46SetupStateJson -Path $SetupStatePath -LockTimeoutMilliseconds 10000
+    if ($postUiSetupState.Status -eq 'Completed' -or
+        $postUiSetupState.Status -eq 'CompletedSuccessfully' -or
+        $null -ne $postUiSetupState.Receipts.OrganizationCreated -or
+        $null -ne $postUiSetupState.Receipts.InitialFiscalPeriodCreated) {
+        throw 'The Owner-only installer fixture unexpectedly completed Setup or fabricated a downstream module receipt.'
     }
 
     $closedPipeProbe = [System.IO.Pipes.NamedPipeClientStream]::new(
@@ -559,8 +632,9 @@ SELECT
 
     Write-Host 'PASS: the six-field Wizard form accepted the shop and Jalali fiscal-year inputs; only the four IdentityAccess-owned Owner fields were submitted through the authenticated local Pipe.'
     Write-Host 'PASS: PostgreSQL 18.7 committed one bootstrap Account, one immutable Owner Binding, one operation, one consumed Challenge and one append-only audit event.'
+    Write-Host 'PASS: Wizard-created Owner credentials were carried only in a CurrentUser-DPAPI encrypted runner-temp proof for the actual Login E2E.'
     Write-Host 'PASS: the same InstallationId/SetupOperationId received the SYSTEM-owned Central Setup OwnerBound receipt; Organization and FiscalPeriod remain uncreated.'
-    Write-Host 'PASS: the WPF form disabled after OwnerBound, the one-time Pipe closed, and the disposable Owner password was absent from installer/service logs.'
+    Write-Host 'PASS: all six first-run inputs and Owner recovery were disabled after OwnerBound; the enabled action is the explicit setup Continue/Retry, the one-time O-46 Pipe closed, and no password entered installer/service logs.'
 }
 finally {
     if ($serviceWasRunning) {

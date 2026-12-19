@@ -2,46 +2,67 @@ using System;
 using System.IO;
 using System.Globalization;
 using System.Text.Json;
+using MDGsm.Client.Setup;
 
 namespace MDGsm.Desktop;
+
+internal enum O46StartupRoute { Wizard = 1, Login = 2, Blocked = 3 }
 
 internal static class O46OwnerBootstrapStartup
 {
     private const string SoftwareProfile = "O46_SECURITY_PROFILE=SOFTWARE_KSP_ROLLBACKABLE";
     private const string HardwareProfile = "O46_SECURITY_PROFILE=HARDWARE_PCP_TPM";
 
-    public static bool IsWizardModeEnabled()
+    public static O46StartupRoute ClassifyStartup()
     {
         try
         {
-            var path = Path.Combine(AppContext.BaseDirectory, "appsettings.json");
-            if (!File.Exists(path))
-                return false;
+            var settingsPath = Path.Combine(AppContext.BaseDirectory, "appsettings.json");
+            if (!File.Exists(settingsPath))
+                return O46StartupRoute.Blocked;
 
-            using var document = JsonDocument.Parse(File.ReadAllText(path));
-            if (!TryGetBootstrap(document.RootElement, out var bootstrap))
-                return false;
+            using var settings = JsonDocument.Parse(File.ReadAllText(settingsPath));
+            if (!TryGetBootstrap(settings.RootElement, out var bootstrap))
+                return O46StartupRoute.Blocked;
 
-            var enabled = bootstrap.TryGetProperty("ShowWizard", out var showWizard) &&
-                showWizard.ValueKind == JsonValueKind.True;
+            var showWizard = bootstrap.TryGetProperty("ShowWizard", out var showWizardValue) &&
+                showWizardValue.ValueKind == JsonValueKind.True;
             var hasProfile = bootstrap.TryGetProperty("SecurityProfile", out var profile) &&
                 profile.ValueKind == JsonValueKind.String &&
                 profile.GetString() is SoftwareProfile or HardwareProfile;
             var hasInstallation = bootstrap.TryGetProperty("InstallationId", out var installation) &&
                 installation.ValueKind == JsonValueKind.String &&
-                !string.IsNullOrWhiteSpace(installation.GetString());
+                Guid.TryParseExact(installation.GetString(), "D", out var installationId) &&
+                installationId != Guid.Empty;
 
-            // The installer flag is a one-time bootstrap entry hint, not a
-            // permanent mode switch. Once the authoritative Central Setup
-            // lifecycle is Completed, every normal launch must go through Login.
-            return enabled && hasProfile && hasInstallation &&
-                !ReadSetupProgress().Completed;
+            // The protected installer-owned lifecycle is mandatory. Missing,
+            // corrupt, unsupported or cross-installation state must never be
+            // interpreted as a fresh installation and must never reopen Wizard.
+            var progress = ReadSetupProgress();
+            return InitialSetupStartupRouter.Classify(
+                lifecycleStateValid: progress.IsValid,
+                setupCompleted: progress.Completed,
+                showWizardHint: showWizard,
+                securityProfileValid: hasProfile,
+                installationIdentityValid: hasInstallation) switch
+            {
+                InitialSetupStartupRoute.Wizard => O46StartupRoute.Wizard,
+                InitialSetupStartupRoute.Login => O46StartupRoute.Login,
+                _ => O46StartupRoute.Blocked
+            };
         }
-        catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (
+            exception is JsonException or IOException or UnauthorizedAccessException)
         {
-            return false;
+            return O46StartupRoute.Blocked;
         }
     }
+
+    public static bool IsWizardModeEnabled() =>
+        ClassifyStartup() == O46StartupRoute.Wizard;
+
+    public static string GetStartupBlockedStatusText() =>
+        "وضعیت پایدار راه‌اندازی قابل تأیید نیست یا با نصب فعلی تطبیق ندارد. برای جلوگیری از ساخت مجدد مالک و منابع اولیه، Wizard و Dashboard اجرا نمی‌شوند. وضعیت نصب باید از مسیر بازیابی امن بررسی شود.";
 
     public static string GetProtectionStatusText()
     {
@@ -87,7 +108,7 @@ internal static class O46OwnerBootstrapStartup
             "\nتا ثبت Receipt هر سه ماژول، پایان راه‌اندازی و دسترسی شبکه‌ای اعلام نمی‌شود.";
     }
 
-    private static (bool OwnerBound, bool OrganizationCreated, bool FiscalPeriodCreated, bool Completed) ReadSetupProgress()
+    private static (bool OwnerBound, bool OrganizationCreated, bool FiscalPeriodCreated, bool Completed, bool IsValid) ReadSetupProgress()
     {
         try
         {
@@ -96,21 +117,21 @@ internal static class O46OwnerBootstrapStartup
             // from suppressing the first-run Wizard for a different InstallationId.
             var settingsPath = Path.Combine(AppContext.BaseDirectory, "appsettings.json");
             if (!File.Exists(settingsPath))
-                return (false, false, false, false);
+                return (false, false, false, false, false);
 
             using var settings = JsonDocument.Parse(File.ReadAllText(settingsPath));
             if (!TryGetBootstrap(settings.RootElement, out var bootstrap) ||
                 !bootstrap.TryGetProperty("InstallationId", out var expectedInstallation) ||
                 expectedInstallation.ValueKind != JsonValueKind.String ||
                 string.IsNullOrWhiteSpace(expectedInstallation.GetString()))
-                return (false, false, false, false);
+                return (false, false, false, false, false);
 
             var expectedInstallationId = expectedInstallation.GetString()!;
             var path = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
                 "MD-Gsm", "Provisioning", "Setup", "setup-state.json");
             if (!File.Exists(path))
-                return (false, false, false, false);
+                return (false, false, false, false, false);
 
             using var document = JsonDocument.Parse(File.ReadAllText(path));
             var root = document.RootElement;
@@ -125,32 +146,60 @@ internal static class O46OwnerBootstrapStartup
                 operation.ValueKind != JsonValueKind.String ||
                 !root.TryGetProperty("Receipts", out var receipts) ||
                 receipts.ValueKind != JsonValueKind.Object)
-                return (false, false, false, false);
+                return (false, false, false, false, false);
 
             var installationId = installation.GetString();
             var operationId = operation.GetString();
             if (string.IsNullOrWhiteSpace(installationId) ||
+                !Guid.TryParseExact(installationId, "D", out var parsedInstallationId) ||
+                parsedInstallationId == Guid.Empty ||
                 !string.Equals(installationId, expectedInstallationId, StringComparison.Ordinal) ||
-                string.IsNullOrWhiteSpace(operationId))
-                return (false, false, false, false);
+                string.IsNullOrWhiteSpace(operationId) ||
+                !Guid.TryParseExact(operationId, "D", out var parsedOperationId) ||
+                parsedOperationId == Guid.Empty ||
+                !root.TryGetProperty("Status", out var status) ||
+                status.ValueKind != JsonValueKind.String)
+                return (false, false, false, false, false);
+
+            var statusText = status.GetString();
+            if (statusText is not ("NotStarted" or "OwnerBound" or "OrganizationCreated" or
+                "InitialFiscalPeriodCreated" or "RecoveryRequired" or "Completed"))
+                return (false, false, false, false, false);
 
             var owner = IsCommittedReceipt(receipts, "OwnerBound", installationId, operationId, schemaVersionNumber);
             var organization = IsCommittedReceipt(receipts, "OrganizationCreated", installationId, operationId, schemaVersionNumber);
             var fiscalPeriod = IsCommittedReceipt(receipts, "InitialFiscalPeriodCreated", installationId, operationId, schemaVersionNumber);
+            var hasCompletedReceipt = receipts.TryGetProperty("Completed", out _);
             var completedReceipt = schemaVersionNumber == 2 &&
                 IsCommittedReceipt(receipts, "Completed", installationId, operationId, schemaVersionNumber);
-            var completed = owner && organization && fiscalPeriod &&
-                (schemaVersionNumber == 1 ||
-                    (completedReceipt && CompletedReferencesMatch(receipts))) &&
-                root.TryGetProperty("Status", out var status) &&
-                status.ValueKind == JsonValueKind.String &&
-                string.Equals(status.GetString(), "Completed", StringComparison.Ordinal);
 
-            return (owner, organization, fiscalPeriod, completed);
+            if ((organization && !owner) || (fiscalPeriod && !organization))
+                return (false, false, false, false, false);
+
+            var prefixMatchesStatus = statusText switch
+            {
+                "NotStarted" => !owner && !organization && !fiscalPeriod,
+                "OwnerBound" => owner && !organization && !fiscalPeriod,
+                "OrganizationCreated" => owner && organization && !fiscalPeriod,
+                "InitialFiscalPeriodCreated" => owner && organization && fiscalPeriod,
+                "RecoveryRequired" => true,
+                "Completed" => owner && organization && fiscalPeriod &&
+                    schemaVersionNumber == 2 && completedReceipt && CompletedReferencesMatch(receipts),
+                _ => false
+            };
+
+            if (!prefixMatchesStatus ||
+                (statusText != "Completed" && hasCompletedReceipt) ||
+                (statusText == "Completed" && root.TryGetProperty("PendingAttempt", out var pendingAttempt) &&
+                    pendingAttempt.ValueKind != JsonValueKind.Null))
+                return (false, false, false, false, false);
+
+            return (owner, organization, fiscalPeriod, statusText == "Completed", true);
         }
-        catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (
+            exception is JsonException or IOException or UnauthorizedAccessException)
         {
-            return (false, false, false, false);
+            return (false, false, false, false, false);
         }
     }
 

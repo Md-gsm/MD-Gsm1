@@ -322,12 +322,15 @@ def run_architecture(root: Path) -> None:
         "BuildingBlocks/MDGsm.Application/MDGsm.Application.csproj": {"MDGsm.Domain"},
         # Shared Infrastructure may implement module-owned application ports through
         # explicitly enumerated references; this is an inward dependency only.
+        # Organization.Infrastructure is permitted here solely for the pre-login
+        # first-run writer; the API Host still cannot reference it directly, and
+        # ordinary Organization runtime handlers/resolvers remain unregistered.
         "BuildingBlocks/MDGsm.Infrastructure/MDGsm.Infrastructure.csproj": {
             "MDGsm.Application", "MDGsm.Setup.Contracts", "MDGsm.IdentityAccess.Application",
             "MDGsm.AuditSecurity.Application", "MDGsm.AuditSecurity.Contracts",
             "MDGsm.Persons.Application", "MDGsm.Persons.Infrastructure",
             "MDGsm.Accounting.Application", "MDGsm.Accounting.Infrastructure",
-            "MDGsm.Organization.Application"
+            "MDGsm.Organization.Application", "MDGsm.Organization.Infrastructure"
         },
         "BuildingBlocks/MDGsm.Setup.Contracts/MDGsm.Setup.Contracts.csproj": set(),
         "BuildingBlocks/MDGsm.Client/MDGsm.Client.csproj": set(),

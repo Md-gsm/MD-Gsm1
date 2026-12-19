@@ -16,10 +16,18 @@ $keyMarkerName = 'Provisioned'
 $serviceSetupScript = Join-Path $installDirectory 'Install-MDGsmApiService.ps1'
 $serviceStatePath = Join-Path $env:TEMP 'MD-Gsm-Service-Rollback-Test.json'
 $script:initialInstallationId = $null
+$script:initialMigrationCredentialHash = $null
 $script:initialWizardProcess = $null
 $script:initialWizardUser = $null
 $script:initialWizardSessionId = $null
 $script:initialMigrationCredentialHash = $null
+if ([string]::IsNullOrWhiteSpace($env:RUNNER_TEMP)) {
+    throw 'The Windows installer integration requires the disposable GitHub Actions runner temp directory.'
+}
+$ownerCredentialProofPath = Join-Path $env:RUNNER_TEMP 'MDGsm-O46-OwnerLoginProof.dpapi'
+if (Test-Path -LiteralPath $ownerCredentialProofPath) {
+    Remove-Item -LiteralPath $ownerCredentialProofPath -Force -ErrorAction Stop
+}
 
 $powerShell51 = Join-Path $env:windir 'System32\WindowsPowerShell\v1.0\powershell.exe'
 
@@ -37,7 +45,8 @@ $syntaxTargets = @(
     (Join-Path $PSScriptRoot '..\installer\Initialize-MDGsmCertificateProvider.ps1'),
     (Join-Path $PSScriptRoot '..\installer\Initialize-MDGsmO46DatabaseAuthorization.ps1'),
     (Join-Path $PSScriptRoot '..\installer\Initialize-MDGsmO46JournalDirectory.ps1'),
-    (Join-Path $PSScriptRoot 'ci\Invoke-O46OwnerWizardE2E.ps1')
+    (Join-Path $PSScriptRoot 'ci\Invoke-O46OwnerWizardE2E.ps1'),
+    (Join-Path $PSScriptRoot 'ci\Invoke-O46SetupCompletionE2E.ps1')
 )
 foreach ($syntaxTarget in $syntaxTargets) {
     $resolvedSyntaxTarget = [System.IO.Path]::GetFullPath($syntaxTarget)
@@ -344,6 +353,8 @@ function Assert-OfflineProvisioningContract {
     $migratorExe = Join-Path $repositoryRoot 'artifacts\windows-publish\migrator\MDGsm.DbMigrator.exe'
     $migrationSetupScript = Join-Path $repositoryRoot 'installer\Apply-MDGsmApplicationMigrations.ps1'
     $provisionerPath = Join-Path $repositoryRoot 'installer\Provision-MDGsmCentralDatabase.ps1'
+    $migratorProject = Join-Path $repositoryRoot 'tools\MDGsm.DbMigrator\MDGsm.DbMigrator.csproj'
+    $migratorExecutable = Join-Path $repositoryRoot 'artifacts\windows-publish\migrator\MDGsm.DbMigrator.exe'
     $expectedArchiveHash = '74f3740a2e7844118857f297c2067d226f8f2b0652de96022ce54bb27cd60a79'
 
     if (-not (Test-Path -LiteralPath $archive -PathType Leaf)) {
@@ -371,12 +382,24 @@ function Assert-OfflineProvisioningContract {
         }
     }
 
+    $migrationExecutorSource = Get-Content -LiteralPath $migrationSetupScript -Raw
+    if ($migrationExecutorSource -notmatch 'migration_runner' -or
+        $migrationExecutorSource -notmatch 'mdgsm_schema_owner' -or
+        $migrationExecutorSource -notmatch 'APPLY-TO-NON-DISPOSABLE-DATABASE' -or
+        $migrationExecutorSource -notmatch 'ReadToEndAsync') {
+        throw 'The application migration executor does not satisfy the protected-credential, fixed-identity and bounded-run contract.'
+    }
+
     $source = Get-Content -LiteralPath $provisionerPath -Raw
     if ($source -match '(?i)Invoke-WebRequest|get\.enterprisedb\.com|MDGsmPgSvc|ServicePassword') {
         throw 'The end-user PostgreSQL provisioner still contains an online download or product-owned Windows password account path.'
     }
     if ($source -notmatch 'PostgreSqlArchivePath' -or
         $source -notmatch 'ProvisioningSqlDirectory' -or
+        $source -notmatch 'DatabaseMigratorPath' -or
+        $source -notmatch 'ApplicationMigrationScriptPath' -or
+        $source -notmatch 'Apply-MDGsmApplicationMigrations' -or
+        $source -match 'No application schema migrations were executed' -or
         $source -notmatch 'postgresql-18\.7-2-windows-x64-binaries\.zip') {
         throw 'The central PostgreSQL provisioner does not bind to the embedded archive and bundled SQL directory.'
     }
@@ -828,7 +851,7 @@ function Wait-ForStableApiService([string] $Phase) {
         $lastObservedState = if ($null -eq $candidate) { 'Absent' } else { [string]$candidate.State }
         if ($null -ne $candidate -and
             $candidate.State -eq 'Running' -and
-            [string]::Equals([string]$candidate.StartName, 'NT AUTHORITY\LocalService', [StringComparison]::OrdinalIgnoreCase) -and
+            [string]::Equals(([string]$candidate.StartName).Trim(), 'NT AUTHORITY\LocalService', [StringComparison]::OrdinalIgnoreCase) -and
             [int]$candidate.ProcessId -gt 0) {
             try {
                 if (Test-Path -LiteralPath $networkConfigPath -PathType Leaf) {
@@ -841,7 +864,7 @@ function Wait-ForStableApiService([string] $Phase) {
                             $confirmed = Get-CimInstance Win32_Service -Filter "Name='$serviceName'" -ErrorAction SilentlyContinue
                             if ($null -ne $confirmed -and
                                 $confirmed.State -eq 'Running' -and
-                                [string]::Equals([string]$confirmed.StartName, 'NT AUTHORITY\LocalService', [StringComparison]::OrdinalIgnoreCase) -and
+                                [string]::Equals(([string]$confirmed.StartName).Trim(), 'NT AUTHORITY\LocalService', [StringComparison]::OrdinalIgnoreCase) -and
                                 [int]$confirmed.ProcessId -eq [int]$candidate.ProcessId) {
                                 return $confirmed
                             }
@@ -867,10 +890,12 @@ function Wait-ForStableApiService([string] $Phase) {
 
 function Assert-ServiceReady([string] $Phase) {
     $service = Wait-ForStableApiService $Phase
-    if ($service.StartName -ne 'NT AUTHORITY\LocalService') {
+    $configuredServiceAccount = ([string]$service.StartName).Trim()
+    if ($null -eq $service -or
+        -not [string]::Equals($configuredServiceAccount, 'NT AUTHORITY\LocalService', [StringComparison]::OrdinalIgnoreCase)) {
         $diagnostics = Get-ServiceFailureDiagnostics $Phase
         Write-Host ("SERVICE IDENTITY DIAGNOSTICS after phase '$Phase':" + [Environment]::NewLine + $diagnostics)
-        throw "MDGsmApi is not running as LocalService after phase '$Phase'."
+        throw ("MDGsmApi is not running as LocalService after phase '{0}'. StartName='{1}'." -f $Phase, $configuredServiceAccount)
     }
 
     try {
@@ -1143,8 +1168,8 @@ function Assert-DatabaseProvisioning([string] $Phase) {
         [string]$state.PostgreSqlSystemIdentifier -notmatch '^\d{10,20}$' -or
         [string]::IsNullOrWhiteSpace([string]$state.InstallationId) -or
         [string]$state.InstallationId -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$' -or
-        [int]$state.ApplicationMigrationCount -ne 20 -or
-        [int]$state.ApplicationMigrationMaxVersion -ne 30 -or
+        [int]$state.ApplicationMigrationCount -ne 21 -or
+        [int]$state.ApplicationMigrationMaxVersion -ne 31 -or
         [string]::IsNullOrWhiteSpace([string]$state.ApplicationMigrationsVerifiedAtUtc)) {
         throw "The central PostgreSQL state does not record the approved ready identity, immutable cluster ID and UUIDv7 InstallationId after '$Phase'."
     }
@@ -1160,6 +1185,16 @@ function Assert-DatabaseProvisioning([string] $Phase) {
         $script:initialRuntimeConnectionHash = $connectionHash
     } elseif ($connectionHash -ne $script:initialRuntimeConnectionHash) {
         throw "The protected API database credential changed during '$Phase'; Repair/Reinstall must preserve it."
+    }
+    $migrationCredentialPath = $migrationCredentialFile
+    if (-not (Test-Path -LiteralPath $migrationCredentialPath -PathType Leaf)) {
+        throw "The protected migration LOGIN credential is missing after '$Phase'."
+    }
+    $migrationCredentialHash = (Get-FileHash -LiteralPath $migrationCredentialPath -Algorithm SHA256).Hash
+    if ($null -eq $script:initialMigrationCredentialHash) {
+        $script:initialMigrationCredentialHash = $migrationCredentialHash
+    } elseif ($migrationCredentialHash -ne $script:initialMigrationCredentialHash) {
+        throw "The protected migration LOGIN credential changed during '$Phase'; Repair/Reinstall must preserve it."
     }
 
     $adminBundle = (Unprotect-TestSecret $adminSecretPath) | ConvertFrom-Json
@@ -1229,8 +1264,8 @@ function Assert-DatabaseProvisioning([string] $Phase) {
             throw 'The mdgsm_runtime role has members other than mdgsm_api_runtime.'
         }
         $migrationHistory = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d mdgsm -t -A -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
-        if ($LASTEXITCODE -ne 0 -or "$migrationHistory".Trim() -ne '20|30') {
-            throw 'The installer did not apply all registered migrations through 0030.'
+        if ($LASTEXITCODE -ne 0 -or "$migrationHistory".Trim() -ne '21|31') {
+            throw 'The installer did not apply all registered migrations through 0031.'
         }
         $schemaOwnerCount = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d mdgsm -t -A -c "SELECT count(*)::text FROM pg_catalog.pg_namespace n WHERE n.nspname IN ('identity','organization','accounting') AND pg_catalog.pg_get_userbyid(n.nspowner)='mdgsm_schema_owner';"
         if ($LASTEXITCODE -ne 0 -or "$schemaOwnerCount".Trim() -ne '3') { throw 'IdentityAccess, Organization and Accounting schemas are not owned by mdgsm_schema_owner.' }
@@ -1404,6 +1439,26 @@ function Assert-DatabaseProvisioning([string] $Phase) {
             throw 'The protected API connection file ACL must be exactly three explicit entries: service Read, SYSTEM and original installer FullControl.'
         }
 
+        $privacyHmacKeyPath = Join-Path (Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api') 'identityaccess-privacy-hmac.dpapi'
+        $privacyHmacKeyAces = @($attestation.identityAccessPrivacyHmacKeyFileAcl)
+        $privacyHmacKeyServiceAces = @($privacyHmacKeyAces | Where-Object { [string]$_.sid -eq $connectionServiceSid })
+        $privacyHmacKeySystemAces = @($privacyHmacKeyAces | Where-Object { [string]$_.sid -eq 'S-1-5-18' })
+        $privacyHmacKeyInstallerAces = @($privacyHmacKeyAces | Where-Object { [string]$_.sid -eq [string]$state.ProvisioningAdminSid })
+        if (-not (Test-Path -LiteralPath $privacyHmacKeyPath -PathType Leaf) -or
+            [string]$attestation.identityAccessPrivacyHmacKeyStatus -cne 'VALID_256_BIT' -or
+            [string]$attestation.identityAccessPrivacyHmacKeyOwnerSid -cne [string]$state.ProvisioningAdminSid -or
+            $privacyHmacKeyAces.Count -ne 3 -or
+            $privacyHmacKeyServiceAces.Count -ne 1 -or $privacyHmacKeySystemAces.Count -ne 1 -or $privacyHmacKeyInstallerAces.Count -ne 1 -or
+            [string]$privacyHmacKeyServiceAces[0].rights -ne 'Read' -or
+            [int]$privacyHmacKeyServiceAces[0].rightsMask -ne $expectedConnectionReadMask -or
+            [string]$privacyHmacKeySystemAces[0].rights -ne 'FullControl' -or
+            [int]$privacyHmacKeySystemAces[0].rightsMask -ne $expectedConnectionFullControlMask -or
+            [string]$privacyHmacKeyInstallerAces[0].rights -ne 'FullControl' -or
+            [int]$privacyHmacKeyInstallerAces[0].rightsMask -ne $expectedConnectionFullControlMask -or
+            @($privacyHmacKeyAces | Where-Object { [bool]$_.inherited }).Count -ne 0) {
+            throw 'The protected IdentityAccess privacy HMAC key must be a validated 256-bit DPAPI secret with the exact service Read / SYSTEM and original installer FullControl ACL.'
+        }
+
         $dataRootAces = @($postgresDataRootAcl.accessControlEntries)
         $installerAces = @($dataRootAces | Where-Object { [string]$_.sid -eq [string]$state.ProvisioningAdminSid })
         $systemAces = @($dataRootAces | Where-Object { [string]$_.sid -eq 'S-1-5-18' })
@@ -1456,7 +1511,12 @@ function Assert-DatabaseProvisioning([string] $Phase) {
     if ($apiSettings -match 'Password=|mdgsm_api_runtime.{0,30}Password') {
         throw 'The API checked-in production configuration contains a database credential.'
     }
-    Write-Host ("PASS: PostgreSQL 18.7 identity, dedicated service SID, exact data-root/data-directory DACLs, loopback-only listener, API LOGIN/membership, protected secret preservation, read-only catalog export and no schema migrations verified after '$Phase'.")
+    $migrationProvisioningProof = Join-Path $PSScriptRoot 'Test-MDGsmApplicationMigrationProvisioning.ps1'
+    if (-not (Test-Path -LiteralPath $migrationProvisioningProof -PathType Leaf)) {
+        throw 'The Windows real-migration provisioning proof script is missing.'
+    }
+    & $migrationProvisioningProof -Phase $Phase
+    Write-Host ("PASS: PostgreSQL 18.7 identity, application migrations, migration_runner → mdgsm_schema_owner, API LOGIN/membership, protected secret preservation, read-only catalog export and exact service/DACL checks verified after '$Phase'.")
 }
 
 function Unprotect-TestSecret([string] $Path) {
@@ -2482,15 +2542,20 @@ function Invoke-LegacyStateResumeRegression {
     $apiServiceName = 'MDGsmApi'
     $archivePath = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\artifacts\dependencies\postgresql-18.7-2-windows-x64-binaries.zip'))
     $provisionerPath = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\installer\Provision-MDGsmCentralDatabase.ps1'))
-    $sourceSqlDirectory = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\database\provisioning'))
+    $sourceProvisioningDirectory = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\database\provisioning'))
+    $sourceOperationsDirectory = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\database\operations'))
     $testRoot = Join-Path $env:TEMP ('MDGsm-FreshProvisioning-Rollback-' + [Guid]::NewGuid().ToString('N'))
+    $sourceSqlDirectory = Join-Path $testRoot 'complete-sql-bundle'
+    $migratorPath = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\artifacts\windows-publish\migrator\MDGsm.DbMigrator.exe'))
+    $migrationSetupScript = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\installer\Apply-MDGsmApplicationMigrations.ps1'))
+    $migrationCredentialFile = Join-Path $env:ProgramData 'MD-Gsm\Secrets\Migration\migration-login.dpapi'
     $missingSqlDirectory = Join-Path $testRoot 'missing-sql'
     $invalidSqlDirectory = Join-Path $testRoot 'invalid-sql'
     $forbiddenPaths = @($provisioningRoot, $postgresDataRoot, $pgInstallRoot, $connectionFile)
     $legacyFixtureServiceCreated = $false
     $legacyFixtureStateCreated = $false
 
-    foreach ($path in @($provisioningRoot, $postgresDataRoot, $pgInstallRoot, $connectionFile)) {
+    foreach ($path in @($provisioningRoot, $postgresDataRoot, $pgInstallRoot, $connectionFile, $migrationCredentialFile)) {
         if (Test-Path -LiteralPath $path) {
             throw ('Fresh-provisioning rollback regression requires an untouched runner; refusing to alter pre-existing path: ' + $path)
         }
@@ -2500,14 +2565,21 @@ function Invoke-LegacyStateResumeRegression {
             throw ('Fresh-provisioning rollback regression requires no pre-existing product service: ' + $serviceName)
         }
     }
-    foreach ($requiredPath in @($archivePath, $provisionerPath, (Join-Path $sourceSqlDirectory '0000-create-database.sql'),
-            (Join-Path $sourceSqlDirectory '0001-create-runtime-group.sql'), (Join-Path $sourceSqlDirectory '0002-create-api-login.sql'),
-            (Join-Path $sourceSqlDirectory '0003-grant-connect.sql'))) {
+    foreach ($requiredPath in @($archivePath, $provisionerPath, $migratorPath, $migrationSetupScript,
+            (Join-Path $sourceProvisioningDirectory '0000-create-database.sql'),
+            (Join-Path $sourceProvisioningDirectory '0001-create-runtime-group.sql'),
+            (Join-Path $sourceProvisioningDirectory '0002-create-api-login.sql'),
+            (Join-Path $sourceProvisioningDirectory '0003-grant-connect.sql'),
+            (Join-Path $sourceOperationsDirectory 'identityaccess-runtime-role-grants.sql'),
+            (Join-Path $sourceOperationsDirectory 'organization-first-run-runtime-role-grants.sql'),
+            (Join-Path $sourceOperationsDirectory 'accounting-first-run-runtime-role-grants.sql'))) {
         if (-not (Test-Path -LiteralPath $requiredPath -PathType Leaf)) {
             throw ('A required regression input is missing: ' + $requiredPath)
         }
     }
 
+    New-Item -ItemType Directory -Path $sourceSqlDirectory -Force | Out-Null
+    Copy-Item -Path (Join-Path $sourceProvisioningDirectory '*') -Destination $sourceSqlDirectory -Force
     New-Item -ItemType Directory -Path $missingSqlDirectory -Force | Out-Null
     New-Item -ItemType Directory -Path $invalidSqlDirectory -Force | Out-Null
     Copy-Item -Path (Join-Path $sourceSqlDirectory '*') -Destination $missingSqlDirectory -Force
@@ -2518,7 +2590,9 @@ function Invoke-LegacyStateResumeRegression {
         # credentials are created.
         Remove-Item -LiteralPath (Join-Path $missingSqlDirectory '0003-grant-connect.sql') -Force
         $missingArguments = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$provisionerPath,
-            '-InstallDirectory',$installDirectory,'-PostgreSqlArchivePath',$archivePath,'-ProvisioningSqlDirectory',$missingSqlDirectory)
+            '-InstallDirectory',$installDirectory,'-PostgreSqlArchivePath',$archivePath,'-ProvisioningSqlDirectory',$missingSqlDirectory,
+            '-OperationsSqlDirectory',$sourceOperationsDirectory,'-DatabaseMigratorPath',$migratorPath,
+            '-ApplicationMigrationScriptPath',$migrationSetupScript)
         $missingOutput = & $powerShell51 @missingArguments 2>&1
         $missingExitCode = $LASTEXITCODE
         $missingDiagnostic = @($missingOutput | ForEach-Object { [string]$_ }) -join [Environment]::NewLine
@@ -2543,7 +2617,9 @@ function Invoke-LegacyStateResumeRegression {
             'THIS IS NOT VALID SQL;\n',
             [System.Text.UTF8Encoding]::new($false))
         $invalidArguments = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$provisionerPath,
-            '-InstallDirectory',$installDirectory,'-PostgreSqlArchivePath',$archivePath,'-ProvisioningSqlDirectory',$invalidSqlDirectory)
+            '-InstallDirectory',$installDirectory,'-PostgreSqlArchivePath',$archivePath,'-ProvisioningSqlDirectory',$invalidSqlDirectory,
+            '-OperationsSqlDirectory',$sourceOperationsDirectory,'-DatabaseMigratorPath',$migratorPath,
+            '-ApplicationMigrationScriptPath',$migrationSetupScript)
         $invalidOutput = & $powerShell51 @invalidArguments 2>&1
         $invalidExitCode = $LASTEXITCODE
         $invalidDiagnostic = @($invalidOutput | ForEach-Object { [string]$_ }) -join [Environment]::NewLine
@@ -2566,7 +2642,9 @@ function Invoke-LegacyStateResumeRegression {
         # remove fields absent in historical State and prove Repair/resume keeps
         # the same initialized cluster and creates missing compatibility fields.
         $provisionArguments = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$provisionerPath,
-            '-InstallDirectory',$installDirectory,'-PostgreSqlArchivePath',$archivePath,'-ProvisioningSqlDirectory',$sourceSqlDirectory)
+            '-InstallDirectory',$installDirectory,'-PostgreSqlArchivePath',$archivePath,'-ProvisioningSqlDirectory',$sourceSqlDirectory,
+            '-OperationsSqlDirectory',$sourceOperationsDirectory,'-DatabaseMigratorPath',$migratorPath,
+            '-ApplicationMigrationScriptPath',$migrationSetupScript)
         $provisionOutput = & $powerShell51 @provisionArguments 2>&1
         $provisionExitCode = $LASTEXITCODE
         if ($provisionExitCode -ne 0) {
@@ -3240,7 +3318,7 @@ $e2eDatabaseStatePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreS
 $e2eDatabaseAdminSecretPath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-admin.dpapi'
 $e2ePsqlPath = Join-Path (Join-Path $env:ProgramFiles 'MD-Gsm-PostgreSQL\18') 'bin\psql.exe'
 $e2eSetupStatePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\Setup\setup-state.json'
-& $ownerWizardE2eScript -WizardProcessId $script:initialWizardProcess.Id -WizardExpectedUser $script:initialWizardUser -WizardExpectedSessionId $script:initialWizardSessionId -SetupStatePath $e2eSetupStatePath -DatabaseStatePath $e2eDatabaseStatePath -DatabaseAdminSecretPath $e2eDatabaseAdminSecretPath -PsqlPath $e2ePsqlPath -ApiServiceName $serviceName
+& $ownerWizardE2eScript -WizardProcessId $script:initialWizardProcess.Id -WizardExpectedUser $script:initialWizardUser -WizardExpectedSessionId $script:initialWizardSessionId -SetupStatePath $e2eSetupStatePath -DatabaseStatePath $e2eDatabaseStatePath -DatabaseAdminSecretPath $e2eDatabaseAdminSecretPath -PsqlPath $e2ePsqlPath -ApiServiceName $serviceName -OwnerCredentialProofPath $ownerCredentialProofPath
 Assert-ServiceReady 'after-o46-owner-wizard-e2e'
 $script:initialWizardProcess = $null
 Write-Host 'PASS: Actual WPF form → authenticated Pipe → fixed PostgreSQL routines → immutable Owner binding → Central Setup OwnerBound receipt.'
@@ -3456,14 +3534,31 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not restart MDGsmApi after the stopped-s
 Assert-ServiceReady 'rollback-restored-stopped'
 
 Write-Host '== Repair by rerunning the actual system-wide installer =='
+$durableSetupStatePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\Setup\setup-state.json'
+if (-not (Test-Path -LiteralPath $durableSetupStatePath -PathType Leaf)) {
+    throw 'The installer-owned durable Setup lifecycle file is missing before Repair.'
+}
+$setupStateBeforeRepairHash = (Get-FileHash -LiteralPath $durableSetupStatePath -Algorithm SHA256).Hash
+$setupStateBeforeRepair = Get-Content -LiteralPath $durableSetupStatePath -Raw | ConvertFrom-Json
+if ([string]$setupStateBeforeRepair.InstallationId -cne [string]$script:initialInstallationId) {
+    throw 'The durable Setup lifecycle is not bound to the persistent InstallationId before Repair.'
+}
 Invoke-SystemInstaller 'repair'
 Assert-ServiceReady 'repair'
 Assert-KeyProvisionedMarker 'repair'
 Assert-DatabaseProvisioning 'repair'
+if (-not (Test-Path -LiteralPath $durableSetupStatePath -PathType Leaf) -or
+    (Get-FileHash -LiteralPath $durableSetupStatePath -Algorithm SHA256).Hash -cne $setupStateBeforeRepairHash) {
+    throw 'Installer Repair removed, reset or rewrote the durable Setup lifecycle state.'
+}
 
 Write-Host '== Uninstall and verify all persistent server state is preserved =='
 Invoke-SystemUninstaller 'first-uninstall'
 Assert-KeyProvisionedMarker 'first-uninstall'
+if (-not (Test-Path -LiteralPath $durableSetupStatePath -PathType Leaf) -or
+    (Get-FileHash -LiteralPath $durableSetupStatePath -Algorithm SHA256).Hash -cne $setupStateBeforeRepairHash) {
+    throw 'API uninstall removed or changed the durable Setup lifecycle state.'
+}
 $journalRootAfterUninstall = Join-Path (Join-Path $env:ProgramData 'MD-Gsm\IdentityAccess\O46\Journal') ([Guid]::ParseExact([string]$script:initialInstallationId, 'D').ToString('N'))
 if (-not (Test-O46JournalRootEntryExists -Path $journalRootAfterUninstall -AllowRecordedServiceSid)) {
     throw 'API uninstall removed the protected O-46 Journal bound to the persistent InstallationId.'
@@ -3490,6 +3585,10 @@ Invoke-SystemInstaller 'post-uninstall-reinstall'
 Assert-ServiceReady 'post-uninstall-reinstall'
 Assert-KeyProvisionedMarker 'post-uninstall-reinstall'
 Assert-DatabaseProvisioning 'post-uninstall-reinstall'
+if (-not (Test-Path -LiteralPath $durableSetupStatePath -PathType Leaf) -or
+    (Get-FileHash -LiteralPath $durableSetupStatePath -Algorithm SHA256).Hash -cne $setupStateBeforeRepairHash) {
+    throw 'Post-uninstall reinstall removed or reset the durable Setup lifecycle state.'
+}
 if (-not (Test-O46JournalRootEntryExists -Path $journalRootAfterUninstall)) {
     throw 'Post-uninstall Central Setup did not preserve and re-verify the existing O-46 Journal.'
 }
@@ -3499,6 +3598,55 @@ if (-not (Test-Path -LiteralPath $setupLogAfterReinstall -PathType Leaf) -or
     -not (Get-Content -LiteralPath $setupLogAfterReinstall -Raw).Contains('O46_JOURNAL_DIRECTORY=ALREADY_EXACT')) {
     throw 'Reinstall did not prove preservation of the existing protected Persons key and exact O-46 Journal without reprovisioning.'
 }
+
+$setupCompletionE2eScript = Join-Path $PSScriptRoot 'ci\Invoke-O46SetupCompletionE2E.ps1'
+if (-not (Test-Path -LiteralPath $setupCompletionE2eScript -PathType Leaf)) {
+    throw 'The real Setup completion-to-Login E2E script is missing.'
+}
+$completionDesktopPath = Join-Path $installDirectory 'MDGsm.Desktop.exe'
+$completionSetupStatePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\Setup\setup-state.json'
+$completionDatabaseStatePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-state.json'
+$completionAdminSecretPath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-admin.dpapi'
+$completionPsqlPath = Join-Path (Join-Path $env:ProgramFiles 'MD-Gsm-PostgreSQL\18') 'bin\psql.exe'
+$completionExpectedUser = [string]$script:initialWizardUser
+$completionExpectedSessionId = [int]$script:initialWizardSessionId
+if ([string]::IsNullOrWhiteSpace($completionExpectedUser) -or $completionExpectedSessionId -lt 1) {
+    throw 'The original interactive WPF Setup identity/session was not retained for continuation E2E.'
+}
+
+Write-Host '== Complete the genuine OwnerBound setup through the real WPF Wizard and verify PostgreSQL receipts =='
+& $setupCompletionE2eScript -Mode Complete -DesktopPath $completionDesktopPath -SetupStatePath $completionSetupStatePath -DatabaseStatePath $completionDatabaseStatePath -DatabaseAdminSecretPath $completionAdminSecretPath -PsqlPath $completionPsqlPath -ExpectedUser $completionExpectedUser -ExpectedSessionId $completionExpectedSessionId -OwnerCredentialProofPath $ownerCredentialProofPath
+$setupCompletedStateHash = (Get-FileHash -LiteralPath $completionSetupStatePath -Algorithm SHA256).Hash
+
+Write-Host '== Verify Completed remains terminal after actual installer Repair =='
+Invoke-SystemInstaller 'repair-after-completed'
+Assert-ServiceReady 'repair-after-completed'
+Assert-KeyProvisionedMarker 'repair-after-completed'
+Assert-DatabaseProvisioning 'repair-after-completed'
+if ((Get-FileHash -LiteralPath $completionSetupStatePath -Algorithm SHA256).Hash -cne $setupCompletedStateHash) {
+    throw 'Installer Repair rewrote the terminal Completed Setup lifecycle.'
+}
+& $setupCompletionE2eScript -Mode LoginOnly -DesktopPath $completionDesktopPath -SetupStatePath $completionSetupStatePath -DatabaseStatePath $completionDatabaseStatePath -DatabaseAdminSecretPath $completionAdminSecretPath -PsqlPath $completionPsqlPath -ExpectedUser $completionExpectedUser -ExpectedSessionId $completionExpectedSessionId -OwnerCredentialProofPath $ownerCredentialProofPath
+
+Write-Host '== Verify Completed lifecycle survives uninstall and reinstall without Wizard re-entry =='
+Invoke-SystemUninstaller 'completed-state-uninstall'
+if (-not (Test-Path -LiteralPath $completionSetupStatePath -PathType Leaf) -or
+    (Get-FileHash -LiteralPath $completionSetupStatePath -Algorithm SHA256).Hash -cne $setupCompletedStateHash) {
+    throw 'Uninstall removed or modified the terminal Completed Setup lifecycle.'
+}
+Invoke-SystemInstaller 'completed-state-reinstall'
+Assert-ServiceReady 'completed-state-reinstall'
+Assert-KeyProvisionedMarker 'completed-state-reinstall'
+Assert-DatabaseProvisioning 'completed-state-reinstall'
+if ((Get-FileHash -LiteralPath $completionSetupStatePath -Algorithm SHA256).Hash -cne $setupCompletedStateHash) {
+    throw 'Reinstall removed, reset or rewrote the terminal Completed Setup lifecycle.'
+}
+& $setupCompletionE2eScript -Mode LoginOnly -DesktopPath $completionDesktopPath -SetupStatePath $completionSetupStatePath -DatabaseStatePath $completionDatabaseStatePath -DatabaseAdminSecretPath $completionAdminSecretPath -PsqlPath $completionPsqlPath -ExpectedUser $completionExpectedUser -ExpectedSessionId $completionExpectedSessionId -OwnerCredentialProofPath $ownerCredentialProofPath
+Write-Host 'PASS: Completed Setup stayed terminal through Desktop restart, installer Repair, uninstall and reinstall; all subsequent launches opened Login directly.'
+if (Test-Path -LiteralPath $ownerCredentialProofPath) {
+    Remove-Item -LiteralPath $ownerCredentialProofPath -Force -ErrorAction Stop
+}
+Write-Host 'PASS: CurrentUser-DPAPI Owner Login proof removed after initial, restart, repair and reinstall authentication checks.'
 
 Write-Host '== Final cleanup of the disposable Windows runner =='
 Invoke-SystemUninstaller 'final-cleanup'

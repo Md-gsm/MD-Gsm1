@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using MDGsm.IdentityAccess.Application;
@@ -13,8 +14,10 @@ namespace MDGsm.Domain.Tests.IdentityAccess;
 
 /// <summary>
 /// Disposable PostgreSQL proof for the pre-login owner-binding evidence contract.
-/// Test-only relation DDL is created and removed in a database carrying the explicit
-/// IdentityAccessBootstrapTestConnectionString disposable marker. No application migration is changed.
+/// Test-only relations and roles are created and removed in a database carrying the
+/// explicit IdentityAccessBootstrapTestConnectionString marker. The exact production
+/// Migration 0031 function is applied under a restricted test owner role; the caller
+/// proves it can execute through a separate Runtime role with no direct O-46 table ACLs.
 /// </summary>
 [Collection("IdentityAccessPostgres")]
 public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
@@ -31,7 +34,17 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
         var incompleteInstallationId = Guid.CreateVersion7();
         var incompleteSetupOperationId = Guid.CreateVersion7();
         var challengeId = Guid.CreateVersion7();
+        var sessionId = Guid.CreateVersion7();
+        var clientInstanceId = Guid.CreateVersion7();
+        var sessionTokenDigest = System.Security.Cryptography.SHA256.HashData(Guid.NewGuid().ToByteArray());
+        var permissionId = Guid.Empty;
+        var permissionCreated = false;
         var token = Guid.NewGuid().ToString("N");
+        // Migration 0031 deliberately pins SECURITY DEFINER ownership to the
+        // product's canonical schema owner. Apply the exact production migration
+        // under this role rather than a random test-only owner.
+        const string functionOwnerRole = "mdgsm_schema_owner";
+        var runtimeRole = "mdgsm_owner_reader_runtime_" + token[..12];
 
         var options = new DbContextOptionsBuilder<MdGsmDbContext>()
             .UseNpgsql(connectionString)
@@ -39,22 +52,220 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
         await using (var context = new MdGsmDbContext(options))
             await context.Database.EnsureCreatedAsync();
 
-        await CreateTestRelationsAsync(connectionString);
+        await CreateTestRelationsAsync(connectionString, functionOwnerRole, runtimeRole);
         try
         {
             await InsertAccountAsync(connectionString, ownerAccountId, "ownerproof" + token);
             await InsertAccountAsync(connectionString, incompleteAccountId, "incompleteproof" + token);
             await InsertBindingAsync(connectionString, installationId, ownerAccountId, setupOperationId);
             await InsertBindingAsync(connectionString, incompleteInstallationId, incompleteAccountId, incompleteSetupOperationId);
-            await InsertConsumedChallengeAndClaimAsync(
+            var expectedClaimFingerprint = await InsertConsumedChallengeAndClaimAsync(
                 connectionString, installationId, ownerAccountId, setupOperationId, challengeId);
+
+            await using (var permissionConnection = new NpgsqlConnection(connectionString))
+            {
+                await permissionConnection.OpenAsync();
+                await using (var lookup = new NpgsqlCommand(
+                    "SELECT permission_id FROM identity.permissions WHERE permission_key = 'reports.read';",
+                    permissionConnection))
+                {
+                    var existing = await lookup.ExecuteScalarAsync();
+                    if (existing is Guid existingId)
+                    {
+                        permissionId = existingId;
+                    }
+                    else
+                    {
+                        permissionId = Guid.CreateVersion7();
+                        permissionCreated = true;
+                        await using var insert = new NpgsqlCommand("""
+                            INSERT INTO identity.permissions
+                                (permission_id, permission_key, display_name, risk_level, is_active)
+                            VALUES (@permission_id, 'reports.read', 'Owner reader proof permission', 'standard', true);
+                            """, permissionConnection);
+                        insert.Parameters.AddWithValue("permission_id", permissionId);
+                        await insert.ExecuteNonQueryAsync();
+                    }
+                }
+            }
+
+            await using (var sessionConnection = new NpgsqlConnection(connectionString))
+            {
+                await sessionConnection.OpenAsync();
+                await using var insertSession = new NpgsqlCommand("""
+                    INSERT INTO identity.sessions
+                        (session_id, account_id, token_digest, created_at_utc, last_seen_at_utc,
+                         lease_expires_at_utc, credential_version_at_issue, client_instance_id)
+                    VALUES
+                        (@session_id, @account_id, @token_digest, clock_timestamp(), clock_timestamp(),
+                         clock_timestamp() + interval '5 minutes', 1, @client_instance_id);
+                    """, sessionConnection);
+                insertSession.Parameters.AddWithValue("session_id", sessionId);
+                insertSession.Parameters.AddWithValue("account_id", ownerAccountId);
+                insertSession.Parameters.AddWithValue("token_digest", sessionTokenDigest);
+                insertSession.Parameters.AddWithValue("client_instance_id", clientInstanceId);
+                await insertSession.ExecuteNonQueryAsync();
+            }
 
             var adapter = new IdentityAccessAuthorizationContractAdapter(
                 new TestPrincipalAccessor(), new TestAuthorizationStore());
 
             await using var connection = new NpgsqlConnection(connectionString);
             await connection.OpenAsync();
+            await using (var setRuntimeRole = new NpgsqlCommand(
+                "SET ROLE " + QuoteIdentifier(runtimeRole) + ";", connection))
+                await setRuntimeRole.ExecuteNonQueryAsync();
+
+            var runtimeConnectionBuilder = new NpgsqlConnectionStringBuilder(connectionString)
+            {
+                Options = "-c role=" + runtimeRole
+            };
+            await using var runtimeDataSource = NpgsqlDataSource.Create(runtimeConnectionBuilder.ConnectionString);
+            await using (var runtimeRoleConnection = await runtimeDataSource.OpenConnectionAsync())
+            await using (var currentUserCommand = new NpgsqlCommand("SELECT current_user;", runtimeRoleConnection))
+            {
+                Assert.Equal(runtimeRole, (string?)await currentUserCommand.ExecuteScalarAsync());
+            }
+
+            var runtimeOwnerLookup = new PostgresProductOwnerBindingLookup(runtimeDataSource);
+            var runtimeDbOptions = new DbContextOptionsBuilder<MdGsmDbContext>()
+                .UseNpgsql(runtimeDataSource)
+                .Options;
+            await using var runtimeDb = new MdGsmDbContext(runtimeDbOptions);
+            var runtimeAuthorizationStore = new PostgresIdentityAccessStores(runtimeDb);
+
+            await using (var privileges = new NpgsqlCommand("""
+                SELECT
+                    has_function_privilege(current_user,
+                        'identity.resolve_initial_owner_binding_evidence(uuid, uuid)', 'EXECUTE'),
+                    has_function_privilege(current_user,
+                        'identity.is_product_owner_account(uuid)', 'EXECUTE'),
+                    has_function_privilege(current_user,
+                        'identity.has_live_product_owner_permission(uuid, uuid, bigint, text)', 'EXECUTE'),
+                    has_table_privilege(current_user, 'identity.product_owner_bindings', 'SELECT'),
+                    has_table_privilege(current_user, 'identity.product_owner_bindings', 'UPDATE'),
+                    has_table_privilege(current_user, 'identity.bootstrap_operations', 'SELECT'),
+                    has_table_privilege(current_user, 'identity.bootstrap_operations', 'UPDATE'),
+                    has_table_privilege(current_user, 'identity.bootstrap_challenges', 'SELECT'),
+                    has_table_privilege(current_user, 'identity.bootstrap_challenges', 'UPDATE'),
+                    has_schema_privilege('mdgsm_schema_owner', 'identity', 'USAGE'),
+                    has_column_privilege('mdgsm_schema_owner', 'identity.accounts', 'updated_at_utc', 'UPDATE'),
+                    has_column_privilege('mdgsm_schema_owner', 'identity.product_owner_bindings', 'bound_at_utc', 'UPDATE'),
+                    has_column_privilege('mdgsm_schema_owner', 'identity.bootstrap_operations', 'completed_at_utc', 'UPDATE'),
+                    has_column_privilege('mdgsm_schema_owner', 'identity.bootstrap_challenges', 'created_at_utc', 'UPDATE'),
+                    has_column_privilege('mdgsm_schema_owner', 'identity.sessions', 'last_seen_at_utc', 'UPDATE'),
+                    has_column_privilege('mdgsm_schema_owner', 'identity.permissions', 'display_name', 'UPDATE'),
+                    has_column_privilege('mdgsm_schema_owner', 'identity.accounts', 'password_hash', 'UPDATE'),
+                    has_column_privilege('mdgsm_schema_owner', 'identity.product_owner_bindings', 'account_id', 'UPDATE'),
+                    has_column_privilege('mdgsm_schema_owner', 'identity.bootstrap_operations', 'payload_fingerprint', 'UPDATE'),
+                    has_column_privilege('mdgsm_schema_owner', 'identity.bootstrap_challenges', 'verifier_digest', 'UPDATE'),
+                    has_column_privilege('mdgsm_schema_owner', 'identity.sessions', 'revoked_at_utc', 'UPDATE'),
+                    has_column_privilege('mdgsm_schema_owner', 'identity.permissions', 'is_active', 'UPDATE');
+                """, connection))
+            await using (var privilegeReader = await privileges.ExecuteReaderAsync())
+            {
+                Assert.True(await privilegeReader.ReadAsync());
+                Assert.True(privilegeReader.GetBoolean(0), "Runtime must execute the scoped O-46 evidence function.");
+                Assert.True(privilegeReader.GetBoolean(1), "Runtime must execute the scoped Owner-account reader.");
+                Assert.True(privilegeReader.GetBoolean(2), "Runtime must execute the scoped live Owner-permission reader.");
+                for (var index = 3; index < 9; index++)
+                    Assert.False(privilegeReader.GetBoolean(index), "Runtime must not have direct access to O-46 evidence tables.");
+
+                Assert.True(privilegeReader.GetBoolean(9), "The fixed function owner requires USAGE on IdentityAccess schema.");
+                for (var index = 10; index < 16; index++)
+                    Assert.True(privilegeReader.GetBoolean(index), "The fixed function owner requires one harmless column UPDATE privilege per row-locked relation.");
+                for (var index = 16; index < 22; index++)
+                    Assert.False(privilegeReader.GetBoolean(index), "The fixed function owner must not update credential, binding, claim, challenge verifier, session revocation or permission authority columns.");
+            }
+
+            // Exercise the actual production lookup and both persistence permission
+            // paths under a connection whose startup role is mdgsm_runtime-equivalent.
+            Assert.Equal(ProductOwnerBindingLookupStatus.BoundOwner,
+                await runtimeOwnerLookup.GetStatusAsync(
+                    MDGsm.IdentityAccess.Domain.AccountId.From(ownerAccountId), CancellationToken.None));
+            Assert.Equal(ProductOwnerBindingLookupStatus.NotBound,
+                await runtimeOwnerLookup.GetStatusAsync(
+                    MDGsm.IdentityAccess.Domain.AccountId.From(Guid.CreateVersion7()), CancellationToken.None));
+
+            await ExecuteAsync(connectionString,
+                "UPDATE identity.accounts SET is_enabled = false WHERE account_id = @account_id;",
+                ("account_id", ownerAccountId));
+            // Owner identity must remain protected for reset/disable administration
+            // even while its account is disabled, but operational permission must stop.
+            Assert.Equal(ProductOwnerBindingLookupStatus.BoundOwner,
+                await runtimeOwnerLookup.GetStatusAsync(
+                    MDGsm.IdentityAccess.Domain.AccountId.From(ownerAccountId), CancellationToken.None));
+            Assert.False(await runtimeAuthorizationStore.HasPermissionAsync(
+                MDGsm.IdentityAccess.Domain.AccountId.From(ownerAccountId), "reports.read", CancellationToken.None));
+            Assert.False(await runtimeAuthorizationStore.HasPermissionForLiveSessionAsync(
+                MDGsm.IdentityAccess.Domain.AccountId.From(ownerAccountId), sessionId, 1, "reports.read", CancellationToken.None));
+
+            await using (var disabledOwnerConnection = await runtimeDataSource.OpenConnectionAsync())
+            await using (var disabledOwnerTransaction = await disabledOwnerConnection.BeginTransactionAsync())
+            {
+                var disabledOwnerAdapter = new IdentityAccessAuthorizationContractAdapter(
+                    new FixedPrincipalAccessor(ownerAccountId, sessionId, 1),
+                    new TestAuthorizationStore());
+                var disabledOwnerPermission =
+                    await disabledOwnerAdapter.EvaluateCurrentPermissionInTransactionAsync(
+                        "reports.read",
+                        disabledOwnerConnection,
+                        disabledOwnerTransaction,
+                        CancellationToken.None);
+                Assert.Equal(PermissionDecisionStatus.Denied, disabledOwnerPermission.Status);
+                Assert.Equal(
+                    "immutable_owner_session_or_permission_not_active",
+                    disabledOwnerPermission.ReasonCode);
+                await disabledOwnerTransaction.CommitAsync();
+            }
+
+            await ExecuteAsync(connectionString,
+                "UPDATE identity.accounts SET is_enabled = true WHERE account_id = @account_id;",
+                ("account_id", ownerAccountId));
+            Assert.Equal(ProductOwnerBindingLookupStatus.BoundOwner,
+                await runtimeOwnerLookup.GetStatusAsync(
+                    MDGsm.IdentityAccess.Domain.AccountId.From(ownerAccountId), CancellationToken.None));
+            Assert.True(await runtimeAuthorizationStore.HasPermissionAsync(
+                MDGsm.IdentityAccess.Domain.AccountId.From(ownerAccountId), "reports.read", CancellationToken.None));
+            Assert.True(await runtimeAuthorizationStore.HasPermissionForLiveSessionAsync(
+                MDGsm.IdentityAccess.Domain.AccountId.From(ownerAccountId), sessionId, 1, "reports.read", CancellationToken.None));
+
+            // No direct SELECT or UPDATE is available to this Runtime role. Both the
+            // pre-login evidence proof and normal-session Owner authorization must use
+            // the bounded definer functions on this exact connection.
             await using var transaction = await connection.BeginTransactionAsync();
+
+            await using (var ownerStatus = new NpgsqlCommand(
+                "SELECT identity.is_product_owner_account(@account_id), identity.is_product_owner_account(@unknown_account_id);",
+                connection, transaction))
+            {
+                ownerStatus.Parameters.AddWithValue("account_id", ownerAccountId);
+                ownerStatus.Parameters.AddWithValue("unknown_account_id", Guid.CreateVersion7());
+                await using var reader = await ownerStatus.ExecuteReaderAsync();
+                Assert.True(await reader.ReadAsync());
+                Assert.True(reader.GetBoolean(0), "The fixed reader must recognize the immutable enabled Owner.");
+                Assert.False(reader.GetBoolean(1), "An unbound AccountId must not become Product Owner.");
+            }
+
+            var normalPermissionAdapter = new IdentityAccessAuthorizationContractAdapter(
+                new FixedPrincipalAccessor(ownerAccountId, sessionId, 1),
+                new TestAuthorizationStore());
+            var ownerPermission = await normalPermissionAdapter.EvaluateCurrentPermissionInTransactionAsync(
+                "reports.read", connection, transaction, CancellationToken.None);
+            Assert.Equal(PermissionDecisionStatus.Allowed, ownerPermission.Status);
+            Assert.Equal("immutable_installation_owner_binding", ownerPermission.ReasonCode);
+
+            await using (var bootstrapPermission = new NpgsqlCommand(
+                "SELECT identity.has_live_product_owner_permission(@account_id, @session_id, 1, @permission_key);",
+                connection, transaction))
+            {
+                bootstrapPermission.Parameters.AddWithValue("account_id", ownerAccountId);
+                bootstrapPermission.Parameters.AddWithValue("session_id", sessionId);
+                bootstrapPermission.Parameters.AddWithValue("permission_key",
+                    MDGsm.IdentityAccess.Domain.PermissionCatalog.BootstrapInitialOwnerResourceAssignments);
+                Assert.False((bool)(await bootstrapPermission.ExecuteScalarAsync())!,
+                    "The live Owner reader must never allow BOOTSTRAP_ONLY permissions.");
+            }
 
             var valid = await adapter.ResolveInitialOwnerBindingInTransactionAsync(
                 installationId, setupOperationId, connection, transaction, CancellationToken.None);
@@ -65,6 +276,10 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
             Assert.Equal(setupOperationId, valid.SetupOperationId);
             Assert.Equal(ownerAccountId, valid.AccountId);
             Assert.Equal(BootstrapOwnerBindingContractVersion.Current, valid.BindingContractVersion);
+            Assert.Equal(1, valid.ClaimPayloadFingerprintVersion);
+            Assert.Equal(expectedClaimFingerprint, valid.ClaimPayloadFingerprint);
+            Assert.NotNull(valid.ClaimCommittedAtUtc);
+            Assert.Equal(TimeSpan.Zero, valid.ClaimCommittedAtUtc!.Value.Offset);
             Assert.Equal("durable_binding_and_claim_verified", valid.ReasonCode);
 
             var unknownInstallation = await adapter.ResolveInitialOwnerBindingInTransactionAsync(
@@ -98,6 +313,12 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
             await AssertUpdateBlockedAsync(connectionString,
                 "UPDATE identity.bootstrap_challenges SET operator_sid = operator_sid WHERE challenge_id = @id;",
                 ("id", challengeId));
+            await AssertUpdateBlockedAsync(connectionString,
+                "UPDATE identity.sessions SET last_seen_at_utc = last_seen_at_utc WHERE session_id = @id;",
+                ("id", sessionId));
+            await AssertUpdateBlockedAsync(connectionString,
+                "UPDATE identity.permissions SET is_active = is_active WHERE permission_id = @id;",
+                ("id", permissionId));
 
             await transaction.CommitAsync();
 
@@ -106,6 +327,12 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
             await AssertUpdateAvailableAsync(connectionString,
                 "UPDATE identity.product_owner_bindings SET bound_at_utc = bound_at_utc WHERE installation_id = @id;",
                 ("id", installationId));
+            await AssertUpdateAvailableAsync(connectionString,
+                "UPDATE identity.sessions SET last_seen_at_utc = last_seen_at_utc WHERE session_id = @id;",
+                ("id", sessionId));
+            await AssertUpdateAvailableAsync(connectionString,
+                "UPDATE identity.permissions SET is_active = is_active WHERE permission_id = @id;",
+                ("id", permissionId));
 
             // O-46 exact Claim replay locks the Challenge first, then performs
             // plain reads of the existing Claim receipt and immutable Owner binding.
@@ -132,6 +359,9 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
 
             await using var proofConnection = new NpgsqlConnection(proofConnectionBuilder.ConnectionString);
             await proofConnection.OpenAsync();
+            await using (var setProofRuntimeRole = new NpgsqlCommand(
+                "SET ROLE " + QuoteIdentifier(runtimeRole) + ";", proofConnection))
+                await setProofRuntimeRole.ExecuteNonQueryAsync();
             await using var proofTransaction = await proofConnection.BeginTransactionAsync();
             var replayRaceTask = adapter.ResolveInitialOwnerBindingInTransactionAsync(
                 installationId, setupOperationId, proofConnection, proofTransaction, CancellationToken.None);
@@ -171,7 +401,9 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
         }
         finally
         {
-            await DropTestRelationsAndAccountsAsync(connectionString, ownerAccountId, incompleteAccountId);
+            await DropTestRelationsAndAccountsAsync(
+                connectionString, ownerAccountId, incompleteAccountId, sessionId,
+                permissionId, permissionCreated, functionOwnerRole, runtimeRole);
         }
     }
 
@@ -194,7 +426,10 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
         return connectionString!;
     }
 
-    private static async Task CreateTestRelationsAsync(string connectionString)
+    private static async Task CreateTestRelationsAsync(
+        string connectionString,
+        string functionOwnerRole,
+        string runtimeRole)
     {
         const string sql = """
             CREATE TABLE identity.product_owner_bindings
@@ -246,7 +481,108 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
 
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
+        await using (var command = new NpgsqlCommand(sql, connection))
+            await command.ExecuteNonQueryAsync();
+
+        var quotedOwner = QuoteIdentifier(functionOwnerRole);
+        var quotedRuntime = QuoteIdentifier(runtimeRole);
+        var roleSql = $"""
+            DO $role$
+            BEGIN
+                IF NOT EXISTS (
+                    SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'mdgsm_schema_owner'
+                ) THEN
+                    CREATE ROLE mdgsm_schema_owner
+                        NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT;
+                END IF;
+                IF NOT EXISTS (
+                    SELECT 1
+                    FROM pg_catalog.pg_roles
+                    WHERE rolname = 'mdgsm_schema_owner'
+                      AND NOT rolcanlogin AND NOT rolsuper AND NOT rolcreatedb
+                      AND NOT rolcreaterole AND NOT rolreplication AND NOT rolbypassrls
+                      AND NOT rolinherit
+                ) THEN
+                    RAISE EXCEPTION 'The canonical migration schema-owner role has unexpected attributes.';
+                END IF;
+            END
+            $role$;
+            CREATE ROLE {quotedRuntime} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
+            GRANT USAGE, CREATE ON SCHEMA identity TO {quotedOwner};
+            GRANT USAGE ON SCHEMA identity TO {quotedRuntime};
+            GRANT SELECT ON
+                identity.accounts,
+                identity.sessions,
+                identity.permissions,
+                identity.roles,
+                identity.account_roles,
+                identity.role_permissions
+                TO {quotedRuntime};
+            GRANT SELECT ON
+                identity.accounts,
+                identity.product_owner_bindings,
+                identity.bootstrap_operations,
+                identity.bootstrap_challenges,
+                identity.sessions,
+                identity.permissions
+                TO {quotedOwner};
+            -- FOR SHARE needs UPDATE on at least one column per relation.
+            -- Keep this limited to non-authority metadata and never give the
+            -- NOLOGIN function owner broad UPDATE on these security tables.
+            GRANT UPDATE (updated_at_utc) ON identity.accounts TO {quotedOwner};
+            GRANT UPDATE (bound_at_utc) ON identity.product_owner_bindings TO {quotedOwner};
+            GRANT UPDATE (completed_at_utc) ON identity.bootstrap_operations TO {quotedOwner};
+            GRANT UPDATE (created_at_utc) ON identity.bootstrap_challenges TO {quotedOwner};
+            GRANT UPDATE (last_seen_at_utc) ON identity.sessions TO {quotedOwner};
+            GRANT UPDATE (display_name) ON identity.permissions TO {quotedOwner};
+            SET ROLE {quotedOwner};
+            """;
+        await using (var createRoles = new NpgsqlCommand(roleSql, connection))
+            await createRoles.ExecuteNonQueryAsync();
+
+        var root = FindRepositoryRoot();
+        var migrationPath = Path.Combine(root, "database", "migrations",
+            "0031_identityaccess_owner_binding_evidence_reader.sql");
+        var migrationSql = await File.ReadAllTextAsync(migrationPath);
+        await using (var createFunction = new NpgsqlCommand(migrationSql, connection))
+            await createFunction.ExecuteNonQueryAsync();
+
+        var finishSql = $"""
+            RESET ROLE;
+            GRANT USAGE ON SCHEMA identity TO {quotedRuntime};
+            GRANT EXECUTE ON FUNCTION identity.resolve_initial_owner_binding_evidence(uuid, uuid)
+                TO {quotedRuntime};
+            GRANT EXECUTE ON FUNCTION identity.is_product_owner_account(uuid)
+                TO {quotedRuntime};
+            GRANT EXECUTE ON FUNCTION identity.has_live_product_owner_permission(uuid, uuid, bigint, text)
+                TO {quotedRuntime};
+            """;
+        await using var finish = new NpgsqlCommand(finishSql, connection);
+        await finish.ExecuteNonQueryAsync();
+    }
+
+    private static string QuoteIdentifier(string value) =>
+        "\"" + value.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
+
+    private static string FindRepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "MDGsm.sln")))
+            directory = directory.Parent;
+        return directory?.FullName
+            ?? throw new InvalidOperationException("MDGsm.sln was not found above the PostgreSQL proof output directory.");
+    }
+
+    private static async Task ExecuteAsync(
+        string connectionString,
+        string sql,
+        params (string Name, object Value)[] parameters)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
         await using var command = new NpgsqlCommand(sql, connection);
+        foreach (var (name, value) in parameters)
+            command.Parameters.AddWithValue(name, value);
         await command.ExecuteNonQueryAsync();
     }
 
@@ -289,7 +625,7 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
         await command.ExecuteNonQueryAsync();
     }
 
-    private static async Task InsertConsumedChallengeAndClaimAsync(
+    private static async Task<string> InsertConsumedChallengeAndClaimAsync(
         string connectionString,
         Guid installationId,
         Guid accountId,
@@ -297,6 +633,7 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
         Guid challengeId)
     {
         var fingerprint = System.Security.Cryptography.SHA256.HashData(Guid.NewGuid().ToByteArray());
+        var fingerprintHex = Convert.ToHexString(fingerprint).ToLowerInvariant();
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
         await using var transaction = await connection.BeginTransactionAsync();
@@ -334,6 +671,7 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
         }
 
         await transaction.CommitAsync();
+        return fingerprintHex;
     }
 
     private static async Task WaitForLockWaitAsync(
@@ -399,17 +737,50 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
     }
 
     private static async Task DropTestRelationsAndAccountsAsync(
-        string connectionString, Guid ownerAccountId, Guid incompleteAccountId)
+        string connectionString,
+        Guid ownerAccountId,
+        Guid incompleteAccountId,
+        Guid sessionId,
+        Guid permissionId,
+        bool permissionCreated,
+        string functionOwnerRole,
+        string runtimeRole)
     {
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
         await using (var drop = new NpgsqlCommand("""
+            DROP FUNCTION IF EXISTS identity.has_live_product_owner_permission(uuid, uuid, bigint, text);
+            DROP FUNCTION IF EXISTS identity.is_product_owner_account(uuid);
+            DROP FUNCTION IF EXISTS identity.resolve_initial_owner_binding_evidence(uuid, uuid);
             DROP TABLE IF EXISTS identity.bootstrap_operations;
             DROP TABLE IF EXISTS identity.bootstrap_challenges;
             DROP TABLE IF EXISTS identity.product_owner_bindings;
             """, connection))
-        {
             await drop.ExecuteNonQueryAsync();
+
+        await using (var dropOwned = new NpgsqlCommand(
+            "DROP OWNED BY " + QuoteIdentifier(runtimeRole) + ";",
+            connection))
+            await dropOwned.ExecuteNonQueryAsync();
+
+        await using (var dropRoles = new NpgsqlCommand(
+            "DROP ROLE " + QuoteIdentifier(runtimeRole) + ";",
+            connection))
+            await dropRoles.ExecuteNonQueryAsync();
+
+        await using (var deleteSession = new NpgsqlCommand(
+            "DELETE FROM identity.sessions WHERE session_id = @session_id;", connection))
+        {
+            deleteSession.Parameters.AddWithValue("session_id", sessionId);
+            await deleteSession.ExecuteNonQueryAsync();
+        }
+
+        if (permissionCreated)
+        {
+            await using var deletePermission = new NpgsqlCommand(
+                "DELETE FROM identity.permissions WHERE permission_id = @permission_id;", connection);
+            deletePermission.Parameters.AddWithValue("permission_id", permissionId);
+            await deletePermission.ExecuteNonQueryAsync();
         }
 
         await using var delete = new NpgsqlCommand(
@@ -424,6 +795,17 @@ public sealed class IdentityAccessBootstrapOwnerBindingPostgresProofTests
         public Guid SessionId => Guid.Empty;
         public long CredentialVersion => 0;
         public DateTimeOffset AuthenticatedAtUtc => default;
+    }
+
+    private sealed class FixedPrincipalAccessor(
+        Guid accountId,
+        Guid sessionId,
+        long credentialVersion) : IValidatedRequestPrincipalAccessor
+    {
+        public Guid AccountId => accountId;
+        public Guid SessionId => sessionId;
+        public long CredentialVersion => credentialVersion;
+        public DateTimeOffset AuthenticatedAtUtc => DateTimeOffset.UtcNow;
     }
 
     private sealed class TestAuthorizationStore : IRequestAuthorizationStore

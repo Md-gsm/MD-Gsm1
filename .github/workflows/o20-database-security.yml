@@ -11,6 +11,11 @@ on:
       - "database/operations/organization-first-run-runtime-role-grants.sql"
       - "database/operations/accounting-first-run-runtime-role-grants.sql"
       - "database/migrations/0030_organization_audit_outbox.sql"
+      - "database/migrations/0031_identityaccess_owner_binding_evidence_reader.sql"
+      - "database/operations/identityaccess-runtime-role-grants.sql"
+      - "src/BuildingBlocks/MDGsm.Infrastructure/IdentityAccess/IdentityAccessAuthorizationContractAdapter.cs"
+      - "tests/MDGsm.Domain.Tests/IdentityAccess/IdentityAccessBootstrapOwnerBindingPostgresProofTests.cs"
+      - "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md"
       - "scripts/ci/test_organization_migration_0030.sh"
       - "tests/MDGsm.Domain.Tests/Organization/PostgreSQL/organization_migration_0030_proof.sql"
       - "tests/MDGsm.Domain.Tests/Organization/PostgreSQL/organization_migration_0018_proof.sql"
@@ -82,7 +87,7 @@ jobs:
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-restore
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-build
           history="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;")"
-          test "$history" = '20|30'
+          test "$history" = '21|31'
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_organization_migration_0030.sh
           schema_version="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(version)::text FROM mdgsm_schema_version;")"
           test "$schema_version" = '1|1'
