@@ -1,12 +1,14 @@
 using System.Security.Cryptography;
-using System.Net;
-using System.Net.Http.Json;
-using System.Text.Json;
 using System.Text;
 using MDGsm.AuditSecurity.Application;
 using MDGsm.AuditSecurity.Contracts;
 using MDGsm.AuditSecurity.Domain;
 using MDGsm.Infrastructure.AuditSecurity;
+using MDGsm.Api.AuditSecurity;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using MDGsm.Organization.Application;
 using MDGsm.Organization.Domain;
 using Npgsql;
@@ -197,11 +199,51 @@ public sealed class AuditSecurityPostgresAdapterTests
             }
 
             var ingestion = new AuditEventIngestionContractAdapter(appender);
-            using var ingestionHttpClient = new HttpClient(
-                new AuditEventIngestionTestHandler(ingestion))
+            var ingestionBuilder = WebApplication.CreateBuilder();
+            ingestionBuilder.WebHost.UseTestServer();
+            ingestionBuilder.Configuration.AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["AuditSecurity:Ingestion:Enabled"] = "true"
+                });
+            ingestionBuilder.Services.AddSingleton<IAuditEventIngestionContract>(ingestion);
+
+            await using var ingestionApp = ingestionBuilder.Build();
+            // The test-only marker stands in for a successful Kestrel mTLS handshake.
+            // Production middleware sets this item only after validating the peer leaf/root
+            // SHA-256 fingerprints, Client Authentication EKU and certificate chain.
+            ingestionApp.Use(async (context, next) =>
             {
-                BaseAddress = new Uri("https://audit.test/")
-            };
+                if (context.Request.IsHttps
+                    && string.Equals(
+                        context.Request.Headers["X-Test-Machine-Authenticated"],
+                        "test-only",
+                        StringComparison.Ordinal))
+                {
+                    context.Items[AuditSecurityMachineAuthenticationMiddleware.AuthenticatedItemKey] = true;
+                }
+
+                await next(context);
+            });
+            ingestionApp.MapAuditSecurityIngestion();
+            await ingestionApp.StartAsync();
+
+            using var unauthenticatedHttpClient = ingestionApp.GetTestClient();
+            unauthenticatedHttpClient.BaseAddress = new Uri("https://audit.test/");
+            using (var unauthenticatedResponse = await unauthenticatedHttpClient.PostAsJsonAsync(
+                "api/v1/audit/events",
+                sourceEvent,
+                CancellationToken.None))
+            {
+                Assert.Equal(HttpStatusCode.Unauthorized, unauthenticatedResponse.StatusCode);
+            }
+            Assert.Equal(0L, await ScalarAsync(connectionString,
+                $"SELECT count(*) FROM {Q(auditSchema)}.events WHERE event_id=@id;", sourceEvent.EventId));
+
+            using var ingestionHttpClient = ingestionApp.GetTestClient();
+            ingestionHttpClient.BaseAddress = new Uri("https://audit.test/");
+            ingestionHttpClient.DefaultRequestHeaders.Add("X-Test-Machine-Authenticated", "test-only");
+
             var dispatcher = new AuditEventOutboxDispatcher(
                 outboxStore,
                 new HttpAuditEventIngestionClient(ingestionHttpClient),
@@ -221,6 +263,10 @@ public sealed class AuditSecurityPostgresAdapterTests
             Assert.Equal(0, dispatchResult.Quarantined);
             Assert.Equal("ACKNOWLEDGED", await ScalarTextAsync(connectionString,
                 $"SELECT state FROM {Q(sourceSchema)}.audit_outbox_delivery WHERE event_id=@id;", sourceEvent.EventId));
+            Assert.Equal(1L, await ScalarAsync(connectionString,
+                $"SELECT count(*) FROM {Q(auditSchema)}.events WHERE event_id=@id;", sourceEvent.EventId));
+            Assert.Equal(1L, await ScalarAsync(connectionString,
+                $"SELECT count(*) FROM {Q(auditSchema)}.acknowledgements WHERE event_id=@id;", sourceEvent.EventId));
 
             var noFurtherClaims = await outboxStore.ClaimBatchAsync(
                 AuditEventOutboxWorkerIdentity.LogicalIdentity, 10, TimeSpan.FromMinutes(1), CancellationToken.None);
@@ -622,33 +668,5 @@ public sealed class AuditSecurityPostgresAdapterTests
     }
 
     private static string Q(string identifier) => "\"" + identifier + "\"";
-    private sealed class AuditEventIngestionTestHandler(
-        IAuditEventIngestionContract ingestion) : HttpMessageHandler
-    {
-        protected override async Task<HttpResponseMessage> SendAsync(
-            HttpRequestMessage request,
-            CancellationToken cancellationToken)
-        {
-            if (request.Method != HttpMethod.Post
-                || !string.Equals(
-                    request.RequestUri?.AbsolutePath,
-                    "/api/v1/audit/events",
-                    StringComparison.Ordinal))
-                return new HttpResponseMessage(HttpStatusCode.NotFound);
-
-            var submission = await request.Content!.ReadFromJsonAsync<AuditEventSubmission>(
-                cancellationToken: cancellationToken);
-            if (submission is null)
-                return new HttpResponseMessage(HttpStatusCode.BadRequest);
-
-            var receipt = await ingestion.AppendAsync(submission, cancellationToken);
-            return new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = JsonContent.Create(
-                    receipt,
-                    options: new JsonSerializerOptions(JsonSerializerDefaults.Web))
-            };
-        }
-    }
 
 }
