@@ -48,6 +48,8 @@ $renewalTaskName = 'MD-Gsm API TLS Certificate Renewal'
 $setupNetworkReevaluationTaskName = 'MD-Gsm Setup Network Reconcile'
 $networkRoot = Join-Path $env:ProgramData 'MD-Gsm\Network'
 $networkConfigPath = Join-Path $networkRoot 'api-network.json'
+$apiSecretsDirectory = Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api'
+$auditSecurityMachineCertificateProvisionerPath = Join-Path $PSScriptRoot 'Provision-MDGsmAuditSecurityMachineCertificate.ps1'
 $bundlePath = Join-Path $networkRoot 'MD-Gsm-Client-Connection.mdgsm.json'
 $publicBundlePath = Join-Path $env:PUBLIC 'Documents\MD-Gsm-Client-Connection.mdgsm.json'
 $apiExe = Join-Path $InstallDirectory 'Api\MDGsm.Api.exe'
@@ -1083,6 +1085,35 @@ $hadPriorNetworkConfiguration = [bool](
 $expectedPriorRootThumbprint = if ($null -eq $oldConfig) { '' } else { [string]$oldConfig.Network.RootCaThumbprint }
 $root = Get-OrCreateRootAuthority -HadPriorNetworkConfiguration $hadPriorNetworkConfiguration -ExpectedPriorRootThumbprint $expectedPriorRootThumbprint
 $serverCertificate = Get-OrCreateServerCertificate -Root $root -HostName $network.HostName -NameType $network.CertificateNameType
+
+if (-not (Test-Path -LiteralPath $auditSecurityMachineCertificateProvisionerPath -PathType Leaf)) {
+    throw 'The AuditSecurity machine mTLS certificate provisioner is missing from the installed product.'
+}
+$oldAuditSecurity = if ($null -eq $oldConfig) { $null } else { $oldConfig.AuditSecurity }
+$auditProvisioningArguments = @{
+    RootCaThumbprint = $root.Thumbprint
+    ProtectedApiSecretsDirectory = $apiSecretsDirectory
+}
+if ($null -ne $oldAuditSecurity) {
+    $oldMutualTls = $oldAuditSecurity.MutualTls
+    $oldLeafFingerprint = [string]$oldMutualTls.ClientCertificateSha256Fingerprint
+    $oldRootFingerprint = [string]$oldMutualTls.RootCaSha256Fingerprint
+    if ([string]::IsNullOrWhiteSpace($oldLeafFingerprint) -or [string]::IsNullOrWhiteSpace($oldRootFingerprint)) {
+        throw 'The existing AuditSecurity machine certificate pins are incomplete; automatic replacement or trust reset is blocked.'
+    }
+    $auditProvisioningArguments['ExpectedLeafSha256Fingerprint'] = $oldLeafFingerprint
+    $auditProvisioningArguments['ExpectedRootSha256Fingerprint'] = $oldRootFingerprint
+} else {
+    $auditProvisioningArguments['AllowInitialProvisioning'] = $true
+}
+$auditMachineCertificate = & $auditSecurityMachineCertificateProvisionerPath @auditProvisioningArguments
+if ($null -eq $auditMachineCertificate -or
+    [string]::IsNullOrWhiteSpace([string]$auditMachineCertificate.ClientCertificateSha256Fingerprint) -or
+    [string]::IsNullOrWhiteSpace([string]$auditMachineCertificate.RootCaSha256Fingerprint) -or
+    [bool]$auditMachineCertificate.KeyExportable) {
+    throw 'The AuditSecurity machine mTLS certificate provisioner returned incomplete or exportable-key evidence.'
+}
+
 $serverName = $network.HostName
 $apiBaseUrl = 'https://{0}:{1}/' -f $serverName, $httpsPort
 $allowedHosts = if ($network.Mode -eq 'Https') { $serverName + ';localhost;127.0.0.1' } else { 'localhost;127.0.0.1' }
@@ -1101,6 +1132,20 @@ $config = [ordered]@{
         WindowsProfile = $network.Profile
         ApiBaseUrl = $apiBaseUrl
         RemoteAccessEnabled = ($network.Mode -eq 'Https')
+    }
+    AuditSecurity = [ordered]@{
+        Ingestion = [ordered]@{
+            Enabled = $true
+            ProtectedConnectionFile = (Join-Path $apiSecretsDirectory 'audit-ingestion-connection.dpapi')
+        }
+        OutboxWorker = [ordered]@{
+            Enabled = $true
+            ProtectedConnectionFile = (Join-Path $apiSecretsDirectory 'audit-outbox-worker-connection.dpapi')
+        }
+        MutualTls = [ordered]@{
+            ClientCertificateSha256Fingerprint = [string]$auditMachineCertificate.ClientCertificateSha256Fingerprint
+            RootCaSha256Fingerprint = [string]$auditMachineCertificate.RootCaSha256Fingerprint
+        }
     }
 }
 
@@ -1167,6 +1212,23 @@ try {
             InterfaceAlias = $null; NetworkCidr = $null; WindowsProfile = $null
             ApiBaseUrl = $apiBaseUrl; RemoteAccessEnabled = $false
         }
+        AuditSecurity = [ordered]@{
+            Ingestion = [ordered]@{
+                Enabled = $true
+                ProtectedConnectionFile = (Join-Path $apiSecretsDirectory 'audit-ingestion-connection.dpapi')
+            }
+            OutboxWorker = [ordered]@{
+                Enabled = $true
+                ProtectedConnectionFile = (Join-Path $apiSecretsDirectory 'audit-outbox-worker-connection.dpapi')
+            }
+            MutualTls = [ordered]@{
+                ClientCertificateSha256Fingerprint = [string]$auditMachineCertificate.ClientCertificateSha256Fingerprint
+                RootCaSha256Fingerprint = [string]$auditMachineCertificate.RootCaSha256Fingerprint
+            }
+        }
+    }
+    if ($null -ne $oldConfig -and $null -ne $oldConfig.IdentityAccess) {
+        $config['IdentityAccess'] = $oldConfig.IdentityAccess
     }
     Write-JsonAtomically -Path $networkConfigPath -Value $config
     Set-NetworkDirectoryAcl
