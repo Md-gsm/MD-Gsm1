@@ -194,6 +194,58 @@ function Set-ExactPrivateKeyAcl(
     Assert-ExactPrivateKeyAcl $keyFile $AdminSid $ServiceSid
 }
 
+function Assert-ProtectedPathAcl([string] $Path, [bool] $Directory, [string] $AdminSid, [string] $ServiceSid) {
+    $acl = Get-Acl -LiteralPath $Path
+    if (-not $acl.AreAccessRulesProtected) {
+        throw 'An AuditSecurity protected path inherits access; refusing to use or widen it.'
+    }
+    $ownerSid = $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value
+    if ($ownerSid -cne $AdminSid) {
+        throw 'An AuditSecurity protected path is not owned by the original Setup administrator.'
+    }
+    $rules = @($acl.Access)
+    if ($rules.Count -ne 3) {
+        throw 'An AuditSecurity protected path must contain exactly three explicit ACL entries.'
+    }
+    $systemSid = 'S-1-5-18'
+    $full = [int][Security.AccessControl.FileSystemRights]::FullControl
+    $serviceRights = if ($Directory) {
+        [int]([Security.AccessControl.FileSystemRights]::ReadAndExecute -bor [Security.AccessControl.FileSystemRights]::Synchronize)
+    } else {
+        [int]([Security.AccessControl.FileSystemRights]::Read -bor [Security.AccessControl.FileSystemRights]::Synchronize)
+    }
+    $directoryInheritance = [Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit
+    $seen = @{}
+    foreach ($rule in $rules) {
+        $sid = $rule.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value
+        if ($sid -notin @($AdminSid, $systemSid, $ServiceSid) -or
+            $rule.AccessControlType -ne [Security.AccessControl.AccessControlType]::Allow -or
+            $rule.IsInherited -or
+            $rule.PropagationFlags -ne [Security.AccessControl.PropagationFlags]::None -or
+            $seen.ContainsKey($sid)) {
+            throw 'An AuditSecurity protected path has an unexpected, inherited, deny or duplicate ACL entry.'
+        }
+        if ($Directory) {
+            if ($rule.InheritanceFlags -ne $directoryInheritance) {
+                throw 'The AuditSecurity protected directory has unexpected inheritance flags.'
+            }
+        } elseif ($rule.InheritanceFlags -ne [Security.AccessControl.InheritanceFlags]::None) {
+            throw 'An AuditSecurity protected file unexpectedly inherits ACL permissions.'
+        }
+        $expectedRights = if ($sid -eq $ServiceSid) { $serviceRights } else { $full }
+        if ([int]$rule.FileSystemRights -ne $expectedRights) {
+            throw ('An AuditSecurity protected path grants unexpected filesystem permissions. Path=' + $Path +
+                '; SID=' + $sid + '; Actual=' + [int]$rule.FileSystemRights + '; Expected=' + $expectedRights)
+        }
+        $seen[$sid] = $true
+    }
+    foreach ($sid in @($AdminSid, $systemSid, $ServiceSid)) {
+        if (-not $seen.ContainsKey($sid)) {
+            throw 'An AuditSecurity protected path is missing an authorized principal.'
+        }
+    }
+}
+
 function Assert-ProtectedConnectionFile([string] $Path, [string] $ExpectedLogin) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
         throw ('The protected AuditSecurity connection file is missing: ' + $ExpectedLogin)
@@ -228,15 +280,18 @@ function Assert-ProtectedConnectionFile([string] $Path, [string] $ExpectedLogin)
 if (-not (Test-Path -LiteralPath $ProtectedApiSecretsDirectory -PathType Container)) {
     throw 'The protected API secrets directory is missing before AuditSecurity machine certificate provisioning.'
 }
-Assert-ProtectedConnectionFile $ingestionConnectionFile 'audit_ingestion'
-Assert-ProtectedConnectionFile $workerConnectionFile 'audit_delivery_worker'
-
 Assert-PrivilegedProvisioningCaller
 $adminSid = [Security.Principal.SecurityIdentifier]::new($ProvisioningAdminSid).Value
 if ($adminSid -in @('S-1-5-18', 'S-1-5-19', 'S-1-5-20', 'S-1-5-32-544')) {
     throw 'The original Setup administrator SID is not a valid user principal for private-key ownership.'
 }
 $serviceSid = Get-ServiceSid
+Assert-ProtectedPathAcl $ProtectedApiSecretsDirectory $true $adminSid $serviceSid
+Assert-ProtectedPathAcl $ingestionConnectionFile $false $adminSid $serviceSid
+Assert-ProtectedPathAcl $workerConnectionFile $false $adminSid $serviceSid
+Assert-ProtectedConnectionFile $ingestionConnectionFile 'audit_ingestion'
+Assert-ProtectedConnectionFile $workerConnectionFile 'audit_delivery_worker'
+
 $normalizedRootThumbprint = $RootCaThumbprint.Replace(' ', '').ToUpperInvariant()
 $rootMatches = @(
     Get-ChildItem -LiteralPath 'Cert:\LocalMachine\My' |
