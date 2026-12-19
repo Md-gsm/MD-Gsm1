@@ -44,7 +44,8 @@ $sqlProvisioningFiles = @(
     (Join-Path $repoRoot 'database\provisioning\0000-create-database.sql'),
     (Join-Path $repoRoot 'database\provisioning\0001-create-runtime-group.sql'),
     (Join-Path $repoRoot 'database\provisioning\0002-create-api-login.sql'),
-    (Join-Path $repoRoot 'database\provisioning\0003-grant-connect.sql')
+    (Join-Path $repoRoot 'database\provisioning\0003-grant-connect.sql'),
+    (Join-Path $repoRoot 'database\provisioning\0003-auditsecurity-delivery-identities.sql')
 )
 $runtimeGrantFiles = @(
     (Join-Path $repoRoot 'database\operations\identityaccess-runtime-role-grants.sql'),
