@@ -148,7 +148,3 @@ BEGIN
 END
 $verify$;
 
-COMMENT ON ROLE mdgsm_audit_ingestion_writer IS
-    'NOLOGIN AuditSecurity capability: append/read canonical Ledger and immutable ACK only; reached by audit_ingestion SET ROLE.';
-COMMENT ON ROLE mdgsm_audit_delivery_worker IS
-    'NOLOGIN source Outbox capability: claim/update Organization delivery rows only; reached by audit_delivery_worker SET ROLE.';
