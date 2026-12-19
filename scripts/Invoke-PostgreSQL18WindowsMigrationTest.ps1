@@ -24,6 +24,8 @@ if ($auditDatabaseName -notmatch '^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+
 # not command-line arguments. The file is deleted immediately after installation.
 $databasePassword = 'MdGsmDb' + [Guid]::NewGuid().ToString('N')
 $migrationPassword = [Convert]::ToHexString([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).ToLowerInvariant()
+$auditIngestionPassword = [Convert]::ToHexString([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).ToLowerInvariant()
+$auditWorkerPassword = [Convert]::ToHexString([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).ToLowerInvariant()
 $servicePassword = 'MdGsmSvc' + [Guid]::NewGuid().ToString('N')
 $optionFilePath = Join-Path $downloadDirectory 'postgresql-installer-options.txt'
 $previousPgPassword = $env:PGPASSWORD
@@ -32,6 +34,8 @@ $previousAuditConnectionString = $env:IdentityAccessTestConnectionString
 $previousFirstRunAclConnectionString = $env:MDGSM_FIRST_RUN_ACL_CONNECTION_STRING
 $previousMigrationLoginRole = $env:MDGSM_MIGRATION_LOGIN_ROLE
 $previousMigrationOwnerRole = $env:MDGSM_MIGRATION_OWNER_ROLE
+$previousAuditIngestionPassword = $env:MDGSM_AUDIT_INGESTION_TEST_PASSWORD
+$previousAuditWorkerPassword = $env:MDGSM_AUDIT_WORKER_TEST_PASSWORD
 $databaseCreated = $false
 $auditDatabaseCreated = $false
 $psqlPath = Join-Path $installRoot 'bin\psql.exe'
@@ -117,6 +121,19 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Could not create the dedicated migration LOGIN.' }
     & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "GRANT mdgsm_schema_owner TO migration_runner WITH ADMIN FALSE, INHERIT FALSE, SET TRUE;"
     if ($LASTEXITCODE -ne 0) { throw 'Could not register the explicit SET ROLE membership.' }
+
+    $env:MDGSM_AUDIT_INGESTION_PASSWORD = $auditIngestionPassword
+    $env:MDGSM_AUDIT_WORKER_PASSWORD = $auditWorkerPassword
+    $auditRoleProvisioningSql = Join-Path $PSScriptRoot '..\database\provisioning\0003-auditsecurity-delivery-identities.sql'
+    if (-not (Test-Path -LiteralPath $auditRoleProvisioningSql -PathType Leaf)) {
+        throw 'AuditSecurity disposable delivery-role provisioning SQL is missing.'
+    }
+    & $psqlPath -X -w -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -f $auditRoleProvisioningSql
+    if ($LASTEXITCODE -ne 0) { throw 'Could not provision the exact disposable AuditSecurity delivery identities.' }
+    Remove-Item Env:MDGSM_AUDIT_INGESTION_PASSWORD -ErrorAction SilentlyContinue
+    Remove-Item Env:MDGSM_AUDIT_WORKER_PASSWORD -ErrorAction SilentlyContinue
+    $env:MDGSM_AUDIT_INGESTION_TEST_PASSWORD = $auditIngestionPassword
+    $env:MDGSM_AUDIT_WORKER_TEST_PASSWORD = $auditWorkerPassword
 
     & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE $databaseName;"
     if ($LASTEXITCODE -ne 0) { throw 'Could not create the uniquely named disposable PostgreSQL database.' }
@@ -275,6 +292,12 @@ finally {
     else { $env:MDGSM_MIGRATION_LOGIN_ROLE = $previousMigrationLoginRole }
     if ($null -eq $previousMigrationOwnerRole) { Remove-Item Env:MDGSM_MIGRATION_OWNER_ROLE -ErrorAction SilentlyContinue }
     else { $env:MDGSM_MIGRATION_OWNER_ROLE = $previousMigrationOwnerRole }
+    if ($null -eq $previousAuditIngestionPassword) { Remove-Item Env:MDGSM_AUDIT_INGESTION_TEST_PASSWORD -ErrorAction SilentlyContinue }
+    else { $env:MDGSM_AUDIT_INGESTION_TEST_PASSWORD = $previousAuditIngestionPassword }
+    if ($null -eq $previousAuditWorkerPassword) { Remove-Item Env:MDGSM_AUDIT_WORKER_TEST_PASSWORD -ErrorAction SilentlyContinue }
+    else { $env:MDGSM_AUDIT_WORKER_TEST_PASSWORD = $previousAuditWorkerPassword }
+    Remove-Item Env:MDGSM_AUDIT_INGESTION_PASSWORD -ErrorAction SilentlyContinue
+    Remove-Item Env:MDGSM_AUDIT_WORKER_PASSWORD -ErrorAction SilentlyContinue
     if (Test-Path -LiteralPath $optionFilePath) { Remove-Item -LiteralPath $optionFilePath -Force -ErrorAction SilentlyContinue }
     $databasePassword = $null
     $migrationPassword = $null
