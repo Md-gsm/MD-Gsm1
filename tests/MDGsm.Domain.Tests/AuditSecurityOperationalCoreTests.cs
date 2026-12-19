@@ -136,6 +136,10 @@ public sealed class AuditSecurityOperationalCoreTests
         Assert.True(duplicate.Duplicate);
         Assert.Equal(first.Sequence, duplicate.Sequence);
         Assert.Equal(first.EventHashHex, duplicate.EventHashHex);
+        var durableAcknowledgement = store.FindAcknowledgement(first.EventId);
+        Assert.NotNull(durableAcknowledgement);
+        Assert.Equal(first.IntentDigestHex, durableAcknowledgement.IntentDigestHex);
+        Assert.Equal(first.EventHashHex, durableAcknowledgement.EventHashHex);
 
         var changed = intent with { OutcomeCode = "denied" };
         await Assert.ThrowsAsync<AuditEventConflictException>(
@@ -200,6 +204,7 @@ public sealed class AuditSecurityOperationalCoreTests
         private readonly SemaphoreSlim _gate = new(1, 1);
         private readonly Dictionary<Guid, AuditStreamHead> _heads = new();
         private readonly Dictionary<Guid, List<AuditEventRecord>> _events = new();
+        private readonly Dictionary<Guid, AuditAppendReceipt> _acknowledgements = new();
 
         public async Task<IAuditAppendTransaction> BeginAppendTransactionAsync(
             Guid auditStreamId, CancellationToken cancellationToken)
@@ -239,6 +244,9 @@ public sealed class AuditSecurityOperationalCoreTests
         private AuditEventRecord? FindEvent(Guid eventId) =>
             _events.Values.SelectMany(items => items).SingleOrDefault(item => item.Intent.EventId == eventId);
 
+        public AuditAppendReceipt? FindAcknowledgement(Guid eventId) =>
+            _acknowledgements.GetValueOrDefault(eventId);
+
         public void CorruptStoredIntent(Guid eventId)
         {
             foreach (var records in _events.Values)
@@ -262,14 +270,67 @@ public sealed class AuditSecurityOperationalCoreTests
             throw new InvalidOperationException("Audit event was not found for test corruption.");
         }
 
-        private void Commit(Guid streamId, AuditEventRecord record, AuditStreamHead newHead)
+        private void Commit(
+            Guid streamId,
+            AuditEventRecord? newRecord,
+            AuditStreamHead? newHead,
+            AuditEventRecord? existingRecord,
+            AuditAppendReceipt acknowledgement)
         {
-            if (FindEvent(record.Intent.EventId) is not null)
-                throw new AuditEventConflictException("Duplicate EventId.");
-            if (newHead.AuditStreamId != streamId || newHead.LastSequence != record.Sequence)
-                throw new InvalidOperationException("Invalid staged stream head.");
-            _events[streamId].Add(record);
-            _heads[streamId] = newHead;
+            var authoritativeRecord = newRecord ?? existingRecord
+                ?? throw new InvalidOperationException("An acknowledgement requires an authoritative committed or staged event.");
+            if (acknowledgement.EventId != authoritativeRecord.Intent.EventId
+                || acknowledgement.AuditStreamId != streamId
+                || acknowledgement.Sequence != authoritativeRecord.Sequence
+                || !string.Equals(acknowledgement.ContractVersion, ModuleContractVersion.Current, StringComparison.Ordinal))
+                throw new InvalidOperationException("The acknowledgement does not match the AuditSecurity contract or stream.");
+
+            byte[] digest;
+            byte[] eventHash;
+            try
+            {
+                digest = Convert.FromHexString(acknowledgement.IntentDigestHex);
+                eventHash = Convert.FromHexString(acknowledgement.EventHashHex);
+            }
+            catch (FormatException exception)
+            {
+                throw new InvalidOperationException("The acknowledgement contains malformed SHA-256 values.", exception);
+            }
+
+            if (digest.Length != 32 || eventHash.Length != 32
+                || !CryptographicOperations.FixedTimeEquals(digest, authoritativeRecord.IntentDigest.Span)
+                || !CryptographicOperations.FixedTimeEquals(eventHash, authoritativeRecord.EventHash.Span))
+                throw new InvalidOperationException("The acknowledgement digest/hash does not match its canonical event.");
+
+            if (newRecord is not null)
+            {
+                if (FindEvent(newRecord.Intent.EventId) is not null)
+                    throw new AuditEventConflictException("Duplicate EventId.");
+                if (newHead is null || newHead.AuditStreamId != streamId
+                    || newHead.LastSequence != newRecord.Sequence
+                    || !CryptographicOperations.FixedTimeEquals(newHead.HeadHash.Span, newRecord.EventHash.Span))
+                    throw new InvalidOperationException("Invalid staged stream head.");
+                _events[streamId].Add(newRecord);
+                _heads[streamId] = newHead;
+            }
+            else
+            {
+                var committed = FindEvent(authoritativeRecord.Intent.EventId);
+                if (committed is null || newHead is not null
+                    || !AuditEventCanonicalizer.VerifyRecord(committed)
+                    || !CryptographicOperations.FixedTimeEquals(committed.EventHash.Span, eventHash))
+                    throw new InvalidOperationException("An acknowledgement replay must reference the unchanged committed event.");
+            }
+
+            if (_acknowledgements.TryGetValue(acknowledgement.EventId, out var existingAcknowledgement))
+            {
+                if (existingAcknowledgement != acknowledgement)
+                    throw new AuditEventConflictException("EventId already has a conflicting durable acknowledgement.");
+            }
+            else
+            {
+                _acknowledgements.Add(acknowledgement.EventId, acknowledgement);
+            }
         }
 
         private sealed class MemoryAppendTransaction(
@@ -277,7 +338,9 @@ public sealed class AuditSecurityOperationalCoreTests
             Guid streamId) : IAuditAppendTransaction
         {
             private AuditEventRecord? _record;
+            private AuditEventRecord? _existingRecord;
             private AuditStreamHead? _newHead;
+            private AuditAppendReceipt? _acknowledgement;
             private bool _disposed;
 
             public Task<AuditAppendState> LockStreamHeadAsync(CancellationToken cancellationToken)
@@ -289,7 +352,8 @@ public sealed class AuditSecurityOperationalCoreTests
             public Task<AuditEventRecord?> FindByEventIdAsync(Guid eventId, CancellationToken cancellationToken)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                return Task.FromResult(owner.FindEvent(eventId));
+                _existingRecord = owner.FindEvent(eventId);
+                return Task.FromResult(_existingRecord);
             }
 
             public Task InsertEventAsync(AuditEventRecord record, CancellationToken cancellationToken)
@@ -312,12 +376,27 @@ public sealed class AuditSecurityOperationalCoreTests
                 return Task.CompletedTask;
             }
 
+            public Task PersistAcknowledgementAsync(
+                AuditAppendReceipt receipt,
+                CancellationToken cancellationToken)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (_acknowledgement is not null)
+                    throw new InvalidOperationException("Only one acknowledgement may be staged per append transaction.");
+                _acknowledgement = receipt ?? throw new ArgumentNullException(nameof(receipt));
+                return Task.CompletedTask;
+            }
+
             public Task CommitAsync(CancellationToken cancellationToken)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (_record is null || _newHead is null)
-                    throw new InvalidOperationException("Event and stream head must be staged before commit.");
-                owner.Commit(streamId, _record, _newHead);
+                if (_acknowledgement is null)
+                    throw new InvalidOperationException("A durable acknowledgement must be staged before commit.");
+                var newAppend = _record is not null && _newHead is not null && _existingRecord is null;
+                var replay = _record is null && _newHead is null && _existingRecord is not null;
+                if (!newAppend && !replay)
+                    throw new InvalidOperationException("Commit requires either a new event/head or a verified replay.");
+                owner.Commit(streamId, _record, _newHead, _existingRecord, _acknowledgement);
                 return Task.CompletedTask;
             }
 
