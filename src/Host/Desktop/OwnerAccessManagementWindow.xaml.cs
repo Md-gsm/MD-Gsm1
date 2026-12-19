@@ -84,6 +84,12 @@ public partial class OwnerAccessManagementWindow : Window
         if (!EnsureOwnerSession())
             return;
         SelectedAccountText.Text = $"{account.DisplayName} — {account.LoginName} — نقش: {account.RoleKeys}";
+        ToggleAccountStatusButton.Content = account.IsEnabled
+            ? "غیرفعال‌سازی حساب و لغو نشست‌ها"
+            : "فعال‌سازی مجدد حساب";
+        ToggleAccountStatusButton.Background = account.IsEnabled
+            ? new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(180, 83, 9))
+            : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(15, 118, 110));
         RoleComboBox.SelectedValue = account.RoleKeys.Split(',', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
 
         try
@@ -256,6 +262,75 @@ public partial class OwnerAccessManagementWindow : Window
         }
         catch (Exception exception) when (IsExpectedTransportOrApiFailure(exception))
         {
+            ShowFailure(exception);
+        }
+    }
+
+    private async void ToggleAccountStatusButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!EnsureOwnerSession())
+            return;
+        if (AccountsGrid.SelectedItem is not OwnerManagedAccount account)
+        {
+            StatusText.Text = "ابتدا یک حساب را انتخاب کنید.";
+            return;
+        }
+
+        var desiredState = !account.IsEnabled;
+        var confirmation = MessageBox.Show(
+            desiredState
+                ? $"حساب «{account.DisplayName}» فعال شود؟ نشست‌های قبلی همچنان لغوشده می‌مانند."
+                : $"حساب «{account.DisplayName}» غیرفعال و همه نشست‌های آن فوراً لغو شود؟",
+            "تأیید وضعیت حساب",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning);
+        if (confirmation != MessageBoxResult.Yes)
+            return;
+
+        try
+        {
+            await _session.Connection.IdentityAccessClient.SetOwnerAccountEnabledAsync(
+                _session.AccessToken, account.AccountId, desiredState,
+                desiredState ? "فعال‌سازی حساب توسط مالک" : "غیرفعال‌سازی حساب توسط مالک");
+            StatusText.Text = desiredState
+                ? "حساب فعال شد؛ ورود بعدی با گذرواژه معتبر انجام می‌شود."
+                : "حساب غیرفعال و نشست‌های فعال آن لغو شدند.";
+            await RefreshAsync();
+        }
+        catch (Exception exception) when (IsExpectedTransportOrApiFailure(exception))
+        {
+            ShowFailure(exception);
+        }
+    }
+
+    private async void ResetAccountPasswordButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!EnsureOwnerSession())
+            return;
+        if (AccountsGrid.SelectedItem is not OwnerManagedAccount account)
+        {
+            StatusText.Text = "ابتدا یک حساب را انتخاب کنید.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(ResetPasswordBox.Password)
+            || ResetPasswordBox.Password.Length is < 12 or > 128)
+        {
+            StatusText.Text = "گذرواژه موقت باید بین ۱۲ تا ۱۲۸ نویسه باشد.";
+            return;
+        }
+
+        try
+        {
+            await _session.Connection.IdentityAccessClient.ResetOwnerManagedAccountPasswordAsync(
+                _session.AccessToken, account.AccountId, ResetPasswordBox.Password,
+                "بازنشانی گذرواژه کارمند به درخواست مالک");
+            ResetPasswordBox.Clear();
+            StatusText.Text = "گذرواژه موقت ثبت شد؛ نشست‌ها لغو و تغییر گذرواژه در ورود بعدی اجباری شد.";
+            await RefreshAsync();
+        }
+        catch (Exception exception) when (IsExpectedTransportOrApiFailure(exception))
+        {
+            ResetPasswordBox.Clear();
             ShowFailure(exception);
         }
     }
