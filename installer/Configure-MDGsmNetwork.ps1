@@ -1105,6 +1105,7 @@ $auditProvisioningArguments = @{
     RootCaThumbprint = $root.Thumbprint
     ProtectedApiSecretsDirectory = $apiSecretsDirectory
     ProvisioningAdminSid = $provisioningAdminSid
+    AllowRotation = $true
 }
 if ($null -ne $oldAuditSecurity) {
     $oldMutualTls = $oldAuditSecurity.MutualTls
@@ -1251,7 +1252,7 @@ try {
     Write-NetworkLog ('Firewall configuration failed; remote exposure was removed and the API remains HTTPS loopback-only. Reason: ' + $firewallFailure)
 }
 
-if (($RenewOnly -or $ReevaluateOnly) -and $changed) {
+if ($changed -and (($RenewOnly -or $ReevaluateOnly) -or [bool]$auditMachineCertificate.CertificateRotated)) {
     $service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
     if ($null -ne $service -and $service.Status -eq 'Running') {
         try {
