@@ -613,6 +613,108 @@ function Get-OrCreateServerCertificate([System.Security.Cryptography.X509Certifi
     return $certificate
 }
 
+function Test-ClientAuthenticationUsage($Certificate) {
+    $ekuExtension = $Certificate.Extensions | Where-Object { $_.Oid.Value -eq '2.5.29.37' } | Select-Object -First 1
+    $keyUsageExtension = $Certificate.Extensions | Where-Object { $_.Oid.Value -eq '2.5.29.15' } | Select-Object -First 1
+    if ($null -eq $ekuExtension -or $null -eq $keyUsageExtension) { return $false }
+    $eku = [System.Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension]$ekuExtension
+    $keyUsage = [System.Security.Cryptography.X509Certificates.X509KeyUsageExtension]$keyUsageExtension
+    $hasClientAuth = @($eku.EnhancedKeyUsages | Where-Object { $_.Value -eq '1.3.6.1.5.5.7.3.2' }).Count -eq 1
+    $hasDigitalSignature = (($keyUsage.KeyUsages -band [System.Security.Cryptography.X509Certificates.X509KeyUsageFlags]::DigitalSignature) -ne 0)
+    return ($hasClientAuth -and $hasDigitalSignature)
+}
+
+function Get-CertificateSha256Fingerprint([System.Security.Cryptography.X509Certificates.X509Certificate2] $Certificate) {
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($sha.ComputeHash([byte[]]$Certificate.RawData)).Replace('-', '') }
+    finally { $sha.Dispose() }
+}
+
+function Get-OrCreateAuditSecurityClientCertificate(
+    [System.Security.Cryptography.X509Certificates.X509Certificate2] $Root,
+    [string] $ExpectedPriorSha256Fingerprint
+) {
+    $subject = 'CN=MD-Gsm AuditSecurity Outbox Worker'
+    $now = Get-Date
+    $named = @(Get-ChildItem -Path Cert:\LocalMachine\My | Where-Object { $_.Subject -eq $subject })
+    $valid = @($named | Where-Object {
+        $_.Issuer -eq $Root.Subject -and $_.HasPrivateKey -and
+        $_.NotBefore -le $now -and $_.NotAfter -gt $now.AddDays(45) -and
+        (Test-ClientAuthenticationUsage $_) -and (Test-Rsa3072OrStronger $_)
+    })
+    if ($valid.Count -gt 1) {
+        throw 'More than one valid AuditSecurity client certificate exists; explicit certificate reconciliation is required.'
+    }
+
+    $expectedPrior = ([string]$ExpectedPriorSha256Fingerprint -replace '[^0-9A-Fa-f]', '').ToUpperInvariant()
+    $priorCertificate = $null
+    if (-not [string]::IsNullOrWhiteSpace($ExpectedPriorSha256Fingerprint)) {
+        if ($expectedPrior.Length -ne 64) {
+            throw 'The previously configured AuditSecurity client certificate fingerprint is invalid; refusing silent replacement.'
+        }
+        $priorMatches = @($named | Where-Object {
+            $_.Issuer -eq $Root.Subject -and $_.HasPrivateKey -and
+            $_.NotBefore -le $now -and
+            (Test-ClientAuthenticationUsage $_) -and (Test-Rsa3072OrStronger $_) -and
+            (Get-CertificateSha256Fingerprint $_) -ceq $expectedPrior
+        })
+        if ($priorMatches.Count -ne 1) {
+            throw 'The previously configured AuditSecurity client certificate is missing, expired or changed; explicit certificate recovery is required.'
+        }
+        $priorCertificate = $priorMatches[0]
+        if ($valid.Count -eq 1 -and
+            (Get-CertificateSha256Fingerprint $valid[0]) -ceq $expectedPrior) {
+            $certificate = $valid[0]
+        } elseif ($priorCertificate.NotAfter -le $now.AddDays(45)) {
+            # Reuse an already-created replacement after an interrupted config
+            # write; otherwise create one new leaf under the unchanged root.
+            if ($valid.Count -eq 1) { $certificate = $valid[0] }
+            else { $certificate = $null }
+        } else {
+            throw 'The AuditSecurity client certificate pin changed before its explicit renewal window.'
+        }
+    } elseif ($named.Count -gt 0 -and $valid.Count -eq 0) {
+        $managedPriorCertificates = @($named | Where-Object {
+            $_.Issuer -eq $Root.Subject -and $_.HasPrivateKey -and
+            $_.NotBefore -le $now -and
+            (Test-ClientAuthenticationUsage $_) -and (Test-Rsa3072OrStronger $_)
+        })
+        if ($managedPriorCertificates.Count -eq 0) {
+            throw 'An unpinned AuditSecurity client certificate exists but cannot be proven as a product certificate under the exact installed root.'
+        }
+        # Reinstall removes the machine-local pin file but deliberately preserves
+        # product certificates and the root key. A proven old leaf may be renewed.
+    }
+
+    if ($null -eq $certificate -and $valid.Count -eq 1 -and $null -eq $priorCertificate) {
+        $certificate = $valid[0]
+    }
+    if ($null -eq $certificate) {
+        $notAfter = (Get-Date).AddDays(397)
+        if ($notAfter -ge $Root.NotAfter) { $notAfter = $Root.NotAfter.AddDays(-1) }
+        $certificate = New-SelfSignedCertificate -Type Custom -Subject $subject -Signer $Root -CertStoreLocation Cert:\LocalMachine\My -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -KeyExportPolicy NonExportable -NotAfter $notAfter -KeyUsage DigitalSignature -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.2')
+        Write-NetworkLog 'Created a non-exportable machine-local AuditSecurity Client Authentication certificate signed by the existing MD-Gsm root CA.'
+    }
+
+    Add-ServiceReadAccessToPrivateKey -Certificate $certificate
+    $chain = [System.Security.Cryptography.X509Certificates.X509Chain]::new()
+    try {
+        $chain.ChainPolicy.RevocationMode = [System.Security.Cryptography.X509Certificates.X509RevocationMode]::NoCheck
+        $chain.ChainPolicy.ApplicationPolicy.Add([System.Security.Cryptography.Oid]::new('1.3.6.1.5.5.7.3.2'))
+        if (-not $chain.Build($certificate) -or $chain.ChainElements.Count -lt 2) {
+            throw 'The AuditSecurity client certificate does not build a trusted Client Authentication chain.'
+        }
+        $actualRoot = Get-CertificateSha256Fingerprint $chain.ChainElements[$chain.ChainElements.Count - 1].Certificate
+        $expectedRoot = Get-CertificateSha256Fingerprint $Root
+        if (-not [string]::Equals($actualRoot, $expectedRoot, [StringComparison]::Ordinal)) {
+            throw 'The AuditSecurity client certificate chain does not terminate at the exact installed MD-Gsm root CA.'
+        }
+    } finally {
+        $chain.Dispose()
+    }
+    return $certificate
+}
+
 function Set-NetworkDirectoryAcl {
     $serviceSid = [System.Security.Principal.NTAccount]::new('NT SERVICE', $serviceName).Translate([System.Security.Principal.SecurityIdentifier]).Value
     $icacls = Join-Path $env:windir 'System32\icacls.exe'
@@ -1083,6 +1185,22 @@ $hadPriorNetworkConfiguration = [bool](
 $expectedPriorRootThumbprint = if ($null -eq $oldConfig) { '' } else { [string]$oldConfig.Network.RootCaThumbprint }
 $root = Get-OrCreateRootAuthority -HadPriorNetworkConfiguration $hadPriorNetworkConfiguration -ExpectedPriorRootThumbprint $expectedPriorRootThumbprint
 $serverCertificate = Get-OrCreateServerCertificate -Root $root -HostName $network.HostName -NameType $network.CertificateNameType
+$priorAuditClientFingerprint = if ($null -eq $oldConfig -or $null -eq $oldConfig.AuditSecurity -or $null -eq $oldConfig.AuditSecurity.MutualTls) { '' } else { [string]$oldConfig.AuditSecurity.MutualTls.ClientCertificateSha256Fingerprint }
+$auditSecurityClientCertificateOutput = @(Get-OrCreateAuditSecurityClientCertificate -Root $root -ExpectedPriorSha256Fingerprint $priorAuditClientFingerprint)
+$auditSecurityClientCertificates = @($auditSecurityClientCertificateOutput | Where-Object {
+    $_ -is [System.Security.Cryptography.X509Certificates.X509Certificate2]
+})
+if ($auditSecurityClientCertificates.Count -ne 1) {
+    $auditCertificateOutputTypes = @($auditSecurityClientCertificateOutput | ForEach-Object {
+        if ($null -eq $_) { 'null' } else { $_.GetType().FullName }
+    }) -join ','
+    throw ('AuditSecurity client certificate provisioning did not return exactly one certificate object; refusing to write machine trust pins. CertificateCount=' +
+        $auditSecurityClientCertificates.Count + '; OutputCount=' + $auditSecurityClientCertificateOutput.Count +
+        '; OutputTypes=' + $auditCertificateOutputTypes)
+}
+$auditSecurityClientCertificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]$auditSecurityClientCertificates[0]
+$auditSecurityClientFingerprint = Get-CertificateSha256Fingerprint -Certificate $auditSecurityClientCertificate
+$auditSecurityRootFingerprint = Get-CertificateSha256Fingerprint $root
 $serverName = $network.HostName
 $apiBaseUrl = 'https://{0}:{1}/' -f $serverName, $httpsPort
 $allowedHosts = if ($network.Mode -eq 'Https') { $serverName + ';localhost;127.0.0.1' } else { 'localhost;127.0.0.1' }
@@ -1101,6 +1219,14 @@ $config = [ordered]@{
         WindowsProfile = $network.Profile
         ApiBaseUrl = $apiBaseUrl
         RemoteAccessEnabled = ($network.Mode -eq 'Https')
+    }
+    AuditSecurity = [ordered]@{
+        Ingestion = [ordered]@{ Enabled = $true }
+        OutboxWorker = [ordered]@{ Enabled = $true }
+        MutualTls = [ordered]@{
+            ClientCertificateSha256Fingerprint = $auditSecurityClientFingerprint
+            RootCaSha256Fingerprint = $auditSecurityRootFingerprint
+        }
     }
 }
 
@@ -1166,6 +1292,14 @@ try {
             RootCaThumbprint = $root.Thumbprint
             InterfaceAlias = $null; NetworkCidr = $null; WindowsProfile = $null
             ApiBaseUrl = $apiBaseUrl; RemoteAccessEnabled = $false
+        }
+        AuditSecurity = [ordered]@{
+            Ingestion = [ordered]@{ Enabled = $true }
+            OutboxWorker = [ordered]@{ Enabled = $true }
+            MutualTls = [ordered]@{
+                ClientCertificateSha256Fingerprint = $auditSecurityClientFingerprint
+                RootCaSha256Fingerprint = $auditSecurityRootFingerprint
+            }
         }
     }
     Write-JsonAtomically -Path $networkConfigPath -Value $config

@@ -64,15 +64,37 @@ function Start-DesktopIfMissing {
         Write-Host ('Started installed Desktop. PID=' + $p.Id)
     }
 }
-function Wait-Window([string] $Title, [int] $Seconds = 90, [switch] $RejectWizard) {
+function Wait-Window(
+    [string] $Title,
+    [int] $Seconds = 90,
+    [switch] $RejectWizard,
+    [switch] $AllowWizardTransition
+) {
     $until = [DateTime]::UtcNow.AddSeconds($Seconds)
+    $wizardObservedDuringTransition = $false
     do {
         foreach ($p in @(Get-DesktopProcesses)) {
             try {
                 $p.Refresh()
                 $observed = [string]$p.MainWindowTitle
-                if ($RejectWizard -and $observed -ceq $wizardTitle) { throw 'Completed installation reopened the first-run Wizard.' }
-                if ($observed -ceq $Title) { Assert-DesktopOwner $p; return $p }
+                if ($observed -ceq $wizardTitle) {
+                    if ($RejectWizard -and -not $AllowWizardTransition) {
+                        throw 'Completed installation reopened the first-run Wizard.'
+                    }
+                    if ($AllowWizardTransition) {
+                        # The same Wizard remains the MainWindow while the App waits
+                        # for six consecutive secure API readiness responses. It is
+                        # expected to stay visible until the verified Login handoff.
+                        $wizardObservedDuringTransition = $true
+                    }
+                }
+                if ($observed -ceq $Title) {
+                    Assert-DesktopOwner $p
+                    if ($AllowWizardTransition -and $wizardObservedDuringTransition) {
+                        Write-Host 'PASS: the existing Wizard remained visible only during the bounded secure-readiness handoff; Login then appeared in the same Desktop process.'
+                    }
+                    return $p
+                }
             } catch {
                 if ($_.Exception.Message -like 'Completed installation reopened*') { throw }
             }
@@ -80,6 +102,9 @@ function Wait-Window([string] $Title, [int] $Seconds = 90, [switch] $RejectWizar
         Start-Sleep -Milliseconds 250
     } while ([DateTime]::UtcNow -lt $until)
     $titles = @((Get-DesktopProcesses | ForEach-Object { $_.Refresh(); 'PID=' + $_.Id + '; Title=' + $_.MainWindowTitle }) -join ' | ')
+    if ($AllowWizardTransition -and $wizardObservedDuringTransition) {
+        throw ("The existing WPF Wizard did not hand off to Login within the secure-readiness deadline. The API may not have reached six consecutive stable responses, or the Completed route was rejected. Observed: " + $titles)
+    }
     throw ("Expected Desktop window '" + $Title + "' did not appear. Observed: " + $titles)
 }
 function Find-ControlOptional($Root, [string] $Id) {
@@ -220,16 +245,13 @@ SELECT
  (SELECT count(*) FROM organization.first_run_receipts)::text || '|' ||
  (SELECT count(*) FROM organization.relationship_history)::text || '|' ||
  (SELECT count(*) FROM organization.audit_outbox_events WHERE source_module_code='organization')::text || '|' ||
- (SELECT count(*) FROM organization.audit_outbox_delivery d
-    JOIN organization.audit_outbox_events e USING(event_id)
-   WHERE e.source_module_code='organization' AND d.state='PENDING')::text || '|' ||
  (SELECT count(*) FROM accounting.fiscal_periods)::text || '|' ||
  (SELECT count(*) FROM accounting.initial_fiscal_period_receipts)::text;
 '@
         $result = & $PsqlPath -X -w -h 127.0.0.1 -p ([string]$port) -U postgres -d mdgsm -v ON_ERROR_STOP=1 -t -A -q -c $sql 2>&1
         $code = $LASTEXITCODE
         $actual = (@($result | ForEach-Object { [string]$_ }) -join '').Trim()
-        $expected = '1|1|1|1|1|1|1|1|6|6|6|1|1'
+        $expected = '1|1|1|1|1|1|1|1|6|6|1|1'
         if ($code -ne 0 -or $actual -cne $expected) {
             throw ('PostgreSQL first-run row proof failed. ExitCode=' + $code + '; Expected=' + $expected + '; Actual=' + $actual)
         }
@@ -238,6 +260,40 @@ SELECT
         $admin = $null
     }
 }
+function Assert-AuditSecurityDelivery([int] $TimeoutSeconds = 120) {
+    $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
+    $lastState = 'not_checked'
+    $sql = @'
+SELECT
+ (SELECT count(*) FROM organization.audit_outbox_delivery d
+    JOIN organization.audit_outbox_events e USING(event_id)
+   WHERE e.source_module_code='organization' AND d.state='PENDING')::text || '|' ||
+ (SELECT count(*) FROM organization.audit_outbox_delivery d
+    JOIN organization.audit_outbox_events e USING(event_id)
+   WHERE e.source_module_code='organization' AND d.state='IN_FLIGHT')::text || '|' ||
+ (SELECT count(*) FROM organization.audit_outbox_delivery d
+    JOIN organization.audit_outbox_events e USING(event_id)
+   WHERE e.source_module_code='organization' AND d.state='ACKNOWLEDGED')::text || '|' ||
+ (SELECT count(*) FROM organization.audit_outbox_delivery d
+    JOIN organization.audit_outbox_events e USING(event_id)
+   WHERE e.source_module_code='organization' AND d.state='QUARANTINED')::text || '|' ||
+ (SELECT count(*) FROM audit_security.events WHERE source_module_code='organization')::text || '|' ||
+ (SELECT count(*) FROM audit_security.acknowledgements a
+    JOIN audit_security.events e USING(event_id)
+   WHERE e.source_module_code='organization')::text;
+'@
+    do {
+        $lastState = Invoke-SetupDatabaseQuery $sql
+        if ($lastState -ceq '0|0|6|0|6|6') {
+            Write-Host 'PASS: all six Organization source Outbox events were delivered over pinned mTLS, committed to the immutable central AuditSecurity ledger, durably acknowledged and marked ACKNOWLEDGED locally.'
+            return
+        }
+        Start-Sleep -Milliseconds 500
+    } while ([DateTime]::UtcNow -lt $deadline)
+
+    throw ('AuditSecurity end-to-end delivery did not reach six matching durable acknowledgements. SafeStateCounts=' + $lastState)
+}
+
 function Close-Login($Process) {
     $Process.Refresh()
     if (-not $Process.HasExited) {
@@ -326,33 +382,64 @@ function Wait-ApiReadyForOwnerLogin([int] $TimeoutSeconds = 90) {
         throw 'The API endpoint configuration is not the exact machine-local HTTPS identity expected by the Owner Login proof.'
     }
 
-    $healthUri = [Uri]::new($apiUri, 'health/ready')
+    # Verify the exact appsettings.json endpoint that Desktop reads at LoginWindow
+    # construction. The machine-local network configuration is authoritative;
+    # stale desktop settings must never be treated as a successful readiness check.
+    $desktopSettingsPath = Join-Path (Split-Path -Parent $DesktopPath) 'appsettings.json'
+    if (-not (Test-Path -LiteralPath $desktopSettingsPath -PathType Leaf)) {
+        throw 'Installed Desktop appsettings.json is missing before Owner Login.'
+    }
+    $desktopSettings = Get-Content -LiteralPath $desktopSettingsPath -Raw | ConvertFrom-Json
+    $desktopApiUri = $null
+    if ([string]::IsNullOrWhiteSpace([string]$desktopSettings.Api.BaseUrl) -or
+        -not [Uri]::TryCreate([string]$desktopSettings.Api.BaseUrl, [UriKind]::Absolute, [ref]$desktopApiUri) -or
+        $desktopApiUri.AbsoluteUri -cne $apiUri.AbsoluteUri) {
+        throw 'Installed Desktop API endpoint does not exactly match the machine-local HTTPS endpoint.'
+    }
+
+    # Probe using the same direct, no-proxy, no-redirect transport contract as
+    # DesktopApiConnection. Invoke-WebRequest alone may use a different ambient
+    # proxy stack and is not sufficient proof for the actual WPF HttpClient.
+    $handler = [System.Net.Http.HttpClientHandler]::new()
+    $handler.UseProxy = $false
+    $handler.AllowAutoRedirect = $false
+    $httpClient = [System.Net.Http.HttpClient]::new($handler, $true)
+    $httpClient.BaseAddress = $apiUri
+    $httpClient.Timeout = [TimeSpan]::FromSeconds(5)
     $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
     $lastFailureType = 'not_checked'
-    do {
-        try {
-            $response = Invoke-WebRequest -UseBasicParsing -Uri $healthUri.AbsoluteUri -TimeoutSec 5
-            if ($response.StatusCode -eq 200) {
-                $payload = $response.Content | ConvertFrom-Json
-                if ($payload.status -eq 'ready' -and
-                    $payload.dependency -eq 'postgresql' -and
-                    $payload.identity -eq 'verified' -and
-                    $payload.identityAccess -eq 'ready' -and
-                    [int]$payload.serverMajor -eq 18) {
-                    Write-Host 'PASS: machine-pinned HTTPS API and PostgreSQL 18 readiness were verified before submitting Owner credentials.'
-                    return
+    try {
+        do {
+            $response = $null
+            try {
+                $response = $httpClient.GetAsync('health/ready').GetAwaiter().GetResult()
+                if ($response.StatusCode -eq [System.Net.HttpStatusCode]::OK) {
+                    $payloadText = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+                    $payload = $payloadText | ConvertFrom-Json
+                    if ($payload.status -eq 'ready' -and
+                        $payload.dependency -eq 'postgresql' -and
+                        $payload.identity -eq 'verified' -and
+                        $payload.identityAccess -eq 'ready' -and
+                        [int]$payload.serverMajor -eq 18) {
+                        Write-Host 'PASS: installed Desktop appsettings matches the machine-pinned HTTPS endpoint and a direct no-proxy HttpClient verified PostgreSQL 18/IdentityAccess readiness.'
+                        return
+                    }
+                    $lastFailureType = 'readiness_contract_mismatch'
+                } else {
+                    $lastFailureType = 'http_status_' + [string][int]$response.StatusCode
                 }
-                $lastFailureType = 'readiness_contract_mismatch'
-            } else {
-                $lastFailureType = 'http_status_' + [string]$response.StatusCode
+            } catch {
+                $lastFailureType = $_.Exception.GetType().Name
+            } finally {
+                if ($null -ne $response) { $response.Dispose() }
             }
-        } catch {
-            $lastFailureType = $_.Exception.GetType().Name
-        }
-        Start-Sleep -Milliseconds 500
-    } while ([DateTime]::UtcNow -lt $deadline)
+            Start-Sleep -Milliseconds 500
+        } while ([DateTime]::UtcNow -lt $deadline)
+    } finally {
+        $httpClient.Dispose()
+    }
 
-    throw ('The machine-pinned HTTPS API did not reach IdentityAccess/PostgreSQL readiness before Owner Login. LastFailureType=' + $lastFailureType)
+    throw ('The direct Desktop-equivalent HTTPS HttpClient did not reach IdentityAccess/PostgreSQL readiness. LastFailureType=' + $lastFailureType)
 }
 function Invoke-OwnerLoginAndAssertDashboard($LoginProcess) {
     Wait-ApiReadyForOwnerLogin
@@ -365,10 +452,38 @@ function Invoke-OwnerLoginAndAssertDashboard($LoginProcess) {
         }
         Start-Sleep -Milliseconds 250
 
-        $root = [System.Windows.Automation.AutomationElement]::FromHandle($LoginProcess.MainWindowHandle)
-        $usernameControl = Find-Control $root 'IdentityAccess.Login.Username'
-        $passwordControl = Find-Control $root 'IdentityAccess.Login.Password'
-        $submitControl = Find-Control $root 'IdentityAccess.Login.Submit'
+        # Wait for the newly created WPF window's UI Automation tree to be published.
+        # MainWindowTitle can become visible before all AutomationIds are available,
+        # particularly after an installer Repair has restarted the Desktop process.
+        $controlDeadline = [DateTime]::UtcNow.AddSeconds(20)
+        $root = $null
+        $usernameControl = $null
+        $passwordControl = $null
+        $submitControl = $null
+        do {
+            $LoginProcess.Refresh()
+            if ($LoginProcess.MainWindowHandle -ne [IntPtr]::Zero) {
+                $candidateRoot = [System.Windows.Automation.AutomationElement]::FromHandle(
+                    $LoginProcess.MainWindowHandle)
+                $candidateUsername = Find-ControlOptional $candidateRoot 'IdentityAccess.Login.Username'
+                $candidatePassword = Find-ControlOptional $candidateRoot 'IdentityAccess.Login.Password'
+                $candidateSubmit = Find-ControlOptional $candidateRoot 'IdentityAccess.Login.Submit'
+                if ($null -ne $candidateUsername -and
+                    $null -ne $candidatePassword -and
+                    $null -ne $candidateSubmit) {
+                    $root = $candidateRoot
+                    $usernameControl = $candidateUsername
+                    $passwordControl = $candidatePassword
+                    $submitControl = $candidateSubmit
+                    break
+                }
+            }
+            Start-Sleep -Milliseconds 200
+        } while ([DateTime]::UtcNow -lt $controlDeadline)
+
+        if ($null -eq $submitControl) {
+            throw 'The WPF Login window did not publish its username, password and submit AutomationIds within 20 seconds.'
+        }
         $usernameValue = [System.Windows.Automation.ValuePattern]$usernameControl.GetCurrentPattern(
             [System.Windows.Automation.ValuePattern]::Pattern)
         $usernameValue.SetValue($proof.Username)
@@ -548,12 +663,16 @@ if ($Mode -eq 'Complete') {
         $completed = Wait-Completed 1
     }
     Assert-PostgreSqlRows
-    $login = Wait-Window $loginTitle 90 -RejectWizard
+    Assert-AuditSecurityDelivery
+    # The current Wizard is intentionally kept visible while App.xaml.cs
+    # verifies six consecutive health/ready responses on one HTTPS endpoint.
+    # RejectWizard remains mandatory after an ordinary process restart below.
+    $login = Wait-Window $loginTitle 90 -AllowWizardTransition
     if ($login.Id -ne $wizard.Id) {
         throw 'The first-run Wizard and ordinary Login were not displayed by the same Desktop process.'
     }
     Write-Host ('PASS: OwnerBound -> OrganizationCreated -> InitialFiscalPeriodCreated -> durable Completed. SetupOperationId=' + [string]$completed.SetupOperationId)
-    Write-Host 'PASS: PostgreSQL 18 first-run records: Owner=1, Organization=1, Unit=1, Branch=1, Warehouse=1, Owner assignments=2, History=6, Outbox=6, PENDING deliveries=6, FiscalPeriod=1, Accounting receipt=1.'
+    Write-Host 'PASS: PostgreSQL 18 first-run records: Owner=1, Organization=1, Unit=1, Branch=1, Warehouse=1, Owner assignments=2, History=6, Outbox=6, FiscalPeriod=1, Accounting receipt=1.'
     Write-Host 'PASS: the same WPF process handed off from Setup Wizard to the ordinary Login window.'
     $dashboard = Invoke-OwnerLoginAndAssertDashboard $login
     Close-DashboardAndAssertLogout $dashboard

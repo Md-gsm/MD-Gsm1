@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Windows;
 
 namespace MDGsm.Desktop;
@@ -34,13 +35,39 @@ public partial class App : Application
 
     private async Task ShowLoginFlowAsync(Window? completedWizard)
     {
-        // Keep the process alive while replacing the completed Wizard with Login,
-        // then with the authenticated Dashboard. A cancelled Login exits; the
-        // next launch still routes to Login because Completed is terminal.
+        // The API host queues its SYSTEM network re-evaluation task after the
+        // durable Completed receipt is committed. That task can replace the
+        // listener endpoint and restart Kestrel. Do not construct Login with
+        // an endpoint sampled before that reconciliation has settled.
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
-        completedWizard?.Hide();
+        DesktopApiConnection readyConnection;
+        try
+        {
+            readyConnection = await DesktopApiConnection.CreateStableReadyConnectionAsync(
+                TimeSpan.FromSeconds(60),
+                requiredConsecutiveSuccesses: 6);
+        }
+        catch (InvalidOperationException exception)
+        {
+            Trace.TraceWarning(
+                "Secure API readiness did not stabilize before Login. FailureType={0}.",
+                exception.GetType().Name);
+            var message = completedWizard is not null
+                ? "راه‌اندازی در پایگاه داده تکمیل و غیرقابل بازگشت ثبت شده است، اما اتصال امن API پس از تنظیم شبکه هنوز پایدار نشده است. وضعیت سرویس را بررسی و برنامه را دوباره اجرا کنید؛ ویزارد دوباره نمایش داده نخواهد شد."
+                : "اتصال امن به API و پایگاه داده هنوز پایدار نیست. وضعیت سرویس را بررسی و پس از بازیابی دوباره برنامه را اجرا کنید.";
+            MessageBox.Show(
+                message,
+                "MD-Gsm",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+            completedWizard?.Close();
+            Shutdown();
+            return;
+        }
 
+        completedWizard?.Hide();
         var loginWindow = new LoginWindow();
+        loginWindow.ReplaceConnection(readyConnection);
         MainWindow = loginWindow;
         var loginResult = loginWindow.ShowDialog();
         var session = loginWindow.TakeSession();
