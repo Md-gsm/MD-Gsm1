@@ -65,14 +65,14 @@ public sealed class AuditSecurityPostgresAdapterTests
             await CreateSourceOutboxSchemaAsync(connectionString, sourceSchema);
             await CreateIngestionRoleAsync(
                 connectionString, auditSchema, ingestionLogin, ingestionAclRole, ingestionPassword);
-            var ingestionBuilder = new NpgsqlConnectionStringBuilder(connectionString)
+            var ingestionConnectionBuilder = new NpgsqlConnectionStringBuilder(connectionString)
             {
                 Username = ingestionLogin,
                 Password = ingestionPassword
             };
-            await using var dataSource = NpgsqlDataSource.Create(ingestionBuilder.ConnectionString);
+            await using var dataSource = NpgsqlDataSource.Create(ingestionConnectionBuilder.ConnectionString);
             await AssertIngestionLeastPrivilegeAsync(
-                ingestionBuilder.ConnectionString, auditSchema, sourceSchema);
+                ingestionConnectionBuilder.ConnectionString, auditSchema, sourceSchema);
             await CreateWorkerRoleAsync(connectionString, sourceSchema, workerLogin, workerAclRole, workerPassword);
             var workerBuilder = new NpgsqlConnectionStringBuilder(connectionString)
             {
