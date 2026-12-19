@@ -60,8 +60,7 @@ function Assert-ExactAcl([string] $Path, [bool] $Directory, [string] $ExpectedAd
     }
     $full = [int][Security.AccessControl.FileSystemRights]::FullControl
     $serviceRights = if ($Directory) {
-        [int]([Security.AccessControl.FileSystemRights]::ReadAndExecute -bor
-            [Security.AccessControl.FileSystemRights]::Synchronize)
+        [int][Security.AccessControl.FileSystemRights]::ReadAndExecute
     } else {
         [int]([Security.AccessControl.FileSystemRights]::Read -bor
             [Security.AccessControl.FileSystemRights]::Synchronize)
@@ -123,8 +122,7 @@ function Set-ExactAcl([string] $Path, [bool] $Directory, [string] $AdminSid, [st
                 [Security.AccessControl.PropagationFlags]::None,
                 [Security.AccessControl.AccessControlType]::Allow))
         }
-        $serviceRights = [Security.AccessControl.FileSystemRights]::ReadAndExecute -bor
-            [Security.AccessControl.FileSystemRights]::Synchronize
+        $serviceRights = [Security.AccessControl.FileSystemRights]::ReadAndExecute
         $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
             $service, $serviceRights, $inheritance,
             [Security.AccessControl.PropagationFlags]::None,
