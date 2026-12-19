@@ -38,8 +38,8 @@ public partial class MainWindow : Window
     internal MainWindow(AuthenticatedIdentityAccessSession session)
     {
         ArgumentNullException.ThrowIfNull(session);
-        if (!session.IsUsable)
-            throw new InvalidOperationException("An active authenticated IdentityAccess session is required.");
+        if (!session.IsUsable || !session.HasPermission("dashboard.read"))
+            throw new InvalidOperationException("A live IdentityAccess session with dashboard.read is required.");
 
         _authenticatedSession = session;
         InitializeComponent();
