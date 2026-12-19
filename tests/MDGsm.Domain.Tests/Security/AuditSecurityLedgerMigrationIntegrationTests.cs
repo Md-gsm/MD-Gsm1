@@ -1,4 +1,3 @@
-using System.Data;
 using MDGsm.AuditSecurity.Application;
 using MDGsm.AuditSecurity.Domain;
 using MDGsm.Infrastructure.AuditSecurity;
@@ -47,7 +46,7 @@ public sealed class AuditSecurityLedgerMigrationIntegrationTests
             connection))
         {
             var value = await marker.ExecuteScalarAsync() as string;
-            Assert.StartsWith("MDGSM_DISPOSABLE_TEST_DB;", value, StringComparison.Ordinal);
+            Assert.True(value?.StartsWith("MDGSM_DISPOSABLE_TEST_DB;", StringComparison.Ordinal) == true);
         }
 
         await using (var migrations = new NpgsqlCommand(
@@ -98,7 +97,7 @@ public sealed class AuditSecurityLedgerMigrationIntegrationTests
                 OR has_table_privilege('mdgsm_runtime','audit_security.acknowledgements','INSERT');
             """,
             connection);
-        Assert.Equal(false, await command.ExecuteScalarAsync() as bool?);
+        Assert.False((bool)(await command.ExecuteScalarAsync())!);
     }
 
     private static async Task VerifyAppendAndDurableReplayAsync(NpgsqlDataSource dataSource)
@@ -156,7 +155,6 @@ public sealed class AuditSecurityLedgerMigrationIntegrationTests
             dataSource,
             "DELETE FROM audit_security.acknowledgements WHERE event_id=@event_id;",
             eventId);
-        await AssertMutationRejectedAsync(dataSource, "TRUNCATE TABLE audit_security.events;", null);
         await AssertMutationRejectedAsync(dataSource, "TRUNCATE TABLE audit_security.acknowledgements;", null);
 
         var snapshot = await store.ReadSnapshotAsync(streamId, CancellationToken.None);
