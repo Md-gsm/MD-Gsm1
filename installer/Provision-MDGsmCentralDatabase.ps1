@@ -1679,7 +1679,7 @@ SELECT (
     Write-Host 'PASS: managed PostgreSQL 18.7 verified; mdgsm database and least-privilege API LOGIN provisioned; database and independent IdentityAccess privacy HMAC secrets DPAPI-protected and ACL-restricted.'
     $script:freshInstallAttempt = $false
     if (-not $SkipApplicationMigrations) {
-        Write-Host 'Application migrations 0001-0031 and restricted IdentityAccess/Organization/Accounting Runtime ACLs are applied and verified.'
+        Write-Host 'Application migrations 0001-0032 and restricted IdentityAccess/Organization/Accounting Runtime ACLs are applied and verified.'
     }
 }
 catch {
