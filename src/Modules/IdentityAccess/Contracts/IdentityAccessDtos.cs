@@ -67,3 +67,6 @@ public sealed record IdentityAccessPermissionContext(
     bool IsProductOwner,
     string ContractVersion,
     IReadOnlyList<string> PermissionKeys);
+
+public sealed record OwnerSetAccountEnabledRequest(Guid AccountId, bool IsEnabled, string Reason);
+public sealed record OwnerResetAccountPasswordRequest(Guid AccountId, string TemporaryPassword, string Reason);
