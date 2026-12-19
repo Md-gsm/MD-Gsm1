@@ -62,16 +62,15 @@ public partial class MainWindow : Window
                     : Visibility.Collapsed;
         }
 
-        if (MainMenus.Count == 0)
-        {
-            StatusText.Text = "هیچ منوی عملیاتی با مجوزهای فعال این حساب قابل نمایش نیست.";
-            DetailsText.Text = "دسترسی‌های این نشست از سرور دریافت شده‌اند؛ مالک سیستم باید مجوزهای لازم را اختصاص دهد.";
-        }
-
+        var noAccessibleMenus = MainMenus.Count == 0;
         RefreshReceptionRows();
         UpdatePersianClock();
-        StatusText.Text = session.IsProductOwner ? "مالک اصلی وارد شده است." : "نشست کاربری معتبر است.";
-        DetailsText.Text = "داده‌های عملیاتی فقط پس از اتصال سرویس‌های مربوط نمایش داده می‌شوند؛ هیچ رکورد یا آماری به‌صورت نمونه ساخته نمی‌شود.";
+        StatusText.Text = noAccessibleMenus
+            ? "هیچ منوی عملیاتی با مجوزهای فعال این حساب قابل نمایش نیست."
+            : session.IsProductOwner ? "مالک اصلی وارد شده است." : "نشست کاربری معتبر است.";
+        DetailsText.Text = noAccessibleMenus
+            ? "دسترسی‌های این نشست از سرور دریافت شده‌اند؛ مالک سیستم باید مجوزهای لازم را اختصاص دهد."
+            : "داده‌های عملیاتی فقط پس از اتصال سرویس‌های مربوط نمایش داده می‌شوند؛ هیچ رکورد یا آماری به‌صورت نمونه ساخته نمی‌شود.";
 
         _menuCloseTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
         _menuCloseTimer.Tick += MenuCloseTimer_Tick;
