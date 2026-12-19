@@ -1005,3 +1005,34 @@ GRANT EXECUTE ON FUNCTION identity.has_live_account_permission_for_scope(uuid, u
 
 COMMENT ON FUNCTION identity.has_live_account_permission_for_scope(uuid, uuid, bigint, text, text, uuid) IS
     'Live-session permission evaluator with exact account override precedence for global/self/assigned/Branch/Warehouse selectors. Caller must first obtain and retain authoritative Organization resource/assignment validation for Branch/Warehouse scope. All permission/session/grant/role facts are locked FOR SHARE until the caller transaction ends.';
+
+
+-- Session-bound effective permission list used by Desktop navigation. Permission
+-- keys are returned only after the same server-side session and credential checks
+-- used by protected domain endpoints. Bootstrap-only permission is never returned.
+CREATE OR REPLACE FUNCTION identity.list_live_account_permissions(
+    p_account_id uuid,
+    p_session_id uuid,
+    p_credential_version bigint
+)
+RETURNS TABLE (permission_key text)
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = pg_catalog, identity, pg_temp
+AS $function$
+    SELECT permission.permission_key
+      FROM identity.permissions AS permission
+     WHERE permission.is_active
+       AND permission.permission_key <> 'organization.bootstrap.assign_initial_owner_resources'
+       AND identity.has_live_account_permission(
+           p_account_id, p_session_id, p_credential_version, permission.permission_key)
+     ORDER BY permission.permission_key;
+$function$;
+
+ALTER FUNCTION identity.list_live_account_permissions(uuid, uuid, bigint)
+    OWNER TO mdgsm_schema_owner;
+REVOKE ALL ON FUNCTION identity.list_live_account_permissions(uuid, uuid, bigint) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION identity.list_live_account_permissions(uuid, uuid, bigint) TO mdgsm_runtime;
+
+COMMENT ON FUNCTION identity.list_live_account_permissions(uuid, uuid, bigint) IS
+    'Returns only current effective permission keys for this exact live session, including explicit account allow/deny overrides and immutable Owner authority. Bootstrap-only permission is never included. Runtime receives EXECUTE only.';
