@@ -114,6 +114,122 @@ public sealed class IdentityAccessApiClient(HttpClient httpClient)
         }
     }
 
+    public Task<IReadOnlyList<OwnerManagedAccount>> GetOwnerAccountsAsync(
+        string accessToken, CancellationToken cancellationToken = default) =>
+        SendOwnerRequestAsync<IReadOnlyList<OwnerManagedAccount>>(
+            HttpMethod.Get, "api/v1/identity/owner/accounts", accessToken, null, cancellationToken);
+
+    public Task<IReadOnlyList<OwnerAssignableRole>> GetOwnerAssignableRolesAsync(
+        string accessToken, CancellationToken cancellationToken = default) =>
+        SendOwnerRequestAsync<IReadOnlyList<OwnerAssignableRole>>(
+            HttpMethod.Get, "api/v1/identity/owner/roles", accessToken, null, cancellationToken);
+
+    public Task<IReadOnlyList<OwnerManageablePermission>> GetOwnerManageablePermissionsAsync(
+        string accessToken, CancellationToken cancellationToken = default) =>
+        SendOwnerRequestAsync<IReadOnlyList<OwnerManageablePermission>>(
+            HttpMethod.Get, "api/v1/identity/owner/permissions", accessToken, null, cancellationToken);
+
+    public Task<IReadOnlyList<OwnerAccountPermissionGrant>> GetOwnerAccountPermissionGrantsAsync(
+        string accessToken, Guid accountId, CancellationToken cancellationToken = default)
+    {
+        if (accountId == Guid.Empty) throw new ArgumentException("Account ID is required.", nameof(accountId));
+        return SendOwnerRequestAsync<IReadOnlyList<OwnerAccountPermissionGrant>>(
+            HttpMethod.Get, $"api/v1/identity/owner/accounts/{accountId:D}/permission-grants",
+            accessToken, null, cancellationToken);
+    }
+
+    public Task<OwnerAccountMutationResponse> CreateOwnerAccountAsync(
+        string accessToken, OwnerCreateAccountRequest request, CancellationToken cancellationToken = default) =>
+        SendOwnerRequestAsync<OwnerAccountMutationResponse>(
+            HttpMethod.Post, "api/v1/identity/owner/accounts", accessToken, request, cancellationToken);
+
+    public Task AssignOwnerAccountRoleAsync(
+        string accessToken, Guid accountId, string roleKey, string reason,
+        CancellationToken cancellationToken = default)
+    {
+        if (accountId == Guid.Empty) throw new ArgumentException("Account ID is required.", nameof(accountId));
+        return SendOwnerNoContentRequestAsync(
+            HttpMethod.Put, $"api/v1/identity/owner/accounts/{accountId:D}/role", accessToken,
+            new OwnerAssignAccountRoleRequest(accountId, roleKey, reason), cancellationToken);
+    }
+
+    public Task<OwnerPermissionGrantMutationResponse> SetOwnerAccountPermissionGrantAsync(
+        string accessToken, OwnerSetAccountPermissionGrantRequest request,
+        CancellationToken cancellationToken = default) =>
+        SendOwnerRequestAsync<OwnerPermissionGrantMutationResponse>(
+            HttpMethod.Put,
+            $"api/v1/identity/owner/accounts/{request.AccountId:D}/permission-grants",
+            accessToken, request, cancellationToken);
+
+    public Task RevokeOwnerAccountPermissionGrantAsync(
+        string accessToken, Guid accountId, Guid grantId, string reason,
+        CancellationToken cancellationToken = default)
+    {
+        if (accountId == Guid.Empty || grantId == Guid.Empty)
+            throw new ArgumentException("Account and grant identifiers are required.");
+        return SendOwnerNoContentRequestAsync(
+            HttpMethod.Delete,
+            $"api/v1/identity/owner/accounts/{accountId:D}/permission-grants/{grantId:D}",
+            accessToken, new OwnerRevokeAccountPermissionGrantRequest(accountId, grantId, reason),
+            cancellationToken);
+    }
+
+    public Task<OwnerSessionRevocationResponse> RevokeOwnerAccountSessionsAsync(
+        string accessToken, Guid accountId, string reason, CancellationToken cancellationToken = default)
+    {
+        if (accountId == Guid.Empty) throw new ArgumentException("Account ID is required.", nameof(accountId));
+        return SendOwnerRequestAsync<OwnerSessionRevocationResponse>(
+            HttpMethod.Delete, $"api/v1/identity/owner/accounts/{accountId:D}/sessions",
+            accessToken, new OwnerRevokeAccountSessionsRequest(accountId, reason), cancellationToken);
+    }
+
+    private async Task<TResponse> SendOwnerRequestAsync<TResponse>(
+        HttpMethod method,
+        string path,
+        string accessToken,
+        object? body,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(accessToken);
+        using var request = new HttpRequestMessage(method, path);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        if (body is not null)
+            request.Content = JsonContent.Create(body, options: JsonOptions);
+
+        using var response = await httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+            throw await CreateExceptionAsync(response, cancellationToken).ConfigureAwait(false);
+
+        try
+        {
+            var value = await response.Content.ReadFromJsonAsync<TResponse>(JsonOptions, cancellationToken)
+                .ConfigureAwait(false);
+            return value ?? throw new InvalidDataException("IdentityAccess returned an empty Owner administration response.");
+        }
+        catch (JsonException)
+        {
+            throw new InvalidDataException("IdentityAccess returned an invalid Owner administration response.");
+        }
+    }
+
+    private async Task SendOwnerNoContentRequestAsync(
+        HttpMethod method,
+        string path,
+        string accessToken,
+        object body,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(accessToken);
+        using var request = new HttpRequestMessage(method, path)
+        {
+            Content = JsonContent.Create(body, options: JsonOptions)
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        using var response = await httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+            throw await CreateExceptionAsync(response, cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task ChangeOwnPasswordAsync(
         string accessToken,
         string currentPassword,
