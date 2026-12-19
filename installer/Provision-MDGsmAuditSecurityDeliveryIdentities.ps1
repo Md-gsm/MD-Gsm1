@@ -60,7 +60,8 @@ function Assert-ExactAcl([string] $Path, [bool] $Directory, [string] $ExpectedAd
     }
     $full = [int][Security.AccessControl.FileSystemRights]::FullControl
     $serviceRights = if ($Directory) {
-        [int][Security.AccessControl.FileSystemRights]::ReadAndExecute
+        [int]([Security.AccessControl.FileSystemRights]::ReadAndExecute -bor
+            [Security.AccessControl.FileSystemRights]::Synchronize)
     } else {
         [int]([Security.AccessControl.FileSystemRights]::Read -bor
             [Security.AccessControl.FileSystemRights]::Synchronize)
@@ -87,7 +88,7 @@ function Assert-ExactAcl([string] $Path, [bool] $Directory, [string] $ExpectedAd
         }
         $expectedRights = if ($sid -eq $ServiceSid) { $serviceRights } else { $full }
         if ([int]$rule.FileSystemRights -ne $expectedRights) {
-            throw 'An AuditSecurity protected path grants unexpected filesystem permissions.'
+            throw ('An AuditSecurity protected path grants unexpected filesystem permissions. Path=' + $Path + '; SID=' + $sid + '; Actual=' + [int]$rule.FileSystemRights + '; Expected=' + $expectedRights)
         }
         $seen[$sid] = $true
     }
@@ -122,7 +123,8 @@ function Set-ExactAcl([string] $Path, [bool] $Directory, [string] $AdminSid, [st
                 [Security.AccessControl.PropagationFlags]::None,
                 [Security.AccessControl.AccessControlType]::Allow))
         }
-        $serviceRights = [Security.AccessControl.FileSystemRights]::ReadAndExecute
+        $serviceRights = [Security.AccessControl.FileSystemRights]::ReadAndExecute -bor
+            [Security.AccessControl.FileSystemRights]::Synchronize
         $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
             $service, $serviceRights, $inheritance,
             [Security.AccessControl.PropagationFlags]::None,
