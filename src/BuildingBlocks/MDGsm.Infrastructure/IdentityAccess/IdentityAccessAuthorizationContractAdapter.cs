@@ -241,7 +241,7 @@ public sealed class IdentityAccessAuthorizationContractAdapter(
             AddParameter(command, "@credential_version", credentialVersion);
             AddParameter(command, "@permission_key", permissionKey);
             AddParameter(command, "@scope_kind", scopeKind);
-            AddParameter(command, "@scope_id", scopeId);
+            AddParameter(command, "@scope_id", scopeId is null ? DBNull.Value : scopeId.Value);
             var allowed = Convert.ToBoolean(await command.ExecuteScalarAsync(cancellationToken));
             return new PermissionDecision(
                 allowed ? PermissionDecisionStatus.Allowed : PermissionDecisionStatus.Denied,
