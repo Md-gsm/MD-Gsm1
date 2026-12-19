@@ -119,16 +119,19 @@ public static class AuditSecurityHostRegistration
             throw new InvalidOperationException(
                 "The AuditSecurity Outbox worker requires an HTTPS API base address from machine-local network configuration.");
 
+        var clientRootFingerprint = configuration["AuditSecurity:MutualTls:RootCaSha256Fingerprint"];
+        var serverRootFingerprint = configuration["Network:RootCaSha256Fingerprint"];
+        if (!AuditSecurityClientCertificateValidator.HasValidSha256Fingerprint(serverRootFingerprint)
+            || !string.Equals(
+                serverRootFingerprint,
+                clientRootFingerprint,
+                StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(
+                "The AuditSecurity Outbox worker requires one consistent SHA-256 pin for the machine client and API server root CA.");
+
         var clientCertificate = AuditSecurityClientCertificateValidator.LoadPinnedClientCertificate(
             configuration["AuditSecurity:MutualTls:ClientCertificateSha256Fingerprint"] ?? string.Empty,
-            configuration["AuditSecurity:MutualTls:RootCaSha256Fingerprint"] ?? string.Empty);
-        var rootThumbprint = configuration["Network:RootCaThumbprint"];
-        if (!AuditSecurityClientCertificateValidator.HasValidThumbprint(rootThumbprint))
-        {
-            clientCertificate.Dispose();
-            throw new InvalidOperationException(
-                "The AuditSecurity Outbox worker requires the pinned API server root CA thumbprint.");
-        }
+            clientRootFingerprint ?? string.Empty);
 
         var normalizedApiBaseAddress = new Uri(apiBaseAddress.ToString().TrimEnd('/') + "/", UriKind.Absolute);
         var handler = new HttpClientHandler
@@ -139,8 +142,8 @@ public static class AuditSecurityHostRegistration
             UseProxy = false,
             ClientCertificateOptions = ClientCertificateOption.Manual,
             ServerCertificateCustomValidationCallback = (_, certificate, chain, errors) =>
-                AuditSecurityClientCertificateValidator.ValidateServerCertificate(
-                    certificate, chain, errors, rootThumbprint)
+                AuditSecurityClientCertificateValidator.ValidateServerCertificateSha256(
+                    certificate, chain, errors, serverRootFingerprint)
         };
         handler.ClientCertificates.Add(clientCertificate);
         var httpClient = new HttpClient(handler, disposeHandler: true)
