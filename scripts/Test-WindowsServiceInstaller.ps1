@@ -2974,6 +2974,8 @@ Assert-ServiceReady 'initial-install'
 
 $initialNetworkConfigPath = Join-Path $env:ProgramData 'MD-Gsm\Network\api-network.json'
 $initialNetworkConfig = Get-Content -LiteralPath $initialNetworkConfigPath -Raw | ConvertFrom-Json
+$initialDatabaseStatePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-state.json'
+$initialDatabaseState = Get-Content -LiteralPath $initialDatabaseStatePath -Raw | ConvertFrom-Json
 $initialAuditSecurity = $initialNetworkConfig.AuditSecurity
 $expectedIngestionConnection = Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api\audit-ingestion-connection.dpapi'
 $expectedWorkerConnection = Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api\audit-outbox-worker-connection.dpapi'
@@ -2986,7 +2988,7 @@ if ($initialAuditSecurity.Ingestion.Enabled -isnot [bool] -or -not [bool]$initia
     throw 'The installer did not enable AuditSecurity delivery with the exact DPAPI connection files and SHA-256 mTLS pins.'
 }
 $auditCertificateProvisioner = Join-Path $installDirectory 'Provision-MDGsmAuditSecurityMachineCertificate.ps1'
-$auditCertificateProof = @(& $auditCertificateProvisioner -RootCaThumbprint ([string]$initialNetworkConfig.Network.RootCaThumbprint) -ProtectedApiSecretsDirectory (Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api') -ExpectedLeafSha256Fingerprint ([string]$initialAuditSecurity.MutualTls.ClientCertificateSha256Fingerprint) -ExpectedRootSha256Fingerprint ([string]$initialAuditSecurity.MutualTls.RootCaSha256Fingerprint))
+$auditCertificateProof = @(& $auditCertificateProvisioner -RootCaThumbprint ([string]$initialNetworkConfig.Network.RootCaThumbprint) -ProtectedApiSecretsDirectory (Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api') -ProvisioningAdminSid ([string]$initialDatabaseState.ProvisioningAdminSid) -ExpectedLeafSha256Fingerprint ([string]$initialAuditSecurity.MutualTls.ClientCertificateSha256Fingerprint) -ExpectedRootSha256Fingerprint ([string]$initialAuditSecurity.MutualTls.RootCaSha256Fingerprint))
 if ($auditCertificateProof.Count -ne 1 -or
     [string]$auditCertificateProof[0].ClientCertificateSha256Fingerprint -cne [string]$initialAuditSecurity.MutualTls.ClientCertificateSha256Fingerprint -or
     [string]$auditCertificateProof[0].RootCaSha256Fingerprint -cne [string]$initialAuditSecurity.MutualTls.RootCaSha256Fingerprint -or
@@ -3060,8 +3062,7 @@ try {
 Write-Host 'PASS: the real HTTPS ingestion endpoint returns 401 without a client certificate and reaches payload validation with the pinned machine mTLS certificate.'
 
 $initialBootstrap = $initialNetworkConfig.IdentityAccess.O46Bootstrap
-$initialDatabaseStatePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-state.json'
-$initialDatabaseState = Get-Content -LiteralPath $initialDatabaseStatePath -Raw | ConvertFrom-Json
+
 $initialDesktopSettings = Get-Content -LiteralPath (Join-Path $installDirectory 'appsettings.json') -Raw | ConvertFrom-Json
 $initialDesktopBootstrap = $initialDesktopSettings.IdentityAccess.O46Bootstrap
 if ($initialBootstrap.EnablePipe -isnot [bool] -or -not [bool]$initialBootstrap.EnablePipe -or
