@@ -13,7 +13,7 @@ namespace MDGsm.Desktop;
 
 public partial class LoginWindow : Window
 {
-    private readonly DesktopApiConnection? _connection;
+    private DesktopApiConnection? _connection;
     private string? _pendingAccessToken;
     private string? _signedInUsername;
     private DateTimeOffset _pendingExpiresAtUtc;
@@ -48,6 +48,22 @@ public partial class LoginWindow : Window
             ChangePasswordButton.IsEnabled = false;
             MessageText.Text = exception.Message;
         }
+    }
+
+    internal void ReplaceConnection(DesktopApiConnection readyConnection)
+    {
+        ArgumentNullException.ThrowIfNull(readyConnection);
+        if (_authenticationOperationInProgress || Session is not null)
+            throw new InvalidOperationException("The Login connection cannot be replaced after authentication has started.");
+
+        var previousConnection = _connection;
+        _connection = readyConnection;
+        if (!ReferenceEquals(previousConnection, readyConnection))
+            previousConnection?.Dispose();
+
+        LoginButton.IsEnabled = true;
+        ChangePasswordButton.IsEnabled = true;
+        MessageText.Text = string.Empty;
     }
 
     internal AuthenticatedIdentityAccessSession? TakeSession()
