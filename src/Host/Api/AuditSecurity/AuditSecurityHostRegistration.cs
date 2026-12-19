@@ -45,6 +45,8 @@ public static class AuditSecurityHostRegistration
                 "AuditSecurity ingestion requires its separately provisioned DPAPI-protected database credential.");
 
         var parsed = new NpgsqlConnectionStringBuilder(connectionString);
+        // Keep the validated database name in a non-nullable local for the startup verifier.
+        var expectedDatabaseName = parsed.Database ?? string.Empty;
         var prohibitedLogins = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "mdgsm_api_runtime",
@@ -56,7 +58,7 @@ public static class AuditSecurityHostRegistration
         };
         if (parsed.Host is not ("127.0.0.1" or "::1" or "localhost")
             || parsed.Port is < 1 or > 65535
-            || !string.Equals(parsed.Database, "mdgsm", StringComparison.Ordinal)
+            || !string.Equals(expectedDatabaseName, "mdgsm", StringComparison.Ordinal)
             || string.IsNullOrWhiteSpace(parsed.Username)
             || !string.Equals(
                 parsed.Username,
@@ -77,7 +79,7 @@ public static class AuditSecurityHostRegistration
             new AuditSecurityIngestionDatabasePrivilegeVerifier(
                 provider.GetRequiredKeyedService<NpgsqlDataSource>(IngestionDataSourceKey),
                 "audit_security",
-                parsed.Database,
+                expectedDatabaseName,
                 provider.GetRequiredService<ILogger<AuditSecurityIngestionDatabasePrivilegeVerifier>>()));
         services.AddSingleton<IHostedService>(provider =>
             provider.GetRequiredService<AuditSecurityIngestionDatabasePrivilegeVerifier>());
