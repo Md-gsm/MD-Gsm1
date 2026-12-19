@@ -168,8 +168,8 @@ public sealed class IdentityAccessApiClient(HttpClient httpClient)
         if (accountId == Guid.Empty || grantId == Guid.Empty)
             throw new ArgumentException("Account and grant identifiers are required.");
         return SendOwnerNoContentRequestAsync(
-            HttpMethod.Delete,
-            $"api/v1/identity/owner/accounts/{accountId:D}/permission-grants/{grantId:D}",
+            HttpMethod.Post,
+            $"api/v1/identity/owner/accounts/{accountId:D}/permission-grants/{grantId:D}/revoke",
             accessToken, new OwnerRevokeAccountPermissionGrantRequest(accountId, grantId, reason),
             cancellationToken);
     }
@@ -179,7 +179,7 @@ public sealed class IdentityAccessApiClient(HttpClient httpClient)
     {
         if (accountId == Guid.Empty) throw new ArgumentException("Account ID is required.", nameof(accountId));
         return SendOwnerRequestAsync<OwnerSessionRevocationResponse>(
-            HttpMethod.Delete, $"api/v1/identity/owner/accounts/{accountId:D}/sessions",
+            HttpMethod.Post, $"api/v1/identity/owner/accounts/{accountId:D}/sessions/revoke",
             accessToken, new OwnerRevokeAccountSessionsRequest(accountId, reason), cancellationToken);
     }
 
@@ -189,6 +189,7 @@ public sealed class IdentityAccessApiClient(HttpClient httpClient)
         string accessToken,
         object? body,
         CancellationToken cancellationToken)
+        where TResponse : class
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(accessToken);
         using var request = new HttpRequestMessage(method, path);
