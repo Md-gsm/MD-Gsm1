@@ -1140,6 +1140,7 @@ $config = [ordered]@{
         ServerName = $serverName
         CertificateThumbprint = $serverCertificate.Thumbprint
         RootCaThumbprint = $root.Thumbprint
+        RootCaSha256Fingerprint = [string]$auditMachineCertificate.RootCaSha256Fingerprint
         InterfaceAlias = $network.InterfaceAlias
         NetworkCidr = $network.Cidr
         WindowsProfile = $network.Profile
@@ -1222,6 +1223,7 @@ try {
             Mode = 'Https'; BindAddress = '127.0.0.1'; Port = $httpsPort
             ServerName = '127.0.0.1'; CertificateThumbprint = $serverCertificate.Thumbprint
             RootCaThumbprint = $root.Thumbprint
+            RootCaSha256Fingerprint = [string]$auditMachineCertificate.RootCaSha256Fingerprint
             InterfaceAlias = $null; NetworkCidr = $null; WindowsProfile = $null
             ApiBaseUrl = $apiBaseUrl; RemoteAccessEnabled = $false
         }
