@@ -158,6 +158,8 @@ public sealed class IdentityAccessAccountPermissionGrantPostgresProofTests
                 ("session", sessionId));
             Assert.False(await store.HasPermissionForLiveSessionAsync(
                 account, sessionId, 1, "finance.voucher.post", default));
+            Assert.Empty(await ReadEffectivePermissionsAsync(
+                connectionString, accountId, sessionId, 1));
         }
         finally
         {
