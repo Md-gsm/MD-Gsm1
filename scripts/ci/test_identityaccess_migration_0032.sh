@@ -120,6 +120,12 @@ SELECT identity.owner_set_account_permission_grant(
 SELECT CASE WHEN NOT identity.has_live_account_permission(
     :'worker_id'::uuid, :'worker_session_id'::uuid, 1, 'repairs.create'
 ) THEN 1 ELSE 1/0 END;
+SELECT CASE WHEN identity.has_live_account_permission_for_scope(
+    :'worker_id'::uuid, :'worker_session_id'::uuid, 1, 'repairs.create', 'branch', :'branch_scope_id'::uuid
+) THEN 1 ELSE 1/0 END;
+SELECT CASE WHEN NOT identity.has_live_account_permission_for_scope(
+    :'worker_id'::uuid, :'worker_session_id'::uuid, 1, 'repairs.create', 'branch', uuidv7()
+) THEN 1 ELSE 1/0 END;
 
 -- Owner cannot create another Owner, mutate the bound Owner or operate on its own
 -- account through employee administration. Direct runtime table access is absent.
