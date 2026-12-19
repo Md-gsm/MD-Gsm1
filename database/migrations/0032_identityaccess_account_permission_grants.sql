@@ -861,3 +861,147 @@ GRANT EXECUTE ON FUNCTION identity.owner_list_accounts(uuid, uuid, bigint) TO md
 GRANT EXECUTE ON FUNCTION identity.owner_list_assignable_roles(uuid, uuid, bigint) TO mdgsm_runtime;
 GRANT EXECUTE ON FUNCTION identity.owner_list_manageable_permissions(uuid, uuid, bigint) TO mdgsm_runtime;
 GRANT EXECUTE ON FUNCTION identity.owner_list_account_permission_grants(uuid, uuid, bigint, uuid) TO mdgsm_runtime;
+
+
+-- Source modules call this only after Organization has resolved the exact active
+-- Branch/Warehouse and assignment for the current Account. The scope selector is
+-- not itself proof that a resource exists or is assigned to the caller.
+CREATE OR REPLACE FUNCTION identity.has_live_account_permission_for_scope(
+    p_account_id uuid,
+    p_session_id uuid,
+    p_credential_version bigint,
+    p_permission_key text,
+    p_scope_kind text,
+    p_scope_id uuid
+)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, identity, pg_temp
+AS $function$
+DECLARE
+    v_permission_id uuid;
+    v_effect text;
+BEGIN
+    IF p_account_id IS NULL
+       OR p_account_id = '00000000-0000-0000-0000-000000000000'::uuid
+       OR p_session_id IS NULL
+       OR p_session_id = '00000000-0000-0000-0000-000000000000'::uuid
+       OR p_credential_version IS NULL
+       OR p_credential_version <= 0
+       OR p_permission_key IS NULL
+       OR p_permission_key = ''
+       OR p_permission_key = 'organization.bootstrap.assign_initial_owner_resources'
+       OR p_scope_kind NOT IN ('global', 'self', 'assigned', 'branch', 'warehouse')
+       OR ((p_scope_kind IN ('branch', 'warehouse')) <> (p_scope_id IS NOT NULL))
+       OR (p_scope_kind IN ('global', 'self', 'assigned') AND p_scope_id IS NOT NULL) THEN
+        RETURN FALSE;
+    END IF;
+
+    IF identity.is_product_owner_account(p_account_id) THEN
+        RETURN identity.has_live_product_owner_permission(
+            p_account_id, p_session_id, p_credential_version, p_permission_key);
+    END IF;
+
+    PERFORM 1
+      FROM identity.accounts AS account
+     WHERE account.account_id = p_account_id
+       AND account.is_enabled
+       AND account.credential_version = p_credential_version
+     FOR SHARE OF account;
+    IF NOT FOUND THEN
+        RETURN FALSE;
+    END IF;
+
+    PERFORM 1
+      FROM identity.sessions AS session
+     WHERE session.session_id = p_session_id
+       AND session.account_id = p_account_id
+       AND session.revoked_at_utc IS NULL
+       AND session.lease_expires_at_utc > clock_timestamp()
+       AND session.last_seen_at_utc > clock_timestamp() - interval '15 minutes'
+       AND session.created_at_utc > clock_timestamp() - interval '12 hours'
+       AND session.credential_version_at_issue = p_credential_version
+     FOR SHARE OF session;
+    IF NOT FOUND THEN
+        RETURN FALSE;
+    END IF;
+
+    SELECT permission.permission_id
+      INTO v_permission_id
+      FROM identity.permissions AS permission
+     WHERE permission.permission_key = p_permission_key
+       AND permission.is_active
+     FOR SHARE;
+    IF NOT FOUND THEN
+        RETURN FALSE;
+    END IF;
+
+    -- The most specific account override wins. This permits an explicit
+    -- Branch/Warehouse deny to narrow an inherited role grant, and a scoped
+    -- allow to expand only that exact Organization-resolved resource.
+    PERFORM 1
+      FROM identity.account_permission_grants AS grant_row
+     WHERE grant_row.account_id = p_account_id
+       AND grant_row.permission_id = v_permission_id
+       AND grant_row.scope_kind = p_scope_kind
+       AND grant_row.scope_id IS NOT DISTINCT FROM p_scope_id
+       AND grant_row.revoked_at_utc IS NULL
+     FOR SHARE OF grant_row;
+    IF FOUND THEN
+        SELECT grant_row.effect
+          INTO v_effect
+          FROM identity.account_permission_grants AS grant_row
+         WHERE grant_row.account_id = p_account_id
+           AND grant_row.permission_id = v_permission_id
+           AND grant_row.scope_kind = p_scope_kind
+           AND grant_row.scope_id IS NOT DISTINCT FROM p_scope_id
+           AND grant_row.revoked_at_utc IS NULL;
+        RETURN v_effect = 'allow';
+    END IF;
+
+    IF p_scope_kind <> 'global' THEN
+        PERFORM 1
+          FROM identity.account_permission_grants AS grant_row
+         WHERE grant_row.account_id = p_account_id
+           AND grant_row.permission_id = v_permission_id
+           AND grant_row.scope_kind = 'global'
+           AND grant_row.scope_id IS NULL
+           AND grant_row.revoked_at_utc IS NULL
+         FOR SHARE OF grant_row;
+        IF FOUND THEN
+            SELECT grant_row.effect
+              INTO v_effect
+              FROM identity.account_permission_grants AS grant_row
+             WHERE grant_row.account_id = p_account_id
+               AND grant_row.permission_id = v_permission_id
+               AND grant_row.scope_kind = 'global'
+               AND grant_row.scope_id IS NULL
+               AND grant_row.revoked_at_utc IS NULL;
+            RETURN v_effect = 'allow';
+        END IF;
+    END IF;
+
+    PERFORM 1
+      FROM identity.account_roles AS account_role
+      JOIN identity.roles AS role_row
+        ON role_row.role_id = account_role.role_id
+      JOIN identity.role_permissions AS role_permission
+        ON role_permission.role_id = account_role.role_id
+     WHERE account_role.account_id = p_account_id
+       AND role_permission.permission_id = v_permission_id
+     FOR SHARE OF account_role, role_row, role_permission;
+
+    RETURN FOUND;
+END;
+$function$;
+
+ALTER FUNCTION identity.has_live_account_permission_for_scope(uuid, uuid, bigint, text, text, uuid)
+    OWNER TO mdgsm_schema_owner;
+REVOKE ALL ON FUNCTION identity.has_live_account_permission_for_scope(uuid, uuid, bigint, text, text, uuid)
+    FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION identity.has_live_account_permission_for_scope(uuid, uuid, bigint, text, text, uuid)
+    TO mdgsm_runtime;
+
+COMMENT ON FUNCTION identity.has_live_account_permission_for_scope(uuid, uuid, bigint, text, text, uuid) IS
+    'Live-session permission evaluator with exact account override precedence for global/self/assigned/Branch/Warehouse selectors. Caller must first obtain and retain authoritative Organization resource/assignment validation for Branch/Warehouse scope. All permission/session/grant/role facts are locked FOR SHARE until the caller transaction ends.';
