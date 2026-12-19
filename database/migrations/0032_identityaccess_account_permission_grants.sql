@@ -1021,11 +1021,9 @@ ALTER FUNCTION identity.has_live_account_permission_for_scope(uuid, uuid, bigint
     OWNER TO mdgsm_schema_owner;
 REVOKE ALL ON FUNCTION identity.has_live_account_permission_for_scope(uuid, uuid, bigint, text, text, uuid)
     FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION identity.has_live_account_permission_for_scope(uuid, uuid, bigint, text, text, uuid)
-    TO mdgsm_runtime;
 
 COMMENT ON FUNCTION identity.has_live_account_permission_for_scope(uuid, uuid, bigint, text, text, uuid) IS
-    'Live-session permission evaluator with exact account override precedence for global/self/assigned/Branch/Warehouse selectors. Caller must first obtain and retain authoritative Organization resource/assignment validation for Branch/Warehouse scope. All permission/session/grant/role facts are locked FOR SHARE until the caller transaction ends.';
+    'Live-session permission evaluator in which a global deny overrides every scoped grant; otherwise an exact scoped override takes precedence over a global allow or role baseline. Caller must first obtain and retain authoritative Organization resource/assignment validation for Branch/Warehouse scope. All permission/session/grant/role facts are locked FOR SHARE until the caller transaction ends.';
 
 
 -- Session-bound effective permission list used by Desktop navigation. Permission
