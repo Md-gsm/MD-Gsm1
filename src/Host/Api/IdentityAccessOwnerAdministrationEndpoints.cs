@@ -242,6 +242,11 @@ public static class IdentityAccessOwnerAdministrationEndpoints
             return Results.Json(new { error = "identity_owner_management_unavailable" },
                 statusCode: StatusCodes.Status503ServiceUnavailable);
         }
+        catch (InvalidDataException)
+        {
+            return Results.Json(new { error = "identity_owner_management_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
         catch (InvalidOperationException)
         {
             return Results.Json(new { error = "identity_owner_account_creation_failed" },
@@ -328,6 +333,11 @@ public static class IdentityAccessOwnerAdministrationEndpoints
             return MapDatabaseFailure(exception);
         }
         catch (NpgsqlException)
+        {
+            return Results.Json(new { error = "identity_owner_management_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (InvalidDataException)
         {
             return Results.Json(new { error = "identity_owner_management_unavailable" },
                 statusCode: StatusCodes.Status503ServiceUnavailable);
