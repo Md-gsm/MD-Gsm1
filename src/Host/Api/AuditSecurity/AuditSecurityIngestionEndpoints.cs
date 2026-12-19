@@ -3,6 +3,7 @@ using MDGsm.AuditSecurity.Contracts;
 using MDGsm.AuditSecurity.Domain;
 using Microsoft.AspNetCore.Http;
 using Npgsql;
+using System.Text.Json;
 
 namespace MDGsm.Api.AuditSecurity;
 
@@ -22,12 +23,13 @@ public static class AuditSecurityIngestionEndpoints
     }
 
     private static async Task<IResult> HandleAsync(
-        AuditEventSubmission submission,
         HttpContext context,
         IAuditEventIngestionContract ingestion,
         ILoggerFactory loggerFactory,
         CancellationToken cancellationToken)
     {
+        // Authenticate before reading or deserializing the payload. Minimal API's automatic
+        // [FromBody] binding runs before the handler and would parse an unauthenticated body.
         if (!context.Items.TryGetValue(
                 AuditSecurityMachineAuthenticationMiddleware.AuthenticatedItemKey, out var authenticated)
             || authenticated is not true)
@@ -35,6 +37,26 @@ public static class AuditSecurityIngestionEndpoints
 
         if (context.Request.ContentLength is > 64 * 1024)
             return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+        if (!context.Request.HasJsonContentType())
+            return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
+
+        AuditEventSubmission? submission;
+        try
+        {
+            submission = await context.Request.ReadFromJsonAsync<AuditEventSubmission>(
+                cancellationToken: cancellationToken);
+        }
+        catch (JsonException)
+        {
+            return Results.BadRequest(new { error = "audit_event_invalid_json" });
+        }
+        catch (NotSupportedException)
+        {
+            return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
+        }
+
+        if (submission is null)
+            return Results.BadRequest(new { error = "audit_event_body_required" });
 
         try
         {
