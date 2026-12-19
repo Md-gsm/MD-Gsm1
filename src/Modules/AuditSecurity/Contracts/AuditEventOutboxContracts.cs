@@ -2,6 +2,12 @@ using System.Data.Common;
 
 namespace MDGsm.AuditSecurity.Contracts;
 
+public static class AuditEventIngestionIdentity
+{
+    public const string PostgreSqlLogin = "audit_ingestion";
+    public const string PostgreSqlAclRole = "mdgsm_audit_ingestion_writer";
+}
+
 public static class AuditEventOutboxWorkerIdentity
 {
     public const string LogicalIdentity = "audit-delivery-worker";
