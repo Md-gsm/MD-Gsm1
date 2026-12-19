@@ -635,33 +635,51 @@ function Get-OrCreateAuditSecurityClientCertificate(
     [string] $ExpectedPriorSha256Fingerprint
 ) {
     $subject = 'CN=MD-Gsm AuditSecurity Outbox Worker'
+    $now = Get-Date
     $named = @(Get-ChildItem -Path Cert:\LocalMachine\My | Where-Object { $_.Subject -eq $subject })
     $valid = @($named | Where-Object {
         $_.Issuer -eq $Root.Subject -and $_.HasPrivateKey -and
-        $_.NotBefore -le (Get-Date) -and $_.NotAfter -gt (Get-Date).AddDays(45) -and
+        $_.NotBefore -le $now -and $_.NotAfter -gt $now.AddDays(45) -and
         (Test-ClientAuthenticationUsage $_) -and (Test-Rsa3072OrStronger $_)
     })
-    if ($named.Count -gt 0 -and $valid.Count -eq 0) {
-        throw 'The previously provisioned AuditSecurity client certificate is missing its private key, invalid, expired or no longer matches the trusted root. Explicit certificate rotation is required.'
-    }
     if ($valid.Count -gt 1) {
         throw 'More than one valid AuditSecurity client certificate exists; explicit certificate reconciliation is required.'
     }
 
     $expectedPrior = ([string]$ExpectedPriorSha256Fingerprint -replace '[^0-9A-Fa-f]', '').ToUpperInvariant()
+    $priorCertificate = $null
     if (-not [string]::IsNullOrWhiteSpace($ExpectedPriorSha256Fingerprint)) {
         if ($expectedPrior.Length -ne 64) {
             throw 'The previously configured AuditSecurity client certificate fingerprint is invalid; refusing silent replacement.'
         }
-        if ($valid.Count -ne 1 -or
-            (Get-CertificateSha256Fingerprint $valid[0]) -cne $expectedPrior) {
-            throw 'The previously configured AuditSecurity client certificate is missing or changed; explicit certificate rotation is required.'
+        $priorMatches = @($named | Where-Object {
+            $_.Issuer -eq $Root.Subject -and $_.HasPrivateKey -and
+            $_.NotBefore -le $now -and $_.NotAfter -gt $now -and
+            (Test-ClientAuthenticationUsage $_) -and (Test-Rsa3072OrStronger $_) -and
+            (Get-CertificateSha256Fingerprint $_) -ceq $expectedPrior
+        })
+        if ($priorMatches.Count -ne 1) {
+            throw 'The previously configured AuditSecurity client certificate is missing, expired or changed; explicit certificate recovery is required.'
         }
+        $priorCertificate = $priorMatches[0]
+        if ($valid.Count -eq 1 -and
+            (Get-CertificateSha256Fingerprint $valid[0]) -ceq $expectedPrior) {
+            $certificate = $valid[0]
+        } elseif ($priorCertificate.NotAfter -le $now.AddDays(45)) {
+            # Renew only the leaf under the unchanged trusted root. The new
+            # SHA-256 pin is committed to the protected machine-local config.
+            $certificate = $null
+        } else {
+            throw 'The AuditSecurity client certificate pin changed before its explicit renewal window.'
+        }
+    } elseif ($named.Count -gt 0 -and $valid.Count -eq 0) {
+        throw 'An unpinned or invalid AuditSecurity client certificate already exists; refusing silent adoption or replacement.'
     }
 
-    if ($valid.Count -eq 1) {
+    if ($null -eq $certificate -and $valid.Count -eq 1 -and $null -eq $priorCertificate) {
         $certificate = $valid[0]
-    } else {
+    }
+    if ($null -eq $certificate) {
         $notAfter = (Get-Date).AddDays(397)
         if ($notAfter -ge $Root.NotAfter) { $notAfter = $Root.NotAfter.AddDays(-1) }
         $certificate = New-SelfSignedCertificate -Type Custom -Subject $subject -Signer $Root -CertStoreLocation Cert:\LocalMachine\My -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -KeyExportPolicy NonExportable -NotAfter $notAfter -KeyUsage DigitalSignature -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.2')
