@@ -365,8 +365,8 @@ SELECT (
         Write-Host 'PASS: application migrations applied by migration_runner with SET-only schema-owner authority.'
 
         $history = Invoke-Psql 'mdgsm' 'postgres' $script:adminPassword "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
-        if ($history -ne '23|31') {
-            throw 'The application migration history is incomplete or does not end at Migration 0031.'
+        if ($history -ne '24|32') {
+            throw 'The application migration history is incomplete or does not end at Migration 0032.'
         }
 
         $secondOutput = @(& $DatabaseMigratorPath '--allow-unmarked-database' 2>&1)
