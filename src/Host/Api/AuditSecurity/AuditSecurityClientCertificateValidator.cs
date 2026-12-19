@@ -85,6 +85,9 @@ public static class AuditSecurityClientCertificateValidator
         return certificate;
     }
 
+    public static bool HasValidThumbprint(string? thumbprint) =>
+        NormalizeThumbprint(thumbprint) is not null;
+
     public static bool HasThumbprint(X509Certificate2 certificate, string? expectedThumbprint)
     {
         ArgumentNullException.ThrowIfNull(certificate);
