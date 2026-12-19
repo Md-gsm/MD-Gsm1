@@ -1191,7 +1191,12 @@ $auditSecurityClientCertificates = @($auditSecurityClientCertificateOutput | Whe
     $_ -is [System.Security.Cryptography.X509Certificates.X509Certificate2]
 })
 if ($auditSecurityClientCertificates.Count -ne 1) {
-    throw 'AuditSecurity client certificate provisioning did not return exactly one certificate object; refusing to write machine trust pins.'
+    $auditCertificateOutputTypes = @($auditSecurityClientCertificateOutput | ForEach-Object {
+        if ($null -eq $_) { 'null' } else { $_.GetType().FullName }
+    }) -join ','
+    throw ('AuditSecurity client certificate provisioning did not return exactly one certificate object; refusing to write machine trust pins. CertificateCount=' +
+        $auditSecurityClientCertificates.Count + '; OutputCount=' + $auditSecurityClientCertificateOutput.Count +
+        '; OutputTypes=' + $auditCertificateOutputTypes)
 }
 $auditSecurityClientCertificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]$auditSecurityClientCertificates[0]
 $auditSecurityClientFingerprint = Get-CertificateSha256Fingerprint -Certificate $auditSecurityClientCertificate
