@@ -378,7 +378,7 @@ $namedCertificates = @(
     Get-ChildItem -LiteralPath 'Cert:\LocalMachine\My' |
         Where-Object { $_.Subject -ceq $certificateSubject -or $_.Issuer -ceq $certificateSubject }
 )
-$expectedLeaf = $ExpectedLeafSha256Fingerprint.Replace(' ', '').ToUpperInvariant()
+$expectedLeaf = if ([string]::IsNullOrWhiteSpace($ExpectedLeafSha256Fingerprint)) { '' } else { $ExpectedLeafSha256Fingerprint.Replace(' ', '').ToUpperInvariant() }
 $matchingCertificates = if ([string]::IsNullOrWhiteSpace($expectedLeaf)) {
     @()
 } else {
@@ -418,10 +418,11 @@ try {
         }
     } elseif ($namedCertificates.Count -eq 1) {
         $clientCertificate = $namedCertificates[0]
-        if (-not (Test-LeafCertificate $clientCertificate $root '')) {
+        $rotationDue = $clientCertificate.NotAfter.ToUniversalTime() -le $now.AddDays(45)
+        if ($rotationDue) {
             if (-not $AllowInitialProvisioning -or -not $AllowRotation -or
                 -not (Test-LeafCertificate $clientCertificate $root '' $true)) {
-                throw 'The existing unpinned AuditSecurity machine client certificate failed validation; automatic replacement is blocked.'
+                throw 'The existing unpinned AuditSecurity machine client certificate is near expiry or expired; automatic replacement is blocked.'
             }
             $previousCertificateThumbprint = $clientCertificate.Thumbprint
             $clientCertificate = New-AuditSecurityClientCertificate $root $now
@@ -430,6 +431,8 @@ try {
             if (-not (Test-LeafCertificate $clientCertificate $root '')) {
                 throw 'The newly rotated AuditSecurity client certificate failed its own key, EKU, validity or chain verification.'
             }
+        } elseif (-not (Test-LeafCertificate $clientCertificate $root '')) {
+            throw 'The existing unpinned AuditSecurity machine client certificate failed validation; automatic replacement is blocked.'
         }
     } else {
         if (-not $AllowInitialProvisioning) {
