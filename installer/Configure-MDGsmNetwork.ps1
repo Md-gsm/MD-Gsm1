@@ -1292,7 +1292,6 @@ if ($shouldEnsureApiService) {
                 Remove-NetFirewallRule -ErrorAction SilentlyContinue
             throw
         }
-    }
 }
 
 if ($config.Network.RemoteAccessEnabled) {
