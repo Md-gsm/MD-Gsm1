@@ -630,7 +630,10 @@ function Get-CertificateSha256Fingerprint([System.Security.Cryptography.X509Cert
     finally { $sha.Dispose() }
 }
 
-function Get-OrCreateAuditSecurityClientCertificate([System.Security.Cryptography.X509Certificates.X509Certificate2] $Root) {
+function Get-OrCreateAuditSecurityClientCertificate(
+    [System.Security.Cryptography.X509Certificates.X509Certificate2] $Root,
+    [string] $ExpectedPriorSha256Fingerprint
+) {
     $subject = 'CN=MD-Gsm AuditSecurity Outbox Worker'
     $named = @(Get-ChildItem -Path Cert:\LocalMachine\My | Where-Object { $_.Subject -eq $subject })
     $valid = @($named | Where-Object {
@@ -643,6 +646,17 @@ function Get-OrCreateAuditSecurityClientCertificate([System.Security.Cryptograph
     }
     if ($valid.Count -gt 1) {
         throw 'More than one valid AuditSecurity client certificate exists; explicit certificate reconciliation is required.'
+    }
+
+    $expectedPrior = ([string]$ExpectedPriorSha256Fingerprint -replace '[^0-9A-Fa-f]', '').ToUpperInvariant()
+    if (-not [string]::IsNullOrWhiteSpace($ExpectedPriorSha256Fingerprint)) {
+        if ($expectedPrior.Length -ne 64) {
+            throw 'The previously configured AuditSecurity client certificate fingerprint is invalid; refusing silent replacement.'
+        }
+        if ($valid.Count -ne 1 -or
+            (Get-CertificateSha256Fingerprint $valid[0]) -cne $expectedPrior) {
+            throw 'The previously configured AuditSecurity client certificate is missing or changed; explicit certificate rotation is required.'
+        }
     }
 
     if ($valid.Count -eq 1) {
@@ -1143,7 +1157,8 @@ $hadPriorNetworkConfiguration = [bool](
 $expectedPriorRootThumbprint = if ($null -eq $oldConfig) { '' } else { [string]$oldConfig.Network.RootCaThumbprint }
 $root = Get-OrCreateRootAuthority -HadPriorNetworkConfiguration $hadPriorNetworkConfiguration -ExpectedPriorRootThumbprint $expectedPriorRootThumbprint
 $serverCertificate = Get-OrCreateServerCertificate -Root $root -HostName $network.HostName -NameType $network.CertificateNameType
-$auditSecurityClientCertificate = Get-OrCreateAuditSecurityClientCertificate -Root $root
+$priorAuditClientFingerprint = if ($null -eq $oldConfig -or $null -eq $oldConfig.AuditSecurity -or $null -eq $oldConfig.AuditSecurity.MutualTls) { '' } else { [string]$oldConfig.AuditSecurity.MutualTls.ClientCertificateSha256Fingerprint }
+$auditSecurityClientCertificate = Get-OrCreateAuditSecurityClientCertificate -Root $root -ExpectedPriorSha256Fingerprint $priorAuditClientFingerprint
 $auditSecurityClientFingerprint = Get-CertificateSha256Fingerprint $auditSecurityClientCertificate
 $auditSecurityRootFingerprint = Get-CertificateSha256Fingerprint $root
 $serverName = $network.HostName
