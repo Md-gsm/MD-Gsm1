@@ -3,7 +3,6 @@ using System.Globalization;
 using System.Net.Http.Json;
 using System.Text.Json;
 using MDGsm.IdentityAccess.Contracts;
-using MDGsm.IdentityAccess.Domain;
 using MDGsm.Client;
 
 namespace MDGsm.Host.Client;
@@ -73,7 +72,7 @@ public sealed class IdentityAccessApiClient(HttpClient httpClient)
                 || context.PermissionKeys is null
                 || context.PermissionKeys.Any(key =>
                     string.IsNullOrWhiteSpace(key)
-                    || key == PermissionCatalog.BootstrapInitialOwnerResourceAssignments)
+                    || key == "organization.bootstrap.assign_initial_owner_resources")
                 || context.PermissionKeys.Distinct(StringComparer.Ordinal).Count() != context.PermissionKeys.Count)
                 throw new InvalidDataException("IdentityAccess returned an invalid effective permission context.");
             return context;
