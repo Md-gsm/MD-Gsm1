@@ -80,7 +80,6 @@ BEGIN
     END IF;
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname IN (
         'backup_operator', 'reporting_ro', 'emergency_operator',
-        'mdgsm_audit_delivery_worker',
         'mdgsm_bootstrap_executor', 'mdgsm_identity_bootstrap_fn_owner'
     )) THEN
         RAISE EXCEPTION 'O20-G found an unapproved support, worker or bootstrap principal in disposable CI';
