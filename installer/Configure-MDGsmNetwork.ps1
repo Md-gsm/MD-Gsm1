@@ -632,7 +632,7 @@ function Get-CertificateSha256Fingerprint([System.Security.Cryptography.X509Cert
 
 function Get-OrCreateAuditSecurityClientCertificate([System.Security.Cryptography.X509Certificates.X509Certificate2] $Root) {
     $subject = 'CN=MD-Gsm AuditSecurity Outbox Worker'
-    $named = @(Get-ChildItem -Path Cert:\\LocalMachine\\My | Where-Object { $_.Subject -eq $subject })
+    $named = @(Get-ChildItem -Path Cert:\LocalMachine\My | Where-Object { $_.Subject -eq $subject })
     $valid = @($named | Where-Object {
         $_.Issuer -eq $Root.Subject -and $_.HasPrivateKey -and
         $_.NotBefore -le (Get-Date) -and $_.NotAfter -gt (Get-Date).AddDays(45) -and
@@ -650,7 +650,7 @@ function Get-OrCreateAuditSecurityClientCertificate([System.Security.Cryptograph
     } else {
         $notAfter = (Get-Date).AddDays(397)
         if ($notAfter -ge $Root.NotAfter) { $notAfter = $Root.NotAfter.AddDays(-1) }
-        $certificate = New-SelfSignedCertificate -Type Custom -Subject $subject -Signer $Root -CertStoreLocation Cert:\\LocalMachine\\My -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -KeyExportPolicy NonExportable -NotAfter $notAfter -KeyUsage DigitalSignature -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.2')
+        $certificate = New-SelfSignedCertificate -Type Custom -Subject $subject -Signer $Root -CertStoreLocation Cert:\LocalMachine\My -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -KeyExportPolicy NonExportable -NotAfter $notAfter -KeyUsage DigitalSignature -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.2')
         Write-NetworkLog 'Created a non-exportable machine-local AuditSecurity Client Authentication certificate signed by the existing MD-Gsm root CA.'
     }
 
