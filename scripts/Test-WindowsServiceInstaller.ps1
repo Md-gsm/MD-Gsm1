@@ -2984,7 +2984,9 @@ if ($initialAuditSecurity.Ingestion.Enabled -isnot [bool] -or -not [bool]$initia
     [string]$initialAuditSecurity.Ingestion.ProtectedConnectionFile -cne $expectedIngestionConnection -or
     [string]$initialAuditSecurity.OutboxWorker.ProtectedConnectionFile -cne $expectedWorkerConnection -or
     ([string]$initialAuditSecurity.MutualTls.ClientCertificateSha256Fingerprint -replace '[^0-9A-Fa-f]', '').Length -ne 64 -or
-    ([string]$initialAuditSecurity.MutualTls.RootCaSha256Fingerprint -replace '[^0-9A-Fa-f]', '').Length -ne 64) {
+    ([string]$initialAuditSecurity.MutualTls.RootCaSha256Fingerprint -replace '[^0-9A-Fa-f]', '').Length -ne 64 -or
+    ([string]$initialNetworkConfig.Network.RootCaSha256Fingerprint -replace '[^0-9A-Fa-f]', '').Length -ne 64 -or
+    [string]$initialNetworkConfig.Network.RootCaSha256Fingerprint -cne [string]$initialAuditSecurity.MutualTls.RootCaSha256Fingerprint) {
     throw 'The installer did not enable AuditSecurity delivery with the exact DPAPI connection files and SHA-256 mTLS pins.'
 }
 $auditCertificateProvisioner = Join-Path $installDirectory 'Provision-MDGsmAuditSecurityMachineCertificate.ps1'
