@@ -147,6 +147,81 @@ public sealed class AuditSecurityHostRegistrationTests
     }
 
     [Fact]
+    public void Valid_client_certificate_requires_trusted_chain_and_exact_sha256_leaf_root_pins()
+    {
+        var now = DateTimeOffset.UtcNow;
+        using var rootKey = System.Security.Cryptography.RSA.Create(2048);
+        var rootRequest = new System.Security.Cryptography.X509Certificates.CertificateRequest(
+            "CN=MD-Gsm AuditSecurity Test Root",
+            rootKey,
+            System.Security.Cryptography.HashAlgorithmName.SHA256,
+            System.Security.Cryptography.RSASignaturePadding.Pkcs1);
+        rootRequest.CertificateExtensions.Add(
+            new System.Security.Cryptography.X509Certificates.X509BasicConstraintsExtension(
+                certificateAuthority: true, hasPathLengthConstraint: false, pathLengthConstraint: 0, critical: true));
+        rootRequest.CertificateExtensions.Add(
+            new System.Security.Cryptography.X509Certificates.X509KeyUsageExtension(
+                System.Security.Cryptography.X509Certificates.X509KeyUsageFlags.KeyCertSign
+                | System.Security.Cryptography.X509Certificates.X509KeyUsageFlags.CrlSign,
+                critical: true));
+        rootRequest.CertificateExtensions.Add(
+            new System.Security.Cryptography.X509Certificates.X509SubjectKeyIdentifierExtension(
+                rootRequest.PublicKey, critical: false));
+        using var root = rootRequest.CreateSelfSigned(now.AddMinutes(-2), now.AddMinutes(10));
+
+        using var clientKey = System.Security.Cryptography.RSA.Create(2048);
+        var clientRequest = new System.Security.Cryptography.X509Certificates.CertificateRequest(
+            "CN=MD-Gsm AuditSecurity Test Worker",
+            clientKey,
+            System.Security.Cryptography.HashAlgorithmName.SHA256,
+            System.Security.Cryptography.RSASignaturePadding.Pkcs1);
+        clientRequest.CertificateExtensions.Add(
+            new System.Security.Cryptography.X509Certificates.X509BasicConstraintsExtension(
+                certificateAuthority: false, hasPathLengthConstraint: false, pathLengthConstraint: 0, critical: true));
+        clientRequest.CertificateExtensions.Add(
+            new System.Security.Cryptography.X509Certificates.X509KeyUsageExtension(
+                System.Security.Cryptography.X509Certificates.X509KeyUsageFlags.DigitalSignature,
+                critical: true));
+        var eku = new System.Security.Cryptography.OidCollection
+        {
+            new("1.3.6.1.5.5.7.3.2")
+        };
+        clientRequest.CertificateExtensions.Add(
+            new System.Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension(
+                eku, critical: true));
+        clientRequest.CertificateExtensions.Add(
+            new System.Security.Cryptography.X509Certificates.X509SubjectKeyIdentifierExtension(
+                clientRequest.PublicKey, critical: false));
+
+        using var publicClient = clientRequest.Create(
+            root, now.AddMinutes(-1), now.AddMinutes(5),
+            System.Security.Cryptography.RandomNumberGenerator.GetBytes(16));
+        using var client = publicClient.CopyWithPrivateKey(clientKey);
+        using var chain = new System.Security.Cryptography.X509Certificates.X509Chain();
+        chain.ChainPolicy.TrustMode =
+            System.Security.Cryptography.X509Certificates.X509ChainTrustMode.CustomRootTrust;
+        chain.ChainPolicy.CustomTrustStore.Add(root);
+        chain.ChainPolicy.RevocationMode =
+            System.Security.Cryptography.X509Certificates.X509RevocationMode.NoCheck;
+        chain.ChainPolicy.ApplicationPolicy.Add(new System.Security.Cryptography.Oid("1.3.6.1.5.5.7.3.2"));
+        Assert.True(chain.Build(client));
+
+        var leafFingerprint = Convert.ToHexString(
+            System.Security.Cryptography.SHA256.HashData(client.RawData));
+        var rootFingerprint = Convert.ToHexString(
+            System.Security.Cryptography.SHA256.HashData(root.RawData));
+
+        Assert.True(AuditSecurityClientCertificateValidator.ValidateClientCertificate(
+            client, chain, SslPolicyErrors.None, leafFingerprint, rootFingerprint));
+        Assert.False(AuditSecurityClientCertificateValidator.ValidateClientCertificate(
+            client, chain, SslPolicyErrors.None, new string('A', 64), rootFingerprint));
+        Assert.False(AuditSecurityClientCertificateValidator.ValidateClientCertificate(
+            client, chain, SslPolicyErrors.None, leafFingerprint, new string('B', 64)));
+        Assert.False(AuditSecurityClientCertificateValidator.ValidateClientCertificate(
+            client, chain, SslPolicyErrors.RemoteCertificateChainErrors, leafFingerprint, rootFingerprint));
+    }
+
+    [Fact]
     public async Task Disabled_machine_ingestion_middleware_passes_through_without_client_certificate()
     {
         var configuration = BuildConfiguration(new Dictionary<string, string?>
