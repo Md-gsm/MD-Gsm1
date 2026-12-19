@@ -80,10 +80,50 @@ BEGIN
     END IF;
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname IN (
         'backup_operator', 'reporting_ro', 'emergency_operator',
-        'audit_delivery_worker', 'mdgsm_audit_delivery_worker',
+        'mdgsm_audit_delivery_worker',
         'mdgsm_bootstrap_executor', 'mdgsm_identity_bootstrap_fn_owner'
     )) THEN
         RAISE EXCEPTION 'O20-G found an unapproved support, worker or bootstrap principal in disposable CI';
+    END IF;
+
+    -- The only approved new service LOGINs are the dedicated AuditSecurity
+    -- ingestion and Outbox delivery identities. Their NOLOGIN capability roles
+    -- remain separate, and the memberships are SET-only (not inherited/admin).
+    IF (SELECT count(*) FROM pg_roles WHERE rolname IN (
+            'audit_ingestion', 'mdgsm_audit_ingestion_writer',
+            'audit_delivery_worker', 'mdgsm_audit_delivery_worker'
+        )) <> 4 THEN
+        RAISE EXCEPTION 'O20-G expected the four exact AuditSecurity delivery roles';
+    END IF;
+    IF EXISTS (
+        SELECT 1
+          FROM pg_roles
+         WHERE rolname IN (
+             'audit_ingestion', 'audit_delivery_worker',
+             'mdgsm_audit_ingestion_writer', 'mdgsm_audit_delivery_worker'
+         )
+           AND (
+               rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls
+               OR (rolname IN ('audit_ingestion', 'audit_delivery_worker') AND NOT rolcanlogin)
+               OR (rolname IN ('mdgsm_audit_ingestion_writer', 'mdgsm_audit_delivery_worker') AND rolcanlogin)
+           )
+    ) THEN
+        RAISE EXCEPTION 'O20-G found an AuditSecurity delivery role with excessive LOGIN or cluster privileges';
+    END IF;
+    IF (
+        SELECT count(*)
+          FROM pg_auth_members m
+          JOIN pg_roles member_role ON member_role.oid = m.member
+          JOIN pg_roles granted_role ON granted_role.oid = m.roleid
+         WHERE (member_role.rolname, granted_role.rolname) IN (
+             ('audit_ingestion', 'mdgsm_audit_ingestion_writer'),
+             ('audit_delivery_worker', 'mdgsm_audit_delivery_worker')
+         )
+           AND NOT m.admin_option
+           AND NOT m.inherit_option
+           AND m.set_option
+    ) <> 2 THEN
+        RAISE EXCEPTION 'O20-G found missing or excessive AuditSecurity SET-only capability-role membership';
     END IF;
     IF EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'identity_bootstrap')
        OR EXISTS (
