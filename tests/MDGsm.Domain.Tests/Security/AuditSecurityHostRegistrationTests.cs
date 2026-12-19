@@ -1,6 +1,7 @@
 using System.Net.Security;
 using MDGsm.AuditSecurity.Contracts;
 using MDGsm.Api.AuditSecurity;
+using MDGsm.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -83,12 +84,13 @@ public sealed class AuditSecurityHostRegistrationTests
             ["Network:Mode"] = "Https",
             ["AuditSecurity:MutualTls:ClientCertificateSha256Fingerprint"] = new string('A', 64),
             ["AuditSecurity:MutualTls:RootCaSha256Fingerprint"] = new string('B', 64),
-            ["AuditSecurity:Ingestion:ConnectionString"] =
+            [ProtectedAuditLedgerIngestionConnectionStringConfiguration.ConnectionStringKey] =
                 "Host=127.0.0.1;Port=5432;Database=mdgsm;Username=mdgsm_api_runtime;Password=not-a-real-secret;Maximum Pool Size=10"
         });
 
-        Assert.Throws<InvalidOperationException>(
+        var exception = Assert.Throws<InvalidOperationException>(
             () => services.AddAuditSecurityIngestion(configuration));
+        Assert.Contains("dedicated local database identity", exception.Message, StringComparison.Ordinal);
     }
 
     [Fact]
