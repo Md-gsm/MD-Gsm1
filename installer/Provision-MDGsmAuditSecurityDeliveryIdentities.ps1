@@ -390,6 +390,8 @@ SELECT (
         throw 'AuditSecurity LOGIN attributes or exact SET-only membership contract failed.'
     }
 
+    $null = Invoke-Psql 'postgres' 'postgres' $adminPassword "GRANT CONNECT ON DATABASE mdgsm TO audit_ingestion, audit_delivery_worker;"
+
     $ingestionIdentity = Invoke-Psql 'mdgsm' 'audit_ingestion' $ingestionPassword "SELECT session_user || '|' || current_user || '|' || current_database();"
     if ($ingestionIdentity -cne 'audit_ingestion|audit_ingestion|mdgsm') {
         throw 'AuditSecurity ingestion LOGIN could not prove its exact live PostgreSQL identity.'
