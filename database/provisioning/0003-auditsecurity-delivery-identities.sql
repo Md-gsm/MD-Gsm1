@@ -33,8 +33,6 @@ CREATE ROLE audit_delivery_worker
 GRANT mdgsm_audit_delivery_worker TO audit_delivery_worker
     WITH ADMIN FALSE, INHERIT FALSE, SET TRUE;
 
-GRANT CONNECT ON DATABASE mdgsm TO audit_ingestion, audit_delivery_worker;
-
 SELECT 'PASS: dedicated AuditSecurity ingestion and Outbox worker LOGINs are provisioned with SET-only NOLOGIN capability roles.' AS result;
 
 COMMIT;
