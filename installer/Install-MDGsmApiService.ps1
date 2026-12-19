@@ -588,7 +588,7 @@ function Invoke-DatabasePhase {
     if ([string]::IsNullOrWhiteSpace($OperationsSqlDirectory)) {
         $OperationsSqlDirectory = $ProvisioningSqlDirectory
     }
-    foreach ($operationSqlName in @('identityaccess-runtime-role-grants.sql', 'organization-first-run-runtime-role-grants.sql', 'accounting-first-run-runtime-role-grants.sql')) {
+    foreach ($operationSqlName in @('identityaccess-runtime-role-grants.sql', 'organization-first-run-runtime-role-grants.sql', 'accounting-first-run-runtime-role-grants.sql', 'auditsecurity-runtime-role-grants.sql')) {
         $operationSqlPath = Join-Path $OperationsSqlDirectory $operationSqlName
         if (-not (Test-Path -LiteralPath $operationSqlPath -PathType Leaf) -or (Get-Item -LiteralPath $operationSqlPath).Length -le 0) {
             throw ('A required bundled Runtime grants file is missing or empty: ' + $operationSqlName)
