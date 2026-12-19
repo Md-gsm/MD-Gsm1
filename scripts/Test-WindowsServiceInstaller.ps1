@@ -2550,13 +2550,15 @@ function Invoke-LegacyStateResumeRegression {
     $migratorPath = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\artifacts\windows-publish\migrator\MDGsm.DbMigrator.exe'))
     $migrationSetupScript = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\installer\Apply-MDGsmApplicationMigrations.ps1'))
     $migrationCredentialFile = Join-Path $env:ProgramData 'MD-Gsm\Secrets\Migration\migration-login.dpapi'
+    $auditIngestionConnectionFile = Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api\audit-ingestion-connection.dpapi'
+    $auditWorkerConnectionFile = Join-Path $env:ProgramData 'MD-Gsm\Secrets\Api\audit-outbox-worker-connection.dpapi'
     $missingSqlDirectory = Join-Path $testRoot 'missing-sql'
     $invalidSqlDirectory = Join-Path $testRoot 'invalid-sql'
-    $forbiddenPaths = @($provisioningRoot, $postgresDataRoot, $pgInstallRoot, $connectionFile)
+    $forbiddenPaths = @($provisioningRoot, $postgresDataRoot, $pgInstallRoot, $connectionFile, $auditIngestionConnectionFile, $auditWorkerConnectionFile)
     $legacyFixtureServiceCreated = $false
     $legacyFixtureStateCreated = $false
 
-    foreach ($path in @($provisioningRoot, $postgresDataRoot, $pgInstallRoot, $connectionFile, $migrationCredentialFile)) {
+    foreach ($path in @($provisioningRoot, $postgresDataRoot, $pgInstallRoot, $connectionFile, $auditIngestionConnectionFile, $auditWorkerConnectionFile, $migrationCredentialFile)) {
         if (Test-Path -LiteralPath $path) {
             throw ('Fresh-provisioning rollback regression requires an untouched runner; refusing to alter pre-existing path: ' + $path)
         }
