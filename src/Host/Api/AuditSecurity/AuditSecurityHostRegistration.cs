@@ -64,7 +64,7 @@ public static class AuditSecurityHostRegistration
 
         parsed.ApplicationName = "MDGsm.AuditSecurity.Ingestion";
         services.AddKeyedSingleton<NpgsqlDataSource>(
-            IngestionDataSourceKey, _ => NpgsqlDataSource.Create(parsed.ConnectionString));
+            IngestionDataSourceKey, (_, _) => NpgsqlDataSource.Create(parsed.ConnectionString));
         services.AddSingleton<IAuditEventStore>(provider =>
             new PostgresAuditEventStore(
                 provider.GetRequiredKeyedService<NpgsqlDataSource>(IngestionDataSourceKey)));
@@ -157,12 +157,12 @@ public static class AuditSecurityHostRegistration
 
         parsed.ApplicationName = "MDGsm.AuditSecurity.OutboxWorker";
         services.AddKeyedSingleton<NpgsqlDataSource>(
-            OutboxDataSourceKey, _ => NpgsqlDataSource.Create(parsed.ConnectionString));
+            OutboxDataSourceKey, (_, _) => NpgsqlDataSource.Create(parsed.ConnectionString));
         services.AddSingleton<IAuditEventOutboxDeliveryStore>(provider =>
             new PostgresAuditEventOutboxStore(
                 provider.GetRequiredKeyedService<NpgsqlDataSource>(OutboxDataSourceKey),
                 "organization"));
-        services.AddKeyedSingleton<HttpClient>(WorkerHttpClientKey, _ => httpClient);
+        services.AddKeyedSingleton<HttpClient>(WorkerHttpClientKey, (_, _) => httpClient);
         services.AddSingleton(workerOptions);
         services.AddSingleton<AuditEventOutboxDispatcher>(provider =>
             new AuditEventOutboxDispatcher(
