@@ -40,9 +40,8 @@ public static class AuditSecurityClientCertificateValidator
     }
 
     /// <summary>
-    /// Validates the existing API server-root pin. The Network configuration contract currently
-    /// stores X509Certificate2.Thumbprint (SHA-1); this is intentionally separate from the new
-    /// SHA-256 mTLS certificate fingerprints above.
+    /// Validates the legacy desktop API server-root pin stored as X509Certificate2.Thumbprint
+    /// (SHA-1). The AuditSecurity Outbox worker uses ValidateServerCertificateSha256 instead.
     /// </summary>
     public static bool ValidateServerCertificate(
         X509Certificate? certificate,
