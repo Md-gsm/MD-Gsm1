@@ -3,6 +3,7 @@ using MDGsm.AuditSecurity.Contracts;
 using MDGsm.Infrastructure.AuditSecurity;
 using MDGsm.Infrastructure.Persistence;
 using Npgsql;
+using Microsoft.Extensions.Hosting;
 
 namespace MDGsm.Api.AuditSecurity;
 
@@ -44,6 +45,7 @@ public static class AuditSecurityHostRegistration
                 "AuditSecurity ingestion requires its separately provisioned DPAPI-protected database credential.");
 
         var parsed = new NpgsqlConnectionStringBuilder(connectionString);
+        var expectedDatabaseName = parsed.Database ?? string.Empty;
         var prohibitedLogins = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "mdgsm_api_runtime",
@@ -69,6 +71,14 @@ public static class AuditSecurityHostRegistration
         parsed.ApplicationName = "MDGsm.AuditSecurity.Ingestion";
         services.AddKeyedSingleton<NpgsqlDataSource>(
             IngestionDataSourceKey, (_, _) => NpgsqlDataSource.Create(parsed.ConnectionString));
+        services.AddSingleton<AuditSecurityIngestionDatabasePrivilegeVerifier>(provider =>
+            new AuditSecurityIngestionDatabasePrivilegeVerifier(
+                provider.GetRequiredKeyedService<NpgsqlDataSource>(IngestionDataSourceKey),
+                "audit_security",
+                expectedDatabaseName,
+                provider.GetRequiredService<ILogger<AuditSecurityIngestionDatabasePrivilegeVerifier>>()));
+        services.AddSingleton<IHostedService>(provider =>
+            provider.GetRequiredService<AuditSecurityIngestionDatabasePrivilegeVerifier>());
         services.AddSingleton<IAuditEventStore>(provider =>
             new PostgresAuditEventStore(
                 provider.GetRequiredKeyedService<NpgsqlDataSource>(IngestionDataSourceKey)));
