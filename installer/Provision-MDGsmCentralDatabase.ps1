@@ -1586,6 +1586,12 @@ WHERE member.rolname='$auditDeliveryWorkerLogin';
         if ($workerMembership -ne 'exact') {
             throw 'The audit_delivery_worker LOGIN does not have exactly one SET-only membership in mdgsm_audit_delivery_worker.'
         }
+        $workerLoginInboundCount = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT count(*)::text FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid WHERE granted.rolname='$auditDeliveryWorkerLogin';"
+        $workerAclMemberCount = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT count(*)::text FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid WHERE granted.rolname='$auditDeliveryWorkerAclRole';"
+        $workerAclParentCount = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT count(*)::text FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles member ON member.oid=m.member WHERE member.rolname='$auditDeliveryWorkerAclRole';"
+        if ($workerLoginInboundCount -ne '0' -or $workerAclMemberCount -ne '1' -or $workerAclParentCount -ne '0') {
+            throw 'The AuditSecurity Outbox worker role graph contains an unexpected parent, member or transitive capability.'
+        }
 
         $ingestionMembershipCount = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT count(*)::text FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles member ON member.oid=m.member JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid WHERE member.rolname='$auditIngestionLogin' OR granted.rolname='$auditIngestionLogin';"
         if ($ingestionMembershipCount -ne '0') {
@@ -1599,6 +1605,34 @@ WHERE member.rolname='$auditDeliveryWorkerLogin';
         $ingestionIdentity = Invoke-Psql 'mdgsm' $auditIngestionLogin $auditIngestionPassword "SELECT session_user || '|' || current_user || '|' || current_database();"
         if ($ingestionIdentity -cne 'audit_security_ingest|audit_security_ingest|mdgsm') {
             throw 'The AuditSecurity ingestion LOGIN failed its exact PostgreSQL identity proof.'
+        }
+
+        $auditSecurityAclProof = Invoke-Psql 'mdgsm' 'postgres' $script:clusterSecrets.SuperuserPassword @"
+SELECT (
+    pg_catalog.has_schema_privilege('audit_security_ingest','audit_security','USAGE')
+    AND NOT pg_catalog.has_schema_privilege('audit_security_ingest','audit_security','CREATE')
+    AND pg_catalog.has_table_privilege('audit_security_ingest','audit_security.stream_heads','SELECT')
+    AND pg_catalog.has_table_privilege('audit_security_ingest','audit_security.stream_heads','INSERT')
+    AND pg_catalog.has_table_privilege('audit_security_ingest','audit_security.stream_heads','UPDATE')
+    AND pg_catalog.has_table_privilege('audit_security_ingest','audit_security.events','SELECT')
+    AND pg_catalog.has_table_privilege('audit_security_ingest','audit_security.events','INSERT')
+    AND NOT pg_catalog.has_table_privilege('audit_security_ingest','audit_security.events','UPDATE')
+    AND NOT pg_catalog.has_table_privilege('audit_security_ingest','audit_security.events','DELETE')
+    AND pg_catalog.has_table_privilege('audit_security_ingest','audit_security.acknowledgements','SELECT')
+    AND pg_catalog.has_table_privilege('audit_security_ingest','audit_security.acknowledgements','INSERT')
+    AND NOT pg_catalog.has_table_privilege('audit_security_ingest','audit_security.acknowledgements','UPDATE')
+    AND NOT pg_catalog.has_table_privilege('audit_security_ingest','organization.audit_outbox_events','SELECT')
+    AND pg_catalog.has_schema_privilege('mdgsm_audit_delivery_worker','organization','USAGE')
+    AND pg_catalog.has_table_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_events','SELECT')
+    AND pg_catalog.has_table_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','SELECT')
+    AND pg_catalog.has_table_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','UPDATE')
+    AND NOT pg_catalog.has_table_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_events','INSERT')
+    AND NOT pg_catalog.has_table_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','DELETE')
+    AND NOT pg_catalog.has_table_privilege('mdgsm_audit_delivery_worker','audit_security.events','SELECT')
+)::text;
+"@
+        if ($auditSecurityAclProof -cne 'true') {
+            throw 'The AuditSecurity ingestion/Outbox PostgreSQL object privileges do not match the exact cross-schema isolation contract.'
         }
         Write-Host 'PASS: AuditSecurity ingestion and Outbox worker LOGINs, DPAPI credentials, exact SET-only worker membership and least-privilege database grants are provisioned.'
     }
@@ -1634,6 +1668,12 @@ catch {
     if ($null -ne $script:clusterSecrets) { $secretValues += [string]$script:clusterSecrets.SuperuserPassword }
     if (-not [string]::IsNullOrWhiteSpace([string]$apiPassword)) {
         $secretValues += [string]$apiPassword
+    }
+    if (-not [string]::IsNullOrWhiteSpace([string]$auditIngestionPassword)) {
+        $secretValues += [string]$auditIngestionPassword
+    }
+    if (-not [string]::IsNullOrWhiteSpace([string]$auditDeliveryWorkerPassword)) {
+        $secretValues += [string]$auditDeliveryWorkerPassword
     }
     if (-not [string]::IsNullOrWhiteSpace([string]$encoded)) {
         $secretValues += [string]$encoded
