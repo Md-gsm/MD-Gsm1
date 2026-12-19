@@ -300,6 +300,9 @@
                   Background="#7C3AED" BorderBrush="#7C3AED" Style="{StaticResource QuickActionButtonStyle}"/>
           <Button Content="▦ ماشین‌حساب" Click="QuickActionButton_Click" Tag="QCK-03"
                   Background="#334155" BorderBrush="#475569" Style="{StaticResource QuickActionButtonStyle}"/>
+          <Button x:Name="OwnerAccessButton" Content="کاربران و مجوزها"
+                  Click="OwnerAccessButton_Click" Visibility="Collapsed"
+                  Background="#0F766E" BorderBrush="#0F766E" Style="{StaticResource QuickActionButtonStyle}"/>
         </StackPanel>
       </Grid>
     </Border>
