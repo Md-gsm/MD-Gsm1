@@ -115,7 +115,7 @@ public sealed class AuditSecurityHostRegistrationTests
     }
 
     [Fact]
-    public void Machine_certificate_pins_use_sha256_while_existing_server_ca_pin_remains_sha1()
+    public void Machine_client_and_worker_server_root_pins_use_sha256_while_legacy_desktop_pin_remains_sha1()
     {
         Assert.True(AuditSecurityClientCertificateValidator.HasValidSha256Fingerprint(new string('A', 64)));
         Assert.True(AuditSecurityClientCertificateValidator.HasValidSha256Fingerprint(new string('b', 64)));
@@ -129,6 +129,10 @@ public sealed class AuditSecurityHostRegistrationTests
         Assert.False(AuditSecurityClientCertificateValidator.ValidateClientCertificate(
             null, null, SslPolicyErrors.None, new string('A', 64), new string('B', 64)));
         Assert.False(AuditSecurityClientCertificateValidator.ValidateServerCertificate(
+            null, null, SslPolicyErrors.None, new string('A', 40)));
+        Assert.False(AuditSecurityClientCertificateValidator.ValidateServerCertificateSha256(
+            null, null, SslPolicyErrors.None, new string('A', 64)));
+        Assert.False(AuditSecurityClientCertificateValidator.ValidateServerCertificateSha256(
             null, null, SslPolicyErrors.None, new string('A', 40)));
     }
 
