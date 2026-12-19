@@ -15,6 +15,8 @@
   \quit 3
 \endif
 
+BEGIN;
+
 CREATE ROLE mdgsm_audit_ingestion_writer
     NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
 CREATE ROLE audit_ingestion
@@ -32,3 +34,5 @@ GRANT mdgsm_audit_delivery_worker TO audit_delivery_worker
     WITH ADMIN FALSE, INHERIT FALSE, SET TRUE;
 
 SELECT 'PASS: dedicated AuditSecurity ingestion and Outbox worker LOGINs are provisioned with SET-only NOLOGIN capability roles.' AS result;
+
+COMMIT;
