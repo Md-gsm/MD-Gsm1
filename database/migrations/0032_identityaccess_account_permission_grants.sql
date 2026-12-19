@@ -949,9 +949,25 @@ BEGIN
         RETURN FALSE;
     END IF;
 
-    -- The most specific account override wins. This permits an explicit
-    -- Branch/Warehouse deny to narrow an inherited role grant, and a scoped
-    -- allow to expand only that exact Organization-resolved resource.
+    -- A global explicit deny always wins, including over a narrower scoped
+    -- allow. This prevents a Branch/Warehouse grant from bypassing a global
+    -- security restriction. If no global deny exists, the exact scope override
+    -- wins; only then does a global allow or the role baseline apply.
+    IF p_scope_kind <> 'global' THEN
+        PERFORM 1
+          FROM identity.account_permission_grants AS grant_row
+         WHERE grant_row.account_id = p_account_id
+           AND grant_row.permission_id = v_permission_id
+           AND grant_row.scope_kind = 'global'
+           AND grant_row.scope_id IS NULL
+           AND grant_row.effect = 'deny'
+           AND grant_row.revoked_at_utc IS NULL
+         FOR SHARE OF grant_row;
+        IF FOUND THEN
+            RETURN FALSE;
+        END IF;
+    END IF;
+
     PERFORM 1
       FROM identity.account_permission_grants AS grant_row
      WHERE grant_row.account_id = p_account_id
@@ -979,18 +995,11 @@ BEGIN
            AND grant_row.permission_id = v_permission_id
            AND grant_row.scope_kind = 'global'
            AND grant_row.scope_id IS NULL
+           AND grant_row.effect = 'allow'
            AND grant_row.revoked_at_utc IS NULL
          FOR SHARE OF grant_row;
         IF FOUND THEN
-            SELECT grant_row.effect
-              INTO v_effect
-              FROM identity.account_permission_grants AS grant_row
-             WHERE grant_row.account_id = p_account_id
-               AND grant_row.permission_id = v_permission_id
-               AND grant_row.scope_kind = 'global'
-               AND grant_row.scope_id IS NULL
-               AND grant_row.revoked_at_utc IS NULL;
-            RETURN v_effect = 'allow';
+            RETURN TRUE;
         END IF;
     END IF;
 
