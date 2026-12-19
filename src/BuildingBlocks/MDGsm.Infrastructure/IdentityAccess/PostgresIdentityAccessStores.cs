@@ -111,7 +111,8 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
   AccountId accountId,Guid sessionId,long credentialVersion,string permissionKey,CancellationToken ct)
  {
   ct.ThrowIfCancellationRequested();
-  if(PermissionCatalog.IsBootstrapOnly(permissionKey)||!PermissionCatalog.IsKnown(permissionKey))return false;
+  if (PermissionCatalog.IsBootstrapOnly(permissionKey)) return false;
+  if (!PermissionCatalog.IsKnown(permissionKey)) return false;
   if(sessionId==Guid.Empty||credentialVersion<1)return false;
   return await db.Database.SqlQuery<bool>($"""
    SELECT identity.has_live_account_permission(
@@ -124,7 +125,8 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
   string scopeKind,Guid? scopeId,CancellationToken ct)
  {
   ct.ThrowIfCancellationRequested();
-  if(PermissionCatalog.IsBootstrapOnly(permissionKey)||!PermissionCatalog.IsKnown(permissionKey))return false;
+  if (PermissionCatalog.IsBootstrapOnly(permissionKey)) return false;
+  if (!PermissionCatalog.IsKnown(permissionKey)) return false;
   if(sessionId==Guid.Empty||credentialVersion<1)return false;
   if(scopeKind is not ("global" or "self" or "assigned" or "branch" or "warehouse"))return false;
   if((scopeKind is "branch" or "warehouse")!=scopeId.HasValue)return false;
