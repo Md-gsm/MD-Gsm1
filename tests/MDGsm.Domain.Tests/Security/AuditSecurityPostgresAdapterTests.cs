@@ -53,7 +53,9 @@ public sealed class AuditSecurityPostgresAdapterTests
         var suffix = Guid.NewGuid().ToString("N")[..12];
         var auditSchema = "audit_adapter_" + suffix;
         var sourceSchema = "source_outbox_" + suffix;
-        await using var dataSource = NpgsqlDataSource.Create(connectionString);
+        var ingestionLogin = AuditEventIngestionIdentity.PostgreSqlLogin;
+        var ingestionAclRole = "mdgsm_audit_security_ingest_" + suffix;
+        var ingestionPassword = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         var workerLogin = "audit_delivery_worker_" + suffix;
         var workerAclRole = "mdgsm_audit_delivery_worker_" + suffix;
         var workerPassword = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
@@ -61,6 +63,16 @@ public sealed class AuditSecurityPostgresAdapterTests
         {
             await CreateAuditSchemaAsync(connectionString, auditSchema);
             await CreateSourceOutboxSchemaAsync(connectionString, sourceSchema);
+            await CreateIngestionRoleAsync(
+                connectionString, auditSchema, ingestionLogin, ingestionAclRole, ingestionPassword);
+            var ingestionBuilder = new NpgsqlConnectionStringBuilder(connectionString)
+            {
+                Username = ingestionLogin,
+                Password = ingestionPassword
+            };
+            await using var dataSource = NpgsqlDataSource.Create(ingestionBuilder.ConnectionString);
+            await AssertIngestionLeastPrivilegeAsync(
+                ingestionBuilder.ConnectionString, auditSchema, sourceSchema);
             await CreateWorkerRoleAsync(connectionString, sourceSchema, workerLogin, workerAclRole, workerPassword);
             var workerBuilder = new NpgsqlConnectionStringBuilder(connectionString)
             {
@@ -395,8 +407,10 @@ public sealed class AuditSecurityPostgresAdapterTests
             await cleanup.OpenAsync();
             await using var command = new NpgsqlCommand(
                 $"DROP SCHEMA IF EXISTS {Q(sourceSchema)} CASCADE; DROP SCHEMA IF EXISTS {Q(auditSchema)} CASCADE; " +
-                $"REVOKE CONNECT ON DATABASE {Q(databaseName)} FROM {Q(workerLogin)}; " +
+                $"REVOKE CONNECT ON DATABASE {Q(databaseName)} FROM {Q(ingestionLogin)}, {Q(workerLogin)}; " +
+                $"REVOKE {Q(ingestionAclRole)} FROM {Q(ingestionLogin)}; " +
                 $"REVOKE {Q(workerAclRole)} FROM {Q(workerLogin)}; " +
+                $"DROP ROLE IF EXISTS {Q(ingestionLogin)}; DROP ROLE IF EXISTS {Q(ingestionAclRole)}; " +
                 $"DROP ROLE IF EXISTS {Q(workerLogin)}; DROP ROLE IF EXISTS {Q(workerAclRole)};", cleanup);
             await command.ExecuteNonQueryAsync();
         }
@@ -574,6 +588,95 @@ public sealed class AuditSecurityPostgresAdapterTests
                 updated_at_utc timestamptz NOT NULL DEFAULT clock_timestamp()
             );
             """);
+    }
+
+    private static async Task CreateIngestionRoleAsync(
+        string cs,
+        string auditSchema,
+        string login,
+        string aclRole,
+        string password)
+    {
+        await ExecuteAsync(cs, $"""
+            CREATE ROLE {Q(aclRole)} NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+            """);
+        await ExecuteAsync(cs, $"""
+            CREATE ROLE {Q(login)} LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS
+            PASSWORD '{password}';
+            """);
+        await ExecuteAsync(cs, $"GRANT {Q(aclRole)} TO {Q(login)} WITH ADMIN FALSE, INHERIT TRUE, SET TRUE;");
+        var databaseName = new NpgsqlConnectionStringBuilder(cs).Database;
+        if (string.IsNullOrWhiteSpace(databaseName))
+            throw new InvalidOperationException("The disposable PostgreSQL database name is required.");
+        await ExecuteAsync(cs, $"GRANT CONNECT ON DATABASE {Q(databaseName)} TO {Q(login)};");
+        await ExecuteAsync(cs, $"GRANT USAGE ON SCHEMA {Q(auditSchema)} TO {Q(aclRole)};");
+        await ExecuteAsync(cs, $"GRANT SELECT, INSERT, UPDATE ON {Q(auditSchema)}.stream_heads TO {Q(aclRole)};");
+        await ExecuteAsync(cs, $"GRANT SELECT, INSERT ON {Q(auditSchema)}.events TO {Q(aclRole)};");
+        await ExecuteAsync(cs, $"GRANT SELECT, INSERT ON {Q(auditSchema)}.acknowledgements TO {Q(aclRole)};");
+    }
+
+    private static async Task AssertIngestionLeastPrivilegeAsync(
+        string connectionString,
+        string auditSchema,
+        string sourceSchema)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(
+            """
+            SELECT
+                session_user = 'audit_security_ingest'
+                AND NOT r.rolsuper
+                AND NOT r.rolcreatedb
+                AND NOT r.rolcreaterole
+                AND NOT r.rolreplication
+                AND NOT r.rolbypassrls
+                AND has_schema_privilege(session_user, @audit_schema, 'USAGE')
+                AND NOT has_schema_privilege(session_user, @audit_schema, 'CREATE')
+                AND has_table_privilege(session_user, @stream_heads, 'SELECT')
+                AND has_table_privilege(session_user, @stream_heads, 'INSERT')
+                AND has_table_privilege(session_user, @stream_heads, 'UPDATE')
+                AND NOT has_table_privilege(session_user, @stream_heads, 'DELETE')
+                AND has_table_privilege(session_user, @events, 'SELECT')
+                AND has_table_privilege(session_user, @events, 'INSERT')
+                AND NOT has_table_privilege(session_user, @events, 'UPDATE')
+                AND NOT has_table_privilege(session_user, @events, 'DELETE')
+                AND has_table_privilege(session_user, @acknowledgements, 'SELECT')
+                AND has_table_privilege(session_user, @acknowledgements, 'INSERT')
+                AND NOT has_table_privilege(session_user, @acknowledgements, 'UPDATE')
+                AND NOT has_table_privilege(session_user, @acknowledgements, 'DELETE')
+                AND NOT has_schema_privilege(session_user, @source_schema, 'USAGE')
+            FROM pg_roles r
+            WHERE r.rolname = session_user;
+            """,
+            connection);
+        command.Parameters.AddWithValue("audit_schema", auditSchema);
+        command.Parameters.AddWithValue("source_schema", sourceSchema);
+        command.Parameters.AddWithValue("stream_heads", $"{auditSchema}.stream_heads");
+        command.Parameters.AddWithValue("events", $"{auditSchema}.events");
+        command.Parameters.AddWithValue("acknowledgements", $"{auditSchema}.acknowledgements");
+        Assert.True((bool)(await command.ExecuteScalarAsync())!);
+
+        await using var cannotReadOutbox = new NpgsqlCommand(
+            $"SELECT state FROM {Q(sourceSchema)}.audit_outbox_delivery LIMIT 1;",
+            connection);
+        var outboxDenied = await Assert.ThrowsAsync<PostgresException>(
+            () => cannotReadOutbox.ExecuteScalarAsync());
+        Assert.Equal("42501", outboxDenied.SqlState);
+
+        await using var cannotMutateEvents = new NpgsqlCommand(
+            $"UPDATE {Q(auditSchema)}.events SET outcome_code='tampered' WHERE false;",
+            connection);
+        var eventUpdateDenied = await Assert.ThrowsAsync<PostgresException>(
+            () => cannotMutateEvents.ExecuteNonQueryAsync());
+        Assert.Equal("42501", eventUpdateDenied.SqlState);
+
+        await using var cannotDeleteAcknowledgements = new NpgsqlCommand(
+            $"DELETE FROM {Q(auditSchema)}.acknowledgements WHERE false;",
+            connection);
+        var acknowledgementDeleteDenied = await Assert.ThrowsAsync<PostgresException>(
+            () => cannotDeleteAcknowledgements.ExecuteNonQueryAsync());
+        Assert.Equal("42501", acknowledgementDeleteDenied.SqlState);
     }
 
     private static async Task CreateWorkerRoleAsync(
