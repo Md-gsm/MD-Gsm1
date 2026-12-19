@@ -2994,6 +2994,71 @@ if ($auditCertificateProof.Count -ne 1 -or
     throw 'The installed AuditSecurity client certificate failed independent DPAPI, key ACL, non-exportability or chain validation.'
 }
 Write-Host 'PASS: both DPAPI delivery identities and the non-exportable machine mTLS client certificate are validated; ingestion and Outbox worker are enabled.'
+
+$clientCertificate = $null
+$certificateStore = [System.Security.Cryptography.X509Certificates.X509Store]::new(
+    [System.Security.Cryptography.X509Certificates.StoreName]::My,
+    [System.Security.Cryptography.X509Certificates.StoreLocation]::LocalMachine)
+try {
+    $certificateStore.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadOnly)
+    foreach ($candidate in $certificateStore.Certificates) {
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try {
+            $fingerprint = [BitConverter]::ToString($sha.ComputeHash($candidate.RawData)).Replace('-', '')
+        } finally {
+            $sha.Dispose()
+        }
+        if ($fingerprint -ceq [string]$initialAuditSecurity.MutualTls.ClientCertificateSha256Fingerprint) {
+            if ($null -ne $clientCertificate) {
+                throw 'The AuditSecurity SHA-256 client certificate fingerprint is ambiguous in LocalMachine My.'
+            }
+            $clientCertificate = $candidate
+        }
+    }
+    if ($null -eq $clientCertificate -or -not $clientCertificate.HasPrivateKey) {
+        throw 'The pinned AuditSecurity client certificate is not available with its private key in LocalMachine My.'
+    }
+} finally {
+    $certificateStore.Close()
+    $certificateStore.Dispose()
+}
+$ingestionUri = [Uri]::new([Uri]$initialNetworkConfig.Network.ApiBaseUrl, 'api/v1/audit/events')
+$probeBody = [System.Net.Http.StringContent]::new('{}', [Text.Encoding]::UTF8, 'application/json')
+$noCertificateHandler = [System.Net.Http.HttpClientHandler]::new()
+$noCertificateHandler.AllowAutoRedirect = $false
+$noCertificateHandler.UseProxy = $false
+$noCertificateHandler.ClientCertificateOptions = [System.Net.Http.ClientCertificateOption]::Manual
+$noCertificateClient = [System.Net.Http.HttpClient]::new($noCertificateHandler, $true)
+try {
+    $noCertificateResponse = $noCertificateClient.PostAsync($ingestionUri, $probeBody).GetAwaiter().GetResult()
+    if ([int]$noCertificateResponse.StatusCode -ne 401) {
+        throw ('AuditSecurity ingestion did not reject a request without a client certificate. Status=' + [string]$noCertificateResponse.StatusCode)
+    }
+} finally {
+    if ($null -ne $noCertificateResponse) { $noCertificateResponse.Dispose() }
+    $noCertificateClient.Dispose()
+    $probeBody.Dispose()
+}
+
+$authenticatedHandler = [System.Net.Http.HttpClientHandler]::new()
+$authenticatedHandler.AllowAutoRedirect = $false
+$authenticatedHandler.UseProxy = $false
+$authenticatedHandler.ClientCertificateOptions = [System.Net.Http.ClientCertificateOption]::Manual
+$authenticatedHandler.ClientCertificates.Add($clientCertificate)
+$authenticatedClient = [System.Net.Http.HttpClient]::new($authenticatedHandler, $true)
+$authenticatedBody = [System.Net.Http.StringContent]::new('{}', [Text.Encoding]::UTF8, 'application/json')
+try {
+    $authenticatedResponse = $authenticatedClient.PostAsync($ingestionUri, $authenticatedBody).GetAwaiter().GetResult()
+    if ([int]$authenticatedResponse.StatusCode -notin @(400, 422)) {
+        throw ('The pinned machine mTLS client certificate did not pass authentication to the AuditSecurity endpoint. Status=' + [string]$authenticatedResponse.StatusCode)
+    }
+} finally {
+    if ($null -ne $authenticatedResponse) { $authenticatedResponse.Dispose() }
+    $authenticatedClient.Dispose()
+    $authenticatedBody.Dispose()
+}
+Write-Host 'PASS: the real HTTPS ingestion endpoint returns 401 without a client certificate and reaches payload validation with the pinned machine mTLS certificate.'
+
 $initialBootstrap = $initialNetworkConfig.IdentityAccess.O46Bootstrap
 $initialDatabaseStatePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-state.json'
 $initialDatabaseState = Get-Content -LiteralPath $initialDatabaseStatePath -Raw | ConvertFrom-Json
