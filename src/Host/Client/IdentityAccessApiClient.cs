@@ -187,6 +187,26 @@ public sealed class IdentityAccessApiClient(HttpClient httpClient)
             new OwnerAssignAccountRoleRequest(accountId, roleKey, reason), cancellationToken);
     }
 
+    public Task SetOwnerAccountEnabledAsync(
+        string accessToken, Guid accountId, bool enabled, string reason,
+        CancellationToken cancellationToken = default)
+    {
+        if (accountId == Guid.Empty) throw new ArgumentException("Account ID is required.", nameof(accountId));
+        return SendOwnerNoContentRequestAsync(
+            HttpMethod.Post, $"api/v1/identity/owner/accounts/{accountId:D}/status", accessToken,
+            new OwnerSetAccountEnabledRequest(accountId, enabled, reason), cancellationToken);
+    }
+
+    public Task ResetOwnerManagedAccountPasswordAsync(
+        string accessToken, Guid accountId, string temporaryPassword, string reason,
+        CancellationToken cancellationToken = default)
+    {
+        if (accountId == Guid.Empty) throw new ArgumentException("Account ID is required.", nameof(accountId));
+        return SendOwnerNoContentRequestAsync(
+            HttpMethod.Post, $"api/v1/identity/owner/accounts/{accountId:D}/password/reset", accessToken,
+            new OwnerResetAccountPasswordRequest(accountId, temporaryPassword, reason), cancellationToken);
+    }
+
     public Task<OwnerPermissionGrantMutationResponse> SetOwnerAccountPermissionGrantAsync(
         string accessToken, OwnerSetAccountPermissionGrantRequest request,
         CancellationToken cancellationToken = default) =>
