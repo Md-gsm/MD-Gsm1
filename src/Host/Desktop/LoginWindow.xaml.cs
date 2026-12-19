@@ -24,9 +24,18 @@ public partial class LoginWindow : Window
 
     internal AuthenticatedIdentityAccessSession? Session { get; private set; }
 
-    public LoginWindow()
+    public LoginWindow() : this(null)
+    {
+    }
+
+    internal LoginWindow(DesktopApiConnection? readyConnection)
     {
         InitializeComponent();
+        if (readyConnection is not null)
+        {
+            _connection = readyConnection;
+            return;
+        }
 
         try
         {
