@@ -222,6 +222,8 @@ function Invoke-Psql(
         if (-not (Test-Path -LiteralPath $temporaryDirectory -PathType Container)) {
             New-Item -ItemType Directory -Path $temporaryDirectory -Force | Out-Null
             Set-ExactAcl $temporaryDirectory $true $script:adminSid $script:serviceSid
+        } else {
+            Assert-ExactAcl $temporaryDirectory $true $script:adminSid $script:serviceSid
         }
         $temporarySql = Join-Path $temporaryDirectory ([Guid]::NewGuid().ToString('N') + '.sql')
         [System.IO.File]::WriteAllText($temporarySql, $Sql, [Text.UTF8Encoding]::new($false))
