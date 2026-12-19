@@ -57,8 +57,22 @@ BEGIN
               AND NOT admin_option AND NOT inherit_option AND set_option
        )
        OR (SELECT count(*) FROM pg_catalog.pg_auth_members WHERE roleid=ingestion_acl) <> 1
-       OR (SELECT count(*) FROM pg_catalog.pg_auth_members WHERE roleid=worker_acl) <> 1 THEN
+       OR (SELECT count(*) FROM pg_catalog.pg_auth_members WHERE roleid=worker_acl) <> 1
+       OR EXISTS (SELECT 1 FROM pg_catalog.pg_auth_members WHERE member=ingestion_acl)
+       OR EXISTS (SELECT 1 FROM pg_catalog.pg_auth_members WHERE member=worker_acl) THEN
         RAISE EXCEPTION 'AuditSecurity delivery LOGIN membership must be one exact SET-only capability edge';
+    END IF;
+
+    IF has_schema_privilege('audit_ingestion','audit_security','USAGE')
+       OR has_schema_privilege('audit_ingestion','organization','USAGE')
+       OR has_table_privilege('audit_ingestion','audit_security.events','SELECT')
+       OR has_table_privilege('audit_ingestion','audit_security.events','INSERT')
+       OR has_table_privilege('audit_ingestion','organization.audit_outbox_delivery','SELECT')
+       OR has_schema_privilege('audit_delivery_worker','audit_security','USAGE')
+       OR has_schema_privilege('audit_delivery_worker','organization','USAGE')
+       OR has_table_privilege('audit_delivery_worker','audit_security.events','SELECT')
+       OR has_table_privilege('audit_delivery_worker','organization.audit_outbox_delivery','SELECT') THEN
+        RAISE EXCEPTION 'AuditSecurity LOGIN roles must not hold direct table/schema privileges; use only the exact SET-only capability role';
     END IF;
 
     IF NOT has_database_privilege('audit_ingestion', current_database(), 'CONNECT')
