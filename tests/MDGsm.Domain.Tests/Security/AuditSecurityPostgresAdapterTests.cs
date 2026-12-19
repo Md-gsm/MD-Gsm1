@@ -213,6 +213,21 @@ public sealed class AuditSecurityPostgresAdapterTests
                 await transaction.RollbackAsync();
             }
 
+            var unexpectedWorkerRole = "audit_delivery_worker_extra_" + suffix;
+            await ExecuteAsync(connectionString,
+                $"CREATE ROLE {Q(unexpectedWorkerRole)} NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;");
+            await ExecuteAsync(connectionString,
+                $"GRANT {Q(unexpectedWorkerRole)} TO {Q(workerLogin)} WITH ADMIN FALSE, INHERIT FALSE, SET TRUE;");
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                outboxStore.ClaimBatchAsync(
+                    AuditEventOutboxWorkerIdentity.LogicalIdentity,
+                    10,
+                    TimeSpan.FromMinutes(1),
+                    CancellationToken.None));
+            await ExecuteAsync(connectionString,
+                $"REVOKE {Q(unexpectedWorkerRole)} FROM {Q(workerLogin)};");
+            await ExecuteAsync(connectionString, $"DROP ROLE {Q(unexpectedWorkerRole)};");
+
             var ingestion = new AuditEventIngestionContractAdapter(appender);
             var ingestionBuilder = WebApplication.CreateBuilder();
             ingestionBuilder.WebHost.UseTestServer();
