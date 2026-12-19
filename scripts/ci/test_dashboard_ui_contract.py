@@ -352,5 +352,51 @@ class DashboardUiContractTests(unittest.TestCase):
         self.assertLess(brand.index('Text="MD"'), brand.index('Text="MD-Gsm"'))
 
 
+    def test_dashboard_requires_server_dashboard_permission_and_session_permission_snapshot(self):
+        app = (ROOT / "src/Host/Desktop/App.xaml.cs").read_text(encoding="utf-8")
+        login = (ROOT / "src/Host/Desktop/LoginWindow.xaml.cs").read_text(encoding="utf-8")
+        session = (ROOT / "src/Host/Desktop/AuthenticatedIdentityAccessSession.cs").read_text(encoding="utf-8")
+        self.assertIn('if (!session.HasPermission("dashboard.read"))', app)
+        self.assertIn("GetCurrentPermissionContextAsync", login)
+        self.assertIn("permissionContext.AccountId != accountId", session)
+        self.assertIn("permissionContext.SessionId != sessionId", session)
+        self.assertIn("PermissionKeys = permissionContext.PermissionKeys.ToFrozenSet", session)
+
+    def test_dashboard_menu_catalog_is_filtered_by_explicit_permission_mapping(self):
+        main = (ROOT / "src/Host/Desktop/MainWindow.xaml.cs").read_text(encoding="utf-8")
+        mapping = (ROOT / "src/Host/Desktop/MenuPermissionMap.cs").read_text(encoding="utf-8")
+        self.assertIn("FilterCatalogByPermissions(catalog, session.PermissionKeys)", main)
+        self.assertIn("MenuPermissionMap.IsVisible(item.Id, permissions)", main)
+        self.assertIn("return null;", mapping)
+        self.assertIn('return "sales.refund.approve";', mapping)
+        self.assertIn('return "identity.credentials.reset";', mapping)
+        self.assertIn('return "cash.reconcile";', mapping)
+        self.assertIn('return "inventory.adjust.approve";', mapping)
+
+    def test_owner_access_management_is_hidden_for_non_owner_and_uses_server_routes(self):
+        main = (ROOT / "src/Host/Desktop/MainWindow.xaml.cs").read_text(encoding="utf-8")
+        owner_ui = (ROOT / "src/Host/Desktop/OwnerAccessManagementWindow.xaml.cs").read_text(encoding="utf-8")
+        api = (ROOT / "src/Host/Api/IdentityAccessOwnerAdministrationEndpoints.cs").read_text(encoding="utf-8")
+        self.assertIn("OwnerAccessButton.Visibility = session.IsProductOwner", main)
+        self.assertIn("if (!session.IsProductOwner || !session.IsUsable)", owner_ui)
+        self.assertIn("CreateOwnerAccountAsync", owner_ui)
+        self.assertIn("SetOwnerAccountPermissionGrantAsync", owner_ui)
+        self.assertIn("SetOwnerAccountEnabledAsync", owner_ui)
+        self.assertIn("ResetOwnerManagedAccountPasswordAsync", owner_ui)
+        self.assertIn("identity.owner_create_account", api)
+        self.assertIn("identity.owner_set_account_permission_grant", api)
+        self.assertIn("identity.owner_set_account_enabled", api)
+        self.assertIn("identity.owner_reset_account_password", api)
+
+    def test_permission_context_route_is_session_protected_and_database_backed(self):
+        api = (ROOT / "src/Host/Api/Program.cs").read_text(encoding="utf-8")
+        middleware = (ROOT / "src/Host/Api/Security/SessionAuthenticationMiddleware.cs").read_text(encoding="utf-8")
+        migration = (ROOT / "database/migrations/0032_identityaccess_account_permission_grants.sql").read_text(encoding="utf-8")
+        self.assertIn('/api/v1/identity/access-context/permissions', api)
+        self.assertIn("identity.list_live_account_permissions", api)
+        self.assertIn("StartsWithSegments(AccessContextPath", middleware)
+        self.assertIn("CREATE OR REPLACE FUNCTION identity.list_live_account_permissions", migration)
+        self.assertIn("organization.bootstrap.assign_initial_owner_resources", migration)
+
 if __name__ == "__main__":
     unittest.main()
