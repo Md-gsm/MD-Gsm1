@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using MDGsm.Organization.Application;
 using MDGsm.Organization.Domain;
 using Npgsql;
@@ -54,7 +55,7 @@ public sealed class AuditSecurityPostgresAdapterTests
         var auditSchema = "audit_adapter_" + suffix;
         var sourceSchema = "source_outbox_" + suffix;
         var ingestionLogin = AuditEventIngestionIdentity.PostgreSqlLogin;
-        var ingestionAclRole = "mdgsm_audit_security_ingest_" + suffix;
+        var ingestionAclRole = AuditEventIngestionIdentity.PostgreSqlAclRole;
         var ingestionPassword = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         var workerLogin = "audit_delivery_worker_" + suffix;
         var workerAclRole = "mdgsm_audit_delivery_worker_" + suffix;
@@ -71,6 +72,12 @@ public sealed class AuditSecurityPostgresAdapterTests
                 Password = ingestionPassword
             };
             await using var dataSource = NpgsqlDataSource.Create(ingestionConnectionBuilder.ConnectionString);
+            var privilegeVerifier = new AuditSecurityIngestionDatabasePrivilegeVerifier(
+                dataSource,
+                auditSchema,
+                ingestionConnectionBuilder.Database,
+                NullLogger<AuditSecurityIngestionDatabasePrivilegeVerifier>.Instance);
+            await privilegeVerifier.VerifyAsync(CancellationToken.None);
             await AssertIngestionLeastPrivilegeAsync(
                 ingestionConnectionBuilder.ConnectionString, auditSchema, sourceSchema);
             await CreateWorkerRoleAsync(connectionString, sourceSchema, workerLogin, workerAclRole, workerPassword);
