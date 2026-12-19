@@ -279,6 +279,64 @@ public sealed class AuditSecurityHostRegistrationTests
         Assert.Equal("TLS-Client-Certificate", context.Response.Headers.WWWAuthenticate.ToString());
     }
 
+    [Fact]
+    public async Task Enabled_machine_ingestion_rejects_https_without_the_pinned_client_certificate()
+    {
+        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        {
+            ["AuditSecurity:Ingestion:Enabled"] = "true",
+            ["AuditSecurity:MutualTls:ClientCertificateSha256Fingerprint"] = new string('A', 64),
+            ["AuditSecurity:MutualTls:RootCaSha256Fingerprint"] = new string('B', 64)
+        });
+        var context = new DefaultHttpContext();
+        context.Request.Path = AuditSecurityMachineAuthenticationMiddleware.IngestionPath;
+        context.Request.Scheme = "https";
+        context.Request.ContentLength = 1;
+        var bodyRead = false;
+        context.Request.Body = new CallbackReadStream(() => bodyRead = true);
+        var called = false;
+        var middleware = new AuditSecurityMachineAuthenticationMiddleware(
+            _ =>
+            {
+                called = true;
+                return Task.CompletedTask;
+            },
+            configuration,
+            NullLogger<AuditSecurityMachineAuthenticationMiddleware>.Instance);
+
+        await middleware.InvokeAsync(context);
+
+        Assert.False(called);
+        Assert.False(bodyRead);
+        Assert.Equal(StatusCodes.Status401Unauthorized, context.Response.StatusCode);
+        Assert.Equal("TLS-Client-Certificate", context.Response.Headers.WWWAuthenticate.ToString());
+    }
+
+    private sealed class CallbackReadStream(Action onRead) : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => 1;
+        public override long Position { get => 0; set => throw new NotSupportedException(); }
+        public override void Flush() => throw new NotSupportedException();
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            onRead();
+            return 0;
+        }
+        public override ValueTask<int> ReadAsync(
+            Memory<byte> buffer,
+            CancellationToken cancellationToken = default)
+        {
+            onRead();
+            return ValueTask.FromResult(0);
+        }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
     private static IConfiguration BuildConfiguration(
         IDictionary<string, string?>? values = null) =>
         new ConfigurationBuilder()
