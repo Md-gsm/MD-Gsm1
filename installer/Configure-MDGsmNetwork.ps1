@@ -1090,9 +1090,21 @@ if (-not (Test-Path -LiteralPath $auditSecurityMachineCertificateProvisionerPath
     throw 'The AuditSecurity machine mTLS certificate provisioner is missing from the installed product.'
 }
 $oldAuditSecurity = if ($null -eq $oldConfig) { $null } else { $oldConfig.AuditSecurity }
+$databaseStatePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-state.json'
+if (-not (Test-Path -LiteralPath $databaseStatePath -PathType Leaf)) {
+    throw 'The product-managed PostgreSQL provisioning state is missing; the original Setup SID cannot be verified for the mTLS key ACL.'
+}
+$databaseState = Get-Content -LiteralPath $databaseStatePath -Raw | ConvertFrom-Json -ErrorAction Stop
+$provisioningAdminSid = [System.Security.Principal.SecurityIdentifier]::new(
+    [string]$databaseState.ProvisioningAdminSid).Value
+if ($null -ne $oldConfig -and $null -ne $oldConfig.IdentityAccess.O46Bootstrap -and
+    [string]$oldConfig.IdentityAccess.O46Bootstrap.AuthorizedOperatorSid -cne $provisioningAdminSid) {
+    throw 'The persisted O-46 Setup operator SID differs from the original PostgreSQL provisioning SID; mTLS private-key ownership will not be changed.'
+}
 $auditProvisioningArguments = @{
     RootCaThumbprint = $root.Thumbprint
     ProtectedApiSecretsDirectory = $apiSecretsDirectory
+    ProvisioningAdminSid = $provisioningAdminSid
 }
 if ($null -ne $oldAuditSecurity) {
     $oldMutualTls = $oldAuditSecurity.MutualTls
