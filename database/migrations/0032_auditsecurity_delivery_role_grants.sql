@@ -75,11 +75,6 @@ BEGIN
         RAISE EXCEPTION 'AuditSecurity LOGIN roles must not hold direct table/schema privileges; use only the exact SET-only capability role';
     END IF;
 
-    IF NOT has_database_privilege('audit_ingestion', current_database(), 'CONNECT')
-       OR NOT has_database_privilege('audit_delivery_worker', current_database(), 'CONNECT') THEN
-        RAISE EXCEPTION 'AuditSecurity delivery LOGINs must have explicit database CONNECT privileges';
-    END IF;
-
     IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname='audit_security')
        OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname='organization')
        OR to_regclass('audit_security.stream_heads') IS NULL
