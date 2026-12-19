@@ -727,7 +727,7 @@ function Get-ProvisioningSql([string] $FileName, [hashtable] $Tokens = @{}) {
 }
 
 function Assert-ProvisioningSqlBundle {
-    foreach ($fileName in @('0000-create-database.sql','0001-create-runtime-group.sql','0002-create-api-login.sql','0003-grant-connect.sql')) {
+    foreach ($fileName in @('0000-create-database.sql','0001-create-runtime-group.sql','0002-create-api-login.sql','0003-grant-connect.sql','0003-auditsecurity-delivery-identities.sql')) {
         $sql = if ($fileName -eq '0002-create-api-login.sql') {
             Get-ProvisioningSql $fileName @{ '__MDGSM_API_PASSWORD_SQL_LITERAL__' = (ConvertTo-SqlLiteral 'MDGSM_PREFLIGHT_ONLY') }
         } else {
@@ -1476,6 +1476,7 @@ WHERE n.nspname='identity_bootstrap';
     }
 
     if (-not $SkipApplicationMigrations) {
+        New-AuditSecurityDeliveryIdentities ([string]$state.ProvisioningAdminSid)
         $migrationArguments = @{
             Port = [int]$state.Port
             ClusterAdminSecretPath = $adminSecretPath
@@ -1488,8 +1489,8 @@ WHERE n.nspname='identity_bootstrap';
         foreach ($migrationLine in $migrationStageOutput) { Write-Host ('Application migration stage: ' + [string]$migrationLine) }
         $migrationVerifiedAtUtc = [DateTime]::UtcNow.ToString('o')
         if ($state -is [System.Collections.IDictionary]) {
-            $state['ApplicationMigrationCount'] = 21
-            $state['ApplicationMigrationMaxVersion'] = 31
+            $state['ApplicationMigrationCount'] = 24
+            $state['ApplicationMigrationMaxVersion'] = 32
             $state['ApplicationMigrationsVerifiedAtUtc'] = $migrationVerifiedAtUtc
         } else {
             $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationCount -Value 21 -Force
@@ -1515,7 +1516,7 @@ WHERE n.nspname='identity_bootstrap';
     Write-Host 'PASS: managed PostgreSQL 18.7 verified; mdgsm database and least-privilege API LOGIN provisioned; database and independent IdentityAccess privacy HMAC secrets DPAPI-protected and ACL-restricted.'
     $script:freshInstallAttempt = $false
     if (-not $SkipApplicationMigrations) {
-        Write-Host 'Application migrations 0001-0031 and restricted IdentityAccess/Organization/Accounting Runtime ACLs are applied and verified.'
+        Write-Host 'Application migrations 0001-0032 and restricted IdentityAccess/Organization/Accounting/AuditSecurity delivery ACLs are applied and verified.'
     }
 }
 catch {
