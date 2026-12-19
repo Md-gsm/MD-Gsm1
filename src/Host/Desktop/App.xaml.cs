@@ -66,7 +66,9 @@ public partial class App : Application
         }
 
         completedWizard?.Hide();
-        var loginWindow = new LoginWindow(readyConnection);
+        var loginWindow = new LoginWindow();
+        if (readyConnection is not null)
+            loginWindow.ReplaceConnection(readyConnection);
         MainWindow = loginWindow;
         var loginResult = loginWindow.ShowDialog();
         var session = loginWindow.TakeSession();
