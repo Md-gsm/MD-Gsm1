@@ -57,6 +57,22 @@ SELECT CASE WHEN (
       FROM identity.accounts WHERE account_id = :'worker_id'::uuid
 ) THEN 1 ELSE 1/0 END;
 
+SELECT CASE WHEN EXISTS (
+    SELECT 1 FROM identity.owner_list_accounts(
+        :'owner_id'::uuid, :'owner_session_id'::uuid, 1
+    ) WHERE account_id = :'worker_id'::uuid
+) THEN 1 ELSE 1/0 END;
+SELECT CASE WHEN EXISTS (
+    SELECT 1 FROM identity.owner_list_assignable_roles(
+        :'owner_id'::uuid, :'owner_session_id'::uuid, 1
+    ) WHERE role_key = 'viewer'
+) THEN 1 ELSE 1/0 END;
+SELECT CASE WHEN EXISTS (
+    SELECT 1 FROM identity.owner_list_manageable_permissions(
+        :'owner_id'::uuid, :'owner_session_id'::uuid, 1
+    ) WHERE permission_key = 'reports.read'
+) THEN 1 ELSE 1/0 END;
+
 RESET ROLE;
 
 INSERT INTO identity.sessions
