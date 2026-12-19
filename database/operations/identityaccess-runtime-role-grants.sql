@@ -146,8 +146,11 @@ BEGIN
        OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.bootstrap_operations', 'SELECT')
        OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.bootstrap_challenges', 'SELECT')
        OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.sessions', 'SELECT')
-       OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.permissions', 'SELECT') THEN
-        RAISE EXCEPTION 'mdgsm_schema_owner lacks one or more exact SELECT privileges required by Owner readers';
+       OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.permissions', 'SELECT')
+       OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.account_permission_grants', 'SELECT')
+       OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.account_permission_grants', 'INSERT')
+       OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.account_permission_grants', 'UPDATE') THEN
+        RAISE EXCEPTION 'mdgsm_schema_owner lacks one or more exact SELECT/DML privileges required by Owner readers and grant history';
     END IF;
 
     IF NOT has_column_privilege('mdgsm_schema_owner', 'identity.accounts', 'updated_at_utc', 'UPDATE')
@@ -208,6 +211,31 @@ BEGIN
           AND pg_catalog.pg_get_userbyid(function.proowner) <> 'mdgsm_schema_owner'
     ) THEN
         RAISE EXCEPTION 'All IdentityAccess Owner reader functions must be owned by mdgsm_schema_owner';
+    END IF;
+
+    IF EXISTS (
+        SELECT 1
+        FROM pg_catalog.pg_proc AS function
+        WHERE function.oid IN (
+            'identity.has_account_permission(uuid, text)'::regprocedure,
+            'identity.has_live_account_permission(uuid, uuid, bigint, text)'::regprocedure,
+            'identity.has_live_account_permission_for_scope(uuid, uuid, bigint, text, text, uuid)'::regprocedure,
+            'identity.list_live_account_permissions(uuid, uuid, bigint)'::regprocedure,
+            'identity.owner_create_account(uuid, uuid, bigint, uuid, text, text, text, smallint, text, text, text)'::regprocedure,
+            'identity.owner_assign_account_role(uuid, uuid, bigint, uuid, text, text)'::regprocedure,
+            'identity.owner_set_account_permission_grant(uuid, uuid, bigint, uuid, text, text, text, uuid, text)'::regprocedure,
+            'identity.owner_revoke_account_permission_grant(uuid, uuid, bigint, uuid, uuid, text)'::regprocedure,
+            'identity.owner_revoke_account_sessions(uuid, uuid, bigint, uuid, text)'::regprocedure,
+            'identity.owner_set_account_enabled(uuid, uuid, bigint, uuid, boolean, text)'::regprocedure,
+            'identity.owner_reset_account_password(uuid, uuid, bigint, uuid, text, smallint, text)'::regprocedure,
+            'identity.owner_list_accounts(uuid, uuid, bigint)'::regprocedure,
+            'identity.owner_list_assignable_roles(uuid, uuid, bigint)'::regprocedure,
+            'identity.owner_list_manageable_permissions(uuid, uuid, bigint)'::regprocedure,
+            'identity.owner_list_account_permission_grants(uuid, uuid, bigint, uuid)'::regprocedure
+        )
+          AND pg_catalog.pg_get_userbyid(function.proowner) <> 'mdgsm_schema_owner'
+    ) THEN
+        RAISE EXCEPTION 'All Migration 0032 permission and Owner administration functions must be owned by mdgsm_schema_owner';
     END IF;
 
     FOREACH object_name IN ARRAY ARRAY[
