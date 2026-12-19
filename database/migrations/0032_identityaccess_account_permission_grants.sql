@@ -704,3 +704,160 @@ COMMENT ON FUNCTION identity.has_live_account_permission(uuid, uuid, bigint, tex
     'Current IdentityAccess authorization for ordinary accounts. Exact session and credential version are validated and permission/grant/role rows are locked FOR SHARE; explicit global account override wins over the role baseline. Immutable Product Owner authority delegates to Migration 0031.';
 COMMENT ON FUNCTION identity.owner_set_account_permission_grant(uuid, uuid, bigint, uuid, text, text, text, uuid, text) IS
     'Owner-only, live-session checked upsert for one account permission override. Organization remains authoritative for Branch/Warehouse resource existence and assignment validation; these opaque IDs never replace that validation.';
+
+
+-- Owner-only read projections for the management workspace. The API never receives
+-- direct SELECT on IdentityAccess account/grant tables.
+CREATE OR REPLACE FUNCTION identity.owner_list_accounts(
+    p_actor_account_id uuid,
+    p_actor_session_id uuid,
+    p_actor_credential_version bigint
+)
+RETURNS TABLE (
+    account_id uuid,
+    login_name text,
+    display_name text,
+    is_enabled boolean,
+    role_keys text,
+    created_at_utc timestamptz
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, identity, pg_temp
+AS $function$
+BEGIN
+    IF NOT identity.has_live_product_owner_permission(
+        p_actor_account_id, p_actor_session_id, p_actor_credential_version, 'identity.accounts.read') THEN
+        RAISE EXCEPTION 'Owner account listing denied' USING ERRCODE = '42501';
+    END IF;
+
+    RETURN QUERY
+    SELECT account.account_id,
+           account.login_name,
+           COALESCE(account.display_name, ''),
+           account.is_enabled,
+           COALESCE(string_agg(role_row.role_key, ',' ORDER BY role_row.role_key), ''),
+           account.created_at_utc
+      FROM identity.accounts AS account
+      LEFT JOIN identity.account_roles AS account_role
+        ON account_role.account_id = account.account_id
+      LEFT JOIN identity.roles AS role_row
+        ON role_row.role_id = account_role.role_id
+     WHERE NOT identity.is_product_owner_account(account.account_id)
+     GROUP BY account.account_id, account.login_name, account.display_name,
+              account.is_enabled, account.created_at_utc
+     ORDER BY account.created_at_utc DESC, account.account_id
+     LIMIT 250;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION identity.owner_list_assignable_roles(
+    p_actor_account_id uuid,
+    p_actor_session_id uuid,
+    p_actor_credential_version bigint
+)
+RETURNS TABLE (role_key text, display_name text)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, identity, pg_temp
+AS $function$
+BEGIN
+    IF NOT identity.has_live_product_owner_permission(
+        p_actor_account_id, p_actor_session_id, p_actor_credential_version, 'identity.roles.assign') THEN
+        RAISE EXCEPTION 'Owner role catalog read denied' USING ERRCODE = '42501';
+    END IF;
+
+    RETURN QUERY
+    SELECT role_row.role_key, role_row.display_name
+      FROM identity.roles AS role_row
+     WHERE role_row.is_assignable
+       AND role_row.role_key <> 'super_admin'
+     ORDER BY role_row.display_name, role_row.role_key;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION identity.owner_list_manageable_permissions(
+    p_actor_account_id uuid,
+    p_actor_session_id uuid,
+    p_actor_credential_version bigint
+)
+RETURNS TABLE (permission_key text, display_name text, risk_level text)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, identity, pg_temp
+AS $function$
+BEGIN
+    IF NOT identity.has_live_product_owner_permission(
+        p_actor_account_id, p_actor_session_id, p_actor_credential_version, 'identity.permissions.manage') THEN
+        RAISE EXCEPTION 'Owner permission catalog read denied' USING ERRCODE = '42501';
+    END IF;
+
+    RETURN QUERY
+    SELECT permission.permission_key, permission.display_name, permission.risk_level
+      FROM identity.permissions AS permission
+     WHERE permission.is_active
+       AND permission.permission_key <> 'organization.bootstrap.assign_initial_owner_resources'
+     ORDER BY permission.permission_key;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION identity.owner_list_account_permission_grants(
+    p_actor_account_id uuid,
+    p_actor_session_id uuid,
+    p_actor_credential_version bigint,
+    p_target_account_id uuid
+)
+RETURNS TABLE (
+    account_permission_grant_id uuid,
+    permission_key text,
+    effect text,
+    scope_kind text,
+    scope_id uuid,
+    grant_reason text,
+    granted_at_utc timestamptz
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, identity, pg_temp
+AS $function$
+BEGIN
+    IF NOT identity.has_live_product_owner_permission(
+        p_actor_account_id, p_actor_session_id, p_actor_credential_version, 'identity.permissions.manage') THEN
+        RAISE EXCEPTION 'Owner account permission listing denied' USING ERRCODE = '42501';
+    END IF;
+    IF p_target_account_id IS NULL OR p_target_account_id = p_actor_account_id
+       OR identity.is_product_owner_account(p_target_account_id) THEN
+        RAISE EXCEPTION 'Owner or self permission records are not managed as employee grants' USING ERRCODE = '42501';
+    END IF;
+
+    RETURN QUERY
+    SELECT grant_row.account_permission_grant_id,
+           permission.permission_key,
+           grant_row.effect,
+           grant_row.scope_kind,
+           grant_row.scope_id,
+           grant_row.grant_reason,
+           grant_row.granted_at_utc
+      FROM identity.account_permission_grants AS grant_row
+      JOIN identity.permissions AS permission
+        ON permission.permission_id = grant_row.permission_id
+     WHERE grant_row.account_id = p_target_account_id
+       AND grant_row.revoked_at_utc IS NULL
+     ORDER BY grant_row.granted_at_utc DESC, grant_row.account_permission_grant_id;
+END;
+$function$;
+
+ALTER FUNCTION identity.owner_list_accounts(uuid, uuid, bigint) OWNER TO mdgsm_schema_owner;
+ALTER FUNCTION identity.owner_list_assignable_roles(uuid, uuid, bigint) OWNER TO mdgsm_schema_owner;
+ALTER FUNCTION identity.owner_list_manageable_permissions(uuid, uuid, bigint) OWNER TO mdgsm_schema_owner;
+ALTER FUNCTION identity.owner_list_account_permission_grants(uuid, uuid, bigint, uuid) OWNER TO mdgsm_schema_owner;
+
+REVOKE ALL ON FUNCTION identity.owner_list_accounts(uuid, uuid, bigint) FROM PUBLIC;
+REVOKE ALL ON FUNCTION identity.owner_list_assignable_roles(uuid, uuid, bigint) FROM PUBLIC;
+REVOKE ALL ON FUNCTION identity.owner_list_manageable_permissions(uuid, uuid, bigint) FROM PUBLIC;
+REVOKE ALL ON FUNCTION identity.owner_list_account_permission_grants(uuid, uuid, bigint, uuid) FROM PUBLIC;
+
+GRANT EXECUTE ON FUNCTION identity.owner_list_accounts(uuid, uuid, bigint) TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION identity.owner_list_assignable_roles(uuid, uuid, bigint) TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION identity.owner_list_manageable_permissions(uuid, uuid, bigint) TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION identity.owner_list_account_permission_grants(uuid, uuid, bigint, uuid) TO mdgsm_runtime;
