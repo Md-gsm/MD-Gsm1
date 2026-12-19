@@ -48,7 +48,7 @@ public sealed class AuditEventAppender(
 
             if (CryptographicOperations.FixedTimeEquals(existing.IntentDigest.Span, intentDigest))
             {
-                return new AuditAppendReceipt(
+                var replayReceipt = new AuditAppendReceipt(
                     existing.Intent.EventId,
                     existing.Intent.AuditStreamId,
                     existing.Sequence,
@@ -56,6 +56,9 @@ public sealed class AuditEventAppender(
                     true,
                     ModuleContractVersion.Current,
                     intentDigestHex);
+                await transaction.PersistAcknowledgementAsync(replayReceipt, cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                return replayReceipt;
             }
 
             throw new AuditEventConflictException(
@@ -70,11 +73,7 @@ public sealed class AuditEventAppender(
         await transaction.AdvanceStreamHeadAsync(
             intent.AuditStreamId, nextSequence, record.EventHash, cancellationToken);
 
-        // A transport failure during Commit may have an unknown outcome. The caller retries the
-        // same EventId and identical intent; the unique EventId lookup resolves the original row.
-        await transaction.CommitAsync(cancellationToken);
-
-        return new AuditAppendReceipt(
+        var appendReceipt = new AuditAppendReceipt(
             intent.EventId,
             intent.AuditStreamId,
             record.Sequence,
@@ -82,6 +81,13 @@ public sealed class AuditEventAppender(
             false,
             ModuleContractVersion.Current,
             intentDigestHex);
+        await transaction.PersistAcknowledgementAsync(appendReceipt, cancellationToken);
+
+        // A transport failure during Commit may have an unknown outcome. The caller retries the
+        // same EventId and identical intent; the unique EventId lookup resolves the original row
+        // and returns the same durable acknowledgement.
+        await transaction.CommitAsync(cancellationToken);
+        return appendReceipt;
     }
 }
 
