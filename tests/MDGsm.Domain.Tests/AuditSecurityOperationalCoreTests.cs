@@ -324,12 +324,19 @@ public sealed class AuditSecurityOperationalCoreTests
 
             if (_acknowledgements.TryGetValue(acknowledgement.EventId, out var existingAcknowledgement))
             {
-                if (existingAcknowledgement != acknowledgement)
+                // Duplicate describes this HTTP/request attempt, not the durable receipt.
+                // A first append and an idempotent replay therefore share one durable ACK.
+                if (existingAcknowledgement.EventId != acknowledgement.EventId
+                    || existingAcknowledgement.AuditStreamId != acknowledgement.AuditStreamId
+                    || existingAcknowledgement.Sequence != acknowledgement.Sequence
+                    || !string.Equals(existingAcknowledgement.ContractVersion, acknowledgement.ContractVersion, StringComparison.Ordinal)
+                    || !string.Equals(existingAcknowledgement.IntentDigestHex, acknowledgement.IntentDigestHex, StringComparison.Ordinal)
+                    || !string.Equals(existingAcknowledgement.EventHashHex, acknowledgement.EventHashHex, StringComparison.Ordinal))
                     throw new AuditEventConflictException("EventId already has a conflicting durable acknowledgement.");
             }
             else
             {
-                _acknowledgements.Add(acknowledgement.EventId, acknowledgement);
+                _acknowledgements.Add(acknowledgement.EventId, acknowledgement with { Duplicate = false });
             }
         }
 
