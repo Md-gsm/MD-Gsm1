@@ -7,6 +7,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 using MDGsm.Api.Security;
+using MDGsm.Api.AuditSecurity;
 using MDGsm.Application.Contracts;
 using MDGsm.Persons.Application;
 using MDGsm.IdentityAccess.Application;
@@ -147,6 +148,10 @@ builder.Configuration.AddJsonFile(networkSettingsPath, optional: true, reloadOnC
 
 X509Certificate2? apiTlsCertificate = null;
 var networkMode = builder.Configuration["Network:Mode"];
+var auditSecurityIngestionEnabled =
+    builder.Configuration.GetValue<bool>("AuditSecurity:Ingestion:Enabled");
+var auditSecurityOutboxWorkerEnabled =
+    builder.Configuration.GetValue<bool>("AuditSecurity:OutboxWorker:Enabled");
 var isLocalWorkflowKeyProvisioningCommand =
     args.Length > 0 &&
     string.Equals(args[0], "--provision-persons-workflow-key", StringComparison.Ordinal);
@@ -225,7 +230,21 @@ if (!isLocalWorkflowKeyProvisioningCommand &&
     // loopback HTTP Urls setting is therefore not also exposed as a downgrade path.
     builder.WebHost.ConfigureKestrel(options =>
         options.Listen(bindAddress, httpsPort, listenOptions =>
-            listenOptions.UseHttps(selectedCertificate)));
+            listenOptions.UseHttps(httpsOptions =>
+            {
+                httpsOptions.ServerCertificate = selectedCertificate;
+                if (auditSecurityIngestionEnabled)
+                {
+                    httpsOptions.ClientCertificateMode = ClientCertificateMode.AllowCertificate;
+                    httpsOptions.ClientCertificateValidation = (certificate, chain, errors) =>
+                        AuditSecurityClientCertificateValidator.ValidateClientCertificate(
+                            certificate,
+                            chain,
+                            errors,
+                            builder.Configuration["AuditSecurity:MutualTls:ClientCertificateThumbprint"],
+                            builder.Configuration["AuditSecurity:MutualTls:RootCaThumbprint"]);
+                }
+            })));
 }
 else if (!isLocalWorkflowKeyProvisioningCommand && !string.IsNullOrWhiteSpace(networkMode))
 {
@@ -262,6 +281,19 @@ if (!string.IsNullOrWhiteSpace(protectedDatabaseConnectionFile))
     builder.Configuration.AddProtectedDatabaseConnectionString(protectedDatabaseConnectionFile);
 }
 
+if (auditSecurityOutboxWorkerEnabled)
+{
+    if (!OperatingSystem.IsWindows())
+        throw new PlatformNotSupportedException("The protected AuditSecurity Outbox worker is Windows-service-only.");
+    var protectedAuditWorkerConnectionFile =
+        builder.Configuration[ProtectedAuditOutboxWorkerConnectionStringConfiguration.ProtectedFileConfigurationKey];
+    if (string.IsNullOrWhiteSpace(protectedAuditWorkerConnectionFile))
+        throw new InvalidOperationException(
+            "AuditSecurity Outbox worker is enabled but its protected worker connection file is not configured.");
+    builder.Configuration.AddProtectedAuditOutboxWorkerConnectionString(
+        protectedAuditWorkerConnectionFile);
+}
+
 var protectedIdentityAccessPrivacyHmacKeyFile =
     builder.Configuration[ProtectedIdentityAccessPrivacyHmacKeyConfiguration.ProtectedFileConfigurationKey];
 if (OperatingSystem.IsWindows() &&
@@ -276,6 +308,8 @@ if (OperatingSystem.IsWindows() &&
 }
 
 builder.Services.AddMdGsmPersistence(builder.Configuration);
+builder.Services.AddAuditSecurityIngestion(builder.Configuration);
+builder.Services.AddAuditSecurityOutboxWorker(builder.Configuration);
 builder.Host.UseWindowsService(options =>
     options.ServiceName = PersonsApiServiceIdentity.ApiServiceName);
 
@@ -353,6 +387,8 @@ if (apiTlsCertificate is not null)
     app.Lifetime.ApplicationStopped.Register(apiTlsCertificate.Dispose);
 app.UseExceptionHandler();
 app.UseStatusCodePages();
+if (auditSecurityIngestionEnabled)
+    app.UseMiddleware<AuditSecurityMachineAuthenticationMiddleware>();
 app.UseMiddleware<SessionAuthenticationMiddleware>();
 var logger = app.Logger;
 logger.LogInformation("MD-Gsm API starting. Protected Persons requests require a validated PostgreSQL-backed session.");
@@ -363,6 +399,8 @@ app.MapGet("/health/live", () => Results.Ok(new
     status = "alive",
     scope = "process-liveness-only"
 }));
+
+app.MapAuditSecurityIngestion();
 
 app.MapGet("/health/ready", async (IServiceProvider services, IConfiguration configuration, CancellationToken cancellationToken) =>
 {
