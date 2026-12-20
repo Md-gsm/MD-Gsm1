@@ -801,8 +801,12 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
         if (string.IsNullOrWhiteSpace(input.DisplayName) || input.DisplayName.Length > 200)
             throw new ArgumentException("The initial Product Owner display name is required and must be at most 200 characters.", nameof(input));
 
-        if (input.Email.Length > 320 || !EmailAddressPolicy.IsSingleMailboxAddress(input.Email))
+        if (string.IsNullOrWhiteSpace(input.Email) ||
+            input.Email.Length > 320 ||
+            !EmailAddressPolicy.IsSingleMailboxAddress(input.Email))
+        {
             throw new ArgumentException("The initial Product Owner recovery address must be one valid mailbox address.", nameof(input));
+        }
     }
 
     public async Task<O46ClaimOwnerResult> ClaimInitialOwnerAsync(
