@@ -67,32 +67,19 @@ function Start-DesktopIfMissing {
 function Wait-Window(
     [string] $Title,
     [int] $Seconds = 90,
-    [switch] $RejectWizard,
-    [switch] $AllowWizardTransition
+    [switch] $RejectWizard
 ) {
     $until = [DateTime]::UtcNow.AddSeconds($Seconds)
-    $wizardObservedDuringTransition = $false
     do {
         foreach ($p in @(Get-DesktopProcesses)) {
             try {
                 $p.Refresh()
                 $observed = [string]$p.MainWindowTitle
-                if ($observed -ceq $wizardTitle) {
-                    if ($RejectWizard -and -not $AllowWizardTransition) {
-                        throw 'Completed installation reopened the first-run Wizard.'
-                    }
-                    if ($AllowWizardTransition) {
-                        # The same Wizard remains the MainWindow while the App waits
-                        # for six consecutive secure API readiness responses. It is
-                        # expected to stay visible until the verified Login handoff.
-                        $wizardObservedDuringTransition = $true
-                    }
+                if ($RejectWizard -and $observed -ceq $wizardTitle) {
+                    throw 'Completed installation reopened the first-run Wizard.'
                 }
                 if ($observed -ceq $Title) {
                     Assert-DesktopOwner $p
-                    if ($AllowWizardTransition -and $wizardObservedDuringTransition) {
-                        Write-Host 'PASS: the existing Wizard remained visible only during the bounded secure-readiness handoff; Login then appeared in the same Desktop process.'
-                    }
                     return $p
                 }
             } catch {
@@ -102,9 +89,6 @@ function Wait-Window(
         Start-Sleep -Milliseconds 250
     } while ([DateTime]::UtcNow -lt $until)
     $titles = @((Get-DesktopProcesses | ForEach-Object { $_.Refresh(); 'PID=' + $_.Id + '; Title=' + $_.MainWindowTitle }) -join ' | ')
-    if ($AllowWizardTransition -and $wizardObservedDuringTransition) {
-        throw ("The existing WPF Wizard did not hand off to Login within the secure-readiness deadline. The API may not have reached six consecutive stable responses, or the Completed route was rejected. Observed: " + $titles)
-    }
     throw ("Expected Desktop window '" + $Title + "' did not appear. Observed: " + $titles)
 }
 function Find-ControlOptional($Root, [string] $Id) {

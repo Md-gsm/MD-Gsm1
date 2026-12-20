@@ -133,16 +133,17 @@ class DashboardUiContractTests(unittest.TestCase):
         self.assertNotIn("new MainWindow()", app)
 
 
-    def test_completed_setup_allows_only_the_bounded_wizard_to_login_handoff(self):
+    def test_completed_setup_crash_restart_opens_login_without_wizard_reentry(self):
         e2e = (ROOT / "scripts/ci/Invoke-O46SetupCompletionE2E.ps1").read_text(encoding="utf-8")
         wait_window = e2e[e2e.index("function Wait-Window"):e2e.index("function Find-ControlOptional")]
-        self.assertIn("[switch] $AllowWizardTransition", wait_window)
-        self.assertIn("if ($RejectWizard -and -not $AllowWizardTransition)", wait_window)
-        self.assertIn("The existing WPF Wizard did not hand off to Login within the secure-readiness deadline", wait_window)
-        self.assertIn("$login = Wait-Window $loginTitle 90 -AllowWizardTransition", e2e)
-        # Ordinary startup/restart is not a transition from an already-open Wizard:
-        # it must still reject any first-run Wizard immediately.
-        self.assertIn("Wait-Window $loginTitle 90 -RejectWizard", e2e)
+        self.assertIn("[switch] $RejectWizard", wait_window)
+        self.assertIn("Completed installation reopened the first-run Wizard.", wait_window)
+        self.assertNotIn("AllowWizardTransition", wait_window)
+        self.assertNotIn("-AllowWizardTransition", e2e)
+        self.assertIn("Stop-Process -Id $wizard.Id -Force", e2e)
+        self.assertIn("$login = Wait-Window $loginTitle 90 -RejectWizard", e2e)
+        self.assertIn("$completedStateHash -cne $afterCrashStateHash", e2e)
+        self.assertIn("fresh Startup opened Login directly without Wizard", e2e)
 
     def test_successful_login_handoff_keeps_the_shared_session_alive(self):
         login = (ROOT / "src/Host/Desktop/LoginWindow.xaml.cs").read_text(encoding="utf-8")
