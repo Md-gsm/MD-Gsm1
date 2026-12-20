@@ -11,7 +11,7 @@ public partial class OwnerAccessManagementWindow : Window
 {
     private readonly AuthenticatedIdentityAccessSession _session;
 
-    public OwnerAccessManagementWindow(AuthenticatedIdentityAccessSession session)
+    internal OwnerAccessManagementWindow(AuthenticatedIdentityAccessSession session)
     {
         ArgumentNullException.ThrowIfNull(session);
         if (!session.IsProductOwner || !session.IsUsable)
