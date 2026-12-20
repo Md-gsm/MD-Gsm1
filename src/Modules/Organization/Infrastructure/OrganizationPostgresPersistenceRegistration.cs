@@ -42,6 +42,23 @@ public static class OrganizationPostgresPersistenceRegistration
     }
 
     /// <summary>
+    /// Registers the bounded account-to-Branch/Warehouse assignment persistence used
+    /// by the owner account-creation and access-management host endpoints. It does not
+    /// activate ordinary Organization CRUD, retention workers or G1 scope resolvers.
+    /// </summary>
+    public static IServiceCollection AddOrganizationAccountAccessAdministration(
+        this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        services.AddScoped<PostgresOrganizationHistoryStore>();
+        services.AddScoped<IOrganizationHistoryWriter>(
+            provider => provider.GetRequiredService<PostgresOrganizationHistoryStore>());
+        services.AddScoped<IOrganizationAccountAccessAdministration, PostgresOrganizationAccountAccessAdministration>();
+        return services;
+    }
+
+    /// <summary>
     /// Registers Organization adapters against the NpgsqlDataSource already
     /// owned by the host. This avoids creating a second pool when Platform
     /// composes first-run Organization with the central API persistence.
