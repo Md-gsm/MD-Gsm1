@@ -22,7 +22,8 @@ try
     {
         "provision" when args.Length == 2 => Provision(args[1]),
         "issue" when args.Length == 3 => Issue(args[1], args[2]),
-        "public-key" when args.Length == 2 => PrintPublicKey(args[1]),
+        "public-key" when args.Length == 2 => PrintPublicKeys(new[] { args[1] }),
+        "public-keys" when args.Length is >= 2 and <= 17 => PrintPublicKeys(args[1..]),
         _ => UsageError()
     };
 }
@@ -117,21 +118,39 @@ static int Issue(string keyId, string caseId)
     return 0;
 }
 
-static int PrintPublicKey(string keyId)
+static int PrintPublicKeys(IReadOnlyList<string> keyIds)
 {
-    ValidateKeyId(keyId);
-    var keyName = GetCngKeyName(keyId);
-    using var cngKey = CngKey.Open(
-        keyName,
-        CngProvider.MicrosoftSoftwareKeyStorageProvider,
-        CngKeyOpenOptions.None);
-    using var signer = new ECDsaCng(cngKey);
-    Console.WriteLine(JsonSerializer.Serialize(new
+    var keys = new Dictionary<string, string>(StringComparer.Ordinal);
+    foreach (var keyId in keyIds)
     {
-        keyId,
-        algorithm = "ECDSA-P256-SHA256",
-        publicKeySpkiBase64 = Convert.ToBase64String(signer.ExportSubjectPublicKeyInfo())
-    }, new JsonSerializerOptions { WriteIndented = true }));
+        ValidateKeyId(keyId);
+        if (keys.ContainsKey(keyId))
+            throw new ArgumentException("Duplicate Support key IDs are not allowed.");
+
+        var keyName = GetCngKeyName(keyId);
+        using var cngKey = CngKey.Open(
+            keyName,
+            CngProvider.MicrosoftSoftwareKeyStorageProvider,
+            CngKeyOpenOptions.None);
+        using var signer = new ECDsaCng(cngKey);
+        keys.Add(keyId, Convert.ToBase64String(signer.ExportSubjectPublicKeyInfo()));
+    }
+
+    var customerPublicKeyRing = new
+    {
+        IdentityAccess = new
+        {
+            SupportRecovery = new
+            {
+                PublicKeys = keys
+            }
+        }
+    };
+
+    Console.Out.WriteLine(JsonSerializer.Serialize(customerPublicKeyRing, new JsonSerializerOptions
+    {
+        WriteIndented = true
+    }));
     return 0;
 }
 
@@ -160,5 +179,6 @@ static void PrintUsage()
     Console.WriteLine("MD-Gsm Support Recovery (Windows only)");
     Console.WriteLine("  MDGsm.SupportRecovery provision <KEY_ID>");
     Console.WriteLine("  MDGsm.SupportRecovery public-key <KEY_ID>");
+    Console.WriteLine("  MDGsm.SupportRecovery public-keys <KEY_ID> [<KEY_ID> ...]");
     Console.WriteLine("  MDGsm.SupportRecovery issue <KEY_ID> <CASE_ID>");
 }
