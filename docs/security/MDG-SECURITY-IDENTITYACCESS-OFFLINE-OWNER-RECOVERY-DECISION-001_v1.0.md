@@ -61,6 +61,14 @@ The Support private key remains in the designated Support workstation's Windows 
 
 Public keys are not secrets. Private keys must never be copied into MD-Gsm source, customer configuration, installer, database, customer logs or repository artifacts. Separate Support key IDs allow controlled key rotation and more than one approved signer.
 
+For an initial key ceremony, run the Support tool on the designated Support workstation under its managed operator identity:
+
+- MDGsm.SupportRecovery provision MDG-SUPPORT-2026-A > public-keys.json
+- To publish a ring that trusts more than one separately provisioned signer: MDGsm.SupportRecovery public-keys MDG-SUPPORT-2026-A MDG-SUPPORT-2026-B > public-keys.json
+- Transfer only public-keys.json to the customer installation and run installer/Install-MDGsmSupportRecoveryPublicKeys.ps1 -PublicKeysPath .\public-keys.json.
+
+The installer script validates every SPKI as an ECDSA P-256 public key, then writes the machine-local file with a DACL granting read access to the MDGsmApi service SID and full control only to SYSTEM/Administrators. Replacing an existing ring requires the explicit -ReplaceExisting switch. The output file must contain only public-key material.
+
 Support operators must independently verify the requester and record a case ID before issuing a response. The tool's typed confirmation is an additional guard, not a substitute for organizational identity-verification procedures.
 
 ### 3.3 Verification and consumption
