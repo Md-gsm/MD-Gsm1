@@ -14,7 +14,10 @@
       "organization.account_branch_assignments",
       "organization.account_warehouse_assignments"
     ],
-    "migrationSlots": ["0019", "0020"],
+    "migrationSlots": [
+      "0019",
+      "0020"
+    ],
     "allowedWork": [
       "Domain",
       "ApplicationHandlersAndRepositories",
@@ -46,7 +49,9 @@
     "productionRuntimeActivationAuthorized": false,
     "productionMigrationApplyAuthorized": false,
     "productionCredentialsOrPrivilegeExpansionAuthorized": false,
-    "goLiveAuthorized": false
+    "goLiveAuthorized": false,
+    "ownerAuthorizedG1Implementation": true,
+    "runtimeEnabled": false
   },
   "releaseGates": {
     "organizationAssignmentHandlersAndPersistence": "NOT_IMPLEMENTED",
