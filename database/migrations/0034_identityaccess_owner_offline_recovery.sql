@@ -252,8 +252,12 @@ BEGIN
 
     v_now := pg_catalog.clock_timestamp();
 
+    -- The customer-held code is a one-time recovery credential. After it
+    -- successfully resets the password, revoke it; the next authenticated
+    -- Owner Login must enroll a newly generated offline key before Dashboard.
     UPDATE identity.owner_offline_recovery_keys
-       SET last_used_at_utc = v_now
+       SET last_used_at_utc = v_now,
+           revoked_at_utc = v_now
      WHERE account_id = v_account_id
        AND key_digest = p_key_digest
        AND revoked_at_utc IS NULL;
@@ -362,6 +366,13 @@ BEGIN
     IF NOT FOUND THEN
         RETURN FALSE;
     END IF;
+
+    -- Support recovery also invalidates any possibly lost/stolen customer
+    -- recovery key. The next Owner Login must enroll a new key.
+    UPDATE identity.owner_offline_recovery_keys
+       SET revoked_at_utc = v_now
+     WHERE account_id = v_account_id
+       AND revoked_at_utc IS NULL;
 
     UPDATE identity.accounts
        SET password_hash = p_password_hash,
