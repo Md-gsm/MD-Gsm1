@@ -353,8 +353,8 @@ public sealed class PostgresOrganizationAccountAccessAdministration : IOrganizat
             [
                 OrganizationHistoryChange.Create(
                     OrganizationHistoryField.AssignmentStatus,
-                    "ACTIVE",
-                    "REVOKED")
+                    "1",
+                    "2")
             ]);
 
         await AppendHistoryAndAuditAsync(
@@ -476,7 +476,7 @@ public sealed class PostgresOrganizationAccountAccessAdministration : IOrganizat
                 OrganizationHistoryChange.Create(
                     OrganizationHistoryField.AssignmentStatus,
                     null,
-                    "ACTIVE")
+                    "1")
             ]);
     }
 
