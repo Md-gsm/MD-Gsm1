@@ -73,6 +73,12 @@ SELECT count(*)::text AS owner_account_list_count
       :'owner_id'::uuid, :'owner_session_id'::uuid, 1::bigint
   ) \gset
 \echo IDENTITYACCESS_OWNER_ACCOUNT_LIST_COUNT=:owner_account_list_count
+\echo IDENTITYACCESS_EXPECTED_WORKER_ID=:worker_id
+SELECT COALESCE(string_agg(account_id::text, ',' ORDER BY account_id), 'EMPTY') AS owner_account_list_ids
+  FROM identity.owner_list_accounts(
+      :'owner_id'::uuid, :'owner_session_id'::uuid, 1::bigint
+  ) \gset
+\echo IDENTITYACCESS_OWNER_ACCOUNT_LIST_IDS=:owner_account_list_ids
 SELECT CASE WHEN :'owner_account_list_count'::integer > 0 THEN 1 ELSE 1/0 END;
 SELECT CASE WHEN EXISTS (
     SELECT 1 FROM identity.owner_list_accounts(
