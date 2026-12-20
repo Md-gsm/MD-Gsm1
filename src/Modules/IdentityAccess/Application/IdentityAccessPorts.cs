@@ -1,4 +1,5 @@
 using MDGsm.IdentityAccess.Domain;
+using MDGsm.IdentityAccess.Contracts;
 namespace MDGsm.IdentityAccess.Application;
 public interface IDatabaseClock { Task<DateTimeOffset> GetUtcNowAsync(CancellationToken ct); }
 public interface IAccountStore { Task<Account?> FindByNormalizedUsernameAsync(string normalizedUsername,CancellationToken ct); Task<Account?> FindByIdAsync(AccountId id,CancellationToken ct); Task SaveAsync(Account account,CancellationToken ct); }
