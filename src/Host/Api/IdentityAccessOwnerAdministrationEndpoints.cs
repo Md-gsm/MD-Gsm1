@@ -4,6 +4,7 @@ using MDGsm.IdentityAccess.Application;
 using MDGsm.IdentityAccess.Contracts;
 using MDGsm.IdentityAccess.Domain;
 using Npgsql;
+using NpgsqlTypes;
 
 namespace MDGsm.Api;
 
@@ -303,7 +304,7 @@ public static class IdentityAccessOwnerAdministrationEndpoints
             || string.IsNullOrWhiteSpace(request.PermissionKey)
             || request.PermissionKey.Length > 160
             || request.Effect is not ("allow" or "deny")
-            || request.ScopeKind is not ("global" or "self" or "assigned" or "branch" or "warehouse")
+            || request.ScopeKind is not ("global" or "branch" or "warehouse")
             || ((request.ScopeKind is "branch" or "warehouse") != request.ScopeId.HasValue)
             || (request.ScopeId == Guid.Empty)
             || !ReasonIsValid(request.Reason))
@@ -321,7 +322,10 @@ public static class IdentityAccessOwnerAdministrationEndpoints
             command.Parameters.AddWithValue("permission", request.PermissionKey);
             command.Parameters.AddWithValue("effect", request.Effect);
             command.Parameters.AddWithValue("scope_kind", request.ScopeKind);
-            command.Parameters.AddWithValue("scope_id", request.ScopeId is null ? DBNull.Value : request.ScopeId.Value);
+            command.Parameters.Add(new NpgsqlParameter("scope_id", NpgsqlDbType.Uuid)
+            {
+                Value = request.ScopeId is null ? DBNull.Value : request.ScopeId.Value
+            });
             command.Parameters.AddWithValue("reason", request.Reason.Trim());
             var result = await command.ExecuteScalarAsync(cancellationToken);
             if (result is not Guid grantId || grantId == Guid.Empty)
