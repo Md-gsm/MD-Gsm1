@@ -64,14 +64,14 @@ public sealed class IdentityAccessHttpEndToEndTests
         const string changedPassword = "Changed-Password-2026!";
         var accountId = Guid.CreateVersion7();
         var protectedProductOwnerAccountId = Guid.CreateVersion7();
-        var roleId = Guid.CreateVersion7();
+        var roleId = Guid.Empty;
         var managerAccountId = Guid.CreateVersion7();
-        var managerRoleId = Guid.CreateVersion7();
+        var managerRoleId = Guid.Empty;
         var managerUsername = "searchmgr" + Guid.NewGuid().ToString("N")[..12];
         const string managerPassword = "Search-Manager-Password-2026!";
         var ownerUsername = "storeowner" + Guid.NewGuid().ToString("N")[..12];
         const string ownerPassword = "Store-Owner-Password-2026!";
-        var ownerRoleId = Guid.CreateVersion7();
+        var ownerRoleId = Guid.Empty;
         var searchPartyId = Guid.CreateVersion7();
         var now = DateTimeOffset.UtcNow;
 
@@ -109,77 +109,11 @@ public sealed class IdentityAccessHttpEndToEndTests
                 UpdatedAtUtc = now
             });
 
-            db.IdentityRoles.Add(new IdentityRoleRow
-            {
-                RoleId = roleId,
-                RoleKey = RoleCatalog.Technician,
-                DisplayName = "Technician",
-                Description = "Disposable HTTP integration test Technician role",
-                IsSystemRole = true,
-                IsAssignable = false,
-                CreatedAtUtc = now,
-                UpdatedAtUtc = now
-            });
-
-            var readPermission = await db.IdentityPermissions
-                .SingleOrDefaultAsync(x => x.PermissionKey == "persons.read");
-            if (readPermission is null)
-            {
-                readPermission = new IdentityPermissionRow
-                {
-                    PermissionId = Guid.CreateVersion7(),
-                    PermissionKey = "persons.read",
-                    DisplayName = "Read Persons",
-                    Description = "Read Persons records",
-                    RiskLevel = "standard",
-                    IsActive = true
-                };
-                db.IdentityPermissions.Add(readPermission);
-            }
-            else
-            {
-                readPermission.IsActive = true;
-            }
-
-            var resetPermission = await db.IdentityPermissions
-                .SingleOrDefaultAsync(x => x.PermissionKey == "identity.credentials.reset");
-            if (resetPermission is null)
-            {
-                resetPermission = new IdentityPermissionRow
-                {
-                    PermissionId = Guid.CreateVersion7(),
-                    PermissionKey = "identity.credentials.reset",
-                    DisplayName = "Reset employee credentials",
-                    Description = "Disposable HTTP integration test credential-reset permission",
-                    RiskLevel = "critical",
-                    IsActive = true
-                };
-                db.IdentityPermissions.Add(resetPermission);
-            }
-            else
-            {
-                resetPermission.IsActive = true;
-            }
-
-            var updatePermission = await db.IdentityPermissions
-                .SingleOrDefaultAsync(x => x.PermissionKey == "identity.accounts.update");
-            if (updatePermission is null)
-            {
-                updatePermission = new IdentityPermissionRow
-                {
-                    PermissionId = Guid.CreateVersion7(),
-                    PermissionKey = "identity.accounts.update",
-                    DisplayName = "Update employee account state",
-                    Description = "Disposable HTTP integration test account-state permission",
-                    RiskLevel = "critical",
-                    IsActive = true
-                };
-                db.IdentityPermissions.Add(updatePermission);
-            }
-            else
-            {
-                updatePermission.IsActive = true;
-            }
+            // Migration 0033 seeds the system roles and permission matrix.
+            // Bind fixture accounts to those canonical rows rather than inserting duplicates.
+            roleId = await db.IdentityRoles.Where(x => x.RoleKey == RoleCatalog.Technician).Select(x => x.RoleId).SingleAsync();
+            ownerRoleId = await db.IdentityRoles.Where(x => x.RoleKey == RoleCatalog.SuperAdmin).Select(x => x.RoleId).SingleAsync();
+            managerRoleId = await db.IdentityRoles.Where(x => x.RoleKey == RoleCatalog.Manager).Select(x => x.RoleId).SingleAsync();
 
             // The technician deliberately has the broad persons.read permission.
             // Search must still deny global access because row-level assignment scope is absent.
@@ -189,11 +123,6 @@ public sealed class IdentityAccessHttpEndToEndTests
                 RoleId = roleId,
                 AssignedAtUtc = now,
                 AssignmentReason = "http-e2e-technician-search-security-test"
-            });
-            db.IdentityRolePermissions.Add(new IdentityRolePermissionRow
-            {
-                RoleId = roleId,
-                PermissionId = readPermission.PermissionId
             });
 
             var ownerUsernameValue = Username.Parse(ownerUsername);
@@ -211,17 +140,6 @@ public sealed class IdentityAccessHttpEndToEndTests
                 IsBootstrapAccount = true,
                 CredentialVersion = 1,
                 FailedAttemptCount = 0,
-                CreatedAtUtc = now,
-                UpdatedAtUtc = now
-            });
-            db.IdentityRoles.Add(new IdentityRoleRow
-            {
-                RoleId = ownerRoleId,
-                RoleKey = RoleCatalog.SuperAdmin,
-                DisplayName = "Product Owner",
-                Description = "Disposable test-only immutable Product Owner account role",
-                IsSystemRole = true,
-                IsAssignable = false,
                 CreatedAtUtc = now,
                 UpdatedAtUtc = now
             });
@@ -249,38 +167,12 @@ public sealed class IdentityAccessHttpEndToEndTests
                 CreatedAtUtc = now,
                 UpdatedAtUtc = now
             });
-            db.IdentityRoles.Add(new IdentityRoleRow
-            {
-                RoleId = managerRoleId,
-                RoleKey = RoleCatalog.Manager,
-                DisplayName = "Manager",
-                Description = "Disposable HTTP integration test Manager role",
-                IsSystemRole = true,
-                IsAssignable = false,
-                CreatedAtUtc = now,
-                UpdatedAtUtc = now
-            });
             db.IdentityAccountRoles.Add(new IdentityAccountRoleRow
             {
                 AccountId = managerAccountId,
                 RoleId = managerRoleId,
                 AssignedAtUtc = now,
                 AssignmentReason = "http-e2e-manager-search-positive-control"
-            });
-            db.IdentityRolePermissions.Add(new IdentityRolePermissionRow
-            {
-                RoleId = managerRoleId,
-                PermissionId = readPermission.PermissionId
-            });
-            db.IdentityRolePermissions.Add(new IdentityRolePermissionRow
-            {
-                RoleId = ownerRoleId,
-                PermissionId = resetPermission.PermissionId
-            });
-            db.IdentityRolePermissions.Add(new IdentityRolePermissionRow
-            {
-                RoleId = ownerRoleId,
-                PermissionId = updatePermission.PermissionId
             });
             await db.SaveChangesAsync();
         }

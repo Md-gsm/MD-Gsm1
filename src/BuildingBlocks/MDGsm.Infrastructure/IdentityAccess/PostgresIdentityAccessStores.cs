@@ -103,6 +103,23 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
   ct.ThrowIfCancellationRequested();
   if (PermissionCatalog.IsBootstrapOnly(permissionKey)) return false;
   if (!PermissionCatalog.IsKnown(permissionKey)) return false;
+  var isImmutableOwner = await db.Database.SqlQuery<bool>($"""
+   SELECT identity.is_product_owner_account({id.Value}) AS "Value"
+   """).SingleAsync(ct);
+  if (isImmutableOwner)
+  {
+   return await db.Database.SqlQuery<bool>($"""
+    SELECT EXISTS (
+     SELECT 1
+     FROM identity.accounts AS account
+     JOIN identity.permissions AS permission
+       ON permission.permission_key = {permissionKey}
+      AND permission.is_active
+     WHERE account.account_id = {id.Value}
+       AND account.is_enabled
+    ) AS "Value"
+    """).SingleAsync(ct);
+  }
   return await db.Database.SqlQuery<bool>($"""
    SELECT identity.has_account_permission({id.Value},{permissionKey}) AS "Value"
    """).SingleAsync(ct);

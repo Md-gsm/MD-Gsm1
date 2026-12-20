@@ -176,13 +176,18 @@ public sealed class IdentityAccessLiveSessionPermissionPostgresProofTests
 
             // Even a manually inserted stale/malicious role grant cannot authorize
             // a BOOTSTRAP_ONLY key through either normal persistence-backed lookup.
-            bootstrapPermissionId = Guid.NewGuid();
             var bootstrapOnlyKey = MDGsm.IdentityAccess.Domain.PermissionCatalog.BootstrapInitialOwnerResourceAssignments;
-            await ExecuteAsync(cs, """
-                INSERT INTO identity.permissions(permission_id,permission_key,display_name,risk_level,is_active)
-                VALUES (@permission,@permission_key,'Bootstrap-only hard-deny proof','standard',true);
-                """,
-                ("permission", bootstrapPermissionId), ("permission_key", bootstrapOnlyKey));
+            await using (var bootstrapPermissionConnection = new NpgsqlConnection(cs))
+            {
+                await bootstrapPermissionConnection.OpenAsync();
+                await using var lookup = new NpgsqlCommand(
+                    "SELECT permission_id FROM identity.permissions WHERE permission_key = @permission_key AND is_active;",
+                    bootstrapPermissionConnection);
+                lookup.Parameters.AddWithValue("permission_key", bootstrapOnlyKey);
+                var existing = await lookup.ExecuteScalarAsync();
+                Assert.IsType<Guid>(existing);
+                bootstrapPermissionId = (Guid)existing!;
+            }
             await ExecuteAsync(cs, """
                 INSERT INTO identity.role_permissions(role_id,permission_id)
                 VALUES (@role,@permission);
@@ -265,8 +270,6 @@ public sealed class IdentityAccessLiveSessionPermissionPostgresProofTests
                     ("active", existingOwnerOnlyPermissionWasActive), ("id", ownerOnlyPermissionId));
             await ExecuteAsync(cs, "DELETE FROM identity.account_roles WHERE account_id=@id;", ("id", accountId));
             await ExecuteAsync(cs, "DELETE FROM identity.role_permissions WHERE role_id=@id;", ("id", roleId));
-            if (bootstrapPermissionId != Guid.Empty)
-                await ExecuteAsync(cs, "DELETE FROM identity.permissions WHERE permission_id=@id;", ("id", bootstrapPermissionId));
             if (createdPermission)
                 await ExecuteAsync(cs, "DELETE FROM identity.permissions WHERE permission_id=@id;", ("id", permissionId));
             else

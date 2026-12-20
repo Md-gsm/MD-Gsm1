@@ -253,7 +253,7 @@ public sealed class IdentityAccessResourceResolverPostgresTests
         var target = Guid.CreateVersion7();
         var targetSession = Guid.CreateVersion7();
         var role = Guid.CreateVersion7();
-        var permissionId = Guid.CreateVersion7();
+        var permissionId = await FindPermissionIdAsync(connection, transaction, "identity.accounts.read");
         var selfChallengeId = Guid.CreateVersion7();
         var businessChallengeId = Guid.CreateVersion7();
         var client = Guid.CreateVersion7();
@@ -309,16 +309,6 @@ public sealed class IdentityAccessResourceResolverPostgresTests
             roleAssignmentSeed.Parameters.AddWithValue("role", role);
             roleAssignmentSeed.Parameters.AddWithValue("assigned", NpgsqlDbType.TimestampTz, now);
             await roleAssignmentSeed.ExecuteNonQueryAsync();
-        }
-
-        await using (var permissionSeed = new NpgsqlCommand("""
-            INSERT INTO identity.permissions
-                (permission_id, permission_key, display_name, risk_level, is_active)
-            VALUES (@id, 'identity.accounts.read', 'Read identity accounts', 'standard', true);
-            """, connection, transaction))
-        {
-            permissionSeed.Parameters.AddWithValue("id", permissionId);
-            await permissionSeed.ExecuteNonQueryAsync();
         }
 
         await using (var rolePermissionSeed = new NpgsqlCommand("""
@@ -527,7 +517,7 @@ public sealed class IdentityAccessResourceResolverPostgresTests
         var target = Guid.CreateVersion7();
         var session = Guid.CreateVersion7();
         var role = Guid.CreateVersion7();
-        var permission = Guid.CreateVersion7();
+        var permission = Guid.Empty;
         var client = Guid.CreateVersion7();
         var tokenDigest = RandomNumberGenerator.GetBytes(32);
         var now = DateTimeOffset.UtcNow;
@@ -537,15 +527,7 @@ public sealed class IdentityAccessResourceResolverPostgresTests
             await InsertAccount(connection, seed, actor, "record-access-real-actor");
             await InsertAccount(connection, seed, target, "record-access-real-target");
             await InsertRole(connection, seed, role);
-            await using (var permissionRow = new NpgsqlCommand("""
-                INSERT INTO identity.permissions
-                    (permission_id, permission_key, display_name, risk_level, is_active)
-                VALUES (@id, 'identity.accounts.read', 'Read identity accounts', 'standard', true);
-                """, connection, seed))
-            {
-                permissionRow.Parameters.AddWithValue("id", permission);
-                await permissionRow.ExecuteNonQueryAsync();
-            }
+            permission = await FindPermissionIdAsync(connection, seed, "identity.accounts.read");
             await using (var assignment = new NpgsqlCommand("""
                 INSERT INTO identity.account_roles
                     (account_id, role_id, assigned_at_utc, assignment_reason)
@@ -972,17 +954,9 @@ public sealed class IdentityAccessResourceResolverPostgresTests
         await using var tx = await connection.BeginTransactionAsync();
         var actor = Guid.CreateVersion7();
         var role = Guid.CreateVersion7();
-        var permission = Guid.CreateVersion7();
         await InsertAccount(connection, tx, actor, "permission-actor");
         await InsertRole(connection, tx, role);
-
-        await using (var addPermission = new NpgsqlCommand(
-            "INSERT INTO identity.permissions (permission_id, permission_key, display_name, risk_level, is_active) VALUES (@id, 'identity.accounts.read', 'Read identity accounts', 'standard', true);",
-            connection, tx))
-        {
-            addPermission.Parameters.AddWithValue("id", permission);
-            await addPermission.ExecuteNonQueryAsync();
-        }
+        var permission = await FindPermissionIdAsync(connection, tx, "identity.accounts.read");
         await using (var addLink = new NpgsqlCommand(
             "INSERT INTO identity.role_permissions (role_id, permission_id) VALUES (@role, @permission);",
             connection, tx))
@@ -1154,6 +1128,23 @@ public sealed class IdentityAccessResourceResolverPostgresTests
         cmd.Parameters.AddWithValue("must", mustChange);
         cmd.Parameters.AddWithValue("version", version);
         await cmd.ExecuteNonQueryAsync();
+    }
+
+    private static async Task<Guid> FindPermissionIdAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        string permissionKey)
+    {
+        await using var command = new NpgsqlCommand("""
+            SELECT permission_id
+            FROM identity.permissions
+            WHERE permission_key = @key AND is_active;
+            """, connection, transaction);
+        command.Parameters.AddWithValue("key", permissionKey);
+        var result = await command.ExecuteScalarAsync();
+        return result is Guid id
+            ? id
+            : throw new InvalidOperationException($"Active canonical IdentityAccess permission '{permissionKey}' was not seeded.");
     }
 
     private static async Task InsertRole(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid roleId)

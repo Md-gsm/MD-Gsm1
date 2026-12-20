@@ -236,7 +236,7 @@ public sealed class IdentityAccessTransactionScopedAuthorizationGuardPostgresPro
             Assert.Equal(accountId, decision.PrincipalAccountId);
             Assert.Equal(sessionId, decision.PrincipalSessionId);
             Assert.Equal(9L, decision.PrincipalVersion);
-            Assert.Equal("all_matching_permission_grants_locked_until_transaction_end", decision.ReasonCode);
+            Assert.Equal("live_account_permission_override_or_role_grants_locked_until_transaction_end", decision.ReasonCode);
 
             // Candidate rank 20: lock the exact approval/request fact after IdentityAccess.
             await using (var approvalLock = new NpgsqlCommand(
