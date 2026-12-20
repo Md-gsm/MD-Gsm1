@@ -148,7 +148,7 @@ public sealed class CompleteOwnerOfflineRecoveryHandler(
             return false;
         }
 
-        if (parsed is null || !PasswordPolicy.IsValid(newPassword))
+        if (parsed is null || string.IsNullOrEmpty(newPassword) || !PasswordPolicy.IsValid(newPassword))
             return false;
 
         var sourceText = string.IsNullOrWhiteSpace(sourceAddress) ? "unknown" : sourceAddress;
