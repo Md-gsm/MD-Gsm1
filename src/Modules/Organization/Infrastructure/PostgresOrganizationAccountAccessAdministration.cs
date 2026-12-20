@@ -151,7 +151,7 @@ public sealed class PostgresOrganizationAccountAccessAdministration : IOrganizat
         // The permission is re-evaluated on the exact caller transaction. The separate
         // immutable owner-binding decision is then matched to the same validated session.
         // Runtime registration remains disabled until Platform accepts the global
-        // IdentityAccess -> Organization -> History -> Outbox lock order.
+        // IdentityAccess -> Organization -> History lock order.
         var permission = await _identityAccess.EvaluateCurrentPermissionInTransactionAsync(
             permissionKey, connection, transaction, cancellationToken);
         var owner = await _identityAccess.ResolveCurrentProductOwnerAuthorityAsync(cancellationToken);
@@ -179,7 +179,7 @@ public sealed class PostgresOrganizationAccountAccessAdministration : IOrganizat
         CancellationToken cancellationToken)
     {
         // Lock order: IdentityAccess permission rows (above), Organization root,
-        // active Branch, active Warehouse, account assignments, History, then Outbox.
+        // active Branch, active Warehouse, account assignments, then History.
         var resources = await LoadDefaultResourcesForUpdateAsync(connection, transaction, cancellationToken);
         await AcquireAccountAssignmentLockAsync(connection, transaction, accountId, cancellationToken);
 
