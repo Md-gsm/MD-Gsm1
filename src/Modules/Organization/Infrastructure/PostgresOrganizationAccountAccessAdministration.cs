@@ -944,8 +944,24 @@ public sealed class PostgresOrganizationAccountAccessAdministration : IOrganizat
         CancellationToken cancellationToken)
     {
         await using var command = new NpgsqlCommand("SELECT clock_timestamp();", connection, transaction);
-        return (DateTimeOffset)(await command.ExecuteScalarAsync(cancellationToken)
-            ?? throw new InvalidOperationException("PostgreSQL did not return the assignment timestamp."));
+        var value = await command.ExecuteScalarAsync(cancellationToken);
+
+        // Npgsql maps PostgreSQL timestamptz to DateTime (Kind=Utc) by default.
+        // Casting the scalar directly to DateTimeOffset throws InvalidCastException
+        // before any assignment/history work can be completed.
+        if (value is not DateTime databaseUtcTime)
+        {
+            throw new InvalidOperationException(
+                "PostgreSQL did not return a UTC DateTime for the assignment timestamp.");
+        }
+
+        if (databaseUtcTime.Kind != DateTimeKind.Utc)
+        {
+            throw new InvalidOperationException(
+                "PostgreSQL returned an assignment timestamp that was not normalized to UTC.");
+        }
+
+        return new DateTimeOffset(databaseUtcTime);
     }
 
     private static async Task AcquireAccountAssignmentLockAsync(
