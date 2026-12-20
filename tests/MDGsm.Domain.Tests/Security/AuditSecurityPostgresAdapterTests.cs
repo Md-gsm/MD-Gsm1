@@ -295,7 +295,7 @@ public sealed class AuditSecurityPostgresAdapterTests
             // requests without a pinned client certificate before reading the body. Here we
             // exercise the authenticated HTTP route and end-to-end durable ACK path.
             using var ingestionHttpClient = ingestionApp.GetTestClient();
-            ingestionHttpClient.BaseAddress = new Uri("https://audit.test/");
+            ingestionHttpClient.BaseAddress = new Uri("https://localhost/");
             ingestionHttpClient.DefaultRequestHeaders.Add("X-Test-Machine-Authenticated", "test-only");
 
             var dispatcher = new AuditEventOutboxDispatcher(
