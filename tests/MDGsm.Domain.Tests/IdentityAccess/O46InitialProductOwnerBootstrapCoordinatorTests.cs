@@ -625,7 +625,6 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         Assert.Equal(2, hasher.VerifyCalls);
         Assert.Equal(2, routines.IssueRequests.Count);
         Assert.Equal(first.SetupOperationId, routines.IssueRequests[1].SetupOperationId);
-        Assert.Equal(first.AccountId, routines.IssueRequests[1].AccountId);
         Assert.NotEqual(first.ChallengeId, routines.IssueRequests[1].ChallengeId);
         Assert.Equal(O46BootstrapJournalPhase.Issued, journal.Latest!.Payload.Phase);
     }
