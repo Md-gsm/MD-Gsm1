@@ -57,7 +57,7 @@ public sealed class IssueOwnerSupportRecoveryRequestHandler(
             if (!string.IsNullOrWhiteSpace(username) && username.Length <= 256)
                 parsed = Username.Parse(username);
         }
-        catch (ArgumentException)
+        catch (Exception exception) when (exception is ArgumentException or FormatException)
         {
             // Keep unknown/malformed usernames indistinguishable from unbound accounts.
         }
@@ -122,6 +122,7 @@ public sealed class IssueOwnerSupportRecoveryRequestHandler(
 
 public sealed class CompleteOwnerOfflineRecoveryHandler(
     IOwnerOfflineRecoveryStore store,
+    IAccountStore accounts,
     IPasswordHasher passwordHasher,
     ILoginAttemptStore attempts,
     IPrivacyDigest privacyDigest,
@@ -142,7 +143,7 @@ public sealed class CompleteOwnerOfflineRecoveryHandler(
             if (!string.IsNullOrWhiteSpace(username) && username.Length <= 256)
                 parsed = Username.Parse(username);
         }
-        catch (ArgumentException)
+        catch (Exception exception) when (exception is ArgumentException or FormatException)
         {
             return false;
         }
@@ -159,6 +160,16 @@ public sealed class CompleteOwnerOfflineRecoveryHandler(
             var sourceKey = Convert.ToHexString(sourceDigest);
             if (await attempts.IsSourceRateLimitedAsync(sourceKey, now, cancellationToken))
                 throw new OwnerRecoveryRateLimitException();
+
+            var existingAccount = await accounts.FindByNormalizedUsernameAsync(
+                parsed.NormalizedValue, cancellationToken);
+            if (existingAccount is null || !existingAccount.IsEnabled ||
+                passwordHasher.Verify(existingAccount.PasswordHash, newPassword!))
+            {
+                await attempts.RecordAsync(
+                    Convert.ToHexString(loginDigest), sourceKey, "failure", now, cancellationToken);
+                return false;
+            }
 
             var passwordHash = passwordHasher.Hash(newPassword!);
             if (string.IsNullOrWhiteSpace(passwordHash))
