@@ -382,6 +382,9 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
             _pendingChallengeId = issue.ChallengeId.Value;
             _pendingChallenge = issue.Challenge;
             _username.IsEnabled = false;
+            _password.IsEnabled = false;
+            _email.IsEnabled = false;
+            _displayName.IsEnabled = false;
             _shopName.IsEnabled = false;
             _fiscalYear.IsEnabled = false;
             _password.Clear();
@@ -459,6 +462,12 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
                 ClearPendingChallenge();
                 _pendingChallengeId = recovery.ChallengeId.Value;
                 _pendingChallenge = recovery.Challenge;
+                _username.IsEnabled = false;
+                _password.IsEnabled = false;
+                _email.IsEnabled = false;
+                _displayName.IsEnabled = false;
+                _shopName.IsEnabled = false;
+                _fiscalYear.IsEnabled = false;
                 _status.Text = "همان عملیات قبلی به چالش جایگزین معتبر رسیده است؛ در حال نهایی‌سازی همان مالک…";
                 await CompletePendingClaimAsync();
                 return;
