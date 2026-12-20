@@ -48,6 +48,14 @@ class OrganizationG1AuthorizationTests(unittest.TestCase):
             with self.assertRaisesRegex(AuthorizationGateError, "authorization.g1Authorized"):
                 validate(root)
 
+    def test_runtime_serving_cannot_be_enabled_by_owner_implementation_authorization(self):
+        temp, root, record = self._fixture()
+        with temp:
+            record["authorization"]["runtimeEnabled"] = True
+            (root / AUTH_PATH).write_text(json.dumps(record), encoding="utf-8")
+            with self.assertRaisesRegex(AuthorizationGateError, "authorization.runtimeEnabled"):
+                validate(root)
+
     def test_production_migration_apply_cannot_be_enabled_by_this_record(self):
         temp, root, record = self._fixture()
         with temp:
