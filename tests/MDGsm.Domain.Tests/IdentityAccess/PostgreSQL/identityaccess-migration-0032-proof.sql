@@ -46,9 +46,9 @@ VALUES
 -- account, assigns exactly one employee role and forces a password change at next Login.
 SET ROLE mdgsm_runtime;
 SELECT identity.owner_create_account(
-    :'owner_id'::uuid, :'owner_session_id'::uuid, 1,
+    :'owner_id'::uuid,  :'owner_session_id'::uuid, 1::bigint,
     :'worker_id'::uuid, 'workerproof2026', 'WORKERPROOF2026',
-    'test-only-password-hash', 1, 'Worker proof', 'viewer',
+    'test-only-password-hash', 1::smallint, 'Worker proof', 'viewer',
     'migration 0032 disposable owner proof'
 ) AS created_worker_id \gset
 
@@ -89,10 +89,10 @@ SET ROLE mdgsm_runtime;
 -- Seeded role grants are the baseline. The global account override wins over
 -- the role; scoped Branch selectors do not become global permission grants.
 SELECT CASE WHEN identity.has_live_account_permission(
-    :'worker_id'::uuid, :'worker_session_id'::uuid, 1, 'reports.read'
+    :'worker_id'::uuid,  :'worker_session_id'::uuid, 1::bigint, 'reports.read'
 ) THEN 1 ELSE 1/0 END;
 SELECT CASE WHEN NOT identity.has_live_account_permission(
-    :'worker_id'::uuid, :'worker_session_id'::uuid, 1, 'finance.voucher.post'
+    :'worker_id'::uuid,  :'worker_session_id'::uuid, 1::bigint, 'finance.voucher.post'
 ) THEN 1 ELSE 1/0 END;
 
 SELECT CASE WHEN (
@@ -107,17 +107,17 @@ SELECT CASE WHEN NOT EXISTS (
 ) THEN 1 ELSE 1/0 END;
 
 SELECT identity.owner_set_account_permission_grant(
-    :'owner_id'::uuid, :'owner_session_id'::uuid, 1,
+    :'owner_id'::uuid,  :'owner_session_id'::uuid, 1::bigint,
     :'worker_id'::uuid, 'finance.voucher.post', 'allow', 'global', NULL,
     'temporary accountant access for disposable proof'
 ) AS allow_grant_id \gset
 SELECT CASE WHEN identity.has_live_account_permission(
-    :'worker_id'::uuid, :'worker_session_id'::uuid, 1, 'finance.voucher.post'
+    :'worker_id'::uuid,  :'worker_session_id'::uuid, 1::bigint, 'finance.voucher.post'
 ) THEN 1 ELSE 1/0 END;
 
 -- Exact command replay must return the original grant ID and leave its history intact.
 SELECT identity.owner_set_account_permission_grant(
-    :'owner_id'::uuid, :'owner_session_id'::uuid, 1,
+    :'owner_id'::uuid,  :'owner_session_id'::uuid, 1::bigint,
     :'worker_id'::uuid, 'finance.voucher.post', 'allow', 'global', NULL,
     'temporary accountant access for disposable proof'
 ) AS allow_replay_id \gset
@@ -127,12 +127,12 @@ SELECT CASE WHEN :'allow_replay_id'::uuid = :'allow_grant_id'::uuid
 -- A changed decision closes the old row and appends a new grant instead of
 -- mutating the committed decision in place.
 SELECT identity.owner_set_account_permission_grant(
-    :'owner_id'::uuid, :'owner_session_id'::uuid, 1,
+    :'owner_id'::uuid,  :'owner_session_id'::uuid, 1::bigint,
     :'worker_id'::uuid, 'finance.voucher.post', 'deny', 'global', NULL,
     'replace temporary finance permission with explicit deny'
 ) AS finance_deny_grant_id \gset
 SELECT CASE WHEN NOT identity.has_live_account_permission(
-    :'worker_id'::uuid, :'worker_session_id'::uuid, 1, 'finance.voucher.post'
+    :'worker_id'::uuid,  :'worker_session_id'::uuid, 1::bigint, 'finance.voucher.post'
 ) THEN 1 ELSE 1/0 END;
 RESET ROLE;
 SELECT CASE WHEN (
@@ -147,12 +147,12 @@ SELECT CASE WHEN :'finance_deny_grant_id'::uuid <> :'allow_grant_id'::uuid
 SET ROLE mdgsm_runtime;
 
 SELECT identity.owner_set_account_permission_grant(
-    :'owner_id'::uuid, :'owner_session_id'::uuid, 1,
+    :'owner_id'::uuid,  :'owner_session_id'::uuid, 1::bigint,
     :'worker_id'::uuid, 'finance.voucher.post', 'allow', 'global', NULL,
     'restore temporary accountant access for disposable proof'
 ) AS finance_allow_grant_id \gset
 SELECT CASE WHEN identity.has_live_account_permission(
-    :'worker_id'::uuid, :'worker_session_id'::uuid, 1, 'finance.voucher.post'
+    :'worker_id'::uuid,  :'worker_session_id'::uuid, 1::bigint, 'finance.voucher.post'
 ) THEN 1 ELSE 1/0 END;
 RESET ROLE;
 SELECT CASE WHEN (
@@ -172,12 +172,12 @@ SELECT CASE WHEN (
 SET ROLE mdgsm_runtime;
 
 SELECT identity.owner_set_account_permission_grant(
-    :'owner_id'::uuid, :'owner_session_id'::uuid, 1,
+    :'owner_id'::uuid,  :'owner_session_id'::uuid, 1::bigint,
     :'worker_id'::uuid, 'reports.read', 'deny', 'global', NULL,
     'explicit report denial for disposable proof'
 ) AS deny_grant_id \gset
 SELECT CASE WHEN NOT identity.has_live_account_permission(
-    :'worker_id'::uuid, :'worker_session_id'::uuid, 1, 'reports.read'
+    :'worker_id'::uuid,  :'worker_session_id'::uuid, 1::bigint, 'reports.read'
 ) THEN 1 ELSE 1/0 END;
 
 SELECT CASE WHEN NOT EXISTS (
@@ -187,29 +187,29 @@ SELECT CASE WHEN NOT EXISTS (
 ) THEN 1 ELSE 1/0 END;
 
 SELECT identity.owner_set_account_permission_grant(
-    :'owner_id'::uuid, :'owner_session_id'::uuid, 1,
+    :'owner_id'::uuid,  :'owner_session_id'::uuid, 1::bigint,
     :'worker_id'::uuid, 'repairs.create', 'allow', 'branch', :'branch_scope_id'::uuid,
     'branch selector only; Organization must still validate access'
 );
 SELECT CASE WHEN NOT identity.has_live_account_permission(
-    :'worker_id'::uuid, :'worker_session_id'::uuid, 1, 'repairs.create'
+    :'worker_id'::uuid,  :'worker_session_id'::uuid, 1::bigint, 'repairs.create'
 ) THEN 1 ELSE 1/0 END;
 SELECT CASE WHEN identity.has_live_account_permission_for_scope(
-    :'worker_id'::uuid, :'worker_session_id'::uuid, 1, 'repairs.create', 'branch', :'branch_scope_id'::uuid
+    :'worker_id'::uuid,  :'worker_session_id'::uuid, 1::bigint, 'repairs.create', 'branch', :'branch_scope_id'::uuid
 ) THEN 1 ELSE 1/0 END;
 SELECT CASE WHEN NOT identity.has_live_account_permission_for_scope(
-    :'worker_id'::uuid, :'worker_session_id'::uuid, 1, 'repairs.create', 'branch', uuidv7()
+    :'worker_id'::uuid,  :'worker_session_id'::uuid, 1::bigint, 'repairs.create', 'branch', uuidv7()
 ) THEN 1 ELSE 1/0 END;
 
 -- A global deny must override a narrower Branch allow; a branch grant must not
 -- be able to bypass an account-wide security restriction.
 SELECT identity.owner_set_account_permission_grant(
-    :'owner_id'::uuid, :'owner_session_id'::uuid, 1,
+    :'owner_id'::uuid,  :'owner_session_id'::uuid, 1::bigint,
     :'worker_id'::uuid, 'repairs.create', 'deny', 'global', NULL,
     'global deny must override branch allow in disposable proof'
 );
 SELECT CASE WHEN NOT identity.has_live_account_permission_for_scope(
-    :'worker_id'::uuid, :'worker_session_id'::uuid, 1, 'repairs.create', 'branch', :'branch_scope_id'::uuid
+    :'worker_id'::uuid,  :'worker_session_id'::uuid, 1::bigint, 'repairs.create', 'branch', :'branch_scope_id'::uuid
 ) THEN 1 ELSE 1/0 END;
 
 -- Owner cannot create another Owner, mutate the bound Owner or operate on its own
@@ -221,7 +221,7 @@ SELECT CASE WHEN NOT has_table_privilege(current_user, 'identity.account_permiss
             THEN 1 ELSE 1/0 END;
 
 SELECT identity.owner_revoke_account_permission_grant(
-    :'owner_id'::uuid, :'owner_session_id'::uuid, 1,
+    :'owner_id'::uuid,  :'owner_session_id'::uuid, 1::bigint,
     :'worker_id'::uuid, :'finance_allow_grant_id'::uuid,
     'remove temporary accountant access after disposable proof'
 );
@@ -231,26 +231,26 @@ RESET ROLE;
 -- Role changes are audited and cannot target the immutable Product Owner.
 SET ROLE mdgsm_runtime;
 SELECT identity.owner_assign_account_role(
-    :'owner_id'::uuid, :'owner_session_id'::uuid, 1,
+    :'owner_id'::uuid,  :'owner_session_id'::uuid, 1::bigint,
     :'worker_id'::uuid, 'accountant',
     'verify replacement of the prior employee role'
 );
 SELECT CASE WHEN identity.has_live_account_permission(
-    :'worker_id'::uuid, :'worker_session_id'::uuid, 1, 'finance.voucher.post'
+    :'worker_id'::uuid,  :'worker_session_id'::uuid, 1::bigint, 'finance.voucher.post'
 ) THEN 1 ELSE 1/0 END;
 
 SELECT identity.owner_revoke_account_sessions(
-    :'owner_id'::uuid, :'owner_session_id'::uuid, 1,
+    :'owner_id'::uuid,  :'owner_session_id'::uuid, 1::bigint,
     :'worker_id'::uuid, 'revoke employee sessions after access administration proof'
 );
 SELECT CASE WHEN NOT identity.has_live_account_permission(
-    :'worker_id'::uuid, :'worker_session_id'::uuid, 1, 'finance.voucher.post'
+    :'worker_id'::uuid,  :'worker_session_id'::uuid, 1::bigint, 'finance.voucher.post'
 ) THEN 1 ELSE 1/0 END;
 
 -- Disable and re-enable must each increment CredentialVersion and revoke all
 -- pre-existing sessions. Re-enable does not resurrect the old bearer token.
 SELECT identity.owner_set_account_enabled(
-    :'owner_id'::uuid, :'owner_session_id'::uuid, 1,
+    :'owner_id'::uuid,  :'owner_session_id'::uuid, 1::bigint,
     :'worker_id'::uuid, FALSE, 'disable worker for disposable status proof'
 );
 RESET ROLE;
@@ -259,7 +259,7 @@ SELECT CASE WHEN (SELECT NOT is_enabled AND credential_version = 2
             THEN 1 ELSE 1/0 END;
 SET ROLE mdgsm_runtime;
 SELECT identity.owner_set_account_enabled(
-    :'owner_id'::uuid, :'owner_session_id'::uuid, 1,
+    :'owner_id'::uuid,  :'owner_session_id'::uuid, 1::bigint,
     :'worker_id'::uuid, TRUE, 're-enable worker for disposable status proof'
 );
 RESET ROLE;
@@ -280,8 +280,8 @@ SELECT CASE WHEN identity.has_live_account_permission(
     :'worker_id'::uuid, :'worker_session2_id'::uuid, 3, 'finance.voucher.post'
 ) THEN 1 ELSE 1/0 END;
 SELECT identity.owner_reset_account_password(
-    :'owner_id'::uuid, :'owner_session_id'::uuid, 1,
-    :'worker_id'::uuid, 'test-only-new-password-hash', 1,
+    :'owner_id'::uuid,  :'owner_session_id'::uuid, 1::bigint,
+    :'worker_id'::uuid, 'test-only-new-password-hash', 1::smallint,
     'reset worker password for disposable password proof'
 );
 RESET ROLE;
