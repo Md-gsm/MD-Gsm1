@@ -83,6 +83,7 @@ public static class PersistenceRegistration
         services.AddScoped<IPersonsWorkflowPromotionAuthorizer, IdentityAccessPersonsWorkflowPromotionAuthorizer>();
 
         services.AddScoped<PostgresIdentityAccessStores>();
+        services.AddScoped<IOwnerOfflineRecoveryStore, PostgresOwnerOfflineRecoveryStore>();
         services.AddScoped<IAccountStore>(provider => provider.GetRequiredService<PostgresIdentityAccessStores>());
         services.AddScoped<ISessionStore>(provider => provider.GetRequiredService<PostgresIdentityAccessStores>());
         services.AddScoped<ISessionIdentityResolver, PostgresSessionIdentityResolver>();
