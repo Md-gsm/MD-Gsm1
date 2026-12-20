@@ -1,0 +1,156 @@
+<Window x:Class="MDGsm.Desktop.OwnerAccessManagementWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="مدیریت کاربران و مجوزها — MD-Gsm"
+        Width="1180" Height="800" MinWidth="980" MinHeight="680"
+        WindowStartupLocation="CenterOwner" FlowDirection="RightToLeft"
+        Background="#F1F5F9" FontFamily="Segoe UI" FontSize="13">
+  <Grid Margin="18">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="*"/>
+      <RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+
+    <DockPanel Grid.Row="0" Margin="0,0,0,12">
+      <Button DockPanel.Dock="Left" Content="به‌روزرسانی" Click="RefreshButton_Click"
+              Padding="14,7" Background="#334155" Foreground="White" BorderBrush="#475569"/>
+      <StackPanel>
+        <TextBlock Text="مدیریت کاربران و دسترسی‌ها" FontSize="22" FontWeight="Bold" Foreground="#0F172A"/>
+        <TextBlock Text="ایجاد حساب، تعیین نقش و تنظیم مجوزهای اختصاصی؛ دسترسی شعبه و انبار همچنان با اعتبارسنجی Organization کنترل می‌شود."
+                   Margin="0,4,0,0" Foreground="#64748B" TextWrapping="Wrap"/>
+      </StackPanel>
+    </DockPanel>
+
+    <Grid Grid.Row="1">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="1.15*"/>
+        <ColumnDefinition Width="14"/>
+        <ColumnDefinition Width="0.95*"/>
+      </Grid.ColumnDefinitions>
+
+      <Border Grid.Column="0" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="12" Padding="10">
+        <DockPanel>
+          <TextBlock DockPanel.Dock="Top" Text="حساب‌های کاربری" FontWeight="Bold" FontSize="15" Margin="0,0,0,8"/>
+          <DataGrid x:Name="AccountsGrid" AutoGenerateColumns="False" IsReadOnly="True"
+                    SelectionMode="Single" SelectionUnit="FullRow"
+                    SelectionChanged="AccountsGrid_SelectionChanged"
+                    CanUserAddRows="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                    BorderThickness="0" Background="White">
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="نام کاربری" Binding="{Binding LoginName}" Width="1.1*"/>
+              <DataGridTextColumn Header="نام نمایشی" Binding="{Binding DisplayName}" Width="1.1*"/>
+              <DataGridTextColumn Header="نقش" Binding="{Binding RoleKeys}" Width="1*"/>
+              <DataGridCheckBoxColumn Header="فعال" Binding="{Binding IsEnabled}" Width="55"/>
+            </DataGrid.Columns>
+          </DataGrid>
+        </DockPanel>
+      </Border>
+
+      <TabControl Grid.Column="2" Background="White" BorderBrush="#E2E8F0">
+        <TabItem Header="ایجاد کاربر">
+          <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="16">
+              <TextBlock Text="حساب جدید" FontSize="17" FontWeight="Bold" Margin="0,0,0,12"/>
+              <TextBlock Text="نام کاربری" Foreground="#475569"/>
+              <TextBox x:Name="NewUsernameBox" Margin="0,4,0,10" Padding="8"/>
+              <TextBlock Text="نام نمایشی" Foreground="#475569"/>
+              <TextBox x:Name="NewDisplayNameBox" Margin="0,4,0,10" Padding="8"/>
+              <TextBlock Text="گذرواژه موقت (حداقل ۱۲ نویسه)" Foreground="#475569"/>
+              <PasswordBox x:Name="NewPasswordBox" Margin="0,4,0,10" Padding="8"/>
+              <TextBlock Text="نقش اولیه" Foreground="#475569"/>
+              <ComboBox x:Name="NewRoleComboBox" DisplayMemberPath="DisplayName" SelectedValuePath="RoleKey"
+                        Margin="0,4,0,10" Padding="6"/>
+              <TextBlock Text="دلیل ایجاد حساب" Foreground="#475569"/>
+              <TextBox x:Name="CreateReasonBox" Margin="0,4,0,14" Padding="8"
+                       Text="ایجاد حساب کارمند جدید" />
+              <Button Content="ایجاد حساب و الزام تغییر گذرواژه" Click="CreateAccountButton_Click"
+                      Padding="12,9" Background="#0F766E" Foreground="White" BorderBrush="#0F766E"/>
+            </StackPanel>
+          </ScrollViewer>
+        </TabItem>
+
+        <TabItem Header="نقش و مجوز حساب">
+          <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="16">
+              <TextBlock x:Name="SelectedAccountText" Text="ابتدا یک حساب را از فهرست انتخاب کنید."
+                         FontSize="15" FontWeight="Bold" TextWrapping="Wrap" Margin="0,0,0,10"/>
+              <Button x:Name="ToggleAccountStatusButton" Content="فعال/غیرفعال‌سازی حساب"
+                      Click="ToggleAccountStatusButton_Click" HorizontalAlignment="Stretch"
+                      Padding="8,7" Margin="0,0,0,10" Background="#B45309"
+                      Foreground="White" BorderBrush="#B45309"/>
+              <Separator Margin="0,2,0,8"/>
+              <TextBlock Text="بازنشانی گذرواژه کارمند" FontSize="14" FontWeight="Bold" Margin="0,0,0,6"/>
+              <PasswordBox x:Name="ResetPasswordBox" Margin="0,4,0,6" Padding="8"/>
+              <Button Content="ثبت گذرواژه موقت و الزام تغییر در ورود بعدی"
+                      Click="ResetAccountPasswordButton_Click" Padding="8,7"
+                      Margin="0,0,0,10" Background="#7C2D12"
+                      Foreground="White" BorderBrush="#7C2D12"/>
+              <TextBlock Text="نقش کاربر" Foreground="#475569"/>
+              <DockPanel Margin="0,4,0,8">
+                <Button DockPanel.Dock="Left" Content="ثبت نقش" Click="AssignRoleButton_Click"
+                        Padding="10,6" Background="#334155" Foreground="White" BorderBrush="#334155"/>
+                <ComboBox x:Name="RoleComboBox" DisplayMemberPath="DisplayName" SelectedValuePath="RoleKey"
+                          Margin="0,0,8,0" Padding="6"/>
+              </DockPanel>
+
+              <Separator Margin="0,8"/>
+              <TextBlock Text="Override اختصاصی مجوز" FontSize="15" FontWeight="Bold" Margin="0,8,0,8"/>
+              <TextBlock Text="مجوز" Foreground="#475569"/>
+              <ComboBox x:Name="PermissionComboBox" DisplayMemberPath="DisplayName" SelectedValuePath="PermissionKey"
+                        Margin="0,4,0,8" Padding="6"/>
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="8"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0">
+                  <TextBlock Text="اثر" Foreground="#475569"/>
+                  <ComboBox x:Name="EffectComboBox" SelectedValuePath="Tag" SelectedValue="allow" Margin="0,4,0,8" Padding="6">
+                    <ComboBoxItem Content="اجازه" Tag="allow"/>
+                    <ComboBoxItem Content="رد صریح" Tag="deny"/>
+                  </ComboBox>
+                </StackPanel>
+                <StackPanel Grid.Column="2">
+                  <TextBlock Text="دامنه" Foreground="#475569"/>
+                  <ComboBox x:Name="ScopeComboBox" SelectedValuePath="Tag" SelectedValue="global"
+                            SelectionChanged="ScopeComboBox_SelectionChanged" Margin="0,4,0,8" Padding="6">
+                    <ComboBoxItem Content="سراسری" Tag="global"/>
+                    <ComboBoxItem Content="شعبه" Tag="branch"/>
+                    <ComboBoxItem Content="انبار" Tag="warehouse"/>
+                  </ComboBox>
+                </StackPanel>
+              </Grid>
+              <TextBlock x:Name="ScopeIdLabel" Text="شناسه منبع (UUID)" Foreground="#475569" Visibility="Collapsed"/>
+              <TextBox x:Name="ScopeIdBox" Margin="0,4,0,8" Padding="8" Visibility="Collapsed"/>
+              <TextBlock Text="دلیل تغییر مجوز" Foreground="#475569"/>
+              <TextBox x:Name="GrantReasonBox" Margin="0,4,0,10" Padding="8"
+                       Text="تغییر دسترسی بر اساس مسئولیت شغلی" />
+              <Button Content="ثبت مجوز اختصاصی" Click="SetGrantButton_Click"
+                      Padding="10,8" Background="#0F766E" Foreground="White" BorderBrush="#0F766E"/>
+
+              <Separator Margin="0,12"/>
+              <DockPanel Margin="0,4,0,8">
+                <Button DockPanel.Dock="Left" Content="لغو همه نشست‌ها" Click="RevokeSessionsButton_Click"
+                        Padding="8,5" Background="#B45309" Foreground="White" BorderBrush="#B45309"/>
+                <TextBlock Text="مجوزهای اختصاصی فعال" FontWeight="Bold" FontSize="14" VerticalAlignment="Center"/>
+              </DockPanel>
+              <DataGrid x:Name="GrantsGrid" AutoGenerateColumns="False" IsReadOnly="True"
+                        CanUserAddRows="False" HeadersVisibility="Column" Height="190"
+                        GridLinesVisibility="Horizontal" BorderThickness="0" Background="White">
+                <DataGrid.Columns>
+                  <DataGridTextColumn Header="مجوز" Binding="{Binding PermissionKey}" Width="1.3*"/>
+                  <DataGridTextColumn Header="اثر" Binding="{Binding Effect}" Width="65"/>
+                  <DataGridTextColumn Header="دامنه" Binding="{Binding ScopeKind}" Width="90"/>
+                </DataGrid.Columns>
+              </DataGrid>
+              <Button Content="لغو مجوز انتخاب‌شده" Click="RevokeGrantButton_Click"
+                      Margin="0,8,0,0" Padding="9,7" Background="#991B1B"
+                      Foreground="White" BorderBrush="#991B1B"/>
+            </StackPanel>
+          </ScrollViewer>
+        </TabItem>
+      </TabControl>
+    </Grid>
+
+    <TextBlock x:Name="StatusText" Grid.Row="2" Margin="0,12,0,0" Foreground="#475569"
+               Text="در حال اتصال به IdentityAccess..." TextWrapping="Wrap"/>
+  </Grid>
+</Window>

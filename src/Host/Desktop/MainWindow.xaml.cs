@@ -38,24 +38,39 @@ public partial class MainWindow : Window
     internal MainWindow(AuthenticatedIdentityAccessSession session)
     {
         ArgumentNullException.ThrowIfNull(session);
-        if (!session.IsUsable)
-            throw new InvalidOperationException("An active authenticated IdentityAccess session is required.");
+        if (!session.IsUsable || !session.HasPermission("dashboard.read"))
+            throw new InvalidOperationException("A live IdentityAccess session with dashboard.read is required.");
 
         _authenticatedSession = session;
         InitializeComponent();
+        OwnerAccessButton.Visibility = session.IsProductOwner ? Visibility.Visible : Visibility.Collapsed;
         DataContext = this;
         InitializePersonsWorkspace(session);
 
         var catalog = LoadMenuCatalog();
-        foreach (var menu in catalog.MainMenus)
-            MainMenus.Add(menu);
-        if (MainMenus.Count != 11)
-            throw new InvalidDataException($"کاتالوگ باید ۱۱ منوی اصلی داشته باشد؛ تعداد فعلی {MainMenus.Count} است.");
+        if (catalog.MainMenus.Count != 11)
+            throw new InvalidDataException($"کاتالوگ مرجع باید ۱۱ منوی اصلی داشته باشد؛ تعداد فعلی {catalog.MainMenus.Count} است.");
 
+        foreach (var menu in FilterCatalogByPermissions(catalog, session.PermissionKeys))
+            MainMenus.Add(menu);
+
+        foreach (var button in QuickActionsBlock.Children.OfType<Button>())
+        {
+            if (button.Tag is string tag && tag is "QCK-01" or "QCK-02")
+                button.Visibility = session.HasPermission("repairs.create")
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
+        }
+
+        var noAccessibleMenus = MainMenus.Count == 0;
         RefreshReceptionRows();
         UpdatePersianClock();
-        StatusText.Text = session.IsProductOwner ? "مالک اصلی وارد شده است." : "نشست کاربری معتبر است.";
-        DetailsText.Text = "داده‌های عملیاتی فقط پس از اتصال سرویس‌های مربوط نمایش داده می‌شوند؛ هیچ رکورد یا آماری به‌صورت نمونه ساخته نمی‌شود.";
+        StatusText.Text = noAccessibleMenus
+            ? "هیچ منوی عملیاتی با مجوزهای فعال این حساب قابل نمایش نیست."
+            : session.IsProductOwner ? "مالک اصلی وارد شده است." : "نشست کاربری معتبر است.";
+        DetailsText.Text = noAccessibleMenus
+            ? "دسترسی‌های این نشست از سرور دریافت شده‌اند؛ مالک سیستم باید مجوزهای لازم را اختصاص دهد."
+            : "داده‌های عملیاتی فقط پس از اتصال سرویس‌های مربوط نمایش داده می‌شوند؛ هیچ رکورد یا آماری به‌صورت نمونه ساخته نمی‌شود.";
 
         _menuCloseTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
         _menuCloseTimer.Tick += MenuCloseTimer_Tick;
@@ -88,6 +103,22 @@ public partial class MainWindow : Window
         _clockTimer.Start();
     }
 
+    private void OwnerAccessButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_authenticatedSession.IsUsable || !_authenticatedSession.IsProductOwner)
+        {
+            StatusText.Text = "مدیریت کاربران فقط برای مالک اصلی مجاز است.";
+            return;
+        }
+
+        var window = new OwnerAccessManagementWindow(_authenticatedSession)
+        {
+            Owner = this,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+        window.ShowDialog();
+    }
+
     private void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
         // Reassert maximize after WPF measures the startup window so the dashboard uses the current
@@ -97,6 +128,51 @@ public partial class MainWindow : Window
         DashboardView.InvalidateMeasure();
         DashboardView.UpdateLayout();
         ApplyDashboardResponsiveLayout();
+    }
+
+    private static IReadOnlyList<MenuRoot> FilterCatalogByPermissions(
+        MenuCatalogDocument catalog,
+        IReadOnlySet<string> permissions)
+    {
+        ArgumentNullException.ThrowIfNull(catalog);
+        ArgumentNullException.ThrowIfNull(permissions);
+
+        var filtered = new List<MenuRoot>();
+        foreach (var menu in catalog.MainMenus)
+        {
+            var groups = new List<MenuGroup>();
+            foreach (var group in menu.Groups)
+            {
+                if (group.DisplayMode.Equals("hidden", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var allowedItems = group.Items
+                    .Where(item => MenuPermissionMap.IsVisible(item.Id, permissions))
+                    .ToList();
+                if (allowedItems.Count == 0)
+                    continue;
+
+                groups.Add(new MenuGroup
+                {
+                    Title = group.Title,
+                    DisplayMode = group.DisplayMode,
+                    SeparatorBefore = group.SeparatorBefore,
+                    Items = allowedItems
+                });
+            }
+
+            if (groups.Count > 0)
+            {
+                filtered.Add(new MenuRoot
+                {
+                    Id = menu.Id,
+                    Title = menu.Title,
+                    Groups = groups
+                });
+            }
+        }
+
+        return filtered;
     }
 
     private static MenuCatalogDocument LoadMenuCatalog()

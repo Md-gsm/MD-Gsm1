@@ -403,6 +403,8 @@ app.UseStatusCodePages();
 if (auditSecurityIngestionEnabled)
     app.UseMiddleware<AuditSecurityMachineAuthenticationMiddleware>();
 app.UseMiddleware<SessionAuthenticationMiddleware>();
+if (builder.Services.Any(descriptor => descriptor.ServiceType == typeof(NpgsqlDataSource)))
+    app.MapIdentityAccessOwnerAdministration();
 var logger = app.Logger;
 logger.LogInformation("MD-Gsm API starting. Protected Persons requests require a validated PostgreSQL-backed session.");
 
@@ -560,6 +562,56 @@ app.MapGet("/api/v1/identity/access-context", async (
     }
 
     return Results.Ok(owner);
+});
+
+app.MapGet("/api/v1/identity/access-context/permissions", async (
+    IIdentityAccessAuthorizationContract authorization,
+    IAuthenticatedActorContext actor,
+    NpgsqlDataSource dataSource,
+    CancellationToken cancellationToken) =>
+{
+    var principal = await authorization.ResolveCurrentPrincipalAsync(cancellationToken);
+    if (!principal.IsAuthenticated
+        || principal.AccountId != actor.AccountId
+        || principal.SessionId != actor.SessionId
+        || principal.PrincipalVersion != actor.CredentialVersion)
+        return Results.Unauthorized();
+
+    var owner = await authorization.ResolveCurrentProductOwnerAuthorityAsync(cancellationToken);
+    if (owner.Status == ProductOwnerAuthorityStatus.Unavailable
+        || owner.PrincipalAccountId != actor.AccountId
+        || owner.PrincipalSessionId != actor.SessionId
+        || owner.ContractVersion != MDGsm.IdentityAccess.Contracts.ModuleContractVersion.Current)
+        return Results.Json(new { error = "identity_access_permission_context_unavailable" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+
+    try
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(
+            "SELECT permission_key FROM identity.list_live_account_permissions(@account, @session, @credential_version);",
+            connection);
+        command.Parameters.AddWithValue("account", actor.AccountId);
+        command.Parameters.AddWithValue("session", actor.SessionId);
+        command.Parameters.AddWithValue("credential_version", actor.CredentialVersion);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        var permissionKeys = new List<string>();
+        while (await reader.ReadAsync(cancellationToken))
+            permissionKeys.Add(reader.GetString(0));
+
+        return Results.Ok(new IdentityAccessPermissionContext(
+            actor.AccountId,
+            actor.SessionId,
+            actor.CredentialVersion,
+            owner.IsBoundOwner,
+            MDGsm.IdentityAccess.Contracts.ModuleContractVersion.Current,
+            permissionKeys));
+    }
+    catch (NpgsqlException)
+    {
+        return Results.Json(new { error = "identity_access_permission_context_unavailable" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
 });
 
 app.MapPost("/api/v1/identity/login", async (

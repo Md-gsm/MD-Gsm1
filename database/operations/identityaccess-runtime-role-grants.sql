@@ -80,7 +80,8 @@ GRANT UPDATE (updated_at_utc) ON identity.system_settings TO mdgsm_runtime;
 GRANT USAGE ON SCHEMA identity TO mdgsm_schema_owner;
 GRANT SELECT ON identity.accounts, identity.product_owner_bindings,
     identity.bootstrap_operations, identity.bootstrap_challenges,
-    identity.sessions, identity.permissions
+    identity.sessions, identity.permissions,
+    identity.roles, identity.account_roles, identity.role_permissions
     TO mdgsm_schema_owner;
 
 -- PostgreSQL requires UPDATE privilege on at least one column of each relation
@@ -93,6 +94,9 @@ GRANT SELECT ON identity.accounts, identity.product_owner_bindings,
 -- the security boundary is that mdgsm_runtime receives EXECUTE-only access
 -- to fixed read/lock functions and no direct table privileges.
 GRANT UPDATE (updated_at_utc) ON identity.accounts TO mdgsm_schema_owner;
+GRANT UPDATE (updated_at_utc) ON identity.roles TO mdgsm_schema_owner;
+GRANT UPDATE (assignment_reason) ON identity.account_roles TO mdgsm_schema_owner;
+GRANT UPDATE (permission_id) ON identity.role_permissions TO mdgsm_schema_owner;
 GRANT UPDATE (bound_at_utc) ON identity.product_owner_bindings TO mdgsm_schema_owner;
 GRANT UPDATE (completed_at_utc) ON identity.bootstrap_operations TO mdgsm_schema_owner;
 GRANT UPDATE (created_at_utc) ON identity.bootstrap_challenges TO mdgsm_schema_owner;
@@ -108,6 +112,32 @@ GRANT EXECUTE ON FUNCTION identity.is_product_owner_account(uuid)
 GRANT EXECUTE ON FUNCTION identity.has_live_product_owner_permission(uuid, uuid, bigint, text)
     TO mdgsm_runtime;
 
+-- Normal permission decisions and owner account administration are exposed only
+-- through fixed SECURITY DEFINER routines; the Runtime receives no table DML.
+GRANT SELECT, INSERT, UPDATE ON identity.account_permission_grants TO mdgsm_schema_owner;
+GRANT EXECUTE ON FUNCTION identity.has_account_permission(uuid, text) TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION identity.has_live_account_permission(uuid, uuid, bigint, text) TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION identity.has_live_account_permission_for_scope(uuid, uuid, bigint, text, text, uuid) TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION identity.list_live_account_permissions(uuid, uuid, bigint) TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION identity.owner_create_account(uuid, uuid, bigint, uuid, text, text, text, smallint, text, text, text)
+    TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION identity.owner_assign_account_role(uuid, uuid, bigint, uuid, text, text)
+    TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION identity.owner_set_account_permission_grant(uuid, uuid, bigint, uuid, text, text, text, uuid, text)
+    TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION identity.owner_revoke_account_permission_grant(uuid, uuid, bigint, uuid, uuid, text)
+    TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION identity.owner_revoke_account_sessions(uuid, uuid, bigint, uuid, text)
+    TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION identity.owner_set_account_enabled(uuid, uuid, bigint, uuid, boolean, text)
+    TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION identity.owner_reset_account_password(uuid, uuid, bigint, uuid, text, smallint, text)
+    TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION identity.owner_list_accounts(uuid, uuid, bigint) TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION identity.owner_list_assignable_roles(uuid, uuid, bigint) TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION identity.owner_list_manageable_permissions(uuid, uuid, bigint) TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION identity.owner_list_account_permission_grants(uuid, uuid, bigint, uuid) TO mdgsm_runtime;
+
 -- Verify the function owner can resolve the IdentityAccess schema and read
 -- only the exact rows needed by these SECURITY DEFINER functions.
 DO $$
@@ -120,8 +150,14 @@ BEGIN
        OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.bootstrap_operations', 'SELECT')
        OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.bootstrap_challenges', 'SELECT')
        OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.sessions', 'SELECT')
-       OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.permissions', 'SELECT') THEN
-        RAISE EXCEPTION 'mdgsm_schema_owner lacks one or more exact SELECT privileges required by Owner readers';
+       OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.permissions', 'SELECT')
+       OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.roles', 'SELECT')
+       OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.account_roles', 'SELECT')
+       OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.role_permissions', 'SELECT')
+       OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.account_permission_grants', 'SELECT')
+       OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.account_permission_grants', 'INSERT')
+       OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.account_permission_grants', 'UPDATE') THEN
+        RAISE EXCEPTION 'mdgsm_schema_owner lacks one or more exact SELECT/DML privileges required by Owner readers and grant history';
     END IF;
 
     IF NOT has_column_privilege('mdgsm_schema_owner', 'identity.accounts', 'updated_at_utc', 'UPDATE')
@@ -129,6 +165,9 @@ BEGIN
        OR NOT has_column_privilege('mdgsm_schema_owner', 'identity.bootstrap_operations', 'completed_at_utc', 'UPDATE')
        OR NOT has_column_privilege('mdgsm_schema_owner', 'identity.bootstrap_challenges', 'created_at_utc', 'UPDATE')
        OR NOT has_column_privilege('mdgsm_schema_owner', 'identity.sessions', 'last_seen_at_utc', 'UPDATE')
+       OR NOT has_column_privilege('mdgsm_schema_owner', 'identity.roles', 'updated_at_utc', 'UPDATE')
+       OR NOT has_column_privilege('mdgsm_schema_owner', 'identity.account_roles', 'assignment_reason', 'UPDATE')
+       OR NOT has_column_privilege('mdgsm_schema_owner', 'identity.role_permissions', 'permission_id', 'UPDATE')
        OR NOT has_column_privilege('mdgsm_schema_owner', 'identity.permissions', 'display_name', 'UPDATE') THEN
         RAISE EXCEPTION 'mdgsm_schema_owner lacks the minimal column UPDATE grants required by FOR SHARE row locks';
     END IF;
@@ -152,8 +191,23 @@ BEGIN
        OR NOT has_function_privilege(
         current_user,
         'identity.has_live_product_owner_permission(uuid, uuid, bigint, text)',
-        'EXECUTE') THEN
-        RAISE EXCEPTION 'mdgsm_runtime lacks one or more fixed IdentityAccess Owner reader EXECUTE privileges';
+        'EXECUTE')
+       OR NOT has_function_privilege(current_user, 'identity.has_account_permission(uuid, text)', 'EXECUTE')
+       OR NOT has_function_privilege(current_user, 'identity.has_live_account_permission(uuid, uuid, bigint, text)', 'EXECUTE')
+       OR NOT has_function_privilege(current_user, 'identity.has_live_account_permission_for_scope(uuid, uuid, bigint, text, text, uuid)', 'EXECUTE')
+       OR NOT has_function_privilege(current_user, 'identity.list_live_account_permissions(uuid, uuid, bigint)', 'EXECUTE')
+       OR NOT has_function_privilege(current_user, 'identity.owner_create_account(uuid, uuid, bigint, uuid, text, text, text, smallint, text, text, text)', 'EXECUTE')
+       OR NOT has_function_privilege(current_user, 'identity.owner_assign_account_role(uuid, uuid, bigint, uuid, text, text)', 'EXECUTE')
+       OR NOT has_function_privilege(current_user, 'identity.owner_set_account_permission_grant(uuid, uuid, bigint, uuid, text, text, text, uuid, text)', 'EXECUTE')
+       OR NOT has_function_privilege(current_user, 'identity.owner_revoke_account_permission_grant(uuid, uuid, bigint, uuid, uuid, text)', 'EXECUTE')
+       OR NOT has_function_privilege(current_user, 'identity.owner_revoke_account_sessions(uuid, uuid, bigint, uuid, text)', 'EXECUTE')
+       OR NOT has_function_privilege(current_user, 'identity.owner_set_account_enabled(uuid, uuid, bigint, uuid, boolean, text)', 'EXECUTE')
+       OR NOT has_function_privilege(current_user, 'identity.owner_reset_account_password(uuid, uuid, bigint, uuid, text, smallint, text)', 'EXECUTE')
+       OR NOT has_function_privilege(current_user, 'identity.owner_list_accounts(uuid, uuid, bigint)', 'EXECUTE')
+       OR NOT has_function_privilege(current_user, 'identity.owner_list_assignable_roles(uuid, uuid, bigint)', 'EXECUTE')
+       OR NOT has_function_privilege(current_user, 'identity.owner_list_manageable_permissions(uuid, uuid, bigint)', 'EXECUTE')
+       OR NOT has_function_privilege(current_user, 'identity.owner_list_account_permission_grants(uuid, uuid, bigint, uuid)', 'EXECUTE') THEN
+        RAISE EXCEPTION 'mdgsm_runtime lacks one or more fixed IdentityAccess Owner/permission functions';
     END IF;
 
     IF EXISTS (
@@ -169,10 +223,36 @@ BEGIN
         RAISE EXCEPTION 'All IdentityAccess Owner reader functions must be owned by mdgsm_schema_owner';
     END IF;
 
+    IF EXISTS (
+        SELECT 1
+        FROM pg_catalog.pg_proc AS function
+        WHERE function.oid IN (
+            'identity.has_account_permission(uuid, text)'::regprocedure,
+            'identity.has_live_account_permission(uuid, uuid, bigint, text)'::regprocedure,
+            'identity.has_live_account_permission_for_scope(uuid, uuid, bigint, text, text, uuid)'::regprocedure,
+            'identity.list_live_account_permissions(uuid, uuid, bigint)'::regprocedure,
+            'identity.owner_create_account(uuid, uuid, bigint, uuid, text, text, text, smallint, text, text, text)'::regprocedure,
+            'identity.owner_assign_account_role(uuid, uuid, bigint, uuid, text, text)'::regprocedure,
+            'identity.owner_set_account_permission_grant(uuid, uuid, bigint, uuid, text, text, text, uuid, text)'::regprocedure,
+            'identity.owner_revoke_account_permission_grant(uuid, uuid, bigint, uuid, uuid, text)'::regprocedure,
+            'identity.owner_revoke_account_sessions(uuid, uuid, bigint, uuid, text)'::regprocedure,
+            'identity.owner_set_account_enabled(uuid, uuid, bigint, uuid, boolean, text)'::regprocedure,
+            'identity.owner_reset_account_password(uuid, uuid, bigint, uuid, text, smallint, text)'::regprocedure,
+            'identity.owner_list_accounts(uuid, uuid, bigint)'::regprocedure,
+            'identity.owner_list_assignable_roles(uuid, uuid, bigint)'::regprocedure,
+            'identity.owner_list_manageable_permissions(uuid, uuid, bigint)'::regprocedure,
+            'identity.owner_list_account_permission_grants(uuid, uuid, bigint, uuid)'::regprocedure
+        )
+          AND pg_catalog.pg_get_userbyid(function.proowner) <> 'mdgsm_schema_owner'
+    ) THEN
+        RAISE EXCEPTION 'All Migration 0033 permission and Owner administration functions must be owned by mdgsm_schema_owner';
+    END IF;
+
     FOREACH object_name IN ARRAY ARRAY[
         'identity.product_owner_bindings',
         'identity.bootstrap_operations',
-        'identity.bootstrap_challenges'
+        'identity.bootstrap_challenges',
+        'identity.account_permission_grants'
     ]
     LOOP
         IF has_table_privilege(current_user, object_name, 'SELECT')
@@ -189,5 +269,6 @@ END
 $$;
 RESET ROLE;
 
--- Intentionally absent: CREATE/ALTER/DROP, table ownership, DELETE, TRUNCATE,
--- permission/role catalog writes, account inserts, schema CREATE, and sequence grants.
+-- Intentionally absent from the Runtime: direct account/role/permission/grant
+-- table mutations, DELETE/TRUNCATE, DDL, table ownership, schema CREATE and
+-- sequence grants. Owner mutations are routed through the fixed functions above.

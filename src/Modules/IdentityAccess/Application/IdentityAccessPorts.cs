@@ -176,4 +176,19 @@ public interface IRequestAuthorizationStore
         long credentialVersion,
         string permissionKey,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Evaluates a server-resolved resource scope. Branch/Warehouse selectors are
+    /// valid only after the resource-owning module has independently resolved the
+    /// exact active resource and caller assignment in the same request context.
+    /// Implementations that cannot evaluate scoped grants must deny.
+    /// </summary>
+    Task<bool> HasPermissionForLiveSessionInScopeAsync(
+        AccountId accountId,
+        Guid sessionId,
+        long credentialVersion,
+        string permissionKey,
+        string scopeKind,
+        Guid? scopeId,
+        CancellationToken cancellationToken) => Task.FromResult(false);
 }

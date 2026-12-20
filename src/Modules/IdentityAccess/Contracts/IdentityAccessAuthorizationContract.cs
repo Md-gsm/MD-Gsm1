@@ -33,6 +33,28 @@ public interface IIdentityAccessAuthorizationContract
         CancellationToken cancellationToken);
 }
 
+/// <summary>
+/// Optional scope-aware permission boundary. Branch/Warehouse callers must obtain
+/// authoritative active-resource and account-assignment validation from Organization
+/// before supplying the resource selector to this contract.
+/// </summary>
+public interface IIdentityAccessScopedAuthorizationContract
+{
+    Task<PermissionDecision> EvaluateCurrentPermissionForScopeAsync(
+        string permissionKey,
+        string scopeKind,
+        Guid? scopeId,
+        CancellationToken cancellationToken);
+
+    Task<PermissionDecision> EvaluateCurrentPermissionForScopeInTransactionAsync(
+        string permissionKey,
+        string scopeKind,
+        Guid? scopeId,
+        DbConnection connection,
+        DbTransaction transaction,
+        CancellationToken cancellationToken);
+}
+
 public enum PrincipalDecisionStatus
 {
     Authenticated = 1,

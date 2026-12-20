@@ -34,6 +34,7 @@ public sealed class IdentityAccessTransactionScopedAuthorizationGuardPostgresPro
         var sessionId = Guid.NewGuid();
         var clientInstanceId = Guid.NewGuid();
         var testPermissionId = Guid.NewGuid();
+        var permissionId = Guid.Empty;
         var tokenDigest = SHA256.HashData(Guid.NewGuid().ToByteArray());
         var suffix = Guid.NewGuid().ToString("N");
         var loginName = "o20txguard" + suffix;
@@ -42,6 +43,7 @@ public sealed class IdentityAccessTransactionScopedAuthorizationGuardPostgresPro
         var secondRoleKey = "o20-tx-guard-secondary-" + suffix;
         var permissionKey = "reports.read";
         var permissionCreatedByTest = false;
+        var permissionOriginallyActive = true;
 
         try
         {
@@ -74,10 +76,13 @@ public sealed class IdentityAccessTransactionScopedAuthorizationGuardPostgresPro
                 """,
                 ("permission", testPermissionId), ("permission_key", permissionKey));
             permissionCreatedByTest = insertedPermission.HasValue;
-            var permissionId = insertedPermission
+            permissionId = insertedPermission
                 ?? await ScalarGuidAsync(cs,
                     "SELECT permission_id FROM identity.permissions WHERE permission_key=@permission_key;",
                     ("permission_key", permissionKey));
+            permissionOriginallyActive = bool.Parse(await ScalarStringAsync(cs,
+                "SELECT is_active::text FROM identity.permissions WHERE permission_id=@permission;",
+                ("permission", permissionId)));
 
             await ExecuteAsync(cs, """
                 INSERT INTO identity.account_roles(account_id,role_id,assigned_at_utc,assignment_reason)
@@ -236,7 +241,7 @@ public sealed class IdentityAccessTransactionScopedAuthorizationGuardPostgresPro
             Assert.Equal(accountId, decision.PrincipalAccountId);
             Assert.Equal(sessionId, decision.PrincipalSessionId);
             Assert.Equal(9L, decision.PrincipalVersion);
-            Assert.Equal("all_matching_permission_grants_locked_until_transaction_end", decision.ReasonCode);
+            Assert.Equal("live_account_permission_override_or_role_locked_until_transaction_end", decision.ReasonCode);
 
             // Candidate rank 20: lock the exact approval/request fact after IdentityAccess.
             await using (var approvalLock = new NpgsqlCommand(
@@ -397,6 +402,14 @@ public sealed class IdentityAccessTransactionScopedAuthorizationGuardPostgresPro
                     WHERE p.permission_id=@id
                       AND NOT EXISTS (SELECT 1 FROM identity.role_permissions rp WHERE rp.permission_id=p.permission_id);
                     """, ("id", testPermissionId));
+            }
+            else if (permissionId != Guid.Empty)
+            {
+                // The competing writer above deliberately disables the shared catalog row.
+                // Restore its exact pre-test state so later PostgreSQL proofs see the same catalog.
+                await ExecuteAsync(cs,
+                    "UPDATE identity.permissions SET is_active=@active WHERE permission_id=@id;",
+                    ("active", permissionOriginallyActive), ("id", permissionId));
             }
         }
     }

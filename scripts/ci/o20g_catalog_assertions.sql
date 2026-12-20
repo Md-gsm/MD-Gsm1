@@ -53,6 +53,11 @@ BEGIN
         RAISE EXCEPTION 'O20-G runtime has unexpected database or schema CREATE privilege';
     END IF;
     IF has_table_privilege('mdgsm_runtime', 'identity.accounts', 'INSERT')
+       OR has_table_privilege('mdgsm_runtime', 'identity.account_permission_grants', 'SELECT')
+       OR has_table_privilege('mdgsm_runtime', 'identity.account_permission_grants', 'INSERT')
+       OR has_table_privilege('mdgsm_runtime', 'identity.account_permission_grants', 'UPDATE')
+       OR has_table_privilege('mdgsm_runtime', 'identity.account_permission_grants', 'DELETE')
+       OR has_table_privilege('mdgsm_runtime', 'identity.account_permission_grants', 'TRUNCATE')
        OR has_table_privilege('mdgsm_runtime', 'identity.security_audit_events', 'UPDATE')
        OR has_table_privilege('mdgsm_runtime', 'identity.security_audit_events', 'DELETE')
        OR has_table_privilege('mdgsm_runtime', 'identity.security_audit_events', 'TRUNCATE')

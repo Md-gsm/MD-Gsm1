@@ -14,7 +14,7 @@ namespace MDGsm.Infrastructure.IdentityAccess;
 public sealed class IdentityAccessAuthorizationContractAdapter(
     IValidatedRequestPrincipalAccessor principalAccessor,
     IRequestAuthorizationStore authorizationStore,
-    IProductOwnerBindingLookup? ownerBindingLookup = null) : IIdentityAccessAuthorizationContract, IIdentityAccessBootstrapOwnerBindingContract
+    IProductOwnerBindingLookup? ownerBindingLookup = null) : IIdentityAccessAuthorizationContract, IIdentityAccessScopedAuthorizationContract, IIdentityAccessBootstrapOwnerBindingContract
 {
     private readonly IProductOwnerBindingLookup _ownerBindingLookup =
         ownerBindingLookup ?? new UnavailableProductOwnerBindingLookup();
@@ -114,6 +114,161 @@ public sealed class IdentityAccessAuthorizationContractAdapter(
                 PermissionDecisionStatus.Unavailable, permissionKey, accountId, sessionId, credentialVersion,
                 ModuleContractVersion.Current, "authorization_store_unavailable");
         }
+    }
+
+    public async Task<PermissionDecision> EvaluateCurrentPermissionForScopeAsync(
+        string permissionKey,
+        string scopeKind,
+        Guid? scopeId,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(permissionKey) || !PermissionCatalog.IsKnown(permissionKey)
+            || PermissionCatalog.IsBootstrapOnly(permissionKey))
+        {
+            return new PermissionDecision(
+                PermissionDecisionStatus.Denied, permissionKey ?? string.Empty, null, null, null,
+                ModuleContractVersion.Current, "unknown_or_bootstrap_only_permission");
+        }
+        if (!IsValidScope(scopeKind, scopeId))
+        {
+            return new PermissionDecision(
+                PermissionDecisionStatus.Denied, permissionKey, null, null, null,
+                ModuleContractVersion.Current, "invalid_scope_selector");
+        }
+
+        var principal = await ResolveCurrentPrincipalAsync(cancellationToken);
+        if (!principal.IsAuthenticated
+            || principal.AccountId is not { } accountId
+            || principal.SessionId is not { } sessionId
+            || principal.PrincipalVersion is not { } credentialVersion)
+        {
+            var status = principal.Status == PrincipalDecisionStatus.Unavailable
+                ? PermissionDecisionStatus.Unavailable
+                : PermissionDecisionStatus.Denied;
+            return new PermissionDecision(
+                status, permissionKey, principal.AccountId, principal.SessionId, principal.PrincipalVersion,
+                ModuleContractVersion.Current,
+                principal.Status == PrincipalDecisionStatus.Unavailable
+                    ? "principal_resolution_unavailable"
+                    : "no_validated_session");
+        }
+
+        try
+        {
+            var allowed = await authorizationStore.HasPermissionForLiveSessionInScopeAsync(
+                AccountId.From(accountId), sessionId, credentialVersion,
+                permissionKey, scopeKind, scopeId, cancellationToken);
+            return new PermissionDecision(
+                allowed ? PermissionDecisionStatus.Allowed : PermissionDecisionStatus.Denied,
+                permissionKey, accountId, sessionId, credentialVersion,
+                ModuleContractVersion.Current,
+                allowed ? "live_session_and_exact_account_scope_grant"
+                        : "session_permission_or_scope_not_active");
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            return new PermissionDecision(
+                PermissionDecisionStatus.Unavailable, permissionKey, accountId, sessionId, credentialVersion,
+                ModuleContractVersion.Current, "scoped_authorization_store_unavailable");
+        }
+    }
+
+    public async Task<PermissionDecision> EvaluateCurrentPermissionForScopeInTransactionAsync(
+        string permissionKey,
+        string scopeKind,
+        Guid? scopeId,
+        DbConnection connection,
+        DbTransaction transaction,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(transaction);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (string.IsNullOrWhiteSpace(permissionKey) || !PermissionCatalog.IsKnown(permissionKey)
+            || PermissionCatalog.IsBootstrapOnly(permissionKey))
+        {
+            return new PermissionDecision(
+                PermissionDecisionStatus.Denied, permissionKey ?? string.Empty, null, null, null,
+                ModuleContractVersion.Current, "unknown_or_bootstrap_only_permission");
+        }
+        if (!IsValidScope(scopeKind, scopeId))
+        {
+            return new PermissionDecision(
+                PermissionDecisionStatus.Denied, permissionKey, null, null, null,
+                ModuleContractVersion.Current, "invalid_scope_selector");
+        }
+        if (connection.State != System.Data.ConnectionState.Open
+            || !ReferenceEquals(transaction.Connection, connection))
+        {
+            return new PermissionDecision(
+                PermissionDecisionStatus.Unavailable, permissionKey, null, null, null,
+                ModuleContractVersion.Current, "transaction_connection_mismatch");
+        }
+
+        var principal = await ResolveCurrentPrincipalAsync(cancellationToken);
+        if (!principal.IsAuthenticated
+            || principal.AccountId is not { } accountId
+            || principal.SessionId is not { } sessionId
+            || principal.PrincipalVersion is not { } credentialVersion)
+        {
+            var status = principal.Status == PrincipalDecisionStatus.Unavailable
+                ? PermissionDecisionStatus.Unavailable
+                : PermissionDecisionStatus.Denied;
+            return new PermissionDecision(
+                status, permissionKey, principal.AccountId, principal.SessionId, principal.PrincipalVersion,
+                ModuleContractVersion.Current,
+                principal.Status == PrincipalDecisionStatus.Unavailable
+                    ? "principal_resolution_unavailable"
+                    : "no_validated_session");
+        }
+
+        try
+        {
+            await using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                SELECT identity.has_live_account_permission_for_scope(
+                    @account_id, @session_id, @credential_version,
+                    @permission_key, @scope_kind, @scope_id);
+                """;
+            AddParameter(command, "@account_id", accountId);
+            AddParameter(command, "@session_id", sessionId);
+            AddParameter(command, "@credential_version", credentialVersion);
+            AddParameter(command, "@permission_key", permissionKey);
+            AddParameter(command, "@scope_kind", scopeKind);
+            AddParameter(command, "@scope_id", scopeId is null ? DBNull.Value : scopeId.Value);
+            var allowed = Convert.ToBoolean(await command.ExecuteScalarAsync(cancellationToken));
+            return new PermissionDecision(
+                allowed ? PermissionDecisionStatus.Allowed : PermissionDecisionStatus.Denied,
+                permissionKey, accountId, sessionId, credentialVersion,
+                ModuleContractVersion.Current,
+                allowed ? "scoped_permission_and_organization_resolution_locked_until_transaction_end"
+                        : "session_permission_or_scope_not_active");
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            return new PermissionDecision(
+                PermissionDecisionStatus.Unavailable, permissionKey, accountId, sessionId, credentialVersion,
+                ModuleContractVersion.Current, "scoped_authorization_transaction_unavailable");
+        }
+    }
+
+    private static bool IsValidScope(string scopeKind, Guid? scopeId)
+    {
+        if (scopeKind is not ("global" or "self" or "assigned" or "branch" or "warehouse"))
+            return false;
+        if (scopeKind is "branch" or "warehouse")
+            return scopeId is { } id && id != Guid.Empty;
+        return scopeId is null;
     }
 
     public async Task<PermissionDecision> EvaluateCurrentPermissionInTransactionAsync(
@@ -233,60 +388,23 @@ public sealed class IdentityAccessAuthorizationContractAdapter(
 
             await using var command = connection.CreateCommand();
             command.Transaction = transaction;
-            command.CommandText = """
-                SELECT a.account_id, s.session_id, ar.role_id, rp.permission_id, p.permission_key
-                FROM identity.accounts AS a
-                JOIN identity.sessions AS s ON s.account_id = a.account_id
-                JOIN identity.account_roles AS ar ON ar.account_id = a.account_id
-                JOIN identity.roles AS r ON r.role_id = ar.role_id
-                JOIN identity.role_permissions AS rp ON rp.role_id = r.role_id
-                JOIN identity.permissions AS p ON p.permission_id = rp.permission_id
-                WHERE a.account_id = @account_id
-                  AND s.session_id = @session_id
-                  AND a.is_enabled
-                  AND a.credential_version = @credential_version
-                  AND s.credential_version_at_issue = @credential_version
-                  AND s.revoked_at_utc IS NULL
-                  AND s.lease_expires_at_utc > clock_timestamp()
-                  AND s.last_seen_at_utc > clock_timestamp() - interval '15 minutes'
-                  AND s.created_at_utc > clock_timestamp() - interval '12 hours'
-                  AND p.permission_key = @permission_key
-                  AND p.is_active
-                ORDER BY ar.role_id, rp.permission_id
-                FOR SHARE OF a, s, ar, r, rp, p;
-                """;
-
+            command.CommandText =
+                "SELECT identity.has_live_account_permission(@account_id, @session_id, @credential_version, @permission_key);";
             AddParameter(command, "@account_id", accountId);
             AddParameter(command, "@session_id", sessionId);
             AddParameter(command, "@credential_version", credentialVersion);
             AddParameter(command, "@permission_key", permissionKey);
 
-            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-            long authorizedGrantRows = 0;
-            while (await reader.ReadAsync(cancellationToken))
-            {
-                // Drain the complete permission-grant result. PostgreSQL acquires FOR SHARE
-                // row locks as result rows are visited; reading only the first row would leave
-                // additional role/membership/grant paths unlocked and allow a concurrent revoke
-                // to race a union-of-roles Allow decision.
-                if (reader.GetGuid(0) != accountId
-                    || reader.GetGuid(1) != sessionId
-                    || !string.Equals(reader.GetString(4), permissionKey, StringComparison.Ordinal))
-                {
-                    return new PermissionDecision(
-                        PermissionDecisionStatus.Unavailable, permissionKey, accountId, sessionId,
-                        credentialVersion, ModuleContractVersion.Current, "authorization_row_identity_mismatch");
-                }
-
-                authorizedGrantRows++;
-            }
-
-            var allowed = authorizedGrantRows > 0;
+            // The IdentityAccess-owned fixed reader locks the exact session,
+            // account, permission, per-account override and role-grant facts
+            // until this caller's transaction commits or rolls back. The API
+            // Runtime receives EXECUTE only; no direct role/grant table reads.
+            var allowed = Convert.ToBoolean(await command.ExecuteScalarAsync(cancellationToken));
             return new PermissionDecision(
                 allowed ? PermissionDecisionStatus.Allowed : PermissionDecisionStatus.Denied,
                 permissionKey, accountId, sessionId, credentialVersion, ModuleContractVersion.Current,
                 allowed
-                    ? "all_matching_permission_grants_locked_until_transaction_end"
+                    ? "live_account_permission_override_or_role_locked_until_transaction_end"
                     : "session_or_permission_not_active");
         }
         catch (OperationCanceledException)
