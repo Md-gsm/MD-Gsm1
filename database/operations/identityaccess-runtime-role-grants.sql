@@ -235,7 +235,7 @@ BEGIN
         )
           AND pg_catalog.pg_get_userbyid(function.proowner) <> 'mdgsm_schema_owner'
     ) THEN
-        RAISE EXCEPTION 'All Migration 0032 permission and Owner administration functions must be owned by mdgsm_schema_owner';
+        RAISE EXCEPTION 'All Migration 0033 permission and Owner administration functions must be owned by mdgsm_schema_owner';
     END IF;
 
     FOREACH object_name IN ARRAY ARRAY[
