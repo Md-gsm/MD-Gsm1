@@ -3,9 +3,7 @@ using System.Data.Common;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using MDGsm.AuditSecurity.Contracts;
 using MDGsm.IdentityAccess.Contracts;
-using MDGsm.Infrastructure.AuditSecurity;
 using MDGsm.Organization.Application;
 using MDGsm.Organization.Contracts;
 using MDGsm.Organization.Infrastructure;
@@ -23,7 +21,7 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
     {
         await using var database = await TestDatabase.CreateAsync();
         var migration = await database.ApplyMigrationsAsync();
-        Assert.Equal(34, migration.NewlyAppliedVersions.Max());
+        Assert.Equal(33, migration.NewlyAppliedVersions.Max());
 
         var ownerAccountId = Guid.CreateVersion7();
         var targetAccountId = Guid.CreateVersion7();
@@ -31,11 +29,9 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
             database.ConnectionString, ownerAccountId);
 
         await using var dataSource = NpgsqlDataSource.Create(database.ConnectionString);
-        var writer = new PostgresAuditEventOutboxStore(dataSource, "organization");
         var administration = new PostgresOrganizationAccountAccessAdministration(
             new TestOwnerAuthorizationContract(ownerAccountId),
-            new PostgresOrganizationHistoryStore(dataSource),
-            writer);
+            new PostgresOrganizationHistoryStore(dataSource));
 
         OrganizationAccountAccessSnapshot created;
         await using (var connection = new NpgsqlConnection(database.ConnectionString))
@@ -83,7 +79,7 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
         await AssertOrganizationAssignmentCountsAsync(
             database.ConnectionString, targetAccountId,
             expectedBranchRows: 1, expectedWarehouseRows: 1,
-            expectedHistoryRows: 2, expectedOutboxRows: 2);
+            expectedHistoryRows: 2, expectedOutboxRows: 0);
 
         // Branch and Warehouse are separately revocable; revoking one must never
         // manufacture or revoke the other assignment as a side effect.
@@ -153,7 +149,7 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
         await AssertOrganizationAssignmentCountsAsync(
             database.ConnectionString, targetAccountId,
             expectedBranchRows: 2, expectedWarehouseRows: 2,
-            expectedHistoryRows: 6, expectedOutboxRows: 6);
+            expectedHistoryRows: 6, expectedOutboxRows: 0);
         await AssertDatabaseErrorAsync(
             database.ConnectionString,
             "UPDATE organization.account_branch_assignments SET assignment_reason = 'tampered' WHERE assignment_id = @id;",
@@ -163,7 +159,7 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
 
     [Fact]
     [Trait("Category", "Integration")]
-    public async Task Account_and_both_scope_assignments_roll_back_when_second_outbox_insert_fails()
+    public async Task Account_and_both_scope_assignments_roll_back_when_second_history_append_fails()
     {
         await using var database = await TestDatabase.CreateAsync();
         await database.ApplyMigrationsAsync();
@@ -172,12 +168,11 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
         await SeedOrganizationAccountAccessResourcesAsync(database.ConnectionString, ownerAccountId);
 
         await using var dataSource = NpgsqlDataSource.Create(database.ConnectionString);
-        var writer = new PostgresAuditEventOutboxStore(dataSource, "organization");
-        var failingWriter = new FailOnSecondOrganizationAuditWrite(writer);
+        var history = new PostgresOrganizationHistoryStore(dataSource);
+        var failingHistory = new FailOnSecondOrganizationHistoryAppend(history);
         var administration = new PostgresOrganizationAccountAccessAdministration(
             new TestOwnerAuthorizationContract(ownerAccountId),
-            new PostgresOrganizationHistoryStore(dataSource),
-            failingWriter);
+            failingHistory);
 
         await using (var connection = new NpgsqlConnection(database.ConnectionString))
         {
@@ -186,7 +181,7 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 administration.EnsureDefaultAccessForNewAccountAsync(
                     targetAccountId,
-                    "Intentional Outbox failure",
+                    "Intentional History failure",
                     Guid.CreateVersion7(),
                     connection,
                     transaction,
@@ -211,11 +206,9 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
         await SeedOrganizationAccountAccessResourcesAsync(database.ConnectionString, ownerAccountId);
 
         await using var dataSource = NpgsqlDataSource.Create(database.ConnectionString);
-        var writer = new PostgresAuditEventOutboxStore(dataSource, "organization");
         var administration = new PostgresOrganizationAccountAccessAdministration(
             new TestOwnerAuthorizationContract(ownerAccountId),
-            new PostgresOrganizationHistoryStore(dataSource),
-            writer);
+            new PostgresOrganizationHistoryStore(dataSource));
 
         async Task<OrganizationAccountAccessSnapshot> AttemptAsync()
         {
@@ -422,20 +415,19 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
             "test_live_product_owner_permission");
     }
 
-    private sealed class FailOnSecondOrganizationAuditWrite(IAuditEventOutboxWriter inner)
-        : IAuditEventOutboxWriter
+    private sealed class FailOnSecondOrganizationHistoryAppend(IOrganizationHistoryWriter inner)
+        : IOrganizationHistoryWriter
     {
         private int _calls;
 
-        public Task EnqueueAsync(
-            DbConnection sourceConnection,
-            DbTransaction sourceTransaction,
-            AuditEventSubmission submission,
+        public ValueTask AppendAsync(
+            OrganizationHistoryRecord record,
+            IOrganizationTransaction transaction,
             CancellationToken cancellationToken)
         {
             if (Interlocked.Increment(ref _calls) == 2)
-                throw new InvalidOperationException("Intentional second Outbox write failure.");
-            return inner.EnqueueAsync(sourceConnection, sourceTransaction, submission, cancellationToken);
+                throw new InvalidOperationException("Intentional second History append failure.");
+            return inner.AppendAsync(record, transaction, cancellationToken);
         }
     }
 }
