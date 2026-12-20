@@ -106,6 +106,32 @@ public interface IRecoveryCodeDigest
     byte[] ComputeCodeDigest(ReadOnlySpan<byte> rawCode);
 }
 
+public sealed record OwnerSupportRecoveryIssueResult(
+    Guid AccountId,
+    Guid InstallationId,
+    DateTimeOffset IssuedAtUtc,
+    DateTimeOffset ExpiresAtUtc);
+
+/// <summary>
+/// Narrow persistence boundary for Product Owner offline recovery. Implementations
+/// may invoke only the fixed PostgreSQL routines reserved by Migration 0034.
+/// </summary>
+public interface IOwnerOfflineRecoveryStore
+{
+    Task<bool> IsRecoveryKeyRegisteredAsync(
+        Guid accountId, Guid sessionId, long credentialVersion, CancellationToken cancellationToken);
+    Task<bool> EnrollRecoveryKeyAsync(
+        Guid accountId, Guid sessionId, long credentialVersion, byte[] keyDigest, CancellationToken cancellationToken);
+    Task<OwnerSupportRecoveryIssueResult?> IssueSupportRequestAsync(
+        string normalizedLoginName, Guid requestId, byte[] nonceDigest, CancellationToken cancellationToken);
+    Task<bool> CompleteWithOfflineKeyAsync(
+        string normalizedLoginName, byte[] keyDigest, string passwordHash, short passwordHashVersion,
+        string correlationId, CancellationToken cancellationToken);
+    Task<bool> CompleteWithSupportAsync(
+        string normalizedLoginName, VerifiedSupportRecoveryProof proof, string passwordHash,
+        short passwordHashVersion, string correlationId, CancellationToken cancellationToken);
+}
+
 public interface IRecoveryStore
 {
     /// <summary>
