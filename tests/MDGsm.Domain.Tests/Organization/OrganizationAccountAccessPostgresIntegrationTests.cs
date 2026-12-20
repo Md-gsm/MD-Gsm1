@@ -72,8 +72,8 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
                 transaction,
                 CancellationToken.None);
             await transaction.CommitAsync();
-            Assert.Single(replay.BranchAssignments.Where(x => x.IsUsable));
-            Assert.Single(replay.WarehouseAssignments.Where(x => x.IsUsable));
+            Assert.Single(replay.BranchAssignments, x => x.IsUsable);
+            Assert.Single(replay.WarehouseAssignments, x => x.IsUsable);
         }
         await AssertOrganizationAssignmentCountsAsync(
             database.ConnectionString, targetAccountId,
@@ -139,9 +139,9 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
         Assert.Equal(2, restored.BranchAssignments.Count);
         Assert.Equal(2, restored.WarehouseAssignments.Count);
         Assert.NotEqual(originalBranchAssignment.AssignmentId,
-            Assert.Single(restored.BranchAssignments.Where(x => x.IsUsable)).AssignmentId);
+            Assert.Single(restored.BranchAssignments, x => x.IsUsable).AssignmentId);
         Assert.NotEqual(originalWarehouseAssignment.AssignmentId,
-            Assert.Single(restored.WarehouseAssignments.Where(x => x.IsUsable)).AssignmentId);
+            Assert.Single(restored.WarehouseAssignments, x => x.IsUsable).AssignmentId);
         Assert.Equal(1, restored.BranchAssignments.Count(x => x.AssignmentState == "REVOKED"));
         Assert.Equal(1, restored.WarehouseAssignments.Count(x => x.AssignmentState == "REVOKED"));
 
@@ -263,8 +263,8 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
         var attempts = await Task.WhenAll(AttemptAsync(), AttemptAsync());
         Assert.All(attempts, attempt =>
         {
-            Assert.Single(attempt.BranchAssignments.Where(x => x.IsUsable));
-            Assert.Single(attempt.WarehouseAssignments.Where(x => x.IsUsable));
+            Assert.Single(attempt.BranchAssignments, x => x.IsUsable);
+            Assert.Single(attempt.WarehouseAssignments, x => x.IsUsable);
         });
 
         await AssertOrganizationAssignmentCountsAsync(
