@@ -24,7 +24,7 @@ using Xunit;
 namespace MDGsm.Domain.Tests.Organization;
 
 [Collection("IdentityAccessPostgres")]
-public sealed class FirstRunOrganizationPostgresIntegrationTests
+public sealed partial class FirstRunOrganizationPostgresIntegrationTests
 {
     [Fact]
     [Trait("Category", "Integration")]
@@ -32,8 +32,8 @@ public sealed class FirstRunOrganizationPostgresIntegrationTests
     {
         await using var database = await TestDatabase.CreateAsync();
         var firstMigrationRun = await database.ApplyMigrationsAsync();
-        Assert.Equal(24, firstMigrationRun.NewlyAppliedVersions.Count);
-        Assert.Equal(33, firstMigrationRun.NewlyAppliedVersions.Max());
+        Assert.Equal(25, firstMigrationRun.NewlyAppliedVersions.Count);
+        Assert.Equal(34, firstMigrationRun.NewlyAppliedVersions.Max());
 
         var secondMigrationRun = await database.ApplyMigrationsAsync();
         Assert.Empty(secondMigrationRun.NewlyAppliedVersions);
