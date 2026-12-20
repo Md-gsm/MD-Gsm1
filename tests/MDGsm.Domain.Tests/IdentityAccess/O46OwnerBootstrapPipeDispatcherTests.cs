@@ -311,8 +311,8 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
                 operation = "issue",
                 username = "owner",
                 password = "test-only-secret",
-            displayName = "Owner",
-            email = "owner@example.invalid",
+                displayName = "Owner",
+                email = "owner@example.invalid",
             }))
             : CreateClaimRequest(challenge);
 

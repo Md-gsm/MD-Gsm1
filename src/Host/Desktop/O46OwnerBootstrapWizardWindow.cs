@@ -328,7 +328,8 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
 
             // Persist the non-secret Organization/Accounting inputs through the
             // authenticated local pipe before any Owner claim can be attempted.
-            // O-46 still receives only IdentityAccess-owned Owner fields.
+            // O-46 receives username/password plus the IdentityAccess-owned
+            // display name and recovery email through the authenticated Pipe.
             _status.Text = "در حال ذخیره پایدار نام فروشگاه و سال مالی…";
             var prepared = await _client.PrepareInitialSetupInputsAsync(
                 shopName, fiscalYear, CancellationToken.None);
