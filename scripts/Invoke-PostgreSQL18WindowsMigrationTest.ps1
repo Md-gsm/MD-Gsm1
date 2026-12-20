@@ -186,11 +186,11 @@ try {
     $runtimeGrantProof = & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT (has_schema_privilege('mdgsm_runtime','identity','USAGE') AND has_schema_privilege('mdgsm_runtime','organization','USAGE') AND has_schema_privilege('mdgsm_runtime','accounting','USAGE') AND NOT has_schema_privilege('mdgsm_runtime','organization','CREATE') AND NOT has_schema_privilege('mdgsm_runtime','accounting','CREATE') AND NOT has_schema_privilege('mdgsm_runtime','identity','CREATE') AND has_table_privilege('mdgsm_runtime','organization.audit_outbox_events','SELECT') AND has_table_privilege('mdgsm_runtime','organization.audit_outbox_events','INSERT') AND NOT has_table_privilege('mdgsm_runtime','organization.audit_outbox_events','UPDATE') AND has_table_privilege('mdgsm_runtime','accounting.fiscal_periods','SELECT') AND has_table_privilege('mdgsm_runtime','accounting.fiscal_periods','INSERT') AND NOT has_table_privilege('mdgsm_runtime','accounting.fiscal_periods','UPDATE') AND has_table_privilege('mdgsm_runtime','identity.accounts','SELECT') AND NOT has_table_privilege('mdgsm_runtime','identity.accounts','INSERT'))::text;"
     if ($LASTEXITCODE -ne 0 -or "$runtimeGrantProof".Trim() -ne 'true') { throw 'IdentityAccess/Organization/Accounting Runtime ACL proof failed on Windows PostgreSQL 18.' }
 
-    Write-Host 'Running IdentityAccess Migration 0032 owner-managed account and permission PostgreSQL proof on Windows...'
-    $identityAccessPermissionProof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\IdentityAccess\PostgreSQL\identityaccess-migration-0032-proof.sql'
-    if (-not (Test-Path -LiteralPath $identityAccessPermissionProof)) { throw "IdentityAccess Migration 0032 proof file was not found: $identityAccessPermissionProof" }
+    Write-Host 'Running IdentityAccess Migration 0033 owner-managed account and permission PostgreSQL proof on Windows...'
+    $identityAccessPermissionProof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\IdentityAccess\PostgreSQL\identityaccess-migration-0033-proof.sql'
+    if (-not (Test-Path -LiteralPath $identityAccessPermissionProof)) { throw "IdentityAccess Migration 0033 proof file was not found: $identityAccessPermissionProof" }
     & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -f $identityAccessPermissionProof
-    if ($LASTEXITCODE -ne 0) { throw 'IdentityAccess Migration 0032 owner administration and permission PostgreSQL proof failed on Windows PostgreSQL 18.' }
+    if ($LASTEXITCODE -ne 0) { throw 'IdentityAccess Migration 0033 owner administration and permission PostgreSQL proof failed on Windows PostgreSQL 18.' }
 
 
     Write-Host 'Running the bounded Organization Migration 0018 schema and invariant proof on Windows PostgreSQL 18...'
