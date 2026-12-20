@@ -1,4 +1,5 @@
 using MDGsm.Organization.Application;
+using MDGsm.Organization.Contracts;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
