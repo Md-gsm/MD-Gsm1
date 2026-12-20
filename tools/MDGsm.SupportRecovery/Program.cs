@@ -54,33 +54,28 @@ static int Provision(string keyId)
 
     // Only the public SubjectPublicKeyInfo is emitted. The non-exportable CNG
     // private key remains in the current Windows user's key store.
-    var publicKeyRegistration = new
+    var customerPublicKeyRing = new
     {
-        keyId,
-        algorithm = "ECDSA-P256-SHA256",
-        publicKeySpkiBase64 = spki,
-        customerApiConfiguration = new Dictionary<string, object>
+        IdentityAccess = new
         {
-            ["IdentityAccess"] = new Dictionary<string, object>
+            SupportRecovery = new
             {
-                ["SupportRecovery"] = new Dictionary<string, object>
+                PublicKeys = new Dictionary<string, string>(StringComparer.Ordinal)
                 {
-                    ["PublicKeys"] = new Dictionary<string, string>(StringComparer.Ordinal)
-                    {
-                        [keyId] = spki
-                    }
+                    [keyId] = spki
                 }
             }
         }
     };
 
-    Console.WriteLine(JsonSerializer.Serialize(publicKeyRegistration, new JsonSerializerOptions
+    // Standard output is a complete JSON file accepted directly by MD-Gsm API.
+    // Redirect it to public-keys.json; operational guidance stays on standard error.
+    Console.Out.WriteLine(JsonSerializer.Serialize(customerPublicKeyRing, new JsonSerializerOptions
     {
         WriteIndented = true
     }));
-    Console.WriteLine();
-    Console.WriteLine("PRIVATE KEY: non-exportable; retained only by this Windows user's CNG key store.");
-    Console.WriteLine("Install only the customerApiConfiguration public key section in ProgramData\\MD-Gsm\\IdentityAccess\\SupportRecovery\\public-keys.json.");
+    Console.Error.WriteLine("PRIVATE KEY: non-exportable; retained only by this Windows user's CNG key store.");
+    Console.Error.WriteLine("Copy this JSON output as-is to ProgramData\\MD-Gsm\\IdentityAccess\\SupportRecovery\\public-keys.json.");
     return 0;
 }
 
