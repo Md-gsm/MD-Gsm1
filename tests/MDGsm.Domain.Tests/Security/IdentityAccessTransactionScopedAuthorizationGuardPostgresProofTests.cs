@@ -34,6 +34,7 @@ public sealed class IdentityAccessTransactionScopedAuthorizationGuardPostgresPro
         var sessionId = Guid.NewGuid();
         var clientInstanceId = Guid.NewGuid();
         var testPermissionId = Guid.NewGuid();
+        var permissionId = Guid.Empty;
         var tokenDigest = SHA256.HashData(Guid.NewGuid().ToByteArray());
         var suffix = Guid.NewGuid().ToString("N");
         var loginName = "o20txguard" + suffix;
@@ -75,7 +76,7 @@ public sealed class IdentityAccessTransactionScopedAuthorizationGuardPostgresPro
                 """,
                 ("permission", testPermissionId), ("permission_key", permissionKey));
             permissionCreatedByTest = insertedPermission.HasValue;
-            var permissionId = insertedPermission
+            permissionId = insertedPermission
                 ?? await ScalarGuidAsync(cs,
                     "SELECT permission_id FROM identity.permissions WHERE permission_key=@permission_key;",
                     ("permission_key", permissionKey));
