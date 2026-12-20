@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http;
+using System.Net.Http;
 using System.Windows;
+using MDGsm.Client;
 using MDGsm.Host.Client;
 
 namespace MDGsm.Desktop;
@@ -72,8 +74,11 @@ public partial class OwnerOfflinePasswordRecoveryWindow : Window
             Clipboard.SetText(SupportRequestBox.Text);
             MessageText.Text = "درخواست کپی شد.";
         }
-        catch (Exception exception) when (exception is System.Runtime.InteropServices.ExternalException or
-            InvalidOperationException)
+        catch (System.Runtime.InteropServices.ExternalException)
+        {
+            MessageText.Text = "کپی خودکار انجام نشد؛ متن درخواست را به‌صورت دستی انتخاب و کپی کنید.";
+        }
+        catch (InvalidOperationException)
         {
             MessageText.Text = "کپی خودکار انجام نشد؛ متن درخواست را به‌صورت دستی انتخاب و کپی کنید.";
         }
