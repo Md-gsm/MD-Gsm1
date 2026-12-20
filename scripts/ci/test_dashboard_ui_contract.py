@@ -391,7 +391,7 @@ class DashboardUiContractTests(unittest.TestCase):
     def test_permission_context_route_is_session_protected_and_database_backed(self):
         api = (ROOT / "src/Host/Api/Program.cs").read_text(encoding="utf-8")
         middleware = (ROOT / "src/Host/Api/Security/SessionAuthenticationMiddleware.cs").read_text(encoding="utf-8")
-        migration = (ROOT / "database/migrations/0032_identityaccess_account_permission_grants.sql").read_text(encoding="utf-8")
+        migration = (ROOT / "database/migrations/0033_identityaccess_account_permission_grants.sql").read_text(encoding="utf-8")
         self.assertIn('/api/v1/identity/access-context/permissions', api)
         self.assertIn("identity.list_live_account_permissions", api)
         self.assertIn("StartsWithSegments(AccessContextPath", middleware)
