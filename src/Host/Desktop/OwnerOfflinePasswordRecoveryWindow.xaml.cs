@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http;
-using System.Net.Http;
 using System.Windows;
 using MDGsm.Client;
 using MDGsm.Host.Client;
