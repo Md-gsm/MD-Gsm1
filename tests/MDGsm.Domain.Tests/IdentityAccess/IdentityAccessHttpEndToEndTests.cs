@@ -71,7 +71,6 @@ public sealed class IdentityAccessHttpEndToEndTests
         const string managerPassword = "Search-Manager-Password-2026!";
         var ownerUsername = "storeowner" + Guid.NewGuid().ToString("N")[..12];
         const string ownerPassword = "Store-Owner-Password-2026!";
-        var ownerRoleId = Guid.Empty;
         var searchPartyId = Guid.CreateVersion7();
         var now = DateTimeOffset.UtcNow;
 
@@ -112,7 +111,6 @@ public sealed class IdentityAccessHttpEndToEndTests
             // Migration 0033 seeds the system roles and permission matrix.
             // Bind fixture accounts to those canonical rows rather than inserting duplicates.
             roleId = await db.IdentityRoles.Where(x => x.RoleKey == RoleCatalog.Technician).Select(x => x.RoleId).SingleAsync();
-            ownerRoleId = await db.IdentityRoles.Where(x => x.RoleKey == RoleCatalog.SuperAdmin).Select(x => x.RoleId).SingleAsync();
             managerRoleId = await db.IdentityRoles.Where(x => x.RoleKey == RoleCatalog.Manager).Select(x => x.RoleId).SingleAsync();
 
             // The technician deliberately has the broad persons.read permission.
@@ -143,13 +141,6 @@ public sealed class IdentityAccessHttpEndToEndTests
                 CreatedAtUtc = now,
                 UpdatedAtUtc = now
             });
-            db.IdentityAccountRoles.Add(new IdentityAccountRoleRow
-            {
-                AccountId = protectedProductOwnerAccountId,
-                RoleId = ownerRoleId,
-                AssignedAtUtc = now,
-                AssignmentReason = "http-e2e-bound-product-owner"
-            });
 
             var managerUsernameValue = Username.Parse(managerUsername);
             db.IdentityAccounts.Add(new IdentityAccountRow
@@ -175,6 +166,16 @@ public sealed class IdentityAccessHttpEndToEndTests
                 AssignmentReason = "http-e2e-manager-search-positive-control"
             });
             await db.SaveChangesAsync();
+
+            // Test the immutable Product Owner binding, not the non-assignable super_admin role.
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO identity.product_owner_bindings
+                    (installation_id, account_id, setup_operation_id)
+                VALUES ({Guid.CreateVersion7()}, {protectedProductOwnerAccountId}, {Guid.CreateVersion7()});
+                """);
+            Assert.True(await db.Database.SqlQuery<bool>($"""
+                SELECT identity.is_product_owner_account({protectedProductOwnerAccountId}) AS "Value"
+                """).SingleAsync());
         }
 
         // Seed one synthetic Party that is discoverable only to a role authorized
