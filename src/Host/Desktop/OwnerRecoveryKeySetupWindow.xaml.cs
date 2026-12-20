@@ -1,4 +1,6 @@
+using System.Net.Http;
 using System.Windows;
+using MDGsm.Client;
 using MDGsm.Host.Client;
 using MDGsm.IdentityAccess.Contracts;
 
@@ -34,8 +36,11 @@ public partial class OwnerRecoveryKeySetupWindow : Window
             Clipboard.SetText(_recoveryKey);
             MessageText.Text = "کلید کپی شد. آن را خارج از رایانه فروشگاه و در محل امن نگهداری کنید.";
         }
-        catch (Exception exception) when (exception is System.Runtime.InteropServices.ExternalException or
-            InvalidOperationException)
+        catch (System.Runtime.InteropServices.ExternalException)
+        {
+            MessageText.Text = "کپی خودکار انجام نشد؛ کلید را به‌صورت دستی ذخیره کنید.";
+        }
+        catch (InvalidOperationException)
         {
             MessageText.Text = "کپی خودکار انجام نشد؛ کلید را به‌صورت دستی ذخیره کنید.";
         }
