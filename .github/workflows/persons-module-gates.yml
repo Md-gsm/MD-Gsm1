@@ -64,21 +64,6 @@ jobs:
         run: |
           dotnet restore tools/MDGsm.SupportRecovery/MDGsm.SupportRecovery.csproj
           dotnet build tools/MDGsm.SupportRecovery/MDGsm.SupportRecovery.csproj --configuration Release --no-restore
-      - name: Validate Support Recovery public-key provisioning script
-        shell: pwsh
-        run: |
-          $key = [System.Security.Cryptography.ECDsa]::Create([System.Security.Cryptography.ECCurve]::NamedCurves::nistP256)
-          $tempPath = Join-Path $env:RUNNER_TEMP 'mdgsm-support-public-keys.json'
-          try {
-            $spki = [Convert]::ToBase64String($key.ExportSubjectPublicKeyInfo())
-            $document = @{ IdentityAccess = @{ SupportRecovery = @{ PublicKeys = @{ 'CI-SUPPORT-KEY' = $spki } } } }
-            [System.IO.File]::WriteAllText($tempPath, ($document | ConvertTo-Json -Depth 8), [System.Text.UTF8Encoding]::new($false))
-            & installer/Install-MDGsmSupportRecoveryPublicKeys.ps1 -PublicKeysPath $tempPath -WhatIf
-          }
-          finally {
-            $key.Dispose()
-            Remove-Item -LiteralPath $tempPath -Force -ErrorAction SilentlyContinue
-          }
       - name: Test IdentityAccess username policy oracle
         run: python -m unittest scripts/ci/test_identityaccess_policy.py -v
       - name: Report exact source checksums for integrity repair
@@ -210,7 +195,7 @@ jobs:
           schema_version="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(version)::text FROM mdgsm_schema_version;")"
           test "$schema_version" = '1|1'
           identity_tables="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'identity' AND table_type = 'BASE TABLE';")"
-          test "$identity_tables" = '15'
+          test "$identity_tables" = '17'
           session_policy="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT max_active_users::text || '|' || heartbeat_interval_seconds::text || '|' || session_lease_seconds::text FROM identity.system_settings WHERE settings_id = 1;")"
           test "$session_policy" = '5|30|180'
           audit_trigger="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pg_trigger WHERE tgname = 'trg_identity_security_audit_no_update_delete' AND NOT tgisinternal;")"
@@ -240,7 +225,7 @@ jobs:
           restored_organization_guards="$(psql -d "$restore_db" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgname IN ('tr_organization_history_immutable','tr_organization_legal_hold_decision_insert','tr_organization_retention_trigger_immutable');")"
           test "$restored_organization_guards" = '3'
           restored_identity_tables="$(psql -d "$restore_db" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'identity' AND table_type = 'BASE TABLE';")"
-          test "$restored_identity_tables" = '15'
+          test "$restored_identity_tables" = '17'
           restored_audit_trigger="$(psql -d "$restore_db" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pg_trigger WHERE tgname = 'trg_identity_security_audit_no_update_delete' AND NOT tgisinternal;")"
           test "$restored_audit_trigger" = '1'
           echo "PASS: migrations, repeat/idempotence, IdentityAccess schema invariants, least-privilege grants, and backup/restore verification passed."
@@ -384,6 +369,23 @@ jobs:
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
         with:
           dotnet-version: 10.0.x
+      - name: Build offline MD-Gsm Support Recovery tool
+        run: dotnet build tools/MDGsm.SupportRecovery/MDGsm.SupportRecovery.csproj --configuration Release
+      - name: Validate Support Recovery public-key provisioning script
+        shell: pwsh
+        run: |
+          $key = [System.Security.Cryptography.ECDsa]::Create([System.Security.Cryptography.ECCurve]::NamedCurves::nistP256)
+          $tempPath = Join-Path $env:RUNNER_TEMP 'mdgsm-support-public-keys.json'
+          try {
+            $spki = [Convert]::ToBase64String($key.ExportSubjectPublicKeyInfo())
+            $document = @{ IdentityAccess = @{ SupportRecovery = @{ PublicKeys = @{ 'CI-SUPPORT-KEY' = $spki } } } }
+            [System.IO.File]::WriteAllText($tempPath, ($document | ConvertTo-Json -Depth 8), [System.Text.UTF8Encoding]::new($false))
+            & installer/Install-MDGsmSupportRecoveryPublicKeys.ps1 -PublicKeysPath $tempPath -WhatIf
+          }
+          finally {
+            $key.Dispose()
+            Remove-Item -LiteralPath $tempPath -Force -ErrorAction SilentlyContinue
+          }
       - name: Install verified PostgreSQL 18.6-5 and test application-owned migrations on Windows
         shell: pwsh
         env:
