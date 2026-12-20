@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Microsoft.Extensions.Configuration;
 using MDGsm.Api.Security;
 using MDGsm.IdentityAccess.Application;
 using MDGsm.IdentityAccess.Contracts;
@@ -193,6 +194,11 @@ public static class OwnerOfflineRecoveryEndpoints
                 CryptographicOperations.ZeroMemory(nonceDigest);
             }
         }
+        catch (NpgsqlException)
+        {
+            return Results.Json(new { error = "owner_support_recovery_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
         finally
         {
             CryptographicOperations.ZeroMemory(sourceDigest);
@@ -366,7 +372,7 @@ public static class OwnerOfflineRecoveryEndpoints
                 return null;
             return Username.Parse(username).NormalizedValue;
         }
-        catch (Exception exception) when (exception is FormatException or ArgumentNullException)
+        catch (ArgumentException)
         {
             return null;
         }
