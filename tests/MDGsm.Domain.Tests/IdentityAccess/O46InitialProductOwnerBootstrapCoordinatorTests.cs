@@ -195,7 +195,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, setupReceiptWriter, new FakeInputSnapshotStore());
 
         byte[] issueRequest = Encoding.UTF8.GetBytes(
-            """{"protocolVersion":1,"operation":"issue","username":"owner","password":"LongEnoughPassword!2026"}""");
+            """{"protocolVersion":1,"operation":"issue","username":"owner","password":"LongEnoughPassword!2026","displayName":"Initial Owner","email":"owner@example.invalid"}""");
         byte[]? issueReply = null;
         byte[]? challenge = null;
         byte[]? claimRequest = null;
@@ -262,7 +262,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
             new FailingDatabaseBootstrapApplication(), new CapturingSetupReceiptWriter(), new FakeInputSnapshotStore());
         var binding = ValidBinding;
         byte[] request = Encoding.UTF8.GetBytes(
-            """{"protocolVersion":1,"operation":"issue","username":"owner","password":"Sensitive-Password-Sentinel"}""");
+            """{"protocolVersion":1,"operation":"issue","username":"owner","password":"Sensitive-Password-Sentinel","displayName":"Initial Owner","email":"owner@example.invalid"}""");
 
         var response = await dispatcher.DispatchAsync(request, binding);
         try
@@ -623,7 +623,10 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
 
         Assert.Equal(1, hasher.HashCalls);
         Assert.Equal(2, hasher.VerifyCalls);
-        Assert.Single(routines.IssueRequests);
+        Assert.Equal(2, routines.IssueRequests.Count);
+        Assert.Equal(first.SetupOperationId, routines.IssueRequests[1].SetupOperationId);
+        Assert.Equal(first.AccountId, routines.IssueRequests[1].AccountId);
+        Assert.NotEqual(first.ChallengeId, routines.IssueRequests[1].ChallengeId);
         Assert.Equal(O46BootstrapJournalPhase.Issued, journal.Latest!.Payload.Phase);
     }
 
