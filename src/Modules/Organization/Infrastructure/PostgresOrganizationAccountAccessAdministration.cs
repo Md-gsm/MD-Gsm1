@@ -151,9 +151,7 @@ public sealed class PostgresOrganizationAccountAccessAdministration : IOrganizat
             permissionKey, connection, transaction, cancellationToken);
 
         if (decision.Status == OrganizationAccountAccessAuthorizationStatus.Unavailable)
-            throw new InvalidOperationException(
-                "IdentityAccess could not authoritatively evaluate the current Owner permission: " +
-                decision.ReasonCode);
+            throw new OrganizationAccountAccessUnavailableException(decision.ReasonCode);
         if (!decision.IsAllowed || decision.ActorAccountId is not { } accountId)
             throw new UnauthorizedAccessException(
                 "A live Product Owner session and the exact IdentityAccess permission are required.");

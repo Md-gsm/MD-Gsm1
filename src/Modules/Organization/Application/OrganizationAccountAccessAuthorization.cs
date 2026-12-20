@@ -12,6 +12,20 @@ public enum OrganizationAccountAccessAuthorizationStatus
     Unavailable = 3
 }
 
+/// <summary>Raised when IdentityAccess cannot authoritatively evaluate a live Owner decision.</summary>
+public sealed class OrganizationAccountAccessUnavailableException : Exception
+{
+    public OrganizationAccountAccessUnavailableException(string reasonCode)
+        : base("IdentityAccess authorization is temporarily unavailable.")
+    {
+        ReasonCode = string.IsNullOrWhiteSpace(reasonCode)
+            ? "identityaccess_authorization_unavailable"
+            : reasonCode;
+    }
+
+    public string ReasonCode { get; }
+}
+
 public sealed record OrganizationAccountAccessAuthorizationDecision(
     OrganizationAccountAccessAuthorizationStatus Status,
     Guid? ActorAccountId,

@@ -3,6 +3,7 @@ using MDGsm.Api.Security;
 using MDGsm.IdentityAccess.Application;
 using MDGsm.IdentityAccess.Contracts;
 using MDGsm.IdentityAccess.Domain;
+using MDGsm.Organization.Application;
 using MDGsm.Organization.Contracts;
 using Microsoft.Extensions.Configuration;
 using Npgsql;
@@ -311,6 +312,11 @@ public static class IdentityAccessOwnerAdministrationEndpoints
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
+        catch (OrganizationAccountAccessUnavailableException)
+        {
+            return Results.Json(new { error = "organization_account_default_access_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
         catch (InvalidOperationException)
         {
             return Results.Json(new { error = "organization_account_default_access_unavailable" },
@@ -347,6 +353,11 @@ public static class IdentityAccessOwnerAdministrationEndpoints
         catch (PostgresException exception) { return MapDatabaseFailure(exception); }
         catch (UnauthorizedAccessException) { return Results.StatusCode(StatusCodes.Status403Forbidden); }
         catch (NpgsqlException)
+        {
+            return Results.Json(new { error = "organization_account_access_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (OrganizationAccountAccessUnavailableException)
         {
             return Results.Json(new { error = "organization_account_access_unavailable" },
                 statusCode: StatusCodes.Status503ServiceUnavailable);
@@ -450,6 +461,11 @@ public static class IdentityAccessOwnerAdministrationEndpoints
         catch (PostgresException exception) { return MapDatabaseFailure(exception); }
         catch (UnauthorizedAccessException) { return Results.StatusCode(StatusCodes.Status403Forbidden); }
         catch (NpgsqlException)
+        {
+            return Results.Json(new { error = "organization_account_access_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (OrganizationAccountAccessUnavailableException)
         {
             return Results.Json(new { error = "organization_account_access_unavailable" },
                 statusCode: StatusCodes.Status503ServiceUnavailable);

@@ -1,8 +1,22 @@
 using System;
 using System.Data.Common;
 using System.Linq;
+using System.Net;
+using System.Net.Http.Json;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using MDGsm.Api;
+using MDGsm.Api.Security;
+using MDGsm.IdentityAccess.Application;
+using MDGsm.IdentityAccess.Contracts;
+using MDGsm.IdentityAccess.Domain;
+using MDGsm.Infrastructure.IdentityAccess;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using MDGsm.Organization.Application;
 using MDGsm.Organization.Contracts;
 using MDGsm.Organization.Infrastructure;
@@ -154,6 +168,111 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
             "UPDATE organization.account_branch_assignments SET assignment_reason = 'tampered' WHERE assignment_id = @id;",
             "55000",
             ("id", originalBranchAssignment.AssignmentId));
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task IdentityAccess_organization_adapter_requires_the_exact_owner_account_and_session()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        var actorAccountId = Guid.CreateVersion7();
+        var actorSessionId = Guid.CreateVersion7();
+
+        await using var connection = new NpgsqlConnection(database.ConnectionString);
+        await connection.OpenAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+
+        var permission = new PermissionDecision(
+            PermissionDecisionStatus.Allowed,
+            "identity.accounts.update",
+            actorAccountId,
+            actorSessionId,
+            1,
+            ModuleContractVersion.Current,
+            "test_live_permission");
+        var owner = new ProductOwnerAuthorityDecision(
+            ProductOwnerAuthorityStatus.BoundOwner,
+            actorAccountId,
+            actorSessionId,
+            1,
+            ModuleContractVersion.Current,
+            "test_bound_owner");
+
+        var allowedAdapter = new IdentityAccessOrganizationAccountAccessAuthorizationAdapter(
+            new FixedIdentityAccessAuthorizationContract(permission, owner));
+        var allowed = await allowedAdapter.AuthorizeProductOwnerInTransactionAsync(
+            "identity.accounts.update", connection, transaction, CancellationToken.None);
+
+        Assert.Equal(OrganizationAccountAccessAuthorizationStatus.Allowed, allowed.Status);
+        Assert.Equal(actorAccountId, allowed.ActorAccountId);
+
+        var wrongSessionOwner = owner with { PrincipalSessionId = Guid.CreateVersion7() };
+        var deniedAdapter = new IdentityAccessOrganizationAccountAccessAuthorizationAdapter(
+            new FixedIdentityAccessAuthorizationContract(permission, wrongSessionOwner));
+        var denied = await deniedAdapter.AuthorizeProductOwnerInTransactionAsync(
+            "identity.accounts.update", connection, transaction, CancellationToken.None);
+
+        Assert.Equal(OrganizationAccountAccessAuthorizationStatus.Denied, denied.Status);
+        Assert.Null(denied.ActorAccountId);
+        await transaction.RollbackAsync();
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task Owner_branch_revoke_http_endpoint_returns_503_when_identityaccess_authorization_is_unavailable()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        var dataSource = NpgsqlDataSource.Create(database.ConnectionString);
+        var actorAccountId = Guid.CreateVersion7();
+        var actorSessionId = Guid.CreateVersion7();
+
+        var unavailablePermission = new PermissionDecision(
+            PermissionDecisionStatus.Unavailable,
+            "identity.accounts.update",
+            actorAccountId,
+            actorSessionId,
+            1,
+            ModuleContractVersion.Current,
+            "simulated_identityaccess_outage");
+        var boundOwner = new ProductOwnerAuthorityDecision(
+            ProductOwnerAuthorityStatus.BoundOwner,
+            actorAccountId,
+            actorSessionId,
+            1,
+            ModuleContractVersion.Current,
+            "test_bound_owner");
+        var administration = new PostgresOrganizationAccountAccessAdministration(
+            new IdentityAccessOrganizationAccountAccessAuthorizationAdapter(
+                new FixedIdentityAccessAuthorizationContract(unavailablePermission, boundOwner)),
+            new PostgresOrganizationHistoryStore(dataSource));
+
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Organization:AccountAccessRuntimeEnabled"] = "true"
+        });
+        builder.Services.AddSingleton(dataSource);
+        builder.Services.AddSingleton<IOrganizationAccountAccessAdministration>(administration);
+        builder.Services.AddSingleton<IAccountStore>(new UnusedAccountStore());
+        builder.Services.AddSingleton<IAuthenticatedActorContext>(
+            new TestAuthenticatedActorContext(actorAccountId, actorSessionId));
+
+        await using var app = builder.Build();
+        app.MapIdentityAccessOwnerAdministration();
+        await app.StartAsync();
+
+        using var client = app.GetTestClient();
+        using var response = await client.PostAsJsonAsync(
+            $"/api/v1/identity/owner/accounts/{Guid.CreateVersion7():D}/organization-access/branch/revoke",
+            new IdentityAccessOwnerAdministrationEndpoints.OwnerOrganizationAccountAccessChangeRequest(
+                Guid.CreateVersion7(),
+                "Verify unavailable authorization maps to 503"));
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        var payload = await response.Content.ReadFromJsonAsync<Dictionary<string, string>>();
+        Assert.NotNull(payload);
+        Assert.Equal("organization_account_access_unavailable", payload["error"]);
     }
 
     [Fact]
@@ -382,6 +501,63 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
         Assert.Equal(expectedWarehouseRows, reader.GetInt32(1));
         Assert.Equal(expectedHistoryRows, reader.GetInt32(2));
         Assert.Equal(expectedOutboxRows, reader.GetInt32(3));
+    }
+
+    private sealed class TestAuthenticatedActorContext(Guid accountId, Guid sessionId)
+        : IAuthenticatedActorContext
+    {
+        public Guid AccountId { get; } = accountId;
+        public Guid SessionId { get; } = sessionId;
+        public long CredentialVersion => 1;
+        public DateTimeOffset AuthenticatedAtUtc => DateTimeOffset.UtcNow;
+    }
+
+    private sealed class UnusedAccountStore : IAccountStore
+    {
+        public Task<Account?> FindByNormalizedUsernameAsync(
+            string normalizedUsername,
+            CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Account lookup must not run after authorization becomes unavailable.");
+
+        public Task<Account?> FindByIdAsync(AccountId id, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Account lookup must not run after authorization becomes unavailable.");
+
+        public Task SaveAsync(Account account, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Account writes are not part of this test.");
+    }
+
+    private sealed class FixedIdentityAccessAuthorizationContract(
+        PermissionDecision permission,
+        ProductOwnerAuthorityDecision owner) : IIdentityAccessAuthorizationContract
+    {
+        public Task<CurrentPrincipalDecision> ResolveCurrentPrincipalAsync(
+            CancellationToken cancellationToken) =>
+            throw new NotSupportedException("The Organization adapter does not use principal snapshots.");
+
+        public Task<PermissionDecision> EvaluateCurrentPermissionAsync(
+            string permissionKey,
+            CancellationToken cancellationToken) =>
+            throw new NotSupportedException("The Organization adapter requires transaction-scoped permission evaluation.");
+
+        public Task<PermissionDecision> EvaluateCurrentPermissionInTransactionAsync(
+            string permissionKey,
+            DbConnection connection,
+            DbTransaction transaction,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (connection.State != System.Data.ConnectionState.Open
+                || !ReferenceEquals(transaction.Connection, connection))
+                throw new InvalidOperationException("The test must use the exact open caller transaction.");
+            return Task.FromResult(permission with { PermissionKey = permissionKey });
+        }
+
+        public Task<ProductOwnerAuthorityDecision> ResolveCurrentProductOwnerAuthorityAsync(
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(owner);
+        }
     }
 
     private sealed class TestOrganizationAccountAccessAuthorization(
