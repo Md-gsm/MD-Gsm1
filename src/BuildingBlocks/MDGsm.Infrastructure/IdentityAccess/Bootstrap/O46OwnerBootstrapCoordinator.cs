@@ -255,12 +255,27 @@ public sealed class O46DurableOwnerBootstrapJournal(
     }
 }
 
-/// <summary>In-memory input from the one authenticated local Wizard session.</summary>
+/// <summary>Only the values that the operator must actually provide for the first Owner.</summary>
 public sealed record O46InitialProductOwnerInput(
     string Username,
-    string Password,
-    string DisplayName,
-    string Email);
+    string Password);
+
+/// <summary>IdentityAccess-owned, installation-scoped defaults for the initial Owner profile.</summary>
+public static class O46OwnerBootstrapProfileDefaults
+{
+    public const string DisplayName = "مدیر";
+    private const string RecoveryDomain = "recovery.mdgsm.invalid";
+
+    public static string CreateRecoveryEmail(Guid installationId)
+    {
+        if (installationId == Guid.Empty)
+            throw new ArgumentException("The installation identifier is required for the Owner recovery alias.", nameof(installationId));
+        var address = $"owner+{installationId:N}@{RecoveryDomain}";
+        if (!EmailAddressPolicy.IsSingleMailboxAddress(address))
+            throw new InvalidOperationException("The generated application-owned Owner recovery alias is invalid.");
+        return address;
+    }
+}
 
 /// <summary>
 /// Owns the one-time raw Challenge buffer returned to the local pipe dispatcher.
@@ -588,6 +603,8 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
 
         ValidateNewOwnerInput(input);
         var username = Username.Parse(input.Username).NormalizedValue;
+        var displayName = O46OwnerBootstrapProfileDefaults.DisplayName;
+        var email = O46OwnerBootstrapProfileDefaults.CreateRecoveryEmail(_installationId);
         var passwordHashVersion = _passwordHasher.CurrentVersion;
         if (passwordHashVersion != O46JournalPayload.CurrentPasswordHashVersion)
             throw new InvalidOperationException("The configured IdentityAccess password hasher is not compatible with the fixed O-46 v1 Claim contract.");
@@ -612,7 +629,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
 
             var claimFingerprint = O46RequestFingerprint.CreateClaim(
                 _installationId, setupOperationId, accountId, username,
-                input.DisplayName, input.Email, passwordHash, passwordHashVersion);
+                displayName, email, passwordHash, passwordHashVersion);
 
             var payload = new O46JournalPayload(
                 _installationId,
@@ -627,8 +644,8 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
                 username,
                 passwordHash,
                 passwordHashVersion,
-                input.DisplayName,
-                input.Email,
+                displayName,
+                email,
                 clientBinding,
                 O46BootstrapJournalPhase.PreparedForIssue,
                 null);
@@ -666,13 +683,14 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
 
         ValidateNewOwnerInput(input);
         var username = Username.Parse(input.Username).NormalizedValue;
-        if (!string.Equals(username, existing.Username, StringComparison.Ordinal) ||
-            !string.Equals(input.DisplayName, existing.DisplayName, StringComparison.Ordinal) ||
-            !string.Equals(input.Email, existing.Email, StringComparison.Ordinal))
+        if (!string.Equals(username, existing.Username, StringComparison.Ordinal))
         {
             throw new UnauthorizedAccessException(
-                "A replacement O-46 Challenge must preserve the original Product Owner identity and profile.");
+                "A replacement O-46 Challenge must preserve the original Product Owner username.");
         }
+
+        // Keep the persisted profile and v1 Claim fingerprint unchanged when
+        // reconciling older Journal records created before these defaults existed.
 
         if (_passwordHasher.CurrentVersion != existing.PasswordHashVersion ||
             !_passwordHasher.Verify(existing.PasswordHash, input.Password))
@@ -795,11 +813,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
     {
         if (!PasswordPolicy.IsValid(input.Password))
             throw new ArgumentException("The initial Product Owner password does not meet the IdentityAccess password policy.", nameof(input));
-        if (string.IsNullOrWhiteSpace(input.DisplayName) || input.DisplayName.Length > 200 ||
-            !EmailAddressPolicy.IsSingleMailboxAddress(input.Email))
-        {
-            throw new ArgumentException("The initial Product Owner display name and email are required and must be within their fixed bounds.", nameof(input));
-        }
+
     }
 
     public async Task<O46ClaimOwnerResult> ClaimInitialOwnerAsync(

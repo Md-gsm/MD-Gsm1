@@ -21,7 +21,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         new("S-1-5-21-1-2-3-1001", 0x1234, 1, Guid.NewGuid());
 
     private static readonly O46InitialProductOwnerInput ValidInput =
-        new("owner", "LongEnoughPassword!2026", "Initial Owner", "owner@example.invalid");
+        new("owner", "LongEnoughPassword!2026");
 
     [Fact]
     public async Task Initial_owner_operation_uses_the_installer_owned_setup_operation_id()
@@ -38,30 +38,26 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
 
         Assert.Equal(SetupOperationId, journal.Latest!.Payload.SetupOperationId);
         Assert.Equal(SetupOperationId, routines.IssueRequests.Single().SetupOperationId);
+        Assert.Equal(O46OwnerBootstrapProfileDefaults.DisplayName, journal.Latest.Payload.DisplayName);
+        Assert.Equal(
+            O46OwnerBootstrapProfileDefaults.CreateRecoveryEmail(InstallationId),
+            journal.Latest.Payload.Email);
+        Assert.True(EmailAddressPolicy.IsSingleMailboxAddress(journal.Latest.Payload.Email));
     }
 
-    [Theory]
-    [InlineData("not-an-email")]
-    [InlineData("Owner <owner@example.invalid>")]
-    [InlineData("owner@example.invalid,other@example.invalid")]
-    [InlineData(" owner@example.invalid")]
-    [InlineData("owner@example.invalid\r\nBcc:other@example.invalid")]
-    public async Task Issue_rejects_non_single_mailbox_recovery_address_before_hash_or_database(string email)
+    [Fact]
+    public void Recovery_alias_is_stable_per_installation_and_does_not_contain_personal_data()
     {
-        var service = new O46ServiceProcessIdentity();
-        var binding = ValidBinding with { ServiceInstanceId = service.ServiceInstanceId };
-        var journal = new FakeJournal();
-        var routines = new FakeRoutinePort();
-        var hasher = new FakePasswordHasher();
-        var coordinator = new O46InitialProductOwnerBootstrapCoordinator(
-            journal, routines, hasher, service, InstallationId, SetupOperationId);
+        var first = O46OwnerBootstrapProfileDefaults.CreateRecoveryEmail(InstallationId);
+        var replay = O46OwnerBootstrapProfileDefaults.CreateRecoveryEmail(InstallationId);
+        var anotherInstallation = O46OwnerBootstrapProfileDefaults.CreateRecoveryEmail(Guid.CreateVersion7());
 
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            coordinator.IssueInitialOwnerAsync(ValidInput with { Email = email }, binding));
-
-        Assert.Null(journal.Latest);
-        Assert.Equal(0, hasher.HashCalls);
-        Assert.Empty(routines.IssueRequests);
+        Assert.Equal(first, replay);
+        Assert.NotEqual(first, anotherInstallation);
+        Assert.True(first.StartsWith("owner+", StringComparison.Ordinal));
+        Assert.True(first.EndsWith("@recovery.mdgsm.invalid", StringComparison.Ordinal));
+        Assert.True(EmailAddressPolicy.IsSingleMailboxAddress(first));
+        Assert.DoesNotContain("@example", first, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -154,7 +150,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, setupReceiptWriter, new FakeInputSnapshotStore());
 
         byte[] issueRequest = Encoding.UTF8.GetBytes(
-            """{"protocolVersion":1,"operation":"issue","username":"owner","password":"LongEnoughPassword!2026","displayName":"Initial Owner","email":"owner@example.invalid"}""");
+            """{"protocolVersion":1,"operation":"issue","username":"owner","password":"LongEnoughPassword!2026"}""");
         byte[]? issueReply = null;
         byte[]? challenge = null;
         byte[]? claimRequest = null;
@@ -221,7 +217,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
             new FailingDatabaseBootstrapApplication(), new CapturingSetupReceiptWriter(), new FakeInputSnapshotStore());
         var binding = ValidBinding;
         byte[] request = Encoding.UTF8.GetBytes(
-            """{"protocolVersion":1,"operation":"issue","username":"owner","password":"Sensitive-Password-Sentinel","displayName":"Initial Owner","email":"owner@example.invalid"}""");
+            """{"protocolVersion":1,"operation":"issue","username":"owner","password":"Sensitive-Password-Sentinel"}""");
 
         var response = await dispatcher.DispatchAsync(request, binding);
         try
@@ -251,9 +247,9 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         var dispatcher = new O46OwnerBootstrapPipeDispatcher(application);
 
         byte[] duplicateRequest = Encoding.UTF8.GetBytes(
-            """{"protocolVersion":1,"operation":"issue","operation":"claim","username":"owner","password":"LongEnoughPassword!2026","displayName":"Initial Owner","email":"owner@example.invalid"}""");
+            """{"protocolVersion":1,"operation":"issue","operation":"claim","username":"owner","password":"LongEnoughPassword!2026"}""");
         byte[] unexpectedRequest = Encoding.UTF8.GetBytes(
-            """{"protocolVersion":1,"operation":"issue","username":"owner","password":"LongEnoughPassword!2026","displayName":"Initial Owner","email":"owner@example.invalid","rawChallenge":"forbidden"}""");
+            """{"protocolVersion":1,"operation":"issue","username":"owner","password":"LongEnoughPassword!2026","rawChallenge":"forbidden"}""");
         try
         {
             var duplicateReply = await dispatcher.DispatchAsync(duplicateRequest, binding);
@@ -553,7 +549,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
     }
 
     [Fact]
-    public async Task Lost_raw_challenge_reissue_rejects_wrong_password_and_changed_owner_profile()
+    public async Task Lost_raw_challenge_reissue_rejects_wrong_password_and_preserves_profile_defaults()
     {
         var service = new O46ServiceProcessIdentity();
         var binding = ValidBinding with { ServiceInstanceId = service.ServiceInstanceId };
@@ -568,9 +564,12 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             coordinator.IssueInitialOwnerAsync(
                 ValidInput with { Password = "DifferentPassword!2026" }, binding));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
-            coordinator.IssueInitialOwnerAsync(
-                ValidInput with { DisplayName = "Different Owner" }, binding));
+        using var reissued = await coordinator.IssueInitialOwnerAsync(ValidInput, binding);
+        Assert.Equal(first.SetupOperationId, reissued.SetupOperationId);
+        Assert.Equal(O46OwnerBootstrapProfileDefaults.DisplayName, journal.Latest!.Payload.DisplayName);
+        Assert.Equal(
+            O46OwnerBootstrapProfileDefaults.CreateRecoveryEmail(InstallationId),
+            journal.Latest.Payload.Email);
 
         Assert.Equal(1, hasher.HashCalls);
         Assert.Equal(1, hasher.VerifyCalls);

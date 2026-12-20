@@ -688,18 +688,41 @@ if ($Mode -eq 'Complete') {
     if ($null -eq $completed) {
         $completed = Wait-Completed 1
     }
+    # Kill Desktop immediately after durable Completed read-back. The next
+    # process must derive Login from the persisted module receipt chain, not UI state.
+    $completedStateHash = (Get-FileHash -LiteralPath $SetupStatePath -Algorithm SHA256).Hash
+    $beforeCrash = Assert-CompletedState
+    $wizard.Refresh()
+    $preCrashWindowTitle = [string]$wizard.MainWindowTitle
+    if ($wizard.HasExited -or $wizard.MainWindowHandle -eq [IntPtr]::Zero) {
+        throw 'The Desktop process exited before the post-Completed crash/restart proof could terminate the exact process.'
+    }
+    Stop-Process -Id $wizard.Id -Force -ErrorAction Stop
+    $processExitDeadline = [DateTime]::UtcNow.AddSeconds(15)
+    while ($null -ne (Get-Process -Id $wizard.Id -ErrorAction SilentlyContinue) -and
+           [DateTime]::UtcNow -lt $processExitDeadline) {
+        Start-Sleep -Milliseconds 100
+    }
+    if ($null -ne (Get-Process -Id $wizard.Id -ErrorAction SilentlyContinue)) {
+        throw 'The exact Desktop process did not terminate after the post-Completed crash injection.'
+    }
+    if (@(Get-DesktopProcesses).Count -ne 0) {
+        throw 'A second Desktop process appeared during the single-process crash/restart proof.'
+    }
+    Start-DesktopIfMissing
+    $login = Wait-Window $loginTitle 90 -RejectWizard
+    $afterCrash = Assert-CompletedState
+    $afterCrashStateHash = (Get-FileHash -LiteralPath $SetupStatePath -Algorithm SHA256).Hash
+    if ([string]$beforeCrash.InstallationId -cne [string]$afterCrash.InstallationId -or
+        [string]$beforeCrash.SetupOperationId -cne [string]$afterCrash.SetupOperationId -or
+        $completedStateHash -cne $afterCrashStateHash) {
+        throw 'The completed lifecycle or its immutable installation/operation identity changed across the post-Completed process crash.'
+    }
     Assert-PostgreSqlRows
     Assert-AuditSecurityDelivery
-    # The current Wizard is intentionally kept visible while App.xaml.cs
-    # verifies six consecutive health/ready responses on one HTTPS endpoint.
-    # RejectWizard remains mandatory after an ordinary process restart below.
-    $login = Wait-Window $loginTitle 90 -AllowWizardTransition
-    if ($login.Id -ne $wizard.Id) {
-        throw 'The first-run Wizard and ordinary Login were not displayed by the same Desktop process.'
-    }
     Write-Host ('PASS: OwnerBound -> OrganizationCreated -> InitialFiscalPeriodCreated -> durable Completed. SetupOperationId=' + [string]$completed.SetupOperationId)
     Write-Host 'PASS: PostgreSQL 18 first-run records: Owner=1, Organization=1, Unit=1, Branch=1, Warehouse=1, Owner assignments=2, History=6, Outbox=6, FiscalPeriod=1, Accounting receipt=1.'
-    Write-Host 'PASS: the same WPF process handed off from Setup Wizard to the ordinary Login window.'
+    Write-Host ('PASS: Desktop was terminated after Completed (pre-crash window=' + $preCrashWindowTitle + '); fresh Startup opened Login directly without Wizard and preserved exact lifecycle bytes.')
     $dashboard = Invoke-OwnerLoginAndAssertDashboard $login
     Close-DashboardAndAssertLogout $dashboard
     Assert-LoginAfterRestart
