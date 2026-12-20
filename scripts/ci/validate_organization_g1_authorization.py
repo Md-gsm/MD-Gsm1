@@ -31,6 +31,7 @@ EXPECTED_WORK = {
     "PostgreSQL18DisposableMigrationAndIntegrationProof",
 }
 REQUIRED_TRUE = (
+    "ownerAuthorizedG1Implementation",
     "organizationImplementationAuthorized",
     "runtimeHostCompositionAuthorized",
     "nonProductionRuntimeExecutionAuthorized",
@@ -40,6 +41,7 @@ REQUIRED_TRUE = (
 )
 REQUIRED_FALSE = (
     "g1Authorized",
+    "runtimeEnabled",
     "runtimeServingEnabled",
     "productionRuntimeActivationAuthorized",
     "productionMigrationApplyAuthorized",
