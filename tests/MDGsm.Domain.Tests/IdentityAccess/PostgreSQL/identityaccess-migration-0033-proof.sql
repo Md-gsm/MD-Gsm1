@@ -30,8 +30,19 @@ BEGIN
 END;
 $assert$;
 
-GRANT USAGE ON SCHEMA pg_temp TO mdgsm_runtime;
-GRANT EXECUTE ON FUNCTION pg_temp.assert_true(boolean, text) TO mdgsm_runtime;
+DO $grant_assertion$
+DECLARE
+    v_temp_schema name;
+BEGIN
+    SELECT nspname INTO STRICT v_temp_schema
+      FROM pg_catalog.pg_namespace
+     WHERE oid = pg_catalog.pg_my_temp_schema();
+    EXECUTE pg_catalog.format('GRANT USAGE ON SCHEMA %I TO mdgsm_runtime', v_temp_schema);
+    EXECUTE pg_catalog.format(
+        'GRANT EXECUTE ON FUNCTION %I.assert_true(boolean, text) TO mdgsm_runtime',
+        v_temp_schema);
+END;
+$grant_assertion$;
 
 -- Stable, fresh UUIDv7 identities exist only inside this disposable proof transaction.
 SELECT uuidv7()::text AS owner_id \gset
