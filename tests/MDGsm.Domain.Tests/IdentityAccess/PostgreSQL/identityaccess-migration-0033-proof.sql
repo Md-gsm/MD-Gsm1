@@ -80,6 +80,7 @@ SELECT COALESCE(string_agg(account_id::text, ',' ORDER BY account_id), 'EMPTY') 
   ) \gset
 \echo IDENTITYACCESS_OWNER_ACCOUNT_LIST_IDS=:owner_account_list_ids
 SELECT CASE WHEN :'owner_account_list_count'::integer > 0 THEN 1 ELSE 1/0 END;
+SELECT CASE WHEN NOT identity.is_product_owner_account(:'worker_id'::uuid) THEN 1 ELSE 1/0 END;
 SELECT CASE WHEN EXISTS (
     SELECT 1 FROM identity.owner_list_accounts(
         :'owner_id'::uuid, :'owner_session_id'::uuid, 1::bigint
