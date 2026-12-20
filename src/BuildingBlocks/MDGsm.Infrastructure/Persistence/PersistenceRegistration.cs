@@ -107,6 +107,7 @@ public static class PersistenceRegistration
         services.AddScoped<IIdentityAccessBootstrapOnlyAuthorizationEvaluator, BootstrapOnlyTransactionAuthorizationEvaluator>();
         services.AddScoped<IOrganizationFirstRunBootstrapAuthorization, OrganizationFirstRunBootstrapAuthorizationBridge>();
         services.AddOrganizationAccountAccessAdministration();
+        services.AddScoped<IOrganizationAccountAccessAuthorization, IdentityAccessOrganizationAccountAccessAuthorizationAdapter>();
         return services;
     }
 
