@@ -188,14 +188,14 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
             actorAccountId,
             actorSessionId,
             1,
-            ModuleContractVersion.Current,
+            MDGsm.IdentityAccess.Contracts.ModuleContractVersion.Current,
             "test_live_permission");
         var owner = new ProductOwnerAuthorityDecision(
             ProductOwnerAuthorityStatus.BoundOwner,
             actorAccountId,
             actorSessionId,
             1,
-            ModuleContractVersion.Current,
+            MDGsm.IdentityAccess.Contracts.ModuleContractVersion.Current,
             "test_bound_owner");
 
         var allowedAdapter = new IdentityAccessOrganizationAccountAccessAuthorizationAdapter(
@@ -232,14 +232,14 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
             actorAccountId,
             actorSessionId,
             1,
-            ModuleContractVersion.Current,
+            MDGsm.IdentityAccess.Contracts.ModuleContractVersion.Current,
             "simulated_identityaccess_outage");
         var boundOwner = new ProductOwnerAuthorityDecision(
             ProductOwnerAuthorityStatus.BoundOwner,
             actorAccountId,
             actorSessionId,
             1,
-            ModuleContractVersion.Current,
+            MDGsm.IdentityAccess.Contracts.ModuleContractVersion.Current,
             "test_bound_owner");
         var administration = new PostgresOrganizationAccountAccessAdministration(
             new IdentityAccessOrganizationAccountAccessAuthorizationAdapter(
