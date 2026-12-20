@@ -519,8 +519,8 @@ BEGIN
         RAISE EXCEPTION 'Owner permission management denied' USING ERRCODE = '42501';
     END IF;
     IF p_target_account_id IS NULL OR p_target_account_id = p_actor_account_id
-       OR p_effect NOT IN ('allow', 'deny')
-       OR p_scope_kind NOT IN ('global', 'self', 'assigned', 'branch', 'warehouse')
+       OR p_effect IS NULL OR p_effect NOT IN ('allow', 'deny')
+       OR p_scope_kind IS NULL OR p_scope_kind NOT IN ('global', 'self', 'assigned', 'branch', 'warehouse')
        OR p_reason IS NULL OR length(btrim(p_reason)) NOT BETWEEN 3 AND 500
        OR ((p_scope_kind IN ('branch', 'warehouse')) <> (p_scope_id IS NOT NULL)) THEN
         RAISE EXCEPTION 'Invalid permission grant payload' USING ERRCODE = '22023';
@@ -904,7 +904,8 @@ BEGIN
        OR p_permission_key IS NULL
        OR p_permission_key = ''
        OR p_permission_key = 'organization.bootstrap.assign_initial_owner_resources'
-       OR p_scope_kind NOT IN ('global', 'self', 'assigned', 'branch', 'warehouse')
+       OR p_scope_kind IS NULL
+       OR p_scope_kind NOT IN ('global', 'branch', 'warehouse')
        OR ((p_scope_kind IN ('branch', 'warehouse')) <> (p_scope_id IS NOT NULL))
        OR (p_scope_kind IN ('global', 'self', 'assigned') AND p_scope_id IS NOT NULL) THEN
         RETURN FALSE;
