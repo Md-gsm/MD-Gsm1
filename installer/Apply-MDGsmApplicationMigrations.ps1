@@ -366,7 +366,7 @@ SELECT (
 
         $history = Invoke-Psql 'mdgsm' 'postgres' $script:adminPassword "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
         if ($history -ne '24|32') {
-            throw 'The application migration history is incomplete or does not end at Migration 0032.'
+            throw 'The application migration history is incomplete or does not end at Migration 0033.'
         }
 
         $secondOutput = @(& $DatabaseMigratorPath '--allow-unmarked-database' 2>&1)
