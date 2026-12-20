@@ -192,6 +192,12 @@ try {
     & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -f $identityAccessPermissionProof
     if ($LASTEXITCODE -ne 0) { throw 'IdentityAccess Migration 0033 owner administration and permission PostgreSQL proof failed on Windows PostgreSQL 18.' }
 
+    Write-Host 'Running IdentityAccess Migration 0034 offline Owner recovery key, Support signature binding, replay, session and ACL PostgreSQL proof on Windows...'
+    $ownerRecoveryProof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\IdentityAccess\PostgreSQL\identityaccess-migration-0034-proof.sql'
+    if (-not (Test-Path -LiteralPath $ownerRecoveryProof)) { throw "IdentityAccess Migration 0034 proof file was not found: $ownerRecoveryProof" }
+    & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -f $ownerRecoveryProof
+    if ($LASTEXITCODE -ne 0) { throw 'IdentityAccess Migration 0034 offline Owner recovery PostgreSQL proof failed on Windows PostgreSQL 18.' }
+
 
     Write-Host 'Running the bounded Organization Migration 0018 schema and invariant proof on Windows PostgreSQL 18...'
     $organizationProofPath = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Organization\PostgreSQL\organization_migration_0018_proof.sql'
