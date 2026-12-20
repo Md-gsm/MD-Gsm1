@@ -27,7 +27,7 @@ try
     };
 }
 catch (Exception exception) when (exception is CryptographicException or CngException or
-    ArgumentException or IOException or UnauthorizedAccessException)
+    ArgumentException or IOException or UnauthorizedAccessException or InvalidOperationException)
 {
     Console.Error.WriteLine("Support Recovery operation failed: " + exception.GetType().Name);
     return 1;
@@ -37,7 +37,7 @@ static int Provision(string keyId)
 {
     ValidateKeyId(keyId);
     var keyName = GetCngKeyName(keyId);
-    if (CngKey.Exists(keyName, CngProvider.MicrosoftSoftwareKeyStorageProvider, CngKeyOpenOptions.None))
+    if (CngKey.Exists(keyName, CngProvider.MicrosoftSoftwareKeyStorageProvider))
         throw new InvalidOperationException("The selected Support Recovery key already exists; keys are never overwritten.");
 
     var parameters = new CngKeyCreationParameters
@@ -97,9 +97,10 @@ static int Issue(string keyId, string caseId)
         return 3;
     }
 
-    var requestText = Console.In.ReadToEnd().Trim();
-    if (requestText.Length == 0)
-        throw new ArgumentException("Paste one MD-Gsm Support Recovery request on standard input.");
+    Console.Error.Write("Paste the one-line MD-Gsm Support Recovery request: ");
+    var requestText = Console.ReadLine()?.Trim();
+    if (string.IsNullOrWhiteSpace(requestText))
+        throw new ArgumentException("A single MD-Gsm Support Recovery request is required.");
 
     var keyName = GetCngKeyName(keyId);
     using var cngKey = CngKey.Open(
@@ -164,6 +165,5 @@ static void PrintUsage()
     Console.WriteLine("MD-Gsm Support Recovery (Windows only)");
     Console.WriteLine("  MDGsm.SupportRecovery provision <KEY_ID>");
     Console.WriteLine("  MDGsm.SupportRecovery public-key <KEY_ID>");
-    Console.WriteLine("  type ISSUE confirmation, then paste request and EOF:");
     Console.WriteLine("  MDGsm.SupportRecovery issue <KEY_ID> <CASE_ID>");
 }
