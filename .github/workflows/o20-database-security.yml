@@ -14,6 +14,7 @@ on:
       - "database/migrations/0031_identityaccess_owner_binding_evidence_reader.sql"
       - "database/migrations/0032_identityaccess_account_permission_grants.sql"
       - "scripts/ci/test_identityaccess_migration_0032.sh"
+      - "tests/MDGsm.Domain.Tests/IdentityAccess/PostgreSQL/identityaccess-migration-0032-proof.sql"
       - "database/operations/identityaccess-runtime-role-grants.sql"
       - "src/BuildingBlocks/MDGsm.Infrastructure/IdentityAccess/IdentityAccessAuthorizationContractAdapter.cs"
       - "tests/MDGsm.Domain.Tests/IdentityAccess/IdentityAccessBootstrapOwnerBindingPostgresProofTests.cs"
