@@ -322,6 +322,7 @@ public static class IdentityAccessOwnerAdministrationEndpoints
         Guid accountId,
         NpgsqlDataSource dataSource,
         IAuthenticatedActorContext actor,
+        IAccountStore accounts,
         IOrganizationAccountAccessAdministration organizationAccess,
         IConfiguration configuration,
         CancellationToken cancellationToken)
@@ -335,13 +336,11 @@ public static class IdentityAccessOwnerAdministrationEndpoints
         {
             await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
             await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
-            var enabled = await ReadOwnerManagedAccountEnabledAsync(
-                connection, transaction, actor, accountId, cancellationToken);
-            if (enabled is null)
-                return Results.NotFound(new { error = "identity_owner_target_not_found" });
-
             var snapshot = await organizationAccess.ReadAsync(
                 accountId, connection, transaction, cancellationToken);
+            var target = await accounts.FindByIdAsync(AccountId.From(accountId), cancellationToken);
+            if (target is null)
+                return Results.NotFound(new { error = "identity_owner_target_not_found" });
             await transaction.CommitAsync(cancellationToken);
             return Results.Ok(snapshot);
         }
@@ -364,11 +363,12 @@ public static class IdentityAccessOwnerAdministrationEndpoints
         OwnerOrganizationAccountAccessChangeRequest request,
         NpgsqlDataSource dataSource,
         IAuthenticatedActorContext actor,
+        IAccountStore accounts,
         IOrganizationAccountAccessAdministration organizationAccess,
         IConfiguration configuration,
         CancellationToken cancellationToken) =>
         ChangeOrganizationAccessAsync(
-            accountId, request, dataSource, actor, organizationAccess, configuration,
+            accountId, request, dataSource, actor, accounts, organizationAccess, configuration,
             requireEnabledTarget: true,
             (target, reason, correlation, connection, transaction, token) =>
                 organizationAccess.RestoreDefaultAccessAsync(
@@ -380,11 +380,12 @@ public static class IdentityAccessOwnerAdministrationEndpoints
         OwnerOrganizationAccountAccessChangeRequest request,
         NpgsqlDataSource dataSource,
         IAuthenticatedActorContext actor,
+        IAccountStore accounts,
         IOrganizationAccountAccessAdministration organizationAccess,
         IConfiguration configuration,
         CancellationToken cancellationToken) =>
         ChangeOrganizationAccessAsync(
-            accountId, request, dataSource, actor, organizationAccess, configuration,
+            accountId, request, dataSource, actor, accounts, organizationAccess, configuration,
             requireEnabledTarget: false,
             (target, reason, correlation, connection, transaction, token) =>
                 organizationAccess.RevokeBranchAccessAsync(
@@ -396,11 +397,12 @@ public static class IdentityAccessOwnerAdministrationEndpoints
         OwnerOrganizationAccountAccessChangeRequest request,
         NpgsqlDataSource dataSource,
         IAuthenticatedActorContext actor,
+        IAccountStore accounts,
         IOrganizationAccountAccessAdministration organizationAccess,
         IConfiguration configuration,
         CancellationToken cancellationToken) =>
         ChangeOrganizationAccessAsync(
-            accountId, request, dataSource, actor, organizationAccess, configuration,
+            accountId, request, dataSource, actor, accounts, organizationAccess, configuration,
             requireEnabledTarget: false,
             (target, reason, correlation, connection, transaction, token) =>
                 organizationAccess.RevokeWarehouseAccessAsync(
@@ -412,6 +414,7 @@ public static class IdentityAccessOwnerAdministrationEndpoints
         OwnerOrganizationAccountAccessChangeRequest request,
         NpgsqlDataSource dataSource,
         IAuthenticatedActorContext actor,
+        IAccountStore accounts,
         IOrganizationAccountAccessAdministration organizationAccess,
         IConfiguration configuration,
         bool requireEnabledTarget,
@@ -429,13 +432,6 @@ public static class IdentityAccessOwnerAdministrationEndpoints
         {
             await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
             await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
-            var enabled = await ReadOwnerManagedAccountEnabledAsync(
-                connection, transaction, actor, accountId, cancellationToken);
-            if (enabled is null)
-                return Results.NotFound(new { error = "identity_owner_target_not_found" });
-            if (requireEnabledTarget && !enabled.Value)
-                return Results.Conflict(new { error = "identity_owner_target_disabled" });
-
             var snapshot = await change(
                 accountId,
                 request.Reason.Trim(),
@@ -443,6 +439,11 @@ public static class IdentityAccessOwnerAdministrationEndpoints
                 connection,
                 transaction,
                 cancellationToken);
+            var target = await accounts.FindByIdAsync(AccountId.From(accountId), cancellationToken);
+            if (target is null)
+                return Results.NotFound(new { error = "identity_owner_target_not_found" });
+            if (requireEnabledTarget && !target.IsEnabled)
+                return Results.Conflict(new { error = "identity_owner_target_disabled" });
             await transaction.CommitAsync(cancellationToken);
             return Results.Ok(snapshot);
         }
@@ -457,25 +458,6 @@ public static class IdentityAccessOwnerAdministrationEndpoints
         {
             return Results.Conflict(new { error = "organization_account_assignment_conflict" });
         }
-    }
-
-    private static async Task<bool?> ReadOwnerManagedAccountEnabledAsync(
-        NpgsqlConnection connection,
-        NpgsqlTransaction transaction,
-        IAuthenticatedActorContext actor,
-        Guid accountId,
-        CancellationToken cancellationToken)
-    {
-        await using var command = new NpgsqlCommand("""
-            SELECT is_enabled
-              FROM identity.owner_list_accounts(@actor, @session, @credential_version)
-             WHERE account_id = @target
-             LIMIT 1;
-            """, connection, transaction);
-        AddActor(command, actor);
-        command.Parameters.AddWithValue("target", accountId);
-        var value = await command.ExecuteScalarAsync(cancellationToken);
-        return value is bool enabled ? enabled : null;
     }
 
     private static bool IsOrganizationAccountAccessRuntimeEnabled(IConfiguration configuration) =>
