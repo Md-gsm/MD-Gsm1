@@ -3,7 +3,6 @@ using System.Data.Common;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using MDGsm.IdentityAccess.Contracts;
 using MDGsm.Organization.Application;
 using MDGsm.Organization.Contracts;
 using MDGsm.Organization.Infrastructure;
@@ -30,7 +29,7 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
 
         await using var dataSource = NpgsqlDataSource.Create(database.ConnectionString);
         var administration = new PostgresOrganizationAccountAccessAdministration(
-            new TestOwnerAuthorizationContract(ownerAccountId),
+            new TestOrganizationAccountAccessAuthorization(ownerAccountId),
             new PostgresOrganizationHistoryStore(dataSource));
 
         OrganizationAccountAccessSnapshot created;
@@ -171,7 +170,7 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
         var history = new PostgresOrganizationHistoryStore(dataSource);
         var failingHistory = new FailOnSecondOrganizationHistoryAppend(history);
         var administration = new PostgresOrganizationAccountAccessAdministration(
-            new TestOwnerAuthorizationContract(ownerAccountId),
+            new TestOrganizationAccountAccessAuthorization(ownerAccountId),
             failingHistory);
 
         await using (var connection = new NpgsqlConnection(database.ConnectionString))
@@ -207,7 +206,7 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
 
         await using var dataSource = NpgsqlDataSource.Create(database.ConnectionString);
         var administration = new PostgresOrganizationAccountAccessAdministration(
-            new TestOwnerAuthorizationContract(ownerAccountId),
+            new TestOrganizationAccountAccessAuthorization(ownerAccountId),
             new PostgresOrganizationHistoryStore(dataSource));
 
         async Task<OrganizationAccountAccessSnapshot> AttemptAsync()
@@ -349,70 +348,31 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
         Assert.Equal(expectedOutboxRows, reader.GetInt32(3));
     }
 
-    private sealed class TestOwnerAuthorizationContract(Guid ownerAccountId)
-        : IIdentityAccessAuthorizationContract
+    private sealed class TestOrganizationAccountAccessAuthorization(Guid ownerAccountId)
+        : IOrganizationAccountAccessAuthorization
     {
-        private readonly Guid _sessionId = Guid.CreateVersion7();
-
-        public Task<CurrentPrincipalDecision> ResolveCurrentPrincipalAsync(CancellationToken cancellationToken)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            return Task.FromResult(new CurrentPrincipalDecision(
-                PrincipalDecisionStatus.Authenticated,
-                ownerAccountId,
-                _sessionId,
-                1,
-                "ENABLED",
-                "ACTIVE",
-                DateTimeOffset.UtcNow,
-                MDGsm.IdentityAccess.Contracts.ModuleContractVersion.Current,
-                "test_owner_session"));
-        }
-
-        public Task<PermissionDecision> EvaluateCurrentPermissionAsync(
-            string permissionKey,
-            CancellationToken cancellationToken)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            return Task.FromResult(Allowed(permissionKey));
-        }
-
-        public Task<PermissionDecision> EvaluateCurrentPermissionInTransactionAsync(
-            string permissionKey,
-            DbConnection connection,
-            DbTransaction transaction,
-            CancellationToken cancellationToken)
+        public ValueTask<OrganizationAccountAccessAuthorizationDecision>
+            AuthorizeProductOwnerInTransactionAsync(
+                string permissionKey,
+                DbConnection connection,
+                DbTransaction transaction,
+                CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (connection.State != System.Data.ConnectionState.Open
                 || !ReferenceEquals(transaction.Connection, connection))
-                return Task.FromResult(new PermissionDecision(
-                    PermissionDecisionStatus.Unavailable, permissionKey, ownerAccountId, _sessionId,
-                    1, MDGsm.IdentityAccess.Contracts.ModuleContractVersion.Current, "transaction_connection_mismatch"));
-            return Task.FromResult(Allowed(permissionKey));
-        }
+            {
+                return ValueTask.FromResult(new OrganizationAccountAccessAuthorizationDecision(
+                    OrganizationAccountAccessAuthorizationStatus.Unavailable,
+                    null,
+                    "transaction_connection_mismatch"));
+            }
 
-        public Task<ProductOwnerAuthorityDecision> ResolveCurrentProductOwnerAuthorityAsync(
-            CancellationToken cancellationToken)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            return Task.FromResult(new ProductOwnerAuthorityDecision(
-                ProductOwnerAuthorityStatus.BoundOwner,
+            return ValueTask.FromResult(new OrganizationAccountAccessAuthorizationDecision(
+                OrganizationAccountAccessAuthorizationStatus.Allowed,
                 ownerAccountId,
-                _sessionId,
-                1,
-                MDGsm.IdentityAccess.Contracts.ModuleContractVersion.Current,
-                "test_owner_binding"));
+                "test_owner_permission:" + permissionKey));
         }
-
-        private PermissionDecision Allowed(string permissionKey) => new(
-            PermissionDecisionStatus.Allowed,
-            permissionKey,
-            ownerAccountId,
-            _sessionId,
-            1,
-            MDGsm.IdentityAccess.Contracts.ModuleContractVersion.Current,
-            "test_live_product_owner_permission");
     }
 
     private sealed class FailOnSecondOrganizationHistoryAppend(IOrganizationHistoryWriter inner)
