@@ -80,7 +80,8 @@ GRANT UPDATE (updated_at_utc) ON identity.system_settings TO mdgsm_runtime;
 GRANT USAGE ON SCHEMA identity TO mdgsm_schema_owner;
 GRANT SELECT ON identity.accounts, identity.product_owner_bindings,
     identity.bootstrap_operations, identity.bootstrap_challenges,
-    identity.sessions, identity.permissions
+    identity.sessions, identity.permissions,
+    identity.roles, identity.account_roles, identity.role_permissions
     TO mdgsm_schema_owner;
 
 -- PostgreSQL requires UPDATE privilege on at least one column of each relation
@@ -93,6 +94,9 @@ GRANT SELECT ON identity.accounts, identity.product_owner_bindings,
 -- the security boundary is that mdgsm_runtime receives EXECUTE-only access
 -- to fixed read/lock functions and no direct table privileges.
 GRANT UPDATE (updated_at_utc) ON identity.accounts TO mdgsm_schema_owner;
+GRANT UPDATE (updated_at_utc) ON identity.roles TO mdgsm_schema_owner;
+GRANT UPDATE (assignment_reason) ON identity.account_roles TO mdgsm_schema_owner;
+GRANT UPDATE (permission_id) ON identity.role_permissions TO mdgsm_schema_owner;
 GRANT UPDATE (bound_at_utc) ON identity.product_owner_bindings TO mdgsm_schema_owner;
 GRANT UPDATE (completed_at_utc) ON identity.bootstrap_operations TO mdgsm_schema_owner;
 GRANT UPDATE (created_at_utc) ON identity.bootstrap_challenges TO mdgsm_schema_owner;
@@ -147,6 +151,9 @@ BEGIN
        OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.bootstrap_challenges', 'SELECT')
        OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.sessions', 'SELECT')
        OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.permissions', 'SELECT')
+       OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.roles', 'SELECT')
+       OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.account_roles', 'SELECT')
+       OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.role_permissions', 'SELECT')
        OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.account_permission_grants', 'SELECT')
        OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.account_permission_grants', 'INSERT')
        OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.account_permission_grants', 'UPDATE') THEN
@@ -158,6 +165,9 @@ BEGIN
        OR NOT has_column_privilege('mdgsm_schema_owner', 'identity.bootstrap_operations', 'completed_at_utc', 'UPDATE')
        OR NOT has_column_privilege('mdgsm_schema_owner', 'identity.bootstrap_challenges', 'created_at_utc', 'UPDATE')
        OR NOT has_column_privilege('mdgsm_schema_owner', 'identity.sessions', 'last_seen_at_utc', 'UPDATE')
+       OR NOT has_column_privilege('mdgsm_schema_owner', 'identity.roles', 'updated_at_utc', 'UPDATE')
+       OR NOT has_column_privilege('mdgsm_schema_owner', 'identity.account_roles', 'assignment_reason', 'UPDATE')
+       OR NOT has_column_privilege('mdgsm_schema_owner', 'identity.role_permissions', 'permission_id', 'UPDATE')
        OR NOT has_column_privilege('mdgsm_schema_owner', 'identity.permissions', 'display_name', 'UPDATE') THEN
         RAISE EXCEPTION 'mdgsm_schema_owner lacks the minimal column UPDATE grants required by FOR SHARE row locks';
     END IF;
