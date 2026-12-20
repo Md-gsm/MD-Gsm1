@@ -66,9 +66,17 @@ SELECT COALESCE((
 SELECT CASE WHEN :'worker_flags' = 'true|true|false' THEN 1 ELSE 1/0 END;
 
 SET ROLE mdgsm_runtime;
+SELECT identity.is_product_owner_account(:'worker_id'::uuid)::text AS worker_is_bound_owner \gset
+\echo IDENTITYACCESS_WORKER_BOUND_OWNER=:worker_is_bound_owner
+SELECT count(*)::text AS owner_account_list_count
+  FROM identity.owner_list_accounts(
+      :'owner_id'::uuid, :'owner_session_id'::uuid, 1::bigint
+  ) \gset
+\echo IDENTITYACCESS_OWNER_ACCOUNT_LIST_COUNT=:owner_account_list_count
+SELECT CASE WHEN :'owner_account_list_count'::integer > 0 THEN 1 ELSE 1/0 END;
 SELECT CASE WHEN EXISTS (
     SELECT 1 FROM identity.owner_list_accounts(
-        :'owner_id'::uuid,  :'owner_session_id'::uuid, 1::bigint
+        :'owner_id'::uuid, :'owner_session_id'::uuid, 1::bigint
     ) WHERE account_id = :'worker_id'::uuid
 ) THEN 1 ELSE 1/0 END;
 SELECT CASE WHEN EXISTS (
