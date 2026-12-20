@@ -27,7 +27,7 @@ try
         _ => UsageError()
     };
 }
-catch (Exception exception) when (exception is CryptographicException or CngException or
+catch (Exception exception) when (exception is CryptographicException or
     ArgumentException or IOException or UnauthorizedAccessException or InvalidOperationException)
 {
     Console.Error.WriteLine("Support Recovery operation failed: " + exception.GetType().Name);
