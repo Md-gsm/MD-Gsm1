@@ -13,6 +13,9 @@ $guard$;
 
 BEGIN;
 
+-- Materialize this session's temporary schema before creating its assertion helper.
+CREATE TEMP TABLE assertion_bootstrap (id integer) ON COMMIT DROP;
+
 -- Do not use a constant 1/0 as an assertion failure: PostgreSQL may constant-fold
 -- that branch and raise division-by-zero even when the predicate is TRUE.
 CREATE FUNCTION pg_temp.assert_true(p_condition boolean, p_message text)
