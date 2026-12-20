@@ -3,6 +3,8 @@ using MDGsm.Api.Security;
 using MDGsm.IdentityAccess.Application;
 using MDGsm.IdentityAccess.Contracts;
 using MDGsm.IdentityAccess.Domain;
+using MDGsm.Organization.Contracts;
+using Microsoft.Extensions.Configuration;
 using Npgsql;
 using NpgsqlTypes;
 
@@ -26,6 +28,18 @@ public static class IdentityAccessOwnerAdministrationEndpoints
         endpoints.MapGet(
             "/api/v1/identity/owner/accounts/{accountId:guid}/permission-grants",
             ListAccountGrantsAsync);
+        endpoints.MapGet(
+            "/api/v1/identity/owner/accounts/{accountId:guid}/organization-access",
+            ReadOrganizationAccessAsync);
+        endpoints.MapPost(
+            "/api/v1/identity/owner/accounts/{accountId:guid}/organization-access/defaults/restore",
+            RestoreDefaultOrganizationAccessAsync);
+        endpoints.MapPost(
+            "/api/v1/identity/owner/accounts/{accountId:guid}/organization-access/branch/revoke",
+            RevokeOrganizationBranchAccessAsync);
+        endpoints.MapPost(
+            "/api/v1/identity/owner/accounts/{accountId:guid}/organization-access/warehouse/revoke",
+            RevokeOrganizationWarehouseAccessAsync);
         endpoints.MapPost("/api/v1/identity/owner/accounts", CreateAccountAsync);
         endpoints.MapPost("/api/v1/identity/owner/accounts/{accountId:guid}/status", SetAccountEnabledAsync);
         endpoints.MapPost("/api/v1/identity/owner/accounts/{accountId:guid}/password/reset", ResetAccountPasswordAsync);
@@ -189,8 +203,13 @@ public static class IdentityAccessOwnerAdministrationEndpoints
         NpgsqlDataSource dataSource,
         IAuthenticatedActorContext actor,
         IPasswordHasher passwordHasher,
+        IIdentityAccessAuthorizationContract authorization,
+        IOrganizationAccountAccessAdministration organizationAccess,
+        IConfiguration configuration,
         CancellationToken cancellationToken)
     {
+        if (!IsOrganizationAccountAccessRuntimeEnabled(configuration))
+            return OrganizationAccountAccessUnavailable();
         if (request is null || string.IsNullOrWhiteSpace(request.DisplayName)
             || request.DisplayName.Trim().Length > 120 || !ReasonIsValid(request.Reason))
             return Results.BadRequest(new { error = "owner_account_payload_invalid" });
@@ -214,11 +233,38 @@ public static class IdentityAccessOwnerAdministrationEndpoints
             var accountId = AccountId.New().Value;
             var passwordHash = passwordHasher.Hash(request.TemporaryPassword);
             await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+            await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+
+            // Acquire and retain the current Owner permission/session locks before the
+            // IdentityAccess account write, then enter Organization. The Organization
+            // service rechecks the same permission on this same transaction.
+            var permission = await authorization.EvaluateCurrentPermissionInTransactionAsync(
+                "identity.accounts.create", connection, transaction, cancellationToken);
+            var owner = await authorization.ResolveCurrentProductOwnerAuthorityAsync(cancellationToken);
+            if (permission.Status == PermissionDecisionStatus.Unavailable
+                || owner.Status == ProductOwnerAuthorityStatus.Unavailable)
+            {
+                return Results.Json(new { error = "identity_owner_management_unavailable" },
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+            if (!permission.IsAllowed
+                || !owner.IsBoundOwner
+                || permission.PrincipalAccountId is not { } principalAccountId
+                || permission.PrincipalSessionId is not { } principalSessionId
+                || owner.PrincipalAccountId != principalAccountId
+                || owner.PrincipalSessionId != principalSessionId
+                || principalAccountId != actor.AccountId
+                || principalSessionId != actor.SessionId)
+            {
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            }
+
             await using var command = new NpgsqlCommand(
                 "SELECT identity.owner_create_account(" +
                 "@actor, @session, @credential_version, @account, @login, @normalized, " +
                 "@password_hash, @password_hash_version, @display_name, @role_key, @reason);",
-                connection);
+                connection,
+                transaction);
             AddActor(command, actor);
             command.Parameters.AddWithValue("account", accountId);
             command.Parameters.AddWithValue("login", username.DisplayValue);
@@ -231,6 +277,19 @@ public static class IdentityAccessOwnerAdministrationEndpoints
             var createdId = await command.ExecuteScalarAsync(cancellationToken);
             if (createdId is not Guid returnedId || returnedId != accountId)
                 throw new InvalidDataException("IdentityAccess account creation returned an inconsistent identifier.");
+
+            // This call creates explicit Branch and Warehouse assignments plus immutable
+            // Organization History through the same transaction. A failure rolls back the
+            // IdentityAccess account and role membership as well.
+            await organizationAccess.EnsureDefaultAccessForNewAccountAsync(
+                accountId,
+                request.Reason.Trim(),
+                Guid.CreateVersion7(),
+                connection,
+                transaction,
+                cancellationToken);
+
+            await transaction.CommitAsync(cancellationToken);
             return Results.Created($"/api/v1/identity/owner/accounts/{accountId:D}",
                 new OwnerAccountMutationResponse(accountId));
         }
@@ -248,12 +307,183 @@ public static class IdentityAccessOwnerAdministrationEndpoints
             return Results.Json(new { error = "identity_owner_management_unavailable" },
                 statusCode: StatusCodes.Status503ServiceUnavailable);
         }
+        catch (UnauthorizedAccessException)
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
         catch (InvalidOperationException)
         {
-            return Results.Json(new { error = "identity_owner_account_creation_failed" },
+            return Results.Json(new { error = "organization_account_default_access_unavailable" },
                 statusCode: StatusCodes.Status503ServiceUnavailable);
         }
     }
+
+    private static async Task<IResult> ReadOrganizationAccessAsync(
+        Guid accountId,
+        NpgsqlDataSource dataSource,
+        IAuthenticatedActorContext actor,
+        IOrganizationAccountAccessAdministration organizationAccess,
+        IConfiguration configuration,
+        CancellationToken cancellationToken)
+    {
+        if (!IsOrganizationAccountAccessRuntimeEnabled(configuration))
+            return OrganizationAccountAccessUnavailable();
+        if (accountId == Guid.Empty)
+            return Results.BadRequest(new { error = "account_id_required" });
+
+        try
+        {
+            await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+            await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+            var enabled = await ReadOwnerManagedAccountEnabledAsync(
+                connection, transaction, actor, accountId, cancellationToken);
+            if (enabled is null)
+                return Results.NotFound(new { error = "identity_owner_target_not_found" });
+
+            var snapshot = await organizationAccess.ReadAsync(
+                accountId, connection, transaction, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return Results.Ok(snapshot);
+        }
+        catch (PostgresException exception) { return MapDatabaseFailure(exception); }
+        catch (UnauthorizedAccessException) { return Results.StatusCode(StatusCodes.Status403Forbidden); }
+        catch (NpgsqlException)
+        {
+            return Results.Json(new { error = "organization_account_access_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (InvalidOperationException)
+        {
+            return Results.Json(new { error = "organization_account_access_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+    }
+
+    private static Task<IResult> RestoreDefaultOrganizationAccessAsync(
+        Guid accountId,
+        OwnerOrganizationAccountAccessChangeRequest request,
+        NpgsqlDataSource dataSource,
+        IAuthenticatedActorContext actor,
+        IOrganizationAccountAccessAdministration organizationAccess,
+        IConfiguration configuration,
+        CancellationToken cancellationToken) =>
+        ChangeOrganizationAccessAsync(
+            accountId, request, dataSource, actor, organizationAccess, configuration,
+            requireEnabledTarget: true,
+            (target, reason, correlation, connection, transaction, token) =>
+                organizationAccess.RestoreDefaultAccessAsync(
+                    target, reason, correlation, connection, transaction, token),
+            cancellationToken);
+
+    private static Task<IResult> RevokeOrganizationBranchAccessAsync(
+        Guid accountId,
+        OwnerOrganizationAccountAccessChangeRequest request,
+        NpgsqlDataSource dataSource,
+        IAuthenticatedActorContext actor,
+        IOrganizationAccountAccessAdministration organizationAccess,
+        IConfiguration configuration,
+        CancellationToken cancellationToken) =>
+        ChangeOrganizationAccessAsync(
+            accountId, request, dataSource, actor, organizationAccess, configuration,
+            requireEnabledTarget: false,
+            (target, reason, correlation, connection, transaction, token) =>
+                organizationAccess.RevokeBranchAccessAsync(
+                    target, reason, correlation, connection, transaction, token),
+            cancellationToken);
+
+    private static Task<IResult> RevokeOrganizationWarehouseAccessAsync(
+        Guid accountId,
+        OwnerOrganizationAccountAccessChangeRequest request,
+        NpgsqlDataSource dataSource,
+        IAuthenticatedActorContext actor,
+        IOrganizationAccountAccessAdministration organizationAccess,
+        IConfiguration configuration,
+        CancellationToken cancellationToken) =>
+        ChangeOrganizationAccessAsync(
+            accountId, request, dataSource, actor, organizationAccess, configuration,
+            requireEnabledTarget: false,
+            (target, reason, correlation, connection, transaction, token) =>
+                organizationAccess.RevokeWarehouseAccessAsync(
+                    target, reason, correlation, connection, transaction, token),
+            cancellationToken);
+
+    private static async Task<IResult> ChangeOrganizationAccessAsync(
+        Guid accountId,
+        OwnerOrganizationAccountAccessChangeRequest request,
+        NpgsqlDataSource dataSource,
+        IAuthenticatedActorContext actor,
+        IOrganizationAccountAccessAdministration organizationAccess,
+        IConfiguration configuration,
+        bool requireEnabledTarget,
+        Func<Guid, string, Guid, NpgsqlConnection, NpgsqlTransaction, CancellationToken,
+            Task<OrganizationAccountAccessSnapshot>> change,
+        CancellationToken cancellationToken)
+    {
+        if (!IsOrganizationAccountAccessRuntimeEnabled(configuration))
+            return OrganizationAccountAccessUnavailable();
+        if (accountId == Guid.Empty || request is null
+            || request.CorrelationId == Guid.Empty || !ReasonIsValid(request.Reason))
+            return Results.BadRequest(new { error = "organization_account_access_payload_invalid" });
+
+        try
+        {
+            await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+            await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+            var enabled = await ReadOwnerManagedAccountEnabledAsync(
+                connection, transaction, actor, accountId, cancellationToken);
+            if (enabled is null)
+                return Results.NotFound(new { error = "identity_owner_target_not_found" });
+            if (requireEnabledTarget && !enabled.Value)
+                return Results.Conflict(new { error = "identity_owner_target_disabled" });
+
+            var snapshot = await change(
+                accountId,
+                request.Reason.Trim(),
+                request.CorrelationId,
+                connection,
+                transaction,
+                cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return Results.Ok(snapshot);
+        }
+        catch (PostgresException exception) { return MapDatabaseFailure(exception); }
+        catch (UnauthorizedAccessException) { return Results.StatusCode(StatusCodes.Status403Forbidden); }
+        catch (NpgsqlException)
+        {
+            return Results.Json(new { error = "organization_account_access_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (InvalidOperationException)
+        {
+            return Results.Conflict(new { error = "organization_account_assignment_conflict" });
+        }
+    }
+
+    private static async Task<bool?> ReadOwnerManagedAccountEnabledAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        IAuthenticatedActorContext actor,
+        Guid accountId,
+        CancellationToken cancellationToken)
+    {
+        await using var command = new NpgsqlCommand("""
+            SELECT is_enabled
+              FROM identity.owner_list_accounts(@actor, @session, @credential_version)
+             WHERE account_id = @target
+             LIMIT 1;
+            """, connection, transaction);
+        AddActor(command, actor);
+        command.Parameters.AddWithValue("target", accountId);
+        var value = await command.ExecuteScalarAsync(cancellationToken);
+        return value is bool enabled ? enabled : null;
+    }
+
+    private static bool IsOrganizationAccountAccessRuntimeEnabled(IConfiguration configuration) =>
+        configuration.GetValue<bool>("Organization:AccountAccessRuntimeEnabled");
+
+    private static IResult OrganizationAccountAccessUnavailable() =>
+        Results.Json(new { error = "organization_account_access_runtime_disabled" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
 
     private static async Task<IResult> AssignRoleAsync(
         Guid accountId,
@@ -537,4 +767,6 @@ public static class IdentityAccessOwnerAdministrationEndpoints
         };
         return Results.Json(new { error = code }, statusCode: status);
     }
+
+    public sealed record OwnerOrganizationAccountAccessChangeRequest(Guid CorrelationId, string Reason);
 }
