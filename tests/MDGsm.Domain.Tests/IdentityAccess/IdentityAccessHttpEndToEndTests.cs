@@ -167,15 +167,6 @@ public sealed class IdentityAccessHttpEndToEndTests
             });
             await db.SaveChangesAsync();
 
-            // Test the immutable Product Owner binding, not the non-assignable super_admin role.
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
-                INSERT INTO identity.product_owner_bindings
-                    (installation_id, account_id, setup_operation_id)
-                VALUES ({Guid.CreateVersion7()}, {protectedProductOwnerAccountId}, {Guid.CreateVersion7()});
-                """);
-            Assert.True(await db.Database.SqlQuery<bool>($"""
-                SELECT identity.is_product_owner_account({protectedProductOwnerAccountId}) AS "Value"
-                """).SingleAsync());
         }
 
         // Seed one synthetic Party that is discoverable only to a role authorized
@@ -197,6 +188,33 @@ public sealed class IdentityAccessHttpEndToEndTests
         // disposable PostgreSQL instance. Authentication is local trust-only; no
         // reusable password or credential enters source control, CI variables or logs.
         var runtimeConnectionString = await PrepareRuntimePrincipalAsync(connectionString);
+
+        // Migration 0031's fixed readers are SECURITY DEFINER routines owned by
+        // mdgsm_schema_owner. Apply the reviewed Runtime grants before invoking
+        // the Owner reader; the function owner needs USAGE on identity and exact
+        // read/lock grants even though this fixture seed uses the admin connection.
+        await using (var ownerBindingConnection = new NpgsqlConnection(connectionString))
+        {
+            await ownerBindingConnection.OpenAsync();
+            await using (var insertOwnerBinding = new NpgsqlCommand("""
+                INSERT INTO identity.product_owner_bindings
+                    (installation_id, account_id, setup_operation_id)
+                VALUES (@installation_id, @account_id, @setup_operation_id);
+                """, ownerBindingConnection))
+            {
+                insertOwnerBinding.Parameters.AddWithValue("installation_id", Guid.CreateVersion7());
+                insertOwnerBinding.Parameters.AddWithValue("account_id", protectedProductOwnerAccountId);
+                insertOwnerBinding.Parameters.AddWithValue("setup_operation_id", Guid.CreateVersion7());
+                await insertOwnerBinding.ExecuteNonQueryAsync();
+            }
+
+            await using var verifyOwnerBinding = new NpgsqlCommand(
+                "SELECT identity.is_product_owner_account(@account_id);",
+                ownerBindingConnection);
+            verifyOwnerBinding.Parameters.AddWithValue("account_id", protectedProductOwnerAccountId);
+            Assert.True((bool)(await verifyOwnerBinding.ExecuteScalarAsync())!);
+        }
+
         await InstallRuntimeIdentityProbeAsync(connectionString);
 
         // The runtime principal may update an existing account, but it must never
