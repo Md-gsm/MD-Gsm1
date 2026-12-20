@@ -58,10 +58,12 @@ SELECT CASE WHEN :'created_worker_id'::uuid = :'worker_id'::uuid THEN 1 ELSE 1/0
 -- The Runtime's row-level policies intentionally restrict direct account enumeration;
 -- the owner-only projection is tested separately below through the Runtime function.
 RESET ROLE;
-SELECT CASE WHEN (
-    SELECT must_change_password AND is_enabled AND NOT is_bootstrap_account
+SELECT COALESCE((
+    SELECT must_change_password::text || '|' || is_enabled::text || '|' || is_bootstrap_account::text
       FROM identity.accounts WHERE account_id = :'worker_id'::uuid
-) THEN 1 ELSE 1/0 END;
+), 'MISSING') AS worker_flags \gset
+\echo IDENTITYACCESS_WORKER_FLAGS=:worker_flags
+SELECT CASE WHEN :'worker_flags' = 'true|true|false' THEN 1 ELSE 1/0 END;
 
 SET ROLE mdgsm_runtime;
 SELECT CASE WHEN EXISTS (
