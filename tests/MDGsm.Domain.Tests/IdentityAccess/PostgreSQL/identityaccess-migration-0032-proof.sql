@@ -66,17 +66,17 @@ SELECT CASE WHEN (
 SET ROLE mdgsm_runtime;
 SELECT CASE WHEN EXISTS (
     SELECT 1 FROM identity.owner_list_accounts(
-        :'owner_id'::uuid, :'owner_session_id'::uuid, 1
+        :'owner_id'::uuid,  :'owner_session_id'::uuid, 1::bigint
     ) WHERE account_id = :'worker_id'::uuid
 ) THEN 1 ELSE 1/0 END;
 SELECT CASE WHEN EXISTS (
     SELECT 1 FROM identity.owner_list_assignable_roles(
-        :'owner_id'::uuid, :'owner_session_id'::uuid, 1
+        :'owner_id'::uuid,  :'owner_session_id'::uuid, 1::bigint
     ) WHERE role_key = 'viewer'
 ) THEN 1 ELSE 1/0 END;
 SELECT CASE WHEN EXISTS (
     SELECT 1 FROM identity.owner_list_manageable_permissions(
-        :'owner_id'::uuid, :'owner_session_id'::uuid, 1
+        :'owner_id'::uuid,  :'owner_session_id'::uuid, 1::bigint
     ) WHERE permission_key = 'reports.read'
 ) THEN 1 ELSE 1/0 END;
 
@@ -103,12 +103,12 @@ SELECT CASE WHEN NOT identity.has_live_account_permission(
 
 SELECT CASE WHEN (
     SELECT count(*) FROM identity.list_live_account_permissions(
-        :'worker_id'::uuid, :'worker_session_id'::uuid, 1
+        :'worker_id'::uuid,  :'worker_session_id'::uuid, 1::bigint
     ) WHERE permission_key IN ('dashboard.read', 'reports.read')
 ) = 2 THEN 1 ELSE 1/0 END;
 SELECT CASE WHEN NOT EXISTS (
     SELECT 1 FROM identity.list_live_account_permissions(
-        :'worker_id'::uuid, :'worker_session_id'::uuid, 1
+        :'worker_id'::uuid,  :'worker_session_id'::uuid, 1::bigint
     ) WHERE permission_key = 'finance.voucher.post'
 ) THEN 1 ELSE 1/0 END;
 
@@ -188,7 +188,7 @@ SELECT CASE WHEN NOT identity.has_live_account_permission(
 
 SELECT CASE WHEN NOT EXISTS (
     SELECT 1 FROM identity.list_live_account_permissions(
-        :'worker_id'::uuid, :'worker_session_id'::uuid, 1
+        :'worker_id'::uuid,  :'worker_session_id'::uuid, 1::bigint
     ) WHERE permission_key = 'reports.read'
 ) THEN 1 ELSE 1/0 END;
 
