@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 1,
+  "authorizationId": "MDG-SECURITY-O20E-IMPLEMENTATION-AUTHORIZATION-001",
+  "version": "0.1",
+  "decisionDate": "2026-12-20",
+  "status": "OWNER_IMPLEMENTATION_AUTHORIZED",
+  "owner": "Md-gsm",
+  "decisionSource": "Explicit Product Owner instruction in the 2026-12-20 project conversation; this record is not an independent reviewer approval.",
+  "scope": {
+    "module": "Organization",
+    "resources": [
+      "organization.branches",
+      "organization.warehouses",
+      "organization.account_branch_assignments",
+      "organization.account_warehouse_assignments"
+    ],
+    "migrationSlots": ["0019", "0020"],
+    "allowedWork": [
+      "Domain",
+      "ApplicationHandlersAndRepositories",
+      "PostgreSQLInfrastructure",
+      "IdentityAccessPermissionAndOwnerBindingIntegration",
+      "APIContractsAndHostComposition",
+      "RuntimeImplementation",
+      "MigrationRunnerImplementation",
+      "PostgreSQL18DisposableMigrationAndIntegrationProof"
+    ],
+    "ddlRule": "Use only the already reserved 0019/0020 scope. Never edit a migration already merged to main or applied; any additive/fix-forward migration requires a separately reserved slot and explicit bounded authorization.",
+    "assignmentRules": [
+      "Branch assignment does not imply Warehouse access.",
+      "Warehouse access requires an explicit active assignment to the exact WarehouseId and an active Warehouse with one valid active current Branch.",
+      "IdentityAccess permission and Organization assignment are conjunctive; missing or unavailable evidence denies.",
+      "Non-owner self-assignment is prohibited and maker-checker approval is required for non-owner assignment commands.",
+      "The immutable Product Owner exception is limited to Organization Branch/Warehouse assignment create/change/revoke and does not bypass permission, resource validity, history, audit, idempotency or transaction controls."
+    ]
+  },
+  "authorization": {
+    "organizationImplementationAuthorized": true,
+    "runtimeHostCompositionAuthorized": true,
+    "nonProductionRuntimeExecutionAuthorized": true,
+    "ddlAuthoringWithinReservedScopeAuthorized": true,
+    "migrationRunnerImplementationAuthorized": true,
+    "disposableMigrationApplyAuthorized": true,
+    "g1Authorized": false,
+    "runtimeServingEnabled": false,
+    "productionRuntimeActivationAuthorized": false,
+    "productionMigrationApplyAuthorized": false,
+    "productionCredentialsOrPrivilegeExpansionAuthorized": false,
+    "goLiveAuthorized": false
+  },
+  "releaseGates": {
+    "organizationAssignmentHandlersAndPersistence": "NOT_IMPLEMENTED",
+    "identityAccessContractAndCommitTimeGuardAcceptance": "PENDING",
+    "immutableProductOwnerBindingSameTransactionProof": "PENDING",
+    "platformGlobalLockOrderAcceptance": "PENDING",
+    "auditSecurityCanonicalEvidenceAndDeliveryAcceptance": "PENDING",
+    "sqlRowScopeAndExactResourceProof": "PENDING",
+    "linuxAndWindowsPostgreSql18ExactHeadProof": "PENDING",
+    "independentArchitectureSecurityDbaReview": "PENDING",
+    "legalRecordsAndOperationalHoldAcceptance": "PENDING",
+    "productionBackupRestoreAndTargetPreflight": "PENDING"
+  },
+  "prohibited": [
+    "Production database migration or DDL execution",
+    "Production Runtime activation or external listener enablement",
+    "Production LOGIN, role, membership, GRANT, credential or secret provisioning",
+    "Changing IdentityAccess-owned records or granting IdentityAccess roles/permissions from Organization",
+    "Creating or using unreserved migration numbers",
+    "Editing an already merged or applied migration",
+    "Warehouse access inferred from Branch assignment",
+    "Automatic deletion, purge, anonymization or retention shortening",
+    "Go-Live or release authorization"
+  ]
+}
