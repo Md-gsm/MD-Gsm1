@@ -115,8 +115,6 @@
                     <ComboBoxItem Content="سراسری" Tag="global"/>
                     <ComboBoxItem Content="شعبه" Tag="branch"/>
                     <ComboBoxItem Content="انبار" Tag="warehouse"/>
-                    <ComboBoxItem Content="خود کاربر" Tag="self"/>
-                    <ComboBoxItem Content="منابع تخصیص‌یافته" Tag="assigned"/>
                   </ComboBox>
                 </StackPanel>
               </Grid>
