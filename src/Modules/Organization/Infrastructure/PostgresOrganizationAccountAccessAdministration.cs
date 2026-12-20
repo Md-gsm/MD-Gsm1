@@ -197,6 +197,7 @@ public sealed class PostgresOrganizationAccountAccessAdministration : IOrganizat
             await EnsureAssignmentEvidenceAsync(
                 OrganizationResourceKind.AccountBranchAssignment,
                 branchAssignments[0].AssignmentId,
+                accountId,
                 "organization.assignment.branch.first.run.created",
                 "organization.account.branch.assignment.created",
                 connection,
@@ -240,6 +241,7 @@ public sealed class PostgresOrganizationAccountAccessAdministration : IOrganizat
             await EnsureAssignmentEvidenceAsync(
                 OrganizationResourceKind.AccountWarehouseAssignment,
                 warehouseAssignments[0].AssignmentId,
+                accountId,
                 "organization.assignment.warehouse.first.run.created",
                 "organization.account.warehouse.assignment.created",
                 connection,
@@ -355,6 +357,7 @@ public sealed class PostgresOrganizationAccountAccessAdministration : IOrganizat
     private async Task EnsureAssignmentEvidenceAsync(
         OrganizationResourceKind resourceKind,
         Guid assignmentId,
+        Guid accountId,
         string firstRunOperation,
         string ordinaryOperation,
         NpgsqlConnection connection,
@@ -367,11 +370,15 @@ public sealed class PostgresOrganizationAccountAccessAdministration : IOrganizat
                   FROM organization.relationship_history
                  WHERE resource_kind = @resource_kind
                    AND resource_id = @assignment_id
+                   AND subject_account_id = @account_id
+                   AND approval_mode = 3
+                   AND approver_account_id IS NULL
                    AND operation_code IN (@first_run_operation, @ordinary_operation)
             );
             """, connection, transaction);
         command.Parameters.AddWithValue("resource_kind", (short)resourceKind);
         command.Parameters.AddWithValue("assignment_id", assignmentId);
+        command.Parameters.AddWithValue("account_id", accountId);
         command.Parameters.AddWithValue("first_run_operation", firstRunOperation);
         command.Parameters.AddWithValue("ordinary_operation", ordinaryOperation);
         var exists = (bool)(await command.ExecuteScalarAsync(cancellationToken)
