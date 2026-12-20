@@ -35,12 +35,16 @@
                     <TextBlock Text="تا زمان تغییر گذرواژه و ورود مجدد، داشبورد باز نمی‌شود."
                                Foreground="#92400E" TextWrapping="Wrap" Margin="0,0,0,14"/>
                     <TextBlock Text="گذرواژه فعلی" Foreground="#334155" Margin="0,0,0,6"/>
-                    <PasswordBox x:Name="CurrentPasswordBox" Height="40" Padding="10,7" MaxLength="128"/>
+                    <PasswordBox x:Name="CurrentPasswordBox" AutomationProperties.AutomationId="IdentityAccess.Login.PasswordChange.Current"
+                                 Height="40" Padding="10,7" MaxLength="128"/>
                     <TextBlock Text="گذرواژه جدید (حداقل ۱۲ نویسه)" Foreground="#334155" Margin="0,13,0,6"/>
-                    <PasswordBox x:Name="NewPasswordBox" Height="40" Padding="10,7" MaxLength="128"/>
+                    <PasswordBox x:Name="NewPasswordBox" AutomationProperties.AutomationId="IdentityAccess.Login.PasswordChange.New"
+                                 Height="40" Padding="10,7" MaxLength="128"/>
                     <TextBlock Text="تکرار گذرواژه جدید" Foreground="#334155" Margin="0,13,0,6"/>
-                    <PasswordBox x:Name="ConfirmPasswordBox" Height="40" Padding="10,7" MaxLength="128"/>
-                    <Button x:Name="ChangePasswordButton" Content="تغییر گذرواژه و ورود مجدد"
+                    <PasswordBox x:Name="ConfirmPasswordBox" AutomationProperties.AutomationId="IdentityAccess.Login.PasswordChange.Confirm"
+                                 Height="40" Padding="10,7" MaxLength="128"/>
+                    <Button x:Name="ChangePasswordButton" AutomationProperties.AutomationId="IdentityAccess.Login.PasswordChange.Submit"
+                            Content="تغییر گذرواژه و ورود مجدد"
                             Click="ChangePasswordButton_Click" Height="44" Margin="0,20,0,0"
                             Background="#B45309" Foreground="#FFFFFF"
                             BorderBrush="#B45309" FontWeight="SemiBold"/>

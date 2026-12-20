@@ -255,6 +255,9 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
         builder.Services.AddSingleton(dataSource);
         builder.Services.AddSingleton<IOrganizationAccountAccessAdministration>(administration);
         builder.Services.AddSingleton<IAccountStore>(new UnusedAccountStore());
+        builder.Services.AddSingleton<IPasswordHasher>(new EndpointMetadataOnlyPasswordHasher());
+        builder.Services.AddSingleton<IIdentityAccessAuthorizationContract>(
+            new FixedIdentityAccessAuthorizationContract(unavailablePermission, boundOwner));
         builder.Services.AddSingleton<IAuthenticatedActorContext>(
             new TestAuthenticatedActorContext(actorAccountId, actorSessionId));
 
@@ -501,6 +504,16 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
         Assert.Equal(expectedWarehouseRows, reader.GetInt32(1));
         Assert.Equal(expectedHistoryRows, reader.GetInt32(2));
         Assert.Equal(expectedOutboxRows, reader.GetInt32(3));
+    }
+
+    private sealed class EndpointMetadataOnlyPasswordHasher : IPasswordHasher
+    {
+        public short CurrentVersion => 1;
+        public string DummyHash => "endpoint-metadata-only";
+        public string Hash(string password) =>
+            throw new InvalidOperationException("Password hashing is not part of this route test.");
+        public bool Verify(string hash, string password) =>
+            throw new InvalidOperationException("Password verification is not part of this route test.");
     }
 
     private sealed class TestAuthenticatedActorContext(Guid accountId, Guid sessionId)
