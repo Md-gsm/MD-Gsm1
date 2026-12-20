@@ -13,7 +13,7 @@ COORDINATOR = (ROOT / "src/BuildingBlocks/MDGsm.Infrastructure/IdentityAccess/Bo
 
 class FirstRunWizardContractTests(unittest.TestCase):
     def test_wizard_renders_exactly_six_owner_and_setup_inputs_in_one_form(self):
-        field_calls = re.findall(r'AddField\\(panel,\\s*"([^"]+)"', WIZARD)
+        field_calls = re.findall(r'AddField\(panel,\s*"([^"]+)"', WIZARD)
         self.assertEqual(field_calls, [
             "نام کاربری مالک",
             "رمز عبور نهایی",
