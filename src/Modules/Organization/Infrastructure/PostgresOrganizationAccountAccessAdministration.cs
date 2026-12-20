@@ -8,7 +8,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using MDGsm.AuditSecurity.Contracts;
 using MDGsm.IdentityAccess.Contracts;
 using MDGsm.Organization.Application;
 using MDGsm.Organization.Contracts;
@@ -27,16 +26,13 @@ public sealed class PostgresOrganizationAccountAccessAdministration : IOrganizat
 {
     private readonly IIdentityAccessAuthorizationContract _identityAccess;
     private readonly IOrganizationHistoryWriter _history;
-    private readonly IAuditEventOutboxWriter _auditOutbox;
 
     public PostgresOrganizationAccountAccessAdministration(
         IIdentityAccessAuthorizationContract identityAccess,
-        IOrganizationHistoryWriter history,
-        IAuditEventOutboxWriter auditOutbox)
+        IOrganizationHistoryWriter history)
     {
         _identityAccess = identityAccess ?? throw new ArgumentNullException(nameof(identityAccess));
         _history = history ?? throw new ArgumentNullException(nameof(history));
-        _auditOutbox = auditOutbox ?? throw new ArgumentNullException(nameof(auditOutbox));
     }
 
     public async Task<OrganizationAccountAccessSnapshot> ReadAsync(
@@ -202,7 +198,6 @@ public sealed class PostgresOrganizationAccountAccessAdministration : IOrganizat
                 OrganizationResourceKind.AccountBranchAssignment,
                 branchAssignments[0].AssignmentId,
                 "organization.assignment.branch.first.run.created",
-                "organization.first.run.product.owner.direct.branch.assignment.created",
                 "organization.account.branch.assignment.created",
                 connection,
                 transaction,
@@ -228,13 +223,7 @@ public sealed class PostgresOrganizationAccountAccessAdministration : IOrganizat
                 correlationId,
                 OrganizationHistoryField.BranchId,
                 resources.BranchId);
-            await AppendHistoryAndAuditAsync(
-                record,
-                resources.OrganizationId,
-                "organization.account.branch.assignment.created",
-                connection,
-                transaction,
-                cancellationToken);
+            await AppendHistoryAsync(record, connection, transaction, cancellationToken);
         }
 
         var warehouseAssignments = await ReadActiveWarehouseAssignmentsForUpdateAsync(
@@ -252,7 +241,6 @@ public sealed class PostgresOrganizationAccountAccessAdministration : IOrganizat
                 OrganizationResourceKind.AccountWarehouseAssignment,
                 warehouseAssignments[0].AssignmentId,
                 "organization.assignment.warehouse.first.run.created",
-                "organization.first.run.product.owner.direct.warehouse.assignment.created",
                 "organization.account.warehouse.assignment.created",
                 connection,
                 transaction,
@@ -278,13 +266,7 @@ public sealed class PostgresOrganizationAccountAccessAdministration : IOrganizat
                 correlationId,
                 OrganizationHistoryField.WarehouseId,
                 resources.WarehouseId);
-            await AppendHistoryAndAuditAsync(
-                record,
-                resources.OrganizationId,
-                "organization.account.warehouse.assignment.created",
-                connection,
-                transaction,
-                cancellationToken);
+            await AppendHistoryAsync(record, connection, transaction, cancellationToken);
         }
 
         return await ReadSnapshotAsync(accountId, connection, transaction, cancellationToken);
@@ -334,8 +316,6 @@ public sealed class PostgresOrganizationAccountAccessAdministration : IOrganizat
         var operation = kind == OrganizationAccountAssignmentKind.Branch
             ? "organization.account.branch.assignment.revoked"
             : "organization.account.warehouse.assignment.revoked";
-        var eventType = operation;
-
         var record = OrganizationHistoryRecord.Create(
             Guid.CreateVersion7(),
             AccountReference.From(actorAccountId),
@@ -357,54 +337,26 @@ public sealed class PostgresOrganizationAccountAccessAdministration : IOrganizat
                     "2")
             ]);
 
-        await AppendHistoryAndAuditAsync(
-            record, organizationId, eventType, connection, transaction, cancellationToken);
+        await AppendHistoryAsync(record, connection, transaction, cancellationToken);
 
         return await ReadSnapshotAsync(accountId, connection, transaction, cancellationToken);
     }
 
-    private async Task AppendHistoryAndAuditAsync(
+    private async Task AppendHistoryAsync(
         OrganizationHistoryRecord record,
-        Guid organizationId,
-        string eventTypeCode,
         NpgsqlConnection connection,
         NpgsqlTransaction transaction,
         CancellationToken cancellationToken)
     {
         await using var participant = new EnlistedOrganizationTransaction(connection, transaction);
         await _history.AppendAsync(record, participant, cancellationToken);
-
-        var subject = record.Subject
-            ?? throw new InvalidOperationException("Assignment History must identify its account subject.");
-        var submission = new AuditEventSubmission(
-            Guid.CreateVersion7(),
-            organizationId,
-            SchemaVersion: 1,
-            CanonicalizationVersion: 1,
-            HashAlgorithmCode: "SHA-256",
-            EventTypeCode: eventTypeCode,
-            OccurredAtUtc: record.OccurredAtUtc,
-            ActorTypeCode: "account",
-            ActorId: record.Actor.Value,
-            SubjectTypeCode: "account",
-            SubjectId: subject.Value,
-            SourceModuleCode: "organization",
-            SourceEventId: record.EventId,
-            CorrelationId: record.CorrelationId,
-            CausationId: null,
-            OutcomeCode: "succeeded",
-            Metadata: new Dictionary<string, string>(StringComparer.Ordinal),
-            ContractVersion: "1.0");
-
-        await _auditOutbox.EnqueueAsync(connection, transaction, submission, cancellationToken);
     }
 
     private async Task EnsureAssignmentEvidenceAsync(
         OrganizationResourceKind resourceKind,
         Guid assignmentId,
         string firstRunOperation,
-        string firstRunEventType,
-        string ordinaryEventType,
+        string ordinaryOperation,
         NpgsqlConnection connection,
         NpgsqlTransaction transaction,
         CancellationToken cancellationToken)
@@ -412,29 +364,20 @@ public sealed class PostgresOrganizationAccountAccessAdministration : IOrganizat
         await using var command = new NpgsqlCommand("""
             SELECT EXISTS (
                 SELECT 1
-                  FROM organization.relationship_history h
-                  JOIN organization.audit_outbox_events o
-                    ON o.source_event_id = h.event_id
-                 WHERE h.resource_kind = @resource_kind
-                   AND h.resource_id = @assignment_id
-                   AND (
-                       (h.operation_code = @first_run_operation
-                        AND o.event_type_code = @first_run_event_type)
-                       OR
-                       (h.operation_code = @ordinary_event_type
-                        AND o.event_type_code = @ordinary_event_type)
-                   )
+                  FROM organization.relationship_history
+                 WHERE resource_kind = @resource_kind
+                   AND resource_id = @assignment_id
+                   AND operation_code IN (@first_run_operation, @ordinary_operation)
             );
             """, connection, transaction);
         command.Parameters.AddWithValue("resource_kind", (short)resourceKind);
         command.Parameters.AddWithValue("assignment_id", assignmentId);
         command.Parameters.AddWithValue("first_run_operation", firstRunOperation);
-        command.Parameters.AddWithValue("first_run_event_type", firstRunEventType);
-        command.Parameters.AddWithValue("ordinary_event_type", ordinaryEventType);
+        command.Parameters.AddWithValue("ordinary_operation", ordinaryOperation);
         var exists = (bool)(await command.ExecuteScalarAsync(cancellationToken)
-            ?? throw new InvalidOperationException("Assignment audit evidence query returned no result."));
+            ?? throw new InvalidOperationException("Assignment History evidence query returned no result."));
         if (!exists)
-            throw new InvalidOperationException("An active Organization assignment is missing its immutable History or Outbox evidence.");
+            throw new InvalidOperationException("An active Organization assignment is missing its immutable History evidence.");
     }
 
     private static OrganizationHistoryRecord CreateAssignmentHistory(
