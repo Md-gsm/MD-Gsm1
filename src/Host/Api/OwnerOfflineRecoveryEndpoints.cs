@@ -113,7 +113,9 @@ public static class OwnerOfflineRecoveryEndpoints
         byte[] loginDigest;
         try
         {
-            sourceDigest = privacyDigest.ComputeSha256(sourceText);
+            // Keep recovery throttling independent from normal Login. A noisy
+            // pre-login recovery caller must not consume the shop's Login budget.
+            sourceDigest = privacyDigest.ComputeSha256("owner-recovery:" + sourceText);
             loginDigest = privacyDigest.ComputeSha256(
                 normalizedLogin ?? "mdgsm-owner-support-recovery-request");
         }
@@ -226,7 +228,9 @@ public static class OwnerOfflineRecoveryEndpoints
         byte[] loginDigest;
         try
         {
-            sourceDigest = privacyDigest.ComputeSha256(sourceText);
+            // Keep recovery throttling independent from normal Login. A noisy
+            // pre-login recovery caller must not consume the shop's Login budget.
+            sourceDigest = privacyDigest.ComputeSha256("owner-recovery:" + sourceText);
             loginDigest = privacyDigest.ComputeSha256(normalizedLogin);
         }
         catch (InvalidOperationException)
