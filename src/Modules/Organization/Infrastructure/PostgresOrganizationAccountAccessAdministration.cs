@@ -287,7 +287,7 @@ public sealed class PostgresOrganizationAccountAccessAdministration : IOrganizat
         if (candidate is null)
             return await ReadSnapshotAsync(accountId, connection, transaction, cancellationToken);
 
-        var organizationId = await LockSingleOrganizationAsync(connection, transaction, cancellationToken);
+        await LockSingleOrganizationAsync(connection, transaction, cancellationToken);
         await LockBranchAsync(candidate.BranchId, connection, transaction, cancellationToken);
         if (kind == OrganizationAccountAssignmentKind.Warehouse)
             await LockWarehouseAsync(candidate.ResourceId, connection, transaction, cancellationToken);
