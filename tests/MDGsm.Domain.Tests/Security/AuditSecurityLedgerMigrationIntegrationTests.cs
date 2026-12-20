@@ -202,13 +202,12 @@ public sealed class AuditSecurityLedgerMigrationIntegrationTests
                 adminDataSource,
                 "DELETE FROM audit_security.acknowledgements WHERE event_id=@event_id;",
                 eventId);
+            // PostgreSQL checks inbound foreign keys before firing a single-table TRUNCATE.
+            // Truncating both referenced ledger tables together reaches the immutable triggers,
+            // proving SQLSTATE 55000 rather than accepting the unrelated FK SQLSTATE 0A000.
             await AssertMutationRejectedAsync(
                 adminDataSource,
-                "TRUNCATE TABLE audit_security.events;",
-                null);
-            await AssertMutationRejectedAsync(
-                adminDataSource,
-                "TRUNCATE TABLE audit_security.acknowledgements;",
+                "TRUNCATE TABLE audit_security.acknowledgements, audit_security.events;",
                 null);
 
             var snapshot = await store.ReadSnapshotAsync(streamId, CancellationToken.None);
