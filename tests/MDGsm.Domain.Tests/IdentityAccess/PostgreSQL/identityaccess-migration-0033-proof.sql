@@ -27,6 +27,9 @@ BEGIN
 END;
 $assert$;
 
+GRANT USAGE ON SCHEMA pg_temp TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION pg_temp.assert_true(boolean, text) TO mdgsm_runtime;
+
 -- Stable, fresh UUIDv7 identities exist only inside this disposable proof transaction.
 SELECT uuidv7()::text AS owner_id \gset
 SELECT uuidv7()::text AS worker_id \gset
