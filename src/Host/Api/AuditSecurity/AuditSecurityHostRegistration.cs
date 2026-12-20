@@ -67,7 +67,7 @@ public static class AuditSecurityHostRegistration
             || prohibitedLogins.Contains(parsed.Username!)
             || string.IsNullOrWhiteSpace(parsed.Password))
             throw new InvalidOperationException(
-                "AuditSecurity ingestion must use the exact dedicated audit_security_ingest LOGIN; API/runtime/bootstrap identities are prohibited.");
+                "AuditSecurity ingestion must use the dedicated local database identity audit_security_ingest; API/runtime/bootstrap identities are prohibited.");
 
         parsed.ApplicationName = "MDGsm.AuditSecurity.Ingestion";
         services.AddKeyedSingleton<NpgsqlDataSource>(
