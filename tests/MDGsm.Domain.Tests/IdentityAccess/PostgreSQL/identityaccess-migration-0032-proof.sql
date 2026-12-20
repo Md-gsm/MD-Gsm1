@@ -53,11 +53,17 @@ SELECT identity.owner_create_account(
 ) AS created_worker_id \gset
 
 SELECT CASE WHEN :'created_worker_id'::uuid = :'worker_id'::uuid THEN 1 ELSE 1/0 END;
+
+-- Verify the new employee bootstrap flags as the marked disposable database owner.
+-- The Runtime's row-level policies intentionally restrict direct account enumeration;
+-- the owner-only projection is tested separately below through the Runtime function.
+RESET ROLE;
 SELECT CASE WHEN (
     SELECT must_change_password AND is_enabled AND NOT is_bootstrap_account
       FROM identity.accounts WHERE account_id = :'worker_id'::uuid
 ) THEN 1 ELSE 1/0 END;
 
+SET ROLE mdgsm_runtime;
 SELECT CASE WHEN EXISTS (
     SELECT 1 FROM identity.owner_list_accounts(
         :'owner_id'::uuid, :'owner_session_id'::uuid, 1
