@@ -108,7 +108,8 @@ BEGIN
                 USING ERRCODE = '23514';
         END IF;
     ELSE
-        SELECT count(*)::integer, min(organization_id)
+        SELECT count(*)::integer,
+               (array_agg(organization_id ORDER BY organization_id))[1]
           INTO active_root_count, root_stream_id
           FROM organization.organizations
          WHERE status_code = 'ACTIVE';
@@ -183,7 +184,8 @@ BEGIN
                OR branch_assignment.assigned_by_account_id IS DISTINCT FROM source_fact.actor_account_id
                OR branch_assignment.assigned_at_utc IS DISTINCT FROM source_fact.occurred_at_utc
                OR branch_assignment.assignment_reason IS DISTINCT FROM source_fact.reason
-               OR branch_assignment.correlation_id IS DISTINCT FROM source_fact.correlation_id THEN
+               OR branch_assignment.correlation_id IS DISTINCT FROM source_fact.correlation_id
+               OR source_fact.aggregate_version <> 1 THEN
                 RAISE EXCEPTION 'Branch assignment creation Outbox does not match the persisted assignment'
                     USING ERRCODE = '23514';
             END IF;
@@ -197,7 +199,10 @@ BEGIN
                OR branch_assignment.row_version <> source_fact.aggregate_version
                OR branch_assignment.revoked_by_account_id IS DISTINCT FROM source_fact.actor_account_id
                OR branch_assignment.revoked_at_utc IS DISTINCT FROM source_fact.occurred_at_utc
-               OR branch_assignment.revocation_reason IS DISTINCT FROM source_fact.reason THEN
+               OR branch_assignment.revocation_reason IS DISTINCT FROM source_fact.reason
+               OR branch_assignment.assigned_by_account_id IS NULL
+               OR branch_assignment.assigned_at_utc > source_fact.occurred_at_utc
+               OR branch_assignment.correlation_id IS DISTINCT FROM source_fact.correlation_id THEN
                 RAISE EXCEPTION 'Branch assignment revocation Outbox does not match the persisted assignment'
                     USING ERRCODE = '23514';
             END IF;
@@ -216,7 +221,8 @@ BEGIN
                OR warehouse_assignment.assigned_by_account_id IS DISTINCT FROM source_fact.actor_account_id
                OR warehouse_assignment.assigned_at_utc IS DISTINCT FROM source_fact.occurred_at_utc
                OR warehouse_assignment.assignment_reason IS DISTINCT FROM source_fact.reason
-               OR warehouse_assignment.correlation_id IS DISTINCT FROM source_fact.correlation_id THEN
+               OR warehouse_assignment.correlation_id IS DISTINCT FROM source_fact.correlation_id
+               OR source_fact.aggregate_version <> 1 THEN
                 RAISE EXCEPTION 'Warehouse assignment creation Outbox does not match the persisted assignment'
                     USING ERRCODE = '23514';
             END IF;
@@ -230,7 +236,10 @@ BEGIN
                OR warehouse_assignment.row_version <> source_fact.aggregate_version
                OR warehouse_assignment.revoked_by_account_id IS DISTINCT FROM source_fact.actor_account_id
                OR warehouse_assignment.revoked_at_utc IS DISTINCT FROM source_fact.occurred_at_utc
-               OR warehouse_assignment.revocation_reason IS DISTINCT FROM source_fact.reason THEN
+               OR warehouse_assignment.revocation_reason IS DISTINCT FROM source_fact.reason
+               OR warehouse_assignment.assigned_by_account_id IS NULL
+               OR warehouse_assignment.assigned_at_utc > source_fact.occurred_at_utc
+               OR warehouse_assignment.correlation_id IS DISTINCT FROM source_fact.correlation_id THEN
                 RAISE EXCEPTION 'Warehouse assignment revocation Outbox does not match the persisted assignment'
                     USING ERRCODE = '23514';
             END IF;
@@ -254,10 +263,50 @@ CREATE TRIGGER tr_organization_audit_outbox_events_validate_source
 BEFORE INSERT ON organization.audit_outbox_events
 FOR EACH ROW EXECUTE FUNCTION organization.guard_organization_audit_outbox_event();
 
+-- First-Run Outbox rows are enqueued before the final OrganizationCreated receipt
+-- in the same transaction. Enforce the receipt at commit, not in the BEFORE INSERT
+-- trigger, so the accepted atomic insert ordering remains possible.
+CREATE FUNCTION organization.assert_first_run_audit_outbox_receipt()
+RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, organization
+AS $function$
+DECLARE
+    source_operation text;
+BEGIN
+    SELECT operation_code INTO source_operation
+      FROM organization.relationship_history
+     WHERE event_id = NEW.source_event_id;
+
+    IF source_operation IN (
+        'organization.first.run.created',
+        'organization.unit.first.run.created',
+        'organization.branch.first.run.created',
+        'organization.warehouse.first.run.created',
+        'organization.assignment.branch.first.run.created',
+        'organization.assignment.warehouse.first.run.created'
+    )
+       AND NOT EXISTS (
+           SELECT 1
+             FROM organization.first_run_receipts
+            WHERE setup_operation_id = NEW.correlation_id
+       ) THEN
+        RAISE EXCEPTION 'First-Run Audit Outbox event requires the final OrganizationCreated receipt'
+            USING ERRCODE = '23503';
+    END IF;
+    RETURN NULL;
+END;
+$function$;
+
+CREATE CONSTRAINT TRIGGER tr_organization_audit_outbox_first_run_receipt
+AFTER INSERT ON organization.audit_outbox_events
+DEFERRABLE INITIALLY DEFERRED
+FOR EACH ROW EXECUTE FUNCTION organization.assert_first_run_audit_outbox_receipt();
+
 COMMENT ON TABLE organization.audit_outbox_events IS
     'Immutable source AuditIntent for Organization First-Run and account Branch/Warehouse assignment lifecycle facts.';
 COMMENT ON COLUMN organization.audit_outbox_events.correlation_id IS
     'The exact CorrelationId of the source Organization History fact. First-Run events additionally prove a SetupOperationId receipt.';
 
 REVOKE ALL ON FUNCTION organization.guard_organization_audit_outbox_event() FROM PUBLIC;
+REVOKE ALL ON FUNCTION organization.assert_first_run_audit_outbox_receipt() FROM PUBLIC;
 REVOKE ALL ON FUNCTION organization.guard_first_run_audit_outbox_event() FROM PUBLIC;
