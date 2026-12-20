@@ -1,6 +1,17 @@
 name: O-20 Database Security Gates
 
 on:
+  push:
+    branches:
+      - "feat/identityaccess-owner-managed-access-*"
+    paths:
+      - ".github/workflows/o20-database-security.yml"
+      - ".github/workflows/persons-module-gates.yml"
+      - "SHA256SUMS.txt"
+      - "database/migrations/0032_identityaccess_account_permission_grants.sql"
+      - "database/operations/identityaccess-runtime-role-grants.sql"
+      - "scripts/ci/test_identityaccess_migration_0032.sh"
+      - "tests/MDGsm.Domain.Tests/IdentityAccess/PostgreSQL/identityaccess-migration-0032-proof.sql"
   pull_request:
     paths:
       - ".github/workflows/o20-database-security.yml"
