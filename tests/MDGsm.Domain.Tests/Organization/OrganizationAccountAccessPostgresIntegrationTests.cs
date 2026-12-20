@@ -372,7 +372,7 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
                 "ENABLED",
                 "ACTIVE",
                 DateTimeOffset.UtcNow,
-                ModuleContractVersion.Current,
+                MDGsm.IdentityAccess.Contracts.ModuleContractVersion.Current,
                 "test_owner_session"));
         }
 
@@ -395,7 +395,7 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
                 || !ReferenceEquals(transaction.Connection, connection))
                 return Task.FromResult(new PermissionDecision(
                     PermissionDecisionStatus.Unavailable, permissionKey, ownerAccountId, _sessionId,
-                    1, ModuleContractVersion.Current, "transaction_connection_mismatch"));
+                    1, MDGsm.IdentityAccess.Contracts.ModuleContractVersion.Current, "transaction_connection_mismatch"));
             return Task.FromResult(Allowed(permissionKey));
         }
 
@@ -408,7 +408,7 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
                 ownerAccountId,
                 _sessionId,
                 1,
-                ModuleContractVersion.Current,
+                MDGsm.IdentityAccess.Contracts.ModuleContractVersion.Current,
                 "test_owner_binding"));
         }
 
@@ -418,7 +418,7 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
             ownerAccountId,
             _sessionId,
             1,
-            ModuleContractVersion.Current,
+            MDGsm.IdentityAccess.Contracts.ModuleContractVersion.Current,
             "test_live_product_owner_permission");
     }
 
