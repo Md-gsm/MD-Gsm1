@@ -158,6 +158,42 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
 
     [Fact]
     [Trait("Category", "Integration")]
+    public async Task Non_owner_authorization_cannot_create_branch_or_warehouse_assignments()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        await database.ApplyMigrationsAsync();
+        var ownerAccountId = Guid.CreateVersion7();
+        var targetAccountId = Guid.CreateVersion7();
+        await SeedOrganizationAccountAccessResourcesAsync(database.ConnectionString, ownerAccountId);
+
+        await using var dataSource = NpgsqlDataSource.Create(database.ConnectionString);
+        var administration = new PostgresOrganizationAccountAccessAdministration(
+            new TestOrganizationAccountAccessAuthorization(ownerAccountId, allow: false),
+            new PostgresOrganizationHistoryStore(dataSource));
+
+        await using (var connection = new NpgsqlConnection(database.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var transaction = await connection.BeginTransactionAsync();
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                administration.EnsureDefaultAccessForNewAccountAsync(
+                    targetAccountId,
+                    "Untrusted provisioning attempt",
+                    Guid.CreateVersion7(),
+                    connection,
+                    transaction,
+                    CancellationToken.None));
+            await transaction.RollbackAsync();
+        }
+
+        await AssertOrganizationAssignmentCountsAsync(
+            database.ConnectionString, targetAccountId,
+            expectedBranchRows: 0, expectedWarehouseRows: 0,
+            expectedHistoryRows: 0, expectedOutboxRows: 0);
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
     public async Task Account_and_both_scope_assignments_roll_back_when_second_history_append_fails()
     {
         await using var database = await TestDatabase.CreateAsync();
@@ -348,8 +384,9 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
         Assert.Equal(expectedOutboxRows, reader.GetInt32(3));
     }
 
-    private sealed class TestOrganizationAccountAccessAuthorization(Guid ownerAccountId)
-        : IOrganizationAccountAccessAuthorization
+    private sealed class TestOrganizationAccountAccessAuthorization(
+        Guid ownerAccountId,
+        bool allow = true) : IOrganizationAccountAccessAuthorization
     {
         public ValueTask<OrganizationAccountAccessAuthorizationDecision>
             AuthorizeProductOwnerInTransactionAsync(
@@ -369,9 +406,11 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
             }
 
             return ValueTask.FromResult(new OrganizationAccountAccessAuthorizationDecision(
-                OrganizationAccountAccessAuthorizationStatus.Allowed,
-                ownerAccountId,
-                "test_owner_permission:" + permissionKey));
+                allow
+                    ? OrganizationAccountAccessAuthorizationStatus.Allowed
+                    : OrganizationAccountAccessAuthorizationStatus.Denied,
+                allow ? ownerAccountId : null,
+                allow ? "test_owner_permission:" + permissionKey : "test_non_owner"));
         }
     }
 
