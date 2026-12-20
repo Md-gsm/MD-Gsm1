@@ -14,7 +14,7 @@
 
 The Product Owner explicitly authorizes immediate implementation work to complete the Organization Branch/Warehouse assignment capability and its real IdentityAccess integration. This is the current owner authorization for the bounded implementation scope below. It supersedes earlier status statements that prohibited beginning Organization G1/Runtime implementation, but it does not convert an implementation authorization into technical G1 acceptance or production release permission.
 
-The authorization is recorded as `organizationImplementationAuthorized=true`, `runtimeHostCompositionAuthorized=true`, `nonProductionRuntimeExecutionAuthorized=true`, `ddlAuthoringWithinReservedScopeAuthorized=true`, `migrationRunnerImplementationAuthorized=true`, and `disposableMigrationApplyAuthorized=true`.
+The authorization is recorded as `ownerAuthorizedG1Implementation=true`, `organizationImplementationAuthorized=true`, `runtimeHostCompositionAuthorized=true`, `nonProductionRuntimeExecutionAuthorized=true`, `ddlAuthoringWithinReservedScopeAuthorized=true`, `migrationRunnerImplementationAuthorized=true`, and `disposableMigrationApplyAuthorized=true`.
 
 ## 2. Bounded implementation scope
 
