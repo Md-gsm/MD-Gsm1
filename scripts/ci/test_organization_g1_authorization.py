@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import json
 import shutil
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-from validate_organization_g1_authorization import AUTH_PATH, AuthorizationGateError, validate
-
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts" / "ci"))
+from validate_organization_g1_authorization import AUTH_PATH, AuthorizationGateError, validate  # noqa: E402
 
 
 class OrganizationG1AuthorizationTests(unittest.TestCase):
