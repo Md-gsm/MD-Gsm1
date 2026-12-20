@@ -60,6 +60,10 @@ jobs:
         run: python scripts/ci/validate_organization_g1_authorization.py
       - name: Test fail-closed Organization G1 authorization boundary
         run: python -m unittest scripts/ci/test_organization_g1_authorization.py -v
+      - name: Build offline MD-Gsm Support Recovery tool (Windows CNG)
+        run: |
+          dotnet restore tools/MDGsm.SupportRecovery/MDGsm.SupportRecovery.csproj
+          dotnet build tools/MDGsm.SupportRecovery/MDGsm.SupportRecovery.csproj --configuration Release --no-restore
       - name: Test IdentityAccess username policy oracle
         run: python -m unittest scripts/ci/test_identityaccess_policy.py -v
       - name: Report exact source checksums for integrity repair
