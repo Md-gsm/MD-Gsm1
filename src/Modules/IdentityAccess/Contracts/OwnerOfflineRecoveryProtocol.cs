@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -169,25 +170,32 @@ public static class OwnerOfflineRecoveryProtocol
             throw new ArgumentException("The support key identifier is invalid.", nameof(keyId));
         if (!IsCaseId(caseId))
             throw new ArgumentException("A short support case identifier is required.", nameof(caseId));
-        if (!TryParseSupportRequest(requestText, nowUtc, out _))
+        if (!TryParseSupportRequest(requestText, nowUtc, out var parsedRequest))
             throw new ArgumentException("The support request is malformed, expired or outside the supported lifetime.", nameof(requestText));
 
-        var encodedPayload = requestText.Trim()[SupportRequestPrefix.Length..];
-        var encodedCaseId = Base64UrlEncode(Encoding.ASCII.GetBytes(caseId));
-        var signingText = CreateSigningText(keyId, encodedPayload, encodedCaseId);
-        var signature = signingKey.SignData(Encoding.ASCII.GetBytes(signingText), HashAlgorithmName.SHA256);
         try
         {
-            return string.Join('.',
-                SupportResponsePrefix[..^1],
-                keyId,
-                encodedPayload,
-                encodedCaseId,
-                Base64UrlEncode(signature));
+            var encodedPayload = requestText.Trim()[SupportRequestPrefix.Length..];
+            var encodedCaseId = Base64UrlEncode(Encoding.ASCII.GetBytes(caseId));
+            var signingText = CreateSigningText(keyId, encodedPayload, encodedCaseId);
+            var signature = signingKey.SignData(Encoding.ASCII.GetBytes(signingText), HashAlgorithmName.SHA256);
+            try
+            {
+                return string.Join('.',
+                    SupportResponsePrefix[..^1],
+                    keyId,
+                    encodedPayload,
+                    encodedCaseId,
+                    Base64UrlEncode(signature));
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(signature);
+            }
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(signature);
+            CryptographicOperations.ZeroMemory(parsedRequest.Nonce);
         }
     }
 
