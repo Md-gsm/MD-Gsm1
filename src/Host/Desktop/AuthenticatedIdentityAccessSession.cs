@@ -5,7 +5,6 @@ using System.Net;
 using System.Net.Http;
 using MDGsm.Client;
 using MDGsm.IdentityAccess.Contracts;
-using MDGsm.IdentityAccess.Domain;
 
 namespace MDGsm.Desktop;
 
@@ -48,7 +47,7 @@ internal sealed class AuthenticatedIdentityAccessSession
             || permissionContext.IsProductOwner != ownerAuthority.IsBoundOwner
             || permissionContext.PermissionKeys is null
             || permissionContext.PermissionKeys.Any(string.IsNullOrWhiteSpace)
-            || permissionContext.PermissionKeys.Contains(PermissionCatalog.BootstrapInitialOwnerResourceAssignments))
+            || permissionContext.PermissionKeys.Contains("organization.bootstrap.assign_initial_owner_resources"))
             throw new InvalidDataException("IdentityAccess permission context does not match the authenticated session.");
 
         Connection = connection;
