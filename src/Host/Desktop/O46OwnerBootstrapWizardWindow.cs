@@ -14,8 +14,12 @@ namespace MDGsm.Desktop;
 /// </summary>
 internal sealed class O46OwnerBootstrapWizardWindow : Window
 {
+    private const string DefaultOwnerRecoveryEmail = "yaranepars@gmail.com";
+
     private readonly TextBox _username = new() { MinWidth = 320, Height = 34, Text = "" };
     private readonly PasswordBox _password = new() { MinWidth = 320, Height = 34 };
+    private readonly TextBox _email = new() { MinWidth = 320, Height = 34, Text = DefaultOwnerRecoveryEmail };
+    private readonly TextBox _displayName = new() { MinWidth = 320, Height = 34, Text = "مدیر" };
     private readonly TextBox _shopName = new() { MinWidth = 320, Height = 34 };
     private readonly TextBox _fiscalYear = new() { MinWidth = 320, Height = 34 };
     private readonly TextBlock _protectionStatus = new()
@@ -56,6 +60,8 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
 
         AutomationProperties.SetAutomationId(_username, "O46.Username");
         AutomationProperties.SetAutomationId(_password, "O46.Password");
+        AutomationProperties.SetAutomationId(_email, "O46.Email");
+        AutomationProperties.SetAutomationId(_displayName, "O46.DisplayName");
         AutomationProperties.SetAutomationId(_shopName, "Setup.ShopName");
         AutomationProperties.SetAutomationId(_fiscalYear, "Setup.JalaliFiscalYear");
         AutomationProperties.SetAutomationId(_submit, "O46.Submit");
@@ -64,9 +70,9 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
 
         Title = "راه‌اندازی اولیه سرور — MD-Gsm";
         Width = 620;
-        Height = 640;
+        Height = 720;
         MinWidth = 540;
-        MinHeight = 560;
+        MinHeight = 620;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         FlowDirection = FlowDirection.RightToLeft;
         Background = Brushes.White;
@@ -106,7 +112,7 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         });
         panel.Children.Add(new TextBlock
         {
-            Text = "چهار ورودی ضروری راه‌اندازی در همین یک فرم دریافت می‌شوند. نام نمایشی مالک و نشانی سیستمی بازیابی به‌صورت خودکار توسط IdentityAccess ساخته می‌شوند و بعداً در تنظیمات قابل تغییر هستند.",
+            Text = "هر شش ورودی راه‌اندازی در همین یک فرم نمایش داده می‌شوند. نام نمایشی مالک و ایمیل برنامه با مقدار پیش‌فرض پر شده‌اند و هر دو قابل ویرایش هستند.",
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 0, 0, 22),
             Foreground = new SolidColorBrush(Color.FromRgb(71, 85, 105))
@@ -120,7 +126,9 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         panel.Children.Add(_progressStatus);
 
         AddField(panel, "نام کاربری مالک", _username);
-        AddField(panel, "رمز عبور مالک", _password);
+        AddField(panel, "رمز عبور نهایی", _password);
+        AddField(panel, "ایمیل دریافت پیام‌های بازیابی", _email);
+        AddField(panel, "نام نمایشی مالک", _displayName);
         AddField(panel, "نام فروشگاه", _shopName);
         AddField(panel, "سال مالی شمسی", _fiscalYear);
 
@@ -295,16 +303,20 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
 
             var username = _username.Text.Trim();
             var password = _password.Password;
+            var email = _email.Text.Trim();
+            var displayName = _displayName.Text.Trim();
             var shopName = _shopName.Text.Trim();
 
             if (string.IsNullOrWhiteSpace(shopName) ||
                 (!_ownerBound &&
                     (string.IsNullOrWhiteSpace(username) ||
-                     string.IsNullOrWhiteSpace(password))))
+                     string.IsNullOrWhiteSpace(password) ||
+                     string.IsNullOrWhiteSpace(email) ||
+                     string.IsNullOrWhiteSpace(displayName))))
             {
                 _status.Text = _ownerBound
                     ? "نام فروشگاه را وارد کنید."
-                    : "نام کاربری، رمز عبور و نام فروشگاه الزامی هستند.";
+                    : "هر شش ورودی الزامی هستند؛ ایمیل و نام نمایشی نیز باید مقدار داشته باشند.";
                 return;
             }
 
@@ -331,7 +343,7 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
             _validatedJalaliFiscalYear = fiscalYear;
             _status.Text = "در حال اتصال به سرویس محلی امن…";
             var issue = await _client.IssueAsync(
-                username, password, CancellationToken.None);
+                username, password, displayName, email, CancellationToken.None);
             if (issue.Status == "claimed")
             {
                 if (issue.AccountId is null || issue.AccountId == Guid.Empty ||
@@ -511,6 +523,8 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         _password.Clear();
         _username.IsEnabled = false;
         _password.IsEnabled = false;
+        _email.IsEnabled = false;
+        _displayName.IsEnabled = false;
         var inputsPersisted = _validatedShopName is not null && _validatedJalaliFiscalYear.HasValue;
         _shopName.IsEnabled = false;
         _fiscalYear.IsEnabled = false;

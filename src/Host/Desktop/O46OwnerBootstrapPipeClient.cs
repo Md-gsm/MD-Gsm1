@@ -32,6 +32,8 @@ internal sealed class O46OwnerBootstrapPipeClient
     public async Task<O46PipeReply> IssueAsync(
         string username,
         string password,
+        string displayName,
+        string email,
         CancellationToken cancellationToken)
     {
         var request = JsonSerializer.SerializeToUtf8Bytes(new
@@ -39,7 +41,9 @@ internal sealed class O46OwnerBootstrapPipeClient
             protocolVersion = ProtocolVersion,
             operation = "issue",
             username,
-            password
+            password,
+            displayName,
+            email
         }, JsonOptions);
         try
         {

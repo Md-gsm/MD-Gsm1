@@ -167,13 +167,15 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
         CancellationToken cancellationToken)
     {
         RequireExactProperties(properties,
-            "protocolVersion", "operation", "username", "password");
+            "protocolVersion", "operation", "username", "password", "displayName", "email");
         await EnsureOwnerBootstrapAllowedAsync(cancellationToken);
         var inputSnapshot = await EnsureFirstRunInputsPreparedAsync(cancellationToken);
 
         var input = new O46InitialProductOwnerInput(
             ReadRequiredString(properties, "username", 256),
-            ReadRequiredString(properties, "password", 128));
+            ReadRequiredString(properties, "password", 128),
+            ReadRequiredString(properties, "displayName", 200),
+            ReadRequiredString(properties, "email", 320));
 
         var start = await _application.ResumeInitialOwnerAsync(
             input, binding, cancellationToken);

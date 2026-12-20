@@ -21,10 +21,10 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         new("S-1-5-21-1-2-3-1001", 0x1234, 1, Guid.NewGuid());
 
     private static readonly O46InitialProductOwnerInput ValidInput =
-        new("owner", "LongEnoughPassword!2026");
+        new("owner", "LongEnoughPassword!2026", "Initial Owner", "owner@example.invalid");
 
     [Fact]
-    public async Task Initial_owner_operation_uses_the_installer_owned_setup_operation_id()
+    public async Task Initial_owner_operation_uses_installer_setup_id_and_persists_the_submitted_profile()
     {
         var service = new O46ServiceProcessIdentity();
         var binding = ValidBinding with { ServiceInstanceId = service.ServiceInstanceId };
@@ -38,26 +38,52 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
 
         Assert.Equal(SetupOperationId, journal.Latest!.Payload.SetupOperationId);
         Assert.Equal(SetupOperationId, routines.IssueRequests.Single().SetupOperationId);
-        Assert.Equal(O46OwnerBootstrapProfileDefaults.DisplayName, journal.Latest.Payload.DisplayName);
-        Assert.Equal(
-            O46OwnerBootstrapProfileDefaults.CreateRecoveryEmail(InstallationId),
-            journal.Latest.Payload.Email);
+        Assert.Equal(ValidInput.DisplayName, journal.Latest.Payload.DisplayName);
+        Assert.Equal(ValidInput.Email, journal.Latest.Payload.Email);
         Assert.True(EmailAddressPolicy.IsSingleMailboxAddress(journal.Latest.Payload.Email));
     }
 
-    [Fact]
-    public void Recovery_alias_is_stable_per_installation_and_does_not_contain_personal_data()
+    [Theory]
+    [InlineData("not-an-email")]
+    [InlineData("Owner <owner@example.invalid>")]
+    [InlineData("owner@example.invalid,other@example.invalid")]
+    [InlineData(" owner@example.invalid")]
+    [InlineData("owner@example.invalid\\r\\nBcc:other@example.invalid")]
+    public async Task Issue_rejects_non_single_mailbox_recovery_address_before_hash_or_database(string email)
     {
-        var first = O46OwnerBootstrapProfileDefaults.CreateRecoveryEmail(InstallationId);
-        var replay = O46OwnerBootstrapProfileDefaults.CreateRecoveryEmail(InstallationId);
-        var anotherInstallation = O46OwnerBootstrapProfileDefaults.CreateRecoveryEmail(Guid.CreateVersion7());
+        var service = new O46ServiceProcessIdentity();
+        var binding = ValidBinding with { ServiceInstanceId = service.ServiceInstanceId };
+        var journal = new FakeJournal();
+        var routines = new FakeRoutinePort();
+        var hasher = new FakePasswordHasher();
+        var coordinator = new O46InitialProductOwnerBootstrapCoordinator(
+            journal, routines, hasher, service, InstallationId, SetupOperationId);
 
-        Assert.Equal(first, replay);
-        Assert.NotEqual(first, anotherInstallation);
-        Assert.True(first.StartsWith("owner+", StringComparison.Ordinal));
-        Assert.True(first.EndsWith("@recovery.mdgsm.invalid", StringComparison.Ordinal));
-        Assert.True(EmailAddressPolicy.IsSingleMailboxAddress(first));
-        Assert.DoesNotContain("@example", first, StringComparison.OrdinalIgnoreCase);
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            coordinator.IssueInitialOwnerAsync(ValidInput with { Email = email }, binding));
+
+        Assert.Null(journal.Latest);
+        Assert.Equal(0, hasher.HashCalls);
+        Assert.Empty(routines.IssueRequests);
+    }
+
+    [Fact]
+    public async Task Issue_rejects_missing_display_name_before_hash_or_database()
+    {
+        var service = new O46ServiceProcessIdentity();
+        var binding = ValidBinding with { ServiceInstanceId = service.ServiceInstanceId };
+        var journal = new FakeJournal();
+        var routines = new FakeRoutinePort();
+        var hasher = new FakePasswordHasher();
+        var coordinator = new O46InitialProductOwnerBootstrapCoordinator(
+            journal, routines, hasher, service, InstallationId, SetupOperationId);
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            coordinator.IssueInitialOwnerAsync(ValidInput with { DisplayName = " " }, binding));
+
+        Assert.Null(journal.Latest);
+        Assert.Equal(0, hasher.HashCalls);
+        Assert.Empty(routines.IssueRequests);
     }
 
     [Fact]
@@ -549,7 +575,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
     }
 
     [Fact]
-    public async Task Lost_raw_challenge_reissue_rejects_wrong_password_and_preserves_profile_defaults()
+    public async Task Lost_raw_challenge_reissue_requires_the_original_password_and_exact_profile()
     {
         var service = new O46ServiceProcessIdentity();
         var binding = ValidBinding with { ServiceInstanceId = service.ServiceInstanceId };
@@ -564,15 +590,20 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             coordinator.IssueInitialOwnerAsync(
                 ValidInput with { Password = "DifferentPassword!2026" }, binding));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            coordinator.IssueInitialOwnerAsync(
+                ValidInput with { DisplayName = "Changed Owner" }, binding));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            coordinator.IssueInitialOwnerAsync(
+                ValidInput with { Email = "changed@example.invalid" }, binding));
+
         using var reissued = await coordinator.IssueInitialOwnerAsync(ValidInput, binding);
         Assert.Equal(first.SetupOperationId, reissued.SetupOperationId);
-        Assert.Equal(O46OwnerBootstrapProfileDefaults.DisplayName, journal.Latest!.Payload.DisplayName);
-        Assert.Equal(
-            O46OwnerBootstrapProfileDefaults.CreateRecoveryEmail(InstallationId),
-            journal.Latest.Payload.Email);
+        Assert.Equal(ValidInput.DisplayName, journal.Latest!.Payload.DisplayName);
+        Assert.Equal(ValidInput.Email, journal.Latest.Payload.Email);
 
         Assert.Equal(1, hasher.HashCalls);
-        Assert.Equal(1, hasher.VerifyCalls);
+        Assert.Equal(3, hasher.VerifyCalls);
         Assert.Single(routines.IssueRequests);
         Assert.Equal(O46BootstrapJournalPhase.Issued, journal.Latest!.Payload.Phase);
     }
