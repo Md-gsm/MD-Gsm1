@@ -42,6 +42,7 @@ public sealed class IdentityAccessTransactionScopedAuthorizationGuardPostgresPro
         var secondRoleKey = "o20-tx-guard-secondary-" + suffix;
         var permissionKey = "reports.read";
         var permissionCreatedByTest = false;
+        var permissionOriginallyActive = true;
 
         try
         {
@@ -78,6 +79,9 @@ public sealed class IdentityAccessTransactionScopedAuthorizationGuardPostgresPro
                 ?? await ScalarGuidAsync(cs,
                     "SELECT permission_id FROM identity.permissions WHERE permission_key=@permission_key;",
                     ("permission_key", permissionKey));
+            permissionOriginallyActive = bool.Parse(await ScalarStringAsync(cs,
+                "SELECT is_active::text FROM identity.permissions WHERE permission_id=@permission;",
+                ("permission", permissionId)));
 
             await ExecuteAsync(cs, """
                 INSERT INTO identity.account_roles(account_id,role_id,assigned_at_utc,assignment_reason)
@@ -397,6 +401,14 @@ public sealed class IdentityAccessTransactionScopedAuthorizationGuardPostgresPro
                     WHERE p.permission_id=@id
                       AND NOT EXISTS (SELECT 1 FROM identity.role_permissions rp WHERE rp.permission_id=p.permission_id);
                     """, ("id", testPermissionId));
+            }
+            else if (permissionId != Guid.Empty)
+            {
+                // The competing writer above deliberately disables the shared catalog row.
+                // Restore its exact pre-test state so later PostgreSQL proofs see the same catalog.
+                await ExecuteAsync(cs,
+                    "UPDATE identity.permissions SET is_active=@active WHERE permission_id=@id;",
+                    ("active", permissionOriginallyActive), ("id", permissionId));
             }
         }
     }
