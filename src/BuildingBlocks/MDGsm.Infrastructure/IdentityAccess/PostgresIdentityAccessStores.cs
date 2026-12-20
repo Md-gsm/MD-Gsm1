@@ -131,6 +131,17 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
   if (PermissionCatalog.IsBootstrapOnly(permissionKey)) return false;
   if (!PermissionCatalog.IsKnown(permissionKey)) return false;
   if(sessionId==Guid.Empty||credentialVersion<1)return false;
+  var isImmutableOwner = await db.Database.SqlQuery<bool>($"""
+   SELECT identity.is_product_owner_account({accountId.Value}) AS "Value"
+   """).SingleAsync(ct);
+  if (isImmutableOwner)
+  {
+   return await db.Database.SqlQuery<bool>($"""
+    SELECT identity.has_live_product_owner_permission(
+     {accountId.Value},{sessionId},{credentialVersion},{permissionKey}
+    ) AS "Value"
+    """).SingleAsync(ct);
+  }
   return await db.Database.SqlQuery<bool>($"""
    SELECT identity.has_live_account_permission(
     {accountId.Value},{sessionId},{credentialVersion},{permissionKey}
