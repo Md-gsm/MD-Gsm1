@@ -271,7 +271,7 @@ public sealed class IdentityAccessAccountPermissionGrantPostgresProofTests
         Assert.StartsWith("MDGSM_DISPOSABLE_TEST_DB; IdentityAccess integration test only",
             (string?)await marker.ExecuteScalarAsync());
         await using var migration = new NpgsqlCommand(
-            "SELECT count(*) FROM mdgsm_migration_history WHERE migration_version=32 AND migration_name='0032_identityaccess_account_permission_grants';",
+            "SELECT count(*) FROM mdgsm_migration_history WHERE migration_version=33 AND migration_name='0033_identityaccess_account_permission_grants';",
             connection);
         Assert.Equal(1L, (long)(await migration.ExecuteScalarAsync())!);
         return connectionString!;
