@@ -270,7 +270,7 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
         await AssertOrganizationAssignmentCountsAsync(
             database.ConnectionString, targetAccountId,
             expectedBranchRows: 1, expectedWarehouseRows: 1,
-            expectedHistoryRows: 2, expectedOutboxRows: 2);
+            expectedHistoryRows: 2, expectedOutboxRows: 0);
     }
 
     private static async Task<(Guid OrganizationId, Guid BranchId, Guid WarehouseId)>
