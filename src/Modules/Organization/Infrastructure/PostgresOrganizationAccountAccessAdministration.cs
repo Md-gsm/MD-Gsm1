@@ -8,7 +8,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using MDGsm.IdentityAccess.Contracts;
 using MDGsm.Organization.Application;
 using MDGsm.Organization.Contracts;
 using MDGsm.Organization.Domain;
@@ -24,14 +23,14 @@ namespace MDGsm.Organization.Infrastructure;
 /// </summary>
 public sealed class PostgresOrganizationAccountAccessAdministration : IOrganizationAccountAccessAdministration
 {
-    private readonly IIdentityAccessAuthorizationContract _identityAccess;
+    private readonly IOrganizationAccountAccessAuthorization _authorization;
     private readonly IOrganizationHistoryWriter _history;
 
     public PostgresOrganizationAccountAccessAdministration(
-        IIdentityAccessAuthorizationContract identityAccess,
+        IOrganizationAccountAccessAuthorization authorization,
         IOrganizationHistoryWriter history)
     {
-        _identityAccess = identityAccess ?? throw new ArgumentNullException(nameof(identityAccess));
+        _authorization = authorization ?? throw new ArgumentNullException(nameof(authorization));
         _history = history ?? throw new ArgumentNullException(nameof(history));
     }
 
@@ -148,25 +147,18 @@ public sealed class PostgresOrganizationAccountAccessAdministration : IOrganizat
         DbTransaction transaction,
         CancellationToken cancellationToken)
     {
-        // The permission is re-evaluated on the exact caller transaction. The separate
-        // immutable owner-binding decision is then matched to the same validated session.
-        // Runtime registration remains disabled until Platform accepts the global
-        // IdentityAccess -> Organization -> History lock order.
-        var permission = await _identityAccess.EvaluateCurrentPermissionInTransactionAsync(
+        var decision = await _authorization.AuthorizeProductOwnerInTransactionAsync(
             permissionKey, connection, transaction, cancellationToken);
-        var owner = await _identityAccess.ResolveCurrentProductOwnerAuthorityAsync(cancellationToken);
 
-        if (!permission.IsAllowed
-            || !owner.IsBoundOwner
-            || permission.PrincipalAccountId is not { } permissionAccountId
-            || permission.PrincipalSessionId is not { } permissionSessionId
-            || owner.PrincipalAccountId != permissionAccountId
-            || owner.PrincipalSessionId != permissionSessionId)
-        {
-            throw new UnauthorizedAccessException("A live Product Owner session and the exact IdentityAccess permission are required.");
-        }
+        if (decision.Status == OrganizationAccountAccessAuthorizationStatus.Unavailable)
+            throw new InvalidOperationException(
+                "IdentityAccess could not authoritatively evaluate the current Owner permission: " +
+                decision.ReasonCode);
+        if (!decision.IsAllowed || decision.ActorAccountId is not { } accountId)
+            throw new UnauthorizedAccessException(
+                "A live Product Owner session and the exact IdentityAccess permission are required.");
 
-        return permissionAccountId;
+        return accountId;
     }
 
     private async Task<OrganizationAccountAccessSnapshot> EnsureDefaultAccessCoreAsync(
