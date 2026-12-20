@@ -510,6 +510,7 @@ function Invoke-OwnerLoginAndAssertDashboard($LoginProcess) {
         $dashboard = $null
         $loginDeadline = [DateTime]::UtcNow.AddSeconds(90)
         $lastLoginMessage = ''
+        $passwordChangeSubmitted = $false
         do {
             foreach ($candidate in @(Get-DesktopProcesses)) {
                 $candidate.Refresh()
@@ -520,21 +521,46 @@ function Invoke-OwnerLoginAndAssertDashboard($LoginProcess) {
                 }
                 if ($candidate.MainWindowTitle -ceq $loginTitle) {
                     $loginRoot = [System.Windows.Automation.AutomationElement]::FromHandle($candidate.MainWindowHandle)
-                    # WPF omits an empty TextBlock from the UI Automation tree.
-                    # The status is optional until the Login displays a message;
-                    # required credential and submit controls remain strict.
-                    $messageElement = Find-ControlOptional $loginRoot 'IdentityAccess.Login.Message'
-                    $loginMessage = if ($null -ne $messageElement) {
-                        [string]$messageElement.Current.Name
-                    } else { '' }
-                    $loginButton = Find-Control $loginRoot 'IdentityAccess.Login.Submit'
-                    if (-not [string]::IsNullOrWhiteSpace($loginMessage)) {
-                        $lastLoginMessage = $loginMessage
-                    }
-                    if ($loginButton.Current.IsEnabled -and
-                        -not [string]::IsNullOrWhiteSpace($lastLoginMessage) -and
-                        $lastLoginMessage -cne 'در حال اعتبارسنجی حساب و نشست...') {
-                        throw ('The real WPF Login rejected the Owner attempt. Safe UI status: ' + $lastLoginMessage)
+                    # First-login Owner credentials are temporary. IdentityAccess correctly
+                    # collapses LoginPanel and exposes the mandatory password-change panel.
+                    # In that state Login.Submit is absent from UI Automation by design.
+                    $changeButton = Find-ControlOptional $loginRoot 'IdentityAccess.Login.PasswordChange.Submit'
+                    if ($null -ne $changeButton -and -not $passwordChangeSubmitted) {
+                        $newControl = Find-Control $loginRoot 'IdentityAccess.Login.PasswordChange.New'
+                        $confirmControl = Find-Control $loginRoot 'IdentityAccess.Login.PasswordChange.Confirm'
+                        $newOwnerPassword = 'CIOwner' + [Guid]::NewGuid().ToString('N').Substring(0, 12)
+                        foreach ($control in @($newControl, $confirmControl)) {
+                            $control.SetFocus()
+                            [System.Windows.Forms.SendKeys]::SendWait('^a')
+                            [System.Windows.Forms.SendKeys]::SendWait($newOwnerPassword)
+                        }
+                        # LoginWindow pre-populates CurrentPasswordBox with the exact
+                        # credential that created the pending authenticated token.
+                        if (-not $changeButton.Current.IsEnabled) {
+                            throw 'The mandatory Owner password-change form did not enable submit after matching valid values were entered.'
+                        }
+                        $changeButton.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                        $proof.Password = $newOwnerPassword
+                        $passwordChangeSubmitted = $true
+                        Write-Host 'Invoked the real mandatory first-login Owner password-change flow; waiting for server-validated Dashboard.'
+                    } else {
+                        $messageElement = Find-ControlOptional $loginRoot 'IdentityAccess.Login.Message'
+                        $loginMessage = if ($null -ne $messageElement) {
+                            [string]$messageElement.Current.Name
+                        } else { '' }
+                        $loginButton = Find-ControlOptional $loginRoot 'IdentityAccess.Login.Submit'
+                        if ($null -ne $loginButton) {
+                            if (-not [string]::IsNullOrWhiteSpace($loginMessage)) {
+                                $lastLoginMessage = $loginMessage
+                            }
+                            if ($loginButton.Current.IsEnabled -and
+                                -not [string]::IsNullOrWhiteSpace($lastLoginMessage) -and
+                                $lastLoginMessage -cne 'در حال اعتبارسنجی حساب و نشست...') {
+                                throw ('The real WPF Login rejected the Owner attempt. Safe UI status: ' + $lastLoginMessage)
+                            }
+                        } elseif ($passwordChangeSubmitted -and -not [string]::IsNullOrWhiteSpace($loginMessage)) {
+                            $lastLoginMessage = $loginMessage
+                        }
                     }
                 }
             }

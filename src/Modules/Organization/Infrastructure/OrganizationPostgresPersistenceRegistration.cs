@@ -1,4 +1,5 @@
 using MDGsm.Organization.Application;
+using MDGsm.Organization.Contracts;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
@@ -38,6 +39,23 @@ public static class OrganizationPostgresPersistenceRegistration
         services.AddScoped<IOrganizationHistoryWriter>(
             provider => provider.GetRequiredService<PostgresOrganizationHistoryStore>());
         services.AddScoped<IFirstRunOrganizationBootstrapService, PostgresFirstRunOrganizationBootstrapService>();
+        return services;
+    }
+
+    /// <summary>
+    /// Registers the bounded account-to-Branch/Warehouse assignment persistence used
+    /// by the owner account-creation and access-management host endpoints. It does not
+    /// activate ordinary Organization CRUD, retention workers or G1 scope resolvers.
+    /// </summary>
+    public static IServiceCollection AddOrganizationAccountAccessAdministration(
+        this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        services.AddScoped<PostgresOrganizationHistoryStore>();
+        services.AddScoped<IOrganizationHistoryWriter>(
+            provider => provider.GetRequiredService<PostgresOrganizationHistoryStore>());
+        services.AddScoped<IOrganizationAccountAccessAdministration, PostgresOrganizationAccountAccessAdministration>();
         return services;
     }
 

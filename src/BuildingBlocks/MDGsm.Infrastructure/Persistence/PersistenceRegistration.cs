@@ -106,6 +106,8 @@ public static class PersistenceRegistration
         // database is configured. No HTTP route or Host activation is introduced here.
         services.AddScoped<IIdentityAccessBootstrapOnlyAuthorizationEvaluator, BootstrapOnlyTransactionAuthorizationEvaluator>();
         services.AddScoped<IOrganizationFirstRunBootstrapAuthorization, OrganizationFirstRunBootstrapAuthorizationBridge>();
+        services.AddOrganizationAccountAccessAdministration();
+        services.AddScoped<IOrganizationAccountAccessAuthorization, IdentityAccessOrganizationAccountAccessAuthorizationAdapter>();
         return services;
     }
 

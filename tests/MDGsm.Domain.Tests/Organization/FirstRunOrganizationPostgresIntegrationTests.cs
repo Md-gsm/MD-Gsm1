@@ -24,7 +24,7 @@ using Xunit;
 namespace MDGsm.Domain.Tests.Organization;
 
 [Collection("IdentityAccessPostgres")]
-public sealed class FirstRunOrganizationPostgresIntegrationTests
+public sealed partial class FirstRunOrganizationPostgresIntegrationTests
 {
     [Fact]
     [Trait("Category", "Integration")]
