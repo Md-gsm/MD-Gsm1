@@ -5,6 +5,7 @@ using MDGsm.Infrastructure.IdentityAccess;
 using MDGsm.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using NpgsqlTypes;
 using Xunit;
 
 namespace MDGsm.Domain.Tests.IdentityAccess;
@@ -218,7 +219,10 @@ public sealed class IdentityAccessAccountPermissionGrantPostgresProofTests
             ("account", accountId),
             ("effect", effect),
             ("scope_kind", scopeKind),
-            ("scope_id", scopeId is null ? DBNull.Value : scopeId.Value),
+            ("scope_id", new NpgsqlParameter("scope_id", NpgsqlDbType.Uuid)
+            {
+                Value = scopeId is null ? DBNull.Value : scopeId.Value
+            }),
             ("granted_by", grantedByAccountId),
             ("permission_key", permissionKey));
     }
@@ -282,7 +286,12 @@ public sealed class IdentityAccessAccountPermissionGrantPostgresProofTests
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand(sql, connection);
         foreach (var (name, value) in parameters)
-            command.Parameters.AddWithValue(name, value);
+        {
+            if (value is NpgsqlParameter typedParameter)
+                command.Parameters.Add(typedParameter);
+            else
+                command.Parameters.AddWithValue(name, value);
+        }
         await command.ExecuteNonQueryAsync();
     }
 }
