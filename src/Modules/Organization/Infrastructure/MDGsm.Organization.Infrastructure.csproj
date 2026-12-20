@@ -3,6 +3,9 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="..\Application\MDGsm.Organization.Application.csproj" />
+    <ProjectReference Include="..\Contracts\MDGsm.Organization.Contracts.csproj" />
+    <ProjectReference Include="..\..\IdentityAccess\Contracts\MDGsm.IdentityAccess.Contracts.csproj" />
+    <ProjectReference Include="..\..\AuditSecurity\Contracts\MDGsm.AuditSecurity.Contracts.csproj" />
     <ProjectReference Include="..\Domain\MDGsm.Organization.Domain.csproj" />
     <PackageReference Include="Npgsql" Version="10.0.3" />
   </ItemGroup>
