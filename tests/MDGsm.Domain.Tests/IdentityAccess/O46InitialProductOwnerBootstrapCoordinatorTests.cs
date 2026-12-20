@@ -622,7 +622,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         Assert.Equal(ValidInput.Email, journal.Latest.Payload.Email);
 
         Assert.Equal(1, hasher.HashCalls);
-        Assert.Equal(1, hasher.VerifyCalls);
+        Assert.Equal(2, hasher.VerifyCalls);
         Assert.Single(routines.IssueRequests);
         Assert.Equal(O46BootstrapJournalPhase.Issued, journal.Latest!.Payload.Phase);
     }
