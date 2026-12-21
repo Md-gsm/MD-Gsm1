@@ -376,7 +376,7 @@ public static class MDGsmO46WizardNativeWindow {
     $testPassword = 'CIOwner' + $suffix
     $expectedDisplayName = 'مدیر'
     $expectedDisplayNameUtf8Hex = [Convert]::ToHexString([System.Text.Encoding]::UTF8.GetBytes($expectedDisplayName)).ToLowerInvariant()
-    $expectedRecoveryEmail = 'yaranepars@gmail.com'
+    $expectedRecoveryEmail = 'ci-o46-' + $suffix + '@example.invalid'
     $testShopName = 'MD-Gsm CI Store ' + $suffix
     $persianCalendar = New-Object System.Globalization.PersianCalendar
     $testFiscalYear = $persianCalendar.GetYear([DateTime]::Now).ToString([System.Globalization.CultureInfo]::InvariantCulture)
@@ -394,6 +394,7 @@ public static class MDGsmO46WizardNativeWindow {
     $usernameValue.SetValue($testUsername)
     $shopNameValue.SetValue($testShopName)
     $fiscalYearValue.SetValue($testFiscalYear)
+    $emailValue.SetValue($expectedRecoveryEmail)
 
     $passwordControl.SetFocus()
     [System.Windows.Forms.SendKeys]::SendWait($testPassword)
@@ -632,7 +633,7 @@ SELECT
         throw 'The completed WPF Owner Wizard did not exit after its window-close request.'
     }
 
-    Write-Host 'PASS: the six-field Wizard displayed all inputs; the app-owned email and «مدیر» defaults were prefilled, editable, and persisted in PostgreSQL with the Owner claim.'
+    Write-Host 'PASS: the six-field Wizard displayed all inputs; the disposable CI recovery email and «مدیر» display-name default were editable and persisted in PostgreSQL with the Owner claim.'
     Write-Host 'PASS: PostgreSQL 18.7 committed one bootstrap Account, one immutable Owner Binding, one operation, one consumed Challenge and one append-only audit event.'
     Write-Host 'PASS: Wizard-created Owner credentials were carried only in a CurrentUser-DPAPI encrypted runner-temp proof for the actual Login E2E.'
     Write-Host 'PASS: the same InstallationId/SetupOperationId received the SYSTEM-owned Central Setup OwnerBound receipt; Organization and FiscalPeriod remain uncreated.'
