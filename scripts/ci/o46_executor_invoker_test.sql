@@ -71,7 +71,7 @@ DECLARE
     v_challenge uuid := '00000000-0000-7000-8000-000000000104';
     v_sid text := 'S-1-5-21-1-2-3-1001';
     v_purpose text := 'OWNER_BOOTSTRAP';
-    v_contract text := 'O46-OWNER-BOOTSTRAP-V1';
+    v_contract text := 'O46-OWNER-BOOTSTRAP-V2';
 BEGIN
     IF session_user <> 'mdgsm_api_runtime' OR current_user <> 'mdgsm_bootstrap_executor' THEN
         RAISE EXCEPTION 'SET LOCAL ROLE did not preserve session_user and set current_user';
@@ -151,7 +151,7 @@ DECLARE
     v_account uuid := '00000000-0000-7000-8000-000000000305';
     v_sid text := 'S-1-5-21-1-2-3-1001';
     v_purpose text := 'OWNER_BOOTSTRAP';
-    v_contract text := 'O46-OWNER-BOOTSTRAP-V1';
+    v_contract text := 'O46-OWNER-BOOTSTRAP-V2';
     v_username text := 'ROLLBACK';
     v_display text := 'Rollback Fixture';
     v_phone_e164 text := '+989120000000';
