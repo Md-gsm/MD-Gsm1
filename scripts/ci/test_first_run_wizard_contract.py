@@ -37,8 +37,9 @@ class FirstRunWizardContractTests(unittest.TestCase):
 
     def test_application_owner_profile_defaults_are_visible_and_editable(self):
         self.assertIn('Text = "مدیر"', WIZARD)
-        self.assertIn('DefaultOwnerRecoveryEmail = "yaranepars@gmail.com"', WIZARD)
-        self.assertIn("Text = DefaultOwnerRecoveryEmail", WIZARD)
+        email_field = WIZARD[WIZARD.index("private readonly TextBox _email"):WIZARD.index("private readonly TextBox _displayName")]
+        self.assertIn("Text = string.Empty", email_field)
+        self.assertNotIn("yaranepars@gmail.com", WIZARD)
         self.assertIn("_displayName.IsEnabled = false;", WIZARD)
         self.assertIn("_email.IsEnabled = false;", WIZARD)
         self.assertNotIn("recovery.mdgsm.invalid", WIZARD)
@@ -93,7 +94,8 @@ class FirstRunWizardContractTests(unittest.TestCase):
         self.assertIn("AutomationId 'O46.DisplayName'", E2E_SCRIPT)
         self.assertIn("AutomationId 'O46.Email'", E2E_SCRIPT)
         self.assertIn("$expectedDisplayName = 'مدیر'", E2E_SCRIPT)
-        self.assertIn("$expectedRecoveryEmail = 'yaranepars@gmail.com'", E2E_SCRIPT)
+        self.assertIn("$expectedRecoveryEmail = 'ci-o46-' + $suffix + '@example.invalid'", E2E_SCRIPT)
+        self.assertIn("$emailValue.SetValue($expectedRecoveryEmail)", E2E_SCRIPT)
         self.assertIn(".Current.IsReadOnly", E2E_SCRIPT)
         self.assertIn("$expectedDisplayNameUtf8Hex = [Convert]::ToHexString", E2E_SCRIPT)
         self.assertIn("encode(convert_to(display_name, 'UTF8'), 'hex')='$expectedDisplayNameUtf8Hex'", E2E_SCRIPT)
