@@ -120,6 +120,10 @@ class FirstRunWizardContractTests(unittest.TestCase):
         self.assertIn("Never accept a Dashboard transition unless the mandatory", COMPLETION_E2E)
         self.assertIn("count(*) FILTER (WHERE recovery_key.revoked_at_utc IS NULL)", COMPLETION_E2E)
         self.assertIn("the secret was not logged", COMPLETION_E2E)
+        self.assertEqual(COMPLETION_E2E.count("function Wait-ApiReadyForOwnerLogin"), 1)
+        self.assertEqual(COMPLETION_E2E.count("function Invoke-OwnerLoginAndAssertDashboard"), 1)
+        self.assertEqual(COMPLETION_E2E.count("function Assert-OwnerRecoveryKeyEnrollment"), 1)
+        self.assertEqual(COMPLETION_E2E.count("Assert-OwnerRecoveryKeyEnrollment -Username $proof.Username"), 2)
 
     def test_owner_bound_is_not_reported_as_setup_completed(self):
         self.assertIn("private bool _ownerBound;", WIZARD)
