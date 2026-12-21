@@ -374,17 +374,18 @@ jobs:
       - name: Validate Support Recovery public-key provisioning script
         shell: pwsh
         run: |
-          $key = [System.Security.Cryptography.ECDsa]::Create([System.Security.Cryptography.ECCurve]::NamedCurves::nistP256)
+          $key = [System.Security.Cryptography.ECDsaCng]::new()
           $tempPath = Join-Path $env:RUNNER_TEMP 'mdgsm-support-public-keys.json'
           try {
+            if ($null -eq $key) { throw 'Windows CNG could not create the Support Recovery test key.' }
             $spki = [Convert]::ToBase64String($key.ExportSubjectPublicKeyInfo())
             $document = @{ IdentityAccess = @{ SupportRecovery = @{ PublicKeys = @{ 'CI-SUPPORT-KEY' = $spki } } } }
             [System.IO.File]::WriteAllText($tempPath, ($document | ConvertTo-Json -Depth 8), [System.Text.UTF8Encoding]::new($false))
             & installer/Install-MDGsmSupportRecoveryPublicKeys.ps1 -PublicKeysPath $tempPath -WhatIf
           }
           finally {
-            $key.Dispose()
-            Remove-Item -LiteralPath $tempPath -Force -ErrorAction SilentlyContinue
+            if ($null -ne $key) { $key.Dispose() }
+            if (Test-Path -LiteralPath $tempPath) { Remove-Item -LiteralPath $tempPath -Force }
           }
       - name: Install verified PostgreSQL 18.6-5 and test application-owned migrations on Windows
         shell: pwsh
