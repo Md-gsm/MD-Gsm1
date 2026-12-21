@@ -17,7 +17,7 @@ class FirstRunWizardContractTests(unittest.TestCase):
         self.assertEqual(field_calls, [
             "نام کاربری مالک",
             "رمز عبور نهایی",
-            "ایمیل دریافت پیام‌های بازیابی",
+            "شماره همراه مالک",
             "نام نمایشی مالک",
             "نام فروشگاه",
             "سال مالی شمسی",
@@ -26,7 +26,7 @@ class FirstRunWizardContractTests(unittest.TestCase):
         self.assertEqual(WIZARD.count("_submit.Click += Submit_Click;"), 1)
         self.assertEqual(WIZARD.count("Content = new ScrollViewer"), 1)
         for automation_id in (
-            'AutomationProperties.SetAutomationId(_email, "O46.Email")',
+            'AutomationProperties.SetAutomationId(_phoneE164, "O46.PhoneE164")',
             'AutomationProperties.SetAutomationId(_displayName, "O46.DisplayName")',
             'AutomationProperties.SetAutomationId(_shopName, "Setup.ShopName")',
             'AutomationProperties.SetAutomationId(_fiscalYear, "Setup.JalaliFiscalYear")',
@@ -37,13 +37,14 @@ class FirstRunWizardContractTests(unittest.TestCase):
 
     def test_application_owner_profile_defaults_are_visible_and_editable(self):
         self.assertIn('Text = "مدیر"', WIZARD)
-        self.assertIn('DefaultOwnerRecoveryEmail = "yaranepars@gmail.com"', WIZARD)
-        self.assertIn("Text = DefaultOwnerRecoveryEmail", WIZARD)
+        self.assertIn('private readonly TextBox _phoneE164', WIZARD)
+        self.assertIn("MaxLength = 32", WIZARD)
         self.assertIn("_displayName.IsEnabled = false;", WIZARD)
-        self.assertIn("_email.IsEnabled = false;", WIZARD)
+        self.assertIn("_phoneE164.IsEnabled = false;", WIZARD)
         self.assertNotIn("recovery.mdgsm.invalid", WIZARD)
         self.assertNotIn("recovery.mdgsm.invalid", COORDINATOR)
-        self.assertIn("EmailAddressPolicy.IsSingleMailboxAddress(input.Email)", COORDINATOR)
+        self.assertIn("IranianMobileNumberPolicy.TryNormalize(value, out var phoneE164)", COORDINATOR)
+        self.assertIn("NormalizeOwnerPhone(input.PhoneE164)", COORDINATOR)
         self.assertIn("input.DisplayName", COORDINATOR)
 
     def test_jalali_year_defaults_and_accepts_all_supported_digit_sets(self):
@@ -60,22 +61,23 @@ class FirstRunWizardContractTests(unittest.TestCase):
         self.assertIn("string.IsNullOrWhiteSpace(username)", submit)
         self.assertIn("string.IsNullOrWhiteSpace(password)", submit)
         self.assertIn("string.IsNullOrWhiteSpace(displayName)", submit)
-        self.assertIn("string.IsNullOrWhiteSpace(email)", submit)
+        self.assertIn("string.IsNullOrWhiteSpace(phoneInput)", submit)
+        self.assertIn("phoneInput.Length > 32", submit)
         self.assertIn("TryParseJalaliYear(_fiscalYear.Text, out var fiscalYear)", submit)
         self.assertLess(submit.index("TryParseJalaliYear"), submit.index("_client.PrepareInitialSetupInputsAsync("))
         self.assertLess(submit.index("_client.PrepareInitialSetupInputsAsync("), submit.index("_client.IssueAsync("))
         self.assertIn("_validatedShopName = shopName;", submit)
         self.assertIn("_validatedJalaliFiscalYear = fiscalYear;", submit)
         self.assertIn('prepared.Status != "prepared"', submit)
-        self.assertIn("username, password, displayName, email, CancellationToken.None", submit)
+        self.assertIn("username, password, displayName, phoneE164, CancellationToken.None", submit)
 
     def test_local_owner_pipe_transmits_the_four_identityaccess_fields(self):
         self.assertIn('operation = "issue"', PIPE_CLIENT)
         self.assertIn("displayName", PIPE_CLIENT)
-        self.assertIn("email", PIPE_CLIENT)
-        self.assertIn('"protocolVersion", "operation", "username", "password", "displayName", "email"', DISPATCHER)
+        self.assertIn("phoneE164", PIPE_CLIENT)
+        self.assertIn('"protocolVersion", "operation", "username", "password", "displayName", "phoneE164"', DISPATCHER)
         self.assertIn('ReadRequiredString(properties, "displayName", 200)', DISPATCHER)
-        self.assertIn('ReadRequiredString(properties, "email", 320)', DISPATCHER)
+        self.assertIn('ReadRequiredString(properties, "phoneE164", IranianMobileNumberPolicy.MaximumInputLength)', DISPATCHER)
         self.assertIn("new O46InitialProductOwnerInput(", DISPATCHER)
 
     def test_persisted_shop_and_fiscal_year_inputs_are_restored_and_fail_closed_when_corrupt(self):
@@ -91,13 +93,13 @@ class FirstRunWizardContractTests(unittest.TestCase):
         self.assertIn("AutomationId 'Setup.ShopName'", E2E_SCRIPT)
         self.assertIn("AutomationId 'Setup.JalaliFiscalYear'", E2E_SCRIPT)
         self.assertIn("AutomationId 'O46.DisplayName'", E2E_SCRIPT)
-        self.assertIn("AutomationId 'O46.Email'", E2E_SCRIPT)
+        self.assertIn("AutomationId 'O46.PhoneE164'", E2E_SCRIPT)
         self.assertIn("$expectedDisplayName = 'مدیر'", E2E_SCRIPT)
-        self.assertIn("$expectedRecoveryEmail = 'yaranepars@gmail.com'", E2E_SCRIPT)
+        self.assertIn("$expectedPhoneE164 = '+989120000000'", E2E_SCRIPT)
         self.assertIn(".Current.IsReadOnly", E2E_SCRIPT)
         self.assertIn("$expectedDisplayNameUtf8Hex = [Convert]::ToHexString", E2E_SCRIPT)
         self.assertIn("encode(convert_to(display_name, 'UTF8'), 'hex')='$expectedDisplayNameUtf8Hex'", E2E_SCRIPT)
-        self.assertIn("AND email='$expectedRecoveryEmail'", E2E_SCRIPT)
+        self.assertIn("AND phone_e164='$expectedPhoneE164' AND email IS NULL", E2E_SCRIPT)
 
     def test_completed_lifecycle_survives_desktop_crash_and_restarts_directly_to_login(self):
         self.assertIn("Stop-Process -Id $wizard.Id -Force", COMPLETION_E2E)

@@ -32,7 +32,7 @@ public sealed class O46DurableJournalFileStoreTests
         O46JournalPayload.CurrentPurpose, IssueVerifierInput, O46JournalPayload.CurrentContractVersion);
     private static readonly string ClaimFingerprint = O46RequestFingerprint.CreateClaim(
         InstallationId, SetupOperationId, AccountId, OwnerName, "Initial Owner",
-        "owner@example.invalid", OwnerHash, O46JournalPayload.CurrentPasswordHashVersion);
+        "+989120000000", OwnerHash, O46JournalPayload.CurrentPasswordHashVersion);
 
     [Fact]
     [Trait("Category", "Integration")]
@@ -148,7 +148,7 @@ public sealed class O46DurableJournalFileStoreTests
                 PasswordHash = changedHash,
                 ClaimRequestFingerprint = O46RequestFingerprint.CreateClaim(
                     InstallationId, SetupOperationId, AccountId, OwnerName, "Initial Owner",
-                    "owner@example.invalid", changedHash, O46JournalPayload.CurrentPasswordHashVersion)
+                    "+989120000000", changedHash, O46JournalPayload.CurrentPasswordHashVersion)
             };
             var mutated = fixture.Codec.Protect(
                 1, O46JournalRecordState.Prepared, genesis.RecordHash, mutatedPayload);
@@ -510,7 +510,7 @@ public sealed class O46DurableJournalFileStoreTests
                 PasswordHash = preparedClaimPayload.PasswordHash,
                 PasswordHashVersion = preparedClaimPayload.PasswordHashVersion,
                 DisplayName = preparedClaimPayload.DisplayName,
-                Email = preparedClaimPayload.Email
+                PhoneE164 = preparedClaimPayload.PhoneE164
             };
             Assert.True(replacement.ClientBinding.IsSameWindowsLogonSession(
                 preparedClaimPayload.ClientBinding));
@@ -659,7 +659,7 @@ public sealed class O46DurableJournalFileStoreTests
                 PasswordHash = changedHash,
                 ClaimRequestFingerprint = O46RequestFingerprint.CreateClaim(
                     InstallationId, SetupOperationId, AccountId, OwnerName, "Initial Owner",
-                    "owner@example.invalid", changedHash, O46JournalPayload.CurrentPasswordHashVersion)
+                    "+989120000000", changedHash, O46JournalPayload.CurrentPasswordHashVersion)
             };
             var preparedMutated = fixture.Codec.Protect(
                 1, O46JournalRecordState.Prepared, genesis.RecordHash, mutatedOwner);
@@ -937,7 +937,7 @@ public sealed class O46DurableJournalFileStoreTests
             OwnerHash,
             O46JournalPayload.CurrentPasswordHashVersion,
             "Initial Owner",
-            "owner@example.invalid",
+            "+989120000000",
             new WindowsLogonSessionBinding(
                 OwnerSid, 0x1234, 1, serviceInstanceId ?? ServiceInstanceId),
             phase,

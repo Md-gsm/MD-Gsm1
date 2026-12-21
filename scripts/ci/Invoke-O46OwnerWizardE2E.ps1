@@ -365,7 +365,7 @@ public static class MDGsmO46WizardNativeWindow {
     $usernameControl = Get-O46AutomationElement -Root $automationRoot -AutomationId 'O46.Username'
     $passwordControl = Get-O46AutomationElement -Root $automationRoot -AutomationId 'O46.Password'
     $displayNameControl = Get-O46AutomationElement -Root $automationRoot -AutomationId 'O46.DisplayName'
-    $emailControl = Get-O46AutomationElement -Root $automationRoot -AutomationId 'O46.Email'
+    $phoneControl = Get-O46AutomationElement -Root $automationRoot -AutomationId 'O46.PhoneE164'
     $shopNameControl = Get-O46AutomationElement -Root $automationRoot -AutomationId 'Setup.ShopName'
     $fiscalYearControl = Get-O46AutomationElement -Root $automationRoot -AutomationId 'Setup.JalaliFiscalYear'
     $submitControl = Get-O46AutomationElement -Root $automationRoot -AutomationId 'O46.Submit'
@@ -376,7 +376,8 @@ public static class MDGsmO46WizardNativeWindow {
     $testPassword = 'CIOwner' + $suffix
     $expectedDisplayName = 'مدیر'
     $expectedDisplayNameUtf8Hex = [Convert]::ToHexString([System.Text.Encoding]::UTF8.GetBytes($expectedDisplayName)).ToLowerInvariant()
-    $expectedRecoveryEmail = 'yaranepars@gmail.com'
+    $testPhone = '09120000000'
+    $expectedPhoneE164 = '+989120000000'
     $testShopName = 'MD-Gsm CI Store ' + $suffix
     $persianCalendar = New-Object System.Globalization.PersianCalendar
     $testFiscalYear = $persianCalendar.GetYear([DateTime]::Now).ToString([System.Globalization.CultureInfo]::InvariantCulture)
@@ -389,11 +390,12 @@ public static class MDGsmO46WizardNativeWindow {
         [System.Windows.Automation.ValuePattern]::Pattern)
     $displayNameValue = [System.Windows.Automation.ValuePattern]$displayNameControl.GetCurrentPattern(
         [System.Windows.Automation.ValuePattern]::Pattern)
-    $emailValue = [System.Windows.Automation.ValuePattern]$emailControl.GetCurrentPattern(
+    $phoneValue = [System.Windows.Automation.ValuePattern]$phoneControl.GetCurrentPattern(
         [System.Windows.Automation.ValuePattern]::Pattern)
     $usernameValue.SetValue($testUsername)
     $shopNameValue.SetValue($testShopName)
     $fiscalYearValue.SetValue($testFiscalYear)
+    $phoneValue.SetValue($testPhone)
 
     $passwordControl.SetFocus()
     [System.Windows.Forms.SendKeys]::SendWait($testPassword)
@@ -402,11 +404,11 @@ public static class MDGsmO46WizardNativeWindow {
         $shopNameValue.Current.Value -cne $testShopName -or
         $fiscalYearValue.Current.Value -cne $testFiscalYear -or
         $displayNameValue.Current.Value -cne $expectedDisplayName -or
-        $emailValue.Current.Value -cne $expectedRecoveryEmail) {
-        throw 'The real six-field WPF Owner form did not retain the entered values and both required prefilled Owner profile defaults.'
+        $phoneValue.Current.Value -cne $testPhone) {
+        throw 'The real six-field WPF Owner form did not retain the entered values and the editable Owner display name default and entered mobile number.'
     }
-    if ($displayNameValue.Current.IsReadOnly -or $emailValue.Current.IsReadOnly) {
-        throw 'The prefilled Owner display name and application recovery email must both remain editable before OwnerBound.'
+    if ($displayNameValue.Current.IsReadOnly -or $phoneValue.Current.IsReadOnly) {
+        throw 'The Owner display name and mobile number must remain editable before OwnerBound.'
     }
     if (-not $submitControl.Current.IsEnabled) {
         throw 'The real WPF Owner submit control remained disabled after the local Pipe status became ready.'
@@ -480,7 +482,7 @@ SELECT
         AND encode(convert_to(display_name, 'UTF8'), 'hex')='$expectedDisplayNameUtf8Hex')::text || '|' ||
     (SELECT count(*) FROM identity.accounts
       WHERE account_id='$($accountId.ToString('D'))'
-        AND email='$expectedRecoveryEmail')::text || '|' ||
+        AND phone_e164='$expectedPhoneE164' AND email IS NULL)::text || '|' ||
     (SELECT count(*) FROM identity.accounts
       WHERE account_id='$($accountId.ToString('D'))'
         AND is_bootstrap_account=TRUE)::text;
@@ -555,7 +557,7 @@ SELECT
         'O46.Username',
         'O46.Password',
         'O46.DisplayName',
-        'O46.Email',
+        'O46.PhoneE164',
         'Setup.ShopName',
         'Setup.JalaliFiscalYear'
     )
@@ -632,11 +634,11 @@ SELECT
         throw 'The completed WPF Owner Wizard did not exit after its window-close request.'
     }
 
-    Write-Host 'PASS: the six-field Wizard displayed all inputs; the app-owned email and «مدیر» defaults were prefilled, editable, and persisted in PostgreSQL with the Owner claim.'
+    Write-Host 'PASS: the six-field Wizard displayed all inputs; the Owner mobile number was accepted, normalized to E.164 and persisted in PostgreSQL; «مدیر» remained prefilled and editable.'
     Write-Host 'PASS: PostgreSQL 18.7 committed one bootstrap Account, one immutable Owner Binding, one operation, one consumed Challenge and one append-only audit event.'
     Write-Host 'PASS: Wizard-created Owner credentials were carried only in a CurrentUser-DPAPI encrypted runner-temp proof for the actual Login E2E.'
     Write-Host 'PASS: the same InstallationId/SetupOperationId received the SYSTEM-owned Central Setup OwnerBound receipt; Organization and FiscalPeriod remain uncreated.'
-    Write-Host 'PASS: all four first-run inputs and the one-time Owner bootstrap Pipe were locked after OwnerBound; the explicit setup Continue/Retry remained available and no password entered installer/service logs.'
+    Write-Host 'PASS: all four IdentityAccess owner inputs and the one-time Owner bootstrap Pipe were locked after OwnerBound; the explicit setup Continue/Retry remained available and no password entered installer/service logs.'
 }
 finally {
     if ($serviceWasRunning) {

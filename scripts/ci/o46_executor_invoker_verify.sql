@@ -80,7 +80,8 @@ BEGIN
           AND a.login_name='OWNER'
           AND a.login_name_normalized='OWNER'
           AND a.display_name='Initial Owner'
-          AND a.email='owner@example.invalid'
+          AND a.phone_e164='+989120000000'
+          AND a.email IS NULL
           AND a.password_hash='fixture-versioned-password-hash'
           AND a.password_hash_version=1
           AND a.must_change_password=FALSE
