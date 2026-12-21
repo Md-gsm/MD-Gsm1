@@ -113,7 +113,9 @@ class FirstRunWizardContractTests(unittest.TestCase):
     def test_first_owner_login_enrolls_offline_recovery_key_before_dashboard(self):
         self.assertIn('AutomationProperties.AutomationId="IdentityAccess.OwnerRecoveryKey.Window"', RECOVERY_KEY_SETUP)
         self.assertIn('AutomationProperties.AutomationId="IdentityAccess.OwnerRecoveryKey.Save"', RECOVERY_KEY_SETUP)
-        self.assertIn("Find-TopLevelWindowOptional 'IdentityAccess.OwnerRecoveryKey.Window'", COMPLETION_E2E)
+        self.assertIn("Find-TopLevelWindowOptional -ProcessId $candidate.Id -Title 'MD-Gsm · کلید بازیابی مالک'", COMPLETION_E2E)
+        self.assertIn("[System.Windows.Automation.AutomationElement]::ProcessIdProperty", COMPLETION_E2E)
+        self.assertIn("$window.Current.Name -ceq $Title", COMPLETION_E2E)
         self.assertIn("IdentityAccess.OwnerRecoveryKey.ConfirmSuffix", COMPLETION_E2E)
         self.assertIn(r"^MDG-OWNER-KEY-1\.[A-Za-z0-9_-]{43}$", COMPLETION_E2E)
         self.assertIn("Assert-OwnerRecoveryKeyEnrollment -Username $proof.Username", COMPLETION_E2E)
