@@ -615,7 +615,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
                 ValidInput with { DisplayName = "Changed Owner" }, binding));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             coordinator.IssueInitialOwnerAsync(
-                ValidInput with { PhoneE164 = "changed@example.invalid" }, binding));
+                ValidInput with { PhoneE164 = "+989130000000" }, binding));
 
         using var reissued = await coordinator.IssueInitialOwnerAsync(ValidInput, binding);
         Assert.Equal(first.SetupOperationId, reissued.SetupOperationId);
