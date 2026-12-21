@@ -144,6 +144,7 @@ public partial class LoginWindow : Window
 
     private async Task BeginLoginAsync(string username, string password)
     {
+        MessageText.Text = "در حال اعتبارسنجی گذرواژه و ایجاد نشست امن...";
         var login = await _connection!.IdentityAccessClient.LoginAsync(
             username, password, _connection.ClientInstanceId);
         _pendingAccessToken = login.AccessToken;
@@ -274,8 +275,10 @@ public partial class LoginWindow : Window
         if (_connection is null || string.IsNullOrWhiteSpace(_pendingAccessToken))
             throw new InvalidDataException("Authenticated token is missing.");
 
+        MessageText.Text = "گذرواژه تأیید شد؛ در حال بررسی اتصال تغییرناپذیر مالک...";
         var authority = await _connection.IdentityAccessClient.GetCurrentProductOwnerAuthorityAsync(
             _pendingAccessToken);
+        MessageText.Text = "مالک تأیید شد؛ در حال دریافت مجوزهای مؤثر حساب...";
         var permissionContext = await _connection.IdentityAccessClient.GetCurrentPermissionContextAsync(
             _pendingAccessToken);
         if (_closeRequested)
@@ -286,6 +289,7 @@ public partial class LoginWindow : Window
         // six-field First-Run form and never relies on the shared Windows profile.
         if (authority.IsBoundOwner)
         {
+            MessageText.Text = "مجوزهای حساب تأیید شد؛ در حال بررسی ثبت کلید بازیابی آفلاین...";
             var recoveryStatus = await _connection.IdentityAccessClient
                 .GetOwnerOfflineRecoveryKeyStatusAsync(_pendingAccessToken);
             if (!recoveryStatus.Registered)
