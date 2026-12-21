@@ -266,7 +266,7 @@ jobs:
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-restore
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-build
           history="$(psql -d "$IDENTITYACCESS_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;")"
-          test "$history" = '25|34'
+          test "$history" = '26|35'
           owner_binding_table="$(psql -d "$IDENTITYACCESS_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM information_schema.tables WHERE table_schema='identity' AND table_name='product_owner_bindings' AND table_type='BASE TABLE';")"
           test "$owner_binding_table" = '1'
       - name: Prove AuditSecurity migrations 0011 and 0022, append, replay and immutability on PostgreSQL 18
