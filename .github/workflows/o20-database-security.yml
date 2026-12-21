@@ -138,6 +138,7 @@ jobs:
           psql -d "$MDGSM_TEST_DB" -v ON_ERROR_STOP=1 -f database/operations/accounting-first-run-runtime-role-grants.sql
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_identityaccess_migration_0033.sh
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_identityaccess_migration_0034.sh
+MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_identityaccess_migration_0035.sh
       - name: Run O-20 source identity, runtime mapping, emergency and worker proofs
         run: >
           dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj
