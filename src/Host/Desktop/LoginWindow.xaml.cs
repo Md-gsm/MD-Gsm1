@@ -292,6 +292,9 @@ public partial class LoginWindow : Window
             MessageText.Text = "مجوزهای حساب تأیید شد؛ در حال بررسی ثبت کلید بازیابی آفلاین...";
             var recoveryStatus = await _connection.IdentityAccessClient
                 .GetOwnerOfflineRecoveryKeyStatusAsync(_pendingAccessToken);
+            MessageText.Text = recoveryStatus.Registered
+                ? "کلید بازیابی آفلاین ثبت‌شده تأیید شد؛ در حال تکمیل ورود مالک..."
+                : "کلید بازیابی آفلاین ثبت نشده است؛ پنجره ثبت و تأیید کلید باز می‌شود.";
             if (!recoveryStatus.Registered)
             {
                 var recoverySetup = new OwnerRecoveryKeySetupWindow(
