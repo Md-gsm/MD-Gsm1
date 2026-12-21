@@ -96,11 +96,27 @@ function Find-ControlOptional($Root, [string] $Id) {
         [System.Windows.Automation.AutomationElement]::AutomationIdProperty, $Id)
     return $Root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
 }
-function Find-TopLevelWindowOptional([string] $Id) {
-    $condition = [System.Windows.Automation.PropertyCondition]::new(
-        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, $Id)
-    return [System.Windows.Automation.AutomationElement]::RootElement.FindFirst(
-        [System.Windows.Automation.TreeScope]::Children, $condition)
+function Find-TopLevelWindowOptional([int] $ProcessId, [string] $Title) {
+    if ($ProcessId -lt 1 -or [string]::IsNullOrWhiteSpace($Title)) {
+        throw 'A real Desktop process identifier and exact modal window title are required.'
+    }
+
+    $processCondition = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::ProcessIdProperty, $ProcessId)
+    $windows = [System.Windows.Automation.AutomationElement]::RootElement.FindAll(
+        [System.Windows.Automation.TreeScope]::Children, $processCondition)
+    foreach ($window in $windows) {
+        try {
+            if ($window.Current.Name -ceq $Title) {
+                return $window
+            }
+        }
+        catch [System.Windows.Automation.ElementNotAvailableException] {
+            # A modal window may close while the UI Automation tree is enumerated.
+        }
+    }
+
+    return $null
 }
 function Find-Control($Root, [string] $Id) {
     $element = Find-ControlOptional $Root $Id
@@ -539,7 +555,7 @@ function Invoke-OwnerLoginAndAssertDashboard($LoginProcess) {
                     # LoginWindow intentionally blocks Dashboard until the Owner has
                     # saved and confirmed a new offline recovery key. It is a second
                     # top-level modal window, so Process.MainWindowTitle remains Login.
-                    $recoveryKeyWindow = Find-TopLevelWindowOptional 'IdentityAccess.OwnerRecoveryKey.Window'
+                    $recoveryKeyWindow = Find-TopLevelWindowOptional -ProcessId $candidate.Id -Title 'MD-Gsm · کلید بازیابی مالک'
                     if ($null -ne $recoveryKeyWindow) {
                         if ($recoveryKeySetupSubmitted) {
                             throw 'The mandatory Owner recovery-key dialog remained open after the enrollment request was submitted.'
@@ -572,7 +588,7 @@ function Invoke-OwnerLoginAndAssertDashboard($LoginProcess) {
                         $recoveryKeyCloseDeadline = [DateTime]::UtcNow.AddSeconds(30)
                         do {
                             Start-Sleep -Milliseconds 200
-                            $remainingRecoveryKeyWindow = Find-TopLevelWindowOptional 'IdentityAccess.OwnerRecoveryKey.Window'
+                            $remainingRecoveryKeyWindow = Find-TopLevelWindowOptional -ProcessId $candidate.Id -Title 'MD-Gsm · کلید بازیابی مالک'
                         } while ($null -ne $remainingRecoveryKeyWindow -and
                                  [DateTime]::UtcNow -lt $recoveryKeyCloseDeadline)
 
