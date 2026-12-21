@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Npgsql;
 using NpgsqlTypes;
+using MDGsm.IdentityAccess.Domain;
 
 namespace MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 
