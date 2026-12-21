@@ -460,12 +460,12 @@ public sealed class O46PostgresRoutineExecutorTests
         var displayName = "Owner";
         var phoneE164 = "+989120000000";
         var fingerprint = Convert.FromHexString(O46RequestFingerprint.CreateClaim(
-            installationId, setupOperationId, accountId, username, displayName, email,
+            installationId, setupOperationId, accountId, username, displayName, phoneE164,
             passwordHash, O46JournalPayload.CurrentPasswordHashVersion));
         var request = new O46ClaimOwnerRequest(
             installationId, setupOperationId, challengeId, LocalSid,
             O46PostgresRoutineExecutor.BootstrapPurpose, challengeDigest, accountId,
-            username, passwordHash, displayName, email, fingerprint);
+            username, passwordHash, displayName, phoneE164, fingerprint);
 
         request.Validate();
         (request with { RawChallenge = null }).Validate();
