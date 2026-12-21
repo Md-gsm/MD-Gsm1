@@ -64,8 +64,10 @@ public sealed class OwnerOfflineRecoveryProtocolTests
 
         try
         {
+            var pastedRequest = OwnerOfflineRecoveryProtocol.SupportRequestPrefix +
+                " \t" + request[OwnerOfflineRecoveryProtocol.SupportRequestPrefix.Length..] + " ";
             var response = OwnerOfflineRecoveryProtocol.CreateSupportResponse(
-                request, keyId, "CASE-2026-001", signer, now.AddMinutes(1));
+                pastedRequest, keyId, "CASE-2026-001", signer, now.AddMinutes(1));
 
             Assert.True(OwnerOfflineRecoveryProtocol.TryVerifySupportResponse(
                 response,
