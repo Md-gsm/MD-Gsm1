@@ -88,27 +88,101 @@ if (-not (Test-Path -LiteralPath $dependenciesDir -PathType Container)) {
 
 # PostgreSQL's EDB binaries ZIP does not run its installer prerequisite stage.
 # Ship Microsoft's supported x64 v14 runtime inside the offline server Setup.
-# Trust the Microsoft Authenticode signature and require the currently approved
-# minimum version; the target host never downloads this dependency.
-if (-not (Test-Path -LiteralPath $vcRedistPath -PathType Leaf)) {
-    Invoke-WebRequest -Uri $vcRedistUrl -OutFile $vcRedistPath -UseBasicParsing
+# Trust Microsoft's Authenticode signature and require the approved minimum
+# version; the target host never downloads this dependency.
+#
+# Download to a same-volume temporary file. Invoke-WebRequest can leave a
+# truncated OutFile behind when the remote stream ends prematurely; treating
+# mere file existence as a cache hit would make every later build fail on that
+# damaged file. A candidate is promoted only after signature and version checks.
+function Test-MicrosoftVcRedistPackage {
+    param([Parameter(Mandatory)][string] $Path)
+
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        return [pscustomobject]@{ IsValid = $false; Version = $null; Reason = 'file is missing' }
+    }
+
+    try {
+        $signature = Get-AuthenticodeSignature -LiteralPath $Path
+        if ($signature.Status -ne 'Valid' -or $null -eq $signature.SignerCertificate -or
+            $signature.SignerCertificate.Subject -notmatch '^CN=Microsoft Corporation,' -or
+            $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+            return [pscustomobject]@{ IsValid = $false; Version = $null; Reason = 'Microsoft Authenticode publisher validation failed' }
+        }
+
+        $productVersion = [string](Get-Item -LiteralPath $Path).VersionInfo.ProductVersion
+        $versionMatch = [regex]::Match($productVersion, '(?<version>\d+\.\d+\.\d+(?:\.\d+)?)')
+        if (-not $versionMatch.Success) {
+            return [pscustomobject]@{ IsValid = $false; Version = $null; Reason = 'product version is not parseable' }
+        }
+
+        $version = [version]$versionMatch.Groups['version'].Value
+        if ($version -lt $minimumVcRuntimeVersion) {
+            return [pscustomobject]@{ IsValid = $false; Version = $version; Reason = "version is below approved minimum $minimumVcRuntimeVersion" }
+        }
+
+        return [pscustomobject]@{ IsValid = $true; Version = $version; Reason = 'validated' }
+    }
+    catch {
+        return [pscustomobject]@{ IsValid = $false; Version = $null; Reason = $_.Exception.GetType().FullName }
+    }
 }
-$vcRedistSignature = Get-AuthenticodeSignature -LiteralPath $vcRedistPath
-if ($vcRedistSignature.Status -ne 'Valid' -or $null -eq $vcRedistSignature.SignerCertificate -or
-    $vcRedistSignature.SignerCertificate.Subject -notmatch '^CN=Microsoft Corporation,' -or
-    $vcRedistSignature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
-    throw 'The bundled Visual C++ x64 Redistributable failed Microsoft Authenticode publisher validation.'
+
+$existingVcPackage = Test-MicrosoftVcRedistPackage -Path $vcRedistPath
+if ($existingVcPackage.IsValid) {
+    $vcRedistVersion = $existingVcPackage.Version
 }
-$vcRedistItem = Get-Item -LiteralPath $vcRedistPath
-$vcProductVersion = [string]$vcRedistItem.VersionInfo.ProductVersion
-$vcVersionMatch = [regex]::Match($vcProductVersion, '(?<version>\d+\.\d+\.\d+(?:\.\d+)?)')
-if (-not $vcVersionMatch.Success) {
-    throw 'The bundled Microsoft Visual C++ x64 Redistributable has no parseable product version.'
+else {
+    if (Test-Path -LiteralPath $vcRedistPath -PathType Leaf) {
+        Write-Warning ("Discarding cached Visual C++ Redistributable because validation failed: " + $existingVcPackage.Reason)
+        Remove-Item -LiteralPath $vcRedistPath -Force
+    }
+
+    $maximumDownloadAttempts = 5
+    $lastDownloadFailure = $null
+    for ($attempt = 1; $attempt -le $maximumDownloadAttempts; $attempt++) {
+        $temporaryVcRedistPath = Join-Path $dependenciesDir ($vcRedistName + '.' + [Guid]::NewGuid().ToString('N') + '.download')
+        try {
+            Write-Host ("Downloading Microsoft Visual C++ x64 Redistributable (attempt {0}/{1})." -f $attempt, $maximumDownloadAttempts)
+            Invoke-WebRequest -Uri $vcRedistUrl -OutFile $temporaryVcRedistPath -UseBasicParsing -TimeoutSec 300 -MaximumRedirection 10
+
+            $downloadValidation = Test-MicrosoftVcRedistPackage -Path $temporaryVcRedistPath
+            if (-not $downloadValidation.IsValid) {
+                throw ("Downloaded Visual C++ Redistributable did not pass validation: " + $downloadValidation.Reason)
+            }
+
+            # The temp file lives beside the destination, so promotion is a
+            # same-volume rename and the installer never observes a partial file.
+            Move-Item -LiteralPath $temporaryVcRedistPath -Destination $vcRedistPath -Force
+            $vcRedistVersion = $downloadValidation.Version
+            $lastDownloadFailure = $null
+            break
+        }
+        catch {
+            $lastDownloadFailure = $_.Exception.Message
+            Remove-Item -LiteralPath $temporaryVcRedistPath -Force -ErrorAction SilentlyContinue
+            if ($attempt -lt $maximumDownloadAttempts) {
+                $retryDelaySeconds = [Math]::Min(30, [Math]::Pow(2, $attempt))
+                Write-Warning ("Microsoft Visual C++ Redistributable download/validation failed on attempt {0}: {1}. Retrying in {2}s." -f $attempt, $lastDownloadFailure, $retryDelaySeconds)
+                Start-Sleep -Seconds $retryDelaySeconds
+            }
+        }
+        finally {
+            Remove-Item -LiteralPath $temporaryVcRedistPath -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    if ($null -ne $lastDownloadFailure) {
+        throw ("Microsoft Visual C++ x64 Redistributable could not be downloaded and validated after {0} attempts. Last failure: {1}" -f $maximumDownloadAttempts, $lastDownloadFailure)
+    }
 }
-$vcRedistVersion = [version]$vcVersionMatch.Groups['version'].Value
-if ($vcRedistVersion -lt $minimumVcRuntimeVersion) {
-    throw ("The bundled Microsoft Visual C++ x64 Redistributable is older than the approved minimum {0}; actual={1}." -f $minimumVcRuntimeVersion, $vcRedistVersion)
+
+# Revalidate the promoted file rather than trusting only the temp-file result.
+$finalVcValidation = Test-MicrosoftVcRedistPackage -Path $vcRedistPath
+if (-not $finalVcValidation.IsValid) {
+    throw ("The bundled Visual C++ x64 Redistributable failed final validation: " + $finalVcValidation.Reason)
 }
+$vcRedistVersion = $finalVcValidation.Version
 $vcRedistHash = (Get-FileHash -LiteralPath $vcRedistPath -Algorithm SHA256).Hash.ToLowerInvariant()
 Write-Host ("PASS: Microsoft-signed Visual C++ x64 Redistributable {0}; SHA-256={1}" -f $vcRedistVersion, $vcRedistHash)
 
