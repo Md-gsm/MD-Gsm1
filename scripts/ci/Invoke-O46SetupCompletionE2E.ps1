@@ -509,6 +509,9 @@ function Invoke-OwnerLoginAndAssertDashboard($LoginProcess) {
                 $candidate.Refresh()
                 if ($candidate.MainWindowTitle -ceq $dashboardTitle) {
                     Assert-DesktopOwner $candidate
+                    # Never accept a Dashboard transition unless the mandatory
+                    # offline recovery verifier is present in PostgreSQL.
+                    Assert-OwnerRecoveryKeyEnrollment -Username $proof.Username
                     $dashboard = $candidate
                     break
                 }
@@ -951,6 +954,9 @@ function Invoke-OwnerLoginAndAssertDashboard($LoginProcess) {
                 $candidate.Refresh()
                 if ($candidate.MainWindowTitle -ceq $dashboardTitle) {
                     Assert-DesktopOwner $candidate
+                    # Never accept a Dashboard transition unless the mandatory
+                    # offline recovery verifier is present in PostgreSQL.
+                    Assert-OwnerRecoveryKeyEnrollment -Username $proof.Username
                     $dashboard = $candidate
                     break
                 }
