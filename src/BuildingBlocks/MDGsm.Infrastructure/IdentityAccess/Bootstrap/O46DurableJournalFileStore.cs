@@ -859,6 +859,7 @@ public sealed class O46DurableJournalFileStore : IAsyncDisposable
             previous.PasswordHashVersion == next.PasswordHashVersion &&
             string.Equals(previous.DisplayName, next.DisplayName, StringComparison.Ordinal) &&
             string.Equals(previous.PhoneE164, next.PhoneE164, StringComparison.Ordinal) &&
+            string.Equals(previous.LegacyEmail, next.LegacyEmail, StringComparison.Ordinal) &&
             (previous.ClientBinding == next.ClientBinding || coldRecoveryServiceRebind);
 
         if (!sameOwnerOperation)
