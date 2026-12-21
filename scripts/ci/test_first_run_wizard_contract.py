@@ -5,6 +5,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 E2E_SCRIPT = (ROOT / "scripts/ci/Invoke-O46OwnerWizardE2E.ps1").read_text(encoding="utf-8")
 COMPLETION_E2E = (ROOT / "scripts/ci/Invoke-O46SetupCompletionE2E.ps1").read_text(encoding="utf-8")
+RECOVERY_KEY_SETUP = (ROOT / "src/Host/Desktop/OwnerRecoveryKeySetupWindow.xaml").read_text(encoding="utf-8")
 WIZARD = (ROOT / "src/Host/Desktop/O46OwnerBootstrapWizardWindow.cs").read_text(encoding="utf-8")
 PIPE_CLIENT = (ROOT / "src/Host/Desktop/O46OwnerBootstrapPipeClient.cs").read_text(encoding="utf-8")
 DISPATCHER = (ROOT / "src/BuildingBlocks/MDGsm.Infrastructure/IdentityAccess/Bootstrap/O46OwnerBootstrapPipeDispatcher.cs").read_text(encoding="utf-8")
@@ -108,6 +109,16 @@ class FirstRunWizardContractTests(unittest.TestCase):
         self.assertIn("$completedStateHash -cne $afterCrashStateHash", COMPLETION_E2E)
         self.assertIn("pre-crash window=", COMPLETION_E2E)
         self.assertIn("Assert-LoginAfterRestart", COMPLETION_E2E)
+
+    def test_first_owner_login_enrolls_offline_recovery_key_before_dashboard(self):
+        self.assertIn('AutomationProperties.AutomationId="IdentityAccess.OwnerRecoveryKey.Window"', RECOVERY_KEY_SETUP)
+        self.assertIn('AutomationProperties.AutomationId="IdentityAccess.OwnerRecoveryKey.Save"', RECOVERY_KEY_SETUP)
+        self.assertIn("Find-TopLevelWindowOptional 'IdentityAccess.OwnerRecoveryKey.Window'", COMPLETION_E2E)
+        self.assertIn("IdentityAccess.OwnerRecoveryKey.ConfirmSuffix", COMPLETION_E2E)
+        self.assertIn(r"^MDG-OWNER-KEY-1\.[A-Za-z0-9_-]{43}$", COMPLETION_E2E)
+        self.assertIn("Assert-OwnerRecoveryKeyEnrollment -Username $proof.Username", COMPLETION_E2E)
+        self.assertIn("count(*) FILTER (WHERE recovery_key.revoked_at_utc IS NULL)", COMPLETION_E2E)
+        self.assertIn("the secret was not logged", COMPLETION_E2E)
 
     def test_owner_bound_is_not_reported_as_setup_completed(self):
         self.assertIn("private bool _ownerBound;", WIZARD)
