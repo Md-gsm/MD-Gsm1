@@ -375,6 +375,7 @@ public static class MDGsmO46WizardNativeWindow {
     $expectedNormalizedUsername = $testUsername.Normalize([System.Text.NormalizationForm]::FormC).ToUpperInvariant()
     $testPassword = 'CIOwner' + $suffix
     $expectedDisplayName = 'مدیر'
+    $expectedDisplayNameUtf8Hex = [Convert]::ToHexString([System.Text.Encoding]::UTF8.GetBytes($expectedDisplayName)).ToLowerInvariant()
     $testPhone = '09120000000'
     $expectedPhoneE164 = '+989120000000'
     $testShopName = 'MD-Gsm CI Store ' + $suffix
@@ -478,7 +479,7 @@ SELECT
         AND login_name_normalized='$expectedNormalizedUsername')::text || '|' ||
     (SELECT count(*) FROM identity.accounts
       WHERE account_id='$($accountId.ToString('D'))'
-        AND display_name='$expectedDisplayName')::text || '|' ||
+        AND encode(convert_to(display_name, 'UTF8'), 'hex')='$expectedDisplayNameUtf8Hex')::text || '|' ||
     (SELECT count(*) FROM identity.accounts
       WHERE account_id='$($accountId.ToString('D'))'
         AND phone_e164='$expectedPhoneE164' AND email IS NULL)::text || '|' ||
