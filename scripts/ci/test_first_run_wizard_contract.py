@@ -97,7 +97,8 @@ class FirstRunWizardContractTests(unittest.TestCase):
         self.assertIn("$expectedDisplayName = 'مدیر'", E2E_SCRIPT)
         self.assertIn("$expectedPhoneE164 = '+989120000000'", E2E_SCRIPT)
         self.assertIn(".Current.IsReadOnly", E2E_SCRIPT)
-        self.assertIn("AND display_name='$expectedDisplayName'", E2E_SCRIPT)
+        self.assertIn("$expectedDisplayNameUtf8Hex = [Convert]::ToHexString", E2E_SCRIPT)
+        self.assertIn("encode(convert_to(display_name, 'UTF8'), 'hex')='$expectedDisplayNameUtf8Hex'", E2E_SCRIPT)
         self.assertIn("AND phone_e164='$expectedPhoneE164' AND email IS NULL", E2E_SCRIPT)
 
     def test_completed_lifecycle_survives_desktop_crash_and_restarts_directly_to_login(self):
