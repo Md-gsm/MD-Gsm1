@@ -260,7 +260,7 @@ public sealed record O46InitialProductOwnerInput(
     string Username,
     string Password,
     string DisplayName,
-    string Email);
+    string PhoneE164);
 
 /// <summary>
 /// Owns the one-time raw Challenge buffer returned to the local pipe dispatcher.
@@ -471,7 +471,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
                 payload.Username,
                 payload.PasswordHash,
                 payload.DisplayName,
-                payload.Email,
+                payload.PhoneE164,
                 fingerprint);
 
             O46ClaimOwnerResult recovery;
@@ -589,7 +589,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
         ValidateNewOwnerInput(input);
         var username = Username.Parse(input.Username).NormalizedValue;
         var displayName = input.DisplayName;
-        var email = input.Email;
+        var phoneE164 = NormalizeOwnerPhone(input.PhoneE164);
         var passwordHashVersion = _passwordHasher.CurrentVersion;
         if (passwordHashVersion != O46JournalPayload.CurrentPasswordHashVersion)
             throw new InvalidOperationException("The configured IdentityAccess password hasher is not compatible with the fixed O-46 v1 Claim contract.");
@@ -614,7 +614,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
 
             var claimFingerprint = O46RequestFingerprint.CreateClaim(
                 _installationId, setupOperationId, accountId, username,
-                displayName, email, passwordHash, passwordHashVersion);
+                displayName, phoneE164, passwordHash, passwordHashVersion);
 
             var payload = new O46JournalPayload(
                 _installationId,
@@ -630,7 +630,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
                 passwordHash,
                 passwordHashVersion,
                 displayName,
-                email,
+                phoneE164,
                 clientBinding,
                 O46BootstrapJournalPhase.PreparedForIssue,
                 null);
@@ -670,7 +670,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
         var username = Username.Parse(input.Username).NormalizedValue;
         if (!string.Equals(username, existing.Username, StringComparison.Ordinal) ||
             !string.Equals(input.DisplayName, existing.DisplayName, StringComparison.Ordinal) ||
-            !string.Equals(input.Email, existing.Email, StringComparison.Ordinal))
+            !string.Equals(NormalizeOwnerPhone(input.PhoneE164), existing.PhoneE164, StringComparison.Ordinal))
         {
             throw new UnauthorizedAccessException(
                 "A replacement O-46 Challenge must preserve the original Product Owner username and profile.");
@@ -793,6 +793,15 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
         }
     }
 
+    private static string NormalizeOwnerPhone(string? value)
+    {
+        if (!IranianMobileNumberPolicy.TryNormalize(value, out var phoneE164))
+            throw new ArgumentException(
+                "The initial Product Owner mobile number must be a valid Iranian mobile number.",
+                nameof(value));
+        return phoneE164;
+    }
+
     private static void ValidateNewOwnerInput(O46InitialProductOwnerInput input)
     {
         if (!PasswordPolicy.IsValid(input.Password))
@@ -801,12 +810,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
         if (string.IsNullOrWhiteSpace(input.DisplayName) || input.DisplayName.Length > 200)
             throw new ArgumentException("The initial Product Owner display name is required and must be at most 200 characters.", nameof(input));
 
-        if (string.IsNullOrWhiteSpace(input.Email) ||
-            input.Email.Length > 320 ||
-            !EmailAddressPolicy.IsSingleMailboxAddress(input.Email))
-        {
-            throw new ArgumentException("The initial Product Owner recovery address must be one valid mailbox address.", nameof(input));
-        }
+        _ = NormalizeOwnerPhone(input.PhoneE164);
     }
 
     public async Task<O46ClaimOwnerResult> ClaimInitialOwnerAsync(
@@ -859,7 +863,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinator(
                 payload.Username,
                 payload.PasswordHash,
                 payload.DisplayName,
-                payload.Email,
+                payload.PhoneE164,
                 fingerprintBytes);
 
             O46ClaimOwnerResult result;

@@ -281,6 +281,37 @@ public partial class LoginWindow : Window
         if (_closeRequested)
             return;
 
+        // A Product Owner must have an independently held offline recovery key
+        // before any dashboard is opened. This is intentionally outside the
+        // six-field First-Run form and never relies on the shared Windows profile.
+        if (authority.IsBoundOwner)
+        {
+            var recoveryStatus = await _connection.IdentityAccessClient
+                .GetOwnerOfflineRecoveryKeyStatusAsync(_pendingAccessToken);
+            if (!recoveryStatus.Registered)
+            {
+                var recoverySetup = new OwnerRecoveryKeySetupWindow(
+                    _connection.IdentityAccessClient,
+                    _pendingAccessToken)
+                {
+                    Owner = this
+                };
+
+                if (recoverySetup.ShowDialog() != true)
+                {
+                    await ClearPendingTokenAsync();
+                    LoginPanel.Visibility = Visibility.Visible;
+                    PasswordChangePanel.Visibility = Visibility.Collapsed;
+                    PasswordBox.Clear();
+                    MessageText.Text = "برای ادامه ورود مالک، ذخیره و ثبت کلید بازیابی آفلاین الزامی است.";
+                    return;
+                }
+            }
+        }
+
+        if (_closeRequested)
+            return;
+
         Session = new AuthenticatedIdentityAccessSession(
             _connection,
             _pendingAccessToken,
@@ -291,6 +322,32 @@ public partial class LoginWindow : Window
 
         _pendingAccessToken = null;
         DialogResult = true;
+    }
+
+    private void ForgotPasswordButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_authenticationOperationInProgress || _closeRequested)
+            return;
+
+        if (_connection is null)
+        {
+            MessageText.Text = "اتصال به سرویس MD-Gsm آماده نیست.";
+            return;
+        }
+
+        var recoveryWindow = new OwnerOfflinePasswordRecoveryWindow(_connection.IdentityAccessClient)
+        {
+            Owner = this
+        };
+
+        if (recoveryWindow.ShowDialog() == true)
+        {
+            PasswordBox.Clear();
+            PasswordChangePanel.Visibility = Visibility.Collapsed;
+            LoginPanel.Visibility = Visibility.Visible;
+            MessageText.Text = "رمز مالک تغییر کرد. اکنون با گذرواژه جدید وارد شوید.";
+            PasswordBox.Focus();
+        }
     }
 
     private async Task CompleteUnauthenticatedCloseAsync()
