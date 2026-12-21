@@ -103,11 +103,16 @@ function Find-TopLevelWindowOptional([int] $ProcessId, [string] $Title) {
 
     $processCondition = [System.Windows.Automation.PropertyCondition]::new(
         [System.Windows.Automation.AutomationElement]::ProcessIdProperty, $ProcessId)
+    # WPF ShowDialog creates an owned top-level HWND. Depending on the UIA
+    # provider/Windows build, an owned modal can be exposed below its owner in
+    # the Automation tree rather than as an immediate Desktop child. Search the
+    # full process-scoped subtree and accept only Window control types.
     $windows = [System.Windows.Automation.AutomationElement]::RootElement.FindAll(
-        [System.Windows.Automation.TreeScope]::Children, $processCondition)
+        [System.Windows.Automation.TreeScope]::Descendants, $processCondition)
     foreach ($window in $windows) {
         try {
-            if ($window.Current.Name -ceq $Title) {
+            if ($window.Current.ControlType -eq [System.Windows.Automation.ControlType]::Window -and
+                $window.Current.Name -ceq $Title) {
                 return $window
             }
         }
