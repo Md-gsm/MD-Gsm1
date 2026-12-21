@@ -223,7 +223,7 @@ public sealed class InitialSetupLocalContinuationProofTests
             AccountId,
             username,
             displayName,
-            email,
+            phoneE164,
             passwordHash,
             passwordHashVersion);
 
@@ -241,7 +241,7 @@ public sealed class InitialSetupLocalContinuationProofTests
             passwordHash,
             passwordHashVersion,
             displayName,
-            email,
+            phoneE164,
             originalBinding,
             O46BootstrapJournalPhase.Claimed,
             SetupOperationId);
