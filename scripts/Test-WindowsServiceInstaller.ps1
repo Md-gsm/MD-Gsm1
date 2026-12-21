@@ -1279,8 +1279,8 @@ function Assert-DatabaseProvisioning([string] $Phase) {
             throw 'The mdgsm_runtime role has members other than mdgsm_api_runtime.'
         }
         $migrationHistory = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d mdgsm -t -A -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
-        if ($LASTEXITCODE -ne 0 -or "$migrationHistory".Trim() -ne '25|34') {
-            throw 'The installer did not apply all registered migrations through 0034.'
+        if ($LASTEXITCODE -ne 0 -or "$migrationHistory".Trim() -ne '26|35') {
+            throw 'The installer did not apply all registered migrations through 0035.'
         }
         $schemaOwnerCount = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d mdgsm -t -A -c "SELECT count(*)::text FROM pg_catalog.pg_namespace n WHERE n.nspname IN ('identity','organization','accounting') AND pg_catalog.pg_get_userbyid(n.nspowner)='mdgsm_schema_owner';"
         if ($LASTEXITCODE -ne 0 -or "$schemaOwnerCount".Trim() -ne '3') { throw 'IdentityAccess, Organization and Accounting schemas are not owned by mdgsm_schema_owner.' }
