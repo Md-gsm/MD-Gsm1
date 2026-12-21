@@ -541,7 +541,7 @@ function Invoke-OwnerLoginAndAssertDashboard($LoginProcess) {
                         $suffixValue = [System.Windows.Automation.ValuePattern]$suffixControl.GetCurrentPattern(
                             [System.Windows.Automation.ValuePattern]::Pattern)
                         $suffixValue.SetValue($confirmationSuffix)
-                        if ($suffixValue.Current.Value -cne $confirmationSuffix -or
+                        if ($suffixValue.Current.Value -ine $confirmationSuffix -or
                             -not $saveControl.Current.IsEnabled) {
                             throw 'The actual Owner recovery-key dialog did not accept the matching six-character confirmation.'
                         }
