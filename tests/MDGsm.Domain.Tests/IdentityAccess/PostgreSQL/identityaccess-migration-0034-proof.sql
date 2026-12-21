@@ -47,6 +47,7 @@ SELECT uuidv7()::text AS owner_session_id \gset
 SELECT uuidv7()::text AS owner_session2_id \gset
 SELECT uuidv7()::text AS owner_session3_id \gset
 SELECT uuidv7()::text AS support_request_id \gset
+SELECT uuidv7()::text AS support_request_before_key_recovery_id \gset
 
 INSERT INTO identity.accounts
     (account_id, login_name, login_name_normalized, password_hash, password_hash_version,
@@ -83,6 +84,15 @@ SELECT pg_temp.assert_true((NOT identity.owner_enroll_offline_recovery_key(
     '0034 assertion 4: a different key cannot silently replace existing key');
 SELECT pg_temp.assert_true((identity.owner_offline_recovery_key_status(
     :'owner_id'::uuid, :'owner_session_id'::uuid, 1)), '0034 assertion 5: registered key visible to bound Owner');
+
+-- Keep an unconsumed Support challenge outstanding before the offline-key reset.
+SELECT count(*)::integer AS pre_key_support_request_count
+  FROM identity.owner_issue_support_recovery_request(
+      'OWNERPROOF0034', :'support_request_before_key_recovery_id'::uuid,
+      decode(repeat('53',32),'hex')
+  ) \gset
+SELECT pg_temp.assert_true((:'pre_key_support_request_count'::integer = 1),
+    '0034 assertion 5a: a pending Support request exists before offline-key recovery');
 
 -- Runtime must not SELECT the raw recovery tables; all paths are fixed routines.
 DO $direct_table_denial$
@@ -136,6 +146,33 @@ SELECT pg_temp.assert_true(((
       FROM identity.sessions
      WHERE session_id = :'owner_session_id'::uuid
 )), '0034 assertion 11: old Owner session revoked');
+SELECT pg_temp.assert_true(((
+    SELECT revoked_at_utc IS NOT NULL
+       AND consumed_at_utc IS NULL
+      FROM identity.owner_support_recovery_requests
+     WHERE request_id = :'support_request_before_key_recovery_id'::uuid
+)), '0034 assertion 11a: offline-key recovery revokes any previously issued pending Support request');
+
+SET ROLE mdgsm_runtime;
+SELECT pg_temp.assert_true((NOT identity.owner_recover_password_with_support(
+    'OWNERPROOF0034',
+    :'support_request_before_key_recovery_id'::uuid,
+    :'installation_id'::uuid,
+    :'owner_id'::uuid,
+    decode(repeat('53',32),'hex'),
+    'SUPPORT-KEY-A',
+    'CASE-STALE-KEY-001',
+    'stale-support-must-not-change-password',
+    1::smallint,
+    'migration-0034-stale-support-proof')),
+    '0034 assertion 11b: previously issued Support proof is rejected after offline-key recovery');
+RESET ROLE;
+SELECT pg_temp.assert_true(((
+    SELECT password_hash = 'key-recovered-password-hash'
+       AND credential_version = 2
+      FROM identity.accounts
+     WHERE account_id = :'owner_id'::uuid
+)), '0034 assertion 11c: stale Support proof cannot mutate recovered Owner password');
 SELECT pg_temp.assert_true(((
     SELECT event_type = 'identity.password.recovered'
        AND outcome = 'success'
