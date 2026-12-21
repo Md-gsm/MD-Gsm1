@@ -39,7 +39,7 @@ foreach ($entry in $publicKeys.GetEnumerator()) {
     }
 
     $spki = [Convert]::FromBase64String($encoded)
-    $ecdsa = [System.Security.Cryptography.ECDsa]::Create([System.Security.Cryptography.ECCurve]::NamedCurves::nistP256)
+    $ecdsa = [System.Security.Cryptography.ECDsaCng]::new(256)
     try {
         $bytesRead = 0
         $ecdsa.ImportSubjectPublicKeyInfo($spki, [ref]$bytesRead)
