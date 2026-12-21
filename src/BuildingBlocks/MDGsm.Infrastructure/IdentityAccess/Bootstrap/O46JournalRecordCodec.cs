@@ -47,12 +47,12 @@ public sealed record O46JournalPayload(
     string PasswordHash,
     short PasswordHashVersion,
     string DisplayName,
-    string Email,
+    string PhoneE164,
     WindowsLogonSessionBinding ClientBinding,
     O46BootstrapJournalPhase Phase,
     Guid? ReceiptId)
 {
-    public const string CurrentContractVersion = "O46-OWNER-BOOTSTRAP-V1";
+    public const string CurrentContractVersion = "O46-OWNER-BOOTSTRAP-V2";
     public const string CurrentPurpose = "OWNER_BOOTSTRAP";
     public const short CurrentPasswordHashVersion = 1;
 
@@ -84,7 +84,7 @@ public sealed record O46JournalPayload(
         if (string.IsNullOrWhiteSpace(Username) ||
             string.IsNullOrWhiteSpace(PasswordHash) ||
             string.IsNullOrWhiteSpace(DisplayName) ||
-            string.IsNullOrWhiteSpace(Email))
+            !IranianMobileNumberPolicy.IsCanonicalE164(PhoneE164))
             throw new InvalidDataException("The O-46 Journal owner profile or final password hash is incomplete.");
 
         ClientBinding.Validate();
@@ -93,7 +93,7 @@ public sealed record O46JournalPayload(
         // Issue replay is not resumed after a process restart. The exact Issue
         // fingerprint is retained only as an integrity/idempotency identifier.
         var expectedClaimFingerprint = O46RequestFingerprint.CreateClaim(
-            InstallationId, SetupOperationId, AccountId, Username, DisplayName, Email,
+            InstallationId, SetupOperationId, AccountId, Username, DisplayName, PhoneE164,
             PasswordHash, PasswordHashVersion);
         if (!O46RequestFingerprint.MatchesHex(ClaimRequestFingerprint, expectedClaimFingerprint))
             throw new InvalidDataException("The O-46 Journal Claim fingerprint does not match its complete immutable request inputs.");
