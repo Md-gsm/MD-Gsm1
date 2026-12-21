@@ -2,7 +2,6 @@ using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Globalization;
 using System.Text;
-using MDGsm.IdentityAccess.Domain;
 
 namespace MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 
@@ -42,6 +41,38 @@ public static class O46RequestFingerprint
         return HashHex(buffer);
     }
 
+    /// <summary>
+    /// Read-only compatibility fingerprint for the Issue half of an existing
+    /// email-based O-46 v1 Journal. New Issue requests always use CreateIssue (v2).
+    /// </summary>
+    public static string CreateLegacyEmailIssue(
+        Guid installationId,
+        Guid setupOperationId,
+        Guid challengeRequestId,
+        Guid challengeId,
+        string localSid,
+        string purpose,
+        ReadOnlySpan<byte> verifier)
+    {
+        ValidateIdentifiers(installationId, setupOperationId, challengeRequestId, challengeId);
+        ValidateDigest(verifier, nameof(verifier));
+        ValidateSid(localSid);
+        if (!string.Equals(purpose, O46PostgresRoutineExecutor.BootstrapPurpose, StringComparison.Ordinal))
+            throw new ArgumentException("O-46 purpose is fixed.", nameof(purpose));
+
+        using var buffer = new MemoryStream();
+        WriteDomain(buffer, IssueDomain);
+        WriteGuid(buffer, installationId);
+        WriteGuid(buffer, setupOperationId);
+        WriteGuid(buffer, challengeRequestId);
+        WriteGuid(buffer, challengeId);
+        WriteString(buffer, localSid);
+        WriteString(buffer, purpose);
+        WriteString(buffer, O46JournalPayload.LegacyEmailContractVersion);
+        buffer.Write(verifier);
+        return HashHex(buffer);
+    }
+
     public static string CreateClaim(Guid installationId, Guid setupOperationId, Guid accountId,
         string normalizedUsername, string displayName, string phoneE164, string finalPasswordHash,
         short passwordHashVersion)
@@ -54,7 +85,7 @@ public static class O46RequestFingerprint
         if (!string.Equals(parsed.NormalizedValue, normalizedUsername, StringComparison.Ordinal))
             throw new ArgumentException("The username supplied to O-46 Claim must already be IdentityAccess-normalized.", nameof(normalizedUsername));
         RequireText(displayName, nameof(displayName));
-        if (!IranianMobileNumberPolicy.IsCanonicalE164(phoneE164))
+        if (!MDGsm.IdentityAccess.Domain.IranianMobileNumberPolicy.IsCanonicalE164(phoneE164))
             throw new ArgumentException("The O-46 Claim mobile number must already be canonical Iranian E.164.", nameof(phoneE164));
         RequireText(finalPasswordHash, nameof(finalPasswordHash));
 
@@ -70,6 +101,46 @@ public static class O46RequestFingerprint
         WriteString(buffer, normalizedUsername);
         WriteString(buffer, displayName);
         WriteString(buffer, phoneE164);
+        WriteString(buffer, finalPasswordHash);
+        Span<byte> version = stackalloc byte[sizeof(ushort)];
+        BinaryPrimitives.WriteUInt16BigEndian(version, checked((ushort)passwordHashVersion));
+        buffer.Write(version);
+        return HashHex(buffer);
+    }
+
+    /// <summary>
+    /// Read-only compatibility fingerprint for already-created O-46 v1 Journals.
+    /// New Owner bootstrap operations must use CreateClaim (v2, mobile contact).
+    /// </summary>
+    public static string CreateLegacyEmailClaim(
+        Guid installationId,
+        Guid setupOperationId,
+        Guid accountId,
+        string normalizedUsername,
+        string displayName,
+        string email,
+        string finalPasswordHash,
+        short passwordHashVersion)
+    {
+        ValidateIdentifiers(installationId, setupOperationId, accountId);
+        if (passwordHashVersion != O46JournalPayload.CurrentPasswordHashVersion)
+            throw new ArgumentOutOfRangeException(nameof(passwordHashVersion));
+        var parsed = MDGsm.IdentityAccess.Domain.Username.Parse(normalizedUsername);
+        if (!string.Equals(parsed.NormalizedValue, normalizedUsername, StringComparison.Ordinal))
+            throw new ArgumentException("The legacy O-46 username must already be normalized.", nameof(normalizedUsername));
+        RequireText(displayName, nameof(displayName));
+        if (!MDGsm.IdentityAccess.Domain.EmailAddressPolicy.IsSingleMailboxAddress(email))
+            throw new ArgumentException("The legacy O-46 email must be one mailbox address.", nameof(email));
+        RequireText(finalPasswordHash, nameof(finalPasswordHash));
+
+        using var buffer = new MemoryStream();
+        WriteDomain(buffer, "MDGSM-O46-OWNER-CLAIM-FP");
+        WriteGuid(buffer, installationId);
+        WriteGuid(buffer, setupOperationId);
+        WriteGuid(buffer, accountId);
+        WriteString(buffer, normalizedUsername);
+        WriteString(buffer, displayName);
+        WriteString(buffer, email);
         WriteString(buffer, finalPasswordHash);
         Span<byte> version = stackalloc byte[sizeof(ushort)];
         BinaryPrimitives.WriteUInt16BigEndian(version, checked((ushort)passwordHashVersion));
