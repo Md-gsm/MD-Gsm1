@@ -52,7 +52,7 @@ public sealed class O46RequestFingerprintTests
         Assert.NotEqual(first, O46RequestFingerprint.CreateClaim(InstallationId, OperationId, AccountId,
             "OWNER2", display, phoneE164, hash, O46JournalPayload.CurrentPasswordHashVersion));
         Assert.NotEqual(first, O46RequestFingerprint.CreateClaim(InstallationId, OperationId, AccountId,
-            user, "Changed Owner", email, hash, O46JournalPayload.CurrentPasswordHashVersion));
+            user, "Changed Owner", phoneE164, hash, O46JournalPayload.CurrentPasswordHashVersion));
         Assert.NotEqual(first, O46RequestFingerprint.CreateClaim(InstallationId, OperationId, AccountId,
             user, display, "+989130000000", hash, O46JournalPayload.CurrentPasswordHashVersion));
         Assert.NotEqual(first, O46RequestFingerprint.CreateClaim(InstallationId, OperationId, AccountId,
