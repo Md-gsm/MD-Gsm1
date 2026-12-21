@@ -71,7 +71,7 @@ DECLARE
     v_challenge uuid := '00000000-0000-7000-8000-000000000104';
     v_sid text := 'S-1-5-21-1-2-3-1001';
     v_purpose text := 'OWNER_BOOTSTRAP';
-    v_contract text := 'O46-OWNER-BOOTSTRAP-V1';
+    v_contract text := 'O46-OWNER-BOOTSTRAP-V2';
 BEGIN
     IF session_user <> 'mdgsm_api_runtime' OR current_user <> 'mdgsm_bootstrap_executor' THEN
         RAISE EXCEPTION 'SET LOCAL ROLE did not preserve session_user and set current_user';
@@ -151,10 +151,10 @@ DECLARE
     v_account uuid := '00000000-0000-7000-8000-000000000305';
     v_sid text := 'S-1-5-21-1-2-3-1001';
     v_purpose text := 'OWNER_BOOTSTRAP';
-    v_contract text := 'O46-OWNER-BOOTSTRAP-V1';
+    v_contract text := 'O46-OWNER-BOOTSTRAP-V2';
     v_username text := 'ROLLBACK';
     v_display text := 'Rollback Fixture';
-    v_email text := 'rollback@example.invalid';
+    v_phone_e164 text := '+989120000000';
     v_password_hash text := 'fixture-rollback-password-hash';
     v_issue record;
 BEGIN
@@ -189,7 +189,7 @@ BEGIN
     END IF;
 
     v_claim_fp := pg_catalog.sha256(
-        pg_catalog.convert_to('MDGSM-O46-OWNER-CLAIM-FP','UTF8') ||
+        pg_catalog.convert_to('MDGSM-O46-OWNER-CLAIM-FP-V2','UTF8') ||
         pg_catalog.int2send(1::smallint) ||
         pg_catalog.uuid_send(v_installation) ||
         pg_catalog.uuid_send(v_setup) ||
@@ -198,8 +198,8 @@ BEGIN
         pg_catalog.convert_to(v_username,'UTF8') ||
         pg_catalog.int4send(pg_catalog.octet_length(pg_catalog.convert_to(v_display,'UTF8'))) ||
         pg_catalog.convert_to(v_display,'UTF8') ||
-        pg_catalog.int4send(pg_catalog.octet_length(pg_catalog.convert_to(v_email,'UTF8'))) ||
-        pg_catalog.convert_to(v_email,'UTF8') ||
+        pg_catalog.int4send(pg_catalog.octet_length(pg_catalog.convert_to(v_phone_e164,'UTF8'))) ||
+        pg_catalog.convert_to(v_phone_e164,'UTF8') ||
         pg_catalog.int4send(pg_catalog.octet_length(pg_catalog.convert_to(v_password_hash,'UTF8'))) ||
         pg_catalog.convert_to(v_password_hash,'UTF8') ||
         pg_catalog.int2send(1::smallint)
@@ -208,7 +208,7 @@ BEGIN
     SELECT * INTO v_result
     FROM identity_bootstrap.claim_initial_product_owner_v1(
         v_installation, v_setup, v_challenge, v_sid, v_purpose, v_verifier,
-        v_account, v_username, v_password_hash, v_display, v_email, v_claim_fp);
+        v_account, v_username, v_password_hash, v_display, v_phone_e164, v_claim_fp);
 
     IF v_result.outcome <> 'CLAIMED_NOW'
        OR v_result.account_id <> v_account

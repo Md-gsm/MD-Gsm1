@@ -146,6 +146,14 @@ var networkSettingsPath = Path.Combine(
     "MD-Gsm", "Network", "api-network.json");
 builder.Configuration.AddJsonFile(networkSettingsPath, optional: true, reloadOnChange: false);
 
+// The support verification key ring is public material. It is installed machine-locally
+// from the separately provisioned Support Recovery tool; no private signing key is
+// shipped with MD-Gsm or written to this file.
+var supportRecoveryPublicKeysPath = Path.Combine(
+    Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+    "MD-Gsm", "IdentityAccess", "SupportRecovery", "public-keys.json");
+builder.Configuration.AddJsonFile(supportRecoveryPublicKeysPath, optional: true, reloadOnChange: false);
+
 X509Certificate2? apiTlsCertificate = null;
 var networkMode = builder.Configuration["Network:Mode"];
 var auditSecurityIngestionEnabled =
@@ -376,6 +384,10 @@ builder.Services.AddScoped<AdminResetPasswordHandler>();
 builder.Services.AddScoped<AdminSetAccountEnabledHandler>();
 builder.Services.AddScoped<RequestPasswordRecoveryHandler>();
 builder.Services.AddScoped<CompletePasswordRecoveryHandler>();
+builder.Services.AddScoped<GetOwnerOfflineRecoveryKeyStatusHandler>();
+builder.Services.AddScoped<EnrollOwnerOfflineRecoveryKeyHandler>();
+builder.Services.AddScoped<IssueOwnerSupportRecoveryRequestHandler>();
+builder.Services.AddScoped<CompleteOwnerOfflineRecoveryHandler>();
 builder.Services.AddScoped<LogoutHandler>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<IAuthenticatedActorContext, HttpAuthenticatedActorContext>();
@@ -404,7 +416,10 @@ if (auditSecurityIngestionEnabled)
     app.UseMiddleware<AuditSecurityMachineAuthenticationMiddleware>();
 app.UseMiddleware<SessionAuthenticationMiddleware>();
 if (builder.Services.Any(descriptor => descriptor.ServiceType == typeof(NpgsqlDataSource)))
+{
     app.MapIdentityAccessOwnerAdministration();
+    app.MapOwnerOfflineRecoveryEndpoints();
+}
 var logger = app.Logger;
 logger.LogInformation("MD-Gsm API starting. Protected Persons requests require a validated PostgreSQL-backed session.");
 

@@ -148,6 +148,70 @@ public sealed class IdentityAccessApiClient(HttpClient httpClient)
         }
     }
 
+    public Task<OwnerOfflineRecoveryKeyStatusResponse> GetOwnerOfflineRecoveryKeyStatusAsync(
+        string accessToken, CancellationToken cancellationToken = default) =>
+        SendOwnerRequestAsync<OwnerOfflineRecoveryKeyStatusResponse>(
+            HttpMethod.Get, "api/v1/identity/owner/recovery-key/status", accessToken, null, cancellationToken);
+
+    public Task EnrollOwnerOfflineRecoveryKeyAsync(
+        string accessToken, string recoveryKey, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(recoveryKey);
+        return SendOwnerNoContentRequestAsync(
+            HttpMethod.Post,
+            "api/v1/identity/owner/recovery-key/enroll",
+            accessToken,
+            new OwnerOfflineRecoveryKeyEnrollmentRequest(recoveryKey),
+            cancellationToken);
+    }
+
+    public async Task<OwnerSupportRecoveryRequestResponse> RequestOwnerSupportRecoveryAsync(
+        string username, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(username);
+        using var response = await httpClient.PostAsJsonAsync(
+            "api/v1/identity/recovery/support/request",
+            new OwnerSupportRecoveryRequestInput(username.Trim()),
+            JsonOptions,
+            cancellationToken).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+            throw await CreateExceptionAsync(response, cancellationToken).ConfigureAwait(false);
+
+        try
+        {
+            var result = await response.Content.ReadFromJsonAsync<OwnerSupportRecoveryRequestResponse>(
+                JsonOptions, cancellationToken).ConfigureAwait(false);
+            if (result is null ||
+                string.IsNullOrWhiteSpace(result.Request) ||
+                !result.Request.StartsWith(OwnerOfflineRecoveryProtocol.SupportRequestPrefix, StringComparison.Ordinal) ||
+                result.ExpiresAtUtc == default)
+                throw new InvalidDataException("IdentityAccess returned an invalid Support Recovery request.");
+            return result;
+        }
+        catch (JsonException)
+        {
+            throw new InvalidDataException("IdentityAccess returned an invalid Support Recovery request.");
+        }
+    }
+
+    public async Task CompleteOwnerOfflineRecoveryAsync(
+        string username,
+        string proof,
+        string newPassword,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(username);
+        ArgumentException.ThrowIfNullOrWhiteSpace(proof);
+        ArgumentException.ThrowIfNullOrWhiteSpace(newPassword);
+        using var response = await httpClient.PostAsJsonAsync(
+            "api/v1/identity/recovery/offline/complete",
+            new CompleteOfflineOwnerRecoveryRequest(username.Trim(), proof.Trim(), newPassword),
+            JsonOptions,
+            cancellationToken).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+            throw await CreateExceptionAsync(response, cancellationToken).ConfigureAwait(false);
+    }
+
     public Task<IReadOnlyList<OwnerManagedAccount>> GetOwnerAccountsAsync(
         string accessToken, CancellationToken cancellationToken = default) =>
         SendOwnerRequestAsync<IReadOnlyList<OwnerManagedAccount>>(

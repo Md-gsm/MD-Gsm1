@@ -33,7 +33,7 @@ internal sealed class O46OwnerBootstrapPipeClient
         string username,
         string password,
         string displayName,
-        string email,
+        string phoneE164,
         CancellationToken cancellationToken)
     {
         var request = JsonSerializer.SerializeToUtf8Bytes(new
@@ -43,7 +43,7 @@ internal sealed class O46OwnerBootstrapPipeClient
             username,
             password,
             displayName,
-            email
+            phoneE164
         }, JsonOptions);
         try
         {

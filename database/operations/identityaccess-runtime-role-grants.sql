@@ -115,6 +115,25 @@ GRANT EXECUTE ON FUNCTION identity.has_live_product_owner_permission(uuid, uuid,
 -- Normal permission decisions and owner account administration are exposed only
 -- through fixed SECURITY DEFINER routines; the Runtime receives no table DML.
 GRANT SELECT, INSERT, UPDATE ON identity.account_permission_grants TO mdgsm_schema_owner;
+
+-- Migration 0034 Owner offline recovery tables are owned/managed only by the
+-- fixed IdentityAccess SECURITY DEFINER functions below. The API Runtime
+-- receives no direct SELECT/INSERT/UPDATE path to either recovery table.
+GRANT SELECT, INSERT, UPDATE ON identity.owner_offline_recovery_keys,
+    identity.owner_support_recovery_requests TO mdgsm_schema_owner;
+REVOKE ALL PRIVILEGES ON identity.owner_offline_recovery_keys,
+    identity.owner_support_recovery_requests FROM PUBLIC, mdgsm_runtime;
+
+GRANT EXECUTE ON FUNCTION identity.owner_offline_recovery_key_status(uuid, uuid, bigint)
+    TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION identity.owner_enroll_offline_recovery_key(uuid, uuid, bigint, bytea)
+    TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION identity.owner_issue_support_recovery_request(text, uuid, bytea)
+    TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION identity.owner_recover_password_with_offline_key(text, bytea, text, smallint, text)
+    TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION identity.owner_recover_password_with_support(text, uuid, uuid, uuid, bytea, text, text, text, smallint, text)
+    TO mdgsm_runtime;
 GRANT EXECUTE ON FUNCTION identity.has_account_permission(uuid, text) TO mdgsm_runtime;
 GRANT EXECUTE ON FUNCTION identity.has_live_account_permission(uuid, uuid, bigint, text) TO mdgsm_runtime;
 GRANT EXECUTE ON FUNCTION identity.has_live_account_permission_for_scope(uuid, uuid, bigint, text, text, uuid) TO mdgsm_runtime;
@@ -156,7 +175,13 @@ BEGIN
        OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.role_permissions', 'SELECT')
        OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.account_permission_grants', 'SELECT')
        OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.account_permission_grants', 'INSERT')
-       OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.account_permission_grants', 'UPDATE') THEN
+       OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.account_permission_grants', 'UPDATE')
+       OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.owner_offline_recovery_keys', 'SELECT')
+       OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.owner_offline_recovery_keys', 'INSERT')
+       OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.owner_offline_recovery_keys', 'UPDATE')
+       OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.owner_support_recovery_requests', 'SELECT')
+       OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.owner_support_recovery_requests', 'INSERT')
+       OR NOT has_table_privilege('mdgsm_schema_owner', 'identity.owner_support_recovery_requests', 'UPDATE') THEN
         RAISE EXCEPTION 'mdgsm_schema_owner lacks one or more exact SELECT/DML privileges required by Owner readers and grant history';
     END IF;
 
@@ -206,7 +231,12 @@ BEGIN
        OR NOT has_function_privilege(current_user, 'identity.owner_list_accounts(uuid, uuid, bigint)', 'EXECUTE')
        OR NOT has_function_privilege(current_user, 'identity.owner_list_assignable_roles(uuid, uuid, bigint)', 'EXECUTE')
        OR NOT has_function_privilege(current_user, 'identity.owner_list_manageable_permissions(uuid, uuid, bigint)', 'EXECUTE')
-       OR NOT has_function_privilege(current_user, 'identity.owner_list_account_permission_grants(uuid, uuid, bigint, uuid)', 'EXECUTE') THEN
+       OR NOT has_function_privilege(current_user, 'identity.owner_list_account_permission_grants(uuid, uuid, bigint, uuid)', 'EXECUTE')
+       OR NOT has_function_privilege(current_user, 'identity.owner_offline_recovery_key_status(uuid, uuid, bigint)', 'EXECUTE')
+       OR NOT has_function_privilege(current_user, 'identity.owner_enroll_offline_recovery_key(uuid, uuid, bigint, bytea)', 'EXECUTE')
+       OR NOT has_function_privilege(current_user, 'identity.owner_issue_support_recovery_request(text, uuid, bytea)', 'EXECUTE')
+       OR NOT has_function_privilege(current_user, 'identity.owner_recover_password_with_offline_key(text, bytea, text, smallint, text)', 'EXECUTE')
+       OR NOT has_function_privilege(current_user, 'identity.owner_recover_password_with_support(text, uuid, uuid, uuid, bytea, text, text, text, smallint, text)', 'EXECUTE') THEN
         RAISE EXCEPTION 'mdgsm_runtime lacks one or more fixed IdentityAccess Owner/permission functions';
     END IF;
 
@@ -241,18 +271,25 @@ BEGIN
             'identity.owner_list_accounts(uuid, uuid, bigint)'::regprocedure,
             'identity.owner_list_assignable_roles(uuid, uuid, bigint)'::regprocedure,
             'identity.owner_list_manageable_permissions(uuid, uuid, bigint)'::regprocedure,
-            'identity.owner_list_account_permission_grants(uuid, uuid, bigint, uuid)'::regprocedure
+            'identity.owner_list_account_permission_grants(uuid, uuid, bigint, uuid)'::regprocedure,
+            'identity.owner_offline_recovery_key_status(uuid, uuid, bigint)'::regprocedure,
+            'identity.owner_enroll_offline_recovery_key(uuid, uuid, bigint, bytea)'::regprocedure,
+            'identity.owner_issue_support_recovery_request(text, uuid, bytea)'::regprocedure,
+            'identity.owner_recover_password_with_offline_key(text, bytea, text, smallint, text)'::regprocedure,
+            'identity.owner_recover_password_with_support(text, uuid, uuid, uuid, bytea, text, text, text, smallint, text)'::regprocedure
         )
           AND pg_catalog.pg_get_userbyid(function.proowner) <> 'mdgsm_schema_owner'
     ) THEN
-        RAISE EXCEPTION 'All Migration 0033 permission and Owner administration functions must be owned by mdgsm_schema_owner';
+        RAISE EXCEPTION 'All IdentityAccess permission, Owner administration and offline recovery functions must be owned by mdgsm_schema_owner';
     END IF;
 
     FOREACH object_name IN ARRAY ARRAY[
         'identity.product_owner_bindings',
         'identity.bootstrap_operations',
         'identity.bootstrap_challenges',
-        'identity.account_permission_grants'
+        'identity.account_permission_grants',
+        'identity.owner_offline_recovery_keys',
+        'identity.owner_support_recovery_requests'
     ]
     LOOP
         IF has_table_privilege(current_user, object_name, 'SELECT')
