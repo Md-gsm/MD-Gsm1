@@ -5,7 +5,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Automation;
-using MDGsm.IdentityAccess.Domain;
 
 namespace MDGsm.Desktop;
 
@@ -17,7 +16,7 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
 {
     private readonly TextBox _username = new() { MinWidth = 320, Height = 34, Text = "" };
     private readonly PasswordBox _password = new() { MinWidth = 320, Height = 34 };
-    private readonly TextBox _phoneE164 = new() { MinWidth = 320, Height = 34, MaxLength = IranianMobileNumberPolicy.MaximumInputLength, FlowDirection = FlowDirection.LeftToRight, ToolTip = "09123456789 یا ‎+989123456789" };
+    private readonly TextBox _phoneE164 = new() { MinWidth = 320, Height = 34, MaxLength = 32, FlowDirection = FlowDirection.LeftToRight, ToolTip = "09123456789 یا ‎+989123456789" };
     private readonly TextBox _displayName = new() { MinWidth = 320, Height = 34, Text = "مدیر" };
     private readonly TextBox _shopName = new() { MinWidth = 320, Height = 34 };
     private readonly TextBox _fiscalYear = new() { MinWidth = 320, Height = 34 };
@@ -303,15 +302,12 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
             var username = _username.Text.Trim();
             var password = _password.Password;
             var phoneInput = _phoneE164.Text.Trim();
-            var normalizedPhoneE164 = string.Empty;
-            if (!_ownerBound)
+            var phoneE164 = _ownerBound ? string.Empty : phoneInput;
+            if (!_ownerBound &&
+                (string.IsNullOrWhiteSpace(phoneInput) || phoneInput.Length > 32))
             {
-                if (!IranianMobileNumberPolicy.TryNormalize(phoneInput, out normalizedPhoneE164))
-                {
-                    _status.Text = "شماره همراه معتبر نیست. شماره ایران را مانند 09123456789 یا ‎+989123456789 وارد کنید.";
-                    return;
-                }
-                _phoneE164.Text = normalizedPhoneE164;
+                _status.Text = "شماره همراه را وارد کنید؛ نمونه: 09123456789 یا ‎+989123456789.";
+                return;
             }
             var displayName = _displayName.Text.Trim();
             var shopName = _shopName.Text.Trim();
@@ -352,7 +348,7 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
             _validatedJalaliFiscalYear = fiscalYear;
             _status.Text = "در حال اتصال به سرویس محلی امن…";
             var issue = await _client.IssueAsync(
-                username, password, displayName, normalizedPhoneE164, CancellationToken.None);
+                username, password, displayName, phoneE164, CancellationToken.None);
             if (issue.Status == "claimed")
             {
                 if (issue.AccountId is null || issue.AccountId == Guid.Empty ||
