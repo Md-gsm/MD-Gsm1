@@ -14,11 +14,10 @@ namespace MDGsm.Desktop;
 /// </summary>
 internal sealed class O46OwnerBootstrapWizardWindow : Window
 {
-    private const string DefaultOwnerRecoveryEmail = "yaranepars@gmail.com";
 
     private readonly TextBox _username = new() { MinWidth = 320, Height = 34, Text = "" };
     private readonly PasswordBox _password = new() { MinWidth = 320, Height = 34 };
-    private readonly TextBox _email = new() { MinWidth = 320, Height = 34, Text = DefaultOwnerRecoveryEmail };
+    private readonly TextBox _email = new() { MinWidth = 320, Height = 34, Text = string.Empty };
     private readonly TextBox _displayName = new() { MinWidth = 320, Height = 34, Text = "مدیر" };
     private readonly TextBox _shopName = new() { MinWidth = 320, Height = 34 };
     private readonly TextBox _fiscalYear = new() { MinWidth = 320, Height = 34 };
@@ -112,7 +111,7 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         });
         panel.Children.Add(new TextBlock
         {
-            Text = "هر شش ورودی راه‌اندازی در همین یک فرم نمایش داده می‌شوند. نام نمایشی مالک و ایمیل برنامه با مقدار پیش‌فرض پر شده‌اند و هر دو قابل ویرایش هستند.",
+            Text = "هر شش ورودی راه‌اندازی در همین یک فرم نمایش داده می‌شوند. نام نمایشی مالک با مقدار پیش‌فرض «مدیر» پر شده و ایمیل دریافت پیام‌های بازیابی توسط مالک وارد می‌شود؛ هر دو قابل ویرایش هستند.",
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 0, 0, 22),
             Foreground = new SolidColorBrush(Color.FromRgb(71, 85, 105))
