@@ -216,6 +216,12 @@ BEGIN
 END;
 $o46$;
 
+-- Replace the former email-based Owner profile routine with the mobile-contact
+-- contract. The SQL type signature is unchanged; the named parameter is not.
+DROP FUNCTION IF EXISTS identity_bootstrap.claim_initial_product_owner_v1(
+    uuid, uuid, uuid, text, text, bytea, uuid, text, text, text, text, bytea
+);
+
 CREATE OR REPLACE FUNCTION identity_bootstrap.claim_initial_product_owner_v1(
     p_installation_id uuid,
     p_setup_operation_id uuid,
@@ -227,7 +233,7 @@ CREATE OR REPLACE FUNCTION identity_bootstrap.claim_initial_product_owner_v1(
     p_username text,
     p_password_hash text,
     p_display_name text,
-    p_email text,
+    p_phone_e164 text,
     p_request_fingerprint bytea
 )
 RETURNS TABLE (
@@ -285,9 +291,307 @@ BEGIN
        pg_catalog.octet_length(pg_catalog.convert_to(p_password_hash, 'UTF8')) > 4096 OR
        p_display_name IS NULL OR p_display_name = '' OR
        pg_catalog.octet_length(pg_catalog.convert_to(p_display_name, 'UTF8')) > 800 OR
-       p_email IS NULL OR p_email = '' OR
-       pg_catalog.octet_length(pg_catalog.convert_to(p_email, 'UTF8')) > 1280 OR
-       p_email ~ E'[\\r\\n]' THEN
+       p_phone_e164 IS NULL OR
+       pg_catalog.octet_length(pg_catalog.convert_to(p_phone_e164, 'UTF8')) > 16 OR
+       p_phone_e164 !~ '^\\+989[0-9]{9}
+        RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'O46_INVALID_OWNER_PROFILE';
+    END IF;
+
+    -- Recompute the v2 fingerprint in PostgreSQL 18 from the exact stored
+    -- username, display name, canonical E.164 mobile and password hash.
+    -- UUIDs use RFC 4122 wire order;
+    -- text lengths and the version fields are unsigned big-endian.
+    v_payload :=
+        pg_catalog.convert_to('MDGSM-O46-OWNER-CLAIM-FP-V2', 'UTF8') ||
+        pg_catalog.int2send(1::smallint) ||
+        pg_catalog.uuid_send(p_installation_id) ||
+        pg_catalog.uuid_send(p_setup_operation_id) ||
+        pg_catalog.uuid_send(p_account_id) ||
+        pg_catalog.int4send(pg_catalog.octet_length(pg_catalog.convert_to(p_username, 'UTF8'))) ||
+        pg_catalog.convert_to(p_username, 'UTF8') ||
+        pg_catalog.int4send(pg_catalog.octet_length(pg_catalog.convert_to(p_display_name, 'UTF8'))) ||
+        pg_catalog.convert_to(p_display_name, 'UTF8') ||
+        pg_catalog.int4send(pg_catalog.octet_length(pg_catalog.convert_to(p_phone_e164, 'UTF8'))) ||
+        pg_catalog.convert_to(p_phone_e164, 'UTF8') ||
+        pg_catalog.int4send(pg_catalog.octet_length(pg_catalog.convert_to(p_password_hash, 'UTF8'))) ||
+        pg_catalog.convert_to(p_password_hash, 'UTF8') ||
+        pg_catalog.int2send(1::smallint);
+
+    v_computed_fingerprint := pg_catalog.sha256(v_payload);
+    IF v_computed_fingerprint IS DISTINCT FROM p_request_fingerprint THEN
+        RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'O46_CLAIM_FINGERPRINT_MISMATCH';
+    END IF;
+
+    PERFORM pg_catalog.pg_advisory_xact_lock(
+        pg_catalog.hashtextextended(
+            'MDGSM-O46-BOOTSTRAP-V1:' || p_installation_id::text,
+            0
+        )
+    );
+
+    v_now := pg_catalog.clock_timestamp();
+
+    -- Lock and validate the exact Challenge for both first-claim and replay.
+    SELECT
+        c.operator_sid,
+        c.purpose,
+        c.verifier_digest,
+        c.expires_at_utc,
+        c.revoked_at_utc,
+        c.consumed_at_utc
+    INTO
+        v_challenge_operator_sid,
+        v_challenge_purpose,
+        v_challenge_verifier,
+        v_challenge_expires_at,
+        v_challenge_revoked_at,
+        v_challenge_consumed_at
+    FROM identity.bootstrap_challenges AS c
+    WHERE c.challenge_id = p_challenge_id
+      AND c.installation_id = p_installation_id
+      AND c.setup_operation_id = p_setup_operation_id
+    FOR UPDATE;
+
+    IF NOT FOUND OR
+       v_challenge_operator_sid IS DISTINCT FROM p_local_sid OR
+       v_challenge_purpose IS DISTINCT FROM 'OWNER_BOOTSTRAP' THEN
+        RAISE EXCEPTION USING ERRCODE = '28000', MESSAGE = 'O46_CHALLENGE_BINDING_INVALID';
+    END IF;
+
+    SELECT
+        o.installation_id,
+        o.account_id,
+        o.challenge_id,
+        o.payload_fingerprint_version,
+        o.payload_fingerprint
+    INTO
+        v_existing_receipt_installation_id,
+        v_existing_receipt_account_id,
+        v_existing_receipt_challenge_id,
+        v_existing_receipt_fingerprint_version,
+        v_existing_receipt_fingerprint
+    FROM identity.bootstrap_operations AS o
+    WHERE o.setup_operation_id = p_setup_operation_id;
+
+    IF p_challenge_digest IS NULL THEN
+        -- A NULL digest is a recovery-only marker. It is never a challenge
+        -- proof and cannot create an Owner. This branch is serialized by the
+        -- same InstallationId advisory lock as Issue and normal Claim.
+        IF FOUND THEN
+            IF v_existing_receipt_installation_id IS DISTINCT FROM p_installation_id OR
+               v_existing_receipt_account_id IS DISTINCT FROM p_account_id OR
+               v_existing_receipt_challenge_id IS DISTINCT FROM p_challenge_id OR
+               v_existing_receipt_fingerprint_version IS DISTINCT FROM 1 OR
+               v_existing_receipt_fingerprint IS DISTINCT FROM v_computed_fingerprint OR
+               v_challenge_consumed_at IS NULL OR
+               v_challenge_revoked_at IS NOT NULL THEN
+                RAISE EXCEPTION USING ERRCODE = '23505', MESSAGE = 'O46_COLD_RECOVERY_RECEIPT_CONFLICT';
+            END IF;
+
+            IF NOT EXISTS (
+                SELECT 1 FROM identity.product_owner_bindings AS b
+                WHERE b.installation_id = p_installation_id
+                  AND b.account_id = p_account_id
+                  AND b.setup_operation_id = p_setup_operation_id
+            ) THEN
+                RAISE EXCEPTION USING ERRCODE = '23514', MESSAGE = 'O46_COLD_RECOVERY_BINDING_MISSING';
+            END IF;
+
+            RETURN QUERY
+            SELECT 'COMMITTED_MATCH'::text, p_account_id, p_setup_operation_id;
+            RETURN;
+        END IF;
+
+        -- Account, receipt, challenge consumption and binding are atomic.
+        -- Any partial trace is a conflict, never evidence of a safe retry.
+        IF v_challenge_consumed_at IS NOT NULL OR EXISTS (
+            SELECT 1 FROM identity.product_owner_bindings AS b
+            WHERE b.installation_id = p_installation_id
+               OR b.account_id = p_account_id
+               OR b.setup_operation_id = p_setup_operation_id
+        ) OR EXISTS (
+            SELECT 1 FROM identity.accounts AS a
+            WHERE a.is_bootstrap_account = TRUE
+        ) THEN
+            RAISE EXCEPTION USING ERRCODE = '23514', MESSAGE = 'O46_COLD_RECOVERY_PARTIAL_OR_CONFLICTING_STATE';
+        END IF;
+
+        UPDATE identity.bootstrap_challenges AS c
+           SET revoked_at_utc = COALESCE(c.revoked_at_utc, v_now)
+         WHERE c.challenge_id = p_challenge_id
+           AND c.installation_id = p_installation_id
+           AND c.setup_operation_id = p_setup_operation_id
+           AND c.operator_sid = p_local_sid
+           AND c.purpose = 'OWNER_BOOTSTRAP'
+           AND c.consumed_at_utc IS NULL;
+
+        GET DIAGNOSTICS v_rows = ROW_COUNT;
+        IF v_rows <> 1 THEN
+            RAISE EXCEPTION USING ERRCODE = '40001', MESSAGE = 'O46_COLD_RECOVERY_CHALLENGE_REVOCATION_RACE';
+        END IF;
+
+        RETURN QUERY
+        SELECT 'NOT_COMMITTED_REVOKED'::text, p_account_id, NULL::uuid;
+        RETURN;
+    END IF;
+
+    IF v_challenge_verifier IS DISTINCT FROM p_challenge_digest OR
+       v_challenge_revoked_at IS NOT NULL THEN
+        RAISE EXCEPTION USING ERRCODE = '28000', MESSAGE = 'O46_CHALLENGE_BINDING_INVALID';
+    END IF;
+
+    IF FOUND THEN
+        IF v_existing_receipt_installation_id IS DISTINCT FROM p_installation_id OR
+           v_existing_receipt_account_id IS DISTINCT FROM p_account_id OR
+           v_existing_receipt_challenge_id IS DISTINCT FROM p_challenge_id OR
+           v_existing_receipt_fingerprint_version IS DISTINCT FROM 1 OR
+           v_existing_receipt_fingerprint IS DISTINCT FROM v_computed_fingerprint OR
+           v_challenge_consumed_at IS NULL THEN
+            RAISE EXCEPTION USING ERRCODE = '23505', MESSAGE = 'O46_CLAIM_REPLAY_CONFLICT';
+        END IF;
+
+        IF NOT EXISTS (
+            SELECT 1
+            FROM identity.product_owner_bindings AS b
+            WHERE b.installation_id = p_installation_id
+              AND b.account_id = p_account_id
+              AND b.setup_operation_id = p_setup_operation_id
+        ) THEN
+            RAISE EXCEPTION USING ERRCODE = '23514', MESSAGE = 'O46_CLAIM_RECEIPT_BINDING_INCONSISTENT';
+        END IF;
+
+        RETURN QUERY
+        SELECT 'COMMITTED_MATCH'::text, p_account_id, p_setup_operation_id;
+        RETURN;
+    END IF;
+
+    IF v_challenge_consumed_at IS NOT NULL OR v_challenge_expires_at <= v_now THEN
+        RAISE EXCEPTION USING ERRCODE = '28000', MESSAGE = 'O46_CHALLENGE_EXPIRED_OR_CONSUMED';
+    END IF;
+
+    IF EXISTS (
+        SELECT 1
+        FROM identity.product_owner_bindings AS b
+        WHERE b.installation_id = p_installation_id
+           OR b.account_id = p_account_id
+           OR b.setup_operation_id = p_setup_operation_id
+    ) THEN
+        RAISE EXCEPTION USING ERRCODE = '23505', MESSAGE = 'O46_OWNER_BINDING_ALREADY_EXISTS';
+    END IF;
+
+    IF EXISTS (
+        SELECT 1
+        FROM identity.accounts AS a
+        WHERE a.is_bootstrap_account = TRUE
+    ) THEN
+        RAISE EXCEPTION USING ERRCODE = '23505', MESSAGE = 'O46_BOOTSTRAP_ACCOUNT_ALREADY_EXISTS';
+    END IF;
+
+    -- The following writes are one PostgreSQL transaction: Account,
+    -- challenge consumption, immutable binding, append-only receipt, audit.
+    INSERT INTO identity.accounts (
+        account_id,
+        login_name,
+        login_name_normalized,
+        password_hash,
+        password_hash_version,
+        must_change_password,
+        is_enabled,
+        is_bootstrap_account,
+        email,
+        phone_e164,
+        display_name
+    )
+    VALUES (
+        p_account_id,
+        p_username,
+        p_username,
+        p_password_hash,
+        1,
+        FALSE,
+        TRUE,
+        TRUE,
+        NULL,
+        p_phone_e164,
+        p_display_name
+    );
+
+    UPDATE identity.bootstrap_challenges AS c
+       SET consumed_at_utc = v_now
+     WHERE c.challenge_id = p_challenge_id
+       AND c.installation_id = p_installation_id
+       AND c.setup_operation_id = p_setup_operation_id
+       AND c.operator_sid = p_local_sid
+       AND c.purpose = 'OWNER_BOOTSTRAP'
+       AND c.verifier_digest = p_challenge_digest
+       AND c.revoked_at_utc IS NULL
+       AND c.consumed_at_utc IS NULL
+       AND c.expires_at_utc > v_now;
+
+    GET DIAGNOSTICS v_rows = ROW_COUNT;
+    IF v_rows <> 1 THEN
+        RAISE EXCEPTION USING ERRCODE = '40001', MESSAGE = 'O46_CHALLENGE_CONSUMPTION_RACE';
+    END IF;
+
+    INSERT INTO identity.product_owner_bindings (
+        installation_id,
+        account_id,
+        setup_operation_id
+    )
+    VALUES (
+        p_installation_id,
+        p_account_id,
+        p_setup_operation_id
+    );
+
+    INSERT INTO identity.bootstrap_operations (
+        setup_operation_id,
+        installation_id,
+        account_id,
+        challenge_id,
+        payload_fingerprint_version,
+        payload_fingerprint
+    )
+    VALUES (
+        p_setup_operation_id,
+        p_installation_id,
+        p_account_id,
+        p_challenge_id,
+        1,
+        v_computed_fingerprint
+    );
+
+    INSERT INTO identity.security_audit_events (
+        event_id,
+        occurred_at_utc,
+        actor_account_id,
+        subject_account_id,
+        event_type,
+        outcome,
+        correlation_id,
+        details
+    )
+    VALUES (
+        pg_catalog.gen_random_uuid(),
+        v_now,
+        NULL,
+        p_account_id,
+        'ProductOwnerBootstrapClaimed',
+        'SUCCESS',
+        p_setup_operation_id::text,
+        pg_catalog.jsonb_build_object(
+            'installationId', p_installation_id::text,
+            'setupOperationId', p_setup_operation_id::text,
+            'challengeId', p_challenge_id::text,
+            'payloadFingerprintVersion', 1
+        )
+    );
+
+    RETURN QUERY
+    SELECT 'CLAIMED_NOW'::text, p_account_id, p_setup_operation_id;
+END;
+$o46$;
+ THEN
         RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'O46_INVALID_OWNER_PROFILE';
     END IF;
 
@@ -304,8 +608,8 @@ BEGIN
         pg_catalog.convert_to(p_username, 'UTF8') ||
         pg_catalog.int4send(pg_catalog.octet_length(pg_catalog.convert_to(p_display_name, 'UTF8'))) ||
         pg_catalog.convert_to(p_display_name, 'UTF8') ||
-        pg_catalog.int4send(pg_catalog.octet_length(pg_catalog.convert_to(p_email, 'UTF8'))) ||
-        pg_catalog.convert_to(p_email, 'UTF8') ||
+        pg_catalog.int4send(pg_catalog.octet_length(pg_catalog.convert_to(p_phone_e164, 'UTF8'))) ||
+        pg_catalog.convert_to(p_phone_e164, 'UTF8') ||
         pg_catalog.int4send(pg_catalog.octet_length(pg_catalog.convert_to(p_password_hash, 'UTF8'))) ||
         pg_catalog.convert_to(p_password_hash, 'UTF8') ||
         pg_catalog.int2send(1::smallint);
@@ -503,7 +807,7 @@ BEGIN
         FALSE,
         TRUE,
         TRUE,
-        p_email,
+        p_phone_e164,
         p_display_name
     );
 
