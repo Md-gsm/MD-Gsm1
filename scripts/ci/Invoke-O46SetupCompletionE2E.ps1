@@ -96,6 +96,12 @@ function Find-ControlOptional($Root, [string] $Id) {
         [System.Windows.Automation.AutomationElement]::AutomationIdProperty, $Id)
     return $Root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
 }
+function Find-TopLevelWindowOptional([string] $Id) {
+    $condition = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, $Id)
+    return [System.Windows.Automation.AutomationElement]::RootElement.FindFirst(
+        [System.Windows.Automation.TreeScope]::Children, $condition)
+}
 function Find-Control($Root, [string] $Id) {
     $element = Find-ControlOptional $Root $Id
     if ($null -eq $element) { throw ('WPF AutomationId not found: ' + $Id) }
@@ -348,6 +354,451 @@ WHERE a.is_bootstrap_account = TRUE
         throw ('Dashboard close did not revoke the Owner PostgreSQL session. SafeCounts=' + $actual)
     }
 }
+function Assert-OwnerRecoveryKeyEnrollment([string] $Username) {
+    $normalized = $Username.Normalize([System.Text.NormalizationForm]::FormC).ToUpperInvariant()
+    if ($normalized -notmatch '^CIOWNER[0-9A-F]{12}
+    $networkConfigPath = Join-Path $env:ProgramData 'MD-Gsm\Network\api-network.json'
+    if (-not (Test-Path -LiteralPath $networkConfigPath -PathType Leaf)) {
+        throw 'Machine-local API network configuration is missing before the Owner Login proof.'
+    }
+
+    $networkConfig = Get-Content -LiteralPath $networkConfigPath -Raw | ConvertFrom-Json
+    $network = $networkConfig.Network
+    $apiUri = $null
+    if ($network.Mode -cne 'Https' -or [int]$network.Port -ne 5081 -or
+        [string]::IsNullOrWhiteSpace([string]$network.ApiBaseUrl) -or
+        [string]::IsNullOrWhiteSpace([string]$network.ServerName) -or
+        -not [Uri]::TryCreate([string]$network.ApiBaseUrl, [UriKind]::Absolute, [ref]$apiUri) -or
+        $apiUri.Scheme -cne 'https' -or $apiUri.Port -ne 5081 -or
+        $apiUri.Host -cne [string]$network.ServerName -or $apiUri.AbsolutePath -cne '/') {
+        throw 'The API endpoint configuration is not the exact machine-local HTTPS identity expected by the Owner Login proof.'
+    }
+
+    # Verify the exact appsettings.json endpoint that Desktop reads at LoginWindow
+    # construction. The machine-local network configuration is authoritative;
+    # stale desktop settings must never be treated as a successful readiness check.
+    $desktopSettingsPath = Join-Path (Split-Path -Parent $DesktopPath) 'appsettings.json'
+    if (-not (Test-Path -LiteralPath $desktopSettingsPath -PathType Leaf)) {
+        throw 'Installed Desktop appsettings.json is missing before Owner Login.'
+    }
+    $desktopSettings = Get-Content -LiteralPath $desktopSettingsPath -Raw | ConvertFrom-Json
+    $desktopApiUri = $null
+    if ([string]::IsNullOrWhiteSpace([string]$desktopSettings.Api.BaseUrl) -or
+        -not [Uri]::TryCreate([string]$desktopSettings.Api.BaseUrl, [UriKind]::Absolute, [ref]$desktopApiUri) -or
+        $desktopApiUri.AbsoluteUri -cne $apiUri.AbsoluteUri) {
+        throw 'Installed Desktop API endpoint does not exactly match the machine-local HTTPS endpoint.'
+    }
+
+    # Probe using the same direct, no-proxy, no-redirect transport contract as
+    # DesktopApiConnection. Invoke-WebRequest alone may use a different ambient
+    # proxy stack and is not sufficient proof for the actual WPF HttpClient.
+    $handler = [System.Net.Http.HttpClientHandler]::new()
+    $handler.UseProxy = $false
+    $handler.AllowAutoRedirect = $false
+    $httpClient = [System.Net.Http.HttpClient]::new($handler, $true)
+    $httpClient.BaseAddress = $apiUri
+    $httpClient.Timeout = [TimeSpan]::FromSeconds(5)
+    $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
+    $lastFailureType = 'not_checked'
+    try {
+        do {
+            $response = $null
+            try {
+                $response = $httpClient.GetAsync('health/ready').GetAwaiter().GetResult()
+                if ($response.StatusCode -eq [System.Net.HttpStatusCode]::OK) {
+                    $payloadText = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+                    $payload = $payloadText | ConvertFrom-Json
+                    if ($payload.status -eq 'ready' -and
+                        $payload.dependency -eq 'postgresql' -and
+                        $payload.identity -eq 'verified' -and
+                        $payload.identityAccess -eq 'ready' -and
+                        [int]$payload.serverMajor -eq 18) {
+                        Write-Host 'PASS: installed Desktop appsettings matches the machine-pinned HTTPS endpoint and a direct no-proxy HttpClient verified PostgreSQL 18/IdentityAccess readiness.'
+                        return
+                    }
+                    $lastFailureType = 'readiness_contract_mismatch'
+                } else {
+                    $lastFailureType = 'http_status_' + [string][int]$response.StatusCode
+                }
+            } catch {
+                $lastFailureType = $_.Exception.GetType().Name
+            } finally {
+                if ($null -ne $response) { $response.Dispose() }
+            }
+            Start-Sleep -Milliseconds 500
+        } while ([DateTime]::UtcNow -lt $deadline)
+    } finally {
+        $httpClient.Dispose()
+    }
+
+    throw ('The direct Desktop-equivalent HTTPS HttpClient did not reach IdentityAccess/PostgreSQL readiness. LastFailureType=' + $lastFailureType)
+}
+function Invoke-OwnerLoginAndAssertDashboard($LoginProcess) {
+    Wait-ApiReadyForOwnerLogin
+    $proof = Read-OwnerLoginProof
+    $result = $null
+    try {
+        $shell = New-Object -ComObject WScript.Shell
+        if (-not $shell.AppActivate([int]$LoginProcess.Id)) {
+            throw 'Could not activate the actual WPF Login window in the original interactive Setup session.'
+        }
+        Start-Sleep -Milliseconds 250
+
+        # Wait for the newly created WPF window's UI Automation tree to be published.
+        # MainWindowTitle can become visible before all AutomationIds are available,
+        # particularly after an installer Repair has restarted the Desktop process.
+        $controlDeadline = [DateTime]::UtcNow.AddSeconds(20)
+        $root = $null
+        $usernameControl = $null
+        $passwordControl = $null
+        $submitControl = $null
+        do {
+            $LoginProcess.Refresh()
+            if ($LoginProcess.MainWindowHandle -ne [IntPtr]::Zero) {
+                $candidateRoot = [System.Windows.Automation.AutomationElement]::FromHandle(
+                    $LoginProcess.MainWindowHandle)
+                $candidateUsername = Find-ControlOptional $candidateRoot 'IdentityAccess.Login.Username'
+                $candidatePassword = Find-ControlOptional $candidateRoot 'IdentityAccess.Login.Password'
+                $candidateSubmit = Find-ControlOptional $candidateRoot 'IdentityAccess.Login.Submit'
+                if ($null -ne $candidateUsername -and
+                    $null -ne $candidatePassword -and
+                    $null -ne $candidateSubmit) {
+                    $root = $candidateRoot
+                    $usernameControl = $candidateUsername
+                    $passwordControl = $candidatePassword
+                    $submitControl = $candidateSubmit
+                    break
+                }
+            }
+            Start-Sleep -Milliseconds 200
+        } while ([DateTime]::UtcNow -lt $controlDeadline)
+
+        if ($null -eq $submitControl) {
+            throw 'The WPF Login window did not publish its username, password and submit AutomationIds within 20 seconds.'
+        }
+        $usernameValue = [System.Windows.Automation.ValuePattern]$usernameControl.GetCurrentPattern(
+            [System.Windows.Automation.ValuePattern]::Pattern)
+        $usernameValue.SetValue($proof.Username)
+
+        $passwordControl.SetFocus()
+        $focusDeadline = [DateTime]::UtcNow.AddSeconds(5)
+        while (-not $passwordControl.Current.HasKeyboardFocus -and [DateTime]::UtcNow -lt $focusDeadline) {
+            $null = $shell.AppActivate([int]$LoginProcess.Id)
+            $passwordControl.SetFocus()
+            Start-Sleep -Milliseconds 100
+        }
+        if (-not $passwordControl.Current.HasKeyboardFocus) {
+            throw 'The actual WPF PasswordBox did not acquire keyboard focus; the test will not submit an empty password.'
+        }
+        # The generated test password is strictly ASCII alphanumeric, so SendKeys
+        # has no reserved metacharacters (+, ^, %, ~, braces or parentheses).
+        [System.Windows.Forms.SendKeys]::SendWait($proof.Password)
+        Start-Sleep -Milliseconds 200
+        if ($usernameValue.Current.Value -cne $proof.Username -or -not $submitControl.Current.IsEnabled) {
+            throw 'The actual WPF Login form did not retain the generated Owner username or enable its submit control.'
+        }
+
+        $submitControl.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        $dashboard = $null
+        $loginDeadline = [DateTime]::UtcNow.AddSeconds(90)
+        $lastLoginMessage = ''
+        $passwordChangeSubmitted = $false
+        $recoveryKeySetupSubmitted = $false
+        do {
+            foreach ($candidate in @(Get-DesktopProcesses)) {
+                $candidate.Refresh()
+                if ($candidate.MainWindowTitle -ceq $dashboardTitle) {
+                    Assert-DesktopOwner $candidate
+                    $dashboard = $candidate
+                    break
+                }
+                if ($candidate.MainWindowTitle -ceq $loginTitle) {
+                    # LoginWindow intentionally blocks Dashboard until the Owner has
+                    # saved and confirmed a new offline recovery key. It is a second
+                    # top-level modal window, so Process.MainWindowTitle remains Login.
+                    $recoveryKeyWindow = Find-TopLevelWindowOptional 'IdentityAccess.OwnerRecoveryKey.Window'
+                    if ($null -ne $recoveryKeyWindow) {
+                        if ($recoveryKeySetupSubmitted) {
+                            throw 'The mandatory Owner recovery-key dialog remained open after the enrollment request was submitted.'
+                        }
+
+                        $keyControl = Find-Control $recoveryKeyWindow 'IdentityAccess.OwnerRecoveryKey.Value'
+                        $suffixControl = Find-Control $recoveryKeyWindow 'IdentityAccess.OwnerRecoveryKey.ConfirmSuffix'
+                        $saveControl = Find-Control $recoveryKeyWindow 'IdentityAccess.OwnerRecoveryKey.Save'
+                        $keyValue = [System.Windows.Automation.ValuePattern]$keyControl.GetCurrentPattern(
+                            [System.Windows.Automation.ValuePattern]::Pattern)
+                        $keyText = [string]$keyValue.Current.Value
+                        if ($keyText -notmatch '^MDG-OWNER-KEY-1\.[A-Za-z0-9_-]{43}$') {
+                            throw 'The mandatory Owner recovery-key dialog did not expose a well-formed 256-bit one-time key.'
+                        }
+
+                        # The test reads the secret only from the actual dialog, enters
+                        # its confirmation suffix, and never writes the key to CI output.
+                        $confirmationSuffix = $keyText.Substring($keyText.Length - 6, 6)
+                        $suffixValue = [System.Windows.Automation.ValuePattern]$suffixControl.GetCurrentPattern(
+                            [System.Windows.Automation.ValuePattern]::Pattern)
+                        $suffixValue.SetValue($confirmationSuffix)
+                        if ($suffixValue.Current.Value -cne $confirmationSuffix -or
+                            -not $saveControl.Current.IsEnabled) {
+                            throw 'The actual Owner recovery-key dialog did not accept the matching six-character confirmation.'
+                        }
+
+                        $saveControl.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                        $recoveryKeySetupSubmitted = $true
+                        $recoveryKeyCloseDeadline = [DateTime]::UtcNow.AddSeconds(30)
+                        do {
+                            Start-Sleep -Milliseconds 200
+                            $remainingRecoveryKeyWindow = Find-TopLevelWindowOptional 'IdentityAccess.OwnerRecoveryKey.Window'
+                        } while ($null -ne $remainingRecoveryKeyWindow -and
+                                 [DateTime]::UtcNow -lt $recoveryKeyCloseDeadline)
+
+                        if ($null -ne $remainingRecoveryKeyWindow) {
+                            throw 'The mandatory Owner recovery-key dialog did not close after the server enrollment response.'
+                        }
+
+                        Assert-OwnerRecoveryKeyEnrollment -Username $proof.Username
+                        Write-Host 'PASS: the real first-login Owner recovery-key dialog was confirmed and exactly one active 256-bit verifier was persisted; the secret was not logged.'
+                        continue
+                    }
+
+                    $loginRoot = [System.Windows.Automation.AutomationElement]::FromHandle($candidate.MainWindowHandle)
+                    # First-login Owner credentials are temporary. IdentityAccess correctly
+                    # collapses LoginPanel and exposes the mandatory password-change panel.
+                    # In that state Login.Submit is absent from UI Automation by design.
+                    $changeButton = Find-ControlOptional $loginRoot 'IdentityAccess.Login.PasswordChange.Submit'
+                    if ($null -ne $changeButton -and -not $passwordChangeSubmitted) {
+                        $newControl = Find-Control $loginRoot 'IdentityAccess.Login.PasswordChange.New'
+                        $confirmControl = Find-Control $loginRoot 'IdentityAccess.Login.PasswordChange.Confirm'
+                        $newOwnerPassword = 'CIOwner' + [Guid]::NewGuid().ToString('N').Substring(0, 12)
+                        foreach ($control in @($newControl, $confirmControl)) {
+                            $control.SetFocus()
+                            [System.Windows.Forms.SendKeys]::SendWait('^a')
+                            [System.Windows.Forms.SendKeys]::SendWait($newOwnerPassword)
+                        }
+                        # LoginWindow pre-populates CurrentPasswordBox with the exact
+                        # credential that created the pending authenticated token.
+                        if (-not $changeButton.Current.IsEnabled) {
+                            throw 'The mandatory Owner password-change form did not enable submit after matching valid values were entered.'
+                        }
+                        $changeButton.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                        $proof.Password = $newOwnerPassword
+                        $passwordChangeSubmitted = $true
+                        Write-Host 'Invoked the real mandatory first-login Owner password-change flow; waiting for server-validated Dashboard.'
+                    } else {
+                        $messageElement = Find-ControlOptional $loginRoot 'IdentityAccess.Login.Message'
+                        $loginMessage = if ($null -ne $messageElement) {
+                            [string]$messageElement.Current.Name
+                        } else { '' }
+                        $loginButton = Find-ControlOptional $loginRoot 'IdentityAccess.Login.Submit'
+                        if ($null -ne $loginButton) {
+                            if (-not [string]::IsNullOrWhiteSpace($loginMessage)) {
+                                $lastLoginMessage = $loginMessage
+                            }
+                            if ($loginButton.Current.IsEnabled -and
+                                -not [string]::IsNullOrWhiteSpace($lastLoginMessage) -and
+                                $lastLoginMessage -cne 'در حال اعتبارسنجی حساب و نشست...') {
+                                throw ('The real WPF Login rejected the Owner attempt. Safe UI status: ' + $lastLoginMessage)
+                            }
+                        } elseif ($passwordChangeSubmitted -and -not [string]::IsNullOrWhiteSpace($loginMessage)) {
+                            $lastLoginMessage = $loginMessage
+                        }
+                    }
+                }
+            }
+            if ($null -ne $dashboard) { break }
+            Start-Sleep -Milliseconds 250
+        } while ([DateTime]::UtcNow -lt $loginDeadline)
+
+        if ($null -eq $dashboard) {
+            if (-not [string]::IsNullOrWhiteSpace($lastLoginMessage)) {
+                throw ('The real WPF Login did not transition to Dashboard. Last safe UI status: ' + $lastLoginMessage)
+            }
+            throw 'The real WPF Login did not transition to Dashboard within 90 seconds; no safe UI error message was exposed.'
+        }
+        if ($dashboard.Id -ne $LoginProcess.Id) {
+            throw 'The ordinary Login-to-Dashboard transition created or selected a different Desktop process.'
+        }
+        $dashboardRoot = [System.Windows.Automation.AutomationElement]::FromHandle($dashboard.MainWindowHandle)
+        $ownerStatus = Find-Control $dashboardRoot 'Dashboard.Status'
+        if ($ownerStatus.Current.Name -cne 'مالک اصلی وارد شده است.') {
+            throw 'The Dashboard did not receive the server-validated immutable Product Owner authority.'
+        }
+        Assert-OwnerDatabaseSession -Username $proof.Username -ExpectLiveSession $true
+        $result = [pscustomobject]@{ Process = $dashboard; Username = [string]$proof.Username }
+        Write-Host 'PASS: real WPF Login accepted the Wizard-created Owner credentials; IdentityAccess verified the immutable Owner Binding and the same Desktop process displayed the Owner Dashboard.'
+        Write-Host 'PASS: PostgreSQL 18 contains exactly one enabled bound Owner and one live session for successful Login.'
+    }
+    finally {
+        if ($null -ne $proof) {
+            $proof.Password = $null
+            $proof.Username = $null
+        }
+        $proof = $null
+    }
+    return $result
+}
+function Close-DashboardAndAssertLogout($DashboardResult) {
+    $process = $DashboardResult.Process
+    $username = [string]$DashboardResult.Username
+    $process.Refresh()
+    if (-not $process.HasExited) {
+        if (-not $process.CloseMainWindow() -or -not $process.WaitForExit(30000)) {
+            throw 'The authenticated Owner Dashboard did not close normally and revoke its session.'
+        }
+    }
+    Start-Sleep -Milliseconds 400
+    Assert-OwnerDatabaseSession -Username $username -ExpectLiveSession $false
+    Write-Host 'PASS: closing the real Owner Dashboard revoked its PostgreSQL-backed IdentityAccess session.'
+}
+function Assert-LoginAfterRestart {
+    $before = Assert-CompletedState
+    Start-DesktopIfMissing
+    $login = Wait-Window $loginTitle 90 -RejectWizard
+    $after = Assert-CompletedState
+    if ([string]$before.InstallationId -cne [string]$after.InstallationId -or
+        [string]$before.SetupOperationId -cne [string]$after.SetupOperationId) { throw 'Setup identity changed during Desktop restart.' }
+    $dashboard = Invoke-OwnerLoginAndAssertDashboard $login
+    Close-DashboardAndAssertLogout $dashboard
+}
+
+$startingState = Read-State
+if ($Mode -eq 'Complete') {
+    if ([string]$startingState.Status -cne 'OwnerBound' -or
+        $null -eq $startingState.Receipts.OwnerBound -or
+        $null -ne $startingState.Receipts.OrganizationCreated -or
+        $null -ne $startingState.Receipts.InitialFiscalPeriodCreated) {
+        throw 'Complete mode requires the genuine OwnerBound-only state.'
+    }
+    Start-DesktopIfMissing
+    $wizard = Wait-Window $wizardTitle 90
+    $root = [System.Windows.Automation.AutomationElement]::FromHandle($wizard.MainWindowHandle)
+    $button = $null
+    $until = [DateTime]::UtcNow.AddSeconds(30)
+    do {
+        $wizard.Refresh()
+        if ($wizard.HasExited -or $wizard.MainWindowHandle -eq [IntPtr]::Zero) { throw 'The real Setup Wizard exited before Continue.' }
+        $root = [System.Windows.Automation.AutomationElement]::FromHandle($wizard.MainWindowHandle)
+        $button = Find-Control $root 'O46.Submit'
+        if ($button.Current.Name -cne $continueLabel) { throw 'Wizard is not showing the post-OwnerBound Continue action.' }
+        if ($button.Current.IsEnabled) { break }
+        Start-Sleep -Milliseconds 200
+    } while ([DateTime]::UtcNow -lt $until)
+    if ($null -eq $button -or -not $button.Current.IsEnabled) { throw 'Post-OwnerBound Continue action remained disabled.' }
+    Write-Host 'Starting the real WPF Continue action using Windows UI Automation.'
+    $completionDeadline = [DateTime]::UtcNow.AddSeconds(360)
+    $lastContinueInvocation = [DateTime]::MinValue
+    $completed = $null
+    do {
+        $currentState = Read-State -Transient
+        if ($null -ne $currentState -and [string]$currentState.Status -ceq 'Completed') {
+            $completed = Assert-CompletedState
+            break
+        }
+
+        $wizard.Refresh()
+        if ($wizard.HasExited -or $wizard.MainWindowHandle -eq [IntPtr]::Zero) {
+            $loginProcess = @((Get-DesktopProcesses) | Where-Object {
+                $_.Refresh()
+                $_.MainWindowTitle -ceq $loginTitle
+            } | Select-Object -First 1)
+            if ($loginProcess.Count -gt 0) {
+                throw 'The Desktop displayed Login before the durable Completed receipt could be read back.'
+            }
+            throw 'The real Setup Wizard exited before durable completion was verified.'
+        }
+
+        if ($wizard.MainWindowTitle -cne $wizardTitle) {
+            throw ('The real Setup Wizard changed to an unexpected window before Completed: ' + $wizard.MainWindowTitle)
+        }
+
+        $root = [System.Windows.Automation.AutomationElement]::FromHandle($wizard.MainWindowHandle)
+        $button = Find-Control $root 'O46.Submit'
+        if ($button.Current.Name -cne $continueLabel) {
+            throw 'The real WPF Wizard lost the explicit post-OwnerBound Continue action.'
+        }
+        if ($button.Current.IsEnabled -and
+            ([DateTime]::UtcNow - $lastContinueInvocation).TotalSeconds -ge 3) {
+            $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+            $lastContinueInvocation = [DateTime]::UtcNow
+            Write-Host 'Invoked the real WPF Continue/Retry action; waiting for the durable module receipts.'
+        }
+
+        Start-Sleep -Milliseconds 500
+    } while ([DateTime]::UtcNow -lt $completionDeadline)
+
+    if ($null -eq $completed) {
+        $completed = Wait-Completed 1
+    }
+    # Kill Desktop immediately after durable Completed read-back. The next
+    # process must derive Login from the persisted module receipt chain, not UI state.
+    $completedStateHash = (Get-FileHash -LiteralPath $SetupStatePath -Algorithm SHA256).Hash
+    $beforeCrash = Assert-CompletedState
+    $wizard.Refresh()
+    $preCrashWindowTitle = [string]$wizard.MainWindowTitle
+    if ($wizard.HasExited -or $wizard.MainWindowHandle -eq [IntPtr]::Zero) {
+        throw 'The Desktop process exited before the post-Completed crash/restart proof could terminate the exact process.'
+    }
+    Stop-Process -Id $wizard.Id -Force -ErrorAction Stop
+    $processExitDeadline = [DateTime]::UtcNow.AddSeconds(15)
+    while ($null -ne (Get-Process -Id $wizard.Id -ErrorAction SilentlyContinue) -and
+           [DateTime]::UtcNow -lt $processExitDeadline) {
+        Start-Sleep -Milliseconds 100
+    }
+    if ($null -ne (Get-Process -Id $wizard.Id -ErrorAction SilentlyContinue)) {
+        throw 'The exact Desktop process did not terminate after the post-Completed crash injection.'
+    }
+    if (@(Get-DesktopProcesses).Count -ne 0) {
+        throw 'A second Desktop process appeared during the single-process crash/restart proof.'
+    }
+    Start-DesktopIfMissing
+    $login = Wait-Window $loginTitle 90 -RejectWizard
+    $afterCrash = Assert-CompletedState
+    $afterCrashStateHash = (Get-FileHash -LiteralPath $SetupStatePath -Algorithm SHA256).Hash
+    if ([string]$beforeCrash.InstallationId -cne [string]$afterCrash.InstallationId -or
+        [string]$beforeCrash.SetupOperationId -cne [string]$afterCrash.SetupOperationId -or
+        $completedStateHash -cne $afterCrashStateHash) {
+        throw 'The completed lifecycle or its immutable installation/operation identity changed across the post-Completed process crash.'
+    }
+    Assert-PostgreSqlRows
+    Assert-AuditSecurityDelivery
+    Write-Host ('PASS: OwnerBound -> OrganizationCreated -> InitialFiscalPeriodCreated -> durable Completed. SetupOperationId=' + [string]$completed.SetupOperationId)
+    Write-Host 'PASS: PostgreSQL 18 first-run records: Owner=1, Organization=1, Unit=1, Branch=1, Warehouse=1, Owner assignments=2, History=6, Outbox=6, FiscalPeriod=1, Accounting receipt=1.'
+    Write-Host ('PASS: Desktop was terminated after Completed (pre-crash window=' + $preCrashWindowTitle + '); fresh Startup opened Login directly without Wizard and preserved exact lifecycle bytes.')
+    $dashboard = Invoke-OwnerLoginAndAssertDashboard $login
+    Close-DashboardAndAssertLogout $dashboard
+    Assert-LoginAfterRestart
+    Write-Host 'PASS: after Desktop restart, the Wizard did not re-enter and the Wizard-created Owner authenticated to Dashboard again.'
+}
+else {
+    $completed = Assert-CompletedState
+    Start-DesktopIfMissing
+    $login = Wait-Window $loginTitle 90 -RejectWizard
+    Assert-CompletedState | Out-Null
+    Write-Host ('PASS: completed installation opened Login directly after Repair/Reinstall. SetupOperationId=' + [string]$completed.SetupOperationId)
+    $dashboard = Invoke-OwnerLoginAndAssertDashboard $login
+    Close-DashboardAndAssertLogout $dashboard
+    Write-Host 'PASS: Wizard-created Owner credentials remained valid after Repair/Reinstall and opened Dashboard; logout revoked the session.'
+}
+) {
+        throw 'Owner recovery-key proof username is outside the generated CI-only identifier shape.'
+    }
+
+    $sql = @"
+SELECT
+ count(*)::text || '|' ||
+ count(*) FILTER (WHERE recovery_key.revoked_at_utc IS NULL)::text || '|' ||
+ count(*) FILTER (WHERE octet_length(recovery_key.key_digest) = 32)::text
+FROM identity.owner_offline_recovery_keys AS recovery_key
+JOIN identity.accounts AS account ON account.account_id = recovery_key.account_id
+WHERE account.is_bootstrap_account = TRUE
+  AND account.login_name_normalized = '$normalized';
+"@
+    $actual = Invoke-SetupDatabaseQuery -Sql $sql
+    if ($actual -cne '1|1|1') {
+        throw ('The mandatory Owner recovery-key enrollment did not persist exactly one active 256-bit verifier. SafeCounts=' + $actual)
+    }
+}
+
 function Wait-ApiReadyForOwnerLogin([int] $TimeoutSeconds = 90) {
     $networkConfigPath = Join-Path $env:ProgramData 'MD-Gsm\Network\api-network.json'
     if (-not (Test-Path -LiteralPath $networkConfigPath -PathType Leaf)) {
