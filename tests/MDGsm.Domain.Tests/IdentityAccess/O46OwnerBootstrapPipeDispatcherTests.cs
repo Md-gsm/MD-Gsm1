@@ -69,7 +69,7 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
             username = "owner",
             password = "test-only-secret",
             displayName = "Owner",
-            phoneE164 = "+989120000000",
+            phoneNumber = "+989120000000",
         }));
 
         var response = await dispatcher.DispatchAsync(request, Binding);
@@ -312,7 +312,7 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
                 username = "owner",
                 password = "test-only-secret",
                 displayName = "Owner",
-                phoneE164 = "+989120000000",
+                phoneNumber = "+989120000000",
             }))
             : CreateClaimRequest(challenge);
 
