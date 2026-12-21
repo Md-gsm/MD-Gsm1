@@ -38,12 +38,13 @@ class FirstRunWizardContractTests(unittest.TestCase):
     def test_application_owner_profile_defaults_are_visible_and_editable(self):
         self.assertIn('Text = "مدیر"', WIZARD)
         self.assertIn('private readonly TextBox _phoneE164', WIZARD)
-        self.assertIn("IranianMobileNumberPolicy.MaximumInputLength", WIZARD)
+        self.assertIn("MaxLength = 32", WIZARD)
         self.assertIn("_displayName.IsEnabled = false;", WIZARD)
         self.assertIn("_phoneE164.IsEnabled = false;", WIZARD)
         self.assertNotIn("recovery.mdgsm.invalid", WIZARD)
         self.assertNotIn("recovery.mdgsm.invalid", COORDINATOR)
         self.assertIn("IranianMobileNumberPolicy.TryNormalize(value, out var phoneE164)", COORDINATOR)
+        self.assertIn("NormalizeOwnerPhone(input.PhoneE164)", COORDINATOR)
         self.assertIn("input.DisplayName", COORDINATOR)
 
     def test_jalali_year_defaults_and_accepts_all_supported_digit_sets(self):
@@ -60,14 +61,15 @@ class FirstRunWizardContractTests(unittest.TestCase):
         self.assertIn("string.IsNullOrWhiteSpace(username)", submit)
         self.assertIn("string.IsNullOrWhiteSpace(password)", submit)
         self.assertIn("string.IsNullOrWhiteSpace(displayName)", submit)
-        self.assertIn("IranianMobileNumberPolicy.TryNormalize(phoneInput, out normalizedPhoneE164)", submit)
+        self.assertIn("string.IsNullOrWhiteSpace(phoneInput)", submit)
+        self.assertIn("phoneInput.Length > 32", submit)
         self.assertIn("TryParseJalaliYear(_fiscalYear.Text, out var fiscalYear)", submit)
         self.assertLess(submit.index("TryParseJalaliYear"), submit.index("_client.PrepareInitialSetupInputsAsync("))
         self.assertLess(submit.index("_client.PrepareInitialSetupInputsAsync("), submit.index("_client.IssueAsync("))
         self.assertIn("_validatedShopName = shopName;", submit)
         self.assertIn("_validatedJalaliFiscalYear = fiscalYear;", submit)
         self.assertIn('prepared.Status != "prepared"', submit)
-        self.assertIn("username, password, displayName, normalizedPhoneE164, CancellationToken.None", submit)
+        self.assertIn("username, password, displayName, phoneE164, CancellationToken.None", submit)
 
     def test_local_owner_pipe_transmits_the_four_identityaccess_fields(self):
         self.assertIn('operation = "issue"', PIPE_CLIENT)
@@ -75,7 +77,7 @@ class FirstRunWizardContractTests(unittest.TestCase):
         self.assertIn("phoneE164", PIPE_CLIENT)
         self.assertIn('"protocolVersion", "operation", "username", "password", "displayName", "phoneE164"', DISPATCHER)
         self.assertIn('ReadRequiredString(properties, "displayName", 200)', DISPATCHER)
-        self.assertIn('ReadRequiredString(properties, "phoneE164", IranianMobileNumberPolicy.MaximumE164Length)', DISPATCHER)
+        self.assertIn('ReadRequiredString(properties, "phoneE164", IranianMobileNumberPolicy.MaximumInputLength)', DISPATCHER)
         self.assertIn("new O46InitialProductOwnerInput(", DISPATCHER)
 
     def test_persisted_shop_and_fiscal_year_inputs_are_restored_and_fail_closed_when_corrupt(self):
