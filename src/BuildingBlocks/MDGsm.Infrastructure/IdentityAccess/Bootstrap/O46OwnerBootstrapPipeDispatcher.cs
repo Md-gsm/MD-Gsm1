@@ -168,7 +168,7 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
         CancellationToken cancellationToken)
     {
         RequireExactProperties(properties,
-            "protocolVersion", "operation", "username", "password", "displayName", "phoneE164");
+            "protocolVersion", "operation", "username", "password", "displayName", "phoneNumber");
         await EnsureOwnerBootstrapAllowedAsync(cancellationToken);
         var inputSnapshot = await EnsureFirstRunInputsPreparedAsync(cancellationToken);
 
@@ -176,7 +176,7 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
             ReadRequiredString(properties, "username", 256),
             ReadRequiredString(properties, "password", 128),
             ReadRequiredString(properties, "displayName", 200),
-            ReadRequiredString(properties, "phoneE164", IranianMobileNumberPolicy.MaximumInputLength));
+            ReadRequiredString(properties, "phoneNumber", IranianMobileNumberPolicy.MaximumInputLength));
 
         var start = await _application.ResumeInitialOwnerAsync(
             input, binding, cancellationToken);
