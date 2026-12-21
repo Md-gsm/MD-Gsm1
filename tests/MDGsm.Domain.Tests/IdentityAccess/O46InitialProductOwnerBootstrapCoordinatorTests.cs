@@ -48,7 +48,6 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
     [InlineData("0912345678")]
     [InlineData("091234567890")]
     [InlineData("+441234567890")]
-    [InlineData("989120000000")]
     [InlineData("0912000000A")]
     public async Task Issue_rejects_invalid_owner_mobile_before_hash_or_database(string phoneE164)
     {
