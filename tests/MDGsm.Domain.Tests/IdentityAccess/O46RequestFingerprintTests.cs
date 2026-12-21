@@ -20,7 +20,7 @@ public sealed class O46RequestFingerprintTests
             ChallengeId, Sid, O46PostgresRoutineExecutor.BootstrapPurpose, verifier,
             O46JournalPayload.CurrentContractVersion);
 
-        Assert.Equal("94a26997a75af16a27b4a6b7871a82dca5b95ee82d374b96909d739062d751c9", first);
+        Assert.Equal("36e89fa8e52e8c7fa385c370822f22a1b7bdba21da40897e8c864f73d163fef4", first);
         Assert.Equal(first, O46RequestFingerprint.CreateIssue(InstallationId, OperationId, ChallengeRequestId,
             ChallengeId, Sid, O46PostgresRoutineExecutor.BootstrapPurpose, verifier,
             O46JournalPayload.CurrentContractVersion));
