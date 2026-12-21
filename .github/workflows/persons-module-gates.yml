@@ -374,7 +374,7 @@ jobs:
       - name: Validate Support Recovery public-key provisioning script
         shell: pwsh
         run: |
-          $key = [System.Security.Cryptography.ECDsaCng]::new()
+          $key = [System.Security.Cryptography.ECDsaCng]::new(256)
           $tempPath = Join-Path $env:RUNNER_TEMP 'mdgsm-support-public-keys.json'
           try {
             if ($null -eq $key) { throw 'Windows CNG could not create the Support Recovery test key.' }
