@@ -58,6 +58,27 @@ function Assert-DesktopOwner($Process) {
         throw 'Desktop is not running as the exact original Setup user.'
     }
 }
+function Get-WindowAutomationRoot($Process) {
+    # WPF can replace its HWND while switching from Login to an owned modal,
+    # especially immediately after installer Repair. Process.MainWindowHandle
+    # may briefly return the stale HWND; UIA then throws COMException
+    # (E_FAIL / "Unrecognized error"). Treat only that transient window race as
+    # not-yet-ready and let the caller retry against the current process handle.
+    try {
+        $Process.Refresh()
+        if ($Process.HasExited) { return $null }
+        $handle = $Process.MainWindowHandle
+        if ($handle -eq [IntPtr]::Zero) { return $null }
+        return [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+    }
+    catch [System.Runtime.InteropServices.COMException] {
+        return $null
+    }
+    catch [System.Windows.Automation.ElementNotAvailableException] {
+        return $null
+    }
+}
+
 function Start-DesktopIfMissing {
     if (@(Get-DesktopProcesses).Count -eq 0) {
         $p = Start-Process -FilePath $DesktopPath -PassThru -ErrorAction Stop
@@ -494,10 +515,8 @@ function Invoke-OwnerLoginAndAssertDashboard($LoginProcess) {
         $passwordControl = $null
         $submitControl = $null
         do {
-            $LoginProcess.Refresh()
-            if ($LoginProcess.MainWindowHandle -ne [IntPtr]::Zero) {
-                $candidateRoot = [System.Windows.Automation.AutomationElement]::FromHandle(
-                    $LoginProcess.MainWindowHandle)
+            $candidateRoot = Get-WindowAutomationRoot $LoginProcess
+            if ($null -ne $candidateRoot) {
                 $candidateUsername = Find-ControlOptional $candidateRoot 'IdentityAccess.Login.Username'
                 $candidatePassword = Find-ControlOptional $candidateRoot 'IdentityAccess.Login.Password'
                 $candidateSubmit = Find-ControlOptional $candidateRoot 'IdentityAccess.Login.Submit'
@@ -606,7 +625,11 @@ function Invoke-OwnerLoginAndAssertDashboard($LoginProcess) {
                         continue
                     }
 
-                    $loginRoot = [System.Windows.Automation.AutomationElement]::FromHandle($candidate.MainWindowHandle)
+                    $loginRoot = Get-WindowAutomationRoot $candidate
+                    if ($null -eq $loginRoot) {
+                        Start-Sleep -Milliseconds 100
+                        continue
+                    }
                     # First-login Owner credentials are temporary. IdentityAccess correctly
                     # collapses LoginPanel and exposes the mandatory password-change panel.
                     # In that state Login.Submit is absent from UI Automation by design.
@@ -663,8 +686,20 @@ function Invoke-OwnerLoginAndAssertDashboard($LoginProcess) {
         if ($dashboard.Id -ne $LoginProcess.Id) {
             throw 'The ordinary Login-to-Dashboard transition created or selected a different Desktop process.'
         }
-        $dashboardRoot = [System.Windows.Automation.AutomationElement]::FromHandle($dashboard.MainWindowHandle)
-        $ownerStatus = Find-Control $dashboardRoot 'Dashboard.Status'
+        $dashboardRoot = $null
+        $ownerStatus = $null
+        $dashboardRootDeadline = [DateTime]::UtcNow.AddSeconds(10)
+        do {
+            $dashboardRoot = Get-WindowAutomationRoot $dashboard
+            if ($null -ne $dashboardRoot) {
+                $ownerStatus = Find-ControlOptional $dashboardRoot 'Dashboard.Status'
+                if ($null -ne $ownerStatus) { break }
+            }
+            Start-Sleep -Milliseconds 100
+        } while ([DateTime]::UtcNow -lt $dashboardRootDeadline)
+        if ($null -eq $dashboardRoot -or $null -eq $ownerStatus) {
+            throw 'The authenticated Owner Dashboard HWND/UI Automation root did not stabilize within 10 seconds.'
+        }
         if ($ownerStatus.Current.Name -cne 'مالک اصلی وارد شده است.') {
             throw 'The Dashboard did not receive the server-validated immutable Product Owner authority.'
         }
