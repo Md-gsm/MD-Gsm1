@@ -126,7 +126,11 @@ public static class OwnerOfflineRecoveryProtocol
 
         try
         {
-            if (payloadBytes.Any(value => value is < 0x20 or > 0x7e))
+            // Reject non-canonical Base64Url encodings. Without this round-trip
+            // check, changing only unused padding bits in the final character can
+            // produce a different request string that decodes to the same payload.
+            if (!string.Equals(Base64UrlEncode(payloadBytes), encodedPayload, StringComparison.Ordinal) ||
+                payloadBytes.Any(value => value is < 0x20 or > 0x7e))
                 return false;
 
             var fields = Encoding.ASCII.GetString(payloadBytes).Split('|');
