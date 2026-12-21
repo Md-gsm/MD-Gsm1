@@ -1,6 +1,7 @@
 using System.Data.Common;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
+using MDGsm.IdentityAccess.Domain;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using MDGsm.Application.Setup;
@@ -167,7 +168,7 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
         CancellationToken cancellationToken)
     {
         RequireExactProperties(properties,
-            "protocolVersion", "operation", "username", "password", "displayName", "email");
+            "protocolVersion", "operation", "username", "password", "displayName", "phoneE164");
         await EnsureOwnerBootstrapAllowedAsync(cancellationToken);
         var inputSnapshot = await EnsureFirstRunInputsPreparedAsync(cancellationToken);
 
@@ -175,7 +176,7 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
             ReadRequiredString(properties, "username", 256),
             ReadRequiredString(properties, "password", 128),
             ReadRequiredString(properties, "displayName", 200),
-            ReadRequiredString(properties, "email", 320));
+            ReadRequiredString(properties, "phoneE164", IranianMobileNumberPolicy.MaximumE164Length));
 
         var start = await _application.ResumeInitialOwnerAsync(
             input, binding, cancellationToken);
