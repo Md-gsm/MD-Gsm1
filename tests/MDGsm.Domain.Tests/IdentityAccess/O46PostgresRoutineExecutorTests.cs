@@ -341,7 +341,7 @@ public sealed class O46PostgresRoutineExecutorTests
         var rawChallenge = Enumerable.Repeat((byte)0x66, 32).ToArray();
         var fingerprint = Convert.FromHexString(O46RequestFingerprint.CreateClaim(
             installationId, setupOperationId, accountId, "EXPIRED", "Expired Fixture",
-            "expired@example.invalid", "fixture-expired-password-hash",
+            "+989121234567", "fixture-expired-password-hash",
             O46JournalPayload.CurrentPasswordHashVersion));
 
         try
@@ -351,7 +351,7 @@ public sealed class O46PostgresRoutineExecutorTests
                 installationId, setupOperationId, challengeId, LocalSid,
                 O46PostgresRoutineExecutor.BootstrapPurpose, rawChallenge,
                 accountId, "EXPIRED", "fixture-expired-password-hash",
-                "Expired Fixture", "expired@example.invalid", fingerprint);
+                "Expired Fixture", "+989121234567", fingerprint);
 
             await Assert.ThrowsAnyAsync<Exception>(() => executor.ClaimAsync(request));
         }
