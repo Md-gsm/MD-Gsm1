@@ -39,12 +39,12 @@ foreach ($entry in $publicKeys.GetEnumerator()) {
     }
 
     $spki = [Convert]::FromBase64String($encoded)
-    $ecdsa = [System.Security.Cryptography.ECDsa]::Create()
+    $ecdsa = [System.Security.Cryptography.ECDsa]::Create([System.Security.Cryptography.ECCurve]::NamedCurves::nistP256)
     try {
         $bytesRead = 0
         $ecdsa.ImportSubjectPublicKeyInfo($spki, [ref]$bytesRead)
         if ($bytesRead -ne $spki.Length -or $ecdsa.KeySize -ne 256) {
-            throw "Support public key '$keyId' is not a canonical ECDSA P-256 SubjectPublicKeyInfo."
+            throw "Support public key '$keyId' is not a canonical ECDSA P-256 SubjectPublicKeyInfo (bytesRead=$bytesRead, spkiLength=$($spki.Length), keySize=$($ecdsa.KeySize))."
         }
     }
     finally {
