@@ -69,7 +69,7 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
             username = "owner",
             password = "test-only-secret",
             displayName = "Owner",
-            email = "owner@example.invalid"
+            email = "owner@example.invalid",
         }));
 
         var response = await dispatcher.DispatchAsync(request, Binding);
@@ -312,7 +312,7 @@ public sealed class O46OwnerBootstrapPipeDispatcherTests
                 username = "owner",
                 password = "test-only-secret",
                 displayName = "Owner",
-                email = "owner@example.invalid"
+                email = "owner@example.invalid",
             }))
             : CreateClaimRequest(challenge);
 

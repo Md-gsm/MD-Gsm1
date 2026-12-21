@@ -14,10 +14,11 @@ namespace MDGsm.Desktop;
 /// </summary>
 internal sealed class O46OwnerBootstrapWizardWindow : Window
 {
+
     private readonly TextBox _username = new() { MinWidth = 320, Height = 34, Text = "" };
     private readonly PasswordBox _password = new() { MinWidth = 320, Height = 34 };
+    private readonly TextBox _email = new() { MinWidth = 320, Height = 34, Text = string.Empty };
     private readonly TextBox _displayName = new() { MinWidth = 320, Height = 34, Text = "مدیر" };
-    private readonly TextBox _email = new() { MinWidth = 320, Height = 34 };
     private readonly TextBox _shopName = new() { MinWidth = 320, Height = 34 };
     private readonly TextBox _fiscalYear = new() { MinWidth = 320, Height = 34 };
     private readonly TextBlock _protectionStatus = new()
@@ -58,8 +59,8 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
 
         AutomationProperties.SetAutomationId(_username, "O46.Username");
         AutomationProperties.SetAutomationId(_password, "O46.Password");
-        AutomationProperties.SetAutomationId(_displayName, "O46.DisplayName");
         AutomationProperties.SetAutomationId(_email, "O46.Email");
+        AutomationProperties.SetAutomationId(_displayName, "O46.DisplayName");
         AutomationProperties.SetAutomationId(_shopName, "Setup.ShopName");
         AutomationProperties.SetAutomationId(_fiscalYear, "Setup.JalaliFiscalYear");
         AutomationProperties.SetAutomationId(_submit, "O46.Submit");
@@ -110,7 +111,7 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         });
         panel.Children.Add(new TextBlock
         {
-            Text = "هر شش ورودی راه‌اندازی در همین یک فرم دریافت می‌شوند؛ صفحهٔ جداگانه‌ای برای نام فروشگاه یا سال مالی وجود ندارد. اطلاعات هر بخش فقط به ماژول مالک خود تعلق دارد.",
+            Text = "هر شش ورودی راه‌اندازی در همین یک فرم نمایش داده می‌شوند. نام نمایشی مالک با مقدار پیش‌فرض «مدیر» پر شده و ایمیل دریافت پیام‌های بازیابی توسط مالک وارد می‌شود؛ هر دو قابل ویرایش هستند.",
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 0, 0, 22),
             Foreground = new SolidColorBrush(Color.FromRgb(71, 85, 105))
@@ -301,20 +302,20 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
 
             var username = _username.Text.Trim();
             var password = _password.Password;
-            var displayName = _displayName.Text.Trim();
             var email = _email.Text.Trim();
+            var displayName = _displayName.Text.Trim();
             var shopName = _shopName.Text.Trim();
 
             if (string.IsNullOrWhiteSpace(shopName) ||
                 (!_ownerBound &&
                     (string.IsNullOrWhiteSpace(username) ||
                      string.IsNullOrWhiteSpace(password) ||
-                     string.IsNullOrWhiteSpace(displayName) ||
-                     string.IsNullOrWhiteSpace(email))))
+                     string.IsNullOrWhiteSpace(email) ||
+                     string.IsNullOrWhiteSpace(displayName))))
             {
                 _status.Text = _ownerBound
                     ? "نام فروشگاه را وارد کنید."
-                    : "هر شش ورودی الزامی هستند؛ نام فروشگاه را نیز وارد کنید.";
+                    : "هر شش ورودی الزامی هستند؛ ایمیل و نام نمایشی نیز باید مقدار داشته باشند.";
                 return;
             }
 
@@ -326,7 +327,8 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
 
             // Persist the non-secret Organization/Accounting inputs through the
             // authenticated local pipe before any Owner claim can be attempted.
-            // O-46 still receives only IdentityAccess-owned Owner fields.
+            // O-46 receives username/password plus the IdentityAccess-owned
+            // display name and recovery email through the authenticated Pipe.
             _status.Text = "در حال ذخیره پایدار نام فروشگاه و سال مالی…";
             var prepared = await _client.PrepareInitialSetupInputsAsync(
                 shopName, fiscalYear, CancellationToken.None);
@@ -380,8 +382,9 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
             _pendingChallengeId = issue.ChallengeId.Value;
             _pendingChallenge = issue.Challenge;
             _username.IsEnabled = false;
-            _displayName.IsEnabled = false;
+            _password.IsEnabled = false;
             _email.IsEnabled = false;
+            _displayName.IsEnabled = false;
             _shopName.IsEnabled = false;
             _fiscalYear.IsEnabled = false;
             _password.Clear();
@@ -459,6 +462,12 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
                 ClearPendingChallenge();
                 _pendingChallengeId = recovery.ChallengeId.Value;
                 _pendingChallenge = recovery.Challenge;
+                _username.IsEnabled = false;
+                _password.IsEnabled = false;
+                _email.IsEnabled = false;
+                _displayName.IsEnabled = false;
+                _shopName.IsEnabled = false;
+                _fiscalYear.IsEnabled = false;
                 _status.Text = "همان عملیات قبلی به چالش جایگزین معتبر رسیده است؛ در حال نهایی‌سازی همان مالک…";
                 await CompletePendingClaimAsync();
                 return;
@@ -523,8 +532,8 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         _password.Clear();
         _username.IsEnabled = false;
         _password.IsEnabled = false;
-        _displayName.IsEnabled = false;
         _email.IsEnabled = false;
+        _displayName.IsEnabled = false;
         var inputsPersisted = _validatedShopName is not null && _validatedJalaliFiscalYear.HasValue;
         _shopName.IsEnabled = false;
         _fiscalYear.IsEnabled = false;

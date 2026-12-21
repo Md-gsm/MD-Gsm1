@@ -24,7 +24,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         new("owner", "LongEnoughPassword!2026", "Initial Owner", "owner@example.invalid");
 
     [Fact]
-    public async Task Initial_owner_operation_uses_the_installer_owned_setup_operation_id()
+    public async Task Initial_owner_operation_uses_installer_setup_id_and_persists_the_submitted_profile()
     {
         var service = new O46ServiceProcessIdentity();
         var binding = ValidBinding with { ServiceInstanceId = service.ServiceInstanceId };
@@ -38,6 +38,9 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
 
         Assert.Equal(SetupOperationId, journal.Latest!.Payload.SetupOperationId);
         Assert.Equal(SetupOperationId, routines.IssueRequests.Single().SetupOperationId);
+        Assert.Equal(ValidInput.DisplayName, journal.Latest.Payload.DisplayName);
+        Assert.Equal(ValidInput.Email, journal.Latest.Payload.Email);
+        Assert.True(EmailAddressPolicy.IsSingleMailboxAddress(journal.Latest.Payload.Email));
     }
 
     [Theory]
@@ -58,6 +61,44 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
 
         await Assert.ThrowsAsync<ArgumentException>(() =>
             coordinator.IssueInitialOwnerAsync(ValidInput with { Email = email }, binding));
+
+        Assert.Null(journal.Latest);
+        Assert.Equal(0, hasher.HashCalls);
+        Assert.Empty(routines.IssueRequests);
+    }
+
+    [Fact]
+    public async Task Issue_rejects_null_recovery_email_before_hash_or_database()
+    {
+        var service = new O46ServiceProcessIdentity();
+        var binding = ValidBinding with { ServiceInstanceId = service.ServiceInstanceId };
+        var journal = new FakeJournal();
+        var routines = new FakeRoutinePort();
+        var hasher = new FakePasswordHasher();
+        var coordinator = new O46InitialProductOwnerBootstrapCoordinator(
+            journal, routines, hasher, service, InstallationId, SetupOperationId);
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            coordinator.IssueInitialOwnerAsync(ValidInput with { Email = null! }, binding));
+
+        Assert.Null(journal.Latest);
+        Assert.Equal(0, hasher.HashCalls);
+        Assert.Empty(routines.IssueRequests);
+    }
+
+    [Fact]
+    public async Task Issue_rejects_missing_display_name_before_hash_or_database()
+    {
+        var service = new O46ServiceProcessIdentity();
+        var binding = ValidBinding with { ServiceInstanceId = service.ServiceInstanceId };
+        var journal = new FakeJournal();
+        var routines = new FakeRoutinePort();
+        var hasher = new FakePasswordHasher();
+        var coordinator = new O46InitialProductOwnerBootstrapCoordinator(
+            journal, routines, hasher, service, InstallationId, SetupOperationId);
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            coordinator.IssueInitialOwnerAsync(ValidInput with { DisplayName = " " }, binding));
 
         Assert.Null(journal.Latest);
         Assert.Equal(0, hasher.HashCalls);
@@ -251,9 +292,9 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         var dispatcher = new O46OwnerBootstrapPipeDispatcher(application);
 
         byte[] duplicateRequest = Encoding.UTF8.GetBytes(
-            """{"protocolVersion":1,"operation":"issue","operation":"claim","username":"owner","password":"LongEnoughPassword!2026","displayName":"Initial Owner","email":"owner@example.invalid"}""");
+            """{"protocolVersion":1,"operation":"issue","operation":"claim","username":"owner","password":"LongEnoughPassword!2026"}""");
         byte[] unexpectedRequest = Encoding.UTF8.GetBytes(
-            """{"protocolVersion":1,"operation":"issue","username":"owner","password":"LongEnoughPassword!2026","displayName":"Initial Owner","email":"owner@example.invalid","rawChallenge":"forbidden"}""");
+            """{"protocolVersion":1,"operation":"issue","username":"owner","password":"LongEnoughPassword!2026","rawChallenge":"forbidden"}""");
         try
         {
             var duplicateReply = await dispatcher.DispatchAsync(duplicateRequest, binding);
@@ -553,7 +594,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
     }
 
     [Fact]
-    public async Task Lost_raw_challenge_reissue_rejects_wrong_password_and_changed_owner_profile()
+    public async Task Lost_raw_challenge_reissue_requires_the_original_password_and_exact_profile()
     {
         var service = new O46ServiceProcessIdentity();
         var binding = ValidBinding with { ServiceInstanceId = service.ServiceInstanceId };
@@ -570,11 +611,21 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
                 ValidInput with { Password = "DifferentPassword!2026" }, binding));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             coordinator.IssueInitialOwnerAsync(
-                ValidInput with { DisplayName = "Different Owner" }, binding));
+                ValidInput with { DisplayName = "Changed Owner" }, binding));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            coordinator.IssueInitialOwnerAsync(
+                ValidInput with { Email = "changed@example.invalid" }, binding));
+
+        using var reissued = await coordinator.IssueInitialOwnerAsync(ValidInput, binding);
+        Assert.Equal(first.SetupOperationId, reissued.SetupOperationId);
+        Assert.Equal(ValidInput.DisplayName, journal.Latest!.Payload.DisplayName);
+        Assert.Equal(ValidInput.Email, journal.Latest.Payload.Email);
 
         Assert.Equal(1, hasher.HashCalls);
-        Assert.Equal(1, hasher.VerifyCalls);
-        Assert.Single(routines.IssueRequests);
+        Assert.Equal(2, hasher.VerifyCalls);
+        Assert.Equal(2, routines.IssueRequests.Count);
+        Assert.Equal(first.SetupOperationId, routines.IssueRequests[1].SetupOperationId);
+        Assert.NotEqual(first.ChallengeId, routines.IssueRequests[1].ChallengeId);
         Assert.Equal(O46BootstrapJournalPhase.Issued, journal.Latest!.Payload.Phase);
     }
 
