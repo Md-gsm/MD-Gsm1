@@ -55,7 +55,7 @@ public sealed record O46ClaimOwnerRequest(
     string Username,
     string PasswordHash,
     string DisplayName,
-    string Email,
+    string PhoneE164,
     byte[] RequestFingerprint)
 {
     public void Validate()
@@ -71,10 +71,10 @@ public sealed record O46ClaimOwnerRequest(
         if (string.IsNullOrWhiteSpace(Username) ||
             string.IsNullOrWhiteSpace(PasswordHash) ||
             string.IsNullOrWhiteSpace(DisplayName) ||
-            string.IsNullOrWhiteSpace(Email))
+            !IranianMobileNumberPolicy.IsCanonicalE164(PhoneE164))
             throw new ArgumentException("O-46 Claim profile and final password hash must be complete.");
         var expectedFingerprint = O46RequestFingerprint.CreateClaim(
-            InstallationId, SetupOperationId, AccountId, Username, DisplayName, Email,
+            InstallationId, SetupOperationId, AccountId, Username, DisplayName, PhoneE164,
             PasswordHash, O46JournalPayload.CurrentPasswordHashVersion);
         if (!O46RequestFingerprint.Matches(RequestFingerprint, expectedFingerprint))
             throw new ArgumentException("The Claim fingerprint does not match the complete fixed Claim request inputs.", nameof(RequestFingerprint));
@@ -140,7 +140,7 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable, IO46OwnerBoot
         FROM identity_bootstrap.claim_initial_product_owner_v1(
             @p_installation_id, @p_setup_operation_id, @p_challenge_id,
             @p_local_sid, @p_purpose, @p_challenge_digest, @p_account_id,
-            @p_username, @p_password_hash, @p_display_name, @p_email,
+            @p_username, @p_password_hash, @p_display_name, @p_phone_e164,
             @p_request_fingerprint)
         """;
 
@@ -620,8 +620,8 @@ public sealed class O46PostgresRoutineExecutor : IAsyncDisposable, IO46OwnerBoot
                 { Value = request.PasswordHash });
             command.Parameters.Add(new NpgsqlParameter("p_display_name", NpgsqlDbType.Text)
                 { Value = request.DisplayName });
-            command.Parameters.Add(new NpgsqlParameter("p_email", NpgsqlDbType.Text)
-                { Value = request.Email });
+            command.Parameters.Add(new NpgsqlParameter("p_phone_e164", NpgsqlDbType.Text)
+                { Value = request.PhoneE164 });
             command.Parameters.Add(new NpgsqlParameter("p_request_fingerprint", NpgsqlDbType.Bytea)
                 { Value = fingerprint });
 
