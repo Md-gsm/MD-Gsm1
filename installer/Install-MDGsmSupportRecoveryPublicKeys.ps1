@@ -10,10 +10,6 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$serviceName = 'MDGsmApi'
-$serviceAccount = [System.Security.Principal.NTAccount]::new('NT SERVICE', $serviceName)
-$serviceSid = $serviceAccount.Translate([System.Security.Principal.SecurityIdentifier])
-
 $sourcePath = (Resolve-Path -LiteralPath $PublicKeysPath).Path
 $document = Get-Content -LiteralPath $sourcePath -Raw | ConvertFrom-Json -AsHashtable
 if ($document.Keys.Count -ne 1 -or -not $document.ContainsKey('IdentityAccess')) {
@@ -65,6 +61,13 @@ if ((Test-Path -LiteralPath $targetPath) -and -not $ReplaceExisting) {
 
 if (-not $PSCmdlet.ShouldProcess($targetPath, 'Install validated public Support Recovery key ring')) {
     return
+}
+
+$serviceName = 'MDGsmApi'
+$serviceAccount = [System.Security.Principal.NTAccount]::new('NT SERVICE', $serviceName)
+$serviceSid = $serviceAccount.Translate([System.Security.Principal.SecurityIdentifier])
+if ($null -eq $serviceSid) {
+    throw 'The MDGsmApi Windows Service SID could not be resolved; install the API service before installing Support public keys.'
 }
 
 [System.IO.Directory]::CreateDirectory($targetDirectory) | Out-Null
