@@ -117,6 +117,7 @@ class FirstRunWizardContractTests(unittest.TestCase):
         self.assertIn("IdentityAccess.OwnerRecoveryKey.ConfirmSuffix", COMPLETION_E2E)
         self.assertIn(r"^MDG-OWNER-KEY-1\.[A-Za-z0-9_-]{43}$", COMPLETION_E2E)
         self.assertIn("Assert-OwnerRecoveryKeyEnrollment -Username $proof.Username", COMPLETION_E2E)
+        self.assertIn("Never accept a Dashboard transition unless the mandatory", COMPLETION_E2E)
         self.assertIn("count(*) FILTER (WHERE recovery_key.revoked_at_utc IS NULL)", COMPLETION_E2E)
         self.assertIn("the secret was not logged", COMPLETION_E2E)
 
