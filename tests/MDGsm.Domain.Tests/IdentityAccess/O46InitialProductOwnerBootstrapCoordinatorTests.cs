@@ -21,7 +21,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         new("S-1-5-21-1-2-3-1001", 0x1234, 1, Guid.NewGuid());
 
     private static readonly O46InitialProductOwnerInput ValidInput =
-        new("owner", "LongEnoughPassword!2026", "Initial Owner", "owner@example.invalid");
+        new("owner", "LongEnoughPassword!2026", "Initial Owner", "+989120000000");
 
     [Fact]
     public async Task Initial_owner_operation_uses_installer_setup_id_and_persists_the_submitted_profile()
@@ -39,17 +39,18 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         Assert.Equal(SetupOperationId, journal.Latest!.Payload.SetupOperationId);
         Assert.Equal(SetupOperationId, routines.IssueRequests.Single().SetupOperationId);
         Assert.Equal(ValidInput.DisplayName, journal.Latest.Payload.DisplayName);
-        Assert.Equal(ValidInput.Email, journal.Latest.Payload.Email);
-        Assert.True(EmailAddressPolicy.IsSingleMailboxAddress(journal.Latest.Payload.Email));
+        Assert.Equal(ValidInput.PhoneE164, journal.Latest.Payload.PhoneE164);
+        Assert.True(IranianMobileNumberPolicy.IsCanonicalE164(journal.Latest.Payload.PhoneE164));
     }
 
     [Theory]
-    [InlineData("not-an-email")]
-    [InlineData("Owner <owner@example.invalid>")]
-    [InlineData("owner@example.invalid,other@example.invalid")]
-    [InlineData(" owner@example.invalid")]
-    [InlineData("owner@example.invalid\r\nBcc:other@example.invalid")]
-    public async Task Issue_rejects_non_single_mailbox_recovery_address_before_hash_or_database(string email)
+    [InlineData("not-a-phone")]
+    [InlineData("0912345678")]
+    [InlineData("091234567890")]
+    [InlineData("+441234567890")]
+    [InlineData("989120000000")]
+    [InlineData("0912000000A")]
+    public async Task Issue_rejects_invalid_owner_mobile_before_hash_or_database(string phoneE164)
     {
         var service = new O46ServiceProcessIdentity();
         var binding = ValidBinding with { ServiceInstanceId = service.ServiceInstanceId };
@@ -60,7 +61,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
             journal, routines, hasher, service, InstallationId, SetupOperationId);
 
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            coordinator.IssueInitialOwnerAsync(ValidInput with { Email = email }, binding));
+            coordinator.IssueInitialOwnerAsync(ValidInput with { PhoneE164 = phoneE164 }, binding));
 
         Assert.Null(journal.Latest);
         Assert.Equal(0, hasher.HashCalls);
@@ -68,7 +69,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
     }
 
     [Fact]
-    public async Task Issue_rejects_null_recovery_email_before_hash_or_database()
+    public async Task Issue_rejects_null_owner_mobile_before_hash_or_database()
     {
         var service = new O46ServiceProcessIdentity();
         var binding = ValidBinding with { ServiceInstanceId = service.ServiceInstanceId };
@@ -79,7 +80,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
             journal, routines, hasher, service, InstallationId, SetupOperationId);
 
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            coordinator.IssueInitialOwnerAsync(ValidInput with { Email = null! }, binding));
+            coordinator.IssueInitialOwnerAsync(ValidInput with { PhoneE164 = null! }, binding));
 
         Assert.Null(journal.Latest);
         Assert.Equal(0, hasher.HashCalls);
@@ -195,7 +196,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, setupReceiptWriter, new FakeInputSnapshotStore());
 
         byte[] issueRequest = Encoding.UTF8.GetBytes(
-            """{"protocolVersion":1,"operation":"issue","username":"owner","password":"LongEnoughPassword!2026","displayName":"Initial Owner","email":"owner@example.invalid"}""");
+            """{"protocolVersion":1,"operation":"issue","username":"owner","password":"LongEnoughPassword!2026","displayName":"Initial Owner","phoneE164":"+989120000000"}""");
         byte[]? issueReply = null;
         byte[]? challenge = null;
         byte[]? claimRequest = null;
@@ -262,7 +263,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
             new FailingDatabaseBootstrapApplication(), new CapturingSetupReceiptWriter(), new FakeInputSnapshotStore());
         var binding = ValidBinding;
         byte[] request = Encoding.UTF8.GetBytes(
-            """{"protocolVersion":1,"operation":"issue","username":"owner","password":"Sensitive-Password-Sentinel","displayName":"Initial Owner","email":"owner@example.invalid"}""");
+            """{"protocolVersion":1,"operation":"issue","username":"owner","password":"Sensitive-Password-Sentinel","displayName":"Initial Owner","phoneE164":"+989120000000"}""");
 
         var response = await dispatcher.DispatchAsync(request, binding);
         try
@@ -516,7 +517,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
                 original.Username,
                 original.PasswordHash,
                 original.DisplayName,
-                original.Email,
+                original.PhoneE164,
                 claimFingerprint));
         }
         finally
@@ -614,12 +615,12 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
                 ValidInput with { DisplayName = "Changed Owner" }, binding));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             coordinator.IssueInitialOwnerAsync(
-                ValidInput with { Email = "changed@example.invalid" }, binding));
+                ValidInput with { PhoneE164 = "changed@example.invalid" }, binding));
 
         using var reissued = await coordinator.IssueInitialOwnerAsync(ValidInput, binding);
         Assert.Equal(first.SetupOperationId, reissued.SetupOperationId);
         Assert.Equal(ValidInput.DisplayName, journal.Latest!.Payload.DisplayName);
-        Assert.Equal(ValidInput.Email, journal.Latest.Payload.Email);
+        Assert.Equal(ValidInput.PhoneE164, journal.Latest.Payload.PhoneE164);
 
         Assert.Equal(1, hasher.HashCalls);
         Assert.Equal(2, hasher.VerifyCalls);
@@ -971,13 +972,13 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
                 O46JournalPayload.CurrentContractVersion);
             var claim = O46RequestFingerprint.CreateClaim(
                 InstallationId, operation, account, username, "Initial Owner",
-                "owner@example.invalid", hash, O46JournalPayload.CurrentPasswordHashVersion);
+                "+989120000000", hash, O46JournalPayload.CurrentPasswordHashVersion);
             return new O46JournalPayload(
                 InstallationId, operation, challengeRequest, challenge,
                 O46JournalPayload.CurrentContractVersion, O46JournalPayload.CurrentPurpose,
                 issue, claim, account, username, hash,
                 O46JournalPayload.CurrentPasswordHashVersion,
-                "Initial Owner", "owner@example.invalid", binding, phase,
+                "Initial Owner", "+989120000000", binding, phase,
                 phase == O46BootstrapJournalPhase.Claimed ? Guid.NewGuid() : null);
         }
         finally
@@ -1012,7 +1013,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         Assert.Equal(first.Username, second.Username);
         Assert.Equal(first.PasswordHash, second.PasswordHash);
         Assert.Equal(first.DisplayName, second.DisplayName);
-        Assert.Equal(first.Email, second.Email);
+        Assert.Equal(first.PhoneE164, second.PhoneE164);
         Assert.Equal(first.RequestFingerprint, second.RequestFingerprint);
     }
 
@@ -1327,7 +1328,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
                 previous.PasswordHash == payload.PasswordHash &&
                 previous.PasswordHashVersion == payload.PasswordHashVersion &&
                 previous.DisplayName == payload.DisplayName &&
-                previous.Email == payload.Email &&
+                previous.PhoneE164 == payload.PhoneE164 &&
                 (previous.ClientBinding == payload.ClientBinding ||
                  (previous.Phase == O46BootstrapJournalPhase.PreparedForClaim &&
                   payload.Phase is (O46BootstrapJournalPhase.PreparedForIssue or O46BootstrapJournalPhase.Claimed) &&
