@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Globalization;
 using System.Text;
+using MDGsm.IdentityAccess.Domain;
 
 namespace MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 
