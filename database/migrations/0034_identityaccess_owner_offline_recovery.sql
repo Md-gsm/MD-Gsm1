@@ -62,7 +62,7 @@ CREATE INDEX ix_identity_owner_support_expiry
     WHERE consumed_at_utc IS NULL AND revoked_at_utc IS NULL;
 
 COMMENT ON TABLE identity.owner_offline_recovery_keys IS
-    'Long-lived 256-bit customer-held Product Owner recovery key verifiers. Raw key material is never stored.';
+    'Customer-held 256-bit Product Owner recovery key verifiers. Each registered key is consumed at most once; raw key material is never stored.';
 COMMENT ON TABLE identity.owner_support_recovery_requests IS
     'Short-lived, installation/account-bound support challenges. API verifies the support signature before calling the atomic consume/reset routine.';
 
@@ -251,6 +251,15 @@ BEGIN
     END IF;
 
     v_now := pg_catalog.clock_timestamp();
+
+    -- A valid Owner-key recovery invalidates every other pending recovery proof.
+    -- In particular, a previously issued Support response must not be usable
+    -- after this password transition, even if its 24-hour challenge is unexpired.
+    UPDATE identity.owner_support_recovery_requests
+       SET revoked_at_utc = v_now
+     WHERE account_id = v_account_id
+       AND consumed_at_utc IS NULL
+       AND revoked_at_utc IS NULL;
 
     -- The customer-held code is a one-time recovery credential. After it
     -- successfully resets the password, revoke it; the next authenticated
