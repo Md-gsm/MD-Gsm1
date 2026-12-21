@@ -13,7 +13,7 @@ public static class O46RequestFingerprint
 {
     public const ushort CanonicalizationVersion = 1;
     public const string IssueDomain = "MDGSM-O46-ISSUE-FP";
-    public const string ClaimDomain = "MDGSM-O46-OWNER-CLAIM-FP";
+    public const string ClaimDomain = "MDGSM-O46-OWNER-CLAIM-FP-V2";
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
     public static string CreateIssue(Guid installationId, Guid setupOperationId,
@@ -42,7 +42,7 @@ public static class O46RequestFingerprint
     }
 
     public static string CreateClaim(Guid installationId, Guid setupOperationId, Guid accountId,
-        string normalizedUsername, string displayName, string email, string finalPasswordHash,
+        string normalizedUsername, string displayName, string phoneE164, string finalPasswordHash,
         short passwordHashVersion)
     {
         ValidateIdentifiers(installationId, setupOperationId, accountId);
@@ -53,10 +53,11 @@ public static class O46RequestFingerprint
         if (!string.Equals(parsed.NormalizedValue, normalizedUsername, StringComparison.Ordinal))
             throw new ArgumentException("The username supplied to O-46 Claim must already be IdentityAccess-normalized.", nameof(normalizedUsername));
         RequireText(displayName, nameof(displayName));
-        RequireText(email, nameof(email));
+        if (!IranianMobileNumberPolicy.IsCanonicalE164(phoneE164))
+            throw new ArgumentException("The O-46 Claim mobile number must already be canonical Iranian E.164.", nameof(phoneE164));
         RequireText(finalPasswordHash, nameof(finalPasswordHash));
 
-        // O-46 Claim Fingerprint v1, owner-approved as a canonical payload contract. This binds the exact persisted
+        // O-46 Claim Fingerprint v2 binds the canonical Owner mobile contact instead of an email address. This binds the exact persisted
         // credential/profile tuple. ChallengeId, SID, purpose and raw challenge
         // are independently verified by the fixed Claim routine and are not
         // part of this credential-payload fingerprint.
@@ -67,7 +68,7 @@ public static class O46RequestFingerprint
         WriteGuid(buffer, accountId);
         WriteString(buffer, normalizedUsername);
         WriteString(buffer, displayName);
-        WriteString(buffer, email);
+        WriteString(buffer, phoneE164);
         WriteString(buffer, finalPasswordHash);
         Span<byte> version = stackalloc byte[sizeof(ushort)];
         BinaryPrimitives.WriteUInt16BigEndian(version, checked((ushort)passwordHashVersion));
