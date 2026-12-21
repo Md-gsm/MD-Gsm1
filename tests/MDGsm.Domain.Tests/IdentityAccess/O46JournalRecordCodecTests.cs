@@ -27,7 +27,7 @@ public sealed class O46JournalRecordCodecTests
         O46JournalPayload.CurrentPurpose, IssueVerifierInput, O46JournalPayload.CurrentContractVersion);
     private static readonly string ClaimFingerprint = O46RequestFingerprint.CreateClaim(
         InstallationId, SetupOperationId, AccountId, OwnerName, "Initial Owner",
-        "owner@example.invalid", OwnerHash, O46JournalPayload.CurrentPasswordHashVersion);
+        "+989120000000", OwnerHash, O46JournalPayload.CurrentPasswordHashVersion);
     private static readonly string GenesisHash = new('0', 64);
 
     private static string Digest(string value) =>
@@ -48,7 +48,7 @@ public sealed class O46JournalRecordCodecTests
             OwnerHash,
             O46JournalPayload.CurrentPasswordHashVersion,
             "Initial Owner",
-            "owner@example.invalid",
+            "+989120000000",
             new WindowsLogonSessionBinding(
                 OwnerSid, 0x1234, 1, Guid.Parse("00000000-0000-7000-8000-000000000006")),
             O46BootstrapJournalPhase.PreparedForIssue,
@@ -85,14 +85,14 @@ public sealed class O46JournalRecordCodecTests
             Assert.DoesNotContain(OwnerHash, durableJson, StringComparison.Ordinal);
             Assert.DoesNotContain(OwnerName, durableJson, StringComparison.Ordinal);
             Assert.DoesNotContain("Initial Owner", durableJson, StringComparison.Ordinal);
-            Assert.DoesNotContain("owner@example.invalid", durableJson, StringComparison.Ordinal);
+            Assert.DoesNotContain("+989120000000", durableJson, StringComparison.Ordinal);
             Assert.DoesNotContain(OwnerHash, protectedEnvelope, StringComparison.Ordinal);
-            Assert.DoesNotContain("owner@example.invalid", protectedEnvelope, StringComparison.Ordinal);
+            Assert.DoesNotContain("+989120000000", protectedEnvelope, StringComparison.Ordinal);
 
             var restored = codec.DeserializeProtectedRecord(serialized);
             var decoded = codec.Unprotect(restored);
             Assert.Equal(OwnerHash, decoded.Payload.PasswordHash);
-            Assert.Equal("owner@example.invalid", decoded.Payload.Email);
+            Assert.Equal("+989120000000", decoded.Payload.PhoneE164);
         }
         finally
         {
