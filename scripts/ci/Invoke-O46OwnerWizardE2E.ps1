@@ -376,6 +376,7 @@ public static class MDGsmO46WizardNativeWindow {
     $testPassword = 'CIOwner' + $suffix
     $expectedDisplayName = 'مدیر'
     $expectedDisplayNameUtf8Hex = [Convert]::ToHexString([System.Text.Encoding]::UTF8.GetBytes($expectedDisplayName)).ToLowerInvariant()
+    $ownerPhoneInput = '09120000000'
     $expectedOwnerPhone = '+989120000000'
     $testShopName = 'MD-Gsm CI Store ' + $suffix
     $persianCalendar = New-Object System.Globalization.PersianCalendar
@@ -394,7 +395,7 @@ public static class MDGsmO46WizardNativeWindow {
     $usernameValue.SetValue($testUsername)
     $shopNameValue.SetValue($testShopName)
     $fiscalYearValue.SetValue($testFiscalYear)
-    $phoneValue.SetValue($expectedOwnerPhone)
+    $phoneValue.SetValue($ownerPhoneInput)
 
     $passwordControl.SetFocus()
     [System.Windows.Forms.SendKeys]::SendWait($testPassword)
@@ -403,7 +404,7 @@ public static class MDGsmO46WizardNativeWindow {
         $shopNameValue.Current.Value -cne $testShopName -or
         $fiscalYearValue.Current.Value -cne $testFiscalYear -or
         $displayNameValue.Current.Value -cne $expectedDisplayName -or
-        $phoneValue.Current.Value -cne $expectedOwnerPhone) {
+        $phoneValue.Current.Value -cne $ownerPhoneInput) {
         throw 'The real six-field WPF Owner form did not retain the entered values and both required prefilled Owner profile defaults.'
     }
     if ($displayNameValue.Current.IsReadOnly -or $phoneValue.Current.IsReadOnly) {
