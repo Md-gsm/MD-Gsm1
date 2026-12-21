@@ -303,14 +303,16 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
             var username = _username.Text.Trim();
             var password = _password.Password;
             var phoneInput = _phoneE164.Text.Trim();
-            if (!_ownerBound && !IranianMobileNumberPolicy.TryNormalize(phoneInput, out var phoneE164))
-            {
-                _status.Text = "شماره همراه معتبر نیست. شماره ایران را مانند 09123456789 یا ‎+989123456789 وارد کنید.";
-                return;
-            }
-            var normalizedPhoneE164 = _ownerBound ? string.Empty : phoneE164;
+            var normalizedPhoneE164 = string.Empty;
             if (!_ownerBound)
+            {
+                if (!IranianMobileNumberPolicy.TryNormalize(phoneInput, out normalizedPhoneE164))
+                {
+                    _status.Text = "شماره همراه معتبر نیست. شماره ایران را مانند 09123456789 یا ‎+989123456789 وارد کنید.";
+                    return;
+                }
                 _phoneE164.Text = normalizedPhoneE164;
+            }
             var displayName = _displayName.Text.Trim();
             var shopName = _shopName.Text.Trim();
 
