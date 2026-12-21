@@ -202,7 +202,7 @@ GRANT SELECT (is_bootstrap_account)
 GRANT INSERT (
     account_id, login_name, login_name_normalized, password_hash,
     password_hash_version, must_change_password, is_enabled,
-    is_bootstrap_account, email, display_name
+    is_bootstrap_account, email, phone_e164, display_name
 ) ON identity.accounts TO mdgsm_identity_bootstrap_fn_owner;
 
 GRANT INSERT (
@@ -272,7 +272,7 @@ BEGIN
         ('accounts','account_id','INSERT'),('accounts','login_name','INSERT'),('accounts','login_name_normalized','INSERT'),
         ('accounts','password_hash','INSERT'),('accounts','password_hash_version','INSERT'),
         ('accounts','must_change_password','INSERT'),('accounts','is_enabled','INSERT'),
-        ('accounts','is_bootstrap_account','INSERT'),('accounts','email','INSERT'),('accounts','display_name','INSERT'),
+        ('accounts','is_bootstrap_account','INSERT'),('accounts','email','INSERT'),('accounts','phone_e164','INSERT'),('accounts','display_name','INSERT'),
         ('security_audit_events','event_id','INSERT'),('security_audit_events','occurred_at_utc','INSERT'),
         ('security_audit_events','actor_account_id','INSERT'),('security_audit_events','subject_account_id','INSERT'),
         ('security_audit_events','event_type','INSERT'),('security_audit_events','outcome','INSERT'),
