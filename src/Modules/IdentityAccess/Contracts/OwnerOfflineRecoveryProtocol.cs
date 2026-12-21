@@ -179,7 +179,7 @@ public static class OwnerOfflineRecoveryProtocol
 
         try
         {
-            var encodedPayload = requestText.Trim()[SupportRequestPrefix.Length..];
+            var encodedPayload = parsedRequest.EncodedPayload;
             var encodedCaseId = Base64UrlEncode(Encoding.ASCII.GetBytes(caseId));
             var signingText = CreateSigningText(keyId, encodedPayload, encodedCaseId);
             var signature = signingKey.SignData(Encoding.ASCII.GetBytes(signingText), HashAlgorithmName.SHA256);
