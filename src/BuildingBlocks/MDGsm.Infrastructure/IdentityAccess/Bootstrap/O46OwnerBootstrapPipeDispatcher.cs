@@ -176,7 +176,7 @@ public sealed class O46OwnerBootstrapPipeDispatcher(
             ReadRequiredString(properties, "username", 256),
             ReadRequiredString(properties, "password", 128),
             ReadRequiredString(properties, "displayName", 200),
-            ReadRequiredString(properties, "phoneE164", IranianMobileNumberPolicy.MaximumE164Length));
+            ReadRequiredString(properties, "phoneE164", IranianMobileNumberPolicy.MaximumInputLength));
 
         var start = await _application.ResumeInitialOwnerAsync(
             input, binding, cancellationToken);
