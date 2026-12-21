@@ -195,7 +195,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
         var dispatcher = new O46OwnerBootstrapPipeDispatcher(application, setupReceiptWriter, new FakeInputSnapshotStore());
 
         byte[] issueRequest = Encoding.UTF8.GetBytes(
-            """{"protocolVersion":1,"operation":"issue","username":"owner","password":"LongEnoughPassword!2026","displayName":"Initial Owner","phoneE164":"+989120000000"}""");
+            """{"protocolVersion":1,"operation":"issue","username":"owner","password":"LongEnoughPassword!2026","displayName":"Initial Owner","phoneNumber":"+989120000000"}""");
         byte[]? issueReply = null;
         byte[]? challenge = null;
         byte[]? claimRequest = null;
@@ -262,7 +262,7 @@ public sealed class O46InitialProductOwnerBootstrapCoordinatorTests
             new FailingDatabaseBootstrapApplication(), new CapturingSetupReceiptWriter(), new FakeInputSnapshotStore());
         var binding = ValidBinding;
         byte[] request = Encoding.UTF8.GetBytes(
-            """{"protocolVersion":1,"operation":"issue","username":"owner","password":"Sensitive-Password-Sentinel","displayName":"Initial Owner","phoneE164":"+989120000000"}""");
+            """{"protocolVersion":1,"operation":"issue","username":"owner","password":"Sensitive-Password-Sentinel","displayName":"Initial Owner","phoneNumber":"+989120000000"}""");
 
         var response = await dispatcher.DispatchAsync(request, binding);
         try
