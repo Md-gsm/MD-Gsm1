@@ -170,7 +170,7 @@ class FirstRunWizardContractTests(unittest.TestCase):
         self.assertIn("namespace.nspname = 'accounting'", COMPLETION_E2E)
         self.assertIn("namespace.nspname = 'inventory'", COMPLETION_E2E)
         self.assertIn("journal|voucher|transaction|posting|ledger|opening|balance", COMPLETION_E2E)
-        self.assertIn("movement|position|balance|valuation|stock|count", COMPLETION_E2E)
+        self.assertIn("movement|position|balance|valuation|count|quantity|opening", COMPLETION_E2E)
         self.assertIn("EXECUTE pg_catalog.format(", COMPLETION_E2E)
         self.assertIn("candidate_rows <> 0", COMPLETION_E2E)
         self.assertIn("Assert-PostgreSqlRows\n    Assert-NoOpeningFinanceInventoryDocuments", COMPLETION_E2E)
