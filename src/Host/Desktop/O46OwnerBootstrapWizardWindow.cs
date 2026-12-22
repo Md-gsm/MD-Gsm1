@@ -668,7 +668,7 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
                 };
                 if (recoverySetup.ShowDialog() != true)
                 {
-                    _status.Text = "کلید بازیابی هنوز در ویزارد ثبت نشده است. آن را در محل امن نگهداری کنید و برای ادامه دوباره اقدام کنید.";
+                    _status.Text = "ثبت کلید تکمیل نشد؛ این نسخه کلید معتبر نیست و باید آن را کنار بگذارید. برای تولید و ثبت کلید جدید دوباره اقدام کنید.";
                     return false;
                 }
             }
