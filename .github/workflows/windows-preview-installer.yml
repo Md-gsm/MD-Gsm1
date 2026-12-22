@@ -45,6 +45,14 @@ jobs:
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
         with:
           dotnet-version: 10.0.x
+      - name: Run first-run Wizard ownership contract tests
+        shell: pwsh
+        run: |
+          $python = Get-Command python -ErrorAction Stop
+          & $python.Source scripts/ci/test_first_run_wizard_contract.py
+          if ($LASTEXITCODE -ne 0) {
+            throw 'The first-run Wizard ownership contract tests failed.'
+          }
       - name: Install Inno Setup 6
         shell: pwsh
         run: choco install innosetup --yes --no-progress
