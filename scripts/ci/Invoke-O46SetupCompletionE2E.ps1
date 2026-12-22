@@ -349,6 +349,11 @@ SELECT
     }
 }
 function Assert-NoOpeningFinanceInventoryDocuments {
+    # Query the real PostgreSQL catalog, not a hard-coded list of table names.
+    # All rows in Finance, Inventory and Stock module tables are forbidden during
+    # first-run. Accounting may contain only the two setup-owned FiscalPeriod rows.
+    # The final predicate also catches recognizable financial/stock document tables
+    # if a later migration places them outside their owning module schema.
     $sql = @'
 DO $$
 DECLARE
@@ -359,25 +364,21 @@ BEGIN
         SELECT namespace.nspname, relation.relname
           FROM pg_catalog.pg_class AS relation
           JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid = relation.relnamespace
-         WHERE relation.relkind IN ('r', 'p', 'v', 'm')
+         WHERE relation.relkind IN ('r', 'p')
            AND (
-                namespace.nspname = 'stock'
-                OR (
-                    namespace.nspname = 'finance'
-                    AND lower(relation.relname) ~ '(journal|voucher|transaction|posting|ledger|opening|balance)'
-                )
+                namespace.nspname IN ('finance', 'inventory', 'stock')
                 OR (
                     namespace.nspname = 'accounting'
-                    AND lower(relation.relname) ~ '(journal|voucher|transaction|posting|ledger|opening|balance)'
+                    AND relation.relname NOT IN ('fiscal_periods', 'initial_fiscal_period_receipts')
                 )
                 OR (
-                    namespace.nspname = 'inventory'
-                    AND lower(relation.relname) ~ '(movement|position|balance|valuation|count|quantity|opening)'
+                    namespace.nspname NOT IN (
+                        'pg_catalog', 'information_schema', 'identity', 'identity_bootstrap',
+                        'organization', 'audit_security', 'auditsecurity', 'persons',
+                        'finance', 'accounting', 'inventory', 'stock')
+                    AND lower(relation.relname) ~
+                        '(journal|voucher|transaction|posting|ledger|opening.?balance|balance|stock|inventory|valuation|movement|position|quantity|count|invoice|payment|receipt|cash|bank)'
                 )
-                OR lower(relation.relname) ~
-                    '(finance|inventory|stock).*(journal|voucher|transaction|posting|ledger|opening.?balance|movement|balance|valuation)'
-                OR lower(relation.relname) ~
-                    '(journal|voucher|transaction|posting|ledger|opening.?balance|movement|balance|valuation).*(finance|inventory|stock)'
            )
     LOOP
         EXECUTE pg_catalog.format(
@@ -401,7 +402,7 @@ SELECT 'no-opening-finance-inventory-rows';
     if ($actual -cne 'no-opening-finance-inventory-rows') {
         throw ('The first-run Finance/Inventory negative PostgreSQL assertion returned an unexpected result: ' + $actual)
     }
-    Write-Host 'PASS: PostgreSQL catalog scan and row counts found no Finance journal/voucher/transaction/opening-balance rows and no Inventory movement/position/balance/count/valuation rows.'
+    Write-Host 'PASS: PostgreSQL catalog scan found no Finance/Inventory/Stock rows, no additional Accounting tables with rows, and no recognized financial or inventory document rows outside those schemas.'
 }
 
 function Assert-AuditSecurityDelivery([int] $TimeoutSeconds = 120) {
