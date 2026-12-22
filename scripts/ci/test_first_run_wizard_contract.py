@@ -232,7 +232,7 @@ class FirstRunWizardContractTests(unittest.TestCase):
         self.assertIn("Start-Process -FilePath $wizardExecutablePath", E2E_SCRIPT)
         self.assertIn("$afterRestartStateHash -cne $preRestartStateHash", E2E_SCRIPT)
         self.assertIn("$afterRestartReceiptJson -cne $preRestartReceiptJson", E2E_SCRIPT)
-        self.assertIn("$ownerAfterRestartDatabaseProof -cne '1|1|1|1|0|0'", E2E_SCRIPT)
+        self.assertIn("$ownerAfterRestartDatabaseProof -cne '1|1|1|1|1|0|0'", E2E_SCRIPT)
         self.assertIn("ثبت کلید بازیابی و ادامه راه‌اندازی", E2E_SCRIPT)
         self.assertIn("resumed OwnerBound/key-enrollment-only form state", E2E_SCRIPT)
         self.assertIn("second Owner bootstrap is prohibited", DISPATCHER)
