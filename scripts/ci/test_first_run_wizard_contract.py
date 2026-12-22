@@ -6,6 +6,7 @@ ROOT = Path(__file__).resolve().parents[2]
 E2E_SCRIPT = (ROOT / "scripts/ci/Invoke-O46OwnerWizardE2E.ps1").read_text(encoding="utf-8")
 COMPLETION_E2E = (ROOT / "scripts/ci/Invoke-O46SetupCompletionE2E.ps1").read_text(encoding="utf-8")
 RECOVERY_KEY_SETUP = (ROOT / "src/Host/Desktop/OwnerRecoveryKeySetupWindow.xaml").read_text(encoding="utf-8")
+LOGIN_WINDOW = (ROOT / "src/Host/Desktop/LoginWindow.xaml.cs").read_text(encoding="utf-8")
 WIZARD = (ROOT / "src/Host/Desktop/O46OwnerBootstrapWizardWindow.cs").read_text(encoding="utf-8")
 PIPE_CLIENT = (ROOT / "src/Host/Desktop/O46OwnerBootstrapPipeClient.cs").read_text(encoding="utf-8")
 DISPATCHER = (ROOT / "src/BuildingBlocks/MDGsm.Infrastructure/IdentityAccess/Bootstrap/O46OwnerBootstrapPipeDispatcher.cs").read_text(encoding="utf-8")
@@ -115,22 +116,29 @@ class FirstRunWizardContractTests(unittest.TestCase):
         self.assertIn("pre-crash window=", COMPLETION_E2E)
         self.assertIn("Assert-LoginAfterRestart", COMPLETION_E2E)
 
-    def test_first_owner_login_enrolls_offline_recovery_key_before_dashboard(self):
+    def test_wizard_delivers_offline_recovery_key_and_normal_login_does_not_require_it(self):
         self.assertIn('AutomationProperties.AutomationId="IdentityAccess.OwnerRecoveryKey.Window"', RECOVERY_KEY_SETUP)
         self.assertIn('AutomationProperties.AutomationId="IdentityAccess.OwnerRecoveryKey.Save"', RECOVERY_KEY_SETUP)
-        self.assertIn("Find-TopLevelWindowOptional -ProcessId $candidate.Id -Title 'MD-Gsm · کلید بازیابی مالک'", COMPLETION_E2E)
-        self.assertIn("[System.Windows.Automation.AutomationElement]::ProcessIdProperty", COMPLETION_E2E)
-        self.assertIn("$window.Current.Name -ceq $Title", COMPLETION_E2E)
-        self.assertIn("IdentityAccess.OwnerRecoveryKey.ConfirmSuffix", COMPLETION_E2E)
-        self.assertIn(r"^MDG-OWNER-KEY-1\.[A-Za-z0-9_-]{43}$", COMPLETION_E2E)
-        self.assertIn("Assert-OwnerRecoveryKeyEnrollment -Username $proof.Username", COMPLETION_E2E)
-        self.assertIn("Never accept a Dashboard transition unless the mandatory", COMPLETION_E2E)
-        self.assertIn("count(*) FILTER (WHERE recovery_key.revoked_at_utc IS NULL)", COMPLETION_E2E)
-        self.assertIn("the secret was not logged", COMPLETION_E2E)
+        self.assertIn("new OwnerRecoveryKeySetupWindow(", WIZARD)
+        self.assertIn("EnsureOwnerRecoveryKeyEnrolledAsync", WIZARD)
+        self.assertIn("GetOwnerOfflineRecoveryKeyStatusAsync", WIZARD)
+        self.assertIn("EnrollOwnerOfflineRecoveryKeyAsync", RECOVERY_KEY_SETUP)
+        self.assertIn("LogoutAsync(accessToken)", WIZARD)
+        self.assertNotIn("OwnerRecoveryKeySetupWindow", LOGIN_WINDOW)
+        self.assertNotIn("GetOwnerOfflineRecoveryKeyStatusAsync", LOGIN_WINDOW)
+        self.assertNotIn("EnrollOwnerOfflineRecoveryKeyAsync", LOGIN_WINDOW)
+        self.assertIn("IdentityAccess.OwnerRecoveryKey.ConfirmSuffix", RECOVERY_KEY_SETUP)
+        self.assertIn(r"^MDG-OWNER-KEY-1\.[A-Za-z0-9_-]{43}$", E2E_SCRIPT)
+        self.assertIn("Find-O46TopLevelWindowOptional -ProcessId $wizard.Id", E2E_SCRIPT)
+        self.assertIn("FROM identity.owner_offline_recovery_keys", E2E_SCRIPT)
+        self.assertIn("octet_length(key_digest)=32", E2E_SCRIPT)
+        self.assertIn("Assert-OwnerRecoveryKeyInactiveDuringNormalLogin", COMPLETION_E2E)
+        self.assertIn("Revoke-OwnerRecoveryKeyForNormalLoginProof", COMPLETION_E2E)
+        self.assertNotIn("OwnerRecoveryKeySetupWindow", COMPLETION_E2E)
+        self.assertNotIn("recoveryKeySetupSubmitted", COMPLETION_E2E)
+        self.assertNotIn("Find-TopLevelWindowOptional -ProcessId $candidate.Id -Title 'MD-Gsm · کلید بازیابی مالک'", COMPLETION_E2E)
         self.assertEqual(COMPLETION_E2E.count("function Wait-ApiReadyForOwnerLogin"), 1)
         self.assertEqual(COMPLETION_E2E.count("function Invoke-OwnerLoginAndAssertDashboard"), 1)
-        self.assertEqual(COMPLETION_E2E.count("function Assert-OwnerRecoveryKeyEnrollment"), 1)
-        self.assertEqual(COMPLETION_E2E.count("Assert-OwnerRecoveryKeyEnrollment -Username $proof.Username"), 2)
 
 
     def test_owner_recovery_has_no_email_routes_handlers_sender_or_email_policy(self):
@@ -154,6 +162,18 @@ class FirstRunWizardContractTests(unittest.TestCase):
         self.assertIn("HttpStatusCode.NotFound", HTTP_E2E)
         self.assertIn('AutomationProperties.SetAutomationId(_phone, "O46.Phone")', WIZARD)
         self.assertIn("NormalizeOwnerPhone(input.PhoneE164)", COORDINATOR)
+
+    def test_completed_setup_proves_no_finance_or_inventory_opening_document_rows(self):
+        self.assertIn("function Assert-NoOpeningFinanceInventoryDocuments", COMPLETION_E2E)
+        self.assertIn("pg_catalog.pg_class", COMPLETION_E2E)
+        self.assertIn("namespace.nspname = 'finance'", COMPLETION_E2E)
+        self.assertIn("namespace.nspname = 'accounting'", COMPLETION_E2E)
+        self.assertIn("namespace.nspname = 'inventory'", COMPLETION_E2E)
+        self.assertIn("journal|voucher|transaction|posting|ledger|opening|balance", COMPLETION_E2E)
+        self.assertIn("movement|position|balance|valuation|stock|count", COMPLETION_E2E)
+        self.assertIn("EXECUTE pg_catalog.format(", COMPLETION_E2E)
+        self.assertIn("candidate_rows <> 0", COMPLETION_E2E)
+        self.assertIn("Assert-PostgreSqlRows\n    Assert-NoOpeningFinanceInventoryDocuments", COMPLETION_E2E)
 
     def test_owner_bound_is_not_reported_as_setup_completed(self):
         self.assertIn("private bool _ownerBound;", WIZARD)
