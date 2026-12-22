@@ -278,7 +278,7 @@ class FirstRunWizardContractTests(unittest.TestCase):
         for required_proof in (
             "$s.Receipts.OrganizationCreated",
             "$organizationReceipt.ResourceReferences",
-            "$s.Receipts.InitialFiscalPeriodCreated.ResourceReferences.OrganizationId",
+            "$accountingReferences.OrganizationId",
             "org_receipt.receipt_id = '$organizationReceiptIdSql'",
             "org_receipt.installation_id = '$installationIdSql'",
             "org_receipt.setup_operation_id = '$setupOperationIdSql'",
@@ -314,6 +314,32 @@ class FirstRunWizardContractTests(unittest.TestCase):
             "$expected = '1|1|1|1|1|1|1|1|6|6|1|1|1|1|1|1|1|1|1|1|1|1|6|6|6|6'",
         ):
             self.assertIn(required_proof, COMPLETION_E2E)
+
+    def test_wizard_completion_binds_the_accounting_receipt_to_the_exact_postgres_period(self):
+        for required_proof in (
+            "$accountingReceipt = $s.Receipts.InitialFiscalPeriodCreated",
+            "$accountingReferences = $accountingReceipt.ResourceReferences",
+            "$accountingReceipt.ModuleReceiptId",
+            "$accountingReferences.FiscalPeriodId",
+            "$accountingReferences.OrganizationId",
+            "$accountingFingerprintSql",
+            "receipt.created_at_utc <= clock_timestamp()",
+            "accounting_receipt.created_at_utc <= clock_timestamp()",
+            "MDGSM.ACCOUNTING.INITIAL_FISCAL_PERIOD",
+            "accounting_receipt.setup_operation_id = '$accountingReceiptIdSql'",
+            "accounting_receipt.installation_id = '$installationIdSql'",
+            "accounting_receipt.organization_id = '$organizationIdSql'",
+            "accounting_receipt.period_id = '$accountingFiscalPeriodIdSql'",
+            "accounting_receipt.payload_fingerprint_version = 1",
+            "encode(accounting_receipt.payload_fingerprint, 'hex') = '$accountingFingerprintSql'",
+            "isfinite(accounting_receipt.created_at_utc)",
+            "period.period_id = '$accountingFiscalPeriodIdSql'",
+            "period.starts_on = DATE '$expectedPeriodStart'",
+            "period.ends_on = DATE '$expectedPeriodEnd'",
+            "The Platform Accounting receipt identity or canonical payload fingerprint is inconsistent.",
+        ):
+            self.assertIn(required_proof, COMPLETION_E2E)
+        self.assertNotIn("$accountingReceipt.CommittedAtUtc", COMPLETION_E2E)
 
     def test_owner_bound_and_recovery_key_enrollment_are_not_setup_completion(self):
         self.assertIn("private bool _ownerBound;", WIZARD)

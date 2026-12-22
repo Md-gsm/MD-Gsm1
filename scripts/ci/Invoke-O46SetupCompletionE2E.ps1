@@ -322,8 +322,32 @@ function Assert-PostgreSqlRows {
     $organizationAccountIdSql = Get-CanonicalGuidText $organizationReferences.AccountId 'Organization AccountId'
     $branchAssignmentIdSql = Get-CanonicalGuidText $organizationReferences.AccountBranchAssignmentId 'Branch assignment ID'
     $warehouseAssignmentIdSql = Get-CanonicalGuidText $organizationReferences.AccountWarehouseAssignmentId 'Warehouse assignment ID'
-    $accountingOrganizationIdSql = Get-CanonicalGuidText $s.Receipts.InitialFiscalPeriodCreated.ResourceReferences.OrganizationId 'Accounting OrganizationId'
+    $accountingReceipt = $s.Receipts.InitialFiscalPeriodCreated
+    if ($null -eq $accountingReceipt) {
+        throw 'The durable Platform InitialFiscalPeriodCreated receipt is missing.'
+    }
+    $accountingReferences = $accountingReceipt.ResourceReferences
+    if ($null -eq $accountingReferences) {
+        throw 'The durable Platform InitialFiscalPeriodCreated receipt has no resource references.'
+    }
+    $accountingReceiptIdSql = Get-CanonicalGuidText $accountingReceipt.ModuleReceiptId 'Accounting receipt ID'
+    $accountingFiscalPeriodIdSql = Get-CanonicalGuidText $accountingReferences.FiscalPeriodId 'FiscalPeriodId'
+    $accountingOrganizationIdSql = Get-CanonicalGuidText $accountingReferences.OrganizationId 'Accounting OrganizationId'
+    $accountingFingerprintSql = ([string]$accountingReceipt.PayloadFingerprint).ToLowerInvariant()
     $organizationFingerprintSql = ([string]$organizationReceipt.PayloadFingerprint).ToLowerInvariant()
+    $accountingCanonicalPayload = 'MDGSM.ACCOUNTING.INITIAL_FISCAL_PERIOD|v1|PERSIAN|' +
+        $organizationIdSql.ToLowerInvariant() + '|' +
+        $jalaliFiscalYear.ToString('D4', [System.Globalization.CultureInfo]::InvariantCulture) + '|' +
+        $expectedPeriodStart + '|' + $expectedPeriodEnd
+    $expectedAccountingFingerprint = [Convert]::ToHexString(
+        [System.Security.Cryptography.SHA256]::HashData(
+            [System.Text.Encoding]::UTF8.GetBytes($accountingCanonicalPayload))).ToLowerInvariant()
+    if ($accountingReceiptIdSql -cne $setupOperationIdSql -or
+        $accountingOrganizationIdSql -cne $organizationIdSql -or
+        $accountingFingerprintSql -notmatch '^[0-9a-f]{64}$' -or
+        $accountingFingerprintSql -cne $expectedAccountingFingerprint) {
+        throw 'The Platform Accounting receipt identity or canonical payload fingerprint is inconsistent.'
+    }
     if ($organizationFingerprintSql -notmatch '^[0-9a-f]{64}$' -or
         $organizationAccountIdSql -cne $ownerAccountIdSql -or
         $organizationOwnerAccountIdSql -cne $ownerAccountIdSql -or
@@ -361,15 +385,28 @@ SELECT
      AND period.organization_id = receipt.organization_id
    WHERE receipt.installation_id = '$installationIdSql'
      AND receipt.setup_operation_id = '$setupOperationIdSql'
+     AND receipt.organization_id = '$organizationIdSql'
+     AND receipt.period_id = '$accountingFiscalPeriodIdSql'
+     AND receipt.payload_fingerprint_version = 1
+     AND encode(receipt.payload_fingerprint, 'hex') = '$accountingFingerprintSql'
+     AND isfinite(receipt.created_at_utc)
+     AND receipt.created_at_utc <= clock_timestamp()
+     AND period.period_id = '$accountingFiscalPeriodIdSql'
+     AND period.organization_id = '$organizationIdSql'
      AND period.starts_on = DATE '$expectedPeriodStart'
      AND period.ends_on = DATE '$expectedPeriodEnd'
      AND period.status = 'Open'
      AND period.version = 1)::text || '|' ||
  (SELECT count(*)
     FROM accounting.initial_fiscal_period_receipts AS accounting_receipt
-   WHERE accounting_receipt.installation_id = '$installationIdSql'
-     AND accounting_receipt.setup_operation_id = '$setupOperationIdSql'
-     AND accounting_receipt.organization_id = '$organizationIdSql')::text || '|' ||
+   WHERE accounting_receipt.setup_operation_id = '$accountingReceiptIdSql'
+     AND accounting_receipt.installation_id = '$installationIdSql'
+     AND accounting_receipt.organization_id = '$organizationIdSql'
+     AND accounting_receipt.period_id = '$accountingFiscalPeriodIdSql'
+     AND accounting_receipt.payload_fingerprint_version = 1
+     AND encode(accounting_receipt.payload_fingerprint, 'hex') = '$accountingFingerprintSql'
+     AND isfinite(accounting_receipt.created_at_utc)
+     AND accounting_receipt.created_at_utc <= clock_timestamp())::text || '|' ||
  (SELECT count(*)
     FROM organization.first_run_receipts AS org_receipt
    WHERE org_receipt.receipt_id = '$organizationReceiptIdSql'
@@ -521,6 +558,7 @@ SELECT
         }
 
         Write-Host 'PASS: Platform OrganizationCreated receipt ID/fingerprint and all resource references exactly match the immutable PostgreSQL receipt, resources and Owner assignments.'
+        Write-Host 'PASS: the Platform Accounting receipt ID, PeriodId, OrganizationId and fingerprint match the immutable PostgreSQL receipt and FiscalPeriod; the database-generated UTC timestamp is finite and not in the future.'
         Write-Host ('PASS: exact WPF shop name was committed by Organization and Jalali fiscal year ' +
             $jalaliFiscalYear + ' was committed by Accounting as ' + $expectedPeriodStart + ' through ' +
             $expectedPeriodEnd + ' (inclusive).')
