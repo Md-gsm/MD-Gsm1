@@ -10,6 +10,11 @@ WIZARD = (ROOT / "src/Host/Desktop/O46OwnerBootstrapWizardWindow.cs").read_text(
 PIPE_CLIENT = (ROOT / "src/Host/Desktop/O46OwnerBootstrapPipeClient.cs").read_text(encoding="utf-8")
 DISPATCHER = (ROOT / "src/BuildingBlocks/MDGsm.Infrastructure/IdentityAccess/Bootstrap/O46OwnerBootstrapPipeDispatcher.cs").read_text(encoding="utf-8")
 COORDINATOR = (ROOT / "src/BuildingBlocks/MDGsm.Infrastructure/IdentityAccess/Bootstrap/O46OwnerBootstrapCoordinator.cs").read_text(encoding="utf-8")
+API_PROGRAM = (ROOT / "src/Host/Api/Program.cs").read_text(encoding="utf-8")
+IDENTITY_PORTS = (ROOT / "src/Modules/IdentityAccess/Application/IdentityAccessPorts.cs").read_text(encoding="utf-8")
+PERSISTENCE_REGISTRATION = (ROOT / "src/BuildingBlocks/MDGsm.Infrastructure/Persistence/PersistenceRegistration.cs").read_text(encoding="utf-8")
+POSTGRES_STORES = (ROOT / "src/BuildingBlocks/MDGsm.Infrastructure/IdentityAccess/PostgresIdentityAccessStores.cs").read_text(encoding="utf-8")
+HTTP_E2E = (ROOT / "tests/MDGsm.Domain.Tests/IdentityAccess/IdentityAccessHttpEndToEndTests.cs").read_text(encoding="utf-8")
 
 
 class FirstRunWizardContractTests(unittest.TestCase):
@@ -126,6 +131,29 @@ class FirstRunWizardContractTests(unittest.TestCase):
         self.assertEqual(COMPLETION_E2E.count("function Invoke-OwnerLoginAndAssertDashboard"), 1)
         self.assertEqual(COMPLETION_E2E.count("function Assert-OwnerRecoveryKeyEnrollment"), 1)
         self.assertEqual(COMPLETION_E2E.count("Assert-OwnerRecoveryKeyEnrollment -Username $proof.Username"), 2)
+
+
+    def test_owner_recovery_has_no_email_routes_handlers_sender_or_email_policy(self):
+        combined = API_PROGRAM + IDENTITY_PORTS + PERSISTENCE_REGISTRATION + POSTGRES_STORES
+        for retired_symbol in (
+            "EmailRecoveryEnabled",
+            "IRecoveryEmailSender",
+            "GoogleGmailRecoveryEmailSender",
+            "RequestPasswordRecoveryHandler",
+            "CompletePasswordRecoveryHandler",
+            "FindEmailAddressAsync",
+            "EmailAddressPolicy",
+            "RecoveryEmail:Google",
+        ):
+            self.assertNotIn(retired_symbol, combined)
+        self.assertNotIn('channel=="email"', POSTGRES_STORES)
+        self.assertIn('"/api/v1/identity/recovery/sms/request"', API_PROGRAM)
+        self.assertIn("identity_sms_recovery_deferred", API_PROGRAM)
+        self.assertIn('"/api/v1/identity/recovery/request"', HTTP_E2E)
+        self.assertIn('"/api/v1/identity/recovery/complete"', HTTP_E2E)
+        self.assertIn("HttpStatusCode.NotFound", HTTP_E2E)
+        self.assertIn('AutomationProperties.SetAutomationId(_phone, "O46.Phone")', WIZARD)
+        self.assertIn("NormalizeOwnerPhone(input.PhoneE164)", COORDINATOR)
 
     def test_owner_bound_is_not_reported_as_setup_completed(self):
         self.assertIn("private bool _ownerBound;", WIZARD)

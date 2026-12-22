@@ -37,10 +37,8 @@ public static class PersistenceRegistration
         services.AddScoped<IProductOwnerBindingReader>(provider =>
             provider.GetRequiredService<UnavailableProductOwnerBindingLookup>());
         services.AddScoped<IRequestAuthorizationStore, UnavailableRequestAuthorizationStore>();
-        services.AddScoped<IRecoveryContactStore, UnavailableRecoveryContactStore>();
         services.AddScoped<IIdentityAccessAuthorizationContract, IdentityAccessAuthorizationContractAdapter>();
         services.AddScoped<IIdentityAccessBootstrapOwnerBindingContract, IdentityAccessAuthorizationContractAdapter>();
-        services.AddSingleton<IRecoveryCodeDigest, HmacRecoveryCodeDigest>();
 
         var connectionString = configuration.GetConnectionString(ConnectionStringName);
         if (string.IsNullOrWhiteSpace(connectionString))
@@ -91,8 +89,6 @@ public static class PersistenceRegistration
         services.AddScoped<IAuditWriter>(provider => provider.GetRequiredService<PostgresIdentityAccessStores>());
         services.AddScoped<ISystemPolicyStore>(provider => provider.GetRequiredService<PostgresIdentityAccessStores>());
         services.AddScoped<IDatabaseClock>(provider => provider.GetRequiredService<PostgresIdentityAccessStores>());
-        services.AddScoped<IRecoveryStore>(provider => provider.GetRequiredService<PostgresIdentityAccessStores>());
-        services.AddScoped<IRecoveryContactStore>(provider => provider.GetRequiredService<PostgresIdentityAccessStores>());
         services.AddScoped<IRequestAuthorizationStore>(provider => provider.GetRequiredService<PostgresIdentityAccessStores>());
 
         services.AddScoped<PostgresProductOwnerBindingLookup>();
