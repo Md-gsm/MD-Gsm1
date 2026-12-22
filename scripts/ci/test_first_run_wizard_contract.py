@@ -274,6 +274,34 @@ class FirstRunWizardContractTests(unittest.TestCase):
         self.assertIn("candidate_rows <> 0", COMPLETION_E2E)
         self.assertIn("Assert-PostgreSqlRows\n    Assert-NoOpeningFinanceInventoryDocuments", COMPLETION_E2E)
 
+    def test_wizard_completion_binds_the_platform_organization_receipt_to_exact_postgres_rows(self):
+        for required_proof in (
+            "$s.Receipts.OrganizationCreated",
+            "$organizationReceipt.ResourceReferences",
+            "$s.Receipts.InitialFiscalPeriodCreated.ResourceReferences.OrganizationId",
+            "org_receipt.receipt_id = '$organizationReceiptIdSql'",
+            "org_receipt.installation_id = '$installationIdSql'",
+            "org_receipt.setup_operation_id = '$setupOperationIdSql'",
+            "org_receipt.contract_version = 2",
+            "org_receipt.organization_id = '$organizationIdSql'",
+            "org_receipt.organization_unit_id = '$organizationUnitIdSql'",
+            "org_receipt.branch_id = '$branchIdSql'",
+            "org_receipt.warehouse_id = '$warehouseIdSql'",
+            "org_receipt.owner_account_id = '$ownerAccountIdSql'",
+            "org_receipt.account_branch_assignment_id = '$branchAssignmentIdSql'",
+            "org_receipt.account_warehouse_assignment_id = '$warehouseAssignmentIdSql'",
+            "encode(org_receipt.payload_fingerprint, 'hex') = '$organizationFingerprintSql'",
+            "unit.unit_code = 'SHOP'",
+            "branch.branch_code = 'MAIN'",
+            "warehouse.warehouse_code = 'DEFAULT'",
+            "branch_assignment.correlation_id = '$setupOperationIdSql'",
+            "warehouse_assignment.correlation_id = '$setupOperationIdSql'",
+            "accounting_receipt.organization_id = '$organizationIdSql'",
+            "The Platform Organization/Accounting receipts do not carry the same verified Owner and Organization identities.",
+            "$expected = '1|1|1|1|1|1|1|1|6|6|1|1|1|1|1|1|1|1|1|1|1|1'",
+        ):
+            self.assertIn(required_proof, COMPLETION_E2E)
+
     def test_owner_bound_and_recovery_key_enrollment_are_not_setup_completion(self):
         self.assertIn("private bool _ownerBound;", WIZARD)
         self.assertIn("private bool _ownerRecoveryKeyEnrolled;", WIZARD)
