@@ -2001,7 +2001,7 @@ function Restore-TestSetupLifecycleState {
         do {
             Start-Sleep -Seconds 1
             $networkPath = Join-Path $env:ProgramData 'MD-Gsm\Network\api-network.json'
-            $networkState = (Get-Content -LiteralPath $networkPath -Raw | ConvertFrom-Json).Network
+            $networkState = (Read-MachineLocalNetworkConfiguration -TimeoutSeconds 2).Network
             $rule = Get-NetFirewallRule -Name 'MDGsmApiHttps5081' -ErrorAction SilentlyContinue
             $bundle = Join-Path $env:PUBLIC 'Documents\MD-Gsm-Client-Connection.mdgsm.json'
         } while (([bool]$networkState.RemoteAccessEnabled -or $null -ne $rule -or (Test-Path -LiteralPath $bundle)) -and [DateTime]::UtcNow -lt $deadline)
@@ -2022,7 +2022,7 @@ function Invoke-SetupCompletionNetworkActivationTest {
     $script:setupLifecycleOriginalBytes = [System.IO.File]::ReadAllBytes($statePath)
     try {
         $initialState = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
-        $initialNetwork = (Get-Content -LiteralPath $networkPath -Raw | ConvertFrom-Json).Network
+        $initialNetwork = (Read-MachineLocalNetworkConfiguration -TimeoutSeconds 15).Network
         $initialRule = Get-NetFirewallRule -Name 'MDGsmApiHttps5081' -ErrorAction SilentlyContinue
         $installationId = [string]$initialState.InstallationId
         $setupOperationId = [string]$initialState.SetupOperationId
@@ -2146,7 +2146,7 @@ function Invoke-SetupCompletionNetworkActivationTest {
             Start-Sleep -Seconds 1
 
             try {
-                $networkState = (Get-Content -LiteralPath $networkPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop).Network
+                $networkState = (Read-MachineLocalNetworkConfiguration -TimeoutSeconds 2).Network
             } catch {
                 $networkState = $null
             }
