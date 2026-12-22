@@ -405,7 +405,8 @@ SELECT
      AND accounting_receipt.period_id = '$accountingFiscalPeriodIdSql'
      AND accounting_receipt.payload_fingerprint_version = 1
      AND encode(accounting_receipt.payload_fingerprint, 'hex') = '$accountingFingerprintSql'
-     AND isfinite(accounting_receipt.created_at_utc))::text || '|' ||
+     AND isfinite(accounting_receipt.created_at_utc)
+     AND accounting_receipt.created_at_utc <= clock_timestamp())::text || '|' ||
  (SELECT count(*)
     FROM organization.first_run_receipts AS org_receipt
    WHERE org_receipt.receipt_id = '$organizationReceiptIdSql'
