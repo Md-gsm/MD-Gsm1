@@ -399,6 +399,10 @@ public static class MDGsmO46WizardNativeWindow {
     $testShopName = 'MD-Gsm CI Store ' + $suffix
     $persianCalendar = New-Object System.Globalization.PersianCalendar
     $testFiscalYear = $persianCalendar.GetYear([DateTime]::Now).ToString([System.Globalization.CultureInfo]::InvariantCulture)
+    $expectedDefaultFiscalYear = -join ($testFiscalYear.ToCharArray() | ForEach-Object {
+        $digit = [int]$_
+        if ($digit -ge 48 -and $digit -le 57) { [char](1776 + $digit - 48) } else { $_ }
+    })
 
     $usernameValue = [System.Windows.Automation.ValuePattern]$usernameControl.GetCurrentPattern(
         [System.Windows.Automation.ValuePattern]::Pattern)
@@ -410,20 +414,28 @@ public static class MDGsmO46WizardNativeWindow {
         [System.Windows.Automation.ValuePattern]::Pattern)
     $phoneValue = [System.Windows.Automation.ValuePattern]$phoneControl.GetCurrentPattern(
         [System.Windows.Automation.ValuePattern]::Pattern)
+
+    # The Jalali year is a one-time default captured when the form is created.
+    # Prove the initial value before editing any other input; do not overwrite it.
+    if ($fiscalYearValue.Current.Value -cne $expectedDefaultFiscalYear) {
+        throw 'The initial Wizard fiscal-year default does not match the current PersianCalendar year.'
+    }
     $usernameValue.SetValue($testUsername)
     $shopNameValue.SetValue($testShopName)
-    $fiscalYearValue.SetValue($testFiscalYear)
     $phoneValue.SetValue($ownerPhoneInput)
-
     $passwordControl.SetFocus()
     [System.Windows.Forms.SendKeys]::SendWait($testPassword)
+    Start-Sleep -Milliseconds 500
 
     if ($usernameValue.Current.Value -cne $testUsername -or
         $shopNameValue.Current.Value -cne $testShopName -or
-        $fiscalYearValue.Current.Value -cne $testFiscalYear -or
+        $fiscalYearValue.Current.Value -cne $expectedDefaultFiscalYear -or
         $displayNameValue.Current.Value -cne $expectedDisplayName -or
         $phoneValue.Current.Value -cne $ownerPhoneInput) {
         throw 'The real six-field WPF Owner form did not retain the entered values and both required prefilled Owner profile defaults.'
+    }
+    if ($fiscalYearValue.Current.Value -cne $expectedDefaultFiscalYear) {
+        throw 'The untouched default Jalali fiscal year changed while the six-field form remained open.'
     }
     if ($displayNameValue.Current.IsReadOnly -or $phoneValue.Current.IsReadOnly) {
         throw 'The prefilled Owner display name and owner mobile number must both remain editable before OwnerBound.'
@@ -471,16 +483,232 @@ public static class MDGsmO46WizardNativeWindow {
         throw 'The Central Setup OwnerBound receipt did not match the exact InstallationId, SetupOperationId and PostgreSQL AccountId.'
     }
 
+    # First Owner claim is committed by IdentityAccess before the recovery-key
+    # handoff. Cancel the first unregistered key, verify the short-lived setup
+    # session is logged out, then terminate Desktop and restart the same Wizard.
     $recoveryKeyWindow = $null
     $recoveryKeyDeadline = [DateTime]::UtcNow.AddSeconds(45)
     do {
         $recoveryKeyWindow = Find-O46TopLevelWindowOptional -ProcessId $wizard.Id -Title 'MD-Gsm · کلید بازیابی مالک'
         if ($null -ne $recoveryKeyWindow) { break }
-        Start-Sleep -Milliseconds 200
+        Start-Sleep -Milliseconds 100
     } while ([DateTime]::UtcNow -lt $recoveryKeyDeadline)
-
     if ($null -eq $recoveryKeyWindow) {
-        throw 'The First-Run Wizard did not display the Owner offline recovery key before setup continuation.'
+        throw 'The First-Run Wizard did not reach the post-OwnerBound recovery-key handoff.'
+    }
+
+    $preRestartState = Read-O46SetupStateJson -Path $SetupStatePath -LockTimeoutMilliseconds 10000
+    $firstRunInputNames = @($preRestartState.FirstRunInputs.PSObject.Properties.Name | Sort-Object)
+    $expectedFirstRunInputNames = @(
+        'CapturedAtUtc', 'ContractVersion', 'InstallationId', 'JalaliFiscalYear',
+        'PayloadFingerprint', 'SetupOperationId', 'ShopDisplayName'
+    )
+    if (($firstRunInputNames -join '|') -cne ($expectedFirstRunInputNames -join '|') -or
+        [string]$preRestartState.FirstRunInputs.ShopDisplayName -cne $testShopName -or
+        [int]$preRestartState.FirstRunInputs.JalaliFiscalYear -ne [int]$testFiscalYear) {
+        throw 'Platform FirstRunInputs did not contain exactly the non-secret Shop/FiscalYear handoff fields and their installation binding.'
+    }
+
+    $preRestartStateText = [System.IO.File]::ReadAllText($SetupStatePath)
+    if ($preRestartStateText.Contains($testPassword, [StringComparison]::Ordinal) -or
+        $preRestartStateText.Contains($testUsername, [StringComparison]::Ordinal) -or
+        $preRestartStateText.Contains($ownerPhoneInput, [StringComparison]::Ordinal) -or
+        $preRestartStateText.Contains($expectedOwnerPhone, [StringComparison]::Ordinal) -or
+        $preRestartStateText.Contains($expectedDisplayName, [StringComparison]::Ordinal) -or
+        $preRestartStateText -match '(?i)"[^"]*(?:password|username|phone|displayname)[^"]*"\s*:') {
+        throw 'A credential or IdentityAccess-owned Owner profile field leaked into the Platform setup-state file.'
+    }
+
+    $ownerPreRestartSql = @"
+SELECT
+    (SELECT count(*) FROM identity.accounts WHERE is_bootstrap_account=TRUE)::text || '|' ||
+    (SELECT count(*) FROM identity.product_owner_bindings
+      WHERE installation_id='$($installationId.ToString('D'))'
+        AND account_id='$($accountId.ToString('D'))'
+        AND setup_operation_id='$($setupOperationId.ToString('D'))')::text || '|' ||
+    (SELECT count(*) FROM identity.bootstrap_operations
+      WHERE installation_id='$($installationId.ToString('D'))'
+        AND account_id='$($accountId.ToString('D'))'
+        AND setup_operation_id='$($setupOperationId.ToString('D'))')::text || '|' ||
+    (SELECT count(*) FROM identity.security_audit_events
+      WHERE event_type='ProductOwnerBootstrapClaimed'
+        AND correlation_id='$($setupOperationId.ToString('D'))')::text || '|' ||
+    (SELECT count(*) FROM identity.owner_offline_recovery_keys
+      WHERE account_id='$($accountId.ToString('D'))')::text || '|' ||
+    (SELECT count(*) FROM identity.sessions
+      WHERE account_id='$($accountId.ToString('D'))'
+        AND revoked_at_utc IS NULL
+        AND lease_expires_at_utc > clock_timestamp()
+        AND last_seen_at_utc > clock_timestamp() - interval '15 minutes')::text;
+"@
+    $ownerPreRestartDatabaseProof = Invoke-O46FixturePsqlQuery -Database 'mdgsm' -Sql $ownerPreRestartSql
+    if ($ownerPreRestartDatabaseProof -cne '1|1|1|1|0|1') {
+        throw ('IdentityAccess did not commit exactly one Owner before recovery-key enrollment. SafeCounts=' + $ownerPreRestartDatabaseProof)
+    }
+
+    $preRestartStateHash = (Get-FileHash -LiteralPath $SetupStatePath -Algorithm SHA256).Hash
+    $preRestartReceiptJson = $preRestartState.Receipts.OwnerBound | ConvertTo-Json -Compress -Depth 12
+    $wizardExecutablePath = [string]$wizardCim.ExecutablePath
+    if ([string]::IsNullOrWhiteSpace($wizardExecutablePath)) {
+        $wizard.Refresh()
+        try { $wizardExecutablePath = [string]$wizard.MainModule.FileName } catch { }
+    }
+    if ([string]::IsNullOrWhiteSpace($wizardExecutablePath) -or
+        -not (Test-Path -LiteralPath $wizardExecutablePath -PathType Leaf)) {
+        throw 'The original Wizard executable path could not be verified for the process-restart proof.'
+    }
+
+    # The cancelled key is not enrolled. Its temporary owner session must be
+    # explicitly logged out by EnsureOwnerRecoveryKeyEnrolledAsync before exit.
+    $cancelRecoveryKeyControl = Get-O46AutomationElement -Root $recoveryKeyWindow -AutomationId 'IdentityAccess.OwnerRecoveryKey.Cancel'
+    $cancelRecoveryKeyControl.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $cancelDeadline = [DateTime]::UtcNow.AddSeconds(20)
+    do {
+        $remainingRecoveryKeyWindow = Find-O46TopLevelWindowOptional -ProcessId $wizard.Id -Title 'MD-Gsm · کلید بازیابی مالک'
+        if ($null -eq $remainingRecoveryKeyWindow) { break }
+        Start-Sleep -Milliseconds 100
+    } while ([DateTime]::UtcNow -lt $cancelDeadline)
+    if ($null -ne $remainingRecoveryKeyWindow) {
+        throw 'The unregistered Owner recovery-key handoff did not close after explicit cancellation.'
+    }
+
+    $automationRoot = [System.Windows.Automation.AutomationElement]::FromHandle($wizard.MainWindowHandle)
+    $pendingSubmit = Get-O46AutomationElement -Root $automationRoot -AutomationId 'O46.Submit'
+    if ($pendingSubmit.Current.Name -cne 'ثبت کلید بازیابی و ادامه راه‌اندازی' -or
+        -not $pendingSubmit.Current.IsEnabled) {
+        throw 'Cancelling an unregistered recovery-key handoff did not preserve the resumable OwnerBound Wizard state.'
+    }
+
+    $ownerAfterCancelSql = @"
+SELECT count(*) FILTER (
+           WHERE revoked_at_utc IS NULL
+             AND lease_expires_at_utc > clock_timestamp()
+             AND last_seen_at_utc > clock_timestamp() - interval '15 minutes')::text
+FROM identity.sessions
+WHERE account_id='$($accountId.ToString('D'))';
+"@
+    $ownerAfterCancelSessions = Invoke-O46FixturePsqlQuery -Database 'mdgsm' -Sql $ownerAfterCancelSql
+    if ($ownerAfterCancelSessions -cne '0') {
+        throw 'The temporary Wizard-only IdentityAccess session was not logged out after the recovery-key dialog was cancelled.'
+    }
+
+    $afterCancelStateHash = (Get-FileHash -LiteralPath $SetupStatePath -Algorithm SHA256).Hash
+    if ($afterCancelStateHash -cne $preRestartStateHash) {
+        throw 'Cancelling the unregistered recovery-key handoff unexpectedly changed the durable Owner or Platform input receipts.'
+    }
+
+    Stop-Process -Id $wizard.Id -Force -ErrorAction Stop
+    $exitDeadline = [DateTime]::UtcNow.AddSeconds(15)
+    while ($null -ne (Get-Process -Id $wizard.Id -ErrorAction SilentlyContinue) -and
+           [DateTime]::UtcNow -lt $exitDeadline) {
+        Start-Sleep -Milliseconds 100
+    }
+    if ($null -ne (Get-Process -Id $wizard.Id -ErrorAction SilentlyContinue)) {
+        throw 'The original Desktop process did not terminate for the Owner receipt restart proof.'
+    }
+
+    $restartedWizard = Start-Process -FilePath $wizardExecutablePath -WorkingDirectory ([System.IO.Path]::GetDirectoryName($wizardExecutablePath)) -PassThru -ErrorAction Stop
+    $WizardProcessId = $restartedWizard.Id
+    $restartDeadline = [DateTime]::UtcNow.AddSeconds(75)
+    $wizardReady = $false
+    do {
+        $candidateWizard = Get-Process -Id $WizardProcessId -ErrorAction SilentlyContinue
+        if ($null -ne $candidateWizard) {
+            $candidateWizard.Refresh()
+            if ($candidateWizard.SessionId -ne $WizardExpectedSessionId) {
+                throw 'The restarted Wizard did not remain in the original interactive Windows session.'
+            }
+            if (-not $candidateWizard.HasExited -and
+                $candidateWizard.MainWindowHandle -ne [IntPtr]::Zero -and
+                $candidateWizard.MainWindowTitle -ceq 'راه‌اندازی اولیه سرور — MD-Gsm') {
+                $wizard = $candidateWizard
+                $wizardReady = $true
+                break
+            }
+        }
+        Start-Sleep -Milliseconds 200
+    } while ([DateTime]::UtcNow -lt $restartDeadline)
+    if (-not $wizardReady) {
+        throw 'The Desktop process did not reopen the incomplete First-Run Wizard after the Owner claim restart.'
+    }
+
+    $restartedWizardCim = Get-CimInstance Win32_Process -Filter ('ProcessId={0}' -f $WizardProcessId) -ErrorAction Stop
+    $restartedWizardOwner = Invoke-CimMethod -InputObject $restartedWizardCim -MethodName GetOwner
+    $restartedWizardUser = [string]$restartedWizardOwner.Domain + [char]92 + [string]$restartedWizardOwner.User
+    if ($restartedWizardOwner.ReturnValue -ne 0 -or
+        -not [string]::Equals($restartedWizardUser, $WizardExpectedUser, [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'The restarted Wizard process is not running as the exact original Setup user.'
+    }
+
+    $afterRestartState = Read-O46SetupStateJson -Path $SetupStatePath -LockTimeoutMilliseconds 10000
+    $afterRestartStateHash = (Get-FileHash -LiteralPath $SetupStatePath -Algorithm SHA256).Hash
+    $afterRestartReceiptJson = $afterRestartState.Receipts.OwnerBound | ConvertTo-Json -Compress -Depth 12
+    if ($afterRestartStateHash -cne $preRestartStateHash -or
+        $afterRestartReceiptJson -cne $preRestartReceiptJson -or
+        $afterRestartState.Status -cne 'OwnerBound') {
+        throw 'The OwnerBound IdentityAccess receipt or non-secret Platform inputs changed across the Desktop process restart.'
+    }
+
+    $ownerAfterRestartDatabaseProof = Invoke-O46FixturePsqlQuery -Database 'mdgsm' -Sql $ownerPreRestartSql
+    if ($ownerAfterRestartDatabaseProof -cne '1|1|1|1|0|0') {
+        throw ('Desktop restart did not recover the same one-time IdentityAccess Owner claim without a second session or recovery key. SafeCounts=' + $ownerAfterRestartDatabaseProof)
+    }
+
+    [void][MDGsmO46WizardNativeWindow]::SetForegroundWindow($wizard.MainWindowHandle)
+    Start-Sleep -Milliseconds 300
+    $automationRoot = [System.Windows.Automation.AutomationElement]::FromHandle($wizard.MainWindowHandle)
+    $resumedUsernameControl = Get-O46AutomationElement -Root $automationRoot -AutomationId 'O46.Username'
+    $resumedPasswordControl = Get-O46AutomationElement -Root $automationRoot -AutomationId 'O46.Password'
+    $resumedPhoneControl = Get-O46AutomationElement -Root $automationRoot -AutomationId 'O46.Phone'
+    $resumedDisplayNameControl = Get-O46AutomationElement -Root $automationRoot -AutomationId 'O46.DisplayName'
+    $resumedShopNameControl = Get-O46AutomationElement -Root $automationRoot -AutomationId 'Setup.ShopName'
+    $resumedFiscalYearControl = Get-O46AutomationElement -Root $automationRoot -AutomationId 'Setup.JalaliFiscalYear'
+    $submitControl = Get-O46AutomationElement -Root $automationRoot -AutomationId 'O46.Submit'
+    $recoverAfterRestartControl = Get-O46AutomationElement -Root $automationRoot -AutomationId 'O46.Recover'
+
+    if ($submitControl.Current.Name -cne 'ثبت کلید بازیابی و ادامه راه‌اندازی' -or
+        -not $submitControl.Current.IsEnabled -or
+        -not $resumedUsernameControl.Current.IsEnabled -or
+        -not $resumedPasswordControl.Current.IsEnabled -or
+        $resumedPhoneControl.Current.IsEnabled -or
+        $resumedDisplayNameControl.Current.IsEnabled -or
+        $resumedShopNameControl.Current.IsEnabled -or
+        $resumedFiscalYearControl.Current.IsEnabled -or
+        $recoverAfterRestartControl.Current.IsEnabled) {
+        throw 'The restarted Wizard did not restore the pending OwnerBound/key-enrollment-only form state.'
+    }
+
+    $resumedShopNameValue = [System.Windows.Automation.ValuePattern]$resumedShopNameControl.GetCurrentPattern(
+        [System.Windows.Automation.ValuePattern]::Pattern)
+    $resumedFiscalYearValue = [System.Windows.Automation.ValuePattern]$resumedFiscalYearControl.GetCurrentPattern(
+        [System.Windows.Automation.ValuePattern]::Pattern)
+    if ($resumedShopNameValue.Current.Value -cne $testShopName -or
+        $resumedFiscalYearValue.Current.Value -cne $expectedDefaultFiscalYear) {
+        throw 'The restarted Wizard did not restore the exact Platform-owned Shop and original default Jalali year.'
+    }
+
+    $resumedUsernameValue = [System.Windows.Automation.ValuePattern]$resumedUsernameControl.GetCurrentPattern(
+        [System.Windows.Automation.ValuePattern]::Pattern)
+    $resumedUsernameValue.SetValue($testUsername)
+    $resumedPasswordControl.SetFocus()
+    [System.Windows.Forms.SendKeys]::SendWait($testPassword)
+    if ($resumedUsernameValue.Current.Value -cne $testUsername -or
+        -not $submitControl.Current.IsEnabled) {
+        throw 'The restarted OwnerBound Wizard did not accept the existing Owner identity proof for key enrollment.'
+    }
+
+    $submitControl.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $recoveryKeyWindow = $null
+    $recoveryKeyDeadline = [DateTime]::UtcNow.AddSeconds(75)
+    do {
+        $recoveryKeyWindow = Find-O46TopLevelWindowOptional -ProcessId $wizard.Id -Title 'MD-Gsm · کلید بازیابی مالک'
+        if ($null -ne $recoveryKeyWindow) { break }
+        $wizard.Refresh()
+        if ($wizard.HasExited) { throw 'The restarted Wizard exited before completing the IdentityAccess recovery-key handoff.' }
+        Start-Sleep -Milliseconds 150
+    } while ([DateTime]::UtcNow -lt $recoveryKeyDeadline)
+    if ($null -eq $recoveryKeyWindow) {
+        throw 'The restarted OwnerBound Wizard did not authenticate the existing Owner and reopen the recovery-key handoff.'
     }
 
     $recoveryKeyControl = Get-O46AutomationElement -Root $recoveryKeyWindow -AutomationId 'IdentityAccess.OwnerRecoveryKey.Value'
@@ -489,11 +717,11 @@ public static class MDGsmO46WizardNativeWindow {
     $recoveryKeyText = [string]([System.Windows.Automation.ValuePattern]$recoveryKeyControl.GetCurrentPattern(
         [System.Windows.Automation.ValuePattern]::Pattern)).Current.Value
     if ($recoveryKeyText -notmatch '^MDG-OWNER-KEY-1\.[A-Za-z0-9_-]{43}$') {
-        throw 'The Wizard recovery-key dialog did not display a valid 256-bit offline key.'
+        throw 'The restarted Wizard did not generate a valid 256-bit offline Owner recovery key.'
     }
 
-    # Read the key only from the actual Wizard dialog, confirm its suffix and
-    # never log, export or persist the raw secret in CI artifacts.
+    # The cancelled pre-restart key was never enrolled. Only the newly generated
+    # post-restart key is submitted, and the raw value never enters an artifact.
     $recoverySuffix = $recoveryKeyText.Substring($recoveryKeyText.Length - 6, 6)
     $recoveryKeyText = $null
     $recoverySuffixValue = [System.Windows.Automation.ValuePattern]$recoverySuffixControl.GetCurrentPattern(
@@ -501,20 +729,23 @@ public static class MDGsmO46WizardNativeWindow {
     $recoverySuffixValue.SetValue($recoverySuffix)
     if ($recoverySuffixValue.Current.Value -ine $recoverySuffix -or
         -not $recoverySaveControl.Current.IsEnabled) {
-        throw 'The Wizard recovery-key confirmation did not enable the secure enrollment action.'
+        throw 'The restarted Wizard recovery-key suffix confirmation did not enable enrollment.'
     }
-
     $recoverySaveControl.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     $recoveryCloseDeadline = [DateTime]::UtcNow.AddSeconds(30)
     do {
         Start-Sleep -Milliseconds 200
         $remainingRecoveryKeyWindow = Find-O46TopLevelWindowOptional -ProcessId $wizard.Id -Title 'MD-Gsm · کلید بازیابی مالک'
-    } while ($null -ne $remainingRecoveryKeyWindow -and
-             [DateTime]::UtcNow -lt $recoveryCloseDeadline)
-
+    } while ($null -ne $remainingRecoveryKeyWindow -and [DateTime]::UtcNow -lt $recoveryCloseDeadline)
     if ($null -ne $remainingRecoveryKeyWindow) {
-        throw 'The Wizard recovery-key dialog did not close after its PostgreSQL enrollment was confirmed.'
+        throw 'The restarted Wizard recovery-key dialog did not close after durable PostgreSQL enrollment.'
     }
+
+    Write-Host 'PASS: the Wizard kept the default Jalali fiscal year unchanged while the six-field form remained open.'
+    Write-Host 'PASS: Platform FirstRunInputs retained only the non-secret Shop/FiscalYear handoff and did not store any IdentityAccess Owner credentials/profile fields.'
+    Write-Host 'PASS: IdentityAccess committed one Owner and one real claim before recovery-key enrollment; cancelling the key modal logged out the setup session.'
+    Write-Host 'PASS: a forced Desktop process termination/restart recovered the exact OwnerBound receipt and did not create a second Owner, operation or audit event.'
+    Write-Host 'PASS: the resumed Wizard restored the same Shop/FiscalYear values and accepted the existing Owner only for the pending key-enrollment step.'
 
     $ownerSql = @"
 SELECT
