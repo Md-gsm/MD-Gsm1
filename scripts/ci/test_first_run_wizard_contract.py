@@ -181,10 +181,11 @@ class FirstRunWizardContractTests(unittest.TestCase):
         self.assertIn("candidate_rows <> 0", COMPLETION_E2E)
         self.assertIn("Assert-PostgreSqlRows\n    Assert-NoOpeningFinanceInventoryDocuments", COMPLETION_E2E)
 
-    def test_owner_bound_is_not_reported_as_setup_completed(self):
+    def test_owner_bound_and_recovery_key_enrollment_are_not_setup_completion(self):
         self.assertIn("private bool _ownerBound;", WIZARD)
-        self.assertIn("Setup کامل نیست.", WIZARD)
-        self.assertIn("تا ثبت رسیدهای واقعی Organization و Accounting در پایگاه داده، Setup کامل نیست.", WIZARD)
+        self.assertIn("private bool _ownerRecoveryKeyEnrolled;", WIZARD)
+        self.assertIn("if (!_ownerBound || !_ownerRecoveryKeyEnrolled", WIZARD)
+        self.assertIn('StringComparer.Ordinal.Equals(reply.Status, "Completed")', WIZARD)
         self.assertNotIn("private bool _completed;", WIZARD)
 
 
