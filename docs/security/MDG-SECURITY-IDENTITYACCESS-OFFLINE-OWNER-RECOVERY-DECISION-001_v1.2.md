@@ -2,7 +2,7 @@
 
 **Decision date:** 2026-12-22  
 **Scope:** Recovery of the one immutable Product Owner account bound to the installation.  
-**Status:** Normative and merged to main. The offline recovery implementation, email recovery retirement and six-field mobile Wizard were merged by PR #262 at commit 18b6047f08bf6f26996f8a4ca68c718ac6e38771; all nine exact-head CI workflows passed before merge. The separate Runtime ACL hardening for deferred SMS challenges is tracked in PR #263.  
+**Status:** Normative candidate policy for PR #265. It supersedes v1.1 for the First-Run recovery-key handoff and normal-Login boundary; it becomes the active merged policy only after the candidate passes exact-head CI, independent review and merge.  
 **Supersedes:** Decision 001 v1.0 and all earlier email-only Owner recovery proposals, including the email OTP operational guide and email recovery API authorization design. Historical stage-08 records remain traceability artifacts only and are not active recovery requirements.
 
 ## 1. Product decision
