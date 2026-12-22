@@ -39,6 +39,20 @@ public sealed class InitialFiscalPeriodInputTests
     }
 
     [Fact]
+    public void Derives_the_non_leap_fiscal_year_and_preserves_the_nowruz_boundary()
+    {
+        var beforeNowruz = PersianFiscalYearInput.FromLocalDate(new DateOnly(2025, 3, 20));
+        var onNowruz = PersianFiscalYearInput.FromLocalDate(new DateOnly(2025, 3, 21));
+        var period = InitialFiscalPeriodInput.Create(onNowruz);
+
+        Assert.Equal(1403, beforeNowruz.Year);
+        Assert.Equal(1404, onNowruz.Year);
+        Assert.Equal(new DateOnly(2025, 3, 21), period.StartsOn);
+        Assert.Equal(new DateOnly(2026, 3, 20), period.EndsOn);
+        Assert.Equal(365, period.EndsOn.DayNumber - period.StartsOn.DayNumber + 1);
+    }
+
+    [Fact]
     public void Captures_current_jalali_year_from_an_explicit_local_date()
     {
         var beforeNowruz = PersianFiscalYearInput.FromLocalDate(new DateOnly(2026, 3, 20));
