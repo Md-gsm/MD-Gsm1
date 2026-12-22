@@ -334,7 +334,7 @@ class FirstRunWizardContractTests(unittest.TestCase):
             "period.period_id = '$accountingFiscalPeriodIdSql'",
             "period.starts_on = DATE '$expectedPeriodStart'",
             "period.ends_on = DATE '$expectedPeriodEnd'",
-            "The Platform Accounting receipt does not match the independently committed PostgreSQL FiscalPeriod and receipt.",
+            "The Platform Accounting receipt identity or canonical payload fingerprint is inconsistent.",
         ):
             self.assertIn(required_proof, COMPLETION_E2E)
 
