@@ -554,6 +554,14 @@ SELECT
 
     $preRestartStateHash = (Get-FileHash -LiteralPath $SetupStatePath -Algorithm SHA256).Hash
     $preRestartReceiptJson = $preRestartState.Receipts.OwnerBound | ConvertTo-Json -Compress -Depth 12
+    $wizardCim = Get-CimInstance Win32_Process -Filter ('ProcessId={0}' -f $wizard.Id) -ErrorAction Stop
+    $wizardOwner = Invoke-CimMethod -InputObject $wizardCim -MethodName GetOwner -ErrorAction Stop
+    $wizardOwnerName = [string]$wizardOwner.Domain + [char]92 + [string]$wizardOwner.User
+    if ($wizardOwner.ReturnValue -ne 0 -or
+        -not [string]::Equals($wizardOwnerName, $WizardExpectedUser, [StringComparison]::OrdinalIgnoreCase) -or
+        $wizard.SessionId -ne $WizardExpectedSessionId) {
+        throw 'The original Wizard process is not running under the exact expected Setup user and interactive session.'
+    }
     $wizardExecutablePath = [string]$wizardCim.ExecutablePath
     if ([string]::IsNullOrWhiteSpace($wizardExecutablePath)) {
         $wizard.Refresh()
