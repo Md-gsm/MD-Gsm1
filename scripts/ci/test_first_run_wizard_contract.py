@@ -214,6 +214,8 @@ class FirstRunWizardContractTests(unittest.TestCase):
         self.assertIn("$preRestartStateText.Contains($testPassword", E2E_SCRIPT)
         self.assertIn("$preRestartStateText.Contains($testUsername", E2E_SCRIPT)
         self.assertIn("$preRestartStateText.Contains($ownerPhoneInput", E2E_SCRIPT)
+        self.assertIn("password_hash IS NOT NULL AND length(password_hash) > 0", E2E_SCRIPT)
+        self.assertIn("password_hash_version > 0", E2E_SCRIPT)
         self.assertIn("PayloadFingerprint", E2E_SCRIPT)
         self.assertIn("ShopDisplayName", E2E_SCRIPT)
         self.assertIn("JalaliFiscalYear", E2E_SCRIPT)
