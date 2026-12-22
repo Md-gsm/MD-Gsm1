@@ -519,12 +519,26 @@ function Get-NormalizedOwnerProofUsername([string] $Username) {
 
 function Revoke-OwnerRecoveryKeyForNormalLoginProof([string] $Username) {
     $normalized = Get-NormalizedOwnerProofUsername $Username
-    # Disposable-runner negative proof only: the Wizard already generated and
-    # enrolled the key. Revoke that exact bound Owner's test verifier before
-    # ordinary Login to prove Dashboard access does not depend on key state.
-    # Run UPDATE and verification as separate PostgreSQL commands: a SELECT
-    # against the target table in the same data-modifying CTE statement uses
-    # that statement's original snapshot and would still observe the old row.
+    # Disposable-runner negative proof only. First prove that the exact account
+    # is the immutable Product Owner, then revoke only its enrolled test key.
+    # Keep the binding precondition separate from the UPDATE predicate: this
+    # avoids a planner/snapshot ambiguity while retaining an explicit Owner gate.
+    $ownerBindingSql = @"
+SELECT count(*)::text
+FROM identity.accounts AS account
+JOIN identity.product_owner_bindings AS owner_binding
+  ON owner_binding.account_id = account.account_id
+WHERE account.is_bootstrap_account = TRUE
+  AND account.login_name_normalized = '$normalized';
+"@
+    $boundOwnerCount = Invoke-SetupDatabaseQuery -Sql $ownerBindingSql
+    if ($boundOwnerCount -cne '1') {
+        throw ('The disposable Login-independence fixture did not identify exactly one bound Owner. BoundOwnerCount=' + $boundOwnerCount)
+    }
+
+    # The UPDATE and verification are separate PostgreSQL commands. A SELECT
+    # against the target table in the same data-modifying CTE statement shares
+    # that statement's original snapshot and can observe the old row version.
     $revokeSql = @"
 WITH revoked AS (
     UPDATE identity.owner_offline_recovery_keys AS recovery_key
@@ -533,11 +547,6 @@ WITH revoked AS (
      WHERE account.account_id = recovery_key.account_id
        AND account.is_bootstrap_account = TRUE
        AND account.login_name_normalized = '$normalized'
-       AND EXISTS (
-           SELECT 1
-             FROM identity.product_owner_bindings AS owner_binding
-            WHERE owner_binding.account_id = account.account_id
-       )
        AND recovery_key.revoked_at_utc IS NULL
      RETURNING recovery_key.recovery_key_id
 )
@@ -548,39 +557,23 @@ SELECT count(*)::text FROM revoked;
         throw ('The disposable Login-independence fixture did not revoke exactly one bound Owner recovery key. RevokedRows=' + $revokedCount)
     }
 
-    # This is deliberately a separate psql invocation/command so it receives
-    # a fresh PostgreSQL statement snapshot and proves the committed state.
+    # Fresh psql invocation: prove one Owner key exists and it is now revoked.
     $verificationSql = @"
 SELECT
  (SELECT count(*) FROM identity.owner_offline_recovery_keys AS recovery_key
    JOIN identity.accounts AS account ON account.account_id = recovery_key.account_id
   WHERE account.is_bootstrap_account = TRUE
-    AND account.login_name_normalized = '$normalized'
-    AND EXISTS (
-        SELECT 1
-          FROM identity.product_owner_bindings AS owner_binding
-         WHERE owner_binding.account_id = account.account_id
-    ))::text || '|' ||
+    AND account.login_name_normalized = '$normalized')::text || '|' ||
  (SELECT count(*) FROM identity.owner_offline_recovery_keys AS recovery_key
    JOIN identity.accounts AS account ON account.account_id = recovery_key.account_id
   WHERE account.is_bootstrap_account = TRUE
     AND account.login_name_normalized = '$normalized'
-    AND recovery_key.revoked_at_utc IS NULL
-    AND EXISTS (
-        SELECT 1
-          FROM identity.product_owner_bindings AS owner_binding
-         WHERE owner_binding.account_id = account.account_id
-    ))::text || '|' ||
+    AND recovery_key.revoked_at_utc IS NULL)::text || '|' ||
  (SELECT count(*) FROM identity.owner_offline_recovery_keys AS recovery_key
    JOIN identity.accounts AS account ON account.account_id = recovery_key.account_id
   WHERE account.is_bootstrap_account = TRUE
     AND account.login_name_normalized = '$normalized'
-    AND recovery_key.revoked_at_utc IS NOT NULL
-    AND EXISTS (
-        SELECT 1
-          FROM identity.product_owner_bindings AS owner_binding
-         WHERE owner_binding.account_id = account.account_id
-    ))::text;
+    AND recovery_key.revoked_at_utc IS NOT NULL)::text;
 "@
     $actual = Invoke-SetupDatabaseQuery -Sql $verificationSql
     if ($actual -cne '1|0|1') {
