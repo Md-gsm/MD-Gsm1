@@ -536,7 +536,7 @@ WHERE account.is_bootstrap_account = TRUE
 GROUP BY account.account_id;
 "@
     $ownerProof = Invoke-SetupDatabaseQuery -Sql $ownerSql
-    $ownerParts = @($ownerProof -split '\\|')
+    $ownerParts = @($ownerProof -split '\|')
     if ($ownerParts.Count -ne 3) {
         throw 'The disposable Login-independence fixture did not resolve exactly one immutable bound Owner.'
     }
