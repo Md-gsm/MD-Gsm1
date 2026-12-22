@@ -67,6 +67,10 @@
 - [x] The Wizard does not create sales/purchase invoices, receipts, payments, cash/bank transactions, vouchers, journal postings or opening balances.
 - [x] The Wizard does not create stock movements, stock quantities, counts or valuation.
 - [x] No fabricated customer, supplier or transaction history is part of the bootstrap path.
+- [x] Opening inventory is a separate post-Login document: all products/items, categories, quantities, purchase cost and sale price; no seller, purchase invoice, payable or purchase transaction.
+- [x] Initial accounting balances are a second separate post-Login document for obligations and debit/credit balances; no purchase/sales invoice is created.
+- [x] Neither post-Login opening document is created, prefilled or required before the Wizard's Completed → Login handoff.
+- [x] No canonical chart of accounts is seeded by the Wizard without separately approved source evidence.
 - [ ] Keep a dedicated negative assertion in the full first-run PostgreSQL E2E that counts relevant Finance/Accounting/Inventory document rows before and after setup; do not treat a documentation statement alone as proof.
 
 ## 6. Owner recovery and Login

@@ -59,7 +59,7 @@ No further customer selection is required. The Warehouse is a logical inventory 
 
 The shop name is the OrganizationUnit display/business name. It does not create or populate a legal-company record.
 
-The Wizard does not collect or configure legal registration data, tax identifiers, addresses, contact channels other than the Owner mobile number, invoice series, VAT/tax rates, bank/cash accounts, payment gateways, SMS provider credentials, inventory opening quantities, or accounting opening balances. These belong to their owning modules and later settings workflows.
+The Wizard does not collect or configure legal registration data, tax identifiers, addresses, contact channels other than the Owner mobile number, invoice series, VAT/tax rates, bank/cash accounts, payment gateways, SMS provider credentials, inventory opening quantities, or accounting opening balances. These belong to their owning modules and later settings workflows. The Wizard also does not seed a canonical chart of accounts; any future chart-of-accounts baseline requires a separately approved source and evidence.
 
 ## 5. Exact opening-document boundary
 
@@ -72,6 +72,16 @@ The opening stage creates **master/setup records only**:
 - technical, durable module receipts and Platform setup state.
 
 The opening stage creates **no business or financial documents**. In particular it creates no:
+
+### 5.1 Two separate opening documents after Login
+
+After Wizard completion and successful Owner Login, two distinct business workflows are expected; neither is part of First-Run and neither may delay the mandatory Login handoff:
+
+1. **Opening inventory document:** captures all products/items, categories, quantities, purchase cost and sale price. It is not a purchase invoice, has no seller, and creates no payable or ordinary purchase transaction.
+2. **Initial accounting balances document:** records who/what is owed and the corresponding debit/credit balances. It is independent of opening inventory and does not require or create a purchase or sales invoice.
+
+These documents are entered from inside the product after Login, using real business data. They are not inferred, fabricated or prefilled by the installer/Wizard. They are independent documents with their own module ownership, validation, authorization and audit trail.
+
 
 - sales or purchase invoice;
 - customer receipt, supplier payment, cash/bank transaction or payment order;
