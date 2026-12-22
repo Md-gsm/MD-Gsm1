@@ -324,7 +324,14 @@ function Assert-PostgreSqlRows {
     $warehouseAssignmentIdSql = Get-CanonicalGuidText $organizationReferences.AccountWarehouseAssignmentId 'Warehouse assignment ID'
     $accountingOrganizationIdSql = Get-CanonicalGuidText $s.Receipts.InitialFiscalPeriodCreated.ResourceReferences.OrganizationId 'Accounting OrganizationId'
     $organizationFingerprintSql = ([string]$organizationReceipt.PayloadFingerprint).ToLowerInvariant()
-    if ($organizationFingerprintSql -notmatch '^[0-9a-f]{64}
+    if ($organizationFingerprintSql -notmatch '^[0-9a-f]{64}$' -or
+        $organizationAccountIdSql -cne $ownerAccountIdSql -or
+        $organizationOwnerAccountIdSql -cne $ownerAccountIdSql -or
+        $accountingOrganizationIdSql -cne $organizationIdSql) {
+        throw 'The Platform Organization/Accounting receipts do not carry the same verified Owner and Organization identities.'
+    }
+
+    $admin = Unprotect-AdminSecret
     $old = [Environment]::GetEnvironmentVariable('PGPASSWORD', 'Process')
     try {
         [Environment]::SetEnvironmentVariable('PGPASSWORD', [string]$admin.SuperuserPassword, 'Process')
@@ -437,64 +444,6 @@ SELECT
         }
 
         Write-Host 'PASS: Platform OrganizationCreated receipt ID/fingerprint and all resource references exactly match the immutable PostgreSQL receipt, resources and Owner assignments.'
-        Write-Host ('PASS: exact WPF shop name was committed by Organization and Jalali fiscal year ' +
-            $jalaliFiscalYear + ' was committed by Accounting as ' + $expectedPeriodStart + ' through ' +
-            $expectedPeriodEnd + ' (inclusive).')
-    } finally {
-        [Environment]::SetEnvironmentVariable('PGPASSWORD', $old, 'Process')
-        $admin = $null
-    }
-}
- -or
-        $organizationAccountIdSql -cne $ownerAccountIdSql -or
-        $organizationOwnerAccountIdSql -cne $ownerAccountIdSql -or
-        $accountingOrganizationIdSql -cne $organizationIdSql) {
-        throw 'The Platform Organization/Accounting receipts do not carry the same verified Owner and Organization identities.'
-    }
-
-    $admin = Unprotect-AdminSecret
-    $old = [Environment]::GetEnvironmentVariable('PGPASSWORD', 'Process')
-    try {
-        [Environment]::SetEnvironmentVariable('PGPASSWORD', [string]$admin.SuperuserPassword, 'Process')
-        $sql = @"
-SELECT
- (SELECT count(*) FROM identity.accounts WHERE is_bootstrap_account=TRUE)::text || '|' ||
- (SELECT count(*) FROM organization.organizations)::text || '|' ||
- (SELECT count(*) FROM organization.organization_units)::text || '|' ||
- (SELECT count(*) FROM organization.branches)::text || '|' ||
- (SELECT count(*) FROM organization.warehouses)::text || '|' ||
- (SELECT count(*) FROM organization.account_branch_assignments)::text || '|' ||
- (SELECT count(*) FROM organization.account_warehouse_assignments)::text || '|' ||
- (SELECT count(*) FROM organization.first_run_receipts)::text || '|' ||
- (SELECT count(*) FROM organization.relationship_history)::text || '|' ||
- (SELECT count(*) FROM organization.audit_outbox_events WHERE source_module_code='organization')::text || '|' ||
- (SELECT count(*) FROM accounting.fiscal_periods)::text || '|' ||
- (SELECT count(*) FROM accounting.initial_fiscal_period_receipts)::text || '|' ||
- (SELECT count(*)
-    FROM organization.organization_units AS unit
-    JOIN organization.organizations AS org ON org.organization_id = unit.organization_id
-   WHERE org.installation_id = '$installationIdSql'
-     AND unit.unit_name = '$shopNameSql')::text || '|' ||
- (SELECT count(*)
-    FROM accounting.initial_fiscal_period_receipts AS receipt
-    JOIN accounting.fiscal_periods AS period
-      ON period.period_id = receipt.period_id
-     AND period.organization_id = receipt.organization_id
-   WHERE receipt.installation_id = '$installationIdSql'
-     AND receipt.setup_operation_id = '$setupOperationIdSql'
-     AND period.starts_on = DATE '$expectedPeriodStart'
-     AND period.ends_on = DATE '$expectedPeriodEnd'
-     AND period.status = 'Open'
-     AND period.version = 1)::text;
-"@
-        $result = & $PsqlPath -X -w -h 127.0.0.1 -p ([string]$port) -U postgres -d mdgsm -v ON_ERROR_STOP=1 -t -A -q -c $sql 2>&1
-        $code = $LASTEXITCODE
-        $actual = (@($result | ForEach-Object { [string]$_ }) -join '').Trim()
-        $expected = '1|1|1|1|1|1|1|1|6|6|1|1|1|1'
-        if ($code -ne 0 -or $actual -cne $expected) {
-            throw ('PostgreSQL first-run row/value proof failed. ExitCode=' + $code + '; Expected=' + $expected + '; Actual=' + $actual)
-        }
-
         Write-Host ('PASS: exact WPF shop name was committed by Organization and Jalali fiscal year ' +
             $jalaliFiscalYear + ' was committed by Accounting as ' + $expectedPeriodStart + ' through ' +
             $expectedPeriodEnd + ' (inclusive).')
