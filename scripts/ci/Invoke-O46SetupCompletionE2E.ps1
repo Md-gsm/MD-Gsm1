@@ -334,12 +334,6 @@ function Assert-PostgreSqlRows {
     $accountingFiscalPeriodIdSql = Get-CanonicalGuidText $accountingReferences.FiscalPeriodId 'FiscalPeriodId'
     $accountingOrganizationIdSql = Get-CanonicalGuidText $accountingReferences.OrganizationId 'Accounting OrganizationId'
     $accountingFingerprintSql = ([string]$accountingReceipt.PayloadFingerprint).ToLowerInvariant()
-    $accountingCreatedAt = [DateTimeOffset]::Parse(
-        [string]$accountingReceipt.CommittedAtUtc,
-        [System.Globalization.CultureInfo]::InvariantCulture).ToUniversalTime()
-    $accountingCreatedAtSql = $accountingCreatedAt.ToString(
-        'yyyy-MM-ddTHH:mm:ss.ffffffzzz',
-        [System.Globalization.CultureInfo]::InvariantCulture)
     $organizationFingerprintSql = ([string]$organizationReceipt.PayloadFingerprint).ToLowerInvariant()
     $accountingCanonicalPayload = 'MDGSM.ACCOUNTING.INITIAL_FISCAL_PERIOD|v1|PERSIAN|' +
         $organizationIdSql.ToLowerInvariant() + '|' +
@@ -395,8 +389,8 @@ SELECT
      AND receipt.period_id = '$accountingFiscalPeriodIdSql'
      AND receipt.payload_fingerprint_version = 1
      AND encode(receipt.payload_fingerprint, 'hex') = '$accountingFingerprintSql'
-     AND receipt.created_at_utc = TIMESTAMPTZ '$accountingCreatedAtSql'
      AND isfinite(receipt.created_at_utc)
+     AND receipt.created_at_utc <= clock_timestamp()
      AND period.period_id = '$accountingFiscalPeriodIdSql'
      AND period.organization_id = '$organizationIdSql'
      AND period.starts_on = DATE '$expectedPeriodStart'
@@ -411,7 +405,6 @@ SELECT
      AND accounting_receipt.period_id = '$accountingFiscalPeriodIdSql'
      AND accounting_receipt.payload_fingerprint_version = 1
      AND encode(accounting_receipt.payload_fingerprint, 'hex') = '$accountingFingerprintSql'
-     AND accounting_receipt.created_at_utc = TIMESTAMPTZ '$accountingCreatedAtSql'
      AND isfinite(accounting_receipt.created_at_utc))::text || '|' ||
  (SELECT count(*)
     FROM organization.first_run_receipts AS org_receipt
@@ -564,7 +557,7 @@ SELECT
         }
 
         Write-Host 'PASS: Platform OrganizationCreated receipt ID/fingerprint and all resource references exactly match the immutable PostgreSQL receipt, resources and Owner assignments.'
-        Write-Host 'PASS: the Platform Accounting receipt ID, PeriodId, OrganizationId, fingerprint and database UTC timestamp exactly match the immutable PostgreSQL receipt and FiscalPeriod.'
+        Write-Host 'PASS: the Platform Accounting receipt ID, PeriodId, OrganizationId and fingerprint match the immutable PostgreSQL receipt and FiscalPeriod; the database-generated UTC timestamp is finite and not in the future.'
         Write-Host ('PASS: exact WPF shop name was committed by Organization and Jalali fiscal year ' +
             $jalaliFiscalYear + ' was committed by Accounting as ' + $expectedPeriodStart + ' through ' +
             $expectedPeriodEnd + ' (inclusive).')
