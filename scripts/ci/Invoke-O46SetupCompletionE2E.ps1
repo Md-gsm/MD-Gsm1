@@ -851,19 +851,54 @@ if ($Mode -eq 'Complete') {
     }
     Start-DesktopIfMissing
     $wizard = Wait-Window $wizardTitle 90
+    $proofForWizard = Read-OwnerLoginProof
     $root = [System.Windows.Automation.AutomationElement]::FromHandle($wizard.MainWindowHandle)
-    $button = $null
-    $until = [DateTime]::UtcNow.AddSeconds(30)
+    $button = Find-Control $root 'O46.Submit'
+    $recoveryEnrollmentLabel = 'ثبت کلید بازیابی و ادامه راه‌اندازی'
+    if ($button.Current.Name -cne $recoveryEnrollmentLabel) {
+        throw ('Resumed OwnerBound Wizard did not request its Wizard-only recovery-key status check. Observed=' + [string]$button.Current.Name)
+    }
+
+    $wizardUsername = Find-Control $root 'O46.Username'
+    $wizardPassword = Find-Control $root 'O46.Password'
+    $wizardUsernameValue = [System.Windows.Automation.ValuePattern]$wizardUsername.GetCurrentPattern(
+        [System.Windows.Automation.ValuePattern]::Pattern)
+    $wizardUsernameValue.SetValue([string]$proofForWizard.Username)
+    $wizardPassword.SetFocus()
+    [System.Windows.Forms.SendKeys]::SendWait([string]$proofForWizard.Password)
+    if ($wizardUsernameValue.Current.Value -cne [string]$proofForWizard.Username -or
+        -not $button.Current.IsEnabled) {
+        throw 'The resumed Wizard did not accept the original Owner authentication proof for its recovery-key status check.'
+    }
+
+    $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $wizardKeyCheckDeadline = [DateTime]::UtcNow.AddSeconds(75)
+    $keyDialogDuringResume = $null
     do {
+        $keyDialogDuringResume = Find-TopLevelWindowOptional -ProcessId $wizard.Id -Title 'MD-Gsm · کلید بازیابی مالک'
+        if ($null -ne $keyDialogDuringResume) {
+            throw 'The resumed Wizard attempted to generate a second recovery key although the first-run E2E must already have enrolled one.'
+        }
+
         $wizard.Refresh()
-        if ($wizard.HasExited -or $wizard.MainWindowHandle -eq [IntPtr]::Zero) { throw 'The real Setup Wizard exited before Continue.' }
-        $root = [System.Windows.Automation.AutomationElement]::FromHandle($wizard.MainWindowHandle)
-        $button = Find-Control $root 'O46.Submit'
-        if ($button.Current.Name -cne $continueLabel) { throw 'Wizard is not showing the post-OwnerBound Continue action.' }
-        if ($button.Current.IsEnabled) { break }
-        Start-Sleep -Milliseconds 200
-    } while ([DateTime]::UtcNow -lt $until)
-    if ($null -eq $button -or -not $button.Current.IsEnabled) { throw 'Post-OwnerBound Continue action remained disabled.' }
+        if ($wizard.HasExited -or $wizard.MainWindowHandle -eq [IntPtr]::Zero) {
+            throw 'The resumed Wizard exited during its recovery-key status check.'
+        }
+        $root = Get-WindowAutomationRoot $wizard
+        if ($null -ne $root) {
+            $button = Find-Control $root 'O46.Submit'
+            if ($button.Current.Name -ceq $continueLabel) { break }
+        }
+        Start-Sleep -Milliseconds 250
+    } while ([DateTime]::UtcNow -lt $wizardKeyCheckDeadline)
+
+    $proofForWizard.Password = $null
+    $proofForWizard = $null
+    if ($button.Current.Name -cne $continueLabel -or -not $button.Current.IsEnabled) {
+        throw 'The resumed Wizard did not verify the already-enrolled recovery key and return to the explicit Continue action.'
+    }
+    Write-Host 'PASS: the resumed OwnerBound Wizard verified the existing recovery-key enrollment and did not generate or display a second key.'
+
     Write-Host 'Starting the real WPF Continue action using Windows UI Automation.'
     $completionDeadline = [DateTime]::UtcNow.AddSeconds(360)
     $lastContinueInvocation = [DateTime]::MinValue
