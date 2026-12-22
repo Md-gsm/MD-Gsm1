@@ -278,7 +278,7 @@ class FirstRunWizardContractTests(unittest.TestCase):
         for required_proof in (
             "$s.Receipts.OrganizationCreated",
             "$organizationReceipt.ResourceReferences",
-            "$s.Receipts.InitialFiscalPeriodCreated.ResourceReferences.OrganizationId",
+            "$accountingReferences.OrganizationId",
             "org_receipt.receipt_id = '$organizationReceiptIdSql'",
             "org_receipt.installation_id = '$installationIdSql'",
             "org_receipt.setup_operation_id = '$setupOperationIdSql'",
@@ -321,6 +321,7 @@ class FirstRunWizardContractTests(unittest.TestCase):
             "$accountingReferences = $accountingReceipt.ResourceReferences",
             "$accountingReceipt.ModuleReceiptId",
             "$accountingReferences.FiscalPeriodId",
+            "$accountingReferences.OrganizationId",
             "$accountingFingerprintSql",
             "$accountingCreatedAtSql",
             "MDGSM.ACCOUNTING.INITIAL_FISCAL_PERIOD",
