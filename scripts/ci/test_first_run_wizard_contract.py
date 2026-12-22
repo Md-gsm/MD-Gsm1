@@ -298,7 +298,20 @@ class FirstRunWizardContractTests(unittest.TestCase):
             "warehouse_assignment.correlation_id = '$setupOperationIdSql'",
             "accounting_receipt.organization_id = '$organizationIdSql'",
             "The Platform Organization/Accounting receipts do not carry the same verified Owner and Organization identities.",
-            "$expected = '1|1|1|1|1|1|1|1|6|6|1|1|1|1|1|1|1|1|1|1|1|1'",
+            "history.correlation_id = '$setupOperationIdSql'",
+            "history.actor_account_id = '$ownerAccountIdSql'",
+            "history.resource_kind = 1",
+            "history.operation_code = 'organization.first.run.created'",
+            "history.resource_id = '$organizationUnitIdSql'",
+            "history.operation_code = 'organization.assignment.warehouse.first.run.created'",
+            "event.source_event_id = history.event_id",
+            "event.correlation_id = '$setupOperationIdSql'",
+            "event.audit_stream_id = '$organizationIdSql'",
+            "event.event_type_code = CASE history.operation_code",
+            "event.intent_digest) = 32",
+            "organization.audit_outbox_delivery AS delivery",
+            "delivery.event_id",
+            "$expected = '1|1|1|1|1|1|1|1|6|6|1|1|1|1|1|1|1|1|1|1|1|1|6|6|6|6'",
         ):
             self.assertIn(required_proof, COMPLETION_E2E)
 
