@@ -359,7 +359,7 @@ BEGIN
         SELECT namespace.nspname, relation.relname
           FROM pg_catalog.pg_class AS relation
           JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid = relation.relnamespace
-         WHERE relation.relkind IN ('r', 'p', 'f', 'v', 'm')
+         WHERE relation.relkind IN ('r', 'p', 'v', 'm')
            AND (
                 namespace.nspname = 'stock'
                 OR (
