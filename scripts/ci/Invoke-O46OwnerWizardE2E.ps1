@@ -535,6 +535,11 @@ SELECT
     (SELECT count(*) FROM identity.security_audit_events
       WHERE event_type='ProductOwnerBootstrapClaimed'
         AND correlation_id='$($setupOperationId.ToString('D'))')::text || '|' ||
+    (SELECT count(*) FROM identity.accounts
+      WHERE account_id='$($accountId.ToString('D'))'
+        AND is_bootstrap_account=TRUE
+        AND password_hash IS NOT NULL AND length(password_hash) > 0
+        AND password_hash_version > 0)::text || '|' ||
     (SELECT count(*) FROM identity.owner_offline_recovery_keys
       WHERE account_id='$($accountId.ToString('D'))')::text || '|' ||
     (SELECT count(*) FROM identity.sessions
@@ -544,7 +549,7 @@ SELECT
         AND last_seen_at_utc > clock_timestamp() - interval '15 minutes')::text;
 "@
     $ownerPreRestartDatabaseProof = Invoke-O46FixturePsqlQuery -Database 'mdgsm' -Sql $ownerPreRestartSql
-    if ($ownerPreRestartDatabaseProof -cne '1|1|1|1|0|1') {
+    if ($ownerPreRestartDatabaseProof -cne '1|1|1|1|1|0|1') {
         throw ('IdentityAccess did not commit exactly one Owner before recovery-key enrollment. SafeCounts=' + $ownerPreRestartDatabaseProof)
     }
 
@@ -662,7 +667,7 @@ WHERE account_id='$($accountId.ToString('D'))';
     }
 
     $ownerAfterRestartDatabaseProof = Invoke-O46FixturePsqlQuery -Database 'mdgsm' -Sql $ownerPreRestartSql
-    if ($ownerAfterRestartDatabaseProof -cne '1|1|1|1|0|0') {
+    if ($ownerAfterRestartDatabaseProof -cne '1|1|1|1|1|0|0') {
         throw ('Desktop restart did not recover the same one-time IdentityAccess Owner claim without a second session or recovery key. SafeCounts=' + $ownerAfterRestartDatabaseProof)
     }
 
