@@ -348,6 +348,63 @@ SELECT
         $admin = $null
     }
 }
+function Assert-NoOpeningFinanceInventoryDocuments {
+    # Query the real PostgreSQL catalog, not a hard-coded list of table names.
+    # All rows in Finance, Inventory and Stock module tables are forbidden during
+    # first-run. Accounting may contain only the two setup-owned FiscalPeriod rows.
+    # The final predicate also catches recognizable financial/stock document tables
+    # if a later migration places them outside their owning module schema.
+    $sql = @'
+DO $$
+DECLARE
+    candidate record;
+    candidate_rows bigint;
+BEGIN
+    FOR candidate IN
+        SELECT namespace.nspname, relation.relname
+          FROM pg_catalog.pg_class AS relation
+          JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid = relation.relnamespace
+         WHERE relation.relkind IN ('r', 'p')
+           AND (
+                namespace.nspname IN ('finance', 'inventory', 'stock')
+                OR (
+                    namespace.nspname = 'accounting'
+                    AND relation.relname NOT IN ('fiscal_periods', 'initial_fiscal_period_receipts')
+                )
+                OR (
+                    namespace.nspname NOT IN (
+                        'pg_catalog', 'information_schema', 'identity', 'identity_bootstrap',
+                        'organization', 'audit_security', 'auditsecurity', 'persons',
+                        'finance', 'accounting', 'inventory', 'stock')
+                    AND lower(relation.relname) ~
+                        '(journal|voucher|transaction|posting|ledger|opening.?balance|balance|stock|inventory|valuation|movement|position|quantity|count|invoice|payment|receipt|cash|bank)'
+                )
+           )
+    LOOP
+        EXECUTE pg_catalog.format(
+            'SELECT count(*) FROM %I.%I',
+            candidate.nspname,
+            candidate.relname)
+        INTO candidate_rows;
+
+        IF candidate_rows <> 0 THEN
+            RAISE EXCEPTION
+                'First-run created forbidden Finance/Inventory rows: %.% contains % row(s).',
+                candidate.nspname, candidate.relname, candidate_rows
+                USING ERRCODE = 'P0001';
+        END IF;
+    END LOOP;
+END
+$$;
+SELECT 'no-opening-finance-inventory-rows';
+'@
+    $actual = Invoke-SetupDatabaseQuery -Sql $sql
+    if ($actual -cne 'no-opening-finance-inventory-rows') {
+        throw ('The first-run Finance/Inventory negative PostgreSQL assertion returned an unexpected result: ' + $actual)
+    }
+    Write-Host 'PASS: PostgreSQL catalog scan found no Finance/Inventory/Stock rows, no additional Accounting tables with rows, and no recognized financial or inventory document rows outside those schemas.'
+}
+
 function Assert-AuditSecurityDelivery([int] $TimeoutSeconds = 120) {
     $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
     $lastState = 'not_checked'
@@ -452,25 +509,92 @@ WHERE a.is_bootstrap_account = TRUE
         throw ('Dashboard close did not revoke the Owner PostgreSQL session. SafeCounts=' + $actual)
     }
 }
-function Assert-OwnerRecoveryKeyEnrollment([string] $Username) {
+function Get-NormalizedOwnerProofUsername([string] $Username) {
     $normalized = $Username.Normalize([System.Text.NormalizationForm]::FormC).ToUpperInvariant()
     if ($normalized -notmatch '^CIOWNER[0-9A-F]{12}$') {
         throw 'Owner recovery-key proof username is outside the generated CI-only identifier shape.'
     }
+    return $normalized
+}
 
+function Revoke-OwnerRecoveryKeyForNormalLoginProof([string] $Username) {
+    $normalized = Get-NormalizedOwnerProofUsername $Username
+    # This proof runs for multiple Login/restart cycles. Revoke exactly once,
+    # then verify the already-revoked state on later cycles.
+    $ownerSql = @"
+SELECT account.account_id::text || '|' ||
+       count(recovery_key.recovery_key_id)::text || '|' ||
+       count(recovery_key.recovery_key_id)
+           FILTER (WHERE recovery_key.revoked_at_utc IS NULL)::text
+FROM identity.accounts AS account
+JOIN identity.product_owner_bindings AS owner_binding
+  ON owner_binding.account_id = account.account_id
+LEFT JOIN identity.owner_offline_recovery_keys AS recovery_key
+  ON recovery_key.account_id = account.account_id
+WHERE account.is_bootstrap_account = TRUE
+  AND account.login_name_normalized = '$normalized'
+GROUP BY account.account_id;
+"@
+    $ownerProof = Invoke-SetupDatabaseQuery -Sql $ownerSql
+    $ownerParts = @($ownerProof -split '\|')
+    if ($ownerParts.Count -ne 3) {
+        throw 'The disposable Login-independence fixture did not resolve exactly one immutable bound Owner.'
+    }
+    $accountId = [Guid]::Empty
+    if (-not [Guid]::TryParse($ownerParts[0], [ref]$accountId) -or $accountId -eq [Guid]::Empty) {
+        throw 'The disposable Login-independence fixture returned an invalid bound Owner account identifier.'
+    }
+    if ($ownerParts[1] -cne '1' -or $ownerParts[2] -notin @('0', '1')) {
+        throw ('Expected exactly one Owner recovery-key row. TotalRows=' + $ownerParts[1] +
+            '; ActiveRows=' + $ownerParts[2])
+    }
+
+    if ($ownerParts[2] -ceq '1') {
+        $revokeSql = @"
+WITH revoked AS (
+    UPDATE identity.owner_offline_recovery_keys
+       SET revoked_at_utc = clock_timestamp()
+     WHERE account_id = '$($accountId.ToString())'::uuid
+       AND revoked_at_utc IS NULL
+     RETURNING recovery_key_id
+)
+SELECT count(*)::text FROM revoked;
+"@
+        $revokedCount = Invoke-SetupDatabaseQuery -Sql $revokeSql
+        if ($revokedCount -cne '1') {
+            throw ('Failed to revoke exactly one active Owner recovery key by immutable AccountId. RevokedRows=' + $revokedCount)
+        }
+    }
+
+    # A fresh psql invocation independently verifies the committed database state.
+    $verificationSql = @"
+SELECT count(*)::text || '|' ||
+       count(*) FILTER (WHERE revoked_at_utc IS NULL)::text || '|' ||
+       count(*) FILTER (WHERE revoked_at_utc IS NOT NULL)::text
+FROM identity.owner_offline_recovery_keys
+WHERE account_id = '$($accountId.ToString())'::uuid;
+"@
+    $verifiedState = Invoke-SetupDatabaseQuery -Sql $verificationSql
+    if ($verifiedState -cne '1|0|1') {
+        throw ('Expected one revoked and zero active Owner recovery keys. SafeCounts=' + $verifiedState)
+    }
+}
+
+function Assert-OwnerRecoveryKeyInactiveDuringNormalLogin([string] $Username) {
+    $normalized = Get-NormalizedOwnerProofUsername $Username
     $sql = @"
 SELECT
  count(*)::text || '|' ||
  count(*) FILTER (WHERE recovery_key.revoked_at_utc IS NULL)::text || '|' ||
- count(*) FILTER (WHERE octet_length(recovery_key.key_digest) = 32)::text
+ count(*) FILTER (WHERE recovery_key.revoked_at_utc IS NOT NULL)::text
 FROM identity.owner_offline_recovery_keys AS recovery_key
 JOIN identity.accounts AS account ON account.account_id = recovery_key.account_id
 WHERE account.is_bootstrap_account = TRUE
   AND account.login_name_normalized = '$normalized';
 "@
     $actual = Invoke-SetupDatabaseQuery -Sql $sql
-    if ($actual -cne '1|1|1') {
-        throw ('The mandatory Owner recovery-key enrollment did not persist exactly one active 256-bit verifier. SafeCounts=' + $actual)
+    if ($actual -cne '1|0|1') {
+        throw ('Normal Login unexpectedly depended on an active Owner recovery key. SafeCounts=' + $actual)
     }
 }
 
@@ -554,6 +678,7 @@ function Wait-ApiReadyForOwnerLogin([int] $TimeoutSeconds = 90) {
 function Invoke-OwnerLoginAndAssertDashboard($LoginProcess) {
     Wait-ApiReadyForOwnerLogin
     $proof = Read-OwnerLoginProof
+    Revoke-OwnerRecoveryKeyForNormalLoginProof -Username $proof.Username
     $result = $null
     try {
         $shell = New-Object -ComObject WScript.Shell
@@ -619,68 +744,16 @@ function Invoke-OwnerLoginAndAssertDashboard($LoginProcess) {
         $loginDeadline = [DateTime]::UtcNow.AddSeconds(90)
         $lastLoginMessage = ''
         $passwordChangeSubmitted = $false
-        $recoveryKeySetupSubmitted = $false
         do {
             foreach ($candidate in @(Get-DesktopProcesses)) {
                 $candidate.Refresh()
                 if ($candidate.MainWindowTitle -ceq $dashboardTitle) {
                     Assert-DesktopOwner $candidate
-                    # Never accept a Dashboard transition unless the mandatory
-                    # offline recovery verifier is present in PostgreSQL.
-                    Assert-OwnerRecoveryKeyEnrollment -Username $proof.Username
+                    Assert-OwnerRecoveryKeyInactiveDuringNormalLogin -Username $proof.Username
                     $dashboard = $candidate
                     break
                 }
                 if ($candidate.MainWindowTitle -ceq $loginTitle) {
-                    # LoginWindow intentionally blocks Dashboard until the Owner has
-                    # saved and confirmed a new offline recovery key. It is a second
-                    # top-level modal window, so Process.MainWindowTitle remains Login.
-                    $recoveryKeyWindow = Find-TopLevelWindowOptional -ProcessId $candidate.Id -Title 'MD-Gsm · کلید بازیابی مالک'
-                    if ($null -ne $recoveryKeyWindow) {
-                        if ($recoveryKeySetupSubmitted) {
-                            throw 'The mandatory Owner recovery-key dialog remained open after the enrollment request was submitted.'
-                        }
-
-                        $keyControl = Find-Control $recoveryKeyWindow 'IdentityAccess.OwnerRecoveryKey.Value'
-                        $suffixControl = Find-Control $recoveryKeyWindow 'IdentityAccess.OwnerRecoveryKey.ConfirmSuffix'
-                        $saveControl = Find-Control $recoveryKeyWindow 'IdentityAccess.OwnerRecoveryKey.Save'
-                        $keyValue = [System.Windows.Automation.ValuePattern]$keyControl.GetCurrentPattern(
-                            [System.Windows.Automation.ValuePattern]::Pattern)
-                        $keyText = [string]$keyValue.Current.Value
-                        if ($keyText -notmatch '^MDG-OWNER-KEY-1\.[A-Za-z0-9_-]{43}$') {
-                            throw 'The mandatory Owner recovery-key dialog did not expose a well-formed 256-bit one-time key.'
-                        }
-
-                        # The test reads the secret only from the actual dialog, enters
-                        # its confirmation suffix, and never writes the key to CI output.
-                        $confirmationSuffix = $keyText.Substring($keyText.Length - 6, 6)
-                        $keyText = $null
-                        $suffixValue = [System.Windows.Automation.ValuePattern]$suffixControl.GetCurrentPattern(
-                            [System.Windows.Automation.ValuePattern]::Pattern)
-                        $suffixValue.SetValue($confirmationSuffix)
-                        if ($suffixValue.Current.Value -ine $confirmationSuffix -or
-                            -not $saveControl.Current.IsEnabled) {
-                            throw 'The actual Owner recovery-key dialog did not accept the matching six-character confirmation.'
-                        }
-
-                        $saveControl.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-                        $recoveryKeySetupSubmitted = $true
-                        $recoveryKeyCloseDeadline = [DateTime]::UtcNow.AddSeconds(30)
-                        do {
-                            Start-Sleep -Milliseconds 200
-                            $remainingRecoveryKeyWindow = Find-TopLevelWindowOptional -ProcessId $candidate.Id -Title 'MD-Gsm · کلید بازیابی مالک'
-                        } while ($null -ne $remainingRecoveryKeyWindow -and
-                                 [DateTime]::UtcNow -lt $recoveryKeyCloseDeadline)
-
-                        if ($null -ne $remainingRecoveryKeyWindow) {
-                            throw 'The mandatory Owner recovery-key dialog did not close after the server enrollment response.'
-                        }
-
-                        Assert-OwnerRecoveryKeyEnrollment -Username $proof.Username
-                        Write-Host 'PASS: the real first-login Owner recovery-key dialog was confirmed and exactly one active 256-bit verifier was persisted; the secret was not logged.'
-                        continue
-                    }
-
                     $loginRoot = Get-WindowAutomationRoot $candidate
                     if ($null -eq $loginRoot) {
                         Start-Sleep -Milliseconds 100
@@ -807,19 +880,59 @@ if ($Mode -eq 'Complete') {
     }
     Start-DesktopIfMissing
     $wizard = Wait-Window $wizardTitle 90
+    $shell = New-Object -ComObject WScript.Shell
+    if (-not $shell.AppActivate([int]$wizard.Id)) {
+        throw 'Could not activate the resumed WPF Wizard before entering the Owner credential proof.'
+    }
+    Start-Sleep -Milliseconds 250
+    $proofForWizard = Read-OwnerLoginProof
     $root = [System.Windows.Automation.AutomationElement]::FromHandle($wizard.MainWindowHandle)
-    $button = $null
-    $until = [DateTime]::UtcNow.AddSeconds(30)
+    $button = Find-Control $root 'O46.Submit'
+    $recoveryEnrollmentLabel = 'ثبت کلید بازیابی و ادامه راه‌اندازی'
+    if ($button.Current.Name -cne $recoveryEnrollmentLabel) {
+        throw ('Resumed OwnerBound Wizard did not request its Wizard-only recovery-key status check. Observed=' + [string]$button.Current.Name)
+    }
+
+    $wizardUsername = Find-Control $root 'O46.Username'
+    $wizardPassword = Find-Control $root 'O46.Password'
+    $wizardUsernameValue = [System.Windows.Automation.ValuePattern]$wizardUsername.GetCurrentPattern(
+        [System.Windows.Automation.ValuePattern]::Pattern)
+    $wizardUsernameValue.SetValue([string]$proofForWizard.Username)
+    $wizardPassword.SetFocus()
+    [System.Windows.Forms.SendKeys]::SendWait([string]$proofForWizard.Password)
+    if ($wizardUsernameValue.Current.Value -cne [string]$proofForWizard.Username -or
+        -not $button.Current.IsEnabled) {
+        throw 'The resumed Wizard did not accept the original Owner authentication proof for its recovery-key status check.'
+    }
+
+    $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $wizardKeyCheckDeadline = [DateTime]::UtcNow.AddSeconds(75)
+    $keyDialogDuringResume = $null
     do {
+        $keyDialogDuringResume = Find-TopLevelWindowOptional -ProcessId $wizard.Id -Title 'MD-Gsm · کلید بازیابی مالک'
+        if ($null -ne $keyDialogDuringResume) {
+            throw 'The resumed Wizard attempted to generate a second recovery key although the first-run E2E must already have enrolled one.'
+        }
+
         $wizard.Refresh()
-        if ($wizard.HasExited -or $wizard.MainWindowHandle -eq [IntPtr]::Zero) { throw 'The real Setup Wizard exited before Continue.' }
-        $root = [System.Windows.Automation.AutomationElement]::FromHandle($wizard.MainWindowHandle)
-        $button = Find-Control $root 'O46.Submit'
-        if ($button.Current.Name -cne $continueLabel) { throw 'Wizard is not showing the post-OwnerBound Continue action.' }
-        if ($button.Current.IsEnabled) { break }
-        Start-Sleep -Milliseconds 200
-    } while ([DateTime]::UtcNow -lt $until)
-    if ($null -eq $button -or -not $button.Current.IsEnabled) { throw 'Post-OwnerBound Continue action remained disabled.' }
+        if ($wizard.HasExited -or $wizard.MainWindowHandle -eq [IntPtr]::Zero) {
+            throw 'The resumed Wizard exited during its recovery-key status check.'
+        }
+        $root = Get-WindowAutomationRoot $wizard
+        if ($null -ne $root) {
+            $button = Find-Control $root 'O46.Submit'
+            if ($button.Current.Name -ceq $continueLabel) { break }
+        }
+        Start-Sleep -Milliseconds 250
+    } while ([DateTime]::UtcNow -lt $wizardKeyCheckDeadline)
+
+    $proofForWizard.Password = $null
+    $proofForWizard = $null
+    if ($button.Current.Name -cne $continueLabel -or -not $button.Current.IsEnabled) {
+        throw 'The resumed Wizard did not verify the already-enrolled recovery key and return to the explicit Continue action.'
+    }
+    Write-Host 'PASS: the resumed OwnerBound Wizard verified the existing recovery-key enrollment and did not generate or display a second key.'
+
     Write-Host 'Starting the real WPF Continue action using Windows UI Automation.'
     $completionDeadline = [DateTime]::UtcNow.AddSeconds(360)
     $lastContinueInvocation = [DateTime]::MinValue
@@ -896,6 +1009,7 @@ if ($Mode -eq 'Complete') {
         throw 'The completed lifecycle or its immutable installation/operation identity changed across the post-Completed process crash.'
     }
     Assert-PostgreSqlRows
+    Assert-NoOpeningFinanceInventoryDocuments
     Assert-AuditSecurityDelivery
     Write-Host ('PASS: OwnerBound -> OrganizationCreated -> InitialFiscalPeriodCreated -> durable Completed. SetupOperationId=' + [string]$completed.SetupOperationId)
     Write-Host 'PASS: PostgreSQL 18 first-run records: Owner=1, Organization=1, Unit=1, Branch=1, Warehouse=1, Owner assignments=2, History=6, Outbox=6, FiscalPeriod=1, Accounting receipt=1.'
@@ -910,6 +1024,7 @@ else {
     Start-DesktopIfMissing
     $login = Wait-Window $loginTitle 90 -RejectWizard
     Assert-CompletedState | Out-Null
+    Assert-NoOpeningFinanceInventoryDocuments
     Write-Host ('PASS: completed installation opened Login directly after Repair/Reinstall. SetupOperationId=' + [string]$completed.SetupOperationId)
     $dashboard = Invoke-OwnerLoginAndAssertDashboard $login
     Close-DashboardAndAssertLogout $dashboard

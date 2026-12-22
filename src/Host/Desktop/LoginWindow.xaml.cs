@@ -284,38 +284,9 @@ public partial class LoginWindow : Window
         if (_closeRequested)
             return;
 
-        // A Product Owner must have an independently held offline recovery key
-        // before any dashboard is opened. This is intentionally outside the
-        // six-field First-Run form and never relies on the shared Windows profile.
-        if (authority.IsBoundOwner)
-        {
-            MessageText.Text = "مجوزهای حساب تأیید شد؛ در حال بررسی ثبت کلید بازیابی آفلاین...";
-            var recoveryStatus = await _connection.IdentityAccessClient
-                .GetOwnerOfflineRecoveryKeyStatusAsync(_pendingAccessToken);
-            MessageText.Text = recoveryStatus.Registered
-                ? "کلید بازیابی آفلاین ثبت‌شده تأیید شد؛ در حال تکمیل ورود مالک..."
-                : "کلید بازیابی آفلاین ثبت نشده است؛ پنجره ثبت و تأیید کلید باز می‌شود.";
-            if (!recoveryStatus.Registered)
-            {
-                var recoverySetup = new OwnerRecoveryKeySetupWindow(
-                    _connection.IdentityAccessClient,
-                    _pendingAccessToken)
-                {
-                    Owner = this
-                };
-
-                if (recoverySetup.ShowDialog() != true)
-                {
-                    await ClearPendingTokenAsync();
-                    LoginPanel.Visibility = Visibility.Visible;
-                    PasswordChangePanel.Visibility = Visibility.Collapsed;
-                    PasswordBox.Clear();
-                    MessageText.Text = "برای ادامه ورود مالک، ذخیره و ثبت کلید بازیابی آفلاین الزامی است.";
-                    return;
-                }
-            }
-        }
-
+        // Normal Login is username/password only. The offline recovery key is
+        // generated and enrolled during First-Run Wizard, and is used only from
+        // the separate forgotten-password recovery flow.
         if (_closeRequested)
             return;
 

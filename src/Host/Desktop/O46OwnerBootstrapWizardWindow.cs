@@ -1,16 +1,21 @@
 using System.IO;
 using System.Globalization;
+using System.Net.Http;
 using System.Security.Cryptography;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Automation;
+using MDGsm.Client;
+using MDGsm.Host.Client;
+using MDGsm.IdentityAccess.Contracts;
 
 namespace MDGsm.Desktop;
 
 /// <summary>
-/// First-run Product Owner wizard. It sends credentials only through the
-/// authenticated local O-46 Named Pipe; no HTTP, command-line or file handoff.
+/// First-run Product Owner wizard. Owner creation uses the authenticated local
+/// O-46 Named Pipe. The offline recovery key is generated, displayed and enrolled
+/// here before setup can continue; normal Login never prompts for or enrolls it.
 /// </summary>
 internal sealed class O46OwnerBootstrapWizardWindow : Window
 {
@@ -44,6 +49,7 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
     private Guid? _pendingChallengeId;
     private byte[]? _pendingChallenge;
     private bool _ownerBound;
+    private bool _ownerRecoveryKeyEnrolled;
     private bool _setupCompletionSignaled;
 
     public event EventHandler? SetupCompleted;
@@ -151,7 +157,8 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
             Content = panel
         };
         if (O46OwnerBootstrapStartup.IsOwnerBound())
-            MarkOwnerBound("ثبت مالک قبلی با Receipt و Binding تغییرناپذیر تأیید شد. اکنون مراحل سازمان و دوره مالی در ادامه همین راه‌اندازی قرار دارند.", "مالک ثبت شده");
+            MarkOwnerBindingPendingRecoveryKey(
+                "ثبت مالک قبلی با Receipt و Binding تغییرناپذیر تأیید شد. برای تکمیل مرحله ویزارد، نام کاربری و گذرواژه مالک را وارد کنید تا وضعیت کلید بازیابی بررسی شود.");
     }
 
     private static bool TryParseJalaliYear(string value, out int year)
@@ -280,6 +287,34 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         if (_inputSnapshotInvalid || _submit.IsEnabled == false)
             return;
 
+        if (_ownerBound && !_ownerRecoveryKeyEnrolled)
+        {
+            _submit.IsEnabled = false;
+            try
+            {
+                var username = _username.Text.Trim();
+                var password = _password.Password;
+                if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password))
+                {
+                    _status.Text = "برای ثبت یا تأیید کلید بازیابی در همین مرحله ویزارد، نام کاربری و گذرواژه مالک را وارد کنید.";
+                    return;
+                }
+
+                if (await EnsureOwnerRecoveryKeyEnrolledAsync(username, password))
+                {
+                    MarkOwnerBound(
+                        "کلید بازیابی آفلاین در همین ویزارد تولید، نمایش و به‌صورت امن ثبت شد. آن را خارج از رایانه فروشگاه نگهداری کنید.",
+                        "مالک ثبت شد");
+                }
+            }
+            finally
+            {
+                if (!_ownerRecoveryKeyEnrolled && !_inputSnapshotInvalid)
+                    _submit.IsEnabled = true;
+            }
+            return;
+        }
+
         if (_ownerBound)
         {
             _submit.IsEnabled = false;
@@ -354,9 +389,14 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
                     return;
                 }
 
-                MarkOwnerBound(
-                    "ثبت مالک قبلی با Receipt و Binding تغییرناپذیر تأیید شد. برای ادامه، دکمهٔ «ادامه راه‌اندازی» را انتخاب کنید.",
-                    "مالک قبلاً ثبت شده است");
+                MarkOwnerBindingPendingRecoveryKey(
+                    "مالک قبلاً ثبت شده است؛ کلید بازیابی در همین مرحله ویزارد بررسی می‌شود.");
+                if (await EnsureOwnerRecoveryKeyEnrolledAsync(username, password))
+                {
+                    MarkOwnerBound(
+                        "مالک قبلی تأیید شد و کلید بازیابی آفلاین در همین ویزارد ثبت است. برای ادامه راه‌اندازی اقدام کنید.",
+                        "مالک ثبت شد");
+                }
                 return;
             }
 
@@ -387,7 +427,6 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
             _displayName.IsEnabled = false;
             _shopName.IsEnabled = false;
             _fiscalYear.IsEnabled = false;
-            _password.Clear();
             _submit.Content = "تلاش مجدد برای نهایی‌سازی مالکیت";
             _status.Text = "چالش یک‌بارمصرف دریافت شد؛ در حال نهایی‌سازی مالکیت…";
             await CompletePendingClaimAsync();
@@ -410,11 +449,18 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         }
         finally
         {
-            _password.Clear();
+            if (_ownerRecoveryKeyEnrolled)
+                _password.Clear();
+
             if (!_ownerBound)
             {
                 _submit.IsEnabled = true;
                 _recover.IsEnabled = true;
+            }
+            else if (!_ownerRecoveryKeyEnrolled && !_inputSnapshotInvalid)
+            {
+                _submit.IsEnabled = true;
+                _recover.IsEnabled = false;
             }
         }
     }
@@ -441,9 +487,9 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
                     return;
                 }
 
-                MarkOwnerBound(
-                    "بازیابی ثبت مالک با Receipt دقیق PostgreSQL و رسید نصب تکمیل شد. برای اجرای مراحل Organization و Accounting، دکمهٔ «ادامه راه‌اندازی» را انتخاب کنید.",
-                    "مالک ثبت شد");
+                MarkOwnerBindingPendingRecoveryKey(
+                    "مالک قبلی با شواهد دقیق PostgreSQL بازیابی شد. برای تولید یا بررسی کلید بازیابی، نام کاربری و گذرواژه مالک را وارد کنید.");
+                _password.Clear();
                 return;
             }
 
@@ -497,6 +543,11 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
                 _recover.IsEnabled = true;
                 _submit.IsEnabled = true;
             }
+            else if (!_ownerRecoveryKeyEnrolled && !_inputSnapshotInvalid)
+            {
+                _submit.IsEnabled = true;
+                _recover.IsEnabled = false;
+            }
         }
     }
 
@@ -520,15 +571,43 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
             return;
         }
 
-        MarkOwnerBound(
-            "مالک اولیه با موفقیت ثبت و به این Installation متصل شد. رسید OwnerBound پایدار است؛ برای ایجاد سازمان و دوره مالی، دکمهٔ «ادامه راه‌اندازی» را انتخاب کنید.",
-            "مالک ثبت شد");
+        MarkOwnerBindingPendingRecoveryKey(
+            "مالک اولیه با موفقیت ثبت و به این Installation متصل شد. اکنون کلید بازیابی آفلاین باید در همین ویزارد به مالک تحویل و ثبت شود.");
+
+        var username = _username.Text.Trim();
+        var password = _password.Password;
+        if (await EnsureOwnerRecoveryKeyEnrolledAsync(username, password))
+        {
+            MarkOwnerBound(
+                "مالک اولیه ثبت شد و کلید بازیابی آفلاین در همین ویزارد تحویل و ثبت شد. برای ایجاد سازمان و دوره مالی، دکمهٔ «ادامه راه‌اندازی» را انتخاب کنید.",
+                "مالک ثبت شد");
+        }
+    }
+
+    private void MarkOwnerBindingPendingRecoveryKey(string message)
+    {
+        ClearPendingChallenge();
+        _ownerBound = true;
+        _ownerRecoveryKeyEnrolled = false;
+        _username.IsEnabled = true;
+        _password.IsEnabled = true;
+        _phone.IsEnabled = false;
+        _displayName.IsEnabled = false;
+        _shopName.IsEnabled = false;
+        _fiscalYear.IsEnabled = false;
+        _submit.Content = "ثبت کلید بازیابی و ادامه راه‌اندازی";
+        _submit.IsEnabled = !_inputSnapshotInvalid;
+        _recover.IsEnabled = false;
+        _progressStatus.Text = O46OwnerBootstrapStartup.GetSetupProgressText();
+        _status.Text = message + Environment.NewLine +
+            "کلید فقط در مرحله ویزارد تولید و تحویل می‌شود. برای ادامه، در همین فرم با نام کاربری و گذرواژه مالک هویت را تأیید کنید.";
     }
 
     private void MarkOwnerBound(string message, string buttonText)
     {
         ClearPendingChallenge();
         _ownerBound = true;
+        _ownerRecoveryKeyEnrolled = true;
         _password.Clear();
         _username.IsEnabled = false;
         _password.IsEnabled = false;
@@ -544,14 +623,107 @@ internal sealed class O46OwnerBootstrapWizardWindow : Window
         var continuationStatus = _inputSnapshotInvalid
             ? "Snapshot پایدار نام فروشگاه و سال مالی نامعتبر است؛ هیچ مقدار جدیدی جایگزین آن نمی‌شود و ادامه فقط از مسیر بازیابی Platform مجاز خواهد بود."
             : inputsPersisted
-                ? $"نام فروشگاه «{_validatedShopName}» و سال مالی {ToPersianDigits(_validatedJalaliFiscalYear!.Value.ToString(CultureInfo.InvariantCulture))} در وضعیت پایدار محلی ذخیره شده‌اند؛ اما تا ثبت رسیدهای واقعی Organization و Accounting در پایگاه داده، Setup کامل نیست."
+                ? $"نام فروشگاه «{_validatedShopName}» و سال مالی {ToPersianDigits(_validatedJalaliFiscalYear!.Value.ToString(CultureInfo.InvariantCulture))} در وضعیت پایدار محلی ذخیره شده‌اند؛ اکنون می‌توانید Organization و Accounting را تکمیل کنید."
                 : "مالک ثبت شده است اما Snapshot پایدار نام فروشگاه و سال مالی موجود نیست. مسیر O-46 یک‌بارمصرف بسته است؛ هیچ ثبت مالک دوم یا بازنویسی خودکاری انجام نمی‌شود و ادامه فقط از مسیر بازیابی Platform مجاز خواهد بود.";
         _status.Text = message + Environment.NewLine + continuationStatus;
     }
 
+    private async Task<bool> EnsureOwnerRecoveryKeyEnrolledAsync(string username, string password)
+    {
+        if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password))
+        {
+            _status.Text = "نام کاربری و گذرواژه مالک را وارد کنید تا کلید بازیابی در همین ویزارد ثبت یا تأیید شود.";
+            return false;
+        }
+
+        DesktopApiConnection? connection = null;
+        string? accessToken = null;
+        try
+        {
+            _status.Text = "در حال تأیید مالک و بررسی کلید بازیابی در مرحله ویزارد…";
+            connection = await DesktopApiConnection.CreateStableReadyConnectionAsync(
+                TimeSpan.FromSeconds(60),
+                requiredConsecutiveSuccesses: 6);
+            var login = await connection.IdentityAccessClient.LoginAsync(
+                username, password, connection.ClientInstanceId);
+            accessToken = login.AccessToken;
+            if (login.MustChangePassword)
+            {
+                _status.Text = "تغییر گذرواژه مالک باید پیش از ثبت کلید بازیابی از مسیر امن پشتیبانی تکمیل شود.";
+                return false;
+            }
+
+            var authority = await connection.IdentityAccessClient.GetCurrentProductOwnerAuthorityAsync(accessToken);
+            if (!authority.IsBoundOwner)
+                throw new InvalidDataException("The Wizard recovery-key setup session is not the immutable Product Owner.");
+
+            var recoveryStatus = await connection.IdentityAccessClient.GetOwnerOfflineRecoveryKeyStatusAsync(accessToken);
+            if (!recoveryStatus.Registered)
+            {
+                var recoverySetup = new OwnerRecoveryKeySetupWindow(
+                    connection.IdentityAccessClient,
+                    accessToken)
+                {
+                    Owner = this
+                };
+                if (recoverySetup.ShowDialog() != true)
+                {
+                    _status.Text = "ثبت کلید تکمیل نشد؛ این نسخه کلید معتبر نیست و باید آن را کنار بگذارید. برای تولید و ثبت کلید جدید دوباره اقدام کنید.";
+                    return false;
+                }
+            }
+
+            var confirmedStatus = await connection.IdentityAccessClient.GetOwnerOfflineRecoveryKeyStatusAsync(accessToken);
+            if (!confirmedStatus.Registered)
+                throw new InvalidDataException("The Owner offline recovery key enrollment did not persist.");
+
+            _ownerRecoveryKeyEnrolled = true;
+            return true;
+        }
+        catch (ApiClientException exception)
+        {
+            _status.Text = exception.StatusCode == System.Net.HttpStatusCode.Unauthorized
+                ? "نام کاربری یا گذرواژه مالک برای تکمیل همین ویزارد معتبر نیست."
+                : "ثبت یا بررسی کلید بازیابی در سرویس هویت کامل نشد. اتصال و وضعیت سرویس را بررسی کنید.";
+            return false;
+        }
+        catch (HttpRequestException)
+        {
+            _status.Text = "ارتباط امن با API برای ثبت کلید بازیابی برقرار نشد؛ وضعیت قبلی حفظ شد.";
+            return false;
+        }
+        catch (TaskCanceledException)
+        {
+            _status.Text = "مهلت ارتباط برای ثبت کلید بازیابی پایان یافت؛ وضعیت قبلی حفظ شد.";
+            return false;
+        }
+        catch (Exception exception) when (
+            exception is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            _status.Text = "ثبت کلید بازیابی در همین ویزارد قابل تأیید نیست؛ راه‌اندازی متوقف شد تا وضعیت امن بررسی شود.";
+            return false;
+        }
+        finally
+        {
+            if (!string.IsNullOrWhiteSpace(accessToken) && connection is not null)
+            {
+                try
+                {
+                    await connection.IdentityAccessClient.LogoutAsync(accessToken);
+                }
+                catch (Exception)
+                {
+                    // This short-lived setup session is never transferred to the Dashboard.
+                    // Server lease expiry is the fallback when the explicit local revoke cannot be confirmed.
+                }
+            }
+            connection?.Dispose();
+        }
+    }
+
     private async Task ContinueSetupAsync()
     {
-        if (!_ownerBound || _inputSnapshotInvalid || _validatedShopName is null || !_validatedJalaliFiscalYear.HasValue || _setupCompletionSignaled)
+        if (!_ownerBound || !_ownerRecoveryKeyEnrolled || _inputSnapshotInvalid || _validatedShopName is null || !_validatedJalaliFiscalYear.HasValue || _setupCompletionSignaled)
             return;
 
         try

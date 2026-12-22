@@ -14,7 +14,7 @@
                 <TextBlock Text="کلید بازیابی آفلاین مالک"
                            Foreground="#0F172A" FontSize="23" FontWeight="Bold"
                            Margin="0,0,0,10"/>
-                <TextBlock Text="این کلید تنها راه بازیابی مستقیم و بدون پشتیبانی است. آن را روی کاغذ یا حافظه‌ای جدا از رایانه فروشگاه نگهداری کنید."
+                <TextBlock Text="این کلید برای بازیابی رمز فراموش‌شده مالک است، نه ورود عادی. آن را روی کاغذ یا حافظه‌ای جدا از رایانه فروشگاه نگهداری کنید. کلید فقط پس از ثبت موفق در سرور معتبر است."
                            Foreground="#475569" TextWrapping="Wrap" Margin="0,0,0,16"/>
                 <Border Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1"
                         CornerRadius="8" Padding="12">

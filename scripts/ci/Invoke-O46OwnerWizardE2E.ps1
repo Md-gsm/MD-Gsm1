@@ -233,6 +233,24 @@ function Get-O46AutomationElement {
     return $element
 }
 
+function Find-O46TopLevelWindowOptional {
+    param([int] $ProcessId, [string] $Title)
+    $processCondition = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::ProcessIdProperty, $ProcessId)
+    $windows = [System.Windows.Automation.AutomationElement]::RootElement.FindAll(
+        [System.Windows.Automation.TreeScope]::Descendants, $processCondition)
+    foreach ($window in $windows) {
+        try {
+            if ($window.Current.ControlType -eq [System.Windows.Automation.ControlType]::Window -and
+                $window.Current.Name -ceq $Title) {
+                return $window
+            }
+        }
+        catch [System.Windows.Automation.ElementNotAvailableException] { }
+    }
+    return $null
+}
+
 try {
     $adminPlain = [System.Security.Cryptography.ProtectedData]::Unprotect(
         $encryptedAdmin, $null, [System.Security.Cryptography.DataProtectionScope]::LocalMachine)
@@ -453,6 +471,51 @@ public static class MDGsmO46WizardNativeWindow {
         throw 'The Central Setup OwnerBound receipt did not match the exact InstallationId, SetupOperationId and PostgreSQL AccountId.'
     }
 
+    $recoveryKeyWindow = $null
+    $recoveryKeyDeadline = [DateTime]::UtcNow.AddSeconds(45)
+    do {
+        $recoveryKeyWindow = Find-O46TopLevelWindowOptional -ProcessId $wizard.Id -Title 'MD-Gsm · کلید بازیابی مالک'
+        if ($null -ne $recoveryKeyWindow) { break }
+        Start-Sleep -Milliseconds 200
+    } while ([DateTime]::UtcNow -lt $recoveryKeyDeadline)
+
+    if ($null -eq $recoveryKeyWindow) {
+        throw 'The First-Run Wizard did not display the Owner offline recovery key before setup continuation.'
+    }
+
+    $recoveryKeyControl = Get-O46AutomationElement -Root $recoveryKeyWindow -AutomationId 'IdentityAccess.OwnerRecoveryKey.Value'
+    $recoverySuffixControl = Get-O46AutomationElement -Root $recoveryKeyWindow -AutomationId 'IdentityAccess.OwnerRecoveryKey.ConfirmSuffix'
+    $recoverySaveControl = Get-O46AutomationElement -Root $recoveryKeyWindow -AutomationId 'IdentityAccess.OwnerRecoveryKey.Save'
+    $recoveryKeyText = [string]([System.Windows.Automation.ValuePattern]$recoveryKeyControl.GetCurrentPattern(
+        [System.Windows.Automation.ValuePattern]::Pattern)).Current.Value
+    if ($recoveryKeyText -notmatch '^MDG-OWNER-KEY-1\.[A-Za-z0-9_-]{43}$') {
+        throw 'The Wizard recovery-key dialog did not display a valid 256-bit offline key.'
+    }
+
+    # Read the key only from the actual Wizard dialog, confirm its suffix and
+    # never log, export or persist the raw secret in CI artifacts.
+    $recoverySuffix = $recoveryKeyText.Substring($recoveryKeyText.Length - 6, 6)
+    $recoveryKeyText = $null
+    $recoverySuffixValue = [System.Windows.Automation.ValuePattern]$recoverySuffixControl.GetCurrentPattern(
+        [System.Windows.Automation.ValuePattern]::Pattern)
+    $recoverySuffixValue.SetValue($recoverySuffix)
+    if ($recoverySuffixValue.Current.Value -ine $recoverySuffix -or
+        -not $recoverySaveControl.Current.IsEnabled) {
+        throw 'The Wizard recovery-key confirmation did not enable the secure enrollment action.'
+    }
+
+    $recoverySaveControl.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $recoveryCloseDeadline = [DateTime]::UtcNow.AddSeconds(30)
+    do {
+        Start-Sleep -Milliseconds 200
+        $remainingRecoveryKeyWindow = Find-O46TopLevelWindowOptional -ProcessId $wizard.Id -Title 'MD-Gsm · کلید بازیابی مالک'
+    } while ($null -ne $remainingRecoveryKeyWindow -and
+             [DateTime]::UtcNow -lt $recoveryCloseDeadline)
+
+    if ($null -ne $remainingRecoveryKeyWindow) {
+        throw 'The Wizard recovery-key dialog did not close after its PostgreSQL enrollment was confirmed.'
+    }
+
     $ownerSql = @"
 SELECT
     (SELECT count(*) FROM identity.accounts WHERE is_bootstrap_account=TRUE)::text || '|' ||
@@ -485,10 +548,13 @@ SELECT
         AND phone_e164='$expectedOwnerPhone' AND email IS NULL)::text || '|' ||
     (SELECT count(*) FROM identity.accounts
       WHERE account_id='$($accountId.ToString('D'))'
-        AND is_bootstrap_account=TRUE)::text;
+        AND is_bootstrap_account=TRUE)::text || '|' ||
+    (SELECT count(*) FROM identity.owner_offline_recovery_keys
+      WHERE account_id='$($accountId.ToString('D'))'
+        AND revoked_at_utc IS NULL AND octet_length(key_digest)=32)::text;
 "@
     $ownerDatabaseProof = Invoke-O46FixturePsqlQuery -Database 'mdgsm' -Sql $ownerSql
-    if ($ownerDatabaseProof -cne '1|1|1|1|1|1|1|1|1|1') {
+    if ($ownerDatabaseProof -cne '1|1|1|1|1|1|1|1|1|1|1') {
         throw ('The PostgreSQL Owner claim field-by-field verification failed. Username follows NFC + invariant uppercase normalization. SafeCounts=' + $ownerDatabaseProof)
     }
 
