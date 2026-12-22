@@ -166,6 +166,13 @@ function Assert-Receipt($Receipt, [string] $Owner, [string] $InstallationId, [st
         [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::None, [ref]$committed) -or
         $committed.Offset -ne [TimeSpan]::Zero) { throw ('The receipt timestamp is not UTC for ' + $Owner) }
 }
+function Get-CanonicalGuidText([object] $Value, [string] $Name) {
+    $parsed = [Guid]::Empty
+    if (-not [Guid]::TryParseExact([string]$Value, 'D', [ref]$parsed) -or $parsed -eq [Guid]::Empty) {
+        throw ('The durable Organization receipt has an invalid ' + $Name + ' reference.')
+    }
+    return $parsed.ToString('D')
+}
 function Assert-CompletedState {
     $s = Read-State
     if ([int]$s.SchemaVersion -ne 2 -or [string]$s.Status -cne 'Completed' -or $null -ne $s.PendingAttempt) {
@@ -294,9 +301,157 @@ function Assert-PostgreSqlRows {
             'FailureType=' + $failureType + '; Failure=' + $failureMessage)
     }
 
-    $installationIdSql = ([Guid]::ParseExact([string]$s.InstallationId, 'D')).ToString('D')
-    $setupOperationIdSql = ([Guid]::ParseExact([string]$s.SetupOperationId, 'D')).ToString('D')
+    $installationIdSql = Get-CanonicalGuidText $s.InstallationId 'InstallationId'
+    $setupOperationIdSql = Get-CanonicalGuidText $s.SetupOperationId 'SetupOperationId'
     $shopNameSql = $expectedShopName.Replace("'", "''")
+
+    # Bind Platform's module receipt projection to the exact immutable
+    # Organization receipt and every resource/assignment committed in PostgreSQL.
+    $organizationReceipt = $s.Receipts.OrganizationCreated
+    $organizationReferences = $organizationReceipt.ResourceReferences
+    if ($null -eq $organizationReferences) {
+        throw 'The durable Platform OrganizationCreated receipt has no resource references.'
+    }
+    $ownerAccountIdSql = Get-CanonicalGuidText $s.Receipts.OwnerBound.ResourceReferences.AccountId 'Owner AccountId'
+    $organizationReceiptIdSql = Get-CanonicalGuidText $organizationReceipt.ModuleReceiptId 'Organization receipt ID'
+    $organizationIdSql = Get-CanonicalGuidText $organizationReferences.OrganizationId 'OrganizationId'
+    $organizationUnitIdSql = Get-CanonicalGuidText $organizationReferences.OrganizationUnitId 'OrganizationUnitId'
+    $branchIdSql = Get-CanonicalGuidText $organizationReferences.BranchId 'BranchId'
+    $warehouseIdSql = Get-CanonicalGuidText $organizationReferences.WarehouseId 'WarehouseId'
+    $organizationOwnerAccountIdSql = Get-CanonicalGuidText $organizationReferences.OwnerAccountId 'Organization OwnerAccountId'
+    $organizationAccountIdSql = Get-CanonicalGuidText $organizationReferences.AccountId 'Organization AccountId'
+    $branchAssignmentIdSql = Get-CanonicalGuidText $organizationReferences.AccountBranchAssignmentId 'Branch assignment ID'
+    $warehouseAssignmentIdSql = Get-CanonicalGuidText $organizationReferences.AccountWarehouseAssignmentId 'Warehouse assignment ID'
+    $accountingOrganizationIdSql = Get-CanonicalGuidText $s.Receipts.InitialFiscalPeriodCreated.ResourceReferences.OrganizationId 'Accounting OrganizationId'
+    $organizationFingerprintSql = ([string]$organizationReceipt.PayloadFingerprint).ToLowerInvariant()
+    if ($organizationFingerprintSql -notmatch '^[0-9a-f]{64}
+    $old = [Environment]::GetEnvironmentVariable('PGPASSWORD', 'Process')
+    try {
+        [Environment]::SetEnvironmentVariable('PGPASSWORD', [string]$admin.SuperuserPassword, 'Process')
+        $sql = @"
+SELECT
+ (SELECT count(*) FROM identity.accounts WHERE is_bootstrap_account=TRUE)::text || '|' ||
+ (SELECT count(*) FROM organization.organizations)::text || '|' ||
+ (SELECT count(*) FROM organization.organization_units)::text || '|' ||
+ (SELECT count(*) FROM organization.branches)::text || '|' ||
+ (SELECT count(*) FROM organization.warehouses)::text || '|' ||
+ (SELECT count(*) FROM organization.account_branch_assignments)::text || '|' ||
+ (SELECT count(*) FROM organization.account_warehouse_assignments)::text || '|' ||
+ (SELECT count(*) FROM organization.first_run_receipts)::text || '|' ||
+ (SELECT count(*) FROM organization.relationship_history)::text || '|' ||
+ (SELECT count(*) FROM organization.audit_outbox_events WHERE source_module_code='organization')::text || '|' ||
+ (SELECT count(*) FROM accounting.fiscal_periods)::text || '|' ||
+ (SELECT count(*) FROM accounting.initial_fiscal_period_receipts)::text || '|' ||
+ (SELECT count(*)
+    FROM organization.organization_units AS unit
+    JOIN organization.organizations AS org ON org.organization_id = unit.organization_id
+   WHERE org.installation_id = '$installationIdSql'
+     AND unit.unit_name = '$shopNameSql')::text || '|' ||
+ (SELECT count(*)
+    FROM accounting.initial_fiscal_period_receipts AS receipt
+    JOIN accounting.fiscal_periods AS period
+      ON period.period_id = receipt.period_id
+     AND period.organization_id = receipt.organization_id
+   WHERE receipt.installation_id = '$installationIdSql'
+     AND receipt.setup_operation_id = '$setupOperationIdSql'
+     AND period.starts_on = DATE '$expectedPeriodStart'
+     AND period.ends_on = DATE '$expectedPeriodEnd'
+     AND period.status = 'Open'
+     AND period.version = 1)::text || '|' ||
+ (SELECT count(*)
+    FROM accounting.initial_fiscal_period_receipts AS accounting_receipt
+   WHERE accounting_receipt.installation_id = '$installationIdSql'
+     AND accounting_receipt.setup_operation_id = '$setupOperationIdSql'
+     AND accounting_receipt.organization_id = '$organizationIdSql')::text || '|' ||
+ (SELECT count(*)
+    FROM organization.first_run_receipts AS org_receipt
+   WHERE org_receipt.receipt_id = '$organizationReceiptIdSql'
+     AND org_receipt.installation_id = '$installationIdSql'
+     AND org_receipt.setup_operation_id = '$setupOperationIdSql'
+     AND org_receipt.step_code = 'OrganizationCreated'
+     AND org_receipt.contract_version = 2
+     AND org_receipt.organization_id = '$organizationIdSql'
+     AND org_receipt.organization_unit_id = '$organizationUnitIdSql'
+     AND org_receipt.branch_id = '$branchIdSql'
+     AND org_receipt.warehouse_id = '$warehouseIdSql'
+     AND org_receipt.owner_account_id = '$ownerAccountIdSql'
+     AND org_receipt.account_branch_assignment_id = '$branchAssignmentIdSql'
+     AND org_receipt.account_warehouse_assignment_id = '$warehouseAssignmentIdSql'
+     AND encode(org_receipt.payload_fingerprint, 'hex') = '$organizationFingerprintSql')::text || '|' ||
+ (SELECT count(*)
+    FROM organization.organizations AS org
+   WHERE org.organization_id = '$organizationIdSql'
+     AND org.installation_id = '$installationIdSql'
+     AND org.status_code = 'ACTIVE')::text || '|' ||
+ (SELECT count(*)
+    FROM organization.organization_units AS unit
+   WHERE unit.organization_unit_id = '$organizationUnitIdSql'
+     AND unit.organization_id = '$organizationIdSql'
+     AND unit.unit_code = 'SHOP'
+     AND unit.unit_name = '$shopNameSql'
+     AND unit.status_code = 'ACTIVE')::text || '|' ||
+ (SELECT count(*)
+    FROM organization.branches AS branch
+   WHERE branch.branch_id = '$branchIdSql'
+     AND branch.organization_id = '$organizationIdSql'
+     AND branch.branch_code = 'MAIN'
+     AND branch.lifecycle_state = 'ACTIVE')::text || '|' ||
+ (SELECT count(*)
+    FROM organization.warehouses AS warehouse
+   WHERE warehouse.warehouse_id = '$warehouseIdSql'
+     AND warehouse.organization_id = '$organizationIdSql'
+     AND warehouse.branch_id = '$branchIdSql'
+     AND warehouse.warehouse_code = 'DEFAULT'
+     AND warehouse.lifecycle_state = 'ACTIVE')::text || '|' ||
+ (SELECT count(*)
+    FROM organization.account_branch_assignments AS branch_assignment
+   WHERE branch_assignment.assignment_id = '$branchAssignmentIdSql'
+     AND branch_assignment.account_id = '$ownerAccountIdSql'
+     AND branch_assignment.branch_id = '$branchIdSql'
+     AND branch_assignment.lifecycle_state = 'ACTIVE'
+     AND branch_assignment.assigned_by_account_id = '$ownerAccountIdSql'
+     AND branch_assignment.assignment_reason = 'Initial first-run Organization bootstrap'
+     AND branch_assignment.correlation_id = '$setupOperationIdSql'
+     AND branch_assignment.revoked_at_utc IS NULL
+     AND branch_assignment.revoked_by_account_id IS NULL
+     AND branch_assignment.revocation_reason IS NULL)::text || '|' ||
+ (SELECT count(*)
+    FROM organization.account_warehouse_assignments AS warehouse_assignment
+   WHERE warehouse_assignment.assignment_id = '$warehouseAssignmentIdSql'
+     AND warehouse_assignment.account_id = '$ownerAccountIdSql'
+     AND warehouse_assignment.warehouse_id = '$warehouseIdSql'
+     AND warehouse_assignment.lifecycle_state = 'ACTIVE'
+     AND warehouse_assignment.assigned_by_account_id = '$ownerAccountIdSql'
+     AND warehouse_assignment.assignment_reason = 'Initial first-run Organization bootstrap'
+     AND warehouse_assignment.correlation_id = '$setupOperationIdSql'
+     AND warehouse_assignment.revoked_at_utc IS NULL
+     AND warehouse_assignment.revoked_by_account_id IS NULL
+     AND warehouse_assignment.revocation_reason IS NULL)::text;
+"@
+        $result = & $PsqlPath -X -w -h 127.0.0.1 -p ([string]$port) -U postgres -d mdgsm -v ON_ERROR_STOP=1 -t -A -q -c $sql 2>&1
+        $code = $LASTEXITCODE
+        $actual = (@($result | ForEach-Object { [string]$_ }) -join '').Trim()
+        $expected = '1|1|1|1|1|1|1|1|6|6|1|1|1|1|1|1|1|1|1|1|1|1'
+        if ($code -ne 0 -or $actual -cne $expected) {
+            throw ('PostgreSQL first-run row/value proof failed. ExitCode=' + $code + '; Expected=' + $expected + '; Actual=' + $actual)
+        }
+
+        Write-Host 'PASS: Platform OrganizationCreated receipt ID/fingerprint and all resource references exactly match the immutable PostgreSQL receipt, resources and Owner assignments.'
+        Write-Host ('PASS: exact WPF shop name was committed by Organization and Jalali fiscal year ' +
+            $jalaliFiscalYear + ' was committed by Accounting as ' + $expectedPeriodStart + ' through ' +
+            $expectedPeriodEnd + ' (inclusive).')
+    } finally {
+        [Environment]::SetEnvironmentVariable('PGPASSWORD', $old, 'Process')
+        $admin = $null
+    }
+}
+ -or
+        $organizationAccountIdSql -cne $ownerAccountIdSql -or
+        $organizationOwnerAccountIdSql -cne $ownerAccountIdSql -or
+        $accountingOrganizationIdSql -cne $organizationIdSql) {
+        throw 'The Platform Organization/Accounting receipts do not carry the same verified Owner and Organization identities.'
+    }
+
     $admin = Unprotect-AdminSecret
     $old = [Environment]::GetEnvironmentVariable('PGPASSWORD', 'Process')
     try {
