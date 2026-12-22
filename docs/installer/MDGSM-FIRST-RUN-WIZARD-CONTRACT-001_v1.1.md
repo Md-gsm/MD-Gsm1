@@ -26,7 +26,7 @@ The one visible form contains exactly these six inputs, in this order:
 | 5 | Shop name | Required; stored as OrganizationUnit name, not as a legal-company profile | Organization |
 | 6 | Jalali fiscal year | Defaults to the current Solar Hijri year when the form first appears; editable | Accounting |
 
-There is no recovery-email input. No email address, SMTP setting, Gmail OAuth credential, mail sender, or email-based challenge is collected or used for Owner recovery.
+There is no recovery-email input. No email address, SMTP setting, Gmail OAuth credential, mail sender, or email-based challenge is collected or used for Owner recovery. A narrowly isolated, read-only validator may still authenticate an existing protected O-46 v1 setup Journal during upgrade; it cannot issue or complete recovery, is never used for new claims, and v2 Journal payloads contain the mobile number only.
 
 The mobile number is collected now so the Owner contact is available to the product. **Collecting and persisting the number does not activate SMS delivery or online SMS password recovery.** Both SMS recovery request and completion remain fail-closed with HTTP 503 until the user-management milestone, provider contract, provider selection/settings and separate acceptance are complete. No Kavenegar or FarazSMS provider is selected, configured or contacted by this Wizard.
 

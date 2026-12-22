@@ -113,7 +113,7 @@ public sealed record O46JournalPayload(
             // that contains an email address. It is read-only compatibility data;
             // it is never converted into a phone number or reused for new Claims.
             if (!string.IsNullOrEmpty(PhoneE164) ||
-                !EmailAddressPolicy.IsSingleMailboxAddress(LegacyEmail))
+                !LegacyO46EmailJournalCompatibilityPolicy.IsSingleMailboxAddress(LegacyEmail))
                 throw new InvalidDataException("The legacy O-46 v1 Journal profile is malformed.");
 
             expectedClaimFingerprint = O46RequestFingerprint.CreateLegacyEmailClaim(

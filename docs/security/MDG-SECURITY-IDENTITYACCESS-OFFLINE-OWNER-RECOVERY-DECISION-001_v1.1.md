@@ -27,7 +27,7 @@ Email-based Owner recovery is removed, not merely disabled:
 - no `IdentityAccess:EmailRecoveryEnabled` activation flag;
 - no email challenge channel or historical email challenge rows after Migration 0036.
 
-The old email recovery API paths are not aliases and must return 404. The Host must not resolve an email sender or recovery handler on any recovery request. The retired email recovery code, sender and address-policy implementation are removed from the active source tree.
+The old email recovery API paths are not aliases and must return 404. The Host must not resolve an email sender or recovery handler on any recovery request. The retired email recovery handlers, sender, recovery-destination resolver and recovery address policy are removed from the active source tree. A separately named read-only validator remains solely to authenticate an existing protected O-46 v1 setup Journal during upgrade; it cannot issue or complete recovery and new v2 claims never serialize an email address.
 
 Migration 0036 is a forward-only schema transition: it removes historical email recovery challenge rows and constrains the dormant challenge table to the future SMS channel. It does not activate SMS recovery or send any message.
 

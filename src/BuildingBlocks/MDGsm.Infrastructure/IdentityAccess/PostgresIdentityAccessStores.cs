@@ -174,5 +174,6 @@ public sealed class PostgresIdentityAccessStores(MdGsmDbContext db) :
   var row=await db.IdentitySystemSettings.AsNoTracking().SingleAsync(x=>x.SettingsId==1,ct);
   return new SessionPolicy(row.MaxActiveUsers,TimeSpan.FromSeconds(row.HeartbeatIntervalSeconds),TimeSpan.FromSeconds(row.SessionLeaseSeconds)).Validate();
  }
+ private static void RequireDigest(byte[]? digest,string name){if(digest is not {Length:32})throw new ArgumentException("A 32-byte cryptographic digest is required.",name);}
  private static Account Map(IdentityAccountRow row)=>Account.Rehydrate(AccountId.From(row.AccountId),Username.Parse(row.LoginName),row.PasswordHash,row.PasswordHashVersion,row.IsEnabled,row.MustChangePassword,row.CredentialVersion,row.FailedAttemptCount,row.FailureWindowStartedAt,row.LockedUntil,row.IsBootstrapAccount);
 }

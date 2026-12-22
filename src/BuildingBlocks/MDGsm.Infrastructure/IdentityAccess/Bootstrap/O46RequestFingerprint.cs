@@ -129,7 +129,7 @@ public static class O46RequestFingerprint
         if (!string.Equals(parsed.NormalizedValue, normalizedUsername, StringComparison.Ordinal))
             throw new ArgumentException("The legacy O-46 username must already be normalized.", nameof(normalizedUsername));
         RequireText(displayName, nameof(displayName));
-        if (!MDGsm.IdentityAccess.Domain.EmailAddressPolicy.IsSingleMailboxAddress(email))
+        if (!LegacyO46EmailJournalCompatibilityPolicy.IsSingleMailboxAddress(email))
             throw new ArgumentException("The legacy O-46 email must be one mailbox address.", nameof(email));
         RequireText(finalPasswordHash, nameof(finalPasswordHash));
 
