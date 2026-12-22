@@ -323,8 +323,11 @@ function Assert-PostgreSqlRows {
     $branchAssignmentIdSql = Get-CanonicalGuidText $organizationReferences.AccountBranchAssignmentId 'Branch assignment ID'
     $warehouseAssignmentIdSql = Get-CanonicalGuidText $organizationReferences.AccountWarehouseAssignmentId 'Warehouse assignment ID'
     $accountingReceipt = $s.Receipts.InitialFiscalPeriodCreated
+    if ($null -eq $accountingReceipt) {
+        throw 'The durable Platform InitialFiscalPeriodCreated receipt is missing.'
+    }
     $accountingReferences = $accountingReceipt.ResourceReferences
-    if ($null -eq $accountingReceipt -or $null -eq $accountingReferences) {
+    if ($null -eq $accountingReferences) {
         throw 'The durable Platform InitialFiscalPeriodCreated receipt has no resource references.'
     }
     $accountingReceiptIdSql = Get-CanonicalGuidText $accountingReceipt.ModuleReceiptId 'Accounting receipt ID'
