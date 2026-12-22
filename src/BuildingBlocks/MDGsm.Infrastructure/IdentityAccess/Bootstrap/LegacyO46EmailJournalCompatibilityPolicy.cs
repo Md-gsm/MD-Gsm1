@@ -1,15 +1,15 @@
 using System.Net.Mail;
 
-namespace MDGsm.IdentityAccess.Domain;
+namespace MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 
 /// <summary>
-/// Accepts exactly one syntactically valid mailbox address. Display-name
-/// forms, multiple recipients, header folding and surrounding whitespace are
-/// rejected so the address remains an unambiguous recovery destination.
+/// Read-only compatibility validator for the email field in already-protected
+/// O-46 v1 setup Journals. It is not a recovery destination policy, is never
+/// called by an HTTP or password-recovery path, and is not used for new v2 claims.
 /// </summary>
-public static class EmailAddressPolicy
+internal static class LegacyO46EmailJournalCompatibilityPolicy
 {
-    public const int MaximumLength = 320;
+    private const int MaximumLength = 320;
 
     public static bool IsSingleMailboxAddress(string? value)
     {

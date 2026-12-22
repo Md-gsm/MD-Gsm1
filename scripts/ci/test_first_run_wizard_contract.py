@@ -5,10 +5,16 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 E2E_SCRIPT = (ROOT / "scripts/ci/Invoke-O46OwnerWizardE2E.ps1").read_text(encoding="utf-8")
 COMPLETION_E2E = (ROOT / "scripts/ci/Invoke-O46SetupCompletionE2E.ps1").read_text(encoding="utf-8")
+RECOVERY_KEY_SETUP = (ROOT / "src/Host/Desktop/OwnerRecoveryKeySetupWindow.xaml").read_text(encoding="utf-8")
 WIZARD = (ROOT / "src/Host/Desktop/O46OwnerBootstrapWizardWindow.cs").read_text(encoding="utf-8")
 PIPE_CLIENT = (ROOT / "src/Host/Desktop/O46OwnerBootstrapPipeClient.cs").read_text(encoding="utf-8")
 DISPATCHER = (ROOT / "src/BuildingBlocks/MDGsm.Infrastructure/IdentityAccess/Bootstrap/O46OwnerBootstrapPipeDispatcher.cs").read_text(encoding="utf-8")
 COORDINATOR = (ROOT / "src/BuildingBlocks/MDGsm.Infrastructure/IdentityAccess/Bootstrap/O46OwnerBootstrapCoordinator.cs").read_text(encoding="utf-8")
+API_PROGRAM = (ROOT / "src/Host/Api/Program.cs").read_text(encoding="utf-8")
+IDENTITY_PORTS = (ROOT / "src/Modules/IdentityAccess/Application/IdentityAccessPorts.cs").read_text(encoding="utf-8")
+PERSISTENCE_REGISTRATION = (ROOT / "src/BuildingBlocks/MDGsm.Infrastructure/Persistence/PersistenceRegistration.cs").read_text(encoding="utf-8")
+POSTGRES_STORES = (ROOT / "src/BuildingBlocks/MDGsm.Infrastructure/IdentityAccess/PostgresIdentityAccessStores.cs").read_text(encoding="utf-8")
+HTTP_E2E = (ROOT / "tests/MDGsm.Domain.Tests/IdentityAccess/IdentityAccessHttpEndToEndTests.cs").read_text(encoding="utf-8")
 
 
 class FirstRunWizardContractTests(unittest.TestCase):
@@ -17,7 +23,7 @@ class FirstRunWizardContractTests(unittest.TestCase):
         self.assertEqual(field_calls, [
             "نام کاربری مالک",
             "رمز عبور نهایی",
-            "ایمیل دریافت پیام‌های بازیابی",
+            "شماره همراه مالک",
             "نام نمایشی مالک",
             "نام فروشگاه",
             "سال مالی شمسی",
@@ -26,7 +32,7 @@ class FirstRunWizardContractTests(unittest.TestCase):
         self.assertEqual(WIZARD.count("_submit.Click += Submit_Click;"), 1)
         self.assertEqual(WIZARD.count("Content = new ScrollViewer"), 1)
         for automation_id in (
-            'AutomationProperties.SetAutomationId(_email, "O46.Email")',
+            'AutomationProperties.SetAutomationId(_phone, "O46.Phone")',
             'AutomationProperties.SetAutomationId(_displayName, "O46.DisplayName")',
             'AutomationProperties.SetAutomationId(_shopName, "Setup.ShopName")',
             'AutomationProperties.SetAutomationId(_fiscalYear, "Setup.JalaliFiscalYear")',
@@ -37,14 +43,14 @@ class FirstRunWizardContractTests(unittest.TestCase):
 
     def test_application_owner_profile_defaults_are_visible_and_editable(self):
         self.assertIn('Text = "مدیر"', WIZARD)
-        email_field = WIZARD[WIZARD.index("private readonly TextBox _email"):WIZARD.index("private readonly TextBox _displayName")]
-        self.assertIn("Text = string.Empty", email_field)
+        phone_field = WIZARD[WIZARD.index("private readonly TextBox _phone"):WIZARD.index("private readonly TextBox _displayName")]
+        self.assertIn("Text = string.Empty", phone_field)
         self.assertNotIn("yaranepars@gmail.com", WIZARD)
         self.assertIn("_displayName.IsEnabled = false;", WIZARD)
-        self.assertIn("_email.IsEnabled = false;", WIZARD)
+        self.assertIn("_phone.IsEnabled = false;", WIZARD)
         self.assertNotIn("recovery.mdgsm.invalid", WIZARD)
         self.assertNotIn("recovery.mdgsm.invalid", COORDINATOR)
-        self.assertIn("EmailAddressPolicy.IsSingleMailboxAddress(input.Email)", COORDINATOR)
+        self.assertIn("NormalizeOwnerPhone(input.PhoneE164)", COORDINATOR)
         self.assertIn("input.DisplayName", COORDINATOR)
 
     def test_jalali_year_defaults_and_accepts_all_supported_digit_sets(self):
@@ -61,22 +67,22 @@ class FirstRunWizardContractTests(unittest.TestCase):
         self.assertIn("string.IsNullOrWhiteSpace(username)", submit)
         self.assertIn("string.IsNullOrWhiteSpace(password)", submit)
         self.assertIn("string.IsNullOrWhiteSpace(displayName)", submit)
-        self.assertIn("string.IsNullOrWhiteSpace(email)", submit)
+        self.assertIn("string.IsNullOrWhiteSpace(phoneNumber)", submit)
         self.assertIn("TryParseJalaliYear(_fiscalYear.Text, out var fiscalYear)", submit)
         self.assertLess(submit.index("TryParseJalaliYear"), submit.index("_client.PrepareInitialSetupInputsAsync("))
         self.assertLess(submit.index("_client.PrepareInitialSetupInputsAsync("), submit.index("_client.IssueAsync("))
         self.assertIn("_validatedShopName = shopName;", submit)
         self.assertIn("_validatedJalaliFiscalYear = fiscalYear;", submit)
         self.assertIn('prepared.Status != "prepared"', submit)
-        self.assertIn("username, password, displayName, email, CancellationToken.None", submit)
+        self.assertIn("username, password, displayName, phoneNumber, CancellationToken.None", submit)
 
     def test_local_owner_pipe_transmits_the_four_identityaccess_fields(self):
         self.assertIn('operation = "issue"', PIPE_CLIENT)
         self.assertIn("displayName", PIPE_CLIENT)
-        self.assertIn("email", PIPE_CLIENT)
-        self.assertIn('"protocolVersion", "operation", "username", "password", "displayName", "email"', DISPATCHER)
+        self.assertIn("phoneNumber", PIPE_CLIENT)
+        self.assertIn('"protocolVersion", "operation", "username", "password", "displayName", "phoneNumber"', DISPATCHER)
         self.assertIn('ReadRequiredString(properties, "displayName", 200)', DISPATCHER)
-        self.assertIn('ReadRequiredString(properties, "email", 320)', DISPATCHER)
+        self.assertIn('ReadRequiredString(properties, "phoneNumber", IranianMobileNumberPolicy.MaximumInputLength)', DISPATCHER)
         self.assertIn("new O46InitialProductOwnerInput(", DISPATCHER)
 
     def test_persisted_shop_and_fiscal_year_inputs_are_restored_and_fail_closed_when_corrupt(self):
@@ -92,14 +98,15 @@ class FirstRunWizardContractTests(unittest.TestCase):
         self.assertIn("AutomationId 'Setup.ShopName'", E2E_SCRIPT)
         self.assertIn("AutomationId 'Setup.JalaliFiscalYear'", E2E_SCRIPT)
         self.assertIn("AutomationId 'O46.DisplayName'", E2E_SCRIPT)
-        self.assertIn("AutomationId 'O46.Email'", E2E_SCRIPT)
+        self.assertIn("AutomationId 'O46.Phone'", E2E_SCRIPT)
         self.assertIn("$expectedDisplayName = 'مدیر'", E2E_SCRIPT)
-        self.assertIn("$expectedRecoveryEmail = 'ci-o46-' + $suffix + '@example.invalid'", E2E_SCRIPT)
-        self.assertIn("$emailValue.SetValue($expectedRecoveryEmail)", E2E_SCRIPT)
+        self.assertIn("$ownerPhoneInput = '09120000000'", E2E_SCRIPT)
+        self.assertIn("$expectedOwnerPhone = '+989120000000'", E2E_SCRIPT)
+        self.assertIn("$phoneValue.SetValue($ownerPhoneInput)", E2E_SCRIPT)
         self.assertIn(".Current.IsReadOnly", E2E_SCRIPT)
         self.assertIn("$expectedDisplayNameUtf8Hex = [Convert]::ToHexString", E2E_SCRIPT)
         self.assertIn("encode(convert_to(display_name, 'UTF8'), 'hex')='$expectedDisplayNameUtf8Hex'", E2E_SCRIPT)
-        self.assertIn("AND email='$expectedRecoveryEmail'", E2E_SCRIPT)
+        self.assertIn("AND phone_e164='$expectedOwnerPhone' AND email IS NULL", E2E_SCRIPT)
 
     def test_completed_lifecycle_survives_desktop_crash_and_restarts_directly_to_login(self):
         self.assertIn("Stop-Process -Id $wizard.Id -Force", COMPLETION_E2E)
@@ -107,6 +114,46 @@ class FirstRunWizardContractTests(unittest.TestCase):
         self.assertIn("$completedStateHash -cne $afterCrashStateHash", COMPLETION_E2E)
         self.assertIn("pre-crash window=", COMPLETION_E2E)
         self.assertIn("Assert-LoginAfterRestart", COMPLETION_E2E)
+
+    def test_first_owner_login_enrolls_offline_recovery_key_before_dashboard(self):
+        self.assertIn('AutomationProperties.AutomationId="IdentityAccess.OwnerRecoveryKey.Window"', RECOVERY_KEY_SETUP)
+        self.assertIn('AutomationProperties.AutomationId="IdentityAccess.OwnerRecoveryKey.Save"', RECOVERY_KEY_SETUP)
+        self.assertIn("Find-TopLevelWindowOptional -ProcessId $candidate.Id -Title 'MD-Gsm · کلید بازیابی مالک'", COMPLETION_E2E)
+        self.assertIn("[System.Windows.Automation.AutomationElement]::ProcessIdProperty", COMPLETION_E2E)
+        self.assertIn("$window.Current.Name -ceq $Title", COMPLETION_E2E)
+        self.assertIn("IdentityAccess.OwnerRecoveryKey.ConfirmSuffix", COMPLETION_E2E)
+        self.assertIn(r"^MDG-OWNER-KEY-1\.[A-Za-z0-9_-]{43}$", COMPLETION_E2E)
+        self.assertIn("Assert-OwnerRecoveryKeyEnrollment -Username $proof.Username", COMPLETION_E2E)
+        self.assertIn("Never accept a Dashboard transition unless the mandatory", COMPLETION_E2E)
+        self.assertIn("count(*) FILTER (WHERE recovery_key.revoked_at_utc IS NULL)", COMPLETION_E2E)
+        self.assertIn("the secret was not logged", COMPLETION_E2E)
+        self.assertEqual(COMPLETION_E2E.count("function Wait-ApiReadyForOwnerLogin"), 1)
+        self.assertEqual(COMPLETION_E2E.count("function Invoke-OwnerLoginAndAssertDashboard"), 1)
+        self.assertEqual(COMPLETION_E2E.count("function Assert-OwnerRecoveryKeyEnrollment"), 1)
+        self.assertEqual(COMPLETION_E2E.count("Assert-OwnerRecoveryKeyEnrollment -Username $proof.Username"), 2)
+
+
+    def test_owner_recovery_has_no_email_routes_handlers_sender_or_email_policy(self):
+        combined = API_PROGRAM + IDENTITY_PORTS + PERSISTENCE_REGISTRATION + POSTGRES_STORES
+        for retired_symbol in (
+            "EmailRecoveryEnabled",
+            "IRecoveryEmailSender",
+            "GoogleGmailRecoveryEmailSender",
+            "RequestPasswordRecoveryHandler",
+            "CompletePasswordRecoveryHandler",
+            "FindEmailAddressAsync",
+            "EmailAddressPolicy",
+            "RecoveryEmail:Google",
+        ):
+            self.assertNotIn(retired_symbol, combined)
+        self.assertNotIn('channel=="email"', POSTGRES_STORES)
+        self.assertIn('"/api/v1/identity/recovery/sms/request"', API_PROGRAM)
+        self.assertIn("identity_sms_recovery_deferred", API_PROGRAM)
+        self.assertIn('"/api/v1/identity/recovery/request"', HTTP_E2E)
+        self.assertIn('"/api/v1/identity/recovery/complete"', HTTP_E2E)
+        self.assertIn("HttpStatusCode.NotFound", HTTP_E2E)
+        self.assertIn('AutomationProperties.SetAutomationId(_phone, "O46.Phone")', WIZARD)
+        self.assertIn("NormalizeOwnerPhone(input.PhoneE164)", COORDINATOR)
 
     def test_owner_bound_is_not_reported_as_setup_completed(self):
         self.assertIn("private bool _ownerBound;", WIZARD)

@@ -215,7 +215,7 @@ public sealed class InitialSetupLocalContinuationProofTests
         const string passwordHash = "test-only-versioned-password-hash";
         const short passwordHashVersion = 1;
         const string displayName = "Initial Owner";
-        const string email = "owner@example.invalid";
+        const string phoneE164 = "+989120000000";
 
         var claimFingerprint = O46RequestFingerprint.CreateClaim(
             InstallationId,
@@ -223,7 +223,7 @@ public sealed class InitialSetupLocalContinuationProofTests
             AccountId,
             username,
             displayName,
-            email,
+            phoneE164,
             passwordHash,
             passwordHashVersion);
 
@@ -241,7 +241,7 @@ public sealed class InitialSetupLocalContinuationProofTests
             passwordHash,
             passwordHashVersion,
             displayName,
-            email,
+            phoneE164,
             originalBinding,
             O46BootstrapJournalPhase.Claimed,
             SetupOperationId);

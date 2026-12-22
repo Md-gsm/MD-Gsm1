@@ -1,4 +1,5 @@
 using MDGsm.IdentityAccess.Domain;
+using MDGsm.IdentityAccess.Contracts;
 namespace MDGsm.IdentityAccess.Application;
 public interface IDatabaseClock { Task<DateTimeOffset> GetUtcNowAsync(CancellationToken ct); }
 public interface IAccountStore { Task<Account?> FindByNormalizedUsernameAsync(string normalizedUsername,CancellationToken ct); Task<Account?> FindByIdAsync(AccountId id,CancellationToken ct); Task SaveAsync(Account account,CancellationToken ct); }
@@ -97,70 +98,31 @@ public interface IProductOwnerBindingLookup
         CancellationToken cancellationToken);
 }
 
-public interface IRecoveryCodeDigest
-{
-    /// <summary>True only when the separate recovery-code HMAC key is valid and available.</summary>
-    bool IsAvailable { get; }
-
-    /// <summary>Returns HMAC-SHA-256 of the raw one-time code using the recovery-only key.</summary>
-    byte[] ComputeCodeDigest(ReadOnlySpan<byte> rawCode);
-}
-
-public interface IRecoveryStore
-{
-    /// <summary>
-    /// Atomically issues an email-only challenge under account and source limits.
-    /// Both digests must be 32 bytes. The code digest is already HMACed with the
-    /// dedicated recovery key; the source digest is keyed by the privacy HMAC.
-    /// Implementations store neither raw code nor source address.
-    /// </summary>
-    Task<bool> TryCreateChallengeAsync(
-        AccountId accountId,
-        byte[] challengeDigest,
-        byte[] sourceDigest,
-        string channel,
-        DateTimeOffset expiresAt,
-        DateTimeOffset now,
-        CancellationToken cancellationToken);
-
-    /// <summary>Revokes a delivery-failed challenge without counting a user proof attempt.</summary>
-    Task<bool> RevokeChallengeAsync(AccountId accountId, byte[] challengeDigest, string channel,
-        DateTimeOffset now, CancellationToken ct);
-
-    /// <summary>
-    /// Verifies and consumes the latest account-bound email challenge atomically.
-    /// Failed proofs are counted per account, challenge and source; crossing the
-    /// approved attempt threshold creates a 24-hour lock in append-only attempt evidence.
-    /// </summary>
-    Task<bool> TryConsumeChallengeAsync(
-        AccountId accountId,
-        byte[] challengeDigest,
-        byte[] sourceDigest,
-        string channel,
-        DateTimeOffset now,
-        CancellationToken cancellationToken);
-}
-
-/// <summary>Reads only the server-stored recovery destination; email is never a login identifier.</summary>
-public interface IRecoveryContactStore
-{
-    Task<string?> FindEmailAddressAsync(AccountId accountId, CancellationToken cancellationToken);
-}
+public sealed record OwnerSupportRecoveryIssueResult(
+    Guid AccountId,
+    Guid InstallationId,
+    DateTimeOffset IssuedAtUtc,
+    DateTimeOffset ExpiresAtUtc);
 
 /// <summary>
-/// Central software-owned email sender. Implementations must never accept
-/// customer SMTP settings or expose credentials to the caller.
+/// Narrow persistence boundary for Product Owner offline recovery. Implementations
+/// may invoke only the fixed PostgreSQL routines reserved by Migration 0034.
 /// </summary>
-public interface IRecoveryEmailSender
+public interface IOwnerOfflineRecoveryStore
 {
-    bool IsAvailable { get; }
-    Task SendOwnerRecoveryCodeAsync(
-        string recipientEmail,
-        string oneTimeCode,
-        DateTimeOffset expiresAtUtc,
-        CancellationToken cancellationToken);
+    Task<bool> IsRecoveryKeyRegisteredAsync(
+        Guid accountId, Guid sessionId, long credentialVersion, CancellationToken cancellationToken);
+    Task<bool> EnrollRecoveryKeyAsync(
+        Guid accountId, Guid sessionId, long credentialVersion, byte[] keyDigest, CancellationToken cancellationToken);
+    Task<OwnerSupportRecoveryIssueResult?> IssueSupportRequestAsync(
+        string normalizedLoginName, Guid requestId, byte[] nonceDigest, CancellationToken cancellationToken);
+    Task<bool> CompleteWithOfflineKeyAsync(
+        string normalizedLoginName, byte[] keyDigest, string passwordHash, short passwordHashVersion,
+        string correlationId, CancellationToken cancellationToken);
+    Task<bool> CompleteWithSupportAsync(
+        string normalizedLoginName, VerifiedSupportRecoveryProof proof, string passwordHash,
+        short passwordHashVersion, string correlationId, CancellationToken cancellationToken);
 }
-
 
 /// <summary>
 /// Evaluates one exact permission in the same database statement that validates the

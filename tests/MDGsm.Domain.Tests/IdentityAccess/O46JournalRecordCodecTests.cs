@@ -27,7 +27,7 @@ public sealed class O46JournalRecordCodecTests
         O46JournalPayload.CurrentPurpose, IssueVerifierInput, O46JournalPayload.CurrentContractVersion);
     private static readonly string ClaimFingerprint = O46RequestFingerprint.CreateClaim(
         InstallationId, SetupOperationId, AccountId, OwnerName, "Initial Owner",
-        "owner@example.invalid", OwnerHash, O46JournalPayload.CurrentPasswordHashVersion);
+        "+989120000000", OwnerHash, O46JournalPayload.CurrentPasswordHashVersion);
     private static readonly string GenesisHash = new('0', 64);
 
     private static string Digest(string value) =>
@@ -48,7 +48,7 @@ public sealed class O46JournalRecordCodecTests
             OwnerHash,
             O46JournalPayload.CurrentPasswordHashVersion,
             "Initial Owner",
-            "owner@example.invalid",
+            "+989120000000",
             new WindowsLogonSessionBinding(
                 OwnerSid, 0x1234, 1, Guid.Parse("00000000-0000-7000-8000-000000000006")),
             O46BootstrapJournalPhase.PreparedForIssue,
@@ -85,14 +85,84 @@ public sealed class O46JournalRecordCodecTests
             Assert.DoesNotContain(OwnerHash, durableJson, StringComparison.Ordinal);
             Assert.DoesNotContain(OwnerName, durableJson, StringComparison.Ordinal);
             Assert.DoesNotContain("Initial Owner", durableJson, StringComparison.Ordinal);
-            Assert.DoesNotContain("owner@example.invalid", durableJson, StringComparison.Ordinal);
+            Assert.DoesNotContain("+989120000000", durableJson, StringComparison.Ordinal);
             Assert.DoesNotContain(OwnerHash, protectedEnvelope, StringComparison.Ordinal);
-            Assert.DoesNotContain("owner@example.invalid", protectedEnvelope, StringComparison.Ordinal);
+            Assert.DoesNotContain("+989120000000", protectedEnvelope, StringComparison.Ordinal);
 
             var restored = codec.DeserializeProtectedRecord(serialized);
             var decoded = codec.Unprotect(restored);
             Assert.Equal(OwnerHash, decoded.Payload.PasswordHash);
-            Assert.Equal("owner@example.invalid", decoded.Payload.Email);
+            Assert.Equal("+989120000000", decoded.Payload.PhoneE164);
+        }
+        finally
+        {
+            if (serialized is not null)
+                CryptographicOperations.ZeroMemory(serialized);
+            CryptographicOperations.ZeroMemory(protectedRecord.ProtectedPayload);
+        }
+    }
+
+    [Fact]
+    public void Legacy_v1_email_journal_remains_authenticated_and_readable_after_mobile_contract_upgrade()
+    {
+        const string legacyEmail = "owner@example.invalid";
+        var legacyIssueFingerprint = O46RequestFingerprint.CreateLegacyEmailIssue(
+            InstallationId,
+            SetupOperationId,
+            ChallengeRequestId,
+            ChallengeId,
+            OwnerSid,
+            O46JournalPayload.CurrentPurpose,
+            IssueVerifierInput);
+        var legacyClaimFingerprint = O46RequestFingerprint.CreateLegacyEmailClaim(
+            InstallationId,
+            SetupOperationId,
+            AccountId,
+            OwnerName,
+            "Initial Owner",
+            legacyEmail,
+            OwnerHash,
+            O46JournalPayload.CurrentPasswordHashVersion);
+        var legacyPayload = new O46JournalPayload(
+            InstallationId,
+            SetupOperationId,
+            ChallengeRequestId,
+            ChallengeId,
+            O46JournalPayload.LegacyEmailContractVersion,
+            O46JournalPayload.CurrentPurpose,
+            legacyIssueFingerprint,
+            legacyClaimFingerprint,
+            AccountId,
+            OwnerName,
+            OwnerHash,
+            O46JournalPayload.CurrentPasswordHashVersion,
+            "Initial Owner",
+            null!,
+            new WindowsLogonSessionBinding(
+                OwnerSid, 0x1234, 1, Guid.Parse("00000000-0000-7000-8000-000000000006")),
+            O46BootstrapJournalPhase.Claimed,
+            Guid.Parse("00000000-0000-7000-8000-000000000007"))
+        {
+            LegacyEmail = legacyEmail
+        };
+
+        var codec = new O46JournalRecordCodec(new TestOnlyAesGcmProtector());
+        var protectedRecord = codec.Protect(
+            1, O46JournalRecordState.Prepared, GenesisHash, legacyPayload);
+        byte[]? serialized = null;
+        try
+        {
+            serialized = codec.SerializeProtectedRecord(protectedRecord);
+            var untrusted = codec.DeserializeProtectedRecord(serialized);
+            var restored = codec.Unprotect(untrusted);
+
+            Assert.True(restored.Metadata.AuthenticationVerified);
+            Assert.Equal(O46JournalPayload.LegacyEmailContractVersion, restored.Payload.ContractVersion);
+            Assert.Equal(legacyEmail, restored.Payload.LegacyEmail);
+            Assert.True(string.IsNullOrEmpty(restored.Payload.PhoneE164));
+
+            var storedJson = Encoding.UTF8.GetString(serialized);
+            Assert.DoesNotContain("phoneE164", storedJson, StringComparison.Ordinal);
         }
         finally
         {

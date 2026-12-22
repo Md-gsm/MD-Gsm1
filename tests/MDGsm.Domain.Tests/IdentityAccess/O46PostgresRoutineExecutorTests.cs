@@ -138,7 +138,7 @@ public sealed class O46PostgresRoutineExecutorTests
             O46PostgresRoutineExecutor.BootstrapPurpose, replacementVerifier, O46JournalPayload.CurrentContractVersion));
         var claimFingerprint = Convert.FromHexString(O46RequestFingerprint.CreateClaim(
             installationId, setupOperationId, accountId, "OWNER", "Initial Owner",
-            "owner@example.invalid", "fixture-versioned-password-hash",
+            "+989120000000", "fixture-versioned-password-hash",
             O46JournalPayload.CurrentPasswordHashVersion));
         byte[]? claimRawChallengeA = null;
         byte[]? claimRawChallengeB = null;
@@ -187,7 +187,7 @@ public sealed class O46PostgresRoutineExecutorTests
                 installationId, setupOperationId, challengeId, LocalSid,
                 O46PostgresRoutineExecutor.BootstrapPurpose, null, accountId,
                 "OWNER", "fixture-versioned-password-hash",
-                "Initial Owner", "owner@example.invalid", claimFingerprint);
+                "Initial Owner", "+989120000000", claimFingerprint);
 
             var notCommitted = await executorA.ClaimAsync(coldProbe);
             Assert.Equal("NOT_COMMITTED_REVOKED", notCommitted.Outcome);
@@ -201,7 +201,7 @@ public sealed class O46PostgresRoutineExecutorTests
                     installationId, setupOperationId, challengeId, LocalSid,
                     O46PostgresRoutineExecutor.BootstrapPurpose, staleClaimChallenge,
                     accountId, "OWNER", "fixture-versioned-password-hash",
-                    "Initial Owner", "owner@example.invalid", claimFingerprint);
+                    "Initial Owner", "+989120000000", claimFingerprint);
                 await Assert.ThrowsAnyAsync<Exception>(() => executorA.ClaimAsync(staleClaim));
             }
             finally
@@ -224,7 +224,7 @@ public sealed class O46PostgresRoutineExecutorTests
                 O46PostgresRoutineExecutor.BootstrapPurpose,
                 claimRawChallengeA = replacementRawChallenge.ToArray(),
                 accountId, "OWNER", "fixture-versioned-password-hash",
-                "Initial Owner", "owner@example.invalid", claimFingerprint);
+                "Initial Owner", "+989120000000", claimFingerprint);
             var claimRequestB = claimRequestA with
             {
                 RawChallenge = claimRawChallengeB = replacementRawChallenge.ToArray()
@@ -341,7 +341,7 @@ public sealed class O46PostgresRoutineExecutorTests
         var rawChallenge = Enumerable.Repeat((byte)0x66, 32).ToArray();
         var fingerprint = Convert.FromHexString(O46RequestFingerprint.CreateClaim(
             installationId, setupOperationId, accountId, "EXPIRED", "Expired Fixture",
-            "expired@example.invalid", "fixture-expired-password-hash",
+            "+989121234567", "fixture-expired-password-hash",
             O46JournalPayload.CurrentPasswordHashVersion));
 
         try
@@ -351,7 +351,7 @@ public sealed class O46PostgresRoutineExecutorTests
                 installationId, setupOperationId, challengeId, LocalSid,
                 O46PostgresRoutineExecutor.BootstrapPurpose, rawChallenge,
                 accountId, "EXPIRED", "fixture-expired-password-hash",
-                "Expired Fixture", "expired@example.invalid", fingerprint);
+                "Expired Fixture", "+989121234567", fingerprint);
 
             await Assert.ThrowsAnyAsync<Exception>(() => executor.ClaimAsync(request));
         }
@@ -458,14 +458,14 @@ public sealed class O46PostgresRoutineExecutorTests
         var username = "OWNER";
         var passwordHash = "versioned-hash";
         var displayName = "Owner";
-        var email = "owner@example.invalid";
+        var phoneE164 = "+989120000000";
         var fingerprint = Convert.FromHexString(O46RequestFingerprint.CreateClaim(
-            installationId, setupOperationId, accountId, username, displayName, email,
+            installationId, setupOperationId, accountId, username, displayName, phoneE164,
             passwordHash, O46JournalPayload.CurrentPasswordHashVersion));
         var request = new O46ClaimOwnerRequest(
             installationId, setupOperationId, challengeId, LocalSid,
             O46PostgresRoutineExecutor.BootstrapPurpose, challengeDigest, accountId,
-            username, passwordHash, displayName, email, fingerprint);
+            username, passwordHash, displayName, phoneE164, fingerprint);
 
         request.Validate();
         (request with { RawChallenge = null }).Validate();

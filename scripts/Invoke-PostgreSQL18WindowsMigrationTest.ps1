@@ -139,8 +139,8 @@ try {
     $firstRun = @(& dotnet run --project $migratorProject --configuration Release 2>&1)
     $firstExitCode = $LASTEXITCODE
     $firstRun | ForEach-Object { Write-Host $_ }
-    if ($firstExitCode -ne 0 -or (($firstRun -join "`n") -notmatch 'newlyApplied=24')) {
-        throw 'The first application migration run did not apply all twenty-four registered migrations.'
+    if ($firstExitCode -ne 0 -or (($firstRun -join "`n") -notmatch 'newlyApplied=27')) {
+        throw 'The first application migration run did not apply all twenty-seven registered migrations.'
     }
 
     Write-Host 'Re-running the application-owned migration runner to verify idempotence and checksum validation...'
@@ -152,7 +152,7 @@ try {
     }
 
     $history = & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
-    if ($LASTEXITCODE -ne 0 -or "$history".Trim() -ne '24|33') { throw "Migration history verification failed: '$history'." }
+    if ($LASTEXITCODE -ne 0 -or "$history".Trim() -ne '27|36') { throw "Migration history verification failed: '$history'." }
     Write-Host 'Running the Migration 0009 initial FiscalPeriod and durable receipt PostgreSQL proof on Windows...'
     $fiscalPeriodProof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Accounting\PostgreSQL\initial-fiscal-period-0009-proof.sql'
     if (-not (Test-Path -LiteralPath $fiscalPeriodProof)) { throw "Migration 0009 proof file not found: $fiscalPeriodProof" }
@@ -191,6 +191,24 @@ try {
     if (-not (Test-Path -LiteralPath $identityAccessPermissionProof)) { throw "IdentityAccess Migration 0033 proof file was not found: $identityAccessPermissionProof" }
     & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -f $identityAccessPermissionProof
     if ($LASTEXITCODE -ne 0) { throw 'IdentityAccess Migration 0033 owner administration and permission PostgreSQL proof failed on Windows PostgreSQL 18.' }
+
+    Write-Host 'Running IdentityAccess Migration 0034 offline Owner recovery key, Support signature binding, replay, session and ACL PostgreSQL proof on Windows...'
+    $ownerRecoveryProof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\IdentityAccess\PostgreSQL\identityaccess-migration-0034-proof.sql'
+    if (-not (Test-Path -LiteralPath $ownerRecoveryProof)) { throw "IdentityAccess Migration 0034 proof file was not found: $ownerRecoveryProof" }
+    & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -f $ownerRecoveryProof
+    if ($LASTEXITCODE -ne 0) { throw 'IdentityAccess Migration 0034 offline Owner recovery PostgreSQL proof failed on Windows PostgreSQL 18.' }
+
+    Write-Host 'Running IdentityAccess Migration 0035 Owner mobile profile and legacy-account compatibility proof on Windows PostgreSQL 18...'
+    $ownerMobileProof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\IdentityAccess\PostgreSQL\identityaccess-migration-0035-proof.sql'
+    if (-not (Test-Path -LiteralPath $ownerMobileProof)) { throw "IdentityAccess Migration 0035 proof file was not found: $ownerMobileProof" }
+    & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -f $ownerMobileProof
+    if ($LASTEXITCODE -ne 0) { throw 'IdentityAccess Migration 0035 Owner mobile profile PostgreSQL proof failed on Windows PostgreSQL 18.' }
+
+    Write-Host 'Running IdentityAccess Migration 0036 deferred SMS-only challenge schema proof on Windows PostgreSQL 18...'
+    $ownerSmsSchemaProof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\IdentityAccess\PostgreSQL\identityaccess-migration-0036-proof.sql'
+    if (-not (Test-Path -LiteralPath $ownerSmsSchemaProof)) { throw "IdentityAccess Migration 0036 proof file was not found: $ownerSmsSchemaProof" }
+    & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -f $ownerSmsSchemaProof
+    if ($LASTEXITCODE -ne 0) { throw 'IdentityAccess Migration 0036 deferred SMS-only challenge schema proof failed on Windows PostgreSQL 18.' }
 
 
     Write-Host 'Running the bounded Organization Migration 0018 schema and invariant proof on Windows PostgreSQL 18...'

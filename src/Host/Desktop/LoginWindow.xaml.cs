@@ -144,6 +144,7 @@ public partial class LoginWindow : Window
 
     private async Task BeginLoginAsync(string username, string password)
     {
+        MessageText.Text = "در حال اعتبارسنجی گذرواژه و ایجاد نشست امن...";
         var login = await _connection!.IdentityAccessClient.LoginAsync(
             username, password, _connection.ClientInstanceId);
         _pendingAccessToken = login.AccessToken;
@@ -274,10 +275,47 @@ public partial class LoginWindow : Window
         if (_connection is null || string.IsNullOrWhiteSpace(_pendingAccessToken))
             throw new InvalidDataException("Authenticated token is missing.");
 
+        MessageText.Text = "گذرواژه تأیید شد؛ در حال بررسی اتصال تغییرناپذیر مالک...";
         var authority = await _connection.IdentityAccessClient.GetCurrentProductOwnerAuthorityAsync(
             _pendingAccessToken);
+        MessageText.Text = "مالک تأیید شد؛ در حال دریافت مجوزهای مؤثر حساب...";
         var permissionContext = await _connection.IdentityAccessClient.GetCurrentPermissionContextAsync(
             _pendingAccessToken);
+        if (_closeRequested)
+            return;
+
+        // A Product Owner must have an independently held offline recovery key
+        // before any dashboard is opened. This is intentionally outside the
+        // six-field First-Run form and never relies on the shared Windows profile.
+        if (authority.IsBoundOwner)
+        {
+            MessageText.Text = "مجوزهای حساب تأیید شد؛ در حال بررسی ثبت کلید بازیابی آفلاین...";
+            var recoveryStatus = await _connection.IdentityAccessClient
+                .GetOwnerOfflineRecoveryKeyStatusAsync(_pendingAccessToken);
+            MessageText.Text = recoveryStatus.Registered
+                ? "کلید بازیابی آفلاین ثبت‌شده تأیید شد؛ در حال تکمیل ورود مالک..."
+                : "کلید بازیابی آفلاین ثبت نشده است؛ پنجره ثبت و تأیید کلید باز می‌شود.";
+            if (!recoveryStatus.Registered)
+            {
+                var recoverySetup = new OwnerRecoveryKeySetupWindow(
+                    _connection.IdentityAccessClient,
+                    _pendingAccessToken)
+                {
+                    Owner = this
+                };
+
+                if (recoverySetup.ShowDialog() != true)
+                {
+                    await ClearPendingTokenAsync();
+                    LoginPanel.Visibility = Visibility.Visible;
+                    PasswordChangePanel.Visibility = Visibility.Collapsed;
+                    PasswordBox.Clear();
+                    MessageText.Text = "برای ادامه ورود مالک، ذخیره و ثبت کلید بازیابی آفلاین الزامی است.";
+                    return;
+                }
+            }
+        }
+
         if (_closeRequested)
             return;
 
@@ -291,6 +329,32 @@ public partial class LoginWindow : Window
 
         _pendingAccessToken = null;
         DialogResult = true;
+    }
+
+    private void ForgotPasswordButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_authenticationOperationInProgress || _closeRequested)
+            return;
+
+        if (_connection is null)
+        {
+            MessageText.Text = "اتصال به سرویس MD-Gsm آماده نیست.";
+            return;
+        }
+
+        var recoveryWindow = new OwnerOfflinePasswordRecoveryWindow(_connection.IdentityAccessClient)
+        {
+            Owner = this
+        };
+
+        if (recoveryWindow.ShowDialog() == true)
+        {
+            PasswordBox.Clear();
+            PasswordChangePanel.Visibility = Visibility.Collapsed;
+            LoginPanel.Visibility = Visibility.Visible;
+            MessageText.Text = "رمز مالک تغییر کرد. اکنون با گذرواژه جدید وارد شوید.";
+            PasswordBox.Focus();
+        }
     }
 
     private async Task CompleteUnauthenticatedCloseAsync()

@@ -37,11 +37,8 @@ public static class PersistenceRegistration
         services.AddScoped<IProductOwnerBindingReader>(provider =>
             provider.GetRequiredService<UnavailableProductOwnerBindingLookup>());
         services.AddScoped<IRequestAuthorizationStore, UnavailableRequestAuthorizationStore>();
-        services.AddScoped<IRecoveryContactStore, UnavailableRecoveryContactStore>();
         services.AddScoped<IIdentityAccessAuthorizationContract, IdentityAccessAuthorizationContractAdapter>();
         services.AddScoped<IIdentityAccessBootstrapOwnerBindingContract, IdentityAccessAuthorizationContractAdapter>();
-        services.AddHttpClient<IRecoveryEmailSender, GoogleGmailRecoveryEmailSender>();
-        services.AddSingleton<IRecoveryCodeDigest, HmacRecoveryCodeDigest>();
 
         var connectionString = configuration.GetConnectionString(ConnectionStringName);
         if (string.IsNullOrWhiteSpace(connectionString))
@@ -83,6 +80,7 @@ public static class PersistenceRegistration
         services.AddScoped<IPersonsWorkflowPromotionAuthorizer, IdentityAccessPersonsWorkflowPromotionAuthorizer>();
 
         services.AddScoped<PostgresIdentityAccessStores>();
+        services.AddScoped<IOwnerOfflineRecoveryStore, PostgresOwnerOfflineRecoveryStore>();
         services.AddScoped<IAccountStore>(provider => provider.GetRequiredService<PostgresIdentityAccessStores>());
         services.AddScoped<ISessionStore>(provider => provider.GetRequiredService<PostgresIdentityAccessStores>());
         services.AddScoped<ISessionIdentityResolver, PostgresSessionIdentityResolver>();
@@ -91,8 +89,6 @@ public static class PersistenceRegistration
         services.AddScoped<IAuditWriter>(provider => provider.GetRequiredService<PostgresIdentityAccessStores>());
         services.AddScoped<ISystemPolicyStore>(provider => provider.GetRequiredService<PostgresIdentityAccessStores>());
         services.AddScoped<IDatabaseClock>(provider => provider.GetRequiredService<PostgresIdentityAccessStores>());
-        services.AddScoped<IRecoveryStore>(provider => provider.GetRequiredService<PostgresIdentityAccessStores>());
-        services.AddScoped<IRecoveryContactStore>(provider => provider.GetRequiredService<PostgresIdentityAccessStores>());
         services.AddScoped<IRequestAuthorizationStore>(provider => provider.GetRequiredService<PostgresIdentityAccessStores>());
 
         services.AddScoped<PostgresProductOwnerBindingLookup>();

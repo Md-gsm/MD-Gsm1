@@ -23,6 +23,7 @@ $$;
 
 \ir ../../database/migrations/0003_identityaccess_core.sql
 \ir ../../database/migrations/0010_identityaccess_owner_bootstrap.sql
+\ir ../../database/migrations/0035_identityaccess_owner_bootstrap_phone.sql
 
 -- The two established product identities are part of the disposable fixture,
 -- not O-46 additions. The Maintenance package must preserve this edge unchanged.

@@ -20,7 +20,7 @@ public sealed class O46RequestFingerprintTests
             ChallengeId, Sid, O46PostgresRoutineExecutor.BootstrapPurpose, verifier,
             O46JournalPayload.CurrentContractVersion);
 
-        Assert.Equal("94a26997a75af16a27b4a6b7871a82dca5b95ee82d374b96909d739062d751c9", first);
+        Assert.Equal("36e89fa8e52e8c7fa385c370822f22a1b7bdba21da40897e8c864f73d163fef4", first);
         Assert.Equal(first, O46RequestFingerprint.CreateIssue(InstallationId, OperationId, ChallengeRequestId,
             ChallengeId, Sid, O46PostgresRoutineExecutor.BootstrapPurpose, verifier,
             O46JournalPayload.CurrentContractVersion));
@@ -35,28 +35,28 @@ public sealed class O46RequestFingerprintTests
     }
 
     [Fact]
-    public void Claim_fingerprint_matches_the_owner_approved_v1_vector_and_binds_the_exact_payload()
+    public void Claim_fingerprint_v2_matches_the_mobile_contact_vector_and_binds_the_exact_payload()
     {
         const string user = "OWNER", hash = "PBKDF2-V1-FINAL-HASH";
         const string display = "Initial Owner";
-        const string email = "owner@example.invalid";
+        const string phoneE164 = "+989120000000";
         var first = O46RequestFingerprint.CreateClaim(InstallationId, OperationId, AccountId,
-            user, display, email, hash, O46JournalPayload.CurrentPasswordHashVersion);
+            user, display, phoneE164, hash, O46JournalPayload.CurrentPasswordHashVersion);
 
-        Assert.Equal("d16a292acabe111fcb18c4db943fe6849285f181658e2cecd819be1797520bb4", first);
+        Assert.Equal("b7a5e2716bf595e02390bf151b351f5a935fd4fa9f53e4b7969bd187bb470e54", first);
         Assert.Equal(first, O46RequestFingerprint.CreateClaim(InstallationId, OperationId, AccountId,
-            user, display, email, hash, O46JournalPayload.CurrentPasswordHashVersion));
+            user, display, phoneE164, hash, O46JournalPayload.CurrentPasswordHashVersion));
 
         Assert.NotEqual(first, O46RequestFingerprint.CreateClaim(InstallationId, OperationId, Guid.NewGuid(),
-            user, display, email, hash, O46JournalPayload.CurrentPasswordHashVersion));
+            user, display, phoneE164, hash, O46JournalPayload.CurrentPasswordHashVersion));
         Assert.NotEqual(first, O46RequestFingerprint.CreateClaim(InstallationId, OperationId, AccountId,
-            "OWNER2", display, email, hash, O46JournalPayload.CurrentPasswordHashVersion));
+            "OWNER2", display, phoneE164, hash, O46JournalPayload.CurrentPasswordHashVersion));
         Assert.NotEqual(first, O46RequestFingerprint.CreateClaim(InstallationId, OperationId, AccountId,
-            user, "Changed Owner", email, hash, O46JournalPayload.CurrentPasswordHashVersion));
+            user, "Changed Owner", phoneE164, hash, O46JournalPayload.CurrentPasswordHashVersion));
         Assert.NotEqual(first, O46RequestFingerprint.CreateClaim(InstallationId, OperationId, AccountId,
-            user, display, "other@example.invalid", hash, O46JournalPayload.CurrentPasswordHashVersion));
+            user, display, "+989130000000", hash, O46JournalPayload.CurrentPasswordHashVersion));
         Assert.NotEqual(first, O46RequestFingerprint.CreateClaim(InstallationId, OperationId, AccountId,
-            user, display, email, hash + "-changed", O46JournalPayload.CurrentPasswordHashVersion));
+            user, display, phoneE164, hash + "-changed", O46JournalPayload.CurrentPasswordHashVersion));
     }
 
     [Fact]
@@ -76,6 +76,6 @@ public sealed class O46RequestFingerprintTests
             ChallengeRequestId, ChallengeId, Sid, "OTHER", verifier, O46JournalPayload.CurrentContractVersion));
         Assert.Throws<ArgumentOutOfRangeException>(() => O46RequestFingerprint.CreateClaim(
             InstallationId, OperationId, AccountId, "OWNER", "Initial Owner",
-            "owner@example.invalid", "hash", 2));
+            "+989120000000", "hash", 2));
     }
 }
