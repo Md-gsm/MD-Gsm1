@@ -289,7 +289,7 @@ public sealed class IdentityAccessResourceResolverPostgresTests
             await using var challengeSeed = new NpgsqlCommand("""
                 INSERT INTO identity.recovery_challenges
                     (challenge_id, account_id, challenge_digest, channel, created_at_utc, expires_at_utc)
-                VALUES (@id, @account, @digest, 'email', @created, @expires);
+                VALUES (@id, @account, @digest, 'sms', @created, @expires);
                 """, connection, transaction);
             challengeSeed.Parameters.AddWithValue("id", challengeId);
             challengeSeed.Parameters.AddWithValue("account", accountId);
@@ -880,7 +880,7 @@ public sealed class IdentityAccessResourceResolverPostgresTests
         var now = DateTimeOffset.UtcNow;
 
         await using (var challenge = new NpgsqlCommand(
-            "INSERT INTO identity.recovery_challenges (challenge_id, account_id, challenge_digest, channel, created_at_utc, expires_at_utc) VALUES (@id, @account, @digest, 'email', @now, @expiry);",
+            "INSERT INTO identity.recovery_challenges (challenge_id, account_id, challenge_digest, channel, created_at_utc, expires_at_utc) VALUES (@id, @account, @digest, 'sms', @now, @expiry);",
             connection, tx))
         {
             challenge.Parameters.AddWithValue("id", challengeId);
@@ -906,7 +906,7 @@ public sealed class IdentityAccessResourceResolverPostgresTests
         var challengeResult = await resolver.ResolveRecoveryChallengeAsync(account, account, challengeId, IdentityAccessResourceScope.Self, connection, tx);
         var codeResult = await resolver.ResolveRecoveryCodeAsync(account, account, codeId, IdentityAccessResourceScope.Self, connection, tx);
         Assert.Equal(IdentityAccessResourceResolutionStatus.Resolved, challengeResult.Status);
-        Assert.Equal("email", challengeResult.Resource!.Channel);
+        Assert.Equal("sms", challengeResult.Resource!.Channel);
         Assert.False(challengeResult.Resource.IsExpired);
         Assert.Equal(IdentityAccessResourceResolutionStatus.Resolved, codeResult.Status);
         Assert.False(codeResult.Resource!.IsUsed);

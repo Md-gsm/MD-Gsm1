@@ -424,21 +424,22 @@ SELECT pg_temp.assert_check(
 );
 
 -- 9. recovery_challenges.challenge_digest has exactly 32 bytes.
+-- Both vectors use the currently permitted channel so the digest CHECK is isolated.
 SELECT pg_temp.assert_check(
   'ck_identity_recovery_challenges_digest_length',
   $probe$INSERT INTO identity.recovery_challenges(challenge_id,account_id,challenge_digest,channel,created_at_utc,expires_at_utc)
-    VALUES('00000000-0000-7000-8000-000000000050','00000000-0000-7000-8000-000000000010',decode(repeat('99',32),'hex'),'email',now(),now()+interval '10 minutes')$probe$,
+    VALUES('00000000-0000-7000-8000-000000000050','00000000-0000-7000-8000-000000000010',decode(repeat('99',32),'hex'),'sms',now(),now()+interval '10 minutes')$probe$,
   $probe$INSERT INTO identity.recovery_challenges(challenge_id,account_id,challenge_digest,channel,created_at_utc,expires_at_utc)
-    VALUES('00000000-0000-7000-8000-000000000051','00000000-0000-7000-8000-000000000010',decode(repeat('99',31),'hex'),'email',now(),now()+interval '10 minutes')$probe$
+    VALUES('00000000-0000-7000-8000-000000000051','00000000-0000-7000-8000-000000000010',decode(repeat('99',31),'hex'),'sms',now(),now()+interval '10 minutes')$probe$
 );
 
--- 10. recovery_challenges.channel is email-only.
+-- 10. recovery_challenges.channel is SMS-only.
 SELECT pg_temp.assert_check(
   'ck_identity_recovery_challenges_channel',
   $probe$INSERT INTO identity.recovery_challenges(challenge_id,account_id,challenge_digest,channel,created_at_utc,expires_at_utc)
-    VALUES('00000000-0000-7000-8000-000000000052','00000000-0000-7000-8000-000000000010',decode(repeat('aa',32),'hex'),'email',now(),now()+interval '10 minutes')$probe$,
+    VALUES('00000000-0000-7000-8000-000000000052','00000000-0000-7000-8000-000000000010',decode(repeat('aa',32),'hex'),'sms',now(),now()+interval '10 minutes')$probe$,
   $probe$INSERT INTO identity.recovery_challenges(challenge_id,account_id,challenge_digest,channel,created_at_utc,expires_at_utc)
-    VALUES('00000000-0000-7000-8000-000000000053','00000000-0000-7000-8000-000000000010',decode(repeat('bb',32),'hex'),'sms',now(),now()+interval '10 minutes')$probe$
+    VALUES('00000000-0000-7000-8000-000000000053','00000000-0000-7000-8000-000000000010',decode(repeat('bb',32),'hex'),'email',now(),now()+interval '10 minutes')$probe$
 );
 
 -- 11. system_settings is a singleton with settings_id = 1.

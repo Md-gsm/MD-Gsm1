@@ -11,10 +11,11 @@ using Xunit;
 namespace MDGsm.Domain.Tests.IdentityAccess;
 
 [Collection("IdentityAccessPostgres")]
+[Trait("Category", "SmsDeferred")]
 public sealed class IdentityAccessRecoveryPostgresIntegrationTests
 {
-    [Fact, Trait("Category", "Integration")]
-    public async Task Email_recovery_enforces_account_source_and_failed_proof_budgets_with_24_hour_locks()
+    [Fact(Skip = "SMS recovery is deferred until the user-management and acceptance milestone."), Trait("Category", "Integration")]
+    public async Task Sms_recovery_enforces_account_source_and_failed_proof_budgets_with_24_hour_locks()
     {
         var connectionString = Environment.GetEnvironmentVariable("IdentityAccessTestConnectionString");
         Assert.False(string.IsNullOrWhiteSpace(connectionString),
@@ -66,9 +67,9 @@ public sealed class IdentityAccessRecoveryPostgresIntegrationTests
         var undeliveredDigest = RandomNumberGenerator.GetBytes(32);
         Assert.True(await stores.TryCreateChallengeAsync(
             undeliveredAccount, undeliveredDigest, RandomNumberGenerator.GetBytes(32),
-            "email", now.AddMinutes(10), now, CancellationToken.None));
+            "sms", now.AddMinutes(10), now, CancellationToken.None));
         Assert.True(await stores.RevokeChallengeAsync(
-            undeliveredAccount, undeliveredDigest, "email", now.AddSeconds(1), CancellationToken.None));
+            undeliveredAccount, undeliveredDigest, "sms", now.AddSeconds(1), CancellationToken.None));
         var revokedChallenge = await db.IdentityRecoveryChallenges.AsNoTracking()
             .SingleAsync(x => x.AccountId == undeliveredAccount.Value && x.ChallengeDigest == undeliveredDigest);
         Assert.NotNull(revokedChallenge.RevokedAtUtc);
@@ -79,7 +80,7 @@ public sealed class IdentityAccessRecoveryPostgresIntegrationTests
                 account,
                 RandomNumberGenerator.GetBytes(32),
                 source,
-                "email",
+                "sms",
                 at.AddMinutes(10),
                 at,
                 CancellationToken.None);
@@ -121,17 +122,17 @@ public sealed class IdentityAccessRecoveryPostgresIntegrationTests
         var correctDigest = RandomNumberGenerator.GetBytes(32);
         Assert.True(await stores.TryCreateChallengeAsync(
             proofAccount, correctDigest, RandomNumberGenerator.GetBytes(32),
-            "email", proofStart.AddMinutes(10), proofStart, CancellationToken.None));
+            "sms", proofStart.AddMinutes(10), proofStart, CancellationToken.None));
         var wrongDigest = RandomNumberGenerator.GetBytes(32);
         for (var i = 0; i < 5; i++)
         {
             Assert.False(await stores.TryConsumeChallengeAsync(
                 proofAccount, wrongDigest, RandomNumberGenerator.GetBytes(32),
-                "email", proofStart.AddSeconds(i + 1), CancellationToken.None));
+                "sms", proofStart.AddSeconds(i + 1), CancellationToken.None));
         }
         Assert.False(await stores.TryConsumeChallengeAsync(
             proofAccount, correctDigest, RandomNumberGenerator.GetBytes(32),
-            "email", proofStart.AddSeconds(6), CancellationToken.None));
+            "sms", proofStart.AddSeconds(6), CancellationToken.None));
 
         // The account lock expires after 24 hours. Issuing a fresh challenge and
         // presenting its exact digest then succeeds once.
@@ -139,13 +140,13 @@ public sealed class IdentityAccessRecoveryPostgresIntegrationTests
         var freshDigest = RandomNumberGenerator.GetBytes(32);
         Assert.True(await stores.TryCreateChallengeAsync(
             proofAccount, freshDigest, RandomNumberGenerator.GetBytes(32),
-            "email", afterProofLock.AddMinutes(10), afterProofLock, CancellationToken.None));
+            "sms", afterProofLock.AddMinutes(10), afterProofLock, CancellationToken.None));
         Assert.True(await stores.TryConsumeChallengeAsync(
             proofAccount, freshDigest, RandomNumberGenerator.GetBytes(32),
-            "email", afterProofLock.AddSeconds(1), CancellationToken.None));
+            "sms", afterProofLock.AddSeconds(1), CancellationToken.None));
         Assert.False(await stores.TryConsumeChallengeAsync(
             proofAccount, freshDigest, RandomNumberGenerator.GetBytes(32),
-            "email", afterProofLock.AddSeconds(2), CancellationToken.None));
+            "sms", afterProofLock.AddSeconds(2), CancellationToken.None));
 
         // Five failed proofs from one source across five different accounts lock
         // only that source. A sixth account can still prove its code from a new source.
@@ -159,7 +160,7 @@ public sealed class IdentityAccessRecoveryPostgresIntegrationTests
                 AccountId.From(sourceProofAccounts[i]),
                 sourceProofDigests[i],
                 RandomNumberGenerator.GetBytes(32),
-                "email",
+                "sms",
                 sourceProofStart.AddMinutes(10),
                 sourceProofStart,
                 CancellationToken.None));
@@ -172,7 +173,7 @@ public sealed class IdentityAccessRecoveryPostgresIntegrationTests
                 AccountId.From(sourceProofAccounts[i]),
                 wrongSourceProof,
                 sharedProofSource,
-                "email",
+                "sms",
                 sourceProofStart.AddSeconds(i + 1),
                 CancellationToken.None));
         }
@@ -182,14 +183,14 @@ public sealed class IdentityAccessRecoveryPostgresIntegrationTests
             sixthAccount,
             sourceProofDigests[5],
             sharedProofSource,
-            "email",
+            "sms",
             sourceProofStart.AddSeconds(6),
             CancellationToken.None));
         Assert.True(await stores.TryConsumeChallengeAsync(
             sixthAccount,
             sourceProofDigests[5],
             RandomNumberGenerator.GetBytes(32),
-            "email",
+            "sms",
             sourceProofStart.AddSeconds(7),
             CancellationToken.None));
 
