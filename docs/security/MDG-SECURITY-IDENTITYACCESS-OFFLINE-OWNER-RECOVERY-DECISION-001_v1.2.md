@@ -35,12 +35,19 @@ Migration 0036 is a forward-only schema transition: it removes historical email 
 
 - MD-Gsm generates 32 cryptographically random bytes (256 bits) using the platform cryptographic random-number generator.
 - The user-facing representation is versioned and Base64Url encoded.
-- The key is shown after the immutable Product Owner successfully authenticates for the first time and before Dashboard access. It does not add fields to the accepted six-field First-Run form.
-- The Owner must copy/print/store the key outside the shared shop computer, then confirm the last six characters before the API records it.
-- PostgreSQL stores only the SHA-256 digest, never the raw key.
-- Only one active key is permitted for the bound Owner.
-- An exact retry is idempotent; a different key cannot silently replace an existing active key.
-- The key is one-time. Successful use revokes it atomically with the password reset. The next Owner Login must enroll a newly generated key before Dashboard access.
+- Generation, first display, confirmation and enrollment happen only inside the First-Run Wizard, after the immutable Product Owner is bound and before Organization/Accounting setup continuation. The key is not an input in the six-field form.
+- The Owner copies/prints/stores the key outside the shared shop computer and confirms its last six characters before the API records it.
+- PostgreSQL stores only the SHA-256 digest, never the raw key. The raw key is not written to the setup Journal, disk, command line or logs.
+- The Wizard uses the Owner's username/password in a short-lived API session only to verify the bound Owner and enroll/check the key. It explicitly logs out that temporary session before setup continuation; it is not the normal app Login and is never transferred to the Dashboard.
+- When the Wizard resumes an OwnerBound setup, it checks whether an active verifier already exists. It does not generate or show a second key if one is already registered. If no key exists, the Wizard asks the Owner to authenticate within that Wizard stage and completes the missing enrollment there.
+- Only one active key is permitted for the bound Owner. An exact retry is idempotent; a different key cannot silently replace an existing active key.
+- The key is one-time. Successful use revokes it atomically with the password reset. This does not create a new Login requirement and no later normal Login re-enrolls or requests a key; the signed offline Support response remains the independent recovery route after the one-time key has been consumed.
+
+## 3.1 Normal Login is independent of recovery
+
+- Normal Login uses the ordinary username/password authentication and permission checks only.
+- Login does not query recovery-key status, generate/display a key, register/rotate a key, or consume a recovery proof.
+- Dashboard access is not conditioned on the existence of an active offline recovery key. The key is requested only after an explicit forgotten-password recovery action.
 
 ## 4. Offline Support request and response
 
