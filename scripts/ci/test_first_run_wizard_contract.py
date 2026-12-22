@@ -11,6 +11,7 @@ LOGIN_WINDOW = (ROOT / "src/Host/Desktop/LoginWindow.xaml.cs").read_text(encodin
 WIZARD = (ROOT / "src/Host/Desktop/O46OwnerBootstrapWizardWindow.cs").read_text(encoding="utf-8")
 PIPE_CLIENT = (ROOT / "src/Host/Desktop/O46OwnerBootstrapPipeClient.cs").read_text(encoding="utf-8")
 DISPATCHER = (ROOT / "src/BuildingBlocks/MDGsm.Infrastructure/IdentityAccess/Bootstrap/O46OwnerBootstrapPipeDispatcher.cs").read_text(encoding="utf-8")
+DISPATCHER_TESTS = (ROOT / "tests/MDGsm.Domain.Tests/IdentityAccess/O46OwnerBootstrapPipeDispatcherTests.cs").read_text(encoding="utf-8")
 COORDINATOR = (ROOT / "src/BuildingBlocks/MDGsm.Infrastructure/IdentityAccess/Bootstrap/O46OwnerBootstrapCoordinator.cs").read_text(encoding="utf-8")
 API_PROGRAM = (ROOT / "src/Host/Api/Program.cs").read_text(encoding="utf-8")
 IDENTITY_PORTS = (ROOT / "src/Modules/IdentityAccess/Application/IdentityAccessPorts.cs").read_text(encoding="utf-8")
@@ -147,6 +148,94 @@ class FirstRunWizardContractTests(unittest.TestCase):
         self.assertEqual(COMPLETION_E2E.count("function Wait-ApiReadyForOwnerLogin"), 1)
         self.assertEqual(COMPLETION_E2E.count("function Invoke-OwnerLoginAndAssertDashboard"), 1)
 
+
+    def test_first_run_inputs_are_partitioned_by_their_owning_modules(self):
+        issue_start = PIPE_CLIENT.index("public async Task<O46PipeReply> IssueAsync(")
+        prepare_start = PIPE_CLIENT.index("public async Task<O46PipeReply> PrepareInitialSetupInputsAsync(")
+        status_start = PIPE_CLIENT.index("public async Task<O46PipeReply> GetRecoveryStatusAsync(")
+        issue_client = PIPE_CLIENT[issue_start:prepare_start]
+        prepare_client = PIPE_CLIENT[prepare_start:status_start]
+
+        self.assertIn("username,", issue_client)
+        self.assertIn("password,", issue_client)
+        self.assertIn("displayName,", issue_client)
+        self.assertIn("phoneNumber", issue_client)
+        self.assertNotIn("shopDisplayName", issue_client)
+        self.assertNotIn("jalaliFiscalYear", issue_client)
+
+        self.assertIn("shopDisplayName,", prepare_client)
+        self.assertIn("jalaliFiscalYear", prepare_client)
+        for identityaccess_field in ("username", "password", "displayName", "phoneNumber"):
+            self.assertNotIn(identityaccess_field, prepare_client)
+
+        self.assertIn(
+            'RequireExactProperties(properties,\n            "protocolVersion", "operation", "shopDisplayName", "jalaliFiscalYear")',
+            DISPATCHER,
+        )
+        self.assertIn(
+            '"protocolVersion", "operation", "username", "password", "displayName", "phoneNumber"',
+            DISPATCHER,
+        )
+        self.assertIn("new O46InitialProductOwnerInput(", DISPATCHER)
+
+        platform_snapshot = (ROOT / "src/Host/Api/O46FileInitialSetupLifecycleStore.cs").read_text(encoding="utf-8")
+        snapshot_contract = (ROOT / "src/BuildingBlocks/MDGsm.Application/Setup/InitialSetupInputSnapshot.cs").read_text(encoding="utf-8")
+        desktop_reader = (ROOT / "src/Host/Desktop/FirstRunInputSnapshotReader.cs").read_text(encoding="utf-8")
+        persisted_input_block = platform_snapshot[
+            platform_snapshot.index('root["FirstRunInputs"] = new JsonObject'):
+            platform_snapshot.index('var bytes = Encoding.UTF8.GetBytes(root.ToJsonString', platform_snapshot.index('root["FirstRunInputs"] = new JsonObject'))
+        ]
+        for platform_field in (
+            '["ContractVersion"]',
+            '["InstallationId"]',
+            '["SetupOperationId"]',
+            '["ShopDisplayName"]',
+            '["JalaliFiscalYear"]',
+            '["PayloadFingerprint"]',
+            '["CapturedAtUtc"]',
+        ):
+            self.assertIn(platform_field, persisted_input_block)
+        for forbidden_platform_field in (
+            '["Username"]',
+            '["Password"]',
+            '["PasswordHash"]',
+            '["DisplayName"]',
+            '["PhoneNumber"]',
+        ):
+            self.assertNotIn(forbidden_platform_field, persisted_input_block)
+        self.assertIn("string shopDisplayName,", snapshot_contract)
+        self.assertIn("int jalaliFiscalYear,", snapshot_contract)
+        self.assertNotIn("string password", snapshot_contract.lower())
+        self.assertNotIn("password", desktop_reader.lower())
+        self.assertNotIn("username", desktop_reader.lower())
+
+    def test_platform_state_never_contains_raw_owner_credentials_and_uses_only_the_seven_snapshot_fields(self):
+        self.assertIn("$preRestartState.FirstRunInputs.PSObject.Properties.Name", E2E_SCRIPT)
+        self.assertIn("$preRestartStateText.Contains($testPassword", E2E_SCRIPT)
+        self.assertIn("$preRestartStateText.Contains($testUsername", E2E_SCRIPT)
+        self.assertIn("$preRestartStateText.Contains($ownerPhoneInput", E2E_SCRIPT)
+        self.assertIn("PayloadFingerprint", E2E_SCRIPT)
+        self.assertIn("ShopDisplayName", E2E_SCRIPT)
+        self.assertIn("JalaliFiscalYear", E2E_SCRIPT)
+
+    def test_default_jalali_year_is_not_overwritten_and_remains_stable_while_the_form_is_open(self):
+        self.assertIn("$expectedDefaultFiscalYear", E2E_SCRIPT)
+        self.assertIn("$fiscalYearValue.Current.Value -cne $expectedDefaultFiscalYear", E2E_SCRIPT)
+        self.assertIn("The untouched default Jalali fiscal year changed while the six-field form remained open.", E2E_SCRIPT)
+        self.assertNotIn("$fiscalYearValue.SetValue($testFiscalYear)", E2E_SCRIPT)
+
+    def test_owner_receipt_is_recovered_after_a_real_desktop_process_restart_without_second_claim(self):
+        self.assertIn("IdentityAccess.OwnerRecoveryKey.Cancel", RECOVERY_KEY_SETUP)
+        self.assertIn("Stop-Process -Id $wizard.Id -Force", E2E_SCRIPT)
+        self.assertIn("Start-Process -FilePath $wizardExecutablePath", E2E_SCRIPT)
+        self.assertIn("$afterRestartStateHash -cne $preRestartStateHash", E2E_SCRIPT)
+        self.assertIn("$afterRestartReceiptJson -cne $preRestartReceiptJson", E2E_SCRIPT)
+        self.assertIn("$ownerAfterRestartDatabaseProof -cne '1|1|1|1|0|0'", E2E_SCRIPT)
+        self.assertIn("ثبت کلید بازیابی و ادامه راه‌اندازی", E2E_SCRIPT)
+        self.assertIn("resumed OwnerBound/key-enrollment-only form state", E2E_SCRIPT)
+        self.assertIn("second Owner bootstrap is prohibited", DISPATCHER)
+        self.assertIn('O46OwnerBootstrapSetupGateStatus.OwnerAlreadyBound, "denied"', DISPATCHER_TESTS)
+        self.assertIn("Assert.Equal(0, application.IssueCalls);", DISPATCHER_TESTS)
 
     def test_owner_recovery_has_no_email_routes_handlers_sender_or_email_policy(self):
         combined = API_PROGRAM + IDENTITY_PORTS + PERSISTENCE_REGISTRATION + POSTGRES_STORES
