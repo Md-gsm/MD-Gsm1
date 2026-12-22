@@ -5,6 +5,7 @@ on:
     branches:
       - "feat/identityaccess-owner-managed-access-*"
       - "feat/identityaccess-owner-offline-recovery-*"
+      - "feat/identityaccess-owner-sms-recovery-*"
     paths:
       - ".github/workflows/o20-database-security.yml"
       - ".github/workflows/persons-module-gates.yml"
@@ -12,6 +13,9 @@ on:
       - "database/migrations/0033_identityaccess_account_permission_grants.sql"
       - "database/migrations/0034_identityaccess_owner_offline_recovery.sql"
       - "database/migrations/0035_identityaccess_owner_bootstrap_phone.sql"
+      - "database/migrations/0036_identityaccess_owner_sms_recovery_only.sql"
+      - "scripts/ci/test_identityaccess_migration_0036.sh"
+      - "tests/MDGsm.Domain.Tests/IdentityAccess/PostgreSQL/identityaccess-migration-0036-proof.sql"
       - "scripts/ci/test_identityaccess_migration_0034.sh"
       - "scripts/ci/test_identityaccess_migration_0035.sh"
       - "tests/MDGsm.Domain.Tests/IdentityAccess/PostgreSQL/identityaccess-migration-0034-proof.sql"
@@ -38,6 +42,9 @@ on:
       - "database/migrations/0030_organization_audit_outbox.sql"
       - "database/migrations/0031_identityaccess_owner_binding_evidence_reader.sql"
       - "database/migrations/0033_identityaccess_account_permission_grants.sql"
+      - "database/migrations/0036_identityaccess_owner_sms_recovery_only.sql"
+      - "scripts/ci/test_identityaccess_migration_0036.sh"
+      - "tests/MDGsm.Domain.Tests/IdentityAccess/PostgreSQL/identityaccess-migration-0036-proof.sql"
       - "src/Host/Desktop/LoginWindow.xaml.cs"
       - "src/Host/Desktop/LoginWindow.xaml"
       - "src/Host/Client/IdentityAccessApiClient.cs"
@@ -132,7 +139,7 @@ jobs:
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-restore
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-build
           history="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;")"
-          test "$history" = '26|35'
+          test "$history" = '27|36'
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_organization_migration_0030.sh
           schema_version="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(version)::text FROM mdgsm_schema_version;")"
           test "$schema_version" = '1|1'
@@ -143,6 +150,7 @@ jobs:
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_identityaccess_migration_0033.sh
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_identityaccess_migration_0034.sh
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_identityaccess_migration_0035.sh
+          MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_identityaccess_migration_0036.sh
       - name: Run O-20 source identity, runtime mapping, emergency and worker proofs
         run: >
           dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj

@@ -242,7 +242,8 @@ public sealed class IdentityAccessHttpEndToEndTests
                     {
                         ["ConnectionStrings:MDGsmDatabase"] = runtimeConnectionString,
                         ["IdentityAccess:PrivacyHmacKey"] = privacyKey,
-                        ["IdentityAccess:HttpLoginEnabled"] = "true"
+                        ["IdentityAccess:HttpLoginEnabled"] = "true",
+                        ["IdentityAccess:EmailRecoveryEnabled"] = "true"
                     }));
                 // Override both EF and the raw-Npgsql adapter data source so the real
                 // host is guaranteed to use this test's newly-created isolated database.
@@ -260,6 +261,26 @@ public sealed class IdentityAccessHttpEndToEndTests
                 });
             });
         using var client = factory.CreateClient();
+
+        var smsRequest = await client.PostAsJsonAsync(
+            "/api/v1/identity/recovery/sms/request", new { username = "owner" });
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, smsRequest.StatusCode);
+        var requestBody = await smsRequest.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("identity_sms_recovery_deferred", requestBody.GetProperty("error").GetString());
+
+        var smsCompletion = await client.PostAsJsonAsync(
+            "/api/v1/identity/recovery/sms/complete", new { username = "owner" });
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, smsCompletion.StatusCode);
+        var completionBody = await smsCompletion.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("identity_sms_recovery_deferred", completionBody.GetProperty("error").GetString());
+
+        var legacyEmailRequest = await client.PostAsJsonAsync(
+            "/api/v1/identity/recovery/request", new { username = "owner" });
+        Assert.Equal(HttpStatusCode.NotFound, legacyEmailRequest.StatusCode);
+
+        var legacyEmailCompletion = await client.PostAsJsonAsync(
+            "/api/v1/identity/recovery/complete", new { username = "owner" });
+        Assert.Equal(HttpStatusCode.NotFound, legacyEmailCompletion.StatusCode);
 
         var partyUrl = "/api/v2/persons/" + Guid.CreateVersion7().ToString("D");
         var noToken = await client.GetAsync(partyUrl);

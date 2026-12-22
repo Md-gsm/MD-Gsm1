@@ -11,6 +11,7 @@ using Xunit;
 
 namespace MDGsm.Domain.Tests.IdentityAccess;
 
+[Trait("Category", "SmsDeferred")]
 public sealed class IdentityAccessRecoveryHandlerTests
 {
     private static readonly AccountId OwnerId =

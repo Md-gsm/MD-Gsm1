@@ -382,8 +382,6 @@ builder.Services.AddScoped<LoginHandler>();
 builder.Services.AddScoped<ChangeOwnPasswordHandler>();
 builder.Services.AddScoped<AdminResetPasswordHandler>();
 builder.Services.AddScoped<AdminSetAccountEnabledHandler>();
-builder.Services.AddScoped<RequestPasswordRecoveryHandler>();
-builder.Services.AddScoped<CompletePasswordRecoveryHandler>();
 builder.Services.AddScoped<GetOwnerOfflineRecoveryKeyStatusHandler>();
 builder.Services.AddScoped<EnrollOwnerOfflineRecoveryKeyHandler>();
 builder.Services.AddScoped<IssueOwnerSupportRecoveryRequestHandler>();
@@ -686,7 +684,7 @@ app.MapPost("/api/v1/identity/password/change", async (
 
 // Administrative password reset is a separate, explicitly disabled-by-default
 // capability. It never resets the Product Owner/SuperAdmin account; that identity
-// requires the separately gated email Recovery design.
+// Online recovery remains deferred; only offline Owner recovery paths are active.
 app.MapPost("/api/v1/identity/accounts/password/reset", async (
     AdminResetPasswordRequest request,
     IAuthenticatedActorContext actor,
@@ -793,108 +791,14 @@ app.MapPost("/api/v1/identity/accounts/status", async (
         : Results.StatusCode(StatusCodes.Status403Forbidden);
 });
 
-// Email Recovery is disabled by default. It is limited to the immutable
-// Product Owner binding; ordinary employee resets remain an authenticated
-// administrative operation. The sender is the centrally-owned Google account.
-app.MapPost("/api/v1/identity/recovery/request", async (
-    PasswordRecoveryRequest request,
-    IConfiguration configuration,
-    IServiceProvider services,
-    HttpContext context,
-    CancellationToken cancellationToken) =>
-{
-    if (!configuration.GetValue<bool>("IdentityAccess:EmailRecoveryEnabled")
-        || string.IsNullOrWhiteSpace(configuration.GetConnectionString(PersistenceRegistration.ConnectionStringName))
-        || string.IsNullOrWhiteSpace(configuration[HmacPrivacyDigest.ConfigurationKey]))
-    {
-        return Results.Json(new { error = "identity_recovery_unavailable" },
-            statusCode: StatusCodes.Status503ServiceUnavailable);
-    }
+// Online SMS recovery is deferred until the user-management and acceptance milestone.
+// These routes fail closed without resolving a provider, issuing a code or sending a message.
+static IResult SmsRecoveryDeferred() =>
+    Results.Json(new { error = "identity_sms_recovery_deferred" },
+        statusCode: StatusCodes.Status503ServiceUnavailable);
 
-    var sender = services.GetRequiredService<IRecoveryEmailSender>();
-    var recoveryDigest = services.GetRequiredService<IRecoveryCodeDigest>();
-    if (!sender.IsAvailable || !recoveryDigest.IsAvailable)
-    {
-        return Results.Json(new { error = "identity_recovery_unavailable" },
-            statusCode: StatusCodes.Status503ServiceUnavailable);
-    }
-
-    var source = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-    byte[] sourceDigest;
-    try
-    {
-        sourceDigest = services.GetRequiredService<IPrivacyDigest>().ComputeSha256(source);
-    }
-    catch (InvalidOperationException)
-    {
-        return Results.Json(new { error = "identity_recovery_unavailable" },
-            statusCode: StatusCodes.Status503ServiceUnavailable);
-    }
-
-    try
-    {
-        await services.GetRequiredService<RequestPasswordRecoveryHandler>().HandleAsync(
-            request.Username, sourceDigest, context.TraceIdentifier, cancellationToken);
-    }
-    finally
-    {
-        System.Security.Cryptography.CryptographicOperations.ZeroMemory(sourceDigest);
-    }
-
-    // Always return the same accepted response for unknown, unbound, disabled,
-    // rate-limited and successfully emailed usernames.
-    return Results.Accepted();
-});
-
-app.MapPost("/api/v1/identity/recovery/complete", async (
-    CompletePasswordRecoveryRequest request,
-    IConfiguration configuration,
-    IServiceProvider services,
-    HttpContext context,
-    CancellationToken cancellationToken) =>
-{
-    if (!configuration.GetValue<bool>("IdentityAccess:EmailRecoveryEnabled")
-        || string.IsNullOrWhiteSpace(configuration.GetConnectionString(PersistenceRegistration.ConnectionStringName))
-        || string.IsNullOrWhiteSpace(configuration[HmacPrivacyDigest.ConfigurationKey]))
-    {
-        return Results.Json(new { error = "identity_recovery_unavailable" },
-            statusCode: StatusCodes.Status503ServiceUnavailable);
-    }
-
-    var recoveryDigest = services.GetRequiredService<IRecoveryCodeDigest>();
-    if (!recoveryDigest.IsAvailable)
-    {
-        return Results.Json(new { error = "identity_recovery_unavailable" },
-            statusCode: StatusCodes.Status503ServiceUnavailable);
-    }
-
-    var source = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-    byte[] sourceDigest;
-    try
-    {
-        sourceDigest = services.GetRequiredService<IPrivacyDigest>().ComputeSha256(source);
-    }
-    catch (InvalidOperationException)
-    {
-        return Results.Json(new { error = "identity_recovery_unavailable" },
-            statusCode: StatusCodes.Status503ServiceUnavailable);
-    }
-
-    try
-    {
-        var completed = await services.GetRequiredService<CompletePasswordRecoveryHandler>()
-            .HandleAsync(request.Username, request.RecoveryCode, request.NewPassword,
-                sourceDigest, context.TraceIdentifier, cancellationToken);
-
-        return completed
-            ? Results.NoContent()
-            : Results.BadRequest(new { error = "recovery_invalid_or_expired" });
-    }
-    finally
-    {
-        System.Security.Cryptography.CryptographicOperations.ZeroMemory(sourceDigest);
-    }
-});
+app.MapPost("/api/v1/identity/recovery/sms/request", SmsRecoveryDeferred);
+app.MapPost("/api/v1/identity/recovery/sms/complete", SmsRecoveryDeferred);
 
 app.MapPost("/api/v1/identity/heartbeat", () => Results.NoContent());
 
