@@ -139,7 +139,7 @@ class FirstRunWizardContractTests(unittest.TestCase):
         self.assertIn("O46.Username", COMPLETION_E2E)
         self.assertIn("O46.Password", COMPLETION_E2E)
         self.assertIn("Find-TopLevelWindowOptional -ProcessId $wizard.Id", COMPLETION_E2E)
-        self.assertIn("The resumed Wizard verified the existing recovery-key enrollment", COMPLETION_E2E)
+        self.assertIn("resumed OwnerBound Wizard verified the existing recovery-key enrollment", COMPLETION_E2E)
         self.assertNotIn("OwnerRecoveryKeySetupWindow", COMPLETION_E2E)
         self.assertNotIn("recoveryKeySetupSubmitted", COMPLETION_E2E)
         self.assertNotIn("Find-TopLevelWindowOptional -ProcessId $candidate.Id -Title 'MD-Gsm · کلید بازیابی مالک'", COMPLETION_E2E)
