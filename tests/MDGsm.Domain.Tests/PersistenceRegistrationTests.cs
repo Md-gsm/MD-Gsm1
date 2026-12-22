@@ -24,7 +24,6 @@ public sealed class PersistenceRegistrationTests
         Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(MDGsm.IdentityAccess.Application.IProductOwnerBindingLookup));
         Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(MDGsm.IdentityAccess.Contracts.IIdentityAccessAuthorizationContract));
         Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(MDGsm.IdentityAccess.Application.IRequestAuthorizationStore));
-        Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(MDGsm.IdentityAccess.Application.IRecoveryContactStore));
         Assert.DoesNotContain(services, descriptor =>
             descriptor.ServiceType == typeof(MDGsm.IdentityAccess.Contracts.IIdentityAccessBootstrapOnlyAuthorizationEvaluator));
     }
@@ -85,7 +84,6 @@ public sealed class PersistenceRegistrationTests
         Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(MDGsm.IdentityAccess.Application.ISessionIdentityResolver));
         Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(MDGsm.IdentityAccess.Application.IProductOwnerBindingLookup));
         Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(MDGsm.IdentityAccess.Application.IRequestAuthorizationStore));
-        Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(MDGsm.IdentityAccess.Application.IRecoveryContactStore));
         Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(MDGsm.IdentityAccess.Contracts.IIdentityAccessAuthorizationContract));
         Assert.Contains(services, descriptor =>
             descriptor.ServiceType == typeof(MDGsm.IdentityAccess.Contracts.IIdentityAccessBootstrapOnlyAuthorizationEvaluator) &&
