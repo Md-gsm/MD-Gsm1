@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using MDGsm.IdentityAccess.Domain;
 
 namespace MDGsm.Infrastructure.IdentityAccess.Bootstrap;
 
@@ -47,14 +48,22 @@ public sealed record O46JournalPayload(
     string PasswordHash,
     short PasswordHashVersion,
     string DisplayName,
-    string Email,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string PhoneE164,
     WindowsLogonSessionBinding ClientBinding,
     O46BootstrapJournalPhase Phase,
     Guid? ReceiptId)
 {
-    public const string CurrentContractVersion = "O46-OWNER-BOOTSTRAP-V1";
+    public const string LegacyEmailContractVersion = "O46-OWNER-BOOTSTRAP-V1";
+    public const string CurrentContractVersion = "O46-OWNER-BOOTSTRAP-V2";
     public const string CurrentPurpose = "OWNER_BOOTSTRAP";
     public const short CurrentPasswordHashVersion = 1;
+
+    // Preserved only so existing protected O-46 v1 Journal payloads can be
+    // authenticated and read during upgrade. New v2 records never write Email.
+    [JsonPropertyName("email")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LegacyEmail { get; init; }
 
     [JsonIgnore]
     public string RequestFingerprint => Phase switch
@@ -70,34 +79,58 @@ public sealed record O46JournalPayload(
             ChallengeRequestId == Guid.Empty || ChallengeId == Guid.Empty || AccountId == Guid.Empty)
             throw new InvalidDataException("The O-46 Journal payload has an empty immutable identifier.");
 
-        if (!string.Equals(ContractVersion, CurrentContractVersion, StringComparison.Ordinal) ||
-            !string.Equals(Purpose, CurrentPurpose, StringComparison.Ordinal))
-            throw new InvalidDataException("The O-46 Journal payload contract version or purpose is not supported.");
+        if (!string.Equals(Purpose, CurrentPurpose, StringComparison.Ordinal))
+            throw new InvalidDataException("The O-46 Journal payload purpose is not supported.");
 
         if (!O46JournalRecordCodec.IsSha256Hex(IssueRequestFingerprint) ||
             !O46JournalRecordCodec.IsSha256Hex(ClaimRequestFingerprint))
             throw new InvalidDataException("The O-46 Journal operation-specific request-fingerprint material is malformed.");
 
         if (PasswordHashVersion != CurrentPasswordHashVersion)
-            throw new InvalidDataException("The O-46 Journal password-hash version is not supported by the fixed v1 Claim contract.");
+            throw new InvalidDataException("The O-46 Journal password-hash version is not supported by the fixed Claim contract.");
 
         if (string.IsNullOrWhiteSpace(Username) ||
             string.IsNullOrWhiteSpace(PasswordHash) ||
-            string.IsNullOrWhiteSpace(DisplayName) ||
-            string.IsNullOrWhiteSpace(Email))
+            string.IsNullOrWhiteSpace(DisplayName))
             throw new InvalidDataException("The O-46 Journal owner profile or final password hash is incomplete.");
 
         ClientBinding.Validate();
 
-        // The verifier digest is intentionally not stored in the Journal, so
-        // Issue replay is not resumed after a process restart. The exact Issue
-        // fingerprint is retained only as an integrity/idempotency identifier.
-        var expectedClaimFingerprint = O46RequestFingerprint.CreateClaim(
-            InstallationId, SetupOperationId, AccountId, Username, DisplayName, Email,
-            PasswordHash, PasswordHashVersion);
+        string expectedClaimFingerprint;
+        if (string.Equals(ContractVersion, CurrentContractVersion, StringComparison.Ordinal))
+        {
+            if (LegacyEmail is not null ||
+                !IranianMobileNumberPolicy.IsCanonicalE164(PhoneE164))
+                throw new InvalidDataException("The O-46 v2 Journal must contain a canonical Iranian mobile number and no legacy email field.");
+
+            expectedClaimFingerprint = O46RequestFingerprint.CreateClaim(
+                InstallationId, SetupOperationId, AccountId, Username, DisplayName, PhoneE164,
+                PasswordHash, PasswordHashVersion);
+        }
+        else if (string.Equals(ContractVersion, LegacyEmailContractVersion, StringComparison.Ordinal))
+        {
+            // Existing installations may still have an authenticated v1 Journal
+            // that contains an email address. It is read-only compatibility data;
+            // it is never converted into a phone number or reused for new Claims.
+            if (!string.IsNullOrEmpty(PhoneE164) ||
+                !EmailAddressPolicy.IsSingleMailboxAddress(LegacyEmail))
+                throw new InvalidDataException("The legacy O-46 v1 Journal profile is malformed.");
+
+            expectedClaimFingerprint = O46RequestFingerprint.CreateLegacyEmailClaim(
+                InstallationId, SetupOperationId, AccountId, Username, DisplayName, LegacyEmail!,
+                PasswordHash, PasswordHashVersion);
+        }
+        else
+        {
+            throw new InvalidDataException("The O-46 Journal payload contract version is not supported.");
+        }
+
         if (!O46RequestFingerprint.MatchesHex(ClaimRequestFingerprint, expectedClaimFingerprint))
             throw new InvalidDataException("The O-46 Journal Claim fingerprint does not match its complete immutable request inputs.");
 
+        // The verifier digest is intentionally not stored in the Journal, so
+        // Issue replay is not resumed after a process restart. The exact Issue
+        // fingerprint is retained only as an integrity/idempotency identifier.
         if (!Enum.IsDefined(Phase))
             throw new InvalidDataException("The O-46 Journal business phase is invalid.");
 
@@ -133,6 +166,10 @@ public sealed class O46JournalRecordCodec(IO46JournalProtector protector)
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        // Older O-46 v1 envelopes predate the PhoneE164 positional member.
+        // Keep missing constructor properties defaultable so they can be
+        // authenticated via the explicit LegacyEmail V1 compatibility path.
+        RespectRequiredConstructorParameters = false,
         MaxDepth = 16
     };
 

@@ -853,6 +853,48 @@ function ConvertTo-CanonicalIpv4Network([string] $AddressSpecification) {
     return ('{0}/{1}' -f ([System.Net.IPAddress]::new($networkBytes).ToString()), $prefixLength)
 }
 
+function Read-MachineLocalNetworkConfiguration([int] $TimeoutSeconds = 15) {
+    # Configure-MDGsmNetwork.ps1 commits api-network.json with a same-directory
+    # atomic replacement. A SYSTEM reconciliation can briefly hold the target
+    # while File.Replace swaps it. Readers must retry that short sharing window
+    # and parse a complete snapshot instead of failing installer readiness.
+    if ($TimeoutSeconds -lt 1 -or $TimeoutSeconds -gt 60) {
+        throw 'The machine-local network configuration read timeout must be between 1 and 60 seconds.'
+    }
+
+    $networkConfigPath = Join-Path $env:ProgramData 'MD-Gsm\Network\api-network.json'
+    $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
+    $lastError = 'No read attempt was made.'
+    do {
+        try {
+            if (-not (Test-Path -LiteralPath $networkConfigPath -PathType Leaf)) {
+                throw 'The machine-local HTTPS network configuration is not present yet.'
+            }
+
+            $json = [System.IO.File]::ReadAllText($networkConfigPath, [System.Text.Encoding]::UTF8)
+            if ([string]::IsNullOrWhiteSpace($json)) {
+                throw 'The machine-local HTTPS network configuration is temporarily empty.'
+            }
+
+            $configuration = ConvertFrom-Json -InputObject $json -ErrorAction Stop
+            if ($null -eq $configuration -or $null -eq $configuration.Network) {
+                throw 'The machine-local HTTPS network configuration has no Network section.'
+            }
+
+            return $configuration
+        } catch {
+            $lastError = $_.Exception.Message
+        }
+
+        if ([DateTime]::UtcNow -lt $deadline) {
+            Start-Sleep -Milliseconds 200
+        }
+    } while ([DateTime]::UtcNow -lt $deadline)
+
+    throw ("The machine-local HTTPS network configuration did not become readable and valid within " +
+        "$TimeoutSeconds seconds. LastError=$lastError")
+}
+
 function Wait-ForStableApiService([string] $Phase) {
     # A privileged network re-evaluation writes the new HTTPS configuration
     # before it restarts MDGsmApi. The test must not mistake that intentional
@@ -870,7 +912,7 @@ function Wait-ForStableApiService([string] $Phase) {
             [int]$candidate.ProcessId -gt 0) {
             try {
                 if (Test-Path -LiteralPath $networkConfigPath -PathType Leaf) {
-                    $networkConfig = Get-Content -LiteralPath $networkConfigPath -Raw | ConvertFrom-Json -ErrorAction Stop
+                    $networkConfig = Read-MachineLocalNetworkConfiguration -TimeoutSeconds 2
                     $apiUri = [Uri]([string]$networkConfig.Network.ApiBaseUrl)
                     if ($apiUri.Scheme -eq 'https' -and $apiUri.Port -eq 5081) {
                         $healthUri = [Uri]::new($apiUri, 'health/live').AbsoluteUri
@@ -915,10 +957,7 @@ function Assert-ServiceReady([string] $Phase) {
 
     try {
         $networkConfigPath = Join-Path $env:ProgramData 'MD-Gsm\Network\api-network.json'
-        if (-not (Test-Path -LiteralPath $networkConfigPath -PathType Leaf)) {
-            throw 'The machine-local HTTPS network configuration is missing.'
-        }
-        $networkConfig = Get-Content -LiteralPath $networkConfigPath -Raw | ConvertFrom-Json
+        $networkConfig = Read-MachineLocalNetworkConfiguration -TimeoutSeconds 15
         $network = $networkConfig.Network
         if ([bool]$network.RemoteAccessEnabled) {
             $interfaceAddress = Get-NetIPAddress -IPAddress ([string]$network.BindAddress) -AddressFamily IPv4 -ErrorAction Stop |
@@ -1279,8 +1318,8 @@ function Assert-DatabaseProvisioning([string] $Phase) {
             throw 'The mdgsm_runtime role has members other than mdgsm_api_runtime.'
         }
         $migrationHistory = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d mdgsm -t -A -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
-        if ($LASTEXITCODE -ne 0 -or "$migrationHistory".Trim() -ne '24|33') {
-            throw 'The installer did not apply all registered migrations through 0033.'
+        if ($LASTEXITCODE -ne 0 -or "$migrationHistory".Trim() -ne '26|35') {
+            throw 'The installer did not apply all registered migrations through 0035.'
         }
         $schemaOwnerCount = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d mdgsm -t -A -c "SELECT count(*)::text FROM pg_catalog.pg_namespace n WHERE n.nspname IN ('identity','organization','accounting') AND pg_catalog.pg_get_userbyid(n.nspowner)='mdgsm_schema_owner';"
         if ($LASTEXITCODE -ne 0 -or "$schemaOwnerCount".Trim() -ne '3') { throw 'IdentityAccess, Organization and Accounting schemas are not owned by mdgsm_schema_owner.' }
@@ -1775,7 +1814,7 @@ function Assert-ProductionRequiresHttpsConfiguration {
         # Retain the real, valid HTTPS values as an adversarial generic
         # configuration source. With the machine file hidden, these values
         # must not be accepted as a substitute for the installer-owned file.
-        $machineNetworkConfig = Get-Content -LiteralPath $networkConfigPath -Raw | ConvertFrom-Json -ErrorAction Stop
+        $machineNetworkConfig = Read-MachineLocalNetworkConfiguration -TimeoutSeconds 15
         $machineNetwork = $machineNetworkConfig.Network
         if ($machineNetwork.Mode -ne 'Https' -or
             [string]::IsNullOrWhiteSpace([string]$machineNetwork.BindAddress) -or
@@ -1962,7 +2001,7 @@ function Restore-TestSetupLifecycleState {
         do {
             Start-Sleep -Seconds 1
             $networkPath = Join-Path $env:ProgramData 'MD-Gsm\Network\api-network.json'
-            $networkState = (Get-Content -LiteralPath $networkPath -Raw | ConvertFrom-Json).Network
+            $networkState = (Read-MachineLocalNetworkConfiguration -TimeoutSeconds 2).Network
             $rule = Get-NetFirewallRule -Name 'MDGsmApiHttps5081' -ErrorAction SilentlyContinue
             $bundle = Join-Path $env:PUBLIC 'Documents\MD-Gsm-Client-Connection.mdgsm.json'
         } while (([bool]$networkState.RemoteAccessEnabled -or $null -ne $rule -or (Test-Path -LiteralPath $bundle)) -and [DateTime]::UtcNow -lt $deadline)
@@ -1983,7 +2022,7 @@ function Invoke-SetupCompletionNetworkActivationTest {
     $script:setupLifecycleOriginalBytes = [System.IO.File]::ReadAllBytes($statePath)
     try {
         $initialState = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
-        $initialNetwork = (Get-Content -LiteralPath $networkPath -Raw | ConvertFrom-Json).Network
+        $initialNetwork = (Read-MachineLocalNetworkConfiguration -TimeoutSeconds 15).Network
         $initialRule = Get-NetFirewallRule -Name 'MDGsmApiHttps5081' -ErrorAction SilentlyContinue
         $installationId = [string]$initialState.InstallationId
         $setupOperationId = [string]$initialState.SetupOperationId
@@ -2107,7 +2146,7 @@ function Invoke-SetupCompletionNetworkActivationTest {
             Start-Sleep -Seconds 1
 
             try {
-                $networkState = (Get-Content -LiteralPath $networkPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop).Network
+                $networkState = (Read-MachineLocalNetworkConfiguration -TimeoutSeconds 2).Network
             } catch {
                 $networkState = $null
             }
@@ -2171,7 +2210,7 @@ function Invoke-SetupCompletionNetworkActivationTest {
 
 function Invoke-PublicNetworkFallbackTest {
     $networkConfigPath = Join-Path $env:ProgramData 'MD-Gsm\Network\api-network.json'
-    $before = Get-Content -LiteralPath $networkConfigPath -Raw | ConvertFrom-Json
+    $before = Read-MachineLocalNetworkConfiguration -TimeoutSeconds 15
     $interfaceAlias = [string]$before.Network.InterfaceAlias
     if ([string]::IsNullOrWhiteSpace($interfaceAlias) -or -not [bool]$before.Network.RemoteAccessEnabled) {
         throw 'Cannot run Public-profile fallback proof because the initial setup did not select a private interface.'
@@ -2189,7 +2228,7 @@ function Invoke-PublicNetworkFallbackTest {
         Set-NetConnectionProfile -InterfaceIndex $interfaceIndex -NetworkCategory Public -ErrorAction Stop
         Invoke-NetworkProvisioner 'Public-profile fallback'
 
-        $fallback = (Get-Content -LiteralPath $networkConfigPath -Raw | ConvertFrom-Json).Network
+        $fallback = (Read-MachineLocalNetworkConfiguration -TimeoutSeconds 15).Network
         if ([bool]$fallback.RemoteAccessEnabled -or $fallback.BindAddress -ne '127.0.0.1' -or
             $fallback.ServerName -ne '127.0.0.1' -or
             -not [string]::IsNullOrWhiteSpace([string]$fallback.NetworkCidr)) {
@@ -2215,7 +2254,7 @@ function Invoke-PublicNetworkFallbackTest {
         Invoke-NetworkProvisioner 'Private-profile recovery'
     }
 
-    $restored = (Get-Content -LiteralPath $networkConfigPath -Raw | ConvertFrom-Json).Network
+    $restored = (Read-MachineLocalNetworkConfiguration -TimeoutSeconds 15).Network
     if (-not [bool]$restored.RemoteAccessEnabled -or
         $restored.BindAddress -ne [string]$before.Network.BindAddress -or
         $restored.NetworkCidr -ne [string]$before.Network.NetworkCidr -or
@@ -2251,7 +2290,7 @@ function Invoke-ClientOnlyInstallerTest {
     }
 
     $networkConfigPath = Join-Path $env:ProgramData 'MD-Gsm\Network\api-network.json'
-    $network = (Get-Content -LiteralPath $networkConfigPath -Raw | ConvertFrom-Json).Network
+    $network = (Read-MachineLocalNetworkConfiguration -TimeoutSeconds 15).Network
     if (-not [bool]$network.RemoteAccessEnabled) {
         throw 'CI did not provide one unambiguous Private/Domain network; remote HTTPS client acceptance cannot be proven.'
     }
@@ -2982,8 +3021,7 @@ Assert-KeyProvisionedMarker 'initial-install'
 # validates successful DPAPI unprotection under NT SERVICE\MDGsmApi.
 Assert-ServiceReady 'initial-install'
 
-$initialNetworkConfigPath = Join-Path $env:ProgramData 'MD-Gsm\Network\api-network.json'
-$initialNetworkConfig = Get-Content -LiteralPath $initialNetworkConfigPath -Raw | ConvertFrom-Json
+$initialNetworkConfig = Read-MachineLocalNetworkConfiguration -TimeoutSeconds 15
 $initialBootstrap = $initialNetworkConfig.IdentityAccess.O46Bootstrap
 $initialDatabaseStatePath = Join-Path $env:ProgramData 'MD-Gsm\Provisioning\PostgreSQL\cluster-state.json'
 $initialDatabaseState = Get-Content -LiteralPath $initialDatabaseStatePath -Raw | ConvertFrom-Json
@@ -3482,7 +3520,7 @@ Write-Host '== Verify Production refuses to start without HTTPS network configur
 Assert-ProductionRequiresHttpsConfiguration
 
 $centralDesktopSettings = Get-Content -LiteralPath (Join-Path $installDirectory 'appsettings.json') -Raw | ConvertFrom-Json
-$initialNetwork = (Get-Content -LiteralPath (Join-Path $env:ProgramData 'MD-Gsm\Network\api-network.json') -Raw | ConvertFrom-Json).Network
+$initialNetwork = (Read-MachineLocalNetworkConfiguration -TimeoutSeconds 15).Network
 if ($centralDesktopSettings.Api.BaseUrl -ne [string]$initialNetwork.ApiBaseUrl -or
     $centralDesktopSettings.Api.BaseUrl -notlike 'https://*:5081/*') {
     throw 'The central Desktop shell did not receive the exact verified HTTPS API endpoint.'

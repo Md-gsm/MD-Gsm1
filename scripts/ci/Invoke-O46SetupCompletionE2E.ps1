@@ -58,6 +58,27 @@ function Assert-DesktopOwner($Process) {
         throw 'Desktop is not running as the exact original Setup user.'
     }
 }
+function Get-WindowAutomationRoot($Process) {
+    # WPF can replace its HWND while switching from Login to an owned modal,
+    # especially immediately after installer Repair. Process.MainWindowHandle
+    # may briefly return the stale HWND; UIA then throws COMException
+    # (E_FAIL / "Unrecognized error"). Treat only that transient window race as
+    # not-yet-ready and let the caller retry against the current process handle.
+    try {
+        $Process.Refresh()
+        if ($Process.HasExited) { return $null }
+        $handle = $Process.MainWindowHandle
+        if ($handle -eq [IntPtr]::Zero) { return $null }
+        return [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+    }
+    catch [System.Runtime.InteropServices.COMException] {
+        return $null
+    }
+    catch [System.Windows.Automation.ElementNotAvailableException] {
+        return $null
+    }
+}
+
 function Start-DesktopIfMissing {
     if (@(Get-DesktopProcesses).Count -eq 0) {
         $p = Start-Process -FilePath $DesktopPath -PassThru -ErrorAction Stop
@@ -95,6 +116,33 @@ function Find-ControlOptional($Root, [string] $Id) {
     $condition = [System.Windows.Automation.PropertyCondition]::new(
         [System.Windows.Automation.AutomationElement]::AutomationIdProperty, $Id)
     return $Root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+}
+function Find-TopLevelWindowOptional([int] $ProcessId, [string] $Title) {
+    if ($ProcessId -lt 1 -or [string]::IsNullOrWhiteSpace($Title)) {
+        throw 'A real Desktop process identifier and exact modal window title are required.'
+    }
+
+    $processCondition = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::ProcessIdProperty, $ProcessId)
+    # WPF ShowDialog creates an owned top-level HWND. Depending on the UIA
+    # provider/Windows build, an owned modal can be exposed below its owner in
+    # the Automation tree rather than as an immediate Desktop child. Search the
+    # full process-scoped subtree and accept only Window control types.
+    $windows = [System.Windows.Automation.AutomationElement]::RootElement.FindAll(
+        [System.Windows.Automation.TreeScope]::Descendants, $processCondition)
+    foreach ($window in $windows) {
+        try {
+            if ($window.Current.ControlType -eq [System.Windows.Automation.ControlType]::Window -and
+                $window.Current.Name -ceq $Title) {
+                return $window
+            }
+        }
+        catch [System.Windows.Automation.ElementNotAvailableException] {
+            # A modal window may close while the UI Automation tree is enumerated.
+        }
+    }
+
+    return $null
 }
 function Find-Control($Root, [string] $Id) {
     $element = Find-ControlOptional $Root $Id
@@ -213,11 +261,47 @@ function Assert-PostgreSqlRows {
         [string]$db.InstallationId -cne [string]$s.InstallationId) { throw 'PostgreSQL database is not bound to this installation.' }
     $port = [int]$db.Port
     if ($port -lt 5432 -or $port -gt 5500) { throw 'PostgreSQL port is outside the product range.' }
+
+    # The exact staged inputs are the source of truth for the real Organization
+    # and Accounting writes. Validate their operation binding before constructing
+    # the disposable proof query; do not infer expected values from DB output.
+    $setupDocument = Get-Content -LiteralPath $SetupStatePath -Raw | ConvertFrom-Json -ErrorAction Stop
+    $firstRunInputs = $setupDocument.FirstRunInputs
+    if ($null -eq $firstRunInputs -or
+        [int]$firstRunInputs.ContractVersion -ne 1 -or
+        [Guid]::ParseExact([string]$firstRunInputs.InstallationId, 'D') -ne [Guid]::ParseExact([string]$s.InstallationId, 'D') -or
+        [Guid]::ParseExact([string]$firstRunInputs.SetupOperationId, 'D') -ne [Guid]::ParseExact([string]$s.SetupOperationId, 'D')) {
+        throw 'The persisted first-run input snapshot is missing or is not bound to the exact installation/setup operation.'
+    }
+
+    $expectedShopName = [string]$firstRunInputs.ShopDisplayName
+    $jalaliFiscalYear = [int]$firstRunInputs.JalaliFiscalYear
+    if ([string]::IsNullOrWhiteSpace($expectedShopName) -or $expectedShopName -cne $expectedShopName.Trim()) {
+        throw 'The persisted first-run shop name is empty or non-canonical.'
+    }
+
+    $persianCalendar = New-Object System.Globalization.PersianCalendar
+    try {
+        $lastDayOfYear = $persianCalendar.GetDaysInMonth($jalaliFiscalYear, 12)
+        $expectedPeriodStart = $persianCalendar.ToDateTime($jalaliFiscalYear, 1, 1, 0, 0, 0, 0).ToString(
+            'yyyy-MM-dd', [System.Globalization.CultureInfo]::InvariantCulture)
+        $expectedPeriodEnd = $persianCalendar.ToDateTime($jalaliFiscalYear, 12, $lastDayOfYear, 0, 0, 0, 0).ToString(
+            'yyyy-MM-dd', [System.Globalization.CultureInfo]::InvariantCulture)
+    } catch {
+        $failureType = $_.Exception.GetType().FullName
+        $failureMessage = $_.Exception.Message
+        throw ('The persisted Jalali fiscal year cannot be converted to a valid inclusive Gregorian date range. ' +
+            'FailureType=' + $failureType + '; Failure=' + $failureMessage)
+    }
+
+    $installationIdSql = ([Guid]::ParseExact([string]$s.InstallationId, 'D')).ToString('D')
+    $setupOperationIdSql = ([Guid]::ParseExact([string]$s.SetupOperationId, 'D')).ToString('D')
+    $shopNameSql = $expectedShopName.Replace("'", "''")
     $admin = Unprotect-AdminSecret
     $old = [Environment]::GetEnvironmentVariable('PGPASSWORD', 'Process')
     try {
         [Environment]::SetEnvironmentVariable('PGPASSWORD', [string]$admin.SuperuserPassword, 'Process')
-        $sql = @'
+        $sql = @"
 SELECT
  (SELECT count(*) FROM identity.accounts WHERE is_bootstrap_account=TRUE)::text || '|' ||
  (SELECT count(*) FROM organization.organizations)::text || '|' ||
@@ -230,15 +314,35 @@ SELECT
  (SELECT count(*) FROM organization.relationship_history)::text || '|' ||
  (SELECT count(*) FROM organization.audit_outbox_events WHERE source_module_code='organization')::text || '|' ||
  (SELECT count(*) FROM accounting.fiscal_periods)::text || '|' ||
- (SELECT count(*) FROM accounting.initial_fiscal_period_receipts)::text;
-'@
+ (SELECT count(*) FROM accounting.initial_fiscal_period_receipts)::text || '|' ||
+ (SELECT count(*)
+    FROM organization.organization_units AS unit
+    JOIN organization.organizations AS org ON org.organization_id = unit.organization_id
+   WHERE org.installation_id = '$installationIdSql'
+     AND unit.unit_name = '$shopNameSql')::text || '|' ||
+ (SELECT count(*)
+    FROM accounting.initial_fiscal_period_receipts AS receipt
+    JOIN accounting.fiscal_periods AS period
+      ON period.period_id = receipt.period_id
+     AND period.organization_id = receipt.organization_id
+   WHERE receipt.installation_id = '$installationIdSql'
+     AND receipt.setup_operation_id = '$setupOperationIdSql'
+     AND period.starts_on = DATE '$expectedPeriodStart'
+     AND period.ends_on = DATE '$expectedPeriodEnd'
+     AND period.status = 'Open'
+     AND period.version = 1)::text;
+"@
         $result = & $PsqlPath -X -w -h 127.0.0.1 -p ([string]$port) -U postgres -d mdgsm -v ON_ERROR_STOP=1 -t -A -q -c $sql 2>&1
         $code = $LASTEXITCODE
         $actual = (@($result | ForEach-Object { [string]$_ }) -join '').Trim()
-        $expected = '1|1|1|1|1|1|1|1|6|6|1|1'
+        $expected = '1|1|1|1|1|1|1|1|6|6|1|1|1|1'
         if ($code -ne 0 -or $actual -cne $expected) {
-            throw ('PostgreSQL first-run row proof failed. ExitCode=' + $code + '; Expected=' + $expected + '; Actual=' + $actual)
+            throw ('PostgreSQL first-run row/value proof failed. ExitCode=' + $code + '; Expected=' + $expected + '; Actual=' + $actual)
         }
+
+        Write-Host ('PASS: exact WPF shop name was committed by Organization and Jalali fiscal year ' +
+            $jalaliFiscalYear + ' was committed by Accounting as ' + $expectedPeriodStart + ' through ' +
+            $expectedPeriodEnd + ' (inclusive).')
     } finally {
         [Environment]::SetEnvironmentVariable('PGPASSWORD', $old, 'Process')
         $admin = $null
@@ -348,6 +452,28 @@ WHERE a.is_bootstrap_account = TRUE
         throw ('Dashboard close did not revoke the Owner PostgreSQL session. SafeCounts=' + $actual)
     }
 }
+function Assert-OwnerRecoveryKeyEnrollment([string] $Username) {
+    $normalized = $Username.Normalize([System.Text.NormalizationForm]::FormC).ToUpperInvariant()
+    if ($normalized -notmatch '^CIOWNER[0-9A-F]{12}$') {
+        throw 'Owner recovery-key proof username is outside the generated CI-only identifier shape.'
+    }
+
+    $sql = @"
+SELECT
+ count(*)::text || '|' ||
+ count(*) FILTER (WHERE recovery_key.revoked_at_utc IS NULL)::text || '|' ||
+ count(*) FILTER (WHERE octet_length(recovery_key.key_digest) = 32)::text
+FROM identity.owner_offline_recovery_keys AS recovery_key
+JOIN identity.accounts AS account ON account.account_id = recovery_key.account_id
+WHERE account.is_bootstrap_account = TRUE
+  AND account.login_name_normalized = '$normalized';
+"@
+    $actual = Invoke-SetupDatabaseQuery -Sql $sql
+    if ($actual -cne '1|1|1') {
+        throw ('The mandatory Owner recovery-key enrollment did not persist exactly one active 256-bit verifier. SafeCounts=' + $actual)
+    }
+}
+
 function Wait-ApiReadyForOwnerLogin([int] $TimeoutSeconds = 90) {
     $networkConfigPath = Join-Path $env:ProgramData 'MD-Gsm\Network\api-network.json'
     if (-not (Test-Path -LiteralPath $networkConfigPath -PathType Leaf)) {
@@ -445,10 +571,8 @@ function Invoke-OwnerLoginAndAssertDashboard($LoginProcess) {
         $passwordControl = $null
         $submitControl = $null
         do {
-            $LoginProcess.Refresh()
-            if ($LoginProcess.MainWindowHandle -ne [IntPtr]::Zero) {
-                $candidateRoot = [System.Windows.Automation.AutomationElement]::FromHandle(
-                    $LoginProcess.MainWindowHandle)
+            $candidateRoot = Get-WindowAutomationRoot $LoginProcess
+            if ($null -ne $candidateRoot) {
                 $candidateUsername = Find-ControlOptional $candidateRoot 'IdentityAccess.Login.Username'
                 $candidatePassword = Find-ControlOptional $candidateRoot 'IdentityAccess.Login.Password'
                 $candidateSubmit = Find-ControlOptional $candidateRoot 'IdentityAccess.Login.Submit'
@@ -495,16 +619,73 @@ function Invoke-OwnerLoginAndAssertDashboard($LoginProcess) {
         $loginDeadline = [DateTime]::UtcNow.AddSeconds(90)
         $lastLoginMessage = ''
         $passwordChangeSubmitted = $false
+        $recoveryKeySetupSubmitted = $false
         do {
             foreach ($candidate in @(Get-DesktopProcesses)) {
                 $candidate.Refresh()
                 if ($candidate.MainWindowTitle -ceq $dashboardTitle) {
                     Assert-DesktopOwner $candidate
+                    # Never accept a Dashboard transition unless the mandatory
+                    # offline recovery verifier is present in PostgreSQL.
+                    Assert-OwnerRecoveryKeyEnrollment -Username $proof.Username
                     $dashboard = $candidate
                     break
                 }
                 if ($candidate.MainWindowTitle -ceq $loginTitle) {
-                    $loginRoot = [System.Windows.Automation.AutomationElement]::FromHandle($candidate.MainWindowHandle)
+                    # LoginWindow intentionally blocks Dashboard until the Owner has
+                    # saved and confirmed a new offline recovery key. It is a second
+                    # top-level modal window, so Process.MainWindowTitle remains Login.
+                    $recoveryKeyWindow = Find-TopLevelWindowOptional -ProcessId $candidate.Id -Title 'MD-Gsm · کلید بازیابی مالک'
+                    if ($null -ne $recoveryKeyWindow) {
+                        if ($recoveryKeySetupSubmitted) {
+                            throw 'The mandatory Owner recovery-key dialog remained open after the enrollment request was submitted.'
+                        }
+
+                        $keyControl = Find-Control $recoveryKeyWindow 'IdentityAccess.OwnerRecoveryKey.Value'
+                        $suffixControl = Find-Control $recoveryKeyWindow 'IdentityAccess.OwnerRecoveryKey.ConfirmSuffix'
+                        $saveControl = Find-Control $recoveryKeyWindow 'IdentityAccess.OwnerRecoveryKey.Save'
+                        $keyValue = [System.Windows.Automation.ValuePattern]$keyControl.GetCurrentPattern(
+                            [System.Windows.Automation.ValuePattern]::Pattern)
+                        $keyText = [string]$keyValue.Current.Value
+                        if ($keyText -notmatch '^MDG-OWNER-KEY-1\.[A-Za-z0-9_-]{43}$') {
+                            throw 'The mandatory Owner recovery-key dialog did not expose a well-formed 256-bit one-time key.'
+                        }
+
+                        # The test reads the secret only from the actual dialog, enters
+                        # its confirmation suffix, and never writes the key to CI output.
+                        $confirmationSuffix = $keyText.Substring($keyText.Length - 6, 6)
+                        $keyText = $null
+                        $suffixValue = [System.Windows.Automation.ValuePattern]$suffixControl.GetCurrentPattern(
+                            [System.Windows.Automation.ValuePattern]::Pattern)
+                        $suffixValue.SetValue($confirmationSuffix)
+                        if ($suffixValue.Current.Value -ine $confirmationSuffix -or
+                            -not $saveControl.Current.IsEnabled) {
+                            throw 'The actual Owner recovery-key dialog did not accept the matching six-character confirmation.'
+                        }
+
+                        $saveControl.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                        $recoveryKeySetupSubmitted = $true
+                        $recoveryKeyCloseDeadline = [DateTime]::UtcNow.AddSeconds(30)
+                        do {
+                            Start-Sleep -Milliseconds 200
+                            $remainingRecoveryKeyWindow = Find-TopLevelWindowOptional -ProcessId $candidate.Id -Title 'MD-Gsm · کلید بازیابی مالک'
+                        } while ($null -ne $remainingRecoveryKeyWindow -and
+                                 [DateTime]::UtcNow -lt $recoveryKeyCloseDeadline)
+
+                        if ($null -ne $remainingRecoveryKeyWindow) {
+                            throw 'The mandatory Owner recovery-key dialog did not close after the server enrollment response.'
+                        }
+
+                        Assert-OwnerRecoveryKeyEnrollment -Username $proof.Username
+                        Write-Host 'PASS: the real first-login Owner recovery-key dialog was confirmed and exactly one active 256-bit verifier was persisted; the secret was not logged.'
+                        continue
+                    }
+
+                    $loginRoot = Get-WindowAutomationRoot $candidate
+                    if ($null -eq $loginRoot) {
+                        Start-Sleep -Milliseconds 100
+                        continue
+                    }
                     # First-login Owner credentials are temporary. IdentityAccess correctly
                     # collapses LoginPanel and exposes the mandatory password-change panel.
                     # In that state Login.Submit is absent from UI Automation by design.
@@ -561,8 +742,20 @@ function Invoke-OwnerLoginAndAssertDashboard($LoginProcess) {
         if ($dashboard.Id -ne $LoginProcess.Id) {
             throw 'The ordinary Login-to-Dashboard transition created or selected a different Desktop process.'
         }
-        $dashboardRoot = [System.Windows.Automation.AutomationElement]::FromHandle($dashboard.MainWindowHandle)
-        $ownerStatus = Find-Control $dashboardRoot 'Dashboard.Status'
+        $dashboardRoot = $null
+        $ownerStatus = $null
+        $dashboardRootDeadline = [DateTime]::UtcNow.AddSeconds(10)
+        do {
+            $dashboardRoot = Get-WindowAutomationRoot $dashboard
+            if ($null -ne $dashboardRoot) {
+                $ownerStatus = Find-ControlOptional $dashboardRoot 'Dashboard.Status'
+                if ($null -ne $ownerStatus) { break }
+            }
+            Start-Sleep -Milliseconds 100
+        } while ([DateTime]::UtcNow -lt $dashboardRootDeadline)
+        if ($null -eq $dashboardRoot -or $null -eq $ownerStatus) {
+            throw 'The authenticated Owner Dashboard HWND/UI Automation root did not stabilize within 10 seconds.'
+        }
         if ($ownerStatus.Current.Name -cne 'مالک اصلی وارد شده است.') {
             throw 'The Dashboard did not receive the server-validated immutable Product Owner authority.'
         }

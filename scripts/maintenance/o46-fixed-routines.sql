@@ -76,8 +76,8 @@ BEGIN
         pg_catalog.convert_to(p_local_sid, 'UTF8') ||
         pg_catalog.int4send(pg_catalog.octet_length(pg_catalog.convert_to(p_purpose, 'UTF8'))) ||
         pg_catalog.convert_to(p_purpose, 'UTF8') ||
-        pg_catalog.int4send(pg_catalog.octet_length(pg_catalog.convert_to('O46-OWNER-BOOTSTRAP-V1', 'UTF8'))) ||
-        pg_catalog.convert_to('O46-OWNER-BOOTSTRAP-V1', 'UTF8') ||
+        pg_catalog.int4send(pg_catalog.octet_length(pg_catalog.convert_to('O46-OWNER-BOOTSTRAP-V2', 'UTF8'))) ||
+        pg_catalog.convert_to('O46-OWNER-BOOTSTRAP-V2', 'UTF8') ||
         p_verifier;
 
     v_computed_fingerprint := pg_catalog.sha256(v_payload);
@@ -216,6 +216,13 @@ BEGIN
 END;
 $o46$;
 
+-- Replace the email-based Owner profile contract with the canonical mobile
+-- contact contract. The SQL types are unchanged, but PostgreSQL requires the
+-- old email-named parameter to be replaced by the mobile-specific p_phone_e164 parameter.
+DROP FUNCTION IF EXISTS identity_bootstrap.claim_initial_product_owner_v1(
+    uuid, uuid, uuid, text, text, bytea, uuid, text, text, text, text, bytea
+);
+
 CREATE OR REPLACE FUNCTION identity_bootstrap.claim_initial_product_owner_v1(
     p_installation_id uuid,
     p_setup_operation_id uuid,
@@ -227,7 +234,7 @@ CREATE OR REPLACE FUNCTION identity_bootstrap.claim_initial_product_owner_v1(
     p_username text,
     p_password_hash text,
     p_display_name text,
-    p_email text,
+    p_phone_e164 text,
     p_request_fingerprint bytea
 )
 RETURNS TABLE (
@@ -285,17 +292,17 @@ BEGIN
        pg_catalog.octet_length(pg_catalog.convert_to(p_password_hash, 'UTF8')) > 4096 OR
        p_display_name IS NULL OR p_display_name = '' OR
        pg_catalog.octet_length(pg_catalog.convert_to(p_display_name, 'UTF8')) > 800 OR
-       p_email IS NULL OR p_email = '' OR
-       pg_catalog.octet_length(pg_catalog.convert_to(p_email, 'UTF8')) > 1280 OR
-       p_email ~ E'[\\r\\n]' THEN
+       p_phone_e164 IS NULL OR
+       pg_catalog.octet_length(pg_catalog.convert_to(p_phone_e164, 'UTF8')) > 13 OR
+       p_phone_e164 !~ '^[+]989[0-9]{9}$' THEN
         RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'O46_INVALID_OWNER_PROFILE';
     END IF;
 
-    -- Recompute the v1 fingerprint in PostgreSQL 18 from the exact stored
-    -- username/profile/password-hash values. UUIDs use RFC 4122 wire order;
-    -- text lengths and the version fields are unsigned big-endian.
+    -- Recompute the v2 fingerprint in PostgreSQL 18 from the exact stored
+    -- username, display name, canonical E.164 mobile and password hash.
+    -- UUIDs use RFC 4122 wire order; text lengths and version fields are unsigned big-endian.
     v_payload :=
-        pg_catalog.convert_to('MDGSM-O46-OWNER-CLAIM-FP', 'UTF8') ||
+        pg_catalog.convert_to('MDGSM-O46-OWNER-CLAIM-FP-V2', 'UTF8') ||
         pg_catalog.int2send(1::smallint) ||
         pg_catalog.uuid_send(p_installation_id) ||
         pg_catalog.uuid_send(p_setup_operation_id) ||
@@ -304,8 +311,8 @@ BEGIN
         pg_catalog.convert_to(p_username, 'UTF8') ||
         pg_catalog.int4send(pg_catalog.octet_length(pg_catalog.convert_to(p_display_name, 'UTF8'))) ||
         pg_catalog.convert_to(p_display_name, 'UTF8') ||
-        pg_catalog.int4send(pg_catalog.octet_length(pg_catalog.convert_to(p_email, 'UTF8'))) ||
-        pg_catalog.convert_to(p_email, 'UTF8') ||
+        pg_catalog.int4send(pg_catalog.octet_length(pg_catalog.convert_to(p_phone_e164, 'UTF8'))) ||
+        pg_catalog.convert_to(p_phone_e164, 'UTF8') ||
         pg_catalog.int4send(pg_catalog.octet_length(pg_catalog.convert_to(p_password_hash, 'UTF8'))) ||
         pg_catalog.convert_to(p_password_hash, 'UTF8') ||
         pg_catalog.int2send(1::smallint);
@@ -492,6 +499,7 @@ BEGIN
         is_enabled,
         is_bootstrap_account,
         email,
+        phone_e164,
         display_name
     )
     VALUES (
@@ -503,7 +511,8 @@ BEGIN
         FALSE,
         TRUE,
         TRUE,
-        p_email,
+        NULL,
+        p_phone_e164,
         p_display_name
     );
 
