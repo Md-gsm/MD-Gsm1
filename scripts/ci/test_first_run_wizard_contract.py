@@ -315,6 +315,29 @@ class FirstRunWizardContractTests(unittest.TestCase):
         ):
             self.assertIn(required_proof, COMPLETION_E2E)
 
+    def test_wizard_completion_binds_the_accounting_receipt_to_the_exact_postgres_period(self):
+        for required_proof in (
+            "$accountingReceipt = $s.Receipts.InitialFiscalPeriodCreated",
+            "$accountingReferences = $accountingReceipt.ResourceReferences",
+            "$accountingReceipt.ModuleReceiptId",
+            "$accountingReferences.FiscalPeriodId",
+            "$accountingFingerprintSql",
+            "$accountingCreatedAtSql",
+            "MDGSM.ACCOUNTING.INITIAL_FISCAL_PERIOD",
+            "accounting_receipt.setup_operation_id = '$accountingReceiptIdSql'",
+            "accounting_receipt.installation_id = '$installationIdSql'",
+            "accounting_receipt.organization_id = '$organizationIdSql'",
+            "accounting_receipt.period_id = '$accountingFiscalPeriodIdSql'",
+            "accounting_receipt.payload_fingerprint_version = 1",
+            "encode(accounting_receipt.payload_fingerprint, 'hex') = '$accountingFingerprintSql'",
+            "accounting_receipt.created_at_utc = TIMESTAMPTZ '$accountingCreatedAtSql'",
+            "period.period_id = '$accountingFiscalPeriodIdSql'",
+            "period.starts_on = DATE '$expectedPeriodStart'",
+            "period.ends_on = DATE '$expectedPeriodEnd'",
+            "The Platform Accounting receipt does not match the independently committed PostgreSQL FiscalPeriod and receipt.",
+        ):
+            self.assertIn(required_proof, COMPLETION_E2E)
+
     def test_owner_bound_and_recovery_key_enrollment_are_not_setup_completion(self):
         self.assertIn("private bool _ownerBound;", WIZARD)
         self.assertIn("private bool _ownerRecoveryKeyEnrolled;", WIZARD)
