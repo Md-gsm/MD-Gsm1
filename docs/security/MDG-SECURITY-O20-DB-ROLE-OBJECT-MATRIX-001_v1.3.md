@@ -4,8 +4,8 @@
 |---|---|
 | Version / Date | 1.3 / 2026-12-22 |
 | Scope | O-20, master architecture N.6 database identity/privilege contract |
-| Status | OWNER-APPROVED N.6 POLICY BASELINE — runtime_app and actual CLI migrator identity proofs PASS on SHA c29d22f in Linux/Windows PostgreSQL 18; backup/reporting/emergency remain no-grant; full catalog proof OPEN |
-| Authority | Derived from accepted architecture v3.0.3 N.6, current checked-in migrations and runtime grant script |
+| Status | CURRENT N.6 ACL MATRIX — deferred identity.recovery_challenges has no Runtime/PUBLIC privileges; O-20 PostgreSQL catalog/backup proofs PASS on 2026-12-22; API LOGIN 20-assertion denial proof is part of PR #263 exact-head Persons PostgreSQL gates; overall O-20 remains OPEN |
+| Authority | Derived from governing architecture v3.0.4 N.6, current checked-in migrations and runtime grant script |
 | Safety boundary | No production LOGIN, credential, grant, ownership, schema, migration or feature activation was changed |
 
 ## 1. Purpose and acceptance rule
