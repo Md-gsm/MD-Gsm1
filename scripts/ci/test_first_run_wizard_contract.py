@@ -234,7 +234,7 @@ class FirstRunWizardContractTests(unittest.TestCase):
         self.assertIn("$afterRestartReceiptJson -cne $preRestartReceiptJson", E2E_SCRIPT)
         self.assertIn("$ownerAfterRestartDatabaseProof -cne '1|1|1|1|1|0|0'", E2E_SCRIPT)
         self.assertIn("ثبت کلید بازیابی و ادامه راه‌اندازی", E2E_SCRIPT)
-        self.assertIn("resumed OwnerBound/key-enrollment-only form state", E2E_SCRIPT)
+        self.assertIn("pending OwnerBound/key-enrollment-only form state", E2E_SCRIPT)
         self.assertIn("second Owner bootstrap is prohibited", DISPATCHER)
         self.assertIn('O46OwnerBootstrapSetupGateStatus.OwnerAlreadyBound, "denied"', DISPATCHER_TESTS)
         self.assertIn("Assert.Equal(0, application.IssueCalls);", DISPATCHER_TESTS)
