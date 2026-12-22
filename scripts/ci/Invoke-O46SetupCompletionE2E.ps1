@@ -261,11 +261,44 @@ function Assert-PostgreSqlRows {
         [string]$db.InstallationId -cne [string]$s.InstallationId) { throw 'PostgreSQL database is not bound to this installation.' }
     $port = [int]$db.Port
     if ($port -lt 5432 -or $port -gt 5500) { throw 'PostgreSQL port is outside the product range.' }
+
+    # The exact staged inputs are the source of truth for the real Organization
+    # and Accounting writes. Validate their operation binding before constructing
+    # the disposable proof query; do not infer expected values from DB output.
+    $setupDocument = Get-Content -LiteralPath $SetupStatePath -Raw | ConvertFrom-Json -ErrorAction Stop
+    $firstRunInputs = $setupDocument.FirstRunInputs
+    if ($null -eq $firstRunInputs -or
+        [int]$firstRunInputs.ContractVersion -ne 1 -or
+        [Guid]::ParseExact([string]$firstRunInputs.InstallationId, 'D') -ne [Guid]::ParseExact([string]$s.InstallationId, 'D') -or
+        [Guid]::ParseExact([string]$firstRunInputs.SetupOperationId, 'D') -ne [Guid]::ParseExact([string]$s.SetupOperationId, 'D')) {
+        throw 'The persisted first-run input snapshot is missing or is not bound to the exact installation/setup operation.'
+    }
+
+    $expectedShopName = [string]$firstRunInputs.ShopDisplayName
+    $jalaliFiscalYear = [int]$firstRunInputs.JalaliFiscalYear
+    if ([string]::IsNullOrWhiteSpace($expectedShopName) -or $expectedShopName -cne $expectedShopName.Trim()) {
+        throw 'The persisted first-run shop name is empty or non-canonical.'
+    }
+
+    $persianCalendar = New-Object System.Globalization.PersianCalendar
+    try {
+        $lastDayOfYear = $persianCalendar.GetDaysInMonth($jalaliFiscalYear, 12)
+        $expectedPeriodStart = $persianCalendar.ToDateTime($jalaliFiscalYear, 1, 1, 0, 0, 0).ToString(
+            'yyyy-MM-dd', [System.Globalization.CultureInfo]::InvariantCulture)
+        $expectedPeriodEnd = $persianCalendar.ToDateTime($jalaliFiscalYear, 12, $lastDayOfYear, 0, 0, 0).ToString(
+            'yyyy-MM-dd', [System.Globalization.CultureInfo]::InvariantCulture)
+    } catch {
+        throw 'The persisted Jalali fiscal year cannot be converted to a valid inclusive Gregorian date range.'
+    }
+
+    $installationIdSql = ([Guid]::ParseExact([string]$s.InstallationId, 'D')).ToString('D')
+    $setupOperationIdSql = ([Guid]::ParseExact([string]$s.SetupOperationId, 'D')).ToString('D')
+    $shopNameSql = $expectedShopName.Replace("'", "''")
     $admin = Unprotect-AdminSecret
     $old = [Environment]::GetEnvironmentVariable('PGPASSWORD', 'Process')
     try {
         [Environment]::SetEnvironmentVariable('PGPASSWORD', [string]$admin.SuperuserPassword, 'Process')
-        $sql = @'
+        $sql = @"
 SELECT
  (SELECT count(*) FROM identity.accounts WHERE is_bootstrap_account=TRUE)::text || '|' ||
  (SELECT count(*) FROM organization.organizations)::text || '|' ||
@@ -278,15 +311,35 @@ SELECT
  (SELECT count(*) FROM organization.relationship_history)::text || '|' ||
  (SELECT count(*) FROM organization.audit_outbox_events WHERE source_module_code='organization')::text || '|' ||
  (SELECT count(*) FROM accounting.fiscal_periods)::text || '|' ||
- (SELECT count(*) FROM accounting.initial_fiscal_period_receipts)::text;
-'@
+ (SELECT count(*) FROM accounting.initial_fiscal_period_receipts)::text || '|' ||
+ (SELECT count(*)
+    FROM organization.organization_units AS unit
+    JOIN organization.organizations AS org ON org.organization_id = unit.organization_id
+   WHERE org.installation_id = '$installationIdSql'
+     AND unit.unit_name = '$shopNameSql')::text || '|' ||
+ (SELECT count(*)
+    FROM accounting.initial_fiscal_period_receipts AS receipt
+    JOIN accounting.fiscal_periods AS period
+      ON period.period_id = receipt.period_id
+     AND period.organization_id = receipt.organization_id
+   WHERE receipt.installation_id = '$installationIdSql'
+     AND receipt.setup_operation_id = '$setupOperationIdSql'
+     AND period.starts_on = DATE '$expectedPeriodStart'
+     AND period.ends_on = DATE '$expectedPeriodEnd'
+     AND period.status = 'Open'
+     AND period.version = 1)::text;
+"@
         $result = & $PsqlPath -X -w -h 127.0.0.1 -p ([string]$port) -U postgres -d mdgsm -v ON_ERROR_STOP=1 -t -A -q -c $sql 2>&1
         $code = $LASTEXITCODE
         $actual = (@($result | ForEach-Object { [string]$_ }) -join '').Trim()
-        $expected = '1|1|1|1|1|1|1|1|6|6|1|1'
+        $expected = '1|1|1|1|1|1|1|1|6|6|1|1|1|1'
         if ($code -ne 0 -or $actual -cne $expected) {
-            throw ('PostgreSQL first-run row proof failed. ExitCode=' + $code + '; Expected=' + $expected + '; Actual=' + $actual)
+            throw ('PostgreSQL first-run row/value proof failed. ExitCode=' + $code + '; Expected=' + $expected + '; Actual=' + $actual)
         }
+
+        Write-Host ('PASS: exact WPF shop name was committed by Organization and Jalali fiscal year ' +
+            $jalaliFiscalYear + ' was committed by Accounting as ' + $expectedPeriodStart + ' through ' +
+            $expectedPeriodEnd + ' (inclusive).')
     } finally {
         [Environment]::SetEnvironmentVariable('PGPASSWORD', $old, 'Process')
         $admin = $null
