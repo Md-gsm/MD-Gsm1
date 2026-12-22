@@ -46,6 +46,20 @@ public sealed class InitialFiscalPeriodPostgresIntegrationTests
         Assert.Equal(1L, storedPeriod.Version);
         Assert.Equal(1, await CountReceiptsAsync(dataSource, organization.InstallationId));
 
+        // The independent Accounting receipt must persist the same immutable identities,
+        // PeriodId and canonical fingerprint returned to Platform.
+        var expectedFingerprint = InitialFiscalPeriodBootstrapService.CreatePayloadFingerprint(
+            organization.OrganizationId, 1403);
+        var storedReceipt = await ReadStoredReceiptAsync(dataSource, organization.InstallationId);
+        Assert.Equal(createdReceipt.ReceiptId, storedReceipt.SetupOperationId);
+        Assert.Equal(organization.InstallationId, storedReceipt.InstallationId);
+        Assert.Equal(organization.OrganizationId, storedReceipt.OrganizationId);
+        Assert.Equal(originalPeriodId, storedReceipt.PeriodId);
+        Assert.Equal((short)1, storedReceipt.FingerprintVersion);
+        Assert.Equal(expectedFingerprint, storedReceipt.PayloadFingerprint);
+        Assert.Equal(createdReceipt.PayloadFingerprint, storedReceipt.PayloadFingerprint);
+        Assert.Equal(createdReceipt.CreatedAtUtc, storedReceipt.CreatedAtUtc);
+
         // Exact replay after a new Application invocation must preserve the original PeriodId.
         var replay = await service.CreateAsync(organization, 1403, default);
         Assert.Equal(InitialFiscalPeriodOutcome.Replayed, replay.Outcome);
@@ -68,6 +82,19 @@ public sealed class InitialFiscalPeriodPostgresIntegrationTests
         Assert.Equal(InitialFiscalPeriodOutcome.AlreadyInitialized, alreadyInitialized.Outcome);
         Assert.False(alreadyInitialized.CanAdvanceWizard);
         Assert.Equal(originalPeriodId, alreadyInitialized.ExistingReceipt!.PeriodId);
+        Assert.Equal(1, await CountReceiptsAsync(dataSource, organization.InstallationId));
+        Assert.Equal(1, await CountPeriodsForOrganizationAsync(dataSource, organization.OrganizationId));
+
+        // PostgreSQL exclusion is authoritative across inclusive ranges. A different
+        // installation cannot create an overlapping period even for another Organization.
+        var overlappingOrganization = CreateOrganizationReceipt();
+        var overlap = await service.CreateAsync(overlappingOrganization, 1403, default);
+        Assert.Equal(InitialFiscalPeriodOutcome.RecoveryRequired, overlap.Outcome);
+        Assert.False(overlap.CanAdvanceWizard);
+        Assert.Null(overlap.Receipt);
+        Assert.Null(overlap.ExistingReceipt);
+        Assert.Equal(0, await CountPeriodsForOrganizationAsync(dataSource, overlappingOrganization.OrganizationId));
+        Assert.Equal(0, await CountReceiptsAsync(dataSource, overlappingOrganization.InstallationId));
 
         // A SetupOperationId collision across installations must not leave the period
         // inserted earlier in the losing transaction. The new installation has no receipt,
@@ -111,9 +138,11 @@ public sealed class InitialFiscalPeriodPostgresIntegrationTests
         // Jalali years within this same disposable database; no cross-organization write
         // or external FK is involved.
         var separateOrganization = CreateOrganizationReceipt();
-        var separate = await service.CreateAsync(separateOrganization, 1406, default);
+        var separate = await service.CreateAsync(separateOrganization, 1404, default);
         Assert.Equal(InitialFiscalPeriodOutcome.Created, separate.Outcome);
         Assert.Equal(separateOrganization.OrganizationId, separate.Receipt!.OrganizationId);
+        Assert.Equal(new DateOnly(2025, 3, 21), (await ReadPeriodAsync(dataSource, separate.Receipt.PeriodId)).StartsOn);
+        Assert.Equal(new DateOnly(2026, 3, 20), (await ReadPeriodAsync(dataSource, separate.Receipt.PeriodId)).EndsOn);
     }
 
     private static FirstRunOrganizationReceipt CreateOrganizationReceipt(
@@ -171,6 +200,37 @@ public sealed class InitialFiscalPeriodPostgresIntegrationTests
             reader.GetInt64(4));
     }
 
+    private static async Task<StoredReceipt> ReadStoredReceiptAsync(
+        NpgsqlDataSource dataSource,
+        Guid installationId)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync();
+        await using var command = new NpgsqlCommand("""
+            SELECT setup_operation_id,
+                   installation_id,
+                   organization_id,
+                   period_id,
+                   payload_fingerprint_version,
+                   encode(payload_fingerprint, 'hex'),
+                   created_at_utc
+              FROM accounting.initial_fiscal_period_receipts
+             WHERE installation_id = @installation_id;
+            """, connection);
+        command.Parameters.Add("installation_id", NpgsqlDbType.Uuid).Value = installationId;
+        await using var reader = await command.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync());
+        var createdAtUtc = reader.GetDateTime(6);
+        Assert.Equal(DateTimeKind.Utc, createdAtUtc.Kind);
+        return new StoredReceipt(
+            reader.GetGuid(0),
+            reader.GetGuid(1),
+            reader.GetGuid(2),
+            reader.GetGuid(3),
+            reader.GetInt16(4),
+            reader.GetString(5),
+            new DateTimeOffset(createdAtUtc));
+    }
+
     private static async Task<int> CountReceiptsAsync(NpgsqlDataSource dataSource, Guid installationId)
     {
         await using var connection = await dataSource.OpenConnectionAsync();
@@ -194,6 +254,15 @@ public sealed class InitialFiscalPeriodPostgresIntegrationTests
         command.Parameters.Add("organization_id", NpgsqlDbType.Uuid).Value = organizationId;
         return (int)(await command.ExecuteScalarAsync() ?? 0);
     }
+
+    private sealed record StoredReceipt(
+        Guid SetupOperationId,
+        Guid InstallationId,
+        Guid OrganizationId,
+        Guid PeriodId,
+        short FingerprintVersion,
+        string PayloadFingerprint,
+        DateTimeOffset CreatedAtUtc);
 
     private sealed record StoredPeriod(
         Guid OrganizationId,
