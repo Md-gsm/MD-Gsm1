@@ -952,7 +952,7 @@ SELECT
     Write-Host 'PASS: PostgreSQL 18.7 committed one bootstrap Account, one immutable Owner Binding, one operation, one consumed Challenge and one append-only audit event.'
     Write-Host 'PASS: Wizard-created Owner credentials were carried only in a CurrentUser-DPAPI encrypted runner-temp proof for the actual Login E2E.'
     Write-Host 'PASS: the same InstallationId/SetupOperationId received the SYSTEM-owned Central Setup OwnerBound receipt; Organization and FiscalPeriod remain uncreated.'
-    Write-Host 'PASS: all four first-run inputs and the one-time Owner bootstrap Pipe were locked after OwnerBound; the explicit setup Continue/Retry remained available and no password entered installer/service logs.'
+    Write-Host 'PASS: all six first-run inputs and the one-time Owner bootstrap Pipe were locked after OwnerBound; the explicit setup Continue/Retry remained available and no password entered installer/service logs.'
 }
 finally {
     if ($serviceWasRunning) {
@@ -1415,7 +1415,7 @@ SELECT
     Write-Host 'PASS: PostgreSQL 18.7 committed one bootstrap Account, one immutable Owner Binding, one operation, one consumed Challenge and one append-only audit event.'
     Write-Host 'PASS: Wizard-created Owner credentials were carried only in a CurrentUser-DPAPI encrypted runner-temp proof for the actual Login E2E.'
     Write-Host 'PASS: the same InstallationId/SetupOperationId received the SYSTEM-owned Central Setup OwnerBound receipt; Organization and FiscalPeriod remain uncreated.'
-    Write-Host 'PASS: all four first-run inputs and the one-time Owner bootstrap Pipe were locked after OwnerBound; the explicit setup Continue/Retry remained available and no password entered installer/service logs.'
+    Write-Host 'PASS: all six first-run inputs and the one-time Owner bootstrap Pipe were locked after OwnerBound; the explicit setup Continue/Retry remained available and no password entered installer/service logs.'
 }
 finally {
     if ($serviceWasRunning) {
