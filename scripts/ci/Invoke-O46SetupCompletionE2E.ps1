@@ -433,12 +433,89 @@ SELECT
      AND warehouse_assignment.correlation_id = '$setupOperationIdSql'
      AND warehouse_assignment.revoked_at_utc IS NULL
      AND warehouse_assignment.revoked_by_account_id IS NULL
-     AND warehouse_assignment.revocation_reason IS NULL)::text;
+     AND warehouse_assignment.revocation_reason IS NULL)::text || '|' ||
+ (SELECT count(*)
+    FROM organization.relationship_history AS history
+   WHERE history.correlation_id = '$setupOperationIdSql'
+     AND history.actor_account_id = '$ownerAccountIdSql'
+     AND (
+        (history.resource_kind = 1 AND history.resource_id = '$organizationIdSql'
+            AND history.operation_code = 'organization.first.run.created')
+        OR (history.resource_kind = 2 AND history.resource_id = '$organizationUnitIdSql'
+            AND history.operation_code = 'organization.unit.first.run.created')
+        OR (history.resource_kind = 5 AND history.resource_id = '$branchIdSql'
+            AND history.operation_code = 'organization.branch.first.run.created')
+        OR (history.resource_kind = 6 AND history.resource_id = '$warehouseIdSql'
+            AND history.operation_code = 'organization.warehouse.first.run.created')
+        OR (history.resource_kind = 8 AND history.resource_id = '$branchAssignmentIdSql'
+            AND history.operation_code = 'organization.assignment.branch.first.run.created')
+        OR (history.resource_kind = 9 AND history.resource_id = '$warehouseAssignmentIdSql'
+            AND history.operation_code = 'organization.assignment.warehouse.first.run.created')
+     ))::text || '|' ||
+ (SELECT count(DISTINCT history.resource_id)
+    FROM organization.relationship_history AS history
+   WHERE history.correlation_id = '$setupOperationIdSql'
+     AND history.actor_account_id = '$ownerAccountIdSql'
+     AND (
+        (history.resource_kind = 1 AND history.resource_id = '$organizationIdSql'
+            AND history.operation_code = 'organization.first.run.created')
+        OR (history.resource_kind = 2 AND history.resource_id = '$organizationUnitIdSql'
+            AND history.operation_code = 'organization.unit.first.run.created')
+        OR (history.resource_kind = 5 AND history.resource_id = '$branchIdSql'
+            AND history.operation_code = 'organization.branch.first.run.created')
+        OR (history.resource_kind = 6 AND history.resource_id = '$warehouseIdSql'
+            AND history.operation_code = 'organization.warehouse.first.run.created')
+        OR (history.resource_kind = 8 AND history.resource_id = '$branchAssignmentIdSql'
+            AND history.operation_code = 'organization.assignment.branch.first.run.created')
+        OR (history.resource_kind = 9 AND history.resource_id = '$warehouseAssignmentIdSql'
+            AND history.operation_code = 'organization.assignment.warehouse.first.run.created')
+     ))::text || '|' ||
+ (SELECT count(*)
+    FROM organization.audit_outbox_events AS event
+    JOIN organization.relationship_history AS history
+      ON history.event_id = event.source_event_id
+   WHERE event.source_module_code = 'organization'
+     AND event.correlation_id = '$setupOperationIdSql'
+     AND event.audit_stream_id = '$organizationIdSql'
+     AND history.correlation_id = event.correlation_id
+     AND history.actor_account_id = '$ownerAccountIdSql'
+     AND event.actor_type_code = 'account'
+     AND event.actor_id = history.actor_account_id
+     AND event.source_event_id = history.event_id
+     AND event.event_type_code = CASE history.operation_code
+         WHEN 'organization.first.run.created' THEN 'organization.first.run.root.created'
+         WHEN 'organization.unit.first.run.created' THEN 'organization.first.run.shop.unit.created'
+         WHEN 'organization.branch.first.run.created' THEN 'organization.first.run.main.branch.created'
+         WHEN 'organization.warehouse.first.run.created' THEN 'organization.first.run.default.warehouse.created'
+         WHEN 'organization.assignment.branch.first.run.created' THEN 'organization.first.run.product.owner.direct.branch.assignment.created'
+         WHEN 'organization.assignment.warehouse.first.run.created' THEN 'organization.first.run.product.owner.direct.warehouse.assignment.created'
+         ELSE ''
+     END
+     AND event.schema_version = 1
+     AND event.canonicalization_version = 1
+     AND event.hash_algorithm_code = 'SHA-256'
+     AND event.contract_version = '1.0'
+     AND octet_length(event.intent_digest) = 32
+     AND event.outcome_code = 'succeeded'
+     AND event.metadata_json = '{}'::jsonb
+     AND event.causation_id IS NULL
+     AND (
+         (history.approval_mode = 3 AND event.subject_type_code = 'account'
+             AND event.subject_id = history.subject_account_id)
+         OR (history.approval_mode = 1 AND event.subject_type_code IS NULL
+             AND event.subject_id IS NULL)
+     ))::text || '|' ||
+ (SELECT count(*)
+    FROM organization.audit_outbox_delivery AS delivery
+    JOIN organization.audit_outbox_events AS event USING (event_id)
+   WHERE event.source_module_code = 'organization'
+     AND event.correlation_id = '$setupOperationIdSql'
+     AND event.audit_stream_id = '$organizationIdSql')::text;
 "@
         $result = & $PsqlPath -X -w -h 127.0.0.1 -p ([string]$port) -U postgres -d mdgsm -v ON_ERROR_STOP=1 -t -A -q -c $sql 2>&1
         $code = $LASTEXITCODE
         $actual = (@($result | ForEach-Object { [string]$_ }) -join '').Trim()
-        $expected = '1|1|1|1|1|1|1|1|6|6|1|1|1|1|1|1|1|1|1|1|1|1'
+        $expected = '1|1|1|1|1|1|1|1|6|6|1|1|1|1|1|1|1|1|1|1|1|1|6|6|6|6'
         if ($code -ne 0 -or $actual -cne $expected) {
             throw ('PostgreSQL first-run row/value proof failed. ExitCode=' + $code + '; Expected=' + $expected + '; Actual=' + $actual)
         }
