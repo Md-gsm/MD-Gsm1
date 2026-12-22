@@ -283,12 +283,15 @@ function Assert-PostgreSqlRows {
     $persianCalendar = New-Object System.Globalization.PersianCalendar
     try {
         $lastDayOfYear = $persianCalendar.GetDaysInMonth($jalaliFiscalYear, 12)
-        $expectedPeriodStart = $persianCalendar.ToDateTime($jalaliFiscalYear, 1, 1, 0, 0, 0).ToString(
+        $expectedPeriodStart = $persianCalendar.ToDateTime($jalaliFiscalYear, 1, 1, 0, 0, 0, 0).ToString(
             'yyyy-MM-dd', [System.Globalization.CultureInfo]::InvariantCulture)
-        $expectedPeriodEnd = $persianCalendar.ToDateTime($jalaliFiscalYear, 12, $lastDayOfYear, 0, 0, 0).ToString(
+        $expectedPeriodEnd = $persianCalendar.ToDateTime($jalaliFiscalYear, 12, $lastDayOfYear, 0, 0, 0, 0).ToString(
             'yyyy-MM-dd', [System.Globalization.CultureInfo]::InvariantCulture)
     } catch {
-        throw 'The persisted Jalali fiscal year cannot be converted to a valid inclusive Gregorian date range.'
+        $failureType = $_.Exception.GetType().FullName
+        $failureMessage = $_.Exception.Message
+        throw ('The persisted Jalali fiscal year cannot be converted to a valid inclusive Gregorian date range. ' +
+            'FailureType=' + $failureType + '; Failure=' + $failureMessage)
     }
 
     $installationIdSql = ([Guid]::ParseExact([string]$s.InstallationId, 'D')).ToString('D')
