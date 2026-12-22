@@ -308,9 +308,9 @@ class FirstRunWizardContractTests(unittest.TestCase):
             "event.correlation_id = '$setupOperationIdSql'",
             "event.audit_stream_id = '$organizationIdSql'",
             "event.event_type_code = CASE history.operation_code",
-            "event.intent_digest) = 32",
+            "octet_length(event.intent_digest) = 32",
             "organization.audit_outbox_delivery AS delivery",
-            "delivery.event_id",
+            "JOIN organization.audit_outbox_events AS event USING (event_id)",
             "$expected = '1|1|1|1|1|1|1|1|6|6|1|1|1|1|1|1|1|1|1|1|1|1|6|6|6|6'",
         ):
             self.assertIn(required_proof, COMPLETION_E2E)
