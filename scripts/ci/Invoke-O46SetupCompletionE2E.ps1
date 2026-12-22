@@ -852,6 +852,11 @@ if ($Mode -eq 'Complete') {
     }
     Start-DesktopIfMissing
     $wizard = Wait-Window $wizardTitle 90
+    $shell = New-Object -ComObject WScript.Shell
+    if (-not $shell.AppActivate([int]$wizard.Id)) {
+        throw 'Could not activate the resumed WPF Wizard before entering the Owner credential proof.'
+    }
+    Start-Sleep -Milliseconds 250
     $proofForWizard = Read-OwnerLoginProof
     $root = [System.Windows.Automation.AutomationElement]::FromHandle($wizard.MainWindowHandle)
     $button = Find-Control $root 'O46.Submit'
