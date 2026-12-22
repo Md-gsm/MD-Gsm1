@@ -519,10 +519,13 @@ function Get-NormalizedOwnerProofUsername([string] $Username) {
 
 function Revoke-OwnerRecoveryKeyForNormalLoginProof([string] $Username) {
     $normalized = Get-NormalizedOwnerProofUsername $Username
-    # Resolve and validate the immutable bound Owner before touching recovery rows.
+    # This proof runs for multiple Login/restart cycles. Revoke exactly once,
+    # then verify the already-revoked state on later cycles.
     $ownerSql = @"
 SELECT account.account_id::text || '|' ||
-       count(recovery_key.recovery_key_id)::text
+       count(recovery_key.recovery_key_id)::text || '|' ||
+       count(recovery_key.recovery_key_id)
+           FILTER (WHERE recovery_key.revoked_at_utc IS NULL)::text
 FROM identity.accounts AS account
 JOIN identity.product_owner_bindings AS owner_binding
   ON owner_binding.account_id = account.account_id
@@ -533,20 +536,21 @@ WHERE account.is_bootstrap_account = TRUE
 GROUP BY account.account_id;
 "@
     $ownerProof = Invoke-SetupDatabaseQuery -Sql $ownerSql
-    $ownerParts = @($ownerProof -split '\|')
-    if ($ownerParts.Count -ne 2) {
-        throw 'The disposable Login-independence fixture did not resolve exactly one immutable bound Owner account.'
+    $ownerParts = @($ownerProof -split '\\|')
+    if ($ownerParts.Count -ne 3) {
+        throw 'The disposable Login-independence fixture did not resolve exactly one immutable bound Owner.'
     }
     $accountId = [Guid]::Empty
     if (-not [Guid]::TryParse($ownerParts[0], [ref]$accountId) -or $accountId -eq [Guid]::Empty) {
         throw 'The disposable Login-independence fixture returned an invalid bound Owner account identifier.'
     }
-    if ($ownerParts[1] -cne '1') {
-        throw ('Expected exactly one enrolled Owner recovery key before revocation. KeyRows=' + $ownerParts[1])
+    if ($ownerParts[1] -cne '1' -or $ownerParts[2] -notin @('0', '1')) {
+        throw ('Expected exactly one Owner recovery-key row. TotalRows=' + $ownerParts[1] +
+            '; ActiveRows=' + $ownerParts[2])
     }
 
-    # RETURNING produces an explicit scalar affected-row count; no repeated account join.
-    $revokeSql = @"
+    if ($ownerParts[2] -ceq '1') {
+        $revokeSql = @"
 WITH revoked AS (
     UPDATE identity.owner_offline_recovery_keys
        SET revoked_at_utc = clock_timestamp()
@@ -556,9 +560,10 @@ WITH revoked AS (
 )
 SELECT count(*)::text FROM revoked;
 "@
-    $revokedCount = Invoke-SetupDatabaseQuery -Sql $revokeSql
-    if ($revokedCount -cne '1') {
-        throw ('Failed to revoke exactly one Owner recovery key by immutable AccountId. RevokedRows=' + $revokedCount)
+        $revokedCount = Invoke-SetupDatabaseQuery -Sql $revokeSql
+        if ($revokedCount -cne '1') {
+            throw ('Failed to revoke exactly one active Owner recovery key by immutable AccountId. RevokedRows=' + $revokedCount)
+        }
     }
 
     # A fresh psql invocation independently verifies the committed database state.
@@ -569,9 +574,9 @@ SELECT count(*)::text || '|' ||
 FROM identity.owner_offline_recovery_keys
 WHERE account_id = '$($accountId.ToString())'::uuid;
 "@
-    $actual = Invoke-SetupDatabaseQuery -Sql $verificationSql
-    if ($actual -cne '1|0|1') {
-        throw ('Expected one revoked and zero active Owner recovery keys. SafeCounts=' + $actual)
+    $verifiedState = Invoke-SetupDatabaseQuery -Sql $verificationSql
+    if ($verifiedState -cne '1|0|1') {
+        throw ('Expected one revoked and zero active Owner recovery keys. SafeCounts=' + $verifiedState)
     }
 }
 
