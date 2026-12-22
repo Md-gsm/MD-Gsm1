@@ -55,15 +55,17 @@ GRANT UPDATE (last_seen_at_utc, lease_expires_at_utc, revoked_at_utc, revoke_rea
 -- Rate-limit evidence is append-only from the application perspective.
 GRANT SELECT, INSERT ON identity.login_attempts TO mdgsm_runtime;
 
--- Recovery challenge issuance/consumption. Recovery-code provisioning is withheld
--- until a separately reviewed bootstrap/recovery workflow exists.
-GRANT SELECT, INSERT ON identity.recovery_challenges TO mdgsm_runtime;
-GRANT UPDATE (consumed_at_utc, revoked_at_utc)
-    ON identity.recovery_challenges TO mdgsm_runtime;
--- Offline recovery-code issuance/consumption is excluded from the owner-approved email-only phase.
--- Revoke grants from earlier versions of this idempotent script; the dormant table receives
--- no runtime_app/mdgsm_runtime privileges in this release.
-REVOKE ALL PRIVILEGES ON identity.recovery_codes FROM mdgsm_runtime;
+-- Online SMS Owner recovery is explicitly deferred until the accepted
+-- user-management milestone. Migration 0036 removes historical email challenges
+-- and constrains the reserved table to channel='sms'. No active handler/provider
+-- reads, issues, consumes or revokes challenges in this release.
+-- Clear prior table-level and column-level grants, including inherited PUBLIC ACLs.
+REVOKE UPDATE (consumed_at_utc, revoked_at_utc)
+    ON identity.recovery_challenges FROM PUBLIC, mdgsm_runtime;
+REVOKE ALL PRIVILEGES ON identity.recovery_challenges FROM PUBLIC, mdgsm_runtime;
+
+-- The legacy recovery-code table is also dormant and unavailable to Runtime.
+REVOKE ALL PRIVILEGES ON identity.recovery_codes FROM PUBLIC, mdgsm_runtime;
 
 -- Append-only security evidence.
 GRANT INSERT ON identity.security_audit_events TO mdgsm_runtime;

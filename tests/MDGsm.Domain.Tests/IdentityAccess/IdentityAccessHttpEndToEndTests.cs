@@ -238,7 +238,6 @@ public sealed class IdentityAccessHttpEndToEndTests
                         ["ConnectionStrings:MDGsmDatabase"] = runtimeConnectionString,
                         ["IdentityAccess:PrivacyHmacKey"] = privacyKey,
                         ["IdentityAccess:HttpLoginEnabled"] = "true",
-                        ["IdentityAccess:EmailRecoveryEnabled"] = "true"
                     }));
                 // Override both EF and the raw-Npgsql adapter data source so the real
                 // host is guaranteed to use this test's newly-created isolated database.
@@ -269,9 +268,9 @@ public sealed class IdentityAccessHttpEndToEndTests
         var completionBody = await smsCompletion.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("identity_sms_recovery_deferred", completionBody.GetProperty("error").GetString());
 
-        var legacyEmailRequest = await client.PostAsJsonAsync(
+        var removedEmailRequest = await client.PostAsJsonAsync(
             "/api/v1/identity/recovery/request", new { username = "owner" });
-        Assert.Equal(HttpStatusCode.NotFound, legacyEmailRequest.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, removedEmailRequest.StatusCode);
 
         var legacyEmailCompletion = await client.PostAsJsonAsync(
             "/api/v1/identity/recovery/complete", new { username = "owner" });
@@ -876,7 +875,11 @@ public sealed class IdentityAccessHttpEndToEndTests
                 NOT has_column_privilege(current_user, 'identity.sessions', 'created_at_utc', 'UPDATE'),
                 has_table_privilege(current_user, 'identity.login_attempts', 'INSERT'),
                 NOT has_table_privilege(current_user, 'identity.login_attempts', 'UPDATE'),
-                has_column_privilege(current_user, 'identity.recovery_challenges', 'consumed_at_utc', 'UPDATE'),
+                NOT has_table_privilege(current_user, 'identity.recovery_challenges', 'SELECT'),
+                NOT has_table_privilege(current_user, 'identity.recovery_challenges', 'INSERT'),
+                NOT has_table_privilege(current_user, 'identity.recovery_challenges', 'UPDATE'),
+                NOT has_column_privilege(current_user, 'identity.recovery_challenges', 'consumed_at_utc', 'UPDATE'),
+                NOT has_column_privilege(current_user, 'identity.recovery_challenges', 'revoked_at_utc', 'UPDATE'),
                 NOT has_table_privilege(current_user, 'identity.recovery_codes', 'SELECT'),
                 NOT has_table_privilege(current_user, 'identity.recovery_codes', 'UPDATE'),
                 has_table_privilege(current_user, 'identity.security_audit_events', 'INSERT'),
@@ -887,7 +890,7 @@ public sealed class IdentityAccessHttpEndToEndTests
         await using (var matrixResult = await matrix.ExecuteReaderAsync())
         {
             Assert.True(await matrixResult.ReadAsync());
-            for (var index = 0; index < 16; index++)
+            for (var index = 0; index < 20; index++)
                 Assert.True(matrixResult.GetBoolean(index), $"IdentityAccess privilege matrix assertion {index + 1} failed.");
         }
 
@@ -908,6 +911,8 @@ public sealed class IdentityAccessHttpEndToEndTests
         await AssertDeniedAsync(runtime, "UPDATE identity.accounts SET email = email;");
         await AssertDeniedAsync(runtime, "SELECT * FROM identity.recovery_codes LIMIT 0;");
         await AssertDeniedAsync(runtime, "UPDATE identity.recovery_codes SET used_at_utc = clock_timestamp() WHERE false;");
+        await AssertDeniedAsync(runtime, "SELECT * FROM identity.recovery_challenges LIMIT 0;");
+        await AssertDeniedAsync(runtime, "UPDATE identity.recovery_challenges SET consumed_at_utc = clock_timestamp() WHERE false;");
         await AssertDeniedAsync(runtime, "UPDATE identity.security_audit_events SET event_type = event_type;");
         await AssertDeniedAsync(runtime, "CREATE ROLE runtime_privilege_probe LOGIN;");
         await AssertDeniedAsync(runtime, "ALTER ROLE runtime_app SUPERUSER;");
