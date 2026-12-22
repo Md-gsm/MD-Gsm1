@@ -323,7 +323,8 @@ class FirstRunWizardContractTests(unittest.TestCase):
             "$accountingReferences.FiscalPeriodId",
             "$accountingReferences.OrganizationId",
             "$accountingFingerprintSql",
-            "$accountingCreatedAtSql",
+            "receipt.created_at_utc <= clock_timestamp()",
+            "accounting_receipt.created_at_utc <= clock_timestamp()",
             "MDGSM.ACCOUNTING.INITIAL_FISCAL_PERIOD",
             "accounting_receipt.setup_operation_id = '$accountingReceiptIdSql'",
             "accounting_receipt.installation_id = '$installationIdSql'",
@@ -331,13 +332,14 @@ class FirstRunWizardContractTests(unittest.TestCase):
             "accounting_receipt.period_id = '$accountingFiscalPeriodIdSql'",
             "accounting_receipt.payload_fingerprint_version = 1",
             "encode(accounting_receipt.payload_fingerprint, 'hex') = '$accountingFingerprintSql'",
-            "accounting_receipt.created_at_utc = TIMESTAMPTZ '$accountingCreatedAtSql'",
+            "isfinite(accounting_receipt.created_at_utc)",
             "period.period_id = '$accountingFiscalPeriodIdSql'",
             "period.starts_on = DATE '$expectedPeriodStart'",
             "period.ends_on = DATE '$expectedPeriodEnd'",
             "The Platform Accounting receipt identity or canonical payload fingerprint is inconsistent.",
         ):
             self.assertIn(required_proof, COMPLETION_E2E)
+        self.assertNotIn("$accountingReceipt.CommittedAtUtc", COMPLETION_E2E)
 
     def test_owner_bound_and_recovery_key_enrollment_are_not_setup_completion(self):
         self.assertIn("private bool _ownerBound;", WIZARD)
