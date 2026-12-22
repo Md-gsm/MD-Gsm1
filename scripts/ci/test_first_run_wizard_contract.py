@@ -230,6 +230,7 @@ class FirstRunWizardContractTests(unittest.TestCase):
         self.assertIn("IdentityAccess.OwnerRecoveryKey.Cancel", RECOVERY_KEY_SETUP)
         self.assertIn("Stop-Process -Id $wizard.Id -Force", E2E_SCRIPT)
         self.assertIn("Start-Process -FilePath $wizardExecutablePath", E2E_SCRIPT)
+        self.assertIn("$wizardCim = Get-CimInstance Win32_Process", E2E_SCRIPT)
         self.assertIn("$afterRestartStateHash -cne $preRestartStateHash", E2E_SCRIPT)
         self.assertIn("$afterRestartReceiptJson -cne $preRestartReceiptJson", E2E_SCRIPT)
         self.assertIn("$ownerAfterRestartDatabaseProof -cne '1|1|1|1|1|0|0'", E2E_SCRIPT)
