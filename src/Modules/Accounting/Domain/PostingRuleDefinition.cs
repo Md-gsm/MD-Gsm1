@@ -18,7 +18,7 @@ public sealed record PostingRuleLine(
         HasSafeToken(ConditionId) && HasSafeToken(AmountBasis) && HasSafeToken(TaxModeDefinition) &&
         HasSafeToken(SubledgerUpdates) && HasSafeToken(PartyEffect) && HasSafeToken(InventoryEffect) &&
         FieldEvidenceValidator.IsComplete(Evidence, RequiredEvidenceFields, RequiredEvidenceFields) &&
-        RequiredEvidenceFields.All(field => FieldEvidenceValidator.Matches(Evidence, field, ExpectedValue(field)));
+        RequiredEvidenceFields.All(fieldName => FieldEvidenceValidator.Matches(Evidence, fieldName, ExpectedValue(fieldName)));
 
     public string CanonicalValue => string.Join("\u001f", RequiredEvidenceFields.Select(ExpectedValue));
     private string? ExpectedValue(string field) => field switch
