@@ -73,7 +73,7 @@ BEGIN
         RAISE EXCEPTION 'Migration 0037 must not activate accounts, direct posting or any FE.';
     END IF;
 
-    IF (SELECT count(*) FROM accounting.coa_account_definitions WHERE release_scope='R2') <> 4
+    IF (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=1 AND release_scope='R2') <> 4
        OR EXISTS (SELECT 1 FROM (VALUES ('1201'),('1202'),('6103'),('6105')) x(code)
                   LEFT JOIN accounting.coa_account_definitions d ON d.account_code=x.code AND d.definition_version=1 AND d.release_scope='R2'
                   WHERE d.account_code IS NULL)
