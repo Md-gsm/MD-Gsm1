@@ -4,6 +4,7 @@ BEGIN;
 DO $proof$
 DECLARE
     v_rejected boolean := false;
+    v_error text;
 BEGIN
     IF (SELECT count(*) FROM accounting.coa_account_registry WHERE record_kind='ACCOUNT')<>81 THEN
         RAISE EXCEPTION 'Migration 0040 changed the account registry.';
@@ -105,10 +106,11 @@ BEGIN
           FROM accounting.coa_current_account_definitions WHERE account_code='5106';
         SET CONSTRAINTS ALL IMMEDIATE;
     EXCEPTION WHEN SQLSTATE '23514' THEN
-        v_rejected := true;
+        GET STACKED DIAGNOSTICS v_error = MESSAGE_TEXT;
+        v_rejected := v_error LIKE 'COA 5106 v3 requires exact owner evidence%';
     END;
     IF NOT v_rejected THEN
-        RAISE EXCEPTION 'A new 5106 definition with design attributes but without matching lineage was accepted.';
+        RAISE EXCEPTION 'A new 5106 definition without matching 0040 owner lineage was accepted or rejected by an unrelated constraint: %', COALESCE(v_error,'no constraint error');
     END IF;
 
     -- Both definition and source evidence are append-only.
