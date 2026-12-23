@@ -92,7 +92,7 @@ LANGUAGE plpgsql
 SET search_path=pg_catalog
 AS $$
 BEGIN
-    IF NEW.account_code='5106' AND NEW.definition_version=3 THEN
+    IF NEW.account_code='5106' AND (NEW.nature IS NOT NULL OR NEW.normal_balance IS NOT NULL) THEN
         IF NEW.nature IS DISTINCT FROM 'Expense'
            OR NEW.normal_balance IS DISTINCT FROM 'DEBIT'
            OR NEW.account_status IS DISTINCT FROM 'UNRESOLVED'
