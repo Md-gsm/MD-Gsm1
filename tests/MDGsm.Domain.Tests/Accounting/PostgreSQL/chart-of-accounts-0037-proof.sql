@@ -163,10 +163,14 @@ BEGIN
         RAISE EXCEPTION 'History delete was unexpectedly accepted.';
     EXCEPTION WHEN SQLSTATE '55000' THEN NULL;
     END;
+    -- A byte-identical restore replay is idempotent; a conflicting snapshot is rejected.
+    INSERT INTO accounting.coa_account_definition_history(account_code,definition_version,definition_snapshot)
+    SELECT account_code,definition_version,definition_snapshot FROM accounting.coa_account_definition_history
+     WHERE account_code='1101' AND definition_version=1;
     BEGIN
         INSERT INTO accounting.coa_account_definition_history(account_code,definition_version,definition_snapshot)
-        VALUES ('1101',99,'{}'::jsonb);
-        RAISE EXCEPTION 'Direct history insert was unexpectedly accepted.';
+        VALUES ('1101',1,'{}'::jsonb);
+        RAISE EXCEPTION 'Conflicting history snapshot was unexpectedly accepted.';
     EXCEPTION WHEN SQLSTATE '55000' THEN NULL;
     END;
     BEGIN
