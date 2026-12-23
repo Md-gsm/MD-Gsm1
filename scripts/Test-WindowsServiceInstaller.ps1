@@ -1318,9 +1318,15 @@ function Assert-DatabaseProvisioning([string] $Phase) {
             throw 'The mdgsm_runtime role has members other than mdgsm_api_runtime.'
         }
         $migrationHistory = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d mdgsm -t -A -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
-        if ($LASTEXITCODE -ne 0 -or "$migrationHistory".Trim() -ne '29|38') {
-            throw 'The installer did not apply all registered migrations through 0038.'
+        if ($LASTEXITCODE -ne 0 -or "$migrationHistory".Trim() -ne '30|39') {
+            throw 'The installer did not apply all registered migrations through 0039.'
         }
+
+        $coaStatusMatrix = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d mdgsm -t -A -c "SELECT count(*)::text || '|' || count(*) FILTER (WHERE account_status='INACTIVE')::text || '|' || count(*) FILTER (WHERE account_status='DRAFT')::text || '|' || count(*) FILTER (WHERE account_status='UNRESOLVED')::text || '|' || count(*) FILTER (WHERE account_status='ACTIVE')::text || '|' || count(*) FILTER (WHERE account_status='BLOCKED')::text || '|' || count(*) FILTER (WHERE account_status='RETIRED')::text || '|' || count(*) FILTER (WHERE posting_eligibility='BLOCKED' AND postable IS NOT TRUE AND direct_posting_allowed IS NOT TRUE)::text FROM accounting.coa_current_account_definitions;"
+        if ($LASTEXITCODE -ne 0 -or "$coaStatusMatrix".Trim() -ne '81|7|3|71|0|0|0|81') {
+            throw 'The installer did not persist the complete fail-closed Accounting COA lifecycle status matrix.'
+        }
+
         $schemaOwnerCount = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d mdgsm -t -A -c "SELECT count(*)::text FROM pg_catalog.pg_namespace n WHERE n.nspname IN ('identity','organization','accounting') AND pg_catalog.pg_get_userbyid(n.nspowner)='mdgsm_schema_owner';"
         if ($LASTEXITCODE -ne 0 -or "$schemaOwnerCount".Trim() -ne '3') { throw 'IdentityAccess, Organization and Accounting schemas are not owned by mdgsm_schema_owner.' }
         $migrationObjects = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d mdgsm -t -A -c "SELECT (to_regclass('organization.audit_outbox_events') IS NOT NULL AND to_regclass('organization.audit_outbox_delivery') IS NOT NULL AND to_regclass('accounting.initial_fiscal_period_receipts') IS NOT NULL AND to_regclass('identity.product_owner_bindings') IS NOT NULL)::text;"
