@@ -48,7 +48,8 @@ BEGIN
     END IF;
 
     -- The preceding 0037/0038 concurrency fixtures append version 3 for
-    -- 1101 and 1104. They must preserve the status-bearing v2 rows and lineage.
+    -- 1101 and 1104; Migration 0040 independently appends design-only v3 for 5106.
+    -- All three must preserve the status-bearing v2 rows and lifecycle lineage.
     IF (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=1)<>81
        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=2)<>81
        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=3)<>3
