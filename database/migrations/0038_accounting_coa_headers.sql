@@ -22,7 +22,8 @@ BEGIN
        OR to_regclass('accounting.coa_decision_evidence') IS NULL
        OR to_regclass('accounting.coa_account_decision_links') IS NULL
        OR to_regclass('accounting.coa_financial_events') IS NULL
-       OR to_regclass('accounting.coa_event_account_dispositions') IS NULL THEN
+       OR to_regclass('accounting.coa_event_account_dispositions') IS NULL
+       OR to_regclass('accounting.coa_current_account_definitions') IS NULL THEN
         RAISE EXCEPTION 'Migration 0038 requires the complete Accounting COA 0037 schema.' USING ERRCODE='55000';
     END IF;
 
@@ -112,6 +113,21 @@ BEGIN
            AND pg_get_constraintdef(c.oid) LIKE '%registry_ordinal%'
     ) <> 1 THEN
         RAISE EXCEPTION 'Migration 0038 cannot prove the exact existing registry ordinal constraint; no schema alteration performed.' USING ERRCODE='55000';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_trigger
+         WHERE tgrelid='accounting.coa_account_definitions'::regclass
+           AND tgname='tr_coa_definition_insert_guard' AND NOT tgisinternal AND tgenabled<>'D'
+    ) OR NOT EXISTS (
+        SELECT 1 FROM pg_trigger
+         WHERE tgrelid='accounting.coa_account_definitions'::regclass
+           AND tgname='tr_coa_definition_history' AND NOT tgisinternal AND tgenabled<>'D'
+    ) OR NOT EXISTS (
+        SELECT 1 FROM pg_trigger
+         WHERE tgrelid='accounting.coa_account_definition_history'::regclass
+           AND tgname='tr_coa_history_insert_guard' AND NOT tgisinternal AND tgenabled<>'D'
+    ) THEN
+        RAISE EXCEPTION 'Migration 0038 requires the 0037 definition/version/history guards to remain enabled.' USING ERRCODE='55000';
     END IF;
 END;
 $preflight$;
