@@ -50,6 +50,7 @@ public sealed class AccountingPersistenceDesignTests
             "actor-2", Utc, "audit-reversal");
 
         Assert.Equal(snapshotId, reversal.CoaSnapshotId);
+        Assert.Equal(finalized.Lines.Select(line => line.AccountDefinitionVersion), reversal.Lines.Select(line => line.AccountDefinitionVersion));
         Assert.Equal(finalized.JournalId, reversal.ReversalOfJournalId);
     }
 
@@ -119,8 +120,8 @@ public sealed class AccountingPersistenceDesignTests
 
     private static JournalLine[] Lines() =>
     [
-        JournalLine.Create(Guid.CreateVersion7(), Guid.CreateVersion7(), "1101", new(100), IrrAmount.Zero),
-        JournalLine.Create(Guid.CreateVersion7(), Guid.CreateVersion7(), "4101", IrrAmount.Zero, new(100))
+        JournalLine.Create(Guid.CreateVersion7(), Guid.CreateVersion7(), "1101", 4, new(100), IrrAmount.Zero),
+        JournalLine.Create(Guid.CreateVersion7(), Guid.CreateVersion7(), "4101", 7, IrrAmount.Zero, new(100))
     ];
 
     private sealed record Payload(int CanonicalizationVersion, string Value) : ICanonicalPostingPayload

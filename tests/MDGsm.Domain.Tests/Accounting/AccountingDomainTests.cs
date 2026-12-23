@@ -99,6 +99,7 @@ public sealed class AccountingDomainTests
         Assert.Equal(new IrrAmount(100), finalized.TotalDebits);
         Assert.Equal(new IrrAmount(100), finalized.TotalCredits);
         Assert.Equal("audit-create", finalized.CreatedAuditEventId);
+        Assert.Equal(1, finalized.Lines[0].AccountDefinitionVersion);
         Assert.Equal("audit-finalize", finalized.FinalizedAuditEventId);
 
         var closed = openPeriod with { Status = FiscalPeriodStatus.Closed };
@@ -108,16 +109,18 @@ public sealed class AccountingDomainTests
     [Fact]
     public void Journal_rejects_unbalanced_lines_and_zero_or_two_sided_lines()
     {
-        var debit = JournalLine.Create(Guid.CreateVersion7(), Guid.CreateVersion7(), "1101", new(100), IrrAmount.Zero);
-        var credit = JournalLine.Create(Guid.CreateVersion7(), Guid.CreateVersion7(), "4101", IrrAmount.Zero, new(99));
+        var debit = JournalLine.Create(Guid.CreateVersion7(), Guid.CreateVersion7(), "1101", 1, new(100), IrrAmount.Zero);
+        var credit = JournalLine.Create(Guid.CreateVersion7(), Guid.CreateVersion7(), "4101", 1, IrrAmount.Zero, new(99));
 
         Assert.Throws<InvalidOperationException>(() => Journal.CreateDraft(
             Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), EffectiveDate, Identity("SALE"),
             [debit, credit], "SALE-1", "actor-1", UtcNow, "audit-create"));
         Assert.Throws<ArgumentException>(() => JournalLine.Create(
-            Guid.CreateVersion7(), Guid.CreateVersion7(), "1101", IrrAmount.Zero, IrrAmount.Zero));
+            Guid.CreateVersion7(), Guid.CreateVersion7(), "1101", 1, IrrAmount.Zero, IrrAmount.Zero));
         Assert.Throws<ArgumentException>(() => JournalLine.Create(
-            Guid.CreateVersion7(), Guid.CreateVersion7(), "1101", new(1), new(1)));
+            Guid.CreateVersion7(), Guid.CreateVersion7(), "1101", 1, new(1), new(1)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => JournalLine.Create(
+            Guid.CreateVersion7(), Guid.CreateVersion7(), "1101", 0, new(1), IrrAmount.Zero));
     }
 
     [Fact]
@@ -136,6 +139,7 @@ public sealed class AccountingDomainTests
         Assert.Equal(original.Lines[0].Credit, reversal.Lines[0].Debit);
         Assert.NotEqual(original.JournalId, reversal.JournalId);
         Assert.Equal("audit-reversal-create", reversal.CreatedAuditEventId);
+        Assert.Equal(original.Lines[0].AccountDefinitionVersion, reversal.Lines[0].AccountDefinitionVersion);
     }
 
     [Fact]
@@ -257,6 +261,63 @@ public sealed class AccountingDomainTests
     }
 
     [Fact]
+    [Trait("TestId", "MDG-ACC-POSTING-ML-001")]
+    public async Task Posting_rule_accepts_multiple_conditional_debit_and_credit_lines()
+    {
+        var rule = WithPostingLines(AcceptedRule("FE-03"),
+            CreatePostingLine(1, "1101", PostingRuleLineSide.Debit, "ALWAYS", "SOURCE_NET_AMOUNT"),
+            CreatePostingLine(2, "1102", PostingRuleLineSide.Debit, "IF_DISCOUNT_GRANTED", "DISCOUNT_AMOUNT"),
+            CreatePostingLine(3, "4101", PostingRuleLineSide.Credit, "ALWAYS", "SOURCE_NET_AMOUNT"),
+            CreatePostingLine(4, "2101", PostingRuleLineSide.Credit, "IF_TAX_APPLICABLE", "TAX_AMOUNT", "VAT_MATRIX"));
+        var accounts = new AccountCatalog([
+            EligibleAccount("1101", Guid.CreateVersion7(), "FE-03"),
+            EligibleAccount("1102", Guid.CreateVersion7(), "FE-03"),
+            EligibleAccount("4101", Guid.CreateVersion7(), "FE-03", AccountNature.Revenue, AccountNormalBalance.Credit),
+            EligibleAccount("2101", Guid.CreateVersion7(), "FE-03", AccountNature.Liability, AccountNormalBalance.Credit)
+        ]);
+        var tax = new TaxPolicySnapshot(1, "VAT-MATRIX-2026-01", "tax-source", new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), true);
+        var service = new PostingPreflightService(new RuleCatalog(rule), accounts, new PeriodCatalog(OpenPeriod()));
+        Assert.Equal(4, rule.Lines.Count);
+        Assert.True(rule.HasCompleteLineDefinitions);
+        Assert.True(rule.IsExecutableOn(EffectiveDate));
+        Assert.True((await service.EvaluateAsync(new("FE-03", EffectiveDate, true, tax))).IsEligible);
+    }
+
+    [Fact]
+    [Trait("TestId", "MDG-ACC-POSTING-ML-002")]
+    public void Duplicate_line_sequence_or_missing_line_evidence_blocks_rule()
+    {
+        var valid = AcceptedRule("FE-03");
+        var duplicate = WithPostingLines(valid,
+            CreatePostingLine(1, "1101", PostingRuleLineSide.Debit, "ALWAYS", "SOURCE_AMOUNT"),
+            CreatePostingLine(1, "4101", PostingRuleLineSide.Credit, "ALWAYS", "SOURCE_AMOUNT"));
+        var badLine = CreatePostingLine(2, "4101", PostingRuleLineSide.Credit, "ALWAYS", "SOURCE_AMOUNT") with { Evidence = Array.Empty<FieldEvidence>() };
+        var missingEvidence = WithPostingLines(valid,
+            CreatePostingLine(1, "1101", PostingRuleLineSide.Debit, "ALWAYS", "SOURCE_AMOUNT"), badLine);
+        Assert.False(duplicate.HasCompleteLineDefinitions);
+        Assert.False(duplicate.IsExecutableOn(EffectiveDate));
+        Assert.False(missingEvidence.HasCompleteLineDefinitions);
+        Assert.False(missingEvidence.IsExecutableOn(EffectiveDate));
+    }
+
+    [Fact]
+    [Trait("TestId", "MDG-ACC-POSTING-ML-003")]
+    public async Task Preflight_checks_secondary_conditional_line_accounts_too()
+    {
+        var rule = WithPostingLines(AcceptedRule("FE-03"),
+            CreatePostingLine(1, "1101", PostingRuleLineSide.Debit, "ALWAYS", "SOURCE_AMOUNT"),
+            CreatePostingLine(2, "1102", PostingRuleLineSide.Debit, "IF_EXTRA_CHARGE", "EXTRA_CHARGE_AMOUNT"),
+            CreatePostingLine(3, "4101", PostingRuleLineSide.Credit, "ALWAYS", "SOURCE_AMOUNT"));
+        var service = new PostingPreflightService(new RuleCatalog(rule), new AccountCatalog([
+            EligibleAccount("1101", Guid.CreateVersion7(), "FE-03"),
+            EligibleAccount("4101", Guid.CreateVersion7(), "FE-03", AccountNature.Revenue, AccountNormalBalance.Credit)
+        ]), new PeriodCatalog(OpenPeriod()));
+        var result = await service.EvaluateAsync(new("FE-03", EffectiveDate, true, null));
+        Assert.False(result.IsEligible);
+        Assert.Contains(PostingBlockReason.PostingLineAccountNotFound, result.BlockReasons);
+    }
+
+    [Fact]
     public async Task Posting_preflight_honors_cancellation_before_catalog_reads()
     {
         var service = new PostingPreflightService(
@@ -305,7 +366,33 @@ public sealed class AccountingDomainTests
 
         var result = await service.EvaluateAsync(new("FE-03", EffectiveDate, true, null));
         Assert.False(result.IsEligible);
-        Assert.Contains(PostingBlockReason.DebitAccountIneligible, result.BlockReasons);
+        Assert.Contains(PostingBlockReason.PostingLineAccountIneligible, result.BlockReasons);
+    }
+
+    private static PostingRuleLine CreatePostingLine(int sequence, string accountCode, PostingRuleLineSide side, string conditionId, string amountBasis, string taxMode = "NONE")
+    {
+        var line = new PostingRuleLine(sequence, accountCode, side, conditionId, amountBasis, taxMode, "NONE", "NOT_APPLICABLE", "NOT_APPLICABLE");
+        var evidence = PostingRuleLine.RequiredEvidenceFields.Select(field =>
+        {
+            var value = field switch
+            {
+                "Sequence" => line.Sequence.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                "AccountCode" => line.AccountCode, "Side" => line.Side.ToString(), "ConditionId" => line.ConditionId,
+                "AmountBasis" => line.AmountBasis, "TaxMode" => line.TaxModeDefinition, "SubledgerUpdates" => line.SubledgerUpdates,
+                "PartyEffect" => line.PartyEffect, "InventoryEffect" => line.InventoryEffect,
+                _ => throw new InvalidOperationException($"Unknown line evidence field {field}.")
+            };
+            return new FieldEvidence(field, EvidenceDisposition.Verified, value, "test-source", null);
+        }).ToArray();
+        return line with { Evidence = evidence };
+    }
+
+    private static PostingRuleDefinition WithPostingLines(PostingRuleDefinition rule, params PostingRuleLine[] lines)
+    {
+        var updated = rule with { Lines = lines };
+        var evidence = updated.AcceptanceEvidence!.Select(item => item.Field == "PostingLines"
+            ? item with { Value = updated.CanonicalLineManifest } : item).ToArray();
+        return updated with { AcceptanceEvidence = evidence };
     }
 
     private static AccountDefinition EligibleAccount(
@@ -341,6 +428,8 @@ public sealed class AccountingDomainTests
             "SOURCE_AMOUNT", "SOURCE_DOCUMENT_FINALIZED", "test-source", "test-decision",
             new DateOnly(2026, 1, 1), null, true, true, false)
         {
+            Lines = [CreatePostingLine(1, "1101", PostingRuleLineSide.Debit, "ALWAYS", "SOURCE_AMOUNT"),
+                     CreatePostingLine(2, creditAccountCode, PostingRuleLineSide.Credit, "ALWAYS", "SOURCE_AMOUNT")],
             EventName = "Test financial event", SourceEvent = "TEST_SOURCE_EVENT",
             Trigger = "SOURCE_DOCUMENT_FINALIZED", Preconditions = "SOURCE_DOCUMENT_VALIDATED",
 SourceDocument = "TEST_SOURCE_DOCUMENT",
@@ -492,8 +581,8 @@ SourceDocument = "TEST_SOURCE_DOCUMENT",
     private static Journal CreateBalancedDraft()
     {
         var periodId = Guid.CreateVersion7();
-        var debit = JournalLine.Create(Guid.CreateVersion7(), Guid.CreateVersion7(), "1101", new(100), IrrAmount.Zero);
-        var credit = JournalLine.Create(Guid.CreateVersion7(), Guid.CreateVersion7(), "4101", IrrAmount.Zero, new(100));
+        var debit = JournalLine.Create(Guid.CreateVersion7(), Guid.CreateVersion7(), "1101", 1, new(100), IrrAmount.Zero);
+        var credit = JournalLine.Create(Guid.CreateVersion7(), Guid.CreateVersion7(), "4101", 1, IrrAmount.Zero, new(100));
         return Journal.CreateDraft(Guid.CreateVersion7(), periodId, Guid.CreateVersion7(), EffectiveDate, Identity("SALE"),
             [debit, credit], "SALE-1", "actor-1", UtcNow, "audit-create");
     }

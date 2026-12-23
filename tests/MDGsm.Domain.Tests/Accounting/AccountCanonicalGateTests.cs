@@ -217,6 +217,51 @@ public sealed class AccountCanonicalGateTests
         Assert.Contains(PostingBlockReason.PostingRuleNotFound, result.BlockReasons);
     }
 
+    [Fact]
+    [Trait("TestId", "MDG-COA-GATE-017")]
+    public void Active_nonpostable_header_can_mark_nature_and_normal_balance_not_applicable()
+    {
+        var header = CreateAccount("1103", Guid.CreateVersion7(), nature: null, normalBalance: null,
+            postable: false, directPostingAllowed: false) with { Status = AccountStatus.Active };
+        var attributes = header.CanonicalAttributes!;
+        var evidence = attributes.Evidence!.Select(item => item.Field == "AccountClass"
+            ? item with { Value = "HEADER" }
+            : item).ToArray();
+        header = header with { CanonicalAttributes = attributes with { AccountClass = "HEADER", Evidence = evidence } };
+
+        Assert.True(header.CanonicalAttributes!.IsCompleteFor(header));
+        Assert.False(header.CanAutomatedPost("FE-03", TestDate, true));
+        Assert.False(header.CanManualPost("FE-03", TestDate, true));
+        Assert.DoesNotContain(AccountRegistryValidator.Validate([header]),
+            issue => issue.Code == AccountRegistryIssueCode.IncompleteCanonicalAttributes);
+    }
+
+    [Fact]
+    [Trait("TestId", "MDG-COA-GATE-018")]
+    public void Postable_account_still_requires_verified_nature_and_normal_balance()
+    {
+        var missingNature = CreateAccount("1101", Guid.CreateVersion7(), nature: null, normalBalance: AccountNormalBalance.Debit);
+        var missingNormalBalance = CreateAccount("1102", Guid.CreateVersion7(), nature: AccountNature.Asset, normalBalance: null);
+
+        Assert.False(missingNature.CanonicalAttributes!.IsCompleteFor(missingNature));
+        Assert.False(missingNormalBalance.CanonicalAttributes!.IsCompleteFor(missingNormalBalance));
+        Assert.False(missingNature.CanAutomatedPost("FE-03", TestDate, true));
+        Assert.False(missingNormalBalance.CanAutomatedPost("FE-03", TestDate, true));
+    }
+
+    [Fact]
+    [Trait("TestId", "MDG-COA-GATE-019")]
+    public void Control_account_can_be_system_posted_but_not_manually_posted()
+    {
+        var control = CreateAccount("110808", Guid.CreateVersion7(),
+            nature: AccountNature.Control, normalBalance: AccountNormalBalance.Either,
+            postable: true, directPostingAllowed: false,
+            allowedEvents: new HashSet<string>(StringComparer.Ordinal) { "FE-16" });
+
+        Assert.True(control.CanAutomatedPost("FE-16", TestDate, true));
+        Assert.False(control.CanManualPost("FE-16", TestDate, true));
+    }
+
     private static AccountDefinition CreateAccount(
         string code,
         Guid id,
