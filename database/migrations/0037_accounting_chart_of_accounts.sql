@@ -271,3 +271,90 @@ INSERT INTO accounting.coa_account_decision_links(account_code,decision_ref,deci
     ('1202', 'WP06-7B-v0.2', 1, 'R2 scope boundary in FE-24/FE-37; not a Posting Release.'),
     ('6105', 'WP06-7B-v0.2', 1, 'R2 scope boundary in FE-24/FE-37; not a Posting Release.'),
     ('6103', 'WP06-7B-v0.2', 1, 'R2 scope boundary in FE-24/FE-37; not a Posting Release.');
+    ('6105', 'WP06-7B-v0.2', 1, 'R2 scope boundary in FE-24/FE-37; not a Posting Release.'),
+    ('6103', 'WP06-7B-v0.2', 1, 'R2 scope boundary in FE-24/FE-37; not a Posting Release.');
+INSERT INTO accounting.coa_financial_events(event_code,disposition,test_id,source_ref,source_version,source_locator) VALUES
+    ('FE-01', 'POSTING_BLOCKED', 'MDG-FIN-GATE-001', 'WP06-7B-v0.2', 1, '§3'),
+    ('FE-02', 'POSTING_BLOCKED', 'MDG-FIN-GATE-002', 'WP06-7B-v0.2', 1, '§3'),
+    ('FE-03', 'POSTING_BLOCKED', 'MDG-FIN-GATE-003', 'WP06-7B-v0.2', 1, '§3'),
+    ('FE-04', 'POSTING_BLOCKED', 'MDG-FIN-GATE-004', 'WP06-7B-v0.2', 1, '§3'),
+    ('FE-05', 'POSTING_BLOCKED', 'MDG-FIN-GATE-005', 'WP06-7B-v0.2', 1, '§3'),
+    ('FE-06', 'POSTING_BLOCKED', 'MDG-FIN-GATE-006', 'WP06-7B-v0.2', 1, '§3'),
+    ('FE-07', 'POSTING_BLOCKED', 'MDG-FIN-GATE-007', 'WP06-7B-v0.2', 1, '§3'),
+    ('FE-08', 'POSTING_BLOCKED', 'MDG-FIN-GATE-008', 'WP06-7B-v0.2', 1, '§3'),
+    ('FE-09', 'POSTING_BLOCKED', 'MDG-FIN-GATE-009', 'WP06-7B-v0.2', 1, '§3'),
+    ('FE-10', 'POSTING_BLOCKED', 'MDG-FIN-GATE-010', 'WP06-7B-v0.2', 1, '§3'),
+    ('FE-10b', 'POSTING_BLOCKED', 'MDG-FIN-GATE-011', 'WP06-7B-v0.2', 1, '§3'),
+    ('FE-11', 'POSTING_BLOCKED', 'MDG-FIN-GATE-012', 'WP06-7B-v0.2', 1, '§3'),
+    ('FE-12', 'POSTING_BLOCKED', 'MDG-FIN-GATE-013', 'WP06-7B-v0.2', 1, '§3'),
+    ('FE-13', 'POSTING_BLOCKED', 'MDG-FIN-GATE-014', 'WP06-7B-v0.2', 1, '§3'),
+    ('FE-14', 'POSTING_BLOCKED', 'MDG-FIN-GATE-015', 'WP06-7B-v0.2', 1, '§3'),
+    ('FE-15', 'POSTING_BLOCKED', 'MDG-FIN-GATE-016', 'WP06-7B-v0.2', 1, '§3'),
+    ('FE-16', 'POSTING_BLOCKED', 'MDG-FIN-GATE-017', 'WP06-7B-v0.2', 1, '§3'),
+    ('FE-17', 'POSTING_BLOCKED', 'MDG-FIN-GATE-018', 'WP06-7B-v0.2', 1, '§3'),
+    ('FE-18', 'POSTING_BLOCKED', 'MDG-FIN-GATE-019', 'WP06-7B-v0.2', 1, '§3'),
+    ('FE-19', 'POSTING_BLOCKED', 'MDG-FIN-GATE-020', 'WP06-7B-v0.2', 1, '§3'),
+    ('FE-20', 'POSTING_BLOCKED', 'MDG-FIN-GATE-021', 'WP06-7B-v0.2', 1, '§3'),
+    ('FE-21', 'POSTING_BLOCKED', 'MDG-FIN-GATE-022', 'WP06-7B-v0.2', 1, '§3'),
+    ('FE-22', 'POSTING_BLOCKED', 'MDG-FIN-GATE-023', 'WP06-7B-v0.2', 1, '§3'),
+    ('FE-23', 'POSTING_BLOCKED', 'MDG-FIN-GATE-024', 'WP06-7B-v0.2', 1, '§3'),
+    ('FE-24', 'SCOPE_BLOCKED_R1', 'MDG-FIN-GATE-025', 'WP06-7B-v0.2', 1, '§3'),
+    ('FE-25', 'SCOPE_BLOCKED_R1', 'MDG-FIN-GATE-026', 'WP06-7B-v0.2', 1, '§3'),
+    ('FE-26', 'SCOPE_BLOCKED_R1', 'MDG-FIN-GATE-027', 'WP06-7B-v0.2', 1, '§3'),
+    ('FE-27', 'POSTING_BLOCKED', 'MDG-FIN-GATE-028', 'WP06-7B-v0.2', 1, '§3'),
+    ('FE-28', 'POSTING_BLOCKED', 'MDG-FIN-GATE-029', 'WP06-7B-v0.2', 1, '§3'),
+    ('FE-29', 'POSTING_BLOCKED', 'MDG-FIN-GATE-030', 'WP06-7B-v0.2', 1, '§3'),
+    ('FE-30', 'POSTING_BLOCKED', 'MDG-FIN-GATE-031', 'WP06-7B-v0.2', 1, '§3'),
+    ('FE-31', 'SCOPE_BLOCKED_R1', 'MDG-FIN-GATE-032', 'WP06-7B-v0.2', 1, '§3'),
+    ('FE-32', 'SCOPE_BLOCKED_R1', 'MDG-FIN-GATE-033', 'WP06-7B-v0.2', 1, '§3'),
+    ('FE-33', 'POSTING_BLOCKED', 'MDG-FIN-GATE-034', 'WP06-7B-v0.2', 1, '§3'),
+    ('FE-34', 'POSTING_BLOCKED', 'MDG-FIN-GATE-035', 'WP06-7B-v0.2', 1, '§3'),
+    ('FE-35', 'POSTING_BLOCKED', 'MDG-FIN-GATE-036', 'WP06-7B-v0.2', 1, '§3'),
+    ('FE-36', 'POSTING_BLOCKED', 'MDG-FIN-GATE-037', 'WP06-7B-v0.2', 1, '§3'),
+    ('FE-37', 'SCOPE_BLOCKED_R1', 'MDG-FIN-GATE-038', 'WP06-7B-v0.2', 1, '§3'),
+    ('FE-38', 'POSTING_BLOCKED', 'MDG-FIN-GATE-039', 'WP06-7B-v0.2', 1, '§3');
+INSERT INTO accounting.coa_event_account_dispositions(account_code,event_code,disposition,rationale,source_ref,source_version,source_locator) VALUES
+    ('4101', 'FE-01', 'CANDIDATE_ONLY', 'candidate only; FE-01 blocked', 'WP06-7B-v0.2', 1, '§3'),
+    ('4102', 'FE-02', 'CANDIDATE_ONLY', 'candidate only; FE-02 blocked', 'WP06-7B-v0.2', 1, '§3'),
+    ('2105', 'FE-04', 'CANDIDATE_ONLY', 'candidate only; FE-04 blocked', 'WP06-7B-v0.2', 1, '§3'),
+    ('5101', 'FE-08', 'CANDIDATE_ONLY', 'candidate only; FE-08 blocked', 'WP06-7B-v0.2', 1, '§3'),
+    ('110801', 'FE-08', 'CANDIDATE_ONLY', 'sole GL inventory control candidate; blocked', 'WP06-7B-v0.2', 1, '§3'),
+    ('5104', 'FE-23', 'CANDIDATE_ONLY', 'candidate only; FE-23 blocked', 'WP06-7B-v0.2', 1, '§3'),
+    ('2108', 'FE-23', 'CANDIDATE_ONLY', 'candidate only; FE-23 blocked', 'WP06-7B-v0.2', 1, '§3'),
+    ('3199', 'FE-28', 'CANDIDATE_ONLY', 'temporary opening control candidate only', 'WP06-7B-v0.2', 1, '§3'),
+    ('110807', 'FE-09', 'FORBIDDEN', 'inactive R1; posting prohibited', 'WP06-7B-v0.2', 1, '§3'),
+    ('110807', 'FE-32', 'FORBIDDEN', 'not a WIP substitute', 'WP06-7B-v0.2', 1, '§3'),
+    ('6104', 'FE-15', 'FORBIDDEN_FOR_GENERIC_LANDED_COST', 'not a generic landed-cost account', 'WP06-7B-v0.2', 1, '§3'),
+    ('2102', 'FE-20', 'FORBIDDEN', 'inactive; not service GRNI', 'WP06-7B-v0.2', 1, '§3'),
+    ('2103', 'FE-20', 'FORBIDDEN', 'goods GRNI; not service GRNI', 'WP06-7B-v0.2', 1, '§3'),
+    ('2114', 'FE-20', 'DESIGN_ONLY', 'design only; FE-20 rule open', 'WP06-7B-v0.2', 1, '§3'),
+    ('2107', 'FE-12', 'FORBIDDEN_FOR_REFUND_PAYABLE', 'unallocated receipt, not refund payable', 'WP06-7B-v0.2', 1, '§3'),
+    ('4201', 'FE-13', 'UNRESOLVED', 'account mapping and ReasonCode unresolved', 'WP06-7B-v0.2', 1, '§3'),
+    ('4202', 'FE-13', 'UNRESOLVED', 'account mapping and ReasonCode unresolved', 'WP06-7B-v0.2', 1, '§3'),
+    ('4203', 'FE-13', 'UNRESOLVED', 'account mapping and ReasonCode unresolved', 'WP06-7B-v0.2', 1, '§3'),
+    ('1201', 'FE-24', 'SCOPE_BLOCKED', 'R2 only; no R1 posting', 'WP06-7B-v0.2', 1, '§3'),
+    ('1202', 'FE-24', 'SCOPE_BLOCKED', 'R2 only; no R1 posting', 'WP06-7B-v0.2', 1, '§3'),
+    ('6105', 'FE-24', 'SCOPE_BLOCKED', 'R2 only; no R1 posting', 'WP06-7B-v0.2', 1, '§3'),
+    ('6103', 'FE-37', 'SCOPE_BLOCKED', 'R2 only; no R1 posting', 'WP06-7B-v0.2', 1, '§3'),
+    ('110703', 'FE-33', 'CANDIDATE_ONLY', 'unallocated outgoing payment candidate only', 'WP06-7B-v0.2', 1, '§3'),
+    ('2107', 'FE-33', 'CANDIDATE_ONLY', 'unallocated incoming receipt role only', 'WP06-7B-v0.2', 1, '§3'),
+    ('110401', 'FE-14', 'UNRESOLVED', 'cheque role; canonical crosswalk open', 'WP06-7B-v0.2', 1, '§3'),
+    ('110402', 'FE-14', 'UNRESOLVED', 'cheque role; canonical crosswalk open', 'WP06-7B-v0.2', 1, '§3'),
+    ('110403', 'FE-14', 'UNRESOLVED', 'cheque role; canonical crosswalk open', 'WP06-7B-v0.2', 1, '§3'),
+    ('110404', 'FE-14', 'UNRESOLVED', 'cheque role; canonical crosswalk open', 'WP06-7B-v0.2', 1, '§3'),
+    ('1110', 'FE-18', 'CANDIDATE_ONLY', 'physical cash in transit only', 'WP06-7B-v0.2', 1, '§3'),
+    ('110302', 'FE-18', 'CANDIDATE_ONLY', 'PSP reconciliation control only', 'WP06-7B-v0.2', 1, '§3');
+
+REVOKE ALL ON TABLE accounting.coa_decision_evidence,accounting.coa_account_registry,accounting.coa_account_definitions,accounting.coa_account_definition_sources,accounting.coa_account_decision_links,accounting.coa_account_definition_history,accounting.coa_financial_events,accounting.coa_event_account_dispositions FROM PUBLIC;
+REVOKE ALL ON FUNCTION accounting.coa_reject_mutation() FROM PUBLIC;
+REVOKE ALL ON FUNCTION accounting.coa_record_definition_history() FROM PUBLIC;
+REVOKE ALL ON FUNCTION accounting.coa_reject_direct_history_insert() FROM PUBLIC;
+REVOKE ALL ON FUNCTION accounting.coa_guard_definition_insert() FROM PUBLIC;
+COMMENT ON TABLE accounting.coa_account_registry IS '78 identifiers: 77 UUIDv5 accounts and prohibited 110809; source values remain snapshots.';
+COMMENT ON TABLE accounting.coa_account_definitions IS 'Append-only canonical definitions; unresolved fields stay NULL and posting is blocked.';
+COMMENT ON TABLE accounting.coa_account_definition_sources IS 'Attribute-level immutable source lineage with source hashes held in coa_decision_evidence.';
+COMMENT ON TABLE accounting.coa_account_decision_links IS 'Many-to-many source/decision lineage; proposals never authorize posting.';
+COMMENT ON TABLE accounting.coa_account_definition_history IS 'Trigger-written immutable snapshots for every definition version.';
+COMMENT ON VIEW accounting.coa_current_account_definitions IS 'Latest append-only definition per account; all posting remains blocked.';
+COMMENT ON TABLE accounting.coa_financial_events IS '39 FE event dispositions; every event remains blocked.';
+COMMENT ON TABLE accounting.coa_event_account_dispositions IS 'Source-backed candidate/forbidden/unresolved/scope dispositions; no Allowed state exists.';
