@@ -220,6 +220,116 @@ try {
     & $coaConcurrencyProof -PsqlPath $psqlPath -Port $port -DatabaseName $databaseName
     if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0037 concurrent-writer PostgreSQL 18 proof failed on Windows.' }
 
+    Write-Host 'Proving the application migration runner rejects a changed Migration 0037 checksum...'
+    $storedCoaChecksum = & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT sha256 FROM mdgsm_migration_history WHERE migration_version=37;"
+    if ($LASTEXITCODE -ne 0 -or "$storedCoaChecksum".Trim() -notmatch '^[0-9a-f]{64}
+
+
+    Write-Host 'Running the bounded Organization Migration 0018 schema and invariant proof on Windows PostgreSQL 18...'
+    $organizationProofPath = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Organization\PostgreSQL\organization_migration_0018_proof.sql'
+    if (-not (Test-Path -LiteralPath $organizationProofPath)) { throw "Organization Migration 0018 SQL proof was not found: $organizationProofPath" }
+    & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -f $organizationProofPath
+    if ($LASTEXITCODE -ne 0) { throw 'Organization Migration 0018 schema, lifecycle, append-only, authority evidence, retention evidence and rollback proof failed on Windows PostgreSQL 18.' }
+
+    # The migration LOGIN is deliberately least-privileged. Adapter proofs use the
+    # runner-created, marker-verified disposable database with its local CI superuser.
+    $env:ConnectionStrings__MDGsmDatabase = "Host=127.0.0.1;Port=$port;Database=$databaseName;Username=postgres;Password=$databasePassword;Timeout=15;Command Timeout=120"
+    $env:MDGSM_FIRST_RUN_ACL_CONNECTION_STRING = "Host=127.0.0.1;Port=$port;Database=$databaseName;Username=migration_runner;Password=$migrationPassword;Timeout=15;Command Timeout=120"
+    # The first-run proof creates and drops its own marked disposable database. Use
+    # the verified runner DB only as the trusted PostgreSQL cluster connection from
+    # which that short-lived database can be created.
+    $env:IdentityAccessTestConnectionString = "Host=127.0.0.1;Port=$port;Database=$databaseName;Username=postgres;Password=$databasePassword;Timeout=15;Command Timeout=120"
+    Write-Host 'Running Organization Migration 0030 source Outbox schema proof on Windows PostgreSQL 18...'
+    $outboxProofPath = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Organization\PostgreSQL\organization_migration_0030_proof.sql'
+    if (-not (Test-Path -LiteralPath $outboxProofPath)) { throw "Organization Migration 0030 proof file was not found: $outboxProofPath" }
+    & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -f $outboxProofPath
+    if ($LASTEXITCODE -ne 0) { throw 'Organization Migration 0030 source Outbox schema proof failed on Windows PostgreSQL 18.' }
+
+    Write-Host 'Running First-Run Organization PostgreSQL 18 persistence, atomicity, replay, binding and concurrency proof on Windows...'
+    & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~FirstRunOrganizationPostgresIntegrationTests" --logger "console;verbosity=normal"
+    if ($LASTEXITCODE -ne 0) { throw 'First-Run Organization PostgreSQL 18 persistence proof failed on Windows.' }
+
+    Write-Host 'Running Organization PostgreSQL history, Legal Hold, retention and atomic-operation adapter integration tests on Windows...'
+    & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~PostgresOrganizationAdaptersIntegrationTests" --logger "console;verbosity=normal"
+    if ($LASTEXITCODE -ne 0) { throw 'Organization PostgreSQL persistence adapter integration proof failed on Windows PostgreSQL 18.' }
+
+    Write-Host 'Running Accounting initial FiscalPeriod PostgreSQL persistence integration proof on Windows PostgreSQL 18...'
+    & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~InitialFiscalPeriodPostgresIntegrationTests" --logger "console;verbosity=normal"
+    if ($LASTEXITCODE -ne 0) { throw 'Accounting initial FiscalPeriod persistence integration proof failed on Windows PostgreSQL 18.' }
+
+    Write-Host 'Running first-run PostgreSQL 18 engine-mechanics proofs on Windows...'
+    & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~PostgresFirstRunEngineMechanicsTests" --logger "console;verbosity=normal"
+    if ($LASTEXITCODE -ne 0) { throw 'First-run PostgreSQL 18 engine-mechanics proof failed on Windows.' }
+
+    Write-Host 'Proving the actual AuditSecurity 0011/0022 migrations, durable ACK replay and immutability on the migrated disposable PostgreSQL database...'
+    $env:IdentityAccessTestConnectionString = "Host=127.0.0.1;Port=$port;Database=$databaseName;Username=postgres;Password=$databasePassword;Timeout=15;Command Timeout=120"
+    $env:MDGSM_AUDITSECURITY_MIGRATION_PROOF = "true"
+    & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~AuditSecurityLedgerMigrationIntegrationTests" --logger "console;verbosity=normal"
+    if ($LASTEXITCODE -ne 0) { throw 'AuditSecurity migrations 0011/0022 durable acknowledgement and immutability proof failed on Windows PostgreSQL 18.' }
+    Remove-Item Env:MDGSM_AUDITSECURITY_MIGRATION_PROOF -ErrorAction SilentlyContinue
+
+    Write-Host 'Creating a separate marker-verified PostgreSQL 18 database for the AuditSecurity adapter parity proof...'
+    & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE $auditDatabaseName;"
+    if ($LASTEXITCODE -ne 0) { throw 'Could not create the AuditSecurity disposable PostgreSQL database.' }
+    $auditDatabaseCreated = $true
+    & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "COMMENT ON DATABASE $auditDatabaseName IS 'MDGSM_DISPOSABLE_TEST_DB; AuditSecurity PostgreSQL 18 Windows proof';"
+    if ($LASTEXITCODE -ne 0) { throw 'Could not apply the AuditSecurity disposable database marker.' }
+
+    $env:IdentityAccessTestConnectionString = "Host=127.0.0.1;Port=$port;Database=$auditDatabaseName;Username=postgres;Password=$databasePassword;Timeout=15;Command Timeout=120"
+    Write-Host 'Running the AuditSecurity PostgreSQL adapter, source Outbox and least-privilege integration proof on Windows...'
+    & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~AuditSecurityPostgresAdapterTests" --logger "console;verbosity=normal"
+    if ($LASTEXITCODE -ne 0) { throw 'AuditSecurity PostgreSQL adapter/Outbox integration proof failed on Windows PostgreSQL 18.' }
+
+    Write-Host 'PASS: PostgreSQL 18 on Windows, migration replay/idempotence through 0037, Persons Migration 0016, IdentityAccess/Organization/Accounting Runtime ACLs, Organization Migration 0018/0030 proofs, and AuditSecurity adapter/Outbox parity proof.' -ForegroundColor Green
+}
+finally {
+    if ($auditDatabaseCreated -and (Test-Path -LiteralPath $psqlPath) -and $auditDatabaseName -match '^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+$') {
+        try {
+            & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$auditDatabaseName' AND pid <> pg_backend_pid();" | Out-Null
+            & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS $auditDatabaseName;" | Out-Null
+        } catch {
+            Write-Warning 'AuditSecurity disposable PostgreSQL database cleanup did not complete; the hosted runner VM is temporary.'
+        }
+    }
+
+    if ($databaseCreated -and (Test-Path -LiteralPath $psqlPath) -and $databaseName -match '^mdgsm_ci_disposable_[0-9]+_[0-9]+$') {
+        try {
+            & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$databaseName' AND pid <> pg_backend_pid();" | Out-Null
+            & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS $databaseName;" | Out-Null
+            & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "DROP ROLE IF EXISTS migration_runner; DROP ROLE IF EXISTS mdgsm_schema_owner;" | Out-Null
+        } catch {
+            Write-Warning 'Disposable PostgreSQL database cleanup did not complete; the hosted runner VM is temporary.'
+        }
+    }
+
+    if ($null -eq $previousPgPassword) { Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue }
+    else { $env:PGPASSWORD = $previousPgPassword }
+    if ($null -eq $previousConnectionString) { Remove-Item Env:ConnectionStrings__MDGsmDatabase -ErrorAction SilentlyContinue }
+    else { $env:ConnectionStrings__MDGsmDatabase = $previousConnectionString }
+    if ($null -eq $previousAuditConnectionString) { Remove-Item Env:IdentityAccessTestConnectionString -ErrorAction SilentlyContinue }
+    else { $env:IdentityAccessTestConnectionString = $previousAuditConnectionString }
+    if ($null -eq $previousFirstRunAclConnectionString) { Remove-Item Env:MDGSM_FIRST_RUN_ACL_CONNECTION_STRING -ErrorAction SilentlyContinue }
+    else { $env:MDGSM_FIRST_RUN_ACL_CONNECTION_STRING = $previousFirstRunAclConnectionString }
+    if ($null -eq $previousMigrationLoginRole) { Remove-Item Env:MDGSM_MIGRATION_LOGIN_ROLE -ErrorAction SilentlyContinue }
+    else { $env:MDGSM_MIGRATION_LOGIN_ROLE = $previousMigrationLoginRole }
+    if ($null -eq $previousMigrationOwnerRole) { Remove-Item Env:MDGSM_MIGRATION_OWNER_ROLE -ErrorAction SilentlyContinue }
+    else { $env:MDGSM_MIGRATION_OWNER_ROLE = $previousMigrationOwnerRole }
+    if (Test-Path -LiteralPath $optionFilePath) { Remove-Item -LiteralPath $optionFilePath -Force -ErrorAction SilentlyContinue }
+    $databasePassword = $null
+    $migrationPassword = $null
+    $servicePassword = $null
+    Remove-Item -LiteralPath $downloadDirectory -Recurse -Force -ErrorAction SilentlyContinue
+}
+) { throw 'Migration 0037 checksum witness is missing or malformed on Windows.' }
+    & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -c "UPDATE mdgsm_migration_history SET sha256=repeat('0',64) WHERE migration_version=37;"
+    if ($LASTEXITCODE -ne 0) { throw 'Could not tamper with the disposable Migration 0037 checksum witness.' }
+    $checksumRun = @(& dotnet run --project $migratorProject --configuration Release --no-build 2>&1)
+    $checksumExitCode = $LASTEXITCODE
+    $checksumRun | ForEach-Object { Write-Host $_ }
+    & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -c "UPDATE mdgsm_migration_history SET sha256='$($storedCoaChecksum.Trim())' WHERE migration_version=37;"
+    if ($LASTEXITCODE -ne 0) { throw 'Could not restore the disposable Migration 0037 checksum witness.' }
+    if ($checksumExitCode -eq 0 -or (($checksumRun -join "`n") -notmatch 'name or checksum mismatch')) { throw 'The migration runner did not reject a changed applied Migration 0037 checksum.' }
+
 
     Write-Host 'Running the bounded Organization Migration 0018 schema and invariant proof on Windows PostgreSQL 18...'
     $organizationProofPath = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Organization\PostgreSQL\organization_migration_0018_proof.sql'
