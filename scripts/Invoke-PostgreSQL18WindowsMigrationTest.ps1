@@ -139,7 +139,7 @@ try {
     $firstRun = @(& dotnet run --project $migratorProject --configuration Release 2>&1)
     $firstExitCode = $LASTEXITCODE
     $firstRun | ForEach-Object { Write-Host $_ }
-    if ($firstExitCode -ne 0 -or (($firstRun -join "`n") -notmatch 'newlyApplied=29')) {
+    if ($firstExitCode -ne 0 -or (($firstRun -join "`n") -notmatch 'newlyApplied=30')) {
         throw 'The first application migration run did not apply all twenty-nine registered migrations.'
     }
 
@@ -152,7 +152,7 @@ try {
     }
 
     $history = & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
-    if ($LASTEXITCODE -ne 0 -or "$history".Trim() -ne '29|38') { throw "Migration history verification failed: '$history'." }
+    if ($LASTEXITCODE -ne 0 -or "$history".Trim() -ne '30|39') { throw "Migration history verification failed: '$history'." }
     Write-Host 'Running the Migration 0009 initial FiscalPeriod and durable receipt PostgreSQL proof on Windows...'
     $fiscalPeriodProof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Accounting\PostgreSQL\initial-fiscal-period-0009-proof.sql'
     if (-not (Test-Path -LiteralPath $fiscalPeriodProof)) { throw "Migration 0009 proof file not found: $fiscalPeriodProof" }
@@ -243,6 +243,23 @@ try {
     & $coa0038ChecksumProof -PsqlPath $psqlPath -Port $port -DatabaseName $databaseName -MigratorProject $migratorProject
     if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0038 changed-checksum rejection proof failed on Windows.' }
 
+    Write-Host 'Running Accounting COA Migration 0039 lifecycle status, source lineage, immutable version history and fail-closed proof on Windows PostgreSQL 18...'
+    $coa0039Proof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Accounting\PostgreSQL\chart-of-accounts-0039-proof.sql'
+    if (-not (Test-Path -LiteralPath $coa0039Proof)) { throw "Accounting COA Migration 0039 proof file was not found: $coa0039Proof" }
+    & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -f $coa0039Proof
+    if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0039 PostgreSQL 18 lifecycle proof failed on Windows.' }
+
+    $coa0039ConcurrencyProof = Join-Path $PSScriptRoot 'ci\Test-AccountingCoa0039Concurrency.ps1'
+    if (-not (Test-Path -LiteralPath $coa0039ConcurrencyProof)) { throw "Accounting COA 0039 concurrency proof script was not found: $coa0039ConcurrencyProof" }
+    & $coa0039ConcurrencyProof -PsqlPath $psqlPath -Port $port -DatabaseName $databaseName
+    if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0039 concurrent-writer PostgreSQL 18 proof failed on Windows.' }
+
+    Write-Host 'Proving the application migration runner rejects a changed Migration 0039 checksum...'
+    $coa0039ChecksumProof = Join-Path $PSScriptRoot 'ci\Test-AccountingCoa0039Checksum.ps1'
+    if (-not (Test-Path -LiteralPath $coa0039ChecksumProof)) { throw "Accounting COA 0039 checksum proof script was not found: $coa0039ChecksumProof" }
+    & $coa0039ChecksumProof -PsqlPath $psqlPath -Port $port -DatabaseName $databaseName -MigratorProject $migratorProject
+    if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0039 changed-checksum rejection proof failed on Windows.' }
+
     Write-Host 'Running the bounded Organization Migration 0018 schema and invariant proof on Windows PostgreSQL 18...'
     $organizationProofPath = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Organization\PostgreSQL\organization_migration_0018_proof.sql'
     if (-not (Test-Path -LiteralPath $organizationProofPath)) { throw "Organization Migration 0018 SQL proof was not found: $organizationProofPath" }
@@ -298,7 +315,7 @@ try {
     & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~AuditSecurityPostgresAdapterTests" --logger "console;verbosity=normal"
     if ($LASTEXITCODE -ne 0) { throw 'AuditSecurity PostgreSQL adapter/Outbox integration proof failed on Windows PostgreSQL 18.' }
 
-    Write-Host 'PASS: PostgreSQL 18 on Windows, migration replay/idempotence through 0038, Persons Migration 0016, IdentityAccess/Organization/Accounting Runtime ACLs, Organization Migration 0018/0030 proofs, and AuditSecurity adapter/Outbox parity proof.' -ForegroundColor Green
+    Write-Host 'PASS: PostgreSQL 18 on Windows, migration replay/idempotence through 0039, Persons Migration 0016, IdentityAccess/Organization/Accounting Runtime ACLs, Organization Migration 0018/0030 proofs, and AuditSecurity adapter/Outbox parity proof.' -ForegroundColor Green
 }
 finally {
     if ($auditDatabaseCreated -and (Test-Path -LiteralPath $psqlPath) -and $auditDatabaseName -match '^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+$') {
