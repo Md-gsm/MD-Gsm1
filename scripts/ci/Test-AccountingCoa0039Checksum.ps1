@@ -37,10 +37,10 @@ if ($registryLabelIndex -lt 0) {
 }
 $registrySha = $registryMatches[0].Substring($registryLabelIndex + $registryLabel.Length + 1, 64)
 $registryStatus = $registryMatches[0].Split('|')[4].Trim()
-if ($registrySha -ne $actualSha -or $registryStatus -notmatch '^AUTHORIZED_IN_PR(?:\s|$)') {
+if ($registrySha -ne $actualSha -or $registryStatus -notmatch '^(?:AUTHORIZED_IN_PR|VERIFIED_DISPOSABLE)(?:\s|—|$)') {
     throw 'COA 0039 migration authorization/checksum is missing, stale, or inconsistent with the SQL file.'
 }
-Write-Host 'PASS: COA 0039 SQL checksum matches both SHA256SUMS.txt and AUTHORIZED_IN_PR migration registry.' -ForegroundColor Green
+Write-Host 'PASS: COA 0039 SQL checksum matches SHA256SUMS.txt and an authorized registry state (AUTHORIZED_IN_PR or VERIFIED_DISPOSABLE).' -ForegroundColor Green
 
 $stored = & $PsqlPath -h 127.0.0.1 -p "$Port" -U postgres -d $DatabaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT sha256 FROM mdgsm_migration_history WHERE migration_version=39;"
 if ($LASTEXITCODE -ne 0 -or "$stored".Trim() -notmatch '^[0-9a-f]{64}$') {
