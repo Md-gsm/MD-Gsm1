@@ -9,6 +9,11 @@ DECLARE
     v_source_count integer;
     v_decision_link_count integer;
     v_account_count integer;
+    v_missing_status_rejected boolean := false;
+    v_invalid_status_rejected boolean := false;
+    v_missing_lineage_rejected boolean := false;
+    v_definition_update_rejected boolean := false;
+    v_source_update_rejected boolean := false;
 BEGIN
     IF NOT EXISTS (
         SELECT 1 FROM information_schema.columns
@@ -230,21 +235,29 @@ BEGIN
         RAISE EXCEPTION 'Existing v1 definitions must retain NULL lifecycle status.';
     END IF;
 
-    -- A new definition cannot omit or invent a lifecycle status.
+    -- Negative proofs distinguish a database rejection from the proof's own
+    -- failure exception; otherwise a successful write could be misreported PASS.
     BEGIN
         INSERT INTO accounting.coa_account_definitions
             (account_code,definition_version,canonical_status,release_scope,posting_eligibility,definition_reason,account_status)
         VALUES ('2101',3,'UNRESOLVED','UNASSIGNED','BLOCKED','Missing status negative proof',NULL);
-        RAISE EXCEPTION 'A new definition without account_status was unexpectedly accepted.';
-    EXCEPTION WHEN SQLSTATE '23514' THEN NULL;
+    EXCEPTION WHEN SQLSTATE '23514' THEN
+        v_missing_status_rejected := true;
     END;
+    IF NOT v_missing_status_rejected THEN
+        RAISE EXCEPTION 'A new definition without account_status was unexpectedly accepted.';
+    END IF;
+
     BEGIN
         INSERT INTO accounting.coa_account_definitions
             (account_code,definition_version,canonical_status,release_scope,posting_eligibility,definition_reason,account_status)
         VALUES ('2101',3,'UNRESOLVED','UNASSIGNED','BLOCKED','Invalid status negative proof','UNKNOWN');
-        RAISE EXCEPTION 'An unsupported account_status was unexpectedly accepted.';
-    EXCEPTION WHEN SQLSTATE '23514' THEN NULL;
+    EXCEPTION WHEN SQLSTATE '23514' THEN
+        v_invalid_status_rejected := true;
     END;
+    IF NOT v_invalid_status_rejected THEN
+        RAISE EXCEPTION 'An unsupported account_status was unexpectedly accepted.';
+    END IF;
 
     -- The database rejects a definition version whose lifecycle status has no
     -- matching source fact, even when the status value itself is valid.
@@ -252,26 +265,38 @@ BEGIN
         INSERT INTO accounting.coa_account_definitions
             (account_code,definition_version,canonical_status,release_scope,posting_eligibility,definition_reason,account_status)
         VALUES ('2101',3,'UNRESOLVED','UNASSIGNED','BLOCKED','Missing status lineage negative proof','UNRESOLVED');
-        SET CONSTRAINTS tr_coa_definition_account_status_evidence IMMEDIATE;
-        RAISE EXCEPTION 'A definition without account_status source evidence was unexpectedly accepted.';
-    EXCEPTION WHEN SQLSTATE '23514' THEN NULL;
+        -- Constraint triggers are deferred trigger objects, not pg_constraint
+        -- rows; ALL is the supported SET CONSTRAINTS selector for this proof.
+        SET CONSTRAINTS ALL IMMEDIATE;
+    EXCEPTION WHEN SQLSTATE '23514' THEN
+        v_missing_lineage_rejected := true;
     END;
+    IF NOT v_missing_lineage_rejected THEN
+        RAISE EXCEPTION 'A definition without account_status source evidence was unexpectedly accepted.';
+    END IF;
 
     -- Definition and status evidence remain append-only.
     BEGIN
         UPDATE accounting.coa_account_definitions
            SET account_status='ACTIVE'
          WHERE account_code='1101' AND definition_version=2;
-        RAISE EXCEPTION 'A lifecycle definition update was unexpectedly accepted.';
-    EXCEPTION WHEN SQLSTATE '55000' THEN NULL;
+    EXCEPTION WHEN SQLSTATE '55000' THEN
+        v_definition_update_rejected := true;
     END;
+    IF NOT v_definition_update_rejected THEN
+        RAISE EXCEPTION 'A lifecycle definition update was unexpectedly accepted.';
+    END IF;
+
     BEGIN
         UPDATE accounting.coa_account_definition_sources
            SET source_value='"ACTIVE"'::jsonb
          WHERE account_code='1101' AND definition_version=2 AND attribute_name='account_status';
-        RAISE EXCEPTION 'A lifecycle source-evidence update was unexpectedly accepted.';
-    EXCEPTION WHEN SQLSTATE '55000' THEN NULL;
+    EXCEPTION WHEN SQLSTATE '55000' THEN
+        v_source_update_rejected := true;
     END;
+    IF NOT v_source_update_rejected THEN
+        RAISE EXCEPTION 'A lifecycle source-evidence update was unexpectedly accepted.';
+    END IF;
 END;
 $proof$;
 
