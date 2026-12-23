@@ -104,6 +104,15 @@ BEGIN
                canonical_status,release_scope,posting_eligibility,
                'Negative proof: missing 5106 design lineage',account_status
           FROM accounting.coa_current_account_definitions WHERE account_code='5106';
+        -- Satisfy the independent 0039 lifecycle guard so this negative proof
+        -- isolates the 0040 Expense/Debit owner-evidence guard.
+        INSERT INTO accounting.coa_account_definition_sources
+            (account_code,definition_version,attribute_name,source_kind,evidence_status,
+             source_ref,source_version,source_locator,source_value,decision_ref,decision_version)
+        VALUES ('5106',4,'account_status','CONTROLLED_WORKPAPER','UNRESOLVED',
+                'COA-STATUS-0039-RESERVATION',1,
+                '0039 lifecycle status preserved by the 0040 negative proof',
+                '"UNRESOLVED"'::jsonb,NULL,NULL);
         SET CONSTRAINTS ALL IMMEDIATE;
     EXCEPTION WHEN SQLSTATE '23514' THEN
         GET STACKED DIAGNOSTICS v_error = MESSAGE_TEXT;
