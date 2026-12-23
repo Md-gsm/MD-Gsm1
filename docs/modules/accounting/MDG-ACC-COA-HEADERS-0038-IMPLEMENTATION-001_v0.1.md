@@ -8,7 +8,7 @@
 | مالک داده | Accounting |
 | متولی Migration | WG-0 |
 | وابستگی | Migration 0037 |
-| وضعیت | IMPLEMENTED IN PR — PostgreSQL 18 disposable proof pending |
+| وضعیت | MERGED TO MAIN — PostgreSQL 18.6 disposable proof passed on Linux and Windows |
 | Posting Release | NOT GRANTED |
 
 ## دامنه اجرایی
@@ -41,6 +41,14 @@ Migration 0038 فقط چهار شناسه تأییدشده 1104، 1106، 1107 و
 ## آزمون‌های PostgreSQL 18
 
 تست‌های جدید با migration runner برنامه روی دیتابیس disposable علامت‌گذاری‌شده اجرا می‌شوند. تست‌ها شامل اجرای تمیز و اجرای دوم migrator، حفظ baseline و IDهای قدیمی، 82/81/1 registry counts، چهار UUID/ordinal، NULL attributes، history و lineage، uniqueness، append-only، replay همسان snapshot، رد snapshot متعارض، رقابت دو نویسنده روی version 2، rollback و رد checksum دستکاری‌شده هستند. همین اثبات در Linux و Windows PostgreSQL 18 اجرا می‌شود.
+
+## نتیجه اثبات اجرا
+
+- PR #282 ادغام شد؛ commit ادغام: `6b14e021fecc8ebd70615535db309ab59d425de3`.
+- CI run `51353237425` روی head نهایی PR (`df50e9be462c2f01eb50e49c8721643bbe7d2f15`) دو دیتابیس disposable با PostgreSQL 18.6 را روی Linux و Windows اجرا کرد.
+- Linux job `158654408034`: مهاجرت برنامه‌محور 29 migration از جمله 0038 را اعمال کرد؛ اجرای مجدد `newlyApplied=0` داد؛ proof اختصاصی COA 0038 شامل lineage، history، uniqueness، rollback، concurrency، replay و checksum tamper موفق شد.
+- Windows job `158654408246`: همین مسیر apply/replay را با `newlyApplied=29` و سپس `newlyApplied=0` گذراند؛ تست هم‌زمانی نویسندگان و رد checksum دستکاری‌شده نیز موفق شد.
+- SHA-256 فایل SQL برابر `8a695d2a05396310780a54f409708cad62782ca2379bb65946d129199fa33764` است و با `SHA256SUMS.txt` تطبیق دارد.
 
 ## مرزهای غیرمجاز
 
