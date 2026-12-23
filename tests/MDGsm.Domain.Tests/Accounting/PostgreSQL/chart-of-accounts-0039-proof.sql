@@ -78,13 +78,13 @@ BEGIN
 
     IF EXISTS (
         SELECT 1
-          FROM accounting.coa_current_account_definitions current
+          FROM accounting.coa_current_account_definitions latest
           JOIN accounting.coa_account_definitions previous
-            ON previous.account_code=current.account_code
+            ON previous.account_code=latest.account_code
            AND previous.definition_version=2
-         WHERE current.definition_version=3
+         WHERE latest.definition_version=3
            AND (
-               (to_jsonb(current)-ARRAY['definition_version','created_at_utc','definition_reason']::text[])
+               (to_jsonb(latest)-ARRAY['definition_version','created_at_utc','definition_reason']::text[])
                IS DISTINCT FROM
                (to_jsonb(previous)-ARRAY['definition_version','created_at_utc','definition_reason']::text[])
            )
