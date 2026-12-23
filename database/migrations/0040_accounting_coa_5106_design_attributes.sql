@@ -105,7 +105,11 @@ BEGIN
                 WHERE s.account_code=NEW.account_code
                   AND s.definition_version=NEW.definition_version
                   AND s.attribute_name='nature'
+                  AND s.source_kind='OWNER_DECISION'
+                  AND s.evidence_status='OWNER_DECISION_REFERENCE'
                   AND s.source_ref='COA-5106-NATURE-OWNER-DECISION-002'
+                  AND s.source_version=1
+                  AND s.decision_version=1
                   AND s.source_value=to_jsonb(NEW.nature)
                   AND s.decision_ref='COA-5106-NATURE-OWNER-DECISION-002'
                   AND s.evidence_status='OWNER_DECISION_REFERENCE'
@@ -115,7 +119,11 @@ BEGIN
                 WHERE s.account_code=NEW.account_code
                   AND s.definition_version=NEW.definition_version
                   AND s.attribute_name='normal_balance'
+                  AND s.source_kind='OWNER_DECISION'
+                  AND s.evidence_status='OWNER_DECISION_REFERENCE'
                   AND s.source_ref='COA-5106-NATURE-OWNER-DECISION-002'
+                  AND s.source_version=1
+                  AND s.decision_version=1
                   AND s.source_value=to_jsonb(NEW.normal_balance)
                   AND s.decision_ref='COA-5106-NATURE-OWNER-DECISION-002'
                   AND s.evidence_status='OWNER_DECISION_REFERENCE'
@@ -125,12 +133,15 @@ BEGIN
                 WHERE s.account_code=NEW.account_code
                   AND s.definition_version=NEW.definition_version
                   AND s.attribute_name='account_status'
+                  AND s.source_kind='CONTROLLED_WORKPAPER'
+                  AND s.evidence_status='UNRESOLVED'
                   AND s.source_ref='COA-STATUS-0039-RESERVATION'
+                  AND s.source_version=1
                   AND s.source_value=to_jsonb(NEW.account_status)
                   AND s.evidence_status='UNRESOLVED'
                   AND s.decision_ref IS NULL
            ) THEN
-            RAISE EXCEPTION 'COA 5106 v3 requires exact owner evidence for Expense/Debit and preserved UNRESOLVED status.'
+            RAISE EXCEPTION 'COA 5106 design attributes require exact owner evidence for Expense/Debit and preserved UNRESOLVED status.'
                 USING ERRCODE='23514';
         END IF;
         IF NEW.canonical_status<>'DESIGN_ONLY'
@@ -140,7 +151,7 @@ BEGIN
            OR NEW.direct_posting_allowed IS TRUE
            OR NEW.effective_from IS NOT NULL
            OR NEW.effective_to IS NOT NULL THEN
-            RAISE EXCEPTION 'COA 5106 v3 must remain DESIGN_ONLY, unassigned, blocked and without effective dates.'
+            RAISE EXCEPTION 'COA 5106 design attributes must remain DESIGN_ONLY, unassigned, blocked and without effective dates.'
                 USING ERRCODE='23514';
         END IF;
     END IF;
