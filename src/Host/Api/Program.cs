@@ -206,8 +206,13 @@ if (builder.Environment.IsProduction() &&
     (!hasMachineLocalHttpsNetworkConfiguration ||
      !string.Equals(networkMode, "Https", StringComparison.OrdinalIgnoreCase)))
 {
-    throw new InvalidOperationException(
+    // This guard runs before the host is built or any listener/worker is started.
+    // Return a deterministic non-zero process exit rather than relying on an
+    // unhandled exception during Windows Service startup.
+    Console.Error.WriteLine(
         "Production API startup requires the machine-local HTTPS network configuration; refusing an HTTP fallback.");
+    Environment.ExitCode = 1;
+    return;
 }
 if (!isLocalWorkflowKeyProvisioningCommand &&
     string.Equals(networkMode, "Https", StringComparison.OrdinalIgnoreCase))
