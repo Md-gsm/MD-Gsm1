@@ -20,7 +20,8 @@ if [[ "$(wc -l <<<"$manifest_sha_lines" | tr -d ' ')" != "1" || "$manifest_sha_l
   echo "COA 0038 SQL SHA-256 does not match exactly one SHA256SUMS.txt entry." >&2
   exit 1
 fi
-if [[ "$(wc -l <<<"$registry_lines" | tr -d ' ')" != "1" || "$registry_sha" != "$actual_sha" || "$registry_lines" != *"| VERIFIED_DISPOSABLE |"* ]]; then
+registry_status="$(cut -d'|' -f5 <<<"$registry_lines" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+if [[ "$(wc -l <<<"$registry_lines" | tr -d ' ')" != "1" || "$registry_sha" != "$actual_sha" || "$registry_status" != VERIFIED_DISPOSABLE* ]]; then
   echo "COA 0038 migration registry state/checksum is missing, stale, or inconsistent with the SQL file." >&2
   exit 1
 fi
