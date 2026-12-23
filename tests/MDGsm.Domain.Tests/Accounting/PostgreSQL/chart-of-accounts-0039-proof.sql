@@ -57,7 +57,7 @@ BEGIN
            SELECT 1 FROM accounting.coa_account_definitions
             WHERE definition_version=3 AND account_code NOT IN ('1101','1104','5106')
        ) THEN
-        RAISE EXCEPTION 'Migration 0039 must retain 81 v1 + 81 v2 definitions and exactly two evidence-backed v3 concurrency fixtures.';
+        RAISE EXCEPTION 'Migration 0039 plus bounded Migration 0040 must retain 81 v1 + 81 v2 definitions, two concurrency copies, and the 5106 design version.';
     END IF;
 
     IF (SELECT count(*) FROM accounting.coa_account_definition_history WHERE definition_version=1)<>81
@@ -184,7 +184,7 @@ BEGIN
                   AND s.decision_ref IS NULL
            )
     ) THEN
-        RAISE EXCEPTION 'The v3 concurrency fixture versions must preserve lifecycle status lineage.';
+        RAISE EXCEPTION 'The v3 concurrency fixture and 5106 design version must preserve lifecycle status lineage.';
     END IF;
 
     IF EXISTS (
