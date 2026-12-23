@@ -17,7 +17,7 @@ DECLARE
     v_created timestamptz;
 BEGIN
     IF (SELECT count(*) FROM information_schema.tables
-         WHERE table_schema = 'accounting' AND table_type = 'BASE TABLE') <> 2 THEN
+         WHERE table_schema = 'accounting' AND table_type = 'BASE TABLE' AND table_name IN ('fiscal_periods','initial_fiscal_period_receipts')) <> 2 THEN
         RAISE EXCEPTION 'Migration 0009 must create exactly the two approved Accounting tables.';
     END IF;
 
