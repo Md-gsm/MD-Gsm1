@@ -132,7 +132,11 @@ public sealed record CanonicalAccountAttributes(
 
     public bool IsCompleteFor(AccountDefinition account)
     {
-        if (!FieldEvidenceValidator.IsComplete(Evidence, RequiredFields, RequiredVerifiedFields))
+        var requiredVerifiedFields = account.Postable is true
+            ? RequiredVerifiedFields.Concat(["Nature", "NormalBalance"]).ToArray()
+            : RequiredVerifiedFields;
+
+        if (!FieldEvidenceValidator.IsComplete(Evidence, RequiredFields, requiredVerifiedFields))
             return false;
 
         return RequiredFields.All(field =>
