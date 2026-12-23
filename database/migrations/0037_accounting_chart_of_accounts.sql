@@ -94,7 +94,7 @@ CREATE FUNCTION accounting.coa_reject_mutation() RETURNS trigger LANGUAGE plpgsq
 BEGIN RAISE EXCEPTION 'COA Stage 1 v3 evidence and definitions are append-only; corrections require a new version.' USING ERRCODE='55000'; END; $$;
 CREATE FUNCTION accounting.coa_record_definition_history() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog AS $$
 BEGIN INSERT INTO accounting.coa_account_definition_history(account_code,definition_version,definition_snapshot) VALUES(NEW.account_code,NEW.definition_version,to_jsonb(NEW)); RETURN NULL; END; $$;
-CREATE FUNCTION accounting.coa_guard_history_insert() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog AS $
+CREATE FUNCTION accounting.coa_guard_history_insert() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog AS $$
 DECLARE existing_snapshot jsonb; definition_snapshot jsonb;
 BEGIN
  SELECT h.definition_snapshot INTO existing_snapshot FROM accounting.coa_account_definition_history h
@@ -107,7 +107,7 @@ BEGIN
   WHERE d.account_code=NEW.account_code AND d.definition_version=NEW.definition_version;
  IF FOUND AND definition_snapshot IS DISTINCT FROM NEW.definition_snapshot THEN RAISE EXCEPTION 'COA history snapshot must match its source definition.' USING ERRCODE='55000'; END IF;
  RETURN NEW;
-END; $;
+END; $$;
 CREATE FUNCTION accounting.coa_guard_definition_insert() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog AS $$
 DECLARE previous_version integer; registry_kind text;
 BEGIN
