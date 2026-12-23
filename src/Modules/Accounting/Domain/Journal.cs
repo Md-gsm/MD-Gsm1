@@ -81,7 +81,7 @@ public sealed class Journal
             throw new InvalidOperationException("Journal line identifiers must be unique.");
 
         foreach (var line in materialized)
-            _ = JournalLine.Create(line.LineId, line.AccountId, line.AccountCode, line.Debit,
+            _ = JournalLine.Create(line.LineId, line.AccountId, line.AccountCode, line.AccountDefinitionVersion, line.Debit,
                 line.Credit, line.PartySubledgerReference, line.DimensionsJson);
 
         var totalDebits = materialized.Aggregate(BigInteger.Zero, (sum, line) => sum + line.Debit.Value);
@@ -123,7 +123,7 @@ public sealed class Journal
             throw new InvalidOperationException("A reversal must use a distinct REVERSAL posting identity.");
 
         var reversedLines = _lines.Select(line => JournalLine.Create(
-            Guid.CreateVersion7(), line.AccountId, line.AccountCode, line.Credit, line.Debit,
+            Guid.CreateVersion7(), line.AccountId, line.AccountCode, line.AccountDefinitionVersion, line.Credit, line.Debit,
             line.PartySubledgerReference, line.DimensionsJson));
 
         return CreateDraft(reversalJournalId, reversalFiscalPeriodId, CoaSnapshotId, reversalDate, reversalIdentity,
