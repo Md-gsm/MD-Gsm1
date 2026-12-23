@@ -36,7 +36,8 @@ if ($registryLabelIndex -lt 0) {
     throw 'Migration 0038 registry row has no SQL SHA-256 value.'
 }
 $registrySha = $registryMatches[0].Substring($registryLabelIndex + $registryLabel.Length + 1, 64)
-if ($registrySha -ne $actualSha -or -not $registryMatches[0].Contains('| VERIFIED_DISPOSABLE |')) {
+$registryStatus = $registryMatches[0].Split('|')[4].Trim()
+if ($registrySha -ne $actualSha -or $registryStatus -notmatch '^VERIFIED_DISPOSABLE(?:\s|$)') {
     throw 'COA 0038 migration registry state/checksum is missing, stale, or inconsistent with the SQL file.'
 }
 Write-Host 'PASS: COA 0038 SQL checksum matches both SHA256SUMS.txt and VERIFIED_DISPOSABLE migration registry.' -ForegroundColor Green
