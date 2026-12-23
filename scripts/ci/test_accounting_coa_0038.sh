@@ -48,6 +48,13 @@ if [[ "$state" != '2|2' ]]; then echo "COA 0038 concurrent definition state mism
 : "${ConnectionStrings__MDGsmDatabase:?The application migration runner connection string is required for checksum proof}"
 : "${MDGSM_MIGRATION_LOGIN_ROLE:?Migration LOGIN role is required for checksum proof}"
 : "${MDGSM_MIGRATION_OWNER_ROLE:?Schema-owner role is required for checksum proof}"
+replay_output="$(dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-build --no-restore 2>&1)"
+echo "$replay_output"
+if ! grep -q 'newlyApplied=0;' <<<"$replay_output"; then
+  echo 'Migration 0038 exact replay did not report newlyApplied=0.' >&2
+  exit 1
+fi
+
 original_sha="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT sha256 FROM mdgsm_migration_history WHERE migration_version=38;")"
 if [[ ! "$original_sha" =~ ^[0-9a-f]{64}$ ]]; then echo 'Migration 0038 checksum witness is missing or malformed.' >&2; exit 1; fi
 psql -d "$MDGSM_TEST_DB" -v ON_ERROR_STOP=1 -c "UPDATE mdgsm_migration_history SET sha256=repeat('0',64) WHERE migration_version=38;"
