@@ -131,8 +131,7 @@ INSERT INTO accounting.coa_decision_evidence(decision_ref,decision_version,evide
  ('OWN-7C-043',1,'OWNER_DECISION_RECORDED','docs/finance/workpapers/p4h/7c/WP06-P4H-7C-COA-RECONCILIATION-001_v0.4.md',NULL,'a1669c342a1ac45bbfac88f0ca05e56e6499622e','§1, §5, §7'),
  ('OWN-7C-004-R1',1,'OWNER_DECISION_RECORDED','docs/finance/workpapers/p4h/7c/WP06-P4H-7C-COA-RECONCILIATION-001_v0.4.md',NULL,'a1669c342a1ac45bbfac88f0ca05e56e6499622e','§5.1'),
  ('COA-STAGE1-OWNER-DECISIONS-001',1,'PROPOSAL_ONLY','docs/modules/accounting/MDG-ACC-COA-STAGE1-OWNER-DECISIONS-001_v0.1.md','7f90703e9d7738749f0483ceee07de05c696a0bedd257a89b9491064ba43b305',NULL,'whole proposal; no canonical attributes accepted'),
- ('MDG-COA-MASTER-001-v1.5',1,'SOURCE_REFERENCE','docs/modules/accounting/sources/MDG-COA-MASTER-001_v1.5.txt.gz','b21bb4a9999f6b503c9e3c215a3b5db6029d659a17587e8f7359280c9450e3f8',NULL,'controlled reconstruction; original master not recovered'),
- ('COA-76-SOURCE-REGISTER',1,'SOURCE_REFERENCE','docs/modules/accounting/sources/MDG-WP06-COA-76-ROW-SOURCE-REGISTER_v0.2.csv.gz','78c3793c075ff4aaebef4b86230411d3dca52233f0cca3c81278b2f4607acbb1',NULL,'rows 1-76; SHA applies to uncompressed source bytes'),
+ ('COA-76-SOURCE-REGISTER',1,'SOURCE_REFERENCE','docs/modules/accounting/sources/MDG-WP06-COA-76-ROW-SOURCE-REGISTER_v0.2-derived.csv.gz','daf1a9c997506e223e863f232eab9c95512ac4b3ee894e97b7cf0cb24182f684',NULL,'rows 1-76; SHA applies to uncompressed source bytes'),
  ('WP06-7C-v0.4',1,'SOURCE_REFERENCE','docs/finance/workpapers/p4h/7c/WP06-P4H-7C-COA-RECONCILIATION-001_v0.4.md',NULL,'a1669c342a1ac45bbfac88f0ca05e56e6499622e','§2, §4, §5'),
  ('WP06-7B-v0.2',1,'SOURCE_REFERENCE','docs/finance/workpapers/p4h/7b/WP06-P4H-7B-POSTING-MATRIX-001_v0.2.md',NULL,'1704b4c662ca2b16ba958b3ff5445f9c0103cb28','§3-§4');
 
