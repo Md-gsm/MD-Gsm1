@@ -195,6 +195,8 @@ jobs:
           test "$history" = '28|37'
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_identityaccess_migration_0035.sh
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_identityaccess_migration_0036.sh
+          # Dedicated Linux PostgreSQL 18 proof for Accounting COA Migration 0037.
+          MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_coa_0037.sh
           schema_version="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(version)::text FROM mdgsm_schema_version;")"
           test "$schema_version" = '1|1'
           identity_tables="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'identity' AND table_type = 'BASE TABLE';")"
