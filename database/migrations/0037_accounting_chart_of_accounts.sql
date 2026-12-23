@@ -89,3 +89,93 @@ CREATE TABLE accounting.coa_event_account_dispositions (
  recorded_at_utc timestamptz NOT NULL DEFAULT clock_timestamp(), PRIMARY KEY(account_code,event_code,disposition),
  FOREIGN KEY(source_ref,source_version) REFERENCES accounting.coa_decision_evidence(decision_ref,decision_version), CHECK(isfinite(recorded_at_utc))
 );
+);
+
+CREATE FUNCTION accounting.coa_reject_mutation() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+BEGIN RAISE EXCEPTION 'COA Stage 1 v3 evidence and definitions are append-only; corrections require a new version.' USING ERRCODE='55000'; END; $$;
+CREATE FUNCTION accounting.coa_record_definition_history() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+BEGIN INSERT INTO accounting.coa_account_definition_history(account_code,definition_version,definition_snapshot) VALUES(NEW.account_code,NEW.definition_version,to_jsonb(NEW)); RETURN NULL; END; $$;
+CREATE FUNCTION accounting.coa_reject_direct_history_insert() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+BEGIN IF pg_trigger_depth()<2 THEN RAISE EXCEPTION 'COA history is trigger-written only.' USING ERRCODE='55000'; END IF; RETURN NEW; END; $$;
+CREATE FUNCTION accounting.coa_guard_definition_insert() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+DECLARE previous_version integer; registry_kind text;
+BEGIN
+ PERFORM pg_advisory_xact_lock(hashtext(NEW.account_code),370037);
+ SELECT record_kind INTO registry_kind FROM accounting.coa_account_registry WHERE account_code=NEW.account_code FOR KEY SHARE;
+ IF registry_kind IS DISTINCT FROM 'ACCOUNT' THEN RAISE EXCEPTION 'Only ACCOUNT identifiers can receive definitions.' USING ERRCODE='23514'; END IF;
+ SELECT max(definition_version) INTO previous_version FROM accounting.coa_account_definitions WHERE account_code=NEW.account_code;
+ IF previous_version IS NULL AND NEW.definition_version<>1 THEN RAISE EXCEPTION 'First COA definition version must be 1.' USING ERRCODE='23514';
+ ELSIF previous_version IS NOT NULL AND NEW.definition_version<>previous_version+1 THEN RAISE EXCEPTION 'COA definition version must advance exactly once; expected %, received %.',previous_version+1,NEW.definition_version USING ERRCODE='23514'; END IF;
+ IF NEW.parent_account_code IS NOT NULL THEN
+  IF NOT EXISTS(SELECT 1 FROM accounting.coa_account_registry WHERE account_code=NEW.parent_account_code AND record_kind='ACCOUNT') THEN RAISE EXCEPTION 'Parent must be a usable ACCOUNT identifier.' USING ERRCODE='23514'; END IF;
+  IF EXISTS(WITH RECURSIVE a(code,parent,path) AS (
+    SELECT d.account_code,d.parent_account_code,ARRAY[d.account_code]::varchar[] FROM (SELECT x.account_code,x.parent_account_code FROM accounting.coa_account_definitions x WHERE x.account_code=NEW.parent_account_code ORDER BY x.definition_version DESC LIMIT 1) d
+    UNION ALL SELECT p.account_code,p.parent_account_code,a.path||p.account_code FROM a JOIN LATERAL(SELECT x.account_code,x.parent_account_code FROM accounting.coa_account_definitions x WHERE x.account_code=a.parent ORDER BY x.definition_version DESC LIMIT 1) p ON true WHERE a.parent IS NOT NULL
+  ) SELECT 1 FROM a WHERE code=NEW.account_code) THEN RAISE EXCEPTION 'COA parent relationship creates a cycle.' USING ERRCODE='23514'; END IF;
+ END IF;
+ IF NEW.posting_eligibility<>'BLOCKED' OR NEW.postable IS TRUE OR NEW.direct_posting_allowed IS TRUE THEN RAISE EXCEPTION 'Migration 0037 cannot activate posting.' USING ERRCODE='23514'; END IF;
+ RETURN NEW;
+END; $$;
+
+CREATE VIEW accounting.coa_current_account_definitions AS SELECT DISTINCT ON(account_code) * FROM accounting.coa_account_definitions ORDER BY account_code,definition_version DESC;
+CREATE TRIGGER tr_coa_definition_insert_guard BEFORE INSERT ON accounting.coa_account_definitions FOR EACH ROW EXECUTE FUNCTION accounting.coa_guard_definition_insert();
+CREATE TRIGGER tr_coa_definition_history AFTER INSERT ON accounting.coa_account_definitions FOR EACH ROW EXECUTE FUNCTION accounting.coa_record_definition_history();
+CREATE TRIGGER tr_coa_history_insert_guard BEFORE INSERT ON accounting.coa_account_definition_history FOR EACH ROW EXECUTE FUNCTION accounting.coa_reject_direct_history_insert();
+DO $$ DECLARE t text; BEGIN
+ FOREACH t IN ARRAY ARRAY['coa_decision_evidence','coa_account_registry','coa_account_definitions','coa_account_definition_sources','coa_account_decision_links','coa_account_definition_history','coa_financial_events','coa_event_account_dispositions'] LOOP
+  EXECUTE format('CREATE TRIGGER %I BEFORE UPDATE OR DELETE ON accounting.%I FOR EACH ROW EXECUTE FUNCTION accounting.coa_reject_mutation()','tr_'||t||'_immutable',t);
+  EXECUTE format('CREATE TRIGGER %I BEFORE TRUNCATE ON accounting.%I FOR EACH STATEMENT EXECUTE FUNCTION accounting.coa_reject_mutation()','tr_'||t||'_no_truncate',t);
+ END LOOP;
+END $$;
+
+INSERT INTO accounting.coa_decision_evidence(decision_ref,decision_version,evidence_status,source_ref,source_sha256,source_blob_sha,evidence_locator) VALUES
+ ('OWN-7C-043',1,'OWNER_DECISION_RECORDED','docs/finance/workpapers/p4h/7c/WP06-P4H-7C-COA-RECONCILIATION-001_v0.4.md',NULL,'a1669c342a1ac45bbfac88f0ca05e56e6499622e','§1, §5, §7'),
+ ('OWN-7C-004-R1',1,'OWNER_DECISION_RECORDED','docs/finance/workpapers/p4h/7c/WP06-P4H-7C-COA-RECONCILIATION-001_v0.4.md',NULL,'a1669c342a1ac45bbfac88f0ca05e56e6499622e','§5.1'),
+ ('COA-STAGE1-OWNER-DECISIONS-001',1,'PROPOSAL_ONLY','docs/modules/accounting/MDG-ACC-COA-STAGE1-OWNER-DECISIONS-001_v0.1.md','7f90703e9d7738749f0483ceee07de05c696a0bedd257a89b9491064ba43b305',NULL,'whole proposal; no canonical attributes accepted'),
+ ('MDG-COA-MASTER-001-v1.5',1,'SOURCE_REFERENCE','docs/modules/accounting/sources/MDG-COA-MASTER-001_v1.5.txt.gz','b21bb4a9999f6b503c9e3c215a3b5db6029d659a17587e8f7359280c9450e3f8',NULL,'controlled reconstruction; original master not recovered'),
+ ('COA-76-SOURCE-REGISTER',1,'SOURCE_REFERENCE','docs/modules/accounting/sources/MDG-WP06-COA-76-ROW-SOURCE-REGISTER_v0.2.csv.gz','78c3793c075ff4aaebef4b86230411d3dca52233f0cca3c81278b2f4607acbb1',NULL,'rows 1-76; SHA applies to uncompressed source bytes'),
+ ('WP06-7C-v0.4',1,'SOURCE_REFERENCE','docs/finance/workpapers/p4h/7c/WP06-P4H-7C-COA-RECONCILIATION-001_v0.4.md',NULL,'a1669c342a1ac45bbfac88f0ca05e56e6499622e','§2, §4, §5'),
+ ('WP06-7B-v0.2',1,'SOURCE_REFERENCE','docs/finance/workpapers/p4h/7b/WP06-P4H-7B-POSTING-MATRIX-001_v0.2.md',NULL,'1704b4c662ca2b16ba958b3ff5445f9c0103cb28','§3-§4');
+
+INSERT INTO accounting.coa_account_registry(account_code,account_id,record_kind,registry_ordinal,owner_disposition,release_scope,source_ref,source_version,source_locator) VALUES
+    ('1101', '0f4545be-d9f1-5541-9104-ba8cde58eefc', 'ACCOUNT', '1', 'UNRESOLVED', 'UNASSIGNED', 'COA-76-SOURCE-REGISTER', 'CSV row 1'),
+    ('1102', '71160eb2-79ef-5d13-b58f-584b18ba88bc', 'ACCOUNT', '2', 'UNRESOLVED', 'UNASSIGNED', 'COA-76-SOURCE-REGISTER', 'CSV row 2'),
+    ('1103', '74fffb6e-dc41-511b-b251-f9816ea144d3', 'ACCOUNT', '3', 'UNRESOLVED', 'UNASSIGNED', 'COA-76-SOURCE-REGISTER', 'CSV row 3'),
+    ('110302', '95b9a8a2-d5d5-5526-929c-aa00107d563f', 'ACCOUNT', '4', 'UNRESOLVED', 'UNASSIGNED', 'COA-76-SOURCE-REGISTER', 'CSV row 4'),
+    ('110401', '0b52c80e-ee61-5ea8-9641-8835897b69e1', 'ACCOUNT', '5', 'UNRESOLVED', 'UNASSIGNED', 'COA-76-SOURCE-REGISTER', 'CSV row 5'),
+    ('110402', '85582b9b-0d28-54aa-a51e-1931043ff096', 'ACCOUNT', '6', 'UNRESOLVED', 'UNASSIGNED', 'COA-76-SOURCE-REGISTER', 'CSV row 6'),
+    ('110403', '01f6da39-980b-5259-8783-5937ed0f5cd4', 'ACCOUNT', '7', 'UNRESOLVED', 'UNASSIGNED', 'COA-76-SOURCE-REGISTER', 'CSV row 7'),
+    ('110404', 'acf87ca7-264e-53cf-a5e0-1792cee1b849', 'ACCOUNT', '8', 'UNRESOLVED', 'UNASSIGNED', 'COA-76-SOURCE-REGISTER', 'CSV row 8'),
+    ('1105', '6029dc9f-92ff-5bef-ac3e-d29ea5dbb081', 'ACCOUNT', '9', 'UNRESOLVED', 'UNASSIGNED', 'COA-76-SOURCE-REGISTER', 'CSV row 9'),
+    ('110601', '53b3b342-b60f-5e6f-9b82-22ead6d97861', 'ACCOUNT', '10', 'UNRESOLVED', 'UNASSIGNED', 'COA-76-SOURCE-REGISTER', 'CSV row 10'),
+    ('110602', '31cab5f1-4771-568f-93b3-dcc3bcf4dfc0', 'ACCOUNT', '11', 'INACTIVE', 'UNASSIGNED', 'COA-76-SOURCE-REGISTER', 'CSV row 11'),
+    ('110701', '5d476769-1a67-590a-a1fc-7dc27a086f03', 'ACCOUNT', '12', 'BLOCKED', 'UNASSIGNED', 'COA-76-SOURCE-REGISTER', 'CSV row 12'),
+    ('110702', '2ba08f7e-0a3c-53f0-b9b9-cb89999886f4', 'ACCOUNT', '13', 'UNRESOLVED', 'UNASSIGNED', 'COA-76-SOURCE-REGISTER', 'CSV row 13'),
+    ('110703', 'c0e79cfb-c485-5706-9b30-8f037d977bb9', 'ACCOUNT', '14', 'UNRESOLVED', 'UNASSIGNED', 'COA-76-SOURCE-REGISTER', 'CSV row 14'),
+    ('110801', '952d32f8-03b1-5a85-adf7-29de19d73a2b', 'ACCOUNT', '15', 'CONTROL_ONLY', 'UNASSIGNED', 'COA-76-SOURCE-REGISTER', 'CSV row 15'),
+    ('110802', '40e58967-d284-584f-ba0a-126852548985', 'ACCOUNT', '16', 'SUBLEDGER_CLASSIFICATION', 'UNASSIGNED', 'COA-76-SOURCE-REGISTER', 'CSV row 16'),
+    ('110803', '1f6a9eee-d32d-5efb-8b47-df3a09fb6e5b', 'ACCOUNT', '17', 'SUBLEDGER_CLASSIFICATION', 'UNASSIGNED', 'COA-76-SOURCE-REGISTER', 'CSV row 17'),
+    ('110804', '9e37ba6b-e46a-5a09-a3f4-39ef0eff20a4', 'ACCOUNT', '18', 'SUBLEDGER_CLASSIFICATION', 'UNASSIGNED', 'COA-76-SOURCE-REGISTER', 'CSV row 18'),
+    ('110805', '6c500cda-7ae3-5fcc-83bb-8de757019515', 'ACCOUNT', '19', 'SUBLEDGER_CLASSIFICATION', 'UNASSIGNED', 'COA-76-SOURCE-REGISTER', 'CSV row 19'),
+    ('110806', '9cdacf30-afdb-5e8e-979d-eed156ef0609', 'ACCOUNT', '20', 'SUBLEDGER_CLASSIFICATION', 'UNASSIGNED', 'COA-76-SOURCE-REGISTER', 'CSV row 20'),
+    ('110807', 'afbd4b50-cf69-56b7-8683-821c222b74f4', 'ACCOUNT', '21', 'INACTIVE', 'R1', 'COA-76-SOURCE-REGISTER', 'CSV row 21'),
+    ('110808', '0d449257-59b8-58ff-ac0d-3aafb3521061', 'ACCOUNT', '22', 'CONTROL_ONLY', 'UNASSIGNED', 'COA-76-SOURCE-REGISTER', 'CSV row 22'),
+    ('1109', '1c36b0a6-eb71-5f22-b010-c10c7a6d8c1f', 'ACCOUNT', '23', 'BLOCKED', 'UNASSIGNED', 'COA-76-SOURCE-REGISTER', 'CSV row 23'),
+    ('1110', 'c7d76df0-15ef-5148-8510-63c18e473907', 'ACCOUNT', '24', 'UNRESOLVED', 'UNASSIGNED', 'COA-76-SOURCE-REGISTER', 'CSV row 24'),
+    ('1201', '92c184ed-2899-50c4-b9d8-d406f9bfb0ea', 'ACCOUNT', '25', 'DESIGN_ONLY', 'R2', 'COA-76-SOURCE-REGISTER', 'CSV row 25'),
+    ('1202', '6d39c00c-1a8a-585b-9480-a496302e45b8', 'ACCOUNT', '26', 'DESIGN_ONLY', 'R2', 'COA-76-SOURCE-REGISTER', 'CSV row 26'),
+    ('2101', '7c4434dd-6e73-513d-92cc-b14993db7126', 'ACCOUNT', '27', 'UNRESOLVED', 'UNASSIGNED', 'COA-76-SOURCE-REGISTER', 'CSV row 27'),
+    ('2102', 'ff139b5f-f703-558f-9958-e9adb3eab4d3', 'ACCOUNT', '28', 'INACTIVE', 'UNASSIGNED', 'COA-76-SOURCE-REGISTER', 'CSV row 28'),
+    ('2103', 'dac75cf8-2b2e-5027-a473-f65140a67fab', 'ACCOUNT', '29', 'UNRESOLVED', 'UNASSIGNED', 'COA-76-SOURCE-REGISTER', 'CSV row 29'),
+    ('2104', '85964330-6674-5691-b2f4-2327d242c42d', 'ACCOUNT', '30', 'CONTROL_ONLY', 'UNASSIGNED', 'COA-76-SOURCE-REGISTER', 'CSV row 30'),
+    ('2105', '9b7632c4-3fca-5e31-b9d1-06210102e7aa', 'ACCOUNT', '31', 'UNRESOLVED', 'UNASSIGNED', 'COA-76-SOURCE-REGISTER', 'CSV row 31'),
+    ('2106', '7533ecd8-c6b8-5444-914b-2a70164f049f', 'ACCOUNT', '32', 'INACTIVE', 'UNASSIGNED', 'COA-76-SOURCE-REGISTER', 'CSV row 32'),
+    ('2107', '63b683a3-89db-5735-bc62-4c7d85e5442e', 'ACCOUNT', '33', 'BLOCKED', 'UNASSIGNED', 'COA-76-SOURCE-REGISTER', 'CSV row 33'),
+    ('2108', 'a12a7573-1d87-559c-8a4c-301000cdc04b', 'ACCOUNT', '34', 'UNRESOLVED', 'UNASSIGNED', 'COA-76-SOURCE-REGISTER', 'CSV row 34'),
+    ('2109', 'b53674a8-f869-525d-a83c-84bc0eacaf68', 'ACCOUNT', '35', 'BLOCKED', 'UNASSIGNED', 'COA-76-SOURCE-REGISTER', 'CSV row 35'),
+    ('2110', '0a140118-e6f9-5fa0-826b-ab0e4d2b8c4f', 'ACCOUNT', '36', 'UNRESOLVED', 'UNASSIGNED', 'COA-76-SOURCE-REGISTER', 'CSV row 36'),
+    ('2111', '5643b1ac-1987-5175-bd6b-472ce220d65d', 'ACCOUNT', '37', 'UNRESOLVED', 'UNASSIGNED', 'COA-76-SOURCE-REGISTER', 'CSV row 37'),
+    ('2112', '51d989b0-3b50-5f2c-af2f-53f07aa1104c', 'ACCOUNT', '38', 'CONTROL_ONLY', 'UNASSIGNED', 'COA-76-SOURCE-REGISTER', 'CSV row 38'),
+    ('2113', '12840563-60c2-5c0e-9e62-8214d7e732a1', 'ACCOUNT', '39', 'CONTROL_ONLY', 'UNASSIGNED', 'COA-76-SOURCE-REGISTER', 'CSV row 39'),
+    ('3101', 'e7786b99-5235-50cf-b9cf-8040e9c71dec', 'ACCOUNT', '40', 'UNRESOLVED', 'UNASSIGNED', 'COA-76-SOURCE-REGISTER', 'CSV row 40'),
+    ('3102', '0a66f622-1237-516f-9099-03a7d3a0516e', 'ACCOUNT', '41', 'UNRESOLVED', 'UNASSIGNED', 'COA-76-SOURCE-REGISTER', 'CSV row 41'),
