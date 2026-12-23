@@ -366,7 +366,7 @@ public sealed class AccountingDomainTests
 
         var result = await service.EvaluateAsync(new("FE-03", EffectiveDate, true, null));
         Assert.False(result.IsEligible);
-        Assert.Contains(PostingBlockReason.DebitAccountIneligible, result.BlockReasons);
+        Assert.Contains(PostingBlockReason.PostingLineAccountIneligible, result.BlockReasons);
     }
 
     private static PostingRuleLine CreatePostingLine(int sequence, string accountCode, PostingRuleLineSide side, string conditionId, string amountBasis, string taxMode = "NONE")
