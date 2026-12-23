@@ -37,16 +37,19 @@ BEGIN
          WHERE account_code='5106' AND definition_version=3)<>3
        OR (SELECT count(*) FROM accounting.coa_account_definition_sources
             WHERE account_code='5106' AND definition_version=3
-              AND attribute_name='nature' AND source_ref='COA-5106-NATURE-OWNER-DECISION-002'
-              AND source_value='"Expense"'::jsonb AND decision_ref='COA-5106-NATURE-OWNER-DECISION-002')<>1
+              AND attribute_name='nature' AND source_kind='OWNER_DECISION' AND evidence_status='OWNER_DECISION_REFERENCE'
+              AND source_ref='COA-5106-NATURE-OWNER-DECISION-002' AND source_version=1
+              AND source_value='"Expense"'::jsonb AND decision_ref='COA-5106-NATURE-OWNER-DECISION-002' AND decision_version=1)<>1
        OR (SELECT count(*) FROM accounting.coa_account_definition_sources
             WHERE account_code='5106' AND definition_version=3
-              AND attribute_name='normal_balance' AND source_ref='COA-5106-NATURE-OWNER-DECISION-002'
-              AND source_value='"DEBIT"'::jsonb AND decision_ref='COA-5106-NATURE-OWNER-DECISION-002')<>1
+              AND attribute_name='normal_balance' AND source_kind='OWNER_DECISION' AND evidence_status='OWNER_DECISION_REFERENCE'
+              AND source_ref='COA-5106-NATURE-OWNER-DECISION-002' AND source_version=1
+              AND source_value='"DEBIT"'::jsonb AND decision_ref='COA-5106-NATURE-OWNER-DECISION-002' AND decision_version=1)<>1
        OR (SELECT count(*) FROM accounting.coa_account_definition_sources
             WHERE account_code='5106' AND definition_version=3
-              AND attribute_name='account_status' AND source_ref='COA-STATUS-0039-RESERVATION'
-              AND source_value='"UNRESOLVED"'::jsonb AND decision_ref IS NULL)<>1 THEN
+              AND attribute_name='account_status' AND source_kind='CONTROLLED_WORKPAPER' AND evidence_status='UNRESOLVED'
+              AND source_ref='COA-STATUS-0039-RESERVATION' AND source_version=1
+              AND source_value='"UNRESOLVED"'::jsonb AND decision_ref IS NULL AND decision_version IS NULL)<>1 THEN
         RAISE EXCEPTION 'Account 5106 v3 evidence lineage is incomplete or mismatched.';
     END IF;
 
