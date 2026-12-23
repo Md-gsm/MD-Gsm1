@@ -132,7 +132,17 @@ public sealed record CanonicalAccountAttributes(
 
     public bool IsCompleteFor(AccountDefinition account)
     {
-        if (!FieldEvidenceValidator.IsComplete(Evidence, RequiredFields, RequiredVerifiedFields))
+        ArgumentNullException.ThrowIfNull(account);
+        var requiredVerifiedFields = account.Postable is true
+            ? RequiredVerifiedFields
+            : RequiredVerifiedFields.Where(field => field is not "Nature" and not "NormalBalance").ToArray();
+
+        if (!FieldEvidenceValidator.IsComplete(Evidence, RequiredFields, requiredVerifiedFields))
+            return false;
+
+        // A non-postable header can have NotApplicable Nature/NormalBalance,
+        // but it must never permit direct posting. CanAutomatedPost remains stricter.
+        if (account.Postable is not true && account.DirectPostingAllowed is not false)
             return false;
 
         return RequiredFields.All(field =>

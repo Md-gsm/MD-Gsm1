@@ -217,6 +217,50 @@ public sealed class AccountCanonicalGateTests
         Assert.Contains(PostingBlockReason.PostingRuleNotFound, result.BlockReasons);
     }
 
+    [Fact]
+    [Trait("TestId", "MDG-COA-GATE-017")]
+    public void Active_nonpostable_header_can_have_nature_and_normal_balance_not_applicable()
+    {
+        var header = CreateAccount("1103", Guid.CreateVersion7(), nature: null, normalBalance: null,
+            postable: false, directPostingAllowed: false) with { Status = AccountStatus.Active };
+        var attributes = header.CanonicalAttributes! with { AccountClass = "HEADER" };
+        var evidence = attributes.Evidence!.Select(item => item.Field == "AccountClass"
+            ? item with { Value = "HEADER" }
+            : item).ToArray();
+        header = header with { CanonicalAttributes = attributes with { Evidence = evidence } };
+
+        Assert.True(header.CanonicalAttributes!.IsCompleteFor(header));
+        Assert.DoesNotContain(AccountRegistryValidator.Validate([header]), issue =>
+            issue.Code == AccountRegistryIssueCode.IncompleteCanonicalAttributes);
+        Assert.False(header.CanAutomatedPost("FE-03", TestDate, true));
+        Assert.False(header.CanManualPost("FE-03", TestDate, true));
+    }
+
+    [Fact]
+    [Trait("TestId", "MDG-COA-GATE-018")]
+    public void Nonpostable_header_cannot_allow_direct_posting()
+    {
+        var header = CreateAccount("1103", Guid.CreateVersion7(), nature: null, normalBalance: null,
+            postable: false, directPostingAllowed: true);
+        Assert.False(header.CanonicalAttributes!.IsCompleteFor(header));
+        Assert.False(header.CanAutomatedPost("FE-03", TestDate, true));
+        Assert.False(header.CanManualPost("FE-03", TestDate, true));
+    }
+
+    [Fact]
+    [Trait("TestId", "MDG-COA-GATE-019")]
+    public void Postable_account_still_requires_verified_nature_and_normal_balance()
+    {
+        var missingNature = CreateAccount("1101", Guid.CreateVersion7(), nature: null,
+            normalBalance: AccountNormalBalance.Debit);
+        var missingBalance = CreateAccount("1102", Guid.CreateVersion7(), nature: AccountNature.Asset,
+            normalBalance: null);
+        Assert.False(missingNature.CanonicalAttributes!.IsCompleteFor(missingNature));
+        Assert.False(missingBalance.CanonicalAttributes!.IsCompleteFor(missingBalance));
+        Assert.False(missingNature.CanAutomatedPost("FE-03", TestDate, true));
+        Assert.False(missingBalance.CanAutomatedPost("FE-03", TestDate, true));
+    }
+
     private static AccountDefinition CreateAccount(
         string code,
         Guid id,
