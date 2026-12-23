@@ -25,7 +25,7 @@ BEGIN
            AND canonical_status='DESIGN_ONLY'
            AND release_scope='UNASSIGNED'
            AND posting_eligibility='BLOCKED'
-           AND postable IS NOT TRUE AND direct_posting_allowed IS NOT TRUE
+           AND postable IS FALSE AND direct_posting_allowed IS FALSE
            AND effective_from IS NULL AND effective_to IS NULL
            AND canonical_title_fa IS NULL AND canonical_title_en IS NULL
            AND parent_account_code IS NULL AND canonical_level IS NULL
@@ -65,7 +65,7 @@ BEGIN
         SELECT 1 FROM accounting.coa_account_definitions v2
         JOIN accounting.coa_account_definitions v3 USING(account_code)
         WHERE v2.account_code='5106' AND v2.definition_version=2 AND v3.definition_version=3
-          AND (to_jsonb(v2)-ARRAY['definition_version','created_at_utc','definition_reason','nature','normal_balance']::text[])
+          AND (to_jsonb(v2)-ARRAY['definition_version','created_at_utc','definition_reason','nature','normal_balance','postable','direct_posting_allowed']::text[])
               IS DISTINCT FROM
               (to_jsonb(v3)-ARRAY['definition_version','created_at_utc','definition_reason','nature','normal_balance']::text[])
     ) THEN
