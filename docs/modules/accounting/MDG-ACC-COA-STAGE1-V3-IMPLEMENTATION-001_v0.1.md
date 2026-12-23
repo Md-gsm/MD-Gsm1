@@ -63,7 +63,7 @@ AccountId برای 77 حساب با UUIDv5 استاندارد ساخته می‌
 - `coa_account_definitions`: تعریف append-only و نسخه‌دار؛ درج نسخه باید دقیقاً یک واحد جلو برود.
 - `coa_account_definition_sources`: lineage سطح attribute با نوع مدرک، وضعیت مدرک، SHA-256 یا Git blob SHA و locator.
 - `coa_decision_evidence` و `coa_account_decision_links`: تفکیک تصمیم ثبت‌شده، ارجاع منبع و proposal؛ ارتباط چندبه‌چند حساب/تصمیم.
-- `coa_account_definition_history`: snapshot ماشینی برای هر نسخه؛ درج مستقیم، update، delete و truncate ممنوع.
+- `coa_account_definition_history`: snapshot ماشینی و trigger-written برای هر نسخه؛ replay همان snapshot در restore بدون درج تکراری پذیرفته می‌شود، snapshot متعارض رد می‌شود و update/delete/truncate ممنوع است.
 - `coa_financial_events`: 39 ردیف FE-01..FE-38 به‌علاوه FE-10b؛ همه POSTING_BLOCKED یا SCOPE_BLOCKED_R1.
 - `coa_event_account_dispositions`: فقط Candidate/Forbidden/DesignOnly/Unresolved/ScopeBlockedهای صریح 7B؛ Candidate هرگز مجوز نیست.
 
@@ -71,7 +71,7 @@ AccountId برای 77 حساب با UUIDv5 استاندارد ساخته می‌
 
 ## 7. آزمون و شواهد لازم
 
-آزمون PostgreSQL 18 در دیتابیس disposable علامت‌گذاری‌شده، شامل شمارش 78/77/1، UUIDv5، ممنوعیت 110809، سه Parent صریح، NULL ماندن صفات Canonical حل‌نشده، 39 FE، 234 lineage rows، تاریخچه درج، immutability، نسخه‌گذاری، جلوگیری از cycle، rollback و رقابت دو نویسنده است.
+آزمون PostgreSQL 18 در دیتابیس disposable علامت‌گذاری‌شده، شامل شمارش 78/77/1، UUIDv5، ممنوعیت 110809، سه Parent صریح، NULL ماندن صفات Canonical حل‌نشده، 39 FE، 234 lineage rows، تاریخچه درج، replay دقیق و idempotent تاریخچه در restore، رد snapshot متعارض، immutability، نسخه‌گذاری، جلوگیری از cycle، rollback و رقابت دو نویسنده است.
 
 Migration runner دو بار اجرا می‌شود: اجرای اول باید Migration 0037 را اعمال کند؛ اجرای دوم باید `newlyApplied=0` باشد و checksum/name history را تطبیق دهد. همین مسیر و SQL proof در Linux و Windows PostgreSQL 18 اجرا می‌شود. هیچ دیتابیس عملیاتی/تولیدی در این آزمون‌ها هدف نیست.
 
