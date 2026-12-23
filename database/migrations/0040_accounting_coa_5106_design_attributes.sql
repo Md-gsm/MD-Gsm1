@@ -62,7 +62,7 @@ INSERT INTO accounting.coa_account_definitions
      subledger_contract,tax_mode_constraint,effective_from,effective_to,
      canonical_status,release_scope,posting_eligibility,definition_reason,account_status)
 SELECT d.account_code,3,d.canonical_title_fa,d.canonical_title_en,d.parent_account_code,
-       d.canonical_level,d.account_class,'Expense','DEBIT',d.postable,d.direct_posting_allowed,
+       d.canonical_level,d.account_class,'Expense','DEBIT',FALSE,FALSE,
        d.subledger_contract,d.tax_mode_constraint,d.effective_from,d.effective_to,
        d.canonical_status,d.release_scope,'BLOCKED',
        'Migration 0040: owner-approved design attributes only; account remains unresolved and non-postable.',
@@ -147,8 +147,8 @@ BEGIN
         IF NEW.canonical_status<>'DESIGN_ONLY'
            OR NEW.release_scope<>'UNASSIGNED'
            OR NEW.posting_eligibility<>'BLOCKED'
-           OR NEW.postable IS TRUE
-           OR NEW.direct_posting_allowed IS TRUE
+           OR NEW.postable IS NOT FALSE
+           OR NEW.direct_posting_allowed IS NOT FALSE
            OR NEW.effective_from IS NOT NULL
            OR NEW.effective_to IS NOT NULL THEN
             RAISE EXCEPTION 'COA 5106 design attributes must remain DESIGN_ONLY, unassigned, blocked and without effective dates.'
@@ -199,7 +199,7 @@ BEGIN
               AND canonical_status='DESIGN_ONLY'
               AND release_scope='UNASSIGNED'
               AND posting_eligibility='BLOCKED'
-              AND postable IS NOT TRUE AND direct_posting_allowed IS NOT TRUE
+              AND postable IS FALSE AND direct_posting_allowed IS FALSE
               AND effective_from IS NULL AND effective_to IS NULL
               AND canonical_title_fa IS NULL AND canonical_title_en IS NULL
               AND parent_account_code IS NULL AND canonical_level IS NULL
