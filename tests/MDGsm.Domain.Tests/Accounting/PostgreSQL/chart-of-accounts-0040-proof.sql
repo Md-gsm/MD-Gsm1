@@ -25,7 +25,7 @@ BEGIN
            AND canonical_status='DESIGN_ONLY'
            AND release_scope='UNASSIGNED'
            AND posting_eligibility='BLOCKED'
-           AND postable IS FALSE AND direct_posting_allowed IS FALSE
+           AND postable IS NOT TRUE AND direct_posting_allowed IS NOT TRUE
            AND effective_from IS NULL AND effective_to IS NULL
            AND canonical_title_fa IS NULL AND canonical_title_en IS NULL
            AND parent_account_code IS NULL AND canonical_level IS NULL
