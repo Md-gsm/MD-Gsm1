@@ -36,8 +36,12 @@ BEGIN
     END IF;
 
     IF EXISTS (SELECT 1 FROM accounting.coa_account_definition_sources
-                WHERE account_code='5106' AND definition_version=3) THEN
-        RAISE EXCEPTION 'Migration 0040 v3 lineage already exists; refusing a partial or ambiguous apply.'
+                WHERE account_code='5106' AND definition_version=3)
+       OR EXISTS (SELECT 1 FROM accounting.coa_decision_evidence
+                   WHERE decision_ref='COA-5106-NATURE-OWNER-DECISION-002')
+       OR EXISTS (SELECT 1 FROM accounting.coa_account_decision_links
+                   WHERE account_code='5106' AND decision_ref='COA-5106-NATURE-OWNER-DECISION-002') THEN
+        RAISE EXCEPTION 'Migration 0040 evidence or v3 lineage already exists; refusing a partial or ambiguous apply.'
             USING ERRCODE='55000';
     END IF;
 END;
@@ -160,6 +164,23 @@ BEGIN
             WHERE account_code='5106' AND definition_version=3)<>1
        OR (SELECT count(*) FROM accounting.coa_account_definition_sources
             WHERE account_code='5106' AND definition_version=3)<>3
+       OR (SELECT count(*) FROM accounting.coa_account_definition_sources
+            WHERE account_code='5106' AND definition_version=3 AND attribute_name='nature'
+              AND source_kind='OWNER_DECISION' AND evidence_status='OWNER_DECISION_REFERENCE'
+              AND source_ref='COA-5106-NATURE-OWNER-DECISION-002' AND source_version=1
+              AND source_value='"Expense"'::jsonb AND decision_ref='COA-5106-NATURE-OWNER-DECISION-002' AND decision_version=1)<>1
+       OR (SELECT count(*) FROM accounting.coa_account_definition_sources
+            WHERE account_code='5106' AND definition_version=3 AND attribute_name='normal_balance'
+              AND source_kind='OWNER_DECISION' AND evidence_status='OWNER_DECISION_REFERENCE'
+              AND source_ref='COA-5106-NATURE-OWNER-DECISION-002' AND source_version=1
+              AND source_value='"DEBIT"'::jsonb AND decision_ref='COA-5106-NATURE-OWNER-DECISION-002' AND decision_version=1)<>1
+       OR (SELECT count(*) FROM accounting.coa_account_definition_sources
+            WHERE account_code='5106' AND definition_version=3 AND attribute_name='account_status'
+              AND source_kind='CONTROLLED_WORKPAPER' AND evidence_status='UNRESOLVED'
+              AND source_ref='COA-STATUS-0039-RESERVATION' AND source_version=1
+              AND source_value='"UNRESOLVED"'::jsonb AND decision_ref IS NULL AND decision_version IS NULL)<>1
+       OR (SELECT count(*) FROM accounting.coa_account_decision_links
+            WHERE account_code='5106' AND decision_ref='COA-5106-NATURE-OWNER-DECISION-002' AND decision_version=1)<>1
        OR (SELECT count(*) FROM accounting.coa_current_account_definitions
             WHERE account_code='5106' AND definition_version=3
               AND nature='Expense' AND normal_balance='DEBIT'
