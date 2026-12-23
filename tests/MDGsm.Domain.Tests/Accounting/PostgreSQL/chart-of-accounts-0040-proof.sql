@@ -107,7 +107,7 @@ BEGIN
         SET CONSTRAINTS ALL IMMEDIATE;
     EXCEPTION WHEN SQLSTATE '23514' THEN
         GET STACKED DIAGNOSTICS v_error = MESSAGE_TEXT;
-        v_rejected := v_error LIKE 'COA 5106 v3 requires exact owner evidence%';
+        v_rejected := v_error LIKE 'COA 5106 design attributes require exact owner evidence%';
     END;
     IF NOT v_rejected THEN
         RAISE EXCEPTION 'A new 5106 definition without matching 0040 owner lineage was accepted or rejected by an unrelated constraint: %', COALESCE(v_error,'no constraint error');
