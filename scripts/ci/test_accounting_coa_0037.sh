@@ -44,7 +44,7 @@ original_sha="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT sha25
 if [[ ! "$original_sha" =~ ^[0-9a-f]{64}$ ]]; then echo 'Migration 0037 checksum witness is missing or malformed.' >&2; exit 1; fi
 psql -d "$MDGSM_TEST_DB" -v ON_ERROR_STOP=1 -c "UPDATE mdgsm_migration_history SET sha256=repeat('0',64) WHERE migration_version=37;"
 set +e
-dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-build >"$tmp/checksum.out" 2>&1
+dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-build --no-restore >"$tmp/checksum.out" 2>&1
 checksum_status=$?
 set -e
 psql -d "$MDGSM_TEST_DB" -v ON_ERROR_STOP=1 -c "UPDATE mdgsm_migration_history SET sha256='$original_sha' WHERE migration_version=37;"
