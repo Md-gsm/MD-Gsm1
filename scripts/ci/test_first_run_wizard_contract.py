@@ -267,7 +267,21 @@ class FirstRunWizardContractTests(unittest.TestCase):
         self.assertIn("pg_catalog.pg_class", COMPLETION_E2E)
         self.assertIn("namespace.nspname IN ('finance', 'inventory', 'stock')", COMPLETION_E2E)
         self.assertIn("namespace.nspname = 'accounting'", COMPLETION_E2E)
-        self.assertIn("relation.relname NOT IN ('fiscal_periods', 'initial_fiscal_period_receipts')", COMPLETION_E2E)
+        self.assertIn("relation.relname NOT IN (", COMPLETION_E2E)
+        for permitted_setup_reference_table in (
+            "fiscal_periods",
+            "initial_fiscal_period_receipts",
+            "coa_decision_evidence",
+            "coa_account_registry",
+            "coa_account_definitions",
+            "coa_account_definition_sources",
+            "coa_account_decision_links",
+            "coa_account_definition_history",
+            "coa_financial_events",
+            "coa_event_account_dispositions",
+        ):
+            self.assertIn("'" + permitted_setup_reference_table + "'", COMPLETION_E2E)
+        self.assertIn("no non-allow-listed Accounting rows", COMPLETION_E2E)
         self.assertIn("journal|voucher|transaction|posting|ledger|opening.?balance|balance", COMPLETION_E2E)
         self.assertIn("stock|inventory|valuation|movement|position|quantity|count|invoice|payment|receipt", COMPLETION_E2E)
         self.assertIn("EXECUTE pg_catalog.format(", COMPLETION_E2E)

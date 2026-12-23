@@ -569,10 +569,11 @@ SELECT
 }
 function Assert-NoOpeningFinanceInventoryDocuments {
     # Query the real PostgreSQL catalog, not a hard-coded list of table names.
-    # All rows in Finance, Inventory and Stock module tables are forbidden during
-    # first-run. Accounting may contain only the two setup-owned FiscalPeriod rows.
-    # The final predicate also catches recognizable financial/stock document tables
-    # if a later migration places them outside their owning module schema.
+    # First-run must not create operational Finance, Inventory, Stock or Accounting
+    # documents. The setup-owned FiscalPeriod tables and the exact Migration 0037
+    # static COA evidence/registry tables are permitted reference/setup data; they
+    # are not journal, posting, balance, invoice, payment or inventory transactions.
+    # The final predicate catches recognizable document tables outside module schemas.
     $sql = @'
 DO $$
 DECLARE
@@ -588,7 +589,13 @@ BEGIN
                 namespace.nspname IN ('finance', 'inventory', 'stock')
                 OR (
                     namespace.nspname = 'accounting'
-                    AND relation.relname NOT IN ('fiscal_periods', 'initial_fiscal_period_receipts')
+                    AND relation.relname NOT IN (
+                        'fiscal_periods', 'initial_fiscal_period_receipts',
+                        'coa_decision_evidence', 'coa_account_registry',
+                        'coa_account_definitions', 'coa_account_definition_sources',
+                        'coa_account_decision_links', 'coa_account_definition_history',
+                        'coa_financial_events', 'coa_event_account_dispositions'
+                    )
                 )
                 OR (
                     namespace.nspname NOT IN (
@@ -621,7 +628,7 @@ SELECT 'no-opening-finance-inventory-rows';
     if ($actual -cne 'no-opening-finance-inventory-rows') {
         throw ('The first-run Finance/Inventory negative PostgreSQL assertion returned an unexpected result: ' + $actual)
     }
-    Write-Host 'PASS: PostgreSQL catalog scan found no Finance/Inventory/Stock rows, no additional Accounting tables with rows, and no recognized financial or inventory document rows outside those schemas.'
+    Write-Host 'PASS: PostgreSQL catalog scan found no operational Finance/Inventory/Stock rows, no non-allow-listed Accounting rows, and no recognized financial or inventory document rows outside those schemas; Migration 0037 static COA reference rows are explicitly permitted.'
 }
 
 function Assert-AuditSecurityDelivery([int] $TimeoutSeconds = 120) {
@@ -678,9 +685,26 @@ function Invoke-SetupDatabaseQuery([string] $Sql) {
         $output = & $PsqlPath -X -w -h 127.0.0.1 -p ([string]$port) -U postgres -d mdgsm -v ON_ERROR_STOP=1 -t -A -q -c $Sql 2>&1
         $exitCode = $LASTEXITCODE
         if ($exitCode -ne 0) {
-            $diagnosticLines = @($output | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) }).Count
+            # Keep CI diagnostics useful without exposing credentials, bound values,
+            # or SQL literals from the disposable Owner Login proof query.
+            $safeDiagnostics = @(
+                $output |
+                    ForEach-Object { [string]$_ } |
+                    Where-Object { $_ -match '^\s*(ERROR|DETAIL|HINT|CONTEXT):' } |
+                    ForEach-Object {
+                        $line = $_ -replace "'(?:[^']|'')*'", "'<redacted-literal>'"
+                        $line = $line -replace '(?i)\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b', '<redacted-guid>'
+                        $line = $line -replace '(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b', '<redacted-email>'
+                        $line = $line -replace '(?i)CIOwner[0-9a-f]{12}', '<redacted-test-credential>'
+                        $line
+                    } |
+                    Select-Object -First 4
+            )
+            if ($safeDiagnostics.Count -eq 0) {
+                $safeDiagnostics = @('PostgreSQL returned no allow-listed diagnostic fields.')
+            }
             throw ('Owner Login PostgreSQL proof query failed. ExitCode=' + [string]$exitCode +
-                '; DiagnosticLineCount=' + [string]$diagnosticLines + '.')
+                '; SafeDiagnostics=' + ($safeDiagnostics -join ' | '))
         }
         return ((@($output | ForEach-Object { [string]$_ }) -join '').Trim())
     }
