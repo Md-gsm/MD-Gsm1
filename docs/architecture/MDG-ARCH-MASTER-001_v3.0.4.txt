@@ -2835,8 +2835,8 @@ DocumentFile
 
 ‫‪2107‬‬
 
-‫بدهی استرداد مشتری‬
-‫‪Refund payable‬‬
+‫دریافت تخصیص‌نیافته‬
+‫‪Unallocated receipt‬‬
 
 ‫‪2108‬‬
 
@@ -3236,7 +3236,7 @@ DocumentFile
 ‫‪FE-12‬‬
 
 ‫برگشت وجه‬
-‫و خروج وجه واقعی؛ مستقل از برگشت فروش ‪Refund/2107‬‬
+‫و خروج وجه واقعی؛ مستقل از برگشت فروش ‪Refund payable account (separately approved); 2107 is unallocated receipt‬‬
 
 ‫جزئیات الزم‬
 ‫‪FE-13‬‬
