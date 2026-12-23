@@ -124,6 +124,53 @@ BEGIN
       FROM accounting.coa_account_definition_sources
      WHERE account_code IN ('1104','1106','1107','1108') AND definition_version=1;
     IF v_source_count <> 32 THEN RAISE EXCEPTION 'Expected 32 source-lineage facts for four new headers; found %.',v_source_count; END IF;
+    IF EXISTS (
+        SELECT 1
+          FROM (VALUES
+            ('1104','606e74f1-3d2c-5f5a-8cf4-d07ab46317e4',79),
+            ('1106','1253be54-00b4-52d1-8b37-ca3263ed1e6a',80),
+            ('1107','ea0b68ca-ccfe-5c0f-921d-1198120fb502',81),
+            ('1108','cda24116-7827-5ef7-9279-60a50c6f58eb',82)
+          ) expected(code,id,ordinal)
+         WHERE NOT EXISTS (
+             SELECT 1 FROM accounting.coa_account_definition_sources src
+              WHERE src.account_code=expected.code AND src.definition_version=1
+                AND src.attribute_name='account_id'
+                AND src.source_ref='COA-HEADERS-0038-RESERVATION'
+                AND src.source_value=to_jsonb(expected.id::text)
+         )
+            OR NOT EXISTS (
+             SELECT 1 FROM accounting.coa_account_definition_sources src
+              WHERE src.account_code=expected.code AND src.definition_version=1
+                AND src.attribute_name='registry_ordinal'
+                AND src.source_ref='COA-HEADERS-0038-RESERVATION'
+                AND src.source_value=to_jsonb(expected.ordinal)
+         )
+            OR NOT EXISTS (
+             SELECT 1 FROM accounting.coa_account_definition_sources src
+              WHERE src.account_code=expected.code AND src.definition_version=1
+                AND src.attribute_name='postable'
+                AND src.source_ref='COA-HEADERS-OWNER-DECISION-002'
+                AND src.source_value='false'::jsonb
+                AND src.evidence_status='OWNER_DECISION_REFERENCE'
+         )
+            OR NOT EXISTS (
+             SELECT 1 FROM accounting.coa_account_definition_sources src
+              WHERE src.account_code=expected.code AND src.definition_version=1
+                AND src.attribute_name='direct_posting_allowed'
+                AND src.source_ref='COA-HEADERS-OWNER-DECISION-002'
+                AND src.source_value='false'::jsonb
+                AND src.evidence_status='OWNER_DECISION_REFERENCE'
+         )
+    ) OR EXISTS (
+        SELECT account_code
+          FROM accounting.coa_account_definition_sources
+         WHERE account_code IN ('1104','1106','1107','1108') AND definition_version=1
+         GROUP BY account_code
+        HAVING count(*)<>8
+    ) THEN
+        RAISE EXCEPTION 'Header definition source lineage does not bind the exact reserved IDs/ordinals and Owner posting prohibitions.';
+    END IF;
 
     IF (SELECT count(*) FROM accounting.coa_account_decision_links
          WHERE account_code IN ('1104','1106','1107','1108')
