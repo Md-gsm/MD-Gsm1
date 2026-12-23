@@ -1,3 +1,3 @@
 INSERT INTO accounting.coa_account_definitions
-    (account_code,definition_version,canonical_status,release_scope,posting_eligibility,definition_reason)
-VALUES ('1101',2,'UNRESOLVED','UNASSIGNED','BLOCKED','Disposable PostgreSQL 18 concurrency proof loser');
+    (account_code,definition_version,canonical_status,release_scope,posting_eligibility,definition_reason,account_status)
+VALUES ('1101',3,'UNRESOLVED','UNASSIGNED','BLOCKED','Disposable PostgreSQL 18 concurrency proof loser','UNRESOLVED');
