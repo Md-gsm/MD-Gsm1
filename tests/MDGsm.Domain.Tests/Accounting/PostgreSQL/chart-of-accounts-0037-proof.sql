@@ -1,4 +1,5 @@
--- PostgreSQL 18 disposable proof for Accounting Migration 0037.
+-- PostgreSQL 18 disposable proof for Migration 0037 invariants after the additive 0038 extension.
+-- 0037 source rows are preserved; four 0038 headers are expected in the fully migrated disposable DB.
 -- The caller must verify MDGSM_DISPOSABLE_TEST_DB before invoking this file.
 BEGIN;
 
@@ -24,8 +25,8 @@ BEGIN
     SELECT count(*) INTO v_count FROM accounting.coa_account_registry;
     SELECT count(*) INTO v_account_count FROM accounting.coa_account_registry WHERE record_kind='ACCOUNT';
     SELECT count(*) INTO v_prohibited_count FROM accounting.coa_account_registry WHERE record_kind='PROHIBITED_IDENTIFIER';
-    IF (v_count,v_account_count,v_prohibited_count) IS DISTINCT FROM (78,77,1) THEN
-        RAISE EXCEPTION 'Expected 78 identifiers = 77 accounts + 1 prohibited; found % / % / %',v_count,v_account_count,v_prohibited_count;
+    IF (v_count,v_account_count,v_prohibited_count) IS DISTINCT FROM (82,81,1) THEN
+        RAISE EXCEPTION 'Expected 82 identifiers = 81 accounts + 1 prohibited; found % / % / %',v_count,v_account_count,v_prohibited_count;
     END IF;
 
     IF EXISTS (
@@ -55,7 +56,7 @@ BEGIN
     ) THEN RAISE EXCEPTION 'Only the three source-explicit parent links may be seeded.'; END IF;
 
     SELECT count(*) INTO v_count FROM accounting.coa_account_definitions WHERE definition_version=1;
-    IF v_count <> 77 THEN RAISE EXCEPTION 'Expected 77 initial definitions, found %',v_count; END IF;
+    IF v_count <> 81 THEN RAISE EXCEPTION 'Expected 81 initial definitions after additive Migration 0038, found %',v_count; END IF;
     IF EXISTS (
         SELECT 1 FROM accounting.coa_account_definitions
          WHERE definition_version=1 AND (
@@ -105,10 +106,10 @@ BEGIN
     ) THEN RAISE EXCEPTION 'FE-to-Test identifiers are not aligned with the 7D registry.'; END IF;
 
     SELECT count(*) INTO v_history_count FROM accounting.coa_account_definition_history;
-    IF v_history_count <> 77 THEN RAISE EXCEPTION 'Each initial definition must have an insert-history snapshot; found %',v_history_count; END IF;
+    IF v_history_count <> 81 THEN RAISE EXCEPTION 'Each initial definition, including four 0038 headers, must have an insert-history snapshot; found %',v_history_count; END IF;
 
     SELECT count(*) INTO v_source_count FROM accounting.coa_account_definition_sources;
-    IF v_source_count <> 234 THEN RAISE EXCEPTION 'Expected 231 source-register snapshots + 3 verified parent facts; found %',v_source_count; END IF;
+    IF v_source_count <> 266 THEN RAISE EXCEPTION 'Expected 234 original 0037 lineage facts + 32 additive 0038 header lineage facts; found %',v_source_count; END IF;
 
     IF EXISTS (SELECT 1 FROM accounting.coa_decision_evidence WHERE evidence_status NOT IN ('OWNER_DECISION_RECORDED','SOURCE_REFERENCE','PROPOSAL_ONLY'))
        OR EXISTS (SELECT 1 FROM accounting.coa_decision_evidence WHERE evidence_status='PROPOSAL_ONLY' AND decision_ref<>'COA-STAGE1-OWNER-DECISIONS-001') THEN
