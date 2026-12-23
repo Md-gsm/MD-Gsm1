@@ -27,8 +27,8 @@ BEGIN
                     OR canonical_status<>'DESIGN_ONLY'
                     OR release_scope<>'UNASSIGNED'
                     OR posting_eligibility<>'BLOCKED'
-                    OR postable IS NOT FALSE
-                    OR direct_posting_allowed IS NOT FALSE
+                    OR postable IS TRUE
+                    OR direct_posting_allowed IS TRUE
                     OR effective_from IS NOT NULL OR effective_to IS NOT NULL)) THEN
         -- Registry disposition is stored separately from definition attributes.
         RAISE EXCEPTION 'Migration 0040 found an unexpected lifecycle/canonical baseline for account 5106.'
@@ -136,8 +136,8 @@ BEGIN
         IF NEW.canonical_status<>'DESIGN_ONLY'
            OR NEW.release_scope<>'UNASSIGNED'
            OR NEW.posting_eligibility<>'BLOCKED'
-           OR NEW.postable IS NOT FALSE
-           OR NEW.direct_posting_allowed IS NOT FALSE
+           OR NEW.postable IS TRUE
+           OR NEW.direct_posting_allowed IS TRUE
            OR NEW.effective_from IS NOT NULL
            OR NEW.effective_to IS NOT NULL THEN
             RAISE EXCEPTION 'COA 5106 v3 must remain DESIGN_ONLY, unassigned, blocked and without effective dates.'
@@ -188,7 +188,7 @@ BEGIN
               AND canonical_status='DESIGN_ONLY'
               AND release_scope='UNASSIGNED'
               AND posting_eligibility='BLOCKED'
-              AND postable IS FALSE AND direct_posting_allowed IS FALSE
+              AND postable IS NOT TRUE AND direct_posting_allowed IS NOT TRUE
               AND effective_from IS NULL AND effective_to IS NULL
               AND canonical_title_fa IS NULL AND canonical_title_en IS NULL
               AND parent_account_code IS NULL AND canonical_level IS NULL
