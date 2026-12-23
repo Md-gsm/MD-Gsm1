@@ -94,8 +94,20 @@ CREATE FUNCTION accounting.coa_reject_mutation() RETURNS trigger LANGUAGE plpgsq
 BEGIN RAISE EXCEPTION 'COA Stage 1 v3 evidence and definitions are append-only; corrections require a new version.' USING ERRCODE='55000'; END; $$;
 CREATE FUNCTION accounting.coa_record_definition_history() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog AS $$
 BEGIN INSERT INTO accounting.coa_account_definition_history(account_code,definition_version,definition_snapshot) VALUES(NEW.account_code,NEW.definition_version,to_jsonb(NEW)); RETURN NULL; END; $$;
-CREATE FUNCTION accounting.coa_reject_direct_history_insert() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog AS $$
-BEGIN IF pg_trigger_depth()<2 THEN RAISE EXCEPTION 'COA history is trigger-written only.' USING ERRCODE='55000'; END IF; RETURN NEW; END; $$;
+CREATE FUNCTION accounting.coa_guard_history_insert() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog AS $
+DECLARE existing_snapshot jsonb; definition_snapshot jsonb;
+BEGIN
+ SELECT h.definition_snapshot INTO existing_snapshot FROM accounting.coa_account_definition_history h
+  WHERE h.account_code=NEW.account_code AND h.definition_version=NEW.definition_version;
+ IF FOUND THEN
+  IF existing_snapshot IS DISTINCT FROM NEW.definition_snapshot THEN RAISE EXCEPTION 'COA history snapshot conflicts with the immutable existing version.' USING ERRCODE='55000'; END IF;
+  RETURN NULL;
+ END IF;
+ SELECT to_jsonb(d) INTO definition_snapshot FROM accounting.coa_account_definitions d
+  WHERE d.account_code=NEW.account_code AND d.definition_version=NEW.definition_version;
+ IF FOUND AND definition_snapshot IS DISTINCT FROM NEW.definition_snapshot THEN RAISE EXCEPTION 'COA history snapshot must match its source definition.' USING ERRCODE='55000'; END IF;
+ RETURN NEW;
+END; $;
 CREATE FUNCTION accounting.coa_guard_definition_insert() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog AS $$
 DECLARE previous_version integer; registry_kind text;
 BEGIN
@@ -120,7 +132,7 @@ END; $$;
 CREATE VIEW accounting.coa_current_account_definitions AS SELECT DISTINCT ON(account_code) * FROM accounting.coa_account_definitions ORDER BY account_code,definition_version DESC;
 CREATE TRIGGER tr_coa_definition_insert_guard BEFORE INSERT ON accounting.coa_account_definitions FOR EACH ROW EXECUTE FUNCTION accounting.coa_guard_definition_insert();
 CREATE TRIGGER tr_coa_definition_history AFTER INSERT ON accounting.coa_account_definitions FOR EACH ROW EXECUTE FUNCTION accounting.coa_record_definition_history();
-CREATE TRIGGER tr_coa_history_insert_guard BEFORE INSERT ON accounting.coa_account_definition_history FOR EACH ROW EXECUTE FUNCTION accounting.coa_reject_direct_history_insert();
+CREATE TRIGGER tr_coa_history_insert_guard BEFORE INSERT ON accounting.coa_account_definition_history FOR EACH ROW EXECUTE FUNCTION accounting.coa_guard_history_insert();
 DO $$ DECLARE t text; BEGIN
  FOREACH t IN ARRAY ARRAY['coa_decision_evidence','coa_account_registry','coa_account_definitions','coa_account_definition_sources','coa_account_decision_links','coa_account_definition_history','coa_financial_events','coa_event_account_dispositions'] LOOP
   EXECUTE format('CREATE TRIGGER %I BEFORE UPDATE OR DELETE ON accounting.%I FOR EACH ROW EXECUTE FUNCTION accounting.coa_reject_mutation()','tr_'||t||'_immutable',t);
@@ -346,7 +358,7 @@ REVOKE ALL ON TABLE accounting.coa_decision_evidence,accounting.coa_account_regi
 REVOKE ALL ON TABLE accounting.coa_current_account_definitions FROM PUBLIC;
 REVOKE ALL ON FUNCTION accounting.coa_reject_mutation() FROM PUBLIC;
 REVOKE ALL ON FUNCTION accounting.coa_record_definition_history() FROM PUBLIC;
-REVOKE ALL ON FUNCTION accounting.coa_reject_direct_history_insert() FROM PUBLIC;
+REVOKE ALL ON FUNCTION accounting.coa_guard_history_insert() FROM PUBLIC;
 REVOKE ALL ON FUNCTION accounting.coa_guard_definition_insert() FROM PUBLIC;
 COMMENT ON TABLE accounting.coa_account_registry IS '78 identifiers: 77 UUIDv5 accounts and prohibited 110809; source values remain snapshots.';
 COMMENT ON TABLE accounting.coa_account_definitions IS 'Append-only canonical definitions; unresolved fields stay NULL and posting is blocked.';
