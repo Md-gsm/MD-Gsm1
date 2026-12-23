@@ -18,11 +18,6 @@ $migrationPath = Join-Path $repoRoot 'database\migrations\0038_accounting_coa_he
 $manifestPath = Join-Path $repoRoot 'SHA256SUMS.txt'
 $registryPath = Join-Path $repoRoot 'docs\data\MIGRATION_SEQUENCE_REGISTRY_FA.md'
 $actualSha = (Get-FileHash -LiteralPath $migrationPath -Algorithm SHA256).Hash.ToLowerInvariant()
-$manifestMatches = @(Get-Content -LiteralPath $manifestPath | Where-Object { $_ -match '^([0-9a-f]{64})\s+database/migrations/0038_accounting_coa_headers\.sql$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-$migrationPath = Join-Path $repoRoot 'database\migrations\0038_accounting_coa_headers.sql'
-$manifestPath = Join-Path $repoRoot 'SHA256SUMS.txt'
-$registryPath = Join-Path $repoRoot 'docs\data\MIGRATION_SEQUENCE_REGISTRY_FA.md'
-$actualSha = (Get-FileHash -LiteralPath $migrationPath -Algorithm SHA256).Hash.ToLowerInvariant()
 $manifestMatches = @(Get-Content -LiteralPath $manifestPath | Where-Object { $_.EndsWith('  database/migrations/0038_accounting_coa_headers.sql', [StringComparison]::Ordinal) })
 if ($manifestMatches.Count -ne 1) {
     throw 'Expected exactly one Migration 0038 entry in SHA256SUMS.txt.'
@@ -35,11 +30,17 @@ $registryMatches = @(Get-Content -LiteralPath $registryPath | Where-Object { $_.
 if ($registryMatches.Count -ne 1) {
     throw 'Expected exactly one Migration 0038 row in the migration sequence registry.'
 }
-$registryShaMatch = [regex]::Match($registryMatches[0], 'SQL SHA-256 `([0-9a-f]{64})`')
-if (-not $registryShaMatch.Success -or $registryShaMatch.Groups[1].Value -ne $actualSha -or -not $registryMatches[0].Contains('| VERIFIED_DISPOSABLE |')) {
+$registryLabel = 'SQL SHA-256 '
+$registryLabelIndex = $registryMatches[0].IndexOf($registryLabel, [StringComparison]::Ordinal)
+if ($registryLabelIndex -lt 0) {
+    throw 'Migration 0038 registry row has no SQL SHA-256 value.'
+}
+$registrySha = $registryMatches[0].Substring($registryLabelIndex + $registryLabel.Length + 1, 64)
+if ($registrySha -ne $actualSha -or -not $registryMatches[0].Contains('| VERIFIED_DISPOSABLE |')) {
     throw 'COA 0038 migration registry state/checksum is missing, stale, or inconsistent with the SQL file.'
 }
 Write-Host 'PASS: COA 0038 SQL checksum matches both SHA256SUMS.txt and VERIFIED_DISPOSABLE migration registry.' -ForegroundColor Green
+
 $stored = & $PsqlPath -h 127.0.0.1 -p "$Port" -U postgres -d $DatabaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT sha256 FROM mdgsm_migration_history WHERE migration_version=38;"
 if ($LASTEXITCODE -ne 0 -or "$stored".Trim() -notmatch '^[0-9a-f]{64}$') {
     throw 'Migration 0038 checksum witness is missing or malformed.'
@@ -47,7 +48,7 @@ if ($LASTEXITCODE -ne 0 -or "$stored".Trim() -notmatch '^[0-9a-f]{64}$') {
 $original = "$stored".Trim()
 $replayOutput = @(& dotnet run --project $MigratorProject --configuration Release --no-build --no-restore 2>&1)
 $replayExitCode = $LASTEXITCODE
-$replayText = $replayOutput -join "`n"
+$replayText = $replayOutput -join [Environment]::NewLine
 $replayOutput | ForEach-Object { Write-Host $_ }
 if ($replayExitCode -ne 0 -or $replayText -notmatch 'newlyApplied=0;') {
     throw 'Migration 0038 exact replay did not report newlyApplied=0.'
@@ -60,47 +61,7 @@ try {
     $runnerOutput = @(& dotnet run --project $MigratorProject --configuration Release --no-build --no-restore 2>&1)
     $runnerExitCode = $LASTEXITCODE
     $runnerOutput | ForEach-Object { Write-Host $_ }
-    if ($runnerExitCode -eq 0 -or (($runnerOutput -join "`n") -notmatch 'name or checksum mismatch')) {
-        throw 'Migration runner did not reject a changed applied Migration 0038 checksum.'
-    }
-    Write-Host 'PASS: Migration runner rejects changed Migration 0038 checksum.' -ForegroundColor Green
-}
-finally {
-    if ($corrupted) {
-        & $PsqlPath -h 127.0.0.1 -p "$Port" -U postgres -d $DatabaseName -v ON_ERROR_STOP=1 -c "UPDATE mdgsm_migration_history SET sha256='$original' WHERE migration_version=38;"
-        if ($LASTEXITCODE -ne 0) { throw 'Could not restore the disposable Migration 0038 checksum witness.' }
-    }
-}
- })
-$registryMatches = @(Get-Content -LiteralPath $registryPath | Where-Object { $_ -like '*| 0038 |*' })
-if ($manifestMatches.Count -ne 1 -or $manifestMatches[0] -notmatch '^([0-9a-f]{64})' -or $Matches[1] -ne $actualSha) {
-    throw 'COA 0038 SQL SHA-256 does not match exactly one SHA256SUMS.txt entry.'
-}
-if ($registryMatches.Count -ne 1 -or $registryMatches[0] -notmatch 'SQL SHA-256 `([0-9a-f]{64})`' -or $Matches[1] -ne $actualSha -or $registryMatches[0] -notmatch '\| VERIFIED_DISPOSABLE \|') {
-    throw 'COA 0038 migration registry state/checksum is missing, stale, or inconsistent with the SQL file.'
-}
-Write-Host 'PASS: COA 0038 SQL checksum matches both SHA256SUMS.txt and VERIFIED_DISPOSABLE migration registry.' -ForegroundColor Green
-$stored = & $PsqlPath -h 127.0.0.1 -p "$Port" -U postgres -d $DatabaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT sha256 FROM mdgsm_migration_history WHERE migration_version=38;"
-if ($LASTEXITCODE -ne 0 -or "$stored".Trim() -notmatch '^[0-9a-f]{64}$') {
-    throw 'Migration 0038 checksum witness is missing or malformed.'
-}
-$original = "$stored".Trim()
-$replayOutput = @(& dotnet run --project $MigratorProject --configuration Release --no-build --no-restore 2>&1)
-$replayExitCode = $LASTEXITCODE
-$replayText = $replayOutput -join "`n"
-$replayOutput | ForEach-Object { Write-Host $_ }
-if ($replayExitCode -ne 0 -or $replayText -notmatch 'newlyApplied=0;') {
-    throw 'Migration 0038 exact replay did not report newlyApplied=0.'
-}
-$corrupted = $false
-try {
-    & $PsqlPath -h 127.0.0.1 -p "$Port" -U postgres -d $DatabaseName -v ON_ERROR_STOP=1 -c "UPDATE mdgsm_migration_history SET sha256=repeat('0',64) WHERE migration_version=38;"
-    if ($LASTEXITCODE -ne 0) { throw 'Could not tamper with the disposable Migration 0038 checksum witness.' }
-    $corrupted = $true
-    $runnerOutput = @(& dotnet run --project $MigratorProject --configuration Release --no-build --no-restore 2>&1)
-    $runnerExitCode = $LASTEXITCODE
-    $runnerOutput | ForEach-Object { Write-Host $_ }
-    if ($runnerExitCode -eq 0 -or (($runnerOutput -join "`n") -notmatch 'name or checksum mismatch')) {
+    if ($runnerExitCode -eq 0 -or (($runnerOutput -join [Environment]::NewLine) -notmatch 'name or checksum mismatch')) {
         throw 'Migration runner did not reject a changed applied Migration 0038 checksum.'
     }
     Write-Host 'PASS: Migration runner rejects changed Migration 0038 checksum.' -ForegroundColor Green
