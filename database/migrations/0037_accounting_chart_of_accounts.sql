@@ -89,7 +89,6 @@ CREATE TABLE accounting.coa_event_account_dispositions (
  recorded_at_utc timestamptz NOT NULL DEFAULT clock_timestamp(), PRIMARY KEY(account_code,event_code,disposition),
  FOREIGN KEY(source_ref,source_version) REFERENCES accounting.coa_decision_evidence(decision_ref,decision_version), CHECK(isfinite(recorded_at_utc))
 );
-);
 
 CREATE FUNCTION accounting.coa_reject_mutation() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog AS $$
 BEGIN RAISE EXCEPTION 'COA Stage 1 v3 evidence and definitions are append-only; corrections require a new version.' USING ERRCODE='55000'; END; $$;
@@ -270,7 +269,6 @@ INSERT INTO accounting.coa_account_decision_links(account_code,decision_ref,deci
     ('1201', 'WP06-7B-v0.2', 1, 'R2 scope boundary in FE-24/FE-37; not a Posting Release.'),
     ('1202', 'WP06-7B-v0.2', 1, 'R2 scope boundary in FE-24/FE-37; not a Posting Release.'),
     ('6105', 'WP06-7B-v0.2', 1, 'R2 scope boundary in FE-24/FE-37; not a Posting Release.'),
-    ('6103', 'WP06-7B-v0.2', 1, 'R2 scope boundary in FE-24/FE-37; not a Posting Release.');
     ('6105', 'WP06-7B-v0.2', 1, 'R2 scope boundary in FE-24/FE-37; not a Posting Release.'),
     ('6103', 'WP06-7B-v0.2', 1, 'R2 scope boundary in FE-24/FE-37; not a Posting Release.');
 INSERT INTO accounting.coa_financial_events(event_code,disposition,test_id,source_ref,source_version,source_locator) VALUES
