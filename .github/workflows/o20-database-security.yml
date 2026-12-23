@@ -17,18 +17,25 @@ on:
       - "database/migrations/0036_identityaccess_owner_sms_recovery_only.sql"
       - "database/migrations/0037_accounting_chart_of_accounts.sql"
       - "database/migrations/0038_accounting_coa_headers.sql"
+      - "database/migrations/0039_accounting_coa_operational_status.sql"
       - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0037-proof.sql"
       - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0038-proof.sql"
+      - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0039-proof.sql"
       - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0038-concurrency-first.sql"
       - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0038-concurrency-second.sql"
+      - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0039-concurrency-first.sql"
+      - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0039-concurrency-second.sql"
       - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0037-concurrency-first.sql"
       - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0037-concurrency-second.sql"
       - "scripts/ci/test_accounting_coa_0037.sh"
       - "scripts/ci/test_accounting_coa_0038.sh"
+      - "scripts/ci/test_accounting_coa_0039.sh"
       - "scripts/ci/Test-AccountingCoa0037Concurrency.ps1"
       - "scripts/ci/Test-AccountingCoa0037Checksum.ps1"
       - "scripts/ci/Test-AccountingCoa0038Checksum.ps1"
+      - "scripts/ci/Test-AccountingCoa0039Checksum.ps1"
       - "scripts/ci/Test-AccountingCoa0038Concurrency.ps1"
+      - "scripts/ci/Test-AccountingCoa0039Concurrency.ps1"
       - "scripts/Invoke-PostgreSQL18WindowsMigrationTest.ps1"
       - "docs/modules/accounting/**"
       - "docs/finance/workpapers/p4h/7c/WP06-P4H-7C-COA-RECONCILIATION-001_v0.4.md"
@@ -64,18 +71,25 @@ on:
       - "database/migrations/0036_identityaccess_owner_sms_recovery_only.sql"
       - "database/migrations/0037_accounting_chart_of_accounts.sql"
       - "database/migrations/0038_accounting_coa_headers.sql"
+      - "database/migrations/0039_accounting_coa_operational_status.sql"
       - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0037-proof.sql"
       - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0038-proof.sql"
+      - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0039-proof.sql"
       - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0038-concurrency-first.sql"
       - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0038-concurrency-second.sql"
+      - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0039-concurrency-first.sql"
+      - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0039-concurrency-second.sql"
       - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0037-concurrency-first.sql"
       - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0037-concurrency-second.sql"
       - "scripts/ci/test_accounting_coa_0037.sh"
       - "scripts/ci/test_accounting_coa_0038.sh"
+      - "scripts/ci/test_accounting_coa_0039.sh"
       - "scripts/ci/Test-AccountingCoa0037Concurrency.ps1"
       - "scripts/ci/Test-AccountingCoa0037Checksum.ps1"
       - "scripts/ci/Test-AccountingCoa0038Checksum.ps1"
+      - "scripts/ci/Test-AccountingCoa0039Checksum.ps1"
       - "scripts/ci/Test-AccountingCoa0038Concurrency.ps1"
+      - "scripts/ci/Test-AccountingCoa0039Concurrency.ps1"
       - "scripts/Invoke-PostgreSQL18WindowsMigrationTest.ps1"
       - "docs/modules/accounting/**"
       - "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md"
@@ -175,7 +189,7 @@ jobs:
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-restore
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-build
           history="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;")"
-          test "$history" = '29|38'
+          test "$history" = '30|39'
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_organization_migration_0030.sh
           schema_version="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(version)::text FROM mdgsm_schema_version;")"
           test "$schema_version" = '1|1'
@@ -189,6 +203,7 @@ jobs:
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_identityaccess_migration_0036.sh
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_coa_0037.sh
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_coa_0038.sh
+          MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_coa_0039.sh
       - name: Run O-20 source identity, runtime mapping, emergency and worker proofs
         run: >
           dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj

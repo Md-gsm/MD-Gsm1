@@ -117,7 +117,7 @@ BEGIN
           LEFT JOIN accounting.coa_account_definition_history h
             USING (account_code,definition_version)
          WHERE d.account_code IN ('1104','1106','1107','1108')
-           AND h.definition_snapshot IS DISTINCT FROM to_jsonb(d)
+           AND h.definition_snapshot IS DISTINCT FROM CASE WHEN d.definition_version=1 THEN to_jsonb(d)-'account_status' ELSE to_jsonb(d) END
     ) THEN RAISE EXCEPTION 'Each new definition must have an exact immutable history snapshot.'; END IF;
 
     SELECT count(*) INTO v_source_count

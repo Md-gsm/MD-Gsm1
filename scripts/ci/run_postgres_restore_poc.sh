@@ -580,7 +580,11 @@ record DR-04 "$db" "schema-only restore; exact IdentityAccess table set matches 
 pg_dump --data-only --format=custom --file "$tmp/data.custom" "$MDGSM_TEST_DB"
 db="$(new_target dr05)"
 pg_restore --exit-on-error --dbname "$db" "$tmp/schema.custom"
-pg_restore --data-only --exit-on-error --dbname "$db" "$tmp/data.custom"
+# The schema-only target already contains BEFORE/constraint triggers. The
+# privileged restore operator temporarily disables them for the bulk COPY, then
+# pg_restore restores their enabled state. The snapshot and catalog fingerprints
+# below verify exact data parity and that no trigger/ACL state was altered.
+pg_restore --data-only --disable-triggers --exit-on-error --dbname "$db" "$tmp/data.custom"
 check_equal "snapshot $db" "$source_snapshot" "$(snapshot "$db")"
 check_equal "schema catalog $db" "$source_schema_fingerprint" "$(schema_fingerprint "$db")"
 check_equal "security catalog $db" "$source_security_fingerprint" "$(security_catalog_fingerprint "$db")"

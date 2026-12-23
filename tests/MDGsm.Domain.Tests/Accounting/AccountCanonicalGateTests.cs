@@ -262,6 +262,22 @@ public sealed class AccountCanonicalGateTests
         Assert.False(control.CanManualPost("FE-16", TestDate, true));
     }
 
+
+    [Fact]
+    [Trait("TestId", "MDG-COA-GATE-020")]
+    public void Unresolved_lifecycle_status_is_distinct_and_never_eligible_for_posting()
+    {
+        var account = CreateAccount("1101", Guid.CreateVersion7()) with
+        {
+            Status = AccountStatus.Unresolved
+        };
+
+        Assert.Equal(5, (int)AccountStatus.Unresolved);
+        Assert.NotEqual(AccountStatus.Active, AccountStatus.Unresolved);
+        Assert.False(account.CanAutomatedPost("FE-03", TestDate, true));
+        Assert.False(account.CanManualPost("FE-03", TestDate, true));
+    }
+
     private static AccountDefinition CreateAccount(
         string code,
         Guid id,
