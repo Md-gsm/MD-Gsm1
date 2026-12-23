@@ -226,6 +226,23 @@ try {
     & $coaChecksumProof -PsqlPath $psqlPath -Port $port -DatabaseName $databaseName -MigratorProject $migratorProject
     if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0037 changed-checksum rejection proof failed on Windows.' }
 
+    Write-Host 'Running Accounting COA Migration 0038 four-header, lineage, fail-closed, history and rollback proof on Windows PostgreSQL 18...'
+    $coa0038Proof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Accounting\PostgreSQL\chart-of-accounts-0038-proof.sql'
+    if (-not (Test-Path -LiteralPath $coa0038Proof)) { throw "Accounting COA Migration 0038 proof file was not found: $coa0038Proof" }
+    & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -f $coa0038Proof
+    if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0038 PostgreSQL 18 proof failed on Windows.' }
+
+    $coa0038ConcurrencyProof = Join-Path $PSScriptRoot 'ci\Test-AccountingCoa0038Concurrency.ps1'
+    if (-not (Test-Path -LiteralPath $coa0038ConcurrencyProof)) { throw "Accounting COA 0038 concurrency proof script was not found: $coa0038ConcurrencyProof" }
+    & $coa0038ConcurrencyProof -PsqlPath $psqlPath -Port $port -DatabaseName $databaseName
+    if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0038 concurrent-writer PostgreSQL 18 proof failed on Windows.' }
+
+    Write-Host 'Proving the application migration runner rejects a changed Migration 0038 checksum...'
+    $coa0038ChecksumProof = Join-Path $PSScriptRoot 'ci\Test-AccountingCoa0038Checksum.ps1'
+    if (-not (Test-Path -LiteralPath $coa0038ChecksumProof)) { throw "Accounting COA 0038 checksum proof script was not found: $coa0038ChecksumProof" }
+    & $coa0038ChecksumProof -PsqlPath $psqlPath -Port $port -DatabaseName $databaseName -MigratorProject $migratorProject
+    if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0038 changed-checksum rejection proof failed on Windows.' }
+
     Write-Host 'Running the bounded Organization Migration 0018 schema and invariant proof on Windows PostgreSQL 18...'
     $organizationProofPath = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Organization\PostgreSQL\organization_migration_0018_proof.sql'
     if (-not (Test-Path -LiteralPath $organizationProofPath)) { throw "Organization Migration 0018 SQL proof was not found: $organizationProofPath" }
