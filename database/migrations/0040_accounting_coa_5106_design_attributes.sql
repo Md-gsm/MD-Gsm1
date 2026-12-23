@@ -25,9 +25,12 @@ BEGIN
                 WHERE account_code='5106' AND definition_version=2
                   AND (account_status<>'UNRESOLVED'
                     OR canonical_status<>'DESIGN_ONLY'
-                    OR owner_disposition IS NOT NULL)) THEN
-        -- owner_disposition is registry-owned, not a definition column; this
-        -- branch is intentionally guarded below using the actual schema.
+                    OR release_scope<>'UNASSIGNED'
+                    OR posting_eligibility<>'BLOCKED'
+                    OR postable IS NOT FALSE
+                    OR direct_posting_allowed IS NOT FALSE
+                    OR effective_from IS NOT NULL OR effective_to IS NOT NULL)) THEN
+        -- Registry disposition is stored separately from definition attributes.
         RAISE EXCEPTION 'Migration 0040 found an unexpected lifecycle/canonical baseline for account 5106.'
             USING ERRCODE='55000';
     END IF;
