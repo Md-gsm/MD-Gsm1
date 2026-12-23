@@ -164,7 +164,8 @@ BEGIN
        AND conname='ck_coa_account_registry_ordinal_1_82';
     IF v_constraint_count <> 1
        OR v_constraint_definition NOT LIKE '%registry_ordinal >= 1%'
-       OR v_constraint_definition NOT LIKE '%registry_ordinal <= 82%' THEN
+       OR v_constraint_definition NOT LIKE '%registry_ordinal <= 82%'
+       OR NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='accounting.coa_account_registry'::regclass AND conname='ck_coa_account_registry_ordinal_1_82' AND convalidated) THEN
         RAISE EXCEPTION 'Registry ordinal constraint is not the expected validated 1..82 bound.';
     END IF;
 
