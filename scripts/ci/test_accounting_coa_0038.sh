@@ -6,6 +6,26 @@ if [[ ! "$MDGSM_TEST_DB" =~ ^mdgsm_(ci_disposable|identityaccess_disposable)_[0-
   echo "Refusing COA 0038 proof on non-disposable database name: $MDGSM_TEST_DB" >&2
   exit 2
 fi
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$repo_root"
+migration_path="database/migrations/0038_accounting_coa_headers.sql"
+manifest_path="SHA256SUMS.txt"
+registry_path="docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md"
+actual_sha="$(sha256sum "$migration_path" | awk '{print $1}')"
+manifest_sha_lines="$(awk -v path="$migration_path" '$2 == path { print $1 }' "$manifest_path")"
+registry_lines="$(grep -F '| 0038 |' "$registry_path" || true)"
+registry_sha="$(sed -nE 's/.*SQL SHA-256 `([0-9a-f]{64})`.*/\1/p' <<<"$registry_lines")"
+if [[ "$(wc -l <<<"$manifest_sha_lines" | tr -d ' ')" != "1" || "$manifest_sha_lines" != "$actual_sha" ]]; then
+  echo "COA 0038 SQL SHA-256 does not match exactly one SHA256SUMS.txt entry." >&2
+  exit 1
+fi
+registry_status="$(cut -d'|' -f5 <<<"$registry_lines" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+if [[ "$(wc -l <<<"$registry_lines" | tr -d ' ')" != "1" || "$registry_sha" != "$actual_sha" || "$registry_status" != VERIFIED_DISPOSABLE* ]]; then
+  echo "COA 0038 migration registry state/checksum is missing, stale, or inconsistent with the SQL file." >&2
+  exit 1
+fi
+echo "PASS: COA 0038 SQL checksum matches both SHA256SUMS.txt and VERIFIED_DISPOSABLE migration registry."
 marker="$(psql -d postgres -tA -v ON_ERROR_STOP=1 -c "SELECT COALESCE(shobj_description(oid,'pg_database'),'') FROM pg_database WHERE datname='$MDGSM_TEST_DB';")"
 if [[ "$marker" != *MDGSM_DISPOSABLE_TEST_DB* ]]; then
   echo "Refusing COA 0038 proof: database marker is absent." >&2
