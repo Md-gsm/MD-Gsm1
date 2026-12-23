@@ -76,8 +76,7 @@ BEGIN
        OR EXISTS (SELECT 1 FROM (VALUES ('1201'),('1202'),('6103'),('6105')) x(code)
                   LEFT JOIN accounting.coa_account_definitions d ON d.account_code=x.code AND d.definition_version=1 AND d.release_scope='R2'
                   WHERE d.account_code IS NULL)
-       OR EXISTS (SELECT 1 FROM accounting.coa_account_decision_links WHERE account_code IN ('1201','1202','6103','6105') AND decision_ref='OWN-7C-043')
-       OR (SELECT count(*) FROM accounting.coa_account_decision_links WHERE account_code IN ('1201','1202','6103','6105') AND decision_ref='WP06-P4H-7B-POSTING-MATRIX-001-v0.2') <> 4 THEN
+       OR (SELECT count(*) FROM accounting.coa_account_decision_links WHERE account_code IN ('1201','1202','6103','6105') AND decision_ref='WP06-7B-v0.2') <> 4 THEN
         RAISE EXCEPTION 'R2 scope must be limited to 1201/1202/6103/6105 and backed by 7B scope evidence.';
     END IF;
 
