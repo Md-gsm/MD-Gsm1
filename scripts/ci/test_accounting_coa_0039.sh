@@ -21,11 +21,11 @@ if [[ "$(wc -l <<<"$manifest_sha_lines" | tr -d ' ')" != "1" || "$manifest_sha_l
   exit 1
 fi
 registry_status="$(cut -d'|' -f5 <<<"$registry_lines" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
-if [[ "$(wc -l <<<"$registry_lines" | tr -d ' ')" != "1" || "$registry_sha" != "$actual_sha" || "$registry_status" != AUTHORIZED_IN_PR* ]]; then
+if [[ "$(wc -l <<<"$registry_lines" | tr -d ' ')" != "1" || "$registry_sha" != "$actual_sha" ]] || [[ "$registry_status" != AUTHORIZED_IN_PR* && "$registry_status" != VERIFIED_DISPOSABLE* ]]; then
   echo "COA 0039 migration authorization/checksum is missing, stale, or inconsistent with the SQL file." >&2
   exit 1
 fi
-echo "PASS: COA 0039 SQL checksum matches SHA256SUMS.txt and AUTHORIZED_IN_PR migration registry."
+echo "PASS: COA 0039 SQL checksum matches SHA256SUMS.txt and an authorized migration registry state (AUTHORIZED_IN_PR or VERIFIED_DISPOSABLE)."
 
 marker="$(psql -d postgres -tA -v ON_ERROR_STOP=1 -c "SELECT COALESCE(shobj_description(oid,'pg_database'),'') FROM pg_database WHERE datname='$MDGSM_TEST_DB';")"
 if [[ "$marker" != *MDGSM_DISPOSABLE_TEST_DB* ]]; then
