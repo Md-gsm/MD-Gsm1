@@ -22,7 +22,7 @@ try {
     & $PsqlPath -h 127.0.0.1 -p "$Port" -U postgres -d $DatabaseName -v ON_ERROR_STOP=1 -c "UPDATE mdgsm_migration_history SET sha256=repeat('0',64) WHERE migration_version=37;"
     if ($LASTEXITCODE -ne 0) { throw 'Could not tamper with the disposable Migration 0037 checksum witness.' }
     $corrupted = $true
-    $runnerOutput = @(& dotnet run --project $MigratorProject --configuration Release --no-build 2>&1)
+    $runnerOutput = @(& dotnet run --project $MigratorProject --configuration Release --no-build --no-restore 2>&1)
     $runnerExitCode = $LASTEXITCODE
     $runnerOutput | ForEach-Object { Write-Host $_ }
     if ($runnerExitCode -eq 0 -or (($runnerOutput -join "`n") -notmatch 'name or checksum mismatch')) {
