@@ -124,7 +124,7 @@ public sealed record CanonicalAccountAttributes(
     public static IReadOnlyList<string> RequiredVerifiedFields { get; } =
     [
         "AccountId", "AccountCode", "TitleFa", "Level", "AccountClass",
-        "Nature", "NormalBalance", "Postable", "DirectPostingAllowed", "Status",
+        "Postable", "DirectPostingAllowed", "Status",
         "EffectiveFrom", "SubledgerType", "FinancialEventEligibility", "TaxMode",
         "TaxTreatment", "RecognitionGate", "ReconciliationPolicy", "AgingPolicy",
         "StatementMapping", "SourceReference", "DecisionReference", "DefinitionVersion", "AuditReference"
