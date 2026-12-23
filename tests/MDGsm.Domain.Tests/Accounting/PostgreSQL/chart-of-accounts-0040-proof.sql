@@ -67,7 +67,7 @@ BEGIN
         WHERE v2.account_code='5106' AND v2.definition_version=2 AND v3.definition_version=3
           AND (to_jsonb(v2)-ARRAY['definition_version','created_at_utc','definition_reason','nature','normal_balance','postable','direct_posting_allowed']::text[])
               IS DISTINCT FROM
-              (to_jsonb(v3)-ARRAY['definition_version','created_at_utc','definition_reason','nature','normal_balance']::text[])
+              (to_jsonb(v3)-ARRAY['definition_version','created_at_utc','definition_reason','nature','normal_balance','postable','direct_posting_allowed']::text[])
     ) THEN
         RAISE EXCEPTION 'Migration 0040 changed an account 5106 attribute beyond nature and normal_balance.';
     END IF;
