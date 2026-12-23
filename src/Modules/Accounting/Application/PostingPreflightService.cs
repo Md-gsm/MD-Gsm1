@@ -29,7 +29,9 @@ public enum PostingBlockReason
     DebitAccountIneligible,
     CreditAccountIneligible,
     TaxModeDisabled,
-    TaxMatrixNotVerified
+    TaxMatrixNotVerified,
+    ConditionalLineEvaluationUnavailable,
+    MultiLineBalanceEvaluationUnavailable
 }
 
 public sealed record PostingPreflightRequest(
@@ -82,25 +84,29 @@ public sealed class PostingPreflightService(
         if (!period.AllowsPosting(request.EffectiveDate))
             return PostingPreflightResult.Blocked([PostingBlockReason.FiscalPeriodClosedOrDateOutside], rule.Version);
 
-        var debitAccount = await accounts.FindByCodeAsync(rule.DebitAccountCode, cancellationToken);
-        if (debitAccount is null)
-            return PostingPreflightResult.Blocked([PostingBlockReason.DebitAccountNotFound], rule.Version);
-        if (!debitAccount.CanAutomatedPost(request.FinancialEventId, request.EffectiveDate, request.RecognitionEvidencePresent))
-            return PostingPreflightResult.Blocked([PostingBlockReason.DebitAccountIneligible], rule.Version);
-
-        var creditAccount = await accounts.FindByCodeAsync(rule.CreditAccountCode, cancellationToken);
-        if (creditAccount is null)
-            return PostingPreflightResult.Blocked([PostingBlockReason.CreditAccountNotFound], rule.Version);
-        if (!creditAccount.CanAutomatedPost(request.FinancialEventId, request.EffectiveDate, request.RecognitionEvidencePresent))
-            return PostingPreflightResult.Blocked([PostingBlockReason.CreditAccountIneligible], rule.Version);
-
-        if (rule.CreatesTaxLine)
+        if (rule.Lines.Any(line => !string.Equals(line.Condition, "ALWAYS", StringComparison.Ordinal)))
+            return PostingPreflightResult.Blocked([PostingBlockReason.ConditionalLineEvaluationUnavailable], rule.Version);
+        foreach (var line in rule.Lines.OrderBy(line => line.Sequence))
         {
-            if (request.TaxPolicy?.TaxMode == 0)
-                return PostingPreflightResult.Blocked([PostingBlockReason.TaxModeDisabled], rule.Version);
-            if (request.TaxPolicy is null || !request.TaxPolicy.AllowsTaxLine(request.EffectiveDate))
+            var account = await accounts.FindByCodeAsync(line.AccountCode, cancellationToken);
+            var missing = line.Side == PostingSide.Debit ? PostingBlockReason.DebitAccountNotFound : PostingBlockReason.CreditAccountNotFound;
+            var ineligible = line.Side == PostingSide.Debit ? PostingBlockReason.DebitAccountIneligible : PostingBlockReason.CreditAccountIneligible;
+            if (account is null) return PostingPreflightResult.Blocked([missing], rule.Version);
+            if (!account.CanAutomatedPost(request.FinancialEventId, request.EffectiveDate, request.RecognitionEvidencePresent))
+                return PostingPreflightResult.Blocked([ineligible], rule.Version);
+        }
+        foreach (var taxLine in rule.Lines.Where(line => line.IsTaxLine))
+        {
+            if (request.TaxPolicy?.TaxMode == 0) return PostingPreflightResult.Blocked([PostingBlockReason.TaxModeDisabled], rule.Version);
+            if (request.TaxPolicy is null || !request.TaxPolicy.AllowsTaxLine(request.EffectiveDate, taxLine.TaxMatrixVersion,
+                taxLine.TaxMatrixSourceReference, taxLine.TaxEffectiveFrom, taxLine.TaxEffectiveTo))
                 return PostingPreflightResult.Blocked([PostingBlockReason.TaxMatrixNotVerified], rule.Version);
         }
+
+        // Multi-line rules are represented and all lines are checked, but this
+        // preflight has no conditional amount evaluator/balance engine yet.
+        if (rule.Lines.Count > 2)
+            return PostingPreflightResult.Blocked([PostingBlockReason.MultiLineBalanceEvaluationUnavailable], rule.Version);
 
         return PostingPreflightResult.Eligible(rule.Version);
     }
