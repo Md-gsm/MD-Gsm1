@@ -683,11 +683,11 @@ function Invoke-SetupDatabaseQuery([string] $Sql) {
             $safeDiagnostics = @(
                 $output |
                     ForEach-Object { [string]$_ } |
-                    Where-Object { $_ -match '^\\s*(ERROR|DETAIL|HINT|CONTEXT):' } |
+                    Where-Object { $_ -match '^\s*(ERROR|DETAIL|HINT|CONTEXT):' } |
                     ForEach-Object {
                         $line = $_ -replace "'(?:[^']|'')*'", "'<redacted-literal>'"
-                        $line = $line -replace '(?i)\\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\\b', '<redacted-guid>'
-                        $line = $line -replace '(?i)\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b', '<redacted-email>'
+                        $line = $line -replace '(?i)\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b', '<redacted-guid>'
+                        $line = $line -replace '(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b', '<redacted-email>'
                         $line = $line -replace '(?i)CIOwner[0-9a-f]{12}', '<redacted-test-credential>'
                         $line
                     } |
