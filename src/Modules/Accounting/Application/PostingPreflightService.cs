@@ -29,7 +29,9 @@ public enum PostingBlockReason
     DebitAccountIneligible,
     CreditAccountIneligible,
     TaxModeDisabled,
-    TaxMatrixNotVerified
+    TaxMatrixNotVerified,
+    PostingLineAccountNotFound,
+    PostingLineAccountIneligible
 }
 
 public sealed record PostingPreflightRequest(
@@ -82,19 +84,18 @@ public sealed class PostingPreflightService(
         if (!period.AllowsPosting(request.EffectiveDate))
             return PostingPreflightResult.Blocked([PostingBlockReason.FiscalPeriodClosedOrDateOutside], rule.Version);
 
-        var debitAccount = await accounts.FindByCodeAsync(rule.DebitAccountCode, cancellationToken);
-        if (debitAccount is null)
-            return PostingPreflightResult.Blocked([PostingBlockReason.DebitAccountNotFound], rule.Version);
-        if (!debitAccount.CanAutomatedPost(request.FinancialEventId, request.EffectiveDate, request.RecognitionEvidencePresent))
-            return PostingPreflightResult.Blocked([PostingBlockReason.DebitAccountIneligible], rule.Version);
+        // Validate every potential line. Source-event adapters evaluate conditions; this
+        // read-only preflight never executes expressions, calculates amounts or writes journals.
+        foreach (var line in rule.Lines.OrderBy(item => item.Sequence))
+        {
+            var account = await accounts.FindByCodeAsync(line.AccountCode, cancellationToken);
+            if (account is null)
+                return PostingPreflightResult.Blocked([PostingBlockReason.PostingLineAccountNotFound], rule.Version);
+            if (!account.CanAutomatedPost(request.FinancialEventId, request.EffectiveDate, request.RecognitionEvidencePresent))
+                return PostingPreflightResult.Blocked([PostingBlockReason.PostingLineAccountIneligible], rule.Version);
+        }
 
-        var creditAccount = await accounts.FindByCodeAsync(rule.CreditAccountCode, cancellationToken);
-        if (creditAccount is null)
-            return PostingPreflightResult.Blocked([PostingBlockReason.CreditAccountNotFound], rule.Version);
-        if (!creditAccount.CanAutomatedPost(request.FinancialEventId, request.EffectiveDate, request.RecognitionEvidencePresent))
-            return PostingPreflightResult.Blocked([PostingBlockReason.CreditAccountIneligible], rule.Version);
-
-        if (rule.CreatesTaxLine)
+        if (rule.CreatesTaxLine || rule.Lines.Any(line => !string.Equals(line.TaxModeDefinition, "NONE", StringComparison.Ordinal)))
         {
             if (request.TaxPolicy?.TaxMode == 0)
                 return PostingPreflightResult.Blocked([PostingBlockReason.TaxModeDisabled], rule.Version);

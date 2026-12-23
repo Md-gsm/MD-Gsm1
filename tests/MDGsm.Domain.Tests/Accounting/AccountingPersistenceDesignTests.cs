@@ -119,8 +119,8 @@ public sealed class AccountingPersistenceDesignTests
 
     private static JournalLine[] Lines() =>
     [
-        JournalLine.Create(Guid.CreateVersion7(), Guid.CreateVersion7(), "1101", new(100), IrrAmount.Zero),
-        JournalLine.Create(Guid.CreateVersion7(), Guid.CreateVersion7(), "4101", IrrAmount.Zero, new(100))
+        JournalLine.Create(Guid.CreateVersion7(), Guid.CreateVersion7(), "1101", 1, new(100), IrrAmount.Zero),
+        JournalLine.Create(Guid.CreateVersion7(), Guid.CreateVersion7(), "4101", 1, IrrAmount.Zero, new(100))
     ];
 
     private sealed record Payload(int CanonicalizationVersion, string Value) : ICanonicalPostingPayload
