@@ -14,7 +14,12 @@ public enum AccountNormalBalance
 
 public enum AccountStatus
 {
-    Draft, Active, Inactive, Blocked, Retired
+    Draft = 0,
+    Active = 1,
+    Inactive = 2,
+    Blocked = 3,
+    Retired = 4,
+    Unresolved = 5
 }
 
 public enum EvidenceDisposition
