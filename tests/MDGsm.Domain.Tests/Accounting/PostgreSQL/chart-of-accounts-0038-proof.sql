@@ -168,16 +168,24 @@ BEGIN
         RAISE EXCEPTION 'Registry ordinal constraint is not the expected validated 1..82 bound.';
     END IF;
 
-    -- Duplicate code, AccountId and ordinal must fail through database constraints.
+    -- Exercise the three independent unique keys. For the first two probes only,
+    -- widen the CHECK inside a subtransaction so ordinal 83 is valid and cannot
+    -- mask a duplicate code/AccountId failure; the expected exception rolls DDL back.
     BEGIN
+        ALTER TABLE accounting.coa_account_registry DROP CONSTRAINT ck_coa_account_registry_ordinal_1_82;
+        ALTER TABLE accounting.coa_account_registry
+            ADD CONSTRAINT ck_coa_account_registry_ordinal_probe CHECK (registry_ordinal BETWEEN 1 AND 83);
         INSERT INTO accounting.coa_account_registry
             (account_code,account_id,record_kind,registry_ordinal,owner_disposition,release_scope,source_ref,source_version,source_locator)
-        VALUES ('1104','606e74f1-3d2c-5f5a-8cf4-d07ab46317e4','ACCOUNT',79,'DESIGN_ONLY','UNASSIGNED',
+        VALUES ('1104','01020304-0506-4708-890a-0b0c0d0e0f10','ACCOUNT',83,'DESIGN_ONLY','UNASSIGNED',
                 'COA-HEADERS-OWNER-DECISION-002',1,'duplicate code proof');
         RAISE EXCEPTION 'Duplicate account code was unexpectedly accepted.' USING ERRCODE='P0001';
     EXCEPTION WHEN unique_violation THEN NULL;
     END;
     BEGIN
+        ALTER TABLE accounting.coa_account_registry DROP CONSTRAINT ck_coa_account_registry_ordinal_1_82;
+        ALTER TABLE accounting.coa_account_registry
+            ADD CONSTRAINT ck_coa_account_registry_ordinal_probe CHECK (registry_ordinal BETWEEN 1 AND 83);
         INSERT INTO accounting.coa_account_registry
             (account_code,account_id,record_kind,registry_ordinal,owner_disposition,release_scope,source_ref,source_version,source_locator)
         VALUES ('1198','606e74f1-3d2c-5f5a-8cf4-d07ab46317e4','ACCOUNT',83,'DESIGN_ONLY','UNASSIGNED',
@@ -188,7 +196,7 @@ BEGIN
     BEGIN
         INSERT INTO accounting.coa_account_registry
             (account_code,account_id,record_kind,registry_ordinal,owner_disposition,release_scope,source_ref,source_version,source_locator)
-        VALUES ('1199','6a94395f-a11b-51b0-b623-5aa0003a5825','ACCOUNT',82,'DESIGN_ONLY','UNASSIGNED',
+        VALUES ('1199','a36e9f51-e090-4c16-b9f2-4c949cbb44ae','ACCOUNT',82,'DESIGN_ONLY','UNASSIGNED',
                 'COA-HEADERS-OWNER-DECISION-002',1,'duplicate ordinal proof');
         RAISE EXCEPTION 'Duplicate registry ordinal was unexpectedly accepted.' USING ERRCODE='P0001';
     EXCEPTION WHEN unique_violation THEN NULL;
