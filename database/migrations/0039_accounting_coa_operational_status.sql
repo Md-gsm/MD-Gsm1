@@ -176,7 +176,7 @@ CREATE OR REPLACE FUNCTION accounting.coa_require_account_status_evidence()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path=pg_catalog
-AS $
+AS $$
 BEGIN
     IF NEW.account_status IS NULL OR NOT EXISTS (
         SELECT 1
@@ -191,7 +191,7 @@ BEGIN
     END IF;
     RETURN NULL;
 END;
-$;
+$$;
 
 DROP TRIGGER IF EXISTS tr_coa_definition_account_status_evidence
     ON accounting.coa_account_definitions;
