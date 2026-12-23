@@ -168,6 +168,40 @@ CREATE OR REPLACE VIEW accounting.coa_current_account_definitions AS
       FROM accounting.coa_account_definitions
      ORDER BY account_code,definition_version DESC;
 
+
+-- Every newly appended definition version must carry explicit lifecycle-status
+-- source evidence in the same transaction. The deferred constraint permits
+-- the definition insert and its lineage insert to be atomic in either order.
+CREATE OR REPLACE FUNCTION accounting.coa_require_account_status_evidence()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path=pg_catalog
+AS $
+BEGIN
+    IF NEW.account_status IS NULL OR NOT EXISTS (
+        SELECT 1
+          FROM accounting.coa_account_definition_sources s
+         WHERE s.account_code=NEW.account_code
+           AND s.definition_version=NEW.definition_version
+           AND s.attribute_name='account_status'
+           AND s.source_value=to_jsonb(NEW.account_status)
+    ) THEN
+        RAISE EXCEPTION 'Every new COA definition version requires matching account_status source evidence.'
+            USING ERRCODE='23514';
+    END IF;
+    RETURN NULL;
+END;
+$;
+
+DROP TRIGGER IF EXISTS tr_coa_definition_account_status_evidence
+    ON accounting.coa_account_definitions;
+CREATE CONSTRAINT TRIGGER tr_coa_definition_account_status_evidence
+AFTER INSERT ON accounting.coa_account_definitions
+DEFERRABLE INITIALLY DEFERRED
+FOR EACH ROW
+EXECUTE FUNCTION accounting.coa_require_account_status_evidence();
+
+
 INSERT INTO accounting.coa_decision_evidence
     (decision_ref,decision_version,evidence_status,source_ref,source_sha256,source_blob_sha,evidence_locator)
 VALUES
