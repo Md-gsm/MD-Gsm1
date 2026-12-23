@@ -109,7 +109,14 @@ BEGIN
     IF v_history_count <> 81 THEN RAISE EXCEPTION 'Each initial version-1 definition, including four 0038 headers, must retain its immutable history snapshot; found %',v_history_count; END IF;
 
     SELECT count(*) INTO v_source_count FROM accounting.coa_account_definition_sources;
-    IF v_source_count <> 347 THEN RAISE EXCEPTION 'Expected 234 original 0037 lineage facts + 32 additive 0038 header facts + 81 lifecycle-status lineage facts; found %',v_source_count; END IF;
+    IF v_source_count <> 350 THEN
+        RAISE EXCEPTION 'Expected 234 original 0037 lineage facts + 32 additive 0038 header facts + 81 lifecycle-status lineage facts + 3 bounded 0040 account-5106 lineage facts; found %',v_source_count;
+    END IF;
+    IF (SELECT count(*) FROM accounting.coa_account_definition_sources
+         WHERE account_code='5106' AND definition_version=3
+           AND attribute_name IN ('nature','normal_balance','account_status'))<>3 THEN
+        RAISE EXCEPTION 'Migration 0040 must add exactly three bounded lineage facts for account 5106 and no other legacy proof assumptions.';
+    END IF;
 
     IF EXISTS (SELECT 1 FROM accounting.coa_decision_evidence WHERE evidence_status NOT IN ('OWNER_DECISION_RECORDED','SOURCE_REFERENCE','PROPOSAL_ONLY'))
        OR EXISTS (SELECT 1 FROM accounting.coa_decision_evidence WHERE evidence_status='PROPOSAL_ONLY' AND decision_ref<>'COA-STAGE1-OWNER-DECISIONS-001') THEN
