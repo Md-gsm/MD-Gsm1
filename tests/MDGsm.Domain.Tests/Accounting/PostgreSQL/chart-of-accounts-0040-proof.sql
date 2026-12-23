@@ -109,6 +109,7 @@ BEGIN
     END IF;
 
     -- Both definition and source evidence are append-only.
+    v_rejected := false;
     BEGIN
         UPDATE accounting.coa_account_definitions SET nature='Income'
          WHERE account_code='5106' AND definition_version=3;
