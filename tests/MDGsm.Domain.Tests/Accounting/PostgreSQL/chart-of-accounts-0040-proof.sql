@@ -11,10 +11,10 @@ BEGIN
 
     IF (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=1)<>81
        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=2)<>81
-       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=3)<>3
-       OR (SELECT count(*) FROM accounting.coa_account_definitions)<>165
-       OR (SELECT count(*) FROM accounting.coa_account_definition_history)<>165 THEN
-        RAISE EXCEPTION 'Expected 81 v1 + 81 v2 + three v3 rows (two existing concurrency fixtures and 5106).';
+       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=3)<>4
+       OR (SELECT count(*) FROM accounting.coa_account_definitions)<>166
+       OR (SELECT count(*) FROM accounting.coa_account_definition_history)<>166 THEN
+        RAISE EXCEPTION 'Expected 81 v1 + 81 v2 + four v3 rows (three existing concurrency fixtures and 5106).';
     END IF;
 
     IF (SELECT count(*) FROM accounting.coa_current_account_definitions
@@ -71,8 +71,8 @@ BEGIN
     IF EXISTS (
         SELECT 1 FROM accounting.coa_current_account_definitions
         WHERE account_code<>'5106'
-          AND (account_code IN ('1101','1104') AND definition_version<>3
-            OR account_code NOT IN ('1101','1104') AND definition_version<>2)
+          AND (account_code IN ('1101','1104','2101') AND definition_version<>3
+            OR account_code NOT IN ('1101','1104','2101') AND definition_version<>2)
     ) THEN
         RAISE EXCEPTION 'Migration 0040 unexpectedly changed the current version of another account.';
     END IF;
