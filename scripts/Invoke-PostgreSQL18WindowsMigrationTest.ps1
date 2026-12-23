@@ -173,6 +173,12 @@ try {
     & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~PersonsFinancialFieldArchiveMigrationTests" --logger "console;verbosity=normal"
     if ($LASTEXITCODE -ne 0) { throw 'Seeded Migration 0016 archive integration proof failed on Windows PostgreSQL 18.' }
 
+    Write-Host 'Running Accounting COA Migration 0040 design-attribute and lineage proof on Windows PostgreSQL 18...'
+    $coa0040Proof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Accounting\PostgreSQL\chart-of-accounts-0040-proof.sql'
+    if (-not (Test-Path -LiteralPath $coa0040Proof)) { throw "Accounting COA Migration 0040 proof file was not found: $coa0040Proof" }
+    & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -f $coa0040Proof
+    if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0040 PostgreSQL 18 proof failed on Windows.' }
+
     Write-Host 'Applying least-privilege IdentityAccess, Organization and Accounting first-run runtime grants on Windows PostgreSQL 18...'
     $identityGrantsPath = Join-Path $PSScriptRoot '..\database\operations\identityaccess-runtime-role-grants.sql'
     $organizationGrantsPath = Join-Path $PSScriptRoot '..\database\operations\organization-first-run-runtime-role-grants.sql'
