@@ -678,9 +678,26 @@ function Invoke-SetupDatabaseQuery([string] $Sql) {
         $output = & $PsqlPath -X -w -h 127.0.0.1 -p ([string]$port) -U postgres -d mdgsm -v ON_ERROR_STOP=1 -t -A -q -c $Sql 2>&1
         $exitCode = $LASTEXITCODE
         if ($exitCode -ne 0) {
-            $diagnosticLines = @($output | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) }).Count
+            # Keep CI diagnostics useful without exposing credentials, bound values,
+            # or SQL literals from the disposable Owner Login proof query.
+            $safeDiagnostics = @(
+                $output |
+                    ForEach-Object { [string]$_ } |
+                    Where-Object { $_ -match '^\\s*(ERROR|DETAIL|HINT|CONTEXT):' } |
+                    ForEach-Object {
+                        $line = $_ -replace "'(?:[^']|'')*'", "'<redacted-literal>'"
+                        $line = $line -replace '(?i)\\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\\b', '<redacted-guid>'
+                        $line = $line -replace '(?i)\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b', '<redacted-email>'
+                        $line = $line -replace '(?i)CIOwner[0-9a-f]{12}', '<redacted-test-credential>'
+                        $line
+                    } |
+                    Select-Object -First 4
+            )
+            if ($safeDiagnostics.Count -eq 0) {
+                $safeDiagnostics = @('PostgreSQL returned no allow-listed diagnostic fields.')
+            }
             throw ('Owner Login PostgreSQL proof query failed. ExitCode=' + [string]$exitCode +
-                '; DiagnosticLineCount=' + [string]$diagnosticLines + '.')
+                '; SafeDiagnostics=' + ($safeDiagnostics -join ' | '))
         }
         return ((@($output | ForEach-Object { [string]$_ }) -join '').Trim())
     }
