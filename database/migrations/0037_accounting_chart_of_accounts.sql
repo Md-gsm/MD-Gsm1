@@ -107,6 +107,7 @@ BEGIN
  ELSIF previous_version IS NOT NULL AND NEW.definition_version<>previous_version+1 THEN RAISE EXCEPTION 'COA definition version must advance exactly once; expected %, received %.',previous_version+1,NEW.definition_version USING ERRCODE='23514'; END IF;
  IF NEW.parent_account_code IS NOT NULL THEN
   IF NOT EXISTS(SELECT 1 FROM accounting.coa_account_registry WHERE account_code=NEW.parent_account_code AND record_kind='ACCOUNT') THEN RAISE EXCEPTION 'Parent must be a usable ACCOUNT identifier.' USING ERRCODE='23514'; END IF;
+  IF NOT EXISTS(SELECT 1 FROM accounting.coa_account_definitions WHERE account_code=NEW.parent_account_code) THEN RAISE EXCEPTION 'Parent must have a definition before it can be referenced.' USING ERRCODE='23514'; END IF;
   IF EXISTS(WITH RECURSIVE a(code,parent,path) AS (
     SELECT d.account_code,d.parent_account_code,ARRAY[d.account_code]::varchar[] FROM (SELECT x.account_code,x.parent_account_code FROM accounting.coa_account_definitions x WHERE x.account_code=NEW.parent_account_code ORDER BY x.definition_version DESC LIMIT 1) d
     UNION ALL SELECT p.account_code,p.parent_account_code,a.path||p.account_code FROM a JOIN LATERAL(SELECT x.account_code,x.parent_account_code FROM accounting.coa_account_definitions x WHERE x.account_code=a.parent ORDER BY x.definition_version DESC LIMIT 1) p ON true WHERE a.parent IS NOT NULL
@@ -342,6 +343,7 @@ INSERT INTO accounting.coa_event_account_dispositions(account_code,event_code,di
     ('110302', 'FE-18', 'CANDIDATE_ONLY', 'PSP reconciliation control only', 'WP06-7B-v0.2', 1, '§3');
 
 REVOKE ALL ON TABLE accounting.coa_decision_evidence,accounting.coa_account_registry,accounting.coa_account_definitions,accounting.coa_account_definition_sources,accounting.coa_account_decision_links,accounting.coa_account_definition_history,accounting.coa_financial_events,accounting.coa_event_account_dispositions FROM PUBLIC;
+REVOKE ALL ON TABLE accounting.coa_current_account_definitions FROM PUBLIC;
 REVOKE ALL ON FUNCTION accounting.coa_reject_mutation() FROM PUBLIC;
 REVOKE ALL ON FUNCTION accounting.coa_record_definition_history() FROM PUBLIC;
 REVOKE ALL ON FUNCTION accounting.coa_reject_direct_history_insert() FROM PUBLIC;
