@@ -269,7 +269,6 @@ INSERT INTO accounting.coa_account_decision_links(account_code,decision_ref,deci
     ('1201', 'WP06-7B-v0.2', 1, 'R2 scope boundary in FE-24/FE-37; not a Posting Release.'),
     ('1202', 'WP06-7B-v0.2', 1, 'R2 scope boundary in FE-24/FE-37; not a Posting Release.'),
     ('6105', 'WP06-7B-v0.2', 1, 'R2 scope boundary in FE-24/FE-37; not a Posting Release.'),
-    ('6105', 'WP06-7B-v0.2', 1, 'R2 scope boundary in FE-24/FE-37; not a Posting Release.'),
     ('6103', 'WP06-7B-v0.2', 1, 'R2 scope boundary in FE-24/FE-37; not a Posting Release.');
 INSERT INTO accounting.coa_financial_events(event_code,disposition,test_id,source_ref,source_version,source_locator) VALUES
     ('FE-01', 'POSTING_BLOCKED', 'MDG-FIN-GATE-001', 'WP06-7B-v0.2', 1, '§3'),
