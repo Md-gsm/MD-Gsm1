@@ -17,6 +17,13 @@ if ($LASTEXITCODE -ne 0 -or "$stored".Trim() -notmatch '^[0-9a-f]{64}$') {
     throw 'Migration 0038 checksum witness is missing or malformed.'
 }
 $original = "$stored".Trim()
+$replayOutput = @(& dotnet run --project $MigratorProject --configuration Release --no-build --no-restore 2>&1)
+$replayExitCode = $LASTEXITCODE
+$replayText = $replayOutput -join "`n"
+$replayOutput | ForEach-Object { Write-Host $_ }
+if ($replayExitCode -ne 0 -or $replayText -notmatch 'newlyApplied=0;') {
+    throw 'Migration 0038 exact replay did not report newlyApplied=0.'
+}
 $corrupted = $false
 try {
     & $PsqlPath -h 127.0.0.1 -p "$Port" -U postgres -d $DatabaseName -v ON_ERROR_STOP=1 -c "UPDATE mdgsm_migration_history SET sha256=repeat('0',64) WHERE migration_version=38;"
