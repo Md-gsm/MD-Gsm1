@@ -63,14 +63,17 @@ BEGIN
         RAISE EXCEPTION 'A parent must be same-group, exactly one level above and explicitly non-postable.';
     END IF;
     IF (SELECT count(*) FROM accounting.coa_account_hierarchy_sources WHERE hierarchy_version=1
-         AND attribute_name='account_group_code' AND source_ref='MDG-ARCH-MASTER-001-v3.0.4'
-         AND evidence_status='VERIFIED_SOURCE_FACT')<>81
+         AND attribute_name='account_group_code' AND source_ref='MDG-ARCH-MASTER-001-V3.0.4'
+         AND source_kind='ARCHITECTURE' AND evidence_status='VERIFIED_SOURCE_FACT')<>81
        OR (SELECT count(*) FROM accounting.coa_account_hierarchy_sources WHERE hierarchy_version=1
-         AND attribute_name='canonical_level' AND source_ref='MDG-ARCH-MASTER-001-v3.0.4'
-         AND evidence_status='VERIFIED_SOURCE_FACT')<>81
+         AND attribute_name='canonical_level' AND source_ref='MDG-ARCH-MASTER-001-V3.0.4'
+         AND source_kind='ARCHITECTURE' AND evidence_status='VERIFIED_SOURCE_FACT')<>81
        OR (SELECT count(*) FROM accounting.coa_account_hierarchy_sources WHERE hierarchy_version=1
          AND attribute_name='parent_node_code' AND source_ref='WP06-7C-v0.4'
-         AND evidence_status='VERIFIED_SOURCE_FACT')<>3 THEN
+         AND source_kind='CONTROLLED_WORKPAPER' AND evidence_status='VERIFIED_SOURCE_FACT')<>3
+       OR (SELECT count(*) FROM accounting.coa_account_hierarchy_sources WHERE hierarchy_version=1
+         AND attribute_name='parent_node_code' AND source_ref='MDG-ARCH-MASTER-001-V3.0.4'
+         AND source_kind='ARCHITECTURE' AND evidence_status='VERIFIED_SOURCE_FACT')<>61 THEN
         RAISE EXCEPTION 'Stage 2 hierarchy source lineage does not retain architecture and 7C facts.';
     END IF;
     SELECT count(*) INTO v_owner_edges FROM accounting.coa_account_hierarchy_sources
@@ -102,7 +105,7 @@ DO $cycle_rejection$
 BEGIN
     INSERT INTO accounting.coa_account_hierarchy_versions
         (hierarchy_version,source_ref,source_version,decision_ref,decision_version,version_reason)
-    VALUES (2,'MDG-ARCH-MASTER-001-v3.0.4',1,'COA-HIERARCHY-OWNER-APPROVAL-0043',1,'Negative proof only.');
+    VALUES (2,'MDG-ARCH-MASTER-001-V3.0.4',1,'COA-HIERARCHY-OWNER-APPROVAL-0043',1,'Negative proof only.');
     BEGIN
         INSERT INTO accounting.coa_account_hierarchy_nodes
             (hierarchy_version,account_code,account_id,account_group_code,canonical_level,
@@ -140,12 +143,12 @@ BEGIN
         INSERT INTO accounting.coa_account_hierarchy_nodes
             (hierarchy_version,account_code,account_id,account_group_code,canonical_level,
              parent_group_code,parent_account_code,parent_node_code,parent_node_kind,postable,direct_posting_allowed)
-        SELECT 2,'1104',r.account_id,'1',2,'1',NULL,'1','GROUP',FALSE,FALSE
+        SELECT 2,'1104',r.account_id,'1',2,'1',NULL,'1','GROUP',TRUE,TRUE
           FROM accounting.coa_account_registry r WHERE r.account_code='1104';
         INSERT INTO accounting.coa_account_hierarchy_nodes
             (hierarchy_version,account_code,account_id,account_group_code,canonical_level,
              parent_group_code,parent_account_code,parent_node_code,parent_node_kind,postable,direct_posting_allowed)
-        SELECT 2,'110401',r.account_id,'1',3,NULL,'1104','1104','ACCOUNT',TRUE,TRUE
+        SELECT 2,'110401',r.account_id,'1',3,NULL,'1104','1104','ACCOUNT',FALSE,FALSE
           FROM accounting.coa_account_registry r WHERE r.account_code='110401';
         RAISE EXCEPTION 'COA_STAGE2_PARENT_DIRECT_POSTING_WAS_NOT_REJECTED' USING ERRCODE='P0001';
     EXCEPTION WHEN check_violation THEN NULL;
