@@ -18,7 +18,7 @@ $runnerPath=Join-Path $PSScriptRoot '..\Invoke-PostgreSQL18WindowsMigrationTest.
 $workflowPath=Join-Path $repoRoot '.github\workflows\persons-module-gates.yml'
 $domainDefinitionPath=Join-Path $repoRoot 'src\Modules\Accounting\Domain\AccountDefinition.cs'
 $domainValidatorPath=Join-Path $repoRoot 'src\Modules\Accounting\Domain\AccountRegistryValidator.cs'
-$domainTestsPath=Join-Path $repoRoot 'tests\MDGsm.Domain.Tests\Accounting\AccountRegistryValidatorTests.cs'
+$domainTestsPath=Join-Path $repoRoot 'tests\MDGsm.Domain.Tests\Accounting\AccountCanonicalGateTests.cs'
 foreach($path in @($migrationPath,$proofPath,$validatorPath,$manifestPath,$registryPath,$runnerPath,$workflowPath,$domainDefinitionPath,$domainValidatorPath,$domainTestsPath)){
  if(-not(Test-Path -LiteralPath $path)){throw "Required COA 0043 file missing: $path"}
 }
