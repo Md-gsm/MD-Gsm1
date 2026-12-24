@@ -12,21 +12,21 @@ DECLARE
 BEGIN
     SELECT count(*) INTO v_accounts
       FROM accounting.coa_current_account_definitions
-     WHERE definition_version=4;
+     WHERE definition_version>=3;
     SELECT count(*) INTO v_definitions
       FROM accounting.coa_account_definitions
-     WHERE definition_version=4;
+     WHERE definition_version>=3;
     SELECT count(*) INTO v_history
       FROM accounting.coa_account_definition_history;
     SELECT count(*),count(DISTINCT (account_code,definition_version))
       INTO v_feature_rows,v_feature_sets
       FROM accounting.coa_account_canonical_feature_evidence
-     WHERE definition_version=4;
+     WHERE definition_version>=3;
     SELECT count(*) FILTER (WHERE feature_status='UNRESOLVED'),
            count(*) FILTER (WHERE feature_status='BLOCKED')
       INTO v_unresolved,v_blocked
       FROM accounting.coa_account_canonical_feature_evidence
-     WHERE definition_version=4;
+     WHERE definition_version>=3;
     SELECT count(*) INTO v_parent_count
       FROM accounting.coa_current_account_definitions
      WHERE account_code IN ('1103','1104','1106','1107','1108','6108','6202')
@@ -53,12 +53,12 @@ BEGIN
 
     IF EXISTS (
         SELECT 1 FROM accounting.coa_account_canonical_feature_evidence
-         WHERE definition_version=4
+         WHERE definition_version>=3
            AND feature_status='VERIFIED'
            AND (canonical_value='null'::jsonb OR candidate_value IS NOT NULL OR rationale IS NOT NULL)
     ) OR EXISTS (
         SELECT 1 FROM accounting.coa_account_canonical_feature_evidence
-         WHERE definition_version=4
+         WHERE definition_version>=3
            AND feature_status='UNRESOLVED'
            AND canonical_value<>'null'::jsonb
     ) THEN
@@ -107,7 +107,7 @@ BEGIN
     IF EXISTS (
         SELECT 1
           FROM accounting.coa_account_canonical_feature_evidence
-         WHERE definition_version=4
+         WHERE definition_version>=3
            AND source_ref IS NULL
     ) OR EXISTS (
         SELECT 1
@@ -126,7 +126,7 @@ BEGIN
     BEGIN
         UPDATE accounting.coa_account_canonical_feature_evidence
            SET rationale='tamper'
-         WHERE account_code='1101' AND definition_version=4 AND feature_name='Nature';
+         WHERE account_code='1101' AND definition_version=3 AND feature_name='Nature';
         RAISE EXCEPTION 'COA 0044 immutable feature evidence accepted UPDATE.';
     EXCEPTION WHEN SQLSTATE '55000' THEN
         NULL;
@@ -134,7 +134,7 @@ BEGIN
 
     BEGIN
         DELETE FROM accounting.coa_account_canonical_feature_evidence
-         WHERE account_code='1101' AND definition_version=4 AND feature_name='Nature';
+         WHERE account_code='1101' AND definition_version=3 AND feature_name='Nature';
         RAISE EXCEPTION 'COA 0044 immutable feature evidence accepted DELETE.';
     EXCEPTION WHEN SQLSTATE '55000' THEN
         NULL;
@@ -152,7 +152,7 @@ BEGIN
             canonical_status,release_scope,posting_eligibility,definition_reason,account_status,
             dimensions,recognition_rule
         )
-        SELECT account_code,5,canonical_title_fa,canonical_title_en,parent_account_code,
+        SELECT account_code,4,canonical_title_fa,canonical_title_en,parent_account_code,
                canonical_level,account_class,nature,normal_balance,postable,direct_posting_allowed,
                subledger_contract,tax_mode_constraint,effective_from,effective_to,
                canonical_status,release_scope,'BLOCKED','proof: missing Stage 3 evidence',account_status,
@@ -179,7 +179,7 @@ BEGIN
             canonical_status,release_scope,posting_eligibility,definition_reason,account_status,
             dimensions,recognition_rule
         )
-        SELECT account_code,5,canonical_title_fa,canonical_title_en,parent_account_code,
+        SELECT account_code,4,canonical_title_fa,canonical_title_en,parent_account_code,
                canonical_level,account_class,nature,normal_balance,postable,direct_posting_allowed,
                subledger_contract,tax_mode_constraint,effective_from,effective_to,
                canonical_status,release_scope,'BLOCKED','proof: mismatched Stage 3 feature value',account_status,
@@ -191,7 +191,7 @@ BEGIN
             account_code,definition_version,feature_name,feature_status,canonical_value,
             source_kind,source_evidence_status,source_ref,source_version,source_locator,rationale
         ) VALUES (
-            '1101',5,'RecognitionRule','BLOCKED','"UNSUPPORTED"'::jsonb,
+            '1101',4,'RecognitionRule','BLOCKED','"UNSUPPORTED"'::jsonb,
             'SOURCE_REGISTER','UNRESOLVED','COA-76-SOURCE-REGISTER',1,
             'COA 0044 negative proof','Mismatched canonical value must be rejected.'
         );
@@ -204,8 +204,8 @@ $mismatch$;
 
 DO $cleanup$
 BEGIN
-    IF EXISTS (SELECT 1 FROM accounting.coa_account_definitions WHERE account_code='1101' AND definition_version=5)
-       OR EXISTS (SELECT 1 FROM accounting.coa_account_canonical_feature_evidence WHERE account_code='1101' AND definition_version=5) THEN
+    IF EXISTS (SELECT 1 FROM accounting.coa_account_definitions WHERE account_code='1101' AND definition_version=4)
+       OR EXISTS (SELECT 1 FROM accounting.coa_account_canonical_feature_evidence WHERE account_code='1101' AND definition_version=4) THEN
         RAISE EXCEPTION 'COA 0044 negative proofs left uncommitted v5 records behind.';
     END IF;
 END;

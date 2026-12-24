@@ -1,5 +1,5 @@
 -- Migration 0044: Stage 3 versioned canonical account features and evidence.
--- One immutable v4 definition per usable account. Unapproved source snapshots remain candidates;
+-- One immutable Stage 3 definition per usable account. Unapproved source snapshots remain candidates;
 -- missing or unsupported values are explicitly UNRESOLVED/BLOCKED. Posting remains blocked.
 
 DO $preflight$
@@ -97,7 +97,7 @@ COMMENT ON COLUMN accounting.coa_account_definitions.recognition_rule IS
 
 CREATE TABLE accounting.coa_account_canonical_feature_evidence (
     account_code varchar(6) NOT NULL,
-    definition_version integer NOT NULL CHECK (definition_version>=4),
+    definition_version integer NOT NULL CHECK (definition_version>=3),
     feature_name text NOT NULL CHECK (feature_name IN (
         'AccountClass','Nature','NormalBalance','EffectiveFrom','EffectiveTo',
         'LifecycleStatus','Postable','DirectPostingAllowed','SubledgerContract',
@@ -222,7 +222,7 @@ DECLARE
     v_count integer;
     v_distinct integer;
 BEGIN
-    IF NEW.definition_version>=4 THEN
+    IF NEW.definition_version>=3 THEN
         SELECT count(*),count(DISTINCT feature_name)
           INTO v_count,v_distinct
           FROM accounting.coa_account_canonical_feature_evidence
@@ -299,22 +299,23 @@ INSERT INTO accounting.coa_account_definition_sources (
     account_code,definition_version,attribute_name,source_kind,evidence_status,
     source_ref,source_version,source_locator,source_value
 )
-SELECT p.account_code,4,a.attribute_name,'CONTROLLED_WORKPAPER','UNRESOLVED',
+SELECT p.account_code,d.definition_version,a.attribute_name,'CONTROLLED_WORKPAPER','UNRESOLVED',
        'WP06-7C-v0.4',1,
        '§4 source-backed parent relationship; Stage 2 hierarchy guard requires non-postable parent; retained as blocked structural restriction.',
        'false'::jsonb
   FROM (VALUES ('1103'::varchar),('6108'::varchar),('6202'::varchar)) p(account_code)
+  JOIN accounting.coa_current_account_definitions d USING (account_code)
  CROSS JOIN (VALUES ('postable'::text),('direct_posting_allowed'::text)) a(attribute_name)
 ON CONFLICT (account_code,definition_version,attribute_name,source_ref) DO NOTHING;
 
--- Persist the Stage 2 structural no-direct-posting rule in the same v4 definition.
+-- Persist the Stage 2 structural no-direct-posting rule in the same Stage 3 definition.
 -- Four header guards have exact owner approval; the three historical parents remain
 -- BLOCKED because the workpaper proves parentage, not a separate Nature/Posting policy.
 INSERT INTO accounting.coa_account_definition_sources (
     account_code,definition_version,attribute_name,source_kind,evidence_status,
     source_ref,source_version,source_locator,source_value,decision_ref,decision_version
 )
-SELECT p.account_code,4,a.attribute_name,p.source_kind,p.evidence_status,
+SELECT p.account_code,d.definition_version,a.attribute_name,p.source_kind,p.evidence_status,
        p.source_ref,1,p.source_locator,'false'::jsonb,
        p.decision_ref,p.decision_version
   FROM (VALUES
@@ -328,19 +329,20 @@ SELECT p.account_code,4,a.attribute_name,p.source_kind,p.evidence_status,
         ('6108','CONTROLLED_WORKPAPER','UNRESOLVED','WP06-7C-v0.4','§4 parent fact; Stage 2 structural no-postable guard; canonical approval unresolved',NULL),
         ('6202','CONTROLLED_WORKPAPER','UNRESOLVED','WP06-7C-v0.4','§4 parent fact; Stage 2 structural no-postable guard; canonical approval unresolved',NULL)
        ) p(account_code,source_kind,evidence_status,source_ref,source_locator,decision_ref)
+  JOIN accounting.coa_current_account_definitions d USING (account_code)
  CROSS JOIN (VALUES ('postable'::text),('direct_posting_allowed'::text)) a(attribute_name)
 ON CONFLICT (account_code,definition_version,attribute_name,source_ref) DO NOTHING;
 
 -- Add one source row for every Stage 3 feature not already represented in v4.
 -- Raw v1.2/v1.5/source-register values are snapshots only and never auto-promoted.
-WITH current_v4 AS (
-    SELECT * FROM accounting.coa_account_definitions WHERE definition_version=4
+WITH current_stage3 AS (
+    SELECT * FROM accounting.coa_current_account_definitions WHERE definition_version>=3
 ),
 feature_values AS (
     SELECT d.account_code,d.definition_version,d.account_status,
            f.attribute_name,f.canonical_value,f.candidate_value,
            r.source_ref,r.source_version,r.source_locator
-      FROM current_v4 d
+      FROM current_stage3 d
       JOIN accounting.coa_account_registry r USING (account_code)
       JOIN accounting.coa_stage1_account_audit a
         ON a.batch_id='COA-STAGE1-AUDIT-0042' AND a.account_code=d.account_code
