@@ -128,12 +128,20 @@ BEGIN
        OR to_regclass('accounting.coa_current_account_tree') IS NOT NULL
        OR EXISTS (
            SELECT 1 FROM accounting.coa_decision_evidence
-            WHERE decision_ref IN ('MDG-ARCH-MASTER-001-v3.0.4','COA-HIERARCHY-OWNER-APPROVAL-0043')
+            WHERE decision_ref='COA-HIERARCHY-OWNER-APPROVAL-0043'
        ) THEN
         RAISE EXCEPTION 'Migration 0043 hierarchy objects/evidence already exist; refusing ambiguous partial apply.'
             USING ERRCODE='55000';
     END IF;
-    IF (SELECT count(*) FROM accounting.coa_account_registry WHERE record_kind='ACCOUNT' AND account_id IS NOT NULL)<>81
+    IF NOT EXISTS (
+           SELECT 1 FROM accounting.coa_decision_evidence
+            WHERE decision_ref='MDG-ARCH-MASTER-001-V3.0.4' AND decision_version=1
+              AND evidence_status='SOURCE_REFERENCE'
+              AND source_ref='docs/architecture/MDG-ARCH-MASTER-001_v3.0.4.txt'
+              AND source_sha256='b55dfd82ab1aaa7af0f6bb7bf79dfba731c22cd12fd4e140f22b0aeaa1c9065a'
+              AND source_blob_sha='2ed6e1f98e31f9bce323db1e9faabd6f80ae4f77'
+       )
+       OR (SELECT count(*) FROM accounting.coa_account_registry WHERE record_kind='ACCOUNT' AND account_id IS NOT NULL)<>81
        OR (SELECT count(*) FROM accounting.coa_current_account_definitions)<>81
        OR (SELECT count(*) FROM accounting.coa_current_account_titles)<>81
        OR (SELECT count(*) FROM accounting.coa_account_definition_history)<>163
@@ -175,11 +183,6 @@ $preflight$;
 INSERT INTO accounting.coa_decision_evidence
     (decision_ref,decision_version,evidence_status,source_ref,source_sha256,source_blob_sha,evidence_locator)
 VALUES
-    ('MDG-ARCH-MASTER-001-v3.0.4',1,'SOURCE_REFERENCE',
-     'docs/architecture/MDG-ARCH-MASTER-001_v3.0.4.txt',
-     'b55dfd82ab1aaa7af0f6bb7bf79dfba731c22cd12fd4e140f22b0aeaa1c9065a',
-     '2ed6e1f98e31f9bce323db1e9faabd6f80ae4f77',
-     'Appendix C.1-C.6 — four-level account coding and six accounting groups.'),
     ('COA-HIERARCHY-OWNER-APPROVAL-0043',1,'OWNER_DECISION_RECORDED',
      'OWNER-CHAT-2026-12-24',NULL,NULL,
      'Owner-confirmed 2026-12-24: 110401..110404→1104; 110601..110602→1106; 110701..110703→1107; 110801..110808→1108.');
@@ -199,12 +202,12 @@ CREATE TABLE accounting.coa_account_groups (
 INSERT INTO accounting.coa_account_groups
     (group_code,group_level,group_ordinal,title_fa,architecture_section,source_ref,source_version)
 VALUES
-    ('1',1,1,'دارایی‌ها','C.2','MDG-ARCH-MASTER-001-v3.0.4',1),
-    ('2',1,2,'بدهی‌ها','C.3','MDG-ARCH-MASTER-001-v3.0.4',1),
-    ('3',1,3,'حقوق مالکانه','C.4','MDG-ARCH-MASTER-001-v3.0.4',1),
-    ('4',1,4,'درآمد و کاهنده درآمد','C.5','MDG-ARCH-MASTER-001-v3.0.4',1),
-    ('5',1,5,'بهای تمام‌شده','C.6','MDG-ARCH-MASTER-001-v3.0.4',1),
-    ('6',1,6,'هزینه‌ها','C.6','MDG-ARCH-MASTER-001-v3.0.4',1);
+    ('1',1,1,'دارایی‌ها','C.2','MDG-ARCH-MASTER-001-V3.0.4',1),
+    ('2',1,2,'بدهی‌ها','C.3','MDG-ARCH-MASTER-001-V3.0.4',1),
+    ('3',1,3,'حقوق مالکانه','C.4','MDG-ARCH-MASTER-001-V3.0.4',1),
+    ('4',1,4,'درآمد و کاهنده درآمد','C.5','MDG-ARCH-MASTER-001-V3.0.4',1),
+    ('5',1,5,'بهای تمام‌شده','C.6','MDG-ARCH-MASTER-001-V3.0.4',1),
+    ('6',1,6,'هزینه‌ها','C.6','MDG-ARCH-MASTER-001-V3.0.4',1);
 
 CREATE TABLE accounting.coa_account_hierarchy_versions (
     hierarchy_version integer PRIMARY KEY CHECK (hierarchy_version>0),
@@ -260,7 +263,7 @@ CREATE TABLE accounting.coa_account_hierarchy_sources (
     hierarchy_version integer NOT NULL,
     account_code varchar(6) NOT NULL,
     attribute_name text NOT NULL CHECK (attribute_name IN ('account_group_code','canonical_level','parent_node_code')),
-    source_kind text NOT NULL CHECK (source_kind IN ('CONTROLLED_WORKPAPER','OWNER_DECISION')),
+    source_kind text NOT NULL CHECK (source_kind IN ('ARCHITECTURE','CONTROLLED_WORKPAPER','OWNER_DECISION')),
     evidence_status text NOT NULL CHECK (evidence_status IN ('VERIFIED_SOURCE_FACT','OWNER_DECISION_REFERENCE')),
     source_ref text NOT NULL,
     source_version smallint NOT NULL,
@@ -397,23 +400,23 @@ BEGIN
        OR NOT EXISTS (
             SELECT 1 FROM accounting.coa_account_hierarchy_sources
              WHERE hierarchy_version=NEW.hierarchy_version AND account_code=NEW.account_code
-               AND attribute_name='account_group_code' AND source_ref='MDG-ARCH-MASTER-001-v3.0.4'
-               AND source_kind='CONTROLLED_WORKPAPER' AND evidence_status='VERIFIED_SOURCE_FACT'
+               AND attribute_name='account_group_code' AND source_ref='MDG-ARCH-MASTER-001-V3.0.4'
+               AND source_kind='ARCHITECTURE' AND evidence_status='VERIFIED_SOURCE_FACT'
                AND source_value=to_jsonb(NEW.account_group_code)
        )
        OR NOT EXISTS (
             SELECT 1 FROM accounting.coa_account_hierarchy_sources
              WHERE hierarchy_version=NEW.hierarchy_version AND account_code=NEW.account_code
-               AND attribute_name='canonical_level' AND source_ref='MDG-ARCH-MASTER-001-v3.0.4'
-               AND source_kind='CONTROLLED_WORKPAPER' AND evidence_status='VERIFIED_SOURCE_FACT'
+               AND attribute_name='canonical_level' AND source_ref='MDG-ARCH-MASTER-001-V3.0.4'
+               AND source_kind='ARCHITECTURE' AND evidence_status='VERIFIED_SOURCE_FACT'
                AND source_value=to_jsonb(NEW.canonical_level)
        ) THEN
         RAISE EXCEPTION 'Every hierarchy node requires exact group and level evidence.' USING ERRCODE='23514';
     END IF;
 
     IF NEW.parent_node_kind='GROUP' THEN
-        v_expected_parent_source := 'MDG-ARCH-MASTER-001-v3.0.4';
-        v_expected_parent_kind := 'CONTROLLED_WORKPAPER';
+        v_expected_parent_source := 'MDG-ARCH-MASTER-001-V3.0.4';
+        v_expected_parent_kind := 'ARCHITECTURE';
     ELSIF NEW.account_code IN ('110302','610801','620201') THEN
         v_expected_parent_source := 'WP06-7C-v0.4';
         v_expected_parent_kind := 'CONTROLLED_WORKPAPER';
@@ -428,7 +431,7 @@ BEGIN
            AND attribute_name='parent_node_code' AND source_ref=v_expected_parent_source
            AND source_kind=v_expected_parent_kind AND source_value=to_jsonb(NEW.parent_node_code)
            AND (
-             (v_expected_parent_kind='CONTROLLED_WORKPAPER' AND evidence_status='VERIFIED_SOURCE_FACT' AND decision_ref IS NULL)
+             (v_expected_parent_kind IN ('ARCHITECTURE','CONTROLLED_WORKPAPER') AND evidence_status='VERIFIED_SOURCE_FACT' AND decision_ref IS NULL)
              OR
              (v_expected_parent_kind='OWNER_DECISION' AND evidence_status='OWNER_DECISION_REFERENCE'
                 AND decision_ref='COA-HIERARCHY-OWNER-APPROVAL-0043' AND decision_version=1)
@@ -516,7 +519,7 @@ REVOKE ALL ON FUNCTION accounting.coa_require_complete_hierarchy_version() FROM 
 
 INSERT INTO accounting.coa_account_hierarchy_versions
     (hierarchy_version,source_ref,source_version,decision_ref,decision_version,version_reason)
-VALUES (1,'MDG-ARCH-MASTER-001-v3.0.4',1,'COA-HIERARCHY-OWNER-APPROVAL-0043',1,
+VALUES (1,'MDG-ARCH-MASTER-001-V3.0.4',1,'COA-HIERARCHY-OWNER-APPROVAL-0043',1,
         'Canonical Stage 2 groups, parent relationships and account levels; Posting remains blocked.');
 
 INSERT INTO accounting.coa_account_hierarchy_nodes
@@ -547,24 +550,27 @@ SELECT 1,s.account_code,r.account_id,s.account_group_code,s.canonical_level,
 INSERT INTO accounting.coa_account_hierarchy_sources
     (hierarchy_version,account_code,attribute_name,source_kind,evidence_status,source_ref,source_version,
      source_locator,source_value,decision_ref,decision_version)
-SELECT 1,s.account_code,'account_group_code','CONTROLLED_WORKPAPER','VERIFIED_SOURCE_FACT',
-       'MDG-ARCH-MASTER-001-v3.0.4',1,s.architecture_section||' — group '||s.account_group_code,
+SELECT 1,s.account_code,'account_group_code','ARCHITECTURE','VERIFIED_SOURCE_FACT',
+       'MDG-ARCH-MASTER-001-V3.0.4',1,s.architecture_section||' — group '||s.account_group_code,
        to_jsonb(s.account_group_code),NULL,NULL FROM _coa_stage2_hierarchy s;
 INSERT INTO accounting.coa_account_hierarchy_sources
     (hierarchy_version,account_code,attribute_name,source_kind,evidence_status,source_ref,source_version,
      source_locator,source_value,decision_ref,decision_version)
-SELECT 1,s.account_code,'canonical_level','CONTROLLED_WORKPAPER','VERIFIED_SOURCE_FACT',
-       'MDG-ARCH-MASTER-001-v3.0.4',1,
+SELECT 1,s.account_code,'canonical_level','ARCHITECTURE','VERIFIED_SOURCE_FACT',
+       'MDG-ARCH-MASTER-001-V3.0.4',1,
        'C.1 — four-digit کل = level 2; six-digit معین = level 3; '||s.architecture_section,
        to_jsonb(s.canonical_level),NULL,NULL FROM _coa_stage2_hierarchy s;
 INSERT INTO accounting.coa_account_hierarchy_sources
     (hierarchy_version,account_code,attribute_name,source_kind,evidence_status,source_ref,source_version,
      source_locator,source_value,decision_ref,decision_version)
 SELECT 1,s.account_code,'parent_node_code',
-       CASE s.parent_evidence_kind WHEN 'OWNER_DECISION' THEN 'OWNER_DECISION' ELSE 'CONTROLLED_WORKPAPER' END,
+       CASE s.parent_evidence_kind
+           WHEN 'OWNER_DECISION' THEN 'OWNER_DECISION'
+           WHEN 'WORKPAPER' THEN 'CONTROLLED_WORKPAPER'
+           ELSE 'ARCHITECTURE' END,
        CASE s.parent_evidence_kind WHEN 'OWNER_DECISION' THEN 'OWNER_DECISION_REFERENCE' ELSE 'VERIFIED_SOURCE_FACT' END,
        CASE s.parent_evidence_kind WHEN 'OWNER_DECISION' THEN 'COA-HIERARCHY-OWNER-APPROVAL-0043'
-            WHEN 'WORKPAPER' THEN 'WP06-7C-v0.4' ELSE 'MDG-ARCH-MASTER-001-v3.0.4' END,
+            WHEN 'WORKPAPER' THEN 'WP06-7C-v0.4' ELSE 'MDG-ARCH-MASTER-001-V3.0.4' END,
        1,s.parent_evidence_locator,to_jsonb(s.parent_node_code),
        CASE WHEN s.parent_evidence_kind='OWNER_DECISION' THEN 'COA-HIERARCHY-OWNER-APPROVAL-0043' ELSE NULL END,
        CASE WHEN s.parent_evidence_kind='OWNER_DECISION' THEN 1 ELSE NULL END
