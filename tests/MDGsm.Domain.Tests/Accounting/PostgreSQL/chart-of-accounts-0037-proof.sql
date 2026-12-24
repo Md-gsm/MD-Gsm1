@@ -146,14 +146,14 @@ BEGIN
 
     -- Versioned definitions are append-only; version 3 is accepted after Migration 0039 seeds version 2.
     INSERT INTO accounting.coa_account_definitions(account_code,definition_version,canonical_status,release_scope,posting_eligibility,definition_reason,account_status)
-    VALUES ('1101',3,'UNRESOLVED','UNASSIGNED','BLOCKED','Disposable proof: version append','UNRESOLVED');
-    IF NOT EXISTS (SELECT 1 FROM accounting.coa_account_definition_history WHERE account_code='1101' AND definition_version=3) THEN
+    VALUES ('1101',4,'UNRESOLVED','UNASSIGNED','BLOCKED','Disposable proof: legacy version append','UNRESOLVED');
+    IF NOT EXISTS (SELECT 1 FROM accounting.coa_account_definition_history WHERE account_code='1101' AND definition_version=4) THEN
         RAISE EXCEPTION 'Version 3 insert did not create its immutable history snapshot.';
     END IF;
 
     BEGIN
         INSERT INTO accounting.coa_account_definitions(account_code,definition_version,canonical_status,release_scope,posting_eligibility,definition_reason,account_status)
-        VALUES ('1101',5,'UNRESOLVED','UNASSIGNED','BLOCKED','Invalid skipped version','UNRESOLVED');
+        VALUES ('1101',6,'UNRESOLVED','UNASSIGNED','BLOCKED','Invalid skipped version','UNRESOLVED');
         RAISE EXCEPTION 'Skipped definition version was unexpectedly accepted.';
     EXCEPTION WHEN SQLSTATE '23514' THEN NULL;
     END;
@@ -161,7 +161,7 @@ BEGIN
     -- A newly asserted parent that closes a cycle must be rejected.
     BEGIN
         INSERT INTO accounting.coa_account_definitions(account_code,definition_version,parent_account_code,canonical_status,release_scope,posting_eligibility,definition_reason,account_status)
-        VALUES ('1103',3,'110302','UNRESOLVED','UNASSIGNED','BLOCKED','Invalid cycle test','UNRESOLVED');
+        VALUES ('1103',4,'110302','UNRESOLVED','UNASSIGNED','BLOCKED','Invalid cycle test','UNRESOLVED');
         RAISE EXCEPTION 'Parent cycle was unexpectedly accepted.';
     EXCEPTION WHEN SQLSTATE '23514' THEN NULL;
     END;
@@ -193,7 +193,7 @@ BEGIN
     EXCEPTION WHEN SQLSTATE '55000' THEN NULL;
     END;
 
-    IF (SELECT count(*) FROM accounting.coa_account_definition_history WHERE account_code='1101') <> 3 THEN
+    IF (SELECT count(*) FROM accounting.coa_account_definition_history WHERE account_code='1101') <> 4 THEN
         RAISE EXCEPTION 'Version history is not append-only or complete.';
     END IF;
 END;
