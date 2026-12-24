@@ -291,7 +291,7 @@ SELECT s.account_code,s.definition_version+1,s.attribute_name,s.source_kind,s.ev
        s.source_ref,s.source_version,s.source_locator,s.source_value,s.decision_ref,s.decision_version
   FROM accounting.coa_account_definition_sources s
   JOIN accounting.coa_current_account_definitions d
-    ON d.account_code=s.account_code AND d.definition_version=s.definition_version;
+    ON d.account_code=s.account_code AND d.definition_version=s.definition_version+1;
 
 -- For the three controlled-workpaper parent accounts, explicitly persist the Stage 2
 -- non-postable/non-direct-postable guard in the versioned account definition.
