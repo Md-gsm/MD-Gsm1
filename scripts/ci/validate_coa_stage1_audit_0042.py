@@ -59,10 +59,8 @@ def validate(migration_path: Path, proof_path: Path) -> None:
 
     if not migration.startswith("-- Migration 0042:"):
         fail("Migration file header is not COA 0042.")
-    if not migration.rstrip().endswith("COMMIT;"):
-        fail("Migration 0042 must be a single committed transaction.")
-    if migration.count("BEGIN;") != 1 or migration.count("COMMIT;") != 1:
-        fail("Migration 0042 transaction envelope is not exact.")
+    if re.search(r"^\s*(?:BEGIN|COMMIT|ROLLBACK)\s*;", migration, re.IGNORECASE | re.MULTILINE):
+        fail("Migration 0042 must rely on the application migration runner's outer transaction and must not commit independently.")
 
     for object_name in REQUIRED_OBJECTS:
         if object_name not in migration:
