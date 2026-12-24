@@ -17,6 +17,36 @@ BEGIN
         RAISE EXCEPTION 'COA 0042 source snapshot counts are not 76 v1.2 + 78 v1.5 + 76 source-register rows.';
     END IF;
 
+    IF (SELECT count(*) FROM accounting.coa_stage1_source_documents d
+         JOIN accounting.coa_decision_evidence e
+           ON e.decision_ref=d.source_ref AND e.decision_version=d.source_version
+        WHERE d.source_ref IN ('OWN-7C-043','OWN-7C-004-R1')
+          AND d.source_kind='OWNER_DECISION'
+          AND d.authority_rank=2
+          AND d.authority_status='OWNER_APPROVED'
+          AND d.source_sha256 IS NOT DISTINCT FROM e.source_sha256
+          AND d.source_blob_sha=e.source_blob_sha
+          AND d.source_locator=e.evidence_locator
+          AND d.payload_format='REFERENCE_ONLY'
+          AND d.current_for_reconciliation IS TRUE)<>2
+       OR (SELECT count(*) FROM accounting.coa_decision_evidence
+            WHERE (decision_ref='OWN-7C-043'
+                   AND source_ref='docs/finance/workpapers/p4h/7c/WP06-P4H-7C-COA-RECONCILIATION-001_v0.4.md'
+                   AND source_blob_sha='a1669c342a1ac45bbfac88f0ca05e56e6499622e'
+                   AND evidence_locator='§1, §5, §7')
+               OR (decision_ref='OWN-7C-004-R1'
+                   AND source_ref='docs/finance/workpapers/p4h/7c/WP06-P4H-7C-COA-RECONCILIATION-001_v0.4.md'
+                   AND source_blob_sha='a1669c342a1ac45bbfac88f0ca05e56e6499622e'
+                   AND evidence_locator='§5.1'))<>2
+       OR NOT EXISTS (
+            SELECT 1 FROM accounting.coa_stage1_account_audit
+             WHERE 'OWN-7C-043'=ANY(owner_decision_refs))
+       OR NOT EXISTS (
+            SELECT 1 FROM accounting.coa_stage1_account_audit
+             WHERE 'OWN-7C-004-R1'=ANY(owner_decision_refs)) THEN
+        RAISE EXCEPTION 'COA 0042 must independently register both governing owner decisions with exact source-blob/section lineage and account-level links.';
+    END IF;
+
     IF (SELECT count(*) FROM accounting.coa_stage1_source_records
          WHERE source_ref='COA-76-SOURCE-REGISTER-ORIGINAL'
            AND (SELECT count(*) FROM jsonb_object_keys(source_payload))=39)<>76

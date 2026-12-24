@@ -136,6 +136,31 @@ def validate(migration_path: Path, proof_path: Path, first_run_e2e_script_path: 
         if source_hash not in migration:
             fail(f"Missing pinned SHA-256 for {source_name}.")
 
+    # Both owner decisions already exist in Migration 0037 decision evidence.
+    # Migration 0042 must expose them as first-class source-document rows,
+    # retaining the single 7C v0.4 blob identity and precise section locators.
+    owner_document_select_start = migration.find(
+        "SELECT e.decision_ref,e.decision_version,e.source_ref,"
+    )
+    owner_document_select_end = migration.find(
+        "INSERT INTO accounting.coa_stage1_source_records",
+        owner_document_select_start,
+    )
+    if owner_document_select_start < 0 or owner_document_select_end < 0:
+        fail("Owner decision source-document insertion block is missing.")
+    owner_document_select = migration[owner_document_select_start:owner_document_select_end]
+    for decision_ref in ("OWN-7C-043", "OWN-7C-004-R1"):
+        if owner_document_select.count(f"'{decision_ref}'") != 3:
+            fail(f"{decision_ref} must be classified, authority-ranked and included in the source-document allowlist.")
+    for evidence_fragment in (
+        "a1669c342a1ac45bbfac88f0ca05e56e6499622e",
+        "§1, §5, §7",
+        "§5.1",
+    ):
+        if evidence_fragment not in migration:
+            fail(f"Migration 0042 does not pin owner-decision source lineage: {evidence_fragment}")
+
+
     start = migration.find("INSERT INTO accounting.coa_stage1_source_records")
     if start < 0:
         fail("Complete source-row snapshot insertion is missing.")
@@ -266,6 +291,18 @@ def validate(migration_path: Path, proof_path: Path, first_run_e2e_script_path: 
     ):
         if phrase not in proof:
             fail(f"PostgreSQL 18 proof is missing a required assertion: {phrase}")
+
+    for owner_evidence in (
+        "OWN-7C-043",
+        "OWN-7C-004-R1",
+        "OWNER_DECISION",
+        "OWNER_APPROVED",
+        "§1, §5, §7",
+        "§5.1",
+    ):
+        if owner_evidence not in proof:
+            fail(f"PostgreSQL proof does not verify owner-decision source lineage: {owner_evidence}")
+
 
     print(
         "PASS: COA 0042 static integrity; "

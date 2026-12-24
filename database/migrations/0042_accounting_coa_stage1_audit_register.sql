@@ -111,6 +111,23 @@ BEGIN
         RAISE EXCEPTION 'Migration 0042 requires all existing 0037-0041 owner, source, workpaper and title evidence references.'
             USING ERRCODE='55000';
     END IF;
+
+    IF (SELECT count(*) FROM accounting.coa_decision_evidence
+         WHERE (decision_ref='OWN-7C-043' AND decision_version=1
+                AND evidence_status='OWNER_DECISION_RECORDED'
+                AND source_ref='docs/finance/workpapers/p4h/7c/WP06-P4H-7C-COA-RECONCILIATION-001_v0.4.md'
+                AND source_sha256 IS NULL
+                AND source_blob_sha='a1669c342a1ac45bbfac88f0ca05e56e6499622e'
+                AND evidence_locator='§1, §5, §7')
+            OR (decision_ref='OWN-7C-004-R1' AND decision_version=1
+                AND evidence_status='OWNER_DECISION_RECORDED'
+                AND source_ref='docs/finance/workpapers/p4h/7c/WP06-P4H-7C-COA-RECONCILIATION-001_v0.4.md'
+                AND source_sha256 IS NULL
+                AND source_blob_sha='a1669c342a1ac45bbfac88f0ca05e56e6499622e'
+                AND evidence_locator='§5.1'))<>2 THEN
+        RAISE EXCEPTION 'Migration 0042 requires exact source-blob and section-level lineage for OWN-7C-043 and OWN-7C-004-R1.'
+            USING ERRCODE='55000';
+    END IF;
 END;
 $preflight$;
 
@@ -617,6 +634,7 @@ SELECT e.decision_ref,e.decision_version,e.source_ref,
        e.evidence_status<>'PROPOSAL_ONLY'
   FROM accounting.coa_decision_evidence e
  WHERE e.decision_ref IN (
+    'OWN-7C-043','OWN-7C-004-R1',
     'COA-81-ACCOUNT-TITLES-OWNER-APPROVAL-001',
     'COA-STAGE1-OWNER-DECISIONS-001',
     'COA-76-SOURCE-REGISTER',
@@ -1394,7 +1412,7 @@ REVOKE ALL ON FUNCTION accounting.coa_stage1_reject_mutation() FROM PUBLIC;
 REVOKE ALL ON FUNCTION accounting.coa_stage1_current_null_attributes(text) FROM PUBLIC;
 
 COMMENT ON TABLE accounting.coa_stage1_source_documents IS
-    'Authority-ranked immutable COA Stage 1 source document register; source hashes and locators are explicit.';
+    'Authority-ranked immutable COA Stage 1 source document register; includes separate section-located OWN-7C-043 and OWN-7C-004-R1 decision evidence rows backed by the same controlled 7C v0.4 source blob.';
 COMMENT ON TABLE accounting.coa_stage1_source_records IS
     'Complete immutable row snapshots: 76 source-register rows with all 39 columns, 76 COA v1.2 rows and 78 COA v1.5 rows.';
 COMMENT ON TABLE accounting.coa_stage1_account_audit IS
