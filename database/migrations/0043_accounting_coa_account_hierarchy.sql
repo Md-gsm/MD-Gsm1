@@ -584,7 +584,7 @@ SELECT g.group_code AS node_code,'GROUP'::text AS node_kind,
        NULL::varchar(6) AS account_code,NULL::uuid AS account_id,
        g.group_code AS account_group_code,1::smallint AS node_level,
        NULL::varchar(6) AS parent_node_code,NULL::varchar(6) AS parent_account_code,
-       g.title_fa AS title_fa,g.title_fa AS title_en,TRUE AS has_children,
+       g.title_fa AS title_fa,NULL::text AS title_en,TRUE AS has_children,
        FALSE AS postable,FALSE AS direct_posting_allowed,
        NULL::text AS account_status,'BLOCKED'::text AS posting_eligibility
   FROM accounting.coa_account_groups g

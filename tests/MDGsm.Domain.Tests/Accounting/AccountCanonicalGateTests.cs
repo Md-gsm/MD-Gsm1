@@ -48,12 +48,12 @@ public sealed class AccountCanonicalGateTests
         Assert.Contains(cycle, issue => issue.Code == AccountRegistryIssueCode.ParentCycle);
 
         var parentId = Guid.CreateVersion7();
-        var parent = CreateAccount("1103", parentId, level: 1);
-        var childWithExplicitParent = CreateAccount("110302", Guid.CreateVersion7(), parentId, level: 2);
+        var parent = CreateAccount("1103", parentId, postable: false, directPostingAllowed: false, level: 2);
+        var childWithExplicitParent = CreateAccount("110302", Guid.CreateVersion7(), parentId, level: 3);
         Assert.DoesNotContain(AccountRegistryValidator.Validate([parent, childWithExplicitParent]),
             issue => issue.Code == AccountRegistryIssueCode.ExplicitParentRelationMismatch);
 
-        var childWithoutParentEvidence = CreateAccount("110302", Guid.CreateVersion7(), level: 2);
+        var childWithoutParentEvidence = CreateAccount("110302", Guid.CreateVersion7(), level: 3);
         Assert.Contains(AccountRegistryValidator.Validate([parent, childWithoutParentEvidence]),
             issue => issue.Code == AccountRegistryIssueCode.ExplicitParentRelationMismatch);
     }
@@ -278,6 +278,74 @@ public sealed class AccountCanonicalGateTests
         Assert.False(account.CanManualPost("FE-03", TestDate, true));
     }
 
+
+    [Fact]
+    [Trait("TestId", "MDG-COA-GATE-021")]
+    public void All_owner_confirmed_stage2_parent_relations_are_explicit_and_structural()
+    {
+        var relations = new (string Child, string Parent)[]
+        {
+            ("110302", "1103"),
+            ("110401", "1104"), ("110402", "1104"), ("110403", "1104"), ("110404", "1104"),
+            ("110601", "1106"), ("110602", "1106"),
+            ("110701", "1107"), ("110702", "1107"), ("110703", "1107"),
+            ("110801", "1108"), ("110802", "1108"), ("110803", "1108"), ("110804", "1108"),
+            ("110805", "1108"), ("110806", "1108"), ("110807", "1108"), ("110808", "1108"),
+            ("610801", "6108"), ("620201", "6202")
+        };
+
+        var parentIds = relations.Select(relation => relation.Parent).Distinct()
+            .ToDictionary(code => code, _ => Guid.CreateVersion7(), StringComparer.Ordinal);
+        var parents = parentIds.Select(pair =>
+            CreateAccount(pair.Key, pair.Value, postable: false, directPostingAllowed: false, level: 2));
+        var children = relations.Select(relation =>
+            CreateAccount(relation.Child, Guid.CreateVersion7(), parentIds[relation.Parent], level: 3));
+
+        var issues = AccountRegistryValidator.Validate(parents.Concat(children));
+
+        Assert.DoesNotContain(issues, issue => issue.Code is
+            AccountRegistryIssueCode.ExplicitParentRelationMismatch or
+            AccountRegistryIssueCode.ParentLevelOrderMismatch or
+            AccountRegistryIssueCode.ParentAccountGroupMismatch or
+            AccountRegistryIssueCode.ParentMustBeNonPostable or
+            AccountRegistryIssueCode.MissingParentAccount);
+    }
+
+    [Fact]
+    [Trait("TestId", "MDG-COA-GATE-022")]
+    public void Cross_group_parent_and_postable_parent_are_rejected()
+    {
+        var crossGroupParentId = Guid.CreateVersion7();
+        var crossGroup = AccountRegistryValidator.Validate([
+            CreateAccount("2101", crossGroupParentId, postable: false, directPostingAllowed: false, level: 2),
+            CreateAccount("110401", Guid.CreateVersion7(), crossGroupParentId, level: 3)
+        ]);
+        Assert.Contains(crossGroup, issue => issue.Code == AccountRegistryIssueCode.ParentAccountGroupMismatch);
+        Assert.Contains(crossGroup, issue => issue.Code == AccountRegistryIssueCode.ExplicitParentRelationMismatch);
+
+        var structuralParentId = Guid.CreateVersion7();
+        var postableParent = AccountRegistryValidator.Validate([
+            CreateAccount("1104", structuralParentId, postable: true, directPostingAllowed: true, level: 2),
+            CreateAccount("110401", Guid.CreateVersion7(), structuralParentId, level: 3)
+        ]);
+        Assert.Contains(postableParent, issue => issue.Code == AccountRegistryIssueCode.ParentMustBeNonPostable);
+    }
+
+    [Fact]
+    [Trait("TestId", "MDG-COA-GATE-023")]
+    public void Account_code_group_and_level_must_match_the_canonical_four_level_model()
+    {
+        var invalidGroup = AccountRegistryValidator.Validate([
+            CreateAccount("7101", Guid.CreateVersion7(), level: 2)
+        ]);
+        Assert.Contains(invalidGroup, issue => issue.Code == AccountRegistryIssueCode.UnsupportedAccountGroup);
+
+        var invalidLevel = AccountRegistryValidator.Validate([
+            CreateAccount("1101", Guid.CreateVersion7(), level: 3)
+        ]);
+        Assert.Contains(invalidLevel, issue => issue.Code == AccountRegistryIssueCode.AccountLevelCodeMismatch);
+    }
+
     private static AccountDefinition CreateAccount(
         string code,
         Guid id,
@@ -292,7 +360,7 @@ public sealed class AccountCanonicalGateTests
         string? subledgerType = "NONE",
         IReadOnlySet<string>? allowedEvents = null,
         bool recognitionEvidenceRequired = false,
-        int level = 1,
+        int level = 0,
         bool missingEffectiveFrom = false)
     {
         var allowed = allowedEvents ?? new HashSet<string>(StringComparer.Ordinal) { "FE-03" };
@@ -302,6 +370,9 @@ public sealed class AccountCanonicalGateTests
             allowed,
             new HashSet<string>(StringComparer.Ordinal) { "FE-36" },
             recognitionEvidenceRequired);
+
+        if (level == 0)
+            level = code.Length == 4 ? 2 : 3;
 
         var attributes = new CanonicalAccountAttributes(
             "Test account", parentId, level, "ASSET", subledgerType, 0, "NONE",

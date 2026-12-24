@@ -11,7 +11,11 @@ public enum AccountRegistryIssueCode
     MissingParentAccount,
     ParentCycle,
     ParentLevelOrderMismatch,
-    ExplicitParentRelationMismatch
+    ExplicitParentRelationMismatch,
+    UnsupportedAccountGroup,
+    AccountLevelCodeMismatch,
+    ParentAccountGroupMismatch,
+    ParentMustBeNonPostable
 }
 
 public sealed record AccountRegistryIssue(
@@ -30,6 +34,11 @@ public static class AccountRegistryValidator
     private static readonly (string ChildCode, string ParentCode)[] ExplicitParentRelations =
     [
         ("110302", "1103"),
+        ("110401", "1104"), ("110402", "1104"), ("110403", "1104"), ("110404", "1104"),
+        ("110601", "1106"), ("110602", "1106"),
+        ("110701", "1107"), ("110702", "1107"), ("110703", "1107"),
+        ("110801", "1108"), ("110802", "1108"), ("110803", "1108"), ("110804", "1108"),
+        ("110805", "1108"), ("110806", "1108"), ("110807", "1108"), ("110808", "1108"),
         ("610801", "6108"),
         ("620201", "6202")
     ];
@@ -46,8 +55,25 @@ public static class AccountRegistryValidator
                 issues.Add(new(AccountRegistryIssueCode.MissingAccountId, account.AccountCode, "Canonical AccountId is missing or empty."));
 
             if (string.IsNullOrWhiteSpace(account.AccountCode) ||
-                account.AccountCode.Any(character => !char.IsAsciiDigit(character)))
-                issues.Add(new(AccountRegistryIssueCode.InvalidAccountCode, account.AccountCode, "AccountCode must contain ASCII digits only."));
+                account.AccountCode.Any(character => !char.IsAsciiDigit(character)) ||
+                account.AccountCode.Length is not (4 or 6))
+                issues.Add(new(AccountRegistryIssueCode.InvalidAccountCode, account.AccountCode, "AccountCode must contain exactly four or six ASCII digits."));
+
+            if (account.AccountCode.Length is 4 or 6)
+            {
+                if (account.AccountCode[0] is < '1' or > '6')
+                    issues.Add(new(AccountRegistryIssueCode.UnsupportedAccountGroup, account.AccountCode, "Only source-defined COA groups 1 through 6 are supported."));
+
+                var expectedLevel = account.AccountCode.Length == 4 ? 2 : 3;
+                if (account.CanonicalAttributes?.Level != expectedLevel)
+                    issues.Add(new(AccountRegistryIssueCode.AccountLevelCodeMismatch, account.AccountCode, $"A {account.AccountCode.Length}-digit account must be at level {expectedLevel}."));
+
+                if (expectedLevel == 2 && account.CanonicalAttributes?.ParentAccountId is not null)
+                    issues.Add(new(AccountRegistryIssueCode.ParentLevelOrderMismatch, account.AccountCode, "A four-digit total belongs directly under its one-digit group, not another account."));
+
+                if (expectedLevel == 3 && account.CanonicalAttributes?.ParentAccountId is null)
+                    issues.Add(new(AccountRegistryIssueCode.MissingParentAccount, account.AccountCode, "A six-digit subsidiary requires an explicitly evidenced four-digit parent."));
+            }
 
             if (account.IsProhibited)
                 issues.Add(new(AccountRegistryIssueCode.ProhibitedAccountCode, account.AccountCode, "110809 is prohibited and cannot be registered or used."));
@@ -94,13 +120,30 @@ public static class AccountRegistryValidator
 
             var parentLevel = parent.CanonicalAttributes?.Level;
             var childLevel = account.CanonicalAttributes?.Level;
-            if (parentLevel.HasValue && childLevel.HasValue && parentLevel.Value >= childLevel.Value)
-                issues.Add(new(AccountRegistryIssueCode.ParentLevelOrderMismatch, account.AccountCode, "A child account must have a strictly greater Level than its explicitly referenced parent."));
+            if (parentLevel.HasValue && childLevel.HasValue && parentLevel.Value != childLevel.Value - 1)
+                issues.Add(new(AccountRegistryIssueCode.ParentLevelOrderMismatch, account.AccountCode, "A child account must be exactly one level below its explicitly referenced parent."));
+
+            if (!string.IsNullOrWhiteSpace(parent.AccountCode) &&
+                !string.IsNullOrWhiteSpace(account.AccountCode) &&
+                parent.AccountCode[0] != account.AccountCode[0])
+                issues.Add(new(AccountRegistryIssueCode.ParentAccountGroupMismatch, account.AccountCode, "A child and its explicit parent must belong to the same one-digit accounting group."));
         }
 
         var parentById = uniqueById.Values
             .Where(account => account.CanonicalAttributes?.ParentAccountId is not null)
             .ToDictionary(account => account.AccountId!.Value, account => account.CanonicalAttributes!.ParentAccountId!.Value);
+
+        foreach (var parentId in parentById.Values.Distinct())
+        {
+            if (uniqueById.TryGetValue(parentId, out var parent) &&
+                (parent.Postable is not false || parent.DirectPostingAllowed is not false))
+            {
+                issues.Add(new(
+                    AccountRegistryIssueCode.ParentMustBeNonPostable,
+                    parent.AccountCode,
+                    "An account with one or more children must explicitly set Postable=false and DirectPostingAllowed=false."));
+            }
+        }
 
         foreach (var startId in parentById.Keys)
         {
