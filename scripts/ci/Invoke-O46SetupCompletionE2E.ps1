@@ -594,7 +594,8 @@ BEGIN
                         'coa_decision_evidence', 'coa_account_registry',
                         'coa_account_definitions', 'coa_account_definition_sources',
                         'coa_account_decision_links', 'coa_account_definition_history',
-                        'coa_financial_events', 'coa_event_account_dispositions'
+                        'coa_financial_events', 'coa_event_account_dispositions',
+                        'coa_account_title_versions', 'coa_account_title_sources'
                     )
                 )
                 OR (
