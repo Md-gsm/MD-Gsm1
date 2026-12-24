@@ -1318,8 +1318,8 @@ function Assert-DatabaseProvisioning([string] $Phase) {
             throw 'The mdgsm_runtime role has members other than mdgsm_api_runtime.'
         }
         $migrationHistory = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d mdgsm -t -A -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
-        if ($LASTEXITCODE -ne 0 -or "$migrationHistory".Trim() -ne '32|41') {
-            throw 'The installer did not apply all registered migrations through 0041.'
+        if ($LASTEXITCODE -ne 0 -or "$migrationHistory".Trim() -ne '33|42') {
+            throw 'The installer did not apply all registered migrations through 0042.'
         }
 
         $coaStatusMatrix = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d mdgsm -t -A -c "SELECT count(*)::text || '|' || count(*) FILTER (WHERE account_status='INACTIVE')::text || '|' || count(*) FILTER (WHERE account_status='DRAFT')::text || '|' || count(*) FILTER (WHERE account_status='UNRESOLVED')::text || '|' || count(*) FILTER (WHERE account_status='ACTIVE')::text || '|' || count(*) FILTER (WHERE account_status='BLOCKED')::text || '|' || count(*) FILTER (WHERE account_status='RETIRED')::text || '|' || count(*) FILTER (WHERE posting_eligibility='BLOCKED' AND postable IS NOT TRUE AND direct_posting_allowed IS NOT TRUE)::text FROM accounting.coa_current_account_definitions;"
@@ -1647,6 +1647,7 @@ function Assert-ApiTlsLoaderFailsClosed([string] $Thumbprint, [string] $Expected
     $originalConfig = [System.IO.File]::ReadAllText($networkConfigPath, [System.Text.Encoding]::UTF8)
     $log = Join-Path $env:TEMP ('MD-Gsm-TlsLoader-' + [Guid]::NewGuid().ToString('N') + '.log')
     $temporaryConfig = $networkConfigPath + '.test-tmp'
+    $process = $null
     try {
         $config = $originalConfig | ConvertFrom-Json
         $config.Network.CertificateThumbprint = $Thumbprint
@@ -1655,9 +1656,24 @@ function Assert-ApiTlsLoaderFailsClosed([string] $Thumbprint, [string] $Expected
 
         $apiExe = Join-Path $env:ProgramFiles 'MD-Gsm\Api\MDGsm.Api.exe'
         $process = Start-Process -FilePath $apiExe -PassThru -RedirectStandardOutput $log -RedirectStandardError ($log + '.err')
-        if (-not $process.WaitForExit(12000)) {
-            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
-            throw "The API accepted $Label and continued starting instead of rejecting its TLS certificate configuration."
+        # A cold Windows runner can take longer than the old 12-second bound to
+        # initialize the certificate provider. A timeout is inconclusive; it is
+        # not evidence that the API accepted the invalid certificate.
+        $startupTimeoutMilliseconds = 45000
+        if (-not $process.WaitForExit($startupTimeoutMilliseconds)) {
+            $processId = $process.Id
+            Stop-Process -Id $processId -Force -ErrorAction SilentlyContinue
+            $null = $process.WaitForExit(5000)
+
+            $timeoutOutput = ''
+            if (Test-Path -LiteralPath $log) { $timeoutOutput += Get-Content -LiteralPath $log -Raw }
+            if (Test-Path -LiteralPath ($log + '.err')) { $timeoutOutput += Get-Content -LiteralPath ($log + '.err') -Raw }
+            if ($timeoutOutput.Length -gt 4096) {
+                $timeoutOutput = $timeoutOutput.Substring($timeoutOutput.Length - 4096)
+            }
+            throw ("API TLS rejection probe timed out after 45 seconds for " + $Label +
+                "; fail-closed startup was not confirmed. ProcessId=" + $processId +
+                "; output=" + $timeoutOutput)
         }
 
         $combinedOutput = ''
@@ -1668,6 +1684,18 @@ function Assert-ApiTlsLoaderFailsClosed([string] $Thumbprint, [string] $Expected
         }
         Write-Host ("PASS: API startup rejected " + $Label + " before opening its HTTPS listener.")
     } finally {
+        if ($null -ne $process) {
+            try {
+                $process.Refresh()
+                if (-not $process.HasExited) {
+                    Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+                    $null = $process.WaitForExit(5000)
+                }
+            } catch {
+                # The child may have exited between Refresh() and HasExited.
+            }
+            $process.Dispose()
+        }
         if (Test-Path -LiteralPath $temporaryConfig) { Remove-Item -LiteralPath $temporaryConfig -Force -ErrorAction SilentlyContinue }
         [System.IO.File]::WriteAllText($networkConfigPath, $originalConfig, [System.Text.UTF8Encoding]::new($false))
         Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue

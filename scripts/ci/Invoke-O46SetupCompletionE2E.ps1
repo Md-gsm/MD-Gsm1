@@ -570,9 +570,9 @@ SELECT
 function Assert-NoOpeningFinanceInventoryDocuments {
     # Query the real PostgreSQL catalog, not a hard-coded list of table names.
     # First-run must not create operational Finance, Inventory, Stock or Accounting
-    # documents. The setup-owned FiscalPeriod tables and the exact Migration 0037
-    # static COA evidence/registry tables are permitted reference/setup data; they
-    # are not journal, posting, balance, invoice, payment or inventory transactions.
+    # documents. The setup-owned FiscalPeriod tables and immutable COA 0037-0042
+    # reference, source-provenance and audit-register tables are permitted setup data;
+    # they are not journals, postings, balances, invoices, payments or inventory transactions.
     # The final predicate catches recognizable document tables outside module schemas.
     $sql = @'
 DO $$
@@ -595,7 +595,11 @@ BEGIN
                         'coa_account_definitions', 'coa_account_definition_sources',
                         'coa_account_decision_links', 'coa_account_definition_history',
                         'coa_financial_events', 'coa_event_account_dispositions',
-                        'coa_account_title_versions', 'coa_account_title_sources'
+                        'coa_account_title_versions', 'coa_account_title_sources',
+                        -- Immutable, non-operational COA Stage 1 audit/source metadata (Migration 0042).
+                        'coa_stage1_source_documents', 'coa_stage1_source_records',
+                        'coa_stage1_reconciliation_batches', 'coa_stage1_account_audit',
+                        'coa_stage1_findings'
                     )
                 )
                 OR (
@@ -629,7 +633,7 @@ SELECT 'no-opening-finance-inventory-rows';
     if ($actual -cne 'no-opening-finance-inventory-rows') {
         throw ('The first-run Finance/Inventory negative PostgreSQL assertion returned an unexpected result: ' + $actual)
     }
-    Write-Host 'PASS: PostgreSQL catalog scan found no operational Finance/Inventory/Stock rows, no non-allow-listed Accounting rows, and no recognized financial or inventory document rows outside those schemas; Migration 0037 static COA reference rows are explicitly permitted.'
+    Write-Host 'PASS: PostgreSQL catalog scan found no operational Finance/Inventory/Stock rows, no non-allow-listed Accounting rows, and no recognized financial or inventory document rows outside those schemas; immutable COA 0037-0042 reference/source/audit metadata is explicitly permitted.'
 }
 
 function Assert-AuditSecurityDelivery([int] $TimeoutSeconds = 120) {
