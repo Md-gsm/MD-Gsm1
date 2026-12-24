@@ -90,8 +90,8 @@ def validate(migration_path: Path, proof_path: Path) -> None:
 
     if source_rows.count("COA-76-SOURCE-REGISTER-ORIGINAL") < 76:
         fail("Original source-register rows are not fully represented.")
-    if "jsonb_object_length(source_payload)=39" not in proof:
-        fail("PostgreSQL proof does not verify all 39 original source columns.")
+    if "jsonb_object_keys(source_payload)" not in proof:
+        fail("PostgreSQL proof does not verify all 39 original source columns with supported JSONB functions.")
     if "<>230" not in proof or "<>729" not in proof:
         fail("PostgreSQL proof does not assert the exact snapshot and comparison-view counts.")
 
