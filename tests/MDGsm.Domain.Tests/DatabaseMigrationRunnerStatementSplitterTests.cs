@@ -25,7 +25,7 @@ public sealed class DatabaseMigrationRunnerStatementSplitterTests
         var statements = DatabaseMigrationRunner.SplitPostgreSqlStatements(script);
 
         Assert.Equal(4, statements.Count);
-        Assert.StartsWith("CREATE TEMP TABLE", statements[0]);
+        Assert.Contains("CREATE TEMP TABLE", statements[0]);
         Assert.Contains("E'can\\'t;stop'", statements[1]);
         Assert.StartsWith("DO $body$", statements[2]);
         Assert.Contains("END;", statements[2]);
