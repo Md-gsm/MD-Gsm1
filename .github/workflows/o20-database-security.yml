@@ -185,7 +185,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Report migration runner source checksums
         shell: bash
-        run: sha256sum src/BuildingBlocks/MDGsm.Infrastructure/Persistence/DatabaseMigrationRunner.cs src/BuildingBlocks/MDGsm.Infrastructure/Persistence/PostgreSqlStatementSplitter.cs tests/MDGsm.Domain.Tests/DatabaseMigrationRunnerStatementSplitterTests.cs database/migrations/0043_accounting_coa_account_hierarchy.sql .github/workflows/o20-database-security.yml
+        run: sha256sum src/BuildingBlocks/MDGsm.Infrastructure/Persistence/DatabaseMigrationRunner.cs src/BuildingBlocks/MDGsm.Infrastructure/Persistence/PostgreSqlStatementSplitter.cs tests/MDGsm.Domain.Tests/DatabaseMigrationRunnerStatementSplitterTests.cs database/migrations/0043_accounting_coa_account_hierarchy.sql scripts/ci/test_accounting_coa_0043.sh docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md .github/workflows/o20-database-security.yml
       - name: Start pinned PostgreSQL 18.6 disposable container
         shell: bash
         run: bash scripts/ci/start-postgres18-linux.sh
