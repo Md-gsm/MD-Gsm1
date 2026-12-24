@@ -78,9 +78,12 @@ def validate(migration_path: Path, proof_path: Path, first_run_e2e_script_path: 
 
     # Keep the first-run negative Finance/Inventory catalog scan synchronized
     # with every immutable Migration 0042 base table.
+    # Strip whole-line SQL comments before parsing the NOT IN list. A comment
+    # may contain parentheses; including it truncates the regex before the names.
+    first_run_e2e_sql = re.sub(r"(?m)^\s*--.*$", "", first_run_e2e_script)
     allowlist_match = re.search(
         r"namespace\.nspname\s*=\s*'accounting'\s+AND\s+relation\.relname\s+NOT\s+IN\s*\((?P<names>.*?)\)",
-        first_run_e2e_script,
+        first_run_e2e_sql,
         re.IGNORECASE | re.DOTALL,
     )
     if allowlist_match is None:

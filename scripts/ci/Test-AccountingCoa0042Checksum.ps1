@@ -17,15 +17,17 @@ $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $migrationPath = Join-Path $repoRoot 'database\migrations\0042_accounting_coa_stage1_audit_register.sql'
 $proofPath = Join-Path $repoRoot 'tests\MDGsm.Domain.Tests\Accounting\PostgreSQL\chart-of-accounts-0042-proof.sql'
 $validatorPath = Join-Path $repoRoot 'scripts\ci\validate_coa_stage1_audit_0042.py'
+$firstRunE2eScriptPath = Join-Path $repoRoot 'scripts\ci\Invoke-O46SetupCompletionE2E.ps1'
 $manifestPath = Join-Path $repoRoot 'SHA256SUMS.txt'
 $registryPath = Join-Path $repoRoot 'docs\data\MIGRATION_SEQUENCE_REGISTRY_FA.md'
 
 if (-not (Test-Path -LiteralPath $migrationPath) -or
     -not (Test-Path -LiteralPath $proofPath) -or
-    -not (Test-Path -LiteralPath $validatorPath)) {
-    throw 'COA 0042 migration, proof or static validator is missing.'
+    -not (Test-Path -LiteralPath $validatorPath) -or
+    -not (Test-Path -LiteralPath $firstRunE2eScriptPath)) {
+    throw 'COA 0042 migration, proof, static validator or first-run negative-scan script is missing.'
 }
-& python $validatorPath --migration $migrationPath --proof $proofPath
+& python $validatorPath --migration $migrationPath --proof $proofPath --first-run-e2e-script $firstRunE2eScriptPath
 if ($LASTEXITCODE -ne 0) { throw 'COA 0042 static integrity validation failed on Windows.' }
 
 $actualSha = (Get-FileHash -LiteralPath $migrationPath -Algorithm SHA256).Hash.ToLowerInvariant()

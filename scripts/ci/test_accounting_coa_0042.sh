@@ -12,7 +12,7 @@ cd "$repo_root"
 
 migration_path="database/migrations/0042_accounting_coa_stage1_audit_register.sql"
 proof_path="tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0042-proof.sql"
-python3 scripts/ci/validate_coa_stage1_audit_0042.py --migration "$migration_path" --proof "$proof_path"
+python3 scripts/ci/validate_coa_stage1_audit_0042.py --migration "$migration_path" --proof "$proof_path" --first-run-e2e-script scripts/ci/Invoke-O46SetupCompletionE2E.ps1
 
 actual_sha="$(sha256sum "$migration_path" | awk '{print $1}')"
 manifest_sha="$(awk -v p="$migration_path" '$2==p {print $1}' SHA256SUMS.txt)"
