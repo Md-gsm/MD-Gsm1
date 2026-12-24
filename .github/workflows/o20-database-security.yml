@@ -11,6 +11,9 @@ on:
       - ".github/workflows/o20-database-security.yml"
       - ".github/workflows/persons-module-gates.yml"
       - "SHA256SUMS.txt"
+      - "src/BuildingBlocks/MDGsm.Infrastructure/Persistence/DatabaseMigrationRunner.cs"
+      - "src/BuildingBlocks/MDGsm.Infrastructure/Persistence/PostgreSqlStatementSplitter.cs"
+      - "tests/MDGsm.Domain.Tests/DatabaseMigrationRunnerStatementSplitterTests.cs"
       - "database/migrations/0033_identityaccess_account_permission_grants.sql"
       - "database/migrations/0034_identityaccess_owner_offline_recovery.sql"
       - "database/migrations/0035_identityaccess_owner_bootstrap_phone.sql"
@@ -178,6 +181,9 @@ jobs:
       PGUSER: postgres
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Report migration runner source checksums
+        shell: bash
+        run: sha256sum src/BuildingBlocks/MDGsm.Infrastructure/Persistence/DatabaseMigrationRunner.cs src/BuildingBlocks/MDGsm.Infrastructure/Persistence/PostgreSqlStatementSplitter.cs tests/MDGsm.Domain.Tests/DatabaseMigrationRunnerStatementSplitterTests.cs .github/workflows/o20-database-security.yml
       - name: Start pinned PostgreSQL 18.6 disposable container
         shell: bash
         run: bash scripts/ci/start-postgres18-linux.sh
