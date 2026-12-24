@@ -503,7 +503,7 @@ SELECT DISTINCT ON (account_code) *
  ORDER BY account_code,definition_version DESC;
 
 REVOKE ALL ON TABLE accounting.coa_account_canonical_feature_evidence FROM PUBLIC;
-REVOKE ALL ON VIEW accounting.coa_current_account_canonical_features FROM PUBLIC;
+REVOKE ALL ON TABLE accounting.coa_current_account_canonical_features FROM PUBLIC;
 REVOKE ALL ON FUNCTION accounting.coa_reject_canonical_feature_mutation() FROM PUBLIC;
 REVOKE ALL ON FUNCTION accounting.coa_guard_canonical_feature_evidence_insert() FROM PUBLIC;
 REVOKE ALL ON FUNCTION accounting.coa_require_canonical_feature_evidence() FROM PUBLIC;
