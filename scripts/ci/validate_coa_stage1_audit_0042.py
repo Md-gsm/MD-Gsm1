@@ -148,6 +148,13 @@ def validate(migration_path: Path, proof_path: Path) -> None:
     if re.search(r"(?im)^\s*UPDATE\s+accounting\.coa_stage1_(?:source_documents|source_records|account_audit|findings)\b", migration):
         fail("Migration 0042 may not mutate its own immutable snapshots.")
 
+    # to_jsonb(anyelement) is polymorphic. PostgreSQL cannot infer the type
+    # of an untyped string literal or NULL, so reject both before DB execution.
+    if re.search(r"\bto_jsonb\s*\(\s*'(?:''|[^'])*'\s*\)", migration, re.IGNORECASE):
+        fail("to_jsonb() string literals must be explicitly cast to text.")
+    if re.search(r"\bto_jsonb\s*\(\s*NULL\s*\)", migration, re.IGNORECASE):
+        fail("to_jsonb(NULL) is polymorphic-ambiguous; use an explicitly typed NULL.")
+
     if "postable IS TRUE" not in migration or "direct_posting_allowed IS TRUE" not in migration:
         fail("Preflight does not explicitly preserve the no-Posting baseline.")
     if "posting_release='NOT_GRANTED'" not in migration:

@@ -374,7 +374,7 @@ SELECT a.batch_id,a.account_code,'v1_5.role_vs_current_lifecycle',
 UNION ALL
 SELECT a.batch_id,a.account_code,'source_register.canonical_row_status_authority',
        to_jsonb(a.source_register_snapshot->>'CanonicalRowStatus'),
-       to_jsonb('COA v1.5 is current supplementary authority; v1.4 is historical/superseded'),
+       to_jsonb('COA v1.5 is current supplementary authority; v1.4 is historical/superseded'::text),
        to_jsonb(a.current_definition_snapshot->>'canonical_status'),
        CASE
          WHEN a.source_register_snapshot IS NULL THEN 'SOURCE_NOT_PRESENT'
