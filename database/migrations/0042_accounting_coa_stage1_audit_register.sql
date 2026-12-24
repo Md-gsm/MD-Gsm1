@@ -446,8 +446,8 @@ SELECT
                                    THEN a.approved_display_title_snapshot->'title_en'
                                    ELSE a.approved_display_title_snapshot->'title_fa' END
                     THEN 'MATCH_OWNER_APPROVED_DISPLAY_TITLE'
-                WHEN s.account_code IN ('2106','2107') THEN 'OWNER_DECISION_OVERRIDES_SOURCE_CONFLICT'
-                WHEN s.account_code IN ('110701','6104') THEN 'OPEN_OWNER_ROLE_TITLE_CONFLICT'
+                WHEN s.account_code::text = ANY (ARRAY['2106'::text,'2107'::text]) THEN 'OWNER_DECISION_OVERRIDES_SOURCE_CONFLICT'
+                WHEN s.account_code::text = ANY (ARRAY['110701'::text,'6104'::text]) THEN 'OPEN_OWNER_ROLE_TITLE_CONFLICT'
                 ELSE 'SOURCE_DIFFERS_FROM_OWNER_APPROVED_DISPLAY_TITLE'
             END
         WHEN kv.key='ParentAccountCode' THEN

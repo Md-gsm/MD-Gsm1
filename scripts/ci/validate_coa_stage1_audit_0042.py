@@ -162,6 +162,9 @@ def validate(migration_path: Path, proof_path: Path) -> None:
         fail("to_jsonb(NULL) is polymorphic-ambiguous; use an explicitly typed NULL.")
     if re.search(r"\bjsonb_object_length\s*\(", proof, re.IGNORECASE):
         fail("jsonb_object_length() is unsupported; count jsonb_object_keys() instead.")
+    if re.search(r"\bs\.account_code\s+IN\s*\(", migration, re.IGNORECASE):
+        fail("Persistent source views must use explicit text-array predicates so pg_dump and restored view deparsing remain byte-stable.")
+
 
 
     if "postable IS TRUE" not in migration or "direct_posting_allowed IS TRUE" not in migration:
