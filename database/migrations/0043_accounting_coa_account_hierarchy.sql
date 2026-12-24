@@ -322,7 +322,7 @@ BEGIN
     END IF;
     IF NEW.account_group_code NOT IN ('1','2','3','4','5','6')
        OR NEW.account_group_code IS DISTINCT FROM left(NEW.account_code,1)
-       OR NEW.canonical_level IS DISTINCT FROM CASE WHEN char_length(NEW.account_code)=4 THEN 2 ELSE 3 END THEN
+       OR NEW.canonical_level IS DISTINCT FROM (CASE WHEN char_length(NEW.account_code)=4 THEN 2 ELSE 3 END) THEN
         RAISE EXCEPTION 'COA hierarchy group and level must match the source-defined code shape.' USING ERRCODE='23514';
     END IF;
     IF NEW.parent_node_kind='GROUP' THEN
