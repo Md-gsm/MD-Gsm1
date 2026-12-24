@@ -250,7 +250,7 @@ public sealed record AccountDefinition(
             ForbiddenFinancialEvents is null ||
             ForbiddenFinancialEvents.Contains(financialEventId) ||
             !HasValidCanonicalHierarchyShape() ||
-            !CanonicalAttributes!.IsCompleteFor(this)
+            !CanonicalAttributes!.IsCompleteFor(this))
             return false;
 
         return !RecognitionEvidenceRequired || recognitionEvidencePresent;
