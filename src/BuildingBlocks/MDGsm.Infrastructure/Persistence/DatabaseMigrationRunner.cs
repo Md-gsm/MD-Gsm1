@@ -120,18 +120,29 @@ public sealed class DatabaseMigrationRunner
                     $"Migration version {migration.Version} is missing below an already-applied version; refusing out-of-order migration.");
             }
 
-            try
+            var statements = SplitPostgreSqlStatements(migration.Sql);
+            for (var statementIndex = 0; statementIndex < statements.Count; statementIndex++)
             {
-                await using var applyCommand = new NpgsqlCommand(migration.Sql, connection, transaction);
-                applyCommand.CommandTimeout = 120;
-                await applyCommand.ExecuteNonQueryAsync(cancellationToken);
-            }
-            catch (PostgresException exception)
-            {
-                throw new InvalidOperationException(
-                    $"Migration {migration.Version} ({migration.Name}) failed: SQLSTATE {exception.SqlState}; " +
-                    $"{exception.MessageText}; position {exception.Position}.",
-                    exception);
+                var statement = statements[statementIndex];
+                try
+                {
+                    await using var applyCommand = new NpgsqlCommand(statement, connection, transaction);
+                    applyCommand.CommandTimeout = 120;
+                    await applyCommand.ExecuteNonQueryAsync(cancellationToken);
+                }
+                catch (PostgresException exception)
+                {
+                    var position = exception.Position;
+                    var contextStart = position > 0 && position <= statement.Length
+                        ? Math.Max(0, position - 81)
+                        : 0;
+                    var context = statement.Substring(contextStart, Math.Min(160, statement.Length - contextStart));
+                    throw new InvalidOperationException(
+                        $"Migration {migration.Version} ({migration.Name}) statement {statementIndex + 1}/{statements.Count} failed: " +
+                        $"SQLSTATE {exception.SqlState}; {exception.MessageText}; position {position}; " +
+                        $"where={exception.Where}; internalQuery={exception.InternalQuery}; context={context}.",
+                        exception);
+                }
             }
 
             await using (var recordCommand = new NpgsqlCommand(
@@ -218,6 +229,9 @@ public sealed class DatabaseMigrationRunner
     }
 
     private static string QuoteRole(string roleName) => "\"" + roleName + "\"";
+
+    internal static IReadOnlyList<string> SplitPostgreSqlStatements(string script) =>
+        PostgreSqlStatementSplitter.Split(script);
 
     private static IReadOnlyList<MigrationArtifact> LoadMigrations()
     {

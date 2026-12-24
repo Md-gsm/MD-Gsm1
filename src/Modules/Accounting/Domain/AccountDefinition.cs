@@ -213,6 +213,22 @@ public sealed record AccountDefinition(
 {
     public bool IsProhibited => string.Equals(AccountCode, "110809", StringComparison.Ordinal);
 
+    private bool HasValidCanonicalHierarchyShape()
+    {
+        if (string.IsNullOrWhiteSpace(AccountCode) ||
+            AccountCode.Length is not (4 or 6) ||
+            AccountCode.Any(character => !char.IsAsciiDigit(character)) ||
+            AccountCode[0] is < '1' or > '6' ||
+            CanonicalAttributes is null)
+            return false;
+
+        var expectedLevel = AccountCode.Length == 4 ? 2 : 3;
+        return CanonicalAttributes.Level == expectedLevel &&
+            (AccountCode.Length == 4
+                ? CanonicalAttributes.ParentAccountId is null
+                : CanonicalAttributes.ParentAccountId is not null);
+    }
+
     public bool CanAutomatedPost(string financialEventId, DateOnly effectiveDate, bool recognitionEvidencePresent)
     {
         if (IsProhibited ||
@@ -233,8 +249,8 @@ public sealed record AccountDefinition(
             !AllowedFinancialEvents.Contains(financialEventId) ||
             ForbiddenFinancialEvents is null ||
             ForbiddenFinancialEvents.Contains(financialEventId) ||
-            CanonicalAttributes is null ||
-            !CanonicalAttributes.IsCompleteFor(this))
+            !HasValidCanonicalHierarchyShape() ||
+            !CanonicalAttributes!.IsCompleteFor(this))
             return false;
 
         return !RecognitionEvidenceRequired || recognitionEvidencePresent;

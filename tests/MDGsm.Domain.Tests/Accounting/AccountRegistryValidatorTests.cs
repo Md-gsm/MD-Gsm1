@@ -9,8 +9,8 @@ public sealed class AccountRegistryValidatorTests
     public void Valid_snapshot_accepts_only_explicit_source_declared_parent_relationships()
     {
         var parentId = Guid.CreateVersion7();
-        var parent = CanonicalAccount("1103", parentId, null, 1);
-        var child = CanonicalAccount("110302", Guid.CreateVersion7(), parentId, 2);
+        var parent = CanonicalAccount("1103", parentId, null, 2, postable: false, directPostingAllowed: false);
+        var child = CanonicalAccount("110302", Guid.CreateVersion7(), parentId, 3);
 
         var issues = AccountRegistryValidator.Validate([parent, child]);
 
@@ -23,10 +23,10 @@ public sealed class AccountRegistryValidatorTests
         var duplicateId = Guid.CreateVersion7();
         var accounts = new[]
         {
-            CanonicalAccount("1101", duplicateId, null, 1),
-            CanonicalAccount("1102", duplicateId, null, 1),
-            CanonicalAccount("1103", Guid.CreateVersion7(), null, 1),
-            CanonicalAccount("1103", Guid.CreateVersion7(), null, 1)
+            CanonicalAccount("1101", duplicateId, null, 2),
+            CanonicalAccount("1102", duplicateId, null, 2),
+            CanonicalAccount("1103", Guid.CreateVersion7(), null, 2),
+            CanonicalAccount("1103", Guid.CreateVersion7(), null, 2)
         };
 
         var issues = AccountRegistryValidator.Validate(accounts);
@@ -38,7 +38,7 @@ public sealed class AccountRegistryValidatorTests
     [Fact]
     public void Prohibited_110809_is_reported_even_with_complete_attributes()
     {
-        var account = CanonicalAccount("110809", Guid.CreateVersion7(), null, 1);
+        var account = CanonicalAccount("110809", Guid.CreateVersion7(), null, 3);
 
         var issues = AccountRegistryValidator.Validate([account]);
 
@@ -48,7 +48,7 @@ public sealed class AccountRegistryValidatorTests
     [Fact]
     public void Missing_parent_account_is_reported()
     {
-        var account = CanonicalAccount("110302", Guid.CreateVersion7(), Guid.CreateVersion7(), 2);
+        var account = CanonicalAccount("110302", Guid.CreateVersion7(), Guid.CreateVersion7(), 3);
 
         var issues = AccountRegistryValidator.Validate([account]);
 
@@ -60,8 +60,8 @@ public sealed class AccountRegistryValidatorTests
     {
         var firstId = Guid.CreateVersion7();
         var secondId = Guid.CreateVersion7();
-        var first = CanonicalAccount("1101", firstId, secondId, 2);
-        var second = CanonicalAccount("1102", secondId, firstId, 2);
+        var first = CanonicalAccount("1103", firstId, secondId, 2, postable: false, directPostingAllowed: false);
+        var second = CanonicalAccount("110302", secondId, firstId, 3, postable: false, directPostingAllowed: false);
 
         var issues = AccountRegistryValidator.Validate([first, second]);
 
@@ -72,7 +72,7 @@ public sealed class AccountRegistryValidatorTests
     public void Child_level_must_be_greater_than_its_explicit_parent_level()
     {
         var parentId = Guid.CreateVersion7();
-        var parent = CanonicalAccount("1103", parentId, null, 2);
+        var parent = CanonicalAccount("1103", parentId, null, 2, postable: false, directPostingAllowed: false);
         var child = CanonicalAccount("110302", Guid.CreateVersion7(), parentId, 2);
 
         var issues = AccountRegistryValidator.Validate([parent, child]);
@@ -85,8 +85,8 @@ public sealed class AccountRegistryValidatorTests
     [Fact]
     public void Parent_relationship_is_not_inferred_from_account_code_prefix()
     {
-        var parent = CanonicalAccount("1103", Guid.CreateVersion7(), null, 1);
-        var child = CanonicalAccount("110302", Guid.CreateVersion7(), null, 2);
+        var parent = CanonicalAccount("1103", Guid.CreateVersion7(), null, 2);
+        var child = CanonicalAccount("110302", Guid.CreateVersion7(), null, 3);
 
         var issues = AccountRegistryValidator.Validate([parent, child]);
 
@@ -98,9 +98,9 @@ public sealed class AccountRegistryValidatorTests
     [Fact]
     public void Explicit_parent_relation_must_match_the_source_declared_parent_id()
     {
-        var parent = CanonicalAccount("1103", Guid.CreateVersion7(), null, 1);
-        var unrelatedParent = CanonicalAccount("1102", Guid.CreateVersion7(), null, 1);
-        var child = CanonicalAccount("110302", Guid.CreateVersion7(), unrelatedParent.AccountId, 2);
+        var parent = CanonicalAccount("1103", Guid.CreateVersion7(), null, 2);
+        var unrelatedParent = CanonicalAccount("1102", Guid.CreateVersion7(), null, 2, postable: false, directPostingAllowed: false);
+        var child = CanonicalAccount("110302", Guid.CreateVersion7(), unrelatedParent.AccountId, 3);
 
         var issues = AccountRegistryValidator.Validate([parent, unrelatedParent, child]);
 
@@ -113,7 +113,9 @@ public sealed class AccountRegistryValidatorTests
         string code,
         Guid id,
         Guid? parentAccountId,
-        int level)
+        int level,
+        bool postable = true,
+        bool directPostingAllowed = true)
     {
         var account = new AccountDefinition(
             id,
@@ -121,8 +123,8 @@ public sealed class AccountRegistryValidatorTests
             "حساب آزمون",
             AccountNature.Asset,
             AccountNormalBalance.Debit,
-            true,
-            true,
+            postable,
+            directPostingAllowed,
             AccountStatus.Active,
             new DateOnly(2026, 1, 1),
             null,

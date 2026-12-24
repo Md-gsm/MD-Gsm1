@@ -11,6 +11,9 @@ on:
       - ".github/workflows/o20-database-security.yml"
       - ".github/workflows/persons-module-gates.yml"
       - "SHA256SUMS.txt"
+      - "src/BuildingBlocks/MDGsm.Infrastructure/Persistence/DatabaseMigrationRunner.cs"
+      - "src/BuildingBlocks/MDGsm.Infrastructure/Persistence/PostgreSqlStatementSplitter.cs"
+      - "tests/MDGsm.Domain.Tests/DatabaseMigrationRunnerStatementSplitterTests.cs"
       - "database/migrations/0033_identityaccess_account_permission_grants.sql"
       - "database/migrations/0034_identityaccess_owner_offline_recovery.sql"
       - "database/migrations/0035_identityaccess_owner_bootstrap_phone.sql"
@@ -21,6 +24,14 @@ on:
       - "database/migrations/0040_accounting_coa_5106_design_attributes.sql"
       - "database/migrations/0041_accounting_coa_approved_titles.sql"
       - "database/migrations/0042_accounting_coa_stage1_audit_register.sql"
+      - "tests/MDGsm.Domain.Tests/Accounting/AccountCanonicalGateTests.cs"
+      - "src/Modules/Accounting/Domain/AccountRegistryValidator.cs"
+      - "src/Modules/Accounting/Domain/AccountDefinition.cs"
+      - "scripts/ci/validate_coa_hierarchy_0043.py"
+      - "scripts/ci/Test-AccountingCoa0043Checksum.ps1"
+      - "scripts/ci/test_accounting_coa_0043.sh"
+      - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0043-hierarchy-proof.sql"
+      - "database/migrations/0043_accounting_coa_account_hierarchy.sql"
       - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0042-proof.sql"
       - "scripts/ci/test_accounting_coa_0042.sh"
       - "scripts/ci/Test-AccountingCoa0042Checksum.ps1"
@@ -87,6 +98,8 @@ on:
       - "database/migrations/0039_accounting_coa_operational_status.sql"
       - "database/migrations/0040_accounting_coa_5106_design_attributes.sql"
       - "database/migrations/0041_accounting_coa_approved_titles.sql"
+      - "database/migrations/0042_accounting_coa_stage1_audit_register.sql"
+      - "database/migrations/0043_accounting_coa_account_hierarchy.sql"
       - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0037-proof.sql"
       - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0038-proof.sql"
       - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0039-proof.sql"
@@ -170,6 +183,9 @@ jobs:
       PGUSER: postgres
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Report migration runner source checksums
+        shell: bash
+        run: sha256sum src/BuildingBlocks/MDGsm.Infrastructure/Persistence/DatabaseMigrationRunner.cs src/BuildingBlocks/MDGsm.Infrastructure/Persistence/PostgreSqlStatementSplitter.cs tests/MDGsm.Domain.Tests/DatabaseMigrationRunnerStatementSplitterTests.cs database/migrations/0043_accounting_coa_account_hierarchy.sql scripts/ci/test_accounting_coa_0043.sh scripts/ci/run_postgres_restore_poc.sh docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md .github/workflows/o20-database-security.yml
       - name: Start pinned PostgreSQL 18.6 disposable container
         shell: bash
         run: bash scripts/ci/start-postgres18-linux.sh
@@ -210,7 +226,7 @@ jobs:
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-restore
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-build
           history="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;")"
-          test "$history" = '33|42'
+          test "$history" = '34|43'
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_organization_migration_0030.sh
           schema_version="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(version)::text FROM mdgsm_schema_version;")"
           test "$schema_version" = '1|1'
@@ -228,6 +244,7 @@ jobs:
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_coa_0040.sh
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_coa_0041.sh
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_coa_0042.sh
+          MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_coa_0043.sh
       - name: Run O-20 source identity, runtime mapping, emergency and worker proofs
         run: >
           dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj
