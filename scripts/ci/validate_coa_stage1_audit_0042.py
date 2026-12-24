@@ -29,6 +29,14 @@ EXPECTED_NULL_ATTRIBUTES = {
     "tax_mode_constraint", "effective_from", "effective_to",
 }
 
+EXPECTED_FIRST_RUN_ALLOWED_TABLES = {
+    "coa_stage1_source_documents",
+    "coa_stage1_source_records",
+    "coa_stage1_reconciliation_batches",
+    "coa_stage1_account_audit",
+    "coa_stage1_findings",
+}
+
 REQUIRED_OBJECTS = {
     "accounting.coa_stage1_source_documents",
     "accounting.coa_stage1_source_records",
@@ -54,9 +62,10 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def validate(migration_path: Path, proof_path: Path) -> None:
+def validate(migration_path: Path, proof_path: Path, first_run_e2e_script_path: Path) -> None:
     migration = migration_path.read_text(encoding="utf-8")
     proof = proof_path.read_text(encoding="utf-8")
+    first_run_e2e_script = first_run_e2e_script_path.read_text(encoding="utf-8")
 
     if not migration.startswith("-- Migration 0042:"):
         fail("Migration file header is not COA 0042.")
@@ -66,6 +75,32 @@ def validate(migration_path: Path, proof_path: Path) -> None:
     for object_name in REQUIRED_OBJECTS:
         if object_name not in migration:
             fail(f"Missing audit-register database object: {object_name}")
+
+    # Keep the first-run negative Finance/Inventory catalog scan synchronized
+    # with every immutable Migration 0042 base table.
+    allowlist_match = re.search(
+        r"namespace\.nspname\s*=\s*'accounting'\s+AND\s+relation\.relname\s+NOT\s+IN\s*\((?P<names>.*?)\)",
+        first_run_e2e_script,
+        re.IGNORECASE | re.DOTALL,
+    )
+    if allowlist_match is None:
+        fail("First-run Finance/Inventory negative scan has no Accounting metadata allowlist.")
+    allowed_tables = set(re.findall(r"'([a-z0-9_]+)'", allowlist_match.group("names")))
+    actual_stage1_tables = set(re.findall(
+        r"(?im)^\s*CREATE\s+TABLE(?:\s+IF\s+NOT\s+EXISTS)?\s+accounting\.(coa_stage1_[a-z0-9_]+)\s*\(",
+        migration,
+    ))
+    if actual_stage1_tables != EXPECTED_FIRST_RUN_ALLOWED_TABLES:
+        fail(
+            "Migration 0042 base-table scope changed; review and update the "
+            f"first-run metadata whitelist explicitly: {sorted(actual_stage1_tables)}"
+        )
+    missing_allowlist = actual_stage1_tables - allowed_tables
+    if missing_allowlist:
+        fail(
+            "First-run Finance/Inventory negative scan rejects Migration 0042 "
+            f"metadata tables: {sorted(missing_allowlist)}"
+        )
 
     for source_hash, source_name in EXPECTED_SOURCE_HASHES.items():
         if source_hash not in migration:
@@ -195,9 +230,10 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--migration", type=Path, required=True)
     parser.add_argument("--proof", type=Path, required=True)
+    parser.add_argument("--first-run-e2e-script", type=Path, required=True)
     args = parser.parse_args()
     try:
-        validate(args.migration, args.proof)
+        validate(args.migration, args.proof, args.first_run_e2e_script)
     except (OSError, UnicodeError, ValueError) as exc:
         print(f"FAIL: {exc}", file=sys.stderr)
         return 1
