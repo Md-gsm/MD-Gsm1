@@ -19,11 +19,11 @@ BEGIN
 
     IF (SELECT count(*) FROM accounting.coa_stage1_source_records
          WHERE source_ref='COA-76-SOURCE-REGISTER-ORIGINAL'
-           AND jsonb_object_length(source_payload)=39)<>76
+           AND (SELECT count(*) FROM jsonb_object_keys(source_payload))=39)<>76
        OR EXISTS (
            SELECT 1 FROM accounting.coa_stage1_source_records
             WHERE source_ref='COA-76-SOURCE-REGISTER-ORIGINAL'
-              AND jsonb_object_length(source_payload)<>39
+              AND (SELECT count(*) FROM jsonb_object_keys(source_payload))<>39
        ) THEN
         RAISE EXCEPTION 'COA 0042 did not preserve all 39 original source-register columns on every row.';
     END IF;

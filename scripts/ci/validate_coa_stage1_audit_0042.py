@@ -154,6 +154,9 @@ def validate(migration_path: Path, proof_path: Path) -> None:
         fail("to_jsonb() string literals must be explicitly cast to text.")
     if re.search(r"\bto_jsonb\s*\(\s*NULL\s*\)", migration, re.IGNORECASE):
         fail("to_jsonb(NULL) is polymorphic-ambiguous; use an explicitly typed NULL.")
+    if re.search(r"\bjsonb_object_length\s*\(", proof, re.IGNORECASE):
+        fail("jsonb_object_length() is unsupported; count jsonb_object_keys() instead.")
+
 
     if "postable IS TRUE" not in migration or "direct_posting_allowed IS TRUE" not in migration:
         fail("Preflight does not explicitly preserve the no-Posting baseline.")
