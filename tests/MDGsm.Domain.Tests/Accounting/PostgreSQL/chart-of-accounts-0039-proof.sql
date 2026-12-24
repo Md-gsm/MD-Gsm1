@@ -48,37 +48,38 @@ BEGIN
     END IF;
 
     -- The preceding 0037/0038 concurrency fixtures append version 3 for
-    -- 1101 and 1104. They must preserve the status-bearing v2 rows and lineage.
+    -- 1101 and 1104; Migration 0040 independently appends design-only v3 for 5106.
+    -- All three must preserve the status-bearing v2 rows and lifecycle lineage.
     IF (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=1)<>81
        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=2)<>81
-       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=3)<>2
-       OR (SELECT count(*) FROM accounting.coa_account_definitions)<>164
+       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=3)<>3
+       OR (SELECT count(*) FROM accounting.coa_account_definitions)<>165
        OR EXISTS (
            SELECT 1 FROM accounting.coa_account_definitions
-            WHERE definition_version=3 AND account_code NOT IN ('1101','1104')
+            WHERE definition_version=3 AND account_code NOT IN ('1101','1104','5106')
        ) THEN
-        RAISE EXCEPTION 'Migration 0039 must retain 81 v1 + 81 v2 definitions and exactly two evidence-backed v3 concurrency fixtures.';
+        RAISE EXCEPTION 'Migration 0039 plus bounded Migration 0040 must retain 81 v1 + 81 v2 definitions, two concurrency copies, and the 5106 design version.';
     END IF;
 
     IF (SELECT count(*) FROM accounting.coa_account_definition_history WHERE definition_version=1)<>81
        OR (SELECT count(*) FROM accounting.coa_account_definition_history WHERE definition_version=2)<>81
-       OR (SELECT count(*) FROM accounting.coa_account_definition_history WHERE definition_version=3)<>2
-       OR (SELECT count(*) FROM accounting.coa_account_definition_history)<>164 THEN
-        RAISE EXCEPTION 'Migration 0039 must preserve immutable v1/v2 history and both v3 concurrency snapshots.';
+       OR (SELECT count(*) FROM accounting.coa_account_definition_history WHERE definition_version=3)<>3
+       OR (SELECT count(*) FROM accounting.coa_account_definition_history)<>165 THEN
+        RAISE EXCEPTION 'Migration 0039 must preserve immutable v1/v2 history and two concurrency snapshots plus the bounded 5106 design version.';
     END IF;
 
     IF (SELECT count(*) FROM accounting.coa_current_account_definitions)<>81
-       OR (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE definition_version=3)<>2
+       OR (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE definition_version=3)<>3
        OR EXISTS (
            SELECT 1 FROM accounting.coa_current_account_definitions
             WHERE account_status IS NULL
                OR posting_eligibility<>'BLOCKED'
                OR postable IS TRUE
                OR direct_posting_allowed IS TRUE
-               OR (account_code IN ('1101','1104') AND definition_version<>3)
-               OR (account_code NOT IN ('1101','1104') AND definition_version<>2)
+               OR (account_code IN ('1101','1104','5106') AND definition_version<>3)
+               OR (account_code NOT IN ('1101','1104','5106') AND definition_version<>2)
        ) THEN
-        RAISE EXCEPTION 'The current view must expose all 81 accounts with lifecycle status and fail-closed Posting, including two v3 concurrency copies.';
+        RAISE EXCEPTION 'The current view must expose all 81 accounts with lifecycle status and fail-closed Posting, including the two concurrency copies and bounded 5106 design version.';
     END IF;
 
     IF EXISTS (
@@ -87,7 +88,7 @@ BEGIN
           JOIN accounting.coa_account_definitions previous
             ON previous.account_code=latest.account_code
            AND previous.definition_version=2
-         WHERE latest.definition_version=3
+         WHERE latest.definition_version=3 AND latest.account_code IN ('1101','1104')
            AND (
                (to_jsonb(latest)-ARRAY['definition_version','created_at_utc','definition_reason']::text[])
                IS DISTINCT FROM
@@ -165,8 +166,8 @@ BEGIN
      WHERE definition_version=2 AND attribute_name='account_status';
     IF v_source_count<>81
        OR (SELECT count(*) FROM accounting.coa_account_definition_sources
-            WHERE definition_version=3 AND attribute_name='account_status')<>2 THEN
-        RAISE EXCEPTION 'Each lifecycle-status version must have one matching lineage fact (81 v2 + 2 v3); found % v2.',v_source_count;
+            WHERE definition_version=3 AND attribute_name='account_status')<>3 THEN
+        RAISE EXCEPTION 'Each lifecycle-status version must have one matching lineage fact (81 v2 + 3 v3); found % v2.',v_source_count;
     END IF;
 
     IF EXISTS (
@@ -184,7 +185,7 @@ BEGIN
                   AND s.decision_ref IS NULL
            )
     ) THEN
-        RAISE EXCEPTION 'The v3 concurrency fixture versions must preserve lifecycle status lineage.';
+        RAISE EXCEPTION 'The v3 concurrency fixture and 5106 design version must preserve lifecycle status lineage.';
     END IF;
 
     IF EXISTS (

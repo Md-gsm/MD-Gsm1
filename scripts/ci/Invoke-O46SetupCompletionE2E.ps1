@@ -918,6 +918,26 @@ function Wait-ApiReadyForOwnerLogin([int] $TimeoutSeconds = 90) {
 
     throw ('The direct Desktop-equivalent HTTPS HttpClient did not reach IdentityAccess/PostgreSQL readiness. LastFailureType=' + $lastFailureType)
 }
+function Test-OwnerLoginProgressMessage([string] $Message) {
+    if ([string]::IsNullOrWhiteSpace($Message)) {
+        return $false
+    }
+
+    # The real Login flow exposes several legitimate intermediate states while
+    # the async handler is still acquiring the authenticated session context.
+    # UI Automation can briefly report a stale enabled-state during dispatcher
+    # transitions; only a non-progress message is evidence of a rejected Login.
+    $progressMessages = @(
+        'در حال اعتبارسنجی حساب و نشست...',
+        'در حال اعتبارسنجی گذرواژه و ایجاد نشست امن...',
+        'تغییر گذرواژه برای ادامه اجباری است.',
+        'در حال تغییر گذرواژه و ورود مجدد...',
+        'گذرواژه تأیید شد؛ در حال بررسی اتصال تغییرناپذیر مالک...',
+        'مالک تأیید شد؛ در حال دریافت مجوزهای مؤثر حساب...'
+    )
+    return $progressMessages -ccontains $Message
+}
+
 function Invoke-OwnerLoginAndAssertDashboard($LoginProcess) {
     Wait-ApiReadyForOwnerLogin
     $proof = Read-OwnerLoginProof
@@ -1036,7 +1056,7 @@ function Invoke-OwnerLoginAndAssertDashboard($LoginProcess) {
                             }
                             if ($loginButton.Current.IsEnabled -and
                                 -not [string]::IsNullOrWhiteSpace($lastLoginMessage) -and
-                                $lastLoginMessage -cne 'در حال اعتبارسنجی حساب و نشست...') {
+                                -not (Test-OwnerLoginProgressMessage -Message $lastLoginMessage)) {
                                 throw ('The real WPF Login rejected the Owner attempt. Safe UI status: ' + $lastLoginMessage)
                             }
                         } elseif ($passwordChangeSubmitted -and -not [string]::IsNullOrWhiteSpace($loginMessage)) {
