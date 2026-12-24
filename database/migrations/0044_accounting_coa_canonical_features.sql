@@ -342,28 +342,28 @@ feature_values AS (
       CROSS JOIN LATERAL (
           VALUES
             ('account_class',COALESCE(to_jsonb(d.account_class),'null'::jsonb),
-                COALESCE(a.source_register_snapshot->'AccountClass',a.source_v1_2_snapshot->'AccountClass',a.source_v1_5_snapshot->'AccountClass')),
+                COALESCE(NULLIF(a.source_register_snapshot->'AccountClass','null'::jsonb),NULLIF(a.source_v1_2_snapshot->'AccountClass','null'::jsonb),NULLIF(a.source_v1_5_snapshot->'AccountClass','null'::jsonb))),
             ('nature',COALESCE(to_jsonb(d.nature),'null'::jsonb),
-                COALESCE(a.source_register_snapshot->'Nature / ماهیت',a.source_v1_2_snapshot->'Nature / ماهیت',a.source_v1_5_snapshot->'Nature / ماهیت')),
+                COALESCE(NULLIF(a.source_register_snapshot->'Nature / ماهیت','null'::jsonb),NULLIF(a.source_v1_2_snapshot->'Nature / ماهیت','null'::jsonb),NULLIF(a.source_v1_5_snapshot->'Nature / ماهیت','null'::jsonb))),
             ('normal_balance',COALESCE(to_jsonb(d.normal_balance),'null'::jsonb),
-                COALESCE(a.source_register_snapshot->'NormalBalance',a.source_v1_2_snapshot->'NormalBalance',a.source_v1_5_snapshot->'NormalBalance')),
+                COALESCE(NULLIF(a.source_register_snapshot->'NormalBalance','null'::jsonb),NULLIF(a.source_v1_2_snapshot->'NormalBalance','null'::jsonb),NULLIF(a.source_v1_5_snapshot->'NormalBalance','null'::jsonb))),
             ('effective_from',COALESCE(to_jsonb(d.effective_from),'null'::jsonb),
-                COALESCE(a.source_register_snapshot->'EffectiveFrom',a.source_v1_2_snapshot->'EffectiveFrom',a.source_v1_5_snapshot->'EffectiveFrom')),
+                COALESCE(NULLIF(a.source_register_snapshot->'EffectiveFrom','null'::jsonb),NULLIF(a.source_v1_2_snapshot->'EffectiveFrom','null'::jsonb),NULLIF(a.source_v1_5_snapshot->'EffectiveFrom','null'::jsonb))),
             ('effective_to',COALESCE(to_jsonb(d.effective_to),'null'::jsonb),
-                COALESCE(a.source_register_snapshot->'EffectiveTo',a.source_v1_2_snapshot->'EffectiveTo',a.source_v1_5_snapshot->'EffectiveTo')),
+                COALESCE(NULLIF(a.source_register_snapshot->'EffectiveTo','null'::jsonb),NULLIF(a.source_v1_2_snapshot->'EffectiveTo','null'::jsonb),NULLIF(a.source_v1_5_snapshot->'EffectiveTo','null'::jsonb))),
             ('account_status',to_jsonb(d.account_status),NULL::jsonb),
             ('postable',COALESCE(to_jsonb(d.postable),'null'::jsonb),
-                COALESCE(a.source_register_snapshot->'Postable',a.source_v1_2_snapshot->'Postable',a.source_v1_5_snapshot->'Postable')),
+                COALESCE(NULLIF(a.source_register_snapshot->'Postable','null'::jsonb),NULLIF(a.source_v1_2_snapshot->'Postable','null'::jsonb),NULLIF(a.source_v1_5_snapshot->'Postable','null'::jsonb))),
             ('direct_posting_allowed',COALESCE(to_jsonb(d.direct_posting_allowed),'null'::jsonb),
-                COALESCE(a.source_register_snapshot->'DirectPostingAllowed',a.source_v1_2_snapshot->'DirectPostingAllowed',a.source_v1_5_snapshot->'DirectPostingAllowed')),
+                COALESCE(NULLIF(a.source_register_snapshot->'DirectPostingAllowed','null'::jsonb),NULLIF(a.source_v1_2_snapshot->'DirectPostingAllowed','null'::jsonb),NULLIF(a.source_v1_5_snapshot->'DirectPostingAllowed','null'::jsonb))),
             ('subledger_contract',COALESCE(to_jsonb(d.subledger_contract),'null'::jsonb),
-                COALESCE(a.source_register_snapshot->'SubledgerRequired',a.source_v1_2_snapshot->'SubledgerRequired',a.source_v1_5_snapshot->'SubledgerRequired')),
+                COALESCE(NULLIF(a.source_register_snapshot->'SubledgerRequired','null'::jsonb),NULLIF(a.source_v1_2_snapshot->'SubledgerRequired','null'::jsonb),NULLIF(a.source_v1_5_snapshot->'SubledgerRequired','null'::jsonb))),
             ('dimensions',COALESCE(d.dimensions,'null'::jsonb),
-                COALESCE(a.source_register_snapshot->'Subledger & Dimensions',a.source_v1_2_snapshot->'Subledger & Dimensions',a.source_v1_5_snapshot->'Subledger & Dimensions')),
+                COALESCE(NULLIF(a.source_register_snapshot->'Subledger & Dimensions','null'::jsonb),NULLIF(a.source_v1_2_snapshot->'Subledger & Dimensions','null'::jsonb),NULLIF(a.source_v1_5_snapshot->'Subledger & Dimensions','null'::jsonb))),
             ('tax_mode_constraint',COALESCE(to_jsonb(d.tax_mode_constraint),'null'::jsonb),
-                COALESCE(a.source_register_snapshot->'TaxModeConstraint',a.source_v1_2_snapshot->'TaxModeConstraint',a.source_v1_5_snapshot->'TaxModeConstraint')),
+                COALESCE(NULLIF(a.source_register_snapshot->'TaxModeConstraint','null'::jsonb),NULLIF(a.source_v1_2_snapshot->'TaxModeConstraint','null'::jsonb),NULLIF(a.source_v1_5_snapshot->'TaxModeConstraint','null'::jsonb))),
             ('recognition_rule',COALESCE(to_jsonb(d.recognition_rule),'null'::jsonb),
-                COALESCE(a.source_register_snapshot->'RecognitionRule / قاعده شناخت',a.source_v1_2_snapshot->'RecognitionRule / قاعده شناخت',a.source_v1_5_snapshot->'RecognitionRule / قاعده شناخت'))
+                COALESCE(NULLIF(a.source_register_snapshot->'RecognitionRule / قاعده شناخت','null'::jsonb),NULLIF(a.source_v1_2_snapshot->'RecognitionRule / قاعده شناخت','null'::jsonb),NULLIF(a.source_v1_5_snapshot->'RecognitionRule / قاعده شناخت','null'::jsonb)))
       ) f(attribute_name,canonical_value,candidate_value)
 )
 INSERT INTO accounting.coa_account_definition_sources (
@@ -382,7 +382,7 @@ SELECT f.account_code,f.definition_version,f.attribute_name,
        CASE WHEN f.candidate_value IS NOT NULL
             THEN f.source_locator || ' — raw feature snapshot; not accepted as canonical'
             ELSE f.source_locator || ' — no accepted feature value in the captured source' END,
-       COALESCE(f.candidate_value,f.canonical_value,'null'::jsonb)
+       COALESCE(f.candidate_value,'null'::jsonb)
   FROM feature_values f
  WHERE NOT EXISTS (
        SELECT 1 FROM accounting.coa_account_definition_sources s
@@ -412,28 +412,28 @@ WITH feature_values AS (
       CROSS JOIN LATERAL (
           VALUES
             ('AccountClass','account_class',COALESCE(to_jsonb(d.account_class),'null'::jsonb),
-                COALESCE(a.source_register_snapshot->'AccountClass',a.source_v1_2_snapshot->'AccountClass',a.source_v1_5_snapshot->'AccountClass')),
+                COALESCE(NULLIF(a.source_register_snapshot->'AccountClass','null'::jsonb),NULLIF(a.source_v1_2_snapshot->'AccountClass','null'::jsonb),NULLIF(a.source_v1_5_snapshot->'AccountClass','null'::jsonb))),
             ('Nature','nature',COALESCE(to_jsonb(d.nature),'null'::jsonb),
-                COALESCE(a.source_register_snapshot->'Nature / ماهیت',a.source_v1_2_snapshot->'Nature / ماهیت',a.source_v1_5_snapshot->'Nature / ماهیت')),
+                COALESCE(NULLIF(a.source_register_snapshot->'Nature / ماهیت','null'::jsonb),NULLIF(a.source_v1_2_snapshot->'Nature / ماهیت','null'::jsonb),NULLIF(a.source_v1_5_snapshot->'Nature / ماهیت','null'::jsonb))),
             ('NormalBalance','normal_balance',COALESCE(to_jsonb(d.normal_balance),'null'::jsonb),
-                COALESCE(a.source_register_snapshot->'NormalBalance',a.source_v1_2_snapshot->'NormalBalance',a.source_v1_5_snapshot->'NormalBalance')),
+                COALESCE(NULLIF(a.source_register_snapshot->'NormalBalance','null'::jsonb),NULLIF(a.source_v1_2_snapshot->'NormalBalance','null'::jsonb),NULLIF(a.source_v1_5_snapshot->'NormalBalance','null'::jsonb))),
             ('EffectiveFrom','effective_from',COALESCE(to_jsonb(d.effective_from),'null'::jsonb),
-                COALESCE(a.source_register_snapshot->'EffectiveFrom',a.source_v1_2_snapshot->'EffectiveFrom',a.source_v1_5_snapshot->'EffectiveFrom')),
+                COALESCE(NULLIF(a.source_register_snapshot->'EffectiveFrom','null'::jsonb),NULLIF(a.source_v1_2_snapshot->'EffectiveFrom','null'::jsonb),NULLIF(a.source_v1_5_snapshot->'EffectiveFrom','null'::jsonb))),
             ('EffectiveTo','effective_to',COALESCE(to_jsonb(d.effective_to),'null'::jsonb),
-                COALESCE(a.source_register_snapshot->'EffectiveTo',a.source_v1_2_snapshot->'EffectiveTo',a.source_v1_5_snapshot->'EffectiveTo')),
+                COALESCE(NULLIF(a.source_register_snapshot->'EffectiveTo','null'::jsonb),NULLIF(a.source_v1_2_snapshot->'EffectiveTo','null'::jsonb),NULLIF(a.source_v1_5_snapshot->'EffectiveTo','null'::jsonb))),
             ('LifecycleStatus','account_status',COALESCE(to_jsonb(d.account_status),'null'::jsonb),NULL::jsonb),
             ('Postable','postable',COALESCE(to_jsonb(d.postable),'null'::jsonb),
-                COALESCE(a.source_register_snapshot->'Postable',a.source_v1_2_snapshot->'Postable',a.source_v1_5_snapshot->'Postable')),
+                COALESCE(NULLIF(a.source_register_snapshot->'Postable','null'::jsonb),NULLIF(a.source_v1_2_snapshot->'Postable','null'::jsonb),NULLIF(a.source_v1_5_snapshot->'Postable','null'::jsonb))),
             ('DirectPostingAllowed','direct_posting_allowed',COALESCE(to_jsonb(d.direct_posting_allowed),'null'::jsonb),
-                COALESCE(a.source_register_snapshot->'DirectPostingAllowed',a.source_v1_2_snapshot->'DirectPostingAllowed',a.source_v1_5_snapshot->'DirectPostingAllowed')),
+                COALESCE(NULLIF(a.source_register_snapshot->'DirectPostingAllowed','null'::jsonb),NULLIF(a.source_v1_2_snapshot->'DirectPostingAllowed','null'::jsonb),NULLIF(a.source_v1_5_snapshot->'DirectPostingAllowed','null'::jsonb))),
             ('SubledgerContract','subledger_contract',COALESCE(to_jsonb(d.subledger_contract),'null'::jsonb),
-                COALESCE(a.source_register_snapshot->'SubledgerRequired',a.source_v1_2_snapshot->'SubledgerRequired',a.source_v1_5_snapshot->'SubledgerRequired')),
+                COALESCE(NULLIF(a.source_register_snapshot->'SubledgerRequired','null'::jsonb),NULLIF(a.source_v1_2_snapshot->'SubledgerRequired','null'::jsonb),NULLIF(a.source_v1_5_snapshot->'SubledgerRequired','null'::jsonb))),
             ('Dimensions','dimensions',COALESCE(d.dimensions,'null'::jsonb),
-                COALESCE(a.source_register_snapshot->'Subledger & Dimensions',a.source_v1_2_snapshot->'Subledger & Dimensions',a.source_v1_5_snapshot->'Subledger & Dimensions')),
+                COALESCE(NULLIF(a.source_register_snapshot->'Subledger & Dimensions','null'::jsonb),NULLIF(a.source_v1_2_snapshot->'Subledger & Dimensions','null'::jsonb),NULLIF(a.source_v1_5_snapshot->'Subledger & Dimensions','null'::jsonb))),
             ('TaxModeConstraint','tax_mode_constraint',COALESCE(to_jsonb(d.tax_mode_constraint),'null'::jsonb),
-                COALESCE(a.source_register_snapshot->'TaxModeConstraint',a.source_v1_2_snapshot->'TaxModeConstraint',a.source_v1_5_snapshot->'TaxModeConstraint')),
+                COALESCE(NULLIF(a.source_register_snapshot->'TaxModeConstraint','null'::jsonb),NULLIF(a.source_v1_2_snapshot->'TaxModeConstraint','null'::jsonb),NULLIF(a.source_v1_5_snapshot->'TaxModeConstraint','null'::jsonb))),
             ('RecognitionRule','recognition_rule',COALESCE(to_jsonb(d.recognition_rule),'null'::jsonb),
-                COALESCE(a.source_register_snapshot->'RecognitionRule / قاعده شناخت',a.source_v1_2_snapshot->'RecognitionRule / قاعده شناخت',a.source_v1_5_snapshot->'RecognitionRule / قاعده شناخت'))
+                COALESCE(NULLIF(a.source_register_snapshot->'RecognitionRule / قاعده شناخت','null'::jsonb),NULLIF(a.source_v1_2_snapshot->'RecognitionRule / قاعده شناخت','null'::jsonb),NULLIF(a.source_v1_5_snapshot->'RecognitionRule / قاعده شناخت','null'::jsonb)))
       ) f(feature_name,attribute_name,canonical_value,candidate_value)
 ),
 source_choice AS (
@@ -477,8 +477,7 @@ SELECT s.account_code,s.definition_version,s.feature_name,
        END,
        s.canonical_value,
        CASE WHEN s.is_verified_source THEN NULL
-            ELSE COALESCE(s.candidate_value,
-                          CASE WHEN s.source_value IS DISTINCT FROM s.canonical_value THEN s.source_value END)
+            ELSE COALESCE(s.candidate_value,NULLIF(s.source_value,'null'::jsonb))
        END,
        s.source_kind,s.evidence_status,s.source_ref,s.source_version,s.source_locator,
        s.decision_ref,s.decision_version,
