@@ -185,7 +185,8 @@ public sealed class AccountCanonicalGateTests
     [Trait("TestId", "MDG-COA-GATE-014")]
     public void Trade_in_inventory_account_requires_ownership_and_recognition_evidence()
     {
-        var account = CreateAccount("110803", Guid.CreateVersion7(), allowedEvents: new HashSet<string>(StringComparer.Ordinal) { "FE-21" }, recognitionEvidenceRequired: true);
+        var account = CreateAccount("110803", Guid.CreateVersion7(), parentId: Guid.CreateVersion7(),
+            allowedEvents: new HashSet<string>(StringComparer.Ordinal) { "FE-21" }, recognitionEvidenceRequired: true);
 
         Assert.False(account.CanAutomatedPost("FE-21", TestDate, false));
         Assert.True(account.CanAutomatedPost("FE-21", TestDate, true));
@@ -253,7 +254,7 @@ public sealed class AccountCanonicalGateTests
     [Trait("TestId", "MDG-COA-GATE-019")]
     public void Control_account_can_be_system_posted_but_not_manually_posted()
     {
-        var control = CreateAccount("110808", Guid.CreateVersion7(),
+        var control = CreateAccount("110808", Guid.CreateVersion7(), parentId: Guid.CreateVersion7(),
             nature: AccountNature.Control, normalBalance: AccountNormalBalance.Either,
             postable: true, directPostingAllowed: false,
             allowedEvents: new HashSet<string>(StringComparer.Ordinal) { "FE-16" });
@@ -344,6 +345,24 @@ public sealed class AccountCanonicalGateTests
             CreateAccount("1101", Guid.CreateVersion7(), level: 3)
         ]);
         Assert.Contains(invalidLevel, issue => issue.Code == AccountRegistryIssueCode.AccountLevelCodeMismatch);
+    }
+
+
+    [Fact]
+    [Trait("TestId", "MDG-COA-GATE-024")]
+    public void Automated_posting_requires_a_source_shaped_code_and_explicit_subsidiary_parent()
+    {
+        var orphanSubsidiary = CreateAccount("110803", Guid.CreateVersion7(),
+            allowedEvents: new HashSet<string>(StringComparer.Ordinal) { "FE-21" },
+            recognitionEvidenceRequired: true);
+        var validSubsidiary = CreateAccount("110803", Guid.CreateVersion7(), parentId: Guid.CreateVersion7(),
+            allowedEvents: new HashSet<string>(StringComparer.Ordinal) { "FE-21" },
+            recognitionEvidenceRequired: true);
+        var invalidGroup = CreateAccount("7101", Guid.CreateVersion7());
+
+        Assert.False(orphanSubsidiary.CanAutomatedPost("FE-21", TestDate, true));
+        Assert.True(validSubsidiary.CanAutomatedPost("FE-21", TestDate, true));
+        Assert.False(invalidGroup.CanAutomatedPost("FE-03", TestDate, true));
     }
 
     private static AccountDefinition CreateAccount(
