@@ -317,7 +317,7 @@ INSERT INTO accounting.coa_account_definition_sources (
 )
 SELECT p.account_code,d.definition_version,a.attribute_name,p.source_kind,p.evidence_status,
        p.source_ref,1,p.source_locator,'false'::jsonb,
-       p.decision_ref,p.decision_version
+       p.decision_ref,CASE WHEN p.decision_ref IS NOT NULL THEN 1 ELSE NULL END
   FROM (VALUES
         ('1104'::varchar,'OWNER_DECISION'::text,'OWNER_DECISION_REFERENCE'::text,
          'COA-HEADERS-OWNER-DECISION-002'::text,'§2-§3 — owner-approved non-postable header'::text,
