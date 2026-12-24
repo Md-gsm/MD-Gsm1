@@ -187,6 +187,111 @@ BEGIN
         RAISE EXCEPTION 'COA 0042 null-attribute or source-difference view count is incorrect.';
     END IF;
 
+    IF EXISTS (
+        SELECT 1
+          FROM accounting.coa_stage1_source_attribute_register s
+         WHERE s.source_ref='COA-76-SOURCE-REGISTER-ORIGINAL'
+           AND s.attribute_name IN (
+               'ParentAccountId','CanonicalParentAccountId','CanonicalAccountId',
+               'Level / سطح','CanonicalLevel','AccountClass',
+               'Nature / ماهیت','CanonicalNature','NormalBalance','CanonicalNormalBalance',
+               'Postable','CanonicalPostable','DirectPostingAllowed','CanonicalDirectPostingAllowed',
+               'SubledgerRequired','CanonicalSubledgerRequired',
+               'EffectiveFrom','CanonicalEffectiveFrom','EffectiveTo','CanonicalEffectiveTo',
+               'TaxModeConstraint','CanonicalTaxModeConstraint','CanonicalStatus','CanonicalRowStatus'
+           )
+           AND s.comparison_status='SOURCE_SNAPSHOT_ONLY_NO_DIRECT_CANONICAL_MAPPING'
+    ) THEN
+        RAISE EXCEPTION 'COA 0042 left a source attribute with a canonical counterpart unmapped.';
+    END IF;
+
+    IF EXISTS (
+        WITH mappings(source_attribute,definition_attribute) AS (
+            VALUES
+                ('Status','account_status'),
+                ('ParentAccountCode','parent_account_code'),
+                ('PostingStatus','posting_eligibility'),
+                ('Level / سطح','canonical_level'),
+                ('CanonicalLevel','canonical_level'),
+                ('AccountClass','account_class'),
+                ('Nature / ماهیت','nature'),
+                ('CanonicalNature','nature'),
+                ('NormalBalance','normal_balance'),
+                ('CanonicalNormalBalance','normal_balance'),
+                ('Postable','postable'),
+                ('CanonicalPostable','postable'),
+                ('DirectPostingAllowed','direct_posting_allowed'),
+                ('CanonicalDirectPostingAllowed','direct_posting_allowed'),
+                ('SubledgerRequired','subledger_contract'),
+                ('CanonicalSubledgerRequired','subledger_contract'),
+                ('EffectiveFrom','effective_from'),
+                ('CanonicalEffectiveFrom','effective_from'),
+                ('EffectiveTo','effective_to'),
+                ('CanonicalEffectiveTo','effective_to'),
+                ('TaxModeConstraint','tax_mode_constraint'),
+                ('CanonicalTaxModeConstraint','tax_mode_constraint'),
+                ('CanonicalStatus','canonical_status'),
+                ('CanonicalRowStatus','canonical_status')
+        )
+        SELECT 1
+          FROM accounting.coa_stage1_source_attribute_register s
+          JOIN accounting.coa_stage1_account_audit a
+            ON a.batch_id=s.batch_id AND a.account_code=s.account_code
+          JOIN mappings m ON m.source_attribute=s.attribute_name
+         WHERE s.source_ref='COA-76-SOURCE-REGISTER-ORIGINAL'
+           AND s.current_reference_value IS DISTINCT FROM a.current_definition_snapshot->m.definition_attribute
+    ) THEN
+        RAISE EXCEPTION 'COA 0042 canonical source-field projections do not match the current definition snapshot.';
+    END IF;
+
+    IF EXISTS (
+        SELECT 1
+          FROM accounting.coa_stage1_source_attribute_register s
+          JOIN accounting.coa_stage1_account_audit a
+            ON a.batch_id=s.batch_id AND a.account_code=s.account_code
+         WHERE s.source_ref='COA-76-SOURCE-REGISTER-ORIGINAL'
+           AND s.attribute_name IN ('AccountId / شناسه پایدار','CanonicalAccountId')
+           AND s.current_reference_value IS DISTINCT FROM to_jsonb(a.account_id::text)
+    ) THEN
+        RAISE EXCEPTION 'COA 0042 AccountId source columns do not resolve to the stable current registry UUID.';
+    END IF;
+
+    IF EXISTS (
+        SELECT 1
+          FROM accounting.coa_stage1_source_attribute_register s
+          JOIN accounting.coa_stage1_account_audit a
+            ON a.batch_id=s.batch_id AND a.account_code=s.account_code
+         WHERE s.source_ref='COA-76-SOURCE-REGISTER-ORIGINAL'
+           AND s.attribute_name IN ('ParentAccountId','CanonicalParentAccountId')
+           AND s.current_reference_value IS DISTINCT FROM (
+               SELECT to_jsonb(parent_registry.account_id::text)
+                 FROM accounting.coa_account_registry parent_registry
+                WHERE parent_registry.account_code=a.current_definition_snapshot->>'parent_account_code'
+                  AND parent_registry.record_kind='ACCOUNT'
+           )
+    ) THEN
+        RAISE EXCEPTION 'COA 0042 ParentAccountId source columns do not resolve to the accepted canonical ParentAccountCode links.';
+    END IF;
+
+    IF EXISTS (
+        SELECT 1
+          FROM accounting.coa_stage1_source_attribute_register s
+         WHERE s.source_ref='COA-76-SOURCE-REGISTER-ORIGINAL'
+           AND s.account_code='110809'
+           AND s.attribute_name IN (
+               'ParentAccountId','CanonicalParentAccountId','CanonicalAccountId',
+               'Level / سطح','CanonicalLevel','AccountClass','Nature / ماهیت','CanonicalNature',
+               'NormalBalance','CanonicalNormalBalance','Postable','CanonicalPostable',
+               'DirectPostingAllowed','CanonicalDirectPostingAllowed','SubledgerRequired',
+               'CanonicalSubledgerRequired','EffectiveFrom','CanonicalEffectiveFrom',
+               'EffectiveTo','CanonicalEffectiveTo','TaxModeConstraint',
+               'CanonicalTaxModeConstraint','CanonicalStatus','CanonicalRowStatus'
+           )
+           AND s.comparison_status<>'PROHIBITED_NO_USABLE_ACCOUNT_AUDIT'
+    ) THEN
+        RAISE EXCEPTION 'Prohibited 110809 source fields must not be joined to a usable canonical definition.';
+    END IF;
+
     IF (SELECT count(*) FROM accounting.coa_current_account_definitions
          WHERE account_status='INACTIVE')<>7
        OR (SELECT count(*) FROM accounting.coa_current_account_definitions

@@ -398,31 +398,7 @@ SELECT
     (a.account_code IS NOT NULL) AS account_audit_present,
     kv.key AS attribute_name,
     kv.value AS source_value,
-    CASE
-        WHEN kv.key IN ('AccountCode / کد حساب','account_code')
-            THEN to_jsonb(s.account_code::text)
-        WHEN kv.key='AccountId / شناسه پایدار'
-            THEN to_jsonb(r.account_id::text)
-        WHEN kv.key='عنوان فارسی مرجع' OR
-             (s.source_ref='COA-MASTER-V1.5-SUPPLEMENTARY' AND kv.key='title_fa')
-            THEN a.approved_display_title_snapshot->'title_fa'
-        WHEN kv.key='عنوان انگلیسی'
-            THEN a.approved_display_title_snapshot->'title_en'
-        WHEN kv.key='ParentAccountCode'
-            THEN a.current_definition_snapshot->'parent_account_code'
-        WHEN s.source_ref='COA-MASTER-V1.2-BASELINE' AND kv.key='status'
-            THEN to_jsonb(a.account_status)
-        WHEN s.source_ref='COA-MASTER-V1.5-SUPPLEMENTARY' AND kv.key='role_and_disposition'
-            THEN jsonb_build_object(
-                'account_status',a.account_status,
-                'canonical_status',a.canonical_status
-            )
-        WHEN kv.key='PostingStatus'
-            THEN to_jsonb(a.posting_eligibility)
-        WHEN kv.key='OwnerDecisionRef'
-            THEN to_jsonb(a.owner_decision_refs)
-        ELSE NULL::jsonb
-    END AS current_reference_value,
+    mapped.current_reference_value,
     CASE
         WHEN kv.key IN ('AccountCode / کد حساب','account_code') THEN
             CASE WHEN kv.value=to_jsonb(s.account_code::text)
@@ -456,7 +432,7 @@ SELECT
                   OR kv.value #>> '{}' IN ('در منبع مشخص نشده','والد عددی دقیق در منبع مشخص نشده','NOT ASSIGNED','—')
                   OR kv.value #>> '{}' LIKE 'NOT ASSIGNED%'
                     THEN 'SOURCE_PARENT_UNSPECIFIED'
-                WHEN kv.value=a.current_definition_snapshot->'parent_account_code'
+                WHEN kv.value=mapped.current_reference_value
                     THEN 'MATCH_APPROVED_7C_PARENT'
                 ELSE 'SOURCE_PARENT_REQUIRES_7C_CROSSWALK'
             END
@@ -465,21 +441,50 @@ SELECT
             THEN CASE WHEN a.account_code IS NULL
                       THEN 'PROHIBITED_NO_USABLE_ACCOUNT_AUDIT'
                       ELSE 'SEMANTIC_CROSSWALK_REQUIRED' END
+        WHEN s.source_ref='COA-76-SOURCE-REGISTER-ORIGINAL' AND kv.key='Status'
+            THEN CASE WHEN a.account_code IS NULL
+                      THEN 'PROHIBITED_NO_USABLE_ACCOUNT_AUDIT'
+                      ELSE 'SOURCE_STATUS_REQUIRES_SEMANTIC_CROSSWALK' END
         WHEN kv.key='PostingStatus' THEN
             CASE WHEN kv.value #>> '{}' LIKE 'NO POSTING%'
                  THEN 'SOURCE_POSTING_BLOCK_MATCH'
                  ELSE 'SOURCE_POSTING_STATUS_REQUIRES_CROSSWALK' END
-        WHEN kv.key IN ('CanonicalAccountId','CanonicalParentAccountId','CanonicalLevel',
-                        'CanonicalNature','CanonicalNormalBalance','CanonicalPostable',
-                        'CanonicalDirectPostingAllowed','CanonicalSubledgerRequired',
-                        'CanonicalStatus','CanonicalTaxModeConstraint','CanonicalEffectiveFrom',
-                        'CanonicalEffectiveTo','CanonicalRowStatus') THEN
-            CASE WHEN kv.value #>> '{}' IS NULL
-                       OR kv.value #>> '{}' LIKE 'UNVERIFIED%'
-                       OR kv.value #>> '{}' LIKE 'NOT ASSIGNED%'
-                       OR kv.value #>> '{}' LIKE 'NOT SET%'
-                 THEN 'SOURCE_PLACEHOLDER_NOT_CANONICAL_VALUE'
-                 ELSE 'CANONICAL_SOURCE_FIELD_CROSSWALK_REQUIRED' END
+        WHEN kv.key IN (
+            'ParentAccountId','CanonicalParentAccountId',
+            'CanonicalAccountId',
+            'Level / سطح','CanonicalLevel',
+            'AccountClass',
+            'Nature / ماهیت','CanonicalNature',
+            'NormalBalance','CanonicalNormalBalance',
+            'Postable','CanonicalPostable',
+            'DirectPostingAllowed','CanonicalDirectPostingAllowed',
+            'SubledgerRequired','CanonicalSubledgerRequired',
+            'EffectiveFrom','CanonicalEffectiveFrom',
+            'EffectiveTo','CanonicalEffectiveTo',
+            'TaxModeConstraint','CanonicalTaxModeConstraint',
+            'CanonicalStatus','CanonicalRowStatus'
+        ) THEN
+            CASE
+                WHEN a.account_code IS NULL THEN 'PROHIBITED_NO_USABLE_ACCOUNT_AUDIT'
+                WHEN kv.value #>> '{}' IS NULL
+                  OR btrim(kv.value #>> '{}')=''
+                  OR btrim(kv.value #>> '{}') IN ('—','-','NULL')
+                  OR upper(btrim(kv.value #>> '{}')) LIKE 'UNVERIFIED%'
+                  OR upper(btrim(kv.value #>> '{}')) LIKE 'NOT ASSIGNED%'
+                  OR upper(btrim(kv.value #>> '{}')) LIKE 'NOT SET%'
+                  OR upper(btrim(kv.value #>> '{}')) LIKE 'NOT SPECIFIED%'
+                  OR upper(btrim(kv.value #>> '{}')) LIKE 'TO BE CONFIRMED%'
+                  OR upper(btrim(kv.value #>> '{}')) LIKE 'NULL%'
+                  OR btrim(kv.value #>> '{}')='در منبع مشخص نشده'
+                  OR btrim(kv.value #>> '{}') LIKE '%تعیین نشده%'
+                    THEN 'SOURCE_PLACEHOLDER_NOT_CANONICAL_VALUE'
+                WHEN mapped.current_reference_value IS NULL
+                  OR mapped.current_reference_value='null'::jsonb
+                    THEN 'SOURCE_VALUE_PRESENT_CANONICAL_NULL_RETAINED'
+                WHEN kv.value=mapped.current_reference_value
+                    THEN 'MATCH_CANONICAL_VALUE'
+                ELSE 'SOURCE_VALUE_REQUIRES_SEMANTIC_CROSSWALK'
+            END
         WHEN kv.key='OwnerDecisionRef' THEN 'OWNER_DECISION_REFERENCE_CROSSWALK_REQUIRED'
         ELSE 'SOURCE_SNAPSHOT_ONLY_NO_DIRECT_CANONICAL_MAPPING'
     END AS comparison_status
@@ -490,7 +495,63 @@ JOIN accounting.coa_account_registry r
   ON r.account_code=s.account_code
 LEFT JOIN accounting.coa_stage1_account_audit a
   ON a.batch_id='COA-STAGE1-AUDIT-0042' AND a.account_code=s.account_code
-CROSS JOIN LATERAL jsonb_each(s.source_payload) AS kv(key,value);
+CROSS JOIN LATERAL jsonb_each(s.source_payload) AS kv(key,value)
+CROSS JOIN LATERAL (
+    SELECT CASE
+        WHEN kv.key IN ('AccountId / شناسه پایدار','CanonicalAccountId')
+            THEN to_jsonb(r.account_id::text)
+        WHEN kv.key='عنوان فارسی مرجع' OR
+             (s.source_ref='COA-MASTER-V1.5-SUPPLEMENTARY' AND kv.key='title_fa')
+            THEN a.approved_display_title_snapshot->'title_fa'
+        WHEN kv.key='عنوان انگلیسی'
+            THEN a.approved_display_title_snapshot->'title_en'
+        WHEN kv.key IN ('ParentAccountId','CanonicalParentAccountId') THEN (
+            SELECT to_jsonb(parent_registry.account_id::text)
+              FROM accounting.coa_account_registry parent_registry
+             WHERE parent_registry.account_code=a.current_definition_snapshot->>'parent_account_code'
+               AND parent_registry.record_kind='ACCOUNT'
+        )
+        WHEN kv.key='ParentAccountCode'
+            THEN a.current_definition_snapshot->'parent_account_code'
+        WHEN s.source_ref='COA-MASTER-V1.2-BASELINE' AND kv.key='status'
+            THEN to_jsonb(a.account_status)
+        WHEN s.source_ref='COA-76-SOURCE-REGISTER-ORIGINAL' AND kv.key='Status'
+            THEN to_jsonb(a.account_status)
+        WHEN s.source_ref='COA-MASTER-V1.5-SUPPLEMENTARY' AND kv.key='role_and_disposition'
+            THEN jsonb_build_object(
+                'account_status',a.account_status,
+                'canonical_status',a.canonical_status
+            )
+        WHEN kv.key='PostingStatus'
+            THEN to_jsonb(a.posting_eligibility)
+        WHEN kv.key='OwnerDecisionRef'
+            THEN to_jsonb(a.owner_decision_refs)
+        WHEN kv.key IN ('Level / سطح','CanonicalLevel')
+            THEN a.current_definition_snapshot->'canonical_level'
+        WHEN kv.key='AccountClass'
+            THEN a.current_definition_snapshot->'account_class'
+        WHEN kv.key IN ('Nature / ماهیت','CanonicalNature')
+            THEN a.current_definition_snapshot->'nature'
+        WHEN kv.key IN ('NormalBalance','CanonicalNormalBalance')
+            THEN a.current_definition_snapshot->'normal_balance'
+        WHEN kv.key IN ('Postable','CanonicalPostable')
+            THEN a.current_definition_snapshot->'postable'
+        WHEN kv.key IN ('DirectPostingAllowed','CanonicalDirectPostingAllowed')
+            THEN a.current_definition_snapshot->'direct_posting_allowed'
+        WHEN kv.key IN ('SubledgerRequired','CanonicalSubledgerRequired')
+            THEN a.current_definition_snapshot->'subledger_contract'
+        WHEN kv.key IN ('EffectiveFrom','CanonicalEffectiveFrom')
+            THEN a.current_definition_snapshot->'effective_from'
+        WHEN kv.key IN ('EffectiveTo','CanonicalEffectiveTo')
+            THEN a.current_definition_snapshot->'effective_to'
+        WHEN kv.key IN ('TaxModeConstraint','CanonicalTaxModeConstraint')
+            THEN a.current_definition_snapshot->'tax_mode_constraint'
+        WHEN kv.key IN ('CanonicalStatus','CanonicalRowStatus')
+            THEN a.current_definition_snapshot->'canonical_status'
+        ELSE NULL::jsonb
+    END AS current_reference_value
+) AS mapped;
+
 
 CREATE VIEW accounting.coa_stage1_null_attribute_register AS
 SELECT a.batch_id,a.account_code,n.attribute_name,

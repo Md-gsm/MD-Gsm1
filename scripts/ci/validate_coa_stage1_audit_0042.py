@@ -29,6 +29,33 @@ EXPECTED_NULL_ATTRIBUTES = {
     "tax_mode_constraint", "effective_from", "effective_to",
 }
 
+EXPECTED_CANONICAL_SOURCE_KEYS = {
+    "ParentAccountId",
+    "CanonicalParentAccountId",
+    "CanonicalAccountId",
+    "Level / سطح",
+    "CanonicalLevel",
+    "AccountClass",
+    "Nature / ماهیت",
+    "CanonicalNature",
+    "NormalBalance",
+    "CanonicalNormalBalance",
+    "Postable",
+    "CanonicalPostable",
+    "DirectPostingAllowed",
+    "CanonicalDirectPostingAllowed",
+    "SubledgerRequired",
+    "CanonicalSubledgerRequired",
+    "EffectiveFrom",
+    "CanonicalEffectiveFrom",
+    "EffectiveTo",
+    "CanonicalEffectiveTo",
+    "TaxModeConstraint",
+    "CanonicalTaxModeConstraint",
+    "CanonicalStatus",
+    "CanonicalRowStatus",
+}
+
 EXPECTED_FIRST_RUN_ALLOWED_TABLES = {
     "coa_stage1_source_documents",
     "coa_stage1_source_records",
@@ -142,6 +169,25 @@ def validate(migration_path: Path, proof_path: Path, first_run_e2e_script_path: 
     for attribute in EXPECTED_NULL_ATTRIBUTES:
         if f"'{attribute}'" not in migration:
             fail(f"Exact canonical NULL attribute not represented: {attribute}")
+
+    source_attribute_view_start = migration.find(
+        "CREATE VIEW accounting.coa_stage1_source_attribute_register AS"
+    )
+    source_attribute_view_end = migration.find(
+        "CREATE VIEW accounting.coa_stage1_null_attribute_register AS",
+        source_attribute_view_start,
+    )
+    if source_attribute_view_start < 0 or source_attribute_view_end < 0:
+        fail("Source attribute register view boundaries are missing.")
+    source_attribute_view = migration[source_attribute_view_start:source_attribute_view_end]
+    for source_key in EXPECTED_CANONICAL_SOURCE_KEYS:
+        if f"'{source_key}'" not in source_attribute_view:
+            fail(f"Source attribute register omits canonical-field projection: {source_key}")
+    if "SOURCE_VALUE_PRESENT_CANONICAL_NULL_RETAINED" not in source_attribute_view:
+        fail("Source values that have no canonical value must remain explicitly visible as unresolved comparisons.")
+    if "SOURCE_VALUE_REQUIRES_SEMANTIC_CROSSWALK" not in source_attribute_view:
+        fail("Non-identical source/canonical values must retain a semantic-crosswalk status.")
+
     if "canonical_null_attributes" not in migration or "coa_stage1_null_attribute_register" not in proof:
         fail("Exact current canonical NULL attribute register is incomplete.")
 
