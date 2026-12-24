@@ -602,7 +602,9 @@ BEGIN
                         'coa_stage1_findings',
                         -- COA Stage 2 hierarchy is immutable reference metadata, not operational Finance/Inventory data.
                         'coa_account_groups', 'coa_account_hierarchy_versions',
-                        'coa_account_hierarchy_nodes', 'coa_account_hierarchy_sources'
+                        'coa_account_hierarchy_nodes', 'coa_account_hierarchy_sources',
+                        -- COA Stage 3 canonical feature evidence is immutable reference metadata.
+                        'coa_account_canonical_feature_evidence'
                     )
                 )
                 OR (
@@ -636,7 +638,7 @@ SELECT 'no-opening-finance-inventory-rows';
     if ($actual -cne 'no-opening-finance-inventory-rows') {
         throw ('The first-run Finance/Inventory negative PostgreSQL assertion returned an unexpected result: ' + $actual)
     }
-    Write-Host 'PASS: PostgreSQL catalog scan found no operational Finance/Inventory/Stock rows, no non-allow-listed Accounting rows, and no recognized financial or inventory document rows outside those schemas; immutable COA 0037-0043 reference/source/audit/hierarchy metadata is explicitly permitted.'
+    Write-Host 'PASS: PostgreSQL catalog scan found no operational Finance/Inventory/Stock rows, no non-allow-listed Accounting rows, and no recognized financial or inventory document rows outside those schemas; immutable COA 0037-0044 reference/source/audit/hierarchy/canonical metadata is explicitly permitted.'
 }
 
 function Assert-AuditSecurityDelivery([int] $TimeoutSeconds = 120) {
