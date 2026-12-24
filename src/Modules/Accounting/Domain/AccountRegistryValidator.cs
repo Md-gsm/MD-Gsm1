@@ -59,7 +59,7 @@ public static class AccountRegistryValidator
                 account.AccountCode.Length is not (4 or 6))
                 issues.Add(new(AccountRegistryIssueCode.InvalidAccountCode, account.AccountCode, "AccountCode must contain exactly four or six ASCII digits."));
 
-            if (account.AccountCode.Length is 4 or 6)
+            if (!string.IsNullOrWhiteSpace(account.AccountCode) && account.AccountCode.Length is 4 or 6)
             {
                 if (account.AccountCode[0] is < '1' or > '6')
                     issues.Add(new(AccountRegistryIssueCode.UnsupportedAccountGroup, account.AccountCode, "Only source-defined COA groups 1 through 6 are supported."));
