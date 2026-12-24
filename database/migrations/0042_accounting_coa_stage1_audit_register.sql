@@ -385,6 +385,113 @@ SELECT a.batch_id,a.account_code,'source_register.canonical_row_status_authority
        'COA-MASTER-V1.5-SUPPLEMENTARY'
   FROM accounting.coa_stage1_account_audit a;
 
+CREATE VIEW accounting.coa_stage1_source_attribute_register AS
+SELECT
+    'COA-STAGE1-AUDIT-0042'::text AS batch_id,
+    s.source_ref,
+    s.source_version,
+    s.source_record_id,
+    s.source_ordinal,
+    s.account_code,
+    r.record_kind,
+    d.authority_status,
+    (a.account_code IS NOT NULL) AS account_audit_present,
+    kv.key AS attribute_name,
+    kv.value AS source_value,
+    CASE
+        WHEN kv.key IN ('AccountCode / کد حساب','account_code')
+            THEN to_jsonb(s.account_code::text)
+        WHEN kv.key='AccountId / شناسه پایدار'
+            THEN to_jsonb(r.account_id::text)
+        WHEN kv.key='عنوان فارسی مرجع' OR
+             (s.source_ref='COA-MASTER-V1.5-SUPPLEMENTARY' AND kv.key='title_fa')
+            THEN a.approved_display_title_snapshot->'title_fa'
+        WHEN kv.key='عنوان انگلیسی'
+            THEN a.approved_display_title_snapshot->'title_en'
+        WHEN kv.key='ParentAccountCode'
+            THEN a.current_definition_snapshot->'parent_account_code'
+        WHEN s.source_ref='COA-MASTER-V1.2-BASELINE' AND kv.key='status'
+            THEN to_jsonb(a.account_status)
+        WHEN s.source_ref='COA-MASTER-V1.5-SUPPLEMENTARY' AND kv.key='role_and_disposition'
+            THEN jsonb_build_object(
+                'account_status',a.account_status,
+                'canonical_status',a.canonical_status
+            )
+        WHEN kv.key='PostingStatus'
+            THEN to_jsonb(a.posting_eligibility)
+        WHEN kv.key='OwnerDecisionRef'
+            THEN to_jsonb(a.owner_decision_refs)
+        ELSE NULL::jsonb
+    END AS current_reference_value,
+    CASE
+        WHEN kv.key IN ('AccountCode / کد حساب','account_code') THEN
+            CASE WHEN kv.value=to_jsonb(s.account_code::text)
+                 THEN CASE WHEN r.record_kind='PROHIBITED_IDENTIFIER'
+                           THEN 'PROHIBITED_IDENTIFIER_MATCH'
+                           ELSE 'MATCH_REGISTERED_ACCOUNT_CODE' END
+                 ELSE 'SOURCE_ACCOUNT_CODE_MISMATCH' END
+        WHEN kv.key='AccountId / شناسه پایدار' THEN
+            CASE
+                WHEN r.record_kind='PROHIBITED_IDENTIFIER' THEN 'PROHIBITED_NO_ACCOUNT_ID_CREATED'
+                WHEN kv.value #>> '{}' LIKE 'NOT ASSIGNED%' THEN 'SOURCE_ID_UNASSIGNED_REGISTRY_UUID_ASSIGNED'
+                WHEN kv.value=to_jsonb(r.account_id::text) THEN 'MATCH'
+                ELSE 'SOURCE_ID_DIFFERS_FROM_REGISTRY_ID'
+            END
+        WHEN kv.key='عنوان فارسی مرجع' OR
+             (s.source_ref='COA-MASTER-V1.5-SUPPLEMENTARY' AND kv.key='title_fa') OR
+             kv.key='عنوان انگلیسی' THEN
+            CASE
+                WHEN a.account_code IS NULL THEN 'PROHIBITED_NO_USABLE_ACCOUNT_AUDIT'
+                WHEN kv.value=CASE WHEN kv.key='عنوان انگلیسی'
+                                   THEN a.approved_display_title_snapshot->'title_en'
+                                   ELSE a.approved_display_title_snapshot->'title_fa' END
+                    THEN 'MATCH_OWNER_APPROVED_DISPLAY_TITLE'
+                WHEN s.account_code IN ('2106','2107') THEN 'OWNER_DECISION_OVERRIDES_SOURCE_CONFLICT'
+                WHEN s.account_code IN ('110701','6104') THEN 'OPEN_OWNER_ROLE_TITLE_CONFLICT'
+                ELSE 'SOURCE_DIFFERS_FROM_OWNER_APPROVED_DISPLAY_TITLE'
+            END
+        WHEN kv.key='ParentAccountCode' THEN
+            CASE
+                WHEN kv.value #>> '{}' IS NULL
+                  OR kv.value #>> '{}' IN ('در منبع مشخص نشده','والد عددی دقیق در منبع مشخص نشده','NOT ASSIGNED','—')
+                  OR kv.value #>> '{}' LIKE 'NOT ASSIGNED%'
+                    THEN 'SOURCE_PARENT_UNSPECIFIED'
+                WHEN kv.value=a.current_definition_snapshot->'parent_account_code'
+                    THEN 'MATCH_APPROVED_7C_PARENT'
+                ELSE 'SOURCE_PARENT_REQUIRES_7C_CROSSWALK'
+            END
+        WHEN (s.source_ref='COA-MASTER-V1.2-BASELINE' AND kv.key='status')
+          OR (s.source_ref='COA-MASTER-V1.5-SUPPLEMENTARY' AND kv.key='role_and_disposition')
+            THEN CASE WHEN a.account_code IS NULL
+                      THEN 'PROHIBITED_NO_USABLE_ACCOUNT_AUDIT'
+                      ELSE 'SEMANTIC_CROSSWALK_REQUIRED' END
+        WHEN kv.key='PostingStatus' THEN
+            CASE WHEN kv.value #>> '{}' LIKE 'NO POSTING%'
+                 THEN 'SOURCE_POSTING_BLOCK_MATCH'
+                 ELSE 'SOURCE_POSTING_STATUS_REQUIRES_CROSSWALK' END
+        WHEN kv.key IN ('CanonicalAccountId','CanonicalParentAccountId','CanonicalLevel',
+                        'CanonicalNature','CanonicalNormalBalance','CanonicalPostable',
+                        'CanonicalDirectPostingAllowed','CanonicalSubledgerRequired',
+                        'CanonicalStatus','CanonicalTaxModeConstraint','CanonicalEffectiveFrom',
+                        'CanonicalEffectiveTo','CanonicalRowStatus') THEN
+            CASE WHEN kv.value #>> '{}' IS NULL
+                       OR kv.value #>> '{}' LIKE 'UNVERIFIED%'
+                       OR kv.value #>> '{}' LIKE 'NOT ASSIGNED%'
+                       OR kv.value #>> '{}' LIKE 'NOT SET%'
+                 THEN 'SOURCE_PLACEHOLDER_NOT_CANONICAL_VALUE'
+                 ELSE 'CANONICAL_SOURCE_FIELD_CROSSWALK_REQUIRED' END
+        WHEN kv.key='OwnerDecisionRef' THEN 'OWNER_DECISION_REFERENCE_CROSSWALK_REQUIRED'
+        ELSE 'SOURCE_SNAPSHOT_ONLY_NO_DIRECT_CANONICAL_MAPPING'
+    END AS comparison_status
+FROM accounting.coa_stage1_source_records s
+JOIN accounting.coa_stage1_source_documents d
+  ON d.source_ref=s.source_ref AND d.source_version=s.source_version
+JOIN accounting.coa_account_registry r
+  ON r.account_code=s.account_code
+LEFT JOIN accounting.coa_stage1_account_audit a
+  ON a.batch_id='COA-STAGE1-AUDIT-0042' AND a.account_code=s.account_code
+CROSS JOIN LATERAL jsonb_each(s.source_payload) AS kv(key,value);
+
 CREATE VIEW accounting.coa_stage1_null_attribute_register AS
 SELECT a.batch_id,a.account_code,n.attribute_name,
        a.definition_version,
@@ -705,7 +812,8 @@ SELECT
         'COA-MASTER-V1.5-SUPPLEMENTARY',78,
         'COA-76-SOURCE-REGISTER-ORIGINAL',76,
         'total_source_records',230,
-        'source_register_columns',39
+        'source_register_columns',39,
+        'source_attribute_records',3658
     ),
     81,1,0,0,0,0,
     ARRAY['7C-OPEN-001']::text[],
@@ -1217,6 +1325,7 @@ REVOKE ALL ON TABLE
     accounting.coa_stage1_account_audit,
     accounting.coa_stage1_findings,
     accounting.coa_stage1_source_differences,
+    accounting.coa_stage1_source_attribute_register,
     accounting.coa_stage1_null_attribute_register,
     accounting.coa_stage1_reconciliation_summary
 FROM PUBLIC;
@@ -1233,6 +1342,8 @@ COMMENT ON TABLE accounting.coa_stage1_findings IS
     'Source conflicts, resolved owner decisions and exact unresolved canonical NULL attributes; findings are immutable and Posting-blocking where indicated.';
 COMMENT ON TABLE accounting.coa_stage1_reconciliation_batches IS
     'Immutable receipt for COA Stage 1 audit batch 0042; 7C-OPEN-001 source reconciliation evidence only; remaining workstreams and Posting gate stay open.';
+COMMENT ON VIEW accounting.coa_stage1_source_attribute_register IS
+    'One immutable source-attribute row for every key in all 230 source payloads; distinguishes direct matches, semantic crosswalks, placeholders and snapshot-only fields without inferring Canonical values.';
 COMMENT ON VIEW accounting.coa_stage1_source_differences IS
     'Per-account source/title/identifier/parent comparisons across v1.5, original source register and owner-approved display-title register.';
 COMMENT ON VIEW accounting.coa_stage1_null_attribute_register IS

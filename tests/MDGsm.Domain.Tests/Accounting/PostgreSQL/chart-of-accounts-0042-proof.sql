@@ -28,6 +28,39 @@ BEGIN
         RAISE EXCEPTION 'COA 0042 did not preserve all 39 original source-register columns on every row.';
     END IF;
 
+    IF (SELECT count(*) FROM accounting.coa_stage1_source_attribute_register)<>3658
+       OR (SELECT count(*) FROM accounting.coa_stage1_source_attribute_register
+            WHERE source_ref='COA-76-SOURCE-REGISTER-ORIGINAL')<>2964
+       OR (SELECT count(*) FROM accounting.coa_stage1_source_attribute_register
+            WHERE source_ref='COA-MASTER-V1.2-BASELINE')<>304
+       OR (SELECT count(*) FROM accounting.coa_stage1_source_attribute_register
+            WHERE source_ref='COA-MASTER-V1.5-SUPPLEMENTARY')<>390
+       OR EXISTS (
+            SELECT 1
+              FROM accounting.coa_stage1_source_records s
+              CROSS JOIN LATERAL jsonb_each(s.source_payload) kv
+             WHERE NOT EXISTS (
+                 SELECT 1
+                   FROM accounting.coa_stage1_source_attribute_register a
+                  WHERE a.source_ref=s.source_ref
+                    AND a.source_version=s.source_version
+                    AND a.source_record_id=s.source_record_id
+                    AND a.attribute_name=kv.key
+                    AND a.source_value=kv.value
+             )
+       ) THEN
+        RAISE EXCEPTION 'COA 0042 attribute register must preserve every source field: 2964 CSV + 304 v1.2 + 390 v1.5 = 3658 exact values.';
+    END IF;
+
+    IF (SELECT count(*) FROM accounting.coa_stage1_source_attribute_register
+         WHERE account_code='110809')<>48
+       OR EXISTS (SELECT 1 FROM accounting.coa_stage1_source_attribute_register
+                   WHERE account_code='110809' AND
+                         (record_kind<>'PROHIBITED_IDENTIFIER' OR account_audit_present IS TRUE))
+       OR EXISTS (SELECT 1 FROM accounting.coa_stage1_account_audit WHERE account_code='110809') THEN
+        RAISE EXCEPTION 'Prohibited 110809 source attributes must remain auditable without a usable account audit or AccountId.';
+    END IF;
+
     IF EXISTS (
         SELECT account_code FROM accounting.coa_stage1_source_records
          WHERE source_ref='COA-MASTER-V1.2-BASELINE'

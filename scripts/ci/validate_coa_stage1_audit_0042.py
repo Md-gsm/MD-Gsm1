@@ -36,6 +36,7 @@ REQUIRED_OBJECTS = {
     "accounting.coa_stage1_account_audit",
     "accounting.coa_stage1_findings",
     "accounting.coa_stage1_source_differences",
+    "accounting.coa_stage1_source_attribute_register",
     "accounting.coa_stage1_null_attribute_register",
     "accounting.coa_stage1_reconciliation_summary",
 }
@@ -94,6 +95,11 @@ def validate(migration_path: Path, proof_path: Path) -> None:
         fail("PostgreSQL proof does not verify all 39 original source columns with supported JSONB functions.")
     if "<>230" not in proof or "<>729" not in proof:
         fail("PostgreSQL proof does not assert the exact snapshot and comparison-view counts.")
+    if "'source_attribute_records',3658" not in migration or "<>3658" not in proof:
+        fail("Complete 3,658-row attribute-level source register is not asserted.")
+    if "jsonb_each(s.source_payload)" not in proof:
+        fail("PostgreSQL proof does not verify each captured source attribute against its immutable payload.")
+
 
     for attribute in EXPECTED_NULL_ATTRIBUTES:
         if f"'{attribute}'" not in migration:
