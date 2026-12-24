@@ -122,6 +122,39 @@ BEGIN
         RAISE EXCEPTION 'A new 5106 definition without matching 0040 owner lineage was accepted or rejected by an unrelated constraint: %', COALESCE(v_error,'no constraint error');
     END IF;
 
+    -- A future 5106 version cannot bypass the design guard by nulling both attributes.
+    v_rejected := false;
+    v_error := NULL;
+    BEGIN
+        INSERT INTO accounting.coa_account_definitions
+            (account_code,definition_version,canonical_title_fa,canonical_title_en,parent_account_code,
+             canonical_level,account_class,nature,normal_balance,postable,direct_posting_allowed,
+             subledger_contract,tax_mode_constraint,effective_from,effective_to,
+             canonical_status,release_scope,posting_eligibility,definition_reason,account_status)
+        SELECT account_code,4,canonical_title_fa,canonical_title_en,parent_account_code,
+               canonical_level,account_class,NULL,NULL,FALSE,FALSE,
+               subledger_contract,tax_mode_constraint,effective_from,effective_to,
+               canonical_status,release_scope,posting_eligibility,
+               'Negative proof: both 5106 design attributes NULL',account_status
+          FROM accounting.coa_current_account_definitions WHERE account_code='5106';
+        -- Preserve the independent 0039 lifecycle evidence so this test isolates
+        -- the 0040 guard against a NULL/NULL design-attribute bypass.
+        INSERT INTO accounting.coa_account_definition_sources
+            (account_code,definition_version,attribute_name,source_kind,evidence_status,
+             source_ref,source_version,source_locator,source_value,decision_ref,decision_version)
+        VALUES ('5106',4,'account_status','CONTROLLED_WORKPAPER','UNRESOLVED',
+                'COA-STATUS-0039-RESERVATION',1,
+                '0039 lifecycle status preserved by the 0040 NULL-attribute negative proof',
+                '"UNRESOLVED"'::jsonb,NULL,NULL);
+        SET CONSTRAINTS ALL IMMEDIATE;
+    EXCEPTION WHEN SQLSTATE '23514' THEN
+        GET STACKED DIAGNOSTICS v_error = MESSAGE_TEXT;
+        v_rejected := v_error LIKE 'COA 5106 design attributes require exact owner evidence%';
+    END;
+    IF NOT v_rejected THEN
+        RAISE EXCEPTION 'A future 5106 definition with both nature and normal_balance NULL bypassed the 0040 guard: %', COALESCE(v_error,'no constraint error');
+    END IF;
+
     -- Both definition and source evidence are append-only.
     v_rejected := false;
     BEGIN
