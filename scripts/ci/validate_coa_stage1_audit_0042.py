@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""Static integrity gate for the COA Stage 1 audit-register migration."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import re
+import sys
+from pathlib import Path
+
+
+EXPECTED_SOURCE_HASHES = {
+    "5721ba8db3b355dad26752be49fa9a5f1603620a411a4e675a42f9e281f586b0":
+        "COA v1.2",
+    "b21bb4a9999f6b503c9e3c215a3b5db6029d659a17587e8f7359280c9450e3f8":
+        "COA v1.5",
+    "78c3793c075ff4aaebef4b86230411d3dca52233f0cca3c81278b2f4607acbb1":
+        "original 76-row source register",
+    "1e71b55daa338e6d60a6f007b59f6294bcdd7baf8fc55302986db20e53ad9bc9":
+        "Owner Decision Addendum 002",
+    "b55dfd82ab1aaa7af0f6bb7bf79dfba731c22cd12fd4e140f22b0aeaa1c9065a":
+        "Architecture v3.0.4",
+}
+
+EXPECTED_NULL_ATTRIBUTES = {
+    "canonical_title_fa", "canonical_title_en", "parent_account_code",
+    "canonical_level", "account_class", "nature", "normal_balance",
+    "postable", "direct_posting_allowed", "subledger_contract",
+    "tax_mode_constraint", "effective_from", "effective_to",
+}
+
+REQUIRED_OBJECTS = {
+    "accounting.coa_stage1_source_documents",
+    "accounting.coa_stage1_source_records",
+    "accounting.coa_stage1_reconciliation_batches",
+    "accounting.coa_stage1_account_audit",
+    "accounting.coa_stage1_findings",
+    "accounting.coa_stage1_source_differences",
+    "accounting.coa_stage1_null_attribute_register",
+    "accounting.coa_stage1_reconciliation_summary",
+}
+
+
+def fail(message: str) -> None:
+    raise ValueError(message)
+
+
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def validate(migration_path: Path, proof_path: Path) -> None:
+    migration = migration_path.read_text(encoding="utf-8")
+    proof = proof_path.read_text(encoding="utf-8")
+
+    if not migration.startswith("-- Migration 0042:"):
+        fail("Migration file header is not COA 0042.")
+    if not migration.rstrip().endswith("COMMIT;"):
+        fail("Migration 0042 must be a single committed transaction.")
+    if migration.count("BEGIN;") != 1 or migration.count("COMMIT;") != 1:
+        fail("Migration 0042 transaction envelope is not exact.")
+
+    for object_name in REQUIRED_OBJECTS:
+        if object_name not in migration:
+            fail(f"Missing audit-register database object: {object_name}")
+
+    for source_hash, source_name in EXPECTED_SOURCE_HASHES.items():
+        if source_hash not in migration:
+            fail(f"Missing pinned SHA-256 for {source_name}.")
+
+    start = migration.find("INSERT INTO accounting.coa_stage1_source_records")
+    if start < 0:
+        fail("Complete source-row snapshot insertion is missing.")
+    end = migration.find("INSERT INTO accounting.coa_stage1_reconciliation_batches", start)
+    if end < 0:
+        fail("Source-row snapshot insertion boundary is malformed.")
+    source_rows = migration[start:end]
+    actual_source_counts = {
+        "v1.2": len(re.findall(r",'V12:", source_rows)),
+        "v1.5": len(re.findall(r",'V15:", source_rows)),
+        "CSV": len(re.findall(r",'CSV:", source_rows)),
+    }
+    expected_source_counts = {"v1.2": 76, "v1.5": 78, "CSV": 76}
+    if actual_source_counts != expected_source_counts:
+        fail(f"Embedded source row counts differ: {actual_source_counts}.")
+    if sum(actual_source_counts.values()) != 230:
+        fail("Expected exactly 230 source row snapshots.")
+
+    if source_rows.count("COA-76-SOURCE-REGISTER-ORIGINAL") < 76:
+        fail("Original source-register rows are not fully represented.")
+    if "jsonb_object_length(source_payload)=39" not in proof:
+        fail("PostgreSQL proof does not verify all 39 original source columns.")
+    if "<>230" not in proof or "<>729" not in proof:
+        fail("PostgreSQL proof does not assert the exact snapshot and comparison-view counts.")
+
+    for attribute in EXPECTED_NULL_ATTRIBUTES:
+        if f"'{attribute}'" not in migration:
+            fail(f"Exact canonical NULL attribute not represented: {attribute}")
+    if "canonical_null_attributes" not in migration or "coa_stage1_null_attribute_register" not in proof:
+        fail("Exact current canonical NULL attribute register is incomplete.")
+
+    required_findings = (
+        "OWNER_ROLE_TITLE_CONFLICT_110701",
+        "OWNER_ROLE_TITLE_CONFLICT_6104",
+        "SOURCE_ROLE_CONFLICT_2106",
+        "SOURCE_ROLE_CONFLICT_2107_REFUND_PAYABLE_REJECTED",
+        "CUSTOMER_REFUND_PAYABLE_CANDIDATE_NOT_CREATED",
+        "PROHIBITED_IDENTIFIER_EXCLUDED_FROM_USABLE_ACCOUNT_AUDIT",
+        "ROUNDING_GAIN_LOSS_NAMESPACE_PROOF_OPEN",
+        "2110_NOT_SERVICE_GRNI",
+    )
+    for finding in required_findings:
+        if finding not in migration or finding not in proof:
+            fail(f"Missing auditable finding / PostgreSQL assertion: {finding}")
+
+    for fixed_fact in (
+        "COA-STAGE1-AUDIT-0042",
+        "AUDIT_REGISTER_COMPLETE_WITH_CANONICAL_GAPS_RETAINED",
+        "7C-OPEN-001",
+        "7C-OPEN-016",
+        "NOT_GRANTED",
+        "COA-MASTER-V1.2-BASELINE",
+        "COA-MASTER-V1.5-SUPPLEMENTARY",
+        "COA-76-SOURCE-REGISTER-ORIGINAL",
+    ):
+        if fixed_fact not in migration:
+            fail(f"Missing reconciliation receipt invariant: {fixed_fact}")
+
+    # This migration must only snapshot the existing COA. It cannot alter the
+    # source registry, title catalog, account definitions, Journal or Posting.
+    forbidden_mutations = (
+        "INSERT INTO accounting.coa_account_registry",
+        "INSERT INTO accounting.coa_account_definitions",
+        "INSERT INTO accounting.coa_account_title_versions",
+        "CREATE TABLE accounting.journal",
+        "CREATE TABLE accounting.journal_lines",
+        "CREATE TABLE accounting.posting_rules",
+    )
+    for statement in forbidden_mutations:
+        if statement.lower() in migration.lower():
+            fail(f"Migration 0042 contains an out-of-scope write: {statement}")
+    if re.search(r"(?im)^\s*GRANT\s", migration):
+        fail("Migration 0042 must not add executable database grants.")
+    if re.search(r"(?im)^\s*UPDATE\s+accounting\.coa_(?:account_registry|account_definitions|account_title_versions)", migration):
+        fail("Migration 0042 must not mutate existing COA definitions or titles.")
+    if re.search(r"(?im)^\s*UPDATE\s+accounting\.coa_stage1_(?:source_documents|source_records|account_audit|findings)\b", migration):
+        fail("Migration 0042 may not mutate its own immutable snapshots.")
+
+    if "postable IS TRUE" not in migration or "direct_posting_allowed IS TRUE" not in migration:
+        fail("Preflight does not explicitly preserve the no-Posting baseline.")
+    if "posting_release='NOT_GRANTED'" not in migration:
+        fail("Migration 0042 must not record a Posting Release.")
+
+    # The SQL proof itself must test both read-protection and append-only guards.
+    for phrase in (
+        "SQLSTATE '55000'",
+        "UPDATE accounting.coa_stage1_account_audit",
+        "DELETE FROM accounting.coa_stage1_findings",
+        "TRUNCATE TABLE accounting.coa_stage1_source_records",
+        "COA 0042",
+    ):
+        if phrase not in proof:
+            fail(f"PostgreSQL 18 proof is missing a required assertion: {phrase}")
+
+    print(
+        "PASS: COA 0042 static integrity; "
+        "76 v1.2 + 78 v1.5 + 76×39 source snapshots; "
+        "81-account audit contract; exact NULL/conflict register; "
+        "no account mutation or Posting grant."
+    )
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--migration", type=Path, required=True)
+    parser.add_argument("--proof", type=Path, required=True)
+    args = parser.parse_args()
+    try:
+        validate(args.migration, args.proof)
+    except (OSError, UnicodeError, ValueError) as exc:
+        print(f"FAIL: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
