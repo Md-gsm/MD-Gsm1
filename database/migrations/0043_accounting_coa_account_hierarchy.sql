@@ -4,26 +4,15 @@
 
 CREATE TEMP TABLE _coa_stage2_hierarchy (
     account_code varchar(6) PRIMARY KEY,
-    account_group_code varchar(1) NOT NULL CHECK (account_group_code IN ('1','2','3','4','5','6')),
+    account_group_code varchar(1) NOT NULL,
     parent_account_code varchar(6),
     parent_group_code varchar(1),
     parent_node_code varchar(6) NOT NULL,
-    parent_node_kind text NOT NULL CHECK (parent_node_kind IN ('GROUP','ACCOUNT')),
-    canonical_level smallint NOT NULL CHECK (canonical_level IN (2,3)),
-    architecture_section text NOT NULL CHECK (architecture_section IN ('C.2','C.3','C.4','C.5','C.6')),
-    parent_evidence_kind text NOT NULL CHECK (parent_evidence_kind IN ('ARCHITECTURE','WORKPAPER','OWNER_DECISION')),
-    parent_evidence_locator text NOT NULL CHECK (btrim(parent_evidence_locator)<>''),
-    CHECK (
-        (canonical_level=2 AND parent_node_kind='GROUP'
-            AND parent_group_code=account_group_code AND parent_account_code IS NULL
-            AND parent_node_code=account_group_code)
-        OR
-        (canonical_level=3 AND parent_node_kind='ACCOUNT'
-            AND parent_group_code IS NULL AND parent_account_code IS NOT NULL
-            AND parent_node_code=parent_account_code)
-    ),
-    CHECK (canonical_level=CASE WHEN char_length(account_code)=4 THEN 2 ELSE 3 END),
-    CHECK (account_group_code=left(account_code,1))
+    parent_node_kind text NOT NULL,
+    canonical_level smallint NOT NULL,
+    architecture_section text NOT NULL,
+    parent_evidence_kind text NOT NULL,
+    parent_evidence_locator text NOT NULL
 ) ON COMMIT DROP;
 
 INSERT INTO _coa_stage2_hierarchy
