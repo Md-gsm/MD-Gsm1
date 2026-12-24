@@ -71,6 +71,11 @@ BEGIN
 END;
 $preflight$;
 
+-- Flush deferred checks from migrations 0037-0043 before DDL. Keep subsequent
+-- Stage 3 row-level checks deferred until the full v4 evidence set is written.
+SET CONSTRAINTS ALL IMMEDIATE;
+SET CONSTRAINTS ALL DEFERRED;
+
 ALTER TABLE accounting.coa_account_definitions
     ADD COLUMN dimensions jsonb,
     ADD COLUMN recognition_rule text,
