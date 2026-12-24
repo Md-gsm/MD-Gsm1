@@ -128,10 +128,7 @@ public sealed class DatabaseMigrationRunner
             }
             catch (PostgresException exception)
             {
-                var position = int.TryParse(exception.Position, System.Globalization.NumberStyles.None,
-                    System.Globalization.CultureInfo.InvariantCulture, out var parsedPosition)
-                    ? parsedPosition
-                    : 0;
+                var position = exception.Position;
                 var queryContext = position > 0 && position <= migration.Sql.Length
                     ? migration.Sql.Substring(Math.Max(0, position - 81), Math.Min(160, migration.Sql.Length - Math.Max(0, position - 81)))
                         .Replace("\r", " ", StringComparison.Ordinal)
