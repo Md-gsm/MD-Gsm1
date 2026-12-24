@@ -149,6 +149,9 @@ public sealed class AccountRegistryValidatorTests
             null,
             1,
             "test-audit",
+            null,
+            "NONE",
+            "SOURCE_DOCUMENT_FINALIZED",
             null);
 
         var evidence = CanonicalAccountAttributes.RequiredFields.Select(field =>

@@ -409,7 +409,8 @@ public sealed class AccountingDomainTests
         var attributes = new CanonicalAccountAttributes(
             "Test account", null, 2, nature.ToString(), "NONE", 0, "NONE",
             "SOURCE_DOCUMENT_FINALIZED", "NOT_REQUIRED", "NOT_REQUIRED", "TEST_MAPPING",
-            "test-source", "test-decision", "test-cr", 1, "test-audit", null);
+            "test-source", "test-decision", "test-cr", 1, "test-audit", null,
+            "NONE", "SOURCE_DOCUMENT_FINALIZED", null);
 
         var evidence = CanonicalAccountAttributes.RequiredFields.Select(field =>
         {

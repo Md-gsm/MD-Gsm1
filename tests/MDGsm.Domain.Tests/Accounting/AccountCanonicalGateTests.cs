@@ -365,6 +365,39 @@ public sealed class AccountCanonicalGateTests
         Assert.False(invalidGroup.CanAutomatedPost("FE-03", TestDate, true));
     }
 
+    [Fact]
+    [Trait("TestId", "MDG-COA-GATE-025")]
+    public void Unverified_stage_three_canonical_features_block_account_eligibility()
+    {
+        var account = CreateAccount("1101", Guid.CreateVersion7());
+        var attributes = account.CanonicalAttributes!;
+        var unverifiedEvidence = attributes.Evidence!
+            .Select(item => item.Field is "TaxModeConstraint" or "RecognitionRule" or "Dimensions"
+                ? item with { Disposition = EvidenceDisposition.Unverified, Value = null, Rationale = null }
+                : item)
+            .ToArray();
+
+        var unverified = account with
+        {
+            CanonicalAttributes = attributes with { Evidence = unverifiedEvidence }
+        };
+
+        Assert.False(unverified.CanAutomatedPost("FE-03", TestDate, true));
+        Assert.Contains(AccountRegistryValidator.Validate([unverified]),
+            issue => issue.Code == AccountRegistryIssueCode.IncompleteCanonicalAttributes);
+    }
+
+    [Fact]
+    [Trait("TestId", "MDG-COA-GATE-026")]
+    public void Canonical_dimensions_must_be_named_unique_and_nonempty()
+    {
+        var account = CreateAccount("1101", Guid.CreateVersion7());
+        var attributes = account.CanonicalAttributes!;
+        var duplicateDimensions = attributes with { Dimensions = new[] { "PARTY", "PARTY" } };
+
+        Assert.False(duplicateDimensions.IsCompleteFor(account));
+    }
+
     private static AccountDefinition CreateAccount(
         string code,
         Guid id,
@@ -396,7 +429,8 @@ public sealed class AccountCanonicalGateTests
         var attributes = new CanonicalAccountAttributes(
             "Test account", parentId, level, "ASSET", subledgerType, 0, "NONE",
             "SOURCE_DOCUMENT_FINALIZED", "NOT_REQUIRED", "NOT_REQUIRED", "TEST_MAPPING",
-            "test-source", "test-decision", "test-cr", 1, "test-audit", null);
+            "test-source", "test-decision", "test-cr", 1, "test-audit", null,
+            "NONE", "SOURCE_DOCUMENT_FINALIZED", null);
 
         var evidence = CanonicalAccountAttributes.RequiredFields.Select(field =>
         {

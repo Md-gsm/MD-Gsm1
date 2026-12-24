@@ -114,7 +114,10 @@ public sealed record CanonicalAccountAttributes(
     string? ChangeRequestReference,
     int? DefinitionVersion,
     string? AuditReference,
-    IReadOnlyCollection<FieldEvidence>? Evidence)
+    IReadOnlyCollection<FieldEvidence>? Evidence,
+    string? TaxModeConstraint = null,
+    string? RecognitionRule = null,
+    IReadOnlyCollection<string>? Dimensions = null)
 {
     public static IReadOnlyList<string> RequiredFields { get; } =
     [
@@ -123,7 +126,7 @@ public sealed record CanonicalAccountAttributes(
         "Status", "EffectiveFrom", "EffectiveTo", "SubledgerType", "FinancialEventEligibility",
         "TaxMode", "TaxTreatment", "RecognitionGate", "ReconciliationPolicy", "AgingPolicy",
         "StatementMapping", "SourceReference", "DecisionReference", "ChangeRequestReference",
-        "DefinitionVersion", "AuditReference"
+        "DefinitionVersion", "AuditReference", "TaxModeConstraint", "RecognitionRule", "Dimensions"
     ];
 
     public static IReadOnlyList<string> RequiredVerifiedFields { get; } =
@@ -138,13 +141,13 @@ public sealed record CanonicalAccountAttributes(
     public bool IsCompleteFor(AccountDefinition account)
     {
         var requiredVerifiedFields = account.Postable is true
-            ? RequiredVerifiedFields.Concat(["Nature", "NormalBalance"]).ToArray()
+            ? RequiredVerifiedFields.Concat(["Nature", "NormalBalance", "TaxModeConstraint", "RecognitionRule"]).ToArray()
             : RequiredVerifiedFields;
 
         if (!FieldEvidenceValidator.IsComplete(Evidence, RequiredFields, requiredVerifiedFields))
             return false;
 
-        return RequiredFields.All(field =>
+        return HasValidDimensions() && RequiredFields.All(field =>
             FieldEvidenceValidator.Matches(Evidence, field, ExpectedValue(account, field)));
     }
 
@@ -179,8 +182,25 @@ public sealed record CanonicalAccountAttributes(
         "ChangeRequestReference" => ChangeRequestReference,
         "DefinitionVersion" => DefinitionVersion?.ToString(CultureInfo.InvariantCulture),
         "AuditReference" => AuditReference,
+        "TaxModeConstraint" => TaxModeConstraint,
+        "RecognitionRule" => RecognitionRule,
+        "Dimensions" => FormatDimensions(),
         _ => null
     };
+
+    private bool HasValidDimensions()
+    {
+        if (Dimensions is null)
+            return true;
+
+        return Dimensions.Count > 0 &&
+            Dimensions.All(value => !string.IsNullOrWhiteSpace(value)) &&
+            Dimensions.Distinct(StringComparer.Ordinal).Count() == Dimensions.Count;
+    }
+
+    private string? FormatDimensions() => Dimensions is null
+        ? null
+        : string.Join("\u001f", Dimensions.OrderBy(value => value, StringComparer.Ordinal));
 
     private static string FormatFinancialEventEligibility(AccountDefinition account)
     {
