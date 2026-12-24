@@ -333,6 +333,22 @@ SELECT p.account_code,d.definition_version,a.attribute_name,p.source_kind,p.evid
  CROSS JOIN (VALUES ('postable'::text),('direct_posting_allowed'::text)) a(attribute_name)
 ON CONFLICT (account_code,definition_version,attribute_name,source_ref) DO NOTHING;
 
+-- Migration 0039 requires every appended account definition version to carry
+-- exact lifecycle-status evidence. Rebind the already owner-approved status decision
+-- to the new sequential version rather than treating lifecycle as a fresh inference.
+INSERT INTO accounting.coa_account_definition_sources (
+    account_code,definition_version,attribute_name,source_kind,evidence_status,
+    source_ref,source_version,source_locator,source_value,decision_ref,decision_version
+)
+SELECT d.account_code,d.definition_version,'account_status',
+       'OWNER_DECISION','OWNER_DECISION_REFERENCE',
+       'COA-STATUS-0039-RESERVATION',1,
+       'Migration 0039 accepted lifecycle owner decision; immutable status carried forward unchanged into Stage 3 definition.',
+       to_jsonb(d.account_status),
+       'COA-STATUS-0039-RESERVATION',1
+  FROM accounting.coa_current_account_definitions d
+ON CONFLICT (account_code,definition_version,attribute_name,source_ref) DO NOTHING;
+
 -- Add one source row for every Stage 3 feature not already represented in v4.
 -- Raw v1.2/v1.5/source-register values are snapshots only and never auto-promoted.
 WITH current_stage3 AS (
