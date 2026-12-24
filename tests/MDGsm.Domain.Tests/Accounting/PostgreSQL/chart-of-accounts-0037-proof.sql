@@ -108,7 +108,13 @@ BEGIN
     SELECT count(*) INTO v_history_count FROM accounting.coa_account_definition_history WHERE definition_version=1;
     IF v_history_count <> 81 THEN RAISE EXCEPTION 'Each initial version-1 definition, including four 0038 headers, must retain its immutable history snapshot; found %',v_history_count; END IF;
 
-    SELECT count(*) INTO v_source_count FROM accounting.coa_account_definition_sources;
+    -- Stage 3 appends new immutable definition versions and carries source lineage
+    -- forward. Keep this Stage 1/2 proof scoped to the original 0037-0040 evidence
+    -- versions instead of counting later Stage 3 copies.
+    SELECT count(*) INTO v_source_count
+      FROM accounting.coa_account_definition_sources
+     WHERE definition_version IN (1,2)
+        OR (account_code='5106' AND definition_version=3);
     IF v_source_count <> 350 THEN
         RAISE EXCEPTION 'Expected 234 original 0037 lineage facts + 32 additive 0038 header facts + 81 lifecycle-status lineage facts + 3 bounded 0040 account-5106 lineage facts; found %',v_source_count;
     END IF;
