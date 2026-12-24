@@ -98,6 +98,8 @@ on:
       - "database/migrations/0039_accounting_coa_operational_status.sql"
       - "database/migrations/0040_accounting_coa_5106_design_attributes.sql"
       - "database/migrations/0041_accounting_coa_approved_titles.sql"
+      - "database/migrations/0042_accounting_coa_stage1_audit_register.sql"
+      - "database/migrations/0043_accounting_coa_account_hierarchy.sql"
       - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0037-proof.sql"
       - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0038-proof.sql"
       - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0039-proof.sql"
