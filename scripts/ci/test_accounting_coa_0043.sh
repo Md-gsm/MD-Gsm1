@@ -14,7 +14,7 @@ manifest_count="$(awk -v p="$migration_path" '$2==p {count++} END {print count+0
 manifest_sha="$(awk -v p="$migration_path" '$2==p {print $1}' SHA256SUMS.txt)"
 registry_line="$(grep -F '| 0043 |' docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md || true)"
 registry_line_count="$(grep -Fc '| 0043 |' docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md || true)"
-registry_sha="$(sed -nE 's/.*SQL SHA-256 \`([0-9a-f]{64})\`.*/\1/p' <<<"$registry_line")"
+registry_sha="$(sed -nE 's/.*SQL SHA-256 `([0-9a-f]{64})`.*/\1/p' <<<"$registry_line")"
 registry_status="$(cut -d'|' -f5 <<<"$registry_line" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
 if [[ "$manifest_count" != 1 || "$registry_line_count" != 1 || "$manifest_sha" != "$actual_sha" || "$registry_sha" != "$actual_sha" ]] || [[ "$registry_status" != AUTHORIZED_IN_PR* && "$registry_status" != VERIFIED_DISPOSABLE* ]]; then
  printf 'COA 0043 fingerprint mismatch: actual=%s manifest_count=%s manifest=%s registry_count=%s registry=%s status=%s\\n' "$actual_sha" "$manifest_count" "$manifest_sha" "$registry_line_count" "$registry_sha" "$registry_status" >&2
