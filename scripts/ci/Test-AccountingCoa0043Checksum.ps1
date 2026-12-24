@@ -16,10 +16,13 @@ $manifestPath=Join-Path $repoRoot 'SHA256SUMS.txt'
 $registryPath=Join-Path $repoRoot 'docs\data\MIGRATION_SEQUENCE_REGISTRY_FA.md'
 $runnerPath=Join-Path $PSScriptRoot '..\Invoke-PostgreSQL18WindowsMigrationTest.ps1'
 $workflowPath=Join-Path $repoRoot '.github\workflows\persons-module-gates.yml'
-foreach($path in @($migrationPath,$proofPath,$validatorPath,$manifestPath,$registryPath,$runnerPath,$workflowPath)){
+$domainDefinitionPath=Join-Path $repoRoot 'src\Modules\Accounting\Domain\AccountDefinition.cs'
+$domainValidatorPath=Join-Path $repoRoot 'src\Modules\Accounting\Domain\AccountRegistryValidator.cs'
+$domainTestsPath=Join-Path $repoRoot 'tests\MDGsm.Domain.Tests\Accounting\AccountRegistryValidatorTests.cs'
+foreach($path in @($migrationPath,$proofPath,$validatorPath,$manifestPath,$registryPath,$runnerPath,$workflowPath,$domainDefinitionPath,$domainValidatorPath,$domainTestsPath)){
  if(-not(Test-Path -LiteralPath $path)){throw "Required COA 0043 file missing: $path"}
 }
-& python $validatorPath --migration $migrationPath --proof $proofPath --windows-runner $runnerPath --workflow $workflowPath --registry $registryPath
+& python $validatorPath --migration $migrationPath --proof $proofPath --windows-runner $runnerPath --workflow $workflowPath --registry $registryPath --domain-definition $domainDefinitionPath --domain-validator $domainValidatorPath --domain-tests $domainTestsPath
 if($LASTEXITCODE -ne 0){throw 'COA 0043 static hierarchy validation failed on Windows.'}
 $actualSha=(Get-FileHash -LiteralPath $migrationPath -Algorithm SHA256).Hash.ToLowerInvariant()
 $manifestMatches=@(Get-Content -LiteralPath $manifestPath|Where-Object{$_.EndsWith('  database/migrations/0043_accounting_coa_account_hierarchy.sql',[StringComparison]::Ordinal)})
