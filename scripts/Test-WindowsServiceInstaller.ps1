@@ -1647,6 +1647,7 @@ function Assert-ApiTlsLoaderFailsClosed([string] $Thumbprint, [string] $Expected
     $originalConfig = [System.IO.File]::ReadAllText($networkConfigPath, [System.Text.Encoding]::UTF8)
     $log = Join-Path $env:TEMP ('MD-Gsm-TlsLoader-' + [Guid]::NewGuid().ToString('N') + '.log')
     $temporaryConfig = $networkConfigPath + '.test-tmp'
+    $process = $null
     try {
         $config = $originalConfig | ConvertFrom-Json
         $config.Network.CertificateThumbprint = $Thumbprint
@@ -1655,9 +1656,24 @@ function Assert-ApiTlsLoaderFailsClosed([string] $Thumbprint, [string] $Expected
 
         $apiExe = Join-Path $env:ProgramFiles 'MD-Gsm\Api\MDGsm.Api.exe'
         $process = Start-Process -FilePath $apiExe -PassThru -RedirectStandardOutput $log -RedirectStandardError ($log + '.err')
-        if (-not $process.WaitForExit(12000)) {
-            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
-            throw "The API accepted $Label and continued starting instead of rejecting its TLS certificate configuration."
+        # A cold Windows runner can take longer than the old 12-second bound to
+        # initialize the certificate provider. A timeout is inconclusive; it is
+        # not evidence that the API accepted the invalid certificate.
+        $startupTimeoutMilliseconds = 45000
+        if (-not $process.WaitForExit($startupTimeoutMilliseconds)) {
+            $processId = $process.Id
+            Stop-Process -Id $processId -Force -ErrorAction SilentlyContinue
+            $null = $process.WaitForExit(5000)
+
+            $timeoutOutput = ''
+            if (Test-Path -LiteralPath $log) { $timeoutOutput += Get-Content -LiteralPath $log -Raw }
+            if (Test-Path -LiteralPath ($log + '.err')) { $timeoutOutput += Get-Content -LiteralPath ($log + '.err') -Raw }
+            if ($timeoutOutput.Length -gt 4096) {
+                $timeoutOutput = $timeoutOutput.Substring($timeoutOutput.Length - 4096)
+            }
+            throw ("API TLS rejection probe timed out after 45 seconds for " + $Label +
+                "; fail-closed startup was not confirmed. ProcessId=" + $processId +
+                "; output=" + $timeoutOutput)
         }
 
         $combinedOutput = ''
@@ -1668,6 +1684,18 @@ function Assert-ApiTlsLoaderFailsClosed([string] $Thumbprint, [string] $Expected
         }
         Write-Host ("PASS: API startup rejected " + $Label + " before opening its HTTPS listener.")
     } finally {
+        if ($null -ne $process) {
+            try {
+                $process.Refresh()
+                if (-not $process.HasExited) {
+                    Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+                    $null = $process.WaitForExit(5000)
+                }
+            } catch {
+                # The child may have exited between Refresh() and HasExited.
+            }
+            $process.Dispose()
+        }
         if (Test-Path -LiteralPath $temporaryConfig) { Remove-Item -LiteralPath $temporaryConfig -Force -ErrorAction SilentlyContinue }
         [System.IO.File]::WriteAllText($networkConfigPath, $originalConfig, [System.Text.UTF8Encoding]::new($false))
         Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue
