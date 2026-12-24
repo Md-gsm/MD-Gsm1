@@ -16,7 +16,7 @@ GROUPS = {"1":30,"2":14,"3":6,"4":10,"5":6,"6":15}
 
 def main() -> int:
  p=argparse.ArgumentParser()
- for name in ("migration","proof","windows-runner","workflow","registry"):
+ for name in ("migration","proof","windows-runner","workflow","registry","domain-definition","domain-validator","domain-tests"):
   p.add_argument("--"+name,required=True,type=Path)
  a=p.parse_args()
  migration=a.migration.read_text(encoding="utf-8")
@@ -24,6 +24,9 @@ def main() -> int:
  windows=a.windows_runner.read_text(encoding="utf-8")
  workflow=a.workflow.read_text(encoding="utf-8")
  registry=a.registry.read_text(encoding="utf-8")
+ domain_definition=a.domain_definition.read_text(encoding="utf-8")
+ domain_validator=a.domain_validator.read_text(encoding="utf-8")
+ domain_tests=a.domain_tests.read_text(encoding="utf-8")
  match=re.search(r"INSERT INTO _coa_stage2_hierarchy\s*\(.*?\)\s*VALUES\s*(.*?);\s*\nDO \$preflight\$",migration,re.S|re.I)
  if not match: raise ValueError("The hierarchy seed insert is missing.")
  pattern=re.compile(r"\('(?P<code>\d{4,6})','(?P<group>[1-6])',(?:(?:NULL)|'(?P<parent>\d{4,6})'),(?:(?:NULL)|'(?P<parent_group>[1-6])'),'(?P<node>\d{1,6})','(?P<kind>GROUP|ACCOUNT)',(?P<level>[23]),'C\.[2-6]','(?P<evidence>ARCHITECTURE|WORKPAPER|OWNER_DECISION)'",re.I)
@@ -43,7 +46,7 @@ def main() -> int:
  for token in ("coa_account_hierarchy_versions","coa_account_hierarchy_nodes","coa_account_hierarchy_sources",
                "coa_current_account_tree","coa_guard_hierarchy_node_insert","coa_require_hierarchy_node_sources",
                "COA hierarchy parent relationship creates a cycle.","same-group level-2 total",
-               "explicitly non-postable","MDG-ARCH-MASTER-001-v3.0.4","COA-HIERARCHY-OWNER-APPROVAL-0043"):
+               "explicitly non-postable","MDG-ARCH-MASTER-001-V3.0.4","COA-HIERARCHY-OWNER-APPROVAL-0043"):
   if token not in migration: raise ValueError("Migration missing enforcement token: "+token)
  for token in ("COA_STAGE2_CYCLE_WAS_NOT_REJECTED","COA_STAGE2_CROSS_GROUP_PARENT_WAS_NOT_REJECTED",
                "COA_STAGE2_PARENT_DIRECT_POSTING_WAS_NOT_REJECTED","COA_STAGE2_HIERARCHY_MUTATION_WAS_NOT_REJECTED"):
@@ -53,6 +56,12 @@ def main() -> int:
  if "'34|43'" not in workflow or "test_accounting_coa_0043.sh" not in workflow:
   raise ValueError("Linux PostgreSQL 18 hierarchy proof is not wired.")
  if "| 0043 |" not in registry: raise ValueError("Migration 0043 is missing from migration registry.")
+ if "HasValidCanonicalHierarchyShape" not in domain_definition:
+  raise ValueError("Domain posting path does not fail closed for orphan or malformed hierarchy codes.")
+ if "ParentMustBeNonPostable" not in domain_validator:
+  raise ValueError("Domain validator does not enforce non-postable parents.")
+ if "MDG-COA-GATE-024" not in domain_tests:
+  raise ValueError("Domain posting hierarchy tests are missing.")
  print("PASS: COA 0043 source map — 81 accounts, six groups, 61 totals, 20 subsidiaries, 17 owner links and three 7C source links.")
  return 0
 if __name__=="__main__": raise SystemExit(main())
