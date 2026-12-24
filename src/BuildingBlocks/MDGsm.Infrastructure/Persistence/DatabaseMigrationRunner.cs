@@ -128,9 +128,25 @@ public sealed class DatabaseMigrationRunner
             }
             catch (PostgresException exception)
             {
+                var position = int.TryParse(exception.Position, System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out var parsedPosition)
+                    ? parsedPosition
+                    : 0;
+                var queryContext = position > 0 && position <= migration.Sql.Length
+                    ? migration.Sql.Substring(Math.Max(0, position - 81), Math.Min(160, migration.Sql.Length - Math.Max(0, position - 81)))
+                        .Replace("\r", " ", StringComparison.Ordinal)
+                        .Replace("\n", " ", StringComparison.Ordinal)
+                    : string.Empty;
+                var where = string.IsNullOrWhiteSpace(exception.Where)
+                    ? string.Empty
+                    : $" Where: {exception.Where}";
+                var internalQuery = string.IsNullOrWhiteSpace(exception.InternalQuery)
+                    ? string.Empty
+                    : $" InternalQuery: {exception.InternalQuery}";
                 throw new InvalidOperationException(
                     $"Migration {migration.Version} ({migration.Name}) failed: SQLSTATE {exception.SqlState}; " +
-                    $"{exception.MessageText}; position {exception.Position}.",
+                    $"{exception.MessageText}; position {exception.Position}. " +
+                    $"Query context: {queryContext}.{where}{internalQuery}",
                     exception);
             }
 
