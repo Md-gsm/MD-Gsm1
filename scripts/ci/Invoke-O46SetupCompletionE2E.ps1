@@ -570,8 +570,9 @@ SELECT
 function Assert-NoOpeningFinanceInventoryDocuments {
     # Query the real PostgreSQL catalog, not a hard-coded list of table names.
     # First-run must not create operational Finance, Inventory, Stock or Accounting
-    # documents. The setup-owned FiscalPeriod tables and immutable COA 0037-0042
-    # reference, source-provenance and audit-register tables are permitted setup data;
+    # documents. The setup-owned FiscalPeriod tables and immutable COA 0037-0045
+    # reference, source-provenance, audit-register, hierarchy, canonical-feature and
+    # sensitive-conflict contract tables are permitted setup data;
     # they are not journals, postings, balances, invoices, payments or inventory transactions.
     # The final predicate catches recognizable document tables outside module schemas.
     $sql = @'
@@ -604,7 +605,10 @@ BEGIN
                         'coa_account_groups', 'coa_account_hierarchy_versions',
                         'coa_account_hierarchy_nodes', 'coa_account_hierarchy_sources',
                         -- COA Stage 3 canonical feature evidence is immutable reference metadata.
-                        'coa_account_canonical_feature_evidence'
+                        'coa_account_canonical_feature_evidence',
+                        -- COA Stage 4 sensitive conflict contracts are immutable policy metadata, not operational documents.
+                        'coa_sensitive_conflict_contracts',
+                        'coa_sensitive_conflict_contract_accounts'
                     )
                 )
                 OR (
@@ -638,7 +642,7 @@ SELECT 'no-opening-finance-inventory-rows';
     if ($actual -cne 'no-opening-finance-inventory-rows') {
         throw ('The first-run Finance/Inventory negative PostgreSQL assertion returned an unexpected result: ' + $actual)
     }
-    Write-Host 'PASS: PostgreSQL catalog scan found no operational Finance/Inventory/Stock rows, no non-allow-listed Accounting rows, and no recognized financial or inventory document rows outside those schemas; immutable COA 0037-0044 reference/source/audit/hierarchy/canonical metadata is explicitly permitted.'
+    Write-Host 'PASS: PostgreSQL catalog scan found no operational Finance/Inventory/Stock rows, no non-allow-listed Accounting rows, and no recognized financial or inventory document rows outside those schemas; immutable COA 0037-0045 reference/source/audit/hierarchy/canonical/sensitive-conflict metadata is explicitly permitted.'
 }
 
 function Assert-AuditSecurityDelivery([int] $TimeoutSeconds = 120) {
