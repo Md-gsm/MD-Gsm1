@@ -159,7 +159,10 @@ BEGIN
          WHERE contract_code='COA-S4-EQUITY-3101-3105')<>'OWNER_CAPITAL'
        OR (SELECT contract_payload->'roles'->>'3105'
           FROM accounting.coa_sensitive_conflict_contracts
-         WHERE contract_code='COA-S4-EQUITY-3101-3105')<>'PRIOR_PERIOD_ADJUSTMENTS'
+         WHERE contract_code='COA-S4-EQUITY-3101-3105')<>'TITLE_ONLY_PRIOR_PERIOD_ADJUSTMENTS_UNRESOLVED'
+       OR (SELECT account_role FROM accounting.coa_sensitive_conflict_contract_accounts
+            WHERE contract_code='COA-S4-EQUITY-3101-3105' AND account_code='3105')<>
+          'TITLE_ONLY_PRIOR_PERIOD_ADJUSTMENTS_UNRESOLVED'
        OR NOT ((SELECT contract_payload->'forbidden_conditions'
           FROM accounting.coa_sensitive_conflict_contracts
          WHERE contract_code='COA-S4-EQUITY-3101-3105')
@@ -177,7 +180,12 @@ BEGIN
         RAISE EXCEPTION 'Contra-revenue role or Draft ReasonCode guard changed.';
     END IF;
 
-    IF jsonb_array_length((SELECT contract_payload->'lifecycle'
+    IF (SELECT contract_status FROM accounting.coa_sensitive_conflict_contracts
+          WHERE contract_code='COA-S4-CHEQUE-CYCLE-110401-110404')<>'PARTIALLY_RESOLVED_BLOCKED'
+       OR (SELECT contract_payload->>'transition_status'
+          FROM accounting.coa_sensitive_conflict_contracts
+         WHERE contract_code='COA-S4-CHEQUE-CYCLE-110401-110404')<>'PROPOSED_NOT_SOURCE_VERIFIED'
+       OR jsonb_array_length((SELECT contract_payload->'candidate_lifecycle'
           FROM accounting.coa_sensitive_conflict_contracts
          WHERE contract_code='COA-S4-CHEQUE-CYCLE-110401-110404'))<>3
        OR NOT ((SELECT contract_payload->'reconciliation_requirements'
