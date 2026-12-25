@@ -64,7 +64,8 @@ def main() -> int:
             "Trade-In GL/Subledger and no-netting boundary is missing.")
     require("InventoryCountId" in migration and "620201" in migration,
             "Inventory shortage identity and duplicate-control boundary is missing.")
-    require("'financial_event_code','FE-20'" in migration and "'financial_event_code','FE-12'" in migration,
+    require("'financial_event_code','FE-20'" in migration and "'financial_event_code','FE-12'" in migration and "'financial_event_code','FE-13'" in migration,
+
     require("financial_event_code text REFERENCES accounting.coa_financial_events(event_code)" in migration,
             "Financial event identity is not relationally constrained.")
             "FE-20 or FE-12 event identity is missing.")
