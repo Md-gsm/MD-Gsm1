@@ -263,6 +263,15 @@ BEGIN
 
     IF (SELECT financial_event_code
           FROM accounting.coa_sensitive_conflict_contracts
+         WHERE contract_code='COA-S4-EQUITY-3101-3105')<>'FE-38'
+       OR (SELECT contract_payload->>'financial_event_code'
+          FROM accounting.coa_sensitive_conflict_contracts
+         WHERE contract_code='COA-S4-EQUITY-3101-3105')<>'FE-38' THEN
+        RAISE EXCEPTION '3101-3105 unresolved equity scope must retain its blocked FE-38 event identity.';
+    END IF;
+
+    IF (SELECT financial_event_code
+          FROM accounting.coa_sensitive_conflict_contracts
          WHERE contract_code='COA-S4-TRADEIN-110803-2111')<>'FE-21'
        OR (SELECT contract_payload->>'financial_event_code'
           FROM accounting.coa_sensitive_conflict_contracts
@@ -280,8 +289,8 @@ BEGIN
     END IF;
 
     IF (SELECT count(*) FROM accounting.coa_financial_events
-         WHERE event_code IN ('FE-14','FE-16','FE-21') AND disposition='POSTING_BLOCKED')<>3 THEN
-        RAISE EXCEPTION 'FE-14, FE-16 and FE-21 must all remain globally posting-blocked.';
+         WHERE event_code IN ('FE-14','FE-16','FE-21','FE-38') AND disposition='POSTING_BLOCKED')<>4 THEN
+        RAISE EXCEPTION 'FE-14, FE-16, FE-21 and FE-38 must all remain globally posting-blocked.';
     END IF;
 END;
 $event_links$;
