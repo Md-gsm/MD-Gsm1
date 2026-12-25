@@ -20,7 +20,7 @@ fi
 
 grep -Fq "$actual_sha  database/migrations/0047_accounting_coa_posting_matrix_design.sql" "$manifest"
 grep -Fq "$matrix_sha  src/Modules/Accounting/Domain/PostingMatrix/coa-7b-v1.json" "$manifest"
-grep -Fq "SQL SHA-256 `$actual_sha`" "$registry"
+grep -Fq 'SQL SHA-256 \\x60'\"$actual_sha\"'\\x60' "$registry"
 grep -Fq "$matrix_sha" "$migration"
 
 python "$root/scripts/ci/validate_accounting_posting_matrix_0047.py" \
