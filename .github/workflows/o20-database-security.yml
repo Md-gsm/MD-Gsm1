@@ -231,7 +231,7 @@ jobs:
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-restore
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-build
           history="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;")"
-          test "$history" = '35|44'
+          test "$history" = '36|45'
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_organization_migration_0030.sh
           schema_version="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(version)::text FROM mdgsm_schema_version;")"
           test "$schema_version" = '1|1'
@@ -251,6 +251,7 @@ jobs:
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_coa_0042.sh
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_coa_0043.sh
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_coa_0044.sh
+          MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_coa_0045.sh
       - name: Run O-20 source identity, runtime mapping, emergency and worker proofs
         run: >
           dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj
