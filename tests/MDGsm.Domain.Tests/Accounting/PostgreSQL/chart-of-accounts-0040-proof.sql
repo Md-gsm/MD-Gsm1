@@ -170,6 +170,28 @@ BEGIN
                 'COA-STATUS-0039-RESERVATION',1,
                 '0039 lifecycle status preserved by the 0040 NULL-attribute negative proof',
                 '"UNRESOLVED"'::jsonb,NULL,NULL);
+        INSERT INTO accounting.coa_account_canonical_feature_evidence
+            (account_code,definition_version,feature_name,feature_status,canonical_value,
+             source_kind,source_evidence_status,source_ref,source_version,source_locator,rationale)
+        SELECT d.account_code,5,f.feature_name,'BLOCKED',f.canonical_value,
+               'SOURCE_REGISTER','UNRESOLVED','COA-76-SOURCE-REGISTER',1,
+               '0040 NULL-value negative proof fixture','Blocked test evidence; this row does not authorize canonical values.'
+          FROM accounting.coa_account_definitions d
+         CROSS JOIN LATERAL (VALUES
+            ('AccountClass',COALESCE(to_jsonb(d.account_class),'null'::jsonb)),
+            ('Nature',COALESCE(to_jsonb(d.nature),'null'::jsonb)),
+            ('NormalBalance',COALESCE(to_jsonb(d.normal_balance),'null'::jsonb)),
+            ('EffectiveFrom',COALESCE(to_jsonb(d.effective_from),'null'::jsonb)),
+            ('EffectiveTo',COALESCE(to_jsonb(d.effective_to),'null'::jsonb)),
+            ('LifecycleStatus',COALESCE(to_jsonb(d.account_status),'null'::jsonb)),
+            ('Postable',COALESCE(to_jsonb(d.postable),'null'::jsonb)),
+            ('DirectPostingAllowed',COALESCE(to_jsonb(d.direct_posting_allowed),'null'::jsonb)),
+            ('SubledgerContract',COALESCE(to_jsonb(d.subledger_contract),'null'::jsonb)),
+            ('Dimensions',COALESCE(d.dimensions,'null'::jsonb)),
+            ('TaxModeConstraint',COALESCE(to_jsonb(d.tax_mode_constraint),'null'::jsonb)),
+            ('RecognitionRule',COALESCE(to_jsonb(d.recognition_rule),'null'::jsonb))
+         ) f(feature_name,canonical_value)
+         WHERE d.account_code='5106' AND d.definition_version=5;
         SET CONSTRAINTS ALL IMMEDIATE;
     EXCEPTION WHEN SQLSTATE '23514' THEN
         GET STACKED DIAGNOSTICS v_error = MESSAGE_TEXT;
