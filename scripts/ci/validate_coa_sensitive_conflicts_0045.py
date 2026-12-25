@@ -81,6 +81,9 @@ def main() -> int:
             "FE-20 service acceptance and PO-only rejection are missing.")
     require("REFUND" in proof and "immutability" in proof,
             "PostgreSQL proof coverage is incomplete.")
+    require("DO $event_links$" in proof
+            and all(event in proof for event in ("FE-14", "FE-16", "FE-21")),
+            "PostgreSQL proof does not verify cheque, inventory-shortage and Trade-In event lineage.")
     require("| 0045 | `database/migrations/0045_accounting_coa_sensitive_conflict_contracts.sql` |" in registry,
             "Migration 0045 is not registered.")
     require("Test-AccountingCoa0045Checksum.ps1" in windows
