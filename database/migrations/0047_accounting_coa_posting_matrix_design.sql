@@ -187,7 +187,7 @@ CREATE TABLE accounting.coa_posting_matrix_account_candidates (
     candidate_disposition text NOT NULL CHECK (candidate_disposition IN (
         'CANDIDATE_ONLY','CONDITIONAL_ONLY','CONTROL_ONLY','CLASSIFICATION_ONLY','INACTIVE_R1',
         'SEPARATE_SCOPE_ONLY','FORBIDDEN_FOR_ROLE','DRAFT','SEPARATE_FLOW_ONLY','R2_ONLY',
-        'UNRESOLVED','TEMPORARY_CONTROL_ONLY'
+        'UNRESOLVED','TEMPORARY_CONTROL_ONLY','INACTIVE','DESIGN_ONLY'
     )),
     mapping_side text NOT NULL DEFAULT 'UNASSIGNED' CHECK (mapping_side='UNASSIGNED'),
     rationale text NOT NULL CHECK (btrim(rationale)<>''),
@@ -14953,9 +14953,9 @@ DECLARE
         },
         "InventoryEffect": {
           "status": "BLOCKED",
-          "value": "R2 scope blocked; no inventory effect",
+          "value": "R2_SCOPE_BLOCKED_NO_INVENTORY_EFFECT",
           "blockers": [
-            "INVENTORY_EFFECT_AND_GL_ATOMICITY_NOT_TECHNICALLY_ACCEPTED"
+            "R2_SCOPE_BLOCKED_NO_INVENTORY_EFFECT"
           ],
           "sources": [
             "MDG-ARCH-MASTER-001-V3.0.4",
@@ -15515,9 +15515,9 @@ DECLARE
         },
         "InventoryEffect": {
           "status": "BLOCKED",
-          "value": "R2 scope blocked; no inventory effect",
+          "value": "R2_SCOPE_BLOCKED_NO_INVENTORY_EFFECT",
           "blockers": [
-            "INVENTORY_EFFECT_AND_GL_ATOMICITY_NOT_TECHNICALLY_ACCEPTED"
+            "R2_SCOPE_BLOCKED_NO_INVENTORY_EFFECT"
           ],
           "sources": [
             "MDG-ARCH-MASTER-001-V3.0.4",
@@ -16055,9 +16055,9 @@ DECLARE
         },
         "InventoryEffect": {
           "status": "BLOCKED",
-          "value": "R2 scope blocked; no inventory effect",
+          "value": "R2_SCOPE_BLOCKED_NO_INVENTORY_EFFECT",
           "blockers": [
-            "INVENTORY_EFFECT_AND_GL_ATOMICITY_NOT_TECHNICALLY_ACCEPTED"
+            "R2_SCOPE_BLOCKED_NO_INVENTORY_EFFECT"
           ],
           "sources": [
             "MDG-ARCH-MASTER-001-V3.0.4",
@@ -18819,10 +18819,10 @@ DECLARE
           ]
         },
         "InventoryEffect": {
-          "status": "PARTIAL",
-          "value": "R2 scope blocked; no inventory effect",
+          "status": "BLOCKED",
+          "value": "R2_SCOPE_BLOCKED_NO_INVENTORY_EFFECT",
           "blockers": [
-            "INVENTORY_EFFECT_AND_GL_ATOMICITY_NOT_TECHNICALLY_ACCEPTED"
+            "R2_SCOPE_BLOCKED_NO_INVENTORY_EFFECT"
           ],
           "sources": [
             "MDG-ARCH-MASTER-001-V3.0.4",
@@ -19424,10 +19424,10 @@ DECLARE
           ]
         },
         "InventoryEffect": {
-          "status": "PARTIAL",
-          "value": "R2 scope blocked; no inventory effect",
+          "status": "BLOCKED",
+          "value": "R2_SCOPE_BLOCKED_NO_INVENTORY_EFFECT",
           "blockers": [
-            "INVENTORY_EFFECT_AND_GL_ATOMICITY_NOT_TECHNICALLY_ACCEPTED"
+            "R2_SCOPE_BLOCKED_NO_INVENTORY_EFFECT"
           ],
           "sources": [
             "MDG-ARCH-MASTER-001-V3.0.4",
@@ -22229,9 +22229,9 @@ DECLARE
         },
         "InventoryEffect": {
           "status": "BLOCKED",
-          "value": "R2 scope blocked; no inventory effect",
+          "value": "R2_SCOPE_BLOCKED_NO_INVENTORY_EFFECT",
           "blockers": [
-            "INVENTORY_EFFECT_AND_GL_ATOMICITY_NOT_TECHNICALLY_ACCEPTED"
+            "R2_SCOPE_BLOCKED_NO_INVENTORY_EFFECT"
           ],
           "sources": [
             "MDG-ARCH-MASTER-001-V3.0.4",
@@ -23100,7 +23100,7 @@ BEGIN
         ARRAY(SELECT jsonb_array_elements_text(e->'sourceRefs')),
         ARRAY(SELECT jsonb_array_elements_text(e->'decisionRefs')),
         ARRAY(SELECT jsonb_array_elements_text(e->'proposalRefs')),
-        'b11eeca630fe7fd77c9f4a8af27eb46e21b11f1e0cf2be9bdcf1e3b262c0eaa9',e
+        '4495bb9a59b606f60e935569f58f6702224e217ac03a411d5f821bb8750430b5',e
     FROM jsonb_array_elements(v_matrix->'events') e;
 
     INSERT INTO accounting.coa_posting_matrix_field_dispositions
