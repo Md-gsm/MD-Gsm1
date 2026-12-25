@@ -32,10 +32,10 @@ BEGIN
      WHERE account_code IN ('1103','1104','1106','1107','1108','6108','6202')
        AND postable IS FALSE AND direct_posting_allowed IS FALSE;
 
-    IF v_accounts<>81 OR v_definitions<>84 OR v_history<>247
+    IF v_accounts<>81 OR v_definitions<>85 OR v_history<>247
        OR v_feature_rows<>1008 OR v_feature_sets<>84
        OR v_parent_count<>7 OR v_unresolved=0 OR v_blocked=0 THEN
-        RAISE EXCEPTION 'COA 0044 cardinality/status proof failed: current accounts %, Stage 3+ definitions %, immutable history %, feature rows %, versioned feature sets %, parent guards %, unresolved %, blocked %.',
+        RAISE EXCEPTION 'COA 0044 cardinality/status proof failed: current accounts %, definition rows at v3+ (including historical 5106 v3) %, immutable history %, feature rows %, versioned feature sets %, parent guards %, unresolved %, blocked %.',
             v_accounts,v_definitions,v_history,v_feature_rows,v_feature_sets,v_parent_count,v_unresolved,v_blocked;
     END IF;
 
