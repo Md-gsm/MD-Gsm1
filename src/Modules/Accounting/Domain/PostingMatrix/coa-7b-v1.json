@@ -743,12 +743,7 @@
           "accountCode": "4101",
           "disposition": "CANDIDATE_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Revenue candidate only",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " no accepted debit/credit pair or Revenue recognition rule",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Revenue candidate only; no accepted debit/credit pair or Revenue recognition rule",
           "postingEligible": false
         }
       ],
@@ -1361,12 +1356,7 @@
           "accountCode": "4102",
           "disposition": "CANDIDATE_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Service revenue candidate only",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " R1 actual-source and complete source-owner contract not accepted",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Service revenue candidate only; R1 actual-source and complete source-owner contract not accepted",
           "postingEligible": false
         }
       ],
@@ -1914,41 +1904,21 @@
           "accountCode": "1101",
           "disposition": "CANDIDATE_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Cash drawer receipt subledger",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " shift count and actor evidence required",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Cash drawer receipt subledger; shift count and actor evidence required",
           "postingEligible": false
         },
         {
           "accountCode": "1102",
           "disposition": "CANDIDATE_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Bank statement/transaction line reconciliation",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " value date required",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Bank statement/transaction line reconciliation; value date required",
           "postingEligible": false
         },
         {
           "accountCode": "110302",
           "disposition": "CANDIDATE_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "PSP funds-held clearing",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " three-way System/PSP/Bank evidence",
-          "mappingSide": "UNASSIGNED",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " never physical cash-in-transit",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "PSP funds-held clearing; three-way System/PSP/Bank evidence; never physical cash-in-transit",
           "postingEligible": false
         }
       ],
@@ -2496,12 +2466,7 @@
           "accountCode": "2105",
           "disposition": "CANDIDATE_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Customer order advance liability",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " lifecycle and allocation rules unresolved",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Customer order advance liability; lifecycle and allocation rules unresolved",
           "postingEligible": false
         }
       ],
@@ -3049,12 +3014,7 @@
           "accountCode": "2105",
           "disposition": "CANDIDATE_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Only where allocation consumes an existing customer advance",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " no independent account mapping accepted",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Only where allocation consumes an existing customer advance; no independent account mapping accepted",
           "postingEligible": false
         }
       ],
@@ -3635,24 +3595,14 @@
           "accountCode": "2101",
           "disposition": "CANDIDATE_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Supplier invoice AP",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " Party × Invoice × Allocation subledger",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Supplier invoice AP; Party × Invoice × Allocation subledger",
           "postingEligible": false
         },
         {
           "accountCode": "2103",
           "disposition": "CANDIDATE_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Goods received-not-invoiced (GRNI)",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " receipt/invoice matching required",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Goods received-not-invoiced (GRNI); receipt/invoice matching required",
           "postingEligible": false
         },
         {
@@ -4272,72 +4222,42 @@
           "accountCode": "110801",
           "disposition": "CONTROL_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Sole Inventory GL control",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " aggregate valuation only",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Sole Inventory GL control; aggregate valuation only",
           "postingEligible": false
         },
         {
           "accountCode": "110802",
           "disposition": "CLASSIFICATION_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Subledger classification",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " rolls only to 110801",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Subledger classification; rolls only to 110801",
           "postingEligible": false
         },
         {
           "accountCode": "110803",
           "disposition": "CLASSIFICATION_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Subledger classification",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " rolls only to 110801",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Subledger classification; rolls only to 110801",
           "postingEligible": false
         },
         {
           "accountCode": "110804",
           "disposition": "CLASSIFICATION_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Subledger classification",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " rolls only to 110801",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Subledger classification; rolls only to 110801",
           "postingEligible": false
         },
         {
           "accountCode": "110805",
           "disposition": "CLASSIFICATION_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Subledger classification",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " rolls only to 110801",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Subledger classification; rolls only to 110801",
           "postingEligible": false
         },
         {
           "accountCode": "110806",
           "disposition": "CLASSIFICATION_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Subledger classification",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " rolls only to 110801",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Subledger classification; rolls only to 110801",
           "postingEligible": false
         }
       ],
@@ -4950,24 +4870,14 @@
           "accountCode": "5101",
           "disposition": "CANDIDATE_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "COGS candidate only",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " cost-layer/valuation service and issue bridge unresolved",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "COGS candidate only; cost-layer/valuation service and issue bridge unresolved",
           "postingEligible": false
         },
         {
           "accountCode": "110801",
           "disposition": "CONTROL_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Inventory valuation control only",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " no account-side line inferred",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Inventory valuation control only; no account-side line inferred",
           "postingEligible": false
         }
       ],
@@ -5612,12 +5522,7 @@
           "accountCode": "110807",
           "disposition": "INACTIVE_R1",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Inactive",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " no new R1 posting or generic WIP substitution",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Inactive; no new R1 posting or generic WIP substitution",
           "postingEligible": false
         },
         {
@@ -6849,72 +6754,42 @@
           "accountCode": "110801",
           "disposition": "CONTROL_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Any eventual valuation effect rolls to sole Inventory GL control",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " no direct debit/credit side accepted",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Any eventual valuation effect rolls to sole Inventory GL control; no direct debit/credit side accepted",
           "postingEligible": false
         },
         {
           "accountCode": "110802",
           "disposition": "CLASSIFICATION_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Inventory classification only",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " rolls to 110801",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Inventory classification only; rolls to 110801",
           "postingEligible": false
         },
         {
           "accountCode": "110803",
           "disposition": "CLASSIFICATION_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Inventory classification only",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " rolls to 110801",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Inventory classification only; rolls to 110801",
           "postingEligible": false
         },
         {
           "accountCode": "110804",
           "disposition": "CLASSIFICATION_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Inventory classification only",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " rolls to 110801",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Inventory classification only; rolls to 110801",
           "postingEligible": false
         },
         {
           "accountCode": "110805",
           "disposition": "CLASSIFICATION_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Inventory classification only",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " rolls to 110801",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Inventory classification only; rolls to 110801",
           "postingEligible": false
         },
         {
           "accountCode": "110806",
           "disposition": "CLASSIFICATION_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Inventory classification only",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " rolls to 110801",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Inventory classification only; rolls to 110801",
           "postingEligible": false
         }
       ],
@@ -8067,12 +7942,7 @@
           "accountCode": "2107",
           "disposition": "FORBIDDEN_FOR_ROLE",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Must not be used as Refund Payable",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " remains incoming unallocated receipt only",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Must not be used as Refund Payable; remains incoming unallocated receipt only",
           "postingEligible": false
         }
       ],
@@ -8620,36 +8490,21 @@
           "accountCode": "4201",
           "disposition": "DRAFT",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Draft only",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " no direct posting",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Draft only; no direct posting",
           "postingEligible": false
         },
         {
           "accountCode": "4202",
           "disposition": "DRAFT",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Draft only",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " no direct posting",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Draft only; no direct posting",
           "postingEligible": false
         },
         {
           "accountCode": "4203",
           "disposition": "DRAFT",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Draft only",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " no direct posting",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Draft only; no direct posting",
           "postingEligible": false
         }
       ],
@@ -9229,48 +9084,28 @@
           "accountCode": "110401",
           "disposition": "CANDIDATE_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Cheque role accepted by OWN-7C-004-R1",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " source and state mapping unresolved",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Cheque role accepted by OWN-7C-004-R1; source and state mapping unresolved",
           "postingEligible": false
         },
         {
           "accountCode": "110402",
           "disposition": "CANDIDATE_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Cheque role accepted by OWN-7C-004-R1",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " source and state mapping unresolved",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Cheque role accepted by OWN-7C-004-R1; source and state mapping unresolved",
           "postingEligible": false
         },
         {
           "accountCode": "110403",
           "disposition": "CANDIDATE_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Cheque role accepted by OWN-7C-004-R1",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " source and state mapping unresolved",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Cheque role accepted by OWN-7C-004-R1; source and state mapping unresolved",
           "postingEligible": false
         },
         {
           "accountCode": "110404",
           "disposition": "CANDIDATE_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Cheque role accepted by OWN-7C-004-R1",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " source and state mapping unresolved",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Cheque role accepted by OWN-7C-004-R1; source and state mapping unresolved",
           "postingEligible": false
         }
       ],
@@ -10431,36 +10266,21 @@
           "accountCode": "110808",
           "disposition": "CANDIDATE_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Shortage suspense",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " count identity, approval and aging required",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Shortage suspense; count identity, approval and aging required",
           "postingEligible": false
         },
         {
           "accountCode": "2113",
           "disposition": "CANDIDATE_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Inventory surplus suspense",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " independent recount and approval required",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Inventory surplus suspense; independent recount and approval required",
           "postingEligible": false
         },
         {
           "accountCode": "620201",
           "disposition": "INACTIVE",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Inactive in R1",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " no new posting",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Inactive in R1; no new posting",
           "postingEligible": false
         }
       ],
@@ -11008,24 +10828,14 @@
           "accountCode": "2112",
           "disposition": "CANDIDATE_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Cash overage suspense",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " investigation and clearing required",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Cash overage suspense; investigation and clearing required",
           "postingEligible": false
         },
         {
           "accountCode": "610801",
           "disposition": "CONDITIONAL_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Only a proven and independently approved cash shortage",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " canonical side mapping remains blocked",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Only a proven and independently approved cash shortage; canonical side mapping remains blocked",
           "postingEligible": false
         }
       ],
@@ -11573,24 +11383,14 @@
           "accountCode": "1110",
           "disposition": "CANDIDATE_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Physical cash transfer in transit",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " courier/receipt chain required",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Physical cash transfer in transit; courier/receipt chain required",
           "postingEligible": false
         },
         {
           "accountCode": "110302",
           "disposition": "SEPARATE_FLOW_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "PSP clearing",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " never physical cash-in-transit",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "PSP clearing; never physical cash-in-transit",
           "postingEligible": false
         }
       ],
@@ -12775,12 +12575,7 @@
           "accountCode": "2114",
           "disposition": "DESIGN_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Accepted service uninvoiced liability design-only",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " no posting eligibility",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Accepted service uninvoiced liability design-only; no posting eligibility",
           "postingEligible": false
         },
         {
@@ -12794,12 +12589,7 @@
           "accountCode": "2102",
           "disposition": "INACTIVE",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Inactive",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " no new posting",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Inactive; no new posting",
           "postingEligible": false
         }
       ],
@@ -13451,12 +13241,7 @@
           "accountCode": "110803",
           "disposition": "CLASSIFICATION_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Inventory classification",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " rolls to 110801 only",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Inventory classification; rolls to 110801 only",
           "postingEligible": false
         }
       ],
@@ -14004,36 +13789,21 @@
           "accountCode": "6106",
           "disposition": "CANDIDATE_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Treasury statement fee candidate",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " source line and settlement bridge required",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Treasury statement fee candidate; source line and settlement bridge required",
           "postingEligible": false
         },
         {
           "accountCode": "6107",
           "disposition": "CANDIDATE_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Treasury statement fee candidate",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " source line and settlement bridge required",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Treasury statement fee candidate; source line and settlement bridge required",
           "postingEligible": false
         },
         {
           "accountCode": "110302",
           "disposition": "SEPARATE_FLOW_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "PSP clearing includes gross/fee/net bridge",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " do not double count fee",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "PSP clearing includes gross/fee/net bridge; do not double count fee",
           "postingEligible": false
         }
       ],
@@ -14614,24 +14384,14 @@
           "accountCode": "5104",
           "disposition": "CANDIDATE_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Commission expense candidate",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " eligibility and basis unresolved",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Commission expense candidate; eligibility and basis unresolved",
           "postingEligible": false
         },
         {
           "accountCode": "2108",
           "disposition": "CANDIDATE_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Technician commission payable candidate",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " distinct from payroll",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Technician commission payable candidate; distinct from payroll",
           "postingEligible": false
         }
       ],
@@ -15179,36 +14939,21 @@
           "accountCode": "1201",
           "disposition": "R2_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Fixed asset cost",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " R2 only",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Fixed asset cost; R2 only",
           "postingEligible": false
         },
         {
           "accountCode": "1202",
           "disposition": "R2_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Accumulated depreciation",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " R2 only",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Accumulated depreciation; R2 only",
           "postingEligible": false
         },
         {
           "accountCode": "6105",
           "disposition": "R2_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Depreciation expense",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " R2 only",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Depreciation expense; R2 only",
           "postingEligible": false
         }
       ],
@@ -16843,24 +16588,14 @@
           "accountCode": "1109",
           "disposition": "CONTROL_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Purchase tax control",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " positive tax path requires TaxMode and Tax Matrix",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Purchase tax control; positive tax path requires TaxMode and Tax Matrix",
           "postingEligible": false
         },
         {
           "accountCode": "2109",
           "disposition": "CONTROL_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Output tax control",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " positive tax path requires TaxMode and Tax Matrix",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Output tax control; positive tax path requires TaxMode and Tax Matrix",
           "postingEligible": false
         }
       ],
@@ -17408,12 +17143,7 @@
           "accountCode": "3199",
           "disposition": "TEMPORARY_CONTROL_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Temporary opening trial balance control",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " never equity or income",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Temporary opening trial balance control; never equity or income",
           "postingEligible": false
         }
       ],
@@ -20259,24 +19989,14 @@
           "accountCode": "2107",
           "disposition": "CANDIDATE_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Incoming unallocated receipts only",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " explicitly not Refund Payable",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Incoming unallocated receipts only; explicitly not Refund Payable",
           "postingEligible": false
         },
         {
           "accountCode": "110703",
           "disposition": "CANDIDATE_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Outgoing unallocated payment only",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " separate direction and aging",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Outgoing unallocated payment only; separate direction and aging",
           "postingEligible": false
         }
       ],
@@ -21407,12 +21127,7 @@
           "accountCode": "110702",
           "disposition": "CONDITIONAL_ONLY",
           "mappingSide": "UNASSIGNED",
-          "rationale": "Prepaid asset only for evidenced future economic benefit",
-          "postingEligible": false
-        },
-        {
-          "accountCode": " payment timing alone is insufficient",
-          "mappingSide": "UNASSIGNED",
+          "rationale": "Prepaid asset only for evidenced future economic benefit; payment timing alone is insufficient",
           "postingEligible": false
         }
       ],
