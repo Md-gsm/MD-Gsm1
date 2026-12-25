@@ -144,11 +144,11 @@ BEGIN
         RAISE EXCEPTION 'Source-backed account/event dispositions are missing or incorrectly authorized.';
     END IF;
 
-    -- Versioned definitions are append-only; version 3 is accepted after Migration 0039 seeds version 2.
+    -- Versioned definitions are append-only; after Stage 3 seeds v3, the next legal append is v4.
     INSERT INTO accounting.coa_account_definitions(account_code,definition_version,canonical_status,release_scope,posting_eligibility,definition_reason,account_status)
     VALUES ('1101',4,'UNRESOLVED','UNASSIGNED','BLOCKED','Disposable proof: legacy version append','UNRESOLVED');
     IF NOT EXISTS (SELECT 1 FROM accounting.coa_account_definition_history WHERE account_code='1101' AND definition_version=4) THEN
-        RAISE EXCEPTION 'Version 3 insert did not create its immutable history snapshot.';
+        RAISE EXCEPTION 'Version 4 insert did not create its immutable history snapshot.';
     END IF;
 
     BEGIN
