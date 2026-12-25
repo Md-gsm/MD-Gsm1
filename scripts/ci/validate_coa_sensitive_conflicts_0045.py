@@ -73,8 +73,9 @@ def main() -> int:
             and "'financial_event_code','FE-13'" in migration
             and "'financial_event_code','FE-14'" in migration
             and "'financial_event_code','FE-16'" in migration
-            and "'financial_event_code','FE-21'" in migration,
-            "A sensitive FE-12/13/14/16/20/21 contract is missing its blocked event identity.")
+            and "'financial_event_code','FE-21'" in migration
+            and "'financial_event_code','FE-38'" in migration,
+            "A sensitive FE-12/13/14/16/20/21/38 contract is missing its blocked event identity.")
     require("financial_event_code text REFERENCES accounting.coa_financial_events(event_code)" in migration,
             "Financial event identity is not relationally constrained.")
     require("service actually delivered" in migration and "purchase order alone" in migration,
@@ -82,8 +83,8 @@ def main() -> int:
     require("REFUND" in proof and "immutability" in proof,
             "PostgreSQL proof coverage is incomplete.")
     require("DO $event_links$" in proof
-            and all(event in proof for event in ("FE-14", "FE-16", "FE-21")),
-            "PostgreSQL proof does not verify cheque, inventory-shortage and Trade-In event lineage.")
+            and all(event in proof for event in ("FE-14", "FE-16", "FE-21", "FE-38")),
+            "PostgreSQL proof does not verify cheque, equity, inventory-shortage and Trade-In event lineage.")
     require("| 0045 | `database/migrations/0045_accounting_coa_sensitive_conflict_contracts.sql` |" in registry,
             "Migration 0045 is not registered.")
     require("Test-AccountingCoa0045Checksum.ps1" in windows
