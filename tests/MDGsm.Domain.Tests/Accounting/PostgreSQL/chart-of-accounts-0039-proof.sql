@@ -186,6 +186,16 @@ BEGIN
             (SELECT count(*) FROM accounting.coa_account_definition_sources WHERE account_code='5106' AND definition_version=4 AND attribute_name='account_status'),
             (SELECT count(*) FROM accounting.coa_account_definition_sources WHERE account_code='1101' AND definition_version=4 AND attribute_name='account_status'),
             (SELECT count(*) FROM accounting.coa_account_definition_sources WHERE account_code='1104' AND definition_version=4 AND attribute_name='account_status');
+        RAISE NOTICE 'v3 lineage source distribution: %',
+            (SELECT string_agg(source_ref||'/'||source_kind||'/'||evidence_status||'='||n::text, ', ' ORDER BY source_ref,source_kind,evidence_status)
+               FROM (SELECT source_ref,source_kind,evidence_status,count(*) n
+                       FROM accounting.coa_account_definition_sources
+                      WHERE definition_version=3 AND attribute_name='account_status'
+                      GROUP BY source_ref,source_kind,evidence_status) x);
+        RAISE NOTICE 'v4 lineage source distribution: %',
+            (SELECT string_agg(account_code||':'||source_ref||'/'||source_kind||'/'||evidence_status, ', ' ORDER BY account_code,source_ref,source_kind,evidence_status)
+               FROM accounting.coa_account_definition_sources
+              WHERE definition_version=4 AND attribute_name='account_status');
     END IF;
 
     IF EXISTS (
