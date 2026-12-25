@@ -64,6 +64,8 @@ def main() -> int:
             "Trade-In GL/Subledger and no-netting boundary is missing.")
     require("InventoryCountId" in migration and "620201" in migration,
             "Inventory shortage identity and duplicate-control boundary is missing.")
+    require("'financial_event_code','FE-20'" in migration and "'financial_event_code','FE-12'" in migration,
+            "FE-20 or FE-12 event identity is missing.")
     require("service actually delivered" in migration and "purchase order alone" in migration,
             "FE-20 service acceptance and PO-only rejection are missing.")
     require("REFUND" in proof and "immutability" in proof,
