@@ -122,6 +122,8 @@ CREATE TABLE accounting.coa_sensitive_conflict_contracts (
     CHECK (contract_payload ? 'account_codes'),
     CHECK (jsonb_typeof(contract_payload->'account_codes')='array'),
     CHECK (contract_payload->>'posting_eligibility'='BLOCKED'),
+    CHECK ((financial_event_code IS NULL AND NOT (contract_payload ? 'financial_event_code')) OR
+           (financial_event_code IS NOT NULL AND contract_payload->>'financial_event_code'=financial_event_code)),
     CHECK (isfinite(recorded_at_utc))
 );
 
@@ -345,6 +347,7 @@ VALUES
  )),
 ('COA-S4-CONTRA-REVENUE-4201-4203',1,'DRAFT_BLOCKED','COA-81-ACCOUNT-TITLES-OWNER-APPROVAL-001',1,'COA-STAGE1-OWNER-DECISIONS-002',1,'FE-13',
  jsonb_build_object(
+   'financial_event_code','FE-13',
    'account_codes',jsonb_build_array('4201','4202','4203'),
    'posting_eligibility','BLOCKED',
    'roles',jsonb_build_object(
