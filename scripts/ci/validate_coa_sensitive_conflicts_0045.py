@@ -81,6 +81,11 @@ def main() -> int:
             "Windows runner does not execute the Stage 4 PostgreSQL proof.")
     require("test_accounting_coa_0045.sh" in workflow,
             "Linux workflow does not execute the Stage 4 PostgreSQL proof.")
+    migration_identity = '$env:ConnectionStrings__MDGsmDatabase = "Host=127.0.0.1;Port=$port;Database=$databaseName;Username=migration_runner;Password=$migrationPassword;Timeout=15;Command Timeout=120"'
+    checksum_invocation = '& $coa0045ChecksumProof -PsqlPath $psqlPath -Port $port -DatabaseName $databaseName -MigratorProject $migratorProject'
+    require(migration_identity in windows and checksum_invocation in windows
+            and windows.rfind(migration_identity) < windows.rfind(checksum_invocation),
+            "Windows COA 0045 checksum replay must restore the dedicated migration LOGIN before invocation.")
 
     print("PASS: COA 0045 eight sensitive-conflict contracts, immutable lineage, account coverage and fail-closed boundaries.")
     return 0
