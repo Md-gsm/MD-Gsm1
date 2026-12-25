@@ -160,12 +160,24 @@ BEGIN
           FROM accounting.coa_current_account_definitions
          WHERE account_code='1101';
 
-        SET CONSTRAINTS tr_coa_definition_canonical_features_required IMMEDIATE;
+        -- Satisfy the independent lifecycle-status guard so this negative
+        -- proof isolates canonical-feature completeness.
+        INSERT INTO accounting.coa_account_definition_sources
+            (account_code,definition_version,attribute_name,source_kind,evidence_status,
+             source_ref,source_version,source_locator,source_value,decision_ref,decision_version)
+        SELECT '1101',5,'account_status','CONTROLLED_WORKPAPER','UNRESOLVED',
+               'COA-STATUS-0039-RESERVATION',1,
+               'Disposable PostgreSQL 18 canonical-feature negative proof',
+               to_jsonb(d.account_status),NULL,NULL
+          FROM accounting.coa_current_account_definitions d
+         WHERE d.account_code='1101';
+
+        SET CONSTRAINTS ALL IMMEDIATE;
         RAISE EXCEPTION 'COA 0044 accepted a new definition version without twelve feature evidence rows.';
     EXCEPTION WHEN SQLSTATE '23514' THEN
         NULL;
     END;
-    SET CONSTRAINTS tr_coa_definition_canonical_features_required DEFERRED;
+    SET CONSTRAINTS ALL DEFERRED;
 END;
 $fail_closed$;
 
