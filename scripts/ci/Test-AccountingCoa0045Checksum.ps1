@@ -30,7 +30,9 @@ if($manifestMatches.Count -ne 1 -or ($manifestMatches[0]-split '\s+')[0] -ne $ac
 $registryMatches=@(Get-Content -LiteralPath $registryPath|Where-Object{$_.StartsWith('| 0045 |',[StringComparison]::Ordinal)})
 if($registryMatches.Count -ne 1){throw 'Expected one Migration 0045 registry row.'}
 $shaIndex=$registryMatches[0].IndexOf('SQL SHA-256 ',[StringComparison]::Ordinal)
-$registrySha=$registryMatches[0].Substring($shaIndex+12,64)
+$registryShaMatch=[regex]::Match($registryMatches[0], 'SQL SHA-256 `([0-9a-f]{64})`')
+if(-not $registryShaMatch.Success){throw 'Migration 0045 registry row has no exact SQL SHA-256 fingerprint.'}
+$registrySha=$registryShaMatch.Groups[1].Value
 $registryStatus=$registryMatches[0].Split('|')[4].Trim()
 if($registrySha -ne $actualSha -or $registryStatus -notmatch '^(?:AUTHORIZED_IN_PR|VERIFIED_DISPOSABLE)(?:\s|—|$)'){throw 'Migration 0045 registry checksum/authorization is invalid.'}
 $marker=& $PsqlPath -h 127.0.0.1 -p "$Port" -U postgres -d postgres -t -A -v ON_ERROR_STOP=1 -c "SELECT COALESCE(shobj_description(oid,'pg_database'),'') FROM pg_database WHERE datname='$DatabaseName';"
