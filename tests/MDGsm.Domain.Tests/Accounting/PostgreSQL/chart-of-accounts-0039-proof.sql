@@ -178,7 +178,14 @@ BEGIN
             WHERE definition_version=3 AND attribute_name='account_status')<>81
        OR (SELECT count(*) FROM accounting.coa_account_definition_sources
             WHERE definition_version=4 AND attribute_name='account_status')<>3 THEN
-        RAISE EXCEPTION 'Lifecycle status lineage must retain 81 v2, 81 Stage 3 v3 and three v4 facts; found % v2.',v_source_count;
+        RAISE EXCEPTION 'Lifecycle lineage cardinality mismatch: v2 %, v3 %, v4 %, 5106-v3 %, 5106-v4 %, 1101-v4 %, 1104-v4 %.',
+            v_source_count,
+            (SELECT count(*) FROM accounting.coa_account_definition_sources WHERE definition_version=3 AND attribute_name='account_status'),
+            (SELECT count(*) FROM accounting.coa_account_definition_sources WHERE definition_version=4 AND attribute_name='account_status'),
+            (SELECT count(*) FROM accounting.coa_account_definition_sources WHERE account_code='5106' AND definition_version=3 AND attribute_name='account_status'),
+            (SELECT count(*) FROM accounting.coa_account_definition_sources WHERE account_code='5106' AND definition_version=4 AND attribute_name='account_status'),
+            (SELECT count(*) FROM accounting.coa_account_definition_sources WHERE account_code='1101' AND definition_version=4 AND attribute_name='account_status'),
+            (SELECT count(*) FROM accounting.coa_account_definition_sources WHERE account_code='1104' AND definition_version=4 AND attribute_name='account_status');
     END IF;
 
     IF EXISTS (
@@ -216,12 +223,12 @@ BEGIN
                   AND s.definition_version=4
                   AND s.attribute_name='account_status'
                   AND s.source_ref='COA-STATUS-0039-RESERVATION'
-                  AND s.evidence_status='OWNER_DECISION_REFERENCE'
+                  AND s.evidence_status='UNRESOLVED'
                   AND s.source_value=to_jsonb(d.account_status)
-                  AND s.decision_ref='COA-STATUS-0039-RESERVATION'
+                  AND s.decision_ref IS NULL
            )
     ) THEN
-        RAISE EXCEPTION 'The v3 concurrency fixture and 5106 design version must preserve lifecycle status lineage.';
+        RAISE EXCEPTION 'Stage 3 and concurrency versions must preserve lifecycle status lineage.';
     END IF;
 
     IF EXISTS (
