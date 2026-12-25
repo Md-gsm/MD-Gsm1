@@ -155,7 +155,7 @@ BEGIN
              canonical_level,account_class,nature,normal_balance,postable,direct_posting_allowed,
              subledger_contract,tax_mode_constraint,effective_from,effective_to,
              canonical_status,release_scope,posting_eligibility,definition_reason,account_status)
-        SELECT account_code,4,canonical_title_fa,canonical_title_en,parent_account_code,
+        SELECT account_code,5,canonical_title_fa,canonical_title_en,parent_account_code,
                canonical_level,account_class,NULL,NULL,FALSE,FALSE,
                subledger_contract,tax_mode_constraint,effective_from,effective_to,
                canonical_status,release_scope,posting_eligibility,
@@ -166,7 +166,7 @@ BEGIN
         INSERT INTO accounting.coa_account_definition_sources
             (account_code,definition_version,attribute_name,source_kind,evidence_status,
              source_ref,source_version,source_locator,source_value,decision_ref,decision_version)
-        VALUES ('5106',4,'account_status','CONTROLLED_WORKPAPER','UNRESOLVED',
+        VALUES ('5106',5,'account_status','CONTROLLED_WORKPAPER','UNRESOLVED',
                 'COA-STATUS-0039-RESERVATION',1,
                 '0039 lifecycle status preserved by the 0040 NULL-attribute negative proof',
                 '"UNRESOLVED"'::jsonb,NULL,NULL);
