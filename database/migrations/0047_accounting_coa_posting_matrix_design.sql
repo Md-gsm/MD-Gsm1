@@ -73,7 +73,7 @@ BEGIN
            AND evidence_status='SOURCE_REFERENCE'
            AND source_ref='docs/finance/workpapers/p4h/7d/WP06-P4H-7D-TEST-REGISTRY-001_v0.2.md'
            AND source_blob_sha='2fa0cd41bd673bb03bc36cf91d45d0b3bc2fbcf6'
- THEN
+    ) THEN
         RAISE EXCEPTION 'Migration 0047 source/owner evidence lineage is missing or conflicts with immutable prior evidence.'
             USING ERRCODE='23514';
     END IF;
