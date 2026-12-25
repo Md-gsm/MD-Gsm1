@@ -1,27 +1,53 @@
 BEGIN;
--- Append a true copy of the current definition, changing only version/audit reason.
--- This keeps canonical attributes and the lifecycle status stable in the concurrency fixture.
+-- Append the next sequential Stage 3 definition for the lifecycle concurrency proof.
 INSERT INTO accounting.coa_account_definitions
     (account_code,definition_version,canonical_title_fa,canonical_title_en,parent_account_code,
      canonical_level,account_class,nature,normal_balance,postable,direct_posting_allowed,
      subledger_contract,tax_mode_constraint,effective_from,effective_to,
-     canonical_status,release_scope,posting_eligibility,definition_reason,account_status)
-SELECT account_code,3,canonical_title_fa,canonical_title_en,parent_account_code,
+     canonical_status,release_scope,posting_eligibility,definition_reason,account_status,
+     dimensions,recognition_rule)
+SELECT account_code,4,canonical_title_fa,canonical_title_en,parent_account_code,
        canonical_level,account_class,nature,normal_balance,postable,direct_posting_allowed,
        subledger_contract,tax_mode_constraint,effective_from,effective_to,
-       canonical_status,release_scope,posting_eligibility,
-       'Disposable PostgreSQL 18 0039 concurrency proof winner',account_status
+       canonical_status,release_scope,'BLOCKED',
+       'Disposable PostgreSQL 18 0039 concurrency proof winner',account_status,
+       dimensions,recognition_rule
   FROM accounting.coa_current_account_definitions
  WHERE account_code='2101';
 
--- New versions require explicit status provenance before transaction commit.
 INSERT INTO accounting.coa_account_definition_sources
     (account_code,definition_version,attribute_name,source_kind,evidence_status,
      source_ref,source_version,source_locator,source_value,decision_ref,decision_version)
-VALUES ('2101',3,'account_status','CONTROLLED_WORKPAPER','UNRESOLVED',
-        'COA-STATUS-0039-RESERVATION',1,
-        '§3 — disposable concurrency fixture; lifecycle status copied unchanged from current definition',
-        '"UNRESOLVED"'::jsonb,NULL,NULL);
+SELECT '2101',4,'account_status','CONTROLLED_WORKPAPER','UNRESOLVED',
+       'COA-STATUS-0039-RESERVATION',1,
+       'Disposable concurrency fixture; lifecycle status copied unchanged from current definition',
+       to_jsonb(d.account_status),NULL,NULL
+  FROM accounting.coa_current_account_definitions d
+ WHERE d.account_code='2101';
+
+INSERT INTO accounting.coa_account_canonical_feature_evidence
+    (account_code,definition_version,feature_name,feature_status,canonical_value,
+     source_kind,source_evidence_status,source_ref,source_version,source_locator,rationale)
+SELECT d.account_code,4,f.feature_name,'BLOCKED',f.canonical_value,
+       'SOURCE_REGISTER','UNRESOLVED','COA-76-SOURCE-REGISTER',1,
+       'Disposable PostgreSQL 18 lifecycle concurrency fixture',
+       'Concurrency-only definition version; no canonical approval or Posting release is asserted.'
+  FROM accounting.coa_account_definitions d
+ CROSS JOIN LATERAL (VALUES
+    ('AccountClass',COALESCE(to_jsonb(d.account_class),'null'::jsonb)),
+    ('Nature',COALESCE(to_jsonb(d.nature),'null'::jsonb)),
+    ('NormalBalance',COALESCE(to_jsonb(d.normal_balance),'null'::jsonb)),
+    ('EffectiveFrom',COALESCE(to_jsonb(d.effective_from),'null'::jsonb)),
+    ('EffectiveTo',COALESCE(to_jsonb(d.effective_to),'null'::jsonb)),
+    ('LifecycleStatus',COALESCE(to_jsonb(d.account_status),'null'::jsonb)),
+    ('Postable',COALESCE(to_jsonb(d.postable),'null'::jsonb)),
+    ('DirectPostingAllowed',COALESCE(to_jsonb(d.direct_posting_allowed),'null'::jsonb)),
+    ('SubledgerContract',COALESCE(to_jsonb(d.subledger_contract),'null'::jsonb)),
+    ('Dimensions',COALESCE(d.dimensions,'null'::jsonb)),
+    ('TaxModeConstraint',COALESCE(to_jsonb(d.tax_mode_constraint),'null'::jsonb)),
+    ('RecognitionRule',COALESCE(to_jsonb(d.recognition_rule),'null'::jsonb))
+ ) f(feature_name,canonical_value)
+ WHERE d.account_code='2101' AND d.definition_version=4;
 
 SELECT pg_sleep(5);
 COMMIT;

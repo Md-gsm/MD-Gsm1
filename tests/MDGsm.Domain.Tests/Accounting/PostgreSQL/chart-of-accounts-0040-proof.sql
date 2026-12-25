@@ -12,14 +12,15 @@ BEGIN
 
     IF (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=1)<>81
        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=2)<>81
-       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=3)<>4
-       OR (SELECT count(*) FROM accounting.coa_account_definitions)<>166
-       OR (SELECT count(*) FROM accounting.coa_account_definition_history)<>166 THEN
-        RAISE EXCEPTION 'Expected 81 v1 + 81 v2 + four v3 rows (three existing concurrency fixtures and 5106).';
+       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=3)<>81
+       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=4)<>4
+       OR (SELECT count(*) FROM accounting.coa_account_definitions)<>247
+       OR (SELECT count(*) FROM accounting.coa_account_definition_history)<>247 THEN
+        RAISE EXCEPTION 'Expected 81 v1 + 81 v2 + 81 Stage 3 v3 + four v4 rows (5106 and three concurrency copies).';
     END IF;
 
     IF (SELECT count(*) FROM accounting.coa_current_account_definitions
-         WHERE account_code='5106' AND definition_version=3
+         WHERE account_code='5106' AND definition_version=4
            AND nature='Expense' AND normal_balance='DEBIT'
            AND account_status='UNRESOLVED'
            AND canonical_status='DESIGN_ONLY'
@@ -30,8 +31,9 @@ BEGIN
            AND canonical_title_fa IS NULL AND canonical_title_en IS NULL
            AND parent_account_code IS NULL AND canonical_level IS NULL
            AND account_class IS NULL AND subledger_contract IS NULL
-           AND tax_mode_constraint IS NULL)<>1 THEN
-        RAISE EXCEPTION 'Account 5106 did not receive exactly the bounded Expense/DEBIT design version.';
+           AND tax_mode_constraint IS NULL
+           AND dimensions IS NULL AND recognition_rule IS NULL)<>1 THEN
+        RAISE EXCEPTION 'Account 5106 must carry the bounded Expense/DEBIT design values through Stage 3 without lifecycle, date or Posting expansion.';
     END IF;
 
     IF (SELECT count(*) FROM accounting.coa_account_definition_sources
@@ -57,8 +59,8 @@ BEGIN
     IF (SELECT count(*) FROM accounting.coa_account_definition_history h
          JOIN accounting.coa_account_definitions d USING(account_code,definition_version)
          WHERE d.account_code='5106' AND d.definition_version=3
-           AND h.definition_snapshot=to_jsonb(d))<>1 THEN
-        RAISE EXCEPTION 'Account 5106 v3 immutable history does not exactly match the definition.';
+           AND h.definition_snapshot=(to_jsonb(d)-ARRAY['dimensions','recognition_rule']::text[]))<>1 THEN
+        RAISE EXCEPTION 'Account 5106 v3 immutable history must retain its pre-Stage-3 schema snapshot unchanged.';
     END IF;
 
     IF EXISTS (
@@ -75,10 +77,10 @@ BEGIN
     IF EXISTS (
         SELECT 1 FROM accounting.coa_current_account_definitions
         WHERE account_code<>'5106'
-          AND (account_code IN ('1101','1104','2101') AND definition_version<>3
-            OR account_code NOT IN ('1101','1104','2101') AND definition_version<>2)
+          AND (account_code IN ('1101','1104','2101') AND definition_version<>4
+            OR account_code NOT IN ('1101','1104','2101') AND definition_version<>3)
     ) THEN
-        RAISE EXCEPTION 'Migration 0040 unexpectedly changed the current version of another account.';
+        RAISE EXCEPTION 'The current account view must retain Stage 3 v3 and the three independently tested v4 concurrency continuations.';
     END IF;
 
     IF (SELECT count(*) FROM accounting.coa_decision_evidence
@@ -91,14 +93,14 @@ BEGIN
     END IF;
 
     -- The database must reject an attributed 5106 version without its exact
-    -- owner lineage. The nested block rolls back the attempted v4 on rejection.
+    -- owner lineage. The nested block rolls back the attempted v5 on rejection.
     BEGIN
         INSERT INTO accounting.coa_account_definitions
             (account_code,definition_version,canonical_title_fa,canonical_title_en,parent_account_code,
              canonical_level,account_class,nature,normal_balance,postable,direct_posting_allowed,
              subledger_contract,tax_mode_constraint,effective_from,effective_to,
              canonical_status,release_scope,posting_eligibility,definition_reason,account_status)
-        SELECT account_code,4,canonical_title_fa,canonical_title_en,parent_account_code,
+        SELECT account_code,5,canonical_title_fa,canonical_title_en,parent_account_code,
                canonical_level,account_class,nature,normal_balance,postable,direct_posting_allowed,
                subledger_contract,tax_mode_constraint,effective_from,effective_to,
                canonical_status,release_scope,posting_eligibility,
@@ -109,10 +111,32 @@ BEGIN
         INSERT INTO accounting.coa_account_definition_sources
             (account_code,definition_version,attribute_name,source_kind,evidence_status,
              source_ref,source_version,source_locator,source_value,decision_ref,decision_version)
-        VALUES ('5106',4,'account_status','CONTROLLED_WORKPAPER','UNRESOLVED',
+        VALUES ('5106',5,'account_status','CONTROLLED_WORKPAPER','UNRESOLVED',
                 'COA-STATUS-0039-RESERVATION',1,
                 '0039 lifecycle status preserved by the 0040 negative proof',
                 '"UNRESOLVED"'::jsonb,NULL,NULL);
+        INSERT INTO accounting.coa_account_canonical_feature_evidence
+            (account_code,definition_version,feature_name,feature_status,canonical_value,
+             source_kind,source_evidence_status,source_ref,source_version,source_locator,rationale)
+        SELECT d.account_code,5,f.feature_name,'BLOCKED',f.canonical_value,
+               'SOURCE_REGISTER','UNRESOLVED','COA-76-SOURCE-REGISTER',1,
+               '0040 negative proof fixture','Blocked test evidence; this row does not authorize canonical values.'
+          FROM accounting.coa_account_definitions d
+         CROSS JOIN LATERAL (VALUES
+            ('AccountClass',COALESCE(to_jsonb(d.account_class),'null'::jsonb)),
+            ('Nature',COALESCE(to_jsonb(d.nature),'null'::jsonb)),
+            ('NormalBalance',COALESCE(to_jsonb(d.normal_balance),'null'::jsonb)),
+            ('EffectiveFrom',COALESCE(to_jsonb(d.effective_from),'null'::jsonb)),
+            ('EffectiveTo',COALESCE(to_jsonb(d.effective_to),'null'::jsonb)),
+            ('LifecycleStatus',COALESCE(to_jsonb(d.account_status),'null'::jsonb)),
+            ('Postable',COALESCE(to_jsonb(d.postable),'null'::jsonb)),
+            ('DirectPostingAllowed',COALESCE(to_jsonb(d.direct_posting_allowed),'null'::jsonb)),
+            ('SubledgerContract',COALESCE(to_jsonb(d.subledger_contract),'null'::jsonb)),
+            ('Dimensions',COALESCE(d.dimensions,'null'::jsonb)),
+            ('TaxModeConstraint',COALESCE(to_jsonb(d.tax_mode_constraint),'null'::jsonb)),
+            ('RecognitionRule',COALESCE(to_jsonb(d.recognition_rule),'null'::jsonb))
+         ) f(feature_name,canonical_value)
+         WHERE d.account_code='5106' AND d.definition_version=5;
         SET CONSTRAINTS ALL IMMEDIATE;
     EXCEPTION WHEN SQLSTATE '23514' THEN
         GET STACKED DIAGNOSTICS v_error = MESSAGE_TEXT;
@@ -131,7 +155,7 @@ BEGIN
              canonical_level,account_class,nature,normal_balance,postable,direct_posting_allowed,
              subledger_contract,tax_mode_constraint,effective_from,effective_to,
              canonical_status,release_scope,posting_eligibility,definition_reason,account_status)
-        SELECT account_code,4,canonical_title_fa,canonical_title_en,parent_account_code,
+        SELECT account_code,5,canonical_title_fa,canonical_title_en,parent_account_code,
                canonical_level,account_class,NULL,NULL,FALSE,FALSE,
                subledger_contract,tax_mode_constraint,effective_from,effective_to,
                canonical_status,release_scope,posting_eligibility,
@@ -142,10 +166,32 @@ BEGIN
         INSERT INTO accounting.coa_account_definition_sources
             (account_code,definition_version,attribute_name,source_kind,evidence_status,
              source_ref,source_version,source_locator,source_value,decision_ref,decision_version)
-        VALUES ('5106',4,'account_status','CONTROLLED_WORKPAPER','UNRESOLVED',
+        VALUES ('5106',5,'account_status','CONTROLLED_WORKPAPER','UNRESOLVED',
                 'COA-STATUS-0039-RESERVATION',1,
                 '0039 lifecycle status preserved by the 0040 NULL-attribute negative proof',
                 '"UNRESOLVED"'::jsonb,NULL,NULL);
+        INSERT INTO accounting.coa_account_canonical_feature_evidence
+            (account_code,definition_version,feature_name,feature_status,canonical_value,
+             source_kind,source_evidence_status,source_ref,source_version,source_locator,rationale)
+        SELECT d.account_code,5,f.feature_name,'BLOCKED',f.canonical_value,
+               'SOURCE_REGISTER','UNRESOLVED','COA-76-SOURCE-REGISTER',1,
+               '0040 NULL-value negative proof fixture','Blocked test evidence; this row does not authorize canonical values.'
+          FROM accounting.coa_account_definitions d
+         CROSS JOIN LATERAL (VALUES
+            ('AccountClass',COALESCE(to_jsonb(d.account_class),'null'::jsonb)),
+            ('Nature',COALESCE(to_jsonb(d.nature),'null'::jsonb)),
+            ('NormalBalance',COALESCE(to_jsonb(d.normal_balance),'null'::jsonb)),
+            ('EffectiveFrom',COALESCE(to_jsonb(d.effective_from),'null'::jsonb)),
+            ('EffectiveTo',COALESCE(to_jsonb(d.effective_to),'null'::jsonb)),
+            ('LifecycleStatus',COALESCE(to_jsonb(d.account_status),'null'::jsonb)),
+            ('Postable',COALESCE(to_jsonb(d.postable),'null'::jsonb)),
+            ('DirectPostingAllowed',COALESCE(to_jsonb(d.direct_posting_allowed),'null'::jsonb)),
+            ('SubledgerContract',COALESCE(to_jsonb(d.subledger_contract),'null'::jsonb)),
+            ('Dimensions',COALESCE(d.dimensions,'null'::jsonb)),
+            ('TaxModeConstraint',COALESCE(to_jsonb(d.tax_mode_constraint),'null'::jsonb)),
+            ('RecognitionRule',COALESCE(to_jsonb(d.recognition_rule),'null'::jsonb))
+         ) f(feature_name,canonical_value)
+         WHERE d.account_code='5106' AND d.definition_version=5;
         SET CONSTRAINTS ALL IMMEDIATE;
     EXCEPTION WHEN SQLSTATE '23514' THEN
         GET STACKED DIAGNOSTICS v_error = MESSAGE_TEXT;

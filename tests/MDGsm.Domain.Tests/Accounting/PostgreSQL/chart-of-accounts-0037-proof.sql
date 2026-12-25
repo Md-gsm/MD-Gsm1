@@ -108,7 +108,13 @@ BEGIN
     SELECT count(*) INTO v_history_count FROM accounting.coa_account_definition_history WHERE definition_version=1;
     IF v_history_count <> 81 THEN RAISE EXCEPTION 'Each initial version-1 definition, including four 0038 headers, must retain its immutable history snapshot; found %',v_history_count; END IF;
 
-    SELECT count(*) INTO v_source_count FROM accounting.coa_account_definition_sources;
+    -- Stage 3 appends new immutable definition versions and carries source lineage
+    -- forward. Keep this Stage 1/2 proof scoped to the original 0037-0040 evidence
+    -- versions instead of counting later Stage 3 copies.
+    SELECT count(*) INTO v_source_count
+      FROM accounting.coa_account_definition_sources
+     WHERE definition_version IN (1,2)
+        OR (account_code='5106' AND definition_version=3);
     IF v_source_count <> 350 THEN
         RAISE EXCEPTION 'Expected 234 original 0037 lineage facts + 32 additive 0038 header facts + 81 lifecycle-status lineage facts + 3 bounded 0040 account-5106 lineage facts; found %',v_source_count;
     END IF;
@@ -138,16 +144,16 @@ BEGIN
         RAISE EXCEPTION 'Source-backed account/event dispositions are missing or incorrectly authorized.';
     END IF;
 
-    -- Versioned definitions are append-only; version 3 is accepted after Migration 0039 seeds version 2.
+    -- Versioned definitions are append-only; after Stage 3 seeds v3, the next legal append is v4.
     INSERT INTO accounting.coa_account_definitions(account_code,definition_version,canonical_status,release_scope,posting_eligibility,definition_reason,account_status)
-    VALUES ('1101',3,'UNRESOLVED','UNASSIGNED','BLOCKED','Disposable proof: version append','UNRESOLVED');
-    IF NOT EXISTS (SELECT 1 FROM accounting.coa_account_definition_history WHERE account_code='1101' AND definition_version=3) THEN
-        RAISE EXCEPTION 'Version 3 insert did not create its immutable history snapshot.';
+    VALUES ('1101',4,'UNRESOLVED','UNASSIGNED','BLOCKED','Disposable proof: legacy version append','UNRESOLVED');
+    IF NOT EXISTS (SELECT 1 FROM accounting.coa_account_definition_history WHERE account_code='1101' AND definition_version=4) THEN
+        RAISE EXCEPTION 'Version 4 insert did not create its immutable history snapshot.';
     END IF;
 
     BEGIN
         INSERT INTO accounting.coa_account_definitions(account_code,definition_version,canonical_status,release_scope,posting_eligibility,definition_reason,account_status)
-        VALUES ('1101',5,'UNRESOLVED','UNASSIGNED','BLOCKED','Invalid skipped version','UNRESOLVED');
+        VALUES ('1101',6,'UNRESOLVED','UNASSIGNED','BLOCKED','Invalid skipped version','UNRESOLVED');
         RAISE EXCEPTION 'Skipped definition version was unexpectedly accepted.';
     EXCEPTION WHEN SQLSTATE '23514' THEN NULL;
     END;
@@ -155,7 +161,7 @@ BEGIN
     -- A newly asserted parent that closes a cycle must be rejected.
     BEGIN
         INSERT INTO accounting.coa_account_definitions(account_code,definition_version,parent_account_code,canonical_status,release_scope,posting_eligibility,definition_reason,account_status)
-        VALUES ('1103',3,'110302','UNRESOLVED','UNASSIGNED','BLOCKED','Invalid cycle test','UNRESOLVED');
+        VALUES ('1103',4,'110302','UNRESOLVED','UNASSIGNED','BLOCKED','Invalid cycle test','UNRESOLVED');
         RAISE EXCEPTION 'Parent cycle was unexpectedly accepted.';
     EXCEPTION WHEN SQLSTATE '23514' THEN NULL;
     END;
@@ -187,7 +193,7 @@ BEGIN
     EXCEPTION WHEN SQLSTATE '55000' THEN NULL;
     END;
 
-    IF (SELECT count(*) FROM accounting.coa_account_definition_history WHERE account_code='1101') <> 3 THEN
+    IF (SELECT count(*) FROM accounting.coa_account_definition_history WHERE account_code='1101') <> 4 THEN
         RAISE EXCEPTION 'Version history is not append-only or complete.';
     END IF;
 END;

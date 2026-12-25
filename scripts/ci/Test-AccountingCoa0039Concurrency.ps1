@@ -42,7 +42,7 @@ try {
         throw "Second COA 0039 writer failed for an unexpected reason: $secondError"
     }
     $state = & $PsqlPath -h 127.0.0.1 -p "$Port" -U postgres -d $DatabaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(definition_version)::text FROM accounting.coa_account_definitions WHERE account_code='2101';"
-    if ($LASTEXITCODE -ne 0 -or "$state".Trim() -ne '3|3') {
+    if ($LASTEXITCODE -ne 0 -or "$state".Trim() -ne '4|4') {
         throw "COA 0039 concurrent definition state mismatch: '$state'."
     }
     Write-Host 'PASS: PostgreSQL 18 concurrent COA 0039 definition writers are serialized.' -ForegroundColor Green

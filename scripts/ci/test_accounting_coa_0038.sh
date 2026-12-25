@@ -63,7 +63,7 @@ if ! grep -q 'definition version must advance exactly once' "$tmp/second.err"; t
   exit 1
 fi
 state="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(definition_version)::text FROM accounting.coa_account_definitions WHERE account_code='1104';")"
-if [[ "$state" != '3|3' ]]; then echo "COA 0038 concurrent definition state mismatch: $state" >&2; exit 1; fi
+if [[ "$state" != '4|4' ]]; then echo "COA 0038 concurrent definition state mismatch: $state" >&2; exit 1; fi
 
 : "${ConnectionStrings__MDGsmDatabase:?The application migration runner connection string is required for checksum proof}"
 : "${MDGSM_MIGRATION_LOGIN_ROLE:?Migration LOGIN role is required for checksum proof}"

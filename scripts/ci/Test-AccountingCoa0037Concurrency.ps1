@@ -33,7 +33,7 @@ try {
     $secondError = Get-Content -Raw $secondErr
     if ($secondError -notmatch 'definition version must advance exactly once') { throw "Second writer failed for an unexpected reason: $secondError" }
     $state = & $PsqlPath -h 127.0.0.1 -p "$Port" -U postgres -d $DatabaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(definition_version)::text FROM accounting.coa_account_definitions WHERE account_code='1101';"
-    if ($LASTEXITCODE -ne 0 -or "$state".Trim() -ne '3|3') { throw "Concurrent version state mismatch: '$state'." }
+    if ($LASTEXITCODE -ne 0 -or "$state".Trim() -ne '4|4') { throw "Concurrent version state mismatch: '$state'." }
     Write-Host 'PASS: PostgreSQL 18 concurrent COA definition writer serialization.' -ForegroundColor Green
 }
 finally {

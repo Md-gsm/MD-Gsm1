@@ -335,7 +335,7 @@ BEGIN
     END IF;
 
     IF (SELECT count(*) FROM accounting.coa_current_account_definitions
-         WHERE account_code='5106' AND definition_version=3
+         WHERE account_code='5106' AND definition_version=4
            AND nature='Expense' AND normal_balance='DEBIT'
            AND account_status='UNRESOLVED' AND canonical_status='DESIGN_ONLY'
            AND posting_eligibility='BLOCKED' AND postable IS FALSE

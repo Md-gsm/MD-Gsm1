@@ -161,7 +161,23 @@ public sealed class DatabaseMigrationRunner
             newlyApplied.Add(migration.Version);
         }
 
-        await transaction.CommitAsync(cancellationToken);
+        try
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch (PostgresException exception)
+        {
+            var lastMigration = newlyApplied.Count == 0 ? "none" : newlyApplied[^1].ToString();
+            throw new InvalidOperationException(
+                $"PostgreSQL migration transaction commit failed after migration {lastMigration}: " +
+                $"SQLSTATE {exception.SqlState}; {exception.MessageText}; " +
+                $"detail={exception.Detail}; hint={exception.Hint}; " +
+                $"constraint={exception.ConstraintName}; schema={exception.SchemaName}; " +
+                $"table={exception.TableName}; column={exception.ColumnName}; " +
+                $"where={exception.Where}; internalQuery={exception.InternalQuery}.",
+                exception);
+        }
+
         return new MigrationRunResult(connection.Database, newlyApplied, applied.Count);
     }
 
