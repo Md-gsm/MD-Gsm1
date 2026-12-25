@@ -68,6 +68,10 @@ BEGIN
             WHERE account_code='2103' AND event_code='FE-20' AND disposition='FORBIDDEN')<>1
        OR (SELECT count(*) FROM accounting.coa_event_account_dispositions
             WHERE account_code='2107' AND event_code='FE-12' AND disposition='FORBIDDEN_FOR_REFUND_PAYABLE')<>1
+       OR (SELECT count(*) FROM accounting.coa_financial_events
+            WHERE event_code='FE-13' AND disposition='POSTING_BLOCKED')<>1
+       OR (SELECT count(*) FROM accounting.coa_event_account_dispositions
+            WHERE account_code IN ('4201','4202','4203') AND event_code='FE-13' AND disposition='UNRESOLVED')<>3
        OR (SELECT count(*) FROM accounting.coa_decision_evidence
             WHERE (decision_ref,decision_version) IN (
               ('OWN-7C-043',1),
@@ -245,7 +249,7 @@ INSERT INTO accounting.coa_sensitive_conflict_contracts
     (contract_code,contract_version,contract_status,source_ref,source_version,
      decision_ref,decision_version,financial_event_code,contract_payload)
 VALUES
-('COA-S4-FE20-2114',1,'DESIGN_ONLY_BLOCKED','WP06-7C-v0.4',1,'OWN-7C-043',1,'FE-20'
+('COA-S4-FE20-2114',1,'DESIGN_ONLY_BLOCKED','WP06-7C-v0.4',1,'OWN-7C-043',1,'FE-20',
  jsonb_build_object(
    'account_codes',jsonb_build_array('2101','2103','2114'),
    'posting_eligibility','BLOCKED',
@@ -276,7 +280,7 @@ VALUES
      'separate Posting Release'
    )
  )),
-('COA-S4-ROUNDING-4107-5106',1,'POLICY_DEFINED_BLOCKED','WP06-7C-v0.4',1,'COA-5106-NATURE-OWNER-DECISION-002',1,NULL
+('COA-S4-ROUNDING-4107-5106',1,'POLICY_DEFINED_BLOCKED','WP06-7C-v0.4',1,'COA-5106-NATURE-OWNER-DECISION-002',1,NULL,
  jsonb_build_object(
    'account_codes',jsonb_build_array('4107','5106'),
    'posting_eligibility','BLOCKED',
@@ -308,7 +312,7 @@ VALUES
      'separate Posting Release'
    )
  )),
-('COA-S4-EQUITY-3101-3105',1,'PARTIALLY_RESOLVED_BLOCKED','COA-81-ACCOUNT-TITLES-OWNER-APPROVAL-001',1,'COA-STAGE1-OWNER-DECISIONS-002',1,NULL
+('COA-S4-EQUITY-3101-3105',1,'PARTIALLY_RESOLVED_BLOCKED','COA-81-ACCOUNT-TITLES-OWNER-APPROVAL-001',1,'COA-STAGE1-OWNER-DECISIONS-002',1,NULL,
  jsonb_build_object(
    'account_codes',jsonb_build_array('3101','3102','3103','3104','3105'),
    'posting_eligibility','BLOCKED',
@@ -339,7 +343,7 @@ VALUES
      'separate Posting Release'
    )
  )),
-('COA-S4-CONTRA-REVENUE-4201-4203',1,'DRAFT_BLOCKED','COA-81-ACCOUNT-TITLES-OWNER-APPROVAL-001',1,'COA-STAGE1-OWNER-DECISIONS-002',1,NULL
+('COA-S4-CONTRA-REVENUE-4201-4203',1,'DRAFT_BLOCKED','COA-81-ACCOUNT-TITLES-OWNER-APPROVAL-001',1,'COA-STAGE1-OWNER-DECISIONS-002',1,'FE-13',
  jsonb_build_object(
    'account_codes',jsonb_build_array('4201','4202','4203'),
    'posting_eligibility','BLOCKED',
@@ -370,7 +374,7 @@ VALUES
      'separate Posting Release'
    )
  )),
-('COA-S4-CHEQUE-CYCLE-110401-110404',1,'POLICY_DEFINED_BLOCKED','WP06-7C-v0.4',1,'OWN-7C-004-R1',1,NULL
+('COA-S4-CHEQUE-CYCLE-110401-110404',1,'POLICY_DEFINED_BLOCKED','WP06-7C-v0.4',1,'OWN-7C-004-R1',1,NULL,
  jsonb_build_object(
    'account_codes',jsonb_build_array('110401','110402','110403','110404'),
    'posting_eligibility','BLOCKED',
@@ -403,7 +407,7 @@ VALUES
      'accepted FE mapping and separate Posting Release'
    )
  )),
-('COA-S4-TRADEIN-110803-2111',1,'PARTIALLY_RESOLVED_BLOCKED','WP06-7C-v0.4',1,'OWN-7C-043',1,NULL
+('COA-S4-TRADEIN-110803-2111',1,'PARTIALLY_RESOLVED_BLOCKED','WP06-7C-v0.4',1,'OWN-7C-043',1,NULL,
  jsonb_build_object(
    'account_codes',jsonb_build_array('110801','110803','2111'),
    'posting_eligibility','BLOCKED',
@@ -437,7 +441,7 @@ VALUES
      'separate Posting Release'
    )
  )),
-('COA-S4-INVENTORY-SHORTAGE-110808-620201',1,'POLICY_DEFINED_BLOCKED','WP06-7C-v0.4',1,'COA-STAGE1-OWNER-DECISIONS-002',1,NULL
+('COA-S4-INVENTORY-SHORTAGE-110808-620201',1,'POLICY_DEFINED_BLOCKED','WP06-7C-v0.4',1,'COA-STAGE1-OWNER-DECISIONS-002',1,NULL,
  jsonb_build_object(
    'account_codes',jsonb_build_array('110801','110808','620201'),
    'posting_eligibility','BLOCKED',
@@ -468,7 +472,7 @@ VALUES
      'separate Posting Release'
    )
  )),
-('COA-S4-CUSTOMER-REFUND-2115',1,'CANDIDATE_NOT_CREATED_BLOCKED','WP06-7C-v0.4',1,'COA-STAGE1-OWNER-DECISIONS-002',1,'FE-12'
+('COA-S4-CUSTOMER-REFUND-2115',1,'CANDIDATE_NOT_CREATED_BLOCKED','WP06-7C-v0.4',1,'COA-STAGE1-OWNER-DECISIONS-002',1,'FE-12',
  jsonb_build_object(
    'account_codes',jsonb_build_array('2107'),
    'posting_eligibility','BLOCKED',
