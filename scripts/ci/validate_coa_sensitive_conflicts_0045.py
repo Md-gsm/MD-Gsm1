@@ -70,8 +70,11 @@ def main() -> int:
             "Inventory shortage identity and duplicate-control boundary is missing.")
     require("'financial_event_code','FE-20'" in migration
             and "'financial_event_code','FE-12'" in migration
-            and "'financial_event_code','FE-13'" in migration,
-            "FE-20, FE-12 or FE-13 event identity is missing.")
+            and "'financial_event_code','FE-13'" in migration
+            and "'financial_event_code','FE-14'" in migration
+            and "'financial_event_code','FE-16'" in migration
+            and "'financial_event_code','FE-21'" in migration,
+            "A sensitive FE-12/13/14/16/20/21 contract is missing its blocked event identity.")
     require("financial_event_code text REFERENCES accounting.coa_financial_events(event_code)" in migration,
             "Financial event identity is not relationally constrained.")
     require("service actually delivered" in migration and "purchase order alone" in migration,
