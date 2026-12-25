@@ -11,6 +11,15 @@ on:
       - ".github/workflows/o20-database-security.yml"
       - ".github/workflows/persons-module-gates.yml"
       - "SHA256SUMS.txt"
+      - "database/migrations/0046_accounting_coa_subledger_reconciliation.sql"
+      - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0046-subledger-reconciliation-proof.sql"
+      - "scripts/ci/validate_coa_subledger_reconciliation_0046.py"
+      - "scripts/ci/test_accounting_coa_0046.sh"
+      - "scripts/ci/Test-AccountingCoa0046Checksum.ps1"
+      - "src/Modules/Accounting/Domain/SubledgerReconciliation.cs"
+      - "tests/MDGsm.Domain.Tests/Accounting/SubledgerReconciliationTests.cs"
+      - "scripts/ci/Invoke-O46SetupCompletionE2E.ps1"
+      - "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md"
       - "src/BuildingBlocks/MDGsm.Infrastructure/Persistence/DatabaseMigrationRunner.cs"
       - "src/BuildingBlocks/MDGsm.Infrastructure/Persistence/PostgreSqlStatementSplitter.cs"
       - "tests/MDGsm.Domain.Tests/DatabaseMigrationRunnerStatementSplitterTests.cs"
@@ -90,6 +99,15 @@ on:
       - ".github/workflows/o20-database-security.yml"
       - ".github/workflows/persons-module-gates.yml"
       - "SHA256SUMS.txt"
+      - "database/migrations/0046_accounting_coa_subledger_reconciliation.sql"
+      - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0046-subledger-reconciliation-proof.sql"
+      - "scripts/ci/validate_coa_subledger_reconciliation_0046.py"
+      - "scripts/ci/test_accounting_coa_0046.sh"
+      - "scripts/ci/Test-AccountingCoa0046Checksum.ps1"
+      - "src/Modules/Accounting/Domain/SubledgerReconciliation.cs"
+      - "tests/MDGsm.Domain.Tests/Accounting/SubledgerReconciliationTests.cs"
+      - "scripts/ci/Invoke-O46SetupCompletionE2E.ps1"
+      - "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md"
       - "scripts/ci/start-postgres18-linux.sh"
       - "database/operations/identityaccess-runtime-role-grants.sql"
       - "database/operations/organization-first-run-runtime-role-grants.sql"
@@ -231,7 +249,7 @@ jobs:
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-restore
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-build
           history="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;")"
-          test "$history" = '36|45'
+          test "$history" = '37|46'
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_organization_migration_0030.sh
           schema_version="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(version)::text FROM mdgsm_schema_version;")"
           test "$schema_version" = '1|1'
@@ -252,6 +270,7 @@ jobs:
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_coa_0043.sh
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_coa_0044.sh
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_coa_0045.sh
+          MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_coa_0046.sh
       - name: Run O-20 source identity, runtime mapping, emergency and worker proofs
         run: >
           dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj
