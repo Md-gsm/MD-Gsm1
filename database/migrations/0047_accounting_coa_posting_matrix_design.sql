@@ -23149,7 +23149,7 @@ BEGIN
         r.event_code,1,r.reference,1,
         CASE
             WHEN p.reference IS NOT NULL THEN 'SOURCE_PROPOSAL'
-            WHEN r.reference IN ('OWN-7C-043','OWN-FE-01-02-001','OWN-INV-018-v1.1') THEN 'OWNER_DECISION'
+            WHEN r.reference IN ('OWN-7C-043','OWN-7C-004-R1','OWN-FE-01-02-001','OWN-INV-018-v1.1') THEN 'OWNER_DECISION'
             WHEN r.reference='WP06-7D-v0.2' THEN 'TEST_REGISTRY'
             WHEN r.reference LIKE 'WP06-%' THEN 'WORKPAPER'
             ELSE 'ARCHITECTURE'
