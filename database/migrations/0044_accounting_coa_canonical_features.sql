@@ -58,7 +58,9 @@ BEGIN
             ))<>5
        OR EXISTS (SELECT 1 FROM accounting.coa_account_registry
                    WHERE account_code='110809' AND record_kind<>'PROHIBITED_IDENTIFIER')
-       OR EXISTS (SELECT 1 FROM accounting.coa_account_definitions WHERE account_code='110809') THEN
+       OR EXISTS (SELECT 1 FROM accounting.coa_account_definitions WHERE account_code='110809')
+       OR EXISTS (SELECT 1 FROM accounting.coa_account_registry WHERE account_code='2115')
+       OR EXISTS (SELECT 1 FROM accounting.coa_account_definitions WHERE account_code='2115') THEN
         RAISE EXCEPTION 'Migration 0044 requires the exact 81-account Stage 2 baseline, verified 5106 owner decision, preserved lifecycle and globally blocked Posting.'
             USING ERRCODE='55000';
     END IF;
