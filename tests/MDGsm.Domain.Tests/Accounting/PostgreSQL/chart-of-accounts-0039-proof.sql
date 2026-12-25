@@ -97,7 +97,7 @@ BEGIN
                (to_jsonb(previous)-ARRAY['definition_version','created_at_utc','definition_reason']::text[])
            )
     ) THEN
-        RAISE EXCEPTION 'Concurrency test v3 copies must preserve all v2 canonical attributes and lifecycle status.';
+        RAISE EXCEPTION 'Concurrency test v4 copies must preserve all Stage 3 canonical attributes and lifecycle status.';
     END IF;
 
     SELECT count(*) INTO v_status_count
@@ -206,6 +206,19 @@ BEGIN
                   AND s.evidence_status='UNRESOLVED'
                   AND s.source_value=to_jsonb(d.account_status)
                   AND s.decision_ref IS NULL
+           )
+    ) OR EXISTS (
+        SELECT 1 FROM accounting.coa_account_definitions d
+         WHERE d.account_code='5106' AND d.definition_version=4
+           AND NOT EXISTS (
+               SELECT 1 FROM accounting.coa_account_definition_sources s
+                WHERE s.account_code=d.account_code
+                  AND s.definition_version=4
+                  AND s.attribute_name='account_status'
+                  AND s.source_ref='COA-STATUS-0039-RESERVATION'
+                  AND s.evidence_status='OWNER_DECISION_REFERENCE'
+                  AND s.source_value=to_jsonb(d.account_status)
+                  AND s.decision_ref='COA-STATUS-0039-RESERVATION'
            )
     ) THEN
         RAISE EXCEPTION 'The v3 concurrency fixture and 5106 design version must preserve lifecycle status lineage.';
