@@ -138,8 +138,11 @@ $inventory$;
 DO $tax_prepaid_opening$
 BEGIN
     IF (SELECT count(*) FROM accounting.coa_current_subledger_contracts
-         WHERE account_code IN ('110701','1109','2109')
-           AND contract_payload->'blocking_reasons' ? 'TAX_MODE_ZERO_BLOCKS_TAX_LINES')<>3
+         WHERE account_code='110701'
+           AND contract_payload->'blocking_reasons' ? 'TAX_MODE_ZERO_BLOCKS_ALL_TAX_LINES')<>1
+       OR (SELECT count(*) FROM accounting.coa_current_subledger_contracts
+            WHERE account_code IN ('1109','2109')
+              AND contract_payload->'blocking_reasons' ? 'TAX_MODE_ZERO_BLOCKS_TAX_LINES')<>2
        OR (SELECT count(*) FROM accounting.coa_current_subledger_contracts WHERE account_code='110701' AND reconciliation_method='PURCHASE_TAX_LINE_TO_TAX_MATRIX_AND_GL')<>1
        OR (SELECT count(*) FROM accounting.coa_current_subledger_contracts WHERE account_code='1109' AND reconciliation_method='PURCHASE_TAX_MATRIX_TO_GL')<>1
        OR (SELECT count(*) FROM accounting.coa_current_subledger_contracts WHERE account_code='2109' AND reconciliation_method='OUTPUT_TAX_MATRIX_TO_GL')<>1

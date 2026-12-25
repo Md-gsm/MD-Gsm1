@@ -1352,7 +1352,7 @@ dc6dd849352c71e9c7f0eba6e5040429f67103e00e453670be58b441220112d2  tests/MDGsm.Do
 97b829911b77cd04f54c00be236d7788de985c3d3e96db64d3e3bdc0dcdcc3b5  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0043-hierarchy-proof.sql
 7b0228554c927c9516c604a57ff40903646feceb8258cb4202a3e9fb29c6516d  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0044-canonical-features-proof.sql
 a9b5fc863f58eaeabaf5350740b96e31657fd4c1d4b50c90ea986a00b396366c  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0045-sensitive-conflicts-proof.sql
-5dd5d36f23f6ed7a1af27aac42f4a908f0677c832b7763c427f5a60af875ff7f  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0046-subledger-reconciliation-proof.sql
+0befd414c892770c35d4527339a4eee23f9029c06671758b68071792b14eab2a  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0046-subledger-reconciliation-proof.sql
 93d32b0d08c7997d54e3ba6ddf4a3fccbfca648d550dfc9eef2a473dddab8263  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0037-concurrency-first.sql
 24aba0289250f9b7e40d64eafe4e4dba2f9cea0aca2125d360ddf6802f2f3abf  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0037-concurrency-second.sql
 bbc243bb2ec46b9520a2586a85e1e5d68c6a7004afcf1212d8d8827c12a3473b  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0038-concurrency-first.sql
