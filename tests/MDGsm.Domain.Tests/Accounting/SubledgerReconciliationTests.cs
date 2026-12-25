@@ -93,7 +93,7 @@ public sealed class SubledgerReconciliationTests
     }
 
     [Theory]
-    [InlineData("FINANCE_ARAP", "TREASURY", "SUBLEDGER_OWNER_MISMATCH")]
+    [InlineData("TREASURY", "ACCOUNTING", "SUBLEDGER_OWNER_MISMATCH")]
     [InlineData("FINANCE_ARAP", "FINANCE_ARAP", "GL_OWNER_MISMATCH")]
     public void Owner_boundary_is_enforced(string sourceOwner, string glOwner, string expectedBlocker)
     {
@@ -163,7 +163,7 @@ public sealed class SubledgerReconciliationTests
 
         var wrongControl = Request(1000, 250, 1000, 250) with
         {
-            GlSnapshot = GlSnapshot(1000, 250) with { AccountCode = "1105" }
+            GlSnapshot = GlSnapshot(1000, 250) with { AccountCode = "1102" }
         };
         Assert.Contains("GL_CONTROL_ACCOUNT_MISMATCH",
             SubledgerReconciliationEngine.Reconcile(wrongControl).BlockReasons);
@@ -248,7 +248,13 @@ public sealed class SubledgerReconciliationTests
 
         var invalidAccount = Request(0, 0, 0, 0) with
         {
-            Contract = ReadyContract() with { AccountCode = "110809" }
+            Contract = ReadyContract() with
+            {
+                AccountCode = "110",
+                GlControlAccountCode = "110"
+            },
+            SubledgerSnapshot = SourceSnapshot(0, 0) with { AccountCode = "110" },
+            GlSnapshot = GlSnapshot(0, 0) with { AccountCode = "110" }
         };
         Assert.Contains("INVALID_ACCOUNT_CODE",
             SubledgerReconciliationEngine.Reconcile(invalidAccount).BlockReasons);

@@ -399,7 +399,9 @@ try {
         $env:MDGSM_MIGRATION_OWNER_ROLE -cne 'mdgsm_schema_owner') {
         throw 'Migration 0046 checksum replay requires the registered migration_runner/mdgsm_schema_owner role contract.'
     }
-    $env:ConnectionStrings__MDGsmDatabase = "Host=127.0.0.1;Port=$port;Database=$databaseName;Username=migration_runner;Password=$migrationPassword;Timeout=15;Command Timeout=120"
+    if ($env:ConnectionStrings__MDGsmDatabase -notmatch '(?i)(?:^|;)Username=migration_runner(?:;|$)') {
+        throw 'Migration 0046 checksum proof requires the migration_runner LOGIN established for the Stage 4 replay.'
+    }
     $coa0046ChecksumProof = Join-Path $PSScriptRoot 'ci\Test-AccountingCoa0046Checksum.ps1'
     if (-not (Test-Path -LiteralPath $coa0046ChecksumProof)) { throw "Accounting COA Migration 0046 checksum proof file was not found: $coa0046ChecksumProof" }
     & $coa0046ChecksumProof -PsqlPath $psqlPath -Port $port -DatabaseName $databaseName -MigratorProject $migratorProject
