@@ -10,6 +10,12 @@ if($DatabaseName -notmatch '^mdgsm_ci_disposable_[0-9]+_[0-9]+$' -and $DatabaseN
  throw "Refusing Migration 0045 checksum test on non-disposable database: $DatabaseName"
 }
 if([string]::IsNullOrWhiteSpace($env:ConnectionStrings__MDGsmDatabase)){throw 'Migration runner connection string is required.'}
+if($env:MDGSM_MIGRATION_LOGIN_ROLE -cne 'migration_runner' -or $env:MDGSM_MIGRATION_OWNER_ROLE -cne 'mdgsm_schema_owner'){
+ throw 'Migration 0045 replay requires the registered migration_runner/mdgsm_schema_owner role contract.'
+}
+if($env:ConnectionStrings__MDGsmDatabase -notmatch '(?i)(?:^|;)Username=migration_runner(?:;|$)'){
+ throw 'Migration 0045 replay must authenticate as the dedicated migration_runner LOGIN.'
+}
 $repoRoot=(Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $migrationPath=Join-Path $repoRoot 'database\migrations\0045_accounting_coa_sensitive_conflict_contracts.sql'
 $proofPath=Join-Path $repoRoot 'tests\MDGsm.Domain.Tests\Accounting\PostgreSQL\chart-of-accounts-0045-sensitive-conflicts-proof.sql'
@@ -44,7 +50,13 @@ $history=& $PsqlPath -h 127.0.0.1 -p "$Port" -U postgres -d $DatabaseName -t -A 
 if($LASTEXITCODE -ne 0 -or "$history".Trim() -ne '36|45'){throw "Migration 0045 history is not complete: '$history'."}
 
 $replay=@(& dotnet run --project $MigratorProject --configuration Release --no-build --no-restore 2>&1)
-if($LASTEXITCODE -ne 0 -or (($replay -join [Environment]::NewLine) -notmatch 'newlyApplied=0;')){throw 'Migration 0045 replay is not idempotent.'}
+$replayExitCode=$LASTEXITCODE
+$replayText=($replay | ForEach-Object { [string]$_ }) -join [Environment]::NewLine
+if($replayExitCode -ne 0 -or $replayText -notmatch 'newlyApplied=0;'){
+ $safeReplay=@($replay | ForEach-Object { [string]$_ } | Where-Object { $_ -match '^(?:PASS: migration run completed;|FAIL: database migration runner stopped)' } | Select-Object -Last 4)
+ if($safeReplay.Count -eq 0){$safeReplay=@('No allow-listed DbMigrator diagnostic line was emitted.')}
+ throw ('Migration 0045 replay failed. ExitCode=' + $replayExitCode + '; Diagnostics=' + ($safeReplay -join ' | '))
+}
 $original="$stored".Trim()
 $corrupted=$false
 try{
@@ -52,7 +64,13 @@ try{
  if($LASTEXITCODE -ne 0){throw 'Could not corrupt disposable Migration 0045 checksum witness.'}
  $corrupted=$true
  $result=@(& dotnet run --project $MigratorProject --configuration Release --no-build --no-restore 2>&1)
- if($LASTEXITCODE -eq 0 -or (($result -join [Environment]::NewLine) -notmatch 'name or checksum mismatch')){throw 'Changed Migration 0045 checksum was not rejected.'}
+ $resultExitCode=$LASTEXITCODE
+ $resultText=($result | ForEach-Object { [string]$_ }) -join [Environment]::NewLine
+ if($resultExitCode -eq 0 -or $resultText -notmatch 'name or checksum mismatch'){
+  $safeResult=@($result | ForEach-Object { [string]$_ } | Where-Object { $_ -match '^(?:PASS: migration run completed;|FAIL: database migration runner stopped)' } | Select-Object -Last 4)
+  if($safeResult.Count -eq 0){$safeResult=@('No allow-listed DbMigrator diagnostic line was emitted.')}
+  throw ('Changed Migration 0045 checksum was not rejected. ExitCode=' + $resultExitCode + '; Diagnostics=' + ($safeResult -join ' | '))
+ }
  Write-Host 'PASS: Migration runner rejects changed Migration 0045 checksum.' -ForegroundColor Green
 }
 finally{
