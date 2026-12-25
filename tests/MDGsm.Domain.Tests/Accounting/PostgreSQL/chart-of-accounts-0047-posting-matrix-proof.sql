@@ -117,6 +117,15 @@ BEGIN
         RAISE EXCEPTION 'Opening control 3199 cannot be treated as equity.';
     END IF;
 
+    IF NOT EXISTS (
+        SELECT 1 FROM accounting.coa_posting_matrix_event_evidence
+         WHERE evidence_ref='OWN-7C-004-R1' AND evidence_role='OWNER_DECISION'
+           AND evidence_status='OWNER_DECISION_RECORDED'
+           AND canonical_decision_ref='OWN-7C-004-R1'
+    ) THEN
+        RAISE EXCEPTION 'OWN-7C-004-R1 must retain owner-decision provenance in the 7B evidence register.';
+    END IF;
+
     IF EXISTS (
         SELECT 1 FROM accounting.coa_posting_matrix_event_evidence
          WHERE evidence_role='SOURCE_PROPOSAL'
