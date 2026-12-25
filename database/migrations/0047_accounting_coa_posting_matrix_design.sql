@@ -23498,6 +23498,17 @@ BEGIN
             USING ERRCODE='23514';
     END IF;
 
+    IF EXISTS (
+        SELECT 1
+          FROM accounting.coa_current_posting_matrix_design m
+          JOIN accounting.coa_financial_events f ON f.event_code=m.event_code
+         WHERE f.test_id IS DISTINCT FROM m.test_id
+            OR f.disposition IS DISTINCT FROM m.event_disposition
+    ) THEN
+        RAISE EXCEPTION 'COA 0047 event IDs, test-case IDs or R1/R2 dispositions differ from immutable COA Stage 1 source registrations.'
+            USING ERRCODE='23514';
+    END IF;
+
     IF (SELECT count(*) FROM accounting.coa_current_posting_matrix_design WHERE scope_classification='R2')<>6
        OR (SELECT count(*) FROM accounting.coa_current_posting_matrix_design WHERE accepted_positive_posting_rule IS TRUE)<>0
        OR EXISTS (SELECT 1 FROM accounting.coa_posting_matrix_account_candidates WHERE mapping_side<>'UNASSIGNED' OR posting_eligible IS TRUE)
