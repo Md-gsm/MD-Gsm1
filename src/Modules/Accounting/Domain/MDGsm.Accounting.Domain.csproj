@@ -4,4 +4,9 @@
     <AssemblyName>MDGsm.Accounting.Domain</AssemblyName>
     <RootNamespace>MDGsm.Accounting.Domain</RootNamespace>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="PostingMatrix\coa-7b-v1.json">
+      <LogicalName>MDGsm.Accounting.Domain.PostingMatrix.coa-7b-v1.json</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
 </Project>
