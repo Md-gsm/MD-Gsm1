@@ -174,26 +174,64 @@ BEGIN
       FROM accounting.coa_account_definition_sources
      WHERE definition_version=2 AND attribute_name='account_status';
     IF v_source_count<>81
-       OR (SELECT count(DISTINCT s.account_code)
-             FROM accounting.coa_account_definition_sources s
-             JOIN accounting.coa_account_definitions d
-               ON d.account_code=s.account_code AND d.definition_version=s.definition_version
-            WHERE s.definition_version=3 AND s.attribute_name='account_status'
-              AND s.source_ref='COA-STATUS-0039-RESERVATION'
-              AND s.source_value=to_jsonb(d.account_status))<>81
-       OR (SELECT count(DISTINCT s.account_code)
-             FROM accounting.coa_account_definition_sources s
-             JOIN accounting.coa_account_definitions d
-               ON d.account_code=s.account_code AND d.definition_version=s.definition_version
-            WHERE s.definition_version=4 AND s.attribute_name='account_status'
-              AND s.source_ref='COA-STATUS-0039-RESERVATION'
-              AND s.source_value=to_jsonb(d.account_status))<>3 THEN
-        RAISE EXCEPTION 'Lifecycle lineage must cover 81 distinct v2 accounts, 81 distinct v3 accounts and three distinct v4 accounts; found v2 %, v3 %, v4 %.',
-            v_source_count,
-            (SELECT count(DISTINCT account_code) FROM accounting.coa_account_definition_sources
-              WHERE definition_version=3 AND attribute_name='account_status' AND source_ref='COA-STATUS-0039-RESERVATION'),
-            (SELECT count(DISTINCT account_code) FROM accounting.coa_account_definition_sources
-              WHERE definition_version=4 AND attribute_name='account_status' AND source_ref='COA-STATUS-0039-RESERVATION');
+       OR (SELECT count(*) FROM accounting.coa_account_definition_sources
+            WHERE definition_version=3 AND attribute_name='account_status')<>81
+       OR (SELECT count(*) FROM accounting.coa_account_definition_sources
+            WHERE definition_version=4 AND attribute_name='account_status')<>3 THEN
+        RAISE EXCEPTION 'Lifecycle status lineage must retain 81 v2 facts, 81 carried-forward v3 facts and three v4 facts; found % v2.',v_source_count;
+    END IF;
+
+    -- Each v3 definition must carry its exact original lifecycle authority.
+    -- Owner-approved INACTIVE/DRAFT sources remain owner decisions; UNRESOLVED
+    -- stays a controlled-workpaper reservation without fabricated approval.
+    IF EXISTS (
+        SELECT 1
+          FROM accounting.coa_account_definitions d
+         WHERE d.definition_version=3
+           AND NOT EXISTS (
+               SELECT 1
+                 FROM accounting.coa_account_definition_sources s
+                WHERE s.account_code=d.account_code
+                  AND s.definition_version=3
+                  AND s.attribute_name='account_status'
+                  AND s.source_value=to_jsonb(d.account_status)
+                  AND s.source_version=1
+                  AND (
+                    (d.account_status='INACTIVE'
+                     AND s.source_ref='OWN-7C-043'
+                     AND s.evidence_status='OWNER_DECISION_REFERENCE'
+                     AND s.decision_ref='OWN-7C-043')
+                    OR
+                    (d.account_status='DRAFT'
+                     AND s.source_ref='COA-HEADERS-OWNER-DECISION-002'
+                     AND s.evidence_status='OWNER_DECISION_REFERENCE'
+                     AND s.decision_ref='COA-HEADERS-OWNER-DECISION-002')
+                    OR
+                    (d.account_status='UNRESOLVED'
+                     AND s.source_ref='COA-STATUS-0039-RESERVATION'
+                     AND s.evidence_status='UNRESOLVED'
+                     AND s.decision_ref IS NULL)
+                  )
+           )
+    ) OR EXISTS (
+        SELECT 1
+          FROM accounting.coa_account_definitions d
+         WHERE d.definition_version=4
+           AND d.account_code IN ('1101','1104','5106')
+           AND (d.account_status<>'UNRESOLVED' OR NOT EXISTS (
+               SELECT 1
+                 FROM accounting.coa_account_definition_sources s
+                WHERE s.account_code=d.account_code
+                  AND s.definition_version=4
+                  AND s.attribute_name='account_status'
+                  AND s.source_ref='COA-STATUS-0039-RESERVATION'
+                  AND s.evidence_status='UNRESOLVED'
+                  AND s.source_version=1
+                  AND s.source_value=to_jsonb(d.account_status)
+                  AND s.decision_ref IS NULL
+           ))
+    ) THEN
+        RAISE EXCEPTION 'Stage 3 and concurrency versions changed the exact lifecycle status source or decision authority.';
     END IF;
 
     IF EXISTS (
