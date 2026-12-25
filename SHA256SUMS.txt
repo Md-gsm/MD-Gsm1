@@ -1336,7 +1336,7 @@ db5de9fb6c26226c8a615562a8e543bff28f82ac7eacb5b861d1409d1b5c64fa  tests/MDGsm.Do
 598b82affd83009673e28ef524cf2672b976a6ff08ccf16c3a6b06637f4f719a  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/ap03-ap04-proof.sql
 925d7d47fd2fe7160ef7798f4d23e9bc2c56328dc47dd814f58556097df0667f  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0037-proof.sql
 b943ea6ce87323f5f8e062e018d104791defeb183c698ef9f2bd98d428d2e0af  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0038-proof.sql
-395c513b64a1a76d4306e8132d95084367594d3eb3c51486493494b367ca25a8  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0039-proof.sql
+7915469f8c20c9b819939efd85489271fc03bc7f6c89f9e4c997a3d191759760  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0039-proof.sql
 dc6dd849352c71e9c7f0eba6e5040429f67103e00e453670be58b441220112d2  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0040-proof.sql
 46162093ad9df517333ab38e6ea96cbdcf8c77a91d5df2a832533d1b9d0be3b8  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0041-proof.sql
 5020c5d70fa495205179eeef06aec009b2619625a7480e18b18f71f283d216f4  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0042-proof.sql
