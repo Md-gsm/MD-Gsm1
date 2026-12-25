@@ -327,7 +327,7 @@ VALUES
      '3104','CURRENT_YEAR_RESULT',
      '3105','TITLE_ONLY_PRIOR_PERIOD_ADJUSTMENTS_UNRESOLVED'
    ),
-   'approved_scope','P-02 mapping decision is accepted for 3101-3104; display titles are retained.',
+   'approved_scope','P-02 equity scope and title roles are accepted for 3101-3104; account-side mapping, NormalBalance and opening balances remain unresolved.',
    'unresolved_scope',jsonb_build_array(
      'account-level equity mapping and source lineage',
      '3105 opening/adjustment policy and source mapping',
