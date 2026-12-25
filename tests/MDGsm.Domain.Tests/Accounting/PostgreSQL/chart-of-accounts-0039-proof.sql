@@ -188,8 +188,12 @@ BEGIN
             WHERE s.definition_version=4 AND s.attribute_name='account_status'
               AND s.source_ref='COA-STATUS-0039-RESERVATION'
               AND s.source_value=to_jsonb(d.account_status))<>3 THEN
-        RAISE EXCEPTION 'Lifecycle lineage must cover 81 distinct v2 accounts, 81 distinct v3 accounts and three distinct v4 accounts; found v2 %.',
-            v_source_count;
+        RAISE EXCEPTION 'Lifecycle lineage must cover 81 distinct v2 accounts, 81 distinct v3 accounts and three distinct v4 accounts; found v2 %, v3 %, v4 %.',
+            v_source_count,
+            (SELECT count(DISTINCT account_code) FROM accounting.coa_account_definition_sources
+              WHERE definition_version=3 AND attribute_name='account_status' AND source_ref='COA-STATUS-0039-RESERVATION'),
+            (SELECT count(DISTINCT account_code) FROM accounting.coa_account_definition_sources
+              WHERE definition_version=4 AND attribute_name='account_status' AND source_ref='COA-STATUS-0039-RESERVATION');
     END IF;
 
     IF EXISTS (
