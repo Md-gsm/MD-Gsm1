@@ -23346,22 +23346,5 @@ CREATE TRIGGER tr_coa_posting_matrix_event_insert_guard
 BEFORE INSERT ON accounting.coa_posting_matrix_event_versions
 FOR EACH ROW EXECUTE FUNCTION accounting.coa_posting_matrix_guard_event_insert();
 
-DO $immutable$
-DECLARE
-    t text;
-BEGIN
-    FOREACH t IN ARRAY ARRAY[
-        'coa_posting_matrix_event_versions',
-        'coa_posting_matrix_field_dispositions',
-        'coa_posting_matrix_line_dispositions',
-        'coa_posting_matrix_account_candidates',
-        'coa_posting_matrix_event_evidence'
-    ] LOOP
-        EXECUTE format('CREATE TRIGGER %I BEFORE UPDATE OR DELETE ON accounting.%I FOR EACH ROW EXECUTE FUNCTION accounting.coa_posting_matrix_reject_mutation()',
-            'tr_'||t||'_immutable',t);
-        EXECUTE format('CREATE TRIGGER %I BEFORE TRUNCATE ON accounting.%I FOR EACH STATEMENT EXECUTE FUNCTION accounting.coa_posting_matrix_reject_mutation()',
-            'tr_'||t||'_no_truncate',t);
-    END LOOP;
-END;
-$immutable$;
+
 
