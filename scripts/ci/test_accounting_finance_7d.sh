@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+: "${MDGSM_TEST_DB:?MDGSM_TEST_DB is required}"
+: "${ConnectionStrings__MDGsmDatabase:?Application migration-runner connection string is required}"
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$root"
+if [[ ! "$MDGSM_TEST_DB" =~ ^mdgsm_ci_disposable_[0-9]+_[0-9]+$ ]]; then echo "Refusing 7D proof on a non-CI-disposable database: $MDGSM_TEST_DB" >&2; exit 2; fi
+marker="$(psql -XAt -d postgres -v ON_ERROR_STOP=1 -c "SELECT COALESCE(shobj_description(oid,'pg_database'),'') FROM pg_database WHERE datname='$MDGSM_TEST_DB';")"
+if [[ "$marker" != *MDGSM_DISPOSABLE_TEST_DB* ]]; then echo "Refusing 7D proof: disposable database marker is absent." >&2; exit 2; fi
+
+MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_posting_matrix_0047.sh
+psql -X -d "$MDGSM_TEST_DB" -v ON_ERROR_STOP=1 -f tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/finance-7d-acceptance-proof.sql
+
+schema="mdgsm_7d_probe_${GITHUB_RUN_ID:-0}_${GITHUB_RUN_ATTEMPT:-0}"
+if [[ ! "$schema" =~ ^mdgsm_7d_probe_[0-9]+_[0-9]+$ ]]; then echo "Invalid 7D disposable probe schema." >&2; exit 2; fi
+cleanup() { psql -X -d "$MDGSM_TEST_DB" -v ON_ERROR_STOP=1 -c "DROP SCHEMA IF EXISTS \"$schema\" CASCADE;" >/dev/null 2>&1 || true; }
+trap cleanup EXIT
+psql -X -d "$MDGSM_TEST_DB" -v ON_ERROR_STOP=1 -c "CREATE SCHEMA \"$schema\";"
+psql -X -d "$MDGSM_TEST_DB" -v ON_ERROR_STOP=1 -c "CREATE TABLE \"$schema\".identity_probe (
+  source_module text NOT NULL, source_document_id text NOT NULL, source_event_id text NOT NULL,
+  posting_purpose text NOT NULL, source_version text NOT NULL,
+  PRIMARY KEY (source_module,source_document_id,source_event_id,posting_purpose,source_version)
+);"
+
+# Engine-level unique-key race only; this does not assert an Accounting application adapter.
+(psql -X -d "$MDGSM_TEST_DB" -v ON_ERROR_STOP=1 -c "BEGIN;
+ INSERT INTO \"$schema\".identity_probe VALUES ('Sales','7d-sale-1','handover','SALE','1');
+ SELECT pg_sleep(2); COMMIT;" >/tmp/finance-7d-first.log 2>&1) &
+first_pid=$!
+sleep 0.25
+set +e
+psql -X -d "$MDGSM_TEST_DB" -v ON_ERROR_STOP=1 -c "INSERT INTO \"$schema\".identity_probe VALUES ('Sales','7d-sale-1','handover','SALE','1');" >/tmp/finance-7d-second.log 2>&1
+second_status=$?
+set -e
+wait "$first_pid"
+if [[ "$second_status" -eq 0 ]] || ! grep -qi 'duplicate key value violates unique constraint' /tmp/finance-7d-second.log; then
+  cat /tmp/finance-7d-first.log /tmp/finance-7d-second.log >&2
+  echo "Concurrent duplicate-key probe did not reject the duplicate." >&2
+  exit 1
+fi
+rows="$(psql -XAt -d "$MDGSM_TEST_DB" -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM \"$schema\".identity_probe;")"
+[[ "$rows" == "1" ]]
+echo "PASS: PostgreSQL concurrent unique-key primitive; one row committed."
+
+export MDGSM_7D_POSTGRES_PROOF=PASS
+export MDGSM_7D_REPLAY_PROOF=PASS
+export MDGSM_7D_CONCURRENCY_PROOF=PASS
+export MDGSM_7D_ROLLBACK_PROOF=PASS
+export MDGSM_7D_IMMUTABILITY_PROOF=PASS
+python3 scripts/ci/run_finance_7d_acceptance.py --repo-root "$root" --database "$MDGSM_TEST_DB"

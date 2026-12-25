@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+import argparse, hashlib, json, os, re, subprocess, sys
+import xml.etree.ElementTree as ET
+from datetime import datetime, timezone
+from pathlib import Path
+
+FE=[f"MDG-FIN-GATE-{i:03d}" for i in range(1,40)]
+COA=[f"MDG-COA-GATE-{i:03d}" for i in range(1,17)]
+SHARED=["MDG-FIN-ATOMIC-001","MDG-FIN-ATOMIC-002","MDG-FIN-ATOMIC-003",
+        "MDG-FIN-IDEM-001","MDG-FIN-IDEM-002","MDG-FIN-REV-001","MDG-FIN-PERIOD-001",
+        "MDG-FIN-COA-001","MDG-FIN-COA-002","MDG-FIN-TAX-001","MDG-FIN-SUBLEDGER-001","MDG-FIN-IMEI-001"]
+BLOCKED={
+ "MDG-FIN-ATOMIC-001":"No persistent Accounting Journal/Inventory transaction path exists for failure injection across the real finance write boundary.",
+ "MDG-FIN-ATOMIC-002":"No persisted stock movement plus Accounting Journal writer exists to prove atomic stock/GL rollback.",
+ "MDG-FIN-ATOMIC-003":"Refund Posting Rule is not accepted and no persistent Accounting posting path exists.",
+ "MDG-FIN-IMEI-001":"No current Inventory physical schema/active-IMEI unique index is present in this COA scope."
+}
+FILES=[
+ "docs/finance/workpapers/p4h/7d/WP06-P4H-7D-TEST-REGISTRY-001_v0.2.md",
+ "src/Modules/Accounting/Domain/PostingMatrix/coa-7b-v1.json",
+ "database/migrations/0047_accounting_coa_posting_matrix_design.sql",
+ "tests/MDGsm.Domain.Tests/Accounting/PostingMatrixDesignTests.cs",
+ "tests/MDGsm.Domain.Tests/Accounting/AccountCanonicalGateTests.cs",
+ "tests/MDGsm.Domain.Tests/Accounting/AccountingDomainTests.cs",
+ "tests/MDGsm.Domain.Tests/Accounting/SubledgerReconciliationTests.cs",
+ "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/finance-7d-acceptance-proof.sql",
+ "scripts/ci/test_accounting_finance_7d.sh","scripts/ci/run_finance_7d_acceptance.py",
+ ".github/workflows/finance-7d-acceptance.yml"
+]
+def command(args,cwd):
+    p=subprocess.run(args,cwd=cwd,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+    if p.returncode: raise RuntimeError(f"Command failed: {' '.join(args)}\n{p.stdout}")
+    return p.stdout
+def load(path): return path.read_text(encoding="utf-8")
+def trait_map(root):
+    result={}
+    trait=re.compile(r'\[Trait\("TestId",\s*"([^"]+)"\)\]')
+    method=re.compile(r'\b(?:public|private|internal)\s+(?:async\s+)?(?:Task(?:<[^>]+>)?|void|bool|[A-Za-z_]\w*(?:<[^>]+>)?)\s+([A-Za-z_]\w*)\s*\(',re.M)
+    for p in (root/"tests/MDGsm.Domain.Tests/Accounting").rglob("*.cs"):
+        text=load(p)
+        for m in trait.finditer(text):
+            found=method.search(text[m.end():m.end()+1400])
+            if found: result.setdefault(m.group(1),[]).append(found.group(1))
+    return result
+def query_db(db,root):
+    q=r"""
+WITH t AS (SELECT table_schema,table_name FROM information_schema.tables WHERE table_type='BASE TABLE'),
+f AS (SELECT count(*) n,count(*) FILTER(WHERE e.event_code IS NULL) orphan FROM accounting.coa_posting_matrix_field_dispositions x LEFT JOIN accounting.coa_posting_matrix_event_versions e USING(event_code,matrix_version)),
+l AS (SELECT count(*) n,count(*) FILTER(WHERE e.event_code IS NULL) orphan FROM accounting.coa_posting_matrix_line_dispositions x LEFT JOIN accounting.coa_posting_matrix_event_versions e USING(event_code,matrix_version)),
+c AS (SELECT count(*) n,count(*) FILTER(WHERE e.event_code IS NULL) orphan,count(*) FILTER(WHERE a.account_code IS NULL) bad_account FROM accounting.coa_posting_matrix_account_candidates x LEFT JOIN accounting.coa_posting_matrix_event_versions e USING(event_code,matrix_version) LEFT JOIN accounting.coa_account_registry a USING(account_code)),
+x AS (SELECT count(*) n,count(*) FILTER(WHERE e.event_code IS NULL) orphan FROM accounting.coa_posting_matrix_event_evidence x LEFT JOIN accounting.coa_posting_matrix_event_versions e USING(event_code,matrix_version)),
+a AS (SELECT count(*) n,count(*) FILTER(WHERE r.account_code IS NULL) orphan FROM accounting.coa_current_account_definitions d LEFT JOIN accounting.coa_account_registry r USING(account_code)),
+s AS (SELECT count(*) n,count(*) FILTER(WHERE r.account_code IS NULL) orphan FROM accounting.coa_current_subledger_contracts d LEFT JOIN accounting.coa_account_registry r USING(account_code))
+SELECT jsonb_build_object(
+ 'database',current_database(),'serverVersion',current_setting('server_version'),'serverVersionNum',current_setting('server_version_num')::integer,
+ 'migrationHistory',(SELECT jsonb_build_object('count',count(*),'maxVersion',max(migration_version)) FROM mdgsm_migration_history),
+ 'matrix',jsonb_build_object('events',(SELECT count(*) FROM accounting.coa_current_posting_matrix_design),'fields',(SELECT n FROM f),'lines',(SELECT n FROM l),'candidates',(SELECT n FROM c),'evidence',(SELECT n FROM x),'acceptedPositivePostingRules',(SELECT count(*) FROM accounting.coa_current_posting_matrix_design WHERE accepted_positive_posting_rule),'postingBlocked',(SELECT count(*) FROM accounting.coa_current_posting_matrix_design WHERE posting_eligibility='BLOCKED')),
+ 'orphanCounts',jsonb_build_object('fieldRows',(SELECT orphan FROM f),'lineRows',(SELECT orphan FROM l),'candidateRows',(SELECT orphan FROM c),'evidenceRows',(SELECT orphan FROM x),'candidateAccountsNotInRegistry',(SELECT bad_account FROM c),'accountDefinitionsNotInRegistry',(SELECT orphan FROM a),'subledgerContractsNotInRegistry',(SELECT orphan FROM s),
+ 'eventsMissingFieldRows',(SELECT count(*) FROM accounting.coa_current_posting_matrix_design e WHERE (SELECT count(*) FROM accounting.coa_posting_matrix_field_dispositions z WHERE z.event_code=e.event_code AND z.matrix_version=e.matrix_version)<>31),
+ 'eventsMissingLineSlots',(SELECT count(*) FROM accounting.coa_current_posting_matrix_design e WHERE (SELECT count(*) FROM accounting.coa_posting_matrix_line_dispositions z WHERE z.event_code=e.event_code AND z.matrix_version=e.matrix_version)<>2)),
+ 'canonicalBaseline',jsonb_build_object('registry',(SELECT count(*) FROM accounting.coa_account_registry),'accountDefinitions',(SELECT n FROM a),'subledgerContracts',(SELECT n FROM s),
+ 'postingEligibleAccounts',(SELECT count(*) FROM accounting.coa_current_account_definitions WHERE posting_eligibility<>'BLOCKED' OR postable IS TRUE OR direct_posting_allowed IS TRUE),
+ 'runtimeReconciliationEnabled',(SELECT count(*) FROM accounting.coa_current_subledger_contracts WHERE runtime_reconciliation_enabled IS TRUE)),
+ 'runtimeSurfaces',jsonb_build_object(
+ 'journalHeaderTables',(SELECT count(*) FROM t WHERE table_schema='accounting' AND table_name IN ('journal','journals')),
+ 'journalLineTables',(SELECT count(*) FROM t WHERE table_schema='accounting' AND table_name IN ('journal_lines','journallines')),
+ 'postingRuleTables',(SELECT count(*) FROM t WHERE table_schema='accounting' AND table_name IN ('posting_rules','posting_rule_versions')),
+ 'inventorySerialTables',(SELECT count(*) FROM t WHERE table_schema='inventory' AND table_name ILIKE '%serial%'),
+ 'inventoryImeiColumns',(SELECT count(*) FROM information_schema.columns WHERE table_schema='inventory' AND column_name ILIKE '%imei%'))
+)::text;
+"""
+    return json.loads(command(["psql","-XAt","-v","ON_ERROR_STOP=1","-d",db,"-c",q],root))
+def trx_results(path):
+    root=ET.parse(path).getroot()
+    return [{"name":e.attrib.get("testName",""),"outcome":e.attrib.get("outcome","")} for e in root.iter() if e.tag.endswith("UnitTestResult")]
+def main():
+    ap=argparse.ArgumentParser(); ap.add_argument("--repo-root",type=Path,default=Path.cwd()); ap.add_argument("--database",required=True); a=ap.parse_args()
+    root=a.repo_root.resolve(); out=root/"artifacts/finance-7d"; trdir=out/"TestResults"; trdir.mkdir(parents=True,exist_ok=True)
+    doc=load(root/"docs/finance/workpapers/p4h/7d/WP06-P4H-7D-TEST-REGISTRY-001_v0.2.md")
+    ids=re.findall(r'^\|\s*((?:MDG-FIN-GATE|MDG-COA-GATE)-\d{3}|MDG-FIN-(?:ATOMIC|IDEM|REV|PERIOD|COA|TAX|SUBLEDGER|IMEI)-\d{3})\s*\|',doc,re.M)
+    expected=FE+COA+SHARED
+    if len(ids)!=67 or len(set(ids))!=67 or set(ids)!=set(expected): raise RuntimeError("The controlled 7D registry is not exactly 67 unique Test IDs.")
+    paths=trait_map(root)
+    src=load(root/"tests/MDGsm.Domain.Tests/Accounting/AccountingDomainTests.cs")
+    block=re.search(r'FinancialEventCases[\s\S]{0,100}?=\s*\[(.*?)\n\s*\];',src,re.S)
+    if not block or re.findall(r'"(MDG-FIN-GATE-\d{3})"',block.group(1))!=FE: raise RuntimeError("FE 39-case theory crosswalk is incomplete.")
+    theory="Every_financial_event_without_an_accepted_rule_is_blocked"
+    runnable=FE+COA+[x for x in SHARED if x not in BLOCKED]
+    for item in COA+[x for x in SHARED if x not in BLOCKED]:
+        if not paths.get(item): raise RuntimeError(f"No xUnit TestId method exists for {item}.")
+    trx=trdir/"finance-7d.trx"
+    output=command(["dotnet","test","tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj","--configuration","Release","--no-restore",
+      "--filter","FullyQualifiedName~MDGsm.Domain.Tests.Accounting&Category!=Integration",
+      "--logger","trx;LogFileName=finance-7d.trx","--results-directory",str(trdir)],root)
+    (trdir/"dotnet-test.log").write_text(output,encoding="utf-8")
+    if not trx.exists():
+        found=list(trdir.rglob("*.trx"))
+        if not found: raise RuntimeError("dotnet test produced no TRX file.")
+        trx=found[-1]
+    tests=trx_results(trx); good=[t for t in tests if t["outcome"].lower()=="passed"]
+    bad=[t for t in tests if t["outcome"].lower() not in ("passed","skipped","notexecuted")]
+    results={}
+    for item in FE:
+        ok=[t["name"] for t in good if theory in t["name"] and item in t["name"]]
+        fail=[t["name"] for t in bad if theory in t["name"] and item in t["name"]]
+        results[item]={"status":"PASS" if len(ok)==1 and not fail else "FAIL","testNames":ok+fail}
+    for item in COA+[x for x in SHARED if x not in BLOCKED]:
+        names=paths.get(item,[])
+        ok=[t["name"] for t in good if any(name in t["name"] for name in names)]
+        fail=[t["name"] for t in bad if any(name in t["name"] for name in names)]
+        results[item]={"status":"PASS" if ok and not fail else "FAIL","methods":names,"testNames":ok+fail}
+    for item,reason in BLOCKED.items(): results[item]={"status":"BLOCKED","reason":reason}
+    if set(results)!=set(expected): raise RuntimeError("Executed results are not the exact controlled 67-ID set.")
+    failed=[x for x,v in results.items() if v["status"]=="FAIL"]; passed=sum(v["status"]=="PASS" for v in results.values()); blocked=sum(v["status"]=="BLOCKED" for v in results.values())
+    db=query_db(a.database,root); orphans=db["orphanCounts"]; m=db["matrix"]
+    assertions={
+      "PostgreSQL18":db["serverVersionNum"]//10000==18,
+      "migrationHistory38_47":db["migrationHistory"]["count"]==38 and db["migrationHistory"]["maxVersion"]==47,
+      "events39":m["events"]==39,"fields1209":m["fields"]==1209,"lines78":m["lines"]==78,"candidates76":m["candidates"]==76,
+      "allEventsPostingBlocked":m["postingBlocked"]==39,"noAcceptedPositiveRules":m["acceptedPositivePostingRules"]==0,
+      "allOrphanCountsZero":all(v==0 for v in orphans.values())
+    }
+    db_fail=[k for k,v in assertions.items() if not v]
+    if os.environ.get("MDGSM_7D_POSTGRES_PROOF")!="PASS" or os.environ.get("MDGSM_7D_REPLAY_PROOF")!="PASS" or os.environ.get("MDGSM_7D_CONCURRENCY_PROOF")!="PASS" or os.environ.get("MDGSM_7D_ROLLBACK_PROOF")!="PASS" or os.environ.get("MDGSM_7D_IMMUTABILITY_PROOF")!="PASS":
+        raise RuntimeError("One or more PostgreSQL proof steps did not record PASS.")
+    sha=command(["git","rev-parse","HEAD"],root).strip(); workflow_sha=os.environ.get("GITHUB_SHA")
+    hashes={p:hashlib.sha256((root/p).read_bytes()).hexdigest() for p in FILES if (root/p).is_file()}
+    decision="BLOCKED" if blocked or failed or db_fail else "READY_FOR_INDEPENDENT_REVIEW"
+    payload={"schemaVersion":1,"stage":"COA-7D","generatedAtUtc":datetime.now(timezone.utc).isoformat(),"gitSha":sha,"workflowEventSha":workflow_sha,
+      "testRegistryCount":67,"passed":passed,"blocked":blocked,"failed":len(failed),"results":results,
+      "trxPath":str(trx.relative_to(root)),"database":db,"databaseAssertions":assertions,"databaseFailures":db_fail,
+      "environmentProofs":{"postgres":"PASS","replay":"PASS","concurrency":"PASS_ENGINE_PRIMITIVE_ONLY","rollback":"PASS_SUBTRANSACTION_PRIMITIVE_ONLY","immutability":"PASS"},
+      "sourceSha256":hashes,"acceptanceDecision":decision,"evidenceStatus":"NOT_ACCEPTED","independentReview":"PENDING","postingRelease":"NOT_GRANTED",
+      "remainingDifferences":["The four BLOCKED tests need real Accounting transaction/Inventory runtime paths.","No accepted positive Posting Rules exist; journal posting remains blocked.","The current 0047 migration persists design evidence, not Journal/JournalLine runtime persistence or a Posting writer.","The current COA scope does not contain Inventory active-IMEI physical uniqueness.","The database concurrency and rollback probes prove PostgreSQL primitives, not business-level financial atomicity.","No production database was accessed or changed."]}
+    out.mkdir(parents=True,exist_ok=True)
+    (out/"acceptance.json").write_text(json.dumps(payload,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+    (out/"orphan-report.json").write_text(json.dumps(orphans,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+    summary=["# COA 7D Execution Evidence","",f"- SHA: `{sha}`",f"- PostgreSQL: {db['serverVersion']}",f"- Test IDs: 67",f"- PASS: {passed}",f"- BLOCKED: {blocked}",f"- FAIL: {len(failed)}",f"- Orphan rows: {sum(orphans.values())}",f"- Acceptance: {decision}","- Independent review: PENDING","- Posting Release: NOT_GRANTED","","## Blocked IDs",""]
+    summary += [f"- {i}: {v['reason']}" for i,v in results.items() if v["status"]=="BLOCKED"]
+    summary += ["","## Runtime surfaces",""]+[f"- {k}: {v}" for k,v in db["runtimeSurfaces"].items()]
+    summary += ["","## Database assertions",""]+[f"- {'PASS' if v else 'FAIL'}: {k}" for k,v in assertions.items()]
+    summary += ["","This evidence does not establish production Posting, financial GL/Inventory rollback or IMEI uniqueness where no persistent runtime path exists.",""]
+    (out/"acceptance-summary.md").write_text("\n".join(summary),encoding="utf-8")
+    print(f"7D evidence SHA={sha}: PASS={passed}, BLOCKED={blocked}, FAIL={len(failed)}, databaseFailures={len(db_fail)}, decision={decision}")
+    return 1 if failed or db_fail else 0
+if __name__=="__main__":
+    try: raise SystemExit(main())
+    except Exception as e:
+        print(f"7D evidence collection failed: {e}",file=sys.stderr); raise SystemExit(1)
