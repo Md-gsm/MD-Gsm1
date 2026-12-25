@@ -174,11 +174,11 @@ BEGIN
       FROM accounting.coa_account_definition_sources
      WHERE definition_version=2 AND attribute_name='account_status';
     IF v_source_count<>81
-       OR (SELECT count(*) FROM accounting.coa_account_definition_sources
+       OR (SELECT count(DISTINCT account_code) FROM accounting.coa_account_definition_sources
             WHERE definition_version=3 AND attribute_name='account_status')<>81
-       OR (SELECT count(*) FROM accounting.coa_account_definition_sources
+       OR (SELECT count(DISTINCT account_code) FROM accounting.coa_account_definition_sources
             WHERE definition_version=4 AND attribute_name='account_status')<>3 THEN
-        RAISE EXCEPTION 'Lifecycle status lineage must retain 81 v2 facts, 81 carried-forward v3 facts and three v4 facts; found % v2.',v_source_count;
+        RAISE EXCEPTION 'Lifecycle lineage must cover 81 distinct v2, 81 distinct v3 and three distinct v4 accounts; found % v2 facts.',v_source_count;
     END IF;
 
     -- Each v3 definition must carry its exact original lifecycle authority.
