@@ -39,6 +39,9 @@ def main() -> int:
         require(contract in migration and contract in proof, f"Contract {contract} is missing from migration or proof.")
     require("DEFERRABLE INITIALLY DEFERRED" in migration and "account_codes" in migration,
             "The database does not enforce complete normalized contract coverage.")
+    require(migration.count("'account_codes',jsonb_build_array") == 8
+            and "'account_codes,jsonb_build_array" not in migration,
+            "All eight normalized contract account_codes JSON arrays must have valid SQL quoting.")
     require("FOREIGN KEY (source_ref,source_version)" in migration
             and "FOREIGN KEY (decision_ref,decision_version)" in migration,
             "Source and owner-decision lineage is not enforced by foreign keys.")
