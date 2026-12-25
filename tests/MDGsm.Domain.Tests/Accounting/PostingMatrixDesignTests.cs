@@ -6,7 +6,6 @@ namespace MDGsm.Domain.Tests.Accounting;
 public sealed class PostingMatrixDesignTests
 {
     [Fact]
-    [Trait("TestId", "MDG-FIN-GATE-040")]
     public void Matrix_contains_exact_39_events_and_all_31_explicit_field_dispositions()
     {
         var matrix = PostingMatrixDesignCatalog.Load();
@@ -80,8 +79,8 @@ public sealed class PostingMatrixDesignTests
         var sale = matrix.Events.Single(x => x.EventCode == "FE-01");
         var repair = matrix.Events.Single(x => x.EventCode == "FE-02");
 
-        Assert.Contains("transfer of control", sale.Fields["RecognitionTime"].Value, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("handover", repair.Fields["RecognitionTime"].Value, StringComparison.OrdinalIgnoreCase);
+        Assert.True(sale.Fields["RecognitionTime"].Value.Contains("transfer of control", StringComparison.OrdinalIgnoreCase));
+        Assert.True(repair.Fields["RecognitionTime"].Value.Contains("handover", StringComparison.OrdinalIgnoreCase));
         Assert.Equal("BLOCKED", sale.Fields["RecognitionTime"].Status);
         Assert.Equal("BLOCKED", repair.Fields["RecognitionTime"].Status);
         Assert.Contains("OWN-FE-01-02-001", sale.DecisionRefs);
@@ -97,8 +96,8 @@ public sealed class PostingMatrixDesignTests
         var taxEvent = matrix.Events.Single(x => x.EventCode == "FE-27");
         var taxMode = taxEvent.Fields["TaxMode"];
 
-        Assert.Contains("TaxMode=0 forbids all tax lines", taxMode.Value, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("approved versioned effective Tax Matrix", taxMode.Value, StringComparison.OrdinalIgnoreCase);
+        Assert.True(taxMode.Value.Contains("TaxMode=0 forbids all tax lines", StringComparison.OrdinalIgnoreCase));
+        Assert.True(taxMode.Value.Contains("approved versioned effective Tax Matrix", StringComparison.OrdinalIgnoreCase));
         Assert.Equal("PARTIAL", taxMode.Status);
         Assert.NotEmpty(taxMode.Blockers);
     }
@@ -110,10 +109,10 @@ public sealed class PostingMatrixDesignTests
 
         Assert.All(matrix.Events, item =>
         {
-            Assert.Contains("new linked immutable event", item.Fields["ReversalRule"].Value, StringComparison.OrdinalIgnoreCase);
-            Assert.Contains("idempotency key distinct from EventId", item.Fields["IdempotencyKey"].Value, StringComparison.OrdinalIgnoreCase);
-            Assert.Contains("At-least-once delivery", item.Fields["RetryBehavior"].Value, StringComparison.OrdinalIgnoreCase);
-            Assert.Contains("one Accounting transaction", item.Fields["AtomicityBoundary"].Value, StringComparison.OrdinalIgnoreCase);
+            Assert.True(item.Fields["ReversalRule"].Value.Contains("new linked immutable event", StringComparison.OrdinalIgnoreCase));
+            Assert.True(item.Fields["IdempotencyKey"].Value.Contains("idempotency key distinct from EventId", StringComparison.OrdinalIgnoreCase));
+            Assert.True(item.Fields["RetryBehavior"].Value.Contains("At-least-once delivery", StringComparison.OrdinalIgnoreCase));
+            Assert.True(item.Fields["AtomicityBoundary"].Value.Contains("one Accounting transaction", StringComparison.OrdinalIgnoreCase));
             Assert.Equal("PARTIAL", item.Fields["AtomicityBoundary"].Status);
         });
     }
