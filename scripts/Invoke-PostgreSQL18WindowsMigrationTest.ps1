@@ -378,6 +378,14 @@ try {
     if (-not (Test-Path -LiteralPath $coa0045Proof)) { throw "Accounting COA Migration 0045 proof file was not found: $coa0045Proof" }
     & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -f $coa0045Proof
     if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0045 PostgreSQL 18 sensitive-conflict proof failed on Windows.' }
+    # DbMigrator requires session_user=migration_runner and SET ROLE mdgsm_schema_owner.
+    # The preceding AuditSecurity adapter proof temporarily switches the process
+    # connection to postgres; restore the dedicated migration identity before replay.
+    if ($env:MDGSM_MIGRATION_LOGIN_ROLE -cne 'migration_runner' -or
+        $env:MDGSM_MIGRATION_OWNER_ROLE -cne 'mdgsm_schema_owner') {
+        throw 'Migration 0045 checksum replay requires the registered migration_runner/mdgsm_schema_owner role contract.'
+    }
+    $env:ConnectionStrings__MDGsmDatabase = "Host=127.0.0.1;Port=$port;Database=$databaseName;Username=migration_runner;Password=$migrationPassword;Timeout=15;Command Timeout=120"
     $coa0045ChecksumProof = Join-Path $PSScriptRoot 'ci\Test-AccountingCoa0045Checksum.ps1'
     if (-not (Test-Path -LiteralPath $coa0045ChecksumProof)) { throw "Accounting COA Migration 0045 checksum proof file was not found: $coa0045ChecksumProof" }
     & $coa0045ChecksumProof -PsqlPath $psqlPath -Port $port -DatabaseName $databaseName -MigratorProject $migratorProject
