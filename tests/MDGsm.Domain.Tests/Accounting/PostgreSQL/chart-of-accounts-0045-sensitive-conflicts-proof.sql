@@ -115,7 +115,17 @@ BEGIN
         RAISE EXCEPTION '110808 and 620201 must not represent the same shortage twice.';
     END IF;
 
-    IF (SELECT contract_payload->>'financial_event_code'
+    IF (SELECT financial_event_code
+          FROM accounting.coa_sensitive_conflict_contracts
+         WHERE contract_code='COA-S4-FE20-2114')<>'FE-20'
+       OR (SELECT financial_event_code
+          FROM accounting.coa_sensitive_conflict_contracts
+         WHERE contract_code='COA-S4-CUSTOMER-REFUND-2115')<>'FE-12'
+       OR (SELECT count(*) FROM accounting.coa_event_account_dispositions
+            WHERE account_code='2114' AND event_code='FE-20' AND disposition='DESIGN_ONLY')<>1
+       OR (SELECT count(*) FROM accounting.coa_event_account_dispositions
+            WHERE account_code='2107' AND event_code='FE-12' AND disposition='FORBIDDEN_FOR_REFUND_PAYABLE')<>1
+       OR (SELECT contract_payload->>'financial_event_code'
           FROM accounting.coa_sensitive_conflict_contracts
          WHERE contract_code='COA-S4-FE20-2114')<>'FE-20'
        OR (SELECT contract_payload->>'financial_event_code'
