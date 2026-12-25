@@ -128,6 +128,43 @@ BEGIN
 END;
 $verification$;
 
+DO $equity_and_contra$
+BEGIN
+    IF (SELECT contract_payload->'roles'->>'3101'
+          FROM accounting.coa_sensitive_conflict_contracts
+         WHERE contract_code='COA-S4-EQUITY-3101-3105')<>'OWNER_CAPITAL'
+       OR (SELECT contract_payload->'roles'->>'3105'
+          FROM accounting.coa_sensitive_conflict_contracts
+         WHERE contract_code='COA-S4-EQUITY-3101-3105')<>'PRIOR_PERIOD_ADJUSTMENTS'
+       OR NOT ((SELECT contract_payload->'forbidden_conditions'
+          FROM accounting.coa_sensitive_conflict_contracts
+         WHERE contract_code='COA-S4-EQUITY-3101-3105')
+          ? 'apply Stage 1 proposed NormalBalance values as approved values') THEN
+        RAISE EXCEPTION 'Equity roles or unresolved NormalBalance guard changed.';
+    END IF;
+
+    IF (SELECT contract_payload->'roles'->>'4201'
+          FROM accounting.coa_sensitive_conflict_contracts
+         WHERE contract_code='COA-S4-CONTRA-REVENUE-4201-4203')<>'SALES_RETURNS'
+       OR NOT ((SELECT contract_payload->'forbidden_conditions'
+          FROM accounting.coa_sensitive_conflict_contracts
+         WHERE contract_code='COA-S4-CONTRA-REVENUE-4201-4203')
+          ? 'invent or infer ReasonCode') THEN
+        RAISE EXCEPTION 'Contra-revenue role or Draft ReasonCode guard changed.';
+    END IF;
+
+    IF jsonb_array_length((SELECT contract_payload->'lifecycle'
+          FROM accounting.coa_sensitive_conflict_contracts
+         WHERE contract_code='COA-S4-CHEQUE-CYCLE-110401-110404'))<>3
+       OR NOT ((SELECT contract_payload->'reconciliation_requirements'
+          FROM accounting.coa_sensitive_conflict_contracts
+         WHERE contract_code='COA-S4-CHEQUE-CYCLE-110401-110404')
+          ? 'returned cheque restores the original receivable at most once') THEN
+        RAISE EXCEPTION 'Cheque lifecycle transitions or once-only receivable restoration guard changed.';
+    END IF;
+END;
+$equity_and_contra$;
+
 DO $immutability$
 BEGIN
     BEGIN
@@ -156,7 +193,7 @@ BEGIN
             (contract_code,contract_version,account_code,account_role)
         VALUES ('COA-S4-CUSTOMER-REFUND-2115',1,'2115','UNAPPROVED_REFUND_ACCOUNT');
         RAISE EXCEPTION 'COA 0045 accepted an unregistered candidate account in a sensitive contract.';
-    EXCEPTION WHEN foreign_key_violation THEN
+    EXCEPTION WHEN check_violation OR foreign_key_violation THEN
         NULL;
     END;
 END;
