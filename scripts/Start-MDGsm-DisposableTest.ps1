@@ -75,7 +75,7 @@ try {
 
     $history = & $PsqlPath -h $PostgresHost -p "$PostgresPort" -U $AdminUser -d $dbName -t -A -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
     if ($LASTEXITCODE -ne 0 -or "$history".Trim() -ne '36|45') { throw "Migration history verification failed. Found: $history. Database '$dbName' is retained." }
-    Write-Host "PASS: application migration runner recorded 35 migrations through version 44 in $dbName" -ForegroundColor Green
+    Write-Host "PASS: application migration runner recorded 36 migrations through version 45 in $dbName" -ForegroundColor Green
     $env:ASPNETCORE_URLS = $apiUrl
     Write-Host 'Starting API with the new disposable database connection...'
     $api = Start-Process -FilePath 'dotnet' -ArgumentList @('run', '--project', ('"' + $ApiProjectPath + '"'), '--no-launch-profile') -PassThru -WindowStyle Hidden
