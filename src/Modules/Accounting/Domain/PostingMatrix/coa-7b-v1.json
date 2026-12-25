@@ -14675,9 +14675,9 @@
         },
         "InventoryEffect": {
           "status": "BLOCKED",
-          "value": "R2 scope blocked; no inventory effect",
+          "value": "R2_SCOPE_BLOCKED_NO_INVENTORY_EFFECT",
           "blockers": [
-            "INVENTORY_EFFECT_AND_GL_ATOMICITY_NOT_TECHNICALLY_ACCEPTED"
+            "R2_SCOPE_BLOCKED_NO_INVENTORY_EFFECT"
           ],
           "sources": [
             "MDG-ARCH-MASTER-001-V3.0.4",
@@ -15237,9 +15237,9 @@
         },
         "InventoryEffect": {
           "status": "BLOCKED",
-          "value": "R2 scope blocked; no inventory effect",
+          "value": "R2_SCOPE_BLOCKED_NO_INVENTORY_EFFECT",
           "blockers": [
-            "INVENTORY_EFFECT_AND_GL_ATOMICITY_NOT_TECHNICALLY_ACCEPTED"
+            "R2_SCOPE_BLOCKED_NO_INVENTORY_EFFECT"
           ],
           "sources": [
             "MDG-ARCH-MASTER-001-V3.0.4",
@@ -15777,9 +15777,9 @@
         },
         "InventoryEffect": {
           "status": "BLOCKED",
-          "value": "R2 scope blocked; no inventory effect",
+          "value": "R2_SCOPE_BLOCKED_NO_INVENTORY_EFFECT",
           "blockers": [
-            "INVENTORY_EFFECT_AND_GL_ATOMICITY_NOT_TECHNICALLY_ACCEPTED"
+            "R2_SCOPE_BLOCKED_NO_INVENTORY_EFFECT"
           ],
           "sources": [
             "MDG-ARCH-MASTER-001-V3.0.4",
@@ -18541,10 +18541,10 @@
           ]
         },
         "InventoryEffect": {
-          "status": "PARTIAL",
-          "value": "R2 scope blocked; no inventory effect",
+          "status": "BLOCKED",
+          "value": "R2_SCOPE_BLOCKED_NO_INVENTORY_EFFECT",
           "blockers": [
-            "INVENTORY_EFFECT_AND_GL_ATOMICITY_NOT_TECHNICALLY_ACCEPTED"
+            "R2_SCOPE_BLOCKED_NO_INVENTORY_EFFECT"
           ],
           "sources": [
             "MDG-ARCH-MASTER-001-V3.0.4",
@@ -19146,10 +19146,10 @@
           ]
         },
         "InventoryEffect": {
-          "status": "PARTIAL",
-          "value": "R2 scope blocked; no inventory effect",
+          "status": "BLOCKED",
+          "value": "R2_SCOPE_BLOCKED_NO_INVENTORY_EFFECT",
           "blockers": [
-            "INVENTORY_EFFECT_AND_GL_ATOMICITY_NOT_TECHNICALLY_ACCEPTED"
+            "R2_SCOPE_BLOCKED_NO_INVENTORY_EFFECT"
           ],
           "sources": [
             "MDG-ARCH-MASTER-001-V3.0.4",
@@ -21951,9 +21951,9 @@
         },
         "InventoryEffect": {
           "status": "BLOCKED",
-          "value": "R2 scope blocked; no inventory effect",
+          "value": "R2_SCOPE_BLOCKED_NO_INVENTORY_EFFECT",
           "blockers": [
-            "INVENTORY_EFFECT_AND_GL_ATOMICITY_NOT_TECHNICALLY_ACCEPTED"
+            "R2_SCOPE_BLOCKED_NO_INVENTORY_EFFECT"
           ],
           "sources": [
             "MDG-ARCH-MASTER-001-V3.0.4",
