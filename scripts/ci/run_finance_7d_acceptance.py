@@ -124,10 +124,10 @@ def main():
     db_fail=[k for k,v in assertions.items() if not v]
     if os.environ.get("MDGSM_7D_POSTGRES_PROOF")!="PASS" or os.environ.get("MDGSM_7D_REPLAY_PROOF")!="PASS" or os.environ.get("MDGSM_7D_CONCURRENCY_PROOF")!="PASS" or os.environ.get("MDGSM_7D_ROLLBACK_PROOF")!="PASS" or os.environ.get("MDGSM_7D_IMMUTABILITY_PROOF")!="PASS":
         raise RuntimeError("One or more PostgreSQL proof steps did not record PASS.")
-    sha=os.environ.get("GITHUB_SHA") or command(["git","rev-parse","HEAD"],root).strip()
+    sha=command(["git","rev-parse","HEAD"],root).strip(); workflow_sha=os.environ.get("GITHUB_SHA")
     hashes={p:hashlib.sha256((root/p).read_bytes()).hexdigest() for p in FILES if (root/p).is_file()}
     decision="BLOCKED" if blocked or failed or db_fail else "READY_FOR_INDEPENDENT_REVIEW"
-    payload={"schemaVersion":1,"stage":"COA-7D","generatedAtUtc":datetime.now(timezone.utc).isoformat(),"gitSha":sha,
+    payload={"schemaVersion":1,"stage":"COA-7D","generatedAtUtc":datetime.now(timezone.utc).isoformat(),"gitSha":sha,"workflowEventSha":workflow_sha,
       "testRegistryCount":67,"passed":passed,"blocked":blocked,"failed":len(failed),"results":results,
       "trxPath":str(trx.relative_to(root)),"database":db,"databaseAssertions":assertions,"databaseFailures":db_fail,
       "environmentProofs":{"postgres":"PASS","replay":"PASS","concurrency":"PASS_ENGINE_PRIMITIVE_ONLY","rollback":"PASS_SUBTRANSACTION_PRIMITIVE_ONLY","immutability":"PASS"},
