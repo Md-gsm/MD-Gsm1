@@ -179,7 +179,7 @@ BEGIN
             canonical_status,release_scope,posting_eligibility,definition_reason,account_status,
             dimensions,recognition_rule
         )
-        SELECT account_code,4,canonical_title_fa,canonical_title_en,parent_account_code,
+        SELECT account_code,5,canonical_title_fa,canonical_title_en,parent_account_code,
                canonical_level,account_class,nature,normal_balance,postable,direct_posting_allowed,
                subledger_contract,tax_mode_constraint,effective_from,effective_to,
                canonical_status,release_scope,'BLOCKED','proof: mismatched Stage 3 feature value',account_status,
