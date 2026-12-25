@@ -61,7 +61,7 @@ BEGIN
        OR EXISTS (SELECT 1 FROM accounting.coa_account_definitions WHERE account_code='2115')
        OR EXISTS (SELECT 1 FROM accounting.coa_current_account_titles WHERE account_code='2115')
        OR (SELECT count(*) FROM accounting.coa_financial_events
-            WHERE event_code IN ('FE-12','FE-14','FE-16','FE-20','FE-21') AND disposition='POSTING_BLOCKED')<>5
+            WHERE event_code IN ('FE-12','FE-14','FE-16','FE-20','FE-21','FE-38') AND disposition='POSTING_BLOCKED')<>6
        OR (SELECT count(*) FROM accounting.coa_event_account_dispositions
             WHERE account_code IN ('110401','110402','110403','110404') AND event_code='FE-14' AND disposition='UNRESOLVED')<>4
        OR (SELECT count(*) FROM accounting.coa_event_account_dispositions
@@ -316,8 +316,9 @@ VALUES
      'separate Posting Release'
    )
  )),
-('COA-S4-EQUITY-3101-3105',1,'PARTIALLY_RESOLVED_BLOCKED','COA-81-ACCOUNT-TITLES-OWNER-APPROVAL-001',1,'COA-STAGE1-OWNER-DECISIONS-002',1,NULL,
+('COA-S4-EQUITY-3101-3105',1,'PARTIALLY_RESOLVED_BLOCKED','COA-81-ACCOUNT-TITLES-OWNER-APPROVAL-001',1,'COA-STAGE1-OWNER-DECISIONS-002',1,'FE-38',
  jsonb_build_object(
+   'financial_event_code','FE-38',
    'account_codes',jsonb_build_array('3101','3102','3103','3104','3105'),
    'posting_eligibility','BLOCKED',
    'roles',jsonb_build_object(
