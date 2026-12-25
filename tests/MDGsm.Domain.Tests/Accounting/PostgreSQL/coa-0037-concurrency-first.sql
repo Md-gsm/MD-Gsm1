@@ -5,12 +5,14 @@ INSERT INTO accounting.coa_account_definitions
     (account_code,definition_version,canonical_title_fa,canonical_title_en,parent_account_code,
      canonical_level,account_class,nature,normal_balance,postable,direct_posting_allowed,
      subledger_contract,tax_mode_constraint,effective_from,effective_to,
-     canonical_status,release_scope,posting_eligibility,definition_reason,account_status)
+     canonical_status,release_scope,posting_eligibility,definition_reason,account_status,
+     dimensions,recognition_rule)
 SELECT account_code,4,canonical_title_fa,canonical_title_en,parent_account_code,
        canonical_level,account_class,nature,normal_balance,postable,direct_posting_allowed,
        subledger_contract,tax_mode_constraint,effective_from,effective_to,
        canonical_status,release_scope,posting_eligibility,
-       'Disposable PostgreSQL 18 concurrency proof winner',account_status
+       'Disposable PostgreSQL 18 concurrency proof winner',account_status,
+       dimensions,recognition_rule
   FROM accounting.coa_current_account_definitions
  WHERE account_code='1101';
 
