@@ -61,7 +61,9 @@ BEGIN
        OR EXISTS (SELECT 1 FROM accounting.coa_account_definitions WHERE account_code='2115')
        OR EXISTS (SELECT 1 FROM accounting.coa_current_account_titles WHERE account_code='2115')
        OR (SELECT count(*) FROM accounting.coa_financial_events
-            WHERE event_code IN ('FE-12','FE-20') AND disposition='POSTING_BLOCKED')<>2
+            WHERE event_code IN ('FE-12','FE-14','FE-16','FE-20','FE-21') AND disposition='POSTING_BLOCKED')<>5
+       OR (SELECT count(*) FROM accounting.coa_event_account_dispositions
+            WHERE account_code IN ('110401','110402','110403','110404') AND event_code='FE-14' AND disposition='UNRESOLVED')<>4
        OR (SELECT count(*) FROM accounting.coa_event_account_dispositions
             WHERE account_code='2114' AND event_code='FE-20' AND disposition='DESIGN_ONLY')<>1
        OR (SELECT count(*) FROM accounting.coa_event_account_dispositions
@@ -377,9 +379,10 @@ VALUES
      'separate Posting Release'
    )
  )),
-('COA-S4-CHEQUE-CYCLE-110401-110404',1,'PARTIALLY_RESOLVED_BLOCKED','WP06-7C-v0.4',1,'OWN-7C-004-R1',1,NULL,
+('COA-S4-CHEQUE-CYCLE-110401-110404',1,'PARTIALLY_RESOLVED_BLOCKED','WP06-7C-v0.4',1,'OWN-7C-004-R1',1,'FE-14',
  jsonb_build_object(
-   'account_codes',jsonb_build_array('110401','110402','110403','110404'),
+   'financial_event_code','FE-14',
+   'account_codes,jsonb_build_array('110401','110402','110403','110404'),
    'posting_eligibility','BLOCKED',
    'instrument_identity','ChequeId',
    'roles',jsonb_build_object(
@@ -413,9 +416,10 @@ VALUES
      'accepted FE mapping and separate Posting Release'
    )
  )),
-('COA-S4-TRADEIN-110803-2111',1,'PARTIALLY_RESOLVED_BLOCKED','WP06-7C-v0.4',1,'OWN-7C-043',1,NULL,
+('COA-S4-TRADEIN-110803-2111',1,'PARTIALLY_RESOLVED_BLOCKED','WP06-7C-v0.4',1,'OWN-7C-043',1,'FE-21',
  jsonb_build_object(
-   'account_codes',jsonb_build_array('110801','110803','2111'),
+   'financial_event_code','FE-21',
+   'account_codes,jsonb_build_array('110801','110803','2111'),
    'posting_eligibility','BLOCKED',
    'roles',jsonb_build_object(
      '110801','SOLE_GL_INVENTORY_CONTROL',
@@ -447,9 +451,10 @@ VALUES
      'separate Posting Release'
    )
  )),
-('COA-S4-INVENTORY-SHORTAGE-110808-620201',1,'POLICY_DEFINED_BLOCKED','WP06-7C-v0.4',1,'COA-STAGE1-OWNER-DECISIONS-002',1,NULL,
+('COA-S4-INVENTORY-SHORTAGE-110808-620201',1,'POLICY_DEFINED_BLOCKED','WP06-7C-v0.4',1,'COA-STAGE1-OWNER-DECISIONS-002',1,'FE-16',
  jsonb_build_object(
-   'account_codes',jsonb_build_array('110801','110808','620201'),
+   'financial_event_code','FE-16',
+   'account_codes,jsonb_build_array('110801','110808','620201'),
    'posting_eligibility','BLOCKED',
    'roles',jsonb_build_object(
      '110801','SOLE_GL_INVENTORY_CONTROL',
