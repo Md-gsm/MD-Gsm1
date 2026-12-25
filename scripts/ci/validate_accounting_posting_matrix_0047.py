@@ -63,7 +63,7 @@ def main() -> int:
     require(matrix_sha in sql,"SQL migration does not pin exact JSON source digest.")
     for marker in ("Migration 0047","coa_posting_matrix_event_versions","coa_posting_matrix_field_dispositions","coa_posting_matrix_line_dispositions","coa_posting_matrix_account_candidates","coa_posting_matrix_event_evidence","BEFORE UPDATE OR DELETE","BEFORE TRUNCATE"):
         require(marker in sql,f"Migration 0047 missing {marker}.")
-    require("v_events<>39 OR v_fields<>1209 OR v_lines<>78 OR v_candidates<>133" in sql,"SQL cardinality assertion is incomplete.")
+    require("v_events<>39 OR v_fields<>1209 OR v_lines<>78 OR v_candidates<>76" in sql,"SQL cardinality assertion is incomplete.")
     require("chart-of-accounts-0047" not in proof and "TRUNCATE accounting.coa_posting_matrix_line_dispositions" in proof and "FE-01" in proof,"PostgreSQL proof/immutability checks missing.")
     require("PostingMatrixDesignCatalog" in domain and "UNKNOWN_FINANCIAL_EVENT" in domain,"Domain catalog does not fail closed.")
     require("MDGsm.Accounting.Domain.PostingMatrix.coa-7b-v1.json" in project,"JSON design source is not embedded.")
