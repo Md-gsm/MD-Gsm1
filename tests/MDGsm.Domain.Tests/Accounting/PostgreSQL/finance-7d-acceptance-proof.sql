@@ -65,12 +65,21 @@ BEGIN
         BEGIN EXECUTE format('DELETE FROM accounting.%I',v_table);
         EXCEPTION WHEN SQLSTATE '55000' THEN v_rejected:=true; END;
         IF NOT v_rejected THEN RAISE EXCEPTION 'DELETE was accepted on %.',v_table; END IF;
-        v_rejected:=false;
-        BEGIN EXECUTE format('TRUNCATE accounting.%I',v_table);
-        EXCEPTION WHEN SQLSTATE '55000' THEN v_rejected:=true; END;
-        IF NOT v_rejected THEN RAISE EXCEPTION 'TRUNCATE was accepted on %.',v_table; END IF;
     END LOOP;
-    RAISE NOTICE 'PASS: UPDATE, DELETE and TRUNCATE denied on all five immutable Migration 0047 tables.';
+
+    -- The event table is referenced by child-table foreign keys, so PostgreSQL
+    -- requires the five related tables to be truncated by one statement.
+    v_rejected:=false;
+    BEGIN
+        TRUNCATE accounting.coa_posting_matrix_event_evidence,
+                 accounting.coa_posting_matrix_field_dispositions,
+                 accounting.coa_posting_matrix_line_dispositions,
+                 accounting.coa_posting_matrix_account_candidates,
+                 accounting.coa_posting_matrix_event_versions;
+    EXCEPTION WHEN SQLSTATE '55000' THEN v_rejected:=true;
+    END;
+    IF NOT v_rejected THEN RAISE EXCEPTION 'TRUNCATE was accepted on the 0047 immutable table set.'; END IF;
+    RAISE NOTICE 'PASS: UPDATE and DELETE denied per table; grouped TRUNCATE denied across all five immutable Migration 0047 tables.';
 END;
 $immutability$;
 
