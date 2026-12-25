@@ -1341,7 +1341,7 @@ d38e1829b45db6bd35893b178b3185e225eb4b3e984287dfa0bd41abea233b0e  tests/MDGsm.Do
 46162093ad9df517333ab38e6ea96cbdcf8c77a91d5df2a832533d1b9d0be3b8  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0041-proof.sql
 6f2e21f322ef69c82953ed0f95815f4896f07bb04d1b580203fd21094bdfaada  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0042-proof.sql
 97b829911b77cd04f54c00be236d7788de985c3d3e96db64d3e3bdc0dcdcc3b5  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0043-hierarchy-proof.sql
-80ae6c27e897dbac47982c5712bf40491d6078e7c36b1e4b29a95914bdda2929  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0044-canonical-features-proof.sql
+8a1efa2de27cd64e51a37ff3e6b0deea392ec864bc3e7b39362ee986e7137b9f  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0044-canonical-features-proof.sql
 cfd81a3a1b26a9acd91b027d8dd3b12336163716b0c4d271e3bf0c9db5e07029  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0037-concurrency-first.sql
 24aba0289250f9b7e40d64eafe4e4dba2f9cea0aca2125d360ddf6802f2f3abf  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0037-concurrency-second.sql
 bbc243bb2ec46b9520a2586a85e1e5d68c6a7004afcf1212d8d8827c12a3473b  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0038-concurrency-first.sql
