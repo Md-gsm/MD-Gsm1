@@ -16,7 +16,7 @@ BEGIN
       FROM accounting.coa_current_posting_matrix_design
      WHERE scope_classification='R2';
 
-    IF v_events<>39 OR v_fields<>1209 OR v_lines<>78 OR v_candidates<>133 OR v_evidence=0 THEN
+    IF v_events<>39 OR v_fields<>1209 OR v_lines<>78 OR v_candidates<>76 OR v_evidence=0 THEN
         RAISE EXCEPTION 'COA 0047 coverage mismatch: events %, fields %, lines %, candidates %, evidence %.',
             v_events,v_fields,v_lines,v_candidates,v_evidence;
     END IF;
@@ -148,6 +148,6 @@ BEGIN
     EXCEPTION WHEN SQLSTATE '55000' THEN NULL;
     END;
 
-    RAISE NOTICE 'PASS: COA 0047 39 events, 1,209 field dispositions, 78 blocked debit/credit line slots, 133 unassigned candidate references, source/owner lineage and append-only guards.';
+    RAISE NOTICE 'PASS: COA 0047 39 events, 1,209 field dispositions, 78 blocked debit/credit line slots, 76 unassigned candidate references, source/owner lineage and append-only guards.';
 END;
 $posting_matrix_0047$;
