@@ -246,3 +246,43 @@ BEGIN
     END IF;
 END;
 $lineage$;
+
+DO $event_links$
+BEGIN
+    IF (SELECT financial_event_code
+          FROM accounting.coa_sensitive_conflict_contracts
+         WHERE contract_code='COA-S4-CHEQUE-CYCLE-110401-110404')<>'FE-14'
+       OR (SELECT contract_payload->>'financial_event_code'
+          FROM accounting.coa_sensitive_conflict_contracts
+         WHERE contract_code='COA-S4-CHEQUE-CYCLE-110401-110404')<>'FE-14'
+       OR (SELECT count(*) FROM accounting.coa_event_account_dispositions
+            WHERE account_code IN ('110401','110402','110403','110404')
+              AND event_code='FE-14' AND disposition='UNRESOLVED')<>4 THEN
+        RAISE EXCEPTION 'FE-14 cheque roles must be source-linked while all four account crosswalks remain unresolved.';
+    END IF;
+
+    IF (SELECT financial_event_code
+          FROM accounting.coa_sensitive_conflict_contracts
+         WHERE contract_code='COA-S4-TRADEIN-110803-2111')<>'FE-21'
+       OR (SELECT contract_payload->>'financial_event_code'
+          FROM accounting.coa_sensitive_conflict_contracts
+         WHERE contract_code='COA-S4-TRADEIN-110803-2111')<>'FE-21' THEN
+        RAISE EXCEPTION 'Trade-In 110803/2111 contract must retain its blocked FE-21 event identity.';
+    END IF;
+
+    IF (SELECT financial_event_code
+          FROM accounting.coa_sensitive_conflict_contracts
+         WHERE contract_code='COA-S4-INVENTORY-SHORTAGE-110808-620201')<>'FE-16'
+       OR (SELECT contract_payload->>'financial_event_code'
+          FROM accounting.coa_sensitive_conflict_contracts
+         WHERE contract_code='COA-S4-INVENTORY-SHORTAGE-110808-620201')<>'FE-16' THEN
+        RAISE EXCEPTION 'Inventory shortage 110808/620201 contract must retain its blocked FE-16 event identity.';
+    END IF;
+
+    IF (SELECT count(*) FROM accounting.coa_financial_events
+         WHERE event_code IN ('FE-14','FE-16','FE-21') AND disposition='POSTING_BLOCKED')<>3 THEN
+        RAISE EXCEPTION 'FE-14, FE-16 and FE-21 must all remain globally posting-blocked.';
+    END IF;
+END;
+$event_links$;
+
