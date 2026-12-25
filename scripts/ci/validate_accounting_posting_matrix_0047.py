@@ -67,7 +67,7 @@ def main() -> int:
     require("chart-of-accounts-0047" not in proof and "TRUNCATE accounting.coa_posting_matrix_line_dispositions" in proof and "FE-01" in proof,"PostgreSQL proof/immutability checks missing.")
     require("PostingMatrixDesignCatalog" in domain and "UNKNOWN_FINANCIAL_EVENT" in domain,"Domain catalog does not fail closed.")
     require("MDGsm.Accounting.Domain.PostingMatrix.coa-7b-v1.json" in project,"JSON design source is not embedded.")
-    require("MDG-FIN-GATE-040" in tests and "No_event_has_an_accepted_positive_posting_rule" in tests,"Domain completeness/fail-closed tests missing.")
+    require("Matrix_contains_exact_39_events" in tests and "No_event_has_an_accepted_positive_posting_rule" in tests,"Domain completeness/fail-closed tests missing.")
     sql_sha=hashlib.sha256(a.migration.read_bytes()).hexdigest()
     require("SQL SHA-256 " + chr(96) + sql_sha + chr(96) in registry,"Migration registry does not pin the exact SQL digest.")
     require(sql_sha+"  database/migrations/0047_accounting_coa_posting_matrix_design.sql" in manifest and matrix_sha+"  src/Modules/Accounting/Domain/PostingMatrix/coa-7b-v1.json" in manifest,"SHA256SUMS missing exact 0047 source hashes.")
