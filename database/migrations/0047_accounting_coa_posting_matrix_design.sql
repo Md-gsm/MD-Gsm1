@@ -190,7 +190,26 @@ CREATE TABLE accounting.coa_posting_matrix_event_evidence (
     evidence_role text NOT NULL CHECK (evidence_role IN ('ARCHITECTURE','WORKPAPER','TEST_REGISTRY','OWNER_DECISION','SOURCE_PROPOSAL')),
     evidence_status text NOT NULL CHECK (evidence_status IN ('OWNER_DECISION_RECORDED','SOURCE_REFERENCE','PROPOSAL_ONLY')),
     source_ref text NOT NULL CHECK (btrim(source_ref)<>''),
-    source_blob_sha char(40) NOT NULL CHECK (source_blob_sha ~ '^[0-9a-f]{40}
+    source_blob_sha char(40) NOT NULL CHECK (source_blob_sha ~ '^[0-9a-f]{40}$'),
+    evidence_locator text NOT NULL CHECK (btrim(evidence_locator)<>''),
+    canonical_decision_ref text,
+    canonical_decision_version smallint,
+    recorded_at_utc timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (event_code,matrix_version,evidence_ref,evidence_version),
+    FOREIGN KEY (event_code,matrix_version)
+        REFERENCES accounting.coa_posting_matrix_event_versions(event_code,matrix_version) ON DELETE RESTRICT,
+    FOREIGN KEY (canonical_decision_ref,canonical_decision_version)
+        REFERENCES accounting.coa_decision_evidence(decision_ref,decision_version) ON DELETE RESTRICT,
+    CHECK ((canonical_decision_ref IS NULL)=(canonical_decision_version IS NULL)),
+    CHECK (
+        (evidence_role='SOURCE_PROPOSAL' AND evidence_status='PROPOSAL_ONLY'
+            AND canonical_decision_ref IS NULL AND canonical_decision_version IS NULL)
+        OR
+        (evidence_role<>'SOURCE_PROPOSAL' AND evidence_status<>'PROPOSAL_ONLY'
+            AND canonical_decision_ref=evidence_ref AND canonical_decision_version=evidence_version)
+    ),
+    CHECK (isfinite(recorded_at_utc))
+);
 
 CREATE INDEX ix_coa_posting_matrix_design_status
     ON accounting.coa_posting_matrix_event_versions(design_status,scope_classification,event_code);
