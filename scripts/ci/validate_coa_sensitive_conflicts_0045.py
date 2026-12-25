@@ -58,8 +58,12 @@ def main() -> int:
             "The equity scope and unresolved mapping boundary are missing.")
     require("ReasonCode" in migration and "DRAFT_BLOCKED" in migration,
             "4201-4203 ReasonCode and Draft boundary is missing.")
-    require("ChequeId" in migration and "110404" in migration,
-            "Cheque lifecycle identity and return boundary are missing.")
+    require("ChequeId" in migration and "110404" in migration
+            and "PROPOSED_NOT_SOURCE_VERIFIED" in migration
+            and "candidate_lifecycle" in migration,
+            "Cheque roles, candidate lifecycle and source-verification boundary are incomplete.")
+    require("TITLE_ONLY_PRIOR_PERIOD_ADJUSTMENTS_UNRESOLVED" in migration,
+            "3105 must remain a title-only unresolved role, not an accepted equity mapping.")
     require("110803" in migration and "2111" in migration and "net or offset" in migration,
             "Trade-In GL/Subledger and no-netting boundary is missing.")
     require("InventoryCountId" in migration and "620201" in migration,
