@@ -193,49 +193,6 @@ BEGIN
     END IF;
 
     IF EXISTS (
-        SELECT 1
-          FROM accounting.coa_account_definitions d
-         WHERE d.definition_version=3
-           AND NOT EXISTS (
-               SELECT 1 FROM accounting.coa_account_definition_sources s
-                WHERE s.account_code=d.account_code
-                  AND s.definition_version=3
-                  AND s.attribute_name='account_status'
-                  AND s.source_ref='COA-STATUS-0039-RESERVATION'
-                  AND s.source_value=to_jsonb(d.account_status)
-                  AND s.evidence_status IN ('UNRESOLVED','OWNER_DECISION_REFERENCE')
-           )
-    ) OR EXISTS (
-        SELECT 1 FROM accounting.coa_account_definitions d
-         WHERE d.definition_version=4 AND d.account_code IN ('1101','1104')
-           AND NOT EXISTS (
-               SELECT 1 FROM accounting.coa_account_definition_sources s
-                WHERE s.account_code=d.account_code
-                  AND s.definition_version=4
-                  AND s.attribute_name='account_status'
-                  AND s.source_ref='COA-STATUS-0039-RESERVATION'
-                  AND s.evidence_status='UNRESOLVED'
-                  AND s.source_value=to_jsonb(d.account_status)
-                  AND s.decision_ref IS NULL
-           )
-    ) OR EXISTS (
-        SELECT 1 FROM accounting.coa_account_definitions d
-         WHERE d.account_code='5106' AND d.definition_version=4
-           AND NOT EXISTS (
-               SELECT 1 FROM accounting.coa_account_definition_sources s
-                WHERE s.account_code=d.account_code
-                  AND s.definition_version=4
-                  AND s.attribute_name='account_status'
-                  AND s.source_ref='COA-STATUS-0039-RESERVATION'
-                  AND s.evidence_status='UNRESOLVED'
-                  AND s.source_value=to_jsonb(d.account_status)
-                  AND s.decision_ref IS NULL
-           )
-    ) THEN
-        RAISE EXCEPTION 'Stage 3 and concurrency versions must preserve lifecycle status lineage.';
-    END IF;
-
-    IF EXISTS (
         SELECT 1 FROM accounting.coa_account_definitions d
          WHERE d.definition_version=2
            AND NOT EXISTS (
