@@ -134,6 +134,9 @@ BEGIN
        OR (SELECT financial_event_code
           FROM accounting.coa_sensitive_conflict_contracts
          WHERE contract_code='COA-S4-CONTRA-REVENUE-4201-4203')<>'FE-13'
+       OR (SELECT contract_payload->>'financial_event_code'
+          FROM accounting.coa_sensitive_conflict_contracts
+         WHERE contract_code='COA-S4-CONTRA-REVENUE-4201-4203')<>'FE-13'
        OR (SELECT count(*) FROM accounting.coa_event_account_dispositions
             WHERE account_code IN ('4201','4202','4203') AND event_code='FE-13' AND disposition='UNRESOLVED')<>3
        OR NOT ((SELECT contract_payload->'forbidden_conditions'
