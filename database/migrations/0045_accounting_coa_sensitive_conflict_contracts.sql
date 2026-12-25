@@ -238,6 +238,7 @@ VALUES
  jsonb_build_object(
    'account_codes',jsonb_build_array('2101','2103','2114'),
    'posting_eligibility','BLOCKED',
+   'financial_event_code','FE-20',
    'roles',jsonb_build_object(
      '2101','INVOICED_SUPPLIER_PAYABLE',
      '2103','ACCEPTED_PHYSICAL_GOODS_RECEIVED_NOT_INVOICED',
@@ -460,6 +461,7 @@ VALUES
  jsonb_build_object(
    'account_codes',jsonb_build_array('2107'),
    'posting_eligibility','BLOCKED',
+   'financial_event_code','FE-12',
    '2107_role','UNALLOCATED_INCOMING_RECEIPTS_NOT_REFUND_PAYABLE',
    'refund_account_code',NULL,
    'candidate_account_code','2115',
