@@ -570,7 +570,7 @@ SELECT
 function Assert-NoOpeningFinanceInventoryDocuments {
     # Query the real PostgreSQL catalog, not a hard-coded list of table names.
     # First-run must not create operational Finance, Inventory, Stock or Accounting
-    # documents. The setup-owned FiscalPeriod tables and immutable COA 0037-0045
+    # documents. The setup-owned FiscalPeriod tables and immutable COA 0037-0046
     # reference, source-provenance, audit-register, hierarchy, canonical-feature and
     # sensitive-conflict contract tables are permitted setup data;
     # they are not journals, postings, balances, invoices, payments or inventory transactions.
@@ -608,7 +608,8 @@ BEGIN
                         'coa_account_canonical_feature_evidence',
                         -- COA Stage 4 sensitive conflict contracts are immutable policy metadata, not operational documents.
                         'coa_sensitive_conflict_contracts',
-                        'coa_sensitive_conflict_contract_accounts'
+                        'coa_sensitive_conflict_contract_accounts',
+                        'coa_subledger_contract_versions'
                     )
                 )
                 OR (
@@ -642,7 +643,7 @@ SELECT 'no-opening-finance-inventory-rows';
     if ($actual -cne 'no-opening-finance-inventory-rows') {
         throw ('The first-run Finance/Inventory negative PostgreSQL assertion returned an unexpected result: ' + $actual)
     }
-    Write-Host 'PASS: PostgreSQL catalog scan found no operational Finance/Inventory/Stock rows, no non-allow-listed Accounting rows, and no recognized financial or inventory document rows outside those schemas; immutable COA 0037-0045 reference/source/audit/hierarchy/canonical/sensitive-conflict metadata is explicitly permitted.'
+    Write-Host 'PASS: PostgreSQL catalog scan found no operational Finance/Inventory/Stock rows, no non-allow-listed Accounting rows, and no recognized financial or inventory document rows outside those schemas; immutable COA 0037-0046 reference/source/audit/hierarchy/canonical/sensitive-conflict/subledger-contract metadata is explicitly permitted.'
 }
 
 function Assert-AuditSecurityDelivery([int] $TimeoutSeconds = 120) {

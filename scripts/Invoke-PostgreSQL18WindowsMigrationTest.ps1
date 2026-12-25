@@ -152,7 +152,7 @@ try {
     }
 
     $history = & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
-    if ($LASTEXITCODE -ne 0 -or "$history".Trim() -ne '36|45') { throw "Migration history verification failed: '$history'." }
+    if ($LASTEXITCODE -ne 0 -or "$history".Trim() -ne '37|46') { throw "Migration history verification failed: '$history'." }
     Write-Host 'Running the Migration 0009 initial FiscalPeriod and durable receipt PostgreSQL proof on Windows...'
     $fiscalPeriodProof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Accounting\PostgreSQL\initial-fiscal-period-0009-proof.sql'
     if (-not (Test-Path -LiteralPath $fiscalPeriodProof)) { throw "Migration 0009 proof file not found: $fiscalPeriodProof" }
@@ -390,7 +390,21 @@ try {
     if (-not (Test-Path -LiteralPath $coa0045ChecksumProof)) { throw "Accounting COA Migration 0045 checksum proof file was not found: $coa0045ChecksumProof" }
     & $coa0045ChecksumProof -PsqlPath $psqlPath -Port $port -DatabaseName $databaseName -MigratorProject $migratorProject
     if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0045 changed-checksum rejection proof failed on Windows.' }
-    Write-Host 'PASS: PostgreSQL 18 on Windows, migration replay/idempotence through 0045, Persons Migration 0016, IdentityAccess/Organization/Accounting Runtime ACLs, Organization Migration 0018/0030 proofs, and AuditSecurity adapter/Outbox parity proof.' -ForegroundColor Green
+    Write-Host 'Running Accounting COA Migration 0046 Stage 5 per-account subledger ownership/reconciliation proof on Windows PostgreSQL 18...'
+    $coa0046Proof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Accounting\PostgreSQL\chart-of-accounts-0046-subledger-reconciliation-proof.sql'
+    if (-not (Test-Path -LiteralPath $coa0046Proof)) { throw "Accounting COA Migration 0046 proof file was not found: $coa0046Proof" }
+    & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -f $coa0046Proof
+    if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0046 PostgreSQL 18 subledger reconciliation proof failed on Windows.' }
+    if ($env:MDGSM_MIGRATION_LOGIN_ROLE -cne 'migration_runner' -or
+        $env:MDGSM_MIGRATION_OWNER_ROLE -cne 'mdgsm_schema_owner') {
+        throw 'Migration 0046 checksum replay requires the registered migration_runner/mdgsm_schema_owner role contract.'
+    }
+    $env:ConnectionStrings__MDGsmDatabase = "Host=127.0.0.1;Port=$port;Database=$databaseName;Username=migration_runner;Password=$migrationPassword;Timeout=15;Command Timeout=120"
+    $coa0046ChecksumProof = Join-Path $PSScriptRoot 'ci\Test-AccountingCoa0046Checksum.ps1'
+    if (-not (Test-Path -LiteralPath $coa0046ChecksumProof)) { throw "Accounting COA Migration 0046 checksum proof file was not found: $coa0046ChecksumProof" }
+    & $coa0046ChecksumProof -PsqlPath $psqlPath -Port $port -DatabaseName $databaseName -MigratorProject $migratorProject
+    if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0046 changed-checksum rejection proof failed on Windows.' }
+    Write-Host 'PASS: PostgreSQL 18 on Windows, migration replay/idempotence through 0046, COA 0037-0046 ownership/canonical/subledger contract proofs, Persons Migration 0016, IdentityAccess/Organization/Accounting Runtime ACLs, Organization Migration 0018/0030 proofs, and AuditSecurity adapter/Outbox parity proof.' -ForegroundColor Green
 }
 finally {
     if ($auditDatabaseCreated -and (Test-Path -LiteralPath $psqlPath) -and $auditDatabaseName -match '^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+$') {
