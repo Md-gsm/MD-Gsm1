@@ -115,7 +115,13 @@ BEGIN
         RAISE EXCEPTION '110808 and 620201 must not represent the same shortage twice.';
     END IF;
 
-    IF NOT ((SELECT contract_payload->'forbidden_conditions'
+    IF (SELECT contract_payload->>'financial_event_code'
+          FROM accounting.coa_sensitive_conflict_contracts
+         WHERE contract_code='COA-S4-FE20-2114')<>'FE-20'
+       OR (SELECT contract_payload->>'financial_event_code'
+          FROM accounting.coa_sensitive_conflict_contracts
+         WHERE contract_code='COA-S4-CUSTOMER-REFUND-2115')<>'FE-12'
+       OR NOT ((SELECT contract_payload->'forbidden_conditions'
           FROM accounting.coa_sensitive_conflict_contracts
          WHERE contract_code='COA-S4-FE20-2114')
           ? 'purchase order alone')
