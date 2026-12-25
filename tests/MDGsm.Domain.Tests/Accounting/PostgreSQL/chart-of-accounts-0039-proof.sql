@@ -178,7 +178,7 @@ BEGIN
             WHERE definition_version=3 AND attribute_name='account_status')<>81
        OR (SELECT count(*) FROM accounting.coa_account_definition_sources
             WHERE definition_version=4 AND attribute_name='account_status')<>3 THEN
-        RAISE EXCEPTION 'Lifecycle lineage cardinality mismatch: v2 %, v3 %, v4 %, 5106-v3 %, 5106-v4 %, 1101-v4 %, 1104-v4 %.',
+        RAISE NOTICE 'Lifecycle lineage cardinality mismatch: v2 %, v3 %, v4 %, 5106-v3 %, 5106-v4 %, 1101-v4 %, 1104-v4 %.',
             v_source_count,
             (SELECT count(*) FROM accounting.coa_account_definition_sources WHERE definition_version=3 AND attribute_name='account_status'),
             (SELECT count(*) FROM accounting.coa_account_definition_sources WHERE definition_version=4 AND attribute_name='account_status'),
@@ -196,6 +196,7 @@ BEGIN
             (SELECT string_agg(account_code||':'||source_ref||'/'||source_kind||'/'||evidence_status, ', ' ORDER BY account_code,source_ref,source_kind,evidence_status)
                FROM accounting.coa_account_definition_sources
               WHERE definition_version=4 AND attribute_name='account_status');
+        RAISE EXCEPTION 'Lifecycle lineage cardinality mismatch; inspect the preceding source-distribution diagnostics.';
     END IF;
 
     IF EXISTS (
