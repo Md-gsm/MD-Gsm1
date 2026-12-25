@@ -139,7 +139,7 @@ try {
     $firstRun = @(& dotnet run --project $migratorProject --configuration Release 2>&1)
     $firstExitCode = $LASTEXITCODE
     $firstRun | ForEach-Object { Write-Host $_ }
-    if ($firstExitCode -ne 0 -or (($firstRun -join "`n") -notmatch 'newlyApplied=37')) {
+    if ($firstExitCode -ne 0 -or (($firstRun -join "`n") -notmatch 'newlyApplied=38')) {
         throw 'The first application migration run did not apply all thirty-seven registered migrations.'
     }
 
@@ -152,7 +152,7 @@ try {
     }
 
     $history = & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
-    if ($LASTEXITCODE -ne 0 -or "$history".Trim() -ne '37|46') { throw "Migration history verification failed: '$history'." }
+    if ($LASTEXITCODE -ne 0 -or "$history".Trim() -ne '38|47') { throw "Migration history verification failed: '$history'." }
     Write-Host 'Running the Migration 0009 initial FiscalPeriod and durable receipt PostgreSQL proof on Windows...'
     $fiscalPeriodProof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Accounting\PostgreSQL\initial-fiscal-period-0009-proof.sql'
     if (-not (Test-Path -LiteralPath $fiscalPeriodProof)) { throw "Migration 0009 proof file not found: $fiscalPeriodProof" }
@@ -406,7 +406,21 @@ try {
     if (-not (Test-Path -LiteralPath $coa0046ChecksumProof)) { throw "Accounting COA Migration 0046 checksum proof file was not found: $coa0046ChecksumProof" }
     & $coa0046ChecksumProof -PsqlPath $psqlPath -Port $port -DatabaseName $databaseName -MigratorProject $migratorProject
     if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0046 changed-checksum rejection proof failed on Windows.' }
-    Write-Host 'PASS: PostgreSQL 18 on Windows, migration replay/idempotence through 0046, COA 0037-0046 ownership/canonical/subledger contract proofs, Persons Migration 0016, IdentityAccess/Organization/Accounting Runtime ACLs, Organization Migration 0018/0030 proofs, and AuditSecurity adapter/Outbox parity proof.' -ForegroundColor Green
+    Write-Host 'Running Accounting COA Migration 0047 Stage 6 7B Posting Matrix design proof on Windows PostgreSQL 18...'
+    $coa0047Proof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Accounting\PostgreSQL\chart-of-accounts-0047-posting-matrix-proof.sql'
+    if (-not (Test-Path -LiteralPath $coa0047Proof)) { throw "Accounting COA Migration 0047 proof file was not found: $coa0047Proof" }
+    & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -f $coa0047Proof
+    if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0047 PostgreSQL 18 7B Posting Matrix proof failed on Windows.' }
+    if ($env:MDGSM_MIGRATION_LOGIN_ROLE -cne 'migration_runner' -or
+        $env:MDGSM_MIGRATION_OWNER_ROLE -cne 'mdgsm_schema_owner' -or
+        $env:ConnectionStrings__MDGsmDatabase -notmatch '(?i)(?:^|;)Username=migration_runner(?:;|$)') {
+        throw 'Migration 0047 checksum proof requires the registered migration_runner/mdgsm_schema_owner role contract.'
+    }
+    $coa0047ChecksumProof = Join-Path $PSScriptRoot 'ci\Test-AccountingPostingMatrix0047Checksum.ps1'
+    if (-not (Test-Path -LiteralPath $coa0047ChecksumProof)) { throw "Accounting COA Migration 0047 checksum proof file was not found: $coa0047ChecksumProof" }
+    & $coa0047ChecksumProof -PsqlPath $psqlPath -Port $port -DatabaseName $databaseName -MigratorProject $migratorProject
+    if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0047 changed-checksum rejection proof failed on Windows.' }
+    Write-Host 'PASS: PostgreSQL 18 on Windows, migration replay/idempotence through 0047, COA 0037-0047 accounting design proofs, migration checksum protections, Persons Migration 0016, IdentityAccess/Organization/Accounting Runtime ACLs, Organization Migration 0018/0030 proofs, and AuditSecurity adapter/Outbox parity proof.' -ForegroundColor Green
 }
 finally {
     if ($auditDatabaseCreated -and (Test-Path -LiteralPath $psqlPath) -and $auditDatabaseName -match '^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+$') {

@@ -91,6 +91,24 @@
       "purpose": "Organization employee command carries an opaque PartyId reference only; Organization does not own or rewrite Persons records.",
       "mergeClassification": "CONTRACT_ONLY_REFERENCE",
       "mergeParticipant": false
+    },
+    {
+      "module": "Accounting",
+      "path": "database/migrations/0047_accounting_coa_posting_matrix_design.sql",
+      "contractVersion": "Accounting.Schema/0047; Persons.Contracts/2.0",
+      "mergeProtocolVersion": "1.0",
+      "purpose": "Immutable 7B Posting Matrix design metadata references PartyId as a required field/dimension only; it stores no PartyId values or Persons rows and does not participate in Party merge.",
+      "mergeClassification": "CONTRACT_ONLY_REFERENCE",
+      "mergeParticipant": false
+    },
+    {
+      "module": "Accounting",
+      "path": "src/Modules/Accounting/Domain/PostingMatrix/coa-7b-v1.json",
+      "contractVersion": "Accounting.Domain/PostingMatrix/1.0; Persons.Contracts/2.0",
+      "mergeProtocolVersion": "1.0",
+      "purpose": "Versioned 7B financial-event design matrix identifies PartyId as a potential party subledger dimension; no Party values, persisted relationship or Persons row is owned or changed.",
+      "mergeClassification": "CONTRACT_ONLY_REFERENCE",
+      "mergeParticipant": false
     }
   ],
   "registryPolicy": {
