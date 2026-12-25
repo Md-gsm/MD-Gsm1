@@ -302,6 +302,32 @@ BEGIN
         INSERT INTO accounting.coa_account_definitions
             (account_code,definition_version,canonical_status,release_scope,posting_eligibility,definition_reason,account_status)
         VALUES ('2101',4,'UNRESOLVED','UNASSIGNED','BLOCKED','Missing status lineage negative proof','UNRESOLVED');
+        -- Satisfy the independent Stage 3 completeness guard with twelve
+        -- BLOCKED, value-matching rows. This negative proof must fail only
+        -- because the lifecycle status has no matching source fact.
+        INSERT INTO accounting.coa_account_canonical_feature_evidence
+            (account_code,definition_version,feature_name,feature_status,canonical_value,
+             source_kind,source_evidence_status,source_ref,source_version,source_locator,rationale)
+        SELECT d.account_code,4,f.feature_name,'BLOCKED',f.canonical_value,
+               'SOURCE_REGISTER','UNRESOLVED','COA-76-SOURCE-REGISTER',1,
+               '0039 missing-lifecycle-lineage negative proof',
+               'Blocked fixture satisfies Stage 3 completeness without supplying lifecycle authority.'
+          FROM accounting.coa_account_definitions d
+         CROSS JOIN LATERAL (VALUES
+            ('AccountClass',COALESCE(to_jsonb(d.account_class),'null'::jsonb)),
+            ('Nature',COALESCE(to_jsonb(d.nature),'null'::jsonb)),
+            ('NormalBalance',COALESCE(to_jsonb(d.normal_balance),'null'::jsonb)),
+            ('EffectiveFrom',COALESCE(to_jsonb(d.effective_from),'null'::jsonb)),
+            ('EffectiveTo',COALESCE(to_jsonb(d.effective_to),'null'::jsonb)),
+            ('LifecycleStatus',COALESCE(to_jsonb(d.account_status),'null'::jsonb)),
+            ('Postable',COALESCE(to_jsonb(d.postable),'null'::jsonb)),
+            ('DirectPostingAllowed',COALESCE(to_jsonb(d.direct_posting_allowed),'null'::jsonb)),
+            ('SubledgerContract',COALESCE(to_jsonb(d.subledger_contract),'null'::jsonb)),
+            ('Dimensions',COALESCE(d.dimensions,'null'::jsonb)),
+            ('TaxModeConstraint',COALESCE(to_jsonb(d.tax_mode_constraint),'null'::jsonb)),
+            ('RecognitionRule',COALESCE(to_jsonb(d.recognition_rule),'null'::jsonb))
+         ) f(feature_name,canonical_value)
+         WHERE d.account_code='2101' AND d.definition_version=4;
         -- Constraint triggers are deferred trigger objects, not pg_constraint
         -- rows; ALL is the supported SET CONSTRAINTS selector for this proof.
         SET CONSTRAINTS ALL IMMEDIATE;
