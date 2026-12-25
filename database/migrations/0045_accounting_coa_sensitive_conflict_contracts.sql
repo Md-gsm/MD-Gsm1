@@ -323,7 +323,7 @@ VALUES
      '3102','OWNER_CURRENT_ACCOUNT',
      '3103','OWNER_DRAWINGS',
      '3104','CURRENT_YEAR_RESULT',
-     '3105','PRIOR_PERIOD_ADJUSTMENTS'
+     '3105','TITLE_ONLY_PRIOR_PERIOD_ADJUSTMENTS_UNRESOLVED'
    ),
    'approved_scope','P-02 mapping decision is accepted for 3101-3104; display titles are retained.',
    'unresolved_scope',jsonb_build_array(
@@ -377,7 +377,7 @@ VALUES
      'separate Posting Release'
    )
  )),
-('COA-S4-CHEQUE-CYCLE-110401-110404',1,'POLICY_DEFINED_BLOCKED','WP06-7C-v0.4',1,'OWN-7C-004-R1',1,NULL,
+('COA-S4-CHEQUE-CYCLE-110401-110404',1,'PARTIALLY_RESOLVED_BLOCKED','WP06-7C-v0.4',1,'OWN-7C-004-R1',1,NULL,
  jsonb_build_object(
    'account_codes',jsonb_build_array('110401','110402','110403','110404'),
    'posting_eligibility','BLOCKED',
@@ -388,7 +388,9 @@ VALUES
      '110403','CHEQUE_PENDING_BANK_COLLECTION',
      '110404','RETURNED_CHEQUE_PENDING_RESOLUTION'
    ),
-   'lifecycle',jsonb_build_array(
+   'approved_scope','OWN-7C-004-R1 confirms the four cheque account roles; lifecycle transition crosswalk is not yet source-verified.',
+   'transition_status','PROPOSED_NOT_SOURCE_VERIFIED',
+   'candidate_lifecycle',jsonb_build_array(
      jsonb_build_object('from','110401','to','110402','condition','endorsed and transferred to bank with immutable transfer evidence'),
      jsonb_build_object('from','110402','to','110403','condition','accepted by bank and awaiting collection'),
      jsonb_build_object('from','110403','to','110404','condition','actual bank return/rejection with bank evidence')
@@ -405,6 +407,7 @@ VALUES
      'restore receivable more than once for the same returned cheque'
    ),
    'activation_requirements',jsonb_build_array(
+     'source-verified cheque title/attribute and state-transition crosswalk',
      'accepted Cheque Subledger persistence and source ownership',
      'bank statement, partial collection, return and duplicate-event integration tests',
      'accepted FE mapping and separate Posting Release'
@@ -526,7 +529,7 @@ VALUES
  ('COA-S4-EQUITY-3101-3105',1,'3102','OWNER_CURRENT_ACCOUNT'),
  ('COA-S4-EQUITY-3101-3105',1,'3103','OWNER_DRAWINGS'),
  ('COA-S4-EQUITY-3101-3105',1,'3104','CURRENT_YEAR_RESULT'),
- ('COA-S4-EQUITY-3101-3105',1,'3105','PRIOR_PERIOD_ADJUSTMENTS'),
+ ('COA-S4-EQUITY-3101-3105',1,'3105','TITLE_ONLY_PRIOR_PERIOD_ADJUSTMENTS_UNRESOLVED'),
  ('COA-S4-CONTRA-REVENUE-4201-4203',1,'4201','SALES_RETURNS'),
  ('COA-S4-CONTRA-REVENUE-4201-4203',1,'4202','OTHER_REDUCING_ADJUSTMENTS'),
  ('COA-S4-CONTRA-REVENUE-4201-4203',1,'4203','SALES_DISCOUNTS'),
