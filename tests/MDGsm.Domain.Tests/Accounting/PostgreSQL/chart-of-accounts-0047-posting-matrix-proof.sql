@@ -118,13 +118,20 @@ BEGIN
     END IF;
 
     IF EXISTS (
-        SELECT 1 FROM accounting.coa_posting_matrix_event_evidence x
-        JOIN accounting.coa_decision_evidence d
-          ON d.decision_ref=x.evidence_ref AND d.decision_version=x.evidence_version
-        WHERE x.evidence_role='SOURCE_PROPOSAL'
-          AND d.evidence_status<>'PROPOSAL_ONLY'
+        SELECT 1 FROM accounting.coa_posting_matrix_event_evidence
+         WHERE evidence_role='SOURCE_PROPOSAL'
+           AND (evidence_status<>'PROPOSAL_ONLY' OR canonical_decision_ref IS NOT NULL
+                OR source_ref NOT IN (
+                    'docs/modules/sales/SALES-SOURCE-EVENT-CONTRACT-PROPOSAL-001_v0.2.md',
+                    'docs/modules/repairoperations/REPAIROPERATIONS-SOURCE-EVENT-CONTRACT-PROPOSAL-001_v0.2.md',
+                    'docs/modules/inventory/INVENTORY-SOURCE-EVENT-CONTRACT-PROPOSAL-001_v0.4.md'
+                ))
+    ) OR EXISTS (
+        SELECT 1 FROM accounting.coa_decision_evidence
+         WHERE evidence_status='PROPOSAL_ONLY'
+           AND decision_ref<>'COA-STAGE1-OWNER-DECISIONS-001'
     ) THEN
-        RAISE EXCEPTION 'Source-module proposals were promoted beyond proposal-only evidence.';
+        RAISE EXCEPTION 'Source-module proposals must remain separately versioned PROPOSAL_ONLY snapshots, not owner-decision ledger rows.';
     END IF;
 
     BEGIN
