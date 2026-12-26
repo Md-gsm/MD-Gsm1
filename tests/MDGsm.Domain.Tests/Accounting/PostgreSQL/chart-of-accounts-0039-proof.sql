@@ -338,14 +338,14 @@ BEGIN
     BEGIN
         INSERT INTO accounting.coa_account_definitions
             (account_code,definition_version,canonical_status,release_scope,posting_eligibility,definition_reason,account_status)
-        VALUES ('2101',5,'UNRESOLVED','UNASSIGNED','BLOCKED','Missing status lineage negative proof','UNRESOLVED');
+        VALUES ('2101',5,'UNRESOLVED','UNASSIGNED','BLOCKED','Missing status lineage negative proof','ACTIVE');
         -- Satisfy the independent Stage 3 completeness guard with twelve
         -- BLOCKED, value-matching rows. This negative proof must fail only
         -- because the lifecycle status has no matching source fact.
         INSERT INTO accounting.coa_account_canonical_feature_evidence
             (account_code,definition_version,feature_name,feature_status,canonical_value,
              source_kind,source_evidence_status,source_ref,source_version,source_locator,rationale)
-        SELECT d.account_code,4,f.feature_name,'BLOCKED',f.canonical_value,
+        SELECT d.account_code,5,f.feature_name,'BLOCKED',f.canonical_value,
                'SOURCE_REGISTER','UNRESOLVED','COA-76-SOURCE-REGISTER',1,
                '0039 missing-lifecycle-lineage negative proof',
                'Blocked fixture satisfies Stage 3 completeness without supplying lifecycle authority.'
