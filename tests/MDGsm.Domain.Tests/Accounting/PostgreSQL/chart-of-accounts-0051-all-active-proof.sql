@@ -72,6 +72,35 @@ BEGIN
         RAISE EXCEPTION 'COA 0051 did not preserve the immutable pre-activation lifecycle history.';
     END IF;
 
+    IF (SELECT count(*) FROM accounting.coa_current_account_definitions
+         WHERE account_code='5106' AND definition_version=5
+           AND account_status='ACTIVE' AND nature='Expense' AND normal_balance='DEBIT'
+           AND canonical_status='DESIGN_ONLY' AND release_scope='UNASSIGNED'
+           AND posting_eligibility='BLOCKED' AND postable IS FALSE
+           AND direct_posting_allowed IS FALSE
+           AND effective_from IS NULL AND effective_to IS NULL)<>1
+       OR (SELECT count(*) FROM accounting.coa_account_definitions
+            WHERE account_code='5106' AND definition_version=4
+              AND account_status='UNRESOLVED' AND nature='Expense'
+              AND normal_balance='DEBIT' AND canonical_status='DESIGN_ONLY'
+              AND posting_eligibility='BLOCKED' AND postable IS FALSE
+              AND direct_posting_allowed IS FALSE)<>1
+       OR (SELECT count(*) FROM accounting.coa_account_definition_sources
+            WHERE account_code='5106' AND definition_version=5
+              AND attribute_name='account_status' AND source_kind='OWNER_DECISION'
+              AND evidence_status='OWNER_DECISION_REFERENCE'
+              AND source_ref='COA-OWNER-ACTIVATE-ALL-81-20261226'
+              AND source_value=to_jsonb('ACTIVE'::text)
+              AND decision_ref='COA-OWNER-ACTIVATE-ALL-81-20261226'
+              AND decision_version=1)<>1
+       OR (SELECT count(*) FROM accounting.coa_account_definition_sources
+            WHERE account_code='5106' AND definition_version=5
+              AND attribute_name IN ('nature','normal_balance')
+              AND source_ref='COA-5106-NATURE-OWNER-DECISION-002'
+              AND evidence_status='OWNER_DECISION_REFERENCE')<>2 THEN
+        RAISE EXCEPTION 'COA 5106 lifecycle activation did not preserve its design-only Expense/Debit baseline and bounded owner-decision lineage.';
+    END IF;
+
     IF EXISTS (
         SELECT 1 FROM accounting.coa_current_account_definitions d
          WHERE (SELECT count(*) FROM accounting.coa_account_canonical_feature_evidence f
