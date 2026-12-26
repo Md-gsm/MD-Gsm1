@@ -1542,12 +1542,12 @@ WHERE n.nspname='identity_bootstrap';
         foreach ($migrationLine in $migrationStageOutput) { Write-Host ('Application migration stage: ' + [string]$migrationLine) }
         $migrationVerifiedAtUtc = [DateTime]::UtcNow.ToString('o')
         if ($state -is [System.Collections.IDictionary]) {
-            $state['ApplicationMigrationCount'] = 40
-            $state['ApplicationMigrationMaxVersion'] = 49
+            $state['ApplicationMigrationCount'] = 41
+            $state['ApplicationMigrationMaxVersion'] = 51
             $state['ApplicationMigrationsVerifiedAtUtc'] = $migrationVerifiedAtUtc
         } else {
-            $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationCount -Value 40 -Force
-            $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationMaxVersion -Value 49 -Force
+            $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationCount -Value 41 -Force
+            $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationMaxVersion -Value 51 -Force
             $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationsVerifiedAtUtc -Value $migrationVerifiedAtUtc -Force
         }
     } else {
