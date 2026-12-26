@@ -7,7 +7,7 @@ INSERT INTO accounting.coa_account_definitions
      subledger_contract,tax_mode_constraint,effective_from,effective_to,
      canonical_status,release_scope,posting_eligibility,definition_reason,account_status,
      dimensions,recognition_rule)
-SELECT account_code,6,canonical_title_fa,canonical_title_en,parent_account_code,
+SELECT account_code,5,canonical_title_fa,canonical_title_en,parent_account_code,
        canonical_level,account_class,nature,normal_balance,postable,direct_posting_allowed,
        subledger_contract,tax_mode_constraint,effective_from,effective_to,
        canonical_status,release_scope,posting_eligibility,
@@ -20,7 +20,7 @@ SELECT account_code,6,canonical_title_fa,canonical_title_en,parent_account_code,
 INSERT INTO accounting.coa_account_definition_sources
     (account_code,definition_version,attribute_name,source_kind,evidence_status,
      source_ref,source_version,source_locator,source_value,decision_ref,decision_version)
-VALUES ('1101',6,'account_status','OWNER_DECISION','OWNER_DECISION_REFERENCE',
+VALUES ('1101',5,'account_status','OWNER_DECISION','OWNER_DECISION_REFERENCE',
         'COA-OWNER-ACTIVATE-ALL-81-20261226',1,
         'Disposable concurrency fixture; lifecycle status copied unchanged as ACTIVE',
         '"ACTIVE"'::jsonb,'COA-OWNER-ACTIVATE-ALL-81-20261226',1);
@@ -52,7 +52,7 @@ SELECT d.account_code,4,f.feature_name,'BLOCKED',f.canonical_value,
     ('TaxModeConstraint',COALESCE(to_jsonb(d.tax_mode_constraint),'null'::jsonb)),
     ('RecognitionRule',COALESCE(to_jsonb(d.recognition_rule),'null'::jsonb))
  ) f(feature_name,canonical_value)
- WHERE d.account_code='1101' AND d.definition_version=6;
+ WHERE d.account_code='1101' AND d.definition_version=5;
 
 SELECT pg_sleep(5);
 COMMIT;
