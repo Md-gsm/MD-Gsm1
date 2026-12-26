@@ -241,7 +241,7 @@ jobs:
           test "$restored_history" = '40|49'
           MDGSM_TEST_DB="$restore_db" bash scripts/ci/test_identityaccess_migration_0036.sh
           restored_organization_tables="$(psql -d "$restore_db" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'organization' AND table_type = 'BASE TABLE';")"
-          test "$restored_organization_tables" = '20'
+          test "$restored_organization_tables" = '22'
           restored_organization_guards="$(psql -d "$restore_db" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgname IN ('tr_organization_history_immutable','tr_organization_legal_hold_decision_insert','tr_organization_retention_trigger_immutable');")"
           test "$restored_organization_guards" = '3'
           restored_identity_tables="$(psql -d "$restore_db" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'identity' AND table_type = 'BASE TABLE';")"
