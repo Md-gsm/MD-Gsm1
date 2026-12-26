@@ -2,8 +2,6 @@
 -- Depends on reserved WG-0 slots 0048/0049 (PR #296). No production database is modified by this source migration.
 -- Source event payloads remain immutable; only separate delivery state is mutable by the dedicated worker.
 
-BEGIN;
-
 -- Migration 0030 bound every Outbox CorrelationId to a first-run SetupOperationId.
 -- Ordinary assignment commands use their own CorrelationId, so remove only that
 -- setup-only FK. SourceEventId continues to FK immutable Organization History.
@@ -563,4 +561,3 @@ FROM PUBLIC;
 REVOKE ALL ON FUNCTION organization.guard_account_assignment_approval_request() FROM PUBLIC;
 REVOKE ALL ON FUNCTION organization.guard_account_assignment_command_receipt() FROM PUBLIC;
 
-COMMIT;

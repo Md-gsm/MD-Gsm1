@@ -2,8 +2,6 @@
 -- Adds only exact per-account permission keys. No employee Role defaults are seeded.
 -- The Product Owner's direct assignment path remains a separate immutable binding proof.
 
-BEGIN;
-
 WITH approved(permission_key, description) AS (
     VALUES
         ('organization.assignments.read',    'Read account-to-Branch and account-to-Warehouse assignment metadata.'),
@@ -90,4 +88,3 @@ REVOKE ALL ON FUNCTION identity.is_enabled_account(uuid) FROM PUBLIC;
 COMMENT ON FUNCTION identity.is_enabled_account(uuid) IS
     'Narrow transaction-scoped existence/enabled check for opaque target Account references; returns no Account attributes.';
 
-COMMIT;

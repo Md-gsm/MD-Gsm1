@@ -13,6 +13,12 @@ on:
       - "SHA256SUMS.txt"
       - "database/migrations/0046_accounting_coa_subledger_reconciliation.sql"
       - "database/migrations/0047_accounting_coa_posting_matrix_design.sql"
+      - "database/migrations/0048_identityaccess_organization_assignment_permissions.sql"
+      - "database/migrations/0049_organization_account_assignment_approvals_and_audit_outbox.sql"
+      - "tests/MDGsm.Domain.Tests/IdentityAccess/PostgreSQL/identityaccess-migration-0048-proof.sql"
+      - "tests/MDGsm.Domain.Tests/Organization/PostgreSQL/organization_migration_0049_proof.sql"
+      - "scripts/ci/test_identityaccess_migration_0048.sh"
+      - "scripts/ci/test_organization_migration_0049.sh"
       - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0046-subledger-reconciliation-proof.sql"
       - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0047-posting-matrix-proof.sql"
       - "scripts/ci/validate_coa_subledger_reconciliation_0046.py"
@@ -110,6 +116,12 @@ on:
       - "SHA256SUMS.txt"
       - "database/migrations/0046_accounting_coa_subledger_reconciliation.sql"
       - "database/migrations/0047_accounting_coa_posting_matrix_design.sql"
+      - "database/migrations/0048_identityaccess_organization_assignment_permissions.sql"
+      - "database/migrations/0049_organization_account_assignment_approvals_and_audit_outbox.sql"
+      - "tests/MDGsm.Domain.Tests/IdentityAccess/PostgreSQL/identityaccess-migration-0048-proof.sql"
+      - "tests/MDGsm.Domain.Tests/Organization/PostgreSQL/organization_migration_0049_proof.sql"
+      - "scripts/ci/test_identityaccess_migration_0048.sh"
+      - "scripts/ci/test_organization_migration_0049.sh"
       - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0046-subledger-reconciliation-proof.sql"
       - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0047-posting-matrix-proof.sql"
       - "scripts/ci/validate_coa_subledger_reconciliation_0046.py"
@@ -267,7 +279,7 @@ jobs:
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-restore
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-build
           history="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;")"
-          test "$history" = '38|47'
+          test "$history" = '40|49'
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_organization_migration_0030.sh
           schema_version="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(version)::text FROM mdgsm_schema_version;")"
           test "$schema_version" = '1|1'
@@ -290,6 +302,8 @@ jobs:
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_coa_0045.sh
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_coa_0046.sh
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_posting_matrix_0047.sh
+          MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_identityaccess_migration_0048.sh
+          MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_organization_migration_0049.sh
       - name: Run O-20 source identity, runtime mapping, emergency and worker proofs
         run: >
           dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj
