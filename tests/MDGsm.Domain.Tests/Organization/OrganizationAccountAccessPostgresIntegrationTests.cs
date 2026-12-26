@@ -301,6 +301,69 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
 
     [Fact]
     [Trait("Category", "Integration")]
+    public async Task Warehouse_only_grant_does_not_create_branch_access()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        await database.ApplyMigrationsAsync();
+        var ownerAccountId = Guid.CreateVersion7();
+        var warehouseOnlyAccountId = Guid.CreateVersion7();
+        var resources = await SeedOrganizationAccountAccessResourcesAsync(
+            database.ConnectionString, ownerAccountId);
+        await using var dataSource = NpgsqlDataSource.Create(database.ConnectionString);
+        var administration = new PostgresOrganizationAccountAccessAdministration(
+            new TestOrganizationAccountAccessAuthorization(ownerAccountId),
+            new PostgresOrganizationHistoryStore(dataSource));
+        var resolver = new PostgresOrganizationScopeResolver();
+
+        await using (var connection = new NpgsqlConnection(database.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var transaction = await connection.BeginTransactionAsync();
+            var snapshot = await administration.GrantWarehouseAccessAsync(
+                warehouseOnlyAccountId, resources.WarehouseId, "Warehouse only",
+                Guid.CreateVersion7(), connection, transaction, CancellationToken.None);
+            Assert.False(snapshot.HasBranchAccess);
+            Assert.True(snapshot.HasWarehouseAccess);
+            Assert.Empty(snapshot.BranchAssignments);
+            Assert.Single(snapshot.WarehouseAssignments, x => x.IsUsable);
+            await transaction.CommitAsync();
+        }
+
+        await using (var connection = new NpgsqlConnection(database.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var transaction = await connection.BeginTransactionAsync();
+            var branchScope = await resolver.ResolveBranchAsync(
+                AccountReference.From(warehouseOnlyAccountId), BranchId.From(resources.BranchId),
+                connection, transaction, CancellationToken.None);
+            var warehouseScope = await resolver.ResolveWarehouseAsync(
+                AccountReference.From(warehouseOnlyAccountId), WarehouseId.From(resources.WarehouseId),
+                connection, transaction, CancellationToken.None);
+            Assert.Equal(OrganizationScopeResolutionStatus.Denied, branchScope.Status);
+            Assert.Equal(OrganizationScopeResolutionStatus.Resolved, warehouseScope.Status);
+            await transaction.CommitAsync();
+        }
+
+        await using (var connection = new NpgsqlConnection(database.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var transaction = await connection.BeginTransactionAsync();
+            var snapshot = await administration.RevokeWarehouseAccessAsync(
+                warehouseOnlyAccountId, "Warehouse only revoked", Guid.CreateVersion7(),
+                connection, transaction, CancellationToken.None);
+            Assert.False(snapshot.HasBranchAccess);
+            Assert.False(snapshot.HasWarehouseAccess);
+            await transaction.CommitAsync();
+        }
+
+        await AssertOrganizationAssignmentCountsAsync(
+            database.ConnectionString, warehouseOnlyAccountId,
+            expectedBranchRows: 0, expectedWarehouseRows: 2,
+            expectedHistoryRows: 2, expectedOutboxRows: 0);
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
     public async Task Concurrent_exact_branch_grants_create_one_assignment_and_one_history_event()
     {
         await using var database = await TestDatabase.CreateAsync();
@@ -546,7 +609,7 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
         await database.ApplyMigrationsAsync();
         var ownerAccountId = Guid.CreateVersion7();
         var targetAccountId = Guid.CreateVersion7();
-        await SeedOrganizationAccountAccessResourcesAsync(database.ConnectionString, ownerAccountId);
+        var resources = await SeedOrganizationAccountAccessResourcesAsync(database.ConnectionString, ownerAccountId);
 
         await using var dataSource = NpgsqlDataSource.Create(database.ConnectionString);
         var administration = new PostgresOrganizationAccountAccessAdministration(
@@ -565,6 +628,28 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
                     connection,
                     transaction,
                     CancellationToken.None));
+            await transaction.RollbackAsync();
+        }
+
+        await using (var connection = new NpgsqlConnection(database.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var transaction = await connection.BeginTransactionAsync();
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                administration.GrantBranchAccessAsync(
+                    targetAccountId, resources.BranchId, "Untrusted Branch grant", Guid.CreateVersion7(),
+                    connection, transaction, CancellationToken.None));
+            await transaction.RollbackAsync();
+        }
+
+        await using (var connection = new NpgsqlConnection(database.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var transaction = await connection.BeginTransactionAsync();
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                administration.GrantWarehouseAccessAsync(
+                    targetAccountId, resources.WarehouseId, "Untrusted Warehouse grant", Guid.CreateVersion7(),
+                    connection, transaction, CancellationToken.None));
             await transaction.RollbackAsync();
         }
 
