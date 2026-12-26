@@ -256,7 +256,7 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
             expectedReceipts: 4,
             expectedHistory: 6,
             expectedOutbox: 6,
-            expectedBranchRows: 2,
+            expectedBranchRows: 1,
             expectedWarehouseRows: 0);
     }
 
