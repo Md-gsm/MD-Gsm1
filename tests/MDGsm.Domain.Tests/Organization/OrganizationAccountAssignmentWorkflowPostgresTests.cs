@@ -161,6 +161,20 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
             await transaction.CommitAsync();
         }
 
+        // Replaying the original REQUEST after the assignment has been approved
+        // must return the original pending receipt, not leak the later assignment id.
+        await using (var connection = await dataSource.OpenConnectionAsync())
+        await using (var transaction = await connection.BeginTransactionAsync())
+        {
+            var requestReplay = await conflictService.RequestAsync(
+                requestCommand, connection, transaction, CancellationToken.None);
+            Assert.True(requestReplay.IsReplay);
+            Assert.Equal(firstRequest.RequestId, requestReplay.RequestId);
+            Assert.Equal("PENDING", requestReplay.StatusCode);
+            Assert.Null(requestReplay.ResultAssignmentId);
+            await transaction.CommitAsync();
+        }
+
         await using (var connection = await dataSource.OpenConnectionAsync())
         await using (var transaction = await connection.BeginTransactionAsync())
         {

@@ -234,6 +234,11 @@ public sealed class PostgresOrganizationAccountAssignmentWorkflow(
                    requested_by_account_id, reason, requested_at_utc, expires_at_utc, status_code
               FROM organization.account_assignment_approval_requests
              WHERE status_code = 'PENDING'
+               AND organization_id IN (
+                   SELECT organization_id
+                     FROM organization.organizations
+                    WHERE status_code = 'ACTIVE'
+               )
              ORDER BY requested_at_utc, request_id
              LIMIT 100;
             """, postgres.Connection, postgres.Transaction);
@@ -438,7 +443,7 @@ public sealed class PostgresOrganizationAccountAssignmentWorkflow(
             request.TargetAccountId,
             request.AssignmentKind,
             request.ResourceId,
-            request.RequestedByAccountId,
+            approverAccountId,
             request.Reason,
             request.RequestCorrelationId,
             now,
@@ -919,7 +924,10 @@ public sealed class PostgresOrganizationAccountAssignmentWorkflow(
         await using var command = new NpgsqlCommand("""
             SELECT receipt.request_id, receipt.actor_account_id, receipt.command_code,
                    receipt.payload_digest, receipt.result_status_code,
-                   request.result_assignment_id
+                   CASE WHEN receipt.command_code = 'REQUEST'
+                        THEN NULL
+                        ELSE request.result_assignment_id
+                   END
               FROM organization.account_assignment_command_receipts receipt
               JOIN organization.account_assignment_approval_requests request
                 ON request.request_id = receipt.request_id
