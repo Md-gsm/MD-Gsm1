@@ -82,7 +82,7 @@ public static class AuditSecurityHostRegistration
         services.AddSingleton<IAuditEventStore>(provider =>
             new PostgresAuditEventStore(
                 provider.GetRequiredKeyedService<NpgsqlDataSource>(IngestionDataSourceKey)));
-        services.AddSingleton<IAuditEventMetadataPolicy, EmptyOnlyAuditEventMetadataPolicy>();
+        services.AddSingleton<IAuditEventMetadataPolicy, ApprovedOrganizationAuditEventMetadataPolicy>();
         services.AddSingleton<AuditEventAppender>();
         services.AddSingleton<IAuditEventIngestionContract, AuditEventIngestionContractAdapter>();
         return services;

@@ -25,13 +25,16 @@ public sealed class PostgresOrganizationAccountAccessAdministration : IOrganizat
 {
     private readonly IOrganizationAccountAccessAuthorization _authorization;
     private readonly IOrganizationHistoryWriter _history;
+    private readonly IOrganizationAccountAccessAuditOutbox _auditOutbox;
 
     public PostgresOrganizationAccountAccessAdministration(
         IOrganizationAccountAccessAuthorization authorization,
-        IOrganizationHistoryWriter history)
+        IOrganizationHistoryWriter history,
+        IOrganizationAccountAccessAuditOutbox auditOutbox)
     {
         _authorization = authorization ?? throw new ArgumentNullException(nameof(authorization));
         _history = history ?? throw new ArgumentNullException(nameof(history));
+        _auditOutbox = auditOutbox ?? throw new ArgumentNullException(nameof(auditOutbox));
     }
 
     public async Task<OrganizationAccountAccessSnapshot> ReadAsync(
@@ -489,6 +492,7 @@ public sealed class PostgresOrganizationAccountAccessAdministration : IOrganizat
     {
         await using var participant = new EnlistedOrganizationTransaction(connection, transaction);
         await _history.AppendAsync(record, participant, cancellationToken);
+        await _auditOutbox.EnqueueAsync(connection, transaction, record, cancellationToken);
     }
 
     private async Task EnsureAssignmentEvidenceAsync(

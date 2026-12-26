@@ -56,6 +56,7 @@ public static class OrganizationPostgresPersistenceRegistration
         services.AddScoped<IOrganizationHistoryWriter>(
             provider => provider.GetRequiredService<PostgresOrganizationHistoryStore>());
         services.AddScoped<IOrganizationAccountAccessAdministration, PostgresOrganizationAccountAccessAdministration>();
+        services.AddScoped<IOrganizationAccountAssignmentWorkflow, PostgresOrganizationAccountAssignmentWorkflow>();
         return services;
     }
 

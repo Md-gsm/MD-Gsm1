@@ -140,6 +140,7 @@ GRANT EXECUTE ON FUNCTION identity.has_account_permission(uuid, text) TO mdgsm_r
 GRANT EXECUTE ON FUNCTION identity.has_live_account_permission(uuid, uuid, bigint, text) TO mdgsm_runtime;
 GRANT EXECUTE ON FUNCTION identity.has_live_account_permission_for_scope(uuid, uuid, bigint, text, text, uuid) TO mdgsm_runtime;
 GRANT EXECUTE ON FUNCTION identity.list_live_account_permissions(uuid, uuid, bigint) TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION identity.is_enabled_account(uuid) TO mdgsm_runtime;
 GRANT EXECUTE ON FUNCTION identity.owner_create_account(uuid, uuid, bigint, uuid, text, text, text, smallint, text, text, text)
     TO mdgsm_runtime;
 GRANT EXECUTE ON FUNCTION identity.owner_assign_account_role(uuid, uuid, bigint, uuid, text, text)
@@ -223,6 +224,7 @@ BEGIN
        OR NOT has_function_privilege(current_user, 'identity.has_live_account_permission(uuid, uuid, bigint, text)', 'EXECUTE')
        OR NOT has_function_privilege(current_user, 'identity.has_live_account_permission_for_scope(uuid, uuid, bigint, text, text, uuid)', 'EXECUTE')
        OR NOT has_function_privilege(current_user, 'identity.list_live_account_permissions(uuid, uuid, bigint)', 'EXECUTE')
+       OR NOT has_function_privilege(current_user, 'identity.is_enabled_account(uuid)', 'EXECUTE')
        OR NOT has_function_privilege(current_user, 'identity.owner_create_account(uuid, uuid, bigint, uuid, text, text, text, smallint, text, text, text)', 'EXECUTE')
        OR NOT has_function_privilege(current_user, 'identity.owner_assign_account_role(uuid, uuid, bigint, uuid, text, text)', 'EXECUTE')
        OR NOT has_function_privilege(current_user, 'identity.owner_set_account_permission_grant(uuid, uuid, bigint, uuid, text, text, text, uuid, text)', 'EXECUTE')
@@ -261,6 +263,7 @@ BEGIN
         WHERE function.oid IN (
             'identity.has_account_permission(uuid, text)'::regprocedure,
             'identity.has_live_account_permission(uuid, uuid, bigint, text)'::regprocedure,
+            'identity.is_enabled_account(uuid)'::regprocedure,
             'identity.has_live_account_permission_for_scope(uuid, uuid, bigint, text, text, uuid)'::regprocedure,
             'identity.list_live_account_permissions(uuid, uuid, bigint)'::regprocedure,
             'identity.owner_create_account(uuid, uuid, bigint, uuid, text, text, text, smallint, text, text, text)'::regprocedure,
