@@ -19,6 +19,11 @@ public static class AccountingPostgresPersistenceRegistration
             provider.GetRequiredService<PostgresInitialFiscalPeriodPersistenceStore>());
         services.AddScoped<IInitialFiscalPeriodBootstrapService, InitialFiscalPeriodBootstrapService>();
 
+        services.AddScoped<PostgresChartOfAccountsQueryStore>();
+        services.AddScoped<IChartOfAccountsQueryStore>(provider =>
+            provider.GetRequiredService<PostgresChartOfAccountsQueryStore>());
+        services.AddScoped<IChartOfAccountsQueryService, ChartOfAccountsQueryService>();
+
         services.AddScoped<PostgresOpeningBalancePersistenceStore>();
         services.AddScoped<IOpeningBalancePersistenceStore>(provider =>
             provider.GetRequiredService<PostgresOpeningBalancePersistenceStore>());

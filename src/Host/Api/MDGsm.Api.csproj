@@ -9,6 +9,9 @@
     <ProjectReference Include="..\..\Modules\RepairOperations\Contracts\MDGsm.RepairOperations.Contracts.csproj" />
     <ProjectReference Include="..\..\Modules\Finance\Contracts\MDGsm.Finance.Contracts.csproj" />
     <ProjectReference Include="..\..\Modules\Finance\MDGsm.Finance.csproj" />
+    <ProjectReference Include="..\..\Modules\Accounting\Application\MDGsm.Accounting.Application.csproj" />
+    <ProjectReference Include="..\..\Modules\Accounting\Contracts\MDGsm.Accounting.Contracts.csproj" />
+    <ProjectReference Include="..\..\Modules\Accounting\Infrastructure\MDGsm.Accounting.Infrastructure.csproj" />
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.4" />
   </ItemGroup>
 </Project>

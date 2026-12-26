@@ -1,0 +1,277 @@
+using System.Data;
+using System.Data.Common;
+using MDGsm.Accounting.Contracts;
+
+namespace MDGsm.Accounting.Application;
+
+public interface IChartOfAccountsQueryStore
+{
+    Task<ChartOfAccountsQuerySnapshot> LoadAsync(
+        DbConnection connection,
+        DbTransaction transaction,
+        CancellationToken cancellationToken);
+}
+
+public interface IChartOfAccountsQueryService
+{
+    Task<ChartOfAccountsCatalogResponse> GetCatalogAsync(
+        DbConnection connection,
+        DbTransaction transaction,
+        ChartOfAccountsQueryRequest? request,
+        CancellationToken cancellationToken);
+}
+
+public sealed record ChartOfAccountsQuerySnapshot(
+    int HierarchyVersion,
+    IReadOnlyList<ChartOfAccountsGroupRow> Groups,
+    IReadOnlyList<ChartOfAccountsAccountRow> Accounts);
+
+public sealed record ChartOfAccountsGroupRow(
+    string GroupCode,
+    string TitleFa,
+    int Ordinal);
+
+public sealed record ChartOfAccountsAccountRow(
+    Guid AccountId,
+    string AccountCode,
+    string TitleFa,
+    string TitleEn,
+    int DefinitionVersion,
+    int HierarchyVersion,
+    int Level,
+    string AccountGroupCode,
+    string ParentNodeCode,
+    string ParentNodeKind,
+    string? ParentAccountCode,
+    string? LifecycleStatus,
+    string CanonicalStatus,
+    string ReleaseScope,
+    string PostingEligibility,
+    string? AccountClass,
+    string? Nature,
+    string? NormalBalance,
+    bool? Postable,
+    bool? DirectPostingAllowed,
+    DateOnly? EffectiveFrom,
+    DateOnly? EffectiveTo,
+    string? SubledgerContract,
+    string? TaxModeConstraint,
+    string DefinitionReason,
+    int TitleVersion,
+    string TitleDecisionRef,
+    string RegistrySourceRef,
+    int RegistrySourceVersion,
+    string RegistrySourceLocator,
+    string HierarchySourceRef,
+    int HierarchySourceVersion,
+    string HierarchyDecisionRef,
+    int HierarchyDecisionVersion,
+    IReadOnlyList<ChartOfAccountsFeatureEvidenceDto> Features,
+    ChartOfAccountsSubledgerContractDto? Subledger);
+
+public sealed class ChartOfAccountsQueryService(IChartOfAccountsQueryStore store)
+    : IChartOfAccountsQueryService
+{
+    private static readonly HashSet<string> LifecycleStatuses = new(StringComparer.Ordinal)
+    {
+        "ACTIVE", "INACTIVE", "DRAFT", "BLOCKED", "RETIRED", "UNRESOLVED"
+    };
+
+    private static readonly HashSet<string> GroupCodes = new(StringComparer.Ordinal)
+    {
+        "1", "2", "3", "4", "5", "6"
+    };
+
+    private static readonly HashSet<string> RequiredFeatures = new(StringComparer.Ordinal)
+    {
+        "AccountClass", "Nature", "NormalBalance", "EffectiveFrom", "EffectiveTo",
+        "LifecycleStatus", "Postable", "DirectPostingAllowed", "SubledgerContract",
+        "Dimensions", "TaxModeConstraint", "RecognitionRule"
+    };
+
+    public async Task<ChartOfAccountsCatalogResponse> GetCatalogAsync(
+        DbConnection connection,
+        DbTransaction transaction,
+        ChartOfAccountsQueryRequest? request,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(transaction);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (connection.State != ConnectionState.Open || !ReferenceEquals(transaction.Connection, connection))
+            throw new InvalidOperationException("The COA read requires an open connection and its active transaction.");
+
+        request ??= new ChartOfAccountsQueryRequest();
+        var search = NormalizeSearch(request.Search);
+        var groupCode = NormalizeGroupCode(request.GroupCode);
+        var lifecycleStatus = NormalizeLifecycleStatus(request.LifecycleStatus);
+
+        var snapshot = await store.LoadAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
+        ValidateSnapshot(snapshot);
+
+        var accountByCode = snapshot.Accounts.ToDictionary(account => account.AccountCode, StringComparer.Ordinal);
+        var matches = snapshot.Accounts
+            .Where(account => groupCode is null || account.AccountGroupCode == groupCode)
+            .Where(account => lifecycleStatus is null || account.LifecycleStatus == lifecycleStatus)
+            .Where(account => search is null ||
+                account.AccountCode.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                account.TitleFa.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                account.TitleEn.Contains(search, StringComparison.OrdinalIgnoreCase))
+            .Select(account => account.AccountCode)
+            .ToHashSet(StringComparer.Ordinal);
+
+        // A filtered result retains all canonical ancestors, marked as context-only,
+        // so a child account is never presented as if it had no parent.
+        var included = new HashSet<string>(matches, StringComparer.Ordinal);
+        foreach (var code in matches)
+        {
+            var parentCode = accountByCode[code].ParentAccountCode;
+            while (parentCode is not null)
+            {
+                if (!included.Add(parentCode))
+                    break;
+                parentCode = accountByCode[parentCode].ParentAccountCode;
+            }
+        }
+
+        var childrenByParent = snapshot.Accounts
+            .Where(account => account.ParentAccountCode is not null)
+            .GroupBy(account => account.ParentAccountCode!, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.OrderBy(item => item.AccountCode, StringComparer.Ordinal).ToArray(),
+                StringComparer.Ordinal);
+
+        ChartOfAccountsAccountDto BuildNode(ChartOfAccountsAccountRow row)
+        {
+            var children = childrenByParent.TryGetValue(row.AccountCode, out var rows)
+                ? rows.Where(child => included.Contains(child.AccountCode)).Select(BuildNode).ToArray()
+                : Array.Empty<ChartOfAccountsAccountDto>();
+
+            return new ChartOfAccountsAccountDto(
+                row.AccountId, row.AccountCode, row.TitleFa, row.TitleEn,
+                row.DefinitionVersion, row.HierarchyVersion, row.Level,
+                row.AccountGroupCode, row.ParentNodeCode, row.ParentNodeKind, row.ParentAccountCode,
+                row.LifecycleStatus, row.CanonicalStatus, row.ReleaseScope, row.PostingEligibility,
+                row.AccountClass, row.Nature, row.NormalBalance, row.Postable, row.DirectPostingAllowed,
+                row.EffectiveFrom, row.EffectiveTo, row.SubledgerContract, row.TaxModeConstraint,
+                row.DefinitionReason, row.TitleVersion, row.TitleDecisionRef,
+                row.RegistrySourceRef, row.RegistrySourceVersion, row.RegistrySourceLocator,
+                row.HierarchySourceRef, row.HierarchySourceVersion, row.HierarchyDecisionRef,
+                row.HierarchyDecisionVersion, row.Features, row.Subledger, children,
+                IsContextNode: !matches.Contains(row.AccountCode));
+        }
+
+        var groupDtos = snapshot.Groups
+            .OrderBy(group => group.Ordinal)
+            .Select(group => new ChartOfAccountsGroupDto(
+                group.GroupCode,
+                group.TitleFa,
+                group.Ordinal,
+                snapshot.Accounts
+                    .Where(account => account.AccountGroupCode == group.GroupCode
+                        && account.ParentNodeKind == "GROUP"
+                        && included.Contains(account.AccountCode))
+                    .OrderBy(account => account.AccountCode, StringComparer.Ordinal)
+                    .Select(BuildNode)
+                    .ToArray()))
+            .ToArray();
+
+        return new ChartOfAccountsCatalogResponse(
+            "ChartOfAccounts/1.0",
+            snapshot.HierarchyVersion,
+            snapshot.Accounts.Count,
+            matches.Count,
+            included.Count,
+            groupDtos);
+    }
+
+    private static string? NormalizeSearch(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return null;
+
+        var normalized = value.Trim();
+        if (normalized.Length > 100 || normalized.Any(char.IsControl))
+            throw new ArgumentOutOfRangeException(nameof(value), "COA search text must be at most 100 printable characters.");
+        return normalized;
+    }
+
+    private static string? NormalizeGroupCode(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return null;
+
+        var normalized = value.Trim();
+        if (!GroupCodes.Contains(normalized))
+            throw new ArgumentException("COA group code must be one of 1 through 6.", nameof(value));
+        return normalized;
+    }
+
+    private static string? NormalizeLifecycleStatus(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return null;
+
+        var normalized = value.Trim().ToUpperInvariant();
+        if (!LifecycleStatuses.Contains(normalized))
+            throw new ArgumentException("Unknown COA lifecycle status.", nameof(value));
+        return normalized;
+    }
+
+    private static void ValidateSnapshot(ChartOfAccountsQuerySnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        if (snapshot.HierarchyVersion <= 0 || snapshot.Groups is null || snapshot.Accounts is null)
+            throw new InvalidDataException("Accounting returned an incomplete COA snapshot.");
+
+        if (snapshot.Groups.Count != 6 ||
+            snapshot.Groups.Select(group => group.GroupCode).Distinct(StringComparer.Ordinal).Count() != 6 ||
+            snapshot.Groups.Any(group => !GroupCodes.Contains(group.GroupCode) ||
+                string.IsNullOrWhiteSpace(group.TitleFa) || group.Ordinal is < 1 or > 6))
+            throw new InvalidDataException("The canonical COA group registry is incomplete or inconsistent.");
+
+        if (snapshot.Accounts.Any(account => account.AccountCode == "110809"))
+            throw new InvalidDataException("The prohibited COA identifier 110809 must never be exposed as an Account.");
+
+        if (snapshot.Accounts.Select(account => account.AccountCode).Distinct(StringComparer.Ordinal).Count() != snapshot.Accounts.Count ||
+            snapshot.Accounts.Select(account => account.AccountId).Distinct().Count() != snapshot.Accounts.Count ||
+            snapshot.Accounts.Any(account => account.AccountId == Guid.Empty ||
+                string.IsNullOrWhiteSpace(account.AccountCode) ||
+                account.AccountCode.Length is not (4 or 6) ||
+                !GroupCodes.Contains(account.AccountGroupCode) ||
+                account.AccountGroupCode != account.AccountCode[..1] ||
+                account.HierarchyVersion != snapshot.HierarchyVersion ||
+                account.DefinitionVersion <= 0 ||
+                account.TitleVersion <= 0 ||
+                account.Features is null ||
+                account.Features.Count != RequiredFeatures.Count ||
+                !RequiredFeatures.SetEquals(account.Features.Select(feature => feature.FeatureName)) ||
+                string.IsNullOrWhiteSpace(account.PostingEligibility)))
+            throw new InvalidDataException("The current COA account snapshot failed structural or evidence validation.");
+
+        var byCode = snapshot.Accounts.ToDictionary(account => account.AccountCode, StringComparer.Ordinal);
+        foreach (var account in snapshot.Accounts)
+        {
+            if (account.Level == 2)
+            {
+                if (account.ParentNodeKind != "GROUP" ||
+                    account.ParentNodeCode != account.AccountGroupCode ||
+                    account.ParentAccountCode is not null)
+                    throw new InvalidDataException($"COA level-2 account {account.AccountCode} has an invalid group parent.");
+            }
+            else if (account.Level == 3)
+            {
+                if (account.ParentNodeKind != "ACCOUNT" ||
+                    account.ParentAccountCode is null ||
+                    account.ParentNodeCode != account.ParentAccountCode ||
+                    !byCode.TryGetValue(account.ParentAccountCode, out var parent) ||
+                    parent.Level != 2 || parent.AccountGroupCode != account.AccountGroupCode)
+                    throw new InvalidDataException($"COA level-3 account {account.AccountCode} has an invalid account parent.");
+            }
+            else
+            {
+                throw new InvalidDataException($"COA account {account.AccountCode} has an unsupported hierarchy level.");
+            }
+        }
+    }
+}

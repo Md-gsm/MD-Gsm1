@@ -76,3 +76,19 @@ PoC مستقل PostgreSQL 18 در مسیر `tests/MDGsm.Domain.Tests/Accounting/
 ## Current Architecture Master authority — 2026-11-24
 
 The Product Owner has designated **MDG-ARCH-MASTER-001 v3.0.4** as the sole current, accepted, official and governing Architecture/Accounting Master. Any v3.0.3 references retained above identify the earlier source snapshot or the baseline used when this artifact was authored; they do not define current authority. Current decisions must conform to v3.0.4. This notice does not alter historical execution evidence or imply implementation, test PASS, independent acceptance, migration authorization or release.
+
+
+## 7. محدودیت دسترسی خواندن کدینگ مصوب (پیشنهاد فنی؛ نیازمند تأیید امنیت)
+
+برای نمایش درخت کدینگ در برنامه، مسیر خواندن فقط به هفت شیء مرجع زیر نیاز دارد:
+- جداول: coa_account_groups، coa_account_hierarchy_versions، coa_account_hierarchy_nodes، coa_account_registry
+- Viewهای جاری: coa_current_account_catalog، coa_current_account_canonical_features، coa_current_subledger_contracts
+
+پیشنهاد اجرایی این PR فقط SELECT روی همین هفت شیء برای نقش موجود mdgsm_runtime است. این پیشنهاد:
+- هیچ INSERT، UPDATE، DELETE، TRUNCATE، REFERENCES یا TRIGGER روی اشیای COA ایجاد نمی‌کند؛
+- هیچ CREATE، مالکیت schema/table، role، membership یا credential اضافه نمی‌کند؛
+- مجوز فعلی محدود SELECT/INSERT برای دو جدول افتتاحیه FiscalPeriod را حفظ می‌کند؛
+- هیچ دسترسی نوشتن Journal، JournalLine، Opening Balance، Posting Rule یا Subledger ایجاد نمی‌کند؛
+- در این PR روی دیتابیس عملیاتی اجرا نمی‌شود و فقط در اسکریپت نصب/عملیات و دیتابیس‌های Disposable CI تعریف شده است.
+
+تست PostgreSQL 18 با SET ROLE mdgsm_runtime باید خواندن ۶ گروه، ۸۱ حساب و ۹۷۲ ردیف شواهد ویژگی را اثبات کند و نبود privilegeهای نوشتن را کنترل کند. این افزودن تا تأیید نهایی امنیت/مالک، یک پیشنهاد اجرایی در PR باقی می‌ماند.

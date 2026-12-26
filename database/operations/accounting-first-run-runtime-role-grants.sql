@@ -1,7 +1,7 @@
--- Accounting first-run runtime privileges.
+-- Accounting runtime privileges.
 -- Apply after the application-owned migrations and after mdgsm_runtime exists.
--- This exposes only the immutable initial FiscalPeriod creation/read path.
--- Later accounting write operations require their own separately scoped grants.
+-- Allows the immutable initial FiscalPeriod bootstrap and read-only COA browsing.
+-- No canonical COA import/edit, journal, posting, subledger write or migration grant is added.
 
 DO $$
 BEGIN
@@ -30,13 +30,28 @@ REVOKE ALL ON ALL SEQUENCES IN SCHEMA accounting FROM mdgsm_runtime;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA accounting FROM mdgsm_runtime;
 GRANT USAGE ON SCHEMA accounting TO mdgsm_runtime;
 
+-- Existing first-run capability: only the fiscal period and its immutable receipt.
 GRANT SELECT, INSERT ON TABLE
     accounting.fiscal_periods,
     accounting.initial_fiscal_period_receipts
 TO mdgsm_runtime;
 
+-- Bounded read-only capability for the versioned Chart of Accounts.
+-- Views expose the current approved projection; source tables expose exact evidence.
+GRANT SELECT ON TABLE
+    accounting.coa_account_groups,
+    accounting.coa_account_hierarchy_versions,
+    accounting.coa_account_hierarchy_nodes,
+    accounting.coa_account_registry,
+    accounting.coa_current_account_catalog,
+    accounting.coa_current_account_canonical_features,
+    accounting.coa_current_subledger_contracts
+TO mdgsm_runtime;
+
 SET ROLE mdgsm_runtime;
 DO $$
+DECLARE
+    object_name text;
 BEGIN
     IF NOT has_schema_privilege(current_user, 'accounting', 'USAGE') THEN
         RAISE EXCEPTION 'mdgsm_runtime lacks Accounting schema USAGE';
@@ -58,10 +73,38 @@ BEGIN
        OR has_table_privilege(current_user, 'accounting.initial_fiscal_period_receipts', 'UPDATE')
        OR has_table_privilege(current_user, 'accounting.initial_fiscal_period_receipts', 'DELETE')
        OR has_table_privilege(current_user, 'accounting.initial_fiscal_period_receipts', 'TRUNCATE') THEN
-        RAISE EXCEPTION 'mdgsm_runtime has an out-of-scope Accounting privilege';
+        RAISE EXCEPTION 'mdgsm_runtime has an out-of-scope first-run Accounting privilege';
+    END IF;
+
+    FOREACH object_name IN ARRAY ARRAY[
+        'accounting.coa_account_groups',
+        'accounting.coa_account_hierarchy_versions',
+        'accounting.coa_account_hierarchy_nodes',
+        'accounting.coa_account_registry',
+        'accounting.coa_current_account_catalog',
+        'accounting.coa_current_account_canonical_features',
+        'accounting.coa_current_subledger_contracts'
+    ] LOOP
+        IF NOT has_table_privilege(current_user, object_name, 'SELECT') THEN
+            RAISE EXCEPTION 'mdgsm_runtime lacks required read access to %', object_name;
+        END IF;
+        IF has_table_privilege(current_user, object_name, 'INSERT')
+           OR has_table_privilege(current_user, object_name, 'UPDATE')
+           OR has_table_privilege(current_user, object_name, 'DELETE')
+           OR has_table_privilege(current_user, object_name, 'TRUNCATE')
+           OR has_table_privilege(current_user, object_name, 'REFERENCES')
+           OR has_table_privilege(current_user, object_name, 'TRIGGER') THEN
+            RAISE EXCEPTION 'mdgsm_runtime has a forbidden write/DDL-adjacent privilege on %', object_name;
+        END IF;
+    END LOOP;
+
+    IF has_table_privilege(current_user, 'accounting.journals', 'INSERT')
+       OR has_table_privilege(current_user, 'accounting.journal_lines', 'INSERT')
+       OR has_table_privilege(current_user, 'accounting.opening_balance_documents', 'INSERT') THEN
+        RAISE EXCEPTION 'COA browsing must not imply Journal or opening-balance write access';
     END IF;
 END
 $$;
 RESET ROLE;
 
-SELECT 'PASS: mdgsm_runtime has Accounting first-run SELECT/INSERT only.' AS result;
+SELECT 'PASS: mdgsm_runtime has first-run FiscalPeriod SELECT/INSERT and COA SELECT-only access.' AS result;

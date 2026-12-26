@@ -574,6 +574,20 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (option.Id is "ACC-005" or "ACC-006")
+        {
+            CloseActiveMenu();
+            if (!_authenticatedSession.IsUsable || !_authenticatedSession.HasPermission("finance.read"))
+            {
+                StatusText.Text = "مجوز مشاهدهٔ کدینگ حسابداری در نشست جاری وجود ندارد.";
+                return;
+            }
+
+            var chartWindow = new ChartOfAccountsWindow(_authenticatedSession) { Owner = this };
+            chartWindow.ShowDialog();
+            return;
+        }
+
         // A planned destination must not replace the dashboard with a generic workspace/tab.
         // Keep the current screen visible and provide honest status feedback until that module exists.
         StatusText.Text = $"بخش «{option.Title}» هنوز پیاده‌سازی نشده است.";

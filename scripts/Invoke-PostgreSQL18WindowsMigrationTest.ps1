@@ -187,6 +187,11 @@ try {
     $runtimeGrantProof = & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT (has_schema_privilege('mdgsm_runtime','identity','USAGE') AND has_schema_privilege('mdgsm_runtime','organization','USAGE') AND has_schema_privilege('mdgsm_runtime','accounting','USAGE') AND NOT has_schema_privilege('mdgsm_runtime','organization','CREATE') AND NOT has_schema_privilege('mdgsm_runtime','accounting','CREATE') AND NOT has_schema_privilege('mdgsm_runtime','identity','CREATE') AND has_table_privilege('mdgsm_runtime','organization.audit_outbox_events','SELECT') AND has_table_privilege('mdgsm_runtime','organization.audit_outbox_events','INSERT') AND NOT has_table_privilege('mdgsm_runtime','organization.audit_outbox_events','UPDATE') AND has_table_privilege('mdgsm_runtime','accounting.fiscal_periods','SELECT') AND has_table_privilege('mdgsm_runtime','accounting.fiscal_periods','INSERT') AND NOT has_table_privilege('mdgsm_runtime','accounting.fiscal_periods','UPDATE') AND has_table_privilege('mdgsm_runtime','identity.accounts','SELECT') AND NOT has_table_privilege('mdgsm_runtime','identity.accounts','INSERT'))::text;"
     if ($LASTEXITCODE -ne 0 -or "$runtimeGrantProof".Trim() -ne 'true') { throw 'IdentityAccess/Organization/Accounting Runtime ACL proof failed on Windows PostgreSQL 18.' }
 
+    $chartOfAccountsRuntimeProof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Accounting\PostgreSQL\chart-of-accounts-runtime-read-privileges-0052-proof.sql'
+    if (-not (Test-Path -LiteralPath $chartOfAccountsRuntimeProof)) { throw "Chart of Accounts runtime read proof was not found: $chartOfAccountsRuntimeProof" }
+    & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -f $chartOfAccountsRuntimeProof
+    if ($LASTEXITCODE -ne 0) { throw 'Chart of Accounts runtime read-only ACL proof failed on Windows PostgreSQL 18.' }
+
     Write-Host 'Running IdentityAccess Migration 0033 owner-managed account and permission PostgreSQL proof on Windows...'
     $identityAccessPermissionProof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\IdentityAccess\PostgreSQL\identityaccess-migration-0033-proof.sql'
     if (-not (Test-Path -LiteralPath $identityAccessPermissionProof)) { throw "IdentityAccess Migration 0033 proof file was not found: $identityAccessPermissionProof" }
@@ -442,10 +447,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'IdentityAccess Migration 0048 permission catalog proof failed on Windows PostgreSQL 18.' }
     & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -f $organization0049Proof
     if ($LASTEXITCODE -ne 0) { throw 'Organization Migration 0049 maker-checker and source Outbox proof failed on Windows PostgreSQL 18.' }
-    Write-Host 'Running Migration 0050 opening-balance Journal writer PostgreSQL 18 integration proof on Windows...'
+    Write-Host 'Running Accounting PostgreSQL 18 writer and chart-of-accounts integration proofs on Windows...'
     $env:MDGSM_ACCOUNTING_TEST_CONNECTION_STRING = "Host=127.0.0.1;Port=$port;Database=$databaseName;Username=postgres;Password=$databasePassword;Timeout=15;Command Timeout=120"
-    & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~OpeningBalancePostgresIntegrationTests" --logger "console;verbosity=normal"
-    if ($LASTEXITCODE -ne 0) { throw 'Migration 0050 opening-balance Journal writer PostgreSQL 18 integration proof failed on Windows.' }
+    & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~OpeningBalancePostgresIntegrationTests|FullyQualifiedName~ChartOfAccountsPostgresIntegrationTests" --logger "console;verbosity=normal"
+    if ($LASTEXITCODE -ne 0) { throw 'Accounting PostgreSQL 18 integration proofs failed on Windows.' }
 
     Write-Host 'PASS: PostgreSQL 18 on Windows, migration replay/idempotence through 0051, Migration 0050 opening-balance Journal schema/writer proofs, COA 0037-0051 accounting proofs, migration checksum protections, Persons Migration 0016, IdentityAccess/Organization/Accounting Runtime ACLs, Organization Migration 0018/0030 proofs, and AuditSecurity adapter/Outbox parity proof.' -ForegroundColor Green
 }
