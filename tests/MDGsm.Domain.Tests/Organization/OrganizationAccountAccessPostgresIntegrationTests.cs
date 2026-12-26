@@ -12,6 +12,7 @@ using MDGsm.IdentityAccess.Application;
 using MDGsm.IdentityAccess.Contracts;
 using MDGsm.IdentityAccess.Domain;
 using MDGsm.Infrastructure.IdentityAccess;
+using MDGsm.Infrastructure.AuditSecurity;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
@@ -45,7 +46,9 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
         await using var dataSource = NpgsqlDataSource.Create(database.ConnectionString);
         var administration = new PostgresOrganizationAccountAccessAdministration(
             new TestOrganizationAccountAccessAuthorization(ownerAccountId),
-            new PostgresOrganizationHistoryStore(dataSource));
+            new PostgresOrganizationHistoryStore(dataSource),
+            new OrganizationAccountAccessAuditOutbox(
+                new PostgresAuditEventOutboxStore(dataSource, "organization"))));
 
         OrganizationAccountAccessSnapshot created;
         await using (var connection = new NpgsqlConnection(database.ConnectionString))
@@ -93,7 +96,7 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
         await AssertOrganizationAssignmentCountsAsync(
             database.ConnectionString, targetAccountId,
             expectedBranchRows: 1, expectedWarehouseRows: 1,
-            expectedHistoryRows: 2, expectedOutboxRows: 0);
+            expectedHistoryRows: 2, expectedOutboxRows: 2);
 
         // Branch and Warehouse are separately revocable; revoking one must never
         // manufacture or revoke the other assignment as a side effect.
@@ -163,7 +166,7 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
         await AssertOrganizationAssignmentCountsAsync(
             database.ConnectionString, targetAccountId,
             expectedBranchRows: 2, expectedWarehouseRows: 2,
-            expectedHistoryRows: 6, expectedOutboxRows: 0);
+            expectedHistoryRows: 6, expectedOutboxRows: 6);
         await AssertDatabaseErrorAsync(
             database.ConnectionString,
             "UPDATE organization.account_branch_assignments SET assignment_reason = 'tampered' WHERE assignment_id = @id;",
@@ -185,7 +188,9 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
         await using var dataSource = NpgsqlDataSource.Create(database.ConnectionString);
         var administration = new PostgresOrganizationAccountAccessAdministration(
             new TestOrganizationAccountAccessAuthorization(ownerAccountId),
-            new PostgresOrganizationHistoryStore(dataSource));
+            new PostgresOrganizationHistoryStore(dataSource),
+            new OrganizationAccountAccessAuditOutbox(
+                new PostgresAuditEventOutboxStore(dataSource, "organization"))));
         var resolver = new PostgresOrganizationScopeResolver();
 
         var branchCorrelationId = Guid.CreateVersion7();
@@ -296,7 +301,7 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
         await AssertOrganizationAssignmentCountsAsync(
             database.ConnectionString, targetAccountId,
             expectedBranchRows: 1, expectedWarehouseRows: 1,
-            expectedHistoryRows: 4, expectedOutboxRows: 0);
+            expectedHistoryRows: 4, expectedOutboxRows: 4);
     }
 
     [Fact]
@@ -312,7 +317,9 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
         await using var dataSource = NpgsqlDataSource.Create(database.ConnectionString);
         var administration = new PostgresOrganizationAccountAccessAdministration(
             new TestOrganizationAccountAccessAuthorization(ownerAccountId),
-            new PostgresOrganizationHistoryStore(dataSource));
+            new PostgresOrganizationHistoryStore(dataSource),
+            new OrganizationAccountAccessAuditOutbox(
+                new PostgresAuditEventOutboxStore(dataSource, "organization"))));
         var resolver = new PostgresOrganizationScopeResolver();
 
         await using (var connection = new NpgsqlConnection(database.ConnectionString))
@@ -359,7 +366,7 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
         await AssertOrganizationAssignmentCountsAsync(
             database.ConnectionString, warehouseOnlyAccountId,
             expectedBranchRows: 0, expectedWarehouseRows: 1,
-            expectedHistoryRows: 2, expectedOutboxRows: 0);
+            expectedHistoryRows: 2, expectedOutboxRows: 2);
     }
 
     [Fact]
@@ -375,7 +382,9 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
         await using var dataSource = NpgsqlDataSource.Create(database.ConnectionString);
         var administration = new PostgresOrganizationAccountAccessAdministration(
             new TestOrganizationAccountAccessAuthorization(ownerAccountId),
-            new PostgresOrganizationHistoryStore(dataSource));
+            new PostgresOrganizationHistoryStore(dataSource),
+            new OrganizationAccountAccessAuditOutbox(
+                new PostgresAuditEventOutboxStore(dataSource, "organization"))));
 
         async Task<OrganizationAccountAccessSnapshot> GrantAsync()
         {
@@ -396,7 +405,7 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
         await AssertOrganizationAssignmentCountsAsync(
             database.ConnectionString, targetAccountId,
             expectedBranchRows: 1, expectedWarehouseRows: 0,
-            expectedHistoryRows: 1, expectedOutboxRows: 0);
+            expectedHistoryRows: 1, expectedOutboxRows: 1);
     }
 
     [Fact]
@@ -462,7 +471,9 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
         await using var dataSource = NpgsqlDataSource.Create(database.ConnectionString);
         var administration = new PostgresOrganizationAccountAccessAdministration(
             new TestOrganizationAccountAccessAuthorization(ownerAccountId),
-            new PostgresOrganizationHistoryStore(dataSource));
+            new PostgresOrganizationHistoryStore(dataSource),
+            new OrganizationAccountAccessAuditOutbox(
+                new PostgresAuditEventOutboxStore(dataSource, "organization"))));
 
         await using (var connection = new NpgsqlConnection(database.ConnectionString))
         {
@@ -567,7 +578,9 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
         var administration = new PostgresOrganizationAccountAccessAdministration(
             new IdentityAccessOrganizationAccountAccessAuthorizationAdapter(
                 new FixedIdentityAccessAuthorizationContract(unavailablePermission, boundOwner)),
-            new PostgresOrganizationHistoryStore(dataSource));
+            new PostgresOrganizationHistoryStore(dataSource),
+            new OrganizationAccountAccessAuditOutbox(
+                new PostgresAuditEventOutboxStore(dataSource, "organization"))));
 
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
@@ -614,7 +627,9 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
         await using var dataSource = NpgsqlDataSource.Create(database.ConnectionString);
         var administration = new PostgresOrganizationAccountAccessAdministration(
             new TestOrganizationAccountAccessAuthorization(ownerAccountId, allow: false),
-            new PostgresOrganizationHistoryStore(dataSource));
+            new PostgresOrganizationHistoryStore(dataSource),
+            new OrganizationAccountAccessAuditOutbox(
+                new PostgresAuditEventOutboxStore(dataSource, "organization"))));
 
         await using (var connection = new NpgsqlConnection(database.ConnectionString))
         {
@@ -674,7 +689,9 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
         var failingHistory = new FailOnSecondOrganizationHistoryAppend(history);
         var administration = new PostgresOrganizationAccountAccessAdministration(
             new TestOrganizationAccountAccessAuthorization(ownerAccountId),
-            failingHistory);
+            failingHistory,
+            new OrganizationAccountAccessAuditOutbox(
+                new PostgresAuditEventOutboxStore(dataSource, "organization"))));
 
         await using (var connection = new NpgsqlConnection(database.ConnectionString))
         {
@@ -710,7 +727,9 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
         await using var dataSource = NpgsqlDataSource.Create(database.ConnectionString);
         var administration = new PostgresOrganizationAccountAccessAdministration(
             new TestOrganizationAccountAccessAuthorization(ownerAccountId),
-            new PostgresOrganizationHistoryStore(dataSource));
+            new PostgresOrganizationHistoryStore(dataSource),
+            new OrganizationAccountAccessAuditOutbox(
+                new PostgresAuditEventOutboxStore(dataSource, "organization"))));
 
         async Task<OrganizationAccountAccessSnapshot> AttemptAsync()
         {
@@ -737,7 +756,7 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
         await AssertOrganizationAssignmentCountsAsync(
             database.ConnectionString, targetAccountId,
             expectedBranchRows: 1, expectedWarehouseRows: 1,
-            expectedHistoryRows: 2, expectedOutboxRows: 0);
+            expectedHistoryRows: 2, expectedOutboxRows: 2);
     }
 
     private static async Task<(Guid OrganizationId, Guid BranchId, Guid WarehouseId)>
