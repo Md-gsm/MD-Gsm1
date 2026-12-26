@@ -1546,7 +1546,7 @@ WHERE n.nspname='identity_bootstrap';
             $state['ApplicationMigrationMaxVersion'] = 51
             $state['ApplicationMigrationsVerifiedAtUtc'] = $migrationVerifiedAtUtc
         } else {
-            $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationCount -Value 41 -Force
+            $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationCount -Value 42 -Force
             $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationMaxVersion -Value 51 -Force
             $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationsVerifiedAtUtc -Value $migrationVerifiedAtUtc -Force
         }
