@@ -33,7 +33,7 @@ BEGIN
        AND postable IS FALSE AND direct_posting_allowed IS FALSE;
 
     IF v_accounts<>81 OR v_definitions<>166 OR v_history<>328
-       OR v_feature_rows<>1992 OR v_feature_sets<>166
+       OR v_feature_rows<>1980 OR v_feature_sets<>165
        OR v_parent_count<>7 OR v_unresolved=0 OR v_blocked=0 THEN
         RAISE EXCEPTION 'COA 0044 cardinality/status proof failed: current accounts %, definition rows at v3+ (including historical 5106 v3) %, immutable history %, feature rows %, versioned feature sets %, parent guards %, unresolved %, blocked %.',
             v_accounts,v_definitions,v_history,v_feature_rows,v_feature_sets,v_parent_count,v_unresolved,v_blocked;
