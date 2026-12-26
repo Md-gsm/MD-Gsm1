@@ -55,6 +55,40 @@ ALTER TABLE organization.audit_outbox_events
         'organization.account.warehouse.assignment.revoked'
     ));
 
+-- Migration 0030 intentionally allowed empty metadata only. Ordinary assignment
+-- mutations carry one exact approver_account_id when they were second-approved;
+-- Product Owner direct mutations and non-decision facts remain empty-metadata.
+ALTER TABLE organization.audit_outbox_events
+    DROP CONSTRAINT audit_outbox_events_metadata_json_check;
+
+ALTER TABLE organization.audit_outbox_events
+    ADD CONSTRAINT ck_organization_audit_outbox_metadata
+    CHECK (
+        jsonb_typeof(metadata_json) = 'object'
+        AND (
+            metadata_json = '{}'::jsonb
+            OR (
+                event_type_code IN (
+                    'organization.account.assignment.approval.approved',
+                    'organization.account.assignment.approval.rejected',
+                    'organization.account.branch.assignment.created',
+                    'organization.account.branch.assignment.changed',
+                    'organization.account.branch.assignment.revoked',
+                    'organization.account.warehouse.assignment.created',
+                    'organization.account.warehouse.assignment.changed',
+                    'organization.account.warehouse.assignment.revoked'
+                )
+                AND jsonb_object_length(metadata_json) = 1
+                AND metadata_json ? 'approver_account_id'
+                AND jsonb_typeof(metadata_json -> 'approver_account_id') = 'string'
+                AND (metadata_json ->> 'approver_account_id')
+                    ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                AND replace(metadata_json ->> 'approver_account_id', '-', '')
+                    <> '00000000000000000000000000000000'
+            )
+        )
+    );
+
 CREATE TABLE organization.account_assignment_approval_requests (
     request_id uuid PRIMARY KEY,
     organization_id uuid NOT NULL
@@ -538,13 +572,6 @@ BEGIN
            OR source_fact.subject_account_id IS NULL
            OR source_fact.approver_account_id IS NOT NULL THEN
             RAISE EXCEPTION 'Assignment approval request must carry target subject and no second approver'
-                USING ERRCODE = '23514';
-        END IF;
-    ELSIF source_fact.operation_code = 'organization.account.assignment.approval.expired' THEN
-        IF source_fact.approval_mode <> 1
-           OR source_fact.subject_account_id IS NULL
-           OR source_fact.approver_account_id IS NOT NULL THEN
-            RAISE EXCEPTION 'Expired assignment request must carry its target subject and no second approver'
                 USING ERRCODE = '23514';
         END IF;
     ELSIF source_fact.operation_code = 'organization.account.assignment.approval.expired' THEN

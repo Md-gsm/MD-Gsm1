@@ -374,6 +374,7 @@ public sealed class PostgresAuditEventOutboxStore : IAuditEventOutboxWriter, IAu
             or "organization.account.assignment.approval.requested"
             or "organization.account.assignment.approval.approved"
             or "organization.account.assignment.approval.rejected"
+            or "organization.account.assignment.approval.expired"
             or "organization.account.branch.assignment.created"
             or "organization.account.branch.assignment.changed"
             or "organization.account.branch.assignment.revoked"

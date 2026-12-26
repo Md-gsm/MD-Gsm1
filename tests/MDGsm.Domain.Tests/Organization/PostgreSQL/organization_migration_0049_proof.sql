@@ -7,6 +7,7 @@ DECLARE
     receipt_table_count bigint;
     outbox_fk_count bigint;
     outbox_type_count bigint;
+    outbox_metadata_count bigint;
     approval_trigger_count bigint;
     receipt_trigger_count bigint;
     public_acl_count bigint;
@@ -53,8 +54,22 @@ BEGIN
       FROM pg_constraint
      WHERE conrelid='organization.audit_outbox_events'::regclass
        AND conname='ck_organization_audit_outbox_event_type';
-    IF outbox_type_count<>1 THEN
-        RAISE EXCEPTION 'Migration 0049 accepted AuditSecurity event type check is missing';
+    IF outbox_type_count<>1 OR pg_get_constraintdef((
+        SELECT oid FROM pg_constraint
+         WHERE conrelid='organization.audit_outbox_events'::regclass
+           AND conname='ck_organization_audit_outbox_event_type'
+    )) NOT LIKE '%organization.account.assignment.approval.expired%' THEN
+        RAISE EXCEPTION 'Migration 0049 accepted AuditSecurity event type check is incomplete';
+    END IF;
+
+    SELECT count(*) INTO outbox_metadata_count
+      FROM pg_constraint
+     WHERE conrelid='organization.audit_outbox_events'::regclass
+       AND conname='ck_organization_audit_outbox_metadata'
+       AND pg_get_constraintdef(oid) LIKE '%approver_account_id%'
+       AND pg_get_constraintdef(oid) LIKE '%organization.account.branch.assignment.created%';
+    IF outbox_metadata_count<>1 THEN
+        RAISE EXCEPTION 'Migration 0049 exact approver metadata envelope is missing from the source Outbox';
     END IF;
 
     SELECT count(*) INTO approval_trigger_count
