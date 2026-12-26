@@ -48,7 +48,7 @@ python "$root/scripts/ci/validate_accounting_posting_matrix_0047.py" \
 
 psql -d "$MDGSM_TEST_DB" -v ON_ERROR_STOP=1 -f "$proof"
 history="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;")"
-[[ "$history" == "40|49" ]]
+[[ "$history" == "41|51" ]]
 stored="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT sha256 FROM mdgsm_migration_history WHERE migration_version=47;")"
 [[ "$stored" == "$actual_sha" ]]
 
