@@ -365,7 +365,7 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
             {
                 branch.Parameters.AddWithValue("branch", inactiveBranchId);
                 branch.Parameters.AddWithValue("organization", resources.OrganizationId);
-                branch.Parameters.AddWithValue("code", "INACTIVE-" + Guid.NewGuid().ToString("N"));
+                branch.Parameters.AddWithValue("code", "I-" + Guid.NewGuid().ToString("N")[..12]);
                 branch.Parameters.Add("created", NpgsqlDbType.TimestampTz).Value = now;
                 branch.Parameters.AddWithValue("actor", ownerAccountId);
                 branch.Parameters.Add("updated", NpgsqlDbType.TimestampTz).Value = now;
@@ -386,7 +386,7 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
                 warehouse.Parameters.AddWithValue("warehouse", inactiveWarehouseId);
                 warehouse.Parameters.AddWithValue("organization", resources.OrganizationId);
                 warehouse.Parameters.AddWithValue("branch", resources.BranchId);
-                warehouse.Parameters.AddWithValue("code", "INACTIVE-" + Guid.NewGuid().ToString("N"));
+                warehouse.Parameters.AddWithValue("code", "I-" + Guid.NewGuid().ToString("N")[..12]);
                 warehouse.Parameters.Add("created", NpgsqlDbType.TimestampTz).Value = now;
                 warehouse.Parameters.AddWithValue("actor", ownerAccountId);
                 warehouse.Parameters.Add("updated", NpgsqlDbType.TimestampTz).Value = now;
