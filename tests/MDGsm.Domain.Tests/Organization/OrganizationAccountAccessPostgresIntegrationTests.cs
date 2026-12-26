@@ -19,6 +19,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using MDGsm.Organization.Application;
 using MDGsm.Organization.Contracts;
+using MDGsm.Organization.Domain;
 using MDGsm.Organization.Infrastructure;
 using Npgsql;
 using NpgsqlTypes;
@@ -172,7 +173,326 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
 
     [Fact]
     [Trait("Category", "Integration")]
-    public async Task IdentityAccess_organization_adapter_requires_the_exact_owner_account_and_session()
+    public async Task Explicit_branch_and_warehouse_grants_are_independent_and_replay_safe()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        await database.ApplyMigrationsAsync();
+        var ownerAccountId = Guid.CreateVersion7();
+        var targetAccountId = Guid.CreateVersion7();
+        var resources = await SeedOrganizationAccountAccessResourcesAsync(
+            database.ConnectionString, ownerAccountId);
+
+        await using var dataSource = NpgsqlDataSource.Create(database.ConnectionString);
+        var administration = new PostgresOrganizationAccountAccessAdministration(
+            new TestOrganizationAccountAccessAuthorization(ownerAccountId),
+            new PostgresOrganizationHistoryStore(dataSource));
+        var resolver = new PostgresOrganizationScopeResolver();
+
+        var branchCorrelationId = Guid.CreateVersion7();
+        const string branchGrantReason = "Explicit Branch assignment";
+        OrganizationAccountAccessSnapshot branchOnly;
+        await using (var connection = new NpgsqlConnection(database.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var transaction = await connection.BeginTransactionAsync();
+            branchOnly = await administration.GrantBranchAccessAsync(
+                targetAccountId, resources.BranchId, branchGrantReason,
+                branchCorrelationId, connection, transaction, CancellationToken.None);
+            await transaction.CommitAsync();
+        }
+
+        await using (var connection = new NpgsqlConnection(database.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var transaction = await connection.BeginTransactionAsync();
+            var replay = await administration.GrantBranchAccessAsync(
+                targetAccountId, resources.BranchId, branchGrantReason,
+                branchCorrelationId, connection, transaction, CancellationToken.None);
+            await transaction.CommitAsync();
+            Assert.Single(replay.BranchAssignments, x => x.IsUsable);
+        }
+
+        Assert.True(branchOnly.HasBranchAccess);
+        Assert.False(branchOnly.HasWarehouseAccess);
+        Assert.Single(branchOnly.BranchAssignments, x => x.IsUsable);
+        Assert.Empty(branchOnly.WarehouseAssignments);
+
+        // A Branch grant alone must not resolve the Warehouse, even when that
+        // Warehouse belongs to the granted Branch and is the Organization default.
+        await using (var connection = new NpgsqlConnection(database.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var transaction = await connection.BeginTransactionAsync();
+            var branchScope = await resolver.ResolveBranchAsync(
+                AccountReference.From(targetAccountId), BranchId.From(resources.BranchId),
+                connection, transaction, CancellationToken.None);
+            var warehouseScope = await resolver.ResolveWarehouseAsync(
+                AccountReference.From(targetAccountId), WarehouseId.From(resources.WarehouseId),
+                connection, transaction, CancellationToken.None);
+            Assert.Equal(OrganizationScopeResolutionStatus.Resolved, branchScope.Status);
+            Assert.Equal(OrganizationScopeResolutionStatus.Denied, warehouseScope.Status);
+            Assert.Null(warehouseScope.ResourceId);
+            await transaction.CommitAsync();
+        }
+
+        var warehouseCorrelationId = Guid.CreateVersion7();
+        const string warehouseGrantReason = "Explicit Warehouse assignment";
+        OrganizationAccountAccessSnapshot withWarehouse;
+        await using (var connection = new NpgsqlConnection(database.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var transaction = await connection.BeginTransactionAsync();
+            withWarehouse = await administration.GrantWarehouseAccessAsync(
+                targetAccountId, resources.WarehouseId, warehouseGrantReason,
+                warehouseCorrelationId, connection, transaction, CancellationToken.None);
+            await transaction.CommitAsync();
+        }
+
+        Assert.True(withWarehouse.HasBranchAccess);
+        Assert.True(withWarehouse.HasWarehouseAccess);
+        Assert.Single(withWarehouse.WarehouseAssignments, x => x.IsUsable);
+
+        // Exact same target grant is idempotent while its assignment is active:
+        // no duplicate assignment identity or duplicate immutable History is added.
+        await using (var connection = new NpgsqlConnection(database.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var transaction = await connection.BeginTransactionAsync();
+            var replay = await administration.GrantWarehouseAccessAsync(
+                targetAccountId, resources.WarehouseId, warehouseGrantReason,
+                warehouseCorrelationId, connection, transaction, CancellationToken.None);
+            await transaction.CommitAsync();
+            Assert.Single(replay.WarehouseAssignments, x => x.IsUsable);
+        }
+
+        await using (var connection = new NpgsqlConnection(database.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var transaction = await connection.BeginTransactionAsync();
+            var branchRevoked = await administration.RevokeBranchAccessAsync(
+                targetAccountId, "Branch revoked independently", Guid.CreateVersion7(),
+                connection, transaction, CancellationToken.None);
+            await transaction.CommitAsync();
+            Assert.False(branchRevoked.HasBranchAccess);
+            Assert.True(branchRevoked.HasWarehouseAccess);
+        }
+
+        await using (var connection = new NpgsqlConnection(database.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var transaction = await connection.BeginTransactionAsync();
+            var warehouseScope = await resolver.ResolveWarehouseAsync(
+                AccountReference.From(targetAccountId), WarehouseId.From(resources.WarehouseId),
+                connection, transaction, CancellationToken.None);
+            Assert.Equal(OrganizationScopeResolutionStatus.Resolved, warehouseScope.Status);
+            var warehouseRevoked = await administration.RevokeWarehouseAccessAsync(
+                targetAccountId, "Warehouse revoked independently", Guid.CreateVersion7(),
+                connection, transaction, CancellationToken.None);
+            Assert.False(warehouseRevoked.HasWarehouseAccess);
+            Assert.False(warehouseRevoked.HasBranchAccess);
+            await transaction.CommitAsync();
+        }
+
+        await AssertOrganizationAssignmentCountsAsync(
+            database.ConnectionString, targetAccountId,
+            expectedBranchRows: 1, expectedWarehouseRows: 1,
+            expectedHistoryRows: 4, expectedOutboxRows: 0);
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task Warehouse_only_grant_does_not_create_branch_access()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        await database.ApplyMigrationsAsync();
+        var ownerAccountId = Guid.CreateVersion7();
+        var warehouseOnlyAccountId = Guid.CreateVersion7();
+        var resources = await SeedOrganizationAccountAccessResourcesAsync(
+            database.ConnectionString, ownerAccountId);
+        await using var dataSource = NpgsqlDataSource.Create(database.ConnectionString);
+        var administration = new PostgresOrganizationAccountAccessAdministration(
+            new TestOrganizationAccountAccessAuthorization(ownerAccountId),
+            new PostgresOrganizationHistoryStore(dataSource));
+        var resolver = new PostgresOrganizationScopeResolver();
+
+        await using (var connection = new NpgsqlConnection(database.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var transaction = await connection.BeginTransactionAsync();
+            var snapshot = await administration.GrantWarehouseAccessAsync(
+                warehouseOnlyAccountId, resources.WarehouseId, "Warehouse only",
+                Guid.CreateVersion7(), connection, transaction, CancellationToken.None);
+            Assert.False(snapshot.HasBranchAccess);
+            Assert.True(snapshot.HasWarehouseAccess);
+            Assert.Empty(snapshot.BranchAssignments);
+            Assert.Single(snapshot.WarehouseAssignments, x => x.IsUsable);
+            await transaction.CommitAsync();
+        }
+
+        await using (var connection = new NpgsqlConnection(database.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var transaction = await connection.BeginTransactionAsync();
+            var branchScope = await resolver.ResolveBranchAsync(
+                AccountReference.From(warehouseOnlyAccountId), BranchId.From(resources.BranchId),
+                connection, transaction, CancellationToken.None);
+            var warehouseScope = await resolver.ResolveWarehouseAsync(
+                AccountReference.From(warehouseOnlyAccountId), WarehouseId.From(resources.WarehouseId),
+                connection, transaction, CancellationToken.None);
+            Assert.Equal(OrganizationScopeResolutionStatus.Denied, branchScope.Status);
+            Assert.Equal(OrganizationScopeResolutionStatus.Resolved, warehouseScope.Status);
+            await transaction.CommitAsync();
+        }
+
+        await using (var connection = new NpgsqlConnection(database.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var transaction = await connection.BeginTransactionAsync();
+            var snapshot = await administration.RevokeWarehouseAccessAsync(
+                warehouseOnlyAccountId, "Warehouse only revoked", Guid.CreateVersion7(),
+                connection, transaction, CancellationToken.None);
+            Assert.False(snapshot.HasBranchAccess);
+            Assert.False(snapshot.HasWarehouseAccess);
+            await transaction.CommitAsync();
+        }
+
+        await AssertOrganizationAssignmentCountsAsync(
+            database.ConnectionString, warehouseOnlyAccountId,
+            expectedBranchRows: 0, expectedWarehouseRows: 1,
+            expectedHistoryRows: 2, expectedOutboxRows: 0);
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task Concurrent_exact_branch_grants_create_one_assignment_and_one_history_event()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        await database.ApplyMigrationsAsync();
+        var ownerAccountId = Guid.CreateVersion7();
+        var targetAccountId = Guid.CreateVersion7();
+        var resources = await SeedOrganizationAccountAccessResourcesAsync(
+            database.ConnectionString, ownerAccountId);
+        await using var dataSource = NpgsqlDataSource.Create(database.ConnectionString);
+        var administration = new PostgresOrganizationAccountAccessAdministration(
+            new TestOrganizationAccountAccessAuthorization(ownerAccountId),
+            new PostgresOrganizationHistoryStore(dataSource));
+
+        async Task<OrganizationAccountAccessSnapshot> GrantAsync()
+        {
+            await using var connection = new NpgsqlConnection(database.ConnectionString);
+            await connection.OpenAsync();
+            await using var transaction = await connection.BeginTransactionAsync();
+            var snapshot = await administration.GrantBranchAccessAsync(
+                targetAccountId, resources.BranchId, "Concurrent exact Branch grant",
+                Guid.CreateVersion7(), connection, transaction, CancellationToken.None);
+            await transaction.CommitAsync();
+            return snapshot;
+        }
+
+        var results = await Task.WhenAll(GrantAsync(), GrantAsync());
+        Assert.All(results, result => Assert.True(result.HasBranchAccess));
+        Assert.Single(results.SelectMany(x => x.BranchAssignments).Where(x => x.IsUsable)
+            .Select(x => x.AssignmentId).Distinct());
+        await AssertOrganizationAssignmentCountsAsync(
+            database.ConnectionString, targetAccountId,
+            expectedBranchRows: 1, expectedWarehouseRows: 0,
+            expectedHistoryRows: 1, expectedOutboxRows: 0);
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task Inactive_resource_ids_cannot_be_granted()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        await database.ApplyMigrationsAsync();
+        var ownerAccountId = Guid.CreateVersion7();
+        var targetAccountId = Guid.CreateVersion7();
+        var resources = await SeedOrganizationAccountAccessResourcesAsync(
+            database.ConnectionString, ownerAccountId);
+        var inactiveBranchId = Guid.CreateVersion7();
+        var inactiveWarehouseId = Guid.CreateVersion7();
+        var now = DateTimeOffset.UtcNow;
+
+        await using (var connection = new NpgsqlConnection(database.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var transaction = await connection.BeginTransactionAsync();
+            await using (var branch = new NpgsqlCommand("""
+                INSERT INTO organization.branches
+                    (branch_id, organization_id, branch_code, branch_name, lifecycle_state, row_version,
+                     created_at_utc, created_by_account_id, updated_at_utc, updated_by_account_id)
+                VALUES
+                    (@branch, @organization, @code, 'Inactive Branch', 'INACTIVE', 1,
+                     @created, @actor, @updated, @updated_by);
+                """, connection, transaction))
+            {
+                branch.Parameters.AddWithValue("branch", inactiveBranchId);
+                branch.Parameters.AddWithValue("organization", resources.OrganizationId);
+                branch.Parameters.AddWithValue("code", "I-" + Guid.NewGuid().ToString("N")[..12]);
+                branch.Parameters.Add("created", NpgsqlDbType.TimestampTz).Value = now;
+                branch.Parameters.AddWithValue("actor", ownerAccountId);
+                branch.Parameters.Add("updated", NpgsqlDbType.TimestampTz).Value = now;
+                branch.Parameters.AddWithValue("updated_by", ownerAccountId);
+                await branch.ExecuteNonQueryAsync();
+            }
+
+            await using (var warehouse = new NpgsqlCommand("""
+                INSERT INTO organization.warehouses
+                    (warehouse_id, organization_id, branch_id, warehouse_code, warehouse_name,
+                     lifecycle_state, row_version, created_at_utc, created_by_account_id,
+                     updated_at_utc, updated_by_account_id)
+                VALUES
+                    (@warehouse, @organization, @branch, @code, 'Inactive Warehouse',
+                     'INACTIVE', 1, @created, @actor, @updated, @updated_by);
+                """, connection, transaction))
+            {
+                warehouse.Parameters.AddWithValue("warehouse", inactiveWarehouseId);
+                warehouse.Parameters.AddWithValue("organization", resources.OrganizationId);
+                warehouse.Parameters.AddWithValue("branch", resources.BranchId);
+                warehouse.Parameters.AddWithValue("code", "I-" + Guid.NewGuid().ToString("N")[..12]);
+                warehouse.Parameters.Add("created", NpgsqlDbType.TimestampTz).Value = now;
+                warehouse.Parameters.AddWithValue("actor", ownerAccountId);
+                warehouse.Parameters.Add("updated", NpgsqlDbType.TimestampTz).Value = now;
+                warehouse.Parameters.AddWithValue("updated_by", ownerAccountId);
+                await warehouse.ExecuteNonQueryAsync();
+            }
+            await transaction.CommitAsync();
+        }
+
+        await using var dataSource = NpgsqlDataSource.Create(database.ConnectionString);
+        var administration = new PostgresOrganizationAccountAccessAdministration(
+            new TestOrganizationAccountAccessAuthorization(ownerAccountId),
+            new PostgresOrganizationHistoryStore(dataSource));
+
+        await using (var connection = new NpgsqlConnection(database.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var transaction = await connection.BeginTransactionAsync();
+            await Assert.ThrowsAsync<InvalidOperationException>(() => administration.GrantBranchAccessAsync(
+                targetAccountId, inactiveBranchId, "Inactive Branch", Guid.CreateVersion7(),
+                connection, transaction, CancellationToken.None));
+            await transaction.RollbackAsync();
+        }
+
+        await using (var connection = new NpgsqlConnection(database.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var transaction = await connection.BeginTransactionAsync();
+            await Assert.ThrowsAsync<InvalidOperationException>(() => administration.GrantWarehouseAccessAsync(
+                targetAccountId, inactiveWarehouseId, "Inactive Warehouse", Guid.CreateVersion7(),
+                connection, transaction, CancellationToken.None));
+            await transaction.RollbackAsync();
+        }
+
+        await AssertOrganizationAssignmentCountsAsync(
+            database.ConnectionString, targetAccountId,
+            expectedBranchRows: 0, expectedWarehouseRows: 0,
+            expectedHistoryRows: 0, expectedOutboxRows: 0);
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task IdentityAccess_organization_adapter_requires_the_transaction_scoped_owner_proof()
     {
         await using var database = await TestDatabase.CreateAsync();
         var actorAccountId = Guid.CreateVersion7();
@@ -189,7 +509,7 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
             actorSessionId,
             1,
             MDGsm.IdentityAccess.Contracts.ModuleContractVersion.Current,
-            "test_live_permission");
+            "immutable_installation_owner_binding");
         var owner = new ProductOwnerAuthorityDecision(
             ProductOwnerAuthorityStatus.BoundOwner,
             actorAccountId,
@@ -206,9 +526,12 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
         Assert.Equal(OrganizationAccountAccessAuthorizationStatus.Allowed, allowed.Status);
         Assert.Equal(actorAccountId, allowed.ActorAccountId);
 
-        var wrongSessionOwner = owner with { PrincipalSessionId = Guid.CreateVersion7() };
+        var nonOwnerPermission = permission with
+        {
+            ReasonCode = "live_account_permission_override_or_role_locked_until_transaction_end"
+        };
         var deniedAdapter = new IdentityAccessOrganizationAccountAccessAuthorizationAdapter(
-            new FixedIdentityAccessAuthorizationContract(permission, wrongSessionOwner));
+            new FixedIdentityAccessAuthorizationContract(nonOwnerPermission, owner));
         var denied = await deniedAdapter.AuthorizeProductOwnerInTransactionAsync(
             "identity.accounts.update", connection, transaction, CancellationToken.None);
 
@@ -286,7 +609,7 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
         await database.ApplyMigrationsAsync();
         var ownerAccountId = Guid.CreateVersion7();
         var targetAccountId = Guid.CreateVersion7();
-        await SeedOrganizationAccountAccessResourcesAsync(database.ConnectionString, ownerAccountId);
+        var resources = await SeedOrganizationAccountAccessResourcesAsync(database.ConnectionString, ownerAccountId);
 
         await using var dataSource = NpgsqlDataSource.Create(database.ConnectionString);
         var administration = new PostgresOrganizationAccountAccessAdministration(
@@ -305,6 +628,28 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
                     connection,
                     transaction,
                     CancellationToken.None));
+            await transaction.RollbackAsync();
+        }
+
+        await using (var connection = new NpgsqlConnection(database.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var transaction = await connection.BeginTransactionAsync();
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                administration.GrantBranchAccessAsync(
+                    targetAccountId, resources.BranchId, "Untrusted Branch grant", Guid.CreateVersion7(),
+                    connection, transaction, CancellationToken.None));
+            await transaction.RollbackAsync();
+        }
+
+        await using (var connection = new NpgsqlConnection(database.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var transaction = await connection.BeginTransactionAsync();
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                administration.GrantWarehouseAccessAsync(
+                    targetAccountId, resources.WarehouseId, "Untrusted Warehouse grant", Guid.CreateVersion7(),
+                    connection, transaction, CancellationToken.None));
             await transaction.RollbackAsync();
         }
 
@@ -569,7 +914,9 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
             CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return Task.FromResult(owner);
+            _ = owner;
+            throw new NotSupportedException(
+                "Organization authorization must use the transaction-scoped IdentityAccess Owner proof.");
         }
     }
 
