@@ -77,9 +77,9 @@ BEGIN
 
     IF EXISTS (
         SELECT 1 FROM accounting.coa_current_account_definitions
-        WHERE account_code<>'5106'
-          AND (account_code IN ('1101','1104','2101') AND definition_version<>4
-            OR account_code NOT IN ('1101','1104','2101') AND definition_version<>3)
+        WHERE (account_code IN ('1101','1104','2101','5106') AND definition_version<>5)
+           OR (account_code NOT IN ('1101','1104','2101','5106') AND definition_version<>4)
+           OR account_status IS DISTINCT FROM 'ACTIVE'
     ) THEN
         RAISE EXCEPTION 'The current account view must retain Stage 3 v3 and the three independently tested v4 concurrency continuations.';
     END IF;
@@ -112,10 +112,10 @@ BEGIN
         INSERT INTO accounting.coa_account_definition_sources
             (account_code,definition_version,attribute_name,source_kind,evidence_status,
              source_ref,source_version,source_locator,source_value,decision_ref,decision_version)
-        VALUES ('5106',5,'account_status','CONTROLLED_WORKPAPER','UNRESOLVED',
-                'COA-STATUS-0039-RESERVATION',1,
-                '0039 lifecycle status preserved by the 0040 negative proof',
-                '"UNRESOLVED"'::jsonb,NULL,NULL);
+        VALUES ('5106',6,'account_status','OWNER_DECISION','OWNER_DECISION_REFERENCE',
+                 'COA-OWNER-ACTIVATE-ALL-81-20261226',1,
+                 '0051 lifecycle status preserved by the 0040 negative proof',
+                 '"ACTIVE"'::jsonb,'COA-OWNER-ACTIVATE-ALL-81-20261226',1);
         INSERT INTO accounting.coa_account_canonical_feature_evidence
             (account_code,definition_version,feature_name,feature_status,canonical_value,
              source_kind,source_evidence_status,source_ref,source_version,source_locator,rationale)
@@ -156,7 +156,7 @@ BEGIN
              canonical_level,account_class,nature,normal_balance,postable,direct_posting_allowed,
              subledger_contract,tax_mode_constraint,effective_from,effective_to,
              canonical_status,release_scope,posting_eligibility,definition_reason,account_status)
-        SELECT account_code,5,canonical_title_fa,canonical_title_en,parent_account_code,
+        SELECT account_code,6,canonical_title_fa,canonical_title_en,parent_account_code,
                canonical_level,account_class,NULL,NULL,FALSE,FALSE,
                subledger_contract,tax_mode_constraint,effective_from,effective_to,
                canonical_status,release_scope,posting_eligibility,
@@ -167,14 +167,14 @@ BEGIN
         INSERT INTO accounting.coa_account_definition_sources
             (account_code,definition_version,attribute_name,source_kind,evidence_status,
              source_ref,source_version,source_locator,source_value,decision_ref,decision_version)
-        VALUES ('5106',5,'account_status','CONTROLLED_WORKPAPER','UNRESOLVED',
-                'COA-STATUS-0039-RESERVATION',1,
-                '0039 lifecycle status preserved by the 0040 NULL-attribute negative proof',
-                '"UNRESOLVED"'::jsonb,NULL,NULL);
+        VALUES ('5106',6,'account_status','OWNER_DECISION','OWNER_DECISION_REFERENCE',
+                 'COA-OWNER-ACTIVATE-ALL-81-20261226',1,
+                 '0051 lifecycle status preserved by the 0040 NULL-attribute negative proof',
+                 '"ACTIVE"'::jsonb,'COA-OWNER-ACTIVATE-ALL-81-20261226',1);
         INSERT INTO accounting.coa_account_canonical_feature_evidence
             (account_code,definition_version,feature_name,feature_status,canonical_value,
              source_kind,source_evidence_status,source_ref,source_version,source_locator,rationale)
-        SELECT d.account_code,5,f.feature_name,'BLOCKED',f.canonical_value,
+        SELECT d.account_code,6,f.feature_name,'BLOCKED',f.canonical_value,
                'SOURCE_REGISTER','UNRESOLVED','COA-76-SOURCE-REGISTER',1,
                '0040 NULL-value negative proof fixture','Blocked test evidence; this row does not authorize canonical values.'
           FROM accounting.coa_account_definitions d
