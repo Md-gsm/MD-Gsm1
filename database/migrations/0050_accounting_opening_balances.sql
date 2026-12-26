@@ -996,7 +996,20 @@ REVOKE ALL ON TABLE
     accounting.audit_outbox_events,
     accounting.audit_outbox_delivery
 FROM PUBLIC;
-REVOKE ALL ON ALL FUNCTIONS IN SCHEMA accounting FROM PUBLIC;
+REVOKE ALL ON FUNCTION
+    accounting.opening_balance_guard_eligibility_insert(),
+    accounting.opening_balance_reject_mutation(),
+    accounting.opening_balance_reject_truncate(),
+    accounting.opening_balance_guard_document_insert(),
+    accounting.opening_balance_guard_document_line_insert(),
+    accounting.opening_balance_guard_document_update(),
+    accounting.opening_balance_guard_journal_insert(),
+    accounting.opening_balance_guard_journal_update(),
+    accounting.opening_balance_guard_journal_line_insert(),
+    accounting.opening_balance_check_deferred_journal_balance(),
+    accounting.opening_balance_guard_outbox_delivery_update(),
+    accounting.opening_balance_record_document_history()
+FROM PUBLIC;
 
 COMMENT ON TABLE accounting.opening_balance_account_eligibility IS
     'Versioned, evidence-linked allow/block decisions for the opening-balance workflow only. This table never enables general FE Posting.';
