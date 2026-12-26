@@ -8,14 +8,14 @@ namespace MDGsm.Accounting.Application;
 public sealed record PostingSourceEventEnvelope(
     string SourceModule, string SourceDocumentId, string SourceEventId, string SourceEventType,
     string FinancialEventId, string SourceVersion, Guid OrganizationId, Guid FiscalPeriodId,
-    DateOnly EffectiveDate, string PayloadSha256, string EvidenceReference, string ActorReference,
+    DateOnly EffectiveDate, bool RecognitionEvidencePresent, string PayloadSha256, string EvidenceReference, string ActorReference,
     string AuditCorrelationReference, IReadOnlyDictionary<string, string> Values);
 
 /// <summary>Canonical source facts returned by a trusted module-owned validator.</summary>
 public sealed record ValidatedPostingSourceEvent(
     string SourceModule, string SourceDocumentId, string SourceEventId, string SourceEventType,
     string FinancialEventId, string SourceVersion, Guid OrganizationId, Guid FiscalPeriodId,
-    DateOnly EffectiveDate, string PayloadSha256, string EvidenceReference, string ActorReference,
+    DateOnly EffectiveDate, bool RecognitionEvidencePresent, string PayloadSha256, string EvidenceReference, string ActorReference,
     string AuditCorrelationReference, IReadOnlyDictionary<string, string> Values);
 
 public interface IPostingSourceEventValidator
@@ -98,7 +98,7 @@ public sealed class GenericPostingWriter(
 
         var preflightResult = await preflight.EvaluateAsync(
             new PostingPreflightRequest(validated.FinancialEventId, validated.EffectiveDate,
-                !string.IsNullOrWhiteSpace(validated.EvidenceReference), taxPolicy), cancellationToken).ConfigureAwait(false);
+                validated.RecognitionEvidencePresent, taxPolicy), cancellationToken).ConfigureAwait(false);
         if (!preflightResult.IsEligible)
             return GenericPostingResult.Failure(GenericPostingOutcome.PostingBlocked, "accounting_posting_preflight_blocked");
 
@@ -144,7 +144,7 @@ public sealed class GenericPostingWriter(
         envelope.SourceEventId == value.SourceEventId && envelope.SourceEventType == value.SourceEventType &&
         envelope.FinancialEventId == value.FinancialEventId && envelope.SourceVersion == value.SourceVersion &&
         envelope.OrganizationId == value.OrganizationId && envelope.FiscalPeriodId == value.FiscalPeriodId &&
-        envelope.EffectiveDate == value.EffectiveDate && envelope.PayloadSha256 == value.PayloadSha256 &&
+        envelope.EffectiveDate == value.EffectiveDate && envelope.RecognitionEvidencePresent == value.RecognitionEvidencePresent && envelope.PayloadSha256 == value.PayloadSha256 &&
         envelope.EvidenceReference == value.EvidenceReference && envelope.ActorReference == value.ActorReference &&
         envelope.AuditCorrelationReference == value.AuditCorrelationReference && value.Values is not null &&
         value.Values.Count == envelope.Values.Count &&
