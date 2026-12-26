@@ -73,6 +73,8 @@ DECLARE
     v_account_id uuid;
     v_record_kind text;
     v_account_status text;
+    v_canonical_status text;
+    v_nature text;
     v_normal_balance text;
     v_latest_definition integer;
     v_evidence_status text;
@@ -82,8 +84,10 @@ DECLARE
 BEGIN
     PERFORM pg_advisory_xact_lock(hashtext(NEW.account_code), 50050);
 
-    SELECT r.account_id, r.record_kind, d.account_status, d.normal_balance, d.definition_version
-      INTO v_account_id, v_record_kind, v_account_status, v_normal_balance, v_latest_definition
+    SELECT r.account_id, r.record_kind, d.account_status, d.normal_balance, d.definition_version,
+           d.nature, d.canonical_status
+      INTO v_account_id, v_record_kind, v_account_status, v_normal_balance, v_latest_definition,
+           v_nature, v_canonical_status
       FROM accounting.coa_account_registry r
       JOIN accounting.coa_account_definitions d ON d.account_code=r.account_code
      WHERE r.account_code=NEW.account_code
@@ -102,13 +106,25 @@ BEGIN
             USING ERRCODE='23514';
     END IF;
 
-    SELECT coalesce(t.has_children, true)
-      INTO v_has_children
-      FROM accounting.coa_current_account_tree t
-     WHERE t.node_kind='ACCOUNT' AND t.account_code=NEW.account_code;
-    IF NOT FOUND OR v_has_children THEN
-        RAISE EXCEPTION 'Opening-balance eligibility is limited to explicit leaf accounts; summary accounts are rejected.'
-            USING ERRCODE='23514';
+    IF NEW.disposition='ALLOW' THEN
+        SELECT coalesce(t.has_children, true)
+          INTO v_has_children
+          FROM accounting.coa_current_account_tree t
+         WHERE t.node_kind='ACCOUNT' AND t.account_code=NEW.account_code;
+        IF NOT FOUND OR v_has_children THEN
+            RAISE EXCEPTION 'Opening-balance eligibility is limited to explicit leaf accounts; summary accounts are rejected.'
+                USING ERRCODE='23514';
+        END IF;
+
+        -- Opening-balance ALLOW is a separate, narrow release. It still requires a
+        -- source-backed canonical nature/normal side and a ControlOnly account;
+        -- ACTIVE lifecycle alone is never sufficient and DesignOnly/unresolved
+        -- classifications cannot be promoted by an opening-balance decision.
+        IF v_nature IS NULL OR v_normal_balance IS NULL
+           OR v_canonical_status IS DISTINCT FROM 'CONTROL_ONLY' THEN
+            RAISE EXCEPTION 'Opening-balance ALLOW requires a ControlOnly leaf with resolved canonical Nature and NormalBalance.'
+                USING ERRCODE='23514';
+        END IF;
     END IF;
 
     SELECT evidence_status, source_sha256
