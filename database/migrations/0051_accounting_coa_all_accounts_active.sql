@@ -144,10 +144,7 @@ SELECT d.account_code,d.definition_version,'LifecycleStatus','VERIFIED',
        'COA-OWNER-ACTIVATE-ALL-81-20261226',1,
        'Product Owner authorization 2026-12-26: lifecycle status ACTIVE',
        'COA-OWNER-ACTIVATE-ALL-81-20261226',1,NULL
-  FROM accounting.coa_current_account_definitions prior
-  JOIN accounting.coa_account_definitions d
-    ON d.account_code=prior.account_code
-   AND d.definition_version=prior.definition_version+1
+  FROM accounting.coa_current_account_definitions d
  ORDER BY d.account_code;
 
 DO $verification$
