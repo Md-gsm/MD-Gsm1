@@ -36,6 +36,12 @@ public static class IdentityAccessOwnerAdministrationEndpoints
             "/api/v1/identity/owner/accounts/{accountId:guid}/organization-access/defaults/restore",
             RestoreDefaultOrganizationAccessAsync);
         endpoints.MapPost(
+            "/api/v1/identity/owner/accounts/{accountId:guid}/organization-access/branch/grant",
+            GrantOrganizationBranchAccessAsync);
+        endpoints.MapPost(
+            "/api/v1/identity/owner/accounts/{accountId:guid}/organization-access/warehouse/grant",
+            GrantOrganizationWarehouseAccessAsync);
+        endpoints.MapPost(
             "/api/v1/identity/owner/accounts/{accountId:guid}/organization-access/branch/revoke",
             RevokeOrganizationBranchAccessAsync);
         endpoints.MapPost(
@@ -385,6 +391,103 @@ public static class IdentityAccessOwnerAdministrationEndpoints
                 organizationAccess.RestoreDefaultAccessAsync(
                     target, reason, correlation, connection, transaction, token),
             cancellationToken);
+
+    private static Task<IResult> GrantOrganizationBranchAccessAsync(
+        Guid accountId,
+        OwnerOrganizationBranchAccessGrantRequest request,
+        NpgsqlDataSource dataSource,
+        IAccountStore accounts,
+        IOrganizationAccountAccessAdministration organizationAccess,
+        IConfiguration configuration,
+        CancellationToken cancellationToken) =>
+        ChangeOrganizationAssignmentAsync(
+            accountId,
+            request?.BranchId ?? Guid.Empty,
+            request?.CorrelationId ?? Guid.Empty,
+            request?.Reason,
+            dataSource,
+            accounts,
+            organizationAccess,
+            configuration,
+            (target, resourceId, reason, correlation, connection, transaction, token) =>
+                organizationAccess.GrantBranchAccessAsync(
+                    target, resourceId, reason, correlation, connection, transaction, token),
+            cancellationToken);
+
+    private static Task<IResult> GrantOrganizationWarehouseAccessAsync(
+        Guid accountId,
+        OwnerOrganizationWarehouseAccessGrantRequest request,
+        NpgsqlDataSource dataSource,
+        IAccountStore accounts,
+        IOrganizationAccountAccessAdministration organizationAccess,
+        IConfiguration configuration,
+        CancellationToken cancellationToken) =>
+        ChangeOrganizationAssignmentAsync(
+            accountId,
+            request?.WarehouseId ?? Guid.Empty,
+            request?.CorrelationId ?? Guid.Empty,
+            request?.Reason,
+            dataSource,
+            accounts,
+            organizationAccess,
+            configuration,
+            (target, resourceId, reason, correlation, connection, transaction, token) =>
+                organizationAccess.GrantWarehouseAccessAsync(
+                    target, resourceId, reason, correlation, connection, transaction, token),
+            cancellationToken);
+
+    private static async Task<IResult> ChangeOrganizationAssignmentAsync(
+        Guid accountId,
+        Guid resourceId,
+        Guid correlationId,
+        string? reason,
+        NpgsqlDataSource dataSource,
+        IAccountStore accounts,
+        IOrganizationAccountAccessAdministration organizationAccess,
+        IConfiguration configuration,
+        Func<Guid, Guid, string, Guid, NpgsqlConnection, NpgsqlTransaction, CancellationToken,
+            Task<OrganizationAccountAccessSnapshot>> grant,
+        CancellationToken cancellationToken)
+    {
+        if (!IsOrganizationAccountAccessRuntimeEnabled(configuration))
+            return OrganizationAccountAccessUnavailable();
+        if (accountId == Guid.Empty || resourceId == Guid.Empty || correlationId == Guid.Empty
+            || !ReasonIsValid(reason))
+            return Results.BadRequest(new { error = "organization_account_assignment_grant_payload_invalid" });
+
+        try
+        {
+            await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+            await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+            var snapshot = await grant(
+                accountId, resourceId, reason!.Trim(), correlationId, connection, transaction, cancellationToken);
+
+            var target = await accounts.FindByIdAsync(AccountId.From(accountId), cancellationToken);
+            if (target is null)
+                return Results.NotFound(new { error = "identity_owner_target_not_found" });
+            if (!target.IsEnabled)
+                return Results.Conflict(new { error = "identity_owner_target_disabled" });
+
+            await transaction.CommitAsync(cancellationToken);
+            return Results.Ok(snapshot);
+        }
+        catch (PostgresException exception) { return MapDatabaseFailure(exception); }
+        catch (UnauthorizedAccessException) { return Results.StatusCode(StatusCodes.Status403Forbidden); }
+        catch (NpgsqlException)
+        {
+            return Results.Json(new { error = "organization_account_access_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (OrganizationAccountAccessUnavailableException)
+        {
+            return Results.Json(new { error = "organization_account_access_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (InvalidOperationException)
+        {
+            return Results.Conflict(new { error = "organization_account_assignment_conflict" });
+        }
+    }
 
     private static Task<IResult> RevokeOrganizationBranchAccessAsync(
         Guid accountId,
@@ -767,4 +870,6 @@ public static class IdentityAccessOwnerAdministrationEndpoints
     }
 
     public sealed record OwnerOrganizationAccountAccessChangeRequest(Guid CorrelationId, string Reason);
+    public sealed record OwnerOrganizationBranchAccessGrantRequest(Guid BranchId, Guid CorrelationId, string Reason);
+    public sealed record OwnerOrganizationWarehouseAccessGrantRequest(Guid WarehouseId, Guid CorrelationId, string Reason);
 }

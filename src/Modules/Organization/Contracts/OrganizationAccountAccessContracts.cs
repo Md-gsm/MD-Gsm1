@@ -95,6 +95,33 @@ public interface IOrganizationAccountAccessAdministration
         DbTransaction transaction,
         CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Grants exactly the selected active Branch. This operation never creates,
+    /// changes or implies a Warehouse assignment.
+    /// </summary>
+    Task<OrganizationAccountAccessSnapshot> GrantBranchAccessAsync(
+        Guid accountId,
+        Guid branchId,
+        string reason,
+        Guid correlationId,
+        DbConnection connection,
+        DbTransaction transaction,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Grants exactly the selected active Warehouse after validating that it and
+    /// its current Branch are active and belong to the active Organization.
+    /// A Branch assignment is not required and is never inferred.
+    /// </summary>
+    Task<OrganizationAccountAccessSnapshot> GrantWarehouseAccessAsync(
+        Guid accountId,
+        Guid warehouseId,
+        string reason,
+        Guid correlationId,
+        DbConnection connection,
+        DbTransaction transaction,
+        CancellationToken cancellationToken);
+
     Task<OrganizationAccountAccessSnapshot> RevokeBranchAccessAsync(
         Guid accountId,
         string reason,

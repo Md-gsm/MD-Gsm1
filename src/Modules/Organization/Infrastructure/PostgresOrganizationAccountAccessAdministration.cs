@@ -89,6 +89,50 @@ public sealed class PostgresOrganizationAccountAccessAdministration : IOrganizat
             postgres.Connection, postgres.Transaction, cancellationToken);
     }
 
+    public async Task<OrganizationAccountAccessSnapshot> GrantBranchAccessAsync(
+        Guid accountId,
+        Guid branchId,
+        string reason,
+        Guid correlationId,
+        DbConnection connection,
+        DbTransaction transaction,
+        CancellationToken cancellationToken)
+    {
+        EnsureAccountId(accountId);
+        EnsureResourceId(branchId, nameof(branchId));
+        EnsureReason(reason);
+        EnsureCorrelationId(correlationId);
+        var postgres = RequireTransaction(connection, transaction);
+        var actorAccountId = await RequireProductOwnerAsync(
+            "identity.accounts.update", connection, transaction, cancellationToken);
+
+        return await GrantAssignmentCoreAsync(
+            accountId, actorAccountId, OrganizationAccountAssignmentKind.Branch, branchId,
+            reason.Trim(), correlationId, postgres.Connection, postgres.Transaction, cancellationToken);
+    }
+
+    public async Task<OrganizationAccountAccessSnapshot> GrantWarehouseAccessAsync(
+        Guid accountId,
+        Guid warehouseId,
+        string reason,
+        Guid correlationId,
+        DbConnection connection,
+        DbTransaction transaction,
+        CancellationToken cancellationToken)
+    {
+        EnsureAccountId(accountId);
+        EnsureResourceId(warehouseId, nameof(warehouseId));
+        EnsureReason(reason);
+        EnsureCorrelationId(correlationId);
+        var postgres = RequireTransaction(connection, transaction);
+        var actorAccountId = await RequireProductOwnerAsync(
+            "identity.accounts.update", connection, transaction, cancellationToken);
+
+        return await GrantAssignmentCoreAsync(
+            accountId, actorAccountId, OrganizationAccountAssignmentKind.Warehouse, warehouseId,
+            reason.Trim(), correlationId, postgres.Connection, postgres.Transaction, cancellationToken);
+    }
+
     public async Task<OrganizationAccountAccessSnapshot> RevokeBranchAccessAsync(
         Guid accountId,
         string reason,
@@ -259,6 +303,109 @@ public sealed class PostgresOrganizationAccountAccessAdministration : IOrganizat
                 OrganizationHistoryField.WarehouseId,
                 resources.WarehouseId);
             await AppendHistoryAsync(record, connection, transaction, cancellationToken);
+        }
+
+        return await ReadSnapshotAsync(accountId, connection, transaction, cancellationToken);
+    }
+
+    private async Task<OrganizationAccountAccessSnapshot> GrantAssignmentCoreAsync(
+        Guid accountId,
+        Guid actorAccountId,
+        OrganizationAccountAssignmentKind kind,
+        Guid resourceId,
+        string reason,
+        Guid correlationId,
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        CancellationToken cancellationToken)
+    {
+        // IdentityAccess locks the live Product Owner permission and immutable
+        // binding in this transaction. Organization then locks its active root,
+        // the exact selected resource, the account assignment set and History.
+        var organizationId = await LockSingleOrganizationAsync(connection, transaction, cancellationToken);
+        if (kind == OrganizationAccountAssignmentKind.Branch)
+        {
+            await LockActiveBranchForAssignmentAsync(
+                organizationId, resourceId, connection, transaction, cancellationToken);
+        }
+        else
+        {
+            await LockActiveWarehouseForAssignmentAsync(
+                organizationId, resourceId, connection, transaction, cancellationToken);
+        }
+
+        await AcquireAccountAssignmentLockAsync(connection, transaction, accountId, cancellationToken);
+        var now = await ReadDatabaseTimeAsync(connection, transaction, cancellationToken);
+
+        if (kind == OrganizationAccountAssignmentKind.Branch)
+        {
+            var active = await ReadActiveBranchAssignmentsForUpdateAsync(
+                accountId, connection, transaction, cancellationToken);
+            if (active.Count > 1 || (active.Count == 1 && active[0].BranchId != resourceId))
+                throw new InvalidOperationException("The account has a conflicting active Branch assignment.");
+
+            if (active.Count == 1)
+            {
+                await EnsureAssignmentEvidenceAsync(
+                    OrganizationResourceKind.AccountBranchAssignment,
+                    active[0].AssignmentId,
+                    accountId,
+                    "organization.assignment.branch.first.run.created",
+                    "organization.account.branch.assignment.created",
+                    connection,
+                    transaction,
+                    cancellationToken);
+            }
+            else
+            {
+                var assignmentId = Guid.CreateVersion7();
+                await InsertBranchAssignmentAsync(
+                    assignmentId, accountId, resourceId, actorAccountId,
+                    reason, correlationId, now, connection, transaction, cancellationToken);
+                await AppendHistoryAsync(
+                    CreateAssignmentHistory(
+                        assignmentId, actorAccountId, accountId,
+                        OrganizationResourceKind.AccountBranchAssignment,
+                        "organization.account.branch.assignment.created",
+                        reason, now, 1, correlationId,
+                        OrganizationHistoryField.BranchId, resourceId),
+                    connection, transaction, cancellationToken);
+            }
+        }
+        else
+        {
+            var active = await ReadActiveWarehouseAssignmentsForUpdateAsync(
+                accountId, connection, transaction, cancellationToken);
+            if (active.Count > 1 || (active.Count == 1 && active[0].WarehouseId != resourceId))
+                throw new InvalidOperationException("The account has a conflicting active Warehouse assignment.");
+
+            if (active.Count == 1)
+            {
+                await EnsureAssignmentEvidenceAsync(
+                    OrganizationResourceKind.AccountWarehouseAssignment,
+                    active[0].AssignmentId,
+                    accountId,
+                    "organization.assignment.warehouse.first.run.created",
+                    "organization.account.warehouse.assignment.created",
+                    connection,
+                    transaction,
+                    cancellationToken);
+            }
+            else
+            {
+                var assignmentId = Guid.CreateVersion7();
+                await InsertWarehouseAssignmentAsync(
+                    assignmentId, accountId, resourceId, actorAccountId,
+                    reason, correlationId, now, connection, transaction, cancellationToken);
+                await AppendHistoryAsync(
+                    CreateAssignmentHistory(
+                        assignmentId, actorAccountId, accountId,
+                        OrganizationResourceKind.AccountWarehouseAssignment,
+                        "organization.account.warehouse.assignment.created",
+                        reason, now, 1, correlationId,
+                        OrganizationHistoryField.WarehouseId, resourceId),
+                    connection, transaction, cancellationToken);
+            }
         }
 
         return await ReadSnapshotAsync(accountId, connection, transaction, cancellationToken);
@@ -480,6 +627,55 @@ public sealed class PostgresOrganizationAccountAccessAdministration : IOrganizat
             warehouse.BranchId,
             warehouse.Code,
             warehouse.Name);
+    }
+
+    private static async Task LockActiveBranchForAssignmentAsync(
+        Guid organizationId,
+        Guid branchId,
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        CancellationToken cancellationToken)
+    {
+        await using var command = new NpgsqlCommand("""
+            SELECT branch_id
+              FROM organization.branches
+             WHERE organization_id = @organization_id
+               AND branch_id = @branch_id
+               AND lifecycle_state = 'ACTIVE'
+             FOR SHARE;
+            """, connection, transaction);
+        command.Parameters.AddWithValue("organization_id", organizationId);
+        command.Parameters.AddWithValue("branch_id", branchId);
+        var result = await command.ExecuteScalarAsync(cancellationToken);
+        if (result is not Guid resolved || resolved != branchId)
+            throw new InvalidOperationException("The selected Branch must be active in the active Organization.");
+    }
+
+    private static async Task LockActiveWarehouseForAssignmentAsync(
+        Guid organizationId,
+        Guid warehouseId,
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        CancellationToken cancellationToken)
+    {
+        await using var command = new NpgsqlCommand("""
+            SELECT warehouse.warehouse_id
+              FROM organization.warehouses AS warehouse
+              JOIN organization.branches AS branch
+                ON branch.branch_id = warehouse.branch_id
+               AND branch.organization_id = warehouse.organization_id
+             WHERE warehouse.organization_id = @organization_id
+               AND warehouse.warehouse_id = @warehouse_id
+               AND warehouse.lifecycle_state = 'ACTIVE'
+               AND branch.lifecycle_state = 'ACTIVE'
+             FOR SHARE OF warehouse, branch;
+            """, connection, transaction);
+        command.Parameters.AddWithValue("organization_id", organizationId);
+        command.Parameters.AddWithValue("warehouse_id", warehouseId);
+        var result = await command.ExecuteScalarAsync(cancellationToken);
+        if (result is not Guid resolved || resolved != warehouseId)
+            throw new InvalidOperationException(
+                "The selected Warehouse and its current Branch must both be active in the active Organization.");
     }
 
     private static async Task<Guid> LockSingleOrganizationAsync(
@@ -1000,6 +1196,12 @@ public sealed class PostgresOrganizationAccountAccessAdministration : IOrganizat
     {
         if (accountId == Guid.Empty)
             throw new ArgumentException("AccountId cannot be empty.", nameof(accountId));
+    }
+
+    private static void EnsureResourceId(Guid resourceId, string parameterName)
+    {
+        if (resourceId == Guid.Empty)
+            throw new ArgumentException("An exact Organization resource identifier is required.", parameterName);
     }
 
     private static void EnsureCorrelationId(Guid correlationId)

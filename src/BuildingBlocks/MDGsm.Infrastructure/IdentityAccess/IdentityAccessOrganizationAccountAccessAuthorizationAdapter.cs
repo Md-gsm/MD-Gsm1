@@ -42,20 +42,21 @@ public sealed class IdentityAccessOrganizationAccountAccessAuthorizationAdapter(
         {
             var permission = await _identityAccess.EvaluateCurrentPermissionInTransactionAsync(
                 permissionKey, connection, transaction, cancellationToken);
-            var owner = await _identityAccess.ResolveCurrentProductOwnerAuthorityAsync(cancellationToken);
 
-            if (permission.Status == PermissionDecisionStatus.Unavailable
-                || owner.Status == ProductOwnerAuthorityStatus.Unavailable)
-            {
+            if (permission.Status == PermissionDecisionStatus.Unavailable)
                 return Unavailable("identityaccess_authorization_unavailable");
-            }
 
+            // The IdentityAccess transaction-scoped reader checks the immutable
+            // Product Owner binding, live session, credential version and exact
+            // permission under locks retained until this transaction ends.
+            // A second owner lookup on another connection would create a TOCTOU gap.
             if (!permission.IsAllowed
-                || !owner.IsBoundOwner
+                || !StringComparer.Ordinal.Equals(
+                    permission.ReasonCode, "immutable_installation_owner_binding")
                 || permission.PrincipalAccountId is not { } accountId
                 || permission.PrincipalSessionId is not { } sessionId
-                || owner.PrincipalAccountId != accountId
-                || owner.PrincipalSessionId != sessionId)
+                || accountId == Guid.Empty
+                || sessionId == Guid.Empty)
             {
                 return Denied("product_owner_permission_required");
             }
@@ -63,7 +64,7 @@ public sealed class IdentityAccessOrganizationAccountAccessAuthorizationAdapter(
             return new OrganizationAccountAccessAuthorizationDecision(
                 OrganizationAccountAccessAuthorizationStatus.Allowed,
                 accountId,
-                "live_product_owner_permission");
+                "transaction_scoped_immutable_owner_binding_and_live_permission");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
