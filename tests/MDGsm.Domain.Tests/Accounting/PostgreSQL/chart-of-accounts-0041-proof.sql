@@ -113,18 +113,17 @@ BEGIN
        OR (SELECT count(*) FROM accounting.coa_current_account_titles
             WHERE account_code='2107' AND title_fa='دریافت تخصیص‌نیافته'
               AND title_en='Unallocated Receipts')<>1
-       OR (SELECT count(*) FROM accounting.coa_current_account_definitions
-            WHERE account_code='2106' AND account_status='INACTIVE')<>1
-       OR (SELECT count(*) FROM accounting.coa_current_account_definitions
-            WHERE account_code='2107' AND account_status='UNRESOLVED')<>1
+       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE account_code='2106' AND definition_version=2 AND account_status='INACTIVE')<>1
+       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE account_code='2107' AND definition_version=2 AND account_status='UNRESOLVED')<>1
        OR EXISTS (SELECT 1 FROM accounting.coa_current_account_titles
                    WHERE account_code IN ('2106','2107') GROUP BY title_fa,title_en HAVING count(*)>1) THEN
         RAISE EXCEPTION 'COA 2106 and 2107 must have distinct approved names.';
     END IF;
 
-    IF (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE account_status='INACTIVE')<>7
-       OR (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE account_status='DRAFT')<>3
-       OR (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE account_status='UNRESOLVED')<>71
+    IF (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE account_status='ACTIVE')<>81
+        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=2 AND account_status='INACTIVE')<>7
+        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=2 AND account_status='DRAFT')<>3
+        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=2 AND account_status='UNRESOLVED')<>71
        OR EXISTS (SELECT 1 FROM accounting.coa_current_account_definitions
                    WHERE posting_eligibility<>'BLOCKED'
                       OR postable IS TRUE OR direct_posting_allowed IS TRUE)
