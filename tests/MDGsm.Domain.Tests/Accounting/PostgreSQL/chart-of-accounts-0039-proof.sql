@@ -47,41 +47,44 @@ BEGIN
         RAISE EXCEPTION 'Migration 0039 changed the 0037/0038 identifier registry or the 110809 prohibition.';
     END IF;
 
-    -- Migration 0044 appends one immutable Stage 3 version for each of the 81
-    -- accounts. The 0037/0038 concurrency proofs then append v4 for 1101/1104;
-    -- 5106 is also v4 because its approved design-only v3 is carried forward.
+    -- Migration 0051 adds one immutable next version for all 81 accounts.
+    -- Three accounts already had v4 and therefore advance to v5; the remaining
+    -- 78 accounts advance from v3 to v4.
     IF (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=1)<>81
        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=2)<>81
        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=3)<>81
-       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=4)<>3
-       OR (SELECT count(*) FROM accounting.coa_account_definitions)<>246
+       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=4)<>81
+       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=5)<>3
+       OR (SELECT count(*) FROM accounting.coa_account_definitions)<>327
        OR EXISTS (
            SELECT 1 FROM accounting.coa_account_definitions
-            WHERE definition_version=4 AND account_code NOT IN ('1101','1104','5106')
+            WHERE definition_version=5 AND account_code NOT IN ('1101','1104','5106')
        ) THEN
-        RAISE EXCEPTION 'Expected 81 v1 + 81 v2 + 81 Stage 3 v3 + 3 bounded/concurrency v4 definitions.';
+        RAISE EXCEPTION 'Expected 81 each of v1-v4 and three v5 lifecycle promotions.';
     END IF;
 
     IF (SELECT count(*) FROM accounting.coa_account_definition_history WHERE definition_version=1)<>81
        OR (SELECT count(*) FROM accounting.coa_account_definition_history WHERE definition_version=2)<>81
        OR (SELECT count(*) FROM accounting.coa_account_definition_history WHERE definition_version=3)<>81
-       OR (SELECT count(*) FROM accounting.coa_account_definition_history WHERE definition_version=4)<>3
-       OR (SELECT count(*) FROM accounting.coa_account_definition_history)<>246 THEN
-        RAISE EXCEPTION 'Immutable COA history must retain all 81 v1/v2/v3 and three v4 snapshots.';
+       OR (SELECT count(*) FROM accounting.coa_account_definition_history WHERE definition_version=4)<>81
+       OR (SELECT count(*) FROM accounting.coa_account_definition_history WHERE definition_version=5)<>3
+       OR (SELECT count(*) FROM accounting.coa_account_definition_history)<>327 THEN
+        RAISE EXCEPTION 'Immutable COA history must retain every v1-v4 snapshot and all three v5 promotions.';
     END IF;
 
     IF (SELECT count(*) FROM accounting.coa_current_account_definitions)<>81
-       OR (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE definition_version=4)<>3
+       OR (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE definition_version=4)<>78
+       OR (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE definition_version=5)<>3
        OR EXISTS (
            SELECT 1 FROM accounting.coa_current_account_definitions
-            WHERE account_status IS NULL
+            WHERE account_status IS DISTINCT FROM 'ACTIVE'
                OR posting_eligibility<>'BLOCKED'
                OR postable IS TRUE
                OR direct_posting_allowed IS TRUE
-               OR (account_code IN ('1101','1104','5106') AND definition_version<>4)
-               OR (account_code NOT IN ('1101','1104','5106') AND definition_version<>3)
+               OR (account_code IN ('1101','1104','5106') AND definition_version<>5)
+               OR (account_code NOT IN ('1101','1104','5106') AND definition_version<>4)
        ) THEN
-        RAISE EXCEPTION 'Current COA view must expose all 81 Stage 3 definitions, with v4 for 1101/1104/5106 and Posting blocked.';
+        RAISE EXCEPTION 'Current COA must expose all 81 ACTIVE lifecycle versions with Posting blocked.';
     END IF;
 
     IF EXISTS (
@@ -89,28 +92,27 @@ BEGIN
           FROM accounting.coa_current_account_definitions latest
           JOIN accounting.coa_account_definitions previous
             ON previous.account_code=latest.account_code
-           AND previous.definition_version=3
-         WHERE latest.definition_version=4 AND latest.account_code IN ('1101','1104')
-           AND (
-               (to_jsonb(latest)-ARRAY['definition_version','created_at_utc','definition_reason']::text[])
+           AND previous.definition_version=latest.definition_version-1
+         WHERE (to_jsonb(latest)-ARRAY['definition_version','created_at_utc','definition_reason','account_status']::text[])
                IS DISTINCT FROM
-               (to_jsonb(previous)-ARRAY['definition_version','created_at_utc','definition_reason']::text[])
-           )
+               (to_jsonb(previous)-ARRAY['definition_version','created_at_utc','definition_reason','account_status']::text[])
     ) THEN
-        RAISE EXCEPTION 'Concurrency test v4 copies must preserve all Stage 3 canonical attributes and lifecycle status.';
+        RAISE EXCEPTION 'Migration 0051 must preserve every canonical and operational field from the immediately prior immutable version.';
     END IF;
 
     SELECT count(*) INTO v_status_count
       FROM accounting.coa_current_account_definitions
-     WHERE account_status='INACTIVE';
-    IF v_status_count<>7
-       OR (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE account_status='DRAFT')<>3
-       OR (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE account_status='UNRESOLVED')<>71
-       OR EXISTS (
-           SELECT 1 FROM accounting.coa_current_account_definitions
-            WHERE account_status IN ('ACTIVE','BLOCKED','RETIRED')
-       ) THEN
-        RAISE EXCEPTION 'Current lifecycle status distribution must be 7 INACTIVE + 3 DRAFT + 71 UNRESOLVED and no ACTIVE/BLOCKED/RETIRED.';
+     WHERE account_status='ACTIVE';
+    IF v_status_count<>81
+       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=2 AND account_status='INACTIVE')<>7
+       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=2 AND account_status='DRAFT')<>3
+       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=2 AND account_status='UNRESOLVED')<>71
+       OR (SELECT count(*) FROM accounting.coa_account_decision_links
+            WHERE decision_ref='COA-OWNER-ACTIVATE-ALL-81-20261226' AND decision_version=1)<>81
+       OR (SELECT count(*) FROM accounting.coa_decision_evidence
+            WHERE decision_ref='COA-OWNER-ACTIVATE-ALL-81-20261226' AND decision_version=1
+              AND evidence_status='OWNER_DECISION_RECORDED')<>1 THEN
+        RAISE EXCEPTION 'Current lifecycle must be 81 ACTIVE while original 7/3/71 history and owner-decision lineage remain intact.';
     END IF;
 
     IF EXISTS (
@@ -177,8 +179,16 @@ BEGIN
        OR (SELECT count(DISTINCT account_code) FROM accounting.coa_account_definition_sources
             WHERE definition_version=3 AND attribute_name='account_status')<>81
        OR (SELECT count(DISTINCT account_code) FROM accounting.coa_account_definition_sources
-            WHERE definition_version=4 AND attribute_name='account_status')<>3 THEN
-        RAISE EXCEPTION 'Lifecycle lineage must cover 81 distinct v2, 81 distinct v3 and three distinct v4 accounts; found % v2 facts.',v_source_count;
+            WHERE definition_version=4 AND attribute_name='account_status')<>81
+       OR (SELECT count(DISTINCT account_code) FROM accounting.coa_account_definition_sources
+            WHERE definition_version=5 AND attribute_name='account_status')<>3
+       OR (SELECT count(*) FROM accounting.coa_account_definition_sources s
+            JOIN accounting.coa_current_account_definitions d
+              ON d.account_code=s.account_code AND d.definition_version=s.definition_version
+            WHERE s.attribute_name='account_status'
+              AND s.source_ref='COA-OWNER-ACTIVATE-ALL-81-20261226'
+              AND s.source_value=to_jsonb('ACTIVE'::text))<>81 THEN
+        RAISE EXCEPTION 'Lifecycle lineage must retain original v2/v3 facts and 81/3 new v4/v5 owner-authorized facts; found % v2 facts.',v_source_count;
     END IF;
 
     -- Each v3 definition must carry its exact original lifecycle authority.
@@ -287,7 +297,7 @@ BEGIN
     BEGIN
         INSERT INTO accounting.coa_account_definitions
             (account_code,definition_version,canonical_status,release_scope,posting_eligibility,definition_reason,account_status)
-        VALUES ('2101',4,'UNRESOLVED','UNASSIGNED','BLOCKED','Missing status negative proof',NULL);
+        VALUES ('2101',5,'UNRESOLVED','UNASSIGNED','BLOCKED','Missing status negative proof',NULL);
     EXCEPTION WHEN SQLSTATE '23514' THEN
         v_missing_status_rejected := true;
     END;
@@ -298,7 +308,7 @@ BEGIN
     BEGIN
         INSERT INTO accounting.coa_account_definitions
             (account_code,definition_version,canonical_status,release_scope,posting_eligibility,definition_reason,account_status)
-        VALUES ('2101',4,'UNRESOLVED','UNASSIGNED','BLOCKED','Invalid status negative proof','UNKNOWN');
+        VALUES ('2101',5,'UNRESOLVED','UNASSIGNED','BLOCKED','Invalid status negative proof','UNKNOWN');
     EXCEPTION WHEN SQLSTATE '23514' THEN
         v_invalid_status_rejected := true;
     END;
@@ -311,7 +321,7 @@ BEGIN
     BEGIN
         INSERT INTO accounting.coa_account_definitions
             (account_code,definition_version,canonical_status,release_scope,posting_eligibility,definition_reason,account_status)
-        VALUES ('2101',4,'UNRESOLVED','UNASSIGNED','BLOCKED','Missing status lineage negative proof','UNRESOLVED');
+        VALUES ('2101',5,'UNRESOLVED','UNASSIGNED','BLOCKED','Missing status lineage negative proof','UNRESOLVED');
         -- Satisfy the independent Stage 3 completeness guard with twelve
         -- BLOCKED, value-matching rows. This negative proof must fail only
         -- because the lifecycle status has no matching source fact.
@@ -337,7 +347,7 @@ BEGIN
             ('TaxModeConstraint',COALESCE(to_jsonb(d.tax_mode_constraint),'null'::jsonb)),
             ('RecognitionRule',COALESCE(to_jsonb(d.recognition_rule),'null'::jsonb))
          ) f(feature_name,canonical_value)
-         WHERE d.account_code='2101' AND d.definition_version=4;
+         WHERE d.account_code='2101' AND d.definition_version=5;
         -- Constraint triggers are deferred trigger objects, not pg_constraint
         -- rows; ALL is the supported SET CONSTRAINTS selector for this proof.
         SET CONSTRAINTS ALL IMMEDIATE;
