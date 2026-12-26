@@ -133,7 +133,7 @@ BEGIN
         RAISE EXCEPTION 'mdgsm_runtime has UPDATE access to immutable approval/receipt evidence';
     END IF;
 END
-$;
+$$;
 RESET ROLE;
 
 SELECT 'PASS: mdgsm_runtime has Organization SELECT/INSERT plus exact approval decision-column UPDATE only; no immutable evidence mutation.' AS result;
