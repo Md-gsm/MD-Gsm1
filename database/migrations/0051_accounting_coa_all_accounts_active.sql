@@ -96,11 +96,10 @@ INSERT INTO accounting.coa_account_definition_sources
 SELECT s.account_code,d.definition_version,s.attribute_name,s.source_kind,s.evidence_status,
        s.source_ref,s.source_version,s.source_locator,s.source_value,s.decision_ref,s.decision_version
   FROM accounting.coa_account_definition_sources s
-  JOIN accounting.coa_account_definitions d
+  JOIN accounting.coa_current_account_definitions d
     ON d.account_code=s.account_code
    AND d.definition_version=s.definition_version+1
- WHERE s.definition_version=d.definition_version-1
-   AND s.attribute_name<>'account_status'
+ WHERE s.attribute_name<>'account_status'
  ORDER BY s.account_code,s.attribute_name,s.source_ref;
 
 INSERT INTO accounting.coa_account_definition_sources
@@ -110,10 +109,7 @@ SELECT d.account_code,d.definition_version,'account_status','OWNER_DECISION',
        'OWNER_DECISION_REFERENCE','COA-OWNER-ACTIVATE-ALL-81-20261226',1,
        'Product Owner authorization 2026-12-26: all 81 usable ACCOUNT lifecycle statuses ACTIVE',
        to_jsonb('ACTIVE'::text),'COA-OWNER-ACTIVATE-ALL-81-20261226',1
-  FROM accounting.coa_current_account_definitions prior
-  JOIN accounting.coa_account_definitions d
-    ON d.account_code=prior.account_code
-   AND d.definition_version=prior.definition_version+1
+  FROM accounting.coa_current_account_definitions d
  ORDER BY d.account_code;
 
 INSERT INTO accounting.coa_account_decision_links
@@ -133,7 +129,7 @@ SELECT f.account_code,d.definition_version,f.feature_name,f.feature_status,
        f.canonical_value,f.candidate_value,f.source_kind,f.source_evidence_status,
        f.source_ref,f.source_version,f.source_locator,f.decision_ref,f.decision_version,f.rationale
   FROM accounting.coa_account_canonical_feature_evidence f
-  JOIN accounting.coa_account_definitions d
+  JOIN accounting.coa_current_account_definitions d
     ON d.account_code=f.account_code
    AND d.definition_version=f.definition_version+1
  WHERE f.feature_name<>'LifecycleStatus'
