@@ -1,6 +1,6 @@
 {
   "registryId": "MDG-IDENTITYACCESS-RESOURCE-REGISTRY-001",
-  "version": "1.6.0-ia-g3-reservation-reconciliation",
+  "version": "1.7.0-organization-assignment-permission-coverage",
   "status": "OWNER_DIRECTED_IMPLEMENTATION_PENDING",
   "resources": [
     {
@@ -1169,6 +1169,17 @@
       ],
       "appliesTo": "The single pre-login first-run command that creates exactly the verified Owner's initial MAIN Branch assignment and DEFAULT Warehouse assignment in the same Organization-owned first-run transaction.",
       "policy": "BOOTSTRAP_ONLY: this known Permission key is covered here for policy traceability only. It is not a normal Resource Resolver permission, is never added to executable resources[] or any R1 Resource row, and cannot be granted by any Role, Owner default-grant, User Grant/Deny, SuperAdmin, Service identity, DB identity or client claim. Only a separate server-side one-time bootstrap evaluator may allow after both the local INSTALLATION_SETUP continuation proof and the transaction-scoped IdentityAccess Owner Binding + matching O-46 Claim proof, exact SetupOperationId/AccountId/resource/fingerprint checks, and atomic same-transaction consumption. Runtime remains disabled; missing or inconsistent evidence is Deny/RecoveryRequired."
+    },
+    {
+      "permissionKeys": [
+        "organization.assignments.read",
+        "organization.assignments.create",
+        "organization.assignments.change",
+        "organization.assignments.revoke",
+        "organization.assignments.approve"
+      ],
+      "appliesTo": "Coverage-only policy for the five Owner-managed IdentityAccess permissions used by Organization account-to-Branch and account-to-exact-Warehouse assignment requests, pending decisions and read-only assignment snapshots.",
+      "policy": "USER_GRANT_ONLY; these five exact permission keys are covered here for catalog traceability only and are not published as executable resources[] or as new R1 Resource Resolver mappings. No employee Role, super_admin Role projection, Owner default grant, service identity or database identity receives a default permission. A non-Owner actor must hold the exact active per-account User Grant and a live session at every command. create/change/revoke only persist a PENDING request and never create effective scope until a distinct second actor with an explicit organization.assignments.approve User Grant approves it; requester, approver and target Account must be distinct. Approval revalidates the original requester's exact permission, session and credential version. Branch and Warehouse assignments remain independent: Branch grants never imply Warehouse access; every Warehouse assignment binds the exact active Warehouse and active parent Branch. Assignment resolvers remain TESTED_DISPOSABLE_ONLY, runtimeEligible=false, and the API remains behind Organization:AccountAccessRuntimeEnabled. See database/migrations/0048_identityaccess_organization_assignment_permissions.sql, database/migrations/0049_organization_account_assignment_approvals_and_audit_outbox.sql, and the PostgreSQL workflow proof tests."
     }
   ],
   "requiredFields": [

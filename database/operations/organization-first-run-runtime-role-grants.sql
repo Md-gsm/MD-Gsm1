@@ -43,8 +43,23 @@ GRANT SELECT, INSERT ON TABLE
     organization.relationship_history_changes,
     organization.first_run_receipts,
     organization.audit_outbox_events,
-    organization.audit_outbox_delivery
+    organization.audit_outbox_delivery,
+    organization.account_assignment_approval_requests,
+    organization.account_assignment_command_receipts
 TO mdgsm_runtime;
+
+-- Only the decision columns of an approval request may change. The trigger
+-- enforces a single terminal transition from PENDING; payload and maker evidence
+-- remain immutable. Command receipts and AuditIntent are append-only.
+GRANT UPDATE (
+    status_code,
+    decided_by_account_id,
+    decision_reason,
+    decision_correlation_id,
+    decision_payload_digest,
+    decided_at_utc,
+    result_assignment_id
+) ON organization.account_assignment_approval_requests TO mdgsm_runtime;
 
 -- Verify the effective capability boundary, not just the intended GRANT text.
 SET ROLE mdgsm_runtime;
@@ -70,7 +85,9 @@ BEGIN
         'organization.relationship_history_changes',
         'organization.first_run_receipts',
         'organization.audit_outbox_events',
-        'organization.audit_outbox_delivery'
+        'organization.audit_outbox_delivery',
+        'organization.account_assignment_approval_requests',
+        'organization.account_assignment_command_receipts'
     ]
     LOOP
         IF NOT has_table_privilege(current_user, object_name, 'SELECT')
@@ -78,16 +95,45 @@ BEGIN
             RAISE EXCEPTION 'mdgsm_runtime is missing SELECT/INSERT on %', object_name;
         END IF;
 
-        IF has_table_privilege(current_user, object_name, 'UPDATE')
+        IF (object_name <> 'organization.account_assignment_approval_requests'
+                AND has_table_privilege(current_user, object_name, 'UPDATE'))
            OR has_table_privilege(current_user, object_name, 'DELETE')
            OR has_table_privilege(current_user, object_name, 'TRUNCATE')
            OR has_table_privilege(current_user, object_name, 'REFERENCES')
            OR has_table_privilege(current_user, object_name, 'TRIGGER') THEN
-            RAISE EXCEPTION 'mdgsm_runtime has an out-of-scope privilege on %', object_name;
+            RAISE EXCEPTION 'mdgsm_runtime has an out-of-scope table privilege on %', object_name;
         END IF;
     END LOOP;
+
+    IF NOT has_column_privilege(current_user,
+        'organization.account_assignment_approval_requests', 'status_code', 'UPDATE')
+       OR NOT has_column_privilege(current_user,
+        'organization.account_assignment_approval_requests', 'decided_by_account_id', 'UPDATE')
+       OR NOT has_column_privilege(current_user,
+        'organization.account_assignment_approval_requests', 'decision_reason', 'UPDATE')
+       OR NOT has_column_privilege(current_user,
+        'organization.account_assignment_approval_requests', 'decision_correlation_id', 'UPDATE')
+       OR NOT has_column_privilege(current_user,
+        'organization.account_assignment_approval_requests', 'decision_payload_digest', 'UPDATE')
+       OR NOT has_column_privilege(current_user,
+        'organization.account_assignment_approval_requests', 'decided_at_utc', 'UPDATE')
+       OR NOT has_column_privilege(current_user,
+        'organization.account_assignment_approval_requests', 'result_assignment_id', 'UPDATE') THEN
+        RAISE EXCEPTION 'mdgsm_runtime is missing one of the exact approval decision-column UPDATE grants';
+    END IF;
+
+    IF has_column_privilege(current_user,
+        'organization.account_assignment_approval_requests', 'reason', 'UPDATE')
+       OR has_column_privilege(current_user,
+        'organization.account_assignment_approval_requests', 'requested_by_account_id', 'UPDATE')
+       OR has_column_privilege(current_user,
+        'organization.account_assignment_approval_requests', 'request_payload_digest', 'UPDATE')
+       OR has_table_privilege(current_user,
+        'organization.account_assignment_command_receipts', 'UPDATE') THEN
+        RAISE EXCEPTION 'mdgsm_runtime has UPDATE access to immutable approval/receipt evidence';
+    END IF;
 END
 $$;
 RESET ROLE;
 
-SELECT 'PASS: mdgsm_runtime has Organization first-run SELECT/INSERT only; no UPDATE/DELETE/TRUNCATE/REFERENCES/TRIGGER.' AS result;
+SELECT 'PASS: mdgsm_runtime has Organization SELECT/INSERT plus exact approval decision-column UPDATE only; no immutable evidence mutation.' AS result;

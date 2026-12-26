@@ -139,8 +139,8 @@ try {
     $firstRun = @(& dotnet run --project $migratorProject --configuration Release 2>&1)
     $firstExitCode = $LASTEXITCODE
     $firstRun | ForEach-Object { Write-Host $_ }
-    if ($firstExitCode -ne 0 -or (($firstRun -join "`n") -notmatch 'newlyApplied=38')) {
-        throw 'The first application migration run did not apply all thirty-seven registered migrations.'
+    if ($firstExitCode -ne 0 -or (($firstRun -join "`n") -notmatch 'newlyApplied=40')) {
+        throw 'The first application migration run did not apply all forty registered migrations.'
     }
 
     Write-Host 'Re-running the application-owned migration runner to verify idempotence and checksum validation...'
@@ -152,7 +152,7 @@ try {
     }
 
     $history = & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
-    if ($LASTEXITCODE -ne 0 -or "$history".Trim() -ne '38|47') { throw "Migration history verification failed: '$history'." }
+    if ($LASTEXITCODE -ne 0 -or "$history".Trim() -ne '40|49') { throw "Migration history verification failed: '$history'." }
     Write-Host 'Running the Migration 0009 initial FiscalPeriod and durable receipt PostgreSQL proof on Windows...'
     $fiscalPeriodProof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Accounting\PostgreSQL\initial-fiscal-period-0009-proof.sql'
     if (-not (Test-Path -LiteralPath $fiscalPeriodProof)) { throw "Migration 0009 proof file not found: $fiscalPeriodProof" }
@@ -420,7 +420,17 @@ try {
     if (-not (Test-Path -LiteralPath $coa0047ChecksumProof)) { throw "Accounting COA Migration 0047 checksum proof file was not found: $coa0047ChecksumProof" }
     & $coa0047ChecksumProof -PsqlPath $psqlPath -Port $port -DatabaseName $databaseName -MigratorProject $migratorProject
     if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0047 changed-checksum rejection proof failed on Windows.' }
-    Write-Host 'PASS: PostgreSQL 18 on Windows, migration replay/idempotence through 0047, COA 0037-0047 accounting design proofs, migration checksum protections, Persons Migration 0016, IdentityAccess/Organization/Accounting Runtime ACLs, Organization Migration 0018/0030 proofs, and AuditSecurity adapter/Outbox parity proof.' -ForegroundColor Green
+
+    Write-Host 'Running IdentityAccess Migration 0048 and Organization Migration 0049 maker-checker/Outbox schema proofs on Windows PostgreSQL 18...'
+    $identityAccess0048Proof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\IdentityAccess\PostgreSQL\identityaccess-migration-0048-proof.sql'
+    $organization0049Proof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Organization\PostgreSQL\organization_migration_0049_proof.sql'
+    if (-not (Test-Path -LiteralPath $identityAccess0048Proof)) { throw "IdentityAccess Migration 0048 proof was not found: $identityAccess0048Proof" }
+    if (-not (Test-Path -LiteralPath $organization0049Proof)) { throw "Organization Migration 0049 proof was not found: $organization0049Proof" }
+    & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -f $identityAccess0048Proof
+    if ($LASTEXITCODE -ne 0) { throw 'IdentityAccess Migration 0048 permission catalog proof failed on Windows PostgreSQL 18.' }
+    & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -f $organization0049Proof
+    if ($LASTEXITCODE -ne 0) { throw 'Organization Migration 0049 maker-checker and source Outbox proof failed on Windows PostgreSQL 18.' }
+    Write-Host 'PASS: PostgreSQL 18 on Windows, migration replay/idempotence through 0049, COA 0037-0047 accounting design proofs, migration checksum protections, Persons Migration 0016, IdentityAccess/Organization/Accounting Runtime ACLs, Organization Migration 0018/0030 proofs, and AuditSecurity adapter/Outbox parity proof.' -ForegroundColor Green
 }
 finally {
     if ($auditDatabaseCreated -and (Test-Path -LiteralPath $psqlPath) -and $auditDatabaseName -match '^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+$') {

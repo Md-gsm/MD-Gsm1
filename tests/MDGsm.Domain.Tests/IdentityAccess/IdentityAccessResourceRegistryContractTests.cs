@@ -50,7 +50,7 @@ public sealed class IdentityAccessResourceRegistryContractTests
             party.GetProperty("sourceContract").GetString()!.Replace('/', Path.DirectorySeparatorChar))));
 
         var permissionRows = permissions.RootElement.GetProperty("permissions").EnumerateArray().ToArray();
-        Assert.Equal(64, permissionRows.Length);
+        Assert.Equal(69, permissionRows.Length);
         Assert.All(permissionRows, row => Assert.False(row.GetProperty("runtimeEligible").GetBoolean()));
 
         const string bootstrapKey = "organization.bootstrap.assign_initial_owner_resources";

@@ -83,7 +83,7 @@ public sealed class AuditSecurityPostgresAdapterTests
             }
 
             var auditStore = new PostgresAuditEventStore(dataSource, auditSchema);
-            var appender = new AuditEventAppender(auditStore, new EmptyOnlyAuditEventMetadataPolicy());
+            var appender = new AuditEventAppender(auditStore, new ApprovedOrganizationAuditEventMetadataPolicy());
             var streamId = Guid.NewGuid();
             var firstIntent = CreateIntent(streamId, Guid.NewGuid(), "audit.adapter.first");
 
@@ -221,6 +221,56 @@ public sealed class AuditSecurityPostgresAdapterTests
             Assert.Equal(0, dispatchResult.Quarantined);
             Assert.Equal("ACKNOWLEDGED", await ScalarTextAsync(connectionString,
                 $"SELECT state FROM {Q(sourceSchema)}.audit_outbox_delivery WHERE event_id=@id;", sourceEvent.EventId));
+
+            // A real ordinary Organization assignment event, with exact second-approver
+            // attribution, travels through the same source Outbox lease/ACK path and the
+            // AuditSecurity allow-list. A duplicate enqueue must not create another delivery.
+            var ordinaryOrganizationEvent = CreateSubmission(
+                Guid.NewGuid(), streamId, "organization") with
+            {
+                EventTypeCode = "organization.account.branch.assignment.created",
+                SubjectTypeCode = "account",
+                SubjectId = Guid.CreateVersion7(),
+                Metadata = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["approver_account_id"] = Guid.CreateVersion7().ToString("D")
+                }
+            };
+            await using (var ordinarySourceConnection = new NpgsqlConnection(connectionString))
+            {
+                await ordinarySourceConnection.OpenAsync();
+                await using var transaction = await ordinarySourceConnection.BeginTransactionAsync();
+                await InsertSourceFactAsync(
+                    ordinarySourceConnection, transaction, sourceSchema, ordinaryOrganizationEvent.EventId);
+                await outboxStore.EnqueueAsync(
+                    ordinarySourceConnection, transaction, ordinaryOrganizationEvent, CancellationToken.None);
+                await transaction.CommitAsync();
+            }
+            await using (var duplicateOrdinaryConnection = new NpgsqlConnection(connectionString))
+            {
+                await duplicateOrdinaryConnection.OpenAsync();
+                await using var transaction = await duplicateOrdinaryConnection.BeginTransactionAsync();
+                await outboxStore.EnqueueAsync(
+                    duplicateOrdinaryConnection, transaction, ordinaryOrganizationEvent, CancellationToken.None);
+                await transaction.CommitAsync();
+            }
+            Assert.Equal(1L, await ScalarAsync(connectionString,
+                $"SELECT count(*) FROM {Q(sourceSchema)}.audit_outbox_events WHERE event_id=@id;",
+                ordinaryOrganizationEvent.EventId));
+
+            var organizationDispatch = await dispatcher.DispatchBatchAsync(CancellationToken.None);
+            Assert.Equal(1, organizationDispatch.Claimed);
+            Assert.Equal(1, organizationDispatch.Acknowledged);
+            Assert.Equal(0, organizationDispatch.Retried);
+            Assert.Equal(0, organizationDispatch.Quarantined);
+            Assert.Equal("ACKNOWLEDGED", await ScalarTextAsync(connectionString,
+                $"SELECT state FROM {Q(sourceSchema)}.audit_outbox_delivery WHERE event_id=@id;",
+                ordinaryOrganizationEvent.EventId));
+            Assert.Equal(
+                "organization.account.branch.assignment.created",
+                await ScalarTextAsync(connectionString,
+                    $"SELECT event_type_code FROM {Q(auditSchema)}.events WHERE event_id=@id;",
+                    ordinaryOrganizationEvent.EventId));
 
             var noFurtherClaims = await outboxStore.ClaimBatchAsync(
                 AuditEventOutboxWorkerIdentity.LogicalIdentity, 10, TimeSpan.FromMinutes(1), CancellationToken.None);

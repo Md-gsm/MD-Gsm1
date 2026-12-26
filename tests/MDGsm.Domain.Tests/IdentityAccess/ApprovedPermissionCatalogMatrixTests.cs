@@ -29,12 +29,42 @@ public sealed class ApprovedPermissionCatalogMatrixTests
         "system.settings.read", "system.settings.manage", "audit.security.read", "audit.read"
     ];
 
+    private static readonly string[] OwnerManagedCatalog =
+    [
+        "organization.assignments.read",
+        "organization.assignments.create",
+        "organization.assignments.change",
+        "organization.assignments.revoke",
+        "organization.assignments.approve"
+    ];
+
     [Fact]
     public void Catalog_matches_exactly_the_owner_approved_permission_names()
     {
-        Assert.Equal(ApprovedCatalog.Append(PermissionCatalog.BootstrapInitialOwnerResourceAssignments)
+        Assert.Equal(ApprovedCatalog
+                .Append(PermissionCatalog.BootstrapInitialOwnerResourceAssignments)
+                .Concat(OwnerManagedCatalog)
                 .OrderBy(x => x, StringComparer.Ordinal),
             PermissionCatalog.Catalog.OrderBy(x => x, StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void Owner_managed_Organization_permissions_are_known_but_never_role_grantable()
+    {
+        Assert.Equal(OwnerManagedCatalog.OrderBy(x => x, StringComparer.Ordinal),
+            PermissionCatalog.OwnerManagedCatalog.OrderBy(x => x, StringComparer.Ordinal));
+
+        foreach (var key in OwnerManagedCatalog)
+        {
+            Assert.True(PermissionCatalog.IsKnown(key), key);
+            Assert.True(PermissionCatalog.IsOwnerManaged(key), key);
+            Assert.False(PermissionCatalog.IsBootstrapOnly(key), key);
+            foreach (var role in RoleCatalog.All)
+            {
+                Assert.False(PermissionCatalog.RoleHasPermission(role, key), $"{role}: {key}");
+                Assert.DoesNotContain(key, PermissionCatalog.PermissionsForRole(role));
+            }
+        }
     }
 
     [Fact]
@@ -144,7 +174,7 @@ public sealed class ApprovedPermissionCatalogMatrixTests
             "finance.voucher.delete",
             "reporting.branch.read",
             "reporting.warehouse.read",
-            "organization.assignments.create"
+            "organization.assignments.delete"
         })
         {
             Assert.False(PermissionCatalog.IsKnown(key), $"Unexpected permission key: {key}");
@@ -170,13 +200,14 @@ public sealed class ApprovedPermissionCatalogMatrixTests
         Assert.True(unknownRolePermissions.IsReadOnly);
         Assert.True(roles.IsReadOnly);
 
-        Assert.Throws<NotSupportedException>(() => permissionCatalog.Add("organization.assignments.create"));
+        Assert.Throws<NotSupportedException>(() => permissionCatalog.Add("organization.assignments.delete"));
         Assert.Throws<NotSupportedException>(() => permissionCatalog.Add(PermissionCatalog.BootstrapInitialOwnerResourceAssignments));
         Assert.Throws<NotSupportedException>(() => managerPermissions.Add("identity.permissions.manage"));
         Assert.Throws<NotSupportedException>(() => unknownRolePermissions.Add("persons.read"));
         Assert.Throws<NotSupportedException>(() => roles.Add("unapproved-role"));
 
-        Assert.False(PermissionCatalog.IsKnown("organization.assignments.create"));
+        Assert.False(PermissionCatalog.IsKnown("organization.assignments.delete"));
+        Assert.True(PermissionCatalog.IsKnown("organization.assignments.create"));
         Assert.False(PermissionCatalog.RoleHasPermission(RoleCatalog.Manager, "identity.permissions.manage"));
         Assert.False(PermissionCatalog.RoleHasPermission("unapproved-role", "persons.read"));
     }

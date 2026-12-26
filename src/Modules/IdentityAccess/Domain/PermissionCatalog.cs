@@ -43,6 +43,18 @@ public static class PermissionCatalog
     private static readonly IReadOnlySet<string> BootstrapOnlyPermissionSet =
         BootstrapOnlyPermissions.ToFrozenSet(StringComparer.Ordinal);
 
+    private static readonly string[] OwnerManagedPermissions =
+    [
+        "organization.assignments.read",
+        "organization.assignments.create",
+        "organization.assignments.change",
+        "organization.assignments.revoke",
+        "organization.assignments.approve"
+    ];
+
+    private static readonly IReadOnlySet<string> OwnerManagedPermissionSet =
+        OwnerManagedPermissions.ToFrozenSet(StringComparer.Ordinal);
+
     private static readonly IReadOnlySet<string> EmptyPermissions =
         Array.Empty<string>().ToFrozenSet(StringComparer.Ordinal);
 
@@ -117,23 +129,32 @@ public static class PermissionCatalog
         }.ToFrozenDictionary(StringComparer.Ordinal);
 
     /// <summary>
-    /// Complete set of known permission keys. Bootstrap-only keys are included here
-    /// so they are not confused with unknown permissions, but never enter the
-    /// ordinary role-grant matrix.
+    /// Complete set of known permission keys. Bootstrap-only and Owner-managed
+    /// User-Grant-only keys are included here but never enter a Role grant matrix.
     /// </summary>
     public static IReadOnlySet<string> Catalog { get; } =
-        RoleGrantablePermissions.Concat(BootstrapOnlyPermissions).ToFrozenSet(StringComparer.Ordinal);
+        RoleGrantablePermissions
+            .Concat(BootstrapOnlyPermissions)
+            .Concat(OwnerManagedPermissions)
+            .ToFrozenSet(StringComparer.Ordinal);
 
     public static IReadOnlySet<string> BootstrapOnlyCatalog { get; } =
         BootstrapOnlyPermissionSet;
+
+    public static IReadOnlySet<string> OwnerManagedCatalog { get; } =
+        OwnerManagedPermissionSet;
 
     public static bool IsKnown(string permission) => Catalog.Contains(permission);
 
     public static bool IsBootstrapOnly(string permission) =>
         BootstrapOnlyPermissionSet.Contains(permission);
 
+    public static bool IsOwnerManaged(string permission) =>
+        OwnerManagedPermissionSet.Contains(permission);
+
     public static bool RoleHasPermission(string role, string permission) =>
         !IsBootstrapOnly(permission)
+        && !IsOwnerManaged(permission)
         && Matrix.TryGetValue(role, out var permissions)
         && permissions.Contains(permission);
 

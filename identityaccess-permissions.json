@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "catalogId": "MDG-IDENTITYACCESS-PERMISSION-CATALOG-001",
-  "catalogVersion": "2.1.0",
+  "catalogVersion": "2.2.0",
   "policySource": {
     "documentId": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001",
     "documentVersion": "2.1",
@@ -2320,6 +2320,189 @@
       "authorizationMode": "ROLE_GRANTABLE"
     },
     {
+      "permissionKey": "organization.assignments.read",
+      "policyStatus": "OWNER_APPROVED_EXTENSION",
+      "authorizationMode": "USER_GRANT_ONLY",
+      "baseRoleGrants": [],
+      "ownerDefaultGrant": false,
+      "resource": "UNRESOLVED",
+      "operationClass": "UNRESOLVED",
+      "businessAction": "Read exact account-to-Branch and account-to-Warehouse assignment metadata without inferring access.",
+      "userOverridePolicy": "OWNER_EXPLICIT_USER_GRANT_ONLY",
+      "scopeTypesAllowed": [
+        "UNRESOLVED"
+      ],
+      "scopeOwnerModule": "UNRESOLVED",
+      "scopeResolver": "UNRESOLVED",
+      "recordAccessPolicy": "UNRESOLVED",
+      "approvalPolicy": "NOT_APPLICABLE_READ_ONLY",
+      "approverPermission": null,
+      "thresholdPolicy": "NOT_APPLICABLE",
+      "sodPolicy": "NO_MUTATION",
+      "ownerException": "PRODUCT_OWNER_DIRECT_PATH_SEPARATE; NO_EMPLOYEE_ROLE_DEFAULT_GRANT",
+      "sessionRestriction": "LIVE_SESSION_REQUIRED_AT_EACH_COMMAND",
+      "sensitiveDataClass": null,
+      "failurePolicy": "FAIL_CLOSED",
+      "auditPolicy": "APPEND_ONLY_HISTORY_AND_SAME_TRANSACTION_OUTBOX",
+      "sourceReference": "MDG-WG0-ORGANIZATION-ASSIGNMENT-PERMISSION-RESERVATION-001 PR #296",
+      "decisionStatus": "OWNER_APPROVED",
+      "testCases": [
+        "EXACT_PERMISSION_REQUIRED",
+        "DENY_BY_DEFAULT",
+        "NO_ROLE_GRANT",
+        "READ_ONLY_SNAPSHOT"
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "permissionKey": "organization.assignments.create",
+      "policyStatus": "OWNER_APPROVED_EXTENSION",
+      "authorizationMode": "USER_GRANT_ONLY",
+      "baseRoleGrants": [],
+      "ownerDefaultGrant": false,
+      "resource": "UNRESOLVED",
+      "operationClass": "UNRESOLVED",
+      "businessAction": "Request a new explicit Branch or exact Warehouse assignment; a distinct second actor must approve.",
+      "userOverridePolicy": "OWNER_EXPLICIT_USER_GRANT_ONLY",
+      "scopeTypesAllowed": [
+        "UNRESOLVED"
+      ],
+      "scopeOwnerModule": "UNRESOLVED",
+      "scopeResolver": "UNRESOLVED",
+      "recordAccessPolicy": "UNRESOLVED",
+      "approvalPolicy": "DISTINCT_SECOND_APPROVER_REQUIRED",
+      "approverPermission": "organization.assignments.approve",
+      "thresholdPolicy": "NOT_APPLICABLE",
+      "sodPolicy": "REQUESTER_APPROVER_AND_TARGET_MUST_BE_DISTINCT",
+      "ownerException": "PRODUCT_OWNER_DIRECT_PATH_SEPARATE; NO_EMPLOYEE_ROLE_DEFAULT_GRANT",
+      "sessionRestriction": "LIVE_SESSION_REQUIRED_AT_EACH_COMMAND",
+      "sensitiveDataClass": null,
+      "failurePolicy": "FAIL_CLOSED",
+      "auditPolicy": "APPEND_ONLY_HISTORY_AND_SAME_TRANSACTION_OUTBOX",
+      "sourceReference": "MDG-WG0-ORGANIZATION-ASSIGNMENT-PERMISSION-RESERVATION-001 PR #296",
+      "decisionStatus": "OWNER_APPROVED",
+      "testCases": [
+        "EXACT_USER_GRANT_REQUIRED",
+        "NO_ROLE_DEFAULT_GRANT",
+        "REQUESTER_APPROVER_TARGET_DISTINCT",
+        "LIVE_REQUESTER_SESSION_REVALIDATED",
+        "SAME_TRANSACTION_HISTORY_OUTBOX",
+        "IDEMPOTENT_REPLAY"
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "permissionKey": "organization.assignments.change",
+      "policyStatus": "OWNER_APPROVED_EXTENSION",
+      "authorizationMode": "USER_GRANT_ONLY",
+      "baseRoleGrants": [],
+      "ownerDefaultGrant": false,
+      "resource": "UNRESOLVED",
+      "operationClass": "UNRESOLVED",
+      "businessAction": "Request replacement of one exact active Branch or exact Warehouse assignment; a distinct second actor must approve.",
+      "userOverridePolicy": "OWNER_EXPLICIT_USER_GRANT_ONLY",
+      "scopeTypesAllowed": [
+        "UNRESOLVED"
+      ],
+      "scopeOwnerModule": "UNRESOLVED",
+      "scopeResolver": "UNRESOLVED",
+      "recordAccessPolicy": "UNRESOLVED",
+      "approvalPolicy": "DISTINCT_SECOND_APPROVER_REQUIRED",
+      "approverPermission": "organization.assignments.approve",
+      "thresholdPolicy": "NOT_APPLICABLE",
+      "sodPolicy": "REQUESTER_APPROVER_AND_TARGET_MUST_BE_DISTINCT",
+      "ownerException": "PRODUCT_OWNER_DIRECT_PATH_SEPARATE; NO_EMPLOYEE_ROLE_DEFAULT_GRANT",
+      "sessionRestriction": "LIVE_SESSION_REQUIRED_AT_EACH_COMMAND",
+      "sensitiveDataClass": null,
+      "failurePolicy": "FAIL_CLOSED",
+      "auditPolicy": "APPEND_ONLY_HISTORY_AND_SAME_TRANSACTION_OUTBOX",
+      "sourceReference": "MDG-WG0-ORGANIZATION-ASSIGNMENT-PERMISSION-RESERVATION-001 PR #296",
+      "decisionStatus": "OWNER_APPROVED",
+      "testCases": [
+        "EXACT_USER_GRANT_REQUIRED",
+        "NO_ROLE_DEFAULT_GRANT",
+        "REQUESTER_APPROVER_TARGET_DISTINCT",
+        "LIVE_REQUESTER_SESSION_REVALIDATED",
+        "SAME_TRANSACTION_HISTORY_OUTBOX",
+        "IDEMPOTENT_REPLAY"
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "permissionKey": "organization.assignments.revoke",
+      "policyStatus": "OWNER_APPROVED_EXTENSION",
+      "authorizationMode": "USER_GRANT_ONLY",
+      "baseRoleGrants": [],
+      "ownerDefaultGrant": false,
+      "resource": "UNRESOLVED",
+      "operationClass": "UNRESOLVED",
+      "businessAction": "Request revocation of one exact active Branch or exact Warehouse assignment; a distinct second actor must approve.",
+      "userOverridePolicy": "OWNER_EXPLICIT_USER_GRANT_ONLY",
+      "scopeTypesAllowed": [
+        "UNRESOLVED"
+      ],
+      "scopeOwnerModule": "UNRESOLVED",
+      "scopeResolver": "UNRESOLVED",
+      "recordAccessPolicy": "UNRESOLVED",
+      "approvalPolicy": "DISTINCT_SECOND_APPROVER_REQUIRED",
+      "approverPermission": "organization.assignments.approve",
+      "thresholdPolicy": "NOT_APPLICABLE",
+      "sodPolicy": "REQUESTER_APPROVER_AND_TARGET_MUST_BE_DISTINCT",
+      "ownerException": "PRODUCT_OWNER_DIRECT_PATH_SEPARATE; NO_EMPLOYEE_ROLE_DEFAULT_GRANT",
+      "sessionRestriction": "LIVE_SESSION_REQUIRED_AT_EACH_COMMAND",
+      "sensitiveDataClass": null,
+      "failurePolicy": "FAIL_CLOSED",
+      "auditPolicy": "APPEND_ONLY_HISTORY_AND_SAME_TRANSACTION_OUTBOX",
+      "sourceReference": "MDG-WG0-ORGANIZATION-ASSIGNMENT-PERMISSION-RESERVATION-001 PR #296",
+      "decisionStatus": "OWNER_APPROVED",
+      "testCases": [
+        "EXACT_USER_GRANT_REQUIRED",
+        "NO_ROLE_DEFAULT_GRANT",
+        "REQUESTER_APPROVER_TARGET_DISTINCT",
+        "LIVE_REQUESTER_SESSION_REVALIDATED",
+        "SAME_TRANSACTION_HISTORY_OUTBOX",
+        "IDEMPOTENT_REPLAY"
+      ],
+      "runtimeEligible": false
+    },
+    {
+      "permissionKey": "organization.assignments.approve",
+      "policyStatus": "OWNER_APPROVED_EXTENSION",
+      "authorizationMode": "USER_GRANT_ONLY",
+      "baseRoleGrants": [],
+      "ownerDefaultGrant": false,
+      "resource": "UNRESOLVED",
+      "operationClass": "UNRESOLVED",
+      "businessAction": "Approve or reject a pending Organization assignment request as a distinct second actor.",
+      "userOverridePolicy": "OWNER_EXPLICIT_USER_GRANT_ONLY",
+      "scopeTypesAllowed": [
+        "UNRESOLVED"
+      ],
+      "scopeOwnerModule": "UNRESOLVED",
+      "scopeResolver": "UNRESOLVED",
+      "recordAccessPolicy": "UNRESOLVED",
+      "approvalPolicy": "DISTINCT_SECOND_APPROVER_REQUIRED",
+      "approverPermission": "organization.assignments.approve",
+      "thresholdPolicy": "NOT_APPLICABLE",
+      "sodPolicy": "REQUESTER_APPROVER_AND_TARGET_MUST_BE_DISTINCT",
+      "ownerException": "PRODUCT_OWNER_DIRECT_PATH_SEPARATE; NO_EMPLOYEE_ROLE_DEFAULT_GRANT",
+      "sessionRestriction": "LIVE_SESSION_REQUIRED_AT_EACH_COMMAND",
+      "sensitiveDataClass": null,
+      "failurePolicy": "FAIL_CLOSED",
+      "auditPolicy": "APPEND_ONLY_HISTORY_AND_SAME_TRANSACTION_OUTBOX",
+      "sourceReference": "MDG-WG0-ORGANIZATION-ASSIGNMENT-PERMISSION-RESERVATION-001 PR #296",
+      "decisionStatus": "OWNER_APPROVED",
+      "testCases": [
+        "EXACT_USER_GRANT_REQUIRED",
+        "NO_ROLE_DEFAULT_GRANT",
+        "REQUESTER_APPROVER_TARGET_DISTINCT",
+        "LIVE_REQUESTER_SESSION_REVALIDATED",
+        "SAME_TRANSACTION_HISTORY_OUTBOX",
+        "IDEMPOTENT_REPLAY"
+      ],
+      "runtimeEligible": false
+    },
+    {
       "permissionKey": "organization.bootstrap.assign_initial_owner_resources",
       "policyStatus": "OWNER_APPROVED_BOOTSTRAP_ONLY",
       "authorizationMode": "BOOTSTRAP_ONLY",
@@ -2385,5 +2568,13 @@
   "bootstrapOnlyScopeTypes": [
     "INSTALLATION_SETUP"
   ],
-  "defaultAuthorizationMode": "ROLE_GRANTABLE"
+  "defaultAuthorizationMode": "ROLE_GRANTABLE",
+  "ownerManagedPermissionKeys": [
+    "organization.assignments.read",
+    "organization.assignments.create",
+    "organization.assignments.change",
+    "organization.assignments.revoke",
+    "organization.assignments.approve"
+  ],
+  "ownerManagedPermissionCount": 5
 }

@@ -47,9 +47,9 @@ public sealed class PostgresAuditEventOutboxStore : IAuditEventOutboxWriter, IAu
             throw new ArgumentException("Outbox enqueue requires the caller's active Npgsql connection and transaction.");
 
         var normalized = AuditEventSubmissionCanonicalizer.NormalizeAndValidate(submission);
-        if (normalized.Metadata.Count != 0)
+        if (!IsApprovedOrganizationMetadata(normalized))
             throw new AuditEventOutboxConflictException(
-                "Audit metadata is disabled until a reviewed event-type allow-list is published.");
+                "Audit metadata or Organization EventType is outside the accepted contract.");
         var digest = AuditEventSubmissionCanonicalizer.ComputeIntentDigest(normalized);
         var metadataJson = JsonSerializer.Serialize(normalized.Metadata);
 
@@ -357,6 +357,60 @@ public sealed class PostgresAuditEventOutboxStore : IAuditEventOutboxWriter, IAu
     }
 
     private static string QuoteRole(string roleName) => "\"" + roleName + "\"";
+
+    private static bool IsApprovedOrganizationMetadata(AuditEventSubmission submission)
+    {
+        if (!StringComparer.Ordinal.Equals(submission.SourceModuleCode, "organization"))
+            return submission.Metadata.Count == 0;
+
+        var eventType = submission.EventTypeCode;
+        var known = eventType is
+            "organization.first.run.root.created"
+            or "organization.first.run.shop.unit.created"
+            or "organization.first.run.main.branch.created"
+            or "organization.first.run.default.warehouse.created"
+            or "organization.first.run.product.owner.direct.branch.assignment.created"
+            or "organization.first.run.product.owner.direct.warehouse.assignment.created"
+            or "organization.account.assignment.approval.requested"
+            or "organization.account.assignment.approval.approved"
+            or "organization.account.assignment.approval.rejected"
+            or "organization.account.assignment.approval.expired"
+            or "organization.account.branch.assignment.created"
+            or "organization.account.branch.assignment.changed"
+            or "organization.account.branch.assignment.revoked"
+            or "organization.account.warehouse.assignment.created"
+            or "organization.account.warehouse.assignment.changed"
+            or "organization.account.warehouse.assignment.revoked";
+        if (!known)
+            return false;
+
+        var requiresApprover = eventType is
+            "organization.account.assignment.approval.approved"
+            or "organization.account.assignment.approval.rejected";
+        var assignmentMutation = eventType is
+            "organization.account.branch.assignment.created"
+            or "organization.account.branch.assignment.changed"
+            or "organization.account.branch.assignment.revoked"
+            or "organization.account.warehouse.assignment.created"
+            or "organization.account.warehouse.assignment.changed"
+            or "organization.account.warehouse.assignment.revoked";
+
+        if (requiresApprover)
+            return HasExactApprover(submission.Metadata);
+        return assignmentMutation
+            ? submission.Metadata.Count == 0 || HasExactApprover(submission.Metadata)
+            : submission.Metadata.Count == 0;
+    }
+
+    private static bool HasExactApprover(IReadOnlyDictionary<string, string> metadata)
+    {
+        if (metadata.Count != 1
+            || !metadata.TryGetValue("approver_account_id", out var value)
+            || !Guid.TryParseExact(value, "D", out var accountId)
+            || accountId == Guid.Empty)
+            return false;
+        return StringComparer.Ordinal.Equals(value, accountId.ToString("D"));
+    }
 
     private static void AddSubmissionParameters(
         NpgsqlCommand command,
