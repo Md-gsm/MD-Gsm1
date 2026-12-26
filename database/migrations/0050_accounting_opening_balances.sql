@@ -762,8 +762,8 @@ BEGIN
        OR NEW.account_id IS DISTINCT FROM v_document_line.account_id
        OR NEW.account_definition_version IS DISTINCT FROM v_document_line.account_definition_version
        OR NEW.account_definition_snapshot IS DISTINCT FROM v_document_line.account_definition_snapshot
-       OR NEW.debit_irr IS DISTINCT FROM CASE WHEN v_document_line.balance_side='DEBIT' THEN v_document_line.amount_irr ELSE 0 END
-       OR NEW.credit_irr IS DISTINCT FROM CASE WHEN v_document_line.balance_side='CREDIT' THEN v_document_line.amount_irr ELSE 0 END
+       OR NEW.debit_irr IS DISTINCT FROM (CASE WHEN v_document_line.balance_side='DEBIT' THEN v_document_line.amount_irr ELSE 0 END)
+       OR NEW.credit_irr IS DISTINCT FROM (CASE WHEN v_document_line.balance_side='CREDIT' THEN v_document_line.amount_irr ELSE 0 END)
        OR NEW.dimensions IS DISTINCT FROM v_document_line.dimensions THEN
         RAISE EXCEPTION 'JournalLine must exactly mirror its immutable source opening-balance line and account snapshot.'
             USING ERRCODE='23514';
