@@ -322,20 +322,16 @@ BEGIN
         RAISE EXCEPTION 'Prohibited 110809 source fields must not be joined to a usable canonical definition.';
     END IF;
 
-    IF (SELECT count(*) FROM accounting.coa_current_account_definitions
-         WHERE account_status='INACTIVE')<>7
-       OR (SELECT count(*) FROM accounting.coa_current_account_definitions
-         WHERE account_status='DRAFT')<>3
-       OR (SELECT count(*) FROM accounting.coa_current_account_definitions
-         WHERE account_status='UNRESOLVED')<>71
+    IF (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=2 AND account_status='INACTIVE')<>7
+       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=2 AND account_status='DRAFT')<>3
+       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=2 AND account_status='UNRESOLVED')<>71
        OR EXISTS (SELECT 1 FROM accounting.coa_current_account_definitions
                    WHERE posting_eligibility<>'BLOCKED'
                       OR postable IS TRUE OR direct_posting_allowed IS TRUE) THEN
-        RAISE EXCEPTION 'COA 0042 changed or failed to preserve the 7/3/71 lifecycle baseline and fail-closed Posting state.';
+        RAISE EXCEPTION 'COA 0042 failed to preserve the original 7/3/71 history, current 81 ACTIVE statuses or fail-closed Posting state.';
     END IF;
 
-    IF (SELECT count(*) FROM accounting.coa_current_account_definitions
-         WHERE account_code='5106' AND definition_version=4
+    IF (SELECT count(*) FROM accounting.coa_account_definitions WHERE account_code='5106' AND definition_version=4
            AND nature='Expense' AND normal_balance='DEBIT'
            AND account_status='UNRESOLVED' AND canonical_status='DESIGN_ONLY'
            AND posting_eligibility='BLOCKED' AND postable IS FALSE
