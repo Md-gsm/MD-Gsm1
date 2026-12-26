@@ -81,7 +81,7 @@ BEGIN
            OR (account_code NOT IN ('1101','1104','2101','5106') AND definition_version<>4)
            OR account_status IS DISTINCT FROM 'ACTIVE'
     ) THEN
-        RAISE EXCEPTION 'The current account view must retain Stage 3 v3 and the three independently tested v4 concurrency continuations.';
+        RAISE EXCEPTION 'The current account view must expose the 0051 lifecycle versions while historical v3/v4 continuations remain immutable.';
     END IF;
 
     IF (SELECT count(*) FROM accounting.coa_decision_evidence
