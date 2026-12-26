@@ -152,7 +152,7 @@ try {
     }
 
     $history = & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
-    if ($LASTEXITCODE -ne 0 -or "$history".Trim() -ne '40|49') { throw "Migration history verification failed: '$history'." }
+    if ($LASTEXITCODE -ne 0 -or "$history".Trim() -ne '41|51') { throw "Migration history verification failed: '$history'." }
     Write-Host 'Running the Migration 0009 initial FiscalPeriod and durable receipt PostgreSQL proof on Windows...'
     $fiscalPeriodProof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Accounting\PostgreSQL\initial-fiscal-period-0009-proof.sql'
     if (-not (Test-Path -LiteralPath $fiscalPeriodProof)) { throw "Migration 0009 proof file not found: $fiscalPeriodProof" }
@@ -411,6 +411,11 @@ try {
     if (-not (Test-Path -LiteralPath $coa0047Proof)) { throw "Accounting COA Migration 0047 proof file was not found: $coa0047Proof" }
     & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -f $coa0047Proof
     if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0047 PostgreSQL 18 7B Posting Matrix proof failed on Windows.' }
+    Write-Host 'Running Accounting COA Migration 0051 all-81 lifecycle activation proof on Windows PostgreSQL 18...'
+    $coa0051Proof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Accounting\PostgreSQL\chart-of-accounts-0051-all-active-proof.sql'
+    if (-not (Test-Path -LiteralPath $coa0051Proof)) { throw "Accounting COA Migration 0051 proof file was not found: $coa0051Proof" }
+    & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -f $coa0051Proof
+    if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0051 all-81 activation proof failed on Windows PostgreSQL 18.' }
     if ($env:MDGSM_MIGRATION_LOGIN_ROLE -cne 'migration_runner' -or
         $env:MDGSM_MIGRATION_OWNER_ROLE -cne 'mdgsm_schema_owner' -or
         $env:ConnectionStrings__MDGsmDatabase -notmatch '(?i)(?:^|;)Username=migration_runner(?:;|$)') {
