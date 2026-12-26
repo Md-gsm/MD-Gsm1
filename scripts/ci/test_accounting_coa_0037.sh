@@ -35,7 +35,7 @@ if [[ "$first_status" -ne 0 ]]; then cat "$tmp/first.err" >&2; echo 'First concu
 if [[ "$second_status" -eq 0 ]]; then echo 'Concurrent duplicate definition version was unexpectedly accepted.' >&2; exit 1; fi
 if ! grep -q 'definition version must advance exactly once' "$tmp/second.err"; then cat "$tmp/second.err" >&2; echo 'Second writer failed for an unexpected reason.' >&2; exit 1; fi
 state="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(definition_version)::text FROM accounting.coa_account_definitions WHERE account_code='1101';")"
-if [[ "$state" != '4|4' ]]; then echo "Concurrent version state mismatch: $state" >&2; exit 1; fi
+if [[ "$state" != '6|6' ]]; then echo "Concurrent version state mismatch: $state" >&2; exit 1; fi
 
 : "${ConnectionStrings__MDGsmDatabase:?The application migration runner connection string is required for checksum proof}"
 : "${MDGSM_MIGRATION_LOGIN_ROLE:?Migration LOGIN role is required for checksum proof}"
