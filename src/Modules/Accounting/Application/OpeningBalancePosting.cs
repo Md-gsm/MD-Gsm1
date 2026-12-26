@@ -151,8 +151,8 @@ public sealed class OpeningBalancePostingService(IOpeningBalancePersistenceStore
         };
         var identity = PostingIdentity.Create(
             "Accounting",
+            request.SourceDocumentReference.Trim(),
             request.CommandId.ToString("D", CultureInfo.InvariantCulture),
-            "OpeningBalanceDocumentFinalized",
             postingPurpose,
             "1",
             request.FiscalPeriodId.ToString("D", CultureInfo.InvariantCulture),
