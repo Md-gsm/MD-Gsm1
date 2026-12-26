@@ -2,7 +2,6 @@
 -- This is an append-only lifecycle-only version promotion. Canonical decisions and
 -- all Posting gates remain unchanged. Prohibited identifier 110809 is excluded.
 
-BEGIN;
 
 LOCK TABLE accounting.coa_account_registry,
            accounting.coa_account_definitions,
@@ -220,4 +219,3 @@ BEGIN
 END;
 $verification$;
 
-COMMIT;
