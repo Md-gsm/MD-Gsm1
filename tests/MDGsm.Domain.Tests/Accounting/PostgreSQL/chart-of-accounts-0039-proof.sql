@@ -161,7 +161,7 @@ BEGIN
         SELECT 1
           FROM accounting.coa_account_definitions d
           JOIN accounting.coa_account_definition_history h USING(account_code,definition_version)
-         WHERE d.definition_version IN (2,3,4)
+         WHERE d.definition_version IN (2,3,4,5)
            AND h.definition_snapshot IS DISTINCT FROM (
                to_jsonb(d)
                - CASE WHEN d.definition_version<3 OR (d.account_code='5106' AND d.definition_version=3)
@@ -169,7 +169,7 @@ BEGIN
                       ELSE ARRAY[]::text[] END
            )
     ) THEN
-        RAISE EXCEPTION 'Versioned history snapshots do not exactly preserve v1, v2 and v3 definition states.';
+        RAISE EXCEPTION 'Versioned history snapshots do not exactly preserve the prior v1-v4/v5 definition states.';
     END IF;
 
     SELECT count(*) INTO v_source_count
