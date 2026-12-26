@@ -132,7 +132,7 @@ ordinary_keys = [item["permissionKey"] for item in permissions if item.get("auth
 if cs_keys != ordinary_keys:
     fail("C# RoleGrantablePermissions must contain only role-grantable keys and match JSON order")
 
-owner_managed_match = re.search(r"OwnerManagedPermissions\\s*=\\s*\\[([\\s\\S]*?)\\];", cs)
+owner_managed_match = re.search(r"OwnerManagedPermissions\s*=\s*\[([\s\S]*?)\];", cs)
 if not owner_managed_match:
     fail("C# OwnerManagedPermissions projection is missing")
 cs_owner_managed = re.findall(r'"([^"]+)"', owner_managed_match.group(1))
