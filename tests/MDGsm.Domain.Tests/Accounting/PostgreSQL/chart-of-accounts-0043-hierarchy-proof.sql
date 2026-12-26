@@ -87,9 +87,10 @@ BEGIN
          AND parent_group_code='1' AND postable IS FALSE AND direct_posting_allowed IS FALSE)<>4 THEN
         RAISE EXCEPTION 'The four approved asset headers must remain non-postable structural parents.';
     END IF;
-    IF (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE account_status='INACTIVE')<>7
-       OR (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE account_status='DRAFT')<>3
-       OR (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE account_status='UNRESOLVED')<>71
+    IF (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE account_status='ACTIVE')<>81
+        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=2 AND account_status='INACTIVE')<>7
+        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=2 AND account_status='DRAFT')<>3
+        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=2 AND account_status='UNRESOLVED')<>71
        OR (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE parent_account_code IS NOT NULL)<>3
        OR EXISTS (SELECT 1 FROM accounting.coa_current_account_definitions WHERE posting_eligibility<>'BLOCKED'
                   OR postable IS TRUE OR direct_posting_allowed IS TRUE)
