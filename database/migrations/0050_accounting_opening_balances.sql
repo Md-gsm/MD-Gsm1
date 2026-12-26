@@ -471,6 +471,20 @@ BEGIN
         END IF;
     END IF;
 
+    IF NOT EXISTS (
+        SELECT 1
+          FROM accounting.audit_outbox_events event
+          JOIN accounting.audit_outbox_delivery delivery USING(event_id)
+         WHERE event.event_id=NEW.created_audit_intent_id
+           AND event.aggregate_id=NEW.document_id
+           AND event.event_type='OpeningBalanceDocumentCreated'
+           AND event.aggregate_version=1
+           AND delivery.delivery_status='PENDING'
+    ) THEN
+        RAISE EXCEPTION 'Opening-balance creation requires its source-local AuditIntent and pending Outbox delivery in the same transaction.'
+            USING ERRCODE='23514';
+    END IF;
+
     RETURN NEW;
 END;
 $$;
@@ -805,6 +819,55 @@ BEGIN
 END;
 $$;
 
+CREATE FUNCTION accounting.opening_balance_record_document_history()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog
+AS $
+DECLARE
+    v_event_type text;
+    v_from_status text;
+    v_to_status text;
+    v_actor text;
+    v_reason text;
+    v_audit_intent_id uuid;
+BEGIN
+    IF TG_OP='INSERT' THEN
+        v_event_type := 'CREATED';
+        v_from_status := NULL;
+        v_to_status := NEW.status;
+        v_actor := NEW.created_by;
+        v_reason := 'Opening balance document created';
+        v_audit_intent_id := NEW.created_audit_intent_id;
+    ELSIF TG_OP='UPDATE' AND OLD.status IS DISTINCT FROM NEW.status THEN
+        v_from_status := OLD.status;
+        v_to_status := NEW.status;
+        v_actor := NEW.finalized_by;
+        v_audit_intent_id := NEW.finalized_audit_intent_id;
+        v_event_type := CASE NEW.document_kind
+            WHEN 'CORRECTION' THEN 'CORRECTED'
+            WHEN 'REVERSAL' THEN 'REVERSED'
+            ELSE 'FINALIZED'
+        END;
+        v_reason := CASE NEW.document_kind
+            WHEN 'CORRECTION' THEN 'Opening balance corrected by a linked immutable document'
+            WHEN 'REVERSAL' THEN 'Opening balance reversed by a linked immutable document'
+            ELSE 'Opening balance document finalized'
+        END;
+    ELSE
+        RETURN NULL;
+    END IF;
+
+    INSERT INTO accounting.opening_balance_document_history
+        (history_id,document_id,event_type,from_status,to_status,actor_reference,reason,audit_intent_id)
+    VALUES
+        (gen_random_uuid(),NEW.document_id,v_event_type,v_from_status,v_to_status,
+         v_actor,v_reason,v_audit_intent_id);
+
+    RETURN NULL;
+END;
+$;
+
 CREATE TRIGGER tr_opening_balance_document_insert
 BEFORE INSERT ON accounting.opening_balance_documents
 FOR EACH ROW EXECUTE FUNCTION accounting.opening_balance_guard_document_insert();
@@ -873,6 +936,14 @@ FOR EACH ROW EXECUTE FUNCTION accounting.opening_balance_reject_mutation();
 CREATE TRIGGER tr_opening_balance_receipts_no_truncate
 BEFORE TRUNCATE ON accounting.opening_balance_command_receipts
 FOR EACH STATEMENT EXECUTE FUNCTION accounting.opening_balance_reject_truncate();
+
+CREATE TRIGGER tr_opening_balance_document_history_insert
+AFTER INSERT ON accounting.opening_balance_documents
+FOR EACH ROW EXECUTE FUNCTION accounting.opening_balance_record_document_history();
+
+CREATE TRIGGER tr_opening_balance_document_history_finalize
+AFTER UPDATE OF status ON accounting.opening_balance_documents
+FOR EACH ROW EXECUTE FUNCTION accounting.opening_balance_record_document_history();
 
 CREATE TRIGGER tr_opening_balance_history_immutable
 BEFORE UPDATE OR DELETE ON accounting.opening_balance_document_history
