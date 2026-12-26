@@ -8,8 +8,31 @@
 ALTER TABLE organization.audit_outbox_events
     DROP CONSTRAINT fk_organization_audit_outbox_first_run_receipt;
 
-ALTER TABLE organization.audit_outbox_events
-    DROP CONSTRAINT ck_organization_audit_outbox_event_type;
+DO $drop_existing_event_type_check$
+DECLARE
+    existing_check_name text;
+BEGIN
+    SELECT constraint_row.conname
+      INTO existing_check_name
+      FROM pg_constraint AS constraint_row
+     WHERE constraint_row.conrelid = 'organization.audit_outbox_events'::regclass
+       AND constraint_row.contype = 'c'
+       AND pg_get_constraintdef(constraint_row.oid)
+            ILIKE '%event_type_code%'
+       AND pg_get_constraintdef(constraint_row.oid)
+            ILIKE '%organization.first.run.root.created%'
+     ORDER BY length(pg_get_constraintdef(constraint_row.oid)) DESC
+     LIMIT 1;
+
+    IF existing_check_name IS NULL THEN
+        RAISE EXCEPTION 'Migration 0049 could not identify the Migration 0030 event_type_code allow-list check';
+    END IF;
+
+    EXECUTE format(
+        'ALTER TABLE organization.audit_outbox_events DROP CONSTRAINT %I',
+        existing_check_name);
+END;
+$drop_existing_event_type_check$;
 
 ALTER TABLE organization.audit_outbox_events
     ADD CONSTRAINT ck_organization_audit_outbox_event_type

@@ -1,6 +1,7 @@
 using System.Data;
 using MDGsm.Organization.Application;
 using MDGsm.Organization.Contracts;
+using MDGsm.Organization.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Npgsql;
 
