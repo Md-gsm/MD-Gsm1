@@ -36,6 +36,7 @@ def main() -> int:
     proof = read(root, "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/opening-balance-0050-proof.sql")
     shell = read(root, "scripts/ci/test_accounting_finance_7d.sh")
     workflow = read(root, ".github/workflows/finance-7d-acceptance.yml")
+    windows_migration = read(root, "scripts/Invoke-PostgreSQL18WindowsMigrationTest.ps1")
     registry = read(root, "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md")
     manifest = read(root, "SHA256SUMS.txt")
 
@@ -108,6 +109,10 @@ def main() -> int:
         require(marker in proof, f"Migration 0050 SQL proof is missing {marker}.")
     require("opening-balance-0050-proof.sql" in shell and "OpeningBalancePostgresIntegrationTests" in shell,
             "Finance 7D shell does not execute Migration 0050 SQL and writer proofs.")
+    require("opening-balance-0050-proof.sql" in windows_migration and
+            "OpeningBalancePostgresIntegrationTests" in windows_migration and
+            "MDGSM_ACCOUNTING_TEST_CONNECTION_STRING" in windows_migration,
+            "Windows PostgreSQL 18 migration runner does not execute the Migration 0050 schema and writer proofs.")
     require("MDGSM_ACCOUNTING_TEST_CONNECTION_STRING" in workflow and '"42|51"' in workflow,
             "PostgreSQL 18 Finance workflow lacks disposable integration connection or Migration 0050 history count.")
     require(migration_path in workflow, "Finance workflow does not trigger on Migration 0050 SQL changes.")
