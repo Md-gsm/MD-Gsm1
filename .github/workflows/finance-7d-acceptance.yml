@@ -85,7 +85,7 @@ jobs:
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-restore
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-build --no-restore
           history="$(psql -d "$MDGSM_TEST_DB" -XAt -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;")"
-          test "$history" = "38|47"
+          test "$history" = "40|49"
       - name: Execute 7D xUnit, PostgreSQL, concurrency, replay and immutability evidence
         run: bash scripts/ci/test_accounting_finance_7d.sh
       - name: Upload SHA-scoped acceptance evidence
