@@ -118,8 +118,9 @@ def main() -> int:
     require(migration_path in workflow, "Finance workflow does not trigger on Migration 0050 SQL changes.")
 
     row = next((line for line in registry.splitlines() if line.startswith("| 0050 |")), "")
-    require("IMPLEMENTED_IN_PR" in row and "POSTGRESQL 18 DISPOSABLE PROOF PENDING" in row,
-            "Migration 0050 registry status is not synchronized with implementation state.")
+    require("VERIFIED_DISPOSABLE" in row and "POSTGRESQL 18 LINUX + WINDOWS PASSED" in row and
+            "PR #302" in row and "0724cff809c6ddad89d1d182eda02faaae6e54fc" in row,
+            "Migration 0050 registry status is not synchronized with verified implementation state.")
 
     digest = hashlib.sha256((root / migration_path).read_bytes()).hexdigest()
     require(f"{digest}  {migration_path}" in manifest,
