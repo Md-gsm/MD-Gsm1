@@ -39,7 +39,8 @@ BEGIN
         RAISE EXCEPTION 'COA 0045 changed the global no-Posting boundary.';
     END IF;
 
-    IF (SELECT count(*) FROM accounting.coa_account_definitions WHERE account_code IN ('4201','4202','4203') AND definition_version=2 AND account_status='DRAFT')<>3
+    IF (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE account_status='ACTIVE')<>81
+       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE account_code IN ('4201','4202','4203') AND definition_version=2 AND account_status='DRAFT')<>3
        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE account_code='620201' AND definition_version=2 AND account_status='INACTIVE')<>1
        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE account_code='2114' AND definition_version=2 AND account_status='UNRESOLVED')<>1
        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE account_code='5106' AND definition_version=4
