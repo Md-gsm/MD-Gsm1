@@ -78,7 +78,7 @@ ALTER TABLE organization.audit_outbox_events
                     'organization.account.warehouse.assignment.changed',
                     'organization.account.warehouse.assignment.revoked'
                 )
-                AND jsonb_object_length(metadata_json) = 1
+                AND (metadata_json - 'approver_account_id') = '{}'::jsonb
                 AND metadata_json ? 'approver_account_id'
                 AND jsonb_typeof(metadata_json -> 'approver_account_id') = 'string'
                 AND (metadata_json ->> 'approver_account_id')
