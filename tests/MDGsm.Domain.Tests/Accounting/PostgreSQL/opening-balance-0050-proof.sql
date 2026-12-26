@@ -35,7 +35,7 @@ BEGIN
         RAISE EXCEPTION 'Migration 0050 must create empty opening-balance/Journaling structures; it must not seed financial data.';
     END IF;
 
-    SELECT count(*) INTO v_count
+    SELECT count(DISTINCT trigger_name) INTO v_count
       FROM information_schema.triggers
      WHERE trigger_schema='accounting'
        AND trigger_name IN (
