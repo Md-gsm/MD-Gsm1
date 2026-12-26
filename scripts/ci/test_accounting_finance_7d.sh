@@ -6,6 +6,7 @@ set -euo pipefail
 : "${MDGSM_ACCOUNTING_TEST_CONNECTION_STRING:?Disposable PostgreSQL 18 opening-balance test connection string is required}"
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$root"
+python3 scripts/ci/validate_accounting_opening_balance_0050.py --repo-root "$root"
 if [[ ! "$MDGSM_TEST_DB" =~ ^mdgsm_ci_disposable_[0-9]+_[0-9]+$ ]]; then echo "Refusing 7D proof on a non-CI-disposable database: $MDGSM_TEST_DB" >&2; exit 2; fi
 marker="$(psql -XAt -d postgres -v ON_ERROR_STOP=1 -c "SELECT COALESCE(shobj_description(oid,'pg_database'),'') FROM pg_database WHERE datname='$MDGSM_TEST_DB';")"
 if [[ "$marker" != *MDGSM_DISPOSABLE_TEST_DB* ]]; then echo "Refusing 7D proof: disposable database marker is absent." >&2; exit 2; fi
