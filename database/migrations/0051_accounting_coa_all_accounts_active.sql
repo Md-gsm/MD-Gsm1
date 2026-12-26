@@ -192,10 +192,10 @@ BEGIN
 
     IF v_active<>81 OR v_new_versions<>81 OR v_history<>81
        OR v_status_sources<>81 OR v_links<>81 OR v_features<>81
-       OR (SELECT count(*) FROM accounting.coa_account_definitions
-            WHERE definition_version IN (
-                SELECT max(definition_version) FROM accounting.coa_account_definitions GROUP BY account_code
-            ) AND account_status<>'ACTIVE')<>0
+       OR EXISTS (
+           SELECT 1 FROM accounting.coa_current_account_definitions
+            WHERE account_status IS DISTINCT FROM 'ACTIVE'
+       )
        OR EXISTS (
            SELECT 1 FROM accounting.coa_current_account_definitions
             WHERE posting_eligibility<>'BLOCKED'
