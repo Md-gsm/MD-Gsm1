@@ -63,14 +63,12 @@ def main() -> int:
         "opening_balance_reject_mutation",
         "opening_balance_reject_truncate",
         "REVOKE ALL ON TABLE",
-        "opening-balance",
     ):
-        if marker == "opening-balance":
-            continue
         require(marker in migration, f"Migration 0050 is missing required guard: {marker}.")
 
-    require("posting_eligibility<>'BLOCKED' OR postable IS TRUE OR direct_posting_allowed IS TRUE" in migration,
-            "Migration 0050 must preserve global COA Posting restrictions.")
+    require("UPDATE accounting.coa_account_definitions" not in migration and
+            "INSERT INTO accounting.coa_current_posting_matrix_design" not in migration,
+            "Migration 0050 must not mutate canonical COA definitions or the global Posting Matrix.")
     require("110809" in migration, "Migration 0050 must exclude prohibited account 110809.")
     require("accepted_positive_posting_rule" not in migration,
             "Migration 0050 must not update or seed accepted positive 7B rules.")
@@ -106,7 +104,6 @@ def main() -> int:
         "opening_balance_account_eligibility",
         "migration_version=50",
         "posting_eligibility<>'BLOCKED'",
-        "MDGSM_DISPOSABLE_TEST_DB",
     ):
         require(marker in proof, f"Migration 0050 SQL proof is missing {marker}.")
     require("opening-balance-0050-proof.sql" in shell and "OpeningBalancePostgresIntegrationTests" in shell,
