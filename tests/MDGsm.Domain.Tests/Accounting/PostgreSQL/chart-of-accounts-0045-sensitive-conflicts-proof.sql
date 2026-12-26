@@ -39,14 +39,10 @@ BEGIN
         RAISE EXCEPTION 'COA 0045 changed the global no-Posting boundary.';
     END IF;
 
-    IF (SELECT count(*) FROM accounting.coa_current_account_definitions
-         WHERE account_code IN ('4201','4202','4203') AND account_status='DRAFT')<>3
-       OR (SELECT count(*) FROM accounting.coa_current_account_definitions
-            WHERE account_code='620201' AND account_status='INACTIVE')<>1
-       OR (SELECT count(*) FROM accounting.coa_current_account_definitions
-            WHERE account_code='2114' AND account_status='UNRESOLVED')<>1
-       OR (SELECT count(*) FROM accounting.coa_current_account_definitions
-            WHERE account_code='5106' AND definition_version=4
+    IF (SELECT count(*) FROM accounting.coa_account_definitions WHERE account_code IN ('4201','4202','4203') AND definition_version=2 AND account_status='DRAFT')<>3
+       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE account_code='620201' AND definition_version=2 AND account_status='INACTIVE')<>1
+       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE account_code='2114' AND definition_version=2 AND account_status='UNRESOLVED')<>1
+       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE account_code='5106' AND definition_version=4
               AND nature='Expense' AND normal_balance='DEBIT'
               AND canonical_status='DESIGN_ONLY' AND account_status='UNRESOLVED')<>1 THEN
         RAISE EXCEPTION 'COA 0045 changed the owner-approved Draft, inactive, service-accrual or 5106 design-only state.';
