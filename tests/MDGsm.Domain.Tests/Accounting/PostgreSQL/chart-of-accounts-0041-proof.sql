@@ -130,7 +130,7 @@ BEGIN
                       OR postable IS TRUE OR direct_posting_allowed IS TRUE)
        OR EXISTS (SELECT 1 FROM accounting.coa_current_account_definitions
                    WHERE canonical_title_fa IS NOT NULL OR canonical_title_en IS NOT NULL) THEN
-        RAISE EXCEPTION 'COA 0041 must not alter lifecycle, canonical-definition title fields or Posting gates.';
+        RAISE EXCEPTION 'COA 0041 must preserve the original lifecycle history, keep all current lifecycle statuses ACTIVE, and leave canonical-definition title fields and Posting gates unchanged.';
     END IF;
 
     IF (SELECT count(*) FROM accounting.coa_account_title_sources
