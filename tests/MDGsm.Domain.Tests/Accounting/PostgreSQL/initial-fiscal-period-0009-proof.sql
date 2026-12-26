@@ -266,9 +266,23 @@ BEGIN
         NULL;
     END;
 
+    IF NOT EXISTS (
+        SELECT 1
+          FROM pg_catalog.pg_trigger trigger_row
+          JOIN pg_catalog.pg_class relation_row ON relation_row.oid=trigger_row.tgrelid
+          JOIN pg_catalog.pg_namespace schema_row ON schema_row.oid=relation_row.relnamespace
+         WHERE schema_row.nspname='accounting'
+           AND relation_row.relname='fiscal_periods'
+           AND trigger_row.tgname='tr_accounting_fiscal_periods_reject_truncate'
+           AND NOT trigger_row.tgisinternal
+           AND (trigger_row.tgtype & 34)=34
+    ) THEN
+        RAISE EXCEPTION 'Migration 0009 FiscalPeriod BEFORE TRUNCATE guard is missing.';
+    END IF;
+
     BEGIN
-        EXECUTE 'TRUNCATE accounting.initial_fiscal_period_receipts, accounting.fiscal_periods';
-        RAISE EXCEPTION 'Expected FiscalPeriod TRUNCATE to be rejected.';
+        EXECUTE 'TRUNCATE accounting.initial_fiscal_period_receipts, accounting.fiscal_periods CASCADE';
+        RAISE EXCEPTION 'Expected FiscalPeriod/TRUNCATE dependency graph to be rejected.';
     EXCEPTION WHEN object_not_in_prerequisite_state THEN
         NULL;
     END;

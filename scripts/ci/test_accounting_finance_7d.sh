@@ -3,15 +3,24 @@ set -euo pipefail
 
 : "${MDGSM_TEST_DB:?MDGSM_TEST_DB is required}"
 : "${ConnectionStrings__MDGsmDatabase:?Application migration-runner connection string is required}"
+: "${MDGSM_ACCOUNTING_TEST_CONNECTION_STRING:?Disposable PostgreSQL 18 opening-balance test connection string is required}"
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$root"
+python3 scripts/ci/validate_accounting_opening_balance_0050.py --repo-root "$root"
 if [[ ! "$MDGSM_TEST_DB" =~ ^mdgsm_ci_disposable_[0-9]+_[0-9]+$ ]]; then echo "Refusing 7D proof on a non-CI-disposable database: $MDGSM_TEST_DB" >&2; exit 2; fi
 marker="$(psql -XAt -d postgres -v ON_ERROR_STOP=1 -c "SELECT COALESCE(shobj_description(oid,'pg_database'),'') FROM pg_database WHERE datname='$MDGSM_TEST_DB';")"
 if [[ "$marker" != *MDGSM_DISPOSABLE_TEST_DB* ]]; then echo "Refusing 7D proof: disposable database marker is absent." >&2; exit 2; fi
 
 MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_posting_matrix_0047.sh
 psql -X -d "$MDGSM_TEST_DB" -v ON_ERROR_STOP=1 -f tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0051-all-active-proof.sql
+psql -X -d "$MDGSM_TEST_DB" -v ON_ERROR_STOP=1 -f tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/opening-balance-0050-proof.sql
 psql -X -d "$MDGSM_TEST_DB" -v ON_ERROR_STOP=1 -f tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/finance-7d-acceptance-proof.sql
+
+mkdir -p artifacts/finance-7d/TestResults
+dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --no-restore \
+  --filter "FullyQualifiedName~OpeningBalancePostgresIntegrationTests" \
+  --logger "trx;LogFileName=opening-balance-0050.trx" \
+  --results-directory artifacts/finance-7d/TestResults
 
 schema="mdgsm_7d_probe_${GITHUB_RUN_ID:-0}_${GITHUB_RUN_ATTEMPT:-0}"
 if [[ ! "$schema" =~ ^mdgsm_7d_probe_[0-9]+_[0-9]+$ ]]; then echo "Invalid 7D disposable probe schema." >&2; exit 2; fi

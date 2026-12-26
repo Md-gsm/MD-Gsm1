@@ -30,6 +30,7 @@ $previousPgPassword = $env:PGPASSWORD
 $previousConnectionString = $env:ConnectionStrings__MDGsmDatabase
 $previousAuditConnectionString = $env:IdentityAccessTestConnectionString
 $previousFirstRunAclConnectionString = $env:MDGSM_FIRST_RUN_ACL_CONNECTION_STRING
+$previousAccountingTestConnectionString = $env:MDGSM_ACCOUNTING_TEST_CONNECTION_STRING
 $previousMigrationLoginRole = $env:MDGSM_MIGRATION_LOGIN_ROLE
 $previousMigrationOwnerRole = $env:MDGSM_MIGRATION_OWNER_ROLE
 $databaseCreated = $false
@@ -139,8 +140,8 @@ try {
     $firstRun = @(& dotnet run --project $migratorProject --configuration Release 2>&1)
     $firstExitCode = $LASTEXITCODE
     $firstRun | ForEach-Object { Write-Host $_ }
-    if ($firstExitCode -ne 0 -or (($firstRun -join "`n") -notmatch 'newlyApplied=41')) {
-        throw 'The first application migration run did not apply all forty-one registered migrations.'
+    if ($firstExitCode -ne 0 -or (($firstRun -join "`n") -notmatch 'newlyApplied=42')) {
+        throw 'The first application migration run did not apply all forty-two registered migrations.'
     }
 
     Write-Host 'Re-running the application-owned migration runner to verify idempotence and checksum validation...'
@@ -152,7 +153,7 @@ try {
     }
 
     $history = & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
-    if ($LASTEXITCODE -ne 0 -or "$history".Trim() -ne '41|51') { throw "Migration history verification failed: '$history'." }
+    if ($LASTEXITCODE -ne 0 -or "$history".Trim() -ne '42|51') { throw "Migration history verification failed: '$history'." }
     Write-Host 'Running the Migration 0009 initial FiscalPeriod and durable receipt PostgreSQL proof on Windows...'
     $fiscalPeriodProof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Accounting\PostgreSQL\initial-fiscal-period-0009-proof.sql'
     if (-not (Test-Path -LiteralPath $fiscalPeriodProof)) { throw "Migration 0009 proof file not found: $fiscalPeriodProof" }
@@ -426,6 +427,12 @@ try {
     & $coa0047ChecksumProof -PsqlPath $psqlPath -Port $port -DatabaseName $databaseName -MigratorProject $migratorProject
     if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0047 changed-checksum rejection proof failed on Windows.' }
 
+    Write-Host 'Running Migration 0050 opening-balance/Journaling schema proof on Windows PostgreSQL 18...'
+    $openingBalance0050Proof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Accounting\PostgreSQL\opening-balance-0050-proof.sql'
+    if (-not (Test-Path -LiteralPath $openingBalance0050Proof)) { throw "Migration 0050 proof file was not found: $openingBalance0050Proof" }
+    & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -f $openingBalance0050Proof
+    if ($LASTEXITCODE -ne 0) { throw 'Migration 0050 opening-balance/Journaling schema proof failed on Windows PostgreSQL 18.' }
+
     Write-Host 'Running IdentityAccess Migration 0048 and Organization Migration 0049 maker-checker/Outbox schema proofs on Windows PostgreSQL 18...'
     $identityAccess0048Proof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\IdentityAccess\PostgreSQL\identityaccess-migration-0048-proof.sql'
     $organization0049Proof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Organization\PostgreSQL\organization_migration_0049_proof.sql'
@@ -435,7 +442,12 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'IdentityAccess Migration 0048 permission catalog proof failed on Windows PostgreSQL 18.' }
     & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -f $organization0049Proof
     if ($LASTEXITCODE -ne 0) { throw 'Organization Migration 0049 maker-checker and source Outbox proof failed on Windows PostgreSQL 18.' }
-    Write-Host 'PASS: PostgreSQL 18 on Windows, migration replay/idempotence through 0049, COA 0037-0047 accounting design proofs, migration checksum protections, Persons Migration 0016, IdentityAccess/Organization/Accounting Runtime ACLs, Organization Migration 0018/0030 proofs, and AuditSecurity adapter/Outbox parity proof.' -ForegroundColor Green
+    Write-Host 'Running Migration 0050 opening-balance Journal writer PostgreSQL 18 integration proof on Windows...'
+    $env:MDGSM_ACCOUNTING_TEST_CONNECTION_STRING = "Host=127.0.0.1;Port=$port;Database=$databaseName;Username=postgres;Password=$databasePassword;Timeout=15;Command Timeout=120"
+    & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~OpeningBalancePostgresIntegrationTests" --logger "console;verbosity=normal"
+    if ($LASTEXITCODE -ne 0) { throw 'Migration 0050 opening-balance Journal writer PostgreSQL 18 integration proof failed on Windows.' }
+
+    Write-Host 'PASS: PostgreSQL 18 on Windows, migration replay/idempotence through 0051, Migration 0050 opening-balance Journal schema/writer proofs, COA 0037-0051 accounting proofs, migration checksum protections, Persons Migration 0016, IdentityAccess/Organization/Accounting Runtime ACLs, Organization Migration 0018/0030 proofs, and AuditSecurity adapter/Outbox parity proof.' -ForegroundColor Green
 }
 finally {
     if ($auditDatabaseCreated -and (Test-Path -LiteralPath $psqlPath) -and $auditDatabaseName -match '^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+$') {
@@ -465,6 +477,8 @@ finally {
     else { $env:IdentityAccessTestConnectionString = $previousAuditConnectionString }
     if ($null -eq $previousFirstRunAclConnectionString) { Remove-Item Env:MDGSM_FIRST_RUN_ACL_CONNECTION_STRING -ErrorAction SilentlyContinue }
     else { $env:MDGSM_FIRST_RUN_ACL_CONNECTION_STRING = $previousFirstRunAclConnectionString }
+    if ($null -eq $previousAccountingTestConnectionString) { Remove-Item Env:MDGSM_ACCOUNTING_TEST_CONNECTION_STRING -ErrorAction SilentlyContinue }
+    else { $env:MDGSM_ACCOUNTING_TEST_CONNECTION_STRING = $previousAccountingTestConnectionString }
     if ($null -eq $previousMigrationLoginRole) { Remove-Item Env:MDGSM_MIGRATION_LOGIN_ROLE -ErrorAction SilentlyContinue }
     else { $env:MDGSM_MIGRATION_LOGIN_ROLE = $previousMigrationLoginRole }
     if ($null -eq $previousMigrationOwnerRole) { Remove-Item Env:MDGSM_MIGRATION_OWNER_ROLE -ErrorAction SilentlyContinue }

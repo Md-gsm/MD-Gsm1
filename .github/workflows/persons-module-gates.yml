@@ -160,6 +160,7 @@ jobs:
           psql -d "$db" -v ON_ERROR_STOP=1 -c "GRANT CREATE ON SCHEMA public TO mdgsm_schema_owner;"
           echo "MDGSM_TEST_DB=$db" >> "$GITHUB_ENV"
           echo "ConnectionStrings__MDGsmDatabase=Host=127.0.0.1;Port=5432;Database=$db;Username=postgres;Timeout=15;Command Timeout=120" >> "$GITHUB_ENV"
+          echo "MDGSM_ACCOUNTING_TEST_CONNECTION_STRING=Host=127.0.0.1;Port=5432;Database=$db;Username=postgres;Timeout=15;Command Timeout=120" >> "$GITHUB_ENV"
           echo "MDGSM_FIRST_RUN_ACL_CONNECTION_STRING=Host=127.0.0.1;Port=5432;Database=$db;Username=migration_runner;Timeout=15;Command Timeout=120" >> "$GITHUB_ENV"
           identity_db="mdgsm_identityaccess_disposable_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
           [[ "$identity_db" =~ ^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+$ ]]
@@ -195,7 +196,7 @@ jobs:
           role_checks="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT (r.rolcanlogin AND NOT r.rolsuper AND NOT r.rolcreatedb AND NOT r.rolcreaterole AND NOT r.rolreplication AND NOT r.rolbypassrls AND NOT r.rolinherit)::text || '|' || has_database_privilege('migration_runner',current_database(),'CREATE')::text || '|' || has_schema_privilege('migration_runner','public','CREATE')::text || '|' || (SELECT count(*) FROM pg_auth_members m WHERE m.member=r.oid)::text FROM pg_roles r WHERE r.rolname='migration_runner';")"
           test "$role_checks" = 'true|false|false|1'
           history="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;")"
-          test "$history" = '41|51'
+          test "$history" = '42|51'
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_identityaccess_migration_0035.sh
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_identityaccess_migration_0036.sh
           # Dedicated Linux PostgreSQL 18 proof for Accounting COA Migration 0037.
@@ -239,7 +240,7 @@ jobs:
           psql -d postgres -v ON_ERROR_STOP=1 -c "COMMENT ON DATABASE \"$restore_db\" IS 'MDGSM_DISPOSABLE_TEST_DB; IdentityAccess migration restore proof';"
           pg_restore --exit-on-error --dbname "$restore_db" "$backup_file"
           restored_history="$(psql -d "$restore_db" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;")"
-          test "$restored_history" = '41|51'
+          test "$restored_history" = '42|51'
           MDGSM_TEST_DB="$restore_db" bash scripts/ci/test_identityaccess_migration_0036.sh
           restored_organization_tables="$(psql -d "$restore_db" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'organization' AND table_type = 'BASE TABLE';")"
           test "$restored_organization_tables" = '22'
@@ -286,7 +287,7 @@ jobs:
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-restore
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-build
           history="$(psql -d "$IDENTITYACCESS_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;")"
-          test "$history" = '41|51'
+          test "$history" = '42|51'
           MDGSM_TEST_DB="$IDENTITYACCESS_TEST_DB" bash scripts/ci/test_identityaccess_migration_0036.sh
           owner_binding_table="$(psql -d "$IDENTITYACCESS_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM information_schema.tables WHERE table_schema='identity' AND table_name='product_owner_bindings' AND table_type='BASE TABLE';")"
           test "$owner_binding_table" = '1'
