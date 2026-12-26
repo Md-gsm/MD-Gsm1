@@ -48,7 +48,7 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
             new TestOrganizationAccountAccessAuthorization(ownerAccountId),
             new PostgresOrganizationHistoryStore(dataSource),
             new OrganizationAccountAccessAuditOutbox(
-                new PostgresAuditEventOutboxStore(dataSource, "organization"))));
+                new PostgresAuditEventOutboxStore(dataSource, "organization")));
 
         OrganizationAccountAccessSnapshot created;
         await using (var connection = new NpgsqlConnection(database.ConnectionString))
@@ -190,7 +190,7 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
             new TestOrganizationAccountAccessAuthorization(ownerAccountId),
             new PostgresOrganizationHistoryStore(dataSource),
             new OrganizationAccountAccessAuditOutbox(
-                new PostgresAuditEventOutboxStore(dataSource, "organization"))));
+                new PostgresAuditEventOutboxStore(dataSource, "organization")));
         var resolver = new PostgresOrganizationScopeResolver();
 
         var branchCorrelationId = Guid.CreateVersion7();
@@ -319,7 +319,7 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
             new TestOrganizationAccountAccessAuthorization(ownerAccountId),
             new PostgresOrganizationHistoryStore(dataSource),
             new OrganizationAccountAccessAuditOutbox(
-                new PostgresAuditEventOutboxStore(dataSource, "organization"))));
+                new PostgresAuditEventOutboxStore(dataSource, "organization")));
         var resolver = new PostgresOrganizationScopeResolver();
 
         await using (var connection = new NpgsqlConnection(database.ConnectionString))
@@ -384,7 +384,7 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
             new TestOrganizationAccountAccessAuthorization(ownerAccountId),
             new PostgresOrganizationHistoryStore(dataSource),
             new OrganizationAccountAccessAuditOutbox(
-                new PostgresAuditEventOutboxStore(dataSource, "organization"))));
+                new PostgresAuditEventOutboxStore(dataSource, "organization")));
 
         async Task<OrganizationAccountAccessSnapshot> GrantAsync()
         {
@@ -473,7 +473,7 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
             new TestOrganizationAccountAccessAuthorization(ownerAccountId),
             new PostgresOrganizationHistoryStore(dataSource),
             new OrganizationAccountAccessAuditOutbox(
-                new PostgresAuditEventOutboxStore(dataSource, "organization"))));
+                new PostgresAuditEventOutboxStore(dataSource, "organization")));
 
         await using (var connection = new NpgsqlConnection(database.ConnectionString))
         {
@@ -580,7 +580,7 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
                 new FixedIdentityAccessAuthorizationContract(unavailablePermission, boundOwner)),
             new PostgresOrganizationHistoryStore(dataSource),
             new OrganizationAccountAccessAuditOutbox(
-                new PostgresAuditEventOutboxStore(dataSource, "organization"))));
+                new PostgresAuditEventOutboxStore(dataSource, "organization")));
 
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
@@ -629,7 +629,7 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
             new TestOrganizationAccountAccessAuthorization(ownerAccountId, allow: false),
             new PostgresOrganizationHistoryStore(dataSource),
             new OrganizationAccountAccessAuditOutbox(
-                new PostgresAuditEventOutboxStore(dataSource, "organization"))));
+                new PostgresAuditEventOutboxStore(dataSource, "organization")));
 
         await using (var connection = new NpgsqlConnection(database.ConnectionString))
         {
@@ -691,7 +691,7 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
             new TestOrganizationAccountAccessAuthorization(ownerAccountId),
             failingHistory,
             new OrganizationAccountAccessAuditOutbox(
-                new PostgresAuditEventOutboxStore(dataSource, "organization"))));
+                new PostgresAuditEventOutboxStore(dataSource, "organization")));
 
         await using (var connection = new NpgsqlConnection(database.ConnectionString))
         {
@@ -729,7 +729,7 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
             new TestOrganizationAccountAccessAuthorization(ownerAccountId),
             new PostgresOrganizationHistoryStore(dataSource),
             new OrganizationAccountAccessAuditOutbox(
-                new PostgresAuditEventOutboxStore(dataSource, "organization"))));
+                new PostgresAuditEventOutboxStore(dataSource, "organization")));
 
         async Task<OrganizationAccountAccessSnapshot> AttemptAsync()
         {
