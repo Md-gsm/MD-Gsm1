@@ -973,7 +973,7 @@ function Assert-ServiceReady([string] $Phase) {
         }
         if ($network.Mode -ne 'Https' -or [int]$network.Port -ne 5081 -or
             [string]::IsNullOrWhiteSpace([string]$network.CertificateThumbprint) -or
-            ([string]$network.RootCaThumbprint -replace '[^0-9A-Fa-f]', '') -notmatch '^[0-9A-Fa-f]{40}
+            ([string]$network.RootCaThumbprint -notmatch ('^[0-9A-Fa-f]{40}' + [char]36)) -or
             [string]::IsNullOrWhiteSpace([string]$network.ApiBaseUrl)) {
             throw 'The installed API network configuration does not prove a selected HTTPS listener, leaf certificate and pinned root CA.'
         }
