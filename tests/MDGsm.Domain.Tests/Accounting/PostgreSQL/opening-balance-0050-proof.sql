@@ -102,7 +102,7 @@ BEGIN
     END IF;
 
     IF (SELECT count(*) FROM mdgsm_migration_history
-         WHERE migration_version=50 AND migration_name='0050_accounting_opening_balances.sql')<>1 THEN
+         WHERE migration_version=50 AND migration_name='0050_accounting_opening_balances')<>1 THEN
         RAISE EXCEPTION 'Migration 0050 is not recorded exactly once in the application migration history.';
     END IF;
 END;
