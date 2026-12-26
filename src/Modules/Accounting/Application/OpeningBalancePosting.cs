@@ -235,6 +235,7 @@ public sealed class OpeningBalancePostingService(IOpeningBalancePersistenceStore
             .ThenBy(line => line.Side)
             .ThenBy(line => line.SourceBalanceReference, StringComparer.Ordinal)
             .ThenBy(line => line.DimensionsJson, StringComparer.Ordinal)
+            .ThenBy(line => line.AmountIrr)
             .ToArray();
 
         var debits = lines.Where(line => line.Side == OpeningBalanceLineSide.Debit)
