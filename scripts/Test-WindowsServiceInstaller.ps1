@@ -1319,12 +1319,12 @@ function Assert-DatabaseProvisioning([string] $Phase) {
         }
         $migrationHistory = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d mdgsm -t -A -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
         if ($LASTEXITCODE -ne 0 -or "$migrationHistory".Trim() -ne '41|51') {
-            throw 'The installer did not apply all registered migrations through 0049.'
+            throw 'The installer did not apply all registered migrations through 0051.'
         }
 
         $coaStatusMatrix = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d mdgsm -t -A -c "SELECT count(*)::text || '|' || count(*) FILTER (WHERE account_status='INACTIVE')::text || '|' || count(*) FILTER (WHERE account_status='DRAFT')::text || '|' || count(*) FILTER (WHERE account_status='UNRESOLVED')::text || '|' || count(*) FILTER (WHERE account_status='ACTIVE')::text || '|' || count(*) FILTER (WHERE account_status='BLOCKED')::text || '|' || count(*) FILTER (WHERE account_status='RETIRED')::text || '|' || count(*) FILTER (WHERE posting_eligibility='BLOCKED' AND postable IS NOT TRUE AND direct_posting_allowed IS NOT TRUE)::text FROM accounting.coa_current_account_definitions;"
-        if ($LASTEXITCODE -ne 0 -or "$coaStatusMatrix".Trim() -ne '81|7|3|71|0|0|0|81') {
-            throw 'The installer did not persist the complete fail-closed Accounting COA lifecycle status matrix.'
+        if ($LASTEXITCODE -ne 0 -or "$coaStatusMatrix".Trim() -ne '81|0|0|0|81|0|0|81') {
+            throw 'The installer must persist all 81 COA lifecycle statuses as ACTIVE while keeping every Posting state blocked.'
         }
 
         $schemaOwnerCount = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d mdgsm -t -A -c "SELECT count(*)::text FROM pg_catalog.pg_namespace n WHERE n.nspname IN ('identity','organization','accounting') AND pg_catalog.pg_get_userbyid(n.nspowner)='mdgsm_schema_owner';"
