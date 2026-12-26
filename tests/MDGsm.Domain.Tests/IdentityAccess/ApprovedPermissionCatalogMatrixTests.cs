@@ -32,7 +32,7 @@ public sealed class ApprovedPermissionCatalogMatrixTests
     private static readonly string[] OwnerManagedCatalog =
     [
         "organization.assignments.read",
-        "organization.assignments.delete",
+        "organization.assignments.create",
         "organization.assignments.change",
         "organization.assignments.revoke",
         "organization.assignments.approve"
