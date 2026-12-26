@@ -322,7 +322,8 @@ BEGIN
         RAISE EXCEPTION 'Prohibited 110809 source fields must not be joined to a usable canonical definition.';
     END IF;
 
-    IF (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=2 AND account_status='INACTIVE')<>7
+    IF (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE account_status='ACTIVE')<>81
+        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=2 AND account_status='INACTIVE')<>7
        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=2 AND account_status='DRAFT')<>3
        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=2 AND account_status='UNRESOLVED')<>71
        OR EXISTS (SELECT 1 FROM accounting.coa_current_account_definitions
