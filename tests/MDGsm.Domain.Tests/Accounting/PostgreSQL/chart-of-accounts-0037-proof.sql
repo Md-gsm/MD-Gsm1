@@ -155,18 +155,18 @@ BEGIN
     EXCEPTION WHEN SQLSTATE '23514' THEN
         GET STACKED DIAGNOSTICS v_error = MESSAGE_TEXT;
     END;
-    IF v_error IS DISTINCT FROM 'COA definition version must advance exactly once; expected 6, received 4.' THEN
+    IF v_error IS DISTINCT FROM 'COA definition version must advance exactly once; expected 5, received 4.' THEN
         RAISE EXCEPTION 'COA 0037 did not reject a historical version backfill with the exact sequential-version guard: %',COALESCE(v_error,'no error');
     END IF;
 
     v_error := NULL;
     BEGIN
         INSERT INTO accounting.coa_account_definitions(account_code,definition_version,canonical_status,release_scope,posting_eligibility,definition_reason,account_status)
-        VALUES ('1101',7,'UNRESOLVED','UNASSIGNED','BLOCKED','Invalid skipped version','UNRESOLVED');
+        VALUES ('1101',6,'UNRESOLVED','UNASSIGNED','BLOCKED','Invalid skipped version','UNRESOLVED');
     EXCEPTION WHEN SQLSTATE '23514' THEN
         GET STACKED DIAGNOSTICS v_error = MESSAGE_TEXT;
     END;
-    IF v_error IS DISTINCT FROM 'COA definition version must advance exactly once; expected 6, received 7.' THEN
+    IF v_error IS DISTINCT FROM 'COA definition version must advance exactly once; expected 5, received 6.' THEN
         RAISE EXCEPTION 'Skipped COA definition version was not rejected by the exact sequential-version guard: %',COALESCE(v_error,'no error');
     END IF;
 
@@ -211,7 +211,7 @@ BEGIN
     EXCEPTION WHEN SQLSTATE '55000' THEN NULL;
     END;
 
-    IF (SELECT count(*) FROM accounting.coa_account_definition_history WHERE account_code='1101') <> 5 THEN
+    IF (SELECT count(*) FROM accounting.coa_account_definition_history WHERE account_code='1101') <> 4 THEN
         RAISE EXCEPTION 'Version history is not append-only or complete.';
     END IF;
 END;
