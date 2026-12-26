@@ -11,13 +11,18 @@ SHARED=["MDG-FIN-ATOMIC-001","MDG-FIN-ATOMIC-002","MDG-FIN-ATOMIC-003",
         "MDG-FIN-IDEM-001","MDG-FIN-IDEM-002","MDG-FIN-REV-001","MDG-FIN-PERIOD-001",
         "MDG-FIN-COA-001","MDG-FIN-COA-002","MDG-FIN-TAX-001","MDG-FIN-SUBLEDGER-001","MDG-FIN-IMEI-001"]
 BLOCKED={
- "MDG-FIN-ATOMIC-001":"No persistent Accounting Journal/Inventory transaction path exists for failure injection across the real finance write boundary.",
- "MDG-FIN-ATOMIC-002":"No persisted stock movement plus Accounting Journal writer exists to prove atomic stock/GL rollback.",
- "MDG-FIN-ATOMIC-003":"Refund Posting Rule is not accepted and no persistent Accounting posting path exists.",
+ "MDG-FIN-ATOMIC-001":"No Sales/Purchasing source-event and Inventory movement path is transactionally connected to the opening-only Accounting Journal writer.",
+ "MDG-FIN-ATOMIC-002":"No persisted Inventory valuation/stock movement path is connected to the Accounting Journal writer; opening-balance atomicity is tested separately.",
+ "MDG-FIN-ATOMIC-003":"Refund Posting Rule is not accepted and the opening-only Journal writer cannot post refunds.",
  "MDG-FIN-IMEI-001":"No current Inventory physical schema/active-IMEI unique index is present in this COA scope."
 }
 FILES=[
  "docs/finance/workpapers/p4h/7d/WP06-P4H-7D-TEST-REGISTRY-001_v0.2.md",
+ "database/migrations/0050_accounting_opening_balances.sql",
+ "src/Modules/Accounting/Application/OpeningBalancePosting.cs",
+ "src/Modules/Accounting/Infrastructure/PostgresOpeningBalancePersistenceStore.cs",
+ "src/Modules/Accounting/Infrastructure/AccountingPostgresPersistenceRegistration.cs",
+ "tests/MDGsm.Domain.Tests/Accounting/OpeningBalancePostgresIntegrationTests.cs",
  "src/Modules/Accounting/Domain/PostingMatrix/coa-7b-v1.json",
  "database/migrations/0047_accounting_coa_posting_matrix_design.sql",
  "tests/MDGsm.Domain.Tests/Accounting/PostingMatrixDesignTests.cs",
@@ -116,7 +121,7 @@ def main():
     db=query_db(a.database,root); orphans=db["orphanCounts"]; m=db["matrix"]
     assertions={
       "PostgreSQL18":db["serverVersionNum"]//10000==18,
-      "migrationHistory41_51":db["migrationHistory"]["count"]==41 and db["migrationHistory"]["maxVersion"]==51,
+      "migrationHistory42_51":db["migrationHistory"]["count"]==42 and db["migrationHistory"]["maxVersion"]==51,
       "events39":m["events"]==39,"fields1209":m["fields"]==1209,"lines78":m["lines"]==78,"candidates76":m["candidates"]==76,
       "allEventsPostingBlocked":m["postingBlocked"]==39,"noAcceptedPositiveRules":m["acceptedPositivePostingRules"]==0,
       "allOrphanCountsZero":all(v==0 for v in orphans.values())
@@ -132,7 +137,7 @@ def main():
       "trxPath":str(trx.relative_to(root)),"database":db,"databaseAssertions":assertions,"databaseFailures":db_fail,
       "environmentProofs":{"postgres":"PASS","replay":"PASS","concurrency":"PASS_ENGINE_PRIMITIVE_ONLY","rollback":"PASS_SUBTRANSACTION_PRIMITIVE_ONLY","immutability":"PASS"},
       "sourceSha256":hashes,"acceptanceDecision":decision,"evidenceStatus":"NOT_ACCEPTED","independentReview":"PENDING","postingRelease":"NOT_GRANTED",
-      "remainingDifferences":["The four BLOCKED tests need real Accounting transaction/Inventory runtime paths.","No accepted positive Posting Rules exist; journal posting remains blocked.","The current 0047 migration persists design evidence, not Journal/JournalLine runtime persistence or a Posting writer.","The current COA scope does not contain Inventory active-IMEI physical uniqueness.","The database concurrency and rollback probes prove PostgreSQL primitives, not business-level financial atomicity.","No production database was accessed or changed."]}
+      "remainingDifferences":["The four BLOCKED tests need real Accounting transaction/Inventory runtime paths.","No accepted positive Posting Rules exist; journal posting remains blocked.","Migration 0050 now implements and tests opening-balance-only Journal/JournalLine persistence; general FE Posting remains gated because positive 7B rules and source adapters are absent.","The current COA scope does not contain Inventory active-IMEI physical uniqueness.","The database concurrency and rollback probes prove PostgreSQL primitives, not business-level financial atomicity.","No production database was accessed or changed."]}
     out.mkdir(parents=True,exist_ok=True)
     (out/"acceptance.json").write_text(json.dumps(payload,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     (out/"orphan-report.json").write_text(json.dumps(orphans,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
