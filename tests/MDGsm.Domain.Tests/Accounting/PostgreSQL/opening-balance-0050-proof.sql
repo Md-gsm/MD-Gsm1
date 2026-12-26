@@ -35,10 +35,13 @@ BEGIN
         RAISE EXCEPTION 'Migration 0050 must create empty opening-balance/Journaling structures; it must not seed financial data.';
     END IF;
 
-    SELECT count(DISTINCT trigger_name) INTO v_count
-      FROM information_schema.triggers
-     WHERE trigger_schema='accounting'
-       AND trigger_name IN (
+    SELECT count(DISTINCT t.tgname) INTO v_count
+      FROM pg_catalog.pg_trigger AS t
+      JOIN pg_catalog.pg_class AS c ON c.oid=t.tgrelid
+      JOIN pg_catalog.pg_namespace AS n ON n.oid=c.relnamespace
+     WHERE n.nspname='accounting'
+       AND NOT t.tgisinternal
+       AND t.tgname IN (
            'tr_opening_balance_eligibility_guard',
            'tr_opening_balance_eligibility_immutable',
            'tr_opening_balance_eligibility_no_truncate',
