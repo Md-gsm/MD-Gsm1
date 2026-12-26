@@ -23,9 +23,19 @@ BEGIN
        AND s.decision_ref='COA-OWNER-ACTIVATE-ALL-81-20261226';
     SELECT count(*) INTO v_links FROM accounting.coa_account_decision_links
      WHERE decision_ref='COA-OWNER-ACTIVATE-ALL-81-20261226' AND decision_version=1;
-    SELECT count(*) INTO v_features FROM accounting.coa_account_canonical_feature_evidence f
-     JOIN accounting.coa_current_account_definitions d
-       ON d.account_code=f.account_code AND d.definition_version=f.definition_version
+    -- Count immutable Migration 0051 evidence across all versions. Later concurrency
+    -- fixtures may append BLOCKED evidence snapshots, but cannot rewrite the
+    -- original verified ACTIVE lifecycle activation evidence.
+    SELECT count(DISTINCT f.account_code) INTO v_features
+      FROM accounting.coa_account_canonical_feature_evidence f
+      JOIN accounting.coa_account_definition_sources s
+        ON s.account_code=f.account_code
+       AND s.definition_version=f.definition_version
+       AND s.attribute_name='account_status'
+       AND s.source_ref='COA-OWNER-ACTIVATE-ALL-81-20261226'
+       AND s.source_value=to_jsonb('ACTIVE'::text)
+       AND s.decision_ref='COA-OWNER-ACTIVATE-ALL-81-20261226'
+       AND s.decision_version=1
      WHERE f.feature_name='LifecycleStatus' AND f.feature_status='VERIFIED'
        AND f.canonical_value=to_jsonb('ACTIVE'::text)
        AND f.source_ref='COA-OWNER-ACTIVATE-ALL-81-20261226';
