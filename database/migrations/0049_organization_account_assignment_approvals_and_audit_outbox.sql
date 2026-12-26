@@ -547,6 +547,13 @@ BEGIN
             RAISE EXCEPTION 'Expired assignment request must carry its target subject and no second approver'
                 USING ERRCODE = '23514';
         END IF;
+    ELSIF source_fact.operation_code = 'organization.account.assignment.approval.expired' THEN
+        IF source_fact.approval_mode <> 1
+           OR source_fact.subject_account_id IS NULL
+           OR source_fact.approver_account_id IS NOT NULL THEN
+            RAISE EXCEPTION 'Expired assignment request must carry its target subject and no second approver'
+                USING ERRCODE = '23514';
+        END IF;
     ELSIF source_fact.operation_code IN (
         'organization.account.assignment.approval.approved',
         'organization.account.assignment.approval.rejected'

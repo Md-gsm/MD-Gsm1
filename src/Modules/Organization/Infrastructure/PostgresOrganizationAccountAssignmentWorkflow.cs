@@ -1140,7 +1140,7 @@ public sealed class PostgresOrganizationAccountAssignmentWorkflow(
             ]);
         await AppendHistoryAsync(history, connection, transaction, cancellationToken);
 
-        if (receiptActorAccountId is { } receiptActor || receiptCommandCode is not null)
+        if (receiptActorAccountId is not null || receiptCommandCode is not null)
         {
             if (receiptActorAccountId is not { } actor || string.IsNullOrWhiteSpace(receiptCommandCode))
                 throw new InvalidOperationException("Expiry command receipt actor and command code must be supplied together.");
