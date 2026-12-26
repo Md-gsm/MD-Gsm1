@@ -18,10 +18,10 @@ SELECT account_code,5,canonical_title_fa,canonical_title_en,parent_account_code,
 INSERT INTO accounting.coa_account_definition_sources
     (account_code,definition_version,attribute_name,source_kind,evidence_status,
      source_ref,source_version,source_locator,source_value,decision_ref,decision_version)
-SELECT '2101',5,'account_status','CONTROLLED_WORKPAPER','UNRESOLVED',
-       'COA-STATUS-0039-RESERVATION',1,
-       'Disposable concurrency fixture; lifecycle status copied unchanged from current definition',
-       to_jsonb(d.account_status),NULL,NULL
+SELECT '2101',5,'account_status','OWNER_DECISION','OWNER_DECISION_REFERENCE',
+       'COA-OWNER-ACTIVATE-ALL-81-20261226',1,
+       'Disposable concurrency fixture; lifecycle status copied unchanged as ACTIVE',
+       to_jsonb(d.account_status),'COA-OWNER-ACTIVATE-ALL-81-20261226',1
   FROM accounting.coa_current_account_definitions d
  WHERE d.account_code='2101';
 
