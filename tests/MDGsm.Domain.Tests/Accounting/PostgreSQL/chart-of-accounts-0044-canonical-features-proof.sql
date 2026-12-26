@@ -73,15 +73,17 @@ BEGIN
        OR (SELECT count(*) FROM accounting.coa_current_account_canonical_features
             WHERE account_code='5106' AND feature_name='LifecycleStatus'
               AND feature_status='VERIFIED' AND canonical_value='"ACTIVE"'::jsonb)<>1 THEN
-        RAISE EXCEPTION 'COA 5106 source-backed Expense/Debit or unresolved lifecycle evidence changed.';
+        RAISE EXCEPTION 'COA 5106 source-backed Expense/Debit or current ACTIVE lifecycle evidence changed.';
     END IF;
 
     IF (SELECT count(*) FROM accounting.coa_current_account_definitions
-         WHERE account_status='INACTIVE')<>7
-       OR (SELECT count(*) FROM accounting.coa_current_account_definitions
-            WHERE account_status='DRAFT')<>3
-       OR (SELECT count(*) FROM accounting.coa_current_account_definitions
-            WHERE account_status='UNRESOLVED')<>71
+         WHERE account_status='ACTIVE')<>81
+       OR (SELECT count(*) FROM accounting.coa_account_definitions
+            WHERE definition_version=2 AND account_status='INACTIVE')<>7
+       OR (SELECT count(*) FROM accounting.coa_account_definitions
+            WHERE definition_version=2 AND account_status='DRAFT')<>3
+       OR (SELECT count(*) FROM accounting.coa_account_definitions
+            WHERE definition_version=2 AND account_status='UNRESOLVED')<>71
        OR EXISTS (
            SELECT 1 FROM accounting.coa_current_account_definitions
             WHERE posting_eligibility<>'BLOCKED'
