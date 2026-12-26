@@ -5,8 +5,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using MDGsm.Accounting.Contracts;
 using MDGsm.Client;
+using MDGsm.Host.Client;
 
 namespace MDGsm.Desktop;
 
@@ -15,7 +15,7 @@ public partial class ChartOfAccountsWindow : Window
     private readonly AuthenticatedIdentityAccessSession _session;
     private bool _loadInProgress;
 
-    public ChartOfAccountsWindow(AuthenticatedIdentityAccessSession session)
+    internal ChartOfAccountsWindow(AuthenticatedIdentityAccessSession session)
     {
         ArgumentNullException.ThrowIfNull(session);
         if (!session.IsUsable || !session.HasPermission("finance.read"))
