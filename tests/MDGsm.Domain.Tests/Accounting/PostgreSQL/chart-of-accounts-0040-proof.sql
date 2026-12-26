@@ -13,10 +13,11 @@ BEGIN
     IF (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=1)<>81
        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=2)<>81
        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=3)<>81
-       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=4)<>4
-       OR (SELECT count(*) FROM accounting.coa_account_definitions)<>247
-       OR (SELECT count(*) FROM accounting.coa_account_definition_history)<>247 THEN
-        RAISE EXCEPTION 'Expected 81 v1 + 81 v2 + 81 Stage 3 v3 + four v4 rows (5106 and three concurrency copies).';
+       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=4)<>81
+       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=5)<>4
+       OR (SELECT count(*) FROM accounting.coa_account_definitions)<>328
+       OR (SELECT count(*) FROM accounting.coa_account_definition_history)<>328 THEN
+        RAISE EXCEPTION 'Expected 81 each of v1-v4 and four v5 lifecycle/concurrency continuations.';
     END IF;
 
     IF (SELECT count(*) FROM accounting.coa_current_account_definitions
@@ -93,14 +94,14 @@ BEGIN
     END IF;
 
     -- The database must reject an attributed 5106 version without its exact
-    -- owner lineage. The nested block rolls back the attempted v5 on rejection.
+    -- owner lineage. The nested block rolls back the attempted v6 on rejection.
     BEGIN
         INSERT INTO accounting.coa_account_definitions
             (account_code,definition_version,canonical_title_fa,canonical_title_en,parent_account_code,
              canonical_level,account_class,nature,normal_balance,postable,direct_posting_allowed,
              subledger_contract,tax_mode_constraint,effective_from,effective_to,
              canonical_status,release_scope,posting_eligibility,definition_reason,account_status)
-        SELECT account_code,5,canonical_title_fa,canonical_title_en,parent_account_code,
+        SELECT account_code,6,canonical_title_fa,canonical_title_en,parent_account_code,
                canonical_level,account_class,nature,normal_balance,postable,direct_posting_allowed,
                subledger_contract,tax_mode_constraint,effective_from,effective_to,
                canonical_status,release_scope,posting_eligibility,
@@ -118,7 +119,7 @@ BEGIN
         INSERT INTO accounting.coa_account_canonical_feature_evidence
             (account_code,definition_version,feature_name,feature_status,canonical_value,
              source_kind,source_evidence_status,source_ref,source_version,source_locator,rationale)
-        SELECT d.account_code,5,f.feature_name,'BLOCKED',f.canonical_value,
+        SELECT d.account_code,6,f.feature_name,'BLOCKED',f.canonical_value,
                'SOURCE_REGISTER','UNRESOLVED','COA-76-SOURCE-REGISTER',1,
                '0040 negative proof fixture','Blocked test evidence; this row does not authorize canonical values.'
           FROM accounting.coa_account_definitions d
@@ -136,7 +137,7 @@ BEGIN
             ('TaxModeConstraint',COALESCE(to_jsonb(d.tax_mode_constraint),'null'::jsonb)),
             ('RecognitionRule',COALESCE(to_jsonb(d.recognition_rule),'null'::jsonb))
          ) f(feature_name,canonical_value)
-         WHERE d.account_code='5106' AND d.definition_version=5;
+         WHERE d.account_code='5106' AND d.definition_version=6;
         SET CONSTRAINTS ALL IMMEDIATE;
     EXCEPTION WHEN SQLSTATE '23514' THEN
         GET STACKED DIAGNOSTICS v_error = MESSAGE_TEXT;
@@ -191,7 +192,7 @@ BEGIN
             ('TaxModeConstraint',COALESCE(to_jsonb(d.tax_mode_constraint),'null'::jsonb)),
             ('RecognitionRule',COALESCE(to_jsonb(d.recognition_rule),'null'::jsonb))
          ) f(feature_name,canonical_value)
-         WHERE d.account_code='5106' AND d.definition_version=5;
+         WHERE d.account_code='5106' AND d.definition_version=6;
         SET CONSTRAINTS ALL IMMEDIATE;
     EXCEPTION WHEN SQLSTATE '23514' THEN
         GET STACKED DIAGNOSTICS v_error = MESSAGE_TEXT;
