@@ -24,7 +24,13 @@ for _ in $(seq 1 50); do
   if [[ "$active" == '1' ]]; then ready=true; break; fi
   sleep 0.1
 done
-if [[ "$ready" != true ]]; then kill "$first_pid" || true; echo 'First concurrent writer did not reach its lock-holding phase.' >&2; exit 1; fi
+if [[ "$ready" != true ]]; then
+  if kill -0 "$first_pid" 2>/dev/null; then kill "$first_pid" || true; fi
+  wait "$first_pid" || true
+  cat "$tmp/first.out" "$tmp/first.err" >&2
+  echo 'First concurrent writer did not reach its lock-holding phase; see the SQL output above.' >&2
+  exit 1
+fi
 set +e
 psql -d "$MDGSM_TEST_DB" -v ON_ERROR_STOP=1 -f tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0037-concurrency-second.sql >"$tmp/second.out" 2>"$tmp/second.err"
 second_status=$?
