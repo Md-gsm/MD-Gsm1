@@ -1387,9 +1387,9 @@ a26231c751e3fad3dcdbdfab6e23cb63038fe3cca94b40f24aef999d0a4c7874  tests/MDGsm.Do
 0befd414c892770c35d4527339a4eee23f9029c06671758b68071792b14eab2a  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0046-subledger-reconciliation-proof.sql
 e0148a1d2e44209a062f0013c46301b887843a0d18a19976ac1c64f6f9846747  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0047-posting-matrix-proof.sql
 c3ca1c822a26c9fc25829656e765e324534539406eb3d81de6fbc01a06b8f7d7  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0051-all-active-proof.sql
-e6870834db778df4555cbdc0fcf137c59ef32e20f388f4a2168b0ce6936927c0  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0037-concurrency-first.sql
+3afa9b5d8f9ac504e1d0c1c4f504e325bcae8aea665bd7a22dcf9ac9b6633406  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0037-concurrency-first.sql
 35deb53ffd658289a993156c9e6e18b9f812a770cc150758eaa599a58c0e1aa3  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0037-concurrency-second.sql
-687c8afbbfa5bdd57ceda64c9e687c23c5988b1aeaa1b1ccedee5220039100c6  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0038-concurrency-first.sql
+269af84b68666277a8d8294d11436d4e1742f3a9113017855c1f5154d9b422e9  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0038-concurrency-first.sql
 760b04e1c608dde843bb0a5d17b8c58fff56564462779ebbd510ad20b8e23cd6  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0038-concurrency-second.sql
 f5752273f41cf82cb811d33f4ce35e5741d6cc179d60ba66f549b39c0557b78f  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0039-concurrency-first.sql
 b6375c1f8040a2831a3c82158485d79a99a4c201a8ed1df8eaa318e475cc9675  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0039-concurrency-second.sql
