@@ -51,9 +51,9 @@ def main() -> int:
  for token in ("COA_STAGE2_CYCLE_WAS_NOT_REJECTED","COA_STAGE2_CROSS_GROUP_PARENT_WAS_NOT_REJECTED",
                "COA_STAGE2_PARENT_DIRECT_POSTING_WAS_NOT_REJECTED","COA_STAGE2_HIERARCHY_MUTATION_WAS_NOT_REJECTED"):
   if token not in proof: raise ValueError("PostgreSQL proof missing: "+token)
- if "newlyApplied=38" not in windows or "'38|47'" not in windows or "chart-of-accounts-0043-hierarchy-proof.sql" not in windows:
+ if "newlyApplied=40" not in windows or "'40|49'" not in windows or "chart-of-accounts-0043-hierarchy-proof.sql" not in windows:
   raise ValueError("Windows PostgreSQL 18 hierarchy proof is not wired.")
- if "'38|47'" not in workflow or "test_accounting_coa_0043.sh" not in workflow or "test_accounting_coa_0045.sh" not in workflow:
+ if "'40|49'" not in workflow or "test_accounting_coa_0043.sh" not in workflow or "test_accounting_coa_0045.sh" not in workflow:
   raise ValueError("Linux PostgreSQL 18 hierarchy proof is not wired.")
  if "| 0043 |" not in registry: raise ValueError("Migration 0043 is missing from migration registry.")
  if "HasValidCanonicalHierarchyShape" not in domain_definition:

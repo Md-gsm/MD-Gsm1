@@ -42,7 +42,7 @@ fi
 
 psql -d "$MDGSM_TEST_DB" -v ON_ERROR_STOP=1 -f "$proof_path"
 history="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;")"
-[[ "$history" == "38|47" ]]
+[[ "$history" == "40|49" ]]
 stored="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT sha256 FROM mdgsm_migration_history WHERE migration_version=45;")"
 [[ "$stored" == "$actual_sha" ]]
 
