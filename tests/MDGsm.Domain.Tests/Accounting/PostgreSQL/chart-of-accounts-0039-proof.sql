@@ -227,8 +227,8 @@ BEGIN
         SELECT 1
           FROM accounting.coa_account_definitions d
          WHERE d.definition_version=4
-           AND d.account_code IN ('1101','1104','5106')
-           AND (d.account_status<>'UNRESOLVED' OR NOT EXISTS (
+           AND d.account_code='5106'
+           AND (d.account_status IS DISTINCT FROM 'UNRESOLVED' OR NOT EXISTS (
                SELECT 1
                  FROM accounting.coa_account_definition_sources s
                 WHERE s.account_code=d.account_code
@@ -239,6 +239,23 @@ BEGIN
                   AND s.source_version=1
                   AND s.source_value=to_jsonb(d.account_status)
                   AND s.decision_ref IS NULL
+           ))
+    ) OR EXISTS (
+        SELECT 1
+          FROM accounting.coa_current_account_definitions d
+         WHERE d.account_code IN ('1101','1104','5106')
+           AND d.definition_version=5
+           AND (d.account_status IS DISTINCT FROM 'ACTIVE' OR NOT EXISTS (
+               SELECT 1
+                 FROM accounting.coa_account_definition_sources s
+                WHERE s.account_code=d.account_code
+                  AND s.definition_version=5
+                  AND s.attribute_name='account_status'
+                  AND s.source_ref='COA-OWNER-ACTIVATE-ALL-81-20261226'
+                  AND s.evidence_status='OWNER_DECISION_REFERENCE'
+                  AND s.source_value=to_jsonb('ACTIVE'::text)
+                  AND s.decision_ref='COA-OWNER-ACTIVATE-ALL-81-20261226'
+                  AND s.decision_version=1
            ))
     ) THEN
         RAISE EXCEPTION 'Stage 3 and concurrency versions changed the exact lifecycle status source or decision authority.';
