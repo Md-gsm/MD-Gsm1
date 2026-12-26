@@ -20,7 +20,7 @@ BEGIN
         RAISE EXCEPTION 'Expected 81 each of v1-v4 and four v5 lifecycle/concurrency continuations.';
     END IF;
 
-    IF (SELECT count(*) FROM accounting.coa_current_account_definitions
+    IF (SELECT count(*) FROM accounting.coa_account_definitions
          WHERE account_code='5106' AND definition_version=4
            AND nature='Expense' AND normal_balance='DEBIT'
            AND account_status='UNRESOLVED'
