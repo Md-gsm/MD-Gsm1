@@ -23,6 +23,7 @@ FILES=[
  "src/Modules/Accounting/Infrastructure/PostgresOpeningBalancePersistenceStore.cs",
  "src/Modules/Accounting/Infrastructure/AccountingPostgresPersistenceRegistration.cs",
  "tests/MDGsm.Domain.Tests/Accounting/OpeningBalancePostgresIntegrationTests.cs",
+ "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/opening-balance-0050-proof.sql",
  "src/Modules/Accounting/Domain/PostingMatrix/coa-7b-v1.json",
  "database/migrations/0047_accounting_coa_posting_matrix_design.sql",
  "tests/MDGsm.Domain.Tests/Accounting/PostingMatrixDesignTests.cs",
