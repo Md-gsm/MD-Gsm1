@@ -304,14 +304,14 @@ public sealed class OpeningBalancePostgresIntegrationTests
         Assert.True(await reader.ReadAsync());
         Assert.Equal("FINALIZED", reader.GetString(0));
         Assert.Equal("FINALIZED", reader.GetString(1));
-        Assert.Equal(2, reader.GetInt32(2));
-        Assert.Equal(2, reader.GetInt32(3));
+        Assert.Equal(2, reader.GetInt64(2));
+        Assert.Equal(2, reader.GetInt64(3));
         Assert.Equal(100_000L, reader.GetInt64(4));
         Assert.Equal(100_000L, reader.GetInt64(5));
-        Assert.Equal(2, reader.GetInt32(6));
-        Assert.Equal(2, reader.GetInt32(7));
-        Assert.Equal(2, reader.GetInt32(8));
-        Assert.Equal(1, reader.GetInt32(9));
+        Assert.Equal(2, reader.GetInt64(6));
+        Assert.Equal(2, reader.GetInt64(7));
+        Assert.Equal(2, reader.GetInt64(8));
+        Assert.Equal(1, reader.GetInt64(9));
     }
 
     private static async Task AssertOrganizationCountsAsync(
@@ -340,11 +340,11 @@ public sealed class OpeningBalancePostgresIntegrationTests
         command.Parameters.Add("organization_id_text", NpgsqlDbType.Text).Value = organizationId.ToString("D");
         await using var reader = await command.ExecuteReaderAsync();
         Assert.True(await reader.ReadAsync());
-        Assert.Equal(documents, reader.GetInt64(0));
-        Assert.Equal(journals, reader.GetInt64(1));
-        Assert.Equal(outboxEvents, reader.GetInt64(2));
-        Assert.Equal(historyEvents, reader.GetInt64(3));
-        Assert.Equal(receipts, reader.GetInt64(4));
+        Assert.Equal((long)documents, reader.GetInt64(0));
+        Assert.Equal((long)journals, reader.GetInt64(1));
+        Assert.Equal((long)outboxEvents, reader.GetInt64(2));
+        Assert.Equal((long)historyEvents, reader.GetInt64(3));
+        Assert.Equal((long)receipts, reader.GetInt64(4));
     }
 
     private static async Task<int> ScalarIntAsync(NpgsqlConnection connection, string sql)
