@@ -135,7 +135,7 @@ public sealed class GenericPostingWriter(
         HasCanonicalText(value.SourceEventId) && HasCanonicalText(value.SourceEventType) &&
         HasCanonicalText(value.FinancialEventId) && HasCanonicalText(value.SourceVersion) &&
         value.OrganizationId != Guid.Empty && value.FiscalPeriodId != Guid.Empty &&
-        Sha256Pattern.IsMatch(value.PayloadSha256) && HasCanonicalText(value.EvidenceReference) &&
+        value.PayloadSha256 is { Length: 64 } && Sha256Pattern.IsMatch(value.PayloadSha256) && HasCanonicalText(value.EvidenceReference) &&
         HasCanonicalText(value.ActorReference) && HasCanonicalText(value.AuditCorrelationReference) &&
         value.Values is not null;
 
