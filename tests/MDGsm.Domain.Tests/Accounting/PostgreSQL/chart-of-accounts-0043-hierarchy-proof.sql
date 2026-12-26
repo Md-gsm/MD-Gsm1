@@ -96,7 +96,7 @@ BEGIN
        OR EXISTS (SELECT 1 FROM accounting.coa_account_registry WHERE account_code='2115')
        OR (SELECT count(*) FROM accounting.coa_account_registry WHERE account_code='110809'
             AND record_kind='PROHIBITED_IDENTIFIER' AND account_id IS NULL)<>1 THEN
-        RAISE EXCEPTION 'COA Stage 2 changed Stage 1 evidence, lifecycle statuses or Posting gates.';
+        RAISE EXCEPTION 'COA Stage 2 changed Stage 1 history, current lifecycle activation or Posting gates.';
     END IF;
 END;
 $proof$;
