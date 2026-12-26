@@ -160,6 +160,7 @@ jobs:
           psql -d "$db" -v ON_ERROR_STOP=1 -c "GRANT CREATE ON SCHEMA public TO mdgsm_schema_owner;"
           echo "MDGSM_TEST_DB=$db" >> "$GITHUB_ENV"
           echo "ConnectionStrings__MDGsmDatabase=Host=127.0.0.1;Port=5432;Database=$db;Username=postgres;Timeout=15;Command Timeout=120" >> "$GITHUB_ENV"
+          echo "MDGSM_ACCOUNTING_TEST_CONNECTION_STRING=Host=127.0.0.1;Port=5432;Database=$db;Username=postgres;Timeout=15;Command Timeout=120" >> "$GITHUB_ENV"
           echo "MDGSM_FIRST_RUN_ACL_CONNECTION_STRING=Host=127.0.0.1;Port=5432;Database=$db;Username=migration_runner;Timeout=15;Command Timeout=120" >> "$GITHUB_ENV"
           identity_db="mdgsm_identityaccess_disposable_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
           [[ "$identity_db" =~ ^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+$ ]]
