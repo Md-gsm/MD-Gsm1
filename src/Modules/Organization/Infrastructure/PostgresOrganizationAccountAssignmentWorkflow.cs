@@ -18,7 +18,8 @@ namespace MDGsm.Organization.Infrastructure;
 public sealed class PostgresOrganizationAccountAssignmentWorkflow(
     IOrganizationAccountAccessUserAuthorization userAuthorization,
     IOrganizationHistoryWriter history,
-    IOrganizationAccountAccessAuditOutbox auditOutbox)
+    IOrganizationAccountAccessAuditOutbox auditOutbox,
+    TimeSpan? requestLifetime = null)
     : IOrganizationAccountAssignmentWorkflow
 {
     private readonly IOrganizationAccountAccessUserAuthorization _userAuthorization =
@@ -27,6 +28,13 @@ public sealed class PostgresOrganizationAccountAssignmentWorkflow(
         history ?? throw new ArgumentNullException(nameof(history));
     private readonly IOrganizationAccountAccessAuditOutbox _auditOutbox =
         auditOutbox ?? throw new ArgumentNullException(nameof(auditOutbox));
+    private readonly TimeSpan _requestLifetime = requestLifetime switch
+    {
+        null => TimeSpan.FromMinutes(30),
+        { } lifetime when lifetime > TimeSpan.Zero && lifetime <= TimeSpan.FromDays(7) => lifetime,
+        _ => throw new ArgumentOutOfRangeException(nameof(requestLifetime),
+            "Organization assignment request lifetime must be greater than zero and at most seven days.")
+    };
 
     public async Task<OrganizationAccountAssignmentWorkflowReceipt> RequestAsync(
         OrganizationAccountAssignmentRequestCommand command,
@@ -74,6 +82,16 @@ public sealed class PostgresOrganizationAccountAssignmentWorkflow(
             command.AssignmentKind, command.ResourceId, organizationId,
             postgres.Connection, postgres.Transaction, cancellationToken);
 
+        var now = await ReadDatabaseTimeAsync(postgres.Connection, postgres.Transaction, cancellationToken);
+        await ExpireStalePendingRequestAsync(
+            command.TargetAccountId,
+            command.AssignmentKind,
+            organizationId,
+            now,
+            postgres.Connection,
+            postgres.Transaction,
+            cancellationToken);
+
         var activeCount = await CountActiveAssignmentsAsync(
             command.TargetAccountId, command.AssignmentKind,
             postgres.Connection, postgres.Transaction, cancellationToken);
@@ -119,8 +137,7 @@ public sealed class PostgresOrganizationAccountAssignmentWorkflow(
         }
 
         var requestId = Guid.CreateVersion7();
-        var now = await ReadDatabaseTimeAsync(postgres.Connection, postgres.Transaction, cancellationToken);
-        var expiresAt = now.AddMinutes(30);
+        var expiresAt = now.Add(_requestLifetime);
 
         await using (var insert = new NpgsqlCommand("""
             INSERT INTO organization.account_assignment_approval_requests
@@ -234,6 +251,7 @@ public sealed class PostgresOrganizationAccountAssignmentWorkflow(
                    requested_by_account_id, reason, requested_at_utc, expires_at_utc, status_code
               FROM organization.account_assignment_approval_requests
              WHERE status_code = 'PENDING'
+               AND expires_at_utc > clock_timestamp()
                AND organization_id IN (
                    SELECT organization_id
                      FROM organization.organizations
@@ -318,7 +336,21 @@ public sealed class PostgresOrganizationAccountAssignmentWorkflow(
 
         var now = await ReadDatabaseTimeAsync(postgres.Connection, postgres.Transaction, cancellationToken);
         if (now >= request.ExpiresAtUtc)
-            throw new InvalidOperationException("The Organization assignment request has expired.");
+        {
+            await ExpirePendingRequestAsync(
+                request,
+                command.CorrelationId,
+                digest,
+                "The assignment approval request expired before a second decision was made.",
+                now,
+                approver,
+                commandCode,
+                postgres.Connection,
+                postgres.Transaction,
+                cancellationToken);
+            return new OrganizationAccountAssignmentWorkflowReceipt(
+                request.RequestId, "EXPIRED", null, false);
+        }
 
         Guid? resultAssignmentId = null;
         if (approve)
@@ -988,6 +1020,154 @@ public sealed class PostgresOrganizationAccountAssignmentWorkflow(
         command.Parameters.AddWithValue("digest", payloadDigest);
         command.Parameters.AddWithValue("result_status", resultStatus);
         await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    private async Task ExpireStalePendingRequestAsync(
+        Guid targetAccountId,
+        OrganizationAccountAssignmentKind assignmentKind,
+        Guid organizationId,
+        DateTimeOffset now,
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        CancellationToken cancellationToken)
+    {
+        Guid? expiredRequestId = null;
+        await using (var find = new NpgsqlCommand("""
+            SELECT request_id
+              FROM organization.account_assignment_approval_requests
+             WHERE organization_id = @organization_id
+               AND target_account_id = @target_account_id
+               AND assignment_kind = @assignment_kind
+               AND status_code = 'PENDING'
+               AND expires_at_utc <= @now
+             ORDER BY requested_at_utc, request_id
+             FOR UPDATE;
+            """, connection, transaction))
+        {
+            find.Parameters.AddWithValue("organization_id", organizationId);
+            find.Parameters.AddWithValue("target_account_id", targetAccountId);
+            find.Parameters.AddWithValue("assignment_kind", KindCode(assignmentKind));
+            find.Parameters.AddWithValue("now", now);
+            await using var reader = await find.ExecuteReaderAsync(cancellationToken);
+            if (await reader.ReadAsync(cancellationToken))
+            {
+                expiredRequestId = reader.GetGuid(0);
+                if (await reader.ReadAsync(cancellationToken))
+                    throw new InvalidOperationException("More than one pending Organization assignment request exists for the locked Account and assignment kind.");
+            }
+        }
+
+        if (expiredRequestId is not { } requestId)
+            return;
+
+        var request = await ReadRequestForUpdateAsync(
+            requestId, connection, transaction, cancellationToken)
+            ?? throw new InvalidOperationException("The expired Organization assignment request disappeared while its Account lock was held.");
+        var correlationId = Guid.CreateVersion7();
+        var digest = ComputeExpiryDigest(request.RequestId, correlationId, now);
+        await ExpirePendingRequestAsync(
+            request,
+            correlationId,
+            digest,
+            "The assignment approval request expired before a second decision was made.",
+            now,
+            null,
+            null,
+            connection,
+            transaction,
+            cancellationToken);
+    }
+
+    private async Task ExpirePendingRequestAsync(
+        ApprovalRequest request,
+        Guid correlationId,
+        byte[] payloadDigest,
+        string decisionReason,
+        DateTimeOffset now,
+        Guid? receiptActorAccountId,
+        string? receiptCommandCode,
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        CancellationToken cancellationToken)
+    {
+        if (correlationId == Guid.Empty || payloadDigest.Length != 32)
+            throw new ArgumentException("Organization assignment expiry requires a correlation ID and SHA-256 payload digest.");
+
+        await using (var update = new NpgsqlCommand("""
+            UPDATE organization.account_assignment_approval_requests
+               SET status_code = 'EXPIRED',
+                   decision_reason = @reason,
+                   decision_correlation_id = @correlation_id,
+                   decision_payload_digest = @payload_digest,
+                   decided_at_utc = @decided_at
+             WHERE request_id = @request_id
+               AND status_code = 'PENDING';
+            """, connection, transaction))
+        {
+            update.Parameters.AddWithValue("reason", decisionReason);
+            update.Parameters.AddWithValue("correlation_id", correlationId);
+            update.Parameters.AddWithValue("payload_digest", payloadDigest);
+            update.Parameters.AddWithValue("decided_at", now);
+            update.Parameters.AddWithValue("request_id", request.RequestId);
+            if (await update.ExecuteNonQueryAsync(cancellationToken) != 1)
+                throw new InvalidOperationException("The pending Organization assignment request changed before it could be expired.");
+        }
+
+        var history = OrganizationHistoryRecord.Create(
+            Guid.CreateVersion7(),
+            AccountReference.From(request.RequestedByAccountId),
+            AccountReference.From(request.TargetAccountId),
+            null,
+            OrganizationHistoryApprovalMode.NotRequired,
+            new OrganizationResourceReference(OrganizationResourceKind.Organization, request.OrganizationId),
+            "organization.account.assignment.approval.expired",
+            decisionReason,
+            now,
+            now,
+            await NextAggregateVersionAsync(
+                OrganizationResourceKind.Organization,
+                request.OrganizationId,
+                connection,
+                transaction,
+                cancellationToken),
+            "organization.account.assignment.expired:" + request.RequestId.ToString("D"),
+            correlationId,
+            [
+                OrganizationHistoryChange.Create(
+                    OrganizationHistoryField.AssignmentStatus,
+                    "PENDING",
+                    "EXPIRED")
+            ]);
+        await AppendHistoryAsync(history, connection, transaction, cancellationToken);
+
+        if (receiptActorAccountId is { } receiptActor || receiptCommandCode is not null)
+        {
+            if (receiptActorAccountId is not { } actor || string.IsNullOrWhiteSpace(receiptCommandCode))
+                throw new InvalidOperationException("Expiry command receipt actor and command code must be supplied together.");
+            await InsertReceiptAsync(
+                correlationId,
+                request.RequestId,
+                actor,
+                receiptCommandCode,
+                payloadDigest,
+                "EXPIRED",
+                connection,
+                transaction,
+                cancellationToken);
+        }
+    }
+
+    private static byte[] ComputeExpiryDigest(
+        Guid requestId,
+        Guid correlationId,
+        DateTimeOffset expiredAtUtc)
+    {
+        var canonical = string.Join("|",
+            "organization.assignment.expired.v1",
+            requestId.ToString("D"),
+            correlationId.ToString("D"),
+            expiredAtUtc.ToUniversalTime().ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+        return SHA256.HashData(Encoding.UTF8.GetBytes(canonical));
     }
 
     private static async Task<RequestTarget?> ReadRequestTargetAsync(

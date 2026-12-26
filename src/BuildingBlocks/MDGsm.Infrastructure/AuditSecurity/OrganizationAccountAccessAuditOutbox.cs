@@ -20,6 +20,7 @@ public sealed class OrganizationAccountAccessAuditOutbox(IAuditEventOutboxWriter
             ["organization.account.assignment.approval.requested"] = "organization.account.assignment.approval.requested",
             ["organization.account.assignment.approval.approved"] = "organization.account.assignment.approval.approved",
             ["organization.account.assignment.approval.rejected"] = "organization.account.assignment.approval.rejected",
+            ["organization.account.assignment.approval.expired"] = "organization.account.assignment.approval.expired",
             ["organization.account.branch.assignment.created"] = "organization.account.branch.assignment.created",
             ["organization.account.branch.assignment.changed"] = "organization.account.branch.assignment.changed",
             ["organization.account.branch.assignment.revoked"] = "organization.account.branch.assignment.revoked",

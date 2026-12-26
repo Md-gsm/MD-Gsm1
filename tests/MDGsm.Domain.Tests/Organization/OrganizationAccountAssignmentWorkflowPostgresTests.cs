@@ -340,6 +340,190 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
             expectedWarehouseRows: 0);
     }
 
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task Expired_pending_request_is_terminalized_before_a_replacement_request()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        await database.ApplyMigrationsAsync();
+        var identities = await SeedAssignmentWorkflowIdentitiesAsync(database.ConnectionString);
+        var resources = await SeedOrganizationAccountAccessResourcesAsync(
+            database.ConnectionString, identities.Requester.AccountId);
+
+        await using var dataSource = NpgsqlDataSource.Create(database.ConnectionString);
+        var history = new PostgresOrganizationHistoryStore(dataSource);
+        var auditOutbox = new OrganizationAccountAccessAuditOutbox(
+            new PostgresAuditEventOutboxStore(dataSource, "organization"));
+        var shortLivedMaker = new PostgresOrganizationAccountAssignmentWorkflow(
+            new TestOrganizationAssignmentUserAuthorization(identities.Requester),
+            history,
+            auditOutbox,
+            TimeSpan.FromMilliseconds(1));
+        var regularMaker = new PostgresOrganizationAccountAssignmentWorkflow(
+            new TestOrganizationAssignmentUserAuthorization(identities.Requester),
+            history,
+            auditOutbox);
+
+        var firstCommand = new OrganizationAccountAssignmentRequestCommand(
+            identities.Target.AccountId,
+            OrganizationAccountAssignmentKind.Warehouse,
+            OrganizationAssignmentAction.Grant,
+            resources.WarehouseId,
+            null,
+            null,
+            Guid.CreateVersion7(),
+            "Request the exact Warehouse assignment that will expire");
+
+        OrganizationAccountAssignmentWorkflowReceipt first;
+        await using (var connection = await dataSource.OpenConnectionAsync())
+        await using (var transaction = await connection.BeginTransactionAsync())
+        {
+            first = await shortLivedMaker.RequestAsync(
+                firstCommand, connection, transaction, CancellationToken.None);
+            await transaction.CommitAsync();
+        }
+        await Task.Delay(25);
+
+        OrganizationAccountAssignmentWorkflowReceipt replacement;
+        await using (var connection = await dataSource.OpenConnectionAsync())
+        await using (var transaction = await connection.BeginTransactionAsync())
+        {
+            replacement = await regularMaker.RequestAsync(
+                firstCommand with
+                {
+                    CorrelationId = Guid.CreateVersion7(),
+                    Reason = "Request a replacement after the stale request expired"
+                },
+                connection,
+                transaction,
+                CancellationToken.None);
+            await transaction.CommitAsync();
+        }
+
+        Assert.Equal("PENDING", replacement.StatusCode);
+        Assert.NotEqual(first.RequestId, replacement.RequestId);
+
+        var statuses = await ReadAssignmentRequestStatusesAsync(
+            database.ConnectionString, first.RequestId, replacement.RequestId);
+        Assert.Equal("EXPIRED", statuses.First);
+        Assert.Equal("PENDING", statuses.Second);
+
+        await AssertAssignmentWorkflowEvidenceAsync(
+            database.ConnectionString,
+            first.RequestId,
+            replacement.RequestId,
+            identities.Target.AccountId,
+            expectedRequests: 2,
+            expectedReceipts: 2,
+            expectedHistory: 3,
+            expectedOutbox: 3,
+            expectedBranchRows: 0,
+            expectedWarehouseRows: 0);
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task Attempted_decision_after_expiry_records_expired_receipt_and_replays_safely()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        await database.ApplyMigrationsAsync();
+        var identities = await SeedAssignmentWorkflowIdentitiesAsync(database.ConnectionString);
+        var resources = await SeedOrganizationAccountAccessResourcesAsync(
+            database.ConnectionString, identities.Requester.AccountId);
+
+        await using var dataSource = NpgsqlDataSource.Create(database.ConnectionString);
+        var history = new PostgresOrganizationHistoryStore(dataSource);
+        var auditOutbox = new OrganizationAccountAccessAuditOutbox(
+            new PostgresAuditEventOutboxStore(dataSource, "organization"));
+        var maker = new PostgresOrganizationAccountAssignmentWorkflow(
+            new TestOrganizationAssignmentUserAuthorization(identities.Requester),
+            history,
+            auditOutbox,
+            TimeSpan.FromMilliseconds(1));
+        var approver = new PostgresOrganizationAccountAssignmentWorkflow(
+            new TestOrganizationAssignmentUserAuthorization(identities.Approver),
+            history,
+            auditOutbox);
+
+        OrganizationAccountAssignmentWorkflowReceipt pendingRequest;
+        await using (var connection = await dataSource.OpenConnectionAsync())
+        await using (var transaction = await connection.BeginTransactionAsync())
+        {
+            pendingRequest = await maker.RequestAsync(
+                new OrganizationAccountAssignmentRequestCommand(
+                    identities.Target.AccountId,
+                    OrganizationAccountAssignmentKind.Branch,
+                    OrganizationAssignmentAction.Grant,
+                    resources.BranchId,
+                    null,
+                    null,
+                    Guid.CreateVersion7(),
+                    "Request a Branch assignment that expires before approval"),
+                connection,
+                transaction,
+                CancellationToken.None);
+            await transaction.CommitAsync();
+        }
+
+        await Task.Delay(25);
+        var decision = new OrganizationAccountAssignmentDecisionCommand(
+            pendingRequest.RequestId,
+            Guid.CreateVersion7(),
+            "Attempted approval after the request expired");
+        OrganizationAccountAssignmentWorkflowReceipt expired;
+        await using (var connection = await dataSource.OpenConnectionAsync())
+        await using (var transaction = await connection.BeginTransactionAsync())
+        {
+            expired = await approver.ApproveAsync(decision, connection, transaction, CancellationToken.None);
+            await transaction.CommitAsync();
+        }
+
+        Assert.Equal("EXPIRED", expired.StatusCode);
+        Assert.Null(expired.ResultAssignmentId);
+        Assert.False(expired.IsReplay);
+
+        await using (var connection = await dataSource.OpenConnectionAsync())
+        await using (var transaction = await connection.BeginTransactionAsync())
+        {
+            var replay = await approver.ApproveAsync(decision, connection, transaction, CancellationToken.None);
+            Assert.True(replay.IsReplay);
+            Assert.Equal("EXPIRED", replay.StatusCode);
+            Assert.Null(replay.ResultAssignmentId);
+            await transaction.CommitAsync();
+        }
+
+        await AssertAssignmentWorkflowEvidenceAsync(
+            database.ConnectionString,
+            pendingRequest.RequestId,
+            null,
+            identities.Target.AccountId,
+            expectedRequests: 1,
+            expectedReceipts: 2,
+            expectedHistory: 2,
+            expectedOutbox: 2,
+            expectedBranchRows: 0,
+            expectedWarehouseRows: 0);
+    }
+
+    private static async Task<(string First, string Second)> ReadAssignmentRequestStatusesAsync(
+        string connectionString,
+        Guid firstRequestId,
+        Guid secondRequestId)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand("""
+            SELECT
+                (SELECT status_code FROM organization.account_assignment_approval_requests WHERE request_id = @first),
+                (SELECT status_code FROM organization.account_assignment_approval_requests WHERE request_id = @second);
+            """, connection);
+        command.Parameters.AddWithValue("first", firstRequestId);
+        command.Parameters.AddWithValue("second", secondRequestId);
+        await using var reader = await command.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync());
+        return (reader.GetString(0), reader.GetString(1));
+    }
+
     private static async Task<(WorkflowActor Requester, WorkflowActor Approver, WorkflowActor Target)>
         SeedAssignmentWorkflowIdentitiesAsync(string connectionString)
     {

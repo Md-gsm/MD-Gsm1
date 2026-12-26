@@ -95,8 +95,18 @@ BEGIN
     END IF;
 
     IF pg_get_functiondef('organization.guard_first_run_audit_outbox_event()'::regprocedure)
-       NOT LIKE '%organization.account.assignment.approval.requested%' THEN
-        RAISE EXCEPTION 'Migration 0049 did not extend the source Outbox validator to ordinary approval events';
+       NOT LIKE '%organization.account.assignment.approval.requested%'
+       OR pg_get_functiondef('organization.guard_first_run_audit_outbox_event()'::regprocedure)
+          NOT LIKE '%organization.account.assignment.approval.expired%' THEN
+        RAISE EXCEPTION 'Migration 0049 did not extend the source Outbox validator to ordinary approval and expiry events';
+    END IF;
+
+    IF pg_get_constraintdef((
+        SELECT oid FROM pg_constraint
+         WHERE conrelid='organization.account_assignment_command_receipts'::regclass
+           AND conname='account_assignment_command_receipts_result_status_code_check'
+    )) NOT LIKE '%EXPIRED%' THEN
+        RAISE EXCEPTION 'Migration 0049 command receipts do not accept terminal EXPIRED results';
     END IF;
 END;
 $proof$;

@@ -46,6 +46,7 @@ ALTER TABLE organization.audit_outbox_events
         'organization.account.assignment.approval.requested',
         'organization.account.assignment.approval.approved',
         'organization.account.assignment.approval.rejected',
+        'organization.account.assignment.approval.expired',
         'organization.account.branch.assignment.created',
         'organization.account.branch.assignment.changed',
         'organization.account.branch.assignment.revoked',
@@ -329,7 +330,7 @@ CREATE TABLE organization.account_assignment_command_receipts (
         CHECK (actor_account_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     command_code text NOT NULL CHECK (command_code IN ('REQUEST','APPROVE','REJECT')),
     payload_digest bytea NOT NULL CHECK (octet_length(payload_digest) = 32),
-    result_status_code text NOT NULL CHECK (result_status_code IN ('PENDING','APPROVED','REJECTED')),
+    result_status_code text NOT NULL CHECK (result_status_code IN ('PENDING','APPROVED','REJECTED','EXPIRED')),
     created_at_utc timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 
@@ -392,6 +393,7 @@ BEGIN
         WHEN 'organization.account.assignment.approval.requested' THEN 'organization.account.assignment.approval.requested'
         WHEN 'organization.account.assignment.approval.approved' THEN 'organization.account.assignment.approval.approved'
         WHEN 'organization.account.assignment.approval.rejected' THEN 'organization.account.assignment.approval.rejected'
+        WHEN 'organization.account.assignment.approval.expired' THEN 'organization.account.assignment.approval.expired'
         WHEN 'organization.account.branch.assignment.created' THEN 'organization.account.branch.assignment.created'
         WHEN 'organization.account.branch.assignment.changed' THEN 'organization.account.branch.assignment.changed'
         WHEN 'organization.account.branch.assignment.revoked' THEN 'organization.account.branch.assignment.revoked'
@@ -410,6 +412,7 @@ BEGIN
         WHEN 'organization.account.assignment.approval.requested' THEN 1
         WHEN 'organization.account.assignment.approval.approved' THEN 1
         WHEN 'organization.account.assignment.approval.rejected' THEN 1
+        WHEN 'organization.account.assignment.approval.expired' THEN 1
         WHEN 'organization.account.branch.assignment.created' THEN 8
         WHEN 'organization.account.branch.assignment.changed' THEN 8
         WHEN 'organization.account.branch.assignment.revoked' THEN 8
@@ -535,6 +538,13 @@ BEGIN
            OR source_fact.subject_account_id IS NULL
            OR source_fact.approver_account_id IS NOT NULL THEN
             RAISE EXCEPTION 'Assignment approval request must carry target subject and no second approver'
+                USING ERRCODE = '23514';
+        END IF;
+    ELSIF source_fact.operation_code = 'organization.account.assignment.approval.expired' THEN
+        IF source_fact.approval_mode <> 1
+           OR source_fact.subject_account_id IS NULL
+           OR source_fact.approver_account_id IS NOT NULL THEN
+            RAISE EXCEPTION 'Expired assignment request must carry its target subject and no second approver'
                 USING ERRCODE = '23514';
         END IF;
     ELSIF source_fact.operation_code IN (
