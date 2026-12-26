@@ -973,7 +973,7 @@ function Assert-ServiceReady([string] $Phase) {
         }
         if ($network.Mode -ne 'Https' -or [int]$network.Port -ne 5081 -or
             [string]::IsNullOrWhiteSpace([string]$network.CertificateThumbprint) -or
-            ([string]$network.RootCaThumbprint -replace '[^0-9A-Fa-f]', '').Length -ne 40 -or
+            ([string]$network.RootCaThumbprint -replace '[^0-9A-Fa-f]', '').Length -ne 41 -or
             [string]::IsNullOrWhiteSpace([string]$network.ApiBaseUrl)) {
             throw 'The installed API network configuration does not prove a selected HTTPS listener, leaf certificate and pinned root CA.'
         }
@@ -1222,8 +1222,8 @@ function Assert-DatabaseProvisioning([string] $Phase) {
         [string]$state.PostgreSqlSystemIdentifier -notmatch '^\d{10,20}$' -or
         [string]::IsNullOrWhiteSpace([string]$state.InstallationId) -or
         [string]$state.InstallationId -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$' -or
-        [int]$state.ApplicationMigrationCount -ne 40 -or
-        [int]$state.ApplicationMigrationMaxVersion -ne 49 -or
+        [int]$state.ApplicationMigrationCount -ne 41 -or
+        [int]$state.ApplicationMigrationMaxVersion -ne 51 -or
         [string]::IsNullOrWhiteSpace([string]$state.ApplicationMigrationsVerifiedAtUtc)) {
         throw "The central PostgreSQL state does not record the approved ready identity, immutable cluster ID and UUIDv7 InstallationId after '$Phase'."
     }
@@ -1318,7 +1318,7 @@ function Assert-DatabaseProvisioning([string] $Phase) {
             throw 'The mdgsm_runtime role has members other than mdgsm_api_runtime.'
         }
         $migrationHistory = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d mdgsm -t -A -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
-        if ($LASTEXITCODE -ne 0 -or "$migrationHistory".Trim() -ne '40|49') {
+        if ($LASTEXITCODE -ne 0 -or "$migrationHistory".Trim() -ne '41|51') {
             throw 'The installer did not apply all registered migrations through 0049.'
         }
 

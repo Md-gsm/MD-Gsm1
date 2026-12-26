@@ -87,16 +87,17 @@ BEGIN
          AND parent_group_code='1' AND postable IS FALSE AND direct_posting_allowed IS FALSE)<>4 THEN
         RAISE EXCEPTION 'The four approved asset headers must remain non-postable structural parents.';
     END IF;
-    IF (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE account_status='INACTIVE')<>7
-       OR (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE account_status='DRAFT')<>3
-       OR (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE account_status='UNRESOLVED')<>71
+    IF (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE account_status='ACTIVE')<>81
+        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=2 AND account_status='INACTIVE')<>7
+        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=2 AND account_status='DRAFT')<>3
+        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=2 AND account_status='UNRESOLVED')<>71
        OR (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE parent_account_code IS NOT NULL)<>3
        OR EXISTS (SELECT 1 FROM accounting.coa_current_account_definitions WHERE posting_eligibility<>'BLOCKED'
                   OR postable IS TRUE OR direct_posting_allowed IS TRUE)
        OR EXISTS (SELECT 1 FROM accounting.coa_account_registry WHERE account_code='2115')
        OR (SELECT count(*) FROM accounting.coa_account_registry WHERE account_code='110809'
             AND record_kind='PROHIBITED_IDENTIFIER' AND account_id IS NULL)<>1 THEN
-        RAISE EXCEPTION 'COA Stage 2 changed Stage 1 evidence, lifecycle statuses or Posting gates.';
+        RAISE EXCEPTION 'COA Stage 2 changed Stage 1 history, current lifecycle activation or Posting gates.';
     END IF;
 END;
 $proof$;

@@ -1,12 +1,12 @@
 BEGIN;
--- Append the next sequential Stage 3 definition for the lifecycle concurrency proof.
+-- Append the next sequential immutable version after Migration 0051 for concurrency proof.
 INSERT INTO accounting.coa_account_definitions
     (account_code,definition_version,canonical_title_fa,canonical_title_en,parent_account_code,
      canonical_level,account_class,nature,normal_balance,postable,direct_posting_allowed,
      subledger_contract,tax_mode_constraint,effective_from,effective_to,
      canonical_status,release_scope,posting_eligibility,definition_reason,account_status,
      dimensions,recognition_rule)
-SELECT account_code,4,canonical_title_fa,canonical_title_en,parent_account_code,
+SELECT account_code,5,canonical_title_fa,canonical_title_en,parent_account_code,
        canonical_level,account_class,nature,normal_balance,postable,direct_posting_allowed,
        subledger_contract,tax_mode_constraint,effective_from,effective_to,
        canonical_status,release_scope,'BLOCKED',
@@ -18,17 +18,17 @@ SELECT account_code,4,canonical_title_fa,canonical_title_en,parent_account_code,
 INSERT INTO accounting.coa_account_definition_sources
     (account_code,definition_version,attribute_name,source_kind,evidence_status,
      source_ref,source_version,source_locator,source_value,decision_ref,decision_version)
-SELECT '2101',4,'account_status','CONTROLLED_WORKPAPER','UNRESOLVED',
-       'COA-STATUS-0039-RESERVATION',1,
-       'Disposable concurrency fixture; lifecycle status copied unchanged from current definition',
-       to_jsonb(d.account_status),NULL,NULL
+SELECT '2101',5,'account_status','OWNER_DECISION','OWNER_DECISION_REFERENCE',
+       'COA-OWNER-ACTIVATE-ALL-81-20261226',1,
+       'Disposable concurrency fixture; lifecycle status copied unchanged as ACTIVE',
+       to_jsonb(d.account_status),'COA-OWNER-ACTIVATE-ALL-81-20261226',1
   FROM accounting.coa_current_account_definitions d
  WHERE d.account_code='2101';
 
 INSERT INTO accounting.coa_account_canonical_feature_evidence
     (account_code,definition_version,feature_name,feature_status,canonical_value,
      source_kind,source_evidence_status,source_ref,source_version,source_locator,rationale)
-SELECT d.account_code,4,f.feature_name,'BLOCKED',f.canonical_value,
+SELECT d.account_code,5,f.feature_name,'BLOCKED',f.canonical_value,
        'SOURCE_REGISTER','UNRESOLVED','COA-76-SOURCE-REGISTER',1,
        'Disposable PostgreSQL 18 lifecycle concurrency fixture',
        'Concurrency-only definition version; no canonical approval or Posting release is asserted.'
@@ -47,7 +47,7 @@ SELECT d.account_code,4,f.feature_name,'BLOCKED',f.canonical_value,
     ('TaxModeConstraint',COALESCE(to_jsonb(d.tax_mode_constraint),'null'::jsonb)),
     ('RecognitionRule',COALESCE(to_jsonb(d.recognition_rule),'null'::jsonb))
  ) f(feature_name,canonical_value)
- WHERE d.account_code='2101' AND d.definition_version=4;
+ WHERE d.account_code='2101' AND d.definition_version=5;
 
 SELECT pg_sleep(5);
 COMMIT;
