@@ -32,6 +32,7 @@ FILES=[
  "tests/MDGsm.Domain.Tests/Accounting/SubledgerReconciliationTests.cs",
  "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/finance-7d-acceptance-proof.sql",
  "scripts/ci/test_accounting_finance_7d.sh","scripts/ci/run_finance_7d_acceptance.py",
+ "scripts/ci/validate_accounting_opening_balance_0050.py",
  ".github/workflows/finance-7d-acceptance.yml"
 ]
 def command(args,cwd):
