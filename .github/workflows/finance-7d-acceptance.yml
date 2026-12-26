@@ -23,6 +23,12 @@ on:
       - "feat/finance-7d-*"
     paths:
       - "database/migrations/0047_accounting_coa_posting_matrix_design.sql"
+      - "database/migrations/0050_accounting_opening_balances.sql"
+      - "src/Modules/Accounting/Application/OpeningBalancePosting.cs"
+      - "src/Modules/Accounting/Infrastructure/PostgresOpeningBalancePersistenceStore.cs"
+      - "src/Modules/Accounting/Infrastructure/AccountingPostgresPersistenceRegistration.cs"
+      - "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md"
+      - "SHA256SUMS.txt"
       - "tests/MDGsm.Domain.Tests/Accounting/**"
       - "scripts/ci/test_accounting_finance_7d.sh"
       - "scripts/ci/run_finance_7d_acceptance.py"
