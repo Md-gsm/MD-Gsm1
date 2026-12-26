@@ -75,10 +75,10 @@ def main() -> int:
     require("'41|51'" in o20 and "test_accounting_posting_matrix_0047.sh" in o20,"O-20 migration gates not wired through 0047.")
     require("newlyApplied=41" in windows and "'41|51'" in windows and "chart-of-accounts-0047-posting-matrix-proof.sql" in windows and "Test-AccountingPostingMatrix0047Checksum.ps1" in windows,"Windows PostgreSQL runner not wired through 0047.")
     require("'41|51'" in wchecksum and "migration_version=47" in wchecksum,"Windows 0047 checksum/replay guard incomplete.")
-    require("ApplicationMigrationCount'] = 41" in provision and "ApplicationMigrationMaxVersion'] = 51" in provision,"Installer state not advanced to 40/49.")
-    require("'41|51'" in apply and "'41|51'" in service,"Installer migration history not advanced to 40/49.")
+    require("ApplicationMigrationCount'] = 41" in provision and "ApplicationMigrationMaxVersion'] = 51" in provision,"Installer state not advanced to 41/51.")
+    require("'41|51'" in apply and "'41|51'" in service,"Installer migration history not advanced to 41/51.")
     require("'41|51'" in disposable and "'41|51'" in smoke,"Disposable/smoke migration expectations are stale.")
-    require("'41|51'" in v43 and "40|49" in s44 and "40|49" in s45 and "40|49" in s46 and "'41|51'" in c45 and "'41|51'" in c46,"Prior COA proof/checksum scripts not advanced.")
+    require("'41|51'" in v43 and "41|51" in s44 and "41|51" in s45 and "41|51" in s46 and "'41|51'" in c45 and "'41|51'" in c46,"Prior COA proof/checksum scripts not advanced.")
     require("Assert.Equal(41, firstMigrationRun.NewlyAppliedVersions.Count)" in orgtests and "Assert.Equal(51, firstMigrationRun.NewlyAppliedVersions.Max())" in orgtests,"Organization migration-chain assertions stale.")
     print("PASS: COA 0047 exact 39-event, 31-field, 78-line design matrix; evidence lineage; Posting-blocked/R2-safe contract; Linux/Windows migration and replay wiring.")
     return 0
