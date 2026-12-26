@@ -4,6 +4,7 @@
 
 
 LOCK TABLE accounting.coa_account_registry,
+           accounting.coa_decision_evidence,
            accounting.coa_account_definitions,
            accounting.coa_account_definition_sources,
            accounting.coa_account_definition_history,
@@ -54,12 +55,146 @@ BEGIN
             WHERE (SELECT count(*) FROM accounting.coa_account_canonical_feature_evidence f
                     WHERE f.account_code=d.account_code
                       AND f.definition_version=d.definition_version)<>12
-       ) THEN
+       )
+       OR (SELECT count(*) FROM accounting.coa_current_account_definitions
+            WHERE account_code='5106' AND definition_version=4
+              AND nature='Expense' AND normal_balance='DEBIT'
+              AND account_status='UNRESOLVED' AND canonical_status='DESIGN_ONLY'
+              AND release_scope='UNASSIGNED' AND posting_eligibility='BLOCKED'
+              AND postable IS FALSE AND direct_posting_allowed IS FALSE
+              AND effective_from IS NULL AND effective_to IS NULL)<>1 THEN
         RAISE EXCEPTION 'Migration 0051 refuses an incomplete or already-modified 81-account COA baseline.'
             USING ERRCODE='55000';
     END IF;
 END;
 $preflight$;
+
+
+-- Migration 0040 originally required 5106 to remain UNRESOLVED forever. The
+-- Product Owner has now approved only the independent lifecycle-status promotion
+-- in Migration 0051. Keep the approved Expense/Debit design evidence and all
+-- DESIGN_ONLY / no-Posting restrictions, while allowing ACTIVE only for v5
+-- with the exact Migration 0051 Owner decision and the immutable unresolved v4.
+CREATE OR REPLACE FUNCTION accounting.coa_require_5106_design_attribute_evidence()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path=pg_catalog
+AS $function$
+BEGIN
+    IF NEW.account_code='5106' AND NEW.definition_version >= 3 THEN
+        IF NEW.nature IS DISTINCT FROM 'Expense'
+           OR NEW.normal_balance IS DISTINCT FROM 'DEBIT'
+           OR NOT EXISTS (
+               SELECT 1
+                 FROM accounting.coa_account_definition_sources s
+                WHERE s.account_code=NEW.account_code
+                  AND s.definition_version=NEW.definition_version
+                  AND s.attribute_name='nature'
+                  AND s.source_kind='OWNER_DECISION'
+                  AND s.evidence_status='OWNER_DECISION_REFERENCE'
+                  AND s.source_ref='COA-5106-NATURE-OWNER-DECISION-002'
+                  AND s.source_version=1
+                  AND s.decision_version=1
+                  AND s.source_value=to_jsonb(NEW.nature)
+                  AND s.decision_ref='COA-5106-NATURE-OWNER-DECISION-002'
+           )
+           OR NOT EXISTS (
+               SELECT 1
+                 FROM accounting.coa_account_definition_sources s
+                WHERE s.account_code=NEW.account_code
+                  AND s.definition_version=NEW.definition_version
+                  AND s.attribute_name='normal_balance'
+                  AND s.source_kind='OWNER_DECISION'
+                  AND s.evidence_status='OWNER_DECISION_REFERENCE'
+                  AND s.source_ref='COA-5106-NATURE-OWNER-DECISION-002'
+                  AND s.source_version=1
+                  AND s.decision_version=1
+                  AND s.source_value=to_jsonb(NEW.normal_balance)
+                  AND s.decision_ref='COA-5106-NATURE-OWNER-DECISION-002'
+           ) THEN
+            RAISE EXCEPTION 'COA 5106 design attributes require exact owner evidence for Expense/Debit and preserved design values.'
+                USING ERRCODE='23514';
+        END IF;
+
+        IF NEW.account_status='UNRESOLVED' THEN
+            IF NOT EXISTS (
+                SELECT 1
+                  FROM accounting.coa_account_definition_sources s
+                 WHERE s.account_code=NEW.account_code
+                   AND s.definition_version=NEW.definition_version
+                   AND s.attribute_name='account_status'
+                   AND s.source_kind='CONTROLLED_WORKPAPER'
+                   AND s.evidence_status='UNRESOLVED'
+                   AND s.source_ref='COA-STATUS-0039-RESERVATION'
+                   AND s.source_version=1
+                   AND s.source_value=to_jsonb(NEW.account_status)
+                   AND s.decision_ref IS NULL
+                   AND s.decision_version IS NULL
+            ) THEN
+                RAISE EXCEPTION 'COA 5106 unresolved lifecycle status requires its exact original controlled-workpaper evidence.'
+                    USING ERRCODE='23514';
+            END IF;
+        ELSIF NEW.definition_version=5 AND NEW.account_status='ACTIVE' THEN
+            IF NOT EXISTS (
+                SELECT 1
+                  FROM accounting.coa_decision_evidence e
+                 WHERE e.decision_ref='COA-OWNER-ACTIVATE-ALL-81-20261226'
+                   AND e.decision_version=1
+                   AND e.evidence_status='OWNER_DECISION_RECORDED'
+            )
+            OR NOT EXISTS (
+                SELECT 1
+                  FROM accounting.coa_account_definition_sources s
+                 WHERE s.account_code=NEW.account_code
+                   AND s.definition_version=NEW.definition_version
+                   AND s.attribute_name='account_status'
+                   AND s.source_kind='OWNER_DECISION'
+                   AND s.evidence_status='OWNER_DECISION_REFERENCE'
+                   AND s.source_ref='COA-OWNER-ACTIVATE-ALL-81-20261226'
+                   AND s.source_version=1
+                   AND s.source_value=to_jsonb('ACTIVE'::text)
+                   AND s.decision_ref='COA-OWNER-ACTIVATE-ALL-81-20261226'
+                   AND s.decision_version=1
+            )
+            OR NOT EXISTS (
+                SELECT 1
+                  FROM accounting.coa_account_definitions prior
+                 WHERE prior.account_code='5106'
+                   AND prior.definition_version=4
+                   AND prior.nature='Expense'
+                   AND prior.normal_balance='DEBIT'
+                   AND prior.account_status='UNRESOLVED'
+                   AND prior.canonical_status='DESIGN_ONLY'
+                   AND prior.release_scope='UNASSIGNED'
+                   AND prior.posting_eligibility='BLOCKED'
+                   AND prior.postable IS FALSE
+                   AND prior.direct_posting_allowed IS FALSE
+                   AND prior.effective_from IS NULL
+                   AND prior.effective_to IS NULL
+            ) THEN
+                RAISE EXCEPTION 'COA 5106 ACTIVE lifecycle promotion requires the exact Migration 0051 Owner decision and preserved immutable v4 design baseline.'
+                    USING ERRCODE='23514';
+            END IF;
+        ELSE
+            RAISE EXCEPTION 'COA 5106 lifecycle status is not authorized by the immutable design or Migration 0051 Owner decision.'
+                USING ERRCODE='23514';
+        END IF;
+
+        IF NEW.canonical_status<>'DESIGN_ONLY'
+           OR NEW.release_scope<>'UNASSIGNED'
+           OR NEW.posting_eligibility<>'BLOCKED'
+           OR NEW.postable IS NOT FALSE
+           OR NEW.direct_posting_allowed IS NOT FALSE
+           OR NEW.effective_from IS NOT NULL
+           OR NEW.effective_to IS NOT NULL THEN
+            RAISE EXCEPTION 'COA 5106 design attributes must remain DESIGN_ONLY, unassigned, blocked and without effective dates.'
+                USING ERRCODE='23514';
+        END IF;
+    END IF;
+    RETURN NULL;
+END;
+$function$;
+
 
 INSERT INTO accounting.coa_decision_evidence
     (decision_ref,decision_version,evidence_status,source_ref,source_sha256,source_blob_sha,evidence_locator)
