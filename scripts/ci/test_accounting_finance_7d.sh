@@ -10,6 +10,7 @@ marker="$(psql -XAt -d postgres -v ON_ERROR_STOP=1 -c "SELECT COALESCE(shobj_des
 if [[ "$marker" != *MDGSM_DISPOSABLE_TEST_DB* ]]; then echo "Refusing 7D proof: disposable database marker is absent." >&2; exit 2; fi
 
 MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_posting_matrix_0047.sh
+psql -X -d "$MDGSM_TEST_DB" -v ON_ERROR_STOP=1 -f tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0051-all-active-proof.sql
 psql -X -d "$MDGSM_TEST_DB" -v ON_ERROR_STOP=1 -f tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/finance-7d-acceptance-proof.sql
 
 schema="mdgsm_7d_probe_${GITHUB_RUN_ID:-0}_${GITHUB_RUN_ATTEMPT:-0}"

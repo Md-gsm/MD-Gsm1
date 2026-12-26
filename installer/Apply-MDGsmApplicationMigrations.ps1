@@ -365,12 +365,12 @@ SELECT (
         Write-Host 'PASS: application migrations applied by migration_runner with SET-only schema-owner authority.'
 
         $history = Invoke-Psql 'mdgsm' 'postgres' $script:adminPassword "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
-        if ($history -ne '40|49') {
-            throw 'The application migration history is incomplete or does not end at Migration 0049.'
+        if ($history -ne '41|51') {
+            throw 'The application migration history is incomplete or does not end at Migration 0051.'
         }
         $coaStatusMatrix = Invoke-Psql 'mdgsm' 'postgres' $script:adminPassword "SELECT count(*)::text || '|' || count(*) FILTER (WHERE account_status='INACTIVE')::text || '|' || count(*) FILTER (WHERE account_status='DRAFT')::text || '|' || count(*) FILTER (WHERE account_status='UNRESOLVED')::text || '|' || count(*) FILTER (WHERE account_status='ACTIVE')::text || '|' || count(*) FILTER (WHERE account_status='BLOCKED')::text || '|' || count(*) FILTER (WHERE account_status='RETIRED')::text || '|' || count(*) FILTER (WHERE posting_eligibility='BLOCKED' AND postable IS NOT TRUE AND direct_posting_allowed IS NOT TRUE)::text FROM accounting.coa_current_account_definitions;"
-        if ($coaStatusMatrix -ne '81|7|3|71|0|0|0|81') {
-            throw 'The Accounting COA lifecycle status matrix or Posting fail-closed baseline is incomplete.'
+        if ($coaStatusMatrix -ne '81|0|0|0|81|0|0|81') {
+            throw 'The Accounting COA lifecycle status matrix must show 81 ACTIVE accounts while all 81 Posting states remain fail-closed.'
         }
 
         $secondOutput = @(& $DatabaseMigratorPath '--allow-unmarked-database' 2>&1)

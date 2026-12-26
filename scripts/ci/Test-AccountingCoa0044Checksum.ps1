@@ -41,7 +41,7 @@ if($LASTEXITCODE -ne 0 -or "$marker" -notmatch 'MDGSM_DISPOSABLE_TEST_DB'){throw
 $stored=& $PsqlPath -h 127.0.0.1 -p "$Port" -U postgres -d $DatabaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT sha256 FROM mdgsm_migration_history WHERE migration_version=44;"
 if($LASTEXITCODE -ne 0 -or "$stored".Trim() -ne $actualSha){throw 'Migration 0044 checksum witness does not match the SQL bytes.'}
 $history=& $PsqlPath -h 127.0.0.1 -p "$Port" -U postgres -d $DatabaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
-if($LASTEXITCODE -ne 0 -or "$history".Trim() -ne '40|49'){throw "Migration 0044 history is not complete: '$history'."}
+if($LASTEXITCODE -ne 0 -or "$history".Trim() -ne '41|51'){throw "Migration 0044 history is not complete: '$history'."}
 
 $replay=@(& dotnet run --project $MigratorProject --configuration Release --no-build --no-restore 2>&1)
 if($LASTEXITCODE -ne 0 -or (($replay -join [Environment]::NewLine) -notmatch 'newlyApplied=0;')){throw 'Migration 0044 replay is not idempotent.'}

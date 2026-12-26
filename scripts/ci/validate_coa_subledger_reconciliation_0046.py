@@ -80,9 +80,9 @@ def main() -> int:
             "Fail-closed, debit/credit non-netting tests are missing.")
     require("0046_accounting_coa_subledger_reconciliation.sql" in registry,
             "Migration 0046 is absent from the migration sequence registry.")
-    require("test_accounting_coa_0046.sh" in persons and "'40|49'" in persons,
+    require("test_accounting_coa_0046.sh" in persons and "'41|51'" in persons,
             "Persons Linux/Windows migration history gate is not wired through 0046.")
-    require("test_accounting_coa_0046.sh" in o20 and "'40|49'" in o20,
+    require("test_accounting_coa_0046.sh" in o20 and "'41|51'" in o20,
             "O-20 PostgreSQL 18 migration gate is not wired through 0046.")
     require("Test-AccountingCoa0046Checksum.ps1" in windows
             and "chart-of-accounts-0046-subledger-reconciliation-proof.sql" in windows,
