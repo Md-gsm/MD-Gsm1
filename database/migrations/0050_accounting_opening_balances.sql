@@ -839,7 +839,7 @@ CREATE FUNCTION accounting.opening_balance_record_document_history()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog
-AS $
+AS $$
 DECLARE
     v_event_type text;
     v_from_status text;
@@ -882,7 +882,7 @@ BEGIN
 
     RETURN NULL;
 END;
-$;
+$$;
 
 CREATE TRIGGER tr_opening_balance_document_insert
 BEFORE INSERT ON accounting.opening_balance_documents
