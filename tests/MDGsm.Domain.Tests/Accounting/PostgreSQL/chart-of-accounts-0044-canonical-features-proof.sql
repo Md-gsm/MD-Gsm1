@@ -219,7 +219,7 @@ $mismatch$;
 DO $cleanup$
 BEGIN
     IF EXISTS (SELECT 1 FROM accounting.coa_account_definitions WHERE account_code='1101' AND definition_version=6)
-       OR EXISTS (SELECT 1 FROM accounting.coa_account_canonical_feature_evidence WHERE account_code='1101' AND definition_version=5) THEN
+       OR EXISTS (SELECT 1 FROM accounting.coa_account_canonical_feature_evidence WHERE account_code='1101' AND definition_version=6) THEN
         RAISE EXCEPTION 'COA 0044 negative proofs left uncommitted v5 records behind.';
     END IF;
 END;
