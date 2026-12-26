@@ -290,7 +290,7 @@ public sealed class PostgresOrganizationAccountAssignmentWorkflow(
         if (replay is not null)
             return ValidateReplay(replay, approver, commandCode, digest);
 
-        var target = await ReadRequestTargetAsync(
+        var target = await ReadRequestTargetSnapshotAsync(
             command.RequestId, postgres.Connection, postgres.Transaction, cancellationToken);
         if (target is null)
             throw new KeyNotFoundException("Organization assignment approval request was not found.");
@@ -711,25 +711,6 @@ public sealed class PostgresOrganizationAccountAssignmentWorkflow(
         await _auditOutbox.EnqueueAsync(connection, transaction, record, cancellationToken);
     }
 
-    private static async Task<Guid> ReadRequestTargetAsync(
-        Guid requestId,
-        NpgsqlConnection connection,
-        NpgsqlTransaction transaction,
-        CancellationToken cancellationToken)
-    {
-        await using var command = new NpgsqlCommand("""
-            SELECT target_account_id, organization_id, requested_by_account_id
-              FROM organization.account_assignment_approval_requests
-             WHERE request_id = @request_id;
-            """, connection, transaction);
-        command.Parameters.AddWithValue("request_id", requestId);
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        if (!await reader.ReadAsync(cancellationToken))
-            throw new KeyNotFoundException("Organization assignment approval request was not found.");
-        // The extra identity is captured via a compact temporary tuple below.
-        return reader.GetGuid(0);
-    }
-
     private static async Task<RequestTarget?> ReadRequestTargetSnapshotAsync(
         Guid requestId,
         NpgsqlConnection connection,
@@ -1146,7 +1127,7 @@ public sealed class PostgresOrganizationAccountAssignmentWorkflow(
 
     private sealed record CurrentAssignment(Guid AssignmentId, Guid ResourceId);
 
-    private sealed record RequestTarget(
+    private readonly record struct RequestTarget(
         Guid TargetAccountId,
         Guid OrganizationId,
         Guid RequestedByAccountId);
