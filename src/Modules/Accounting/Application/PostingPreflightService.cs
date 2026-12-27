@@ -23,6 +23,7 @@ public enum PostingBlockReason
     PostingRuleNotFound,
     PostingRuleNotAcceptedOrIncomplete,
     FiscalPeriodNotFound,
+    FiscalPeriodIdentityMismatch,
     FiscalPeriodClosedOrDateOutside,
     DebitAccountNotFound,
     CreditAccountNotFound,
@@ -38,7 +39,9 @@ public sealed record PostingPreflightRequest(
     string FinancialEventId,
     DateOnly EffectiveDate,
     bool RecognitionEvidencePresent,
-    TaxPolicySnapshot? TaxPolicy);
+    TaxPolicySnapshot? TaxPolicy,
+    Guid? OrganizationId = null,
+    Guid? FiscalPeriodId = null);
 
 public sealed record PostingPreflightResult(
     bool IsEligible,
@@ -87,9 +90,22 @@ public sealed class PostingPreflightService(
             !rule.IsExecutableOn(request.EffectiveDate))
             return PostingPreflightResult.Blocked([PostingBlockReason.PostingRuleNotAcceptedOrIncomplete], rule.Version);
 
+        if (request.OrganizationId.HasValue != request.FiscalPeriodId.HasValue ||
+            (request.OrganizationId == Guid.Empty && request.FiscalPeriodId.HasValue) ||
+            (request.FiscalPeriodId == Guid.Empty && request.OrganizationId.HasValue))
+        {
+            return PostingPreflightResult.Blocked([PostingBlockReason.FiscalPeriodIdentityMismatch], rule.Version);
+        }
+
         var period = await periods.FindForDateAsync(request.EffectiveDate, cancellationToken);
         if (period is null)
             return PostingPreflightResult.Blocked([PostingBlockReason.FiscalPeriodNotFound], rule.Version);
+        if (request.OrganizationId.HasValue &&
+            (period.OrganizationId != request.OrganizationId.Value ||
+             period.PeriodId != request.FiscalPeriodId!.Value))
+        {
+            return PostingPreflightResult.Blocked([PostingBlockReason.FiscalPeriodIdentityMismatch], rule.Version);
+        }
         if (!period.AllowsPosting(request.EffectiveDate))
             return PostingPreflightResult.Blocked([PostingBlockReason.FiscalPeriodClosedOrDateOutside], rule.Version);
 
