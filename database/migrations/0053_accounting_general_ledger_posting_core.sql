@@ -26,7 +26,6 @@ BEGIN
        OR EXISTS (
            SELECT 1 FROM accounting.journals j
             WHERE j.source_document_id IS NULL
-               OR j.posting_origin IS DISTINCT FROM 'OPENING_BALANCE'
        )
        OR EXISTS (
            SELECT 1 FROM accounting.opening_balance_documents d
