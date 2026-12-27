@@ -179,11 +179,16 @@ public sealed class GenericPostingWriterTests
 
         var grantedSource = source with
         {
-            Values = new Dictionary<string, string>(source.Values, StringComparer.Ordinal)
-            {
-                ["discount_granted"] = "true"
-            }
+            Values = source.Values.ToDictionary(
+                pair => pair.Key, pair => pair.Value, StringComparer.Ordinal)
+                .ToDictionary(
+                    pair => pair.Key, pair => pair.Value, StringComparer.Ordinal)
         };
+        var grantedValues = grantedSource.Values.ToDictionary(
+            pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        grantedValues["discount_granted"] = "true";
+        grantedSource = grantedSource with { Values = grantedValues };
+        */
         var grantedLines = await calculator.CalculateAsync(rule, grantedSource, null, CancellationToken.None);
         Assert.Equal(4, grantedLines.Count);
         Assert.Equal(20, grantedLines.Single(line => line.Sequence == 3).AmountIrr);
