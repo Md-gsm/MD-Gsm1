@@ -38,7 +38,7 @@ SELECT d.account_code,d.definition_version,f.feature_name,'BLOCKED',f.canonical_
        'SOURCE_REGISTER','UNRESOLVED','COA-76-SOURCE-REGISTER',1,
        'Disposable PostgreSQL 18 concurrency fixture',
        'Concurrency-only definition version; no canonical approval is asserted.'
-  FROM accounting.coa_account_definitions d
+  FROM accounting.coa_current_account_definitions d
  CROSS JOIN LATERAL (VALUES
     ('AccountClass',COALESCE(to_jsonb(d.account_class),'null'::jsonb)),
     ('Nature',COALESCE(to_jsonb(d.nature),'null'::jsonb)),
