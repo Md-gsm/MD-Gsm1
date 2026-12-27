@@ -67,7 +67,9 @@ public sealed record ChartOfAccountsAccountRow(
     string HierarchyDecisionRef,
     int HierarchyDecisionVersion,
     IReadOnlyList<ChartOfAccountsFeatureEvidenceDto> Features,
-    ChartOfAccountsSubledgerContractDto? Subledger);
+    ChartOfAccountsSubledgerContractDto? Subledger,
+    string GroupTitleFa,
+    int GroupOrdinal);
 
 public sealed class ChartOfAccountsQueryService(IChartOfAccountsQueryStore store)
     : IChartOfAccountsQueryService
