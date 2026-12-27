@@ -85,7 +85,116 @@ public interface IPostingAmountCalculator
     ValueTask<IReadOnlyList<PostingCalculatedLine>> CalculateAsync(
         PostingRuleDefinition acceptedRule,
         ValidatedPostingSourceEvent sourceEvent,
+        TaxPolicySnapshot? taxPolicy,
         CancellationToken cancellationToken);
+}
+
+
+/// <summary>
+/// Closed-vocabulary, deterministic calculator for the generic posting rule language.
+/// It interprets only registered condition and amount-basis identifiers; it never
+/// evaluates SQL, expressions, scripts or caller-provided code.
+/// </summary>
+public sealed class DeterministicPostingAmountCalculator : IPostingAmountCalculator
+{
+    private static readonly IReadOnlyDictionary<string, string> AmountBasisValueKeys =
+        new ReadOnlyDictionary<string, string>(new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["SOURCE_AMOUNT"] = "amount_irr",
+            ["SOURCE_NET_AMOUNT"] = "net_amount_irr",
+            ["DISCOUNT_AMOUNT"] = "discount_amount_irr",
+            ["TAX_AMOUNT"] = "tax_amount_irr",
+            ["EXTRA_CHARGE_AMOUNT"] = "extra_charge_amount_irr"
+        });
+
+    public ValueTask<IReadOnlyList<PostingCalculatedLine>> CalculateAsync(
+        PostingRuleDefinition acceptedRule,
+        ValidatedPostingSourceEvent sourceEvent,
+        TaxPolicySnapshot? taxPolicy,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(acceptedRule);
+        ArgumentNullException.ThrowIfNull(sourceEvent);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (acceptedRule.Status != PostingRuleStatus.Accepted ||
+            acceptedRule.Version <= 0 ||
+            acceptedRule.Lines is not { Count: >= 2 })
+        {
+            throw new InvalidOperationException("Only a complete Accepted Posting Rule can be calculated.");
+        }
+
+        var calculated = new List<PostingCalculatedLine>(acceptedRule.Lines.Count);
+        foreach (var line in acceptedRule.Lines.OrderBy(item => item.Sequence))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (line is null || !line.HasCompleteEvidence)
+                throw new InvalidOperationException("The Accepted Posting Rule contains an incomplete line definition.");
+
+            var condition = EvaluateCondition(line.ConditionId, sourceEvent, taxPolicy);
+            if (!condition)
+                continue;
+
+            if (!string.Equals(line.TaxModeDefinition, "NONE", StringComparison.Ordinal) &&
+                (taxPolicy is null || !taxPolicy.AllowsTaxLine(sourceEvent.EffectiveDate)))
+            {
+                throw new InvalidOperationException("A tax-sensitive Posting line requires a verified effective Tax Policy.");
+            }
+
+            if (!AmountBasisValueKeys.TryGetValue(line.AmountBasis, out var valueKey) ||
+                !sourceEvent.Values.TryGetValue(valueKey, out var rawAmount) ||
+                !long.TryParse(rawAmount, System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out var amount) ||
+                amount <= 0)
+            {
+                throw new InvalidOperationException(
+                    $"Posting amount basis '{line.AmountBasis}' is missing or is not a positive integer IRR amount.");
+            }
+
+            calculated.Add(new PostingCalculatedLine(line.Sequence, line.AccountCode, line.Side, amount));
+        }
+
+        return ValueTask.FromResult<IReadOnlyList<PostingCalculatedLine>>(
+            Array.AsReadOnly(calculated.ToArray()));
+    }
+
+    private static bool EvaluateCondition(
+        string conditionId,
+        ValidatedPostingSourceEvent sourceEvent,
+        TaxPolicySnapshot? taxPolicy)
+    {
+        if (string.Equals(conditionId, "ALWAYS", StringComparison.Ordinal))
+            return true;
+
+        var valueKey = conditionId switch
+        {
+            "IF_DISCOUNT_GRANTED" => "discount_granted",
+            "IF_TAX_APPLICABLE" => "tax_applicable",
+            "IF_EXTRA_CHARGE" => "extra_charge_applicable",
+            _ => throw new InvalidOperationException(
+                $"Posting condition identifier '{conditionId}' is not registered.")
+        };
+
+        if (!sourceEvent.Values.TryGetValue(valueKey, out var rawFlag) ||
+            (rawFlag != "true" && rawFlag != "false"))
+        {
+            throw new InvalidOperationException(
+                $"Posting condition '{conditionId}' requires an explicit canonical boolean '{valueKey}'.");
+        }
+
+        if (rawFlag == "false")
+            return false;
+
+        if (conditionId == "IF_TAX_APPLICABLE" &&
+            (taxPolicy is null || !taxPolicy.AllowsTaxLine(sourceEvent.EffectiveDate)))
+        {
+            throw new InvalidOperationException(
+                "Tax applicability cannot be true without a verified effective Tax Policy.");
+        }
+
+        return true;
+    }
 }
 
 public sealed record GenericPostingPersistenceRequest(
@@ -253,8 +362,8 @@ public sealed class GenericPostingWriter(
         IReadOnlyList<PostingCalculatedLine> calculated;
         try
         {
-            calculated = await amountCalculator.CalculateAsync(rule, validated, cancellationToken)
-                .ConfigureAwait(false);
+            calculated = await amountCalculator.CalculateAsync(
+                rule, validated, taxPolicy, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
