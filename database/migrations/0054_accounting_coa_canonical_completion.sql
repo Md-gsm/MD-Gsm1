@@ -46,8 +46,8 @@ BEGIN
     END IF;
     IF (SELECT count(*) FROM accounting.coa_current_account_definitions
          WHERE definition_version=5 AND account_status='ACTIVE'
-           AND posting_eligibility='BLOCKED' AND postable IS FALSE
-           AND direct_posting_allowed IS FALSE)<>81 THEN
+           AND posting_eligibility='BLOCKED' AND postable IS NOT TRUE
+           AND direct_posting_allowed IS NOT TRUE)<>81 THEN
         RAISE EXCEPTION '0054 baseline mismatch: current v5 definitions are not all ACTIVE and globally blocked.' USING ERRCODE='55000';
     END IF;
     IF (SELECT count(*) FROM accounting.coa_account_canonical_feature_evidence f
