@@ -1,4 +1,5 @@
 using System.Data;
+using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -305,9 +306,14 @@ public sealed class PostgresGenericPostingPersistenceStore : IGenericPostingPers
             SELECT r.rule_definition::text,r.rule_sha256,r.status,
                    r.source_module,r.source_event_type,r.rule_version
               FROM accounting.posting_rule_versions r
+              JOIN accounting.posting_source_module_registry m
+                ON m.source_module=r.source_module
+               AND m.source_event_type=r.source_event_type
+               AND m.validator_version=r.validator_version
+               AND m.status='ACTIVE'
              WHERE r.financial_event_id=@financial_event_id
                AND r.rule_version=@rule_version
-             FOR SHARE;
+             FOR SHARE OF r,m;
             """, connection, transaction);
         command.Parameters.Add("financial_event_id", NpgsqlDbType.Varchar).Value = request.SourceEvent.FinancialEventId;
         command.Parameters.Add("rule_version", NpgsqlDbType.Integer).Value = request.AcceptedRule.Version;
@@ -765,19 +771,55 @@ public sealed class PostgresGenericPostingPersistenceStore : IGenericPostingPers
 
     private static bool IsRequestWellFormed(GenericPostingPersistenceRequest request)
     {
-        if(request.Identity.IdempotencyKey.Length!=64 ||
-           !string.Equals(request.PayloadSha256,request.SourceEvent.PayloadSha256,StringComparison.Ordinal) ||
-           request.Lines is null || request.Lines.Count<2 ||
-           request.AcceptedRule.Version<=0 ||
-           request.AcceptedRule.Status!=PostingRuleStatus.Accepted ||
-           request.Lines.Any(line=>line.AmountIrr<=0 || line.Sequence<=0 ||
-               string.Equals(line.AccountCode,"110809",StringComparison.Ordinal)))
+        var identity = request.Identity;
+        var source = request.SourceEvent;
+        var rule = request.AcceptedRule;
+        if (identity is null || source is null || rule is null ||
+            identity.IdempotencyKey.Length != 64 ||
+            !identity.IdempotencyKey.All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f') ||
+            !string.Equals(identity.SourceModule, source.SourceModule, StringComparison.Ordinal) ||
+            !string.Equals(identity.SourceDocumentId, source.SourceDocumentId, StringComparison.Ordinal) ||
+            !string.Equals(identity.SourceEventId, source.SourceEventId, StringComparison.Ordinal) ||
+            !string.Equals(identity.SourceVersion, source.SourceVersion, StringComparison.Ordinal) ||
+            !string.Equals(identity.PostingPurpose, "FINANCIAL_EVENT_POSTING", StringComparison.Ordinal) ||
+            !string.Equals(request.PayloadSha256, source.PayloadSha256, StringComparison.Ordinal) ||
+            request.PayloadSha256.Length != 64 ||
+            !request.PayloadSha256.All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f') ||
+            rule.Version <= 0 ||
+            rule.Status != PostingRuleStatus.Accepted ||
+            !string.Equals(rule.FinancialEventId, source.FinancialEventId, StringComparison.Ordinal) ||
+            !string.Equals(rule.SourceEvent, source.SourceEventType, StringComparison.Ordinal) ||
+            !rule.IsExecutableOn(source.EffectiveDate) ||
+            request.Lines is null ||
+            request.Lines.Count < 2)
             return false;
 
-        var debit=request.Lines.Where(line=>line.Side==PostingRuleLineSide.Debit).Aggregate(0m,(sum,line)=>sum+line.AmountIrr);
-        var credit=request.Lines.Where(line=>line.Side==PostingRuleLineSide.Credit).Aggregate(0m,(sum,line)=>sum+line.AmountIrr);
-        return debit>0 && debit==credit &&
-               request.Lines.Select(line=>line.Sequence).Distinct().Count()==request.Lines.Count;
+        var definitions = rule.Lines.ToDictionary(line => line.Sequence);
+        if (request.Lines.Any(line =>
+                line is null ||
+                line.Sequence <= 0 ||
+                line.AmountIrr <= 0 ||
+                string.IsNullOrWhiteSpace(line.AccountCode) ||
+                string.Equals(line.AccountCode, "110809", StringComparison.Ordinal) ||
+                !Enum.IsDefined(line.Side) ||
+                !definitions.TryGetValue(line.Sequence, out var definition) ||
+                !string.Equals(definition.AccountCode, line.AccountCode, StringComparison.Ordinal) ||
+                definition.Side != line.Side) ||
+            request.Lines.Select(line => line.Sequence).Distinct().Count() != request.Lines.Count)
+            return false;
+
+        var debits = request.Lines
+            .Where(line => line.Side == PostingRuleLineSide.Debit)
+            .Aggregate(BigInteger.Zero, (sum, line) => sum + line.AmountIrr);
+        var credits = request.Lines
+            .Where(line => line.Side == PostingRuleLineSide.Credit)
+            .Aggregate(BigInteger.Zero, (sum, line) => sum + line.AmountIrr);
+
+        return debits > BigInteger.Zero &&
+               credits > BigInteger.Zero &&
+               debits == credits &&
+               debits <= long.MaxValue &&
+               credits <= long.MaxValue;
     }
 
     private sealed record LockedAccount(Guid AccountId,int DefinitionVersion,string? NormalBalance,string DefinitionSnapshot);
