@@ -200,17 +200,11 @@ public sealed class PostgresGenericPostingPersistenceStore : IGenericPostingPers
                    receipt.payload_sha256,receipt.posting_identity
               FROM accounting.posting_command_receipts receipt
              WHERE receipt.idempotency_key=@idempotency_key
-                OR (receipt.source_module=@source_module
-                    AND receipt.source_document_reference=@source_document
-                    AND receipt.source_event_id=@source_event
-                    AND receipt.source_version=@source_version)
+                OR receipt.posting_identity=@posting_identity::jsonb
              LIMIT 2;
             """, connection, transaction);
         command.Parameters.Add("idempotency_key", NpgsqlDbType.Char).Value = idempotencyKey;
-        command.Parameters.Add("source_module", NpgsqlDbType.Text).Value = identity.SourceModule;
-        command.Parameters.Add("source_document", NpgsqlDbType.Text).Value = identity.SourceDocumentId;
-        command.Parameters.Add("source_event", NpgsqlDbType.Text).Value = identity.SourceEventId;
-        command.Parameters.Add("source_version", NpgsqlDbType.Text).Value = identity.SourceVersion;
+        command.Parameters.Add("posting_identity", NpgsqlDbType.Jsonb).Value = SerializeIdentity(identity);
 
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         if (!await reader.ReadAsync(cancellationToken))
@@ -227,10 +221,10 @@ public sealed class PostgresGenericPostingPersistenceStore : IGenericPostingPers
                 GenericPostingOutcome.IdempotencyConflict,
                 "accounting_posting_existing_source_identity_is_ambiguous");
 
-        var requestedIdentity = JsonDocument.Parse(SerializeIdentity(identity)).RootElement;
+        using var requestedDocument = JsonDocument.Parse(SerializeIdentity(identity));
         if (string.Equals(existingKey, idempotencyKey, StringComparison.Ordinal) &&
             string.Equals(existingHash, payloadSha256, StringComparison.Ordinal) &&
-            JsonEquals(existingIdentity, requestedIdentity))
+            JsonEquals(existingIdentity, requestedDocument.RootElement))
         {
             return GenericPostingResult.Success(GenericPostingOutcome.Replayed, journalId, receiptId);
         }
