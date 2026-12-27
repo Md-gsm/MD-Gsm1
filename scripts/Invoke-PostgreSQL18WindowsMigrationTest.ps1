@@ -447,6 +447,10 @@ try {
     & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~OpeningBalancePostgresIntegrationTests" --logger "console;verbosity=normal"
     if ($LASTEXITCODE -ne 0) { throw 'Migration 0050 opening-balance Journal writer PostgreSQL 18 integration proof failed on Windows.' }
 
+    Write-Host 'Running generic Posting validator, deterministic calculator, identity and fail-closed unit tests on Windows...'
+    & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~GenericPostingWriterTests" --logger "console;verbosity=normal"
+    if ($LASTEXITCODE -ne 0) { throw 'Generic Posting trust-boundary and deterministic calculation unit tests failed on Windows.' }
+
     Write-Host 'PASS: PostgreSQL 18 on Windows, migration replay/idempotence through 0051, Migration 0050 opening-balance Journal schema/writer proofs, COA 0037-0051 accounting proofs, migration checksum protections, Persons Migration 0016, IdentityAccess/Organization/Accounting Runtime ACLs, Organization Migration 0018/0030 proofs, and AuditSecurity adapter/Outbox parity proof.' -ForegroundColor Green
 }
 finally {
