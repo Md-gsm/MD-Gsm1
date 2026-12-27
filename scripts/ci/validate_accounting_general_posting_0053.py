@@ -24,6 +24,7 @@ def main() -> int:
     root = args.repo_root.resolve()
     migration_path = "database/migrations/0053_accounting_general_ledger_posting_core.sql"
     migration = read(root, migration_path)
+    opening_migration = read(root, "database/migrations/0050_accounting_opening_balances.sql")
     manifest = read(root, "SHA256SUMS.txt")
     registry = read(root, "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md")
     linux = read(root, "scripts/ci/test_accounting_finance_7d.sh")
@@ -56,10 +57,13 @@ def main() -> int:
         "accounting.journal_lines",
         "GeneralPostingJournalCreated",
         "GeneralPostingJournalFinalized",
-        "DEFERRABLE INITIALLY DEFERRED",
+        "CREATE OR REPLACE FUNCTION accounting.opening_balance_check_deferred_journal_balance()",
         "REVOKE ALL ON TABLE",
     ):
         require(marker in migration, f"Migration 0053 is missing required shared-ledger custody: {marker}.")
+
+    require(re.search(r"CREATE CONSTRAINT TRIGGER tr_accounting_journal_lines_deferred_balance\\b.*?DEFERRABLE INITIALLY DEFERRED.*?EXECUTE FUNCTION accounting\\.opening_balance_check_deferred_journal_balance\\(\\)", opening_migration, re.DOTALL) is not None,
+            "Migration 0050 must own the deferred JournalLine balance trigger that Migration 0053 extends.")
 
     upper = migration.upper()
     for forbidden in (
