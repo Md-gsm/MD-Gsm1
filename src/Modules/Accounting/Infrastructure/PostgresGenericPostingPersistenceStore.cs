@@ -586,8 +586,8 @@ public sealed class PostgresGenericPostingPersistenceStore : IGenericPostingPers
         CancellationToken cancellationToken)
     {
         var dimensions = sourceEvent.Values.TryGetValue("dimensions_json",out var dimensionsJson)
-            ? ValidateDimensions(dimensionsJson)
-            : null;
+            ? ValidateDimensions(dimensionsJson) ?? "{}"
+            : "{}";
         await using var command = new NpgsqlCommand("""
             INSERT INTO accounting.journal_lines
                 (journal_line_id,journal_id,source_document_line_id,line_number,account_code,account_id,
@@ -607,7 +607,7 @@ public sealed class PostgresGenericPostingPersistenceStore : IGenericPostingPers
         command.Parameters.Add("definition_snapshot",NpgsqlDbType.Jsonb).Value=account.DefinitionSnapshot;
         command.Parameters.Add("debit_irr",NpgsqlDbType.Bigint).Value=line.Side==PostingRuleLineSide.Debit?line.AmountIrr:0L;
         command.Parameters.Add("credit_irr",NpgsqlDbType.Bigint).Value=line.Side==PostingRuleLineSide.Credit?line.AmountIrr:0L;
-        command.Parameters.Add("dimensions",NpgsqlDbType.Jsonb).Value=(object?)dimensions??DBNull.Value;
+        command.Parameters.Add("dimensions",NpgsqlDbType.Jsonb).Value=dimensions;
         command.Parameters.Add("rule_sequence",NpgsqlDbType.Integer).Value=line.Sequence;
         command.Parameters.Add("rule_line_snapshot",NpgsqlDbType.Jsonb).Value=ruleLineJson;
         command.Parameters.Add("amount_basis_snapshot",NpgsqlDbType.Jsonb).Value=amountBasisJson;
