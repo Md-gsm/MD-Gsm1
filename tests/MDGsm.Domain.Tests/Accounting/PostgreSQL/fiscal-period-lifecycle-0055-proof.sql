@@ -1,0 +1,348 @@
+-- Migration 0055/0056 FiscalPeriod lifecycle: PostgreSQL 18 disposable proof.
+-- Executed only by the run-scoped CI database. All inserted fixtures are disposable.
+DO $guard$
+BEGIN
+    IF COALESCE((SELECT shobj_description(oid,'pg_database')
+                   FROM pg_database WHERE datname=current_database()),'')
+       NOT LIKE '%MDGSM_DISPOSABLE_TEST_DB%' THEN
+        RAISE EXCEPTION 'Refusing FiscalPeriod lifecycle proof outside a marked disposable database.';
+    END IF;
+END;
+$guard$;
+
+CREATE TEMP TABLE fiscal_period_proof_ids (
+    key text PRIMARY KEY,
+    value uuid NOT NULL
+) ON COMMIT PRESERVE ROWS;
+
+DO $proof$
+DECLARE
+    v_org uuid:=uuidv7();
+    v_install uuid:=uuidv7();
+    v_setup uuid:=uuidv7();
+    v_initial_period uuid:=uuidv7();
+    v_accountant uuid:=uuidv7();
+    v_owner uuid:=uuidv7();
+    v_viewer uuid:=uuidv7();
+    v_accountant_session uuid:=uuidv7();
+    v_owner_session uuid:=uuidv7();
+    v_viewer_session uuid:=uuidv7();
+    v_period_1406 uuid:=uuidv7();
+    v_period_1407 uuid:=uuidv7();
+    v_period_1408 uuid:=uuidv7();
+    v_period_1409 uuid:=uuidv7();
+    v_period_1410 uuid:=uuidv7();
+    v_request uuid:=uuidv7();
+    v_request_reject uuid:=uuidv7();
+    v_doc uuid;
+    v_audit uuid;
+    v_outcome text;
+    v_version bigint;
+    v_status text;
+    v_control integer;
+    v_digest text:=repeat('a',64);
+BEGIN
+    INSERT INTO fiscal_period_proof_ids VALUES
+        ('organization',v_org),('accountant',v_accountant),('owner',v_owner),
+        ('accountant_session',v_accountant_session),('owner_session',v_owner_session),
+        ('period_race_insert',v_period_1409),('period_race_close',v_period_1410);
+
+    INSERT INTO identity.accounts
+        (account_id,login_name,login_name_normalized,password_hash,password_hash_version,
+         must_change_password,is_enabled,is_bootstrap_account,credential_version,
+         failed_attempt_count,display_name,created_at_utc,updated_at_utc)
+    VALUES
+        (v_accountant,'fp_proof_accountant','FP_PROOF_ACCOUNTANT','proof-hash',1,
+         FALSE,TRUE,FALSE,1,0,'Fiscal Period Accountant proof',clock_timestamp(),clock_timestamp()),
+        (v_owner,'fp_proof_owner','FP_PROOF_OWNER','proof-hash',1,
+         FALSE,TRUE,FALSE,1,0,'Fiscal Period Owner proof',clock_timestamp(),clock_timestamp()),
+        (v_viewer,'fp_proof_viewer','FP_PROOF_VIEWER','proof-hash',1,
+         FALSE,TRUE,FALSE,1,0,'Fiscal Period Viewer proof',clock_timestamp(),clock_timestamp());
+
+    INSERT INTO identity.account_roles(account_id,role_id,assigned_at_utc,assigned_by_account_id,assignment_reason)
+    SELECT v_accountant,r.role_id,clock_timestamp(),v_owner,'FiscalPeriod disposable acceptance'
+      FROM identity.roles r WHERE r.role_key='accountant';
+    INSERT INTO identity.account_roles(account_id,role_id,assigned_at_utc,assigned_by_account_id,assignment_reason)
+    SELECT v_viewer,r.role_id,clock_timestamp(),v_owner,'FiscalPeriod disposable acceptance'
+      FROM identity.roles r WHERE r.role_key='viewer';
+
+    INSERT INTO identity.sessions
+        (session_id,account_id,token_digest,created_at_utc,last_seen_at_utc,
+         lease_expires_at_utc,credential_version_at_issue,client_instance_id)
+    VALUES
+        (v_accountant_session,v_accountant,decode(repeat('41',32),'hex'),
+         clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '10 minutes',1,uuidv7()),
+        (v_owner_session,v_owner,decode(repeat('42',32),'hex'),
+         clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '10 minutes',1,uuidv7()),
+        (v_viewer_session,v_viewer,decode(repeat('43',32),'hex'),
+         clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '10 minutes',1,uuidv7());
+
+    -- Test-only explicit reopen grants: requester can prove self-approval is blocked;
+    -- the second account is the independent authorized approver.
+    INSERT INTO identity.account_permission_grants
+        (account_permission_grant_id,account_id,permission_id,effect,scope_kind,scope_id,
+         granted_by_account_id,grant_reason)
+    SELECT uuidv7(),v_accountant,p.permission_id,'allow','global',NULL,v_owner,
+           'Disposable proof only: test the requester/approver separation'
+      FROM identity.permissions p WHERE p.permission_key='finance.period.reopen';
+    INSERT INTO identity.account_permission_grants
+        (account_permission_grant_id,account_id,permission_id,effect,scope_kind,scope_id,
+         granted_by_account_id,grant_reason)
+    SELECT uuidv7(),v_owner,p.permission_id,'allow','global',NULL,v_owner,
+           'Disposable proof only: independent reopen approval'
+      FROM identity.permissions p WHERE p.permission_key='finance.period.reopen';
+
+    -- Simulate the immutable first-run wizard pair. The receipt trigger must create
+    -- the initial CREATED history and AuditIntent exactly once.
+    INSERT INTO accounting.fiscal_periods
+        (period_id,organization_id,starts_on,ends_on,status,version)
+    VALUES(v_initial_period,v_org,DATE '2026-03-21',DATE '2027-03-20','Open',1);
+    INSERT INTO accounting.initial_fiscal_period_receipts
+        (setup_operation_id,installation_id,organization_id,period_id,
+         payload_fingerprint_version,payload_fingerprint)
+    VALUES(v_setup,v_install,v_org,v_initial_period,1,decode(repeat('51',32),'hex'));
+
+    IF NOT EXISTS (
+        SELECT 1 FROM accounting.period_transition_events
+         WHERE period_id=v_initial_period AND event_type='CREATED' AND aggregate_version=1
+           AND requested_by_actor_reference='system:first-run'
+    ) THEN
+        RAISE EXCEPTION 'Initial Wizard period was not included in append-only lifecycle history.';
+    END IF;
+
+    -- Create the next non-overlapping Jalali year through the authenticated SQL command.
+    SELECT outcome INTO v_outcome
+      FROM accounting.create_fiscal_period(
+        v_accountant,v_accountant_session,1,uuidv7(),v_period_1406,1406,
+        DATE '2027-03-21',DATE '2028-03-19',v_digest,
+        'Create next fiscal year from the Persian calendar');
+    IF v_outcome IS DISTINCT FROM 'CREATED' THEN
+        RAISE EXCEPTION 'Expected CREATED, received %.',v_outcome;
+    END IF;
+
+    -- Command replay must return the same period without a second history row.
+    SELECT command_id INTO STRICT v_setup
+      FROM accounting.period_command_receipts
+     WHERE period_id=v_period_1406 AND operation='CREATE';
+    SELECT request_sha256 INTO STRICT v_digest
+      FROM accounting.period_command_receipts WHERE command_id=v_setup;
+    SELECT outcome INTO v_outcome
+      FROM accounting.create_fiscal_period(
+        v_accountant,v_accountant_session,1,v_setup,v_period_1406,1406,
+        DATE '2027-03-21',DATE '2028-03-19',v_digest,
+        'Create next fiscal year from the Persian calendar');
+    IF v_outcome IS DISTINCT FROM 'REPLAYED' THEN
+        RAISE EXCEPTION 'Create replay did not return REPLAYED.';
+    END IF;
+
+    -- An employee without finance.period.create cannot create a period.
+    BEGIN
+        PERFORM outcome FROM accounting.create_fiscal_period(
+            v_viewer,v_viewer_session,1,uuidv7(),uuidv7(),1407,
+            DATE '2028-03-20',DATE '2029-03-19',repeat('b',64),'Unauthorized create proof');
+        RAISE EXCEPTION 'Viewer unexpectedly created a FiscalPeriod.';
+    EXCEPTION WHEN insufficient_privilege THEN
+        NULL;
+    END;
+
+    -- Inclusive daterange exclusion rejects overlap even when command/permission are valid.
+    BEGIN
+        PERFORM outcome FROM accounting.create_fiscal_period(
+            v_accountant,v_accountant_session,1,uuidv7(),uuidv7(),1406,
+            DATE '2028-03-19',DATE '2029-03-18',repeat('c',64),'Overlapping range must fail');
+        RAISE EXCEPTION 'Overlapping FiscalPeriod range unexpectedly committed.';
+    EXCEPTION WHEN exclusion_violation THEN
+        NULL;
+    END;
+
+    -- Create the additional periods used by independent close and concurrency proofs.
+    PERFORM outcome FROM accounting.create_fiscal_period(
+        v_accountant,v_accountant_session,1,uuidv7(),v_period_1407,1407,
+        DATE '2028-03-20',DATE '2029-03-19',repeat('d',64),'Pending-document gate proof');
+    PERFORM outcome FROM accounting.create_fiscal_period(
+        v_accountant,v_accountant_session,1,uuidv7(),v_period_1408,1408,
+        DATE '2029-03-20',DATE '2030-03-20',repeat('e',64),'Eight-control gate proof');
+    PERFORM outcome FROM accounting.create_fiscal_period(
+        v_accountant,v_accountant_session,1,uuidv7(),v_period_1409,1409,
+        DATE '2030-03-21',DATE '2031-03-20',repeat('f',64),'Concurrent draft insertion race proof');
+    PERFORM outcome FROM accounting.create_fiscal_period(
+        v_accountant,v_accountant_session,1,uuidv7(),v_period_1410,1410,
+        DATE '2031-03-21',DATE '2032-03-19',repeat('0',64),'Concurrent close first race proof');
+
+    -- Each of the eight attestations is independently mandatory.
+    FOR v_control IN 1..8 LOOP
+        BEGIN
+            PERFORM outcome FROM accounting.close_fiscal_period(
+                v_accountant,v_accountant_session,1,uuidv7(),v_period_1408,1,
+                repeat('1',64),'One required close control is false',
+                v_control<>1,v_control<>2,v_control<>3,v_control<>4,
+                v_control<>5,v_control<>6,v_control<>7,v_control<>8);
+            RAISE EXCEPTION 'FiscalPeriod closed while close control % was false.',v_control;
+        EXCEPTION WHEN check_violation THEN
+            NULL;
+        END;
+    END LOOP;
+
+    -- A Draft opening-balance document is an authoritative pending-document blocker.
+    v_doc:=uuidv7(); v_audit:=uuidv7();
+    INSERT INTO accounting.audit_outbox_events
+        (event_id,event_type,aggregate_id,aggregate_version,actor_reference,correlation_reference,payload)
+    VALUES(v_audit,'OpeningBalanceDocumentCreated',v_doc,1,v_accountant::text,uuidv7()::text,
+           jsonb_build_object('proof','draft close block'));
+    INSERT INTO accounting.audit_outbox_delivery(event_id) VALUES(v_audit);
+    INSERT INTO accounting.opening_balance_documents
+        (document_id,organization_id,fiscal_period_id,document_kind,document_date,
+         source_document_reference,status,created_by,created_audit_intent_id)
+    VALUES(v_doc,v_org,v_period_1407,'OPENING',DATE '2028-04-01',
+           'FP-PROOF-DRAFT-1407','DRAFT',v_accountant::text,v_audit);
+    BEGIN
+        PERFORM outcome FROM accounting.close_fiscal_period(
+            v_accountant,v_accountant_session,1,uuidv7(),v_period_1407,1,
+            repeat('2',64),'Draft Journal/document blocks close',
+            TRUE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE);
+        RAISE EXCEPTION 'FiscalPeriod closed despite a Draft opening-balance document.';
+    EXCEPTION WHEN check_violation THEN
+        NULL;
+    END;
+
+    -- Close is a versioned transition with a receipt and same-transaction AuditIntent.
+    SELECT outcome INTO v_outcome
+      FROM accounting.close_fiscal_period(
+        v_accountant,v_accountant_session,1,uuidv7(),v_period_1406,1,
+        repeat('3',64),'Month/year close acceptance',
+        TRUE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE);
+    IF v_outcome IS DISTINCT FROM 'CLOSED' THEN RAISE EXCEPTION 'Expected CLOSED, received %.',v_outcome; END IF;
+    SELECT status,version INTO v_status,v_version
+      FROM accounting.fiscal_periods WHERE period_id=v_period_1406;
+    IF v_status<>'Closed' OR v_version<>2 THEN
+        RAISE EXCEPTION 'Close did not persist Closed/version 2: %/%.',v_status,v_version;
+    END IF;
+
+    -- Stale expected versions are rejected.
+    BEGIN
+        PERFORM outcome FROM accounting.close_fiscal_period(
+            v_accountant,v_accountant_session,1,uuidv7(),v_period_1406,1,
+            repeat('4',64),'Stale version must fail',
+            TRUE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE);
+        RAISE EXCEPTION 'Stale FiscalPeriod version unexpectedly succeeded.';
+    EXCEPTION WHEN serialization_failure THEN
+        NULL;
+    END;
+
+    -- Reopen request maker is distinct from the Owner-only approver.
+    SELECT outcome INTO v_outcome
+      FROM accounting.request_fiscal_period_reopen(
+        v_accountant,v_accountant_session,1,uuidv7(),v_request,v_period_1406,2,
+        repeat('5',64),'Reopen requires an independent Owner approval');
+    IF v_outcome IS DISTINCT FROM 'REQUESTED' THEN RAISE EXCEPTION 'Expected REQUESTED, received %.',v_outcome; END IF;
+
+    BEGIN
+        PERFORM outcome FROM accounting.approve_fiscal_period_reopen(
+            v_accountant,v_accountant_session,1,uuidv7(),v_request,
+            repeat('6',64),'Requester attempts self approval');
+        RAISE EXCEPTION 'A reopen requester unexpectedly approved their own request.';
+    EXCEPTION WHEN check_violation THEN
+        NULL;
+    END;
+
+    SELECT outcome INTO v_outcome
+      FROM accounting.approve_fiscal_period_reopen(
+        v_owner,v_owner_session,1,uuidv7(),v_request,
+        repeat('7',64),'Independent Owner approval');
+    IF v_outcome IS DISTINCT FROM 'REOPENED' THEN RAISE EXCEPTION 'Expected REOPENED, received %.',v_outcome; END IF;
+    SELECT status,version INTO v_status,v_version
+      FROM accounting.fiscal_periods WHERE period_id=v_period_1406;
+    IF v_status<>'Open' OR v_version<>3 THEN
+        RAISE EXCEPTION 'Independent reopen did not persist Open/version 3: %/%.',v_status,v_version;
+    END IF;
+
+    -- Re-close and record a subsequent rejection without changing the period state.
+    PERFORM outcome FROM accounting.close_fiscal_period(
+        v_accountant,v_accountant_session,1,uuidv7(),v_period_1406,3,
+        repeat('8',64),'Re-close for rejection proof',
+        TRUE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE);
+    SELECT outcome INTO v_outcome
+      FROM accounting.request_fiscal_period_reopen(
+        v_accountant,v_accountant_session,1,uuidv7(),v_request_reject,v_period_1406,4,
+        repeat('9',64),'Request to reopen for rejection proof');
+    IF v_outcome IS DISTINCT FROM 'REQUESTED' THEN RAISE EXCEPTION 'Expected second REQUESTED, received %.',v_outcome; END IF;
+    SELECT outcome INTO v_outcome
+      FROM accounting.reject_fiscal_period_reopen(
+        v_owner,v_owner_session,1,uuidv7(),v_request_reject,
+        repeat('a',64),'Independent Owner rejection');
+    IF v_outcome IS DISTINCT FROM 'REJECTED' THEN RAISE EXCEPTION 'Expected REJECTED, received %.',v_outcome; END IF;
+
+    -- Direct status UPDATE and history mutation are blocked outside the command boundary.
+    BEGIN
+        UPDATE accounting.fiscal_periods SET status='Open' WHERE period_id=v_period_1406;
+        RAISE EXCEPTION 'Direct FiscalPeriod UPDATE unexpectedly succeeded.';
+    EXCEPTION WHEN SQLSTATE '55000' THEN
+        NULL;
+    END;
+    BEGIN
+        UPDATE accounting.period_transition_events SET reason='tampered'
+         WHERE period_id=v_period_1406 AND aggregate_version=2;
+        RAISE EXCEPTION 'Append-only FiscalPeriod history UPDATE unexpectedly succeeded.';
+    EXCEPTION WHEN SQLSTATE '55000' THEN
+        NULL;
+    END;
+
+    IF (SELECT count(*) FROM accounting.period_transition_events WHERE period_id=v_period_1406)<>4 THEN
+        RAISE EXCEPTION 'FiscalPeriod transition history must contain exactly four versioned events.';
+    END IF;
+    IF (SELECT count(*) FROM accounting.period_reopen_request_events
+         WHERE request_id=v_request AND event_type IN ('REQUESTED','APPROVED'))<>2
+       OR (SELECT count(*) FROM accounting.period_reopen_request_events
+            WHERE request_id=v_request_reject AND event_type IN ('REQUESTED','REJECTED'))<>2 THEN
+        RAISE EXCEPTION 'Append-only reopen request/decision history is incomplete.';
+    END IF;
+
+    -- A Closed period rejects every new opening-balance document at the database boundary.
+    v_doc:=uuidv7(); v_audit:=uuidv7();
+    INSERT INTO accounting.audit_outbox_events
+        (event_id,event_type,aggregate_id,aggregate_version,actor_reference,correlation_reference,payload)
+    VALUES(v_audit,'OpeningBalanceDocumentCreated',v_doc,1,v_accountant::text,uuidv7()::text,
+           jsonb_build_object('proof','closed period write rejection'));
+    INSERT INTO accounting.audit_outbox_delivery(event_id) VALUES(v_audit);
+    BEGIN
+        INSERT INTO accounting.opening_balance_documents
+            (document_id,organization_id,fiscal_period_id,document_kind,document_date,
+             source_document_reference,status,created_by,created_audit_intent_id)
+        VALUES(v_doc,v_org,v_period_1406,'OPENING',DATE '2027-04-01',
+               'FP-PROOF-CLOSED-1406','DRAFT',v_accountant::text,v_audit);
+        RAISE EXCEPTION 'Draft document unexpectedly inserted into a Closed FiscalPeriod.';
+    EXCEPTION WHEN check_violation THEN
+        NULL;
+    END;
+
+    -- Both legacy draft-insert entry points must now retain a strong row lock.
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_catalog.pg_proc p
+         WHERE p.oid='accounting.opening_balance_guard_document_insert()'::regprocedure
+           AND position('FOR UPDATE' IN upper(pg_catalog.pg_get_functiondef(p.oid)))>0
+    ) OR NOT EXISTS (
+        SELECT 1 FROM pg_catalog.pg_proc p
+         WHERE p.oid='accounting.opening_balance_guard_journal_insert()'::regprocedure
+           AND position('FOR UPDATE' IN upper(pg_catalog.pg_get_functiondef(p.oid)))>0
+    ) THEN
+        RAISE EXCEPTION 'Both opening-balance and journal draft inserts must use the strong FiscalPeriod row lock.';
+    END IF;
+
+    -- Persist test principal/race period identifiers for the two-session shell proof.
+    INSERT INTO fiscal_period_proof_ids VALUES
+        ('accountant_session',v_accountant_session),
+        ('period_race_insert',v_period_1409),
+        ('period_race_close',v_period_1410)
+    ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value;
+
+    IF NOT EXISTS (SELECT 1 FROM accounting.audit_outbox_events
+                    WHERE aggregate_id=v_period_1406 AND event_type='FiscalPeriodClosed')
+       OR NOT EXISTS (SELECT 1 FROM accounting.audit_outbox_events
+                       WHERE aggregate_id=v_period_1406 AND event_type='FiscalPeriodReopened') THEN
+        RAISE EXCEPTION 'FiscalPeriod lifecycle AuditIntent records are missing.';
+    END IF;
+END;
+$proof$;
+
+SELECT 'PASS: FiscalPeriod create/replay, overlap, eight controls, pending-document block, close/version, independent reopen approval/rejection, append-only history and Closed-period write rejection.' AS result;
+SELECT key,value FROM fiscal_period_proof_ids ORDER BY key;

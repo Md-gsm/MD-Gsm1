@@ -36,6 +36,25 @@ GRANT SELECT, INSERT ON TABLE
     accounting.initial_fiscal_period_receipts
 TO mdgsm_runtime;
 
+-- FiscalPeriod lifecycle writes are exposed only through fixed, permission-checking
+-- SECURITY DEFINER functions. Runtime receives read-only history/request projections.
+GRANT SELECT ON TABLE
+    accounting.period_transition_events,
+    accounting.period_reopen_requests,
+    accounting.period_reopen_request_events
+TO mdgsm_runtime;
+
+GRANT EXECUTE ON FUNCTION accounting.create_fiscal_period(uuid,uuid,bigint,uuid,uuid,integer,date,date,text,text)
+    TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION accounting.close_fiscal_period(uuid,uuid,bigint,uuid,uuid,bigint,text,text,boolean,boolean,boolean,boolean,boolean,boolean,boolean,boolean)
+    TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION accounting.request_fiscal_period_reopen(uuid,uuid,bigint,uuid,uuid,uuid,bigint,text,text)
+    TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION accounting.approve_fiscal_period_reopen(uuid,uuid,bigint,uuid,uuid,text,text)
+    TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION accounting.reject_fiscal_period_reopen(uuid,uuid,bigint,uuid,uuid,text,text)
+    TO mdgsm_runtime;
+
 -- Bounded read-only capability: one owner-secured COA projection only.
 -- Underlying registry, title, hierarchy, feature and subledger sources remain private.
 GRANT SELECT ON TABLE accounting.coa_current_chart_of_accounts TO mdgsm_runtime;
@@ -57,6 +76,30 @@ BEGIN
        OR NOT has_table_privilege(current_user, 'accounting.initial_fiscal_period_receipts', 'SELECT')
        OR NOT has_table_privilege(current_user, 'accounting.initial_fiscal_period_receipts', 'INSERT') THEN
         RAISE EXCEPTION 'mdgsm_runtime is missing Accounting first-run SELECT/INSERT';
+    END IF;
+
+    IF NOT has_table_privilege(current_user, 'accounting.period_transition_events', 'SELECT')
+       OR NOT has_table_privilege(current_user, 'accounting.period_reopen_requests', 'SELECT')
+       OR NOT has_table_privilege(current_user, 'accounting.period_reopen_request_events', 'SELECT')
+       OR has_table_privilege(current_user, 'accounting.period_transition_events', 'INSERT')
+       OR has_table_privilege(current_user, 'accounting.period_transition_events', 'UPDATE')
+       OR has_table_privilege(current_user, 'accounting.period_transition_events', 'DELETE')
+       OR has_table_privilege(current_user, 'accounting.period_command_receipts', 'SELECT')
+       OR has_table_privilege(current_user, 'accounting.period_command_receipts', 'INSERT') THEN
+        RAISE EXCEPTION 'FiscalPeriod transition history must be read-only and command receipts must remain private to SECURITY DEFINER routines';
+    END IF;
+
+    IF NOT has_function_privilege(current_user,
+          'accounting.create_fiscal_period(uuid,uuid,bigint,uuid,uuid,integer,date,date,text,text)', 'EXECUTE')
+       OR NOT has_function_privilege(current_user,
+          'accounting.close_fiscal_period(uuid,uuid,bigint,uuid,uuid,bigint,text,text,boolean,boolean,boolean,boolean,boolean,boolean,boolean,boolean)', 'EXECUTE')
+       OR NOT has_function_privilege(current_user,
+          'accounting.request_fiscal_period_reopen(uuid,uuid,bigint,uuid,uuid,uuid,bigint,text,text)', 'EXECUTE')
+       OR NOT has_function_privilege(current_user,
+          'accounting.approve_fiscal_period_reopen(uuid,uuid,bigint,uuid,uuid,text,text)', 'EXECUTE')
+       OR NOT has_function_privilege(current_user,
+          'accounting.reject_fiscal_period_reopen(uuid,uuid,bigint,uuid,uuid,text,text)', 'EXECUTE') THEN
+        RAISE EXCEPTION 'FiscalPeriod SECURITY DEFINER command functions are not available to the restricted Runtime';
     END IF;
 
     IF has_table_privilege(current_user, 'accounting.fiscal_periods', 'UPDATE')

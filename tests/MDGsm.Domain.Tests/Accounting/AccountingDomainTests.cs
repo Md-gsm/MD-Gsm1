@@ -150,15 +150,39 @@ public sealed class AccountingDomainTests
         var incomplete = new PeriodCloseEvidence(true, true, true, false, true, true, true, true);
         Assert.Throws<InvalidOperationException>(() => period.Close(incomplete, "actor-1", UtcNow, "audit-close"));
 
-        var complete = new PeriodCloseEvidence(true, true, true, true, true, true, true, true);
-        var closed = period.Close(complete, "actor-1", UtcNow, "audit-close");
-        Assert.Equal(FiscalPeriodStatus.Closed, closed.Status);
-        Assert.Throws<InvalidOperationException>(() =>
-            closed.Reopen(new("actor-1", "actor-1", "reason", "audit-reopen"), UtcNow));
+        var incompleteCases = new[]
+        {
+            new PeriodCloseEvidence(false, true, true, true, true, true, true, true),
+            new PeriodCloseEvidence(true, false, true, true, true, true, true, true),
+            new PeriodCloseEvidence(true, true, false, true, true, true, true, true),
+            new PeriodCloseEvidence(true, true, true, false, true, true, true, true),
+            new PeriodCloseEvidence(true, true, true, true, false, true, true, true),
+            new PeriodCloseEvidence(true, true, true, true, true, false, true, true),
+            new PeriodCloseEvidence(true, true, true, true, true, true, false, true),
+            new PeriodCloseEvidence(true, true, true, true, true, true, true, false)
+        };
+        foreach (var incomplete in incompleteCases)
+        {
+            Assert.False(incomplete.IsComplete);
+            Assert.Throws<InvalidOperationException>(() =>
+                period.Close(incomplete, "actor-1", UtcNow, "audit-close-intent"));
+        }
 
-        var reopened = closed.Reopen(new("actor-1", "actor-2", "مغایرت مستند", "audit-reopen"), UtcNow);
+        var complete = new PeriodCloseEvidence(true, true, true, true, true, true, true, true);
+        var closed = period.Close(complete, "actor-1", UtcNow, "audit-close-intent");
+        Assert.Equal(FiscalPeriodStatus.Closed, closed.Status);
+        Assert.Equal(2, closed.Version);
+        Assert.Equal("audit-close-intent", closed.LastAuditIntentId);
+        Assert.Null(closed.LastAuditEventId);
+        Assert.Throws<InvalidOperationException>(() =>
+            closed.Reopen(new("actor-1", "actor-1", "reason", "audit-reopen-intent"), UtcNow));
+
+        var reopened = closed.Reopen(new("actor-1", "actor-2", "مغایرت مستند", "audit-reopen-intent"), UtcNow);
         Assert.Equal(FiscalPeriodStatus.Open, reopened.Status);
-        Assert.Equal("audit-reopen", reopened.LastAuditEventId);
+        Assert.Equal(3, reopened.Version);
+        Assert.Equal("audit-reopen-intent", reopened.LastAuditIntentId);
+        Assert.Null(reopened.LastAuditEventId);
+        Assert.True(reopened.AllowsPosting(EffectiveDate));
     }
 
     [Fact]

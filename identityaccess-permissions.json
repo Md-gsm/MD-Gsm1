@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "catalogId": "MDG-IDENTITYACCESS-PERMISSION-CATALOG-001",
-  "catalogVersion": "2.2.0",
+  "catalogVersion": "2.2.1",
   "policySource": {
     "documentId": "MDG-IDENTITYACCESS-PERMISSION-MATRIX-001",
     "documentVersion": "2.1",
@@ -172,6 +172,7 @@
       "cash.read",
       "cash.reconcile",
       "finance.read",
+      "finance.period.create",
       "finance.voucher.create",
       "finance.voucher.post",
       "finance.voucher.reverse",
@@ -1506,6 +1507,42 @@
       "authorizationMode": "ROLE_GRANTABLE"
     },
     {
+      "permissionKey": "finance.period.create",
+      "policyStatus": "OWNER_APPROVED_EXTENSION",
+      "baseRoleGrants": [
+        "accountant"
+      ],
+      "ownerDefaultGrant": true,
+      "resource": "UNRESOLVED",
+      "operationClass": "UNRESOLVED",
+      "businessAction": "UNRESOLVED",
+      "userOverridePolicy": "UNRESOLVED",
+      "scopeTypesAllowed": [
+        "UNRESOLVED"
+      ],
+      "scopeOwnerModule": "UNRESOLVED",
+      "scopeResolver": "UNRESOLVED",
+      "recordAccessPolicy": "UNRESOLVED",
+      "approvalPolicy": "UNRESOLVED",
+      "approverPermission": null,
+      "thresholdPolicy": "UNRESOLVED",
+      "sodPolicy": "UNRESOLVED",
+      "ownerException": "OWNER_NO_SECOND_APPROVAL; HARD_DENY_PRESERVED",
+      "sessionRestriction": "UNRESOLVED",
+      "sensitiveDataClass": null,
+      "failurePolicy": "FAIL_CLOSED",
+      "auditPolicy": "UNRESOLVED",
+      "sourceReference": "Product Owner authorization for Accounting Stage 2, 2026-12-28",
+      "decisionStatus": "OWNER_APPROVED",
+      "testCases": [
+        "accountant_can_create_non_overlapping_period",
+        "other_employee_roles_cannot_create_period",
+        "live_session_and_period_range_are_revalidated_in_postgresql"
+      ],
+      "runtimeEligible": false,
+      "authorizationMode": "ROLE_GRANTABLE"
+    },
+    {
       "permissionKey": "finance.voucher.create",
       "policyStatus": "OWNER_APPROVED_BASE",
       "baseRoleGrants": [
@@ -2576,5 +2613,9 @@
     "organization.assignments.revoke",
     "organization.assignments.approve"
   ],
-  "ownerManagedPermissionCount": 5
+  "ownerManagedPermissionCount": 5,
+  "ownerApprovedExtensionPermissions": [
+    "finance.period.create"
+  ],
+  "ownerApprovedExtensionPermissionCount": 1
 }

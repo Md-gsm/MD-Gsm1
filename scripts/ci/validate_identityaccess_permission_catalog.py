@@ -24,14 +24,21 @@ catalog = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
 permissions = catalog.get("permissions", [])
 keys = [item.get("permissionKey") for item in permissions]
 BOOTSTRAP_KEY = "organization.bootstrap.assign_initial_owner_resources"
-if len(keys) != 69 or len(set(keys)) != len(keys):
-    fail(f"expected 69 unique keys (62 base + audit.read + five USER_GRANT_ONLY + one BOOTSTRAP_ONLY key), found {len(keys)}")
-if catalog.get("catalogVersion") != "2.2.0" or catalog.get("policySource", {}).get("documentVersion") != "2.1":
-    fail("catalog must be 2.2.0 over the unchanged v2.1 policy-source document")
+if len(keys) != 70 or len(set(keys)) != len(keys):
+    fail(f"expected 70 unique keys (62 base + audit.read + five USER_GRANT_ONLY + one BOOTSTRAP_ONLY + one Owner-approved extension), found {len(keys)}")
+if catalog.get("catalogVersion") != "2.2.1" or catalog.get("policySource", {}).get("documentVersion") != "2.1":
+    fail("catalog must be 2.2.1 over the unchanged v2.1 policy-source document")
 if catalog.get("defaultAuthorizationMode") != "ROLE_GRANTABLE":
     fail("ordinary permission keys must default to ROLE_GRANTABLE")
 if catalog.get("basePermissionCount") != 62:
     fail("basePermissionCount must remain 62")
+if catalog.get("ownerApprovedExtensionPermissions") != ["finance.period.create"] or catalog.get("ownerApprovedExtensionPermissionCount") != 1:
+    fail("the exact Product Owner-approved FiscalPeriod create extension must remain separately enumerated")
+period_create = next((item for item in permissions if item.get("permissionKey") == "finance.period.create"), None)
+if period_create is None or period_create.get("policyStatus") != "OWNER_APPROVED_EXTENSION" or period_create.get("baseRoleGrants") != ["accountant"] or period_create.get("ownerDefaultGrant") is not True:
+    fail("finance.period.create must be an Accountant + Owner-approved role-grantable extension")
+if period_create.get("authorizationMode") != "ROLE_GRANTABLE" or period_create.get("runtimeEligible") is not False or period_create.get("decisionStatus") != "OWNER_APPROVED":
+    fail("finance.period.create must remain live-session evaluated and not runtime-preactivated")
 if catalog.get("runtimeAuthorization") is not False:
     fail("runtimeAuthorization must remain false until all v2.1 gates are met")
 if any(item.get("runtimeEligible") is not False for item in permissions):
@@ -204,4 +211,4 @@ if set(registry.get("requiredFields", [])) != set(item_schema.get("required", []
 if registry_schema.get("properties", {}).get("status", {}).get("enum", [None])[0] != "EMPTY_TEMPLATE_NOT_RUNTIME_AUTHORIZED":
     fail("resource registry schema does not preserve the non-runtime baseline state")
 
-print("PASS: 62 base + audit.read + five USER_GRANT_ONLY + one BOOTSTRAP_ONLY; no Role grants; normal evaluators hard-deny; runtime remains gated.")
+print("PASS: 62 base + audit.read + five USER_GRANT_ONLY + one BOOTSTRAP_ONLY + Owner-approved finance.period.create; normal evaluators hard-deny unknowns; runtime remains gated.")
