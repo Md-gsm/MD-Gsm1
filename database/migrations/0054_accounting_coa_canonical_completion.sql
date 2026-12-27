@@ -38,44 +38,67 @@ BEGIN
     END IF;
 
     IF (SELECT count(*) FROM accounting.coa_account_registry
-         WHERE record_kind='ACCOUNT' AND account_id IS NOT NULL AND account_code<>'110809')<>81
-       OR (SELECT count(*) FROM accounting.coa_current_account_definitions)<>81
-       OR (SELECT count(*) FROM accounting.coa_current_account_definitions
-            WHERE definition_version=5 AND account_status='ACTIVE'
-              AND posting_eligibility='BLOCKED'
-              AND postable IS FALSE AND direct_posting_allowed IS FALSE)<>81
-       OR (SELECT count(*) FROM accounting.coa_account_canonical_feature_evidence f
-            JOIN accounting.coa_current_account_definitions d
-              ON d.account_code=f.account_code AND d.definition_version=f.definition_version)<>972
-       OR (SELECT count(*) FROM accounting.coa_current_account_definitions d
-            WHERE (SELECT count(*) FROM accounting.coa_account_canonical_feature_evidence f
-                    WHERE f.account_code=d.account_code
-                      AND f.definition_version=d.definition_version)<>12)<>0
-       OR EXISTS (SELECT 1 FROM accounting.coa_account_registry
-                   WHERE account_code='110809' AND record_kind<>'PROHIBITED_IDENTIFIER')
-       OR EXISTS (SELECT 1 FROM accounting.coa_account_definitions WHERE account_code IN ('110809','2115'))
-       OR EXISTS (SELECT 1 FROM accounting.coa_account_registry WHERE account_code='2115')
-       OR EXISTS (SELECT 1 FROM accounting.coa_current_account_definitions
-                   WHERE posting_eligibility<>'BLOCKED' OR postable IS TRUE OR direct_posting_allowed IS TRUE)
-       OR EXISTS (SELECT 1 FROM accounting.coa_account_canonical_feature_evidence f
-                   JOIN accounting.coa_current_account_definitions d
-                     ON d.account_code=f.account_code AND d.definition_version=f.definition_version
-                  WHERE f.account_code='5106' AND f.feature_name='Nature'
-                    AND (f.feature_status<>'VERIFIED' OR f.canonical_value<>'"Expense"'::jsonb))
-       OR EXISTS (SELECT 1 FROM accounting.coa_account_canonical_feature_evidence f
-                   JOIN accounting.coa_current_account_definitions d
-                     ON d.account_code=f.account_code AND d.definition_version=f.definition_version
-                  WHERE f.account_code='5106' AND f.feature_name='NormalBalance'
-                    AND (f.feature_status<>'VERIFIED' OR f.canonical_value<>'"DEBIT"'::jsonb))
-       OR EXISTS (SELECT 1 FROM accounting.coa_account_canonical_feature_evidence f
-                   JOIN accounting.coa_current_account_definitions d
-                     ON d.account_code=f.account_code AND d.definition_version=f.definition_version
-                  WHERE f.account_code='110701' AND f.feature_name IN ('Nature','NormalBalance')
-                    AND f.feature_status='VERIFIED')
-       OR EXISTS (SELECT 1 FROM accounting.posting_rule_versions WHERE status='ACCEPTED')
-       OR EXISTS (SELECT 1 FROM accounting.posting_source_module_registry WHERE status='ACTIVE') THEN
-        RAISE EXCEPTION 'Migration 0054 requires exact active v5 baseline: 81 accounts, 12 feature-evidence rows each, globally blocked Posting, unresolved 110701 and no accepted Rule/active source validator.'
-            USING ERRCODE='55000';
+         WHERE record_kind='ACCOUNT' AND account_id IS NOT NULL AND account_code<>'110809')<>81 THEN
+        RAISE EXCEPTION '0054 baseline mismatch: usable account registry count is not 81.' USING ERRCODE='55000';
+    END IF;
+    IF (SELECT count(*) FROM accounting.coa_current_account_definitions)<>81 THEN
+        RAISE EXCEPTION '0054 baseline mismatch: current definition count is not 81.' USING ERRCODE='55000';
+    END IF;
+    IF (SELECT count(*) FROM accounting.coa_current_account_definitions
+         WHERE definition_version=5 AND account_status='ACTIVE'
+           AND posting_eligibility='BLOCKED' AND postable IS FALSE
+           AND direct_posting_allowed IS FALSE)<>81 THEN
+        RAISE EXCEPTION '0054 baseline mismatch: current v5 definitions are not all ACTIVE and globally blocked.' USING ERRCODE='55000';
+    END IF;
+    IF (SELECT count(*) FROM accounting.coa_account_canonical_feature_evidence f
+         JOIN accounting.coa_current_account_definitions d
+           ON d.account_code=f.account_code AND d.definition_version=f.definition_version)<>972 THEN
+        RAISE EXCEPTION '0054 baseline mismatch: current feature evidence count is not 972.' USING ERRCODE='55000';
+    END IF;
+    IF (SELECT count(*) FROM accounting.coa_current_account_definitions d
+         WHERE (SELECT count(*) FROM accounting.coa_account_canonical_feature_evidence f
+                 WHERE f.account_code=d.account_code
+                   AND f.definition_version=d.definition_version)<>12)<>0 THEN
+        RAISE EXCEPTION '0054 baseline mismatch: one or more accounts do not have exactly twelve feature evidence rows.' USING ERRCODE='55000';
+    END IF;
+    IF EXISTS (SELECT 1 FROM accounting.coa_account_registry
+                WHERE account_code='110809' AND record_kind<>'PROHIBITED_IDENTIFIER') THEN
+        RAISE EXCEPTION '0054 baseline mismatch: 110809 is not marked prohibited.' USING ERRCODE='55000';
+    END IF;
+    IF EXISTS (SELECT 1 FROM accounting.coa_account_definitions WHERE account_code IN ('110809','2115'))
+       OR EXISTS (SELECT 1 FROM accounting.coa_account_registry WHERE account_code='2115') THEN
+        RAISE EXCEPTION '0054 baseline mismatch: prohibited 110809 or unapproved 2115 exists.' USING ERRCODE='55000';
+    END IF;
+    IF EXISTS (SELECT 1 FROM accounting.coa_current_account_definitions
+                WHERE posting_eligibility<>'BLOCKED' OR postable IS TRUE OR direct_posting_allowed IS TRUE) THEN
+        RAISE EXCEPTION '0054 baseline mismatch: one or more accounts have an open Posting gate.' USING ERRCODE='55000';
+    END IF;
+    IF EXISTS (SELECT 1 FROM accounting.coa_account_canonical_feature_evidence f
+                JOIN accounting.coa_current_account_definitions d
+                  ON d.account_code=f.account_code AND d.definition_version=f.definition_version
+               WHERE f.account_code='5106' AND f.feature_name='Nature'
+                 AND (f.feature_status<>'VERIFIED' OR f.canonical_value<>'"Expense"'::jsonb)) THEN
+        RAISE EXCEPTION '0054 baseline mismatch: 5106 Nature is not verified Expense.' USING ERRCODE='55000';
+    END IF;
+    IF EXISTS (SELECT 1 FROM accounting.coa_account_canonical_feature_evidence f
+                JOIN accounting.coa_current_account_definitions d
+                  ON d.account_code=f.account_code AND d.definition_version=f.definition_version
+               WHERE f.account_code='5106' AND f.feature_name='NormalBalance'
+                 AND (f.feature_status<>'VERIFIED' OR f.canonical_value<>'"DEBIT"'::jsonb)) THEN
+        RAISE EXCEPTION '0054 baseline mismatch: 5106 NormalBalance is not verified DEBIT.' USING ERRCODE='55000';
+    END IF;
+    IF EXISTS (SELECT 1 FROM accounting.coa_account_canonical_feature_evidence f
+                JOIN accounting.coa_current_account_definitions d
+                  ON d.account_code=f.account_code AND d.definition_version=f.definition_version
+               WHERE f.account_code='110701' AND f.feature_name IN ('Nature','NormalBalance')
+                 AND f.feature_status='VERIFIED') THEN
+        RAISE EXCEPTION '0054 baseline mismatch: 110701 has a verified Nature/NormalBalance despite unresolved conflict.' USING ERRCODE='55000';
+    END IF;
+    IF EXISTS (SELECT 1 FROM accounting.posting_rule_versions WHERE status='ACCEPTED') THEN
+        RAISE EXCEPTION '0054 baseline mismatch: an ACCEPTED Posting Rule exists.' USING ERRCODE='55000';
+    END IF;
+    IF EXISTS (SELECT 1 FROM accounting.posting_source_module_registry WHERE status='ACTIVE') THEN
+        RAISE EXCEPTION '0054 baseline mismatch: an ACTIVE Posting source validator exists.' USING ERRCODE='55000';
     END IF;
 END;
 $preflight$;
