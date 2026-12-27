@@ -23,6 +23,16 @@ FILES=[
  "database/migrations/0047_accounting_coa_posting_matrix_design.sql",
  "database/migrations/0050_accounting_opening_balances.sql",
  "database/migrations/0052_accounting_coa_runtime_read_model.sql",
+ "database/migrations/0053_accounting_general_ledger_posting_core.sql",
+ "src/Modules/Accounting/Application/GenericPostingWriter.cs",
+ "src/Modules/Accounting/Application/PostingPreflightService.cs",
+ "src/Modules/Accounting/Infrastructure/PostgresGenericPostingPersistenceStore.cs",
+ "src/Modules/Accounting/Infrastructure/PostgresPostingCatalogs.cs",
+ "tests/MDGsm.Domain.Tests/Accounting/GenericPostingWriterTests.cs",
+ "tests/MDGsm.Domain.Tests/Accounting/GenericPostingPostgresIntegrationTests.cs",
+ "scripts/ci/Test-AccountingPostingCore0053Checksum.ps1",
+ "scripts/ci/validate_accounting_general_posting_0053.py",
+ "scripts/Invoke-PostgreSQL18WindowsMigrationTest.ps1",
  "database/operations/accounting-first-run-runtime-role-grants.sql",
  "src/Modules/Accounting/Domain/PostingMatrix/coa-7b-v1.json",
  "src/Modules/Accounting/Contracts/ChartOfAccountsContracts.cs",
@@ -144,7 +154,7 @@ def main():
     db=query_db(a.database,root); orphans=db["orphanCounts"]; m=db["matrix"]
     assertions={
       "PostgreSQL18":db["serverVersionNum"]//10000==18,
-      "migrationHistory43_52":db["migrationHistory"]["count"]==43 and db["migrationHistory"]["maxVersion"]==52,
+      "migrationHistory44_53":db["migrationHistory"]["count"]==44 and db["migrationHistory"]["maxVersion"]==53,
       "events39":m["events"]==39,"fields1209":m["fields"]==1209,"lines78":m["lines"]==78,"candidates76":m["candidates"]==76,
       "allEventsPostingBlocked":m["postingBlocked"]==39,"noAcceptedPositiveRules":m["acceptedPositivePostingRules"]==0,
       "allOrphanCountsZero":all(v==0 for v in orphans.values())

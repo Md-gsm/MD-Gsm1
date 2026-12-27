@@ -15,6 +15,17 @@ public interface IAccountCatalog
 public interface IFiscalPeriodCatalog
 {
     ValueTask<FiscalPeriod?> FindForDateAsync(DateOnly effectiveDate, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Resolves an exact organization-owned period. Implementations should override this
+    /// method so a date shared by multiple organizations can never select an arbitrary period.
+    /// </summary>
+    ValueTask<FiscalPeriod?> FindByIdentityAsync(
+        Guid organizationId,
+        Guid fiscalPeriodId,
+        DateOnly effectiveDate,
+        CancellationToken cancellationToken) =>
+        FindForDateAsync(effectiveDate, cancellationToken);
 }
 
 public enum PostingBlockReason
@@ -23,6 +34,7 @@ public enum PostingBlockReason
     PostingRuleNotFound,
     PostingRuleNotAcceptedOrIncomplete,
     FiscalPeriodNotFound,
+    FiscalPeriodIdentityMismatch,
     FiscalPeriodClosedOrDateOutside,
     DebitAccountNotFound,
     CreditAccountNotFound,
@@ -38,18 +50,29 @@ public sealed record PostingPreflightRequest(
     string FinancialEventId,
     DateOnly EffectiveDate,
     bool RecognitionEvidencePresent,
-    TaxPolicySnapshot? TaxPolicy);
+    TaxPolicySnapshot? TaxPolicy,
+    Guid? OrganizationId = null,
+    Guid? FiscalPeriodId = null);
 
 public sealed record PostingPreflightResult(
     bool IsEligible,
     IReadOnlyList<PostingBlockReason> BlockReasons,
     int? PostingRuleVersion)
 {
+    /// <summary>
+    /// The exact Accepted rule snapshot used by this preflight evaluation.
+    /// Persistence must re-read and lock this version before committing.
+    /// </summary>
+    public PostingRuleDefinition? AcceptedRule { get; init; }
+
     public static PostingPreflightResult Blocked(IEnumerable<PostingBlockReason> reasons, int? ruleVersion = null) =>
         new(false, Array.AsReadOnly(reasons.Distinct().ToArray()), ruleVersion);
 
-    public static PostingPreflightResult Eligible(int ruleVersion) =>
-        new(true, Array.Empty<PostingBlockReason>(), ruleVersion);
+    public static PostingPreflightResult Eligible(PostingRuleDefinition rule)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+        return new(true, Array.Empty<PostingBlockReason>(), rule.Version) { AcceptedRule = rule };
+    }
 }
 
 /// <summary>
@@ -78,9 +101,28 @@ public sealed class PostingPreflightService(
             !rule.IsExecutableOn(request.EffectiveDate))
             return PostingPreflightResult.Blocked([PostingBlockReason.PostingRuleNotAcceptedOrIncomplete], rule.Version);
 
-        var period = await periods.FindForDateAsync(request.EffectiveDate, cancellationToken);
+        if (request.OrganizationId.HasValue != request.FiscalPeriodId.HasValue ||
+            (request.OrganizationId == Guid.Empty && request.FiscalPeriodId.HasValue) ||
+            (request.FiscalPeriodId == Guid.Empty && request.OrganizationId.HasValue))
+        {
+            return PostingPreflightResult.Blocked([PostingBlockReason.FiscalPeriodIdentityMismatch], rule.Version);
+        }
+
+        var period = request.OrganizationId.HasValue
+            ? await periods.FindByIdentityAsync(
+                request.OrganizationId.Value,
+                request.FiscalPeriodId!.Value,
+                request.EffectiveDate,
+                cancellationToken)
+            : await periods.FindForDateAsync(request.EffectiveDate, cancellationToken);
         if (period is null)
             return PostingPreflightResult.Blocked([PostingBlockReason.FiscalPeriodNotFound], rule.Version);
+        if (request.OrganizationId.HasValue &&
+            (period.OrganizationId != request.OrganizationId.Value ||
+             period.PeriodId != request.FiscalPeriodId!.Value))
+        {
+            return PostingPreflightResult.Blocked([PostingBlockReason.FiscalPeriodIdentityMismatch], rule.Version);
+        }
         if (!period.AllowsPosting(request.EffectiveDate))
             return PostingPreflightResult.Blocked([PostingBlockReason.FiscalPeriodClosedOrDateOutside], rule.Version);
 
@@ -103,6 +145,6 @@ public sealed class PostingPreflightService(
                 return PostingPreflightResult.Blocked([PostingBlockReason.TaxMatrixNotVerified], rule.Version);
         }
 
-        return PostingPreflightResult.Eligible(rule.Version);
+        return PostingPreflightResult.Eligible(rule);
     }
 }
