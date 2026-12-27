@@ -34,6 +34,7 @@ def main() -> int:
         "definition_version',d.definition_version+1",
         "definition_reason LIKE 'Migration 0054:%'",
         "v_new_rows<>81",
+        "v_new_accounts<>81",
         "v_current_rows<>81",
         "v_new_definitions<>81",
         "INSERT INTO accounting.coa_account_definition_sources",
@@ -66,7 +67,7 @@ def main() -> int:
     require("disposition text NOT NULL CHECK (disposition='BLOCKED')" in migration,
             "Manual/Automatic channel table must be incapable of storing ALLOW.")
     for marker in (
-        "v_accounts<>81","v_current<>81","v_new_versions<>81","v_prior_preserved<>81","v_features<>972","v_channels<>162",
+        "v_accounts<>81","v_current<>81","v_new_versions<>81","v_new_accounts<>81","v_prior_preserved<>81","v_features<>972","v_channels<>162",
         "v_manual_blocked<>81","v_automatic_blocked<>81","v_projection<>81","UPDATE","DELETE","TRUNCATE","5106","110701","110809","2115",
     ):
         require(marker in proof,f"PostgreSQL 0054 proof is missing {marker}.")
