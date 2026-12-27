@@ -22,6 +22,11 @@ dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration R
   --logger "trx;LogFileName=opening-balance-0050.trx" \
   --results-directory artifacts/finance-7d/TestResults
 
+dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --no-restore \
+  --filter "FullyQualifiedName~GenericPostingWriterTests" \
+  --logger "trx;LogFileName=generic-posting-writer.trx" \
+  --results-directory artifacts/finance-7d/TestResults
+
 schema="mdgsm_7d_probe_${GITHUB_RUN_ID:-0}_${GITHUB_RUN_ATTEMPT:-0}"
 if [[ ! "$schema" =~ ^mdgsm_7d_probe_[0-9]+_[0-9]+$ ]]; then echo "Invalid 7D disposable probe schema." >&2; exit 2; fi
 cleanup() { psql -X -d "$MDGSM_TEST_DB" -v ON_ERROR_STOP=1 -c "DROP SCHEMA IF EXISTS \"$schema\" CASCADE;" >/dev/null 2>&1 || true; }
