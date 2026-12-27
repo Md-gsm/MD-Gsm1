@@ -200,15 +200,12 @@ public sealed class PostgresAccountCatalog : IAccountCatalog
         var effectiveTo = reader.IsDBNull(9) ? (DateOnly?)null : reader.GetFieldValue<DateOnly>(9);
         var postingEligibility = reader.GetString(10);
 
-        if (accountId == Guid.Empty ||
-            !string.Equals(postingEligibility, "BLOCKED", StringComparison.Ordinal) ||
-            postable is true ||
-            directPostingAllowed is true)
-        {
-            // The current 0052 Read Model contract is globally fail-closed. A future
-            // activation must replace this adapter under a separately accepted COA gate.
+        if (accountId == Guid.Empty)
             return null;
-        }
+
+        // "ACTIVE" is lifecycle only. Posting eligibility remains an independent gate.
+        var postingReady = string.Equals(postingEligibility, "ALLOWED", StringComparison.Ordinal);
+        var effectivePostable = postable is true && postingReady;
 
         var nature = ParseOptionalEnum<AccountNature>(natureText);
         var normalBalance = ParseOptionalEnum<AccountNormalBalance>(normalBalanceText);
@@ -219,7 +216,7 @@ public sealed class PostgresAccountCatalog : IAccountCatalog
             titleFa,
             nature,
             normalBalance,
-            postable,
+            effectivePostable,
             directPostingAllowed,
             status,
             effectiveFrom,
