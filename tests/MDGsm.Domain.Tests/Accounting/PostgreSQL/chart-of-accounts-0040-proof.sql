@@ -14,10 +14,11 @@ BEGIN
        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=2)<>81
        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=3)<>81
        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=4)<>81
-       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=5)<>4
-       OR (SELECT count(*) FROM accounting.coa_account_definitions)<>328
-       OR (SELECT count(*) FROM accounting.coa_account_definition_history)<>328 THEN
-        RAISE EXCEPTION 'Expected 81 each of v1-v4 and four v5 lifecycle/concurrency continuations.';
+       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=5)<>81
+       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=6)<>4
+       OR (SELECT count(*) FROM accounting.coa_account_definitions)<>409
+       OR (SELECT count(*) FROM accounting.coa_account_definition_history)<>409 THEN
+        RAISE EXCEPTION 'Expected immutable v1-v4, 81 v5 next-version snapshots and four v6 lifecycle continuations after Migration 0054.';
     END IF;
 
     IF (SELECT count(*) FROM accounting.coa_account_definitions
@@ -77,8 +78,8 @@ BEGIN
 
     IF EXISTS (
         SELECT 1 FROM accounting.coa_current_account_definitions
-        WHERE (account_code IN ('1101','1104','2101','5106') AND definition_version<>5)
-           OR (account_code NOT IN ('1101','1104','2101','5106') AND definition_version<>4)
+        WHERE (account_code IN ('1101','1104','2101','5106') AND definition_version<>6)
+           OR (account_code NOT IN ('1101','1104','2101','5106') AND definition_version<>5)
            OR account_status IS DISTINCT FROM 'ACTIVE'
     ) THEN
         RAISE EXCEPTION 'The current account view must expose the 0051 lifecycle versions while historical v3/v4 continuations remain immutable.';
@@ -94,14 +95,14 @@ BEGIN
     END IF;
 
     -- The database must reject an attributed 5106 version without its exact
-    -- owner lineage. The nested block rolls back the attempted v6 on rejection.
+    -- owner lineage. The nested block rolls back the attempted v7 on rejection.
     BEGIN
         INSERT INTO accounting.coa_account_definitions
             (account_code,definition_version,canonical_title_fa,canonical_title_en,parent_account_code,
              canonical_level,account_class,nature,normal_balance,postable,direct_posting_allowed,
              subledger_contract,tax_mode_constraint,effective_from,effective_to,
              canonical_status,release_scope,posting_eligibility,definition_reason,account_status)
-        SELECT account_code,6,canonical_title_fa,canonical_title_en,parent_account_code,
+        SELECT account_code,7,canonical_title_fa,canonical_title_en,parent_account_code,
                canonical_level,account_class,nature,normal_balance,postable,direct_posting_allowed,
                subledger_contract,tax_mode_constraint,effective_from,effective_to,
                canonical_status,release_scope,posting_eligibility,
@@ -112,7 +113,7 @@ BEGIN
         INSERT INTO accounting.coa_account_definition_sources
             (account_code,definition_version,attribute_name,source_kind,evidence_status,
              source_ref,source_version,source_locator,source_value,decision_ref,decision_version)
-        VALUES ('5106',6,'account_status','OWNER_DECISION','OWNER_DECISION_REFERENCE',
+        VALUES ('5106',7,'account_status','OWNER_DECISION','OWNER_DECISION_REFERENCE',
                  'COA-OWNER-ACTIVATE-ALL-81-20261226',1,
                  '0051 lifecycle status preserved by the 0040 negative proof',
                  '"ACTIVE"'::jsonb,'COA-OWNER-ACTIVATE-ALL-81-20261226',1);
@@ -137,14 +138,14 @@ BEGIN
             ('TaxModeConstraint',COALESCE(to_jsonb(d.tax_mode_constraint),'null'::jsonb)),
             ('RecognitionRule',COALESCE(to_jsonb(d.recognition_rule),'null'::jsonb))
          ) f(feature_name,canonical_value)
-         WHERE d.account_code='5106' AND d.definition_version=6;
+         WHERE d.account_code='5106' AND d.definition_version=7;
         SET CONSTRAINTS ALL IMMEDIATE;
     EXCEPTION WHEN SQLSTATE '23514' THEN
         GET STACKED DIAGNOSTICS v_error = MESSAGE_TEXT;
         v_rejected := v_error LIKE 'COA 5106 design attributes require exact owner evidence%';
     END;
     IF NOT v_rejected THEN
-        RAISE EXCEPTION 'A new 5106 definition without matching 0040 owner lineage was accepted or rejected by an unrelated constraint: %', COALESCE(v_error,'no constraint error');
+        RAISE EXCEPTION 'A new 5106 v7 definition without matching 0040 owner lineage was accepted or rejected by an unrelated constraint: %', COALESCE(v_error,'no constraint error');
     END IF;
 
     -- A future 5106 version cannot bypass the design guard by nulling both attributes.
@@ -156,7 +157,7 @@ BEGIN
              canonical_level,account_class,nature,normal_balance,postable,direct_posting_allowed,
              subledger_contract,tax_mode_constraint,effective_from,effective_to,
              canonical_status,release_scope,posting_eligibility,definition_reason,account_status)
-        SELECT account_code,6,canonical_title_fa,canonical_title_en,parent_account_code,
+        SELECT account_code,7,canonical_title_fa,canonical_title_en,parent_account_code,
                canonical_level,account_class,NULL,NULL,FALSE,FALSE,
                subledger_contract,tax_mode_constraint,effective_from,effective_to,
                canonical_status,release_scope,posting_eligibility,
@@ -167,7 +168,7 @@ BEGIN
         INSERT INTO accounting.coa_account_definition_sources
             (account_code,definition_version,attribute_name,source_kind,evidence_status,
              source_ref,source_version,source_locator,source_value,decision_ref,decision_version)
-        VALUES ('5106',6,'account_status','OWNER_DECISION','OWNER_DECISION_REFERENCE',
+        VALUES ('5106',7,'account_status','OWNER_DECISION','OWNER_DECISION_REFERENCE',
                  'COA-OWNER-ACTIVATE-ALL-81-20261226',1,
                  '0051 lifecycle status preserved by the 0040 NULL-attribute negative proof',
                  '"ACTIVE"'::jsonb,'COA-OWNER-ACTIVATE-ALL-81-20261226',1);
@@ -199,7 +200,7 @@ BEGIN
         v_rejected := v_error LIKE 'COA 5106 design attributes require exact owner evidence%';
     END;
     IF NOT v_rejected THEN
-        RAISE EXCEPTION 'A future 5106 definition with both nature and normal_balance NULL bypassed the 0040 guard: %', COALESCE(v_error,'no constraint error');
+        RAISE EXCEPTION 'A future 5106 v7 definition with both nature and normal_balance NULL bypassed the 0040 guard: %', COALESCE(v_error,'no constraint error');
     END IF;
 
     -- Both definition and source evidence are append-only.
