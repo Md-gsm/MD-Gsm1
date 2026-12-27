@@ -328,7 +328,7 @@ BEGIN
     BEGIN
         INSERT INTO accounting.coa_account_definitions
             (account_code,definition_version,canonical_status,release_scope,posting_eligibility,definition_reason,account_status)
-        VALUES ('2101',5,'UNRESOLVED','UNASSIGNED','BLOCKED','Invalid status negative proof','UNKNOWN');
+        VALUES ('2101',7,'UNRESOLVED','UNASSIGNED','BLOCKED','Invalid status negative proof','UNKNOWN');
     EXCEPTION WHEN SQLSTATE '23514' THEN
         v_invalid_status_rejected := true;
     END;
@@ -341,7 +341,7 @@ BEGIN
     BEGIN
         INSERT INTO accounting.coa_account_definitions
             (account_code,definition_version,canonical_status,release_scope,posting_eligibility,definition_reason,account_status)
-        VALUES ('2101',5,'UNRESOLVED','UNASSIGNED','BLOCKED','Missing status lineage negative proof','ACTIVE');
+        VALUES ('2101',7,'UNRESOLVED','UNASSIGNED','BLOCKED','Missing status lineage negative proof','ACTIVE');
         -- Satisfy the independent Stage 3 completeness guard with twelve
         -- BLOCKED, value-matching rows. This negative proof must fail only
         -- because the lifecycle status has no matching source fact.
