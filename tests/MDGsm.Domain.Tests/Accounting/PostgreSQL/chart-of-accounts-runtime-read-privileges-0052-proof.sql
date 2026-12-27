@@ -1,5 +1,5 @@
 -- PostgreSQL 18 disposable proof for the bounded runtime COA read grant.
--- Apply only after creating the restricted mdgsm_runtime role and the Accounting grant script.
+-- Apply only after Migration 0052 and the Accounting runtime grant script.
 
 DO $preflight$
 BEGIN
@@ -12,14 +12,8 @@ BEGIN
     ) THEN
         RAISE EXCEPTION 'The COA runtime proof requires restricted mdgsm_runtime.';
     END IF;
-    IF to_regclass('accounting.coa_account_groups') IS NULL
-       OR to_regclass('accounting.coa_account_hierarchy_versions') IS NULL
-       OR to_regclass('accounting.coa_account_hierarchy_nodes') IS NULL
-       OR to_regclass('accounting.coa_account_registry') IS NULL
-       OR to_regclass('accounting.coa_current_account_catalog') IS NULL
-       OR to_regclass('accounting.coa_current_account_canonical_features') IS NULL
-       OR to_regclass('accounting.coa_current_subledger_contracts') IS NULL THEN
-        RAISE EXCEPTION 'The complete immutable COA read model is required.';
+    IF to_regclass('accounting.coa_current_chart_of_accounts') IS NULL THEN
+        RAISE EXCEPTION 'The Migration 0052 current chart-of-accounts projection is missing.';
     END IF;
 END
 $preflight$;
@@ -27,56 +21,71 @@ $preflight$;
 SET ROLE mdgsm_runtime;
 DO $proof$
 DECLARE
-    object_name text;
-    group_count integer;
-    account_count integer;
-    feature_count integer;
+    v_accounts integer;
+    v_features integer;
+    v_hierarchy_sources integer;
+    v_subledger_contracts integer;
+    v_groups integer;
 BEGIN
     IF NOT has_schema_privilege(current_user,'accounting','USAGE')
        OR has_schema_privilege(current_user,'accounting','CREATE') THEN
         RAISE EXCEPTION 'Runtime schema capability boundary failed.';
     END IF;
 
-    FOREACH object_name IN ARRAY ARRAY[
-        'accounting.coa_account_groups',
-        'accounting.coa_account_hierarchy_versions',
-        'accounting.coa_account_hierarchy_nodes',
-        'accounting.coa_account_registry',
-        'accounting.coa_current_account_catalog',
-        'accounting.coa_current_account_canonical_features',
-        'accounting.coa_current_subledger_contracts'
-    ] LOOP
-        IF NOT has_table_privilege(current_user,object_name,'SELECT')
-           OR has_table_privilege(current_user,object_name,'INSERT')
-           OR has_table_privilege(current_user,object_name,'UPDATE')
-           OR has_table_privilege(current_user,object_name,'DELETE')
-           OR has_table_privilege(current_user,object_name,'TRUNCATE')
-           OR has_table_privilege(current_user,object_name,'REFERENCES')
-           OR has_table_privilege(current_user,object_name,'TRIGGER') THEN
-            RAISE EXCEPTION 'COA read-only ACL proof failed for %.',object_name;
-        END IF;
-    END LOOP;
+    IF NOT has_table_privilege(current_user,'accounting.coa_current_chart_of_accounts','SELECT')
+       OR has_table_privilege(current_user,'accounting.coa_current_chart_of_accounts','INSERT')
+       OR has_table_privilege(current_user,'accounting.coa_current_chart_of_accounts','UPDATE')
+       OR has_table_privilege(current_user,'accounting.coa_current_chart_of_accounts','DELETE')
+       OR has_table_privilege(current_user,'accounting.coa_current_chart_of_accounts','TRUNCATE')
+       OR has_table_privilege(current_user,'accounting.coa_current_chart_of_accounts','REFERENCES')
+       OR has_table_privilege(current_user,'accounting.coa_current_chart_of_accounts','TRIGGER') THEN
+        RAISE EXCEPTION 'Runtime must receive SELECT only on the current COA projection.';
+    END IF;
 
-    SELECT count(*) INTO group_count FROM accounting.coa_account_groups;
-    SELECT count(*) INTO account_count FROM accounting.coa_current_account_catalog;
-    SELECT count(*) INTO feature_count FROM accounting.coa_current_account_canonical_features;
+    -- The API does not expose the source tables/views directly to Runtime.
+    IF has_table_privilege(current_user,'accounting.coa_account_registry','SELECT')
+       OR has_table_privilege(current_user,'accounting.coa_account_groups','SELECT')
+       OR has_table_privilege(current_user,'accounting.coa_account_hierarchy_versions','SELECT')
+       OR has_table_privilege(current_user,'accounting.coa_account_hierarchy_nodes','SELECT')
+       OR has_table_privilege(current_user,'accounting.coa_current_account_catalog','SELECT')
+       OR has_table_privilege(current_user,'accounting.coa_current_account_canonical_features','SELECT')
+       OR has_table_privilege(current_user,'accounting.coa_current_subledger_contracts','SELECT') THEN
+        RAISE EXCEPTION 'Runtime has direct SELECT on an underlying immutable COA source object.';
+    END IF;
 
-    IF group_count<>6 OR account_count<>81 OR feature_count<>972
+    SELECT count(*)::integer,
+           COALESCE(sum(jsonb_array_length(feature_evidence)),0)::integer,
+           COALESCE(sum(jsonb_array_length(hierarchy_sources)),0)::integer,
+           count(*) FILTER (WHERE subledger_contract_version IS NOT NULL)::integer,
+           count(DISTINCT group_code)::integer
+      INTO v_accounts,v_features,v_hierarchy_sources,v_subledger_contracts,v_groups
+      FROM accounting.coa_current_chart_of_accounts;
+
+    IF v_accounts<>81 OR v_features<>972 OR v_hierarchy_sources<>243
+       OR v_subledger_contracts<>81 OR v_groups<>6
        OR EXISTS (
-           SELECT 1 FROM accounting.coa_current_account_catalog
+           SELECT 1 FROM accounting.coa_current_chart_of_accounts
             WHERE account_code='110809'
+               OR account_status<>'ACTIVE'
+               OR posting_eligibility<>'BLOCKED'
+               OR postable IS TRUE
+               OR direct_posting_allowed IS TRUE
+               OR subledger_posting_eligibility<>'BLOCKED'
+               OR runtime_reconciliation_enabled IS TRUE
        ) THEN
-        RAISE EXCEPTION 'Runtime COA read returned an incomplete or prohibited canonical catalog.';
+        RAISE EXCEPTION 'Runtime COA projection returned incomplete or unsafe data: accounts %, features %, hierarchy evidence %, subledgers %, groups %.',
+            v_accounts,v_features,v_hierarchy_sources,v_subledger_contracts,v_groups;
     END IF;
 
     IF has_table_privilege(current_user,'accounting.fiscal_periods','UPDATE')
        OR has_table_privilege(current_user,'accounting.initial_fiscal_period_receipts','DELETE')
        OR has_table_privilege(current_user,'accounting.journals','INSERT')
-       OR has_table_privilege(current_user,'accounting.journal_lines','INSERT') THEN
-        RAISE EXCEPTION 'COA browse grant widened unrelated Accounting write access.';
+       OR has_table_privilege(current_user,'accounting.journal_lines','INSERT')
+       OR has_table_privilege(current_user,'accounting.opening_balance_documents','INSERT') THEN
+        RAISE EXCEPTION 'COA browsing grant widened unrelated Accounting write access.';
     END IF;
 END
 $proof$;
 RESET ROLE;
 
-SELECT 'PASS: mdgsm_runtime can read all 81 COA accounts and 972 feature rows with no COA write privileges.' AS result;
+SELECT 'PASS: mdgsm_runtime reads all 81 accounts, 972 feature records and 243 hierarchy evidence records through one SELECT-only view; underlying COA sources remain hidden.' AS result;
