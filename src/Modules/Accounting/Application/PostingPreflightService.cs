@@ -15,6 +15,17 @@ public interface IAccountCatalog
 public interface IFiscalPeriodCatalog
 {
     ValueTask<FiscalPeriod?> FindForDateAsync(DateOnly effectiveDate, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Resolves an exact organization-owned period. Implementations should override this
+    /// method so a date shared by multiple organizations can never select an arbitrary period.
+    /// </summary>
+    ValueTask<FiscalPeriod?> FindByIdentityAsync(
+        Guid organizationId,
+        Guid fiscalPeriodId,
+        DateOnly effectiveDate,
+        CancellationToken cancellationToken) =>
+        FindForDateAsync(effectiveDate, cancellationToken);
 }
 
 public enum PostingBlockReason
@@ -97,7 +108,13 @@ public sealed class PostingPreflightService(
             return PostingPreflightResult.Blocked([PostingBlockReason.FiscalPeriodIdentityMismatch], rule.Version);
         }
 
-        var period = await periods.FindForDateAsync(request.EffectiveDate, cancellationToken);
+        var period = request.OrganizationId.HasValue
+            ? await periods.FindByIdentityAsync(
+                request.OrganizationId.Value,
+                request.FiscalPeriodId!.Value,
+                request.EffectiveDate,
+                cancellationToken)
+            : await periods.FindForDateAsync(request.EffectiveDate, cancellationToken);
         if (period is null)
             return PostingPreflightResult.Blocked([PostingBlockReason.FiscalPeriodNotFound], rule.Version);
         if (request.OrganizationId.HasValue &&
