@@ -419,7 +419,7 @@ BEGIN
       FROM accounting.coa_current_account_definitions
      WHERE definition_version=6 AND account_status='ACTIVE'
        AND posting_eligibility='BLOCKED'
-       AND postable IS FALSE AND direct_posting_allowed IS FALSE;
+       AND postable IS NOT TRUE AND direct_posting_allowed IS NOT TRUE;
     SELECT count(*) INTO v_features
       FROM accounting.coa_current_account_canonical_features f
       JOIN accounting.coa_current_account_definitions d
