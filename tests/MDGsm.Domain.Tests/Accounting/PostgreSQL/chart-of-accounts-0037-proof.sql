@@ -12,6 +12,8 @@ DECLARE
     v_history_count integer;
     v_source_count integer;
     v_error text;
+    v_current_1101 integer;
+    v_current_1103 integer;
 BEGIN
     SELECT count(*) INTO v_count
       FROM information_schema.tables
@@ -145,38 +147,41 @@ BEGIN
         RAISE EXCEPTION 'Source-backed account/event dispositions are missing or incorrectly authorized.';
     END IF;
 
-    -- Migration 0051 has already appended v5 for 1101. The prior v4 is
-    -- immutable history; attempting to backfill it must be rejected, and this
-    -- negative proof must verify the exact sequential-version guard.
+    -- Migration 0054 has appended one immutable next version. Exercise the
+    -- sequential guard against the current per-account version, not a stale
+    -- hard-coded version from the original 0037 baseline.
+    SELECT definition_version INTO v_current_1101
+      FROM accounting.coa_current_account_definitions WHERE account_code='1101';
     v_error := NULL;
     BEGIN
         INSERT INTO accounting.coa_account_definitions(account_code,definition_version,canonical_status,release_scope,posting_eligibility,definition_reason,account_status)
-        VALUES ('1101',4,'UNRESOLVED','UNASSIGNED','BLOCKED','Disposable proof: forbidden historical version backfill','UNRESOLVED');
+        VALUES ('1101',v_current_1101-1,'UNRESOLVED','UNASSIGNED','BLOCKED','Disposable proof: forbidden historical version backfill','UNRESOLVED');
     EXCEPTION WHEN SQLSTATE '23514' THEN
         GET STACKED DIAGNOSTICS v_error = MESSAGE_TEXT;
     END;
-    IF v_error IS DISTINCT FROM 'COA definition version must advance exactly once; expected 5, received 4.' THEN
+    IF v_error IS DISTINCT FROM format('COA definition version must advance exactly once; expected %s, received %s.',v_current_1101+1,v_current_1101-1) THEN
         RAISE EXCEPTION 'COA 0037 did not reject a historical version backfill with the exact sequential-version guard: %',COALESCE(v_error,'no error');
     END IF;
 
     v_error := NULL;
     BEGIN
         INSERT INTO accounting.coa_account_definitions(account_code,definition_version,canonical_status,release_scope,posting_eligibility,definition_reason,account_status)
-        VALUES ('1101',6,'UNRESOLVED','UNASSIGNED','BLOCKED','Invalid skipped version','UNRESOLVED');
+        VALUES ('1101',v_current_1101+2,'UNRESOLVED','UNASSIGNED','BLOCKED','Invalid skipped version','UNRESOLVED');
     EXCEPTION WHEN SQLSTATE '23514' THEN
         GET STACKED DIAGNOSTICS v_error = MESSAGE_TEXT;
     END;
-    IF v_error IS DISTINCT FROM 'COA definition version must advance exactly once; expected 5, received 6.' THEN
+    IF v_error IS DISTINCT FROM format('COA definition version must advance exactly once; expected %s, received %s.',v_current_1101+1,v_current_1101+2) THEN
         RAISE EXCEPTION 'Skipped COA definition version was not rejected by the exact sequential-version guard: %',COALESCE(v_error,'no error');
     END IF;
 
-    -- The current 1103 definition is v4 after Migration 0051. A v5 parent
-    -- relationship that closes the 1103 -> 110302 -> 1103 cycle must be rejected
-    -- before deferred lineage checks are evaluated.
+    -- The next version for 1103 must still reject a parent relationship that
+    -- closes the 1103 -> 110302 -> 1103 cycle, regardless of later migrations.
+    SELECT definition_version INTO v_current_1103
+      FROM accounting.coa_current_account_definitions WHERE account_code='1103';
     v_error := NULL;
     BEGIN
         INSERT INTO accounting.coa_account_definitions(account_code,definition_version,parent_account_code,canonical_status,release_scope,posting_eligibility,definition_reason,account_status)
-        VALUES ('1103',5,'110302','UNRESOLVED','UNASSIGNED','BLOCKED','Invalid cycle test','ACTIVE');
+        VALUES ('1103',v_current_1103+1,'110302','UNRESOLVED','UNASSIGNED','BLOCKED','Invalid cycle test','ACTIVE');
     EXCEPTION WHEN SQLSTATE '23514' THEN
         GET STACKED DIAGNOSTICS v_error = MESSAGE_TEXT;
     END;
@@ -211,7 +216,9 @@ BEGIN
     EXCEPTION WHEN SQLSTATE '55000' THEN NULL;
     END;
 
-    IF (SELECT count(*) FROM accounting.coa_account_definition_history WHERE account_code='1101') <> 4 THEN
+    IF (SELECT count(*) FROM accounting.coa_account_definition_history WHERE account_code='1101') < 1
+       OR (SELECT count(*) FROM accounting.coa_account_definition_history WHERE account_code='1101')
+          <> (SELECT max(definition_version) FROM accounting.coa_account_definitions WHERE account_code='1101') THEN
         RAISE EXCEPTION 'Version history is not append-only or complete.';
     END IF;
 END;
