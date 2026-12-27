@@ -24,6 +24,7 @@ def main() -> int:
     manifest=read(root,"SHA256SUMS.txt")
     shell=read(root,"scripts/ci/test_accounting_finance_7d.sh")
     windows=read(root,"scripts/Invoke-PostgreSQL18WindowsMigrationTest.ps1")
+    setup_e2e=read(root,"scripts/ci/Invoke-O46SetupCompletionE2E.ps1")
     workflow=read(root,".github/workflows/finance-7d-acceptance.yml")
 
     for marker in (
@@ -56,6 +57,15 @@ def main() -> int:
         "2115",
     ):
         require(marker in migration,f"Migration 0054 is missing required guard/contract: {marker}")
+
+    require("FROM accounting.coa_account_definitions\n     WHERE definition_reason LIKE 'Migration 0054:%'" in proof,
+            "PostgreSQL 0054 proof must count immutable historical 0054 versions, not only definitions still current after later writers.")
+    require(proof.count("JOIN accounting.coa_account_definitions d") >= 3 and
+            proof.count("d.definition_reason LIKE 'Migration 0054:%'") >= 4,
+            "PostgreSQL 0054 channel proofs must bind counts and immutability checks to the exact historical 0054 version.")
+    require("'coa_account_channel_dispositions'" in setup_e2e and
+            "First-run created forbidden Finance/Inventory rows" in setup_e2e,
+            "First-Run negative data proof must allow immutable 0054 policy metadata while still rejecting operational rows.")
 
     require("CREATE TABLE accounting.opening_balance_account_eligibility" not in migration,
             "Migration 0054 must not create a parallel Opening Balance eligibility authority.")
