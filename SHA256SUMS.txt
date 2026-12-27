@@ -1406,10 +1406,10 @@ e1bc98e06b9b5a07ffce74d86fc16ba96f456751425aa8b5dc91002272fbe907  tests/MDGsm.Do
 db5de9fb6c26226c8a615562a8e543bff28f82ac7eacb5b861d1409d1b5c64fa  tests/MDGsm.Domain.Tests/Accounting/PersianCalendarDateConverterTests.cs
 42b913e282899f7950e43a65b9fbcea99631e0105c127e2816d79a430eb1215b  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/InitialFiscalPeriodPostgresIntegrationTests.cs
 598b82affd83009673e28ef524cf2672b976a6ff08ccf16c3a6b06637f4f719a  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/ap03-ap04-proof.sql
-fa7526e965a75ca4f305d42b706ffdfed2865df0c90e922c5498c0e3b5ff5fa0  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0037-proof.sql
+18066239d74573ae0c338225288b453ebd8739c558c9a474362c525031aa4475  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0037-proof.sql
 b943ea6ce87323f5f8e062e018d104791defeb183c698ef9f2bd98d428d2e0af  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0038-proof.sql
-80bdd3e198dea9a2b524e5233e79e36f9e208852d209c34c430b40f8f17d1710  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0039-proof.sql
-d52931ce987e4a296fd2cc385f9568917ef93d18ad61b57e1f136a7697c52aeb  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0040-proof.sql
+ee9a312e6ba74e387273841bee9c32d675a61fda409bcea03a399828a9e5525b  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0039-proof.sql
+2cbf867d2bd2d35b2e31d1bec7fa3d81d0ebbb5d297768dcca5404b8eb7c116b  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0040-proof.sql
 6e10f894a46e5b8dd830e091c30e73641199f7836d46d0b09813ede9730192d7  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0041-proof.sql
 bfef6c7deb950f1036b87a6ffb2b023dba1d82c3d410744e60de2489e284dc81  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0042-proof.sql
 85e57c5cbca639cd2ed081c6dd45003c99a658cb25cd5dcf604d73e8b00318a1  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0043-hierarchy-proof.sql
@@ -1417,7 +1417,7 @@ a26231c751e3fad3dcdbdfab6e23cb63038fe3cca94b40f24aef999d0a4c7874  tests/MDGsm.Do
 4fa5a89150a8f0d35f22b0f0c9653b167e95f0d07d357f978143a8336a69dfde  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0045-sensitive-conflicts-proof.sql
 0befd414c892770c35d4527339a4eee23f9029c06671758b68071792b14eab2a  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0046-subledger-reconciliation-proof.sql
 e0148a1d2e44209a062f0013c46301b887843a0d18a19976ac1c64f6f9846747  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0047-posting-matrix-proof.sql
-e885c346125dc58defb52a5305a883bd6deecacccde948717ab7f24d1e8775e7  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0051-all-active-proof.sql
+0d3087e05e7ea5698eaf83948bec4245b10d1913c772c97645f3ae20acd7f0c4  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0051-all-active-proof.sql
 34599a769909ebd2caefb6ca4b978436a06555d8d8a3deea5882456e692d31c1  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-runtime-read-privileges-0052-proof.sql
 3afa9b5d8f9ac504e1d0c1c4f504e325bcae8aea665bd7a22dcf9ac9b6633406  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0037-concurrency-first.sql
 35deb53ffd658289a993156c9e6e18b9f812a770cc150758eaa599a58c0e1aa3  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0037-concurrency-second.sql
