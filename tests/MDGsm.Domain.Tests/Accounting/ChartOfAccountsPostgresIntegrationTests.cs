@@ -54,6 +54,19 @@ public sealed class ChartOfAccountsPostgresIntegrationTests
             Assert.Equal(12, account.Features.Count);
             Assert.Equal(12, account.Features.Select(feature => feature.FeatureName)
                 .Distinct(StringComparer.Ordinal).Count());
+            Assert.Equal(
+                new[] { "account_group_code", "canonical_level", "parent_node_code" },
+                account.HierarchyEvidence.OrderBy(evidence => evidence.AttributeName, StringComparer.Ordinal)
+                    .Select(evidence => evidence.AttributeName).ToArray());
+            Assert.All(account.HierarchyEvidence, evidence =>
+            {
+                Assert.False(string.IsNullOrWhiteSpace(evidence.SourceKind));
+                Assert.False(string.IsNullOrWhiteSpace(evidence.EvidenceStatus));
+                Assert.False(string.IsNullOrWhiteSpace(evidence.SourceRef));
+                Assert.True(evidence.SourceVersion > 0);
+                Assert.False(string.IsNullOrWhiteSpace(evidence.SourceLocator));
+                Assert.NotEqual(System.Text.Json.JsonValueKind.Undefined, evidence.SourceValue.ValueKind);
+            });
             Assert.False(string.IsNullOrWhiteSpace(account.TitleFa));
             Assert.False(string.IsNullOrWhiteSpace(account.TitleEn));
             Assert.False(string.IsNullOrWhiteSpace(account.RegistrySourceRef));
