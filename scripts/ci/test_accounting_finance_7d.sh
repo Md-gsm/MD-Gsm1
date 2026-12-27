@@ -26,14 +26,14 @@ dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration R
   --logger "trx;LogFileName=accounting-postgres-integration.trx" \
   --results-directory artifacts/finance-7d/TestResults
 
-dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --no-restore \\
-  --filter "FullyQualifiedName~GenericPostingWriterTests" \\
-  --logger "trx;LogFileName=generic-posting-writer.trx" \\
+dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --no-restore \
+  --filter "FullyQualifiedName~GenericPostingWriterTests" \
+  --logger "trx;LogFileName=generic-posting-writer.trx" \
   --results-directory artifacts/finance-7d/TestResults
 
-dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --no-restore \\
-  --filter "FullyQualifiedName~GenericPostingPostgresIntegrationTests" \\
-  --logger "trx;LogFileName=generic-posting-postgres.trx" \\
+dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --no-restore \
+  --filter "FullyQualifiedName~GenericPostingPostgresIntegrationTests" \
+  --logger "trx;LogFileName=generic-posting-postgres.trx" \
   --results-directory artifacts/finance-7d/TestResults
 
 schema="mdgsm_7d_probe_${GITHUB_RUN_ID:-0}_${GITHUB_RUN_ATTEMPT:-0}"
