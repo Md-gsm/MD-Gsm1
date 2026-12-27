@@ -145,7 +145,11 @@ END;
 $immutability$;
 
 DO $fail_closed$
+DECLARE
+    v_next_version integer;
 BEGIN
+    SELECT definition_version+1 INTO v_next_version
+      FROM accounting.coa_current_account_definitions WHERE account_code='1101';
     BEGIN
         INSERT INTO accounting.coa_account_definitions (
             account_code,definition_version,canonical_title_fa,canonical_title_en,parent_account_code,
