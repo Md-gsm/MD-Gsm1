@@ -155,7 +155,9 @@ def main() -> int:
     require('private const string AccountingPrefix = "/api/v1/accounting"' in middleware and
             "isAccountingRequest" in middleware,
             "Accounting API requests must pass through authenticated-session middleware.")
-    require("account.HierarchyEvidence" in client and
+    require("account.DefinitionSources" in client and
+            "account.DefinitionSources.Count == 0" in client and
+            "account.HierarchyEvidence" in client and
             "account.Subledger.PostingEligibility != \"BLOCKED\"" in client and
             "account.Subledger.RuntimeReconciliationEnabled" in client,
             "The client boundary must reject incomplete hierarchy/subledger evidence or opened runtime gates.")
