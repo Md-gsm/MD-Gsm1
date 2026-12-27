@@ -87,4 +87,6 @@ public sealed record ChartOfAccountsSubledgerContractDto(
     string? GlControlAccountCode,
     IReadOnlyList<string> RequiredDimensions,
     IReadOnlyList<string> RequiredSourceEvidence,
-    string ContractPayloadJson);
+    string ContractPayloadJson,
+    string PostingEligibility,
+    bool RuntimeReconciliationEnabled);
