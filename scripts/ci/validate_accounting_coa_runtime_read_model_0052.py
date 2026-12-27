@@ -119,7 +119,7 @@ def main() -> int:
     for marker in (
         "has_table_privilege(current_user, 'accounting.coa_current_chart_of_accounts', 'SELECT')",
         "has_table_privilege(current_user, 'accounting.coa_account_registry', 'SELECT')",
-        "has_table_privilege(current_user,'accounting.coa_account_definition_sources','SELECT')",
+        "has_table_privilege(current_user, 'accounting.coa_account_definition_sources', 'SELECT')",
         "has_table_privilege(current_user, 'accounting.coa_current_subledger_contracts', 'SELECT')",
         "has_table_privilege(current_user, 'accounting.journals', 'INSERT')",
         "has_table_privilege(current_user, 'accounting.journal_lines', 'INSERT')",
