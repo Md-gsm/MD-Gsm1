@@ -71,7 +71,7 @@ feature_evidence AS (
            jsonb_agg(
                jsonb_build_object(
                    'featureName',f.feature_name,
-                   'status',f.feature_status,
+                   'featureStatus',f.feature_status,
                    'canonicalValue',f.canonical_value,
                    'candidateValue',f.candidate_value,
                    'sourceKind',f.source_kind,
@@ -160,6 +160,14 @@ SELECT
     c.tax_mode_constraint,
     c.dimensions,
     c.recognition_rule,
+    c.definition_reason,
+    r.source_ref AS registry_source_ref,
+    r.source_version AS registry_source_version,
+    r.source_locator AS registry_source_locator,
+    hv.source_ref AS hierarchy_source_ref,
+    hv.source_version AS hierarchy_source_version,
+    hv.decision_ref AS hierarchy_decision_ref,
+    hv.decision_version AS hierarchy_decision_version,
     COALESCE(f.items,'[]'::jsonb) AS feature_evidence,
     COALESCE(ds.items,'[]'::jsonb) AS definition_sources,
     COALESCE(hs.items,'[]'::jsonb) AS hierarchy_sources,
