@@ -92,6 +92,11 @@ public sealed class ChartOfAccountsQueryService(IChartOfAccountsQueryStore store
         "Dimensions", "TaxModeConstraint", "RecognitionRule"
     };
 
+    private static readonly HashSet<string> RequiredHierarchyAttributes = new(StringComparer.Ordinal)
+    {
+        "account_group_code", "canonical_level", "parent_node_code"
+    };
+
     public async Task<ChartOfAccountsCatalogResponse> GetCatalogAsync(
         DbConnection connection,
         DbTransaction transaction,
@@ -261,10 +266,23 @@ public sealed class ChartOfAccountsQueryService(IChartOfAccountsQueryStore store
                 account.Features is null ||
                 account.Features.Count != RequiredFeatures.Count ||
                 !RequiredFeatures.SetEquals(account.Features.Select(feature => feature.FeatureName)) ||
-                account.Features.Any(feature =>
+                account.Features.Any(feature => feature is null ||
                     string.IsNullOrWhiteSpace(feature.SourceRef) ||
                     string.IsNullOrWhiteSpace(feature.SourceLocator) ||
                     string.IsNullOrWhiteSpace(feature.FeatureStatus)) ||
+                account.HierarchyEvidence is null ||
+                account.HierarchyEvidence.Count != RequiredHierarchyAttributes.Count ||
+                !RequiredHierarchyAttributes.SetEquals(
+                    account.HierarchyEvidence.Select(evidence => evidence.AttributeName)) ||
+                account.HierarchyEvidence.Any(evidence => evidence is null ||
+                    string.IsNullOrWhiteSpace(evidence.SourceKind) ||
+                    string.IsNullOrWhiteSpace(evidence.EvidenceStatus) ||
+                    string.IsNullOrWhiteSpace(evidence.SourceRef) ||
+                    evidence.SourceVersion <= 0 ||
+                    string.IsNullOrWhiteSpace(evidence.SourceLocator) ||
+                    evidence.SourceValue.ValueKind == JsonValueKind.Undefined ||
+                    (evidence.DecisionRef is null) != (evidence.DecisionVersion is null) ||
+                    (evidence.DecisionVersion is not null and <= 0)) ||
                 account.Subledger is null ||
                 account.Subledger.PostingEligibility != "BLOCKED" ||
                 account.Subledger.RuntimeReconciliationEnabled))
