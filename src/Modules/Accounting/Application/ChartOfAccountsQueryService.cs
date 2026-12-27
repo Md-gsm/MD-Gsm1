@@ -266,16 +266,18 @@ public sealed class ChartOfAccountsQueryService(IChartOfAccountsQueryStore store
                 string.IsNullOrWhiteSpace(account.DefinitionReason) ||
                 account.Features is null ||
                 account.Features.Count != RequiredFeatures.Count ||
+                account.Features.Any(feature => feature is null) ||
                 !RequiredFeatures.SetEquals(account.Features.Select(feature => feature.FeatureName)) ||
-                account.Features.Any(feature => feature is null ||
+                account.Features.Any(feature =>
                     string.IsNullOrWhiteSpace(feature.SourceRef) ||
                     string.IsNullOrWhiteSpace(feature.SourceLocator) ||
                     string.IsNullOrWhiteSpace(feature.FeatureStatus)) ||
                 account.HierarchyEvidence is null ||
                 account.HierarchyEvidence.Count != RequiredHierarchyAttributes.Count ||
+                account.HierarchyEvidence.Any(evidence => evidence is null) ||
                 !RequiredHierarchyAttributes.SetEquals(
                     account.HierarchyEvidence.Select(evidence => evidence.AttributeName)) ||
-                account.HierarchyEvidence.Any(evidence => evidence is null ||
+                account.HierarchyEvidence.Any(evidence =>
                     string.IsNullOrWhiteSpace(evidence.SourceKind) ||
                     string.IsNullOrWhiteSpace(evidence.EvidenceStatus) ||
                     string.IsNullOrWhiteSpace(evidence.SourceRef) ||
