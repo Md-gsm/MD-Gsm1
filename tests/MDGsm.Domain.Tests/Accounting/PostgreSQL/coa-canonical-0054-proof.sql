@@ -6,6 +6,8 @@ DECLARE
     v_prior_preserved integer;
     v_features integer;
     v_channels integer;
+    v_manual_blocked integer;
+    v_automatic_blocked integer;
     v_projection integer;
 BEGIN
     SELECT count(*) INTO v_accounts FROM accounting.coa_account_registry
@@ -27,11 +29,19 @@ BEGIN
       JOIN accounting.coa_current_account_definitions d
         ON d.account_code=c.account_code AND d.definition_version=c.definition_version
      WHERE c.disposition='BLOCKED';
+    SELECT count(*) INTO v_manual_blocked FROM accounting.coa_account_channel_dispositions c
+      JOIN accounting.coa_current_account_definitions d
+        ON d.account_code=c.account_code AND d.definition_version=c.definition_version
+     WHERE c.channel='MANUAL_JOURNAL' AND c.disposition='BLOCKED';
+    SELECT count(*) INTO v_automatic_blocked FROM accounting.coa_account_channel_dispositions c
+      JOIN accounting.coa_current_account_definitions d
+        ON d.account_code=c.account_code AND d.definition_version=c.definition_version
+     WHERE c.channel='AUTOMATIC_POSTING' AND c.disposition='BLOCKED';
     SELECT count(*) INTO v_projection FROM accounting.coa_current_account_canonical_completion;
 
-    IF v_accounts<>81 OR v_current<>81 OR v_prior_preserved<>81 OR v_features<>972 OR v_channels<>162 OR v_projection<>81 THEN
-        RAISE EXCEPTION '0054 proof counts mismatch: accounts %, v6 %, features %, channels %, projection %.',
-            v_accounts,v_current,v_features,v_channels,v_projection;
+    IF v_accounts<>81 OR v_current<>81 OR v_prior_preserved<>81 OR v_features<>972 OR v_channels<>162 OR v_manual_blocked<>81 OR v_automatic_blocked<>81 OR v_projection<>81 THEN
+        RAISE EXCEPTION '0054 proof counts mismatch: accounts %, current blocked definitions %, preserved prior snapshots %, features %, channels %, manual blocked %, automatic blocked %, projection %.',
+            v_accounts,v_current,v_prior_preserved,v_features,v_channels,v_manual_blocked,v_automatic_blocked,v_projection;
     END IF;
 
     IF EXISTS (SELECT 1 FROM accounting.coa_current_account_canonical_completion
