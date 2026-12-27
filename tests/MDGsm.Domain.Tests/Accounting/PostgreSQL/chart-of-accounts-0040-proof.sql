@@ -120,7 +120,7 @@ BEGIN
         INSERT INTO accounting.coa_account_canonical_feature_evidence
             (account_code,definition_version,feature_name,feature_status,canonical_value,
              source_kind,source_evidence_status,source_ref,source_version,source_locator,rationale)
-        SELECT d.account_code,6,f.feature_name,'BLOCKED',f.canonical_value,
+        SELECT d.account_code,7,f.feature_name,'BLOCKED',f.canonical_value,
                'SOURCE_REGISTER','UNRESOLVED','COA-76-SOURCE-REGISTER',1,
                '0040 negative proof fixture','Blocked test evidence; this row does not authorize canonical values.'
           FROM accounting.coa_account_definitions d
@@ -175,7 +175,7 @@ BEGIN
         INSERT INTO accounting.coa_account_canonical_feature_evidence
             (account_code,definition_version,feature_name,feature_status,canonical_value,
              source_kind,source_evidence_status,source_ref,source_version,source_locator,rationale)
-        SELECT d.account_code,6,f.feature_name,'BLOCKED',f.canonical_value,
+        SELECT d.account_code,7,f.feature_name,'BLOCKED',f.canonical_value,
                'SOURCE_REGISTER','UNRESOLVED','COA-76-SOURCE-REGISTER',1,
                '0040 NULL-value negative proof fixture','Blocked test evidence; this row does not authorize canonical values.'
           FROM accounting.coa_account_definitions d
@@ -193,7 +193,7 @@ BEGIN
             ('TaxModeConstraint',COALESCE(to_jsonb(d.tax_mode_constraint),'null'::jsonb)),
             ('RecognitionRule',COALESCE(to_jsonb(d.recognition_rule),'null'::jsonb))
          ) f(feature_name,canonical_value)
-         WHERE d.account_code='5106' AND d.definition_version=6;
+         WHERE d.account_code='5106' AND d.definition_version=7;
         SET CONSTRAINTS ALL IMMEDIATE;
     EXCEPTION WHEN SQLSTATE '23514' THEN
         GET STACKED DIAGNOSTICS v_error = MESSAGE_TEXT;
