@@ -112,8 +112,9 @@ BEGIN
     SELECT c.account_code,c.definition_version
       INTO v_code,v_definition_version
       FROM accounting.coa_account_channel_dispositions c
-      JOIN accounting.coa_current_account_definitions d
+      JOIN accounting.coa_account_definitions d
         ON d.account_code=c.account_code AND d.definition_version=c.definition_version
+       AND d.definition_reason LIKE 'Migration 0054:%'
      WHERE c.channel='MANUAL_JOURNAL' AND c.disposition='BLOCKED'
      ORDER BY c.account_code LIMIT 1;
 
