@@ -362,7 +362,7 @@ BEGIN
                  OR NEW.tax_policy_snapshot->>'effectiveFrom' IS NULL
                  OR (NEW.tax_policy_snapshot->>'effectiveFrom')::date>NEW.journal_date
                  OR (NEW.tax_policy_snapshot->>'effectiveTo' IS NOT NULL
-                     AND (NEW.tax_policy_snapshot->>'effectiveTo')::date<NEW.journal_date))
+                     AND (NEW.tax_policy_snapshot->>'effectiveTo')::date<NEW.journal_date))))
            OR ((NEW.posting_rule_snapshot->>'createsTaxLine'='true'
                 OR EXISTS (
                     SELECT 1
