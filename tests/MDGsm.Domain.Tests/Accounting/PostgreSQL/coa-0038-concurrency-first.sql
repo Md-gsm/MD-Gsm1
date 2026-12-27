@@ -31,7 +31,7 @@ SELECT '1104',definition_version,'account_status','OWNER_DECISION','OWNER_DECISI
 INSERT INTO accounting.coa_account_canonical_feature_evidence
     (account_code,definition_version,feature_name,feature_status,canonical_value,
      source_kind,source_evidence_status,source_ref,source_version,source_locator,rationale)
-SELECT d.account_code,5,f.feature_name,'BLOCKED',f.canonical_value,
+SELECT d.account_code,d.definition_version,f.feature_name,'BLOCKED',f.canonical_value,
        'SOURCE_REGISTER','UNRESOLVED','COA-76-SOURCE-REGISTER',1,
        'Disposable PostgreSQL 18 concurrency fixture',
        'Concurrency-only version; no canonical approval or Posting release is asserted.'
