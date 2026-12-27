@@ -1,6 +1,6 @@
+using MDGsm.Accounting.Domain;
 using MDGsm.Accounting.Infrastructure;
 using Npgsql;
-using NpgsqlTypes;
 using Xunit;
 
 namespace MDGsm.Domain.Tests.Accounting;
