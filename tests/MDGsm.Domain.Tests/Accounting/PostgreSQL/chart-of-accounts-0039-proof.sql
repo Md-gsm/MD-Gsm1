@@ -327,7 +327,8 @@ BEGIN
     BEGIN
         INSERT INTO accounting.coa_account_definitions
             (account_code,definition_version,canonical_status,release_scope,posting_eligibility,definition_reason,account_status)
-        VALUES ('2101',7,'UNRESOLVED','UNASSIGNED','BLOCKED','Missing status negative proof',NULL);
+        SELECT '2101',definition_version+1,'UNRESOLVED','UNASSIGNED','BLOCKED','Missing status negative proof',NULL
+          FROM accounting.coa_current_account_definitions WHERE account_code='2101';
     EXCEPTION WHEN SQLSTATE '23514' THEN
         v_missing_status_rejected := true;
     END;
@@ -338,7 +339,8 @@ BEGIN
     BEGIN
         INSERT INTO accounting.coa_account_definitions
             (account_code,definition_version,canonical_status,release_scope,posting_eligibility,definition_reason,account_status)
-        VALUES ('2101',7,'UNRESOLVED','UNASSIGNED','BLOCKED','Invalid status negative proof','UNKNOWN');
+        SELECT '2101',definition_version+1,'UNRESOLVED','UNASSIGNED','BLOCKED','Invalid status negative proof','UNKNOWN'
+          FROM accounting.coa_current_account_definitions WHERE account_code='2101';
     EXCEPTION WHEN SQLSTATE '23514' THEN
         v_invalid_status_rejected := true;
     END;
@@ -351,18 +353,19 @@ BEGIN
     BEGIN
         INSERT INTO accounting.coa_account_definitions
             (account_code,definition_version,canonical_status,release_scope,posting_eligibility,definition_reason,account_status)
-        VALUES ('2101',7,'UNRESOLVED','UNASSIGNED','BLOCKED','Missing status lineage negative proof','ACTIVE');
+        SELECT '2101',definition_version+1,'UNRESOLVED','UNASSIGNED','BLOCKED','Missing status lineage negative proof','ACTIVE'
+          FROM accounting.coa_current_account_definitions WHERE account_code='2101';
         -- Satisfy the independent Stage 3 completeness guard with twelve
         -- BLOCKED, value-matching rows. This negative proof must fail only
         -- because the lifecycle status has no matching source fact.
         INSERT INTO accounting.coa_account_canonical_feature_evidence
             (account_code,definition_version,feature_name,feature_status,canonical_value,
              source_kind,source_evidence_status,source_ref,source_version,source_locator,rationale)
-        SELECT d.account_code,7,f.feature_name,'BLOCKED',f.canonical_value,
+        SELECT d.account_code,d.definition_version,f.feature_name,'BLOCKED',f.canonical_value,
                'SOURCE_REGISTER','UNRESOLVED','COA-76-SOURCE-REGISTER',1,
                '0039 missing-lifecycle-lineage negative proof',
                'Blocked fixture satisfies Stage 3 completeness without supplying lifecycle authority.'
-          FROM accounting.coa_account_definitions d
+          FROM accounting.coa_current_account_definitions d
          CROSS JOIN LATERAL (VALUES
             ('AccountClass',COALESCE(to_jsonb(d.account_class),'null'::jsonb)),
             ('Nature',COALESCE(to_jsonb(d.nature),'null'::jsonb)),
@@ -377,7 +380,7 @@ BEGIN
             ('TaxModeConstraint',COALESCE(to_jsonb(d.tax_mode_constraint),'null'::jsonb)),
             ('RecognitionRule',COALESCE(to_jsonb(d.recognition_rule),'null'::jsonb))
          ) f(feature_name,canonical_value)
-         WHERE d.account_code='2101' AND d.definition_version=7;
+         WHERE d.account_code='2101';
         -- Constraint triggers are deferred trigger objects, not pg_constraint
         -- rows; ALL is the supported SET CONSTRAINTS selector for this proof.
         SET CONSTRAINTS ALL IMMEDIATE;
