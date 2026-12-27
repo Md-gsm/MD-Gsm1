@@ -159,6 +159,18 @@ public sealed class GenericPostingWriterTests
         Assert.Equal(2, lines.Count);
         Assert.Equal(new long[] { 100, 100 }, lines.Select(line => line.AmountIrr));
         Assert.DoesNotContain(lines, line => line.Sequence is 3 or 4);
+
+        var grantedSource = source with
+        {
+            Values = new Dictionary<string, string>(source.Values, StringComparer.Ordinal)
+            {
+                ["discount_granted"] = "true"
+            }
+        };
+        var grantedLines = await calculator.CalculateAsync(rule, grantedSource, null, CancellationToken.None);
+        Assert.Equal(4, grantedLines.Count);
+        Assert.Equal(20, grantedLines.Single(line => line.Sequence == 3).AmountIrr);
+        Assert.Equal(20, grantedLines.Single(line => line.Sequence == 4).AmountIrr);
     }
 
     [Fact]
@@ -191,6 +203,17 @@ public sealed class GenericPostingWriterTests
             await Assert.ThrowsAsync<InvalidOperationException>(async () =>
                 await calculator.CalculateAsync(fixture.Rule, invalidSource, null, CancellationToken.None));
         }
+
+        var unknownBasis = fixture.Rule with
+        {
+            Lines = Array.AsReadOnly(new[]
+            {
+                CreatePostingLine(1, "1101", PostingRuleLineSide.Debit, "ALWAYS", "EXECUTE_SCRIPT"),
+                CreatePostingLine(2, "4101", PostingRuleLineSide.Credit, "ALWAYS", "SOURCE_AMOUNT")
+            })
+        };
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await calculator.CalculateAsync(unknownBasis, source, null, CancellationToken.None));
     }
 
     [Fact]
