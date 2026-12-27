@@ -446,9 +446,10 @@ BEGIN
                OR postable IS TRUE OR direct_posting_allowed IS TRUE
        )
        OR EXISTS (
-           SELECT 1 FROM accounting.coa_current_account_canonical_completion
-            WHERE account_code='110701'
-              AND (nature IS NOT NULL OR normal_balance IS NOT NULL)
+           SELECT 1 FROM accounting.coa_account_canonical_feature_evidence
+            WHERE account_code='110701' AND definition_version=6
+              AND feature_name IN ('Nature','NormalBalance')
+              AND feature_status='VERIFIED'
        )
        OR EXISTS (
            SELECT 1 FROM accounting.coa_current_account_canonical_completion
