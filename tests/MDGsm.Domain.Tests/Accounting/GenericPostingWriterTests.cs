@@ -458,10 +458,11 @@ public sealed class GenericPostingWriterTests
         string accountCode,
         PostingRuleLineSide side,
         string conditionId,
-        string amountBasis)
+        string amountBasis,
+        string taxMode = "NONE")
     {
         var line = new PostingRuleLine(
-            sequence, accountCode, side, conditionId, amountBasis, "NONE",
+            sequence, accountCode, side, conditionId, amountBasis, taxMode,
             "NONE", "NOT_APPLICABLE", "NOT_APPLICABLE");
         var evidence = PostingRuleLine.RequiredEvidenceFields.Select(field =>
         {
