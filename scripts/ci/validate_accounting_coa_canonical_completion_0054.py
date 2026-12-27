@@ -92,8 +92,9 @@ def main() -> int:
             "Finance 7D workflow does not trigger on Migration 0054 or expect its exact migration history.")
 
     row=next((x for x in registry.splitlines() if x.startswith("| 0054 |")),"")
-    require("AUTHORIZED_IN_PR" in row and migration_path in row and "PR #" in row,
-            "Migration 0054 registry is not synchronized to its authorized implementation PR.")
+    require(("AUTHORIZED_IN_PR" in row or "VERIFIED_DISPOSABLE" in row) and
+            migration_path in row and "PR #" in row,
+            "Migration 0054 registry must identify its authorized implementation PR and may progress from AUTHORIZED_IN_PR to VERIFIED_DISPOSABLE.")
     digest=hashlib.sha256((root/migration_path).read_bytes()).hexdigest()
     require(f"{digest}  {migration_path}" in manifest,
             "SHA256SUMS does not pin the exact Migration 0054 SQL bytes.")
