@@ -257,6 +257,9 @@ CREATE TABLE accounting.posting_command_receipts (
 CREATE INDEX ix_accounting_posting_receipts_source
     ON accounting.posting_command_receipts(source_module,source_document_reference,source_event_id,source_version);
 
+CREATE UNIQUE INDEX uq_accounting_posting_receipt_identity
+    ON accounting.posting_command_receipts(posting_identity);
+
 CREATE TABLE accounting.posting_history (
     history_id uuid PRIMARY KEY,
     journal_id uuid NOT NULL REFERENCES accounting.journals(journal_id) ON DELETE RESTRICT,
@@ -356,8 +359,16 @@ BEGIN
 
         IF (NEW.tax_policy_snapshot IS NOT NULL
             AND (jsonb_typeof(NEW.tax_policy_snapshot)<>'object'
-                 OR NEW.tax_policy_snapshot->>'specialistApproved'<>'true'))
-           OR ((NEW.posting_rule_snapshot->>'createsTaxLine'='true')
+                 OR NEW.tax_policy_snapshot->>'specialistApproved'<>'true'
+                 OR NEW.tax_policy_snapshot->>'effectiveFrom' IS NULL
+                 OR (NEW.tax_policy_snapshot->>'effectiveFrom')::date>NEW.journal_date
+                 OR (NEW.tax_policy_snapshot->>'effectiveTo' IS NOT NULL
+                     AND (NEW.tax_policy_snapshot->>'effectiveTo')::date<NEW.journal_date))
+           OR ((NEW.posting_rule_snapshot->>'createsTaxLine'='true'
+                OR EXISTS (
+                    SELECT 1
+                      FROM jsonb_array_elements(NEW.posting_rule_snapshot->'lines') rule_line
+                     WHERE COALESCE(rule_line->>'taxModeDefinition','NONE')<>'NONE'))
                AND NEW.tax_policy_snapshot IS NULL) THEN
             RAISE EXCEPTION 'Tax-sensitive Posting requires an approved server-owned tax-policy snapshot.'
                 USING ERRCODE='23514';
