@@ -60,6 +60,7 @@ public sealed record ChartOfAccountsAccountDto(
     string HierarchyDecisionRef,
     int HierarchyDecisionVersion,
     IReadOnlyList<ChartOfAccountsFeatureEvidenceDto> Features,
+    IReadOnlyList<ChartOfAccountsHierarchyEvidenceDto> HierarchyEvidence,
     ChartOfAccountsSubledgerContractDto? Subledger,
     IReadOnlyList<ChartOfAccountsAccountDto> Children,
     bool IsContextNode);
@@ -77,6 +78,17 @@ public sealed record ChartOfAccountsFeatureEvidenceDto(
     string? DecisionRef,
     int? DecisionVersion,
     string? Rationale);
+
+public sealed record ChartOfAccountsHierarchyEvidenceDto(
+    string AttributeName,
+    string SourceKind,
+    string EvidenceStatus,
+    string SourceRef,
+    int SourceVersion,
+    string SourceLocator,
+    JsonElement SourceValue,
+    string? DecisionRef,
+    int? DecisionVersion);
 
 public sealed record ChartOfAccountsSubledgerContractDto(
     int ContractVersion,
