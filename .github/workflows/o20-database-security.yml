@@ -251,6 +251,7 @@ jobs:
             tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-canonical-0054-proof.sql \
             scripts/ci/validate_coa_canonical_features_0044.py \
             scripts/ci/validate_accounting_coa_canonical_completion_0054.py \
+            scripts/ci/Invoke-O46SetupCompletionE2E.ps1 \
             scripts/ci/test_accounting_coa_0044.sh \
             scripts/ci/Test-AccountingCoa0044Checksum.ps1 \
             src/Modules/Accounting/Domain/AccountDefinition.cs \
