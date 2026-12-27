@@ -554,8 +554,8 @@ BEGIN
            OR COALESCE(NEW.amount_basis_snapshot->>'sourceValue','') !~ '^[1-9][0-9]*$'
            OR (NEW.amount_basis_snapshot->>'sourceValue')::numeric <>
               (NEW.amount_basis_snapshot->>'amountIrr')::numeric
-           OR (NEW.amount_basis_snapshot->>'amountIrr')::bigint <>
-              CASE WHEN NEW.debit_irr>0 THEN NEW.debit_irr ELSE NEW.credit_irr END
+           OR (NEW.amount_basis_snapshot->>'amountIrr')::bigint IS DISTINCT FROM
+              COALESCE(NULLIF(NEW.debit_irr,0),NEW.credit_irr)
            OR NOT EXISTS (
                 SELECT 1
                   FROM accounting.coa_account_registry r
