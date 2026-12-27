@@ -561,7 +561,7 @@ public sealed class PostgresGenericPostingPersistenceStore : IGenericPostingPers
         command.Parameters.Add("source_snapshot_id",NpgsqlDbType.Text).Value=(object?)request.Identity.SourceSnapshotId??DBNull.Value;
         command.Parameters.Add("allocation_id",NpgsqlDbType.Text).Value=(object?)request.Identity.AllocationId??DBNull.Value;
         command.Parameters.Add("posting_rule_version",NpgsqlDbType.Integer).Value=request.AcceptedRule.Version;
-        command.Parameters.Add("posting_rule_sha256",NpgsqlDbType.Char).Value=request.AcceptedRuleHash();
+        command.Parameters.Add("posting_rule_sha256",NpgsqlDbType.Char).Value=RuleHash(request.AcceptedRule);
         command.Parameters.Add("posting_rule_snapshot",NpgsqlDbType.Jsonb).Value=ruleJson;
         command.Parameters.Add("source_event_snapshot",NpgsqlDbType.Jsonb).Value=sourceEventJson;
         command.Parameters.Add("source_event_sha256",NpgsqlDbType.Char).Value=eventHash;
@@ -788,9 +788,4 @@ public sealed class PostgresGenericPostingPersistenceStore : IGenericPostingPers
 
     private sealed record LockedAccount(Guid AccountId,int DefinitionVersion,string? NormalBalance,string DefinitionSnapshot);
 
-    private static class RequestHashExtensions
-    {
-        public static string AcceptedRuleHash(this GenericPostingPersistenceRequest request) =>
-            RuleHash(request.AcceptedRule);
-    }
 }
