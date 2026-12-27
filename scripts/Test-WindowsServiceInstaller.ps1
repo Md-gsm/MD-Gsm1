@@ -1222,8 +1222,8 @@ function Assert-DatabaseProvisioning([string] $Phase) {
         [string]$state.PostgreSqlSystemIdentifier -notmatch '^\d{10,20}$' -or
         [string]::IsNullOrWhiteSpace([string]$state.InstallationId) -or
         [string]$state.InstallationId -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$' -or
-        [int]$state.ApplicationMigrationCount -ne 44 -or
-        [int]$state.ApplicationMigrationMaxVersion -ne 53 -or
+        [int]$state.ApplicationMigrationCount -ne 45 -or
+        [int]$state.ApplicationMigrationMaxVersion -ne 54 -or
         [string]::IsNullOrWhiteSpace([string]$state.ApplicationMigrationsVerifiedAtUtc)) {
         throw "The central PostgreSQL state does not record the approved ready identity, immutable cluster ID and UUIDv7 InstallationId after '$Phase'."
     }
