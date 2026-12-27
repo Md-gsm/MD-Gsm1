@@ -334,13 +334,27 @@ public sealed class GenericPostingWriter(
                 "accounting_posting_tax_policy_lookup_unavailable");
         }
 
-        var preflightResult = await preflight.EvaluateAsync(
-            new PostingPreflightRequest(
-                validated.FinancialEventId,
-                validated.EffectiveDate,
-                validated.RecognitionEvidencePresent,
-                taxPolicy),
-            cancellationToken).ConfigureAwait(false);
+        PostingPreflightResult preflightResult;
+        try
+        {
+            preflightResult = await preflight.EvaluateAsync(
+                new PostingPreflightRequest(
+                    validated.FinancialEventId,
+                    validated.EffectiveDate,
+                    validated.RecognitionEvidencePresent,
+                    taxPolicy),
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return GenericPostingResult.Failure(
+                GenericPostingOutcome.Unavailable,
+                "accounting_posting_preflight_lookup_unavailable");
+        }
 
         if (!preflightResult.IsEligible)
             return GenericPostingResult.Failure(
