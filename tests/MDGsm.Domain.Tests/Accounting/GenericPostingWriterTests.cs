@@ -177,18 +177,10 @@ public sealed class GenericPostingWriterTests
         Assert.Equal(new long[] { 100, 100 }, lines.Select(line => line.AmountIrr));
         Assert.DoesNotContain(lines, line => line.Sequence is 3 or 4);
 
-        var grantedSource = source with
-        {
-            Values = source.Values.ToDictionary(
-                pair => pair.Key, pair => pair.Value, StringComparer.Ordinal)
-                .ToDictionary(
-                    pair => pair.Key, pair => pair.Value, StringComparer.Ordinal)
-        };
-        var grantedValues = grantedSource.Values.ToDictionary(
+        var grantedValues = source.Values.ToDictionary(
             pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
         grantedValues["discount_granted"] = "true";
-        grantedSource = grantedSource with { Values = grantedValues };
-        */
+        var grantedSource = source with { Values = grantedValues };
         var grantedLines = await calculator.CalculateAsync(rule, grantedSource, null, CancellationToken.None);
         Assert.Equal(4, grantedLines.Count);
         Assert.Equal(20, grantedLines.Single(line => line.Sequence == 3).AmountIrr);
