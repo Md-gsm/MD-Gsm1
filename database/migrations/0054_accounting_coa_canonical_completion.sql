@@ -272,6 +272,40 @@ JOIN accounting.coa_account_registry r
  AND r.account_code<>'110809'
 ORDER BY d.account_code;
 
+-- A successful 0054 history row is not sufficient evidence of completion.
+-- Fail the migration transaction unless the insert produced one new immutable
+-- version for every usable account and the current view exposes those exact rows.
+DO $versioned_definitions$
+DECLARE
+    v_new_rows integer;
+    v_current_rows integer;
+    v_wrong_next_version integer;
+BEGIN
+    SELECT count(*) INTO v_new_rows
+      FROM accounting.coa_account_definitions
+     WHERE definition_reason LIKE 'Migration 0054:%';
+
+    SELECT count(*) INTO v_current_rows
+      FROM accounting.coa_current_account_definitions
+     WHERE definition_reason LIKE 'Migration 0054:%';
+
+    SELECT count(*) INTO v_wrong_next_version
+      FROM accounting.coa_current_account_definitions d
+      JOIN accounting.coa_account_definitions prior
+        ON prior.account_code=d.account_code
+       AND prior.definition_version=d.definition_version-1
+     WHERE d.definition_reason LIKE 'Migration 0054:%'
+       AND d.definition_version<>prior.definition_version+1;
+
+    IF v_new_rows<>81 OR v_current_rows<>81 OR v_wrong_next_version<>0 THEN
+        RAISE EXCEPTION
+            'Migration 0054 must append and expose exactly 81 next-version definitions; inserted/current/invalid = %/%/%.',
+            v_new_rows,v_current_rows,v_wrong_next_version
+            USING ERRCODE='55000';
+    END IF;
+END;
+$versioned_definitions$;
+
 -- Copy every source fact byte/value-for-value to the new definition version.
 INSERT INTO accounting.coa_account_definition_sources
     (account_code,definition_version,attribute_name,source_kind,evidence_status,
@@ -407,6 +441,7 @@ DO $verification$
 DECLARE
     v_accounts integer;
     v_definitions integer;
+    v_new_definitions integer;
     v_prior_preserved integer;
     v_features integer;
     v_channels integer;
@@ -420,6 +455,9 @@ BEGIN
       FROM accounting.coa_current_account_definitions
      WHERE account_status='ACTIVE' AND posting_eligibility='BLOCKED'
        AND postable IS NOT TRUE AND direct_posting_allowed IS NOT TRUE;
+    SELECT count(*) INTO v_new_definitions
+      FROM accounting.coa_current_account_definitions
+     WHERE definition_reason LIKE 'Migration 0054:%';
     SELECT count(*) INTO v_prior_preserved
       FROM accounting.coa_current_account_definitions d
       JOIN accounting.coa_account_definitions prior
@@ -451,7 +489,7 @@ BEGIN
     SELECT count(*) INTO v_projection
       FROM accounting.coa_current_account_canonical_completion;
 
-    IF v_accounts<>81 OR v_definitions<>81 OR v_prior_preserved<>81 OR v_features<>972
+    IF v_accounts<>81 OR v_definitions<>81 OR v_new_definitions<>81 OR v_prior_preserved<>81 OR v_features<>972
        OR v_channels<>162 OR v_manual_blocked<>81
        OR v_automatic_blocked<>81 OR v_projection<>81
        OR EXISTS (
@@ -482,8 +520,8 @@ BEGIN
        OR EXISTS (SELECT 1 FROM accounting.coa_current_account_canonical_completion WHERE account_code='110809')
        OR EXISTS (SELECT 1 FROM accounting.coa_account_channel_dispositions
                    WHERE disposition<>'BLOCKED') THEN
-        RAISE EXCEPTION 'Migration 0054 verification failed: accounts %, current blocked definitions %, preserved prior snapshots %, feature evidence %, current channel dispositions %, manual blocked %, automatic blocked %, projection %.',
-            v_accounts,v_definitions,v_prior_preserved,v_features,v_channels,v_manual_blocked,v_automatic_blocked,v_projection
+        RAISE EXCEPTION 'Migration 0054 verification failed: accounts %, current blocked definitions %, current 0054 versions %, preserved prior snapshots %, feature evidence %, current channel dispositions %, manual blocked %, automatic blocked %, projection %.',
+            v_accounts,v_definitions,v_new_definitions,v_prior_preserved,v_features,v_channels,v_manual_blocked,v_automatic_blocked,v_projection
             USING ERRCODE='55000';
     END IF;
 END;
