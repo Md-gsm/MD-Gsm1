@@ -91,16 +91,20 @@ $proof$;
 DO $immutability$
 DECLARE
     v_code varchar(6);
+    v_definition_version integer;
 BEGIN
-    SELECT account_code INTO v_code
-      FROM accounting.coa_account_channel_dispositions
-     WHERE definition_version=6 AND channel='MANUAL_JOURNAL'
-     ORDER BY account_code LIMIT 1;
+    SELECT c.account_code,c.definition_version
+      INTO v_code,v_definition_version
+      FROM accounting.coa_account_channel_dispositions c
+      JOIN accounting.coa_current_account_definitions d
+        ON d.account_code=c.account_code AND d.definition_version=c.definition_version
+     WHERE c.channel='MANUAL_JOURNAL' AND c.disposition='BLOCKED'
+     ORDER BY c.account_code LIMIT 1;
 
     BEGIN
         UPDATE accounting.coa_account_channel_dispositions
            SET rationale='tamper'
-         WHERE account_code=v_code AND definition_version=6 AND channel='MANUAL_JOURNAL';
+         WHERE account_code=v_code AND definition_version=v_definition_version AND channel='MANUAL_JOURNAL';
         RAISE EXCEPTION '0054 immutability failure: UPDATE unexpectedly succeeded.';
     EXCEPTION WHEN SQLSTATE '55000' THEN
         NULL;
@@ -108,7 +112,7 @@ BEGIN
 
     BEGIN
         DELETE FROM accounting.coa_account_channel_dispositions
-         WHERE account_code=v_code AND definition_version=6 AND channel='MANUAL_JOURNAL';
+         WHERE account_code=v_code AND definition_version=v_definition_version AND channel='MANUAL_JOURNAL';
         RAISE EXCEPTION '0054 immutability failure: DELETE unexpectedly succeeded.';
     EXCEPTION WHEN SQLSTATE '55000' THEN
         NULL;
