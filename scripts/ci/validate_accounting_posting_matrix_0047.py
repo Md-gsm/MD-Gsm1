@@ -75,11 +75,11 @@ def main() -> int:
     require("'45|54'" in o20 and "test_accounting_posting_matrix_0047.sh" in o20,"O-20 migration gates not wired through 0047.")
     require("newlyApplied=45" in windows and "'45|54'" in windows and "chart-of-accounts-0047-posting-matrix-proof.sql" in windows and "Test-AccountingPostingMatrix0047Checksum.ps1" in windows,"Windows PostgreSQL runner not wired through 0047.")
     require("'45|54'" in wchecksum and "migration_version=47" in wchecksum,"Windows 0047 checksum/replay guard incomplete.")
-    require("ApplicationMigrationCount'] = 44" in provision and "ApplicationMigrationMaxVersion'] = 53" in provision,"Installer state not advanced to 43/52.")
-    require("'45|54'" in apply and "'45|54'" in service,"Installer migration history not advanced to 44/53.")
+    require("ApplicationMigrationCount'] = 45" in provision and "ApplicationMigrationMaxVersion'] = 54" in provision,"Installer state not advanced to 0054.")
+    require("'45|54'" in apply and "'45|54'" in service,"Installer migration history not advanced to 45/54.")
     require("'45|54'" in disposable and "'45|54'" in smoke,"Disposable/smoke migration expectations are stale.")
     require("'45|54'" in v43 and "45|54" in s44 and "45|54" in s45 and "45|54" in s46 and "'45|54'" in c45 and "'45|54'" in c46,"Prior COA proof/checksum scripts not advanced.")
-    require("Assert.Equal(44, firstMigrationRun.NewlyAppliedVersions.Count)" in orgtests and "Assert.Equal(53, firstMigrationRun.NewlyAppliedVersions.Max())" in orgtests,"Organization migration-chain assertions stale for Migration 0053.")
+    require("Assert.Equal(45, firstMigrationRun.NewlyAppliedVersions.Count)" in orgtests and "Assert.Equal(54, firstMigrationRun.NewlyAppliedVersions.Max())" in orgtests,"Organization migration-chain assertions stale for Migration 0053.")
     print("PASS: COA 0047 exact 39-event, 31-field, 78-line design matrix; evidence lineage; Posting-blocked/R2-safe contract; Linux/Windows migration and replay wiring.")
     return 0
 
