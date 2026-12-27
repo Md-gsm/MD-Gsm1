@@ -199,6 +199,21 @@ public partial class ChartOfAccountsWindow : Window
         AddPair("منبع سلسله‌مراتب", $"{account.HierarchySourceRef} · نسخه {account.HierarchySourceVersion}");
         AddPair("تصمیم سلسله‌مراتب", $"{account.HierarchyDecisionRef} · نسخه {account.HierarchyDecisionVersion}");
 
+        AddSection("شواهد منشأ تعریف حساب");
+        foreach (var evidence in account.DefinitionSources.OrderBy(item => item.AttributeName, StringComparer.Ordinal)
+                     .ThenBy(item => item.SourceRef, StringComparer.Ordinal))
+        {
+            AddPair("ویژگی تعریف", evidence.AttributeName);
+            AddPair("نوع منبع", evidence.SourceKind);
+            AddPair("وضعیت شاهد", evidence.EvidenceStatus);
+            AddPair("منبع", $"{evidence.SourceRef} · نسخه {evidence.SourceVersion}");
+            AddPair("محل شاهد", evidence.SourceLocator);
+            AddPair("مقدار مستند", FormatJson(evidence.SourceValue));
+            if (!string.IsNullOrWhiteSpace(evidence.DecisionRef))
+                AddPair("تصمیم", $"{evidence.DecisionRef} · نسخه {evidence.DecisionVersion}");
+            AddDivider();
+        }
+
         AddSection("شواهد ساختار درخت");
         foreach (var evidence in account.HierarchyEvidence.OrderBy(item => item.AttributeName, StringComparer.Ordinal))
         {
