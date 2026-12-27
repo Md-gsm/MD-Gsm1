@@ -278,10 +278,15 @@ ORDER BY d.account_code;
 DO $versioned_definitions$
 DECLARE
     v_new_rows integer;
+    v_new_accounts integer;
     v_current_rows integer;
     v_wrong_next_version integer;
 BEGIN
     SELECT count(*) INTO v_new_rows
+      FROM accounting.coa_account_definitions
+     WHERE definition_reason LIKE 'Migration 0054:%';
+
+    SELECT count(DISTINCT account_code) INTO v_new_accounts
       FROM accounting.coa_account_definitions
      WHERE definition_reason LIKE 'Migration 0054:%';
 
@@ -290,17 +295,21 @@ BEGIN
      WHERE definition_reason LIKE 'Migration 0054:%';
 
     SELECT count(*) INTO v_wrong_next_version
-      FROM accounting.coa_current_account_definitions d
-      JOIN accounting.coa_account_definitions prior
-        ON prior.account_code=d.account_code
-       AND prior.definition_version=d.definition_version-1
+      FROM accounting.coa_account_definitions d
+      LEFT JOIN LATERAL (
+          SELECT max(prior.definition_version) AS previous_version
+            FROM accounting.coa_account_definitions prior
+           WHERE prior.account_code=d.account_code
+             AND prior.definition_version<d.definition_version
+      ) prior ON true
      WHERE d.definition_reason LIKE 'Migration 0054:%'
-       AND d.definition_version<>prior.definition_version+1;
+       AND (prior.previous_version IS NULL
+            OR d.definition_version<>prior.previous_version+1);
 
-    IF v_new_rows<>81 OR v_current_rows<>81 OR v_wrong_next_version<>0 THEN
+    IF v_new_rows<>81 OR v_new_accounts<>81 OR v_current_rows<>81 OR v_wrong_next_version<>0 THEN
         RAISE EXCEPTION
-            'Migration 0054 must append and expose exactly 81 next-version definitions; inserted/current/invalid = %/%/%.',
-            v_new_rows,v_current_rows,v_wrong_next_version
+            'Migration 0054 must append one next-version definition for each of 81 accounts and expose all 81 as current; rows/accounts/current/invalid = %/%/%/%.',
+            v_new_rows,v_new_accounts,v_current_rows,v_wrong_next_version
             USING ERRCODE='55000';
     END IF;
 END;
