@@ -159,7 +159,7 @@ def main() -> int:
     ):
         require(marker in proof, f"Runtime PostgreSQL 18 ACL proof is missing: {marker}")
     require("migration_version=52" in checksum_test and "43|52" in checksum_test and
-            "changed Migration 0052 checksum" in checksum_test,
+            "Changed Migration 0052 checksum" in checksum_test,
             "Windows migration replay/checksum rejection proof is incomplete.")
 
     print("PASS: Migration 0052 checksum/registry, immutable 81-account read projection, one-view-only Runtime ACL, finance.read API, client evidence validation and Posting fail-closed contract.")
