@@ -36,17 +36,9 @@ GRANT SELECT, INSERT ON TABLE
     accounting.initial_fiscal_period_receipts
 TO mdgsm_runtime;
 
--- Bounded read-only capability for the versioned Chart of Accounts.
--- Views expose the current approved projection; source tables expose exact evidence.
-GRANT SELECT ON TABLE
-    accounting.coa_account_groups,
-    accounting.coa_account_hierarchy_versions,
-    accounting.coa_account_hierarchy_nodes,
-    accounting.coa_account_registry,
-    accounting.coa_current_account_catalog,
-    accounting.coa_current_account_canonical_features,
-    accounting.coa_current_subledger_contracts
-TO mdgsm_runtime;
+-- Bounded read-only capability: one owner-secured COA projection only.
+-- Underlying registry, title, hierarchy, feature and subledger sources remain private.
+GRANT SELECT ON TABLE accounting.coa_current_chart_of_accounts TO mdgsm_runtime;
 
 SET ROLE mdgsm_runtime;
 DO $$
@@ -76,27 +68,20 @@ BEGIN
         RAISE EXCEPTION 'mdgsm_runtime has an out-of-scope first-run Accounting privilege';
     END IF;
 
-    FOREACH object_name IN ARRAY ARRAY[
-        'accounting.coa_account_groups',
-        'accounting.coa_account_hierarchy_versions',
-        'accounting.coa_account_hierarchy_nodes',
-        'accounting.coa_account_registry',
-        'accounting.coa_current_account_catalog',
-        'accounting.coa_current_account_canonical_features',
-        'accounting.coa_current_subledger_contracts'
-    ] LOOP
-        IF NOT has_table_privilege(current_user, object_name, 'SELECT') THEN
-            RAISE EXCEPTION 'mdgsm_runtime lacks required read access to %', object_name;
-        END IF;
-        IF has_table_privilege(current_user, object_name, 'INSERT')
-           OR has_table_privilege(current_user, object_name, 'UPDATE')
-           OR has_table_privilege(current_user, object_name, 'DELETE')
-           OR has_table_privilege(current_user, object_name, 'TRUNCATE')
-           OR has_table_privilege(current_user, object_name, 'REFERENCES')
-           OR has_table_privilege(current_user, object_name, 'TRIGGER') THEN
-            RAISE EXCEPTION 'mdgsm_runtime has a forbidden write/DDL-adjacent privilege on %', object_name;
-        END IF;
-    END LOOP;
+    IF NOT has_table_privilege(current_user, 'accounting.coa_current_chart_of_accounts', 'SELECT')
+       OR has_table_privilege(current_user, 'accounting.coa_current_chart_of_accounts', 'INSERT')
+       OR has_table_privilege(current_user, 'accounting.coa_current_chart_of_accounts', 'UPDATE')
+       OR has_table_privilege(current_user, 'accounting.coa_current_chart_of_accounts', 'DELETE')
+       OR has_table_privilege(current_user, 'accounting.coa_current_chart_of_accounts', 'TRUNCATE')
+       OR has_table_privilege(current_user, 'accounting.coa_account_registry', 'SELECT')
+       OR has_table_privilege(current_user, 'accounting.coa_account_groups', 'SELECT')
+       OR has_table_privilege(current_user, 'accounting.coa_account_hierarchy_versions', 'SELECT')
+       OR has_table_privilege(current_user, 'accounting.coa_account_hierarchy_nodes', 'SELECT')
+       OR has_table_privilege(current_user, 'accounting.coa_current_account_catalog', 'SELECT')
+       OR has_table_privilege(current_user, 'accounting.coa_current_account_canonical_features', 'SELECT')
+       OR has_table_privilege(current_user, 'accounting.coa_current_subledger_contracts', 'SELECT') THEN
+        RAISE EXCEPTION 'Runtime COA access must be SELECT-only on the single approved projection, with all source objects hidden';
+    END IF;
 
     IF has_table_privilege(current_user, 'accounting.journals', 'INSERT')
        OR has_table_privilege(current_user, 'accounting.journal_lines', 'INSERT')
@@ -107,4 +92,4 @@ END
 $$;
 RESET ROLE;
 
-SELECT 'PASS: mdgsm_runtime has first-run FiscalPeriod SELECT/INSERT and COA SELECT-only access.' AS result;
+SELECT 'PASS: mdgsm_runtime has first-run FiscalPeriod SELECT/INSERT and SELECT-only access to the single COA projection.' AS result;
