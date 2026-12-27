@@ -135,6 +135,21 @@ public sealed class GenericPostingWriterTests
 
 
     [Fact]
+    public async Task Posting_is_blocked_when_validated_source_organization_does_not_own_the_open_period()
+    {
+        var fixture = new Fixture();
+        var writer = fixture.CreateWriter([new CopyingValidator("Sales")]);
+        var mismatchedOrganization = fixture.Envelope() with { OrganizationId = Guid.CreateVersion7() };
+
+        var result = await writer.PostAsync(mismatchedOrganization);
+
+        Assert.Equal(GenericPostingOutcome.PostingBlocked, result.Outcome);
+        Assert.Equal("accounting_posting_preflight_blocked", result.ReasonCode);
+        Assert.Equal(0, fixture.AmountCalculator.Calls);
+        Assert.Equal(0, fixture.Persistence.Calls);
+    }
+
+    [Fact]
     public async Task Deterministic_calculator_uses_only_registered_integer_IRR_bases_and_conditions()
     {
         var fixture = new Fixture();
