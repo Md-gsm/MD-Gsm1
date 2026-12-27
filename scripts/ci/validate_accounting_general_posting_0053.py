@@ -39,7 +39,7 @@ def main() -> int:
     require("AUTHORIZED_IN_PR" in rows[0] and "POSTGRESQL 18" in rows[0],
             "Migration 0053 must be explicitly authorized only for PR/disposable verification.")
 
-    preflight = re.search(r"DO \\$preflight\\$(.*?)\\$preflight\\$;", migration, re.DOTALL | re.IGNORECASE)
+    preflight = re.search(r"DO \$preflight\$(.*?)\$preflight\$;", migration, re.DOTALL | re.IGNORECASE)
     require(preflight is not None, "Migration 0053 preflight block is missing.")
     require("posting_origin" not in preflight.group(1).lower(),
             "Preflight references posting_origin before Migration 0053 adds that column.")
