@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""Static guard for the FiscalPeriod lifecycle and migration/runtime wiring."""
+from __future__ import annotations
+import hashlib
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+def fail(message: str) -> None:
+    print(f"FiscalPeriod lifecycle validation failed: {message}", file=sys.stderr)
+    raise SystemExit(1)
+
+def read(path: str) -> str:
+    file = ROOT / path
+    if not file.is_file():
+        fail(f"required file missing: {path}")
+    return file.read_text(encoding="utf-8")
+
+migrations = {
+    55: "database/migrations/0055_accounting_fiscal_period_lifecycle.sql",
+    56: "database/migrations/0056_identityaccess_fiscal_period_create_permission.sql",
+}
+registry = read("docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md")
+manifest = read("SHA256SUMS.txt")
+sql = {n: read(p) for n,p in migrations.items()}
+
+for version, path in migrations.items():
+    digest = hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
+    row_pattern = rf"^\|\s*{version:04d}\s*\|\s*\x60{re.escape(path)}\x60\s*\|[^\n]*$"
+    rows = re.findall(row_pattern, registry, re.MULTILINE)
+    if len(rows) != 1 or "AUTHORIZED_IN_PR" not in rows[0] or digest not in rows[0]:
+        fail(f"Migration {version:04d} registry row must pin exact path/hash and AUTHORIZED_IN_PR.")
+    hashes = re.findall(rf"^([0-9a-f]{{64}})  {re.escape(path)}$", manifest, re.MULTILINE)
+    if hashes != [digest]:
+        fail(f"Migration {version:04d} requires one exact SHA256SUMS entry.")
+
+required_0055 = (
+    "accounting.period_command_receipts",
+    "accounting.period_transition_events",
+    "accounting.period_reopen_requests",
+    "accounting.period_reopen_request_events",
+    "accounting.create_fiscal_period",
+    "accounting.close_fiscal_period",
+    "accounting.request_fiscal_period_reopen",
+    "accounting.approve_fiscal_period_reopen",
+    "accounting.reject_fiscal_period_reopen",
+    "bank_reconciled",
+    "cash_reconciled",
+    "party_subledgers_reconciled",
+    "inventory_reconciled",
+    "tax_reconciled",
+    "suspense_accounts_resolved",
+    "no_pending_journals",
+    "no_pending_approval_manual_journals",
+    "FiscalPeriodCreated",
+    "FiscalPeriodClosed",
+    "FiscalPeriodReopened",
+    "identity.has_live_account_permission",
+    "FOR KEY SHARE",
+    "FOR UPDATE",
+)
+for token in required_0055:
+    if token not in sql[55]:
+        fail(f"Migration 0055 is missing required lifecycle invariant: {token}")
+if sql[55].count("replace(v_definition,'FOR KEY SHARE','FOR UPDATE')") != 2:
+    fail("Both Opening Balance and Journal insert guards must be strengthened from FOR KEY SHARE to FOR UPDATE.")
+request_fn = sql[55].split("CREATE FUNCTION accounting.request_fiscal_period_reopen(",1)[1].split(
+    "CREATE FUNCTION accounting.approve_fiscal_period_reopen(",1)[0]
+if "'finance.period.close'" not in request_fn:
+    fail("Reopen request creation must use finance.period.close; final decisions remain Owner-only.")
+if "v_request.requested_by_account_id=p_approver_account_id" not in sql[55]:
+    fail("Database must reject reopen self-approval.")
+if "CREATE TRIGGER tr_accounting_period_transition_event_insert" not in sql[55]:
+    fail("Append-only transition insert guard is missing.")
+
+if "finance.period.create" not in sql[56] or "role_key IN ('super_admin','accountant')" not in sql[56]:
+    fail("Migration 0056 must seed finance.period.create for Accountant and Owner only.")
+if "role_key NOT IN ('accountant','super_admin')" not in sql[56]:
+    fail("Migration 0056 must reject unapproved role grants.")
+if "mdgsm_runtime" in sql[56]:
+    fail("Migration 0056 must not activate runtime authorization or broad database grants.")
+
+permissions = json.loads(read("identityaccess-permissions.json"))
+if permissions.get("catalogVersion") != "2.2.1":
+    fail("IdentityAccess catalog version must be 2.2.1.")
+if permissions.get("ownerApprovedExtensionPermissions") != ["finance.period.create"]:
+    fail("Only finance.period.create may be listed as the Product Owner-approved extension.")
+if len(permissions.get("permissions", [])) != 70 or permissions.get("runtimeAuthorization") is not False:
+    fail("IdentityAccess catalog count/runtime gate has changed unexpectedly.")
+extension = next((p for p in permissions["permissions"] if p.get("permissionKey") == "finance.period.create"), None)
+if extension is None or extension.get("authorizationMode") != "ROLE_GRANTABLE" or extension.get("baseRoleGrants") != ["accountant"] or extension.get("ownerDefaultGrant") is not True or extension.get("runtimeEligible") is not False:
+    fail("finance.period.create must be Accountant-grantable, Owner-default and not separately runtime-activated.")
+
+permission_cs = read("src/Modules/IdentityAccess/Domain/PermissionCatalog.cs")
+permission_tests = read("tests/MDGsm.Domain.Tests/IdentityAccess/ApprovedPermissionCatalogMatrixTests.cs")
+if '"finance.period.create"' not in permission_cs or '"finance.period.create"' not in permission_tests:
+    fail("C# IdentityAccess catalog and golden tests must include finance.period.create.")
+
+runtime = read("database/operations/accounting-first-run-runtime-role-grants.sql")
+for token in (
+    "accounting.period_transition_events",
+    "accounting.period_reopen_requests",
+    "accounting.period_reopen_request_events",
+    "GRANT EXECUTE ON FUNCTION accounting.create_fiscal_period",
+    "GRANT EXECUTE ON FUNCTION accounting.close_fiscal_period",
+    "GRANT EXECUTE ON FUNCTION accounting.request_fiscal_period_reopen",
+    "GRANT EXECUTE ON FUNCTION accounting.approve_fiscal_period_reopen",
+    "GRANT EXECUTE ON FUNCTION accounting.reject_fiscal_period_reopen",
+):
+    if token not in runtime:
+        fail(f"Runtime least-privilege script is missing {token}.")
+if "GRANT INSERT ON TABLE accounting.period_transition_events" in runtime or "GRANT UPDATE ON TABLE accounting.fiscal_periods" in runtime:
+    fail("Runtime must not have direct FiscalPeriod or history DML.")
+
+service = read("src/Modules/Accounting/Application/FiscalPeriodLifecycleService.cs")
+store = read("src/Modules/Accounting/Infrastructure/PostgresFiscalPeriodLifecycleStore.cs")
+endpoint = read("src/Host/Api/Accounting/AccountingFiscalPeriodEndpoints.cs")
+registration = read("src/Modules/Accounting/Infrastructure/AccountingPostgresPersistenceRegistration.cs")
+program = read("src/Host/Api/Program.cs")
+for token, source, label in (
+    ("InitialFiscalPeriodInput.CreateFromPersianYear", service, "Solar Hijri date conversion"),
+    ("IFiscalPeriodLifecycleStore", service, "Application persistence port"),
+    ("accounting.create_fiscal_period", store, "PostgreSQL create command"),
+    ("last_audit_intent_id", store, "AuditIntent read projection"),
+    ("requested_by_account_id,approved_by_account_id", store, "UUID transition actor projection"),
+    ("AddScoped<IFiscalPeriodLifecycleService", registration, "DI registration"),
+    ("EvaluateCurrentPermissionInTransactionAsync", endpoint, "transaction-bound IdentityAccess authorization"),
+    ("app.MapAccountingFiscalPeriods();", program, "API route mapping"),
+):
+    if token not in source:
+        fail(f"{label} is not wired.")
+
+proof = read("tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/fiscal-period-lifecycle-0055-proof.sql")
+if "FOR v_control IN 1..8" not in proof:
+    fail("PostgreSQL proof must reject each of the eight close controls independently.")
+for token in ("period_transition_events","period_reopen_request_events","FiscalPeriodClosed","FiscalPeriodReopened",
+              "opening_balance_guard_document_insert()","opening_balance_guard_journal_insert()"):
+    if token not in proof:
+        fail(f"PostgreSQL proof is missing {token}.")
+
+linux = read("scripts/ci/test_accounting_fiscal_period_0055.sh")
+windows = read("scripts/ci/Test-AccountingFiscalPeriod0055Concurrency.ps1")
+for token in ("fp-lifecycle-insert-first","fp-lifecycle-close-first"):
+    if token not in linux or token not in windows:
+        fail(f"Both two-session lock-order races must run on Linux and Windows: {token}.")
+
+finance = read("scripts/ci/test_accounting_finance_7d.sh")
+windows_runner = read("scripts/Invoke-PostgreSQL18WindowsMigrationTest.ps1")
+workflow = read(".github/workflows/finance-7d-acceptance.yml")
+if "validate_accounting_fiscal_period_lifecycle_0055.py" not in finance or "test_accounting_fiscal_period_0055.sh" not in finance:
+    fail("Finance 7D Linux workflow must invoke lifecycle validator and PostgreSQL proof.")
+if "Test-AccountingFiscalPeriod0055Concurrency.ps1" not in windows_runner or "fiscal-period-lifecycle-0055-proof.sql" not in windows_runner:
+    fail("Windows PostgreSQL runner must execute lifecycle and concurrency proofs.")
+if "47|56" not in workflow or not all(path in workflow for path in migrations.values()):
+    fail("Finance 7D workflow must include migrations 0055/0056 and the current 47|56 chain.")
+
+print("PASS: FiscalPeriod lifecycle SQL, all eight close controls, append-only transition history, independent reopen approval, IdentityAccess permission, AuditIntent, runtime least privilege, API/DI, registry/checksum and Linux/Windows PostgreSQL race wiring.")
