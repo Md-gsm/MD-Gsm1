@@ -242,6 +242,21 @@ public sealed class GenericPostingWriterTests
     }
 
     [Fact]
+    public async Task Posting_is_blocked_when_validated_source_period_or_organization_does_not_match_the_open_period()
+    {
+        var fixture = new Fixture();
+        var writer = fixture.CreateWriter([new CopyingValidator("Sales")]);
+        var mismatchedPeriod = fixture.Envelope() with { FiscalPeriodId = Guid.CreateVersion7() };
+
+        var result = await writer.PostAsync(mismatchedPeriod);
+
+        Assert.Equal(GenericPostingOutcome.PostingBlocked, result.Outcome);
+        Assert.Equal("accounting_posting_preflight_blocked", result.ReasonCode);
+        Assert.Equal(0, fixture.AmountCalculator.Calls);
+        Assert.Equal(0, fixture.Persistence.Calls);
+    }
+
+    [Fact]
     public void Validator_registry_rejects_duplicate_module_ownership()
     {
         var first = new CopyingValidator("Sales");
