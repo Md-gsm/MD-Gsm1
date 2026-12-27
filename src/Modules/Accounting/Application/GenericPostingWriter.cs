@@ -383,7 +383,9 @@ public sealed class GenericPostingWriter(
             Lines = Array.AsReadOnly(rule.Lines.OrderBy(line => line.Sequence)
                 .Select(line => line with
                 {
-                    Evidence = Array.AsReadOnly(line.Evidence.ToArray())
+                    Evidence = Array.AsReadOnly(
+                        (line.Evidence ?? throw new InvalidOperationException(
+                            "Accepted Posting Rule line evidence cannot be null.")).ToArray())
                 }).ToArray()),
             AcceptanceEvidence = rule.AcceptanceEvidence is null
                 ? null
