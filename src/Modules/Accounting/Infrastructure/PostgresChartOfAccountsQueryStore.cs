@@ -56,6 +56,7 @@ public sealed class PostgresChartOfAccountsQueryStore : IChartOfAccountsQuerySto
             hierarchy_decision_ref,
             hierarchy_decision_version::integer,
             feature_evidence::text,
+            hierarchy_sources::text,
             subledger_contract_version::integer,
             gl_owner_module,
             data_owner_module,
@@ -126,73 +127,92 @@ public sealed class PostgresChartOfAccountsQueryStore : IChartOfAccountsQuerySto
 
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
-            var accountCode = reader.GetString(5);
-            var featuresJson = reader.GetString(40);
-            var features = JsonSerializer.Deserialize<ChartOfAccountsFeatureEvidenceDto[]>(
-                featuresJson, JsonOptions) ?? throw new InvalidDataException(
-                    $"COA feature evidence for {accountCode} could not be decoded.");
+            var accountCode = reader.GetString(4);
+            var features = DeserializeRequiredArray<ChartOfAccountsFeatureEvidenceDto>(
+                reader.GetString(36), accountCode, "feature");
+            var hierarchyEvidence = DeserializeRequiredArray<ChartOfAccountsHierarchyEvidenceDto>(
+                reader.GetString(37), accountCode, "hierarchy provenance");
+            if (hierarchyEvidence.Length != 3)
+                throw new InvalidDataException(
+                    $"COA hierarchy provenance for {accountCode} must contain exactly three attribute records.");
 
             ChartOfAccountsSubledgerContractDto? subledger = null;
-            if (!reader.IsDBNull(43))
+            if (!reader.IsDBNull(38))
             {
                 subledger = new ChartOfAccountsSubledgerContractDto(
-                    reader.GetInt32(43),
-                    reader.GetString(47),
+                    reader.GetInt32(38),
+                    reader.GetString(42),
+                    reader.GetString(39),
+                    reader.GetString(40),
+                    reader.GetString(41),
+                    reader.GetString(43),
                     reader.GetString(44),
-                    reader.GetString(45),
-                    reader.GetString(46),
+                    NullableString(reader, 45),
+                    reader.IsDBNull(46) ? Array.Empty<string>() : reader.GetFieldValue<string[]>(46),
+                    reader.IsDBNull(47) ? Array.Empty<string>() : reader.GetFieldValue<string[]>(47),
                     reader.GetString(48),
                     reader.GetString(49),
-                    NullableString(reader, 50),
-                    reader.IsDBNull(51) ? Array.Empty<string>() : reader.GetFieldValue<string[]>(51),
-                    reader.IsDBNull(52) ? Array.Empty<string>() : reader.GetFieldValue<string[]>(52),
-                    reader.GetString(53),
-                    reader.GetString(54),
-                    reader.GetBoolean(55));
+                    reader.GetBoolean(50));
             }
 
             accounts.Add(new ChartOfAccountsAccountRow(
-                reader.GetGuid(4),
+                reader.GetGuid(3),
                 accountCode,
+                reader.GetString(5),
                 reader.GetString(6),
-                reader.GetString(7),
-                reader.GetInt32(16),
-                reader.GetInt32(10),
-                reader.GetInt16(11),
+                reader.GetInt32(14),
+                reader.GetInt32(9),
+                reader.GetInt16(10),
                 reader.GetString(0).Trim(),
+                reader.GetString(11),
                 reader.GetString(12),
-                reader.GetString(13),
-                NullableString(reader, 15),
-                NullableString(reader, 18),
+                NullableString(reader, 13),
+                NullableString(reader, 16),
+                reader.GetString(15),
                 reader.GetString(17),
-                reader.GetString(19),
-                reader.GetString(20),
+                reader.GetString(18),
+                NullableString(reader, 21),
+                NullableString(reader, 22),
                 NullableString(reader, 23),
-                NullableString(reader, 24),
-                NullableString(reader, 25),
-                NullableBoolean(reader, 21),
-                NullableBoolean(reader, 22),
-                NullableDate(reader, 26),
-                NullableDate(reader, 27),
-                NullableString(reader, 28),
-                NullableString(reader, 29),
+                NullableBoolean(reader, 19),
+                NullableBoolean(reader, 20),
+                NullableDate(reader, 24),
+                NullableDate(reader, 25),
+                NullableString(reader, 26),
+                NullableString(reader, 27),
+                reader.GetString(28),
+                reader.GetInt32(7),
+                reader.GetString(8),
+                reader.GetString(29),
+                reader.GetInt32(30),
+                reader.GetString(31),
                 reader.GetString(32),
-                reader.GetInt32(8),
-                reader.GetString(9),
-                reader.GetString(33),
-                reader.GetInt32(34),
-                reader.GetString(35),
-                reader.GetString(36),
-                reader.GetInt32(37),
-                reader.GetString(38),
-                reader.GetInt32(39),
+                reader.GetInt32(33),
+                reader.GetString(34),
+                reader.GetInt32(35),
                 features,
+                hierarchyEvidence,
                 subledger,
                 reader.GetString(2),
                 reader.GetInt32(1)));
         }
 
         return accounts;
+    }
+
+    private static T[] DeserializeRequiredArray<T>(string json, string accountCode, string evidenceName)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<T[]>(json, JsonOptions) ??
+                throw new InvalidDataException(
+                    $"COA {evidenceName} for {accountCode} could not be decoded.");
+        }
+        catch (JsonException exception)
+        {
+            throw new InvalidDataException(
+                $"COA {evidenceName} for {accountCode} contains invalid JSON.", exception);
+        }
     }
 
     private static string? NullableString(NpgsqlDataReader reader, int ordinal) =>
