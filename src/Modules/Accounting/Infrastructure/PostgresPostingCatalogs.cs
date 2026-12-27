@@ -213,6 +213,7 @@ public sealed class PostgresAccountCatalog : IAccountCatalog
         // "ACTIVE" is lifecycle only. Posting eligibility remains an independent gate.
         var postingReady = string.Equals(postingEligibility, "ALLOWED", StringComparison.Ordinal);
         var effectivePostable = postable is true && postingReady;
+        var effectiveDirectPostingAllowed = directPostingAllowed is true && postingReady;
 
         var nature = ParseOptionalEnum<AccountNature>(natureText);
         var normalBalance = ParseOptionalEnum<AccountNormalBalance>(normalBalanceText);
@@ -224,7 +225,7 @@ public sealed class PostgresAccountCatalog : IAccountCatalog
             nature,
             normalBalance,
             effectivePostable,
-            directPostingAllowed,
+            effectiveDirectPostingAllowed,
             status,
             effectiveFrom,
             effectiveTo,
