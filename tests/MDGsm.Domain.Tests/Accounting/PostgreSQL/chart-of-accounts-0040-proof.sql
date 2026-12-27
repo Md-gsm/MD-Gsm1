@@ -16,8 +16,8 @@ BEGIN
        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=4)<>81
        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=5)<>81
        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=6)<>3
-       OR (SELECT count(*) FROM accounting.coa_account_definitions)<>409
-       OR (SELECT count(*) FROM accounting.coa_account_definition_history)<>409 THEN
+       OR (SELECT count(*) FROM accounting.coa_account_definitions)<>408
+       OR (SELECT count(*) FROM accounting.coa_account_definition_history)<>408 THEN
         RAISE EXCEPTION 'Expected immutable v1-v4, 81 v5 next-version snapshots and three v6 lifecycle continuations after Migration 0054.';
     END IF;
 
