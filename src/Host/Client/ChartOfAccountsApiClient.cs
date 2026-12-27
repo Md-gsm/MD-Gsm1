@@ -146,14 +146,35 @@ public sealed class ChartOfAccountsApiClient(HttpClient httpClient)
             string.IsNullOrWhiteSpace(account.HierarchyDecisionRef) ||
             account.Features is null ||
             account.Features.Count != 12 ||
+            account.Features.Any(feature => feature is null) ||
             account.Features.Select(feature => feature.FeatureName).Distinct(StringComparer.Ordinal).Count() != 12 ||
             account.Features.Any(feature =>
                 string.IsNullOrWhiteSpace(feature.FeatureName) ||
                 string.IsNullOrWhiteSpace(feature.FeatureStatus) ||
+                string.IsNullOrWhiteSpace(feature.SourceEvidenceStatus) ||
                 string.IsNullOrWhiteSpace(feature.SourceRef) ||
                 string.IsNullOrWhiteSpace(feature.SourceLocator)) ||
+            account.HierarchyEvidence is null ||
+            account.HierarchyEvidence.Count != 3 ||
+            !new HashSet<string>(account.HierarchyEvidence.Select(evidence => evidence.AttributeName), StringComparer.Ordinal)
+                .SetEquals(["account_group_code", "canonical_level", "parent_node_code"]) ||
+            account.HierarchyEvidence.Any(evidence => evidence is null ||
+                string.IsNullOrWhiteSpace(evidence.SourceKind) ||
+                string.IsNullOrWhiteSpace(evidence.EvidenceStatus) ||
+                string.IsNullOrWhiteSpace(evidence.SourceRef) ||
+                evidence.SourceVersion <= 0 ||
+                string.IsNullOrWhiteSpace(evidence.SourceLocator) ||
+                evidence.SourceValue.ValueKind == JsonValueKind.Undefined ||
+                (evidence.DecisionRef is null) != (evidence.DecisionVersion is null) ||
+                (evidence.DecisionVersion is not null and <= 0)) ||
             account.Subledger is null ||
             account.Subledger.ContractVersion <= 0 ||
+            string.IsNullOrWhiteSpace(account.Subledger.GlOwnerModule) ||
+            string.IsNullOrWhiteSpace(account.Subledger.DataOwnerModule) ||
+            string.IsNullOrWhiteSpace(account.Subledger.SourceOwnerModule) ||
+            string.IsNullOrWhiteSpace(account.Subledger.ContractStatus) ||
+            string.IsNullOrWhiteSpace(account.Subledger.SubledgerType) ||
+            string.IsNullOrWhiteSpace(account.Subledger.ReconciliationMethod) ||
             account.Subledger.PostingEligibility != "BLOCKED" ||
             account.Subledger.RuntimeReconciliationEnabled ||
             account.Children is null)
