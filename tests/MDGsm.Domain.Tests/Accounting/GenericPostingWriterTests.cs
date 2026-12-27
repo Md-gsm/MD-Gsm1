@@ -9,8 +9,6 @@ namespace MDGsm.Domain.Tests.Accounting;
 public sealed class GenericPostingWriterTests
 {
     private static readonly DateOnly EffectiveDate = new(2026, 6, 15);
-    private static readonly DateTimeOffset UtcNow = new(2026, 6, 15, 8, 0, 0, TimeSpan.Zero);
-
     [Fact]
     public async Task Unregistered_source_module_is_rejected_without_catalog_or_persistence_access()
     {
@@ -149,7 +147,7 @@ public sealed class GenericPostingWriterTests
         {
             Rule = rule ?? AcceptedRule("FE-03");
             var period = new FiscalPeriod(
-                Guid.CreateVersion7(),
+                FiscalPeriodId,
                 OrganizationId,
                 new DateOnly(2026, 1, 1),
                 new DateOnly(2026, 12, 31),
@@ -169,6 +167,7 @@ public sealed class GenericPostingWriterTests
         }
 
         public Guid OrganizationId { get; } = Guid.CreateVersion7();
+        public Guid FiscalPeriodId { get; } = Guid.CreateVersion7();
         public PostingRuleDefinition Rule { get; }
         public RuleCatalog RuleCatalog { get; }
         public PostingPreflightService Preflight { get; }
@@ -193,7 +192,7 @@ public sealed class GenericPostingWriterTests
                 Rule.FinancialEventId,
                 "1",
                 OrganizationId,
-                Guid.CreateVersion7(),
+                FiscalPeriodId,
                 EffectiveDate,
                 true,
                 new string('a', 64),
