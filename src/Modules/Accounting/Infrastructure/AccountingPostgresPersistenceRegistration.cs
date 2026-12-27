@@ -14,6 +14,8 @@ public static class AccountingPostgresPersistenceRegistration
     {
         ArgumentNullException.ThrowIfNull(services);
 
+        services.AddScoped<IFiscalPeriodLifecycleStore, PostgresFiscalPeriodLifecycleStore>();
+        services.AddScoped<IFiscalPeriodLifecycleService, FiscalPeriodLifecycleService>();
         services.AddScoped<PostgresInitialFiscalPeriodPersistenceStore>();
         services.AddScoped<IInitialFiscalPeriodPersistenceStore>(provider =>
             provider.GetRequiredService<PostgresInitialFiscalPeriodPersistenceStore>());
