@@ -131,6 +131,101 @@ public sealed class GenericPostingWriterTests
         Assert.Equal("accounting_posting_persistence_outcome_requires_receipt_reconciliation", result.ReasonCode);
     }
 
+
+    [Fact]
+    public async Task Deterministic_calculator_uses_only_registered_integer_IRR_bases_and_conditions()
+    {
+        var fixture = new Fixture();
+        var calculator = new DeterministicPostingAmountCalculator();
+        var rule = fixture.Rule with
+        {
+            Lines = Array.AsReadOnly(new[]
+            {
+                CreatePostingLine(1, "1101", PostingRuleLineSide.Debit, "ALWAYS", "SOURCE_AMOUNT"),
+                CreatePostingLine(2, "4101", PostingRuleLineSide.Credit, "ALWAYS", "SOURCE_AMOUNT"),
+                CreatePostingLine(3, "5301", PostingRuleLineSide.Debit, "IF_DISCOUNT_GRANTED", "DISCOUNT_AMOUNT"),
+                CreatePostingLine(4, "5302", PostingRuleLineSide.Credit, "IF_DISCOUNT_GRANTED", "DISCOUNT_AMOUNT")
+            })
+        };
+        var source = Copy(fixture.Envelope(new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["amount_irr"] = "100",
+            ["discount_amount_irr"] = "20",
+            ["discount_granted"] = "false"
+        }));
+
+        var lines = await calculator.CalculateAsync(rule, source, null, CancellationToken.None);
+
+        Assert.Equal(2, lines.Count);
+        Assert.Equal(new long[] { 100, 100 }, lines.Select(line => line.AmountIrr));
+        Assert.DoesNotContain(lines, line => line.Sequence is 3 or 4);
+    }
+
+    [Fact]
+    public async Task Deterministic_calculator_rejects_unknown_conditions_and_non_integer_or_negative_amounts()
+    {
+        var fixture = new Fixture();
+        var calculator = new DeterministicPostingAmountCalculator();
+        var unknownCondition = fixture.Rule with
+        {
+            Lines = Array.AsReadOnly(new[]
+            {
+                CreatePostingLine(1, "1101", PostingRuleLineSide.Debit, "EXECUTE_SQL", "SOURCE_AMOUNT"),
+                CreatePostingLine(2, "4101", PostingRuleLineSide.Credit, "ALWAYS", "SOURCE_AMOUNT")
+            })
+        };
+        var source = Copy(fixture.Envelope());
+
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await calculator.CalculateAsync(unknownCondition, source, null, CancellationToken.None));
+
+        foreach (var invalidAmount in new[] { "-100", "+100", "100.00", "1,000", " 100 ", "0" })
+        {
+            var invalidSource = source with
+            {
+                Values = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["amount_irr"] = invalidAmount
+                }
+            };
+            await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+                await calculator.CalculateAsync(fixture.Rule, invalidSource, null, CancellationToken.None));
+        }
+    }
+
+    [Fact]
+    public async Task Deterministic_tax_condition_requires_an_explicit_true_or_false_and_accepted_policy()
+    {
+        var fixture = new Fixture();
+        var calculator = new DeterministicPostingAmountCalculator();
+        var rule = fixture.Rule with
+        {
+            Lines = Array.AsReadOnly(new[]
+            {
+                CreatePostingLine(1, "1101", PostingRuleLineSide.Debit, "ALWAYS", "SOURCE_AMOUNT"),
+                CreatePostingLine(2, "4101", PostingRuleLineSide.Credit, "ALWAYS", "SOURCE_AMOUNT"),
+                CreatePostingLine(3, "2201", PostingRuleLineSide.Credit, "IF_TAX_APPLICABLE", "TAX_AMOUNT", "VAT")
+            })
+        };
+        var values = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["amount_irr"] = "100",
+            ["tax_amount_irr"] = "9",
+            ["tax_applicable"] = "true"
+        };
+        var source = Copy(fixture.Envelope(values));
+        var policy = new TaxPolicySnapshot(1, "VAT-2026-v1", "tax-matrix",
+            new DateOnly(2026, 1, 1), null, true);
+
+        var withoutPolicy = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await calculator.CalculateAsync(rule, source, null, CancellationToken.None));
+        Assert.Contains("Tax Policy", withoutPolicy.Message, StringComparison.Ordinal);
+
+        var lines = await calculator.CalculateAsync(rule, source, policy, CancellationToken.None);
+        Assert.Equal(3, lines.Count);
+        Assert.Equal(9, lines.Single(line => line.Sequence == 3).AmountIrr);
+    }
+
     [Fact]
     public void Validator_registry_rejects_duplicate_module_ownership()
     {
@@ -263,6 +358,7 @@ public sealed class GenericPostingWriterTests
         public ValueTask<IReadOnlyList<PostingCalculatedLine>> CalculateAsync(
             PostingRuleDefinition acceptedRule,
             ValidatedPostingSourceEvent sourceEvent,
+            TaxPolicySnapshot? taxPolicy,
             CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
