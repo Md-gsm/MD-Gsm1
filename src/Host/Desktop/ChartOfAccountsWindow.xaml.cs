@@ -182,8 +182,8 @@ public partial class ChartOfAccountsWindow : Window
         AddPair("طبقه حساب", account.AccountClass ?? "حل‌نشده");
         AddPair("ماهیت", account.Nature ?? "حل‌نشده");
         AddPair("مانده طبیعی", account.NormalBalance ?? "حل‌نشده");
-        AddPair("تاریخ اثر از", account.EffectiveFrom?.ToString("yyyy/MM/dd", CultureInfo.InvariantCulture) ?? "تعریف نشده");
-        AddPair("تاریخ اثر تا", account.EffectiveTo?.ToString("yyyy/MM/dd", CultureInfo.InvariantCulture) ?? "بدون پایان");
+        AddPair("تاریخ اثر از", FormatPersianDate(account.EffectiveFrom) ?? "تعریف نشده");
+        AddPair("تاریخ اثر تا", FormatPersianDate(account.EffectiveTo) ?? "بدون پایان");
         AddPair("دلیل تعریف", account.DefinitionReason);
 
         AddSection("کنترل ثبت مستقیم");
@@ -203,6 +203,7 @@ public partial class ChartOfAccountsWindow : Window
         {
             AddSection("قرارداد زیرمعین و تطبیق");
             AddPair("وضعیت قرارداد", subledger.ContractStatus);
+            AddPair("مالک دفترکل", subledger.GlOwnerModule);
             AddPair("مالک داده", subledger.DataOwnerModule);
             AddPair("مالک رویداد مبدأ", subledger.SourceOwnerModule);
             AddPair("نوع زیرمعین", subledger.SubledgerType);
@@ -210,6 +211,8 @@ public partial class ChartOfAccountsWindow : Window
             AddPair("حساب کنترل دفترکل", subledger.GlControlAccountCode ?? "تعیین نشده");
             AddPair("ابعاد لازم", string.Join("، ", subledger.RequiredDimensions));
             AddPair("شواهد لازم", string.Join("، ", subledger.RequiredSourceEvidence));
+            AddPair("وضعیت Posting زیرمعین", subledger.PostingEligibility);
+            AddPair("تطبیق Runtime فعال", subledger.RuntimeReconciliationEnabled ? "بله" : "خیر");
             AddCode(subledger.ContractPayloadJson);
         }
 
@@ -332,6 +335,28 @@ public partial class ChartOfAccountsWindow : Window
             Background = Brush("#E2E8F0"),
             Margin = new Thickness(0, 6, 0, 4)
         });
+
+    private static string? FormatPersianDate(DateOnly? value)
+    {
+        if (value is null)
+            return null;
+
+        var date = value.Value;
+        var calendar = new PersianCalendar();
+        var gregorian = date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified);
+        return $"{ToPersianDigits(calendar.GetYear(gregorian))}/{ToPersianDigits(calendar.GetMonth(gregorian))}/{ToPersianDigits(calendar.GetDayOfMonth(gregorian))}";
+    }
+
+    private static string ToPersianDigits(int value)
+    {
+        const string western = "0123456789";
+        const string persian = "۰۱۲۳۴۵۶۷۸۹";
+        return new string(value.ToString(CultureInfo.InvariantCulture).Select(character =>
+        {
+            var index = western.IndexOf(character);
+            return index >= 0 ? persian[index] : character;
+        }).ToArray());
+    }
 
     private static string FormatJson(JsonElement value) =>
         value.ValueKind == JsonValueKind.Undefined ? "—" : value.ToString();
