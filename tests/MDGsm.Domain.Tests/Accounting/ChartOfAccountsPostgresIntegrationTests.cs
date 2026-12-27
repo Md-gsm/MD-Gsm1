@@ -1,0 +1,161 @@
+using System.Data;
+using MDGsm.Accounting.Application;
+using MDGsm.Accounting.Contracts;
+using MDGsm.Accounting.Infrastructure;
+using Npgsql;
+using Xunit;
+
+namespace MDGsm.Domain.Tests.Accounting;
+
+public sealed class ChartOfAccountsPostgresIntegrationTests
+{
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task PostgreSql18_reads_the_complete_versioned_chart_and_preserves_filters_and_ancestors()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("MDGSM_ACCOUNTING_TEST_CONNECTION_STRING");
+        Assert.False(string.IsNullOrWhiteSpace(connectionString),
+            "The isolated PostgreSQL 18 integration connection string is required.");
+
+        await using var dataSource = NpgsqlDataSource.Create(connectionString!);
+        await using var connection = await dataSource.OpenConnectionAsync();
+        await AssertDisposablePostgreSql18Async(connection);
+
+        await using (var roleCommand = new NpgsqlCommand("SET ROLE mdgsm_runtime;", connection))
+            await roleCommand.ExecuteNonQueryAsync();
+
+        await using var transaction = await connection.BeginTransactionAsync(
+            IsolationLevel.RepeatableRead);
+
+        var service = new ChartOfAccountsQueryService(new PostgresChartOfAccountsQueryStore());
+        var catalog = await service.GetCatalogAsync(
+            connection, transaction, new ChartOfAccountsQueryRequest(), CancellationToken.None);
+
+        Assert.Equal("ChartOfAccounts/1.0", catalog.ContractVersion);
+        Assert.True(catalog.HierarchyVersion > 0);
+        Assert.Equal(81, catalog.TotalAccountCount);
+        Assert.Equal(81, catalog.MatchedAccountCount);
+        Assert.Equal(81, catalog.VisibleAccountCount);
+        Assert.Equal(6, catalog.Groups.Count);
+        Assert.Equal(
+            new[] { "دارایی‌ها", "بدهی‌ها", "حقوق مالکانه", "درآمد و کاهنده درآمد", "بهای تمام‌شده", "هزینه‌ها" },
+            catalog.Groups.OrderBy(group => group.Ordinal).Select(group => group.TitleFa).ToArray());
+
+        var all = Flatten(catalog.Groups.SelectMany(group => group.Accounts)).ToArray();
+        Assert.Equal(81, all.Length);
+        Assert.DoesNotContain(all, account => account.AccountCode == "110809");
+        Assert.Equal(81, all.Select(account => account.AccountCode).Distinct(StringComparer.Ordinal).Count());
+        Assert.All(all, account =>
+        {
+            Assert.Equal("ACTIVE", account.LifecycleStatus);
+            Assert.Equal("BLOCKED", account.PostingEligibility);
+            Assert.NotEqual(true, account.Postable);
+            Assert.NotEqual(true, account.DirectPostingAllowed);
+            Assert.Equal(12, account.Features.Count);
+            Assert.Equal(12, account.Features.Select(feature => feature.FeatureName)
+                .Distinct(StringComparer.Ordinal).Count());
+            Assert.NotEmpty(account.DefinitionSources);
+            Assert.Equal(
+                account.DefinitionSources.Count,
+                account.DefinitionSources.Select(evidence => (evidence.AttributeName, evidence.SourceRef))
+                    .Distinct().Count());
+            Assert.All(account.DefinitionSources, evidence =>
+            {
+                Assert.False(string.IsNullOrWhiteSpace(evidence.AttributeName));
+                Assert.False(string.IsNullOrWhiteSpace(evidence.SourceKind));
+                Assert.False(string.IsNullOrWhiteSpace(evidence.EvidenceStatus));
+                Assert.False(string.IsNullOrWhiteSpace(evidence.SourceRef));
+                Assert.True(evidence.SourceVersion > 0);
+                Assert.False(string.IsNullOrWhiteSpace(evidence.SourceLocator));
+                Assert.NotEqual(System.Text.Json.JsonValueKind.Undefined, evidence.SourceValue.ValueKind);
+                Assert.Equal(evidence.DecisionRef is null, evidence.DecisionVersion is null);
+                Assert.True(evidence.DecisionVersion is null or > 0);
+            });
+            Assert.Equal(
+                new[] { "account_group_code", "canonical_level", "parent_node_code" },
+                account.HierarchyEvidence.OrderBy(evidence => evidence.AttributeName, StringComparer.Ordinal)
+                    .Select(evidence => evidence.AttributeName).ToArray());
+            Assert.All(account.HierarchyEvidence, evidence =>
+            {
+                Assert.False(string.IsNullOrWhiteSpace(evidence.SourceKind));
+                Assert.False(string.IsNullOrWhiteSpace(evidence.EvidenceStatus));
+                Assert.False(string.IsNullOrWhiteSpace(evidence.SourceRef));
+                Assert.True(evidence.SourceVersion > 0);
+                Assert.False(string.IsNullOrWhiteSpace(evidence.SourceLocator));
+                Assert.NotEqual(System.Text.Json.JsonValueKind.Undefined, evidence.SourceValue.ValueKind);
+            });
+            Assert.False(string.IsNullOrWhiteSpace(account.TitleFa));
+            Assert.False(string.IsNullOrWhiteSpace(account.TitleEn));
+            Assert.False(string.IsNullOrWhiteSpace(account.RegistrySourceRef));
+            Assert.False(string.IsNullOrWhiteSpace(account.RegistrySourceLocator));
+            Assert.False(string.IsNullOrWhiteSpace(account.HierarchySourceRef));
+            Assert.False(string.IsNullOrWhiteSpace(account.HierarchyDecisionRef));
+            Assert.NotNull(account.Subledger);
+            Assert.Equal("BLOCKED", account.Subledger!.PostingEligibility);
+            Assert.False(account.Subledger.RuntimeReconciliationEnabled);
+            Assert.False(string.IsNullOrWhiteSpace(account.Subledger.GlOwnerModule));
+            Assert.Equal("ACCOUNTING", account.Subledger.GlOwnerModule);
+        });
+
+        var chequeControl = Assert.Single(all, account => account.AccountCode == "1104");
+        Assert.Equal(2, chequeControl.Level);
+        Assert.Equal("GROUP", chequeControl.ParentNodeKind);
+        Assert.Equal("1", chequeControl.ParentNodeCode);
+        Assert.Contains(chequeControl.Children, child => child.AccountCode == "110401");
+        Assert.All(chequeControl.Children, child => Assert.Equal("1104", child.ParentAccountCode));
+
+        var filtered = await service.GetCatalogAsync(
+            connection, transaction,
+            new ChartOfAccountsQueryRequest(Search: "110401"),
+            CancellationToken.None);
+        Assert.Equal(1, filtered.MatchedAccountCount);
+        Assert.Equal(2, filtered.VisibleAccountCount);
+        var filteredNodes = Flatten(filtered.Groups.SelectMany(group => group.Accounts)).ToArray();
+        Assert.Equal(2, filteredNodes.Length);
+        var context = Assert.Single(filteredNodes, account => account.AccountCode == "1104");
+        Assert.True(context.IsContextNode);
+        var match = Assert.Single(filteredNodes, account => account.AccountCode == "110401");
+        Assert.False(match.IsContextNode);
+        Assert.Equal("1104", match.ParentAccountCode);
+
+        var assets = await service.GetCatalogAsync(
+            connection, transaction,
+            new ChartOfAccountsQueryRequest(GroupCode: "1"),
+            CancellationToken.None);
+        Assert.NotEmpty(assets.Groups.Single(group => group.GroupCode == "1").Accounts);
+        Assert.All(
+            Flatten(assets.Groups.SelectMany(group => group.Accounts)),
+            account => Assert.Equal("1", account.AccountGroupCode));
+
+        var active = await service.GetCatalogAsync(
+            connection, transaction,
+            new ChartOfAccountsQueryRequest(LifecycleStatus: "ACTIVE"),
+            CancellationToken.None);
+        Assert.Equal(81, active.MatchedAccountCount);
+
+        await transaction.CommitAsync();
+    }
+
+    private static IEnumerable<ChartOfAccountsAccountDto> Flatten(
+        IEnumerable<ChartOfAccountsAccountDto> roots)
+    {
+        foreach (var root in roots)
+        {
+            yield return root;
+            foreach (var child in Flatten(root.Children))
+                yield return child;
+        }
+    }
+
+    private static async Task AssertDisposablePostgreSql18Async(NpgsqlConnection connection)
+    {
+        await using var command = new NpgsqlCommand(
+            "SELECT current_setting('server_version_num')::integer, " +
+            "COALESCE(shobj_description((SELECT oid FROM pg_database WHERE datname=current_database()),'pg_database'),'');",
+            connection);
+        await using var reader = await command.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync());
+        Assert.Equal(18, reader.GetInt32(0) / 10000);
+        Assert.Contains("MDGSM_DISPOSABLE_TEST_DB", reader.GetString(1), StringComparison.Ordinal);
+    }
+}

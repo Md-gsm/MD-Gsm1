@@ -1,7 +1,7 @@
--- Accounting first-run runtime privileges.
+-- Accounting runtime privileges.
 -- Apply after the application-owned migrations and after mdgsm_runtime exists.
--- This exposes only the immutable initial FiscalPeriod creation/read path.
--- Later accounting write operations require their own separately scoped grants.
+-- Allows the immutable initial FiscalPeriod bootstrap and read-only COA browsing.
+-- No canonical COA import/edit, journal, posting, subledger write or migration grant is added.
 
 DO $$
 BEGIN
@@ -30,13 +30,20 @@ REVOKE ALL ON ALL SEQUENCES IN SCHEMA accounting FROM mdgsm_runtime;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA accounting FROM mdgsm_runtime;
 GRANT USAGE ON SCHEMA accounting TO mdgsm_runtime;
 
+-- Existing first-run capability: only the fiscal period and its immutable receipt.
 GRANT SELECT, INSERT ON TABLE
     accounting.fiscal_periods,
     accounting.initial_fiscal_period_receipts
 TO mdgsm_runtime;
 
+-- Bounded read-only capability: one owner-secured COA projection only.
+-- Underlying registry, title, hierarchy, feature and subledger sources remain private.
+GRANT SELECT ON TABLE accounting.coa_current_chart_of_accounts TO mdgsm_runtime;
+
 SET ROLE mdgsm_runtime;
 DO $$
+DECLARE
+    object_name text;
 BEGIN
     IF NOT has_schema_privilege(current_user, 'accounting', 'USAGE') THEN
         RAISE EXCEPTION 'mdgsm_runtime lacks Accounting schema USAGE';
@@ -58,10 +65,32 @@ BEGIN
        OR has_table_privilege(current_user, 'accounting.initial_fiscal_period_receipts', 'UPDATE')
        OR has_table_privilege(current_user, 'accounting.initial_fiscal_period_receipts', 'DELETE')
        OR has_table_privilege(current_user, 'accounting.initial_fiscal_period_receipts', 'TRUNCATE') THEN
-        RAISE EXCEPTION 'mdgsm_runtime has an out-of-scope Accounting privilege';
+        RAISE EXCEPTION 'mdgsm_runtime has an out-of-scope first-run Accounting privilege';
+    END IF;
+
+    IF NOT has_table_privilege(current_user, 'accounting.coa_current_chart_of_accounts', 'SELECT')
+       OR has_table_privilege(current_user, 'accounting.coa_current_chart_of_accounts', 'INSERT')
+       OR has_table_privilege(current_user, 'accounting.coa_current_chart_of_accounts', 'UPDATE')
+       OR has_table_privilege(current_user, 'accounting.coa_current_chart_of_accounts', 'DELETE')
+       OR has_table_privilege(current_user, 'accounting.coa_current_chart_of_accounts', 'TRUNCATE')
+       OR has_table_privilege(current_user, 'accounting.coa_account_registry', 'SELECT')
+       OR has_table_privilege(current_user, 'accounting.coa_account_groups', 'SELECT')
+       OR has_table_privilege(current_user, 'accounting.coa_account_hierarchy_versions', 'SELECT')
+       OR has_table_privilege(current_user, 'accounting.coa_account_hierarchy_nodes', 'SELECT')
+       OR has_table_privilege(current_user, 'accounting.coa_current_account_catalog', 'SELECT')
+       OR has_table_privilege(current_user, 'accounting.coa_current_account_canonical_features', 'SELECT')
+       OR has_table_privilege(current_user, 'accounting.coa_account_definition_sources', 'SELECT')
+       OR has_table_privilege(current_user, 'accounting.coa_current_subledger_contracts', 'SELECT') THEN
+        RAISE EXCEPTION 'Runtime COA access must be SELECT-only on the single approved projection, with all source objects hidden';
+    END IF;
+
+    IF has_table_privilege(current_user, 'accounting.journals', 'INSERT')
+       OR has_table_privilege(current_user, 'accounting.journal_lines', 'INSERT')
+       OR has_table_privilege(current_user, 'accounting.opening_balance_documents', 'INSERT') THEN
+        RAISE EXCEPTION 'COA browsing must not imply Journal or opening-balance write access';
     END IF;
 END
 $$;
 RESET ROLE;
 
-SELECT 'PASS: mdgsm_runtime has Accounting first-run SELECT/INSERT only.' AS result;
+SELECT 'PASS: mdgsm_runtime has first-run FiscalPeriod SELECT/INSERT and SELECT-only access to the single COA projection.' AS result;

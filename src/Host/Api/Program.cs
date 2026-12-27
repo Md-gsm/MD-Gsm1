@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 using Npgsql;
 using MDGsm.Api.Security;
 using MDGsm.Api.AuditSecurity;
+using MDGsm.Api.Accounting;
 using MDGsm.Application.Contracts;
 using MDGsm.Persons.Application;
 using MDGsm.IdentityAccess.Application;
@@ -423,6 +424,7 @@ if (builder.Services.Any(descriptor => descriptor.ServiceType == typeof(NpgsqlDa
     app.MapIdentityAccessOwnerAdministration();
     app.MapOwnerOfflineRecoveryEndpoints();
     app.MapOrganizationAccountAssignmentWorkflowEndpoints();
+    app.MapAccountingChartOfAccounts();
 }
 var logger = app.Logger;
 logger.LogInformation("MD-Gsm API starting. Protected Persons requests require a validated PostgreSQL-backed session.");

@@ -25,6 +25,7 @@ public sealed class SessionAuthenticationMiddleware(
     private const string PasswordChangePath = "/api/v1/identity/password/change";
     private const string HeartbeatPath = "/api/v1/identity/heartbeat";
     private const string AccessContextPath = "/api/v1/identity/access-context";
+    private const string AccountingPrefix = "/api/v1/accounting";
 
     public async Task InvokeAsync(HttpContext context)
     {
@@ -34,7 +35,8 @@ public sealed class SessionAuthenticationMiddleware(
         var isPasswordChangeRequest = string.Equals(context.Request.Path.Value, PasswordChangePath, StringComparison.OrdinalIgnoreCase);
         var isHeartbeatRequest = string.Equals(context.Request.Path.Value, HeartbeatPath, StringComparison.OrdinalIgnoreCase);
         var isAccessContextRequest = context.Request.Path.StartsWithSegments(AccessContextPath, StringComparison.OrdinalIgnoreCase);
-        if (!isPersonsRequest && !isAccountManagementRequest && !isOwnerAdministrationRequest && !isPasswordChangeRequest && !isHeartbeatRequest && !isAccessContextRequest)
+        var isAccountingRequest = context.Request.Path.StartsWithSegments(AccountingPrefix, StringComparison.OrdinalIgnoreCase);
+        if (!isPersonsRequest && !isAccountManagementRequest && !isOwnerAdministrationRequest && !isPasswordChangeRequest && !isHeartbeatRequest && !isAccessContextRequest && !isAccountingRequest)
         {
             await next(context);
             return;
