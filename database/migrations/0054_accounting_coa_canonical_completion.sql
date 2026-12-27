@@ -45,10 +45,10 @@ BEGIN
         RAISE EXCEPTION '0054 baseline mismatch: current definition count is not 81.' USING ERRCODE='55000';
     END IF;
     IF (SELECT count(*) FROM accounting.coa_current_account_definitions
-         WHERE definition_version=5 AND account_status='ACTIVE'
+         WHERE account_status='ACTIVE'
            AND posting_eligibility='BLOCKED' AND postable IS NOT TRUE
            AND direct_posting_allowed IS NOT TRUE)<>81 THEN
-        RAISE EXCEPTION '0054 baseline mismatch: current v5 definitions are not all ACTIVE and globally blocked.' USING ERRCODE='55000';
+        RAISE EXCEPTION '0054 baseline mismatch: current definitions are not all ACTIVE and globally blocked.' USING ERRCODE='55000';
     END IF;
     IF (SELECT count(*) FROM accounting.coa_account_canonical_feature_evidence f
          JOIN accounting.coa_current_account_definitions d
@@ -407,6 +407,7 @@ DO $verification$
 DECLARE
     v_accounts integer;
     v_definitions integer;
+    v_prior_preserved integer;
     v_features integer;
     v_channels integer;
     v_manual_blocked integer;
@@ -417,24 +418,40 @@ BEGIN
       FROM accounting.coa_current_account_definitions;
     SELECT count(*) INTO v_definitions
       FROM accounting.coa_current_account_definitions
-     WHERE definition_version=6 AND account_status='ACTIVE'
-       AND posting_eligibility='BLOCKED'
+     WHERE account_status='ACTIVE' AND posting_eligibility='BLOCKED'
        AND postable IS NOT TRUE AND direct_posting_allowed IS NOT TRUE;
+    SELECT count(*) INTO v_prior_preserved
+      FROM accounting.coa_current_account_definitions d
+      JOIN accounting.coa_account_definitions prior
+        ON prior.account_code=d.account_code
+       AND prior.definition_version=d.definition_version-1
+     WHERE (to_jsonb(d)-ARRAY['definition_version','definition_reason','created_at_utc'])
+           IS NOT DISTINCT FROM
+           (to_jsonb(prior)-ARRAY['definition_version','definition_reason','created_at_utc']);
     SELECT count(*) INTO v_features
       FROM accounting.coa_current_account_canonical_features f
       JOIN accounting.coa_current_account_definitions d
         ON d.account_code=f.account_code AND d.definition_version=f.definition_version;
-    SELECT count(*) INTO v_channels FROM accounting.coa_account_channel_dispositions;
+    SELECT count(*) INTO v_channels
+      FROM accounting.coa_account_channel_dispositions c
+      JOIN accounting.coa_current_account_definitions d
+        ON d.account_code=c.account_code AND d.definition_version=c.definition_version;
     SELECT count(*) INTO v_manual_blocked
       FROM accounting.coa_account_channel_dispositions
-     WHERE definition_version=6 AND channel='MANUAL_JOURNAL' AND disposition='BLOCKED';
+     WHERE channel='MANUAL_JOURNAL' AND disposition='BLOCKED'
+       AND EXISTS (SELECT 1 FROM accounting.coa_current_account_definitions d
+                    WHERE d.account_code=accounting.coa_account_channel_dispositions.account_code
+                      AND d.definition_version=accounting.coa_account_channel_dispositions.definition_version);
     SELECT count(*) INTO v_automatic_blocked
       FROM accounting.coa_account_channel_dispositions
-     WHERE definition_version=6 AND channel='AUTOMATIC_POSTING' AND disposition='BLOCKED';
+     WHERE channel='AUTOMATIC_POSTING' AND disposition='BLOCKED'
+       AND EXISTS (SELECT 1 FROM accounting.coa_current_account_definitions d
+                    WHERE d.account_code=accounting.coa_account_channel_dispositions.account_code
+                      AND d.definition_version=accounting.coa_account_channel_dispositions.definition_version);
     SELECT count(*) INTO v_projection
       FROM accounting.coa_current_account_canonical_completion;
 
-    IF v_accounts<>81 OR v_definitions<>81 OR v_features<>972
+    IF v_accounts<>81 OR v_definitions<>81 OR v_prior_preserved<>81 OR v_features<>972
        OR v_channels<>162 OR v_manual_blocked<>81
        OR v_automatic_blocked<>81 OR v_projection<>81
        OR EXISTS (
@@ -447,7 +464,7 @@ BEGIN
        )
        OR EXISTS (
            SELECT 1 FROM accounting.coa_account_canonical_feature_evidence
-            WHERE account_code='110701' AND definition_version=6
+            WHERE account_code='110701' AND definition_version=(SELECT definition_version FROM accounting.coa_current_account_definitions WHERE account_code='110701')
               AND feature_name IN ('Nature','NormalBalance')
               AND feature_status='VERIFIED'
        )
@@ -465,8 +482,8 @@ BEGIN
        OR EXISTS (SELECT 1 FROM accounting.coa_current_account_canonical_completion WHERE account_code='110809')
        OR EXISTS (SELECT 1 FROM accounting.coa_account_channel_dispositions
                    WHERE disposition<>'BLOCKED') THEN
-        RAISE EXCEPTION 'Migration 0054 verification failed: accounts %, v6 %, feature evidence %, channel dispositions %, manual blocked %, automatic blocked %, projection %.',
-            v_accounts,v_definitions,v_features,v_channels,v_manual_blocked,v_automatic_blocked,v_projection
+        RAISE EXCEPTION 'Migration 0054 verification failed: accounts %, current blocked definitions %, preserved prior snapshots %, feature evidence %, current channel dispositions %, manual blocked %, automatic blocked %, projection %.',
+            v_accounts,v_definitions,v_prior_preserved,v_features,v_channels,v_manual_blocked,v_automatic_blocked,v_projection
             USING ERRCODE='55000';
     END IF;
 END;
