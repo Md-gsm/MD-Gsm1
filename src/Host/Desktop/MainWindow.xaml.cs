@@ -574,7 +574,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (option.Id is "ACC-005" or "ACC-006")
+        if (option.Id is "ACC-005" or "ACC-006" or "ACC-009")
         {
             CloseActiveMenu();
             if (!_authenticatedSession.IsUsable || !_authenticatedSession.HasPermission("finance.read"))
