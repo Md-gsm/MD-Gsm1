@@ -79,6 +79,7 @@ BEGIN
        OR has_table_privilege(current_user, 'accounting.coa_account_hierarchy_nodes', 'SELECT')
        OR has_table_privilege(current_user, 'accounting.coa_current_account_catalog', 'SELECT')
        OR has_table_privilege(current_user, 'accounting.coa_current_account_canonical_features', 'SELECT')
+       OR has_table_privilege(current_user, 'accounting.coa_account_definition_sources', 'SELECT')
        OR has_table_privilege(current_user, 'accounting.coa_current_subledger_contracts', 'SELECT') THEN
         RAISE EXCEPTION 'Runtime COA access must be SELECT-only on the single approved projection, with all source objects hidden';
     END IF;
