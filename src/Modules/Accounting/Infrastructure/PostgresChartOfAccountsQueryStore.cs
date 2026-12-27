@@ -56,6 +56,7 @@ public sealed class PostgresChartOfAccountsQueryStore : IChartOfAccountsQuerySto
             hierarchy_decision_ref,
             hierarchy_decision_version::integer,
             feature_evidence::text,
+            definition_sources::text,
             hierarchy_sources::text,
             subledger_contract_version::integer,
             gl_owner_module,
@@ -130,29 +131,33 @@ public sealed class PostgresChartOfAccountsQueryStore : IChartOfAccountsQuerySto
             var accountCode = reader.GetString(4);
             var features = DeserializeRequiredArray<ChartOfAccountsFeatureEvidenceDto>(
                 reader.GetString(36), accountCode, "feature");
+            var definitionSources = DeserializeRequiredArray<ChartOfAccountsDefinitionEvidenceDto>(
+                reader.GetString(37), accountCode, "definition source");
+            ValidateDefinitionEvidence(accountCode, definitionSources);
+
             var hierarchyEvidence = DeserializeRequiredArray<ChartOfAccountsHierarchyEvidenceDto>(
-                reader.GetString(37), accountCode, "hierarchy provenance");
+                reader.GetString(38), accountCode, "hierarchy provenance");
             if (hierarchyEvidence.Length != 3)
                 throw new InvalidDataException(
                     $"COA hierarchy provenance for {accountCode} must contain exactly three attribute records.");
 
             ChartOfAccountsSubledgerContractDto? subledger = null;
-            if (!reader.IsDBNull(38))
+            if (!reader.IsDBNull(39))
             {
                 subledger = new ChartOfAccountsSubledgerContractDto(
-                    reader.GetInt32(38),
-                    reader.GetString(42),
-                    reader.GetString(39),
+                    reader.GetInt32(39),
+                    reader.GetString(43),
                     reader.GetString(40),
                     reader.GetString(41),
-                    reader.GetString(43),
+                    reader.GetString(42),
                     reader.GetString(44),
-                    NullableString(reader, 45),
-                    reader.IsDBNull(46) ? Array.Empty<string>() : reader.GetFieldValue<string[]>(46),
+                    reader.GetString(45),
+                    NullableString(reader, 46),
                     reader.IsDBNull(47) ? Array.Empty<string>() : reader.GetFieldValue<string[]>(47),
-                    reader.GetString(48),
+                    reader.IsDBNull(48) ? Array.Empty<string>() : reader.GetFieldValue<string[]>(48),
                     reader.GetString(49),
-                    reader.GetBoolean(50));
+                    reader.GetString(50),
+                    reader.GetBoolean(51));
             }
 
             accounts.Add(new ChartOfAccountsAccountRow(
@@ -191,6 +196,7 @@ public sealed class PostgresChartOfAccountsQueryStore : IChartOfAccountsQuerySto
                 reader.GetString(34),
                 reader.GetInt32(35),
                 features,
+                definitionSources,
                 hierarchyEvidence,
                 subledger,
                 reader.GetString(2),
@@ -198,6 +204,27 @@ public sealed class PostgresChartOfAccountsQueryStore : IChartOfAccountsQuerySto
         }
 
         return accounts;
+    }
+
+    private static void ValidateDefinitionEvidence(
+        string accountCode,
+        IReadOnlyList<ChartOfAccountsDefinitionEvidenceDto> evidence)
+    {
+        if (evidence.Count == 0 ||
+            evidence.Any(item => string.IsNullOrWhiteSpace(item.AttributeName) ||
+                string.IsNullOrWhiteSpace(item.SourceKind) ||
+                string.IsNullOrWhiteSpace(item.EvidenceStatus) ||
+                string.IsNullOrWhiteSpace(item.SourceRef) ||
+                item.SourceVersion <= 0 ||
+                string.IsNullOrWhiteSpace(item.SourceLocator) ||
+                item.SourceValue.ValueKind == System.Text.Json.JsonValueKind.Undefined ||
+                (item.DecisionRef is null) != (item.DecisionVersion is null) ||
+                (item.DecisionVersion is not null and <= 0)) ||
+            evidence.Select(item => (item.AttributeName, item.SourceRef)).Distinct().Count() != evidence.Count)
+        {
+            throw new InvalidDataException(
+                $"COA definition provenance for {accountCode} is incomplete or contains duplicate sources.");
+        }
     }
 
     private static T[] DeserializeRequiredArray<T>(string json, string accountCode, string evidenceName)
