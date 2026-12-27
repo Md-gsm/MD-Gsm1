@@ -1421,9 +1421,9 @@ e0148a1d2e44209a062f0013c46301b887843a0d18a19976ac1c64f6f9846747  tests/MDGsm.Do
 34599a769909ebd2caefb6ca4b978436a06555d8d8a3deea5882456e692d31c1  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-runtime-read-privileges-0052-proof.sql
 02f79822434e5f0214c154806ddd08d9e87596db333e0eb9f9240fe46c193314  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0037-concurrency-first.sql
 cba7bf96912ff06a938b50c72b47e4ed44767d6f9640dc1dacd102ce18570bd4  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0037-concurrency-second.sql
-0df8ca0d75b1459b96c97968b622cc4872cf2ade9b4fbf8dd9b75c1fb111d1b2  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0038-concurrency-first.sql
+93d33b5532b650f03a4d0dcc1b090050df8bb18c24fd7b25f52ac8bfe13db53f  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0038-concurrency-first.sql
 3097a9ba7d23e4a2d031e4b99dcc8fa9d2f211fc614784b16ae6927f8fb12823  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0038-concurrency-second.sql
-0e5c386844b0f06d97bba28b9b104b53e8d469497cfdeddffe1211be791f14d9  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0039-concurrency-first.sql
+37212076136adc88de39482ed47e2c7350cfbbdcc2f42286db22cf4216cd41b4  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0039-concurrency-first.sql
 08d30933d85759528595fe19932fa9d81f1cb1c9cbb69f76d8cf0fff217c54dc  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0039-concurrency-second.sql
 477f088133968d161a70fea3cad16edd3404a60f074d306e452f5783fc9ef20a  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/finance-7d-acceptance-proof.sql
 a2465267f7b3db3ceb7da8df9c1a59a8543bba32b75e89e280f7fcb466d33623  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/initial-fiscal-period-0009-proof.sql
