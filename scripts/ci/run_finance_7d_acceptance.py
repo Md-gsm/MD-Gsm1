@@ -24,6 +24,10 @@ FILES=[
  "database/migrations/0050_accounting_opening_balances.sql",
  "database/migrations/0052_accounting_coa_runtime_read_model.sql",
  "database/migrations/0053_accounting_general_ledger_posting_core.sql",
+ "database/migrations/0054_accounting_coa_canonical_completion.sql",
+ "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-canonical-0054-proof.sql",
+ "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0040-proof.sql",
+ "scripts/ci/validate_accounting_coa_canonical_completion_0054.py",
  "src/Modules/Accounting/Application/GenericPostingWriter.cs",
  "src/Modules/Accounting/Application/PostingPreflightService.cs",
  "src/Modules/Accounting/Infrastructure/PostgresGenericPostingPersistenceStore.cs",
@@ -154,7 +158,7 @@ def main():
     db=query_db(a.database,root); orphans=db["orphanCounts"]; m=db["matrix"]
     assertions={
       "PostgreSQL18":db["serverVersionNum"]//10000==18,
-      "migrationHistory44_53":db["migrationHistory"]["count"]==44 and db["migrationHistory"]["maxVersion"]==53,
+      "migrationHistory45_54":db["migrationHistory"]["count"]==45 and db["migrationHistory"]["maxVersion"]==54,
       "events39":m["events"]==39,"fields1209":m["fields"]==1209,"lines78":m["lines"]==78,"candidates76":m["candidates"]==76,
       "allEventsPostingBlocked":m["postingBlocked"]==39,"noAcceptedPositiveRules":m["acceptedPositivePostingRules"]==0,
       "allOrphanCountsZero":all(v==0 for v in orphans.values())
