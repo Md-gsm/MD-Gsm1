@@ -67,6 +67,7 @@ public sealed record ChartOfAccountsAccountRow(
     string HierarchyDecisionRef,
     int HierarchyDecisionVersion,
     IReadOnlyList<ChartOfAccountsFeatureEvidenceDto> Features,
+    IReadOnlyList<ChartOfAccountsHierarchyEvidenceDto> HierarchyEvidence,
     ChartOfAccountsSubledgerContractDto? Subledger,
     string GroupTitleFa,
     int GroupOrdinal);
@@ -159,7 +160,7 @@ public sealed class ChartOfAccountsQueryService(IChartOfAccountsQueryStore store
                 row.DefinitionReason, row.TitleVersion, row.TitleDecisionRef,
                 row.RegistrySourceRef, row.RegistrySourceVersion, row.RegistrySourceLocator,
                 row.HierarchySourceRef, row.HierarchySourceVersion, row.HierarchyDecisionRef,
-                row.HierarchyDecisionVersion, row.Features, row.Subledger, children,
+                row.HierarchyDecisionVersion, row.Features, row.HierarchyEvidence, row.Subledger, children,
                 IsContextNode: !matches.Contains(row.AccountCode));
         }
 
