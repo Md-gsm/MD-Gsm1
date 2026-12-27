@@ -45,11 +45,20 @@ public sealed record PostingPreflightResult(
     IReadOnlyList<PostingBlockReason> BlockReasons,
     int? PostingRuleVersion)
 {
+    /// <summary>
+    /// The exact Accepted rule snapshot used by this preflight evaluation.
+    /// Persistence must re-read and lock this version before committing.
+    /// </summary>
+    public PostingRuleDefinition? AcceptedRule { get; init; }
+
     public static PostingPreflightResult Blocked(IEnumerable<PostingBlockReason> reasons, int? ruleVersion = null) =>
         new(false, Array.AsReadOnly(reasons.Distinct().ToArray()), ruleVersion);
 
-    public static PostingPreflightResult Eligible(int ruleVersion) =>
-        new(true, Array.Empty<PostingBlockReason>(), ruleVersion);
+    public static PostingPreflightResult Eligible(PostingRuleDefinition rule)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+        return new(true, Array.Empty<PostingBlockReason>(), rule.Version) { AcceptedRule = rule };
+    }
 }
 
 /// <summary>
@@ -103,6 +112,6 @@ public sealed class PostingPreflightService(
                 return PostingPreflightResult.Blocked([PostingBlockReason.TaxMatrixNotVerified], rule.Version);
         }
 
-        return PostingPreflightResult.Eligible(rule.Version);
+        return PostingPreflightResult.Eligible(rule);
     }
 }
