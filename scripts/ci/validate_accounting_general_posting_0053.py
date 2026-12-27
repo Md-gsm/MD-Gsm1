@@ -62,7 +62,7 @@ def main() -> int:
     ):
         require(marker in migration, f"Migration 0053 is missing required shared-ledger custody: {marker}.")
 
-    require(re.search(r"CREATE CONSTRAINT TRIGGER tr_accounting_journal_lines_deferred_balance\\b.*?DEFERRABLE INITIALLY DEFERRED.*?EXECUTE FUNCTION accounting\\.opening_balance_check_deferred_journal_balance\\(\\)", opening_migration, re.DOTALL) is not None,
+    require(re.search(r"CREATE CONSTRAINT TRIGGER tr_accounting_journal_lines_deferred_balance\b.*?DEFERRABLE INITIALLY DEFERRED.*?EXECUTE FUNCTION accounting\.opening_balance_check_deferred_journal_balance\(\)", opening_migration, re.DOTALL) is not None,
             "Migration 0050 must own the deferred JournalLine balance trigger that Migration 0053 extends.")
 
     upper = migration.upper()
