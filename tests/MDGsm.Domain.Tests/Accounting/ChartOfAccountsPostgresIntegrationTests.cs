@@ -64,7 +64,7 @@ public sealed class ChartOfAccountsPostgresIntegrationTests
             Assert.Equal("BLOCKED", account.Subledger!.PostingEligibility);
             Assert.False(account.Subledger.RuntimeReconciliationEnabled);
             Assert.False(string.IsNullOrWhiteSpace(account.Subledger.GlOwnerModule));
-            Assert.Equal(account.AccountGroupCode, account.Subledger is null ? null : account.AccountGroupCode);
+            Assert.Equal("ACCOUNTING", account.Subledger.GlOwnerModule);
         });
 
         var chequeControl = Assert.Single(all, account => account.AccountCode == "1104");
