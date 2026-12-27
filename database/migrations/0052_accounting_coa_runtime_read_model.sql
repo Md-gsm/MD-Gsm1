@@ -129,7 +129,7 @@ hierarchy_sources AS (
 )
 SELECT
     g.group_code,
-    g.group_ordinal,
+    g.group_ordinal::integer AS group_ordinal,
     g.title_fa AS group_title_fa,
     g.architecture_section,
     r.account_id,
