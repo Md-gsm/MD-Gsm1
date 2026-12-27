@@ -63,7 +63,7 @@ def main() -> int:
             "Manual/Automatic channel table must be incapable of storing ALLOW.")
     for marker in (
         "v_accounts<>81","v_current<>81","v_prior_preserved<>81","v_features<>972","v_channels<>162",
-        "v_projection<>81","UPDATE","DELETE","TRUNCATE","5106","110701","110809","2115",
+        "v_manual_blocked<>81","v_automatic_blocked<>81","v_projection<>81","UPDATE","DELETE","TRUNCATE","5106","110701","110809","2115",
     ):
         require(marker in proof,f"PostgreSQL 0054 proof is missing {marker}.")
 
