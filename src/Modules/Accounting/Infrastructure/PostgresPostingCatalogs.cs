@@ -33,6 +33,7 @@ public sealed class PostgresPostingRuleCatalog : IPostingRuleCatalog
               JOIN accounting.posting_source_module_registry m
                 ON m.source_module=r.source_module
                AND m.source_event_type=r.source_event_type
+               AND m.validator_version=r.validator_version
                AND m.status='ACTIVE'
              WHERE r.financial_event_id=@financial_event_id
                AND r.status='ACCEPTED'
