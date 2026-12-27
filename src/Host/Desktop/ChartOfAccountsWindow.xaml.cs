@@ -347,17 +347,6 @@ public partial class ChartOfAccountsWindow : Window
         return $"{ToPersianDigits(calendar.GetYear(gregorian))}/{ToPersianDigits(calendar.GetMonth(gregorian))}/{ToPersianDigits(calendar.GetDayOfMonth(gregorian))}";
     }
 
-    private static string ToPersianDigits(int value)
-    {
-        const string western = "0123456789";
-        const string persian = "۰۱۲۳۴۵۶۷۸۹";
-        return new string(value.ToString(CultureInfo.InvariantCulture).Select(character =>
-        {
-            var index = western.IndexOf(character);
-            return index >= 0 ? persian[index] : character;
-        }).ToArray());
-    }
-
     private static string FormatJson(JsonElement value) =>
         value.ValueKind == JsonValueKind.Undefined ? "—" : value.ToString();
 
