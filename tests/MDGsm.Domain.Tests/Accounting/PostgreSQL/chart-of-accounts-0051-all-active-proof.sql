@@ -82,7 +82,7 @@ BEGIN
         RAISE EXCEPTION 'COA 0051 did not preserve the immutable pre-activation lifecycle history.';
     END IF;
 
-    IF (SELECT count(*) FROM accounting.coa_current_account_definitions
+    IF (SELECT count(*) FROM accounting.coa_account_definitions
          WHERE account_code='5106' AND definition_version=5
            AND account_status='ACTIVE' AND nature='Expense' AND normal_balance='DEBIT'
            AND canonical_status='DESIGN_ONLY' AND release_scope='UNASSIGNED'

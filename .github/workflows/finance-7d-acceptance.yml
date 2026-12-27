@@ -7,6 +7,7 @@ on:
       - "database/migrations/0050_accounting_opening_balances.sql"
       - "database/migrations/0052_accounting_coa_runtime_read_model.sql"
       - "database/migrations/0052_accounting_coa_runtime_read_model.sql"
+      - "database/migrations/0054_accounting_coa_canonical_completion.sql"
       - "database/operations/accounting-first-run-runtime-role-grants.sql"
       - "docs/security/accounting-runtime-privilege-matrix-fa.md"
       - "src/Modules/Accounting/Contracts/ChartOfAccountsContracts.cs"
@@ -43,6 +44,7 @@ on:
       - "SHA256SUMS.txt"
       - "tests/MDGsm.Domain.Tests/Accounting/**"
       - "scripts/ci/test_accounting_finance_7d.sh"
+      - "scripts/ci/validate_accounting_coa_canonical_completion_0054.py"
       - "scripts/ci/Test-AccountingCoa0052Checksum.ps1"
       - "scripts/ci/run_finance_7d_acceptance.py"
       - "scripts/ci/validate_accounting_coa_runtime_read_model_0052.py"
@@ -61,6 +63,7 @@ on:
       - "database/migrations/0050_accounting_opening_balances.sql"
       - "database/migrations/0052_accounting_coa_runtime_read_model.sql"
       - "database/migrations/0052_accounting_coa_runtime_read_model.sql"
+      - "database/migrations/0054_accounting_coa_canonical_completion.sql"
       - "database/operations/accounting-first-run-runtime-role-grants.sql"
       - "docs/security/accounting-runtime-privilege-matrix-fa.md"
       - "src/Modules/Accounting/Contracts/ChartOfAccountsContracts.cs"
@@ -159,7 +162,14 @@ jobs:
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-restore
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-build --no-restore
           history="$(psql -d "$MDGSM_TEST_DB" -XAt -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;")"
-          test "$history" = "44|53"
+          test "$history" = "45|54"
+          source_0054_sha="$(sha256sum database/migrations/0054_accounting_coa_canonical_completion.sql | awk '{print $1}')"
+          ledger_0054_sha="$(psql -d "$MDGSM_TEST_DB" -XAt -v ON_ERROR_STOP=1 -c "SELECT sha256 FROM mdgsm_migration_history WHERE migration_version=54;")"
+          printf 'Migration 0054 source SHA-256: %s\nMigration 0054 ledger SHA-256: %s\n' "$source_0054_sha" "$ledger_0054_sha"
+          test "$ledger_0054_sha" = "$source_0054_sha"
+          versioned_0054_counts="$(psql -d "$MDGSM_TEST_DB" -XAt -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || count(DISTINCT account_code)::text || '|' || (SELECT count(*)::text FROM accounting.coa_current_account_definitions WHERE definition_reason LIKE 'Migration 0054:%') FROM accounting.coa_account_definitions WHERE definition_reason LIKE 'Migration 0054:%';")"
+          printf 'Migration 0054 inserted/current definitions (rows|accounts|current): %s\n' "$versioned_0054_counts"
+          test "$versioned_0054_counts" = '81|81|81'
       - name: Execute 7D xUnit, PostgreSQL, concurrency, replay and immutability evidence
         run: bash scripts/ci/test_accounting_finance_7d.sh
       - name: Upload SHA-scoped acceptance evidence

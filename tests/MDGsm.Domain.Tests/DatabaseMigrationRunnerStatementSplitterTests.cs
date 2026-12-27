@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using MDGsm.Infrastructure.Persistence;
 using Xunit;
 
@@ -38,4 +39,26 @@ public sealed class DatabaseMigrationRunnerStatementSplitterTests
         Assert.Throws<InvalidOperationException>(
             () => DatabaseMigrationRunner.SplitPostgreSqlStatements("DO $body$ BEGIN PERFORM 1;"));
     }
+    [Fact]
+    public void Migration_0054_is_embedded_once_with_the_authorized_81_definition_fail_closed_guard()
+    {
+        var assembly = typeof(DatabaseMigrationRunner).Assembly;
+        var resourceNames = assembly.GetManifestResourceNames()
+            .Where(name => name.EndsWith(
+                "0054_accounting_coa_canonical_completion.sql",
+                StringComparison.Ordinal))
+            .ToArray();
+
+        var resourceName = Assert.Single(resourceNames);
+        using var stream = assembly.GetManifestResourceStream(resourceName);
+        Assert.NotNull(stream);
+        using var reader = new System.IO.StreamReader(stream);
+        var sql = reader.ReadToEnd();
+
+        Assert.True(sql.Contains("DO $versioned_definitions$", StringComparison.Ordinal));
+        Assert.True(sql.Contains("v_new_rows<>81", StringComparison.Ordinal));
+        Assert.True(sql.Contains("v_current_rows<>81", StringComparison.Ordinal));
+        Assert.True(sql.Contains("definition_reason LIKE 'Migration 0054:%'", StringComparison.Ordinal));
+    }
+
 }

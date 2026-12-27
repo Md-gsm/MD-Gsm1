@@ -32,8 +32,8 @@ BEGIN
      WHERE account_code IN ('1103','1104','1106','1107','1108','6108','6202')
        AND postable IS FALSE AND direct_posting_allowed IS FALSE;
 
-    IF v_accounts<>81 OR v_definitions<>166 OR v_history<>328
-       OR v_feature_rows<>1980 OR v_feature_sets<>165
+    IF v_accounts<>81 OR v_definitions<>247 OR v_history<>409
+       OR v_feature_rows<>2952 OR v_feature_sets<>246
        OR v_parent_count<>7 OR v_unresolved=0 OR v_blocked=0 THEN
         RAISE EXCEPTION 'COA 0044 cardinality/status proof failed: current accounts %, definition rows at v3+ (including historical 5106 v3) %, immutable history %, feature rows %, versioned feature sets %, parent guards %, unresolved %, blocked %.',
             v_accounts,v_definitions,v_history,v_feature_rows,v_feature_sets,v_parent_count,v_unresolved,v_blocked;
@@ -145,7 +145,11 @@ END;
 $immutability$;
 
 DO $fail_closed$
+DECLARE
+    v_next_version integer;
 BEGIN
+    SELECT definition_version+1 INTO v_next_version
+      FROM accounting.coa_current_account_definitions WHERE account_code='1101';
     BEGIN
         INSERT INTO accounting.coa_account_definitions (
             account_code,definition_version,canonical_title_fa,canonical_title_en,parent_account_code,
@@ -154,7 +158,7 @@ BEGIN
             canonical_status,release_scope,posting_eligibility,definition_reason,account_status,
             dimensions,recognition_rule
         )
-        SELECT account_code,6,canonical_title_fa,canonical_title_en,parent_account_code,
+        SELECT account_code,v_next_version,canonical_title_fa,canonical_title_en,parent_account_code,
                canonical_level,account_class,nature,normal_balance,postable,direct_posting_allowed,
                subledger_contract,tax_mode_constraint,effective_from,effective_to,
                canonical_status,release_scope,'BLOCKED','proof: missing Stage 3 evidence',account_status,
@@ -167,7 +171,7 @@ BEGIN
         INSERT INTO accounting.coa_account_definition_sources
             (account_code,definition_version,attribute_name,source_kind,evidence_status,
              source_ref,source_version,source_locator,source_value,decision_ref,decision_version)
-        SELECT '1101',6,'account_status','CONTROLLED_WORKPAPER','UNRESOLVED',
+        SELECT '1101',v_next_version,'account_status','CONTROLLED_WORKPAPER','UNRESOLVED',
                'COA-STATUS-0039-RESERVATION',1,
                'Disposable PostgreSQL 18 canonical-feature negative proof',
                to_jsonb(d.account_status),NULL,NULL
@@ -184,7 +188,11 @@ END;
 $fail_closed$;
 
 DO $mismatch$
+DECLARE
+    v_next_version integer;
 BEGIN
+    SELECT definition_version+1 INTO v_next_version
+      FROM accounting.coa_current_account_definitions WHERE account_code='1101';
     BEGIN
         INSERT INTO accounting.coa_account_definitions (
             account_code,definition_version,canonical_title_fa,canonical_title_en,parent_account_code,
@@ -193,7 +201,7 @@ BEGIN
             canonical_status,release_scope,posting_eligibility,definition_reason,account_status,
             dimensions,recognition_rule
         )
-        SELECT account_code,6,canonical_title_fa,canonical_title_en,parent_account_code,
+        SELECT account_code,v_next_version,canonical_title_fa,canonical_title_en,parent_account_code,
                canonical_level,account_class,nature,normal_balance,postable,direct_posting_allowed,
                subledger_contract,tax_mode_constraint,effective_from,effective_to,
                canonical_status,release_scope,'BLOCKED','proof: mismatched Stage 3 feature value',account_status,
@@ -205,7 +213,7 @@ BEGIN
             account_code,definition_version,feature_name,feature_status,canonical_value,
             source_kind,source_evidence_status,source_ref,source_version,source_locator,rationale
         ) VALUES (
-            '1101',6,'RecognitionRule','BLOCKED','"UNSUPPORTED"'::jsonb,
+            '1101',v_next_version,'RecognitionRule','BLOCKED','"UNSUPPORTED"'::jsonb,
             'SOURCE_REGISTER','UNRESOLVED','COA-76-SOURCE-REGISTER',1,
             'COA 0044 negative proof','Mismatched canonical value must be rejected.'
         );
@@ -218,9 +226,11 @@ $mismatch$;
 
 DO $cleanup$
 BEGIN
-    IF EXISTS (SELECT 1 FROM accounting.coa_account_definitions WHERE account_code='1101' AND definition_version=6)
-       OR EXISTS (SELECT 1 FROM accounting.coa_account_canonical_feature_evidence WHERE account_code='1101' AND definition_version=6) THEN
-        RAISE EXCEPTION 'COA 0044 negative proofs left uncommitted v5 records behind.';
+    IF EXISTS (SELECT 1 FROM accounting.coa_account_definitions WHERE account_code='1101'
+                  AND definition_version=(SELECT definition_version+1 FROM accounting.coa_current_account_definitions WHERE account_code='1101'))
+       OR EXISTS (SELECT 1 FROM accounting.coa_account_canonical_feature_evidence WHERE account_code='1101'
+                  AND definition_version=(SELECT definition_version+1 FROM accounting.coa_current_account_definitions WHERE account_code='1101')) THEN
+        RAISE EXCEPTION 'COA 0044 negative proofs left uncommitted next-version records behind.';
     END IF;
 END;
 $cleanup$;
