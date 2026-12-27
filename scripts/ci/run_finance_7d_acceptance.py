@@ -19,6 +19,17 @@ BLOCKED={
 FILES=[
  "docs/finance/workpapers/p4h/7d/WP06-P4H-7D-TEST-REGISTRY-001_v0.2.md",
  "database/migrations/0050_accounting_opening_balances.sql",
+ "database/migrations/0052_accounting_coa_runtime_read_model.sql",
+ "src/Modules/Accounting/Application/ChartOfAccountsQueryService.cs",
+ "src/Modules/Accounting/Contracts/ChartOfAccountsContracts.cs",
+ "src/Modules/Accounting/Infrastructure/PostgresChartOfAccountsQueryStore.cs",
+ "src/Host/Api/Accounting/AccountingChartOfAccountsEndpoints.cs",
+ "src/Host/Api/Security/SessionAuthenticationMiddleware.cs",
+ "src/Host/Client/ChartOfAccountsApiClient.cs",
+ "src/Host/Client/ChartOfAccountsApiModels.cs",
+ "src/Host/Desktop/ChartOfAccountsWindow.xaml.cs",
+ "scripts/ci/Test-AccountingCoa0052Checksum.ps1",
+ "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-runtime-read-privileges-0052-proof.sql",
  "src/Modules/Accounting/Application/OpeningBalancePosting.cs",
  "src/Modules/Accounting/Infrastructure/PostgresOpeningBalancePersistenceStore.cs",
  "src/Modules/Accounting/Infrastructure/AccountingPostgresPersistenceRegistration.cs",
@@ -127,7 +138,7 @@ def main():
     db=query_db(a.database,root); orphans=db["orphanCounts"]; m=db["matrix"]
     assertions={
       "PostgreSQL18":db["serverVersionNum"]//10000==18,
-      "migrationHistory42_51":db["migrationHistory"]["count"]==42 and db["migrationHistory"]["maxVersion"]==51,
+      "migrationHistory43_52":db["migrationHistory"]["count"]==43 and db["migrationHistory"]["maxVersion"]==52,
       "events39":m["events"]==39,"fields1209":m["fields"]==1209,"lines78":m["lines"]==78,"candidates76":m["candidates"]==76,
       "allEventsPostingBlocked":m["postingBlocked"]==39,"noAcceptedPositiveRules":m["acceptedPositivePostingRules"]==0,
       "allOrphanCountsZero":all(v==0 for v in orphans.values())
