@@ -4,7 +4,6 @@
 -- No parallel ledger, no accepted Rule seed, no active source-module adapter,
 -- no runtime grants, no Posting Release and no production activation.
 
-BEGIN;
 
 DO $preflight$
 BEGIN
@@ -749,4 +748,3 @@ COMMENT ON TABLE accounting.posting_command_receipts IS
 COMMENT ON TABLE accounting.posting_history IS
     'Append-only generic Posting Journal history; corrections and reversals are new Journal records.';
 
-COMMIT;
