@@ -69,7 +69,7 @@ def main() -> int:
         "POSTING_RELEASE_GRANTED",
     ):
         require(forbidden not in upper, f"Migration 0053 must not seed or activate Posting authority: {forbidden}.")
-    require("DEFAULT 'BLOCKED'" in migration and "posting_eligibility='BLOCKED'" in migration,
+    require("DEFAULT 'BLOCKED'" in migration and "posting_eligibility<>'BLOCKED'" in migration,
             "Migration 0053 must preserve fail-closed source and COA gates.")
 
     require("validate_accounting_general_posting_0053.py" in linux and
