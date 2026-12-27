@@ -213,7 +213,7 @@ WHERE c.account_code<>'110809';
 REVOKE ALL ON TABLE accounting.coa_current_chart_of_accounts FROM PUBLIC;
 
 COMMENT ON VIEW accounting.coa_current_chart_of_accounts IS
-    'Read-only projection of the current immutable 81-account COA: approved titles, latest hierarchy, canonical feature evidence, source lineage and subledger ownership. This view confers no account mutation or Posting authority.';
+    'Read-only projection of the current immutable 81-account COA: approved titles, definition-source and hierarchy provenance, canonical feature evidence and subledger ownership. This view confers no account mutation or Posting authority.';
 
 DO $verification$
 DECLARE
@@ -229,6 +229,7 @@ BEGIN
       FROM accounting.coa_current_chart_of_accounts
      WHERE jsonb_array_length(feature_evidence)=12
        AND jsonb_typeof(definition_sources)='array'
+       AND jsonb_array_length(definition_sources)>0
        AND jsonb_array_length(hierarchy_sources)=3;
     SELECT count(*) INTO v_with_subledger
       FROM accounting.coa_current_chart_of_accounts
