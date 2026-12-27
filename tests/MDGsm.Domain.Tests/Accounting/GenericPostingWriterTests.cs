@@ -227,6 +227,21 @@ public sealed class GenericPostingWriterTests
     }
 
     [Fact]
+    public async Task Preflight_catalog_failure_is_fail_closed_and_never_reaches_calculation_or_persistence()
+    {
+        var fixture = new Fixture();
+        fixture.RuleCatalog.ThrowOnFind = true;
+        var writer = fixture.CreateWriter([new CopyingValidator("Sales")]);
+
+        var result = await writer.PostAsync(fixture.Envelope());
+
+        Assert.Equal(GenericPostingOutcome.Unavailable, result.Outcome);
+        Assert.Equal("accounting_posting_preflight_lookup_unavailable", result.ReasonCode);
+        Assert.Equal(0, fixture.AmountCalculator.Calls);
+        Assert.Equal(0, fixture.Persistence.Calls);
+    }
+
+    [Fact]
     public void Validator_registry_rejects_duplicate_module_ownership()
     {
         var first = new CopyingValidator("Sales");
@@ -300,6 +315,7 @@ public sealed class GenericPostingWriterTests
     private sealed class RuleCatalog(PostingRuleDefinition rule) : IPostingRuleCatalog
     {
         public int Calls { get; private set; }
+        public bool ThrowOnFind { get; set; }
 
         public ValueTask<PostingRuleDefinition?> FindAsync(
             string financialEventId,
@@ -308,6 +324,8 @@ public sealed class GenericPostingWriterTests
         {
             cancellationToken.ThrowIfCancellationRequested();
             Calls++;
+            if (ThrowOnFind)
+                throw new InvalidOperationException("Simulated catalog outage.");
             return ValueTask.FromResult<PostingRuleDefinition?>(rule);
         }
     }
