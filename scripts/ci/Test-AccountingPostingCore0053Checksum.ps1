@@ -55,7 +55,7 @@ if ($LASTEXITCODE -ne 0 -or "$stored".Trim() -ne $actualSha) {
     throw 'Migration 0053 checksum witness does not match the SQL bytes.'
 }
 $history = & $PsqlPath -h 127.0.0.1 -p "$Port" -U postgres -d $DatabaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
-if ($LASTEXITCODE -ne 0 -or "$history".Trim() -ne '44|53') {
+if ($LASTEXITCODE -ne 0 -or "$history".Trim() -ne '45|54') {
     throw "Migration 0053 history is not complete: '$history'."
 }
 
