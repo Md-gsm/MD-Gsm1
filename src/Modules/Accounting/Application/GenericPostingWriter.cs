@@ -202,6 +202,7 @@ public sealed record GenericPostingPersistenceRequest(
     ValidatedPostingSourceEvent SourceEvent,
     PostingRuleDefinition AcceptedRule,
     IReadOnlyList<PostingCalculatedLine> Lines,
+    TaxPolicySnapshot? TaxPolicy,
     string PayloadSha256);
 
 public enum GenericPostingOutcome
@@ -428,6 +429,7 @@ public sealed class GenericPostingWriter(
             validated,
             frozenRule,
             Array.AsReadOnly(calculated.OrderBy(line => line.Sequence).ToArray()),
+            taxPolicy,
             validated.PayloadSha256);
 
         // A failure after a COMMIT attempt may have an unknown outcome. The concrete
