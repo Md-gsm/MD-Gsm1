@@ -35,6 +35,8 @@ def main() -> int:
     api_path = "src/Host/Api/Accounting/AccountingChartOfAccountsEndpoints.cs"
     middleware_path = "src/Host/Api/Security/SessionAuthenticationMiddleware.cs"
     client_path = "src/Host/Client/ChartOfAccountsApiClient.cs"
+    contract_path = "src/Modules/Accounting/Contracts/ChartOfAccountsContracts.cs"
+    wire_model_path = "src/Host/Client/ChartOfAccountsApiModels.cs"
     window_path = "src/Host/Desktop/ChartOfAccountsWindow.xaml.cs"
     integration_path = "tests/MDGsm.Domain.Tests/Accounting/ChartOfAccountsPostgresIntegrationTests.cs"
     proof_path = "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-runtime-read-privileges-0052-proof.sql"
@@ -49,6 +51,8 @@ def main() -> int:
     api = read(root, api_path)
     middleware = read(root, middleware_path)
     client = read(root, client_path)
+    contracts = read(root, contract_path)
+    wire_models = read(root, wire_model_path)
     window = read(root, window_path)
     integration = read(root, integration_path)
     proof = read(root, proof_path)
@@ -80,6 +84,7 @@ def main() -> int:
         "postable IS TRUE",
         "direct_posting_allowed IS TRUE",
         "jsonb_array_length(feature_evidence)=12",
+        "jsonb_array_length(definition_sources)>0",
         "jsonb_array_length(hierarchy_sources)=3",
         "s.runtime_reconciliation_enabled",
     ):
@@ -107,12 +112,14 @@ def main() -> int:
         "GRANT SELECT ON TABLE accounting.coa_account_hierarchy_nodes",
         "GRANT SELECT ON TABLE accounting.coa_current_account_catalog",
         "GRANT SELECT ON TABLE accounting.coa_current_account_canonical_features",
+        "GRANT SELECT ON TABLE accounting.coa_account_definition_sources",
         "GRANT SELECT ON TABLE accounting.coa_current_subledger_contracts",
     ):
         require(forbidden not in grants, f"Runtime base/source access is prohibited: {forbidden}")
     for marker in (
         "has_table_privilege(current_user, 'accounting.coa_current_chart_of_accounts', 'SELECT')",
         "has_table_privilege(current_user, 'accounting.coa_account_registry', 'SELECT')",
+        "has_table_privilege(current_user, 'accounting.coa_account_definition_sources', 'SELECT')",
         "has_table_privilege(current_user, 'accounting.coa_current_subledger_contracts', 'SELECT')",
         "has_table_privilege(current_user, 'accounting.journals', 'INSERT')",
         "has_table_privilege(current_user, 'accounting.journal_lines', 'INSERT')",
@@ -125,6 +132,18 @@ def main() -> int:
             "FROM accounting.coa_current_account_catalog" not in store and
             "FROM accounting.coa_current_subledger_contracts" not in store,
             "PostgreSQL query store must not bypass the single COA view.")
+    require("definition_sources::text" in store and
+            "ChartOfAccountsDefinitionEvidenceDto" in store and
+            "ValidateDefinitionEvidence" in store,
+            "The query store must return and validate definition-source provenance.")
+    require("ChartOfAccountsDefinitionEvidenceDto" in contracts and
+            "DefinitionSources" in contracts and
+            "ChartOfAccountsDefinitionEvidenceDto" in wire_models and
+            "DefinitionSources" in wire_models,
+            "Definition-source provenance must remain in the application and HTTP response contracts.")
+    require("account.DefinitionSources" in application and
+            "account.DefinitionSources.Count == 0" in application,
+            "The application boundary must fail closed when definition-source evidence is missing.")
     require("hierarchy_sources::text" in store and
             "ChartOfAccountsHierarchyEvidenceDto" in store,
             "The query store must return all three hierarchy provenance records.")
@@ -140,7 +159,8 @@ def main() -> int:
             "account.Subledger.PostingEligibility != \"BLOCKED\"" in client and
             "account.Subledger.RuntimeReconciliationEnabled" in client,
             "The client boundary must reject incomplete hierarchy/subledger evidence or opened runtime gates.")
-    require("account.HierarchyEvidence" in window and
+    require("account.DefinitionSources" in window and
+            "account.HierarchyEvidence" in window and
             "feature.FeatureStatus" in window and
             "subledger.GlOwnerModule" in window,
             "The Accounting chart window must show structural lineage, canonical feature status and subledger ownership.")
@@ -148,6 +168,9 @@ def main() -> int:
     for marker in (
         "Assert.Equal(81, all.Length)",
         "Assert.Equal(12, account.Features.Count)",
+        "Assert.NotEmpty(account.DefinitionSources)",
+        "evidence.SourceValue.ValueKind",
+        "account.DefinitionSources",
         "account.HierarchyEvidence",
         "Assert.Equal(\"BLOCKED\", account.PostingEligibility)",
         "110809",
@@ -157,6 +180,8 @@ def main() -> int:
         "SET ROLE mdgsm_runtime",
         "v_accounts<>81",
         "v_features<>972",
+        "v_definition_sources<81",
+        "jsonb_array_length(definition_sources)=0",
         "v_hierarchy_sources<>243",
         "v_subledger_contracts<>81",
         "v_groups<>6",
