@@ -235,8 +235,9 @@ public sealed class ChartOfAccountsQueryService(IChartOfAccountsQueryStore store
         if (snapshot.Accounts.Any(account => account.AccountCode == "110809"))
             throw new InvalidDataException("The prohibited COA identifier 110809 must never be exposed as an Account.");
 
-        if (snapshot.Accounts.Select(account => account.AccountCode).Distinct(StringComparer.Ordinal).Count() != snapshot.Accounts.Count ||
-            snapshot.Accounts.Select(account => account.AccountId).Distinct().Count() != snapshot.Accounts.Count ||
+        if (snapshot.Accounts.Count != 81 ||
+            snapshot.Accounts.Select(account => account.AccountCode).Distinct(StringComparer.Ordinal).Count() != 81 ||
+            snapshot.Accounts.Select(account => account.AccountId).Distinct().Count() != 81 ||
             snapshot.Accounts.Any(account => account.AccountId == Guid.Empty ||
                 string.IsNullOrWhiteSpace(account.AccountCode) ||
                 account.AccountCode.Length is not (4 or 6) ||
@@ -245,15 +246,39 @@ public sealed class ChartOfAccountsQueryService(IChartOfAccountsQueryStore store
                 account.HierarchyVersion != snapshot.HierarchyVersion ||
                 account.DefinitionVersion <= 0 ||
                 account.TitleVersion <= 0 ||
+                string.IsNullOrWhiteSpace(account.TitleFa) ||
+                string.IsNullOrWhiteSpace(account.TitleEn) ||
+                string.IsNullOrWhiteSpace(account.RegistrySourceRef) ||
+                string.IsNullOrWhiteSpace(account.RegistrySourceLocator) ||
+                string.IsNullOrWhiteSpace(account.HierarchySourceRef) ||
+                string.IsNullOrWhiteSpace(account.HierarchyDecisionRef) ||
+                account.LifecycleStatus != "ACTIVE" ||
+                account.PostingEligibility != "BLOCKED" ||
+                account.Postable is true ||
+                account.DirectPostingAllowed is true ||
+                string.IsNullOrWhiteSpace(account.DefinitionReason) ||
                 account.Features is null ||
                 account.Features.Count != RequiredFeatures.Count ||
                 !RequiredFeatures.SetEquals(account.Features.Select(feature => feature.FeatureName)) ||
-                string.IsNullOrWhiteSpace(account.PostingEligibility)))
-            throw new InvalidDataException("The current COA account snapshot failed structural or evidence validation.");
+                account.Features.Any(feature =>
+                    string.IsNullOrWhiteSpace(feature.SourceRef) ||
+                    string.IsNullOrWhiteSpace(feature.SourceLocator) ||
+                    string.IsNullOrWhiteSpace(feature.FeatureStatus)) ||
+                account.Subledger is null ||
+                account.Subledger.PostingEligibility != "BLOCKED" ||
+                account.Subledger.RuntimeReconciliationEnabled))
+            throw new InvalidDataException("The current COA snapshot must contain exactly 81 fully evidenced ACTIVE accounts with all Posting and subledger runtime gates closed.");
 
         var byCode = snapshot.Accounts.ToDictionary(account => account.AccountCode, StringComparer.Ordinal);
         foreach (var account in snapshot.Accounts)
         {
+            if (string.IsNullOrWhiteSpace(account.GroupTitleFa) ||
+                !snapshot.Groups.Any(group =>
+                    group.GroupCode == account.AccountGroupCode &&
+                    group.TitleFa == account.GroupTitleFa &&
+                    group.Ordinal == account.GroupOrdinal))
+                throw new InvalidDataException($"COA account {account.AccountCode} has inconsistent group metadata.");
+
             if (account.Level == 2)
             {
                 if (account.ParentNodeKind != "GROUP" ||
