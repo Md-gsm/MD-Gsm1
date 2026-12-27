@@ -69,13 +69,13 @@ public sealed class GenericPostingPostgresIntegrationTests
         {
             var periods = new PostgresFiscalPeriodCatalog(dataSource);
             var resolved = await periods.FindByIdentityAsync(
-                period.Value.OrganizationId,
-                period.Value.PeriodId,
-                period.Value.StartsOn,
+                period.OrganizationId,
+                period.PeriodId,
+                period.StartsOn,
                 CancellationToken.None);
             Assert.NotNull(resolved);
-            Assert.Equal(period.Value.PeriodId, resolved!.PeriodId);
-            Assert.Equal(period.Value.OrganizationId, resolved.OrganizationId);
+            Assert.Equal(period.PeriodId, resolved!.PeriodId);
+            Assert.Equal(period.OrganizationId, resolved.OrganizationId);
         }
 
         // Migration 0053 is infrastructure custody only. This acceptance suite proves
