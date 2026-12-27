@@ -136,12 +136,28 @@ public sealed class ChartOfAccountsApiClient(HttpClient httpClient)
             string.IsNullOrWhiteSpace(account.TitleFa) ||
             string.IsNullOrWhiteSpace(account.TitleEn) ||
             string.IsNullOrWhiteSpace(account.CanonicalStatus) ||
-            string.IsNullOrWhiteSpace(account.PostingEligibility) ||
+            account.LifecycleStatus != "ACTIVE" ||
+            account.PostingEligibility != "BLOCKED" ||
+            account.Postable is true ||
+            account.DirectPostingAllowed is true ||
+            string.IsNullOrWhiteSpace(account.RegistrySourceRef) ||
+            string.IsNullOrWhiteSpace(account.RegistrySourceLocator) ||
+            string.IsNullOrWhiteSpace(account.HierarchySourceRef) ||
+            string.IsNullOrWhiteSpace(account.HierarchyDecisionRef) ||
             account.Features is null ||
             account.Features.Count != 12 ||
             account.Features.Select(feature => feature.FeatureName).Distinct(StringComparer.Ordinal).Count() != 12 ||
+            account.Features.Any(feature =>
+                string.IsNullOrWhiteSpace(feature.FeatureName) ||
+                string.IsNullOrWhiteSpace(feature.FeatureStatus) ||
+                string.IsNullOrWhiteSpace(feature.SourceRef) ||
+                string.IsNullOrWhiteSpace(feature.SourceLocator)) ||
+            account.Subledger is null ||
+            account.Subledger.ContractVersion <= 0 ||
+            account.Subledger.PostingEligibility != "BLOCKED" ||
+            account.Subledger.RuntimeReconciliationEnabled ||
             account.Children is null)
-            throw new InvalidDataException($"Accounting returned an incomplete account definition for {account.AccountCode}.");
+            throw new InvalidDataException($"Accounting returned an incomplete, unverified or Posting-enabled account definition for {account.AccountCode}.");
 
         if (account.Level == 3)
         {
