@@ -680,14 +680,6 @@ BEGIN
 END;
 $immutable$;
 
-CREATE TRIGGER tr_posting_receipts_no_truncate
-BEFORE TRUNCATE ON accounting.posting_command_receipts
-FOR EACH STATEMENT EXECUTE FUNCTION accounting.posting_reject_mutation();
-
-CREATE TRIGGER tr_posting_history_no_truncate
-BEFORE TRUNCATE ON accounting.posting_history
-FOR EACH STATEMENT EXECUTE FUNCTION accounting.posting_reject_mutation();
-
 -- Every existing Opening Balance Journal remains explicitly on the original path.
 DO $verify$
 DECLARE
