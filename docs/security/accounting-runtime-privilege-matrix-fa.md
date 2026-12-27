@@ -2,7 +2,7 @@
 
 شناسه: MDG-ACC-SEC-PRIV-001  
 نسخه: 0.1  
-وضعیت: طراحی اجرایی پیشنهادی برای بازبینی؛ هنوز هیچ grant واقعی روی schema دائمی Accounting اعمال نشده است.  
+وضعیت: طراحی تاریخی v0.1 با افزودهٔ اجرایی محدود 2026-12-27 در PR #306؛ proofهای PostgreSQL 18 disposable لازم است. این PR دیتابیس عملیاتی را تغییر نمی‌دهد.  
 والد: MDG-ARCH-MASTER-001 v3.0.4 / MDG-ADR-0018  
 دامنه: Accounting core persistence
 
@@ -42,7 +42,7 @@
 | `posting_idempotency` | SELECT/INSERT | UPDATE/DELETE/TRUNCATE | هویت و fingerprint درخواست پس از ثبت نباید overwrite شود |
 | `audit_events` | SELECT/INSERT | UPDATE/DELETE/TRUNCATE | audit append-only است |
 
-هیچ grant مربوط به `fiscal_periods`، COA import یا تغییر شواهد canonical تا تعیین نقش مستقل و تکمیل تصمیمات مربوطه صادر نمی‌شود.
+مجوزهای فعلی فقط طبق افزودهٔ اجرایی §7 هستند؛ هیچ مجوز COA import/edit یا تغییر شواهد canonical صادر نمی‌شود.
 
 ## 4. کنترل‌های schema و نقش
 
@@ -70,7 +70,7 @@ PoC مستقل PostgreSQL 18 در مسیر `tests/MDGsm.Domain.Tests/Accounting/
 
 ## 6. موارد خارج از مجوز
 
-این ماتریس به‌تنهایی مجوز ایجاد schema، migration، seed، import COA، API، Posting writer، دوره مالی عملیاتی یا اتصال ماژول‌های دیگر نیست. Migration 0009 همچنان RESERVED و SQL NOT AUTHORIZED باقی می‌ماند.
+بخش‌های طراحی تاریخی این سند به‌تنهایی مجوز DDL یا import نیستند. Migration 0009 و Migration 0050 در زنجیرهٔ فعلی پیاده‌سازی شده‌اند؛ Migration 0052 فقط Projection خواندنی COA را اضافه می‌کند و هیچ مجوز Posting، COA import/edit یا Go-Live ایجاد نمی‌کند.
 
 
 ## Current Architecture Master authority — 2026-11-24
@@ -78,17 +78,22 @@ PoC مستقل PostgreSQL 18 در مسیر `tests/MDGsm.Domain.Tests/Accounting/
 The Product Owner has designated **MDG-ARCH-MASTER-001 v3.0.4** as the sole current, accepted, official and governing Architecture/Accounting Master. Any v3.0.3 references retained above identify the earlier source snapshot or the baseline used when this artifact was authored; they do not define current authority. Current decisions must conform to v3.0.4. This notice does not alter historical execution evidence or imply implementation, test PASS, independent acceptance, migration authorization or release.
 
 
-## 7. محدودیت دسترسی خواندن کدینگ مصوب (پیشنهاد فنی؛ نیازمند تأیید امنیت)
+## 7. دسترسی اجرایی خواندن کدینگ مصوب — PR #306 / Migration 0052
 
-برای نمایش درخت کدینگ در برنامه، مسیر خواندن فقط به هفت شیء مرجع زیر نیاز دارد:
-- جداول: coa_account_groups، coa_account_hierarchy_versions، coa_account_hierarchy_nodes، coa_account_registry
-- Viewهای جاری: coa_current_account_catalog، coa_current_account_canonical_features، coa_current_subledger_contracts
+در ساختار جاری، نقش Runtime محصول `mdgsm_runtime` است. نام‌های پیشنهادی `mdgsm_accounting_runtime` و جدول‌های طراحی‌شده در بخش‌های قبلی، قرارداد اجرایی جاری نیستند؛ آن بخش‌ها به‌عنوان سابقهٔ طراحی حفظ شده‌اند.
 
-پیشنهاد اجرایی این PR فقط SELECT روی همین هفت شیء برای نقش موجود mdgsm_runtime است. این پیشنهاد:
-- هیچ INSERT، UPDATE، DELETE، TRUNCATE، REFERENCES یا TRIGGER روی اشیای COA ایجاد نمی‌کند؛
-- هیچ CREATE، مالکیت schema/table، role، membership یا credential اضافه نمی‌کند؛
-- مجوز فعلی محدود SELECT/INSERT برای دو جدول افتتاحیه FiscalPeriod را حفظ می‌کند؛
-- هیچ دسترسی نوشتن Journal، JournalLine، Opening Balance، Posting Rule یا Subledger ایجاد نمی‌کند؛
-- در این PR روی دیتابیس عملیاتی اجرا نمی‌شود و فقط در اسکریپت نصب/عملیات و دیتابیس‌های Disposable CI تعریف شده است.
+Migration 0052 فقط یک View تغییرناپذیر و با `security_barrier` می‌سازد:
+`accounting.coa_current_chart_of_accounts`.
 
-تست PostgreSQL 18 با SET ROLE mdgsm_runtime باید خواندن ۶ گروه، ۸۱ حساب و ۹۷۲ ردیف شواهد ویژگی را اثبات کند و نبود privilegeهای نوشتن را کنترل کند. این افزودن تا تأیید نهایی امنیت/مالک، یک پیشنهاد اجرایی در PR باقی می‌ماند.
+این View برای هر یک از ۸۱ حساب قابل استفاده، عنوان مصوب فارسی/انگلیسی، گروه، والد و سطح درخت، نسخه‌ها، منشأ رجیستری و تصمیم سلسله‌مراتب، ۱۲ ویژگی Canonical همراه با وضعیت/منبع/محل شاهد، سه شاهد ساختار درخت و قرارداد مالکیت/تطبیق زیرمعین را در یک Projection برمی‌گرداند. شناسهٔ ممنوع 110809 خارج از View است. هر نقص در پوشش شواهد، تعداد حساب‌ها یا وضعیت Posting باعث شکست Migration می‌شود.
+
+مجوز Runtime در اسکریپت `database/operations/accounting-first-run-runtime-role-grants.sql` فقط این است:
+- `USAGE` روی schema مربوطه؛
+- `SELECT` روی همین View واحد؛
+- مجوز مستقل و محدود موجود برای `SELECT/INSERT` روی `fiscal_periods` و `initial_fiscal_period_receipts` برای راه‌اندازی دورهٔ اولیه.
+
+به Runtime هیچ `SELECT` مستقیمی روی registry، group، hierarchy، title/catalog، canonical feature یا subledger source داده نمی‌شود؛ همچنین روی View هیچ INSERT/UPDATE/DELETE/TRUNCATE و روی Journal/JournalLine/Opening Balance هیچ نوشتنی از مسیر این قابلیت اعطا نمی‌شود. آزمون `SET ROLE mdgsm_runtime` در PostgreSQL 18 این مرز مثبت و منفی را کنترل می‌کند.
+
+API فقط با مجوز `finance.read` و نشست معتبر IdentityAccess در همان تراکنش Repeatable Read اجازهٔ خواندن می‌دهد. صفحهٔ دسکتاپ نیز فقط جست‌وجو، درخت و کارت شواهد را نشان می‌دهد؛ ویرایش یا ثبت حساب در این قابلیت وجود ندارد.
+
+تمام ۸۱ حساب همچنان `ACTIVE` هستند ولی `posting_eligibility='BLOCKED'`، `postable=false/NULL` و `direct_posting_allowed=false/NULL` باقی می‌مانند. Posting Release همچنان `NOT_GRANTED` است. اجرای grant script در این تغییر روی دیتابیس عملیاتی انجام نشده و Go-Live یا فعال‌سازی Posting محسوب نمی‌شود.
