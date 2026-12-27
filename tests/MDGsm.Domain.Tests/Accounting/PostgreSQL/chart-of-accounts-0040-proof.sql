@@ -6,6 +6,18 @@ DECLARE
     v_rejected boolean := false;
     v_error text;
 BEGIN
+    RAISE NOTICE 'Migration 0040 proof observed definitions: v1 %, v2 %, v3 %, v4 %, v5 %, v6 %, v7 %, total %, current v5 %, current v6 %, current v7 %',
+        (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=1),
+        (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=2),
+        (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=3),
+        (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=4),
+        (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=5),
+        (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=6),
+        (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=7),
+        (SELECT count(*) FROM accounting.coa_account_definitions),
+        (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE definition_version=5),
+        (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE definition_version=6),
+        (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE definition_version=7);
     IF (SELECT count(*) FROM accounting.coa_account_registry WHERE record_kind='ACCOUNT')<>81 THEN
         RAISE EXCEPTION 'Migration 0040 changed the account registry.';
     END IF;
