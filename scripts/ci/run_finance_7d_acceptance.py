@@ -37,6 +37,8 @@ FILES=[
  "tests/MDGsm.Domain.Tests/Accounting/ChartOfAccountsPostgresIntegrationTests.cs",
  "database/operations/accounting-first-run-runtime-role-grants.sql",
  "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-runtime-read-privileges-0052-proof.sql",
+ "scripts/ci/validate_accounting_coa_runtime_read_model_0052.py",
+ "scripts/ci/Test-AccountingCoa0052Checksum.ps1",
  "tests/MDGsm.Domain.Tests/Accounting/ChartOfAccountsPostgresIntegrationTests.cs",
  "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/opening-balance-0050-proof.sql",
  "src/Modules/Accounting/Domain/PostingMatrix/coa-7b-v1.json",
