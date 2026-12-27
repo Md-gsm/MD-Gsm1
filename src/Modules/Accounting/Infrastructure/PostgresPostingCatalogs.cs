@@ -28,10 +28,14 @@ public sealed class PostgresPostingRuleCatalog : IPostingRuleCatalog
         ArgumentException.ThrowIfNullOrWhiteSpace(financialEventId);
         await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken);
         await using var command = new NpgsqlCommand("""
-            SELECT rule_definition::text, rule_sha256, source_event_type
-              FROM accounting.posting_rule_versions
-             WHERE financial_event_id=@financial_event_id
-               AND status='ACCEPTED'
+            SELECT r.rule_definition::text, r.rule_sha256, r.source_event_type, r.rule_version
+              FROM accounting.posting_rule_versions r
+              JOIN accounting.posting_source_module_registry m
+                ON m.source_module=r.source_module
+               AND m.source_event_type=r.source_event_type
+               AND m.status='ACTIVE'
+             WHERE r.financial_event_id=@financial_event_id
+               AND r.status='ACCEPTED'
                AND effective_from<=@effective_date
                AND (effective_to IS NULL OR effective_to>=@effective_date)
              ORDER BY rule_version DESC
@@ -47,6 +51,7 @@ public sealed class PostgresPostingRuleCatalog : IPostingRuleCatalog
         var definitionJson = reader.GetString(0);
         var expectedHash = reader.GetString(1);
         var sourceEventType = reader.GetString(2);
+        var ruleVersion = reader.GetInt32(3);
         if (await reader.ReadAsync(cancellationToken))
             return null; // More than one simultaneously effective Accepted version is ambiguous.
 
@@ -64,6 +69,7 @@ public sealed class PostgresPostingRuleCatalog : IPostingRuleCatalog
         }
 
         if (rule is null ||
+            rule.Version != ruleVersion ||
             !string.Equals(rule.FinancialEventId, financialEventId, StringComparison.Ordinal) ||
             !string.Equals(rule.SourceEvent, sourceEventType, StringComparison.Ordinal) ||
             !rule.IsExecutableOn(effectiveDate))
