@@ -80,6 +80,7 @@ public sealed record ChartOfAccountsFeatureEvidenceDto(
 public sealed record ChartOfAccountsSubledgerContractDto(
     int ContractVersion,
     string ContractStatus,
+    string GlOwnerModule,
     string DataOwnerModule,
     string SourceOwnerModule,
     string SubledgerType,
