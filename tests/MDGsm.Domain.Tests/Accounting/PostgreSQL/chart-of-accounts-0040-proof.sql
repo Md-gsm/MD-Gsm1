@@ -15,10 +15,11 @@ BEGIN
        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=3)<>81
        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=4)<>81
        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=5)<>81
-       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=6)<>3
-       OR (SELECT count(*) FROM accounting.coa_account_definitions)<>408
-       OR (SELECT count(*) FROM accounting.coa_account_definition_history)<>408 THEN
-        RAISE EXCEPTION 'Expected immutable v1-v4, 81 v5 next-version snapshots and three v6 lifecycle continuations after Migration 0054.';
+       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=6)<>4
+       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=7)<>2
+       OR (SELECT count(*) FROM accounting.coa_account_definitions)<>411
+       OR (SELECT count(*) FROM accounting.coa_account_definition_history)<>411 THEN
+        RAISE EXCEPTION 'Expected immutable v1-v4, 81 v5 next-version snapshots and four v6 and two v7 concurrency continuations after Migration 0054.';
     END IF;
 
     IF (SELECT count(*) FROM accounting.coa_account_definitions
@@ -78,8 +79,9 @@ BEGIN
 
     IF EXISTS (
         SELECT 1 FROM accounting.coa_current_account_definitions
-        WHERE (account_code IN ('1101','1104','5106') AND definition_version<>6)
-           OR (account_code NOT IN ('1101','1104','5106') AND definition_version<>5)
+        WHERE (account_code IN ('1101','1104') AND definition_version<>7)
+           OR (account_code IN ('2101','5106') AND definition_version<>6)
+           OR (account_code NOT IN ('1101','1104','2101','5106') AND definition_version<>5)
            OR account_status IS DISTINCT FROM 'ACTIVE'
     ) THEN
         RAISE EXCEPTION 'The current account view must expose the 0054 next-version continuations while historical v3/v4 continuations remain immutable.';
