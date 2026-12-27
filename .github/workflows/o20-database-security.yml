@@ -294,6 +294,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          report_0054_state() {
+            local stage="$1"
+            local state
+            state="$(psql -d "$MDGSM_TEST_DB" -XAt -v ON_ERROR_STOP=1 -c "SELECT (SELECT count(*)::text FROM accounting.coa_account_definitions WHERE definition_reason LIKE 'Migration 0054:%') || '|' || (SELECT count(DISTINCT account_code)::text FROM accounting.coa_account_definitions WHERE definition_reason LIKE 'Migration 0054:%') || '|' || (SELECT count(*)::text FROM accounting.coa_current_account_definitions WHERE definition_reason LIKE 'Migration 0054:%') || '|' || COALESCE((SELECT string_agg(definition_version::text || ':' || version_count::text, ',' ORDER BY definition_version) FROM (SELECT definition_version,count(*) AS version_count FROM accounting.coa_account_definitions WHERE definition_reason LIKE 'Migration 0054:%' GROUP BY definition_version) AS versions),'') || '|' || (SELECT count(*)::text FROM accounting.coa_account_definitions);")"
+            printf '0054 trace [%s] rows|accounts|current|versions|total-definitions = %s\\n' "$stage" "$state"
+          }
           export ConnectionStrings__MDGsmDatabase="Host=127.0.0.1;Port=5432;Database=$MDGSM_TEST_DB;Username=migration_runner;Timeout=15;Command Timeout=120"
           export MDGSM_MIGRATION_LOGIN_ROLE=migration_runner
           export MDGSM_MIGRATION_OWNER_ROLE=mdgsm_schema_owner
@@ -309,6 +315,7 @@ jobs:
           printf 'Migration 0054 inserted/current definitions (rows|accounts|current): %s\n' "$versioned_0054_counts"
           test "$versioned_0054_counts" = '81|81|81'
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_organization_migration_0030.sh
+          report_0054_state "after-organization-0030"
           schema_version="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(version)::text FROM mdgsm_schema_version;")"
           test "$schema_version" = '1|1'
           psql -d "$MDGSM_TEST_DB" -v ON_ERROR_STOP=1 -c "CREATE ROLE mdgsm_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;"
@@ -319,10 +326,15 @@ jobs:
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_identityaccess_migration_0034.sh
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_identityaccess_migration_0035.sh
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_identityaccess_migration_0036.sh
+          report_0054_state "after-identityaccess-0036"
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_coa_0037.sh
+          report_0054_state "after-coa-0037"
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_coa_0038.sh
+          report_0054_state "after-coa-0038"
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_coa_0039.sh
+          report_0054_state "after-coa-0039"
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_coa_0040.sh
+          report_0054_state "after-coa-0040"
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_coa_0041.sh
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_coa_0042.sh
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_coa_0043.sh
