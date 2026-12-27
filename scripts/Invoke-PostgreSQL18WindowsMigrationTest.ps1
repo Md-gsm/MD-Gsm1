@@ -422,6 +422,12 @@ try {
     if (-not (Test-Path -LiteralPath $coa0051Proof)) { throw "Accounting COA Migration 0051 proof file was not found: $coa0051Proof" }
     & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -f $coa0051Proof
     if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0051 all-81 activation proof failed on Windows PostgreSQL 18.' }
+
+    Write-Host 'Running Accounting COA Migration 0052 exact replay and changed-checksum rejection proof on Windows PostgreSQL 18...'
+    $coa0052ChecksumProof = Join-Path $PSScriptRoot 'ci\Test-AccountingCoa0052Checksum.ps1'
+    if (-not (Test-Path -LiteralPath $coa0052ChecksumProof)) { throw "Accounting COA Migration 0052 checksum proof file was not found: $coa0052ChecksumProof" }
+    & $coa0052ChecksumProof -PsqlPath $psqlPath -Port $port -DatabaseName $databaseName -MigratorProject $migratorProject
+    if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0052 replay/checksum rejection proof failed on Windows PostgreSQL 18.' }
     if ($env:MDGSM_MIGRATION_LOGIN_ROLE -cne 'migration_runner' -or
         $env:MDGSM_MIGRATION_OWNER_ROLE -cne 'mdgsm_schema_owner' -or
         $env:ConnectionStrings__MDGsmDatabase -notmatch '(?i)(?:^|;)Username=migration_runner(?:;|$)') {
@@ -452,7 +458,7 @@ try {
     & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~OpeningBalancePostgresIntegrationTests|FullyQualifiedName~ChartOfAccountsPostgresIntegrationTests" --logger "console;verbosity=normal"
     if ($LASTEXITCODE -ne 0) { throw 'Accounting PostgreSQL 18 integration proofs failed on Windows.' }
 
-    Write-Host 'PASS: PostgreSQL 18 on Windows, migration replay/idempotence through 0052, Migration 0050 opening-balance Journal schema/writer proofs, COA 0037-0052 accounting proofs, migration checksum protections, Persons Migration 0016, IdentityAccess/Organization/Accounting Runtime ACLs, Organization Migration 0018/0030 proofs, and AuditSecurity adapter/Outbox parity proof.' -ForegroundColor Green
+    Write-Host 'PASS: PostgreSQL 18 on Windows, migration replay/idempotence through 0052, Migration 0050 opening-balance Journal schema/writer proofs, COA 0037-0052 read-model/evidence proofs and Migration 0052 changed-checksum rejection, migration checksum protections, Persons Migration 0016, IdentityAccess/Organization/Accounting Runtime ACLs, Organization Migration 0018/0030 proofs, and AuditSecurity adapter/Outbox parity proof.' -ForegroundColor Green
 }
 finally {
     if ($auditDatabaseCreated -and (Test-Path -LiteralPath $psqlPath) -and $auditDatabaseName -match '^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+$') {
