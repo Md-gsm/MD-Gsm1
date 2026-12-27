@@ -607,6 +607,8 @@ BEGIN
                         'coa_account_hierarchy_nodes', 'coa_account_hierarchy_sources',
                         -- COA Stage 3 canonical feature evidence is immutable reference metadata.
                         'coa_account_canonical_feature_evidence',
+                        -- COA Stage 5 Migration 0054 channel dispositions are immutable baseline policy metadata, not operational documents.
+                        'coa_account_channel_dispositions',
                         -- COA Stage 4 sensitive conflict contracts are immutable policy metadata, not operational documents.
                         'coa_sensitive_conflict_contracts',
                         'coa_sensitive_conflict_contract_accounts',
