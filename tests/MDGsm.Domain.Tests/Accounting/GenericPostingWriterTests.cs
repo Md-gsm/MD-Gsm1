@@ -42,6 +42,8 @@ public sealed class GenericPostingWriterTests
         Assert.Equal(fixture.Rule.FinancialEventId, fixture.Persistence.LastRequest.AcceptedRule.FinancialEventId);
         Assert.Equal("100", fixture.Persistence.LastRequest.SourceEvent.Values["amount_irr"]);
         Assert.Equal(fixture.Rule.Lines.Count, fixture.Persistence.LastRequest.AcceptedRule.Lines.Count);
+        Assert.All(fixture.Persistence.LastRequest.AcceptedRule.Lines,
+            line => Assert.IsNotType<FieldEvidence[]>(line.Evidence));
         Assert.All(fixture.Persistence.LastRequest.Lines, line => Assert.True(line.AmountIrr > 0));
     }
 
