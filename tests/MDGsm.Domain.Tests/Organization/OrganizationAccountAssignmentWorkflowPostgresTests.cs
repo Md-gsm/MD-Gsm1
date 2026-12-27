@@ -19,7 +19,7 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
     {
         await using var database = await TestDatabase.CreateAsync();
         var migration = await database.ApplyMigrationsAsync();
-        Assert.Equal(51, migration.NewlyAppliedVersions.Max());
+        Assert.Equal(52, migration.NewlyAppliedVersions.Max());
 
         var identities = await SeedAssignmentWorkflowIdentitiesAsync(database.ConnectionString);
         var resources = await SeedOrganizationAccountAccessResourcesAsync(
