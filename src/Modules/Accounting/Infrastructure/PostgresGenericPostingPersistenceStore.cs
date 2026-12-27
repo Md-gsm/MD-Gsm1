@@ -331,12 +331,10 @@ public sealed class PostgresGenericPostingPersistenceStore : IGenericPostingPers
             return false;
 
         var canonicalHash = PostgresPostingRuleCatalog.CanonicalJsonSha256(definition);
-        var requestedRule = PostgresPostingRuleCatalog.SerializeCanonical(request.AcceptedRule);
         return status == "ACCEPTED" &&
                version == request.AcceptedRule.Version &&
-               string.Equals(hash, request.AcceptedRuleHash(), StringComparison.Ordinal) &&
+               string.Equals(hash, RuleHash(request.AcceptedRule), StringComparison.Ordinal) &&
                string.Equals(canonicalHash, hash, StringComparison.Ordinal) &&
-               string.Equals(definition, requestedRule, StringComparison.Ordinal) &&
                string.Equals(sourceModule, request.SourceEvent.SourceModule, StringComparison.Ordinal) &&
                string.Equals(sourceEventType, request.SourceEvent.SourceEventType, StringComparison.Ordinal) &&
                request.AcceptedRule.IsExecutableOn(request.SourceEvent.EffectiveDate);
@@ -532,14 +530,14 @@ public sealed class PostgresGenericPostingPersistenceStore : IGenericPostingPers
             INSERT INTO accounting.journals
                 (journal_id,source_document_id,organization_id,fiscal_period_id,journal_date,journal_kind,
                  idempotency_key,payload_sha256,status,created_by,created_audit_intent_id,
-                 posting_origin,source_module,source_document_reference,source_event_id,source_event_type,
+                 posting_origin,financial_event_id,source_module,source_document_reference,source_event_id,source_event_type,
                  source_version,posting_purpose,source_snapshot_id,allocation_id,
                  posting_rule_version,posting_rule_sha256,posting_rule_snapshot,source_event_snapshot,
                  source_event_sha256,tax_policy_snapshot,coa_snapshot,posting_identity,posting_line_count,receipt_id)
             VALUES
                 (@journal_id,NULL,@organization_id,@fiscal_period_id,@journal_date,'GENERAL_POSTING',
                  @idempotency_key,@payload_sha256,'DRAFT',@actor,@created_audit_id,
-                 'GENERAL_POSTING',@source_module,@source_document_reference,@source_event_id,@source_event_type,
+                 'GENERAL_POSTING',@financial_event_id,@source_module,@source_document_reference,@source_event_id,@source_event_type,
                  @source_version,@posting_purpose,@source_snapshot_id,@allocation_id,
                  @posting_rule_version,@posting_rule_sha256,@posting_rule_snapshot::jsonb,@source_event_snapshot::jsonb,
                  @source_event_sha256,@tax_policy_snapshot::jsonb,@coa_snapshot::jsonb,@posting_identity::jsonb,
@@ -553,6 +551,7 @@ public sealed class PostgresGenericPostingPersistenceStore : IGenericPostingPers
         command.Parameters.Add("payload_sha256",NpgsqlDbType.Char).Value=request.PayloadSha256;
         command.Parameters.Add("actor",NpgsqlDbType.Text).Value=request.SourceEvent.ActorReference;
         command.Parameters.Add("created_audit_id",NpgsqlDbType.Uuid).Value=createdAuditId;
+        command.Parameters.Add("financial_event_id",NpgsqlDbType.Varchar).Value=request.SourceEvent.FinancialEventId;
         command.Parameters.Add("source_module",NpgsqlDbType.Text).Value=request.SourceEvent.SourceModule;
         command.Parameters.Add("source_document_reference",NpgsqlDbType.Text).Value=request.SourceEvent.SourceDocumentId;
         command.Parameters.Add("source_event_id",NpgsqlDbType.Text).Value=request.SourceEvent.SourceEventId;
