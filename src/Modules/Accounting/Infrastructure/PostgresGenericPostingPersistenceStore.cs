@@ -774,7 +774,21 @@ public sealed class PostgresGenericPostingPersistenceStore : IGenericPostingPers
         var identity = request.Identity;
         var source = request.SourceEvent;
         var rule = request.AcceptedRule;
-        if (identity is null || source is null || rule is null ||
+        if (identity is null || source is null || rule is null)
+            return false;
+
+        var expectedIdentity = PostingIdentity.Create(
+            source.SourceModule,
+            source.SourceDocumentId,
+            source.SourceEventId,
+            "FINANCIAL_EVENT_POSTING",
+            source.SourceVersion,
+            source.PayloadSha256,
+            identity.AllocationId);
+        if (!expectedIdentity.Equals(identity))
+            return false;
+
+        if (
             identity.IdempotencyKey.Length != 64 ||
             !identity.IdempotencyKey.All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f') ||
             !string.Equals(identity.SourceModule, source.SourceModule, StringComparison.Ordinal) ||
@@ -787,6 +801,10 @@ public sealed class PostgresGenericPostingPersistenceStore : IGenericPostingPers
             !request.PayloadSha256.All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f') ||
             rule.Version <= 0 ||
             rule.Status != PostingRuleStatus.Accepted ||
+            rule.Lines is null ||
+            rule.Lines.Count < 2 ||
+            rule.Lines.Any(ruleLine => ruleLine is null || !ruleLine.HasCompleteEvidence) ||
+            rule.Lines.Select(ruleLine => ruleLine.Sequence).Distinct().Count() != rule.Lines.Count ||
             !string.Equals(rule.FinancialEventId, source.FinancialEventId, StringComparison.Ordinal) ||
             !string.Equals(rule.SourceEvent, source.SourceEventType, StringComparison.Ordinal) ||
             !rule.IsExecutableOn(source.EffectiveDate) ||
