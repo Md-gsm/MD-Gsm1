@@ -301,6 +301,9 @@ BEGIN
            OR NEW.source_event_snapshot->>'sourceEventType' IS DISTINCT FROM NEW.source_event_type
            OR NEW.source_event_snapshot->>'financialEventId' IS DISTINCT FROM NEW.financial_event_id
            OR NEW.source_event_snapshot->>'sourceVersion' IS DISTINCT FROM NEW.source_version
+           OR NEW.source_event_snapshot->>'organizationId' IS DISTINCT FROM NEW.organization_id::text
+           OR NEW.source_event_snapshot->>'fiscalPeriodId' IS DISTINCT FROM NEW.fiscal_period_id::text
+           OR NEW.source_event_snapshot->>'effectiveDate' IS DISTINCT FROM NEW.journal_date::text
            OR NEW.source_event_snapshot->>'payloadSha256' IS DISTINCT FROM NEW.source_event_sha256
            OR NEW.created_audit_intent_id IS NULL
            OR NOT EXISTS (
