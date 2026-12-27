@@ -375,11 +375,27 @@ public sealed class GenericPostingWriter(
                 "accounting_posting_rule_changed_or_unavailable");
         }
 
+        // Freeze the exact rule snapshot before crossing the next asynchronous boundary.
+        // Deep-copy nested line evidence so neither the catalog nor a caller can mutate
+        // rule semantics between preflight, amount calculation and persistence.
+        var frozenRule = rule with
+        {
+            Lines = Array.AsReadOnly(rule.Lines.OrderBy(line => line.Sequence)
+                .Select(line => line with
+                {
+                    Evidence = Array.AsReadOnly(line.Evidence.ToArray())
+                }).ToArray()),
+            AcceptanceEvidence = rule.AcceptanceEvidence is null
+                ? null
+                : Array.AsReadOnly(rule.AcceptanceEvidence.ToArray()),
+            OpenIssueIds = Array.AsReadOnly(rule.OpenIssueIds.ToArray())
+        };
+
         IReadOnlyList<PostingCalculatedLine> calculated;
         try
         {
             calculated = await amountCalculator.CalculateAsync(
-                rule, validated, taxPolicy, cancellationToken).ConfigureAwait(false);
+                frozenRule, validated, taxPolicy, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -392,7 +408,7 @@ public sealed class GenericPostingWriter(
                 "accounting_posting_amount_calculation_failed");
         }
 
-        if (!AreCalculatedLinesValid(rule, calculated))
+        if (!AreCalculatedLinesValid(frozenRule, calculated))
             return GenericPostingResult.Failure(
                 GenericPostingOutcome.InvalidCalculatedLines,
                 "accounting_posting_calculated_lines_invalid");
@@ -405,14 +421,6 @@ public sealed class GenericPostingWriter(
             validated.SourceVersion,
             validated.PayloadSha256);
 
-        var frozenRule = rule with
-        {
-            Lines = Array.AsReadOnly(rule.Lines.OrderBy(line => line.Sequence).ToArray()),
-            AcceptanceEvidence = rule.AcceptanceEvidence is null
-                ? null
-                : Array.AsReadOnly(rule.AcceptanceEvidence.ToArray()),
-            OpenIssueIds = Array.AsReadOnly(rule.OpenIssueIds.ToArray())
-        };
         var request = new GenericPostingPersistenceRequest(
             identity,
             validated,
