@@ -68,6 +68,7 @@ public sealed record ChartOfAccountsAccountRow(
     string HierarchyDecisionRef,
     int HierarchyDecisionVersion,
     IReadOnlyList<ChartOfAccountsFeatureEvidenceDto> Features,
+    IReadOnlyList<ChartOfAccountsDefinitionEvidenceDto> DefinitionSources,
     IReadOnlyList<ChartOfAccountsHierarchyEvidenceDto> HierarchyEvidence,
     ChartOfAccountsSubledgerContractDto? Subledger,
     string GroupTitleFa,
@@ -166,7 +167,7 @@ public sealed class ChartOfAccountsQueryService(IChartOfAccountsQueryStore store
                 row.DefinitionReason, row.TitleVersion, row.TitleDecisionRef,
                 row.RegistrySourceRef, row.RegistrySourceVersion, row.RegistrySourceLocator,
                 row.HierarchySourceRef, row.HierarchySourceVersion, row.HierarchyDecisionRef,
-                row.HierarchyDecisionVersion, row.Features, row.HierarchyEvidence, row.Subledger, children,
+                row.HierarchyDecisionVersion, row.Features, row.DefinitionSources, row.HierarchyEvidence, row.Subledger, children,
                 IsContextNode: !matches.Contains(row.AccountCode));
         }
 
@@ -272,6 +273,20 @@ public sealed class ChartOfAccountsQueryService(IChartOfAccountsQueryStore store
                     string.IsNullOrWhiteSpace(feature.SourceRef) ||
                     string.IsNullOrWhiteSpace(feature.SourceLocator) ||
                     string.IsNullOrWhiteSpace(feature.FeatureStatus)) ||
+                account.DefinitionSources is null ||
+                account.DefinitionSources.Count == 0 ||
+                account.DefinitionSources.Any(evidence => evidence is null ||
+                    string.IsNullOrWhiteSpace(evidence.AttributeName) ||
+                    string.IsNullOrWhiteSpace(evidence.SourceKind) ||
+                    string.IsNullOrWhiteSpace(evidence.EvidenceStatus) ||
+                    string.IsNullOrWhiteSpace(evidence.SourceRef) ||
+                    evidence.SourceVersion <= 0 ||
+                    string.IsNullOrWhiteSpace(evidence.SourceLocator) ||
+                    evidence.SourceValue.ValueKind == JsonValueKind.Undefined ||
+                    (evidence.DecisionRef is null) != (evidence.DecisionVersion is null) ||
+                    (evidence.DecisionVersion is not null and <= 0)) ||
+                account.DefinitionSources.Select(evidence => (evidence.AttributeName, evidence.SourceRef))
+                    .Distinct().Count() != account.DefinitionSources.Count ||
                 account.HierarchyEvidence is null ||
                 account.HierarchyEvidence.Count != RequiredHierarchyAttributes.Count ||
                 account.HierarchyEvidence.Any(evidence => evidence is null) ||
