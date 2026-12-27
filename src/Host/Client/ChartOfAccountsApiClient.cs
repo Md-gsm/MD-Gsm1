@@ -156,9 +156,10 @@ public sealed class ChartOfAccountsApiClient(HttpClient httpClient)
                 string.IsNullOrWhiteSpace(feature.SourceLocator)) ||
             account.HierarchyEvidence is null ||
             account.HierarchyEvidence.Count != 3 ||
+            account.HierarchyEvidence.Any(evidence => evidence is null) ||
             !new HashSet<string>(account.HierarchyEvidence.Select(evidence => evidence.AttributeName), StringComparer.Ordinal)
                 .SetEquals(["account_group_code", "canonical_level", "parent_node_code"]) ||
-            account.HierarchyEvidence.Any(evidence => evidence is null ||
+            account.HierarchyEvidence.Any(evidence =>
                 string.IsNullOrWhiteSpace(evidence.SourceKind) ||
                 string.IsNullOrWhiteSpace(evidence.EvidenceStatus) ||
                 string.IsNullOrWhiteSpace(evidence.SourceRef) ||
