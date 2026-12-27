@@ -342,7 +342,9 @@ public sealed class GenericPostingWriter(
                     validated.FinancialEventId,
                     validated.EffectiveDate,
                     validated.RecognitionEvidencePresent,
-                    taxPolicy),
+                    taxPolicy,
+                    validated.OrganizationId,
+                    validated.FiscalPeriodId),
                 cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
