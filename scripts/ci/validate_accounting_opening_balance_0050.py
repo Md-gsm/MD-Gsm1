@@ -113,7 +113,7 @@ def main() -> int:
             "OpeningBalancePostgresIntegrationTests" in windows_migration and
             "MDGSM_ACCOUNTING_TEST_CONNECTION_STRING" in windows_migration,
             "Windows PostgreSQL 18 migration runner does not execute the Migration 0050 schema and writer proofs.")
-    require("MDGSM_ACCOUNTING_TEST_CONNECTION_STRING" in workflow and '"45|54"' in workflow,
+    require("MDGSM_ACCOUNTING_TEST_CONNECTION_STRING" in workflow and '"47|56"' in workflow,
             "PostgreSQL 18 Finance workflow lacks disposable integration connection or Migration 0050 history count.")
     require(migration_path in workflow, "Finance workflow does not trigger on Migration 0050 SQL changes.")
 
