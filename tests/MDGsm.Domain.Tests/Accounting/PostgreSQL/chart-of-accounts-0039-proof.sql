@@ -78,7 +78,7 @@ BEGIN
        OR (SELECT count(*) FROM accounting.coa_account_definition_history WHERE definition_version=3)<>81
        OR (SELECT count(*) FROM accounting.coa_account_definition_history WHERE definition_version=4)<>81
        OR (SELECT count(*) FROM accounting.coa_account_definition_history WHERE definition_version=5)<>81
-       OR (SELECT count(*) FROM accounting.coa_account_definition_history WHERE definition_version=6)<>4
+       OR (SELECT count(*) FROM accounting.coa_account_definition_history WHERE definition_version=6)<>3
        OR (SELECT count(*) FROM accounting.coa_account_definition_history)<>408 THEN
         RAISE EXCEPTION 'Immutable COA history must retain every v1-v4 snapshot and all three v5 promotions.';
     END IF;
@@ -256,7 +256,7 @@ BEGIN
     ) OR EXISTS (
         SELECT 1
           FROM accounting.coa_current_account_definitions d
-         WHERE d.account_code IN ('1101','1104','2101','5106')
+         WHERE d.account_code IN ('1101','1104','5106')
            AND d.definition_version=6
            AND (d.account_status IS DISTINCT FROM 'ACTIVE' OR NOT EXISTS (
                SELECT 1
