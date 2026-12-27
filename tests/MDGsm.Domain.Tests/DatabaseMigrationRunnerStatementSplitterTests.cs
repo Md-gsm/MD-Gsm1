@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using MDGsm.Infrastructure.Persistence;
 using Xunit;
 
@@ -54,10 +55,10 @@ public sealed class DatabaseMigrationRunnerStatementSplitterTests
         using var reader = new System.IO.StreamReader(stream);
         var sql = reader.ReadToEnd();
 
-        Assert.Contains("DO $versioned_definitions$", sql, StringComparison.Ordinal);
-        Assert.Contains("v_new_rows<>81", sql, StringComparison.Ordinal);
-        Assert.Contains("v_current_rows<>81", sql, StringComparison.Ordinal);
-        Assert.Contains("definition_reason LIKE 'Migration 0054:%'", sql, StringComparison.Ordinal);
+        Assert.True(sql.Contains("DO $versioned_definitions$", StringComparison.Ordinal));
+        Assert.True(sql.Contains("v_new_rows<>81", StringComparison.Ordinal));
+        Assert.True(sql.Contains("v_current_rows<>81", StringComparison.Ordinal));
+        Assert.True(sql.Contains("definition_reason LIKE 'Migration 0054:%'", StringComparison.Ordinal));
     }
 
 }
