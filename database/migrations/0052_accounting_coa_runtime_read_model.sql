@@ -165,9 +165,9 @@ SELECT
     r.source_version AS registry_source_version,
     r.source_locator AS registry_source_locator,
     hv.source_ref AS hierarchy_source_ref,
-    hv.source_version AS hierarchy_source_version,
+    hv.source_version::integer AS hierarchy_source_version,
     hv.decision_ref AS hierarchy_decision_ref,
-    hv.decision_version AS hierarchy_decision_version,
+    hv.decision_version::integer AS hierarchy_decision_version,
     COALESCE(f.items,'[]'::jsonb) AS feature_evidence,
     COALESCE(ds.items,'[]'::jsonb) AS definition_sources,
     COALESCE(hs.items,'[]'::jsonb) AS hierarchy_sources,
@@ -195,6 +195,8 @@ CROSS JOIN latest_hierarchy lv
 JOIN accounting.coa_account_hierarchy_nodes h
   ON h.hierarchy_version=lv.hierarchy_version
  AND h.account_code=c.account_code
+JOIN accounting.coa_account_hierarchy_versions hv
+  ON hv.hierarchy_version=h.hierarchy_version
 LEFT JOIN feature_evidence f ON f.account_code=c.account_code
 LEFT JOIN definition_sources ds ON ds.account_code=c.account_code
 LEFT JOIN hierarchy_sources hs ON hs.account_code=c.account_code
