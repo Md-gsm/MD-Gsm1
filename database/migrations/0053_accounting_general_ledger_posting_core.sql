@@ -518,7 +518,374 @@ BEGIN
                    AND rule_line=NEW.posting_rule_line_snapshot
            )
            OR btrim(COALESCE(NEW.amount_basis_snapshot->>'basis',''))=''
-           OR COALESCE(NEW.amount_basis_snapshot->>'sourceValue','') !~ '^[1-9][0-9]*
+           OR COALESCE(NEW.amount_basis_snapshot->>'sourceValue','') !~ '^[1-9][0-9]* 'General JournalLine must match an exact Rule line and its integer-IRR amount-basis snapshot.'
+                USING ERRCODE='23514';
+        END IF;
+        RETURN NEW;
+    END IF;
+
+    SELECT * INTO v_document_line
+      FROM accounting.opening_balance_document_lines
+     WHERE document_line_id=NEW.source_document_line_id
+       AND document_id=v_journal.source_document_id
+     FOR KEY SHARE;
+    IF NOT FOUND
+       OR NEW.line_number IS DISTINCT FROM v_document_line.line_number
+       OR NEW.account_code IS DISTINCT FROM v_document_line.account_code
+       OR NEW.account_id IS DISTINCT FROM v_document_line.account_id
+       OR NEW.account_definition_version IS DISTINCT FROM v_document_line.account_definition_version
+       OR NEW.account_definition_snapshot IS DISTINCT FROM v_document_line.account_definition_snapshot
+       OR NEW.debit_irr IS DISTINCT FROM (CASE WHEN v_document_line.balance_side='DEBIT' THEN v_document_line.amount_irr ELSE 0 END)
+       OR NEW.credit_irr IS DISTINCT FROM (CASE WHEN v_document_line.balance_side='CREDIT' THEN v_document_line.amount_irr ELSE 0 END)
+       OR NEW.dimensions IS DISTINCT FROM v_document_line.dimensions THEN
+        RAISE EXCEPTION 'JournalLine must exactly mirror its immutable source opening-balance line and account snapshot.'
+            USING ERRCODE='23514';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION accounting.opening_balance_check_deferred_journal_balance()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog
+AS $$
+DECLARE
+    v_journal_id uuid;
+    v_journal accounting.journals%ROWTYPE;
+    v_count integer;
+    v_debits numeric;
+    v_credits numeric;
+    v_document_line_count integer;
+BEGIN
+    v_journal_id := CASE WHEN TG_OP='DELETE' THEN OLD.journal_id ELSE NEW.journal_id END;
+    SELECT * INTO v_journal FROM accounting.journals WHERE journal_id=v_journal_id;
+    IF NOT FOUND OR v_journal.status<>'FINALIZED' THEN
+        RETURN NULL;
+    END IF;
+
+    SELECT count(*),coalesce(sum(debit_irr::numeric),0),coalesce(sum(credit_irr::numeric),0)
+      INTO v_count,v_debits,v_credits
+      FROM accounting.journal_lines WHERE journal_id=v_journal_id;
+
+    IF v_journal.posting_origin='GENERAL_POSTING' THEN
+        IF v_count<>v_journal.posting_line_count OR v_count<2 OR v_debits<=0 OR v_debits<>v_credits THEN
+            RAISE EXCEPTION 'Deferred General Posting Journal balance or Rule line completeness failed at COMMIT.'
+                USING ERRCODE='23514';
+        END IF;
+        RETURN NULL;
+    END IF;
+
+    SELECT count(*) INTO v_document_line_count
+      FROM accounting.opening_balance_document_lines
+     WHERE document_id=v_journal.source_document_id;
+    IF v_count<2 OR v_count<>v_document_line_count OR v_debits<=0 OR v_debits<>v_credits THEN
+        RAISE EXCEPTION 'Deferred Accounting Journal balance or source-line completeness failed at COMMIT.'
+            USING ERRCODE='23514';
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+-- Immutable event payloads, receipt evidence and append-only Journal history.
+CREATE FUNCTION accounting.posting_reject_mutation()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path=pg_catalog
+AS $$
+BEGIN
+    RAISE EXCEPTION 'Generic Posting evidence is append-only; corrections require a new version or reversal Journal.'
+        USING ERRCODE='55000';
+END;
+$$;
+
+DO $immutable$
+DECLARE
+    v_table text;
+BEGIN
+    FOREACH v_table IN ARRAY ARRAY[
+        'posting_source_module_registry',
+        'posting_rule_versions',
+        'posting_tax_policy_snapshots',
+        'posting_command_receipts',
+        'posting_history'
+    ] LOOP
+        EXECUTE format('CREATE TRIGGER %I BEFORE UPDATE OR DELETE ON accounting.%I FOR EACH ROW EXECUTE FUNCTION accounting.posting_reject_mutation()',
+            'tr_'||v_table||'_immutable',v_table);
+        EXECUTE format('CREATE TRIGGER %I BEFORE TRUNCATE ON accounting.%I FOR EACH STATEMENT EXECUTE FUNCTION accounting.posting_reject_mutation()',
+            'tr_'||v_table||'_no_truncate',v_table);
+    END LOOP;
+END;
+$immutable$;
+
+CREATE TRIGGER tr_posting_receipts_no_truncate
+BEFORE TRUNCATE ON accounting.posting_command_receipts
+FOR EACH STATEMENT EXECUTE FUNCTION accounting.posting_reject_mutation();
+
+CREATE TRIGGER tr_posting_history_no_truncate
+BEFORE TRUNCATE ON accounting.posting_history
+FOR EACH STATEMENT EXECUTE FUNCTION accounting.posting_reject_mutation();
+
+-- Every existing Opening Balance Journal remains explicitly on the original path.
+DO $verify$
+DECLARE
+    v_opening integer;
+    v_general integer;
+    v_rules integer;
+    v_tax integer;
+    v_sources integer;
+BEGIN
+    SELECT count(*) INTO v_opening
+      FROM accounting.journals
+     WHERE posting_origin='OPENING_BALANCE'
+       AND source_document_id IS NOT NULL
+       AND source_module IS NULL;
+
+    SELECT count(*) INTO v_general
+      FROM accounting.journals
+     WHERE posting_origin='GENERAL_POSTING';
+
+    SELECT count(*) INTO v_rules FROM accounting.posting_rule_versions;
+    SELECT count(*) INTO v_tax FROM accounting.posting_tax_policy_snapshots;
+    SELECT count(*) INTO v_sources FROM accounting.posting_source_module_registry;
+
+    IF v_opening<>(SELECT count(*) FROM accounting.opening_balance_documents d
+                    JOIN accounting.journals j ON j.source_document_id=d.document_id)
+       OR v_general<>0
+       OR v_rules<>0
+       OR v_tax<>0
+       OR v_sources<>0
+       OR EXISTS (
+           SELECT 1 FROM accounting.journals j
+            WHERE j.posting_origin<>'OPENING_BALANCE'
+               OR j.source_document_id IS NULL
+       ) THEN
+        RAISE EXCEPTION 'Migration 0053 must preserve every existing Opening Balance Journal and must not seed generic posting authority.'
+            USING ERRCODE='23514';
+    END IF;
+END;
+$verify$;
+
+REVOKE ALL ON TABLE
+    accounting.posting_source_module_registry,
+    accounting.posting_rule_versions,
+    accounting.posting_tax_policy_snapshots,
+    accounting.posting_command_receipts,
+    accounting.posting_history
+FROM PUBLIC;
+REVOKE ALL ON FUNCTION
+    accounting.posting_reject_mutation(),
+    accounting.opening_balance_guard_journal_insert(),
+    accounting.opening_balance_guard_journal_update(),
+    accounting.opening_balance_guard_journal_line_insert(),
+    accounting.opening_balance_check_deferred_journal_balance()
+FROM PUBLIC;
+
+COMMENT ON TABLE accounting.journals IS
+    'Canonical Accounting-owned General Ledger Journal. Migration 0050 Opening Balance origins and Migration 0053 generic source-module origins share this table; no parallel ledger.';
+COMMENT ON TABLE accounting.journal_lines IS
+    'Canonical immutable JournalLine store shared by Opening Balance and generic Rule-driven Posting; amounts are positive integer IRR and each Journal must balance.';
+COMMENT ON TABLE accounting.posting_rule_versions IS
+    'Immutable source/decision-backed versioned Posting Rules. No Accepted rule is seeded by Migration 0053.';
+COMMENT ON TABLE accounting.posting_source_module_registry IS
+    'Source-owned event validator registry. No module adapter is activated by Migration 0053.';
+COMMENT ON TABLE accounting.posting_tax_policy_snapshots IS
+    'Organization-scoped approved tax-policy snapshots. No rate or approved Tax Policy is seeded by Migration 0053.';
+COMMENT ON TABLE accounting.posting_command_receipts IS
+    'Immutable idempotency and payload digest receipts committed atomically with the canonical General Ledger Journal.';
+COMMENT ON TABLE accounting.posting_history IS
+    'Append-only generic Posting Journal history; corrections and reversals are new Journal records.';
+
+COMMIT;
+
+           OR (NEW.amount_basis_snapshot->>'sourceValue')::numeric <>
+              (NEW.amount_basis_snapshot->>'amountIrr')::numeric
+           OR (NEW.amount_basis_snapshot->>'amountIrr')::bigint <>
+              CASE WHEN NEW.debit_irr>0 THEN NEW.debit_irr ELSE NEW.credit_irr END THEN
+            RAISE EXCEPTION 'General JournalLine must match an exact Rule line and its integer-IRR amount-basis snapshot.'
+                USING ERRCODE='23514';
+        END IF;
+        RETURN NEW;
+    END IF;
+
+    SELECT * INTO v_document_line
+      FROM accounting.opening_balance_document_lines
+     WHERE document_line_id=NEW.source_document_line_id
+       AND document_id=v_journal.source_document_id
+     FOR KEY SHARE;
+    IF NOT FOUND
+       OR NEW.line_number IS DISTINCT FROM v_document_line.line_number
+       OR NEW.account_code IS DISTINCT FROM v_document_line.account_code
+       OR NEW.account_id IS DISTINCT FROM v_document_line.account_id
+       OR NEW.account_definition_version IS DISTINCT FROM v_document_line.account_definition_version
+       OR NEW.account_definition_snapshot IS DISTINCT FROM v_document_line.account_definition_snapshot
+       OR NEW.debit_irr IS DISTINCT FROM (CASE WHEN v_document_line.balance_side='DEBIT' THEN v_document_line.amount_irr ELSE 0 END)
+       OR NEW.credit_irr IS DISTINCT FROM (CASE WHEN v_document_line.balance_side='CREDIT' THEN v_document_line.amount_irr ELSE 0 END)
+       OR NEW.dimensions IS DISTINCT FROM v_document_line.dimensions THEN
+        RAISE EXCEPTION 'JournalLine must exactly mirror its immutable source opening-balance line and account snapshot.'
+            USING ERRCODE='23514';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION accounting.opening_balance_check_deferred_journal_balance()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog
+AS $$
+DECLARE
+    v_journal_id uuid;
+    v_journal accounting.journals%ROWTYPE;
+    v_count integer;
+    v_debits numeric;
+    v_credits numeric;
+    v_document_line_count integer;
+BEGIN
+    v_journal_id := CASE WHEN TG_OP='DELETE' THEN OLD.journal_id ELSE NEW.journal_id END;
+    SELECT * INTO v_journal FROM accounting.journals WHERE journal_id=v_journal_id;
+    IF NOT FOUND OR v_journal.status<>'FINALIZED' THEN
+        RETURN NULL;
+    END IF;
+
+    SELECT count(*),coalesce(sum(debit_irr::numeric),0),coalesce(sum(credit_irr::numeric),0)
+      INTO v_count,v_debits,v_credits
+      FROM accounting.journal_lines WHERE journal_id=v_journal_id;
+
+    IF v_journal.posting_origin='GENERAL_POSTING' THEN
+        IF v_count<>v_journal.posting_line_count OR v_count<2 OR v_debits<=0 OR v_debits<>v_credits THEN
+            RAISE EXCEPTION 'Deferred General Posting Journal balance or Rule line completeness failed at COMMIT.'
+                USING ERRCODE='23514';
+        END IF;
+        RETURN NULL;
+    END IF;
+
+    SELECT count(*) INTO v_document_line_count
+      FROM accounting.opening_balance_document_lines
+     WHERE document_id=v_journal.source_document_id;
+    IF v_count<2 OR v_count<>v_document_line_count OR v_debits<=0 OR v_debits<>v_credits THEN
+        RAISE EXCEPTION 'Deferred Accounting Journal balance or source-line completeness failed at COMMIT.'
+            USING ERRCODE='23514';
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+-- Immutable event payloads, receipt evidence and append-only Journal history.
+CREATE FUNCTION accounting.posting_reject_mutation()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path=pg_catalog
+AS $$
+BEGIN
+    RAISE EXCEPTION 'Generic Posting evidence is append-only; corrections require a new version or reversal Journal.'
+        USING ERRCODE='55000';
+END;
+$$;
+
+DO $immutable$
+DECLARE
+    v_table text;
+BEGIN
+    FOREACH v_table IN ARRAY ARRAY[
+        'posting_source_module_registry',
+        'posting_rule_versions',
+        'posting_tax_policy_snapshots',
+        'posting_command_receipts',
+        'posting_history'
+    ] LOOP
+        EXECUTE format('CREATE TRIGGER %I BEFORE UPDATE OR DELETE ON accounting.%I FOR EACH ROW EXECUTE FUNCTION accounting.posting_reject_mutation()',
+            'tr_'||v_table||'_immutable',v_table);
+        EXECUTE format('CREATE TRIGGER %I BEFORE TRUNCATE ON accounting.%I FOR EACH STATEMENT EXECUTE FUNCTION accounting.posting_reject_mutation()',
+            'tr_'||v_table||'_no_truncate',v_table);
+    END LOOP;
+END;
+$immutable$;
+
+CREATE TRIGGER tr_posting_receipts_no_truncate
+BEFORE TRUNCATE ON accounting.posting_command_receipts
+FOR EACH STATEMENT EXECUTE FUNCTION accounting.posting_reject_mutation();
+
+CREATE TRIGGER tr_posting_history_no_truncate
+BEFORE TRUNCATE ON accounting.posting_history
+FOR EACH STATEMENT EXECUTE FUNCTION accounting.posting_reject_mutation();
+
+-- Every existing Opening Balance Journal remains explicitly on the original path.
+DO $verify$
+DECLARE
+    v_opening integer;
+    v_general integer;
+    v_rules integer;
+    v_tax integer;
+    v_sources integer;
+BEGIN
+    SELECT count(*) INTO v_opening
+      FROM accounting.journals
+     WHERE posting_origin='OPENING_BALANCE'
+       AND source_document_id IS NOT NULL
+       AND source_module IS NULL;
+
+    SELECT count(*) INTO v_general
+      FROM accounting.journals
+     WHERE posting_origin='GENERAL_POSTING';
+
+    SELECT count(*) INTO v_rules FROM accounting.posting_rule_versions;
+    SELECT count(*) INTO v_tax FROM accounting.posting_tax_policy_snapshots;
+    SELECT count(*) INTO v_sources FROM accounting.posting_source_module_registry;
+
+    IF v_opening<>(SELECT count(*) FROM accounting.opening_balance_documents d
+                    JOIN accounting.journals j ON j.source_document_id=d.document_id)
+       OR v_general<>0
+       OR v_rules<>0
+       OR v_tax<>0
+       OR v_sources<>0
+       OR EXISTS (
+           SELECT 1 FROM accounting.journals j
+            WHERE j.posting_origin<>'OPENING_BALANCE'
+               OR j.source_document_id IS NULL
+       ) THEN
+        RAISE EXCEPTION 'Migration 0053 must preserve every existing Opening Balance Journal and must not seed generic posting authority.'
+            USING ERRCODE='23514';
+    END IF;
+END;
+$verify$;
+
+REVOKE ALL ON TABLE
+    accounting.posting_source_module_registry,
+    accounting.posting_rule_versions,
+    accounting.posting_tax_policy_snapshots,
+    accounting.posting_command_receipts,
+    accounting.posting_history
+FROM PUBLIC;
+REVOKE ALL ON FUNCTION
+    accounting.posting_reject_mutation(),
+    accounting.opening_balance_guard_journal_insert(),
+    accounting.opening_balance_guard_journal_update(),
+    accounting.opening_balance_guard_journal_line_insert(),
+    accounting.opening_balance_check_deferred_journal_balance()
+FROM PUBLIC;
+
+COMMENT ON TABLE accounting.journals IS
+    'Canonical Accounting-owned General Ledger Journal. Migration 0050 Opening Balance origins and Migration 0053 generic source-module origins share this table; no parallel ledger.';
+COMMENT ON TABLE accounting.journal_lines IS
+    'Canonical immutable JournalLine store shared by Opening Balance and generic Rule-driven Posting; amounts are positive integer IRR and each Journal must balance.';
+COMMENT ON TABLE accounting.posting_rule_versions IS
+    'Immutable source/decision-backed versioned Posting Rules. No Accepted rule is seeded by Migration 0053.';
+COMMENT ON TABLE accounting.posting_source_module_registry IS
+    'Source-owned event validator registry. No module adapter is activated by Migration 0053.';
+COMMENT ON TABLE accounting.posting_tax_policy_snapshots IS
+    'Organization-scoped approved tax-policy snapshots. No rate or approved Tax Policy is seeded by Migration 0053.';
+COMMENT ON TABLE accounting.posting_command_receipts IS
+    'Immutable idempotency and payload digest receipts committed atomically with the canonical General Ledger Journal.';
+COMMENT ON TABLE accounting.posting_history IS
+    'Append-only generic Posting Journal history; corrections and reversals are new Journal records.';
+
+COMMIT;
+
+           OR (NEW.amount_basis_snapshot->>'sourceValue')::numeric <>
+              (NEW.amount_basis_snapshot->>'amountIrr')::numeric
+           OR (NEW.amount_basis_snapshot->>'amountIrr')::bigint <>
+              CASE WHEN NEW.debit_irr>0 THEN NEW.debit_irr ELSE NEW.credit_irr END THEN
             RAISE EXCEPTION 'General JournalLine must match an exact Rule line and its integer-IRR amount-basis snapshot.'
                 USING ERRCODE='23514';
         END IF;
