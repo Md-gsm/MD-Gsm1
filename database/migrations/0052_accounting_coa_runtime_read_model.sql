@@ -6,6 +6,7 @@ DO $preflight$
 DECLARE
     v_accounts integer;
     v_catalog integer;
+    v_definitions integer;
     v_groups integer;
     v_hierarchy integer;
     v_features integer;
@@ -14,6 +15,7 @@ DECLARE
 BEGIN
     IF to_regclass('accounting.coa_account_registry') IS NULL
        OR to_regclass('accounting.coa_current_account_catalog') IS NULL
+       OR to_regclass('accounting.coa_current_account_definitions') IS NULL
        OR to_regclass('accounting.coa_account_groups') IS NULL
        OR to_regclass('accounting.coa_account_hierarchy_versions') IS NULL
        OR to_regclass('accounting.coa_account_hierarchy_nodes') IS NULL
@@ -28,6 +30,7 @@ BEGIN
       FROM accounting.coa_account_registry
      WHERE record_kind='ACCOUNT' AND account_id IS NOT NULL AND account_code<>'110809';
     SELECT count(*) INTO v_catalog FROM accounting.coa_current_account_catalog;
+    SELECT count(*) INTO v_definitions FROM accounting.coa_current_account_definitions;
     SELECT count(*) INTO v_groups FROM accounting.coa_account_groups;
     SELECT max(hierarchy_version) INTO v_hierarchy_version
       FROM accounting.coa_account_hierarchy_versions;
@@ -38,7 +41,7 @@ BEGIN
     SELECT count(*) INTO v_subledgers FROM accounting.coa_current_subledger_contracts
      WHERE account_code<>'110809';
 
-    IF v_accounts<>81 OR v_catalog<>81 OR v_groups<>6
+    IF v_accounts<>81 OR v_catalog<>81 OR v_definitions<>81 OR v_groups<>6
        OR v_hierarchy_version IS NULL OR v_hierarchy<>81
        OR v_features<>972 OR v_subledgers<>81
        OR EXISTS (
@@ -158,8 +161,8 @@ SELECT
     c.effective_to,
     c.subledger_contract,
     c.tax_mode_constraint,
-    c.dimensions,
-    c.recognition_rule,
+    d.dimensions,
+    d.recognition_rule,
     c.definition_reason,
     r.source_ref AS registry_source_ref,
     r.source_version AS registry_source_version,
@@ -185,6 +188,9 @@ SELECT
     s.posting_eligibility AS subledger_posting_eligibility,
     s.runtime_reconciliation_enabled
 FROM accounting.coa_current_account_catalog c
+JOIN accounting.coa_current_account_definitions d
+  ON d.account_code=c.account_code
+ AND d.definition_version=c.definition_version
 JOIN accounting.coa_account_registry r
   ON r.account_code=c.account_code
  AND r.record_kind='ACCOUNT'
