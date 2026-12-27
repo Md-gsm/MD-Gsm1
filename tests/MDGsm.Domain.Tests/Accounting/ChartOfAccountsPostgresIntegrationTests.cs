@@ -57,7 +57,14 @@ public sealed class ChartOfAccountsPostgresIntegrationTests
             Assert.False(string.IsNullOrWhiteSpace(account.TitleFa));
             Assert.False(string.IsNullOrWhiteSpace(account.TitleEn));
             Assert.False(string.IsNullOrWhiteSpace(account.RegistrySourceRef));
+            Assert.False(string.IsNullOrWhiteSpace(account.RegistrySourceLocator));
             Assert.False(string.IsNullOrWhiteSpace(account.HierarchySourceRef));
+            Assert.False(string.IsNullOrWhiteSpace(account.HierarchyDecisionRef));
+            Assert.NotNull(account.Subledger);
+            Assert.Equal("BLOCKED", account.Subledger!.PostingEligibility);
+            Assert.False(account.Subledger.RuntimeReconciliationEnabled);
+            Assert.False(string.IsNullOrWhiteSpace(account.Subledger.GlOwnerModule));
+            Assert.Equal(account.AccountGroupCode, account.Subledger is null ? null : account.AccountGroupCode);
         });
 
         var chequeControl = Assert.Single(all, account => account.AccountCode == "1104");
