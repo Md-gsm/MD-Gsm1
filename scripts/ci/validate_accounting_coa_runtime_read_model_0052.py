@@ -93,6 +93,11 @@ def main() -> int:
     require("CREATE VIEW accounting.coa_current_chart_of_accounts" in migration,
             "The single canonical COA view is missing.")
 
+    require("JOIN accounting.coa_current_account_definitions d" in migration and
+            "d.dimensions" in migration and "d.recognition_rule" in migration and
+            "v_definitions<>81" in migration,
+            "Late-added canonical feature fields must be sourced from the current immutable definition view and matched to the title-catalog version.")
+
     require("GRANT SELECT ON TABLE accounting.coa_current_chart_of_accounts TO mdgsm_runtime;" in grants,
             "Runtime must receive SELECT on the one read-only COA projection.")
     for forbidden in (
