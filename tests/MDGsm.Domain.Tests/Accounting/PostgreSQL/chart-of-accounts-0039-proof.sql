@@ -15,6 +15,16 @@ DECLARE
     v_definition_update_rejected boolean := false;
     v_source_update_rejected boolean := false;
 BEGIN
+    RAISE NOTICE 'Migration 0054 observed definitions: v1 %, v2 %, v3 %, v4 %, v5 %, v6 %, total %, current v5 %, current v6 %',
+        (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=1),
+        (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=2),
+        (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=3),
+        (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=4),
+        (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=5),
+        (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=6),
+        (SELECT count(*) FROM accounting.coa_account_definitions),
+        (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE definition_version=5),
+        (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE definition_version=6);
     IF NOT EXISTS (
         SELECT 1 FROM information_schema.columns
          WHERE table_schema='accounting'
