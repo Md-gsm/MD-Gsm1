@@ -72,6 +72,7 @@ CREATE TABLE accounting.posting_rule_versions (
     rule_version integer NOT NULL CHECK (rule_version>0),
     source_module text NOT NULL,
     source_event_type text NOT NULL,
+    validator_version integer NOT NULL CHECK (validator_version>0),
     status text NOT NULL CHECK (status IN ('DRAFT','BLOCKED','ACCEPTED','INACTIVE')),
     effective_from date NOT NULL,
     effective_to date NULL,
@@ -84,6 +85,9 @@ CREATE TABLE accounting.posting_rule_versions (
     accepted_by text NULL,
     accepted_at_utc timestamptz NULL,
     PRIMARY KEY (financial_event_id,rule_version),
+    FOREIGN KEY (source_module,source_event_type,validator_version)
+        REFERENCES accounting.posting_source_module_registry(source_module,source_event_type,validator_version)
+        ON DELETE RESTRICT,
     CHECK (effective_to IS NULL OR effective_to>=effective_from),
     CHECK (isfinite(effective_from)),
     CHECK (effective_to IS NULL OR isfinite(effective_to)),
@@ -321,6 +325,11 @@ BEGIN
                 SELECT 1 FROM accounting.posting_source_module_registry m
                  WHERE m.source_module=NEW.source_module
                    AND m.source_event_type=NEW.source_event_type
+                   AND m.validator_version=(
+                        SELECT r.validator_version
+                          FROM accounting.posting_rule_versions r
+                         WHERE r.financial_event_id=NEW.financial_event_id
+                           AND r.rule_version=NEW.posting_rule_version)
                    AND m.status='ACTIVE'
            )
            OR NOT EXISTS (
@@ -563,6 +572,8 @@ BEGIN
             RAISE EXCEPTION 'General JournalLine must match an exact Rule line, current explicitly postable COA account, event disposition and integer-IRR amount-basis snapshot.'
                 USING ERRCODE='23514';
         END IF;
+        RETURN NEW;
+    END IF;
 
     SELECT * INTO v_document_line
       FROM accounting.opening_balance_document_lines
