@@ -43,9 +43,10 @@ BEGIN
         RAISE EXCEPTION 'Opening Balance projection returned ALLOW without an exact-current-version Migration 0050 row.';
     END IF;
 
-    IF EXISTS (SELECT 1 FROM accounting.coa_current_account_canonical_completion
-                WHERE account_code='110701'
-                  AND (nature IS NOT NULL OR normal_balance IS NOT NULL)) THEN
+    IF EXISTS (SELECT 1 FROM accounting.coa_account_canonical_feature_evidence
+                WHERE account_code='110701' AND definition_version=6
+                  AND feature_name IN ('Nature','NormalBalance')
+                  AND feature_status='VERIFIED') THEN
         RAISE EXCEPTION 'Conflicted 110701 was incorrectly assigned Nature or NormalBalance.';
     END IF;
 
