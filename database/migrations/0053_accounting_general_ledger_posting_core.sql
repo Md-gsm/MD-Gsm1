@@ -77,9 +77,6 @@ CREATE TABLE accounting.posting_rule_versions (
     accepted_by text NULL,
     accepted_at_utc timestamptz NULL,
     PRIMARY KEY (financial_event_id,rule_version),
-    FOREIGN KEY (source_module,source_event_type,rule_version)
-        REFERENCES accounting.posting_source_module_registry(source_module,source_event_type,validator_version)
-        DEFERRABLE INITIALLY DEFERRED,
     CHECK (effective_to IS NULL OR effective_to>=effective_from),
     CHECK (isfinite(effective_from)),
     CHECK (effective_to IS NULL OR isfinite(effective_to)),
@@ -191,8 +188,7 @@ ALTER TABLE accounting.journals
             AND jsonb_typeof(coa_snapshot)='object'
             AND jsonb_typeof(posting_identity)='object'
             AND posting_line_count IS NOT NULL AND posting_line_count>=2
-            AND receipt_id IS NOT NULL
-            AND finalized_audit_intent_id IS NULL OR posting_origin='GENERAL_POSTING')
+            AND receipt_id IS NOT NULL)
     );
 
 ALTER TABLE accounting.journal_lines
@@ -606,18 +602,6 @@ BEGIN
     END LOOP;
 END;
 $immutable$;
-
-CREATE TRIGGER tr_posting_command_receipts_no_update_delete
-BEFORE UPDATE OR DELETE ON accounting.posting_command_receipts
-FOR EACH ROW EXECUTE FUNCTION accounting.posting_reject_mutation();
-
-CREATE TRIGGER tr_posting_history_no_update_delete
-BEFORE UPDATE OR DELETE ON accounting.posting_history
-FOR EACH ROW EXECUTE FUNCTION accounting.posting_reject_mutation();
-
-CREATE TRIGGER tr_posting_outbox_no_update_delete
-BEFORE UPDATE OR DELETE ON accounting.audit_outbox_events
-FOR EACH ROW EXECUTE FUNCTION accounting.opening_balance_reject_mutation();
 
 CREATE TRIGGER tr_posting_receipts_no_truncate
 BEFORE TRUNCATE ON accounting.posting_command_receipts
