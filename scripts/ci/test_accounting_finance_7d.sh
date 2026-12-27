@@ -10,6 +10,7 @@ python3 scripts/ci/validate_accounting_opening_balance_0050.py --repo-root "$roo
 python3 scripts/ci/validate_accounting_coa_runtime_read_model_0052.py --repo-root "$root"
 python3 scripts/ci/validate_accounting_general_posting_0053.py --repo-root "$root"
 python3 scripts/ci/validate_accounting_coa_canonical_completion_0054.py --repo-root "$root"
+python3 scripts/ci/validate_accounting_fiscal_period_lifecycle_0055.py --repo-root "$root"
 if [[ ! "$MDGSM_TEST_DB" =~ ^mdgsm_ci_disposable_[0-9]+_[0-9]+$ ]]; then echo "Refusing 7D proof on a non-CI-disposable database: $MDGSM_TEST_DB" >&2; exit 2; fi
 marker="$(psql -XAt -d postgres -v ON_ERROR_STOP=1 -c "SELECT COALESCE(shobj_description(oid,'pg_database'),'') FROM pg_database WHERE datname='$MDGSM_TEST_DB';")"
 if [[ "$marker" != *MDGSM_DISPOSABLE_TEST_DB* ]]; then echo "Refusing 7D proof: disposable database marker is absent." >&2; exit 2; fi
@@ -21,6 +22,7 @@ psql -X -d "$MDGSM_TEST_DB" -v ON_ERROR_STOP=1 -f tests/MDGsm.Domain.Tests/Accou
 psql -X -d "$MDGSM_TEST_DB" -v ON_ERROR_STOP=1 -f tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/opening-balance-0050-proof.sql
 psql -X -d "$MDGSM_TEST_DB" -v ON_ERROR_STOP=1 -f tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/finance-7d-acceptance-proof.sql
 psql -X -d "$MDGSM_TEST_DB" -v ON_ERROR_STOP=1 -f tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-canonical-0054-proof.sql
+bash scripts/ci/test_accounting_fiscal_period_0055.sh
 
 mkdir -p artifacts/finance-7d/TestResults
 dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --no-restore \
@@ -36,6 +38,11 @@ dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration R
 dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --no-restore \
   --filter "FullyQualifiedName~GenericPostingPostgresIntegrationTests" \
   --logger "trx;LogFileName=generic-posting-postgres.trx" \
+  --results-directory artifacts/finance-7d/TestResults
+
+dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --no-restore \
+  --filter "FullyQualifiedName~FiscalPeriodLifecycleServiceTests|FullyQualifiedName~Fiscal_period_close_requires_all_reconciliations_and_reopen_requires_independent_approval" \
+  --logger "trx;LogFileName=fiscal-period-lifecycle-unit.trx" \
   --results-directory artifacts/finance-7d/TestResults
 
 schema="mdgsm_7d_probe_${GITHUB_RUN_ID:-0}_${GITHUB_RUN_ATTEMPT:-0}"
