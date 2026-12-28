@@ -52,6 +52,16 @@ public sealed record ManualJournalListItem(
 
 public sealed record ManualJournalReadResponse(JsonElement Document);
 
+public sealed record ManualJournalAccountOption(
+    Guid AccountId,
+    string AccountCode,
+    string TitleFa,
+    string Nature,
+    string NormalBalance,
+    int AccountDefinitionVersion,
+    int AuthorizationVersion);
+
+
 public sealed record ManualAccountAuthorizationRequest(
     Guid CommandId,
     string AccountCode,
