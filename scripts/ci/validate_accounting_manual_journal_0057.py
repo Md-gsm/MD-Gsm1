@@ -258,14 +258,14 @@ for token in ("PersianCalendar", "TryParsePersianDate", "ListAuthorizedAccountsA
               "NewJournalButton_Click", "finance.voucher.post", "finance.voucher.reverse", "HasBalancedLines"):
     if token not in desktop_ui:
         fail(f"Manual Journal desktop logic is missing {token}.")
-if "MDGsm.Accounting.Contracts.csproj" not in desktop_project:
-    fail("Desktop host project must reference the Accounting Contracts used by its bounded Accounting screens.")
-if "MDGsm.Accounting.Contracts.csproj" in client_project:
-    fail("The shared Host/Client project must remain independent of Accounting contracts.")
+if "MDGsm.Accounting.Contracts.csproj" not in client_project:
+    fail("Host.Client must compile the typed Accounting API adapters against the Accounting Contracts.")
+if "MDGsm.Accounting.Contracts.csproj" in desktop_project:
+    fail("Desktop must consume Accounting contracts transitively through Host.Client, not reference module contracts directly.")
 for linked_client in ("FiscalPeriodApiClient.cs", "ManualJournalApiClient.cs"):
-    if f'<Compile Remove="{linked_client}"' not in client_project and linked_client not in client_project:
-        fail(f"The shared Host/Client project must not compile the Accounting client {linked_client}.")
-    if f'..\\Client\\{linked_client}' not in desktop_project:
-        fail(f"Desktop must compile the Accounting client {linked_client} inside its own host boundary.")
+    if f'<Compile Remove="{linked_client}' in client_project:
+        fail(f"Host.Client must compile the Accounting API adapter {linked_client} in its own project boundary.")
+    if f'..\\Client\\{linked_client}' in desktop_project:
+        fail(f"Desktop must not link the Accounting API adapter {linked_client}; it belongs in Host.Client.")
 
 print("PASS: Migration 0057 registry/checksum, blocked COA baseline, canonical Journal guards, API, desktop and PostgreSQL proof wiring.")
