@@ -602,8 +602,8 @@ BEGIN
         RETURN;
     END IF;
 
-    SELECT count(DISTINCT organization_id),(array_agg(DISTINCT organization_id))[1]
-      INTO v_org_count,v_org_id FROM accounting.fiscal_periods;
+    SELECT count(DISTINCT fp.organization_id),(array_agg(DISTINCT fp.organization_id))[1]
+      INTO v_org_count,v_org_id FROM accounting.fiscal_periods AS fp;
     IF v_org_count<>1 OR v_org_id IS NULL THEN
         RAISE EXCEPTION 'FiscalPeriod create requires one established Accounting Organization.' USING ERRCODE='P0002';
     END IF;
