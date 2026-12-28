@@ -42,6 +42,10 @@ public static class AccountingPostgresPersistenceRegistration
         // Generic Posting infrastructure is composed without registering source-module
         // validators or a callable writer. All product events and COA accounts remain
         // BLOCKED until their separate acceptance/release gates are satisfied.
+        // Source validation stays tied to the exact active module/event/validator-version tuple.
+        // Missing or mismatched registry entries fail closed; this does not enable the writer.
+        services.AddScoped<IPostingSourceModuleCatalog, PostgresPostingSourceModuleCatalog>();
+
         services.AddScoped<IPostingRuleCatalog, PostgresPostingRuleCatalog>();
         services.AddScoped<IAccountCatalog, PostgresAccountCatalog>();
         services.AddScoped<IFiscalPeriodCatalog, PostgresFiscalPeriodCatalog>();
