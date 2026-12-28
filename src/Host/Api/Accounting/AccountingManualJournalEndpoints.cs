@@ -134,11 +134,10 @@ public static class AccountingManualJournalEndpoints
                 CreatePermission,connection,transaction,cancellationToken);
             var denied=PermissionFailure(permission);
             if(denied is not null){await transaction.RollbackAsync(cancellationToken);return denied;}
-            var lines=(body.Lines??Array.Empty<ManualJournalLineInput>()).ToArray();
+            var lines=body.Lines?.ToArray()??Array.Empty<ManualJournalLineInput>();
             var command=new ManualJournalDraftUpdateCommand(body.CommandId,journalId,body.ExpectedVersion,
                 body.JournalDate,body.DocumentReference,body.Memo,body.Reason,
-                Array.AsReadOnly(lines.Select(line=>new ManualJournalLineInput(line.AccountCode,
-                    line.DebitIrr,line.CreditIrr,line.Dimensions)).ToArray()));
+                Array.AsReadOnly(lines));
             var result=await service.UpdateDraftAsync(connection,transaction,Actor(permission),command,cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return Results.Ok(result);
@@ -220,7 +219,7 @@ public static class AccountingManualJournalEndpoints
             Results.Problem(statusCode:409,title:"Manual Journal state, command identity or aggregate version conflicts; reload and retry."),
         PostgresException {SqlState:"23514" or "22023"}=>
             Results.Problem(statusCode:400,title:"Manual Journal command, account authorization or financial lines are invalid."),
-        ArgumentException or InvalidOperationException=>
+        ArgumentException or InvalidOperationException or System.Text.Json.JsonException=>
             Results.Problem(statusCode:400,title:"Manual Journal command or evidence is invalid."),
         InvalidDataException or NpgsqlException=>
             Results.Problem(statusCode:503,title:"The Accounting database or immutable evidence is temporarily unavailable."),
