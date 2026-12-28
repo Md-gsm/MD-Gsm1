@@ -612,9 +612,9 @@ BEGIN
     -- insert cannot race a concurrent creator and leave a permanent date gap.
     PERFORM pg_advisory_xact_lock(
         hashtextextended('MDGSM.ACCOUNTING.FISCALPERIOD.CREATE|'||v_org_id::text,0));
-    SELECT max(ends_on) INTO v_last_end
-      FROM accounting.fiscal_periods
-     WHERE organization_id=v_org_id;
+    SELECT max(fp.ends_on) INTO v_last_end
+      FROM accounting.fiscal_periods AS fp
+     WHERE fp.organization_id=v_org_id;
     IF v_last_end IS NULL OR p_starts_on IS DISTINCT FROM v_last_end+1 THEN
         RAISE EXCEPTION 'A new FiscalPeriod must start on the day immediately after the latest period ends.' USING ERRCODE='23514';
     END IF;
