@@ -182,6 +182,8 @@ if "ROLLBACK;" not in proof.split("DO $proof$", 1)[1]:
 if "COMMIT;" not in proof or r"\if :{?manual_journal_commit_fixture}" not in proof:
     fail("PostgreSQL proof may commit only behind the explicit disposable-fixture psql switch.")
 for token in (
+    "FullyQualifiedName~ManualJournalLifecycleServiceTests",
+    "manual-journal-lifecycle-unit.trx",
     "manual_journal_commit_fixture=1",
     "mdgsm.manual_journal_concurrency_setup='on'",
     "pg_sleep(2)",
