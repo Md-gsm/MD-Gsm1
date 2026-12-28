@@ -3,6 +3,14 @@ DO $proof$
 DECLARE
     v_missing text[];
     v_count integer;
+    v_initial_periods bigint;
+    v_periods bigint;
+    v_create_receipts bigint;
+    v_created_transitions bigint;
+    v_reopen_requests bigint;
+    v_reopen_events bigint;
+    v_audit_events bigint;
+    v_audit_deliveries bigint;
 BEGIN
     SELECT array_agg(required.object_name ORDER BY required.object_name)
       INTO v_missing
@@ -35,30 +43,57 @@ BEGIN
         RAISE EXCEPTION 'Migration 0050 must leave all opening-balance and Journal operational structures empty.';
     END IF;
 
-    IF (SELECT count(*) FROM accounting.period_command_receipts WHERE operation='CREATE')<>1
-       OR (SELECT count(*) FROM accounting.period_transition_events
-            WHERE event_type='CREATED' AND from_status IS NULL AND to_status='Open'
-              AND aggregate_version=1 AND requested_by_actor_reference='system:first-run')<>1
-       OR (SELECT count(*) FROM accounting.period_reopen_requests)<>0
-       OR (SELECT count(*) FROM accounting.period_reopen_request_events)<>0
-       OR (SELECT count(*) FROM accounting.audit_outbox_events)<>1
-       OR (SELECT count(*) FROM accounting.audit_outbox_delivery)<>1 THEN
-        RAISE EXCEPTION 'Initial FiscalPeriod lifecycle metadata must contain exactly one CREATED intent and no close/reopen activity.';
+    SELECT count(*) INTO v_initial_periods FROM accounting.initial_fiscal_period_receipts;
+    SELECT count(*) INTO v_periods FROM accounting.fiscal_periods;
+    SELECT count(*) INTO v_create_receipts FROM accounting.period_command_receipts WHERE operation='CREATE';
+    SELECT count(*) INTO v_created_transitions FROM accounting.period_transition_events;
+    SELECT count(*) INTO v_reopen_requests FROM accounting.period_reopen_requests;
+    SELECT count(*) INTO v_reopen_events FROM accounting.period_reopen_request_events;
+    SELECT count(*) INTO v_audit_events FROM accounting.audit_outbox_events;
+    SELECT count(*) INTO v_audit_deliveries FROM accounting.audit_outbox_delivery;
+
+    IF v_initial_periods=0 OR v_periods<>v_initial_periods
+       OR v_create_receipts<>v_initial_periods
+       OR v_created_transitions<>v_initial_periods
+       OR v_reopen_requests<>0 OR v_reopen_events<>0
+       OR v_audit_events<>v_initial_periods OR v_audit_deliveries<>v_initial_periods THEN
+        RAISE EXCEPTION
+            'Initial FiscalPeriod lifecycle counts do not reconcile. receipts=%, periods=%, createCommands=%, transitions=%, reopenRequests=%, reopenEvents=%, auditEvents=%, deliveries=%',
+            v_initial_periods,v_periods,v_create_receipts,v_created_transitions,
+            v_reopen_requests,v_reopen_events,v_audit_events,v_audit_deliveries;
     END IF;
 
-    IF NOT EXISTS (
+    IF EXISTS (
         SELECT 1
-          FROM accounting.period_transition_events t
-          JOIN accounting.period_command_receipts r ON r.command_id=t.command_id
-          JOIN accounting.audit_outbox_events e ON e.event_id=t.audit_intent_id
-          JOIN accounting.audit_outbox_delivery d ON d.event_id=e.event_id
-         WHERE t.event_type='CREATED' AND t.aggregate_version=1
-           AND r.operation='CREATE' AND r.period_id=t.period_id
-           AND e.event_type='FiscalPeriodCreated' AND e.aggregate_id=t.period_id
-           AND e.aggregate_version=1 AND e.actor_reference='system:first-run'
-           AND e.payload->>'source'='FIRST_RUN'
+          FROM accounting.initial_fiscal_period_receipts i
+          LEFT JOIN accounting.fiscal_periods p ON p.period_id=i.period_id
+          LEFT JOIN accounting.period_command_receipts r ON r.command_id=i.setup_operation_id
+          LEFT JOIN accounting.period_transition_events t ON t.command_id=i.setup_operation_id
+          LEFT JOIN accounting.audit_outbox_events e ON e.event_id=t.audit_intent_id
+          LEFT JOIN accounting.audit_outbox_delivery d ON d.event_id=e.event_id
+         WHERE p.period_id IS NULL OR p.organization_id IS DISTINCT FROM i.organization_id
+            OR p.status<>'Open' OR p.version<>1
+            OR r.operation IS DISTINCT FROM 'CREATE' OR r.period_id IS DISTINCT FROM i.period_id
+            OR r.result_version<>1
+            OR t.event_type IS DISTINCT FROM 'CREATED' OR t.from_status IS NOT NULL
+            OR t.to_status IS DISTINCT FROM 'Open' OR t.aggregate_version<>1
+            OR t.requested_by_actor_reference IS DISTINCT FROM 'system:first-run'
+            OR e.event_type IS DISTINCT FROM 'FiscalPeriodCreated'
+            OR e.aggregate_id IS DISTINCT FROM i.period_id OR e.aggregate_version<>1
+            OR e.actor_reference IS DISTINCT FROM 'system:first-run'
+            OR e.payload->>'source' IS DISTINCT FROM 'FIRST_RUN'
+            OR e.payload->>'setupOperationId' IS DISTINCT FROM i.setup_operation_id::text
+            OR d.event_id IS NULL
+    ) OR EXISTS (
+        SELECT 1 FROM accounting.period_transition_events t
+         WHERE t.event_type<>'CREATED' OR t.to_status<>'Open'
+            OR t.requested_by_actor_reference<>'system:first-run'
+    ) OR EXISTS (
+        SELECT 1 FROM accounting.audit_outbox_events e
+         WHERE e.event_type<>'FiscalPeriodCreated' OR e.actor_reference<>'system:first-run'
+            OR e.payload->>'source'<>'FIRST_RUN'
     ) THEN
-        RAISE EXCEPTION 'Initial FiscalPeriod creation receipt, append-only transition and AuditIntent are not atomically linked.';
+        RAISE EXCEPTION 'Initial FiscalPeriod receipt, Open period, CREATED transition and AuditIntent are not a one-to-one append-only chain.';
     END IF;
 
     SELECT count(DISTINCT t.tgname) INTO v_count
