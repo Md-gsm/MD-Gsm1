@@ -34,6 +34,11 @@ public static class AccountingPostgresPersistenceRegistration
             provider.GetRequiredService<PostgresOpeningBalancePersistenceStore>());
         services.AddScoped<IOpeningBalancePostingService, OpeningBalancePostingService>();
 
+        services.AddScoped<PostgresManualJournalPersistenceStore>();
+        services.AddScoped<IManualJournalPersistenceStore>(provider =>
+            provider.GetRequiredService<PostgresManualJournalPersistenceStore>());
+        services.AddScoped<IManualJournalLifecycleService, ManualJournalLifecycleService>();
+
         // Generic Posting infrastructure is composed without registering source-module
         // validators or a callable writer. All product events and COA accounts remain
         // BLOCKED until their separate acceptance/release gates are satisfied.
