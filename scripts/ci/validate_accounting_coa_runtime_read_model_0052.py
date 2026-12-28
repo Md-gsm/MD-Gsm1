@@ -190,7 +190,7 @@ def main() -> int:
         "coa_current_chart_of_accounts",
     ):
         require(marker in proof, f"Runtime PostgreSQL 18 ACL proof is missing: {marker}")
-    require("migration_version=52" in checksum_test and "47|56" in checksum_test and
+    require("migration_version=52" in checksum_test and "48|57" in checksum_test and
             "Changed Migration 0052 checksum" in checksum_test,
             "Windows migration replay/checksum rejection proof is incomplete.")
 
