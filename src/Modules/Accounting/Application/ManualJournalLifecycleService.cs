@@ -35,7 +35,7 @@ public sealed record ManualJournalDraftUpdateCommand(
     string DocumentReference,
     string? Memo,
     string Reason,
-    IReadOnlyList<ManualJournalLineCommand> Lines);
+    IReadOnlyList<ManualJournalLineInput> Lines);
 
 public sealed record ManualJournalFinalizeCommand(
     Guid CommandId,
