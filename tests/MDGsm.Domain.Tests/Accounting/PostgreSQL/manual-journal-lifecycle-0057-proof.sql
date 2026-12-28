@@ -115,24 +115,27 @@ BEGIN
 
     -- Choose two usable leaf identifiers. Definitions, evidence and all authorization rows
     -- below exist only in this marked disposable transaction.
-    SELECT array_agg(selected.account_code ORDER BY selected.account_code)
-      INTO v_account_codes
-      FROM (
-          SELECT r.account_code
-            FROM accounting.coa_account_registry r
-            JOIN accounting.coa_current_account_tree t
-              ON t.node_kind='ACCOUNT' AND t.account_code=r.account_code AND t.has_children IS FALSE
-            JOIN accounting.coa_current_account_definitions d
-              ON d.account_code=r.account_code
-           WHERE r.record_kind='ACCOUNT' AND r.account_code<>'110809'
-             AND d.account_status='ACTIVE'
-             AND d.subledger_contract IS NULL
-             AND d.tax_mode_constraint IS NULL
-           ORDER BY r.account_code
-           LIMIT 2
-      ) selected;
-    IF cardinality(v_account_codes) IS DISTINCT FROM 2 THEN
-        RAISE EXCEPTION 'Manual Journal proof requires two active usable COA leaf accounts.';
+    SELECT ARRAY[
+        (SELECT r.account_code
+           FROM accounting.coa_account_registry r
+           JOIN accounting.coa_current_account_tree t
+             ON t.node_kind='ACCOUNT' AND t.account_code=r.account_code AND t.has_children IS FALSE
+           JOIN accounting.coa_current_account_definitions d ON d.account_code=r.account_code
+          WHERE r.record_kind='ACCOUNT' AND r.account_code LIKE '1%' AND r.account_code<>'110809'
+            AND d.account_status='ACTIVE' AND d.subledger_contract IS NULL AND d.tax_mode_constraint IS NULL
+          ORDER BY r.account_code LIMIT 1),
+        (SELECT r.account_code
+           FROM accounting.coa_account_registry r
+           JOIN accounting.coa_current_account_tree t
+             ON t.node_kind='ACCOUNT' AND t.account_code=r.account_code AND t.has_children IS FALSE
+           JOIN accounting.coa_current_account_definitions d ON d.account_code=r.account_code
+          WHERE r.record_kind='ACCOUNT' AND r.account_code LIKE '2%' AND r.account_code<>'110809'
+            AND d.account_status='ACTIVE' AND d.subledger_contract IS NULL AND d.tax_mode_constraint IS NULL
+          ORDER BY r.account_code LIMIT 1)
+    ] INTO v_account_codes;
+    IF cardinality(v_account_codes) IS DISTINCT FROM 2
+       OR v_account_codes[1] IS NULL OR v_account_codes[2] IS NULL THEN
+        RAISE EXCEPTION 'Manual Journal proof requires one active usable Asset leaf and one Liability leaf account.';
     END IF;
     v_line_code_1:=v_account_codes[1];
     v_line_code_2:=v_account_codes[2];
@@ -159,8 +162,8 @@ BEGIN
         SELECT d.account_code,v_new_definition_version,
                'حساب آزمایشی سند دستی','Manual Journal disposable test account',
                d.parent_account_code,d.canonical_level,
-               CASE WHEN v_account_code=v_line_code_1 THEN 'Expense' ELSE 'Liability' END,
-               CASE WHEN v_account_code=v_line_code_1 THEN 'Expense' ELSE 'Liability' END,
+               CASE WHEN v_account_code=v_line_code_1 THEN 'Asset' ELSE 'Liability' END,
+               CASE WHEN v_account_code=v_line_code_1 THEN 'Asset' ELSE 'Liability' END,
                CASE WHEN v_account_code=v_line_code_1 THEN 'DEBIT' ELSE 'CREDIT' END,
                FALSE,FALSE,NULL,NULL,v_journal_date,NULL,
                'CONTROL_ONLY','R1','BLOCKED',
@@ -176,10 +179,10 @@ BEGIN
         VALUES
             (v_account_code,v_new_definition_version,'account_class','OWNER_DECISION','OWNER_DECISION_REFERENCE',
              v_decision_ref,1,'Manual Journal disposable proof',
-             to_jsonb(CASE WHEN v_account_code=v_line_code_1 THEN 'Expense' ELSE 'Liability' END),v_decision_ref,1),
+             to_jsonb(CASE WHEN v_account_code=v_line_code_1 THEN 'Asset' ELSE 'Liability' END),v_decision_ref,1),
             (v_account_code,v_new_definition_version,'nature','OWNER_DECISION','OWNER_DECISION_REFERENCE',
              v_decision_ref,1,'Manual Journal disposable proof',
-             to_jsonb(CASE WHEN v_account_code=v_line_code_1 THEN 'Expense' ELSE 'Liability' END),v_decision_ref,1),
+             to_jsonb(CASE WHEN v_account_code=v_line_code_1 THEN 'Asset' ELSE 'Liability' END),v_decision_ref,1),
             (v_account_code,v_new_definition_version,'normal_balance','OWNER_DECISION','OWNER_DECISION_REFERENCE',
              v_decision_ref,1,'Manual Journal disposable proof',
              to_jsonb(CASE WHEN v_account_code=v_line_code_1 THEN 'DEBIT' ELSE 'CREDIT' END),v_decision_ref,1),
@@ -198,11 +201,11 @@ BEGIN
              decision_ref,decision_version,rationale)
         VALUES
             (v_account_code,v_new_definition_version,'AccountClass','VERIFIED',
-             to_jsonb(CASE WHEN v_account_code=v_line_code_1 THEN 'Expense' ELSE 'Liability' END),NULL,
+             to_jsonb(CASE WHEN v_account_code=v_line_code_1 THEN 'Asset' ELSE 'Liability' END),NULL,
              'OWNER_DECISION','OWNER_DECISION_REFERENCE',v_decision_ref,1,'Manual Journal disposable proof',
              v_decision_ref,1,NULL),
             (v_account_code,v_new_definition_version,'Nature','VERIFIED',
-             to_jsonb(CASE WHEN v_account_code=v_line_code_1 THEN 'Expense' ELSE 'Liability' END),NULL,
+             to_jsonb(CASE WHEN v_account_code=v_line_code_1 THEN 'Asset' ELSE 'Liability' END),NULL,
              'OWNER_DECISION','OWNER_DECISION_REFERENCE',v_decision_ref,1,'Manual Journal disposable proof',
              v_decision_ref,1,NULL),
             (v_account_code,v_new_definition_version,'NormalBalance','VERIFIED',
