@@ -61,6 +61,23 @@ GRANT EXECUTE ON FUNCTION accounting.reject_fiscal_period_reopen(uuid,uuid,bigin
 -- Underlying registry, title, hierarchy, feature and subledger sources remain private.
 GRANT SELECT ON TABLE accounting.coa_current_chart_of_accounts TO mdgsm_runtime;
 
+-- Manual Journal is available only through the Accounting command boundary.
+-- Runtime receives EXECUTE, never direct Journal, JournalLine, receipt or History DML.
+GRANT EXECUTE ON FUNCTION accounting.record_manual_account_authorization(uuid,uuid,bigint,uuid,text,text,text,integer,text,date,date,text,smallint,text)
+    TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION accounting.create_manual_journal(uuid,uuid,bigint,uuid,uuid,text,text,uuid,uuid,date,text,uuid,text,text,text)
+    TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION accounting.update_manual_journal_draft(uuid,uuid,bigint,uuid,text,text,uuid,bigint,date,text,text,text,jsonb)
+    TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION accounting.finalize_manual_journal(uuid,uuid,bigint,uuid,text,text,uuid,bigint,text)
+    TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION accounting.list_manual_journal_accounts(uuid,uuid,bigint,date)
+    TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION accounting.get_manual_journal(uuid,uuid,bigint,uuid)
+    TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION accounting.list_manual_journals(uuid,uuid,bigint,uuid,text,integer,timestamptz)
+    TO mdgsm_runtime;
+
 SET ROLE mdgsm_runtime;
 DO $$
 DECLARE
@@ -131,10 +148,36 @@ BEGIN
         RAISE EXCEPTION 'Runtime COA access must be SELECT-only on the single approved projection, with all source objects hidden';
     END IF;
 
-    IF has_table_privilege(current_user, 'accounting.journals', 'INSERT')
-       OR has_table_privilege(current_user, 'accounting.journal_lines', 'INSERT')
-       OR has_table_privilege(current_user, 'accounting.opening_balance_documents', 'INSERT') THEN
-        RAISE EXCEPTION 'COA browsing must not imply Journal or opening-balance write access';
+    IF NOT has_function_privilege(current_user,
+          'accounting.record_manual_account_authorization(uuid,uuid,bigint,uuid,text,text,text,integer,text,date,date,text,smallint,text)', 'EXECUTE')
+       OR NOT has_function_privilege(current_user,
+          'accounting.create_manual_journal(uuid,uuid,bigint,uuid,uuid,text,text,uuid,uuid,date,text,uuid,text,text,text)', 'EXECUTE')
+       OR NOT has_function_privilege(current_user,
+          'accounting.update_manual_journal_draft(uuid,uuid,bigint,uuid,text,text,uuid,bigint,date,text,text,text,jsonb)', 'EXECUTE')
+       OR NOT has_function_privilege(current_user,
+          'accounting.finalize_manual_journal(uuid,uuid,bigint,uuid,text,text,uuid,bigint,text)', 'EXECUTE')
+       OR NOT has_function_privilege(current_user,
+          'accounting.list_manual_journal_accounts(uuid,uuid,bigint,date)', 'EXECUTE')
+       OR NOT has_function_privilege(current_user,
+          'accounting.get_manual_journal(uuid,uuid,bigint,uuid)', 'EXECUTE')
+       OR NOT has_function_privilege(current_user,
+          'accounting.list_manual_journals(uuid,uuid,bigint,uuid,text,integer,timestamptz)', 'EXECUTE') THEN
+        RAISE EXCEPTION 'Manual Journal SECURITY DEFINER command/query boundary is unavailable to Runtime';
+    END IF;
+
+    IF has_table_privilege(current_user,'accounting.manual_account_authorizations','SELECT')
+       OR has_table_privilege(current_user,'accounting.manual_account_authorizations','INSERT')
+       OR has_table_privilege(current_user,'accounting.manual_journal_command_receipts','SELECT')
+       OR has_table_privilege(current_user,'accounting.manual_journal_command_receipts','INSERT')
+       OR has_table_privilege(current_user,'accounting.manual_journal_history','SELECT')
+       OR has_table_privilege(current_user,'accounting.manual_journal_history','INSERT')
+       OR has_table_privilege(current_user,'accounting.journals','INSERT')
+       OR has_table_privilege(current_user,'accounting.journals','UPDATE')
+       OR has_table_privilege(current_user,'accounting.journals','DELETE')
+       OR has_table_privilege(current_user,'accounting.journal_lines','INSERT')
+       OR has_table_privilege(current_user,'accounting.journal_lines','UPDATE')
+       OR has_table_privilege(current_user,'accounting.journal_lines','DELETE') THEN
+        RAISE EXCEPTION 'Runtime must not receive direct Manual Journal or JournalLine table access';
     END IF;
 END
 $$;
