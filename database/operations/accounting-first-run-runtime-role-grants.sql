@@ -167,18 +167,18 @@ BEGIN
         RAISE EXCEPTION 'Manual Journal SECURITY DEFINER command/query boundary is unavailable to Runtime';
     END IF;
 
-    IF has_table_privilege(current_user,'accounting.manual_account_authorizations','SELECT')
-       OR has_table_privilege(current_user,'accounting.manual_account_authorizations','INSERT')
-       OR has_table_privilege(current_user,'accounting.manual_journal_command_receipts','SELECT')
-       OR has_table_privilege(current_user,'accounting.manual_journal_command_receipts','INSERT')
-       OR has_table_privilege(current_user,'accounting.manual_journal_history','SELECT')
-       OR has_table_privilege(current_user,'accounting.manual_journal_history','INSERT')
-       OR has_table_privilege(current_user,'accounting.journals','INSERT')
-       OR has_table_privilege(current_user,'accounting.journals','UPDATE')
-       OR has_table_privilege(current_user,'accounting.journals','DELETE')
-       OR has_table_privilege(current_user,'accounting.journal_lines','INSERT')
-       OR has_table_privilege(current_user,'accounting.journal_lines','UPDATE')
-       OR has_table_privilege(current_user,'accounting.journal_lines','DELETE') THEN
+    IF has_table_privilege(current_user, 'accounting.manual_account_authorizations', 'SELECT')
+       OR has_table_privilege(current_user, 'accounting.manual_account_authorizations', 'INSERT')
+       OR has_table_privilege(current_user, 'accounting.manual_journal_command_receipts', 'SELECT')
+       OR has_table_privilege(current_user, 'accounting.manual_journal_command_receipts', 'INSERT')
+       OR has_table_privilege(current_user, 'accounting.manual_journal_history', 'SELECT')
+       OR has_table_privilege(current_user, 'accounting.manual_journal_history', 'INSERT')
+       OR has_table_privilege(current_user, 'accounting.journals', 'INSERT')
+       OR has_table_privilege(current_user, 'accounting.journals', 'UPDATE')
+       OR has_table_privilege(current_user, 'accounting.journals', 'DELETE')
+       OR has_table_privilege(current_user, 'accounting.journal_lines', 'INSERT')
+       OR has_table_privilege(current_user, 'accounting.journal_lines', 'UPDATE')
+       OR has_table_privilege(current_user, 'accounting.journal_lines', 'DELETE') THEN
         RAISE EXCEPTION 'Runtime must not receive direct Manual Journal or JournalLine table access';
     END IF;
 END
