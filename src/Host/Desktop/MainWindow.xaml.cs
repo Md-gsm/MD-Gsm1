@@ -574,6 +574,20 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (option.Id is "ACC-001" or "ACC-002")
+        {
+            CloseActiveMenu();
+            if (!_authenticatedSession.IsUsable || !_authenticatedSession.HasPermission("finance.read"))
+            {
+                StatusText.Text = "مجوز مشاهدهٔ اسناد حسابداری در نشست جاری وجود ندارد.";
+                return;
+            }
+
+            var journalWindow = new ManualJournalWindow(_authenticatedSession) { Owner = this };
+            journalWindow.ShowDialog();
+            return;
+        }
+
         if (option.Id is "ACC-005" or "ACC-006" or "ACC-009")
         {
             CloseActiveMenu();
