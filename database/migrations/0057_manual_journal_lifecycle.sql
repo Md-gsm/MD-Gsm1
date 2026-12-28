@@ -514,7 +514,7 @@ BEGIN
             RAISE EXCEPTION 'Manual account authorization replay changed actor, identity or payload.'
                 USING ERRCODE='23505';
         END IF;
-        RETURN QUERY SELECT 'REPLAYED',v_receipt.account_code,v_receipt.account_definition_version,
+        RETURN QUERY SELECT 'REPLAYED'::text,v_receipt.account_code::text,v_receipt.account_definition_version,
                             v_receipt.authorization_version,v_receipt.audit_intent_id;
         RETURN;
     END IF;
