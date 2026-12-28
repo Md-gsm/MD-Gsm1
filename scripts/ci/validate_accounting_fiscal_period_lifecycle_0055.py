@@ -120,6 +120,27 @@ if "WHERE organization_id=NEW.organization_id" not in initial_guard:
     fail("The first-run INSERT exception must be scoped per Organization, not globally across the central database.")
 if "runtime_new_org_first_period" not in proof:
     fail("PostgreSQL proof must preserve new-Organization first-run creation and deny a second direct Runtime insert.")
+if "p_jalali_year IS NULL OR p_jalali_year<=0" not in create_fn:
+    fail("FiscalPeriod create must reject NULL/invalid JalaliYear inside SECURITY DEFINER SQL.")
+if "p_expected_version IS NULL OR p_expected_version<=0" not in close_fn:
+    fail("FiscalPeriod close must reject NULL/invalid ExpectedVersion inside SECURITY DEFINER SQL.")
+if "p_expected_version IS NULL OR p_expected_version<=0" not in request_fn:
+    fail("FiscalPeriod reopen request must reject NULL/invalid ExpectedVersion inside SECURITY DEFINER SQL.")
+for control in (
+    "p_bank_reconciled","p_cash_reconciled","p_party_subledgers_reconciled",
+    "p_inventory_reconciled","p_tax_reconciled","p_suspense_accounts_resolved",
+    "p_no_pending_journals","p_no_pending_approval_manual_journals",
+):
+    if f"{control} IS DISTINCT FROM TRUE" not in close_fn:
+        fail(f"FiscalPeriod close must fail closed for FALSE or NULL {control}.")
+for token in (
+    "NULL Jalali year must be rejected",
+    "FiscalPeriod close accepted a NULL ExpectedVersion.",
+    "NULL close control must be rejected",
+    "FiscalPeriod reopen request accepted a NULL ExpectedVersion.",
+):
+    if token not in proof:
+        fail(f"PostgreSQL proof is missing direct SQL NULL-boundary evidence: {token}")
 if "p_starts_on IS DISTINCT FROM v_last_end+1" not in sql[55] or "MDGSM.ACCOUNTING.FISCALPERIOD.CREATE|" not in sql[55]:
     fail("Subsequent FiscalPeriods must be serialized per Organization and start exactly after the previous range.")
 if "CREATE TRIGGER tr_accounting_fiscal_period_transition_event_insert" not in sql[55]:
