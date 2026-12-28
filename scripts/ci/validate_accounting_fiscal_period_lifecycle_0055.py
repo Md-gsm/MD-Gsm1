@@ -81,6 +81,11 @@ if "OR NEW.last_audit_event_id IS NOT NULL" not in update_guard:
     fail("A FiscalPeriod state transition must never persist an undelivered/stale AuditEvent identifier.")
 if "Additional FiscalPeriods must be created through the live-permission-checked lifecycle command." not in sql[55]:
     fail("Direct Runtime INSERT must be blocked for every FiscalPeriod after the initial first-run row.")
+runtime_proof = proof.split("SET ROLE mdgsm_runtime;",1)[1].split("RESET ROLE;",1)[0]
+if "initial_fiscal_period_receipts" not in runtime_proof or "v_second_rejected" not in runtime_proof:
+    fail("The Runtime proof must commit a real first-run receipt and reject a second same-Organization direct insert.")
+if proof.count("DO $runtime_new_org_first_period$") != 1:
+    fail("Runtime first-run and second-period insert proof must execute as one top-level PostgreSQL block.")
 initial_guard = sql[55].split("CREATE OR REPLACE FUNCTION accounting.guard_initial_fiscal_period_insert()",1)[1].split(
     "-- All draft-creation paths conflict with period closure",1)[0]
 if "WHERE organization_id=NEW.organization_id" not in initial_guard:
