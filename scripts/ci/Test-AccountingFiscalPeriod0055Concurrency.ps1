@@ -26,15 +26,47 @@ function Get-Scalar([string]$Sql) {
     return $r.Output.Trim()
 }
 function Start-PsqlFile([string]$Path,[string]$ApplicationName) {
-    $arguments = @('-h',$PostgresHost,'-p',"$Port",'-U','postgres','-d',$DatabaseName,'-X','-v','ON_ERROR_STOP=1','-v',"app_name=$ApplicationName",'-f',$Path)
-    return Start-Process -FilePath $PsqlPath -ArgumentList $arguments -PassThru -NoNewWindow -RedirectStandardOutput (Join-Path $tempRoot "$ApplicationName.stdout.log") -RedirectStandardError (Join-Path $tempRoot "$ApplicationName.stderr.log")
+    $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
+    $startInfo.FileName = $PsqlPath
+    $startInfo.UseShellExecute = $false
+    $startInfo.CreateNoWindow = $true
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
+    $startInfo.Environment['PGAPPNAME'] = $ApplicationName
+    foreach ($argument in @(
+        '-h',$PostgresHost,'-p',"$Port",'-U','postgres','-d',$DatabaseName,
+        '-X','-v','ON_ERROR_STOP=1','-f',$Path
+    )) {
+        [void]$startInfo.ArgumentList.Add([string]$argument)
+    }
+    $process = [System.Diagnostics.Process]::new()
+    $process.StartInfo = $startInfo
+    if (-not $process.Start()) {
+        throw "Could not start PostgreSQL client for $ApplicationName."
+    }
+    # Drain both redirected streams asynchronously to prevent a full pipe from
+    # blocking the transaction before it can reach the deterministic lock barrier.
+    $stdoutTask = $process.StandardOutput.ReadToEndAsync()
+    $stderrTask = $process.StandardError.ReadToEndAsync()
+    $process | Add-Member -NotePropertyName StdoutTask -NotePropertyValue $stdoutTask
+    $process | Add-Member -NotePropertyName StderrTask -NotePropertyValue $stderrTask
+    return $process
 }
-function Wait-ForPgSleep([string]$ApplicationName) {
-    for ($i=0; $i -lt 100; $i++) {
+function Wait-ForPgSleep([string]$ApplicationName,[System.Diagnostics.Process]$Process) {
+    for ($i=0; $i -lt 150; $i++) {
         if ((Get-Scalar "SELECT count(*) FROM pg_stat_activity WHERE application_name='$ApplicationName' AND state='active' AND query ILIKE '%pg_sleep%';") -eq '1') { return }
+        $Process.Refresh()
+        if ($Process.HasExited) {
+            $stdout = $Process.StdoutTask.GetAwaiter().GetResult()
+            $stderr = $Process.StderrTask.GetAwaiter().GetResult()
+            throw "Transaction $ApplicationName exited before its lock barrier (exit $($Process.ExitCode)). stdout: $stdout stderr: $stderr"
+        }
         Start-Sleep -Milliseconds 100
     }
-    throw "Transaction $ApplicationName did not reach its lock barrier."
+    $Process.Refresh()
+    $stdout = if ($Process.HasExited) { $Process.StdoutTask.GetAwaiter().GetResult() } else { '' }
+    $stderr = if ($Process.HasExited) { $Process.StderrTask.GetAwaiter().GetResult() } else { '' }
+    throw "Transaction $ApplicationName did not reach its lock barrier. stdout: $stdout stderr: $stderr"
 }
 
 $fixture = Get-Scalar @'
@@ -72,7 +104,7 @@ COMMIT;
     $insertFile = Join-Path $tempRoot 'insert-first.sql'
     [IO.File]::WriteAllText($insertFile,$insertFirst,$utf8)
     $insertProc = Start-PsqlFile $insertFile 'fp-lifecycle-insert-first'
-    Wait-ForPgSleep 'fp-lifecycle-insert-first'
+    Wait-ForPgSleep 'fp-lifecycle-insert-first' $insertProc
     $closeResult = Invoke-Psql "SELECT * FROM accounting.close_fiscal_period('$actor'::uuid,'$session'::uuid,1,uuidv7(),'$insertPeriod'::uuid,1,repeat('b',64),'Insert-first race close',TRUE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE);"
     Wait-Process -Id $insertProc.Id
     $insertProc.Refresh()
@@ -89,7 +121,7 @@ COMMIT;
     $closeFile = Join-Path $tempRoot 'close-first.sql'
     [IO.File]::WriteAllText($closeFile,$closeFirst,$utf8)
     $closeProc = Start-PsqlFile $closeFile 'fp-lifecycle-close-first'
-    Wait-ForPgSleep 'fp-lifecycle-close-first'
+    Wait-ForPgSleep 'fp-lifecycle-close-first' $closeProc
 
     $insertAfter = @"
 BEGIN;
