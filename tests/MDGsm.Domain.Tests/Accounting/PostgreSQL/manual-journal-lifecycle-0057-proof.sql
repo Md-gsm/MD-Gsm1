@@ -23,6 +23,7 @@ DECLARE
     v_org uuid;
     v_period uuid;
     v_journal_date date;
+    v_period_version bigint;
     v_account_codes varchar(6)[];
     v_account_code varchar(6);
     v_account_id uuid;
@@ -36,6 +37,13 @@ DECLARE
     v_auth_audit_id uuid;
     v_command_id uuid;
     v_journal_id uuid:=uuidv7();
+    v_bad_journal_id uuid:=uuidv7();
+    v_concurrency_journal_id uuid:=uuidv7();
+    v_concurrency_command_id uuid:=uuidv7();
+    v_concurrency_idempotency_key char(64):=repeat('e',64);
+    v_concurrency_request_sha char(64):=repeat('f',64);
+    v_create_command_id uuid:=uuidv7();
+    v_update_command_id uuid:=uuidv7();
     v_receipt_id uuid;
     v_outcome text;
     v_version bigint;
@@ -51,7 +59,11 @@ DECLARE
     v_debits numeric;
     v_credits numeric;
     v_json_lines jsonb;
+    v_unbalanced_lines jsonb;
     v_original_version bigint;
+    v_draft_status text;
+    v_draft_version bigint;
+    v_draft_finalize_receipts integer;
     v_correction_id uuid:=uuidv7();
     v_reversal_id uuid:=uuidv7();
     v_history_count integer;
@@ -88,8 +100,8 @@ BEGIN
     END IF;
 
     v_org:=accounting.resolve_actor_organization_id(v_owner);
-    SELECT p.period_id,p.starts_on,p.ends_on
-      INTO v_period,v_period_start,v_period_end
+    SELECT p.period_id,p.starts_on,p.ends_on,p.version
+      INTO v_period,v_period_start,v_period_end,v_period_version
       FROM accounting.fiscal_periods p
      WHERE p.organization_id=v_org AND p.status='Open'
      ORDER BY p.starts_on DESC,p.period_id
@@ -230,13 +242,36 @@ BEGIN
     SELECT outcome,journal_id,version,receipt_id
       INTO v_outcome,v_replayed_journal,v_version,v_receipt_id
       FROM accounting.create_manual_journal(
-        v_owner,v_session,v_credential_version,uuidv7(),v_journal,
+        v_owner,v_session,v_credential_version,v_create_command_id,v_journal,
         repeat('1',64),repeat('2',64),v_org,v_period,v_journal_date,
         'MANUAL_JOURNAL',NULL,'MJ-PROOF-'||left(v_journal::text,8),
         'Disposable proof without account authorization','Create Draft before account ALLOW');
     IF v_outcome IS DISTINCT FROM 'CREATED' OR v_replayed_journal IS DISTINCT FROM v_journal OR v_version<>1 THEN
         RAISE EXCEPTION 'Manual Journal Draft creation returned unexpected outcome: % / % / %.',v_outcome,v_replayed_journal,v_version;
     END IF;
+
+    -- Exact create replay must return the same canonical Journal/receipt.
+    SELECT outcome,journal_id,version,receipt_id
+      INTO v_outcome,v_replayed_journal,v_version,v_receipt_id
+      FROM accounting.create_manual_journal(
+        v_owner,v_session,v_credential_version,v_create_command_id,v_journal,
+        repeat('1',64),repeat('2',64),v_org,v_period,v_journal_date,
+        'MANUAL_JOURNAL',NULL,'MJ-PROOF-'||left(v_journal::text,8),
+        'Disposable proof without account authorization','Create Draft before account ALLOW');
+    IF v_outcome IS DISTINCT FROM 'REPLAYED' OR v_replayed_journal IS DISTINCT FROM v_journal OR v_version<>1 THEN
+        RAISE EXCEPTION 'Manual Journal create replay did not return the exact committed receipt.';
+    END IF;
+
+    -- The exact Open FiscalPeriod must not close while a Manual Journal Draft exists.
+    BEGIN
+        PERFORM outcome FROM accounting.close_fiscal_period(
+            v_owner,v_session,v_credential_version,uuidv7(),v_period,v_period_version,
+            repeat('a',64),'An open Manual Journal Draft must block FiscalPeriod close',
+            TRUE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE);
+        RAISE EXCEPTION 'FiscalPeriod closed while a Manual Journal Draft remained open.';
+    EXCEPTION WHEN check_violation THEN
+        NULL;
+    END;
 
     v_json_lines:=jsonb_build_array(
         jsonb_build_object('accountCode',v_line_code_1,'debitIrr',1000,'creditIrr',0),
@@ -303,11 +338,21 @@ BEGIN
     SELECT outcome,journal_id,version,receipt_id
       INTO v_outcome,v_replayed_journal,v_version,v_receipt_id
       FROM accounting.update_manual_journal_draft(
-        v_owner,v_session,v_credential_version,uuidv7(),repeat('b',64),repeat('c',64),
+        v_owner,v_session,v_credential_version,v_update_command_id,repeat('b',64),repeat('c',64),
         v_journal,1,v_journal_date,'MJ-PROOF-BALANCED','',
         'Save balanced disposable manual Journal',v_json_lines);
     IF v_outcome IS DISTINCT FROM 'UPDATED' OR v_version<>2 THEN
         RAISE EXCEPTION 'Manual Journal Draft update returned unexpected outcome: % / %.',v_outcome,v_version;
+    END IF;
+
+    SELECT outcome,journal_id,version,receipt_id
+      INTO v_outcome,v_replayed_journal,v_version,v_receipt_id
+      FROM accounting.update_manual_journal_draft(
+        v_owner,v_session,v_credential_version,v_update_command_id,repeat('b',64),repeat('c',64),
+        v_journal,1,v_journal_date,'MJ-PROOF-BALANCED','',
+        'Save balanced disposable manual Journal',v_json_lines);
+    IF v_outcome IS DISTINCT FROM 'REPLAYED' OR v_replayed_journal IS DISTINCT FROM v_journal OR v_version<>2 THEN
+        RAISE EXCEPTION 'Manual Journal Draft update replay did not return the exact committed receipt.';
     END IF;
 
     -- A stale expected version cannot overwrite the successful edit.
@@ -349,6 +394,46 @@ BEGIN
     EXCEPTION WHEN unique_violation THEN
         NULL;
     END;
+
+    -- A Draft may be temporarily unbalanced, but its finalization is rejected atomically.
+    v_unbalanced_lines:=jsonb_build_array(
+        jsonb_build_object('accountCode',v_line_code_1,'debitIrr',1000,'creditIrr',0),
+        jsonb_build_object('accountCode',v_line_code_2,'debitIrr',0,'creditIrr',900));
+    SELECT outcome,journal_id,version,receipt_id
+      INTO v_outcome,v_replayed_journal,v_version,v_receipt_id
+      FROM accounting.create_manual_journal(
+        v_owner,v_session,v_credential_version,uuidv7(),v_bad_journal_id,
+        repeat('2',64),repeat('3',64),v_org,v_period,v_journal_date,
+        'MANUAL_JOURNAL',NULL,'MJ-UNBALANCED-'||left(v_bad_journal_id::text,8),
+        'Disposable unbalanced test','Unbalanced draft must never finalize');
+    IF v_outcome IS DISTINCT FROM 'CREATED' OR v_version<>1 THEN
+        RAISE EXCEPTION 'Unbalanced test Draft creation failed.';
+    END IF;
+    SELECT outcome,journal_id,version,receipt_id
+      INTO v_outcome,v_replayed_journal,v_version,v_receipt_id
+      FROM accounting.update_manual_journal_draft(
+        v_owner,v_session,v_credential_version,uuidv7(),repeat('4',64),repeat('5',64),
+        v_bad_journal_id,1,v_journal_date,'MJ-UNBALANCED-'||left(v_bad_journal_id::text,8),
+        'Debits exceed credits','Save intentionally unbalanced Draft',v_unbalanced_lines);
+    IF v_outcome IS DISTINCT FROM 'UPDATED' OR v_version<>2 THEN
+        RAISE EXCEPTION 'Unbalanced test Draft update should be allowed before finalization.';
+    END IF;
+    BEGIN
+        PERFORM outcome FROM accounting.finalize_manual_journal(
+            v_owner,v_session,v_credential_version,uuidv7(),repeat('6',64),repeat('7',64),
+            v_bad_journal_id,2,'Unbalanced Journal must fail finalization');
+        RAISE EXCEPTION 'Manual Journal finalized an unbalanced Debit/Credit total.';
+    EXCEPTION WHEN check_violation THEN
+        NULL;
+    END;
+    SELECT status,version INTO v_draft_status,v_draft_version
+      FROM accounting.journals WHERE journal_id=v_bad_journal_id;
+    SELECT count(*) INTO v_draft_finalize_receipts
+      FROM accounting.manual_journal_command_receipts
+     WHERE journal_id=v_bad_journal_id AND operation='FINALIZE';
+    IF v_draft_status<>'DRAFT' OR v_draft_version<>2 OR v_draft_finalize_receipts<>0 THEN
+        RAISE EXCEPTION 'Rejected unbalanced finalization left a partial status/version/receipt mutation.';
+    END IF;
 
     -- Correction is a new canonical Journal with immutable lineage, never an update
     -- to the finalized source Journal.
@@ -464,8 +549,70 @@ BEGIN
          WHERE channel='MANUAL_JOURNAL' AND disposition='BLOCKED')<>81 THEN
         RAISE EXCEPTION 'Manual Journal proof changed the canonical 81 blocked channel dispositions.';
     END IF;
-    IF (SELECT count(*) FROM accounting.journals WHERE posting_origin='MANUAL_JOURNAL')<>3 THEN
-        RAISE EXCEPTION 'Disposable Manual Journal proof did not create exactly the source, correction and reversal Journals.';
+    IF (SELECT count(*) FROM accounting.journals WHERE posting_origin='MANUAL_JOURNAL')<>4
+       OR (SELECT count(*) FROM accounting.journals WHERE journal_id=v_bad_journal_id AND status='DRAFT')<>1 THEN
+        RAISE EXCEPTION 'Disposable proof did not preserve the source, correction, reversal and rejected-unbalanced Draft Journals.';
+    END IF;
+
+    IF (SELECT count(*) FROM accounting.journals c
+         WHERE c.journal_id=v_correction_id AND c.manual_parent_journal_id=v_journal
+           AND c.journal_kind='CORRECTION' AND c.status='FINALIZED')<>1
+       OR (SELECT count(*) FROM accounting.journals r
+            WHERE r.journal_id=v_reversal_id AND r.manual_parent_journal_id=v_journal
+              AND r.journal_kind='REVERSAL' AND r.status='FINALIZED')<>1 THEN
+        RAISE EXCEPTION 'Correction or reversal did not retain exact finalized source lineage.';
+    END IF;
+
+    IF EXISTS (
+        SELECT 1 FROM accounting.journal_lines reversal
+        LEFT JOIN accounting.journal_lines source
+          ON source.journal_id=v_journal
+         AND source.line_number=reversal.line_number
+         AND source.account_code=reversal.account_code
+         AND source.account_id=reversal.account_id
+         AND source.account_definition_version=reversal.account_definition_version
+         AND source.account_definition_snapshot=reversal.account_definition_snapshot
+         AND source.debit_irr=reversal.credit_irr
+         AND source.credit_irr=reversal.debit_irr
+         AND source.dimensions IS NOT DISTINCT FROM reversal.dimensions
+         WHERE reversal.journal_id=v_reversal_id AND source.journal_line_id IS NULL
+    ) THEN
+        RAISE EXCEPTION 'Reversal lines are not the exact debit/credit inverse of the source Journal.';
+    END IF;
+
+    -- Optional committed branch used only by the disposable CI shell runner:
+    -- persist one balanced Draft so two independent sessions can race the real Finalize function.
+    IF current_setting('mdgsm.manual_journal_concurrency_setup',true)='on' THEN
+        v_concurrency_journal_id:=uuidv7();
+        PERFORM * FROM accounting.create_manual_journal(
+            v_owner,v_session,v_credential_version,uuidv7(),v_concurrency_journal_id,
+            repeat('d',64),repeat('e',64),v_org,v_period,v_journal_date,
+            'MANUAL_JOURNAL',NULL,'MJ-CONCURRENT-'||left(v_concurrency_journal_id::text,8),
+            'Concurrency proof Draft','Create the isolated concurrent-finalize Draft');
+        PERFORM * FROM accounting.update_manual_journal_draft(
+            v_owner,v_session,v_credential_version,uuidv7(),repeat('f',64),repeat('0',64),
+            v_concurrency_journal_id,1,v_journal_date,'MJ-CONCURRENT-'||left(v_concurrency_journal_id::text,8),
+            'Concurrency proof','Prepare balanced lines for two concurrent Finalize requests',v_json_lines);
+        CREATE TABLE IF NOT EXISTS public.mdgsm_ci_manual_journal_0057_concurrency_fixture(
+            fixture_key text PRIMARY KEY,
+            actor_account_id uuid NOT NULL,
+            session_id uuid NOT NULL,
+            credential_version bigint NOT NULL,
+            journal_id uuid NOT NULL,
+            command_id uuid NOT NULL,
+            idempotency_key char(64) NOT NULL,
+            request_sha256 char(64) NOT NULL,
+            reason text NOT NULL
+        );
+        DELETE FROM public.mdgsm_ci_manual_journal_0057_concurrency_fixture
+         WHERE fixture_key='single-finalize-race';
+        INSERT INTO public.mdgsm_ci_manual_journal_0057_concurrency_fixture
+            (fixture_key,actor_account_id,session_id,credential_version,journal_id,
+             command_id,idempotency_key,request_sha256,reason)
+        VALUES('single-finalize-race',v_owner,v_session,v_credential_version,
+               v_concurrency_journal_id,v_concurrency_command_id,
+               v_concurrency_idempotency_key,v_concurrency_request_sha,
+               'Finalize once under a two-session retry race');
     END IF;
 END;
 $proof$;
@@ -473,6 +620,11 @@ $proof$;
 -- Fire the commit-time deferred COA evidence and Journal balance constraints before
 -- rollback. This proves their behavior without persisting any test-only account or Journal.
 SET CONSTRAINTS ALL IMMEDIATE;
-ROLLBACK;
 
-SELECT 'PASS: PostgreSQL 18 Manual Journal lifecycle, account authorization, idempotency, correction/reversal, immutable evidence and rollback.' AS result;
+\if :{?manual_journal_commit_fixture}
+    COMMIT;
+    SELECT 'PASS: PostgreSQL 18 Manual Journal lifecycle proof committed only to the marked disposable database for the concurrent Finalize race.' AS result;
+\else
+    ROLLBACK;
+    SELECT 'PASS: PostgreSQL 18 Manual Journal lifecycle, account authorization, idempotency, correction/reversal, immutable evidence and rollback.' AS result;
+\endif
