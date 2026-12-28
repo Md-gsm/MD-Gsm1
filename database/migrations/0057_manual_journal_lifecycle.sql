@@ -854,6 +854,13 @@ BEGIN
             USING ERRCODE='55000';
     END IF;
 
+    -- Reject every attempt to mutate a finalized Journal before receipt validation.
+    -- Otherwise a stale finalization receipt could mask the intended immutable-state error.
+    IF p_old.status IS DISTINCT FROM 'DRAFT' THEN
+        RAISE EXCEPTION 'Finalized Manual Journals cannot be edited or transitioned again.'
+            USING ERRCODE='55000';
+    END IF;
+
     SELECT * INTO v_receipt FROM accounting.manual_journal_command_receipts
      WHERE command_id=p_new.manual_last_command_id;
     IF NOT FOUND OR v_receipt.journal_id IS DISTINCT FROM p_new.journal_id
