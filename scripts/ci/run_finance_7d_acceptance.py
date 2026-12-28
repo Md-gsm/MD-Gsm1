@@ -27,6 +27,10 @@ FILES=[
  "database/migrations/0054_accounting_coa_canonical_completion.sql",
  "database/migrations/0055_accounting_fiscal_period_lifecycle.sql",
  "database/migrations/0056_identityaccess_fiscal_period_create_permission.sql",
+  "database/migrations/0057_manual_journal_lifecycle.sql",
+  "database/operations/accounting-first-run-runtime-role-grants.sql",
+  "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/manual-journal-lifecycle-0057-proof.sql",
+  "scripts/ci/validate_accounting_manual_journal_0057.py",
  "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/fiscal-period-lifecycle-0055-proof.sql",
  "scripts/ci/test_accounting_fiscal_period_0055.sh",
  "scripts/ci/Test-AccountingFiscalPeriod0055Concurrency.ps1",
@@ -174,7 +178,7 @@ def main():
     db=query_db(a.database,root); orphans=db["orphanCounts"]; m=db["matrix"]
     assertions={
       "PostgreSQL18":db["serverVersionNum"]//10000==18,
-      "migrationHistory47_56":db["migrationHistory"]["count"]==47 and db["migrationHistory"]["maxVersion"]==56,
+      "migrationHistory48_57":db["migrationHistory"]["count"]==48 and db["migrationHistory"]["maxVersion"]==57,
       "events39":m["events"]==39,"fields1209":m["fields"]==1209,"lines78":m["lines"]==78,"candidates76":m["candidates"]==76,
       "allEventsPostingBlocked":m["postingBlocked"]==39,"noAcceptedPositiveRules":m["acceptedPositivePostingRules"]==0,
       "allOrphanCountsZero":all(v==0 for v in orphans.values())
