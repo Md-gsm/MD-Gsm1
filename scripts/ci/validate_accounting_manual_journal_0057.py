@@ -258,14 +258,23 @@ for token in ("PersianCalendar", "TryParsePersianDate", "ListAuthorizedAccountsA
               "NewJournalButton_Click", "finance.voucher.post", "finance.voucher.reverse", "HasBalancedLines"):
     if token not in desktop_ui:
         fail(f"Manual Journal desktop logic is missing {token}.")
-if "MDGsm.Accounting.Contracts.csproj" not in client_project:
-    fail("Host.Client must compile the typed Accounting API adapters against the Accounting Contracts.")
-if "MDGsm.Accounting.Contracts.csproj" in desktop_project:
-    fail("Desktop must consume Accounting contracts transitively through Host.Client, not reference module contracts directly.")
+if "MDGsm.Accounting.Contracts.csproj" in client_project or "MDGsm.Accounting.Contracts.csproj" in desktop_project:
+    fail("Host.Client and Desktop must not reference Accounting module Contracts directly; use the versioned HTTP wire boundary.")
+wire_contracts = (root / "src/Host/Client/AccountingApiContracts.cs").read_text(encoding="utf-8")
+wire_tests = (root / "tests/MDGsm.Domain.Tests/Accounting/AccountingClientWireContractTests.cs").read_text(encoding="utf-8")
+for contract_type in (
+    "FiscalPeriodDto", "ManualJournalLineInput", "ManualJournalCreateRequest",
+    "ManualJournalDraftUpdateRequest", "ManualJournalFinalizeRequest",
+    "ManualJournalCommandResponse", "ManualJournalListItem", "ManualJournalReadResponse",
+    "ManualJournalAccountOption", "ManualAccountAuthorizationRequest",
+    "ManualAccountAuthorizationResponse",
+):
+    if f"record {contract_type}" not in wire_contracts:
+        fail(f"Cross-platform Accounting HTTP wire contract is missing {contract_type}.")
+if "MDGsm.Accounting.Contracts" not in wire_tests or "MDGsm.Host.Client" not in wire_tests:
+    fail("Accounting client wire models must be regression-tested against server-owned Accounting Contracts.")
 for linked_client in ("FiscalPeriodApiClient.cs", "ManualJournalApiClient.cs"):
-    if f'<Compile Remove="{linked_client}' in client_project:
-        fail(f"Host.Client must compile the Accounting API adapter {linked_client} in its own project boundary.")
-    if f'..\\Client\\{linked_client}' in desktop_project:
-        fail(f"Desktop must not link the Accounting API adapter {linked_client}; it belongs in Host.Client.")
+    if f'<Compile Remove="{linked_client}' in client_project or f'..\\Client\\{linked_client}' in desktop_project:
+        fail(f"Accounting HTTP API adapter {linked_client} must remain compiled inside Host.Client.")
 
 print("PASS: Migration 0057 registry/checksum, blocked COA baseline, canonical Journal guards, API, desktop and PostgreSQL proof wiring.")
