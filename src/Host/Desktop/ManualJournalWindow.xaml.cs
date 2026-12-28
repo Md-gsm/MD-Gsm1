@@ -12,7 +12,7 @@ using MDGsm.Host.Client;
 
 namespace MDGsm.Desktop;
 
-internal partial class ManualJournalWindow : Window
+public partial class ManualJournalWindow : Window
 {
     private readonly AuthenticatedIdentityAccessSession _session;
     private readonly PersianCalendar _persianCalendar=new();
@@ -31,7 +31,7 @@ internal partial class ManualJournalWindow : Window
     public ObservableCollection<FiscalPeriodChoice> FiscalPeriods { get; }=[];
     public ManualJournalLineRow? SelectedLine { get; set; }
 
-    internal ManualJournalWindow(AuthenticatedIdentityAccessSession session)
+    public ManualJournalWindow(AuthenticatedIdentityAccessSession session)
     {
         ArgumentNullException.ThrowIfNull(session);
         if(!session.IsUsable||!session.HasPermission("finance.read"))
