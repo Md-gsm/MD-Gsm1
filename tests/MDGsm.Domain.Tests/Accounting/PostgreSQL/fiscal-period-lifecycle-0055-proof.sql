@@ -47,6 +47,8 @@ DECLARE
     v_finalization_audit uuid;
     v_journal_finalization_rejected boolean:=false;
     v_document_finalization_rejected boolean:=false;
+    v_journal_finalization_error text;
+    v_document_finalization_error text;
     v_outcome text;
     v_version bigint;
     v_status text;
@@ -551,10 +553,27 @@ BEGIN
         RAISE EXCEPTION 'A Draft Journal was finalized inside a Closed FiscalPeriod.';
     EXCEPTION WHEN check_violation THEN
         v_journal_finalization_rejected:=true;
+        GET STACKED DIAGNOSTICS v_journal_finalization_error = MESSAGE_TEXT;
     END;
     IF NOT v_journal_finalization_rejected
+       OR v_journal_finalization_error NOT LIKE '%Journal cannot finalize outside an Open FiscalPeriod%'
        OR (SELECT status FROM accounting.journals WHERE journal_id=v_journal)<>'DRAFT' THEN
-        RAISE EXCEPTION 'Closed-period Journal finalization was not rejected by PostgreSQL.';
+        RAISE EXCEPTION 'Closed-period Journal finalization was not rejected by its PostgreSQL period guard: %.',v_journal_finalization_error;
+    END IF;
+
+    -- Isolate the document's own period guard: simulate an invalid legacy
+    -- FINALIZED Journal in this disposable database, bypassing only its update
+    -- trigger. The document trigger must reject it directly because the period is
+    -- Closed, not merely because the Journal is Draft.
+    EXECUTE 'ALTER TABLE accounting.journals DISABLE TRIGGER tr_accounting_journal_update';
+    UPDATE accounting.journals
+       SET status='FINALIZED',finalized_by=v_accountant::text,
+           finalized_at_utc=clock_timestamp(),finalized_audit_intent_id=v_finalization_audit,
+           version=2
+     WHERE journal_id=v_journal;
+    EXECUTE 'ALTER TABLE accounting.journals ENABLE TRIGGER tr_accounting_journal_update';
+    IF (SELECT status FROM accounting.journals WHERE journal_id=v_journal)<>'FINALIZED' THEN
+        RAISE EXCEPTION 'Disposable closed-period fixture could not establish a legacy finalized Journal.';
     END IF;
 
     BEGIN
@@ -563,13 +582,16 @@ BEGIN
                finalized_at_utc=clock_timestamp(),finalized_audit_intent_id=v_finalization_audit,
                version=2
          WHERE document_id=v_doc;
-        RAISE EXCEPTION 'An Opening Balance document finalized without an Open-period Journal.';
+        RAISE EXCEPTION 'An Opening Balance document finalized inside a Closed FiscalPeriod.';
     EXCEPTION WHEN check_violation THEN
         v_document_finalization_rejected:=true;
+        GET STACKED DIAGNOSTICS v_document_finalization_error = MESSAGE_TEXT;
     END;
     IF NOT v_document_finalization_rejected
-       OR (SELECT status FROM accounting.opening_balance_documents WHERE document_id=v_doc)<>'DRAFT' THEN
-        RAISE EXCEPTION 'Closed-period Opening Balance document finalization was not rejected by PostgreSQL.';
+       OR v_document_finalization_error NOT LIKE '%Opening-balance document cannot finalize outside an Open FiscalPeriod%'
+       OR (SELECT status FROM accounting.opening_balance_documents WHERE document_id=v_doc)<>'DRAFT'
+       OR (SELECT status FROM accounting.journals WHERE journal_id=v_journal)<>'FINALIZED' THEN
+        RAISE EXCEPTION 'Closed-period Opening Balance document finalization was not rejected by its own PostgreSQL period guard: %.',v_document_finalization_error;
     END IF;
 
     -- Append-only receipts, transition rows and reopen-request decisions reject
