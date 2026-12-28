@@ -1,6 +1,7 @@
 -- Migration 0057 Manual Journal lifecycle: PostgreSQL 18 disposable proof.
--- Every COA/account authorization/Journal fixture is rolled back at the end.
--- No mainline COA account, production source decision, runtime privilege or Posting Rule is enabled.
+-- Default mode rolls every COA/account authorization/Journal fixture back.
+-- An explicit psql variable commits one additional concurrency fixture only for the
+-- marked disposable CI database. No mainline COA account or production decision changes.
 
 DO $marker$
 BEGIN
