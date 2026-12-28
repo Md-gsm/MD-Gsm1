@@ -31,6 +31,8 @@ FILES=[
   "database/operations/accounting-first-run-runtime-role-grants.sql",
   "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/manual-journal-lifecycle-0057-proof.sql",
   "scripts/ci/validate_accounting_manual_journal_0057.py",
+  "scripts/ci/test_accounting_manual_journal_0057.sh",
+  "tests/MDGsm.Domain.Tests/Accounting/ManualJournalLifecycleServiceTests.cs",
  "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/fiscal-period-lifecycle-0055-proof.sql",
  "scripts/ci/test_accounting_fiscal_period_0055.sh",
  "scripts/ci/Test-AccountingFiscalPeriod0055Concurrency.ps1",
