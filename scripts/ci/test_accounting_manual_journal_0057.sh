@@ -45,16 +45,18 @@ first_log="/tmp/manual-journal-0057-first-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_A
 second_log="/tmp/manual-journal-0057-second-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-0}.log"
 conflict_log="/tmp/manual-journal-0057-conflict-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-0}.log"
 
-finalize_sql="SELECT outcome FROM accounting.finalize_manual_journal(
-    :'actor'::uuid,:'session'::uuid,:credential::bigint,:'command'::uuid,
-    :'idem',:'digest',:'journal'::uuid,2,:'reason');"
-
 (
     psql -XAt -d "$db" -v ON_ERROR_STOP=1 \
         -v actor="$actor" -v session="$session" -v credential="$credential" \
         -v command="$command" -v idem="$idem" -v digest="$digest" \
-        -v journal="$journal" -v reason="$reason" \
-        -c "BEGIN; $finalize_sql SELECT pg_sleep(2); COMMIT;" >"$first_log" 2>&1
+        -v journal="$journal" -v reason="$reason" >"$first_log" 2>&1 <<'SQL'
+BEGIN;
+SELECT outcome FROM accounting.finalize_manual_journal(
+    :'actor'::uuid,:'session'::uuid,:credential::bigint,:'command'::uuid,
+    :'idem',:'digest',:'journal'::uuid,2,:'reason');
+SELECT pg_sleep(2);
+COMMIT;
+SQL
 ) &
 first_pid=$!
 sleep 0.25
@@ -62,8 +64,11 @@ sleep 0.25
     psql -XAt -d "$db" -v ON_ERROR_STOP=1 \
         -v actor="$actor" -v session="$session" -v credential="$credential" \
         -v command="$command" -v idem="$idem" -v digest="$digest" \
-        -v journal="$journal" -v reason="$reason" \
-        -c "$finalize_sql" >"$second_log" 2>&1
+        -v journal="$journal" -v reason="$reason" >"$second_log" 2>&1 <<'SQL'
+SELECT outcome FROM accounting.finalize_manual_journal(
+    :'actor'::uuid,:'session'::uuid,:credential::bigint,:'command'::uuid,
+    :'idem',:'digest',:'journal'::uuid,2,:'reason');
+SQL
 ) &
 second_pid=$!
 wait "$first_pid"
@@ -93,8 +98,11 @@ set +e
 psql -XAt -d "$db" -v ON_ERROR_STOP=1 \
     -v actor="$actor" -v session="$session" -v credential="$credential" \
     -v command="$command" -v idem="$idem" -v digest="$(printf '0%.0s' {1..64})" \
-    -v journal="$journal" -v reason="$reason" \
-    -c "$finalize_sql" >"$conflict_log" 2>&1
+    -v journal="$journal" -v reason="$reason" >"$conflict_log" 2>&1 <<'SQL'
+SELECT outcome FROM accounting.finalize_manual_journal(
+    :'actor'::uuid,:'session'::uuid,:credential::bigint,:'command'::uuid,
+    :'idem',:'digest',:'journal'::uuid,2,:'reason');
+SQL
 conflict_status=$?
 set -e
 if [[ "$conflict_status" -eq 0 ]] || ! grep -qi 'idempotency payload conflict' "$conflict_log"; then
