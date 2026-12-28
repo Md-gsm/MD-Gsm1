@@ -780,6 +780,8 @@ BEGIN
        AND (d.effective_to IS NULL OR p_journal.journal_date<=d.effective_to)
      FOR KEY SHARE OF r,d;
     IF NOT FOUND OR v_registry_id IS DISTINCT FROM p_line.account_id
+       OR (v_definition.normal_balance='DEBIT' AND p_line.debit_irr<=0)
+       OR (v_definition.normal_balance='CREDIT' AND p_line.credit_irr<=0)
        OR p_line.account_definition_snapshot IS DISTINCT FROM jsonb_build_object(
             'accountId',p_line.account_id::text,
             'accountCode',p_line.account_code,
@@ -939,6 +941,9 @@ BEGIN
                            AND d.canonical_status='CONTROL_ONLY'
                            AND d.nature IS NOT NULL AND btrim(d.nature)<>''
                            AND d.normal_balance IS NOT NULL
+                           AND ((d.normal_balance='EITHER')
+                                OR (d.normal_balance='DEBIT' AND l.debit_irr>0)
+                                OR (d.normal_balance='CREDIT' AND l.credit_irr>0))
                            AND d.subledger_contract IS NULL
                            AND d.tax_mode_constraint IS NULL
                            AND (d.effective_from IS NULL OR p_new.journal_date>=d.effective_from)
