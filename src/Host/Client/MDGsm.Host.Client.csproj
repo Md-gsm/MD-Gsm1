@@ -8,5 +8,6 @@
     <ProjectReference Include="..\..\BuildingBlocks\MDGsm.Client\MDGsm.Client.csproj" />
     <ProjectReference Include="..\..\Modules\IdentityAccess\Contracts\MDGsm.IdentityAccess.Contracts.csproj" />
     <ProjectReference Include="..\..\Modules\Persons\Contracts\MDGsm.Persons.Contracts.csproj" />
+    <ProjectReference Include="..\..\Modules\Accounting\Contracts\MDGsm.Accounting.Contracts.csproj" />
   </ItemGroup>
 </Project>
