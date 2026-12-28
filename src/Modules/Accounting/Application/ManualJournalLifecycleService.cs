@@ -127,6 +127,10 @@ public interface IManualJournalPersistenceStore
     Task<ManualAccountAuthorizationResponse> RecordAccountAuthorizationAsync(
         DbConnection connection, DbTransaction transaction, ManualJournalActor actor,
         ManualAccountAuthorizationPersistenceRequest request, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<ManualJournalAccountOption>> ListAuthorizedAccountsAsync(
+        DbConnection connection, DbTransaction transaction, ManualJournalActor actor,
+        DateOnly effectiveDate, CancellationToken cancellationToken);
 }
 
 public interface IManualJournalLifecycleService
@@ -155,6 +159,10 @@ public interface IManualJournalLifecycleService
     Task<ManualAccountAuthorizationResponse> RecordAccountAuthorizationAsync(
         DbConnection connection, DbTransaction transaction, ManualJournalActor actor,
         ManualAccountAuthorizationCommand command, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<ManualJournalAccountOption>> ListAuthorizedAccountsAsync(
+        DbConnection connection, DbTransaction transaction, ManualJournalActor actor,
+        DateOnly effectiveDate, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -267,6 +275,16 @@ public sealed class ManualJournalLifecycleService(IManualJournalPersistenceStore
             throw new ArgumentException("Manual Journal cursor timestamps must be UTC.", nameof(beforeCreatedAtUtc));
         return store.ListAsync(connection, transaction, actor, fiscalPeriodId, status, limit,
             beforeCreatedAtUtc, cancellationToken);
+    }
+
+    public Task<IReadOnlyList<ManualJournalAccountOption>> ListAuthorizedAccountsAsync(
+        DbConnection connection, DbTransaction transaction, ManualJournalActor actor,
+        DateOnly effectiveDate, CancellationToken cancellationToken)
+    {
+        ValidateActor(actor);
+        if (effectiveDate == DateOnly.MinValue || effectiveDate == DateOnly.MaxValue)
+            throw new ArgumentOutOfRangeException(nameof(effectiveDate));
+        return store.ListAuthorizedAccountsAsync(connection,transaction,actor,effectiveDate,cancellationToken);
     }
 
     public Task<ManualAccountAuthorizationResponse> RecordAccountAuthorizationAsync(
