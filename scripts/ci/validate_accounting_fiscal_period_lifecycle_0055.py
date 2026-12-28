@@ -219,7 +219,9 @@ for token in ("opening_balance_guard_journal_update()","opening_balance_guard_do
               "DISABLE TRIGGER tr_accounting_journal_insert",
               "FOR UPDATE",
               "DISABLE TRIGGER tr_accounting_journal_update",
-              "v_document_finalization_error NOT LIKE"):
+              "v_document_finalization_error NOT LIKE",
+              "MDGSM_FP_FINALIZATION_FIXTURE_ROLLBACK",
+              "WHEN SQLSTATE 'P0001'"):
     if token not in proof:
         fail(f"PostgreSQL proof is missing closed-period finalization/append-only evidence: {token}.")
 
