@@ -5,8 +5,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Remove="FiscalPeriodApiClient.cs;ManualJournalApiClient.cs" />
     <ProjectReference Include="..\..\BuildingBlocks\MDGsm.Client\MDGsm.Client.csproj" />
+    <ProjectReference Include="..\..\Modules\Accounting\Contracts\MDGsm.Accounting.Contracts.csproj" />
     <ProjectReference Include="..\..\Modules\IdentityAccess\Contracts\MDGsm.IdentityAccess.Contracts.csproj" />
     <ProjectReference Include="..\..\Modules\Persons\Contracts\MDGsm.Persons.Contracts.csproj" />
   </ItemGroup>
