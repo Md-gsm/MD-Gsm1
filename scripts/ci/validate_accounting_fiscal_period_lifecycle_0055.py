@@ -81,6 +81,12 @@ if "OR NEW.last_audit_event_id IS NOT NULL" not in update_guard:
     fail("A FiscalPeriod state transition must never persist an undelivered/stale AuditEvent identifier.")
 if "Additional FiscalPeriods must be created through the live-permission-checked lifecycle command." not in sql[55]:
     fail("Direct Runtime INSERT must be blocked for every FiscalPeriod after the initial first-run row.")
+initial_guard = sql[55].split("CREATE OR REPLACE FUNCTION accounting.guard_initial_fiscal_period_insert()",1)[1].split(
+    "-- All draft-creation paths conflict with period closure",1)[0]
+if "WHERE organization_id=NEW.organization_id" not in initial_guard:
+    fail("The first-run INSERT exception must be scoped per Organization, not globally across the central database.")
+if "runtime_new_org_first_period" not in proof:
+    fail("PostgreSQL proof must preserve new-Organization first-run creation and deny a second direct Runtime insert.")
 if "p_starts_on IS DISTINCT FROM v_last_end+1" not in sql[55] or "MDGSM.ACCOUNTING.FISCALPERIOD.CREATE|" not in sql[55]:
     fail("Subsequent FiscalPeriods must be serialized per Organization and start exactly after the previous range.")
 if "CREATE TRIGGER tr_accounting_fiscal_period_transition_event_insert" not in sql[55]:
