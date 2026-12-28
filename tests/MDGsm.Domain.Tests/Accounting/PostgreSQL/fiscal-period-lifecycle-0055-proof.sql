@@ -267,6 +267,16 @@ BEGIN
         NULL;
     END;
 
+    -- A Viewer with a live explicit close Allow still cannot become a maker.
+    BEGIN
+        PERFORM outcome FROM accounting.request_fiscal_period_reopen(
+            v_viewer,v_viewer_session,1,uuidv7(),uuidv7(),v_period_1406,2,
+            repeat('4',64),'Viewer User Grant cannot request reopen');
+        RAISE EXCEPTION 'Viewer User Grant bypassed the Accountant reopen-request boundary.';
+    EXCEPTION WHEN insufficient_privilege THEN
+        NULL;
+    END;
+
     -- Reopen request maker is distinct from the Owner-only approver.
     SELECT outcome INTO v_outcome
       FROM accounting.request_fiscal_period_reopen(

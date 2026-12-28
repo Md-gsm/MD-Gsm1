@@ -87,7 +87,12 @@ if "identity.is_product_owner_account(p_actor_account_id)" not in request_fn or 
 for name,fn in (("approve",approve_fn),("reject",reject_fn)):
     if "identity.is_product_owner_account(p_approver_account_id)" not in fn:
         fail(f"FiscalPeriod reopen {name} must bind decision authority to the immutable Product Owner.")
-if "live explicit Allow" not in proof or "Viewer User Grant bypassed" not in proof or "Owner cannot maker-check" not in proof:
+if "live explicit Allow" not in proof or
+   "Viewer User Grant bypassed the Accountant create boundary." not in proof or
+   "Viewer User Grant bypassed the Accountant close boundary." not in proof or
+   "Viewer User Grant bypassed the Accountant reopen-request boundary." not in proof or
+   "Viewer User Grant bypassed the immutable Owner approval boundary." not in proof or
+   "Owner cannot maker-check" not in proof:
     fail("PostgreSQL proof must reject User Grant role escalation and Owner self-request.");
 
 if "v_request.requested_by_account_id=p_approver_account_id" not in sql[55]:
