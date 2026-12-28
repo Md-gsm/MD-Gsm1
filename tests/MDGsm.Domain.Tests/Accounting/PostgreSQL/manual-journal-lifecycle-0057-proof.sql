@@ -317,7 +317,7 @@ BEGIN
       FROM accounting.record_manual_account_authorization(
         v_owner,v_session,v_credential_version,
         (SELECT a.command_id FROM accounting.manual_account_authorizations a WHERE a.account_code=v_line_code_1),
-        repeat('5',64),repeat('7',64),v_line_code_1,
+        repeat('5',64),repeat('7',64),v_line_code_1::text,
         (SELECT a.account_definition_version FROM accounting.manual_account_authorizations a WHERE a.account_code=v_line_code_1),
         'ALLOW'::text,v_journal_date,NULL::date,v_decision_ref::text,1::smallint,
         'Disposable PostgreSQL proof; the whole transaction is rolled back.'::text);
