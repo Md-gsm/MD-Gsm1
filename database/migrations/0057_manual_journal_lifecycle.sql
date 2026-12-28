@@ -1628,6 +1628,67 @@ BEGIN
 END;
 $$;
 
+CREATE FUNCTION accounting.list_manual_journal_accounts(
+    p_actor_account_id uuid,
+    p_session_id uuid,
+    p_credential_version bigint,
+    p_effective_date date
+)
+RETURNS TABLE(
+    account_id uuid,
+    account_code text,
+    title_fa text,
+    nature text,
+    normal_balance text,
+    account_definition_version integer,
+    authorization_version integer
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path=pg_catalog,accounting,identity,pg_temp
+AS $$
+BEGIN
+    IF NOT identity.has_live_account_permission(
+        p_actor_account_id,p_session_id,p_credential_version,'finance.read') THEN
+        RAISE EXCEPTION 'Manual Journal account list permission denied.' USING ERRCODE='42501';
+    END IF;
+    IF p_effective_date IS NULL OR NOT isfinite(p_effective_date) THEN
+        RAISE EXCEPTION 'Manual Journal account list requires a finite effective date.' USING ERRCODE='22023';
+    END IF;
+
+    RETURN QUERY
+    SELECT r.account_id,r.account_code::text,d.canonical_title_fa,d.nature,d.normal_balance,
+           d.definition_version,a.authorization_version
+      FROM accounting.manual_account_authorization_current a
+      JOIN accounting.coa_account_registry r
+        ON r.account_code=a.account_code AND r.account_id=a.account_id
+       AND r.record_kind='ACCOUNT' AND r.account_code<>'110809'
+      JOIN accounting.coa_account_definitions d
+        ON d.account_code=a.account_code
+       AND d.definition_version=a.account_definition_version
+       AND d.definition_version=(
+            SELECT max(current_definition.definition_version)
+              FROM accounting.coa_account_definitions current_definition
+             WHERE current_definition.account_code=a.account_code)
+     WHERE a.disposition='ALLOW'
+       AND p_effective_date BETWEEN a.effective_from AND COALESCE(a.effective_to,'infinity'::date)
+       AND d.account_status='ACTIVE'
+       AND d.canonical_status='CONTROL_ONLY'
+       AND d.canonical_title_fa IS NOT NULL AND btrim(d.canonical_title_fa)<>''
+       AND d.nature IS NOT NULL AND btrim(d.nature)<>''
+       AND d.normal_balance IS NOT NULL
+       AND d.subledger_contract IS NULL
+       AND d.tax_mode_constraint IS NULL
+       AND (d.effective_from IS NULL OR p_effective_date>=d.effective_from)
+       AND (d.effective_to IS NULL OR p_effective_date<=d.effective_to)
+       AND EXISTS (
+            SELECT 1 FROM accounting.coa_current_account_tree t
+             WHERE t.node_kind='ACCOUNT' AND t.account_code=a.account_code
+               AND t.has_children IS FALSE)
+     ORDER BY a.account_code;
+END;
+$$;
+
 CREATE FUNCTION accounting.get_manual_journal(
     p_actor_account_id uuid,p_session_id uuid,p_credential_version bigint,p_journal_id uuid
 )
@@ -1742,6 +1803,7 @@ ALTER FUNCTION accounting.manual_journal_guard_history_insert() OWNER TO mdgsm_s
 ALTER FUNCTION accounting.create_manual_journal(uuid,uuid,bigint,uuid,uuid,text,text,uuid,uuid,date,text,uuid,text,text,text) OWNER TO mdgsm_schema_owner;
 ALTER FUNCTION accounting.update_manual_journal_draft(uuid,uuid,bigint,uuid,text,text,uuid,bigint,date,text,text,text,jsonb) OWNER TO mdgsm_schema_owner;
 ALTER FUNCTION accounting.finalize_manual_journal(uuid,uuid,bigint,uuid,text,text,uuid,bigint,text) OWNER TO mdgsm_schema_owner;
+ALTER FUNCTION accounting.list_manual_journal_accounts(uuid,uuid,bigint,date) OWNER TO mdgsm_schema_owner;
 ALTER FUNCTION accounting.get_manual_journal(uuid,uuid,bigint,uuid) OWNER TO mdgsm_schema_owner;
 ALTER FUNCTION accounting.list_manual_journals(uuid,uuid,bigint,uuid,text,integer,timestamptz) OWNER TO mdgsm_schema_owner;
 
@@ -1767,6 +1829,7 @@ REVOKE ALL ON FUNCTION
     accounting.update_manual_journal_draft(uuid,uuid,bigint,uuid,text,text,uuid,bigint,date,text,text,text,jsonb),
     accounting.finalize_manual_journal(uuid,uuid,bigint,uuid,text,text,uuid,bigint,text),
     accounting.get_manual_journal(uuid,uuid,bigint,uuid),
+    accounting.list_manual_journal_accounts(uuid,uuid,bigint,date),
     accounting.list_manual_journals(uuid,uuid,bigint,uuid,text,integer,timestamptz)
 FROM PUBLIC;
 
@@ -1776,6 +1839,7 @@ GRANT EXECUTE ON FUNCTION
     accounting.update_manual_journal_draft(uuid,uuid,bigint,uuid,text,text,uuid,bigint,date,text,text,text,jsonb),
     accounting.finalize_manual_journal(uuid,uuid,bigint,uuid,text,text,uuid,bigint,text),
     accounting.get_manual_journal(uuid,uuid,bigint,uuid),
+    accounting.list_manual_journal_accounts(uuid,uuid,bigint,date),
     accounting.list_manual_journals(uuid,uuid,bigint,uuid,text,integer,timestamptz)
 TO mdgsm_runtime;
 
