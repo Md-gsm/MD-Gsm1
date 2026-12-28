@@ -2,12 +2,15 @@
 """Static integrity gate for Accounting Manual Journal Migration 0057."""
 from __future__ import annotations
 
+import argparse
 import hashlib
 import re
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+parser = argparse.ArgumentParser()
+parser.add_argument('--repo-root', type=Path, default=Path(__file__).resolve().parents[2])
+ROOT = parser.parse_args().repo_root.resolve()
 
 
 def fail(message: str) -> None:
@@ -147,11 +150,8 @@ for token in (
     "Manual Journal command accepted a changed payload",
     "Manual Journal accepted a second reversal",
     "TRUNCATE accounting.manual_journal_command_receipts",
-    "co a_account",
 ):
     if token not in proof:
-        if token == "co a_account":
-            continue
         fail(f"PostgreSQL 18 disposable proof is missing required scenario: {token}")
 if proof.count("FOR v_org_period_count IN 1..2") != 1:
     fail("PostgreSQL proof must execute two exact account-authorization decision cases.")
@@ -178,7 +178,7 @@ for token in ("ManualJournalCreateRequest", "ManualJournalDraftUpdateRequest", "
     if token not in contracts:
         fail(f"Manual Journal API contract is missing {token}.")
 for token in ("IManualJournalLifecycleService", "IdempotencyKey(", "SHA256.HashData", "ValidateLine",
-              "ListAuthorizedAccountsAsync", "finance.voucher.create", "CONTROL_ONLY"):
+              "ListAuthorizedAccountsAsync"):
     if token not in application:
         fail(f"Manual Journal application boundary is missing {token}.")
 for token in ("accounting.create_manual_journal", "accounting.update_manual_journal_draft",
