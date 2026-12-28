@@ -526,6 +526,87 @@ BEGIN
 END;
 $locks$;
 
+-- Document finalization independently rechecks and locks the exact Open period.
+-- This is intentionally redundant with Journal finalization: no caller or legacy
+-- path may finalize an Opening Balance document against a Closed/out-of-range period.
+CREATE OR REPLACE FUNCTION accounting.opening_balance_guard_document_update()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog
+AS $
+DECLARE
+    v_period_status text;
+    v_journal_status text;
+    v_line_count integer;
+    v_journal_line_count integer;
+    v_debits numeric;
+    v_credits numeric;
+BEGIN
+    IF OLD.status <> 'DRAFT' OR NEW.status <> 'FINALIZED'
+       OR (to_jsonb(NEW) - ARRAY['status','finalized_by','finalized_at_utc','finalized_audit_intent_id','version'])
+          IS DISTINCT FROM
+          (to_jsonb(OLD) - ARRAY['status','finalized_by','finalized_at_utc','finalized_audit_intent_id','version'])
+       OR NEW.version <> OLD.version + 1
+       OR NEW.finalized_by IS NULL OR btrim(NEW.finalized_by)=''
+       OR NEW.finalized_at_utc IS NULL OR NOT isfinite(NEW.finalized_at_utc)
+       OR NEW.finalized_audit_intent_id IS NULL THEN
+        RAISE EXCEPTION 'Opening-balance document permits only the one-way Draft-to-Finalized transition with complete evidence.'
+            USING ERRCODE='55000';
+    END IF;
+
+    SELECT status INTO v_period_status
+      FROM accounting.fiscal_periods
+     WHERE period_id=NEW.fiscal_period_id
+       AND organization_id=NEW.organization_id
+       AND NEW.document_date BETWEEN starts_on AND ends_on
+     FOR UPDATE;
+    IF NOT FOUND OR v_period_status IS DISTINCT FROM 'Open' THEN
+        RAISE EXCEPTION 'Opening-balance document cannot finalize outside an Open FiscalPeriod.'
+            USING ERRCODE='23514';
+    END IF;
+
+    SELECT status INTO v_journal_status
+      FROM accounting.journals
+     WHERE source_document_id=NEW.document_id
+     FOR KEY SHARE;
+    IF v_journal_status IS DISTINCT FROM 'FINALIZED' THEN
+        RAISE EXCEPTION 'Opening-balance document cannot finalize before its balanced Journal is finalized.'
+            USING ERRCODE='23514';
+    END IF;
+
+    SELECT count(*) INTO v_line_count
+      FROM accounting.opening_balance_document_lines
+     WHERE document_id=NEW.document_id;
+    SELECT count(*), coalesce(sum(debit_irr::numeric),0), coalesce(sum(credit_irr::numeric),0)
+      INTO v_journal_line_count, v_debits, v_credits
+      FROM accounting.journal_lines jl
+      JOIN accounting.journals j USING(journal_id)
+     WHERE j.source_document_id=NEW.document_id;
+
+    IF v_line_count<2 OR v_line_count<>v_journal_line_count
+       OR v_debits<=0 OR v_debits<>v_credits
+       OR v_debits>9223372036854775807::numeric THEN
+        RAISE EXCEPTION 'Opening-balance finalization requires at least two matching Journal lines and exact integer-IRR balance.'
+            USING ERRCODE='23514';
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM accounting.audit_outbox_events
+         WHERE event_id=NEW.finalized_audit_intent_id
+           AND aggregate_id=NEW.document_id
+           AND event_type IN ('OpeningBalanceDocumentFinalized','OpeningBalanceDocumentCorrected','OpeningBalanceDocumentReversed')
+    ) OR NOT EXISTS (
+        SELECT 1 FROM accounting.audit_outbox_delivery
+         WHERE event_id=NEW.finalized_audit_intent_id AND delivery_status='PENDING'
+    ) THEN
+        RAISE EXCEPTION 'Finalization requires a source-local AuditIntent and pending Outbox delivery row in the same transaction.'
+            USING ERRCODE='23514';
+    END IF;
+
+    RETURN NEW;
+END;
+$;
+
 -- Replace the whole-row immutable trigger with delete-only protection; UPDATE is
 -- now possible solely through the guarded state/version transition above.
 DROP TRIGGER tr_accounting_fiscal_periods_reject_update_delete ON accounting.fiscal_periods;
