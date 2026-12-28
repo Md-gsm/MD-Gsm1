@@ -1,3 +1,4 @@
+using System.IO;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Numerics;
@@ -624,7 +625,7 @@ public partial class ManualJournalWindow : Window
         return new string(characters);
     }
 
-    private static string ToPersianDigits(int value) =>
+    private static string ToPersianDigits(long value) =>
         ToPersianDigits(value.ToString(CultureInfo.InvariantCulture));
 
     private static string ToPersianDigits(string value)
