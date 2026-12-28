@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using System.Net.Http;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -29,6 +30,7 @@ public partial class ManualJournalWindow : Window
     public ObservableCollection<ManualJournalAccountOption> AllowedAccounts { get; }=[];
     public ObservableCollection<ManualJournalLineRow> Lines { get; }=[];
     public ObservableCollection<FiscalPeriodChoice> FiscalPeriods { get; }=[];
+    public ManualJournalLineRow? SelectedLine { get; set; }
 
     public ManualJournalWindow(AuthenticatedIdentityAccessSession session)
     {
@@ -194,6 +196,12 @@ public partial class ManualJournalWindow : Window
 
     private async Task LoadJournalAsync(ManualJournalListItem selected)
     {
+        if(_currentJournalId!=selected.JournalId)
+        {
+            _pendingCreate=null;
+            _pendingUpdate=null;
+            _pendingFinalize=null;
+        }
         _selectedJournal=selected;
         try
         {
@@ -261,7 +269,7 @@ public partial class ManualJournalWindow : Window
             StatusText.Text="تاریخ شمسی معتبر وارد کنید؛ نمونه: ۱۴۰۵/۰۹/۰۷.";
             return;
         }
-        if(!period.Period.AllowsPostingDate(date))
+        if(!period.AllowsPostingDate(date))
         {
             StatusText.Text="تاریخ سند خارج از بازهٔ دورهٔ انتخاب‌شده است.";
             return;
@@ -313,7 +321,7 @@ public partial class ManualJournalWindow : Window
             StatusText.Text="تاریخ شمسی معتبر وارد کنید.";
             return;
         }
-        if(FiscalPeriodComboBox.SelectedItem is not FiscalPeriodChoice period||!period.Period.AllowsPostingDate(date))
+        if(FiscalPeriodComboBox.SelectedItem is not FiscalPeriodChoice period||!period.AllowsPostingDate(date))
         {
             StatusText.Text="تاریخ باید داخل یک دورهٔ باز متعلق به فروشگاه باشد.";
             return;
@@ -404,7 +412,7 @@ public partial class ManualJournalWindow : Window
         var readOnly=!isDraft&&isSelected;
         JournalDateBox.IsEnabled=!isSelected||isDraft;
         DocumentReferenceBox.IsEnabled=!isSelected||isDraft;
-        ParentJournalIdBox.IsEnabled=!isSelected&&CurrentJournalKind is "CORRECTION" or "REVERSAL";
+        ParentJournalIdBox.IsEnabled=!isSelected && CurrentJournalKind is ("CORRECTION" or "REVERSAL");
         MemoBox.IsEnabled=!isSelected||isDraft;
         JournalKindComboBox.IsEnabled=!isSelected;
         FiscalPeriodComboBox.IsEnabled=!isSelected||isDraft;
@@ -476,7 +484,7 @@ public partial class ManualJournalWindow : Window
         return document.RootElement.Clone();
     }
 
-    private static bool TryParsePersianDate(string? text,out DateOnly date)
+    private bool TryParsePersianDate(string? text,out DateOnly date)
     {
         date=default;
         if(string.IsNullOrWhiteSpace(text))return false;
