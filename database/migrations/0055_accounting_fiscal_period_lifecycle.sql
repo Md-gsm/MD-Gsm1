@@ -584,6 +584,19 @@ BEGIN
     IF NOT identity.has_live_account_permission(p_actor_account_id,p_session_id,p_credential_version,'finance.period.create') THEN
         RAISE EXCEPTION 'FiscalPeriod create permission denied.' USING ERRCODE='42501';
     END IF;
+    -- The catalog evaluator also supports account-level grants. This command is
+    -- intentionally restricted to the approved Accountant Role or immutable Owner.
+    IF NOT identity.is_product_owner_account(p_actor_account_id) THEN
+        PERFORM 1
+          FROM identity.account_roles AS account_role
+          JOIN identity.roles AS role_row ON role_row.role_id=account_role.role_id
+         WHERE account_role.account_id=p_actor_account_id
+           AND role_row.role_key='accountant'
+         FOR SHARE OF account_role,role_row;
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'FiscalPeriod create is restricted to Accountant and Product Owner.' USING ERRCODE='42501';
+        END IF;
+    END IF;
     IF p_command_id IS NULL OR p_command_id='00000000-0000-0000-0000-000000000000'::uuid
        OR p_period_id IS NULL OR p_period_id='00000000-0000-0000-0000-000000000000'::uuid
        OR p_jalali_year<=0 OR p_starts_on IS NULL OR p_ends_on IS NULL
@@ -661,6 +674,19 @@ DECLARE
 BEGIN
     IF NOT identity.has_live_account_permission(p_actor_account_id,p_session_id,p_credential_version,'finance.period.close') THEN
         RAISE EXCEPTION 'FiscalPeriod close permission denied.' USING ERRCODE='42501';
+    END IF;
+    -- Role membership is independently revalidated and share-locked; an ad-hoc
+    -- User Grant cannot widen period close to an unapproved employee Role.
+    IF NOT identity.is_product_owner_account(p_actor_account_id) THEN
+        PERFORM 1
+          FROM identity.account_roles AS account_role
+          JOIN identity.roles AS role_row ON role_row.role_id=account_role.role_id
+         WHERE account_role.account_id=p_actor_account_id
+           AND role_row.role_key='accountant'
+         FOR SHARE OF account_role,role_row;
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'FiscalPeriod close is restricted to Accountant and Product Owner.' USING ERRCODE='42501';
+        END IF;
     END IF;
     IF p_command_id IS NULL OR p_command_id='00000000-0000-0000-0000-000000000000'::uuid
        OR p_period_id IS NULL OR p_period_id='00000000-0000-0000-0000-000000000000'::uuid
@@ -749,6 +775,21 @@ BEGIN
     IF NOT identity.has_live_account_permission(p_actor_account_id,p_session_id,p_credential_version,'finance.period.close') THEN
         RAISE EXCEPTION 'FiscalPeriod reopen request requires close/request authority.' USING ERRCODE='42501';
     END IF;
+    -- finance.period.reopen is Owner-only. Therefore the only viable maker is an
+    -- Accountant; allowing the single immutable Owner to make a request would
+    -- create an approval that the same Owner is forbidden to perform.
+    IF identity.is_product_owner_account(p_actor_account_id) THEN
+        RAISE EXCEPTION 'The Product Owner cannot request a reopen that only the Product Owner may approve.' USING ERRCODE='42501';
+    END IF;
+    PERFORM 1
+      FROM identity.account_roles AS account_role
+      JOIN identity.roles AS role_row ON role_row.role_id=account_role.role_id
+     WHERE account_role.account_id=p_actor_account_id
+       AND role_row.role_key='accountant'
+     FOR SHARE OF account_role,role_row;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'FiscalPeriod reopen request is restricted to Accountant makers.' USING ERRCODE='42501';
+    END IF;
     IF p_command_id IS NULL OR p_command_id='00000000-0000-0000-0000-000000000000'::uuid
        OR p_request_id IS NULL OR p_request_id='00000000-0000-0000-0000-000000000000'::uuid
        OR p_period_id IS NULL OR p_period_id='00000000-0000-0000-0000-000000000000'::uuid
@@ -821,8 +862,9 @@ DECLARE
     v_approval_event_id uuid:=uuidv7(); v_reopened_event_id uuid:=uuidv7();
     v_now timestamptz:=clock_timestamp();
 BEGIN
-    IF NOT identity.has_live_account_permission(p_approver_account_id,p_session_id,p_credential_version,'finance.period.reopen') THEN
-        RAISE EXCEPTION 'FiscalPeriod reopen approval permission denied.' USING ERRCODE='42501';
+    IF NOT identity.is_product_owner_account(p_approver_account_id)
+       OR NOT identity.has_live_account_permission(p_approver_account_id,p_session_id,p_credential_version,'finance.period.reopen') THEN
+        RAISE EXCEPTION 'FiscalPeriod reopen approval is restricted to the live immutable Product Owner.' USING ERRCODE='42501';
     END IF;
     IF p_command_id IS NULL OR p_command_id='00000000-0000-0000-0000-000000000000'::uuid
        OR p_request_id IS NULL OR p_request_id='00000000-0000-0000-0000-000000000000'::uuid
@@ -903,8 +945,9 @@ DECLARE v_request accounting.period_reopen_requests%ROWTYPE;
         v_receipt accounting.period_command_receipts%ROWTYPE;
         v_event_id uuid:=uuidv7(); v_now timestamptz:=clock_timestamp();
 BEGIN
-    IF NOT identity.has_live_account_permission(p_approver_account_id,p_session_id,p_credential_version,'finance.period.reopen') THEN
-        RAISE EXCEPTION 'FiscalPeriod reopen decision permission denied.' USING ERRCODE='42501';
+    IF NOT identity.is_product_owner_account(p_approver_account_id)
+       OR NOT identity.has_live_account_permission(p_approver_account_id,p_session_id,p_credential_version,'finance.period.reopen') THEN
+        RAISE EXCEPTION 'FiscalPeriod reopen rejection is restricted to the live immutable Product Owner.' USING ERRCODE='42501';
     END IF;
     IF p_command_id IS NULL OR p_command_id='00000000-0000-0000-0000-000000000000'::uuid
        OR p_request_id IS NULL OR p_request_id='00000000-0000-0000-0000-000000000000'::uuid

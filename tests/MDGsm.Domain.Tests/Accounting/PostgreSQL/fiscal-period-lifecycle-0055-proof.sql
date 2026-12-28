@@ -83,6 +83,21 @@ BEGIN
 
     -- The Accountant can request with finance.period.close; only the immutable
     -- Product Owner binding can approve or reject with finance.period.reopen.
+    -- Adversarial proof: a live Viewer session with explicit account-level Allow
+    -- grants still cannot cross the Accountant/Owner Role boundary.
+    INSERT INTO identity.account_permission_grants
+        (account_permission_grant_id,account_id,permission_id,effect,scope_kind,scope_id,
+         granted_by_account_id,grant_reason)
+    SELECT uuidv7(),v_viewer,p.permission_id,'allow','global',NULL,v_owner,
+           'Negative proof: User Grant cannot override FiscalPeriod Role boundaries'
+      FROM identity.permissions p
+     WHERE p.permission_key IN ('finance.period.create','finance.period.close','finance.period.reopen');
+
+    IF NOT identity.has_live_account_permission(v_viewer,v_viewer_session,1,'finance.period.create')
+       OR NOT identity.has_live_account_permission(v_viewer,v_viewer_session,1,'finance.period.close')
+       OR NOT identity.has_live_account_permission(v_viewer,v_viewer_session,1,'finance.period.reopen') THEN
+        RAISE EXCEPTION 'The adversarial Viewer fixture did not receive its explicit User Grants.';
+    END IF;
     -- Simulate the immutable first-run wizard pair. The receipt trigger must create
     -- the initial CREATED history and AuditIntent exactly once.
     INSERT INTO accounting.fiscal_periods
@@ -126,12 +141,12 @@ BEGIN
         RAISE EXCEPTION 'Create replay did not return REPLAYED.';
     END IF;
 
-    -- An employee without finance.period.create cannot create a period.
+    -- The Viewer has a live explicit Allow, but cannot create without the Accountant Role.
     BEGIN
         PERFORM outcome FROM accounting.create_fiscal_period(
             v_viewer,v_viewer_session,1,uuidv7(),uuidv7(),1407,
-            DATE '2028-03-20',DATE '2029-03-19',repeat('b',64),'Unauthorized create proof');
-        RAISE EXCEPTION 'Viewer unexpectedly created a FiscalPeriod.';
+            DATE '2028-03-20',DATE '2029-03-19',repeat('b',64),'Role boundary create proof');
+        RAISE EXCEPTION 'Viewer User Grant bypassed the Accountant create boundary.';
     EXCEPTION WHEN insufficient_privilege THEN
         NULL;
     END;
@@ -169,6 +184,17 @@ BEGIN
     PERFORM outcome FROM accounting.create_fiscal_period(
         v_accountant,v_accountant_session,1,uuidv7(),v_period_1410,1410,
         DATE '2031-03-21',DATE '2032-03-19',repeat('0',64),'Concurrent close first race proof');
+
+    -- A Viewer with an explicit close User Grant cannot close outside the approved Role set.
+    BEGIN
+        PERFORM outcome FROM accounting.close_fiscal_period(
+            v_viewer,v_viewer_session,1,uuidv7(),v_period_1408,1,
+            repeat('0',64),'Role boundary close proof',
+            TRUE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE);
+        RAISE EXCEPTION 'Viewer User Grant bypassed the Accountant close boundary.';
+    EXCEPTION WHEN insufficient_privilege THEN
+        NULL;
+    END;
 
     -- Each of the eight attestations is independently mandatory.
     FOR v_control IN 1..8 LOOP
@@ -230,6 +256,17 @@ BEGIN
         NULL;
     END;
 
+    -- The immutable Owner is the sole approver and may not create a request that
+    -- would require that same identity to approve itself.
+    BEGIN
+        PERFORM outcome FROM accounting.request_fiscal_period_reopen(
+            v_owner,v_owner_session,1,uuidv7(),uuidv7(),v_period_1406,2,
+            repeat('d',64),'Owner cannot maker-check its own reopen');
+        RAISE EXCEPTION 'Product Owner unexpectedly created a self-approvable reopen request.';
+    EXCEPTION WHEN insufficient_privilege THEN
+        NULL;
+    END;
+
     -- Reopen request maker is distinct from the Owner-only approver.
     SELECT outcome INTO v_outcome
       FROM accounting.request_fiscal_period_reopen(
@@ -237,11 +274,12 @@ BEGIN
         repeat('5',64),'Reopen requires an independent Owner approval');
     IF v_outcome IS DISTINCT FROM 'REQUESTED' THEN RAISE EXCEPTION 'Expected REQUESTED, received %.',v_outcome; END IF;
 
+    -- A live Viewer User Grant still cannot impersonate the immutable Owner approver.
     BEGIN
         PERFORM outcome FROM accounting.approve_fiscal_period_reopen(
-            v_accountant,v_accountant_session,1,uuidv7(),v_request,
-            repeat('6',64),'Requester attempts self approval');
-        RAISE EXCEPTION 'An Accountant requester unexpectedly held Owner-only reopen approval.';
+            v_viewer,v_viewer_session,1,uuidv7(),v_request,
+            repeat('6',64),'Viewer attempts Owner-only approval');
+        RAISE EXCEPTION 'Viewer User Grant bypassed the immutable Owner approval boundary.';
     EXCEPTION WHEN insufficient_privilege THEN
         NULL;
     END;

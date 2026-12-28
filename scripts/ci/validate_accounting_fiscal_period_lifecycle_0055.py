@@ -71,6 +71,25 @@ request_fn = sql[55].split("CREATE FUNCTION accounting.request_fiscal_period_reo
     "CREATE FUNCTION accounting.approve_fiscal_period_reopen(",1)[0]
 if "'finance.period.close'" not in request_fn:
     fail("Reopen request creation must use finance.period.close; final decisions remain Owner-only.")
+create_fn = sql[55].split("CREATE FUNCTION accounting.create_fiscal_period(",1)[1].split(
+    "CREATE FUNCTION accounting.close_fiscal_period(",1)[0]
+close_fn = sql[55].split("CREATE FUNCTION accounting.close_fiscal_period(",1)[1].split(
+    "CREATE FUNCTION accounting.request_fiscal_period_reopen(",1)[0]
+approve_fn = sql[55].split("CREATE FUNCTION accounting.approve_fiscal_period_reopen(",1)[1].split(
+    "CREATE FUNCTION accounting.reject_fiscal_period_reopen(",1)[0]
+reject_fn = sql[55].split("CREATE FUNCTION accounting.reject_fiscal_period_reopen(",1)[1].split(
+    "ALTER TABLE accounting.period_command_receipts OWNER",1)[0]
+for name,fn in (("create",create_fn),("close",close_fn)):
+    if "identity.is_product_owner_account" not in fn or "role_key='accountant'" not in fn or "FOR SHARE OF account_role,role_row" not in fn:
+        fail(f"FiscalPeriod {name} must enforce and lock the exact Accountant/Owner actor boundary.")
+if "identity.is_product_owner_account(p_actor_account_id)" not in request_fn or "role_key='accountant'" not in request_fn:
+    fail("Only a non-Owner Accountant may make a reopen request when approval is Owner-only.")
+for name,fn in (("approve",approve_fn),("reject",reject_fn)):
+    if "identity.is_product_owner_account(p_approver_account_id)" not in fn:
+        fail(f"FiscalPeriod reopen {name} must bind decision authority to the immutable Product Owner.")
+if "live explicit Allow" not in proof or "Viewer User Grant bypassed" not in proof or "Owner cannot maker-check" not in proof:
+    fail("PostgreSQL proof must reject User Grant role escalation and Owner self-request.");
+
 if "v_request.requested_by_account_id=p_approver_account_id" not in sql[55]:
     fail("Database must reject reopen self-approval.")
 update_guard = sql[55].split("CREATE FUNCTION accounting.guard_fiscal_period_update()",1)[1].split(
