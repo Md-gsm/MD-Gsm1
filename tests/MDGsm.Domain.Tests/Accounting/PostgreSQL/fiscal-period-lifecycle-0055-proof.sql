@@ -512,6 +512,7 @@ BEGIN
         RAISE EXCEPTION 'Opening Balance Journal/document finalization must remain one-way and locked to an Open FiscalPeriod.';
     END IF;
 
+    BEGIN
     -- Closed-period journal finalization proof. A superuser seeds an otherwise
     -- unreachable legacy Draft fixture in this marked disposable database only;
     -- both production insert guards are immediately restored before finalization.
@@ -592,6 +593,19 @@ BEGIN
        OR (SELECT status FROM accounting.opening_balance_documents WHERE document_id=v_doc)<>'DRAFT'
        OR (SELECT status FROM accounting.journals WHERE journal_id=v_journal)<>'FINALIZED' THEN
         RAISE EXCEPTION 'Closed-period Opening Balance document finalization was not rejected by its own PostgreSQL period guard: %.',v_document_finalization_error;
+    END IF;
+
+        -- Roll back all fixture rows and temporary trigger-state changes after the
+        -- negative assertions pass. This prevents pollution of following integration
+        -- tests that assert exact ledger row counts.
+        RAISE EXCEPTION USING ERRCODE='P0001', MESSAGE='MDGSM_FP_FINALIZATION_FIXTURE_ROLLBACK';
+    EXCEPTION WHEN SQLSTATE 'P0001' THEN
+        IF SQLERRM IS DISTINCT FROM 'MDGSM_FP_FINALIZATION_FIXTURE_ROLLBACK' THEN
+            RAISE;
+        END IF;
+    END;
+    IF NOT v_journal_finalization_rejected OR NOT v_document_finalization_rejected THEN
+        RAISE EXCEPTION 'Closed-period finalization negative proofs did not complete.';
     END IF;
 
     -- Append-only receipts, transition rows and reopen-request decisions reject
