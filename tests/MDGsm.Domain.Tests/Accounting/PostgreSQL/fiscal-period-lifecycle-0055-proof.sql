@@ -47,6 +47,9 @@ DECLARE
     v_finalization_audit uuid;
     v_journal_finalization_rejected boolean:=false;
     v_document_finalization_rejected boolean:=false;
+    v_document_range_finalization_rejected boolean:=false;
+    v_out_of_range_document_insert_error text;
+    v_document_range_finalization_error text;
     v_journal_finalization_error text;
     v_document_finalization_error text;
     v_outcome text;
@@ -528,6 +531,29 @@ BEGIN
         NULL;
     END;
 
+    -- Open status alone is not sufficient: the day after the inclusive end is
+    -- rejected by the database when a new Opening Balance document is registered.
+    BEGIN
+        v_doc:=uuidv7(); v_audit:=uuidv7();
+        INSERT INTO accounting.audit_outbox_events
+            (event_id,event_type,aggregate_id,aggregate_version,actor_reference,correlation_reference,payload)
+        VALUES(v_audit,'OpeningBalanceDocumentCreated',v_doc,1,v_accountant::text,uuidv7()::text,
+               jsonb_build_object('proof','OUT_OF_RANGE_OPEN_PERIOD_DOCUMENT_INSERT'));
+        INSERT INTO accounting.audit_outbox_delivery(event_id) VALUES(v_audit);
+        INSERT INTO accounting.opening_balance_documents
+            (document_id,organization_id,fiscal_period_id,document_kind,document_date,
+             source_document_reference,status,created_by,created_audit_intent_id)
+        VALUES(v_doc,v_org,v_period_1432,'OPENING',DATE '2054-03-21',
+               'FP-PROOF-OPEN-OUT-OF-RANGE-'||v_doc::text,'DRAFT',v_accountant::text,v_audit);
+        RAISE EXCEPTION 'OUT_OF_RANGE_OPEN_PERIOD_DOCUMENT_INSERT unexpectedly succeeded.';
+    EXCEPTION WHEN check_violation THEN
+        GET STACKED DIAGNOSTICS v_out_of_range_document_insert_error = MESSAGE_TEXT;
+    END;
+    IF v_out_of_range_document_insert_error NOT LIKE '%Opening-balance document date is outside its FiscalPeriod%' THEN
+        RAISE EXCEPTION 'An Open FiscalPeriod accepted a document with an out-of-range date: %.',
+            v_out_of_range_document_insert_error;
+    END IF;
+
     -- Both legacy draft-insert entry points must now retain a strong row lock.
     IF NOT EXISTS (
         SELECT 1 FROM pg_catalog.pg_proc p
@@ -638,6 +664,69 @@ BEGIN
         RAISE EXCEPTION 'Closed-period Opening Balance document finalization was not rejected by its own PostgreSQL period guard: %.',v_document_finalization_error;
     END IF;
 
+     -- Prove the document finalization guard checks the inclusive date range
+     -- even if the FiscalPeriod status is still Open. Bypass only the insert/update
+     -- guards to seed a legacy-invalid Draft+Finalized-Journal fixture in this
+     -- disposable database, then restore every trigger before attempting finalization.
+     v_doc:=uuidv7(); v_journal:=uuidv7(); v_audit:=uuidv7(); v_finalization_audit:=uuidv7();
+     INSERT INTO accounting.audit_outbox_events
+         (event_id,event_type,aggregate_id,aggregate_version,actor_reference,correlation_reference,payload)
+     VALUES(v_audit,'OpeningBalanceDocumentCreated',v_doc,1,v_accountant::text,uuidv7()::text,
+            jsonb_build_object('proof','out-of-range open-period finalization negative fixture'));
+     INSERT INTO accounting.audit_outbox_delivery(event_id) VALUES(v_audit);
+
+     EXECUTE 'ALTER TABLE accounting.opening_balance_documents DISABLE TRIGGER tr_opening_balance_document_insert';
+     INSERT INTO accounting.opening_balance_documents
+         (document_id,organization_id,fiscal_period_id,document_kind,document_date,
+          source_document_reference,status,created_by,created_audit_intent_id)
+     VALUES(v_doc,v_org,v_period_1432,'OPENING',DATE '2054-03-21',
+            'FP-PROOF-OPEN-OUT-OF-RANGE-FINALIZE-'||v_doc::text,'DRAFT',v_accountant::text,v_audit);
+     EXECUTE 'ALTER TABLE accounting.opening_balance_documents ENABLE TRIGGER tr_opening_balance_document_insert';
+
+     EXECUTE 'ALTER TABLE accounting.journals DISABLE TRIGGER tr_accounting_journal_insert';
+     INSERT INTO accounting.journals
+         (journal_id,source_document_id,organization_id,fiscal_period_id,journal_date,
+          journal_kind,idempotency_key,payload_sha256,status,created_by,created_audit_intent_id)
+     VALUES(v_journal,v_doc,v_org,v_period_1432,DATE '2054-03-21',
+            'OPENING',repeat('f',64),repeat('a',64),'DRAFT',v_accountant::text,v_audit);
+     EXECUTE 'ALTER TABLE accounting.journals ENABLE TRIGGER tr_accounting_journal_insert';
+
+     INSERT INTO accounting.audit_outbox_events
+         (event_id,event_type,aggregate_id,aggregate_version,actor_reference,correlation_reference,payload)
+     VALUES(v_finalization_audit,'OpeningBalanceDocumentFinalized',v_doc,2,v_accountant::text,uuidv7()::text,
+            jsonb_build_object('proof','OUT_OF_RANGE_OPEN_PERIOD_DOCUMENT_FINALIZATION'));
+     INSERT INTO accounting.audit_outbox_delivery(event_id) VALUES(v_finalization_audit);
+
+     EXECUTE 'ALTER TABLE accounting.journals DISABLE TRIGGER tr_accounting_journal_update';
+     UPDATE accounting.journals
+        SET status='FINALIZED',finalized_by=v_accountant::text,
+            finalized_at_utc=clock_timestamp(),finalized_audit_intent_id=v_finalization_audit,
+            version=2
+      WHERE journal_id=v_journal;
+     EXECUTE 'ALTER TABLE accounting.journals ENABLE TRIGGER tr_accounting_journal_update';
+     IF (SELECT status FROM accounting.journals WHERE journal_id=v_journal)<>'FINALIZED' THEN
+         RAISE EXCEPTION 'Disposable out-of-range fixture could not establish a legacy finalized Journal.';
+     END IF;
+
+     BEGIN
+         UPDATE accounting.opening_balance_documents
+            SET status='FINALIZED',finalized_by=v_accountant::text,
+                finalized_at_utc=clock_timestamp(),finalized_audit_intent_id=v_finalization_audit,
+                version=2
+          WHERE document_id=v_doc;
+         RAISE EXCEPTION 'OUT_OF_RANGE_OPEN_PERIOD_DOCUMENT_FINALIZATION unexpectedly succeeded.';
+     EXCEPTION WHEN check_violation THEN
+         v_document_range_finalization_rejected:=true;
+         GET STACKED DIAGNOSTICS v_document_range_finalization_error = MESSAGE_TEXT;
+     END;
+     IF NOT v_document_range_finalization_rejected
+        OR v_document_range_finalization_error NOT LIKE '%Opening-balance document cannot finalize outside an Open FiscalPeriod%'
+        OR (SELECT status FROM accounting.opening_balance_documents WHERE document_id=v_doc)<>'DRAFT'
+        OR (SELECT status FROM accounting.journals WHERE journal_id=v_journal)<>'FINALIZED' THEN
+         RAISE EXCEPTION 'Out-of-range document finalization in an Open period was not independently rejected: %.',
+             v_document_range_finalization_error;
+     END IF;
+
         -- Roll back all fixture rows and temporary trigger-state changes after the
         -- negative assertions pass. This prevents pollution of following integration
         -- tests that assert exact ledger row counts.
@@ -647,8 +736,9 @@ BEGIN
             RAISE;
         END IF;
     END;
-    IF NOT v_journal_finalization_rejected OR NOT v_document_finalization_rejected THEN
-        RAISE EXCEPTION 'Closed-period finalization negative proofs did not complete.';
+    IF NOT v_journal_finalization_rejected OR NOT v_document_finalization_rejected
+       OR NOT v_document_range_finalization_rejected THEN
+        RAISE EXCEPTION 'Closed-period and Open-period date-boundary finalization negative proofs did not complete.';
     END IF;
 
     -- Append-only receipts, transition rows and reopen-request decisions reject
