@@ -1,7 +1,9 @@
 -- Accounting runtime privileges.
 -- Apply after the application-owned migrations and after mdgsm_runtime exists.
--- Allows the immutable initial FiscalPeriod bootstrap and read-only COA browsing.
--- No canonical COA import/edit, journal, posting, subledger write or migration grant is added.
+-- Allows immutable first-run FiscalPeriod bootstrap, read-only COA browsing and
+-- controlled Manual Journal commands through fixed SECURITY DEFINER functions.
+-- No direct Journal/JournalLine/receipt/history DML, broad Runtime DML, source Posting,
+-- COA edit, subledger write or migration privilege is added.
 
 DO $$
 BEGIN
@@ -183,4 +185,4 @@ END
 $$;
 RESET ROLE;
 
-SELECT 'PASS: mdgsm_runtime has first-run FiscalPeriod SELECT/INSERT and SELECT-only access to the single COA projection.' AS result;
+SELECT 'PASS: mdgsm_runtime has first-run FiscalPeriod access, read-only COA, and SECURITY DEFINER Manual Journal commands without direct ledger DML.' AS result;
