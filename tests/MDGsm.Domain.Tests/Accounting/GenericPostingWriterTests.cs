@@ -10,7 +10,7 @@ public sealed class GenericPostingWriterTests
 {
     private static readonly DateOnly EffectiveDate = new(2026, 6, 15);
     [Fact]
-    public async Task Unregistered_source_module_is_rejected_without_catalog_or_persistence_access()
+    public async Task Active_source_module_without_installed_validator_is_rejected_before_rule_catalog_or_persistence()
     {
         var fixture = new Fixture();
         var writer = fixture.CreateWriter([]);
@@ -27,7 +27,7 @@ public sealed class GenericPostingWriterTests
     [Fact]
     public async Task Source_event_without_an_active_database_validator_is_rejected_before_domain_validation()
     {
-        var fixture = new Fixture { };
+        var fixture = new Fixture();
         fixture.SourceModules.ValidatorVersion = null;
         var writer = fixture.CreateWriter([new CopyingValidator("Sales")]);
         var result = await writer.PostAsync(fixture.Envelope());
