@@ -324,22 +324,30 @@ BEGIN
             USING ERRCODE='42501';
     END IF;
 
-    SELECT r.account_id,r.record_kind,d
-      INTO v_account_id,v_kind,v_definition
+    SELECT r.account_id,r.record_kind
+      INTO v_account_id,v_kind
       FROM accounting.coa_account_registry r
-      JOIN accounting.coa_account_definitions d
-        ON d.account_code=r.account_code
+     WHERE r.account_code=NEW.account_code
+     FOR KEY SHARE OF r;
+
+    IF NOT FOUND OR v_kind IS DISTINCT FROM 'ACCOUNT'
+       OR v_account_id IS NULL OR NEW.account_code='110809' THEN
+        RAISE EXCEPTION 'Manual authorization requires an exact current ACTIVE usable COA definition.'
+            USING ERRCODE='23514';
+    END IF;
+
+    SELECT d.*
+      INTO v_definition
+      FROM accounting.coa_account_definitions d
+     WHERE d.account_code=NEW.account_code
        AND d.definition_version=NEW.account_definition_version
        AND d.definition_version=(
             SELECT max(current_definition.definition_version)
               FROM accounting.coa_account_definitions current_definition
-             WHERE current_definition.account_code=r.account_code)
-     WHERE r.account_code=NEW.account_code
-     FOR KEY SHARE OF r,d;
+             WHERE current_definition.account_code=NEW.account_code)
+     FOR KEY SHARE OF d;
 
-    IF NOT FOUND OR v_kind IS DISTINCT FROM 'ACCOUNT'
-       OR v_account_id IS NULL OR NEW.account_code='110809'
-       OR v_definition.account_status IS DISTINCT FROM 'ACTIVE'
+    IF NOT FOUND OR v_definition.account_status IS DISTINCT FROM 'ACTIVE'
        OR v_definition.definition_version IS DISTINCT FROM NEW.account_definition_version THEN
         RAISE EXCEPTION 'Manual authorization requires the exact current ACTIVE usable COA definition.'
             USING ERRCODE='23514';
@@ -755,21 +763,28 @@ BEGIN
         RETURN;
     END IF;
 
-    SELECT r.account_id,d
-      INTO v_registry_id,v_definition
+    SELECT r.account_id
+      INTO v_registry_id
       FROM accounting.coa_account_registry r
-      JOIN accounting.coa_account_definitions d
-        ON d.account_code=r.account_code
-       AND d.definition_version=p_line.account_definition_version
-       AND d.definition_version=(
-            SELECT max(current_definition.definition_version)
-              FROM accounting.coa_account_definitions current_definition
-             WHERE current_definition.account_code=r.account_code)
      WHERE r.account_code=p_line.account_code
        AND r.account_id=p_line.account_id
        AND r.record_kind='ACCOUNT'
        AND p_line.account_code<>'110809'
+     FOR KEY SHARE OF r;
+    IF NOT FOUND OR v_registry_id IS DISTINCT FROM p_line.account_id THEN
+        RAISE EXCEPTION 'Manual Journal line AccountId/Code must map to a usable COA registry row.'
+            USING ERRCODE='23514';
+    END IF;
+
+    SELECT d.*
+      INTO v_definition
+      FROM accounting.coa_account_definitions d
+     WHERE d.account_code=p_line.account_code
        AND d.definition_version=p_line.account_definition_version
+       AND d.definition_version=(
+            SELECT max(current_definition.definition_version)
+              FROM accounting.coa_account_definitions current_definition
+             WHERE current_definition.account_code=p_line.account_code)
        AND d.account_status='ACTIVE'
        AND d.nature IS NOT NULL AND btrim(d.nature)<>''
        AND d.normal_balance IS NOT NULL
@@ -781,8 +796,8 @@ BEGIN
        AND d.tax_mode_constraint IS NULL
        AND (d.effective_from IS NULL OR p_journal.journal_date>=d.effective_from)
        AND (d.effective_to IS NULL OR p_journal.journal_date<=d.effective_to)
-     FOR KEY SHARE OF r,d;
-    IF NOT FOUND OR v_registry_id IS DISTINCT FROM p_line.account_id
+     FOR KEY SHARE OF d;
+    IF NOT FOUND
        OR (v_definition.normal_balance='DEBIT' AND p_line.debit_irr<=0)
        OR (v_definition.normal_balance='CREDIT' AND p_line.credit_irr<=0)
        OR p_line.account_definition_snapshot IS DISTINCT FROM jsonb_build_object(
@@ -1581,17 +1596,28 @@ BEGIN
            AND jsonb_typeof(v_line->'dimensions') NOT IN ('object','null') THEN
             RAISE EXCEPTION 'Manual Journal dimensions must be a JSON object or null.' USING ERRCODE='22023';
         END IF;
-        SELECT r.account_id,d INTO v_account_id,v_definition
+        SELECT r.account_id INTO v_account_id
           FROM accounting.coa_account_registry r
-          JOIN accounting.coa_account_definitions d
-            ON d.account_code=r.account_code
+         WHERE r.account_code=v_account_code AND r.record_kind='ACCOUNT'
+           AND r.account_code<>'110809'
+         FOR KEY SHARE OF r;
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'Manual Journal account is not a usable COA registry account.'
+                USING ERRCODE='23514';
+        END IF;
+
+        SELECT d.* INTO v_definition
+          FROM accounting.coa_account_definitions d
+         WHERE d.account_code=v_account_code
            AND d.definition_version=(
                 SELECT max(d2.definition_version) FROM accounting.coa_account_definitions d2
                  WHERE d2.account_code=v_account_code)
-         WHERE r.account_code=v_account_code AND r.record_kind='ACCOUNT'
-           AND r.account_code<>'110809' AND d.account_status='ACTIVE'
-         FOR KEY SHARE OF r,d;
-        IF NOT FOUND THEN RAISE EXCEPTION 'Manual Journal account is not a current ACTIVE usable account.' USING ERRCODE='23514'; END IF;
+           AND d.account_status='ACTIVE'
+         FOR KEY SHARE OF d;
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'Manual Journal account does not have a current ACTIVE definition.'
+                USING ERRCODE='23514';
+        END IF;
         v_def_version:=v_definition.definition_version;
         v_dimensions:=CASE WHEN v_line ? 'dimensions' AND jsonb_typeof(v_line->'dimensions')='object'
                             THEN v_line->'dimensions' ELSE NULL END;
