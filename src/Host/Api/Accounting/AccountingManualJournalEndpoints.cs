@@ -25,7 +25,29 @@ public static class AccountingManualJournalEndpoints
         endpoints.MapPut("/api/v1/accounting/manual-journals/{journalId:guid}/draft",UpdateDraftAsync);
         endpoints.MapPost("/api/v1/accounting/manual-journals/{journalId:guid}/finalize",FinalizeAsync);
         endpoints.MapPost("/api/v1/accounting/manual-account-authorizations",RecordAccountAuthorizationAsync);
+        endpoints.MapGet("/api/v1/accounting/manual-journal-accounts",ListAuthorizedAccountsAsync);
         return endpoints;
+    }
+
+    private static async Task<IResult> ListAuthorizedAccountsAsync(
+        DateOnly effectiveDate,NpgsqlDataSource dataSource,
+        IIdentityAccessAuthorizationContract authorization,IManualJournalLifecycleService service,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var connection=await dataSource.OpenConnectionAsync(cancellationToken);
+            await using var transaction=await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead,cancellationToken);
+            var permission=await authorization.EvaluateCurrentPermissionInTransactionAsync(
+                ReadPermission,connection,transaction,cancellationToken);
+            var denied=PermissionFailure(permission);
+            if(denied is not null){await transaction.RollbackAsync(cancellationToken);return denied;}
+            var rows=await service.ListAuthorizedAccountsAsync(
+                connection,transaction,Actor(permission),effectiveDate,cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return Results.Ok(rows);
+        }
+        catch(Exception exception) when(exception is not OperationCanceledException){return MapFailure(exception);}
     }
 
     private static async Task<IResult> ListAsync(
