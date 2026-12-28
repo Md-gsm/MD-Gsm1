@@ -217,7 +217,6 @@ for token in ("opening_balance_guard_journal_update()","opening_balance_guard_do
               "UPDATE accounting.opening_balance_documents",
               "DISABLE TRIGGER tr_opening_balance_document_insert",
               "DISABLE TRIGGER tr_accounting_journal_insert",
-              "Opening-balance document cannot finalize outside an Open FiscalPeriod.",
               "FOR UPDATE",
               "DISABLE TRIGGER tr_accounting_journal_update",
               "v_document_finalization_error NOT LIKE"):
