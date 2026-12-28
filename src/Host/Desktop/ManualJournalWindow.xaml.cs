@@ -12,17 +12,15 @@ using MDGsm.Host.Client;
 
 namespace MDGsm.Desktop;
 
-public partial class ManualJournalWindow : Window
+internal partial class ManualJournalWindow : Window
 {
     private readonly AuthenticatedIdentityAccessSession _session;
     private readonly PersianCalendar _persianCalendar=new();
     private bool _loading;
     private bool _refreshing;
-    private ManualJournalListItem? _selectedJournal;
     private Guid? _currentJournalId;
     private long _currentVersion;
     private string? _currentStatus;
-    private Guid? _currentParentId;
     private ManualJournalCreateRequest? _pendingCreate;
     private ManualJournalDraftUpdateRequest? _pendingUpdate;
     private ManualJournalFinalizeRequest? _pendingFinalize;
@@ -33,7 +31,7 @@ public partial class ManualJournalWindow : Window
     public ObservableCollection<FiscalPeriodChoice> FiscalPeriods { get; }=[];
     public ManualJournalLineRow? SelectedLine { get; set; }
 
-    public ManualJournalWindow(AuthenticatedIdentityAccessSession session)
+    internal ManualJournalWindow(AuthenticatedIdentityAccessSession session)
     {
         ArgumentNullException.ThrowIfNull(session);
         if(!session.IsUsable||!session.HasPermission("finance.read"))
@@ -212,7 +210,6 @@ public partial class ManualJournalWindow : Window
             _pendingUpdate=null;
             _pendingFinalize=null;
         }
-        _selectedJournal=selected;
         try
         {
             var response=await _session.Connection.ManualJournalApiClient.ReadAsync(_session.AccessToken,selected.JournalId);
@@ -223,13 +220,10 @@ public partial class ManualJournalWindow : Window
             _currentJournalId=selected.JournalId;
             _currentVersion=journal.GetProperty("version").GetInt64();
             _currentStatus=journal.GetProperty("status").GetString();
-            _currentParentId=journal.TryGetProperty("parentJournalId",out var parent)&&parent.ValueKind==JsonValueKind.String
-                ?parent.GetGuid():null;
             JournalDateBox.Text=FormatPersianDate(DateOnly.Parse(journal.GetProperty("journalDate").GetString()!,CultureInfo.InvariantCulture));
             DocumentReferenceBox.Text=journal.GetProperty("documentReference").GetString()??string.Empty;
             MemoBox.Text=journal.TryGetProperty("memo",out var memo)&&memo.ValueKind==JsonValueKind.String
                 ?memo.GetString()??string.Empty:string.Empty;
-            ParentJournalIdBox.Text=_currentParentId?.ToString("D")??string.Empty;
             SelectJournalKind(journal.GetProperty("journalKind").GetString()??"MANUAL_JOURNAL");
             var periodId=journal.GetProperty("fiscalPeriodId").GetGuid();
             FiscalPeriodComboBox.SelectedItem=FiscalPeriods.FirstOrDefault(x=>x.Period.PeriodId==periodId);
@@ -414,8 +408,6 @@ public partial class ManualJournalWindow : Window
         _currentJournalId=null;
         _currentVersion=0;
         _currentStatus=null;
-        _currentParentId=null;
-        _selectedJournal=null;
         Lines.Clear();
         DocumentReferenceBox.Clear();
         ParentJournalIdBox.Clear();
@@ -426,7 +418,6 @@ public partial class ManualJournalWindow : Window
     private void UpdateCommandAvailability()
     {
         var live=_session.IsUsable;
-        var hasRead=live&&_session.HasPermission("finance.read");
         var canCreate=live&&_session.HasPermission("finance.voucher.create");
         var canReverse=live&&_session.HasPermission("finance.voucher.reverse");
         var canCreateCurrent=CurrentJournalKind=="REVERSAL"?canReverse:canCreate;
@@ -454,7 +445,6 @@ public partial class ManualJournalWindow : Window
         FiscalPeriodComboBox.IsEnabled=editorEnabled;
         JournalLinesGrid.IsReadOnly=readOnly||!canCreate||AllowedAccounts.Count==0||
             pendingCreate||pendingUpdate||pendingFinalize;
-        _=hasRead;
     }
 
     private bool HasBalancedLines()
