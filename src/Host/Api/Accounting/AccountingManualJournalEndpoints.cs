@@ -158,6 +158,19 @@ public static class AccountingManualJournalEndpoints
             await using var transaction=await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted,cancellationToken);
             var permission=await authorization.EvaluateCurrentPermissionInTransactionAsync(
                 PostPermission,connection,transaction,cancellationToken);
+            if(permission.Status==PermissionDecisionStatus.Unavailable)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return PermissionFailure(permission)!;
+            }
+            if(!permission.IsAllowed)
+            {
+                // A reversal is authorized by finance.voucher.reverse even when the
+                // actor does not hold ordinary finance.voucher.post. PostgreSQL then
+                // rechecks the exact stored Journal kind and the corresponding permission.
+                permission=await authorization.EvaluateCurrentPermissionInTransactionAsync(
+                    ReversePermission,connection,transaction,cancellationToken);
+            }
             var denied=PermissionFailure(permission);
             if(denied is not null){await transaction.RollbackAsync(cancellationToken);return denied;}
             var result=await service.FinalizeAsync(connection,transaction,Actor(permission),
