@@ -765,7 +765,8 @@ BEGIN
     v_org_id:=accounting.resolve_actor_organization_id(p_actor_account_id);
     IF p_command_id IS NULL OR p_command_id='00000000-0000-0000-0000-000000000000'::uuid
        OR p_period_id IS NULL OR p_period_id='00000000-0000-0000-0000-000000000000'::uuid
-       OR p_jalali_year<=0 OR p_starts_on IS NULL OR p_ends_on IS NULL
+       OR p_jalali_year IS NULL OR p_jalali_year<=0
+       OR p_starts_on IS NULL OR p_ends_on IS NULL
        OR p_ends_on-p_starts_on NOT IN (364,365)
        OR p_request_sha256 IS NULL OR p_request_sha256 !~ '^[0-9a-f]{64}$'
        OR p_reason IS NULL OR length(btrim(p_reason)) NOT BETWEEN 3 AND 500 THEN
@@ -859,12 +860,17 @@ BEGIN
     v_actor_org_id:=accounting.resolve_actor_organization_id(p_actor_account_id);
     IF p_command_id IS NULL OR p_command_id='00000000-0000-0000-0000-000000000000'::uuid
        OR p_period_id IS NULL OR p_period_id='00000000-0000-0000-0000-000000000000'::uuid
-       OR p_expected_version<=0
+       OR p_expected_version IS NULL OR p_expected_version<=0
        OR p_request_sha256 IS NULL OR p_request_sha256 !~ '^[0-9a-f]{64}$'
        OR p_reason IS NULL OR length(btrim(p_reason)) NOT BETWEEN 3 AND 500
-       OR NOT (p_bank_reconciled AND p_cash_reconciled AND p_party_subledgers_reconciled
-          AND p_inventory_reconciled AND p_tax_reconciled AND p_suspense_accounts_resolved
-          AND p_no_pending_journals AND p_no_pending_approval_manual_journals) THEN
+       OR p_bank_reconciled IS DISTINCT FROM TRUE
+       OR p_cash_reconciled IS DISTINCT FROM TRUE
+       OR p_party_subledgers_reconciled IS DISTINCT FROM TRUE
+       OR p_inventory_reconciled IS DISTINCT FROM TRUE
+       OR p_tax_reconciled IS DISTINCT FROM TRUE
+       OR p_suspense_accounts_resolved IS DISTINCT FROM TRUE
+       OR p_no_pending_journals IS DISTINCT FROM TRUE
+       OR p_no_pending_approval_manual_journals IS DISTINCT FROM TRUE THEN
         RAISE EXCEPTION 'FiscalPeriod close requires eight positive controls and valid reason/version.' USING ERRCODE='23514';
     END IF;
     PERFORM pg_advisory_xact_lock(hashtextextended('MDGSM.ACCOUNTING.PERIOD.COMMAND|'||p_command_id::text,0));
@@ -974,7 +980,7 @@ BEGIN
     IF p_command_id IS NULL OR p_command_id='00000000-0000-0000-0000-000000000000'::uuid
        OR p_request_id IS NULL OR p_request_id='00000000-0000-0000-0000-000000000000'::uuid
        OR p_period_id IS NULL OR p_period_id='00000000-0000-0000-0000-000000000000'::uuid
-       OR p_expected_version<=0
+       OR p_expected_version IS NULL OR p_expected_version<=0
        OR p_request_sha256 IS NULL OR p_request_sha256 !~ '^[0-9a-f]{64}$'
        OR p_reason IS NULL OR length(btrim(p_reason)) NOT BETWEEN 3 AND 500 THEN
         RAISE EXCEPTION 'FiscalPeriod reopen request is invalid.' USING ERRCODE='22023';
