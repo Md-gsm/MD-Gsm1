@@ -87,7 +87,7 @@ try {
     $insertFirst = @"
 BEGIN;
 SET application_name = 'fp-lifecycle-insert-first';
-DO $race$
+DO `$race`$
 DECLARE v_document_id uuid := uuidv7(); v_event_id uuid := uuidv7();
 BEGIN
  INSERT INTO accounting.audit_outbox_events(event_id,event_type,aggregate_id,aggregate_version,actor_reference,correlation_reference,payload)
@@ -97,7 +97,7 @@ BEGIN
  SELECT v_document_id,organization_id,period_id,'OPENING',starts_on,'FP-RACE-INSERT-'||v_document_id::text,'DRAFT','$actor',v_event_id
  FROM accounting.fiscal_periods WHERE period_id='$insertPeriod'::uuid;
 END;
-$race$;
+`$race`$;
 SELECT pg_sleep(2);
 COMMIT;
 "@
@@ -125,7 +125,7 @@ COMMIT;
 
     $insertAfter = @"
 BEGIN;
-DO $race$
+DO `$race`$
 DECLARE v_document_id uuid := uuidv7(); v_event_id uuid := uuidv7();
 BEGIN
  INSERT INTO accounting.audit_outbox_events(event_id,event_type,aggregate_id,aggregate_version,actor_reference,correlation_reference,payload)
@@ -135,7 +135,7 @@ BEGIN
  SELECT v_document_id,organization_id,period_id,'OPENING',starts_on,'FP-RACE-CLOSED-'||v_document_id::text,'DRAFT','$actor',v_event_id
  FROM accounting.fiscal_periods WHERE period_id='$closePeriod'::uuid;
 END;
-$race$;
+`$race`$;
 COMMIT;
 "@
     $afterFile = Join-Path $tempRoot 'insert-after-close.sql'
