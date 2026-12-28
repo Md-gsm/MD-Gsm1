@@ -575,7 +575,7 @@ LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog,accounting,identity,pg_temp
 AS $$
 DECLARE
-    v_org_count bigint; v_org_id uuid;
+    v_org_count bigint; v_org_id uuid; v_last_end date;
     v_receipt accounting.period_command_receipts%ROWTYPE;
     v_event_id uuid:=uuidv7(); v_now timestamptz:=clock_timestamp();
 BEGIN
@@ -606,6 +606,17 @@ BEGIN
       INTO v_org_count,v_org_id FROM accounting.fiscal_periods;
     IF v_org_count<>1 OR v_org_id IS NULL THEN
         RAISE EXCEPTION 'FiscalPeriod create requires one established Accounting Organization.' USING ERRCODE='P0002';
+    END IF;
+
+    -- Serialize all next-period decisions for this Organization. A later-year
+    -- insert cannot race a concurrent creator and leave a permanent date gap.
+    PERFORM pg_advisory_xact_lock(
+        hashtextextended('MDGSM.ACCOUNTING.FISCALPERIOD.CREATE|'||v_org_id::text,0));
+    SELECT max(ends_on) INTO v_last_end
+      FROM accounting.fiscal_periods
+     WHERE organization_id=v_org_id;
+    IF v_last_end IS NULL OR p_starts_on IS DISTINCT FROM v_last_end+1 THEN
+        RAISE EXCEPTION 'A new FiscalPeriod must start on the day immediately after the latest period ends.' USING ERRCODE='23514';
     END IF;
 
     INSERT INTO accounting.fiscal_periods(period_id,organization_id,starts_on,ends_on,status,version)

@@ -81,6 +81,8 @@ if "OR NEW.last_audit_event_id IS NOT NULL" not in update_guard:
     fail("A FiscalPeriod state transition must never persist an undelivered/stale AuditEvent identifier.")
 if "Additional FiscalPeriods must be created through the live-permission-checked lifecycle command." not in sql[55]:
     fail("Direct Runtime INSERT must be blocked for every FiscalPeriod after the initial first-run row.")
+if "p_starts_on IS DISTINCT FROM v_last_end+1" not in sql[55] or "MDGSM.ACCOUNTING.FISCALPERIOD.CREATE|" not in sql[55]:
+    fail("Subsequent FiscalPeriods must be serialized per Organization and start exactly after the previous range.")
 if "CREATE TRIGGER tr_accounting_period_transition_event_insert" not in sql[55]:
     fail("Append-only transition insert guard is missing.")
 

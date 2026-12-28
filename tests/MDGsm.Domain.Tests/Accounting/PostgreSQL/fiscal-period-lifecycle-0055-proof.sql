@@ -136,6 +136,16 @@ BEGIN
         NULL;
     END;
 
+    -- A valid, non-overlapping range with a one-day gap is not a valid next fiscal year.
+    BEGIN
+        PERFORM outcome FROM accounting.create_fiscal_period(
+            v_accountant,v_accountant_session,1,uuidv7(),uuidv7(),1407,
+            DATE '2028-03-21',DATE '2029-03-20',repeat('c',64),'A gap between fiscal years must fail');
+        RAISE EXCEPTION 'FiscalPeriod create unexpectedly accepted a gap after the preceding fiscal year.';
+    EXCEPTION WHEN check_violation THEN
+        NULL;
+    END;
+
     -- Inclusive daterange exclusion rejects overlap even when command/permission are valid.
     BEGIN
         PERFORM outcome FROM accounting.create_fiscal_period(
