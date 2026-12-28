@@ -26,6 +26,7 @@ migrations = {
 registry = read("docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md")
 manifest = read("SHA256SUMS.txt")
 sql = {n: read(p) for n,p in migrations.items()}
+proof = read("tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/fiscal-period-lifecycle-0055-proof.sql")
 
 for version, path in migrations.items():
     digest = hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
@@ -108,7 +109,6 @@ if "OR NEW.last_audit_event_id IS NOT NULL" not in update_guard:
     fail("A FiscalPeriod state transition must never persist an undelivered/stale AuditEvent identifier.")
 if "Additional FiscalPeriods must be created through the live-permission-checked lifecycle command." not in sql[55]:
     fail("Direct Runtime INSERT must be blocked for every FiscalPeriod after the initial first-run row.")
-proof = read("tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/fiscal-period-lifecycle-0055-proof.sql")
 runtime_proof = proof.split("SET ROLE mdgsm_runtime;",1)[1].split("RESET ROLE;",1)[0]
 if "initial_fiscal_period_receipts" not in runtime_proof or "v_second_rejected" not in runtime_proof:
     fail("The Runtime proof must commit a real first-run receipt and reject a second same-Organization direct insert.")
@@ -184,7 +184,6 @@ for token, source, label in (
     if token not in source:
         fail(f"{label} is not wired.")
 
-proof = read("tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/fiscal-period-lifecycle-0055-proof.sql")
 if "FOR v_control IN 1..8" not in proof:
     fail("PostgreSQL proof must reject each of the eight close controls independently.")
 for token in ("period_transition_events","period_reopen_request_events","FiscalPeriodClosed","FiscalPeriodReopened",
