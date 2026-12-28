@@ -23,16 +23,42 @@ BEGIN
         RAISE EXCEPTION 'Migration 0050 objects are missing: %', array_to_string(v_missing, ', ');
     END IF;
 
+    -- Migration 0055 records exactly one setup-owned FiscalPeriodCreated intent.
+    -- It is lifecycle audit metadata, not an opening balance or financial document.
     IF (SELECT count(*) FROM accounting.opening_balance_account_eligibility)<>0
        OR (SELECT count(*) FROM accounting.opening_balance_documents)<>0
        OR (SELECT count(*) FROM accounting.opening_balance_document_lines)<>0
        OR (SELECT count(*) FROM accounting.journals)<>0
        OR (SELECT count(*) FROM accounting.journal_lines)<>0
        OR (SELECT count(*) FROM accounting.opening_balance_command_receipts)<>0
-       OR (SELECT count(*) FROM accounting.opening_balance_document_history)<>0
-       OR (SELECT count(*) FROM accounting.audit_outbox_events)<>0
-       OR (SELECT count(*) FROM accounting.audit_outbox_delivery)<>0 THEN
-        RAISE EXCEPTION 'Migration 0050 must create empty opening-balance/Journaling structures; it must not seed financial data.';
+       OR (SELECT count(*) FROM accounting.opening_balance_document_history)<>0 THEN
+        RAISE EXCEPTION 'Migration 0050 must leave all opening-balance and Journal operational structures empty.';
+    END IF;
+
+    IF (SELECT count(*) FROM accounting.period_command_receipts WHERE operation='CREATE')<>1
+       OR (SELECT count(*) FROM accounting.period_transition_events
+            WHERE event_type='CREATED' AND from_status IS NULL AND to_status='Open'
+              AND aggregate_version=1 AND requested_by_actor_reference='system:first-run')<>1
+       OR (SELECT count(*) FROM accounting.period_reopen_requests)<>0
+       OR (SELECT count(*) FROM accounting.period_reopen_request_events)<>0
+       OR (SELECT count(*) FROM accounting.audit_outbox_events)<>1
+       OR (SELECT count(*) FROM accounting.audit_outbox_delivery)<>1 THEN
+        RAISE EXCEPTION 'Initial FiscalPeriod lifecycle metadata must contain exactly one CREATED intent and no close/reopen activity.';
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1
+          FROM accounting.period_transition_events t
+          JOIN accounting.period_command_receipts r ON r.command_id=t.command_id
+          JOIN accounting.audit_outbox_events e ON e.event_id=t.audit_intent_id
+          JOIN accounting.audit_outbox_delivery d ON d.event_id=e.event_id
+         WHERE t.event_type='CREATED' AND t.aggregate_version=1
+           AND r.operation='CREATE' AND r.period_id=t.period_id
+           AND e.event_type='FiscalPeriodCreated' AND e.aggregate_id=t.period_id
+           AND e.aggregate_version=1 AND e.actor_reference='system:first-run'
+           AND e.payload->>'source'='FIRST_RUN'
+    ) THEN
+        RAISE EXCEPTION 'Initial FiscalPeriod creation receipt, append-only transition and AuditIntent are not atomically linked.';
     END IF;
 
     SELECT count(DISTINCT t.tgname) INTO v_count

@@ -593,6 +593,10 @@ BEGIN
                     namespace.nspname = 'accounting'
                     AND relation.relname NOT IN (
                         'fiscal_periods', 'initial_fiscal_period_receipts',
+                        -- FiscalPeriod lifecycle metadata is append-only/audit-only; these are not operational Finance documents.
+                        'period_command_receipts', 'period_transition_events',
+                        'period_reopen_requests', 'period_reopen_request_events',
+                        'audit_outbox_events', 'audit_outbox_delivery',
                         'coa_decision_evidence', 'coa_account_registry',
                         'coa_account_definitions', 'coa_account_definition_sources',
                         'coa_account_decision_links', 'coa_account_definition_history',
@@ -644,6 +648,31 @@ BEGIN
                 USING ERRCODE = 'P0001';
         END IF;
     END LOOP;
+
+    -- First-run may create one setup-owned FiscalPeriod audit intent only.
+    -- Keep the Owner Login negative proof strict about all operational Finance and Inventory data.
+    IF (SELECT count(*) FROM accounting.fiscal_periods)<>1
+       OR (SELECT count(*) FROM accounting.period_command_receipts WHERE operation='CREATE')<>1
+       OR (SELECT count(*) FROM accounting.period_transition_events
+            WHERE event_type='CREATED' AND from_status IS NULL AND to_status='Open'
+              AND aggregate_version=1 AND requested_by_actor_reference='system:first-run')<>1
+       OR (SELECT count(*) FROM accounting.period_reopen_requests)<>0
+       OR (SELECT count(*) FROM accounting.period_reopen_request_events)<>0
+       OR (SELECT count(*) FROM accounting.audit_outbox_events)<>1
+       OR (SELECT count(*) FROM accounting.audit_outbox_delivery)<>1
+       OR EXISTS (
+            SELECT 1
+              FROM accounting.period_transition_events t
+              LEFT JOIN accounting.period_command_receipts r ON r.command_id=t.command_id
+              LEFT JOIN accounting.audit_outbox_events e ON e.event_id=t.audit_intent_id
+             WHERE t.event_type<>'CREATED' OR r.operation IS DISTINCT FROM 'CREATE'
+                OR e.event_type IS DISTINCT FROM 'FiscalPeriodCreated'
+                OR e.payload->>'source' IS DISTINCT FROM 'FIRST_RUN'
+                OR e.actor_reference IS DISTINCT FROM 'system:first-run'
+        ) THEN
+        RAISE EXCEPTION 'First-run FiscalPeriod audit metadata is missing, duplicated or contains a close/reopen event.'
+            USING ERRCODE='P0001';
+    END IF;
 END
 $$;
 SELECT 'no-opening-finance-inventory-rows';
