@@ -124,7 +124,7 @@ public partial class ManualJournalWindow : Window
         try
         {
             var periods=await _session.Connection.FiscalPeriodApiClient.GetPeriodsAsync(_session.AccessToken);
-            var openPeriods=periods.Where(x=>x.Status=="Open").OrderBy(x=>x.StartsOn).ToArray();
+            var openPeriods=periods.OrderBy(x=>x.StartsOn).ToArray();
             var previouslySelected=(FiscalPeriodComboBox.SelectedItem as FiscalPeriodChoice)?.Period.PeriodId;
             FiscalPeriods.Clear();
             foreach(var period in openPeriods)
@@ -149,7 +149,10 @@ public partial class ManualJournalWindow : Window
             }
             else if(Journals.Count>0)
             {
-                JournalListBox.SelectedIndex=0;
+                var first=Journals[0];
+                JournalListBox.SelectedItem=first;
+                _loading=false;
+                await LoadJournalAsync(first);
             }
             else ClearEditor();
 
@@ -173,11 +176,17 @@ public partial class ManualJournalWindow : Window
 
     private async Task ReloadAllowedAccountsAsync()
     {
-        var date=TryParsePersianDate(JournalDateBox.Text,out var selectedDate)?selectedDate:DateOnly.FromDateTime(DateTime.Today);
+        if(!TryParsePersianDate(JournalDateBox.Text,out var selectedDate))
+        {
+            AllowedAccounts.Clear();
+            AuthorizationNotice.Text="ابتدا تاریخ شمسی معتبر وارد کنید تا فهرست مجاز حساب‌ها برای همان تاریخ دریافت شود.";
+            UpdateCommandAvailability();
+            return;
+        }
         try
         {
             var authorized=await _session.Connection.ManualJournalApiClient.ListAuthorizedAccountsAsync(
-                _session.AccessToken,date);
+                _session.AccessToken,selectedDate);
             AllowedAccounts.Clear();
             foreach(var account in authorized)AllowedAccounts.Add(account);
             if(AllowedAccounts.Count==0)
@@ -289,7 +298,7 @@ public partial class ManualJournalWindow : Window
         {
             _pendingCreate=new ManualJournalCreateRequest(Guid.CreateVersion7(),Guid.CreateVersion7(),
                 period.Period.OrganizationId,period.Period.PeriodId,date,kind,parent,
-                DocumentReferenceBox.Text.Trim(),MemoBox.Text,ReasonTextFor("Manual Journal draft created"));
+                DocumentReferenceBox.Text.Trim(),MemoBox.Text,"ایجاد پیش‌نویس سند دستی از رابط کاربری");
         }
         try
         {
@@ -332,7 +341,7 @@ public partial class ManualJournalWindow : Window
             row.AccountCode,row.DebitIrr,row.CreditIrr,ParseDimensions(row.DimensionsJson))).ToArray();
         if(_pendingUpdate is null)
             _pendingUpdate=new ManualJournalDraftUpdateRequest(Guid.CreateVersion7(),_currentVersion,date,
-                DocumentReferenceBox.Text.Trim(),MemoBox.Text,ReasonTextFor("Manual Journal draft updated"),lines);
+                DocumentReferenceBox.Text.Trim(),MemoBox.Text,"ویرایش پیش‌نویس سند دستی از رابط کاربری",lines);
         try
         {
             var response=await _session.Connection.ManualJournalApiClient.UpdateDraftAsync(
@@ -359,7 +368,7 @@ public partial class ManualJournalWindow : Window
         }
         if(_pendingFinalize is null)
             _pendingFinalize=new ManualJournalFinalizeRequest(Guid.CreateVersion7(),_currentVersion,
-                ReasonTextFor("Manual Journal finalized"));
+                "نهایی‌سازی سند دستی از رابط کاربری");
         try
         {
             var response=await _session.Connection.ManualJournalApiClient.FinalizeAsync(
@@ -389,9 +398,6 @@ public partial class ManualJournalWindow : Window
         ParentJournalIdBox.Clear();
         MemoBox.Clear();
         JournalStateText.Text="سندی انتخاب نشده";
-        _pendingCreate=null;
-        _pendingUpdate=null;
-        _pendingFinalize=null;
     }
 
     private void UpdateCommandAvailability()
@@ -458,7 +464,7 @@ public partial class ManualJournalWindow : Window
         _=>"خطای موقت سرویس"
     };
 
-    private static string ReasonTextFor(string action) => action+" via MD-Gsm Accounting UI";
+    private static string ReasonTextFor(string action) => action;
 
     private string CurrentJournalKind =>
         (JournalKindComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString()??"MANUAL_JOURNAL";
