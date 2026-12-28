@@ -268,7 +268,7 @@ BEGIN
         DATE '2054-03-21',DATE '2055-03-20',repeat('f',64),'Concurrent draft insertion race proof');
     PERFORM outcome FROM accounting.create_fiscal_period(
         v_accountant,v_accountant_session,1,uuidv7(),v_period_1434,1434,
-        DATE '2055-03-21',DATE '2056-03-19',repeat('0',64),'Concurrent close first race proof');
+        DATE '2055-03-21',DATE '2056-03-20',repeat('0',64),'Concurrent close first race proof');
 
     -- A Viewer with an explicit close User Grant cannot close outside the approved Role set.
     BEGIN
