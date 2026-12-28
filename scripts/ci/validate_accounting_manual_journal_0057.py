@@ -260,8 +260,8 @@ for token in ("PersianCalendar", "TryParsePersianDate", "ListAuthorizedAccountsA
         fail(f"Manual Journal desktop logic is missing {token}.")
 if "MDGsm.Accounting.Contracts.csproj" in client_project or "MDGsm.Accounting.Contracts.csproj" in desktop_project:
     fail("Host.Client and Desktop must not reference Accounting module Contracts directly; use the versioned HTTP wire boundary.")
-wire_contracts = (root / "src/Host/Client/AccountingApiContracts.cs").read_text(encoding="utf-8")
-wire_tests = (root / "tests/MDGsm.Domain.Tests/Accounting/AccountingClientWireContractTests.cs").read_text(encoding="utf-8")
+wire_contracts = (ROOT / "src/Host/Client/AccountingApiContracts.cs").read_text(encoding="utf-8")
+wire_tests = (ROOT / "tests/MDGsm.Domain.Tests/Accounting/AccountingClientWireContractTests.cs").read_text(encoding="utf-8")
 for contract_type in (
     "FiscalPeriodDto", "ManualJournalLineInput", "ManualJournalCreateRequest",
     "ManualJournalDraftUpdateRequest", "ManualJournalFinalizeRequest",
