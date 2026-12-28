@@ -1453,7 +1453,7 @@ BEGIN
             ELSE 'CREATED' END,
         NULL,'DRAFT',1,p_actor_account_id,p_actor_account_id::text,p_reason,v_receipt_id,v_event_id,v_now);
 
-    RETURN QUERY SELECT 'CREATED',p_journal_id,1,v_receipt_id;
+    RETURN QUERY SELECT 'CREATED'::text,p_journal_id,1::bigint,v_receipt_id;
 END;
 $$;
 
