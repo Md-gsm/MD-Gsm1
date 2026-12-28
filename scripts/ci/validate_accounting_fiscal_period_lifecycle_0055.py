@@ -217,13 +217,23 @@ for token in ("opening_balance_guard_journal_update()","opening_balance_guard_do
               "UPDATE accounting.opening_balance_documents",
               "DISABLE TRIGGER tr_opening_balance_document_insert",
               "DISABLE TRIGGER tr_accounting_journal_insert",
-              "CREATE OR REPLACE FUNCTION accounting.opening_balance_guard_document_update()",
               "Opening-balance document cannot finalize outside an Open FiscalPeriod.",
               "FOR UPDATE",
               "DISABLE TRIGGER tr_accounting_journal_update",
               "v_document_finalization_error NOT LIKE"):
     if token not in proof:
         fail(f"PostgreSQL proof is missing closed-period finalization/append-only evidence: {token}.")
+
+document_update = sql[55].split(
+    "CREATE OR REPLACE FUNCTION accounting.opening_balance_guard_document_update()", 1
+)[1].split("-- Replace the whole-row immutable trigger", 1)[0]
+for token in ("SELECT status INTO v_period_status",
+              "NEW.document_date BETWEEN starts_on AND ends_on",
+              "FOR UPDATE",
+              "v_period_status IS DISTINCT FROM 'Open'",
+              "Opening-balance document cannot finalize outside an Open FiscalPeriod."):
+    if token not in document_update:
+        fail(f"Migration 0055 document finalization must lock and require its exact Open period: {token}.")
 
 linux = read("scripts/ci/test_accounting_fiscal_period_0055.sh")
 windows = read("scripts/ci/Test-AccountingFiscalPeriod0055Concurrency.ps1")
