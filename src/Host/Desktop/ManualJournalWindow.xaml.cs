@@ -346,6 +346,11 @@ internal partial class ManualJournalWindow : Window
 
     private async Task<bool> SaveDraftAsync()
     {
+        if(CurrentJournalKind=="REVERSAL")
+        {
+            StatusText.Text="سطرهای سند برگشت مستقیماً از سند مبنا ساخته می‌شوند و قابل ویرایش دستی نیستند.";
+            return false;
+        }
         if(!RequirePermission("finance.voucher.create"))return false;
         if(_currentJournalId is not Guid journalId||_currentStatus!="DRAFT")
         {
@@ -464,9 +469,9 @@ internal partial class ManualJournalWindow : Window
         var pendingCreate=_pendingCreate is not null;
         var pendingUpdate=_pendingUpdate is not null;
         var pendingFinalize=_pendingFinalize is not null;
-        AddLineButton.IsEnabled=canCreate&&isDraft&&AllowedAccounts.Count>0&&!pendingUpdate&&!pendingFinalize;
-        RemoveLineButton.IsEnabled=canCreate&&isDraft&&JournalLinesGrid.SelectedItem is not null&&!pendingUpdate&&!pendingFinalize;
-        SaveDraftButton.IsEnabled=canCreate&&isDraft&&!pendingFinalize;
+        AddLineButton.IsEnabled=canCreate&&isDraft&&CurrentJournalKind!="REVERSAL"&&AllowedAccounts.Count>0&&!pendingUpdate&&!pendingFinalize;
+        RemoveLineButton.IsEnabled=canCreate&&isDraft&&CurrentJournalKind!="REVERSAL"&&JournalLinesGrid.SelectedItem is not null&&!pendingUpdate&&!pendingFinalize;
+        SaveDraftButton.IsEnabled=canCreate&&isDraft&&CurrentJournalKind!="REVERSAL"&&!pendingFinalize;
         var canFinalizeCurrent=CurrentJournalKind=="REVERSAL"?canReverse:canPost;
         FinalizeButton.IsEnabled=canFinalizeCurrent&&isDraft&&!pendingUpdate&&
             (pendingFinalize||HasBalancedLines());
