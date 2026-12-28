@@ -59,6 +59,7 @@ public sealed record FiscalPeriod(
             Status = FiscalPeriodStatus.Closed,
             LastChangedBy = actorId,
             LastChangedAtUtc = changedAtUtc,
+            LastAuditEventId = null,
             Version = checked(Version + 1),
             LastAuditIntentId = auditIntentId
         };
@@ -84,6 +85,7 @@ public sealed record FiscalPeriod(
             Status = FiscalPeriodStatus.Open,
             LastChangedBy = authorization.ApprovedBy,
             LastChangedAtUtc = changedAtUtc,
+            LastAuditEventId = null,
             Version = checked(Version + 1),
             LastAuditIntentId = authorization.AuditIntentId
         };

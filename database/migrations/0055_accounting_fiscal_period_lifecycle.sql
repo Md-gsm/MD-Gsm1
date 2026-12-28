@@ -377,7 +377,7 @@ DECLARE
 BEGIN
     IF NEW.status IS NOT DISTINCT FROM OLD.status
        OR NEW.version<>OLD.version+1
-       OR (to_jsonb(NEW)-ARRAY['status','version','last_changed_by','last_changed_at_utc','last_audit_intent_id'])
+       OR (to_jsonb(NEW)-ARRAY['status','version','last_changed_by','last_changed_at_utc','last_audit_event_id','last_audit_intent_id'])
           IS DISTINCT FROM
           (to_jsonb(OLD)-ARRAY['status','version','last_changed_by','last_changed_at_utc','last_audit_intent_id'])
        OR NEW.last_changed_by IS NULL OR btrim(NEW.last_changed_by)=''
@@ -709,8 +709,8 @@ BEGIN
         p_inventory_reconciled,p_tax_reconciled,p_suspense_accounts_resolved,p_no_pending_journals,
         p_no_pending_approval_manual_journals,v_event_id);
     UPDATE accounting.fiscal_periods
-       SET status='Closed',version=v_period.version+1,last_changed_by=p_actor_account_id::text,
-           last_changed_at_utc=v_now,last_audit_intent_id=v_event_id
+       SET status='Closed',version=v_period.version+1,last_audit_event_id=NULL,
+           last_changed_by=p_actor_account_id::text,last_changed_at_utc=v_now,last_audit_intent_id=v_event_id
      WHERE fiscal_periods.period_id=p_period_id;
     RETURN QUERY SELECT 'CLOSED',p_period_id,'Closed'::text,v_period.version+1;
 END;
@@ -870,8 +870,8 @@ BEGIN
     VALUES(uuidv7(),p_command_id,v_period.period_id,p_request_id,'REOPENED','Closed','Open',
         v_period.version+1,v_request.requested_by_account_id::text,p_approver_account_id::text,p_reason,v_now,v_reopened_event_id);
     UPDATE accounting.fiscal_periods
-       SET status='Open',version=v_period.version+1,last_changed_by=p_approver_account_id::text,
-           last_changed_at_utc=v_now,last_audit_intent_id=v_reopened_event_id
+       SET status='Open',version=v_period.version+1,last_audit_event_id=NULL,
+           last_changed_by=p_approver_account_id::text,last_changed_at_utc=v_now,last_audit_intent_id=v_reopened_event_id
      WHERE fiscal_periods.period_id=v_period.period_id;
     RETURN QUERY SELECT 'REOPENED',v_period.period_id,'Open'::text,v_period.version+1;
 END;
