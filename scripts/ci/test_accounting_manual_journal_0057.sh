@@ -17,6 +17,11 @@ fi
 
 python3 scripts/ci/validate_accounting_manual_journal_0057.py --repo-root "$root"
 
+dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --no-restore \
+    --filter "FullyQualifiedName~ManualJournalLifecycleServiceTests" \
+    --logger "trx;LogFileName=manual-journal-lifecycle-unit.trx" \
+    --results-directory artifacts/finance-7d/TestResults
+
 proof="tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/manual-journal-lifecycle-0057-proof.sql"
 # First pass proves all database constraints, exact retries, Draft/Finalize/CORRECTION/REVERSAL
 # and immutability, then rolls every fixture back.
