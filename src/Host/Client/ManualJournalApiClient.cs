@@ -41,6 +41,30 @@ public sealed class ManualJournalApiClient(HttpClient httpClient)
         catch(JsonException){throw new InvalidDataException("Accounting returned an invalid Manual Journal list payload.");}
     }
 
+    public async Task<IReadOnlyList<ManualJournalAccountOption>> ListAuthorizedAccountsAsync(
+        string accessToken,DateOnly effectiveDate,CancellationToken cancellationToken=default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(accessToken);
+        var route="api/v1/accounting/manual-journal-accounts?effectiveDate="+
+            Uri.EscapeDataString(effectiveDate.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture));
+        using var request=CreateRequest(HttpMethod.Get,route,accessToken);
+        using var response=await httpClient.SendAsync(request,cancellationToken).ConfigureAwait(false);
+        if(!response.IsSuccessStatusCode)
+            throw await IdentityAccessApiClient.CreateExceptionAsync(response,cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var rows=await response.Content.ReadFromJsonAsync<List<ManualJournalAccountOption>>(JsonOptions,cancellationToken)
+                .ConfigureAwait(false);
+            if(rows is null||rows.Any(row=>row.AccountId==Guid.Empty||row.AccountDefinitionVersion<=0||
+               row.AuthorizationVersion<=0||row.AccountCode=="110809"||
+               string.IsNullOrWhiteSpace(row.TitleFa)||string.IsNullOrWhiteSpace(row.Nature)||
+               string.IsNullOrWhiteSpace(row.NormalBalance)))
+                throw new InvalidDataException("Accounting returned an invalid Manual Journal account authorization list.");
+            return rows;
+        }
+        catch(JsonException){throw new InvalidDataException("Accounting returned an invalid Manual Journal account list payload.");}
+    }
+
     public async Task<ManualJournalReadResponse> ReadAsync(
         string accessToken,Guid journalId,CancellationToken cancellationToken=default)
     {
