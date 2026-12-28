@@ -329,6 +329,34 @@ BEGIN
         RAISE EXCEPTION 'Both opening-balance and journal draft inserts must use the strong FiscalPeriod row lock.';
     END IF;
 
+    -- Runtime may create exactly one first-run FiscalPeriod for each new Organization.
+    -- The same Runtime principal cannot use that legacy grant to create a subsequent year.
+    SET ROLE mdgsm_runtime;
+    DO $runtime_new_org_first_period$
+    DECLARE
+        v_new_org uuid := uuidv7();
+        v_period uuid := uuidv7();
+        v_second_period uuid := uuidv7();
+        v_second_rejected boolean := false;
+    BEGIN
+        INSERT INTO accounting.fiscal_periods
+            (period_id,organization_id,starts_on,ends_on,status,version)
+        VALUES(v_period,v_new_org,DATE '2040-03-21',DATE '2041-03-19','Open',1);
+
+        BEGIN
+            INSERT INTO accounting.fiscal_periods
+                (period_id,organization_id,starts_on,ends_on,status,version)
+            VALUES(v_second_period,v_new_org,DATE '2041-03-20',DATE '2042-03-19','Open',1);
+        EXCEPTION WHEN insufficient_privilege THEN
+            v_second_rejected := true;
+        END;
+        IF NOT v_second_rejected THEN
+            RAISE EXCEPTION 'Runtime inserted a second FiscalPeriod for the same Organization outside the lifecycle command.';
+        END IF;
+    END;
+    $runtime_new_org_first_period$;
+    RESET ROLE;
+
     -- Persist test principal/race period identifiers for the two-session shell proof.
     INSERT INTO fiscal_period_proof_ids VALUES
         ('accountant_session',v_accountant_session),
