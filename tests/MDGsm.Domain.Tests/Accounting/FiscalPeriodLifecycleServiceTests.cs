@@ -110,15 +110,15 @@ public sealed class FiscalPeriodLifecycleServiceTests
             throw new NotSupportedException();
 
         public Task<IReadOnlyList<FiscalPeriodDto>> ReadPeriodsAsync(
-            DbConnection connection, DbTransaction transaction, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
+            DbConnection connection, DbTransaction transaction, FiscalPeriodActor actor, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<FiscalPeriodDto>>(Array.Empty<FiscalPeriodDto>());
 
         public Task<IReadOnlyList<FiscalPeriodTransitionDto>> ReadHistoryAsync(
-            DbConnection connection, DbTransaction transaction, Guid periodId, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
+            DbConnection connection, DbTransaction transaction, FiscalPeriodActor actor, Guid periodId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<FiscalPeriodTransitionDto>>(Array.Empty<FiscalPeriodTransitionDto>());
 
         public Task<IReadOnlyList<FiscalPeriodReopenRequestDto>> ReadPendingReopenRequestsAsync(
-            DbConnection connection, DbTransaction transaction, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
+            DbConnection connection, DbTransaction transaction, FiscalPeriodActor actor, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<FiscalPeriodReopenRequestDto>>(Array.Empty<FiscalPeriodReopenRequestDto>());
     }
 }
