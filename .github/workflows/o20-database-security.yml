@@ -15,6 +15,13 @@ on:
       - "database/migrations/0047_accounting_coa_posting_matrix_design.sql"
       - "database/migrations/0048_identityaccess_organization_assignment_permissions.sql"
       - "database/migrations/0049_organization_account_assignment_approvals_and_audit_outbox.sql"
+      - "database/migrations/0055_accounting_fiscal_period_lifecycle.sql"
+      - "database/migrations/0056_identityaccess_fiscal_period_create_permission.sql"
+      - "database/operations/accounting-first-run-runtime-role-grants.sql"
+      - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/fiscal-period-lifecycle-0055-proof.sql"
+      - "scripts/ci/test_accounting_fiscal_period_0055.sh"
+      - "scripts/ci/Test-AccountingFiscalPeriod0055Concurrency.ps1"
+      - "scripts/ci/validate_accounting_fiscal_period_lifecycle_0055.py"
       - "tests/MDGsm.Domain.Tests/IdentityAccess/PostgreSQL/identityaccess-migration-0048-proof.sql"
       - "tests/MDGsm.Domain.Tests/Organization/PostgreSQL/organization_migration_0049_proof.sql"
       - "scripts/ci/test_identityaccess_migration_0048.sh"
@@ -118,6 +125,13 @@ on:
       - "database/migrations/0047_accounting_coa_posting_matrix_design.sql"
       - "database/migrations/0048_identityaccess_organization_assignment_permissions.sql"
       - "database/migrations/0049_organization_account_assignment_approvals_and_audit_outbox.sql"
+      - "database/migrations/0055_accounting_fiscal_period_lifecycle.sql"
+      - "database/migrations/0056_identityaccess_fiscal_period_create_permission.sql"
+      - "database/operations/accounting-first-run-runtime-role-grants.sql"
+      - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/fiscal-period-lifecycle-0055-proof.sql"
+      - "scripts/ci/test_accounting_fiscal_period_0055.sh"
+      - "scripts/ci/Test-AccountingFiscalPeriod0055Concurrency.ps1"
+      - "scripts/ci/validate_accounting_fiscal_period_lifecycle_0055.py"
       - "tests/MDGsm.Domain.Tests/IdentityAccess/PostgreSQL/identityaccess-migration-0048-proof.sql"
       - "tests/MDGsm.Domain.Tests/Organization/PostgreSQL/organization_migration_0049_proof.sql"
       - "scripts/ci/test_identityaccess_migration_0048.sh"
@@ -307,7 +321,7 @@ jobs:
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-restore
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-build
           history="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;")"
-          test "$history" = '45|54'
+          test "$history" = '47|56'
           source_0054_sha="$(sha256sum database/migrations/0054_accounting_coa_canonical_completion.sql | awk '{print $1}')"
           ledger_0054_sha="$(psql -d "$MDGSM_TEST_DB" -XAt -v ON_ERROR_STOP=1 -c "SELECT sha256 FROM mdgsm_migration_history WHERE migration_version=54;")"
           printf 'Migration 0054 source SHA-256: %s\nMigration 0054 ledger SHA-256: %s\n' "$source_0054_sha" "$ledger_0054_sha"

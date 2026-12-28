@@ -1542,12 +1542,12 @@ WHERE n.nspname='identity_bootstrap';
         foreach ($migrationLine in $migrationStageOutput) { Write-Host ('Application migration stage: ' + [string]$migrationLine) }
         $migrationVerifiedAtUtc = [DateTime]::UtcNow.ToString('o')
         if ($state -is [System.Collections.IDictionary]) {
-            $state['ApplicationMigrationCount'] = 45
-            $state['ApplicationMigrationMaxVersion'] = 54
+            $state['ApplicationMigrationCount'] = 47
+            $state['ApplicationMigrationMaxVersion'] = 56
             $state['ApplicationMigrationsVerifiedAtUtc'] = $migrationVerifiedAtUtc
         } else {
-            $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationCount -Value 45 -Force
-            $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationMaxVersion -Value 54 -Force
+            $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationCount -Value 47 -Force
+            $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationMaxVersion -Value 56 -Force
             $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationsVerifiedAtUtc -Value $migrationVerifiedAtUtc -Force
         }
     } else {
@@ -1679,7 +1679,7 @@ SELECT (
     Write-Host 'PASS: managed PostgreSQL 18.7 verified; mdgsm database and least-privilege API LOGIN provisioned; database and independent IdentityAccess privacy HMAC secrets DPAPI-protected and ACL-restricted.'
     $script:freshInstallAttempt = $false
     if (-not $SkipApplicationMigrations) {
-        Write-Host 'Application migrations through 0054 and restricted IdentityAccess/Organization/Accounting Runtime ACLs are applied and verified.'
+        Write-Host 'Application migrations through 0056 and restricted IdentityAccess/Organization/Accounting Runtime ACLs are applied and verified.'
     }
 }
 catch {

@@ -238,17 +238,25 @@ public sealed class OpeningBalancePostgresIntegrationTests
         var startsOn = new DateOnly(jalaliLikeTestYear, 1, 1);
         var endsOn = new DateOnly(jalaliLikeTestYear, 12, 31);
 
+        // This integration suite tests Opening Balance posting, not the
+        // live-permission-controlled creation API. Seed isolated period fixtures
+        // with the schema owner so the Runtime-only direct INSERT guard remains active.
+        await using var transaction = await connection.BeginTransactionAsync();
+        await using (var setOwner = new NpgsqlCommand("SET LOCAL ROLE mdgsm_schema_owner;", connection, transaction))
+            await setOwner.ExecuteNonQueryAsync();
+
         await using var command = new NpgsqlCommand("""
             INSERT INTO accounting.fiscal_periods
                 (period_id,organization_id,starts_on,ends_on,status,version)
             VALUES
                 (@period_id,@organization_id,@starts_on,@ends_on,'Open',1);
-            """, connection);
+            """, connection, transaction);
         command.Parameters.Add("period_id", NpgsqlDbType.Uuid).Value = periodId;
         command.Parameters.Add("organization_id", NpgsqlDbType.Uuid).Value = organizationId;
         command.Parameters.Add("starts_on", NpgsqlDbType.Date).Value = startsOn;
         command.Parameters.Add("ends_on", NpgsqlDbType.Date).Value = endsOn;
         await command.ExecuteNonQueryAsync();
+        await transaction.CommitAsync();
 
         return new PeriodFixture(periodId, organizationId, startsOn, endsOn);
     }

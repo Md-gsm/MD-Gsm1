@@ -112,8 +112,8 @@ public sealed class GenericPostingPostgresIntegrationTests
                  WHERE j.posting_origin<>'OPENING_BALANCE' OR j.source_document_id IS NULL OR d.document_id IS NULL),
                 (SELECT count(*) FROM accounting.opening_balance_documents d
                   LEFT JOIN accounting.journals j ON j.source_document_id=d.document_id
-                 WHERE j.journal_id IS NULL),
-                (SELECT count(*) FROM accounting.opening_balance_documents),
+                 WHERE d.status='FINALIZED' AND j.journal_id IS NULL),
+                (SELECT count(*) FROM accounting.opening_balance_documents WHERE status='FINALIZED'),
                 (SELECT count(*) FROM accounting.journals WHERE posting_origin='OPENING_BALANCE'),
                 (SELECT count(*) FROM accounting.coa_current_chart_of_accounts WHERE account_code<>'110809'),
                 (SELECT count(*) FROM accounting.coa_current_chart_of_accounts

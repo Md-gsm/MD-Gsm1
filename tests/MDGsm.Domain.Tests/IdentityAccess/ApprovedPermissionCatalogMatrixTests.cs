@@ -19,7 +19,7 @@ public sealed class ApprovedPermissionCatalogMatrixTests
         "sales.read", "sales.create", "sales.price.override", "sales.discount.approve", "sales.refund.approve",
         "purchasing.read", "purchasing.create", "purchasing.approve",
         "cash.read", "cash.receipt.create", "cash.payment.create", "cash.reconcile",
-        "finance.read", "finance.voucher.create", "finance.voucher.post", "finance.voucher.reverse",
+        "finance.read", "finance.period.create", "finance.voucher.create", "finance.voucher.post", "finance.voucher.reverse",
         "finance.period.close", "finance.period.reopen", "finance.export",
         "dashboard.read", "dashboard.configure.self", "dashboard.assign",
         "reports.read", "reports.export", "reports.print",
@@ -138,7 +138,7 @@ public sealed class ApprovedPermissionCatalogMatrixTests
             "persons.read", "persons.create", "persons.update", "persons.export",
             "repairs.read", "repairs.export", "inventory.read", "inventory.export",
             "sales.read", "purchasing.read", "cash.read", "cash.reconcile",
-            "finance.read", "finance.voucher.create", "finance.voucher.post", "finance.voucher.reverse",
+            "finance.read", "finance.period.create", "finance.voucher.create", "finance.voucher.post", "finance.voucher.reverse",
             "finance.period.close", "finance.export",
             "dashboard.read", "dashboard.configure.self",
             "reports.read", "reports.export", "reports.print");

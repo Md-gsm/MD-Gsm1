@@ -85,10 +85,10 @@ def main() -> int:
     require("validate_accounting_coa_canonical_completion_0054.py" in shell and
             "coa-canonical-0054-proof.sql" in shell,
             "Linux Finance 7D script does not execute static and PostgreSQL 0054 proofs.")
-    require("coa-canonical-0054-proof.sql" in windows and "newlyApplied=45" in windows and
-            "45|54" in windows,
+    require("coa-canonical-0054-proof.sql" in windows and "newlyApplied=47" in windows and
+            "47|56" in windows,
             "Windows PostgreSQL runner does not apply/replay and prove Migration 0054.")
-    require(migration_path in workflow and '45|54' in workflow,
+    require(migration_path in workflow and '47|56' in workflow,
             "Finance 7D workflow does not trigger on Migration 0054 or expect its exact migration history.")
 
     row=next((x for x in registry.splitlines() if x.startswith("| 0054 |")),"")

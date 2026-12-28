@@ -1,6 +1,9 @@
 -- Disposable PostgreSQL 18 proof for Migration 0009.
 -- Run only against the CI database already marked MDGSM_DISPOSABLE_TEST_DB.
 BEGIN;
+-- This legacy migration-slice proof exercises schema-owner setup semantics. Runtime
+-- direct inserts for subsequent periods are separately denied by Migration 0055.
+SET LOCAL ROLE mdgsm_schema_owner;
 
 DO $proof$
 DECLARE

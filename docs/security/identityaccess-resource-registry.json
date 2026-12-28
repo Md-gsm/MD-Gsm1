@@ -1180,6 +1180,13 @@
       ],
       "appliesTo": "Coverage-only policy for the five Owner-managed IdentityAccess permissions used by Organization account-to-Branch and account-to-exact-Warehouse assignment requests, pending decisions and read-only assignment snapshots.",
       "policy": "USER_GRANT_ONLY; these five exact permission keys are covered here for catalog traceability only and are not published as executable resources[] or as new R1 Resource Resolver mappings. No employee Role, super_admin Role projection, Owner default grant, service identity or database identity receives a default permission. A non-Owner actor must hold the exact active per-account User Grant and a live session at every command. create/change/revoke only persist a PENDING request and never create effective scope until a distinct second actor with an explicit organization.assignments.approve User Grant approves it; requester, approver and target Account must be distinct. Approval revalidates the original requester's exact permission, session and credential version. Branch and Warehouse assignments remain independent: Branch grants never imply Warehouse access; every Warehouse assignment binds the exact active Warehouse and active parent Branch. Assignment resolvers remain TESTED_DISPOSABLE_ONLY, runtimeEligible=false, and the API remains behind Organization:AccountAccessRuntimeEnabled. See database/migrations/0048_identityaccess_organization_assignment_permissions.sql, database/migrations/0049_organization_account_assignment_approvals_and_audit_outbox.sql, and the PostgreSQL workflow proof tests."
+    },
+    {
+      "permissionKeys": [
+        "finance.period.create"
+      ],
+      "appliesTo": "The Accounting-owned FiscalPeriod creation command, including the authenticated API and the PostgreSQL transaction boundary.",
+      "policy": "ROLE_GRANTABLE; the Accountant projection and Owner default grant may invoke only the dedicated Accounting FiscalPeriod lifecycle command. The API and SECURITY DEFINER database function both revalidate the caller's live session, credential version and finance.period.create permission in the same transaction. The new key is covered here for IdentityAccess catalog traceability only: it is not added to executable resources[] or any R1 Resource Resolver row, its Resource/Operation metadata remains UNRESOLVED, runtimeEligible remains false, and no Resource Resolver runtime activation is implied. Overlap, Organization ownership, date range, idempotency and expected-version checks remain enforced by the Accounting database function."
     }
   ],
   "requiredFields": [

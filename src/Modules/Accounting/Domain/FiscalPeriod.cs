@@ -25,7 +25,7 @@ public sealed record PeriodReopenAuthorization(
     string RequestedBy,
     string ApprovedBy,
     string Reason,
-    string AuditEventId);
+    string AuditIntentId);
 
 public sealed record FiscalPeriod(
     Guid PeriodId,
@@ -35,16 +35,20 @@ public sealed record FiscalPeriod(
     FiscalPeriodStatus Status,
     string? LastChangedBy = null,
     DateTimeOffset? LastChangedAtUtc = null,
-    string? LastAuditEventId = null)
+    string? LastAuditEventId = null,
+    long Version = 1,
+    string? LastAuditIntentId = null)
 {
     public bool AllowsPosting(DateOnly date) =>
         PeriodId != Guid.Empty && OrganizationId != Guid.Empty && StartsOn <= EndsOn &&
-        Status == FiscalPeriodStatus.Open && date >= StartsOn && date <= EndsOn;
+        Version > 0 && Status == FiscalPeriodStatus.Open && date >= StartsOn && date <= EndsOn;
 
-    public FiscalPeriod Close(PeriodCloseEvidence evidence, string actorId, DateTimeOffset changedAtUtc, string auditEventId)
+    public FiscalPeriod Close(PeriodCloseEvidence evidence, string actorId, DateTimeOffset changedAtUtc, string auditIntentId)
     {
         ArgumentNullException.ThrowIfNull(evidence);
-        ValidateAudit(actorId, changedAtUtc, auditEventId);
+        ValidateAudit(actorId, changedAtUtc, auditIntentId);
+        if (Version <= 0)
+            throw new InvalidOperationException("Fiscal period version must be positive before closing.");
         if (Status != FiscalPeriodStatus.Open)
             throw new InvalidOperationException("Only an open fiscal period can be closed.");
         if (!evidence.IsComplete)
@@ -55,7 +59,9 @@ public sealed record FiscalPeriod(
             Status = FiscalPeriodStatus.Closed,
             LastChangedBy = actorId,
             LastChangedAtUtc = changedAtUtc,
-            LastAuditEventId = auditEventId
+            LastAuditEventId = null,
+            Version = checked(Version + 1),
+            LastAuditIntentId = auditIntentId
         };
     }
 
@@ -68,23 +74,27 @@ public sealed record FiscalPeriod(
             string.IsNullOrWhiteSpace(authorization.ApprovedBy) ||
             string.Equals(authorization.RequestedBy, authorization.ApprovedBy, StringComparison.Ordinal) ||
             string.IsNullOrWhiteSpace(authorization.Reason) ||
-            string.IsNullOrWhiteSpace(authorization.AuditEventId))
-            throw new InvalidOperationException("Reopening requires a reason, audit event, requester and a distinct independent approver.");
+            string.IsNullOrWhiteSpace(authorization.AuditIntentId))
+            throw new InvalidOperationException("Reopening requires an AuditIntent, reason, requester and a distinct independent approver.");
 
         ValidateUtc(changedAtUtc);
+        if (Version <= 0)
+            throw new InvalidOperationException("Fiscal period version must be positive before reopening.");
         return this with
         {
             Status = FiscalPeriodStatus.Open,
             LastChangedBy = authorization.ApprovedBy,
             LastChangedAtUtc = changedAtUtc,
-            LastAuditEventId = authorization.AuditEventId
+            LastAuditEventId = null,
+            Version = checked(Version + 1),
+            LastAuditIntentId = authorization.AuditIntentId
         };
     }
 
-    private static void ValidateAudit(string actorId, DateTimeOffset changedAtUtc, string auditEventId)
+    private static void ValidateAudit(string actorId, DateTimeOffset changedAtUtc, string auditIntentId)
     {
-        if (string.IsNullOrWhiteSpace(actorId) || string.IsNullOrWhiteSpace(auditEventId))
-            throw new ArgumentException("Actor and audit event identifiers are required.");
+        if (string.IsNullOrWhiteSpace(actorId) || string.IsNullOrWhiteSpace(auditIntentId))
+            throw new ArgumentException("Actor and AuditIntent identifiers are required.");
         ValidateUtc(changedAtUtc);
     }
 
