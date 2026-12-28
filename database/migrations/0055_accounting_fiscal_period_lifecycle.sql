@@ -760,8 +760,8 @@ BEGIN
     IF FOUND THEN
         IF v_receipt.operation<>'REOPEN_REQUEST' OR v_receipt.period_id<>p_period_id
            OR v_receipt.request_sha256<>p_request_sha256
-           OR NOT EXISTS (SELECT 1 FROM accounting.period_reopen_requests
-                           WHERE command_id=p_command_id AND request_id=p_request_id) THEN
+           OR NOT EXISTS (SELECT 1 FROM accounting.period_reopen_requests AS rr
+                           WHERE rr.command_id=p_command_id AND rr.request_id=p_request_id) THEN
             RAISE EXCEPTION 'FiscalPeriod request command id was reused with a changed payload.' USING ERRCODE='23505';
         END IF;
         RETURN QUERY SELECT 'REPLAYED',r.request_id,r.period_id,r.expected_period_version
@@ -914,8 +914,8 @@ BEGIN
     SELECT * INTO v_receipt FROM accounting.period_command_receipts WHERE command_id=p_command_id FOR UPDATE;
     IF FOUND THEN
         IF v_receipt.operation<>'REOPEN_REJECTION' OR v_receipt.request_sha256<>p_request_sha256
-           OR NOT EXISTS (SELECT 1 FROM accounting.period_reopen_request_events
-                           WHERE command_id=p_command_id AND request_id=p_request_id AND event_type='REJECTED') THEN
+           OR NOT EXISTS (SELECT 1 FROM accounting.period_reopen_request_events AS re
+                           WHERE re.command_id=p_command_id AND re.request_id=p_request_id AND re.event_type='REJECTED') THEN
             RAISE EXCEPTION 'FiscalPeriod rejection command id was reused with a changed payload.' USING ERRCODE='23505';
         END IF;
         RETURN QUERY SELECT 'REPLAYED',e.request_id,r.period_id,v_receipt.result_version
@@ -924,13 +924,13 @@ BEGIN
          WHERE e.command_id=p_command_id;
         RETURN;
     END IF;
-    SELECT * INTO v_request FROM accounting.period_reopen_requests WHERE request_id=p_request_id FOR UPDATE;
+    SELECT * INTO v_request FROM accounting.period_reopen_requests AS rr WHERE rr.request_id=p_request_id FOR UPDATE;
     IF NOT FOUND THEN RAISE EXCEPTION 'FiscalPeriod reopen request was not found.' USING ERRCODE='P0002'; END IF;
     IF v_request.requested_by_account_id=p_approver_account_id THEN
         RAISE EXCEPTION 'Reopen requester cannot reject their own request.' USING ERRCODE='23514';
     END IF;
-    IF EXISTS (SELECT 1 FROM accounting.period_reopen_request_events
-                WHERE request_id=p_request_id AND event_type IN ('APPROVED','REJECTED')) THEN
+    IF EXISTS (SELECT 1 FROM accounting.period_reopen_request_events AS re
+                WHERE re.request_id=p_request_id AND re.event_type IN ('APPROVED','REJECTED')) THEN
         RAISE EXCEPTION 'FiscalPeriod reopen request has already been decided.' USING ERRCODE='40001';
     END IF;
     INSERT INTO accounting.period_command_receipts(command_id,operation,period_id,request_sha256,result_version)
