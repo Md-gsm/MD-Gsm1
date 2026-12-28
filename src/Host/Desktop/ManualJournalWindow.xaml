@@ -216,6 +216,8 @@
                     </Grid>
 
                     <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Left" Margin="0,8,0,0">
+                        <Button x:Name="NewJournalButton" Content="سند جدید" Click="NewJournalButton_Click"
+                                Background="#475569" BorderBrush="#475569"/>
                         <Button x:Name="CreateDraftButton" Content="ایجاد پیش‌نویس" Click="CreateDraftButton_Click"/>
                         <Button x:Name="SaveDraftButton" Content="ذخیره پیش‌نویس" Click="SaveDraftButton_Click"
                                 Background="#0F766E" BorderBrush="#0F766E"/>
