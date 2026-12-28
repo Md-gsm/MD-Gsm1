@@ -18,48 +18,66 @@ public sealed record ValidatedPostingSourceEvent(
     DateOnly EffectiveDate, bool RecognitionEvidencePresent, string PayloadSha256, string EvidenceReference, string ActorReference,
     string AuditCorrelationReference, IReadOnlyDictionary<string, string> Values);
 
-public interface IPostingSourceEventValidator
+/// <summary>Reads the active validator version for an exact module/event pair from Accounting's registry.</summary>
+public interface IPostingSourceModuleCatalog
 {
-    /// <summary>The exact source-module key owned by this validator, for example "Sales".</summary>
-    string SourceModule { get; }
-
-    ValueTask<ValidatedPostingSourceEvent?> ValidateAsync(
-        PostingSourceEventEnvelope envelope,
-        CancellationToken cancellationToken);
+    ValueTask<int?> FindActiveValidatorVersionAsync(
+        string sourceModule, string sourceEventType, CancellationToken cancellationToken);
 }
 
-/// <summary>Exact, fail-closed routing from an untrusted source module key to one module-owned validator.</summary>
+/// <summary>A validator owns exactly one module, event type and validator version.</summary>
+public interface IPostingSourceEventValidator
+{
+    string SourceModule { get; }
+    string SourceEventType { get; }
+    int ValidatorVersion { get; }
+
+    ValueTask<ValidatedPostingSourceEvent?> ValidateAsync(
+        PostingSourceEventEnvelope envelope, CancellationToken cancellationToken);
+}
+
+/// <summary>Exact, fail-closed routing by the same composite key used in the PostgreSQL registry.</summary>
 public interface IPostingSourceEventValidatorRegistry
 {
-    IPostingSourceEventValidator? Resolve(string sourceModule);
+    IPostingSourceEventValidator? Resolve(string sourceModule, string sourceEventType, int validatorVersion);
 }
 
 public sealed class PostingSourceEventValidatorRegistry : IPostingSourceEventValidatorRegistry
 {
+    private const char KeySeparator = '\u001f';
     private readonly IReadOnlyDictionary<string, IPostingSourceEventValidator> _validators;
 
     public PostingSourceEventValidatorRegistry(IEnumerable<IPostingSourceEventValidator> validators)
     {
         ArgumentNullException.ThrowIfNull(validators);
-
         var indexed = new Dictionary<string, IPostingSourceEventValidator>(StringComparer.Ordinal);
         foreach (var validator in validators)
         {
-            if (validator is null || !HasCanonicalText(validator.SourceModule))
-                throw new ArgumentException("Every source-event validator must declare one canonical module key.", nameof(validators));
+            if (validator is null || !HasCanonicalText(validator.SourceModule) ||
+                !HasCanonicalText(validator.SourceEventType) || validator.ValidatorVersion <= 0)
+                throw new ArgumentException(
+                    "Every source-event validator must declare a canonical module, event type and positive validator version.",
+                    nameof(validators));
 
-            if (!indexed.TryAdd(validator.SourceModule, validator))
+            var key = BuildKey(validator.SourceModule, validator.SourceEventType, validator.ValidatorVersion);
+            if (!indexed.TryAdd(key, validator))
                 throw new InvalidOperationException(
-                    $"More than one Posting source-event validator is registered for module '{validator.SourceModule}'.");
+                    $"Duplicate Posting validator for '{validator.SourceModule}/{validator.SourceEventType}/v{validator.ValidatorVersion}'.");
         }
-
         _validators = new ReadOnlyDictionary<string, IPostingSourceEventValidator>(indexed);
     }
 
-    public IPostingSourceEventValidator? Resolve(string sourceModule) =>
-        HasCanonicalText(sourceModule) && _validators.TryGetValue(sourceModule, out var validator)
-            ? validator
-            : null;
+    public IPostingSourceEventValidator? Resolve(string sourceModule, string sourceEventType, int validatorVersion)
+    {
+        if (!HasCanonicalText(sourceModule) || !HasCanonicalText(sourceEventType) || validatorVersion <= 0)
+            return null;
+        return _validators.TryGetValue(BuildKey(sourceModule, sourceEventType, validatorVersion), out var validator)
+            ? validator : null;
+    }
+
+    private static string BuildKey(string module, string eventType, int version) =>
+        string.Concat(module, KeySeparator, eventType, KeySeparator,
+            version.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
     private static bool HasCanonicalText(string? value) =>
         !string.IsNullOrWhiteSpace(value) && value == value.Trim() && !value.Any(char.IsControl);
@@ -257,6 +275,7 @@ public interface IGenericPostingWriter
 /// persistence and source-owned validators have passed their PostgreSQL and security gates.
 /// </summary>
 public sealed class GenericPostingWriter(
+    IPostingSourceModuleCatalog sourceModules,
     IPostingSourceEventValidatorRegistry sourceValidators,
     IPostingTaxPolicyCatalog taxPolicies,
     PostingPreflightService preflight,
@@ -279,11 +298,31 @@ public sealed class GenericPostingWriter(
                 "accounting_posting_source_event_invalid");
 
         var envelope = sourceEvent with { Values = envelopeValues };
-        var validator = sourceValidators.Resolve(envelope.SourceModule);
-        if (validator is null)
-            return GenericPostingResult.Failure(
-                GenericPostingOutcome.SourceEventRejected,
+        int? validatorVersion;
+        try
+        {
+            validatorVersion = await sourceModules.FindActiveValidatorVersionAsync(
+                envelope.SourceModule, envelope.SourceEventType, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return GenericPostingResult.Failure(GenericPostingOutcome.Unavailable,
+                "accounting_posting_source_module_registry_unavailable");
+        }
+
+        if (validatorVersion is null || validatorVersion.Value <= 0)
+            return GenericPostingResult.Failure(GenericPostingOutcome.SourceEventRejected,
                 "accounting_posting_source_module_not_registered");
+
+        var validator = sourceValidators.Resolve(
+            envelope.SourceModule, envelope.SourceEventType, validatorVersion.Value);
+        if (validator is null)
+            return GenericPostingResult.Failure(GenericPostingOutcome.SourceEventRejected,
+                "accounting_posting_source_validator_not_registered");
 
         ValidatedPostingSourceEvent? validated;
         try
