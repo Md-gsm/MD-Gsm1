@@ -773,6 +773,9 @@ BEGIN
        AND d.account_status='ACTIVE'
        AND d.nature IS NOT NULL AND btrim(d.nature)<>''
        AND d.normal_balance IS NOT NULL
+       AND ((d.normal_balance='EITHER')
+            OR (d.normal_balance='DEBIT' AND p_line.debit_irr>0)
+            OR (d.normal_balance='CREDIT' AND p_line.credit_irr>0))
        AND d.canonical_status='CONTROL_ONLY'
        AND d.subledger_contract IS NULL
        AND d.tax_mode_constraint IS NULL
