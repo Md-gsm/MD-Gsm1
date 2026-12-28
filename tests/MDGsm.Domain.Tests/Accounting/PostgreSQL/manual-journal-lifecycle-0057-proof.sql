@@ -592,11 +592,14 @@ BEGIN
         v_concurrency_journal_id:=uuidv7();
         PERFORM * FROM accounting.create_manual_journal(
             v_owner,v_session,v_credential_version,uuidv7(),v_concurrency_journal_id,
-            repeat('d',64),repeat('e',64),v_org,v_period,v_journal_date,
+            repeat(md5('manual-journal-0057-concurrency-create-idempotency'),2),
+            repeat(md5('manual-journal-0057-concurrency-create-request'),2),v_org,v_period,v_journal_date,
             'MANUAL_JOURNAL',NULL,'MJ-CONCURRENT-'||left(v_concurrency_journal_id::text,8),
             'Concurrency proof Draft','Create the isolated concurrent-finalize Draft');
         PERFORM * FROM accounting.update_manual_journal_draft(
-            v_owner,v_session,v_credential_version,uuidv7(),repeat('f',64),repeat('0',64),
+            v_owner,v_session,v_credential_version,uuidv7(),
+            repeat(md5('manual-journal-0057-concurrency-update-idempotency'),2),
+            repeat(md5('manual-journal-0057-concurrency-update-request'),2),
             v_concurrency_journal_id,1,v_journal_date,'MJ-CONCURRENT-'||left(v_concurrency_journal_id::text,8),
             'Concurrency proof','Prepare balanced lines for two concurrent Finalize requests',v_json_lines);
         CREATE TABLE IF NOT EXISTS public.mdgsm_ci_manual_journal_0057_concurrency_fixture(
