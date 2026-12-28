@@ -80,8 +80,8 @@ def main() -> None:
         fail("duplicate resourceKey")
 
     permission_rows = permissions.get("permissions", [])
-    if len(permission_rows) != 69:
-        fail("owner-approved Permission projection must contain 69 entries: 63 role-grantable + five USER_GRANT_ONLY + one BOOTSTRAP_ONLY")
+    if len(permission_rows) != 70:
+        fail("owner-approved Permission projection must contain 70 entries: 64 ROLE_GRANTABLE + five USER_GRANT_ONLY + one BOOTSTRAP_ONLY")
     bootstrap_key = "organization.bootstrap.assign_initial_owner_resources"
     bootstrap_rows = [row for row in permission_rows if row.get("authorizationMode") == "BOOTSTRAP_ONLY"]
     if len(bootstrap_rows) != 1 or bootstrap_rows[0].get("permissionKey") != bootstrap_key:

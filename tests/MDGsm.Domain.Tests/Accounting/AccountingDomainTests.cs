@@ -148,7 +148,7 @@ public sealed class AccountingDomainTests
     {
         var period = OpenPeriod();
         var incomplete = new PeriodCloseEvidence(true, true, true, false, true, true, true, true);
-        Assert.Throws<InvalidOperationException>(() => period.Close(incomplete, "actor-1", UtcNow, "audit-close"));
+        Assert.Throws<InvalidOperationException>(() => period.Close(incompleteCase, "actor-1", UtcNow, "audit-close"));
 
         var incompleteCases = new[]
         {
@@ -161,11 +161,11 @@ public sealed class AccountingDomainTests
             new PeriodCloseEvidence(true, true, true, true, true, true, false, true),
             new PeriodCloseEvidence(true, true, true, true, true, true, true, false)
         };
-        foreach (var incomplete in incompleteCases)
+        foreach (var incompleteCase in incompleteCases)
         {
-            Assert.False(incomplete.IsComplete);
+            Assert.False(incompleteCase.IsComplete);
             Assert.Throws<InvalidOperationException>(() =>
-                period.Close(incomplete, "actor-1", UtcNow, "audit-close-intent"));
+                period.Close(incompleteCase, "actor-1", UtcNow, "audit-close-intent"));
         }
 
         var complete = new PeriodCloseEvidence(true, true, true, true, true, true, true, true);

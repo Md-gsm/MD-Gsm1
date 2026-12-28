@@ -42,7 +42,7 @@ public sealed class FiscalPeriodLifecycleServiceTests
     }
 
     [Fact]
-    public void Close_rejects_each_incomplete_attestation_before_opening_a_persistence_command()
+    public async Task Close_rejects_each_incomplete_attestation_before_opening_a_persistence_command()
     {
         var store = new CapturingStore();
         var service = new FiscalPeriodLifecycleService(store);
@@ -60,10 +60,11 @@ public sealed class FiscalPeriodLifecycleServiceTests
             NoPendingJournals: true,
             NoPendingApprovalManualJournals: false);
 
-        Assert.Throws<InvalidOperationException>(() => service.CloseAsync(
-            null!, null!, actor,
-            new CloseFiscalPeriodCommand(commandId, periodId, 1, "دوره بسته شود", incomplete),
-            CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await service.CloseAsync(
+                null!, null!, actor,
+                new CloseFiscalPeriodCommand(commandId, periodId, 1, "دوره بسته شود", incomplete),
+                CancellationToken.None));
 
         Assert.Equal(0, store.CloseCalls);
     }
