@@ -225,7 +225,17 @@ public sealed class ManualJournalLifecycleService(IManualJournalPersistenceStore
             throw new ArgumentException("Manual Journal draft line set must contain between zero and 500 lines.", nameof(command.Lines));
 
         var lines = command.Lines.Select(ValidateLine).ToArray();
-        var canonical = command with { DocumentReference = command.DocumentReference.Trim(), Memo = command.Memo, Reason = command.Reason.Trim(), Lines = Array.AsReadOnly(lines) };
+        var canonical = new
+        {
+            command.CommandId,
+            command.JournalId,
+            command.ExpectedVersion,
+            command.JournalDate,
+            DocumentReference = command.DocumentReference.Trim(),
+            command.Memo,
+            Reason = command.Reason.Trim(),
+            Lines = lines
+        };
         var persistence = new ManualJournalDraftUpdatePersistenceRequest(
             command.CommandId, IdempotencyKey(command.CommandId, "DRAFT_UPDATE"),
             Hash(canonical), command.JournalId, command.ExpectedVersion,
