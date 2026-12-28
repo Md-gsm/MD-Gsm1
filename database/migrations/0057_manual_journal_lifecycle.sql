@@ -1639,8 +1639,9 @@ DECLARE
     v_event_id uuid:=uuidv7();
     v_now timestamptz:=clock_timestamp();
 BEGIN
-    IF NOT identity.has_live_account_permission(p_actor_account_id,p_session_id,p_credential_version,'finance.voucher.post') THEN
-        RAISE EXCEPTION 'Manual Journal finalize permission denied.' USING ERRCODE='42501';
+    IF NOT identity.has_live_account_permission(p_actor_account_id,p_session_id,p_credential_version,'finance.voucher.post')
+       AND NOT identity.has_live_account_permission(p_actor_account_id,p_session_id,p_credential_version,'finance.voucher.reverse') THEN
+        RAISE EXCEPTION 'Manual Journal finalize/reversal permission denied.' USING ERRCODE='42501';
     END IF;
     IF p_command_id IS NULL OR p_idempotency_key IS NULL OR p_idempotency_key !~ '^[0-9a-f]{64}$'
        OR p_request_sha256 IS NULL OR p_request_sha256 !~ '^[0-9a-f]{64}$'
@@ -1676,6 +1677,13 @@ BEGIN
      WHERE journal_id=p_journal_id AND organization_id=v_actor_org AND posting_origin='MANUAL_JOURNAL'
      FOR UPDATE;
     IF NOT FOUND THEN RAISE EXCEPTION 'Manual Journal was not found.' USING ERRCODE='P0002'; END IF;
+    IF v_journal.journal_kind='REVERSAL' THEN
+        IF NOT identity.has_live_account_permission(p_actor_account_id,p_session_id,p_credential_version,'finance.voucher.reverse') THEN
+            RAISE EXCEPTION 'Manual Journal reversal requires finance.voucher.reverse.' USING ERRCODE='42501';
+        END IF;
+    ELSIF NOT identity.has_live_account_permission(p_actor_account_id,p_session_id,p_credential_version,'finance.voucher.post') THEN
+        RAISE EXCEPTION 'Manual Journal finalization requires finance.voucher.post.' USING ERRCODE='42501';
+    END IF;
     IF v_journal.status<>'DRAFT' OR v_journal.version<>p_expected_version THEN
         RAISE EXCEPTION 'Manual Journal changed or is no longer Draft.' USING ERRCODE='40001';
     END IF;
