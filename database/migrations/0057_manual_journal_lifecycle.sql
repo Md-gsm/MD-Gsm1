@@ -52,8 +52,12 @@ CREATE TABLE accounting.manual_account_authorizations (
     source_sha256 char(64) NOT NULL CHECK (source_sha256 ~ '^[0-9a-f]{64}$'),
     source_locator text NOT NULL CHECK (btrim(source_locator)<>''),
     rationale text NOT NULL CHECK (length(btrim(rationale)) BETWEEN 3 AND 1000),
-    recorded_by text NOT NULL CHECK (btrim(recorded_by)<>''),
-    approved_by text NOT NULL CHECK (btrim(approved_by)<>''),
+    command_id uuid NOT NULL UNIQUE,
+    idempotency_key char(64) NOT NULL UNIQUE CHECK (idempotency_key ~ '^[0-9a-f]{64}$'),
+    request_sha256 char(64) NOT NULL CHECK (request_sha256 ~ '^[0-9a-f]{64}$'),
+    recorded_by_account_id uuid NOT NULL REFERENCES identity.accounts(account_id) ON DELETE RESTRICT,
+    approved_by_account_id uuid NOT NULL REFERENCES identity.accounts(account_id) ON DELETE RESTRICT,
+    audit_intent_id uuid NOT NULL REFERENCES accounting.audit_outbox_events(event_id) ON DELETE RESTRICT,
     recorded_at_utc timestamptz NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (account_code,account_definition_version,authorization_version),
     FOREIGN KEY (account_code,account_definition_version)
@@ -238,6 +242,7 @@ ALTER TABLE accounting.audit_outbox_events
         'OpeningBalanceDocumentCreated','OpeningBalanceDocumentFinalized',
         'OpeningBalanceDocumentCorrected','OpeningBalanceDocumentReversed',
         'GeneralPostingJournalCreated','GeneralPostingJournalFinalized','GeneralPostingJournalReversed',
+        'ManualAccountAuthorizationRecorded',
         'ManualJournalCreated','ManualJournalDraftUpdated','ManualJournalFinalized',
         'ManualJournalCorrectionCreated','ManualJournalReversalCreated'
     ));
@@ -289,56 +294,97 @@ $$;
 CREATE FUNCTION accounting.manual_journal_guard_authorization_insert()
 RETURNS trigger
 LANGUAGE plpgsql
-SET search_path=pg_catalog,accounting
+SECURITY DEFINER
+SET search_path=pg_catalog,accounting,identity
 AS $$
 DECLARE
     v_account_id uuid;
     v_kind text;
-    v_account_status text;
-    v_nature text;
-    v_normal_balance text;
-    v_canonical_status text;
-    v_latest_definition integer;
+    v_definition accounting.coa_account_definitions%ROWTYPE;
     v_latest_authorization integer;
     v_evidence_status text;
+    v_evidence_source_ref text;
     v_evidence_sha char(64);
+    v_evidence_locator text;
     v_has_children boolean;
+    v_event accounting.audit_outbox_events%ROWTYPE;
 BEGIN
-    PERFORM pg_advisory_xact_lock(hashtextextended('MDGSM.ACCOUNTING.MANUAL.ACCOUNT|'||NEW.account_code||'|'||
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+        'MDGSM.ACCOUNTING.MANUAL.ACCOUNT|'||NEW.account_code||'|'||
         NEW.account_definition_version::text,0));
-    SELECT r.account_id,r.record_kind,d.account_status,d.nature,d.normal_balance,
-           d.canonical_status,d.definition_version
-      INTO v_account_id,v_kind,v_account_status,v_nature,v_normal_balance,
-           v_canonical_status,v_latest_definition
+
+    IF NEW.recorded_by_account_id IS DISTINCT FROM NEW.approved_by_account_id
+       OR NOT identity.is_product_owner_account(NEW.approved_by_account_id) THEN
+        RAISE EXCEPTION 'Manual account authorization must be explicitly recorded and approved by the immutable Product Owner.'
+            USING ERRCODE='42501';
+    END IF;
+
+    SELECT r.account_id,r.record_kind,d
+      INTO v_account_id,v_kind,v_definition
       FROM accounting.coa_account_registry r
-      JOIN accounting.coa_current_account_definitions d ON d.account_code=r.account_code
-     WHERE r.account_code=NEW.account_code
+      JOIN accounting.coa_account_definitions d
+        ON d.account_code=r.account_code
        AND d.definition_version=NEW.account_definition_version
+       AND d.definition_version=(
+            SELECT max(current_definition.definition_version)
+              FROM accounting.coa_account_definitions current_definition
+             WHERE current_definition.account_code=r.account_code)
+     WHERE r.account_code=NEW.account_code
      FOR KEY SHARE OF r,d;
+
     IF NOT FOUND OR v_kind IS DISTINCT FROM 'ACCOUNT'
-       OR v_account_id IS NULL OR v_account_status IS DISTINCT FROM 'ACTIVE'
-       OR v_latest_definition IS DISTINCT FROM NEW.account_definition_version
-       OR NEW.account_code='110809' THEN
+       OR v_account_id IS NULL OR NEW.account_code='110809'
+       OR v_definition.account_status IS DISTINCT FROM 'ACTIVE'
+       OR v_definition.definition_version IS DISTINCT FROM NEW.account_definition_version THEN
         RAISE EXCEPTION 'Manual authorization requires the exact current ACTIVE usable COA definition.'
             USING ERRCODE='23514';
     END IF;
 
-    SELECT coalesce(max(authorization_version),0) INTO v_latest_authorization
-      FROM accounting.manual_account_authorizations
-     WHERE account_code=NEW.account_code
-       AND account_definition_version=NEW.account_definition_version;
-    IF NEW.authorization_version<>v_latest_authorization+1 THEN
+    SELECT coalesce(max(a.authorization_version),0)
+      INTO v_latest_authorization
+      FROM accounting.manual_account_authorizations a
+     WHERE a.account_code=NEW.account_code
+       AND a.account_definition_version=NEW.account_definition_version;
+    IF NEW.authorization_version IS DISTINCT FROM v_latest_authorization+1 THEN
         RAISE EXCEPTION 'Manual authorization version must advance exactly once.'
             USING ERRCODE='23514';
     END IF;
 
-    SELECT evidence_status,source_sha256 INTO v_evidence_status,v_evidence_sha
-      FROM accounting.coa_decision_evidence
-     WHERE decision_ref=NEW.decision_ref AND decision_version=NEW.decision_version
+    SELECT e.evidence_status,e.source_ref,e.source_sha256,e.evidence_locator
+      INTO v_evidence_status,v_evidence_source_ref,v_evidence_sha,v_evidence_locator
+      FROM accounting.coa_decision_evidence e
+     WHERE e.decision_ref=NEW.decision_ref
+       AND e.decision_version=NEW.decision_version
      FOR KEY SHARE;
-    IF NOT FOUND OR v_evidence_status IS DISTINCT FROM 'OWNER_DECISION_RECORDED'
-       OR v_evidence_sha IS NULL OR v_evidence_sha IS DISTINCT FROM NEW.source_sha256 THEN
-        RAISE EXCEPTION 'Manual authorization requires exact source-backed Product Owner decision evidence.'
+    IF NOT FOUND
+       OR v_evidence_status IS DISTINCT FROM 'OWNER_DECISION_RECORDED'
+       OR v_evidence_source_ref IS DISTINCT FROM NEW.source_ref
+       OR v_evidence_sha IS NULL OR v_evidence_sha IS DISTINCT FROM NEW.source_sha256
+       OR v_evidence_locator IS DISTINCT FROM NEW.source_locator THEN
+        RAISE EXCEPTION 'Manual authorization requires exact source, locator and digest from recorded Product Owner decision evidence.'
+            USING ERRCODE='23514';
+    END IF;
+
+    SELECT e.* INTO v_event
+      FROM accounting.audit_outbox_events e
+      JOIN accounting.audit_outbox_delivery delivery USING(event_id)
+     WHERE e.event_id=NEW.audit_intent_id
+       AND e.aggregate_id=v_account_id
+       AND e.aggregate_version=NEW.authorization_version
+       AND e.event_type='ManualAccountAuthorizationRecorded'
+       AND e.actor_reference=NEW.recorded_by_account_id::text
+       AND delivery.delivery_status='PENDING';
+    IF NOT FOUND
+       OR v_event.payload->>'accountCode' IS DISTINCT FROM NEW.account_code
+       OR v_event.payload->>'accountDefinitionVersion' IS DISTINCT FROM NEW.account_definition_version::text
+       OR v_event.payload->>'authorizationVersion' IS DISTINCT FROM NEW.authorization_version::text
+       OR v_event.payload->>'disposition' IS DISTINCT FROM NEW.disposition
+       OR v_event.payload->>'decisionRef' IS DISTINCT FROM NEW.decision_ref
+       OR v_event.payload->>'decisionVersion' IS DISTINCT FROM NEW.decision_version::text
+       OR v_event.payload->>'requestSha256' IS DISTINCT FROM NEW.request_sha256
+       OR v_event.payload->>'commandId' IS DISTINCT FROM NEW.command_id::text
+       OR v_event.payload->>'idempotencyKey' IS DISTINCT FROM NEW.idempotency_key THEN
+        RAISE EXCEPTION 'Manual account authorization must be bound to the exact same-transaction AuditIntent and Outbox.'
             USING ERRCODE='23514';
     END IF;
 
@@ -347,18 +393,173 @@ BEGIN
           FROM accounting.coa_current_account_tree t
          WHERE t.node_kind='ACCOUNT' AND t.account_code=NEW.account_code;
         IF NOT FOUND OR v_has_children IS DISTINCT FROM FALSE
-           OR v_nature IS NULL OR btrim(v_nature)=''
-           OR v_normal_balance IS NULL
-           OR v_canonical_status IN ('UNRESOLVED','INACTIVE','DESIGN_ONLY','SUBLEDGER_CLASSIFICATION')
-           OR (NEW.effective_from IS NOT NULL AND NEW.effective_from<COALESCE(
-                (SELECT d2.effective_from FROM accounting.coa_account_definitions d2
-                  WHERE d2.account_code=NEW.account_code AND d2.definition_version=NEW.account_definition_version),NEW.effective_from))
-        THEN
-            RAISE EXCEPTION 'Manual ALLOW requires a current leaf account with verified Nature/NormalBalance and eligible canonical status.'
+           OR v_definition.nature IS NULL OR btrim(v_definition.nature)=''
+           OR v_definition.normal_balance IS NULL
+           OR v_definition.canonical_status IS DISTINCT FROM 'CONTROL_ONLY'
+           OR v_definition.subledger_contract IS NOT NULL
+           OR v_definition.tax_mode_constraint IS NOT NULL
+           OR (v_definition.effective_from IS NOT NULL AND NEW.effective_from<v_definition.effective_from)
+           OR (v_definition.effective_to IS NOT NULL
+               AND (NEW.effective_to IS NULL OR NEW.effective_to>v_definition.effective_to)) THEN
+            RAISE EXCEPTION 'Manual ALLOW requires a current leaf CONTROL_ONLY account with verified Nature/NormalBalance, no unsupported subledger/tax contract and compatible effective dates.'
                 USING ERRCODE='23514';
         END IF;
     END IF;
     RETURN NEW;
+END;
+$$;
+
+CREATE FUNCTION accounting.record_manual_account_authorization(
+    p_actor_account_id uuid,
+    p_session_id uuid,
+    p_credential_version bigint,
+    p_command_id uuid,
+    p_idempotency_key text,
+    p_request_sha256 text,
+    p_account_code text,
+    p_account_definition_version integer,
+    p_disposition text,
+    p_effective_from date,
+    p_effective_to date,
+    p_decision_ref text,
+    p_decision_version smallint,
+    p_rationale text
+)
+RETURNS TABLE(outcome text,account_code text,account_definition_version integer,
+              authorization_version integer,audit_intent_id uuid)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path=pg_catalog,accounting,identity,pg_temp
+AS $$
+DECLARE
+    v_receipt accounting.manual_account_authorizations%ROWTYPE;
+    v_matches integer;
+    v_account_id uuid;
+    v_authorization_version integer;
+    v_source_ref text;
+    v_source_sha char(64);
+    v_source_locator text;
+    v_event_id uuid:=uuidv7();
+    v_now timestamptz:=clock_timestamp();
+BEGIN
+    IF NOT identity.is_product_owner_account(p_actor_account_id)
+       OR NOT identity.has_live_account_permission(
+            p_actor_account_id,p_session_id,p_credential_version,'finance.voucher.create') THEN
+        RAISE EXCEPTION 'Manual account authorization is restricted to the live immutable Product Owner.'
+            USING ERRCODE='42501';
+    END IF;
+
+    IF p_command_id IS NULL OR p_command_id='00000000-0000-0000-0000-000000000000'::uuid
+       OR p_idempotency_key IS NULL OR p_idempotency_key !~ '^[0-9a-f]{64}$'
+       OR p_request_sha256 IS NULL OR p_request_sha256 !~ '^[0-9a-f]{64}$'
+       OR p_account_code IS NULL OR p_account_code !~ '^[1-9][0-9]{3,5}$'
+       OR p_account_definition_version IS NULL OR p_account_definition_version<=0
+       OR p_disposition NOT IN ('ALLOW','BLOCK')
+       OR p_effective_from IS NULL OR NOT isfinite(p_effective_from)
+       OR p_effective_to IS NOT NULL AND (NOT isfinite(p_effective_to) OR p_effective_to<p_effective_from)
+       OR p_decision_ref IS NULL OR btrim(p_decision_ref)=''
+       OR p_decision_version IS NULL OR p_decision_version<=0
+       OR p_rationale IS NULL OR length(btrim(p_rationale)) NOT BETWEEN 3 AND 1000 THEN
+        RAISE EXCEPTION 'Manual account authorization command is invalid.'
+            USING ERRCODE='22023';
+    END IF;
+
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+        'MDGSM.ACCOUNTING.MANUAL.AUTH.COMMAND|'||p_command_id::text,0));
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+        'MDGSM.ACCOUNTING.MANUAL.AUTH.IDEMPOTENCY|'||p_idempotency_key,0));
+
+    SELECT count(*) INTO v_matches
+      FROM accounting.manual_account_authorizations a
+     WHERE a.command_id=p_command_id OR a.idempotency_key=p_idempotency_key;
+    IF v_matches>1 THEN
+        RAISE EXCEPTION 'Manual account authorization command and idempotency identities resolve to different receipts.'
+            USING ERRCODE='23505';
+    ELSIF v_matches=1 THEN
+        SELECT * INTO v_receipt
+          FROM accounting.manual_account_authorizations a
+         WHERE a.command_id=p_command_id OR a.idempotency_key=p_idempotency_key
+         FOR UPDATE;
+        IF v_receipt.command_id IS DISTINCT FROM p_command_id
+           OR v_receipt.idempotency_key IS DISTINCT FROM p_idempotency_key
+           OR v_receipt.request_sha256 IS DISTINCT FROM p_request_sha256
+           OR v_receipt.recorded_by_account_id IS DISTINCT FROM p_actor_account_id
+           OR v_receipt.account_code IS DISTINCT FROM p_account_code
+           OR v_receipt.account_definition_version IS DISTINCT FROM p_account_definition_version
+           OR v_receipt.disposition IS DISTINCT FROM p_disposition
+           OR v_receipt.effective_from IS DISTINCT FROM p_effective_from
+           OR v_receipt.effective_to IS DISTINCT FROM p_effective_to
+           OR v_receipt.decision_ref IS DISTINCT FROM p_decision_ref
+           OR v_receipt.decision_version IS DISTINCT FROM p_decision_version
+           OR v_receipt.rationale IS DISTINCT FROM p_rationale THEN
+            RAISE EXCEPTION 'Manual account authorization replay changed actor, identity or payload.'
+                USING ERRCODE='23505';
+        END IF;
+        RETURN QUERY SELECT 'REPLAYED',v_receipt.account_code,v_receipt.account_definition_version,
+                            v_receipt.authorization_version,v_receipt.audit_intent_id;
+        RETURN;
+    END IF;
+
+    SELECT r.account_id INTO v_account_id
+      FROM accounting.coa_account_registry r
+      JOIN accounting.coa_account_definitions d
+        ON d.account_code=r.account_code
+       AND d.definition_version=p_account_definition_version
+       AND d.definition_version=(
+            SELECT max(x.definition_version) FROM accounting.coa_account_definitions x
+             WHERE x.account_code=r.account_code)
+     WHERE r.account_code=p_account_code AND r.record_kind='ACCOUNT'
+       AND r.account_code<>'110809' AND d.account_status='ACTIVE'
+     FOR KEY SHARE OF r,d;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Manual account authorization requires an exact current ACTIVE usable COA account.'
+            USING ERRCODE='23514';
+    END IF;
+
+    SELECT e.source_ref,e.source_sha256,e.evidence_locator
+      INTO v_source_ref,v_source_sha,v_source_locator
+      FROM accounting.coa_decision_evidence e
+     WHERE e.decision_ref=p_decision_ref
+       AND e.decision_version=p_decision_version
+       AND e.evidence_status='OWNER_DECISION_RECORDED'
+     FOR KEY SHARE;
+    IF NOT FOUND OR v_source_sha IS NULL OR v_source_sha !~ '^[0-9a-f]{64}$' THEN
+        RAISE EXCEPTION 'Manual account authorization requires a verified Owner decision with a source digest.'
+            USING ERRCODE='23514';
+    END IF;
+
+    SELECT coalesce(max(a.authorization_version),0)+1 INTO v_authorization_version
+      FROM accounting.manual_account_authorizations a
+     WHERE a.account_code=p_account_code
+       AND a.account_definition_version=p_account_definition_version;
+
+    INSERT INTO accounting.audit_outbox_events
+        (event_id,event_type,aggregate_id,aggregate_version,actor_reference,correlation_reference,payload,created_at_utc)
+    VALUES(v_event_id,'ManualAccountAuthorizationRecorded',v_account_id,v_authorization_version,
+        p_actor_account_id::text,p_command_id::text,
+        jsonb_build_object('accountCode',p_account_code,
+            'accountDefinitionVersion',p_account_definition_version,
+            'authorizationVersion',v_authorization_version,
+            'disposition',p_disposition,'effectiveFrom',p_effective_from,
+            'effectiveTo',p_effective_to,'decisionRef',p_decision_ref,
+            'decisionVersion',p_decision_version,'sourceRef',v_source_ref,
+            'sourceSha256',v_source_sha,'sourceLocator',v_source_locator,
+            'requestSha256',p_request_sha256,'commandId',p_command_id,
+            'idempotencyKey',p_idempotency_key,'rationale',p_rationale),v_now);
+    INSERT INTO accounting.audit_outbox_delivery(event_id) VALUES(v_event_id);
+
+    INSERT INTO accounting.manual_account_authorizations
+        (account_code,account_definition_version,authorization_version,disposition,
+         effective_from,effective_to,decision_ref,decision_version,source_ref,source_sha256,
+         source_locator,rationale,command_id,idempotency_key,request_sha256,
+         recorded_by_account_id,approved_by_account_id,audit_intent_id,recorded_at_utc)
+    VALUES(p_account_code,p_account_definition_version,v_authorization_version,p_disposition,
+        p_effective_from,p_effective_to,p_decision_ref,p_decision_version,v_source_ref,v_source_sha,
+        v_source_locator,p_rationale,p_command_id,p_idempotency_key,p_request_sha256,
+        p_actor_account_id,p_actor_account_id,v_event_id,v_now);
+
+    RETURN QUERY SELECT 'RECORDED'::text,p_account_code,p_account_definition_version,
+                        v_authorization_version,v_event_id;
 END;
 $$;
 
