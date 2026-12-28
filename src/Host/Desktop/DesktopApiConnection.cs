@@ -20,6 +20,7 @@ internal sealed class DesktopApiConnection : IDisposable
         IdentityAccessClient = new IdentityAccessApiClient(httpClient);
         PersonsApiClient = new PersonsApiClient(httpClient);
         ChartOfAccountsApiClient = new ChartOfAccountsApiClient(httpClient);
+        ManualJournalApiClient = new ManualJournalApiClient(httpClient);
     }
 
     internal HttpClient HttpClient =>
@@ -30,6 +31,8 @@ internal sealed class DesktopApiConnection : IDisposable
     internal PersonsApiClient PersonsApiClient { get; }
 
     internal ChartOfAccountsApiClient ChartOfAccountsApiClient { get; }
+
+    internal ManualJournalApiClient ManualJournalApiClient { get; }
 
     internal Guid ClientInstanceId { get; } = Guid.CreateVersion7();
 
