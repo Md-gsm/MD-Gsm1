@@ -284,7 +284,10 @@ BEGIN
                   AND j.posting_origin='MANUAL_JOURNAL'
                   AND j.status='DRAFT'
            ) THEN
-            RETURN CASE WHEN TG_OP='DELETE' THEN OLD ELSE NEW END;
+            IF TG_OP='DELETE' THEN
+                RETURN OLD;
+            END IF;
+            RETURN NEW;
         END IF;
     END IF;
 
@@ -1020,6 +1023,23 @@ BEGIN
     v_changed:=length(v_definition)-length(replace(v_definition,v_anchor,''));
     IF v_changed<>length(v_anchor) THEN
         RAISE EXCEPTION 'Cannot safely extend JournalLine INSERT guard for Manual Journal (anchor count mismatch).'
+            USING ERRCODE='55000';
+    END IF;
+    EXECUTE replace(v_definition,v_anchor,v_replacement);
+
+    -- Migration 0053's deferred JournalLine checker defaults unknown non-General
+    -- origins to Opening Balance. Add the Manual branch before that fallback so
+    -- the original ledger-wide deferred trigger uses the Manual invariant.
+    v_signature:='accounting.opening_balance_check_deferred_journal_balance()'::regprocedure;
+    v_definition:=pg_get_functiondef(v_signature);
+    v_anchor:='    IF v_journal.posting_origin=''GENERAL_POSTING'' THEN';
+    v_replacement:='    IF v_journal.posting_origin=''MANUAL_JOURNAL'' THEN'||chr(10)||
+        '        PERFORM accounting.manual_journal_assert_deferred_balance(v_journal_id);'||chr(10)||
+        '        RETURN NULL;'||chr(10)||
+        '    END IF;'||chr(10)||v_anchor;
+    v_changed:=length(v_definition)-length(replace(v_definition,v_anchor,''));
+    IF v_changed<>length(v_anchor) THEN
+        RAISE EXCEPTION 'Cannot safely extend deferred Journal balance guard for Manual Journal (anchor count mismatch).'
             USING ERRCODE='55000';
     END IF;
     EXECUTE replace(v_definition,v_anchor,v_replacement);
