@@ -52,6 +52,27 @@ function Start-PsqlFile([string]$Path,[string]$ApplicationName) {
     $process | Add-Member -NotePropertyName StderrTask -NotePropertyValue $stderrTask
     return $process
 }
+function Complete-PsqlFile([System.Diagnostics.Process]$Process,[string]$ApplicationName) {
+    # The client may finish between the database assertion and this call.
+    # Process.WaitForExit is idempotent for an already-exited child; Wait-Process
+    # incorrectly throws when the PID has already disappeared from the process table.
+    if (-not $Process.WaitForExit(30000)) {
+        try {
+            $Process.Kill($true)
+            [void]$Process.WaitForExit(5000)
+        }
+        catch { }
+        throw "Transaction $ApplicationName did not exit within 30 seconds."
+    }
+    $stdout = $Process.StdoutTask.GetAwaiter().GetResult()
+    $stderr = $Process.StderrTask.GetAwaiter().GetResult()
+    $exitCode = $Process.ExitCode
+    if ($exitCode -ne 0) {
+        throw "Transaction $ApplicationName failed (exit $exitCode). stdout: $stdout stderr: $stderr"
+    }
+    return [pscustomobject]@{ ExitCode=$exitCode; Stdout=$stdout; Stderr=$stderr }
+}
+
 function Wait-ForPgSleep([string]$ApplicationName,[System.Diagnostics.Process]$Process) {
     for ($i=0; $i -lt 150; $i++) {
         if ((Get-Scalar "SELECT count(*) FROM pg_stat_activity WHERE application_name='$ApplicationName' AND state='active' AND query ILIKE '%pg_sleep%';") -eq '1') { return }
@@ -106,9 +127,8 @@ COMMIT;
     $insertProc = Start-PsqlFile $insertFile 'fp-lifecycle-insert-first'
     Wait-ForPgSleep 'fp-lifecycle-insert-first' $insertProc
     $closeResult = Invoke-Psql "SELECT * FROM accounting.close_fiscal_period('$actor'::uuid,'$session'::uuid,1,uuidv7(),'$insertPeriod'::uuid,1,repeat('b',64),'Insert-first race close',TRUE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE);"
-    Wait-Process -Id $insertProc.Id
-    $insertProc.Refresh()
-    if ($insertProc.ExitCode -ne 0 -or $closeResult.ExitCode -eq 0 -or $closeResult.Output -notmatch 'FiscalPeriod cannot close while draft Journals or opening-balance documents remain') { throw "Insert-first race failed: $($closeResult.Output)" }
+    $insertProcessResult = Complete-PsqlFile $insertProc 'insert-first'
+    if ($insertProcessResult.ExitCode -ne 0 -or $closeResult.ExitCode -eq 0 -or $closeResult.Output -notmatch 'FiscalPeriod cannot close while draft Journals or opening-balance documents remain') { throw "Insert-first race failed: $($closeResult.Output)" }
     if ((Get-Scalar "SELECT status || '|' || (SELECT count(*) FROM accounting.opening_balance_documents d WHERE d.fiscal_period_id=p.period_id AND d.status='DRAFT') FROM accounting.fiscal_periods p WHERE p.period_id='$insertPeriod'::uuid;") -ne 'Open|1') { throw 'Insert-first race produced an unexpected period/document state.' }
 
     $closeFirst = @"
@@ -141,9 +161,8 @@ COMMIT;
     $afterFile = Join-Path $tempRoot 'insert-after-close.sql'
     [IO.File]::WriteAllText($afterFile,$insertAfter,$utf8)
     $insertResult = Invoke-PsqlFile $afterFile
-    Wait-Process -Id $closeProc.Id
-    $closeProc.Refresh()
-    if ($closeProc.ExitCode -ne 0 -or $insertResult.ExitCode -eq 0 -or $insertResult.Output -notmatch 'FiscalPeriod|period is not open|not Open') { throw "Close-first race failed: $($insertResult.Output)" }
+    $closeProcessResult = Complete-PsqlFile $closeProc 'close-first'
+    if ($closeProcessResult.ExitCode -ne 0 -or $insertResult.ExitCode -eq 0 -or $insertResult.Output -notmatch 'FiscalPeriod|period is not open|not Open') { throw "Close-first race failed: $($insertResult.Output)" }
     if ((Get-Scalar "SELECT status || '|' || (SELECT count(*) FROM accounting.opening_balance_documents d WHERE d.fiscal_period_id=p.period_id) FROM accounting.fiscal_periods p WHERE p.period_id='$closePeriod'::uuid;") -ne 'Closed|0') { throw 'Close-first race produced an unexpected period/document state.' }
     Write-Host 'PASS: PostgreSQL 18 Windows FiscalPeriod insert-first and close-first lock races.' -ForegroundColor Green
 }
