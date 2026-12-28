@@ -181,7 +181,6 @@
                             </StackPanel>
                         </DockPanel>
                         <DataGrid Grid.Row="1" x:Name="JournalLinesGrid" ItemsSource="{Binding Lines}"
-                                  SelectedItem="{Binding SelectedLine, Mode=TwoWay}"
                                   Margin="3" CanUserSortColumns="False">
                             <DataGrid.Columns>
                                 <DataGridTextColumn Header="ردیف" Binding="{Binding LineNumber}" IsReadOnly="True" Width="55"/>
