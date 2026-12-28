@@ -682,10 +682,10 @@ BEGIN
        OR v_receipt.actor_account_id::text IS DISTINCT FROM p_journal.created_by
        OR v_receipt.reason IS DISTINCT FROM v_receipt.request_snapshot->>'reason'
        OR v_receipt.result_version<>1
-       OR v_receipt.operation IS DISTINCT FROM CASE p_journal.journal_kind
+       OR v_receipt.operation IS DISTINCT FROM (CASE p_journal.journal_kind
             WHEN 'CORRECTION' THEN 'CORRECTION'
             WHEN 'REVERSAL' THEN 'REVERSAL'
-            ELSE 'CREATE' END
+            ELSE 'CREATE' END)
        OR NOT EXISTS (
             SELECT 1 FROM accounting.audit_outbox_events e
             JOIN accounting.audit_outbox_delivery d USING(event_id)
