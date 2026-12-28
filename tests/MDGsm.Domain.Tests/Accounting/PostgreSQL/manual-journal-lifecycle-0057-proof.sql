@@ -133,11 +133,6 @@ BEGIN
     -- Create a disposable exact-current CONTROL_ONLY version and all 12 Stage 3 feature
     -- evidence rows for each test account. Posting eligibility remains BLOCKED.
     FOREACH v_account_code IN ARRAY v_account_codes LOOP
-        SELECT d.* INTO STRICT v_account_id
-          FROM accounting.coa_account_registry r
-          JOIN accounting.coa_current_account_definitions d ON d.account_code=r.account_code
-         WHERE r.account_code=v_account_code AND r.record_kind='ACCOUNT';
-
         SELECT max(definition_version) INTO v_old_definition_version
           FROM accounting.coa_account_definitions WHERE account_code=v_account_code;
         v_new_definition_version:=v_old_definition_version+1;
