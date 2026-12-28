@@ -190,7 +190,7 @@ for token, source, label in (
     ("IFiscalPeriodLifecycleStore", service, "Application persistence port"),
     ("accounting.create_fiscal_period", store, "PostgreSQL create command"),
     ("last_audit_intent_id", store, "AuditIntent read projection"),
-    ("requested_by_actor_reference,approved_by_actor_reference", store, "append-only actor-reference history projection"),
+    ("t.requested_by_actor_reference,t.approved_by_actor_reference", store, "append-only actor-reference history projection"),
     ("AddScoped<IFiscalPeriodLifecycleService", registration, "DI registration"),
     ("EvaluateCurrentPermissionInTransactionAsync", endpoint, "transaction-bound IdentityAccess authorization"),
     ("app.MapAccountingFiscalPeriods();", program, "API route mapping"),
