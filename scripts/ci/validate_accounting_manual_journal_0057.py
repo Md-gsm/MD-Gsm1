@@ -30,6 +30,7 @@ migration_file = ROOT / migration_path
 migration = read(migration_path)
 registry = read("docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md")
 manifest = read("SHA256SUMS.txt")
+runtime_grants = read("database/operations/accounting-first-run-runtime-role-grants.sql")
 proof_path = "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/manual-journal-lifecycle-0057-proof.sql"
 proof = read(proof_path)
 manual_runner = read("scripts/ci/test_accounting_manual_journal_0057.sh")
@@ -80,7 +81,7 @@ required_sql = (
     "ALTER FUNCTION accounting.create_manual_journal",
     "ALTER FUNCTION accounting.update_manual_journal_draft",
     "ALTER FUNCTION accounting.finalize_manual_journal",
-    "GRANT EXECUTE ON FUNCTION",
+    "REVOKE ALL ON FUNCTION",
     "REVOKE ALL ON TABLE accounting.manual_account_authorizations",
     "REVOKE ALL ON TABLE accounting.manual_account_authorizations,",
 )
@@ -99,8 +100,10 @@ if re.search(r"UPDATE\s+accounting\.coa_account_channel_dispositions", migration
     fail("Migration must not mutate immutable Migration 0054 channel dispositions.")
 if re.search(r"GRANT\s+(?:SELECT|INSERT|UPDATE|DELETE|TRUNCATE|ALL).*ON\s+(?:TABLE\s+)?accounting\.(?:journals|journal_lines)", migration, re.IGNORECASE):
     fail("Runtime must not receive direct Journal/JournalLine table DML.")
-if "GRANT EXECUTE ON FUNCTION" not in migration or "TO mdgsm_runtime;" not in migration:
-    fail("Runtime must receive only the scoped SECURITY DEFINER command boundary.")
+if "GRANT EXECUTE ON FUNCTION" not in runtime_grants or "TO mdgsm_runtime;" not in runtime_grants:
+    fail("The post-migration Runtime ACL script must grant only the scoped SECURITY DEFINER command/query boundary.")
+if "TO mdgsm_runtime;" in migration:
+    fail("Migration 0057 must not assume the Runtime role exists before post-migration provisioning.")
 if "record_manual_account_authorization(uuid,uuid,bigint,uuid,text,text,text,integer,text,date,date,text,smallint,text)" not in migration:
     fail("Owner account authorization function must be included in the Runtime EXECUTE grant list.")
 if "opening_balance_guard_journal_insert()" not in migration or "opening_balance_guard_journal_update()" not in migration:
@@ -202,6 +205,7 @@ desktop_ui = read("src/Host/Desktop/ManualJournalWindow.xaml.cs")
 desktop_xaml = read("src/Host/Desktop/ManualJournalWindow.xaml")
 main_window = read("src/Host/Desktop/MainWindow.xaml.cs")
 client_project = read("src/Host/Client/MDGsm.Host.Client.csproj")
+desktop_project = read("src/Host/Desktop/MDGsm.Desktop.csproj")
 
 for token in ("ManualJournalCreateRequest", "ManualJournalDraftUpdateRequest", "ManualJournalFinalizeRequest",
               "ManualAccountAuthorizationRequest", "ManualJournalAccountOption"):
@@ -252,7 +256,14 @@ for token in ("PersianCalendar", "TryParsePersianDate", "ListAuthorizedAccountsA
               "NewJournalButton_Click", "finance.voucher.post", "finance.voucher.reverse", "HasBalancedLines"):
     if token not in desktop_ui:
         fail(f"Manual Journal desktop logic is missing {token}.")
-if "MDGsm.Accounting.Contracts.csproj" not in client_project:
-    fail("Host client project must reference Accounting Contracts.")
+if "MDGsm.Accounting.Contracts.csproj" not in desktop_project:
+    fail("Desktop host project must reference the Accounting Contracts used by its bounded Accounting screens.")
+if "MDGsm.Accounting.Contracts.csproj" in client_project:
+    fail("The shared Host/Client project must remain independent of Accounting contracts.")
+for linked_client in ("FiscalPeriodApiClient.cs", "ManualJournalApiClient.cs"):
+    if f'<Compile Remove="{linked_client}"' not in client_project and linked_client not in client_project:
+        fail(f"The shared Host/Client project must not compile the Accounting client {linked_client}.")
+    if f'..\\Client\\{linked_client}' not in desktop_project:
+        fail(f"Desktop must compile the Accounting client {linked_client} inside its own host boundary.")
 
 print("PASS: Migration 0057 registry/checksum, blocked COA baseline, canonical Journal guards, API, desktop and PostgreSQL proof wiring.")
