@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Server = MDGsm.Accounting.Contracts;
-using Client = MDGsm.Host.Client;
+using Wire = global::MDGsm.Host.Client;
 using Xunit;
 
 namespace MDGsm.Domain.Tests.Accounting;
@@ -19,7 +19,7 @@ public sealed class AccountingClientWireContractTests
             Guid.Parse("019b9f4e-4d5a-7b11-9a7f-7c7d7a47c102"),
             new DateOnly(2026, 3, 21), new DateOnly(2027, 3, 20),
             "Open", 7, "owner", changedAt, "audit-event-1", "audit-intent-1");
-        var client = new Client.FiscalPeriodDto(server.PeriodId, server.OrganizationId,
+        var client = new Wire.FiscalPeriodDto(server.PeriodId, server.OrganizationId,
             server.StartsOn, server.EndsOn, server.Status, server.Version, server.LastChangedBy,
             server.LastChangedAtUtc, server.LastAuditEventId, server.LastAuditIntentId);
         AssertWireEquivalent(server, client);
@@ -39,10 +39,10 @@ public sealed class AccountingClientWireContractTests
         var dimensions = dimensionsDoc.RootElement.Clone();
 
         AssertWireEquivalent(new Server.ManualJournalLineInput("110101",125000,0,dimensions),
-            new Client.ManualJournalLineInput("110101",125000,0,dimensions));
+            new Wire.ManualJournalLineInput("110101",125000,0,dimensions));
         AssertWireEquivalent(new Server.ManualJournalCreateRequest(commandId,journalId,orgId,periodId,
             new DateOnly(2026,12,28),"MANUAL_JOURNAL",null,"MJ-2026-001","memo","Create draft"),
-            new Client.ManualJournalCreateRequest(commandId,journalId,orgId,periodId,
+            new Wire.ManualJournalCreateRequest(commandId,journalId,orgId,periodId,
             new DateOnly(2026,12,28),"MANUAL_JOURNAL",null,"MJ-2026-001","memo","Create draft"));
 
         var serverLines = new[] {
@@ -50,32 +50,32 @@ public sealed class AccountingClientWireContractTests
             new Server.ManualJournalLineInput("410101",0,125000,null)
         };
         var clientLines = new[] {
-            new Client.ManualJournalLineInput("110101",125000,0,dimensions),
-            new Client.ManualJournalLineInput("410101",0,125000,null)
+            new Wire.ManualJournalLineInput("110101",125000,0,dimensions),
+            new Wire.ManualJournalLineInput("410101",0,125000,null)
         };
         AssertWireEquivalent(new Server.ManualJournalDraftUpdateRequest(commandId,3,new DateOnly(2026,12,28),
             "MJ-2026-001","memo","Update draft",serverLines),
-            new Client.ManualJournalDraftUpdateRequest(commandId,3,new DateOnly(2026,12,28),
+            new Wire.ManualJournalDraftUpdateRequest(commandId,3,new DateOnly(2026,12,28),
             "MJ-2026-001","memo","Update draft",clientLines));
         AssertWireEquivalent(new Server.ManualJournalFinalizeRequest(commandId,4,"Finalize journal"),
-            new Client.ManualJournalFinalizeRequest(commandId,4,"Finalize journal"));
+            new Wire.ManualJournalFinalizeRequest(commandId,4,"Finalize journal"));
         AssertWireEquivalent(new Server.ManualJournalCommandResponse("FINALIZED",journalId,5,auditId),
-            new Client.ManualJournalCommandResponse("FINALIZED",journalId,5,auditId));
+            new Wire.ManualJournalCommandResponse("FINALIZED",journalId,5,auditId));
         AssertWireEquivalent(new Server.ManualJournalListItem(journalId,periodId,new DateOnly(2026,12,28),
             "MANUAL_JOURNAL","MJ-2026-001","FINALIZED",5,at),
-            new Client.ManualJournalListItem(journalId,periodId,new DateOnly(2026,12,28),
+            new Wire.ManualJournalListItem(journalId,periodId,new DateOnly(2026,12,28),
             "MANUAL_JOURNAL","MJ-2026-001","FINALIZED",5,at));
         AssertWireEquivalent(new Server.ManualJournalReadResponse(readDoc.RootElement.Clone()),
-            new Client.ManualJournalReadResponse(readDoc.RootElement.Clone()));
+            new Wire.ManualJournalReadResponse(readDoc.RootElement.Clone()));
         var accountId=Guid.Parse("019b9f4e-4d5a-7b11-9a7f-7c7d7a47c206");
         AssertWireEquivalent(new Server.ManualJournalAccountOption(accountId,"110101","صندوق","ASSET","DEBIT",2,1),
-            new Client.ManualJournalAccountOption(accountId,"110101","صندوق","ASSET","DEBIT",2,1));
+            new Wire.ManualJournalAccountOption(accountId,"110101","صندوق","ASSET","DEBIT",2,1));
         AssertWireEquivalent(new Server.ManualAccountAuthorizationRequest(commandId,"110101",2,"ALLOW",
             new DateOnly(2026,12,28),null,"COA-DECISION-01",1,"Evidence-backed manual posting authorization"),
-            new Client.ManualAccountAuthorizationRequest(commandId,"110101",2,"ALLOW",
+            new Wire.ManualAccountAuthorizationRequest(commandId,"110101",2,"ALLOW",
             new DateOnly(2026,12,28),null,"COA-DECISION-01",1,"Evidence-backed manual posting authorization"));
         AssertWireEquivalent(new Server.ManualAccountAuthorizationResponse("RECORDED","110101",2,1,auditId),
-            new Client.ManualAccountAuthorizationResponse("RECORDED","110101",2,1,auditId));
+            new Wire.ManualAccountAuthorizationResponse("RECORDED","110101",2,1,auditId));
     }
 
     private static void AssertWireEquivalent<TServer,TClient>(TServer server,TClient client)
