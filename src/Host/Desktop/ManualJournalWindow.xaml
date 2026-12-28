@@ -56,7 +56,7 @@
                     <TextBlock Text="ثبت دستی روی دفترکل واحد · رسید فرمان · تاریخچهٔ تغییرات · کنترل دورهٔ مالی"
                                Foreground="#CBD5E1" Margin="0,5,0,0"/>
                 </StackPanel>
-                <Button DockPanel.Dock="Left" Content="بازخوانی" Click="ReloadButton_Click"
+                <Button x:Name="ReloadButton" DockPanel.Dock="Left" Content="بازخوانی" Click="ReloadButton_Click"
                         Background="#334155" BorderBrush="#475569"/>
             </DockPanel>
         </Border>
