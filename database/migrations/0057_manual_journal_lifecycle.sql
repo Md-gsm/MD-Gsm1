@@ -1725,6 +1725,7 @@ ALTER TABLE accounting.manual_journal_history OWNER TO mdgsm_schema_owner;
 ALTER FUNCTION accounting.manual_journal_reject_mutation() OWNER TO mdgsm_schema_owner;
 ALTER FUNCTION accounting.opening_balance_reject_mutation() OWNER TO mdgsm_schema_owner;
 ALTER FUNCTION accounting.manual_journal_guard_authorization_insert() OWNER TO mdgsm_schema_owner;
+ALTER FUNCTION accounting.record_manual_account_authorization(uuid,uuid,bigint,uuid,text,text,text,integer,text,date,date,text,smallint,text) OWNER TO mdgsm_schema_owner;
 ALTER FUNCTION accounting.manual_journal_assert_header_insert(accounting.journals) OWNER TO mdgsm_schema_owner;
 ALTER FUNCTION accounting.manual_journal_assert_line_insert(accounting.journal_lines,accounting.journals) OWNER TO mdgsm_schema_owner;
 ALTER FUNCTION accounting.manual_journal_assert_header_update(accounting.journals,accounting.journals) OWNER TO mdgsm_schema_owner;
@@ -1742,6 +1743,7 @@ REVOKE ALL ON TABLE accounting.manual_account_authorizations,
 REVOKE ALL ON TABLE accounting.manual_account_authorizations,
     accounting.manual_journal_command_receipts,accounting.manual_journal_history FROM mdgsm_runtime;
 REVOKE ALL ON FUNCTION accounting.manual_journal_guard_authorization_insert(),
+    accounting.record_manual_account_authorization(uuid,uuid,bigint,uuid,text,text,text,integer,text,date,date,text,smallint,text),
     accounting.manual_journal_reject_mutation(),
     accounting.manual_journal_assert_header_insert(accounting.journals),
     accounting.manual_journal_assert_line_insert(accounting.journal_lines,accounting.journals),
@@ -1753,6 +1755,7 @@ REVOKE ALL ON FUNCTION accounting.manual_journal_guard_authorization_insert(),
 FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION
+    accounting.record_manual_account_authorization(uuid,uuid,bigint,uuid,text,text,text,integer,text,date,date,text,smallint,text),
     accounting.create_manual_journal(uuid,uuid,bigint,uuid,uuid,text,text,uuid,uuid,date,text,uuid,text,text,text),
     accounting.update_manual_journal_draft(uuid,uuid,bigint,uuid,text,text,uuid,bigint,date,text,text,text,jsonb),
     accounting.finalize_manual_journal(uuid,uuid,bigint,uuid,text,text,uuid,bigint,text),
@@ -1761,6 +1764,7 @@ REVOKE ALL ON FUNCTION
 FROM PUBLIC;
 
 GRANT EXECUTE ON FUNCTION
+    accounting.record_manual_account_authorization(uuid,uuid,bigint,uuid,text,text,text,integer,text,date,date,text,smallint,text),
     accounting.create_manual_journal(uuid,uuid,bigint,uuid,uuid,text,text,uuid,uuid,date,text,uuid,text,text,text),
     accounting.update_manual_journal_draft(uuid,uuid,bigint,uuid,text,text,uuid,bigint,date,text,text,text,jsonb),
     accounting.finalize_manual_journal(uuid,uuid,bigint,uuid,text,text,uuid,bigint,text),
@@ -1769,7 +1773,9 @@ GRANT EXECUTE ON FUNCTION
 TO mdgsm_runtime;
 
 COMMENT ON TABLE accounting.manual_account_authorizations IS
-    'Append-only, evidence-backed exact COA definition version authorization for manual Journal entries. Missing or latest BLOCK means blocked; no account is seeded ALLOW.';
+    'Append-only, evidence-backed exact COA definition version authorization for manual Journal entries. Missing or latest BLOCK means blocked; no account is seeded ALLOW. Every authorization is recorded by the live immutable Product Owner and has a same-transaction AuditIntent/Outbox.';
+COMMENT ON FUNCTION accounting.record_manual_account_authorization(uuid,uuid,bigint,uuid,text,text,text,integer,text,date,date,text,smallint,text) IS
+    'Owner-only, live-session, idempotent command to append an exact-version manual account authorization; it never changes the immutable 0054 channel dispositions.';
 COMMENT ON TABLE accounting.manual_journal_command_receipts IS
     'Immutable command, idempotency, payload, actor and committed result receipts for canonical Manual Journal lifecycle commands.';
 COMMENT ON TABLE accounting.manual_journal_history IS
