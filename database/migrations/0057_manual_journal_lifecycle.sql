@@ -386,6 +386,12 @@ BEGIN
        OR v_event.payload->>'disposition' IS DISTINCT FROM NEW.disposition
        OR v_event.payload->>'decisionRef' IS DISTINCT FROM NEW.decision_ref
        OR v_event.payload->>'decisionVersion' IS DISTINCT FROM NEW.decision_version::text
+       OR v_event.payload->>'effectiveFrom' IS DISTINCT FROM NEW.effective_from::text
+       OR v_event.payload->>'effectiveTo' IS DISTINCT FROM NEW.effective_to::text
+       OR v_event.payload->>'sourceRef' IS DISTINCT FROM NEW.source_ref
+       OR v_event.payload->>'sourceSha256' IS DISTINCT FROM NEW.source_sha256
+       OR v_event.payload->>'sourceLocator' IS DISTINCT FROM NEW.source_locator
+       OR v_event.payload->>'rationale' IS DISTINCT FROM NEW.rationale
        OR v_event.payload->>'requestSha256' IS DISTINCT FROM NEW.request_sha256
        OR v_event.payload->>'commandId' IS DISTINCT FROM NEW.command_id::text
        OR v_event.payload->>'idempotencyKey' IS DISTINCT FROM NEW.idempotency_key THEN
@@ -532,6 +538,10 @@ BEGIN
         RAISE EXCEPTION 'Manual account authorization requires a verified Owner decision with a source digest.'
             USING ERRCODE='23514';
     END IF;
+
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+        'MDGSM.ACCOUNTING.MANUAL.ACCOUNT|'||p_account_code||'|'||
+        p_account_definition_version::text,0));
 
     SELECT coalesce(max(a.authorization_version),0)+1 INTO v_authorization_version
       FROM accounting.manual_account_authorizations a
@@ -910,14 +920,51 @@ BEGIN
             SELECT 1
               FROM accounting.journal_lines l
              WHERE l.journal_id=p_new.journal_id
-               AND NOT EXISTS (
-                    SELECT 1 FROM accounting.manual_account_authorization_current a
-                     WHERE a.account_code=l.account_code
-                       AND a.account_definition_version=l.account_definition_version
-                       AND a.disposition='ALLOW'
-                       AND p_new.journal_date BETWEEN a.effective_from AND COALESCE(a.effective_to,'infinity'::date))
+               AND (
+                    NOT EXISTS (
+                        SELECT 1
+                          FROM accounting.coa_account_registry r
+                          JOIN accounting.coa_account_definitions d
+                            ON d.account_code=r.account_code
+                           AND d.definition_version=l.account_definition_version
+                           AND d.definition_version=(
+                                SELECT max(current_definition.definition_version)
+                                  FROM accounting.coa_account_definitions current_definition
+                                 WHERE current_definition.account_code=r.account_code)
+                         WHERE r.account_code=l.account_code
+                           AND r.account_id=l.account_id
+                           AND r.record_kind='ACCOUNT'
+                           AND r.account_code<>'110809'
+                           AND d.account_status='ACTIVE'
+                           AND d.canonical_status='CONTROL_ONLY'
+                           AND d.nature IS NOT NULL AND btrim(d.nature)<>''
+                           AND d.normal_balance IS NOT NULL
+                           AND d.subledger_contract IS NULL
+                           AND d.tax_mode_constraint IS NULL
+                           AND (d.effective_from IS NULL OR p_new.journal_date>=d.effective_from)
+                           AND (d.effective_to IS NULL OR p_new.journal_date<=d.effective_to)
+                           AND l.account_definition_snapshot IS NOT DISTINCT FROM jsonb_build_object(
+                                'accountId',r.account_id::text,
+                                'accountCode',r.account_code,
+                                'definitionVersion',d.definition_version,
+                                'definition',to_jsonb(d))
+                           AND EXISTS (
+                                SELECT 1 FROM accounting.coa_current_account_tree t
+                                 WHERE t.node_kind='ACCOUNT'
+                                   AND t.account_code=l.account_code
+                                   AND t.has_children IS FALSE)
+                    )
+                    OR NOT EXISTS (
+                        SELECT 1 FROM accounting.manual_account_authorization_current a
+                         WHERE a.account_code=l.account_code
+                           AND a.account_id=l.account_id
+                           AND a.account_definition_version=l.account_definition_version
+                           AND a.disposition='ALLOW'
+                           AND p_new.journal_date BETWEEN a.effective_from
+                               AND COALESCE(a.effective_to,'infinity'::date))
+               )
         ) THEN
-            RAISE EXCEPTION 'Manual Journal finalization found an account without current exact-version ALLOW.'
+            RAISE EXCEPTION 'Manual Journal finalization requires the exact current CONTROL_ONLY leaf definition and effective evidence-backed ALLOW for every line account.'
                 USING ERRCODE='23514';
         END IF;
     END IF;
@@ -1173,8 +1220,12 @@ BEGIN
        AND aggregate_id=NEW.journal_id
        AND aggregate_version=NEW.aggregate_version;
     IF NOT FOUND OR v_event.event_type IS DISTINCT FROM v_expected_event
+       OR v_event.aggregate_id IS DISTINCT FROM NEW.journal_id
+       OR v_event.aggregate_version IS DISTINCT FROM NEW.aggregate_version
        OR v_event.actor_reference IS DISTINCT FROM NEW.actor_reference
        OR v_event.correlation_reference IS DISTINCT FROM v_receipt.command_id::text
+       OR v_event.payload->>'journalId' IS DISTINCT FROM NEW.journal_id::text
+       OR v_event.payload->>'reason' IS DISTINCT FROM NEW.reason
        OR NOT EXISTS (SELECT 1 FROM accounting.audit_outbox_delivery d
                        WHERE d.event_id=NEW.audit_intent_id AND d.delivery_status='PENDING') THEN
         RAISE EXCEPTION 'Manual Journal history requires the exact same-transaction Accounting AuditIntent and pending Outbox.'
