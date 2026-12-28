@@ -217,6 +217,17 @@ BEGIN
         RAISE EXCEPTION 'Expected CREATED, received %.',v_outcome;
     END IF;
 
+    -- SQL callers cannot bypass Jalali-year validation with NULL (PL/pgSQL IF
+    -- conditions that evaluate NULL are not entered).
+    BEGIN
+        PERFORM outcome FROM accounting.create_fiscal_period(
+            v_accountant,v_accountant_session,1,uuidv7(),uuidv7(),NULL::integer,
+            DATE '2052-03-20',DATE '2053-03-19',repeat('c',64),'NULL Jalali year must be rejected');
+        RAISE EXCEPTION 'FiscalPeriod create accepted a NULL Jalali year.';
+    EXCEPTION WHEN invalid_parameter_value THEN
+        NULL;
+    END;
+
     -- Command replay must return the same period without a second history row.
     SELECT command_id INTO STRICT v_setup
       FROM accounting.period_command_receipts
@@ -287,6 +298,28 @@ BEGIN
         NULL;
     END;
 
+    -- NULL is not a positive close attestation; reject it at the command boundary.
+    BEGIN
+        PERFORM outcome FROM accounting.close_fiscal_period(
+            v_accountant,v_accountant_session,1,uuidv7(),v_period_1432,1,
+            repeat('1',64),'NULL close control must be rejected',
+            TRUE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE,NULL::boolean);
+        RAISE EXCEPTION 'FiscalPeriod close accepted a NULL eighth control.';
+    EXCEPTION WHEN check_violation THEN
+        NULL;
+    END;
+
+    -- A NULL expected version must never disable optimistic concurrency.
+    BEGIN
+        PERFORM outcome FROM accounting.close_fiscal_period(
+            v_accountant,v_accountant_session,1,uuidv7(),v_period_1432,NULL::bigint,
+            repeat('1',64),'NULL close version must be rejected',
+            TRUE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE);
+        RAISE EXCEPTION 'FiscalPeriod close accepted a NULL ExpectedVersion.';
+    EXCEPTION WHEN check_violation THEN
+        NULL;
+    END;
+
     -- Each of the eight attestations is independently mandatory.
     FOR v_control IN 1..8 LOOP
         BEGIN
@@ -344,6 +377,16 @@ BEGIN
             TRUE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE);
         RAISE EXCEPTION 'Stale FiscalPeriod version unexpectedly succeeded.';
     EXCEPTION WHEN serialization_failure THEN
+        NULL;
+    END;
+
+    -- A NULL expected version must be rejected at the request command boundary.
+    BEGIN
+        PERFORM outcome FROM accounting.request_fiscal_period_reopen(
+            v_accountant,v_accountant_session,1,uuidv7(),uuidv7(),v_period_1430,NULL::bigint,
+            repeat('d',64),'NULL reopen version must be rejected');
+        RAISE EXCEPTION 'FiscalPeriod reopen request accepted a NULL ExpectedVersion.';
+    EXCEPTION WHEN invalid_parameter_value THEN
         NULL;
     END;
 
