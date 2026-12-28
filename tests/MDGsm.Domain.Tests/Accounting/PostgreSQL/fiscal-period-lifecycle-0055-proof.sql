@@ -20,6 +20,8 @@ DECLARE
     v_org uuid:=uuidv7();
     v_install uuid:=uuidv7();
     v_setup uuid:=uuidv7();
+    v_existing_org uuid;
+    v_existing_install uuid;
     v_bound_owner uuid;
     v_bound_setup uuid;
     v_branch uuid;
@@ -67,12 +69,15 @@ BEGIN
     -- Resolve the actual disposable Organization root (the schema is a singleton,
     -- but the Accounting period ledger also contains isolated synthetic OrgIds in
     -- unrelated integration proofs). Never derive product scope from ledger row counts.
-    SELECT organization_id,installation_id INTO v_org,v_install
+    SELECT organization_id,installation_id INTO v_existing_org,v_existing_install
       FROM organization.organizations
      WHERE status_code='ACTIVE'
      ORDER BY created_at_utc,organization_id
      LIMIT 1;
-    IF NOT FOUND THEN
+    IF FOUND THEN
+        v_org:=v_existing_org;
+        v_install:=v_existing_install;
+    ELSE
         IF EXISTS (SELECT 1 FROM organization.organizations) THEN
             RAISE EXCEPTION 'FiscalPeriod proof found an existing but inactive Organization singleton.';
         END IF;
