@@ -92,6 +92,7 @@ if "live explicit Allow" not in proof or
    "Viewer User Grant bypassed the Accountant close boundary." not in proof or
    "Viewer User Grant bypassed the Accountant reopen-request boundary." not in proof or
    "Viewer User Grant bypassed the immutable Owner approval boundary." not in proof or
+   "Viewer User Grant bypassed the immutable Owner rejection boundary." not in proof or
    "Owner cannot maker-check" not in proof:
     fail("PostgreSQL proof must reject User Grant role escalation and Owner self-request.");
 

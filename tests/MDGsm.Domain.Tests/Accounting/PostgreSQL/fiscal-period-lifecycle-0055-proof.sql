@@ -315,6 +315,15 @@ BEGIN
         v_accountant,v_accountant_session,1,uuidv7(),v_request_reject,v_period_1406,4,
         repeat('9',64),'Request to reopen for rejection proof');
     IF v_outcome IS DISTINCT FROM 'REQUESTED' THEN RAISE EXCEPTION 'Expected second REQUESTED, received %.',v_outcome; END IF;
+    -- The same Viewer User Grant cannot reject an Owner-only reopen request.
+    BEGIN
+        PERFORM outcome FROM accounting.reject_fiscal_period_reopen(
+            v_viewer,v_viewer_session,1,uuidv7(),v_request_reject,
+            repeat('b',64),'Viewer attempts Owner-only rejection');
+        RAISE EXCEPTION 'Viewer User Grant bypassed the immutable Owner rejection boundary.';
+    EXCEPTION WHEN insufficient_privilege THEN
+        NULL;
+    END;
     SELECT outcome INTO v_outcome
       FROM accounting.reject_fiscal_period_reopen(
         v_owner,v_owner_session,1,uuidv7(),v_request_reject,
