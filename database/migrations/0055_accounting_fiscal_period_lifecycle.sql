@@ -533,7 +533,7 @@ CREATE OR REPLACE FUNCTION accounting.opening_balance_guard_document_update()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog
-AS $
+AS $document_finalization$
 DECLARE
     v_period_status text;
     v_journal_status text;
@@ -605,7 +605,7 @@ BEGIN
 
     RETURN NEW;
 END;
-$;
+$document_finalization$;
 
 -- Replace the whole-row immutable trigger with delete-only protection; UPDATE is
 -- now possible solely through the guarded state/version transition above.
