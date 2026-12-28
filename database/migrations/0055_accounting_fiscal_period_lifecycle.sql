@@ -382,6 +382,7 @@ BEGIN
           (to_jsonb(OLD)-ARRAY['status','version','last_changed_by','last_changed_at_utc','last_audit_event_id','last_audit_intent_id'])
        OR NEW.last_changed_by IS NULL OR btrim(NEW.last_changed_by)=''
        OR NEW.last_changed_at_utc IS NULL OR NOT isfinite(NEW.last_changed_at_utc)
+       OR NEW.last_audit_event_id IS NOT NULL
        OR NEW.last_audit_intent_id IS NULL THEN
         RAISE EXCEPTION 'FiscalPeriod permits only a versioned status transition with immutable AuditIntent metadata.' USING ERRCODE='55000';
     END IF;

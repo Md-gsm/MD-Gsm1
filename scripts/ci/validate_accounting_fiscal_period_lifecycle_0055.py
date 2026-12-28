@@ -77,6 +77,8 @@ update_guard = sql[55].split("CREATE FUNCTION accounting.guard_fiscal_period_upd
     "CREATE FUNCTION accounting.guard_period_reopen_request_insert()",1)[0]
 if update_guard.count("'last_audit_event_id'") != 2:
     fail("Both FiscalPeriod UPDATE JSON projections must exclude last_audit_event_id symmetrically.")
+if "OR NEW.last_audit_event_id IS NOT NULL" not in update_guard:
+    fail("A FiscalPeriod state transition must never persist an undelivered/stale AuditEvent identifier.")
 if "Additional FiscalPeriods must be created through the live-permission-checked lifecycle command." not in sql[55]:
     fail("Direct Runtime INSERT must be blocked for every FiscalPeriod after the initial first-run row.")
 if "CREATE TRIGGER tr_accounting_period_transition_event_insert" not in sql[55]:
