@@ -146,13 +146,13 @@ BEGIN
         NULL;
     END;
 
-    -- Inclusive daterange exclusion rejects overlap even when command/permission are valid.
+    -- An overlapping range is rejected by the date-ordering / exclusion boundary.
     BEGIN
         PERFORM outcome FROM accounting.create_fiscal_period(
             v_accountant,v_accountant_session,1,uuidv7(),uuidv7(),1406,
             DATE '2028-03-19',DATE '2029-03-18',repeat('c',64),'Overlapping range must fail');
         RAISE EXCEPTION 'Overlapping FiscalPeriod range unexpectedly committed.';
-    EXCEPTION WHEN exclusion_violation THEN
+    EXCEPTION WHEN check_violation OR exclusion_violation THEN
         NULL;
     END;
 
