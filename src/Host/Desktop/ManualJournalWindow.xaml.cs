@@ -31,7 +31,7 @@ public partial class ManualJournalWindow : Window
     public ObservableCollection<FiscalPeriodChoice> FiscalPeriods { get; }=[];
     public ManualJournalLineRow? SelectedLine { get; set; }
 
-    public ManualJournalWindow(AuthenticatedIdentityAccessSession session)
+    internal ManualJournalWindow(AuthenticatedIdentityAccessSession session)
     {
         ArgumentNullException.ThrowIfNull(session);
         if(!session.IsUsable||!session.HasPermission("finance.read"))
