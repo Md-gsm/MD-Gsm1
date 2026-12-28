@@ -1540,6 +1540,10 @@ BEGIN
     IF v_journal.status<>'DRAFT' OR v_journal.version<>p_expected_version THEN
         RAISE EXCEPTION 'Manual Journal changed or is finalized; reload the Draft before editing.' USING ERRCODE='40001';
     END IF;
+    IF v_journal.journal_kind='REVERSAL' THEN
+        RAISE EXCEPTION 'Manual reversal lines are generated as the exact inverse of the source Journal and cannot be edited.'
+            USING ERRCODE='23514';
+    END IF;
 
     SELECT * INTO v_period FROM accounting.fiscal_periods
      WHERE period_id=v_journal.fiscal_period_id AND organization_id=v_actor_org
