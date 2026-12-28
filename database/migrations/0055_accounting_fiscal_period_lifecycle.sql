@@ -687,8 +687,8 @@ BEGIN
     IF v_period.status<>'Open' OR v_period.version<>p_expected_version THEN
         RAISE EXCEPTION 'FiscalPeriod status/version changed; reload before closing.' USING ERRCODE='40001';
     END IF;
-    IF EXISTS (SELECT 1 FROM accounting.journals WHERE fiscal_period_id=p_period_id AND status='DRAFT')
-       OR EXISTS (SELECT 1 FROM accounting.opening_balance_documents WHERE fiscal_period_id=p_period_id AND status='DRAFT') THEN
+    IF EXISTS (SELECT 1 FROM accounting.journals AS j WHERE j.fiscal_period_id=p_period_id AND j.status='DRAFT')
+       OR EXISTS (SELECT 1 FROM accounting.opening_balance_documents AS d WHERE d.fiscal_period_id=p_period_id AND d.status='DRAFT') THEN
         RAISE EXCEPTION 'FiscalPeriod cannot close while draft Journals or opening-balance documents remain.' USING ERRCODE='23514';
     END IF;
     IF to_regclass('accounting.manual_journal_approval_requests') IS NOT NULL THEN
