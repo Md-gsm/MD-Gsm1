@@ -18,7 +18,48 @@ public sealed class GenericPostingWriterTests
         var result = await writer.PostAsync(fixture.Envelope());
 
         Assert.Equal(GenericPostingOutcome.SourceEventRejected, result.Outcome);
+        Assert.Equal("accounting_posting_source_validator_not_registered", result.ReasonCode);
+        Assert.Equal(1, fixture.SourceModules.Calls);
+        Assert.Equal(0, fixture.RuleCatalog.Calls);
+        Assert.Equal(0, fixture.Persistence.Calls);
+    }
+
+    [Fact]
+    public async Task Source_event_without_an_active_database_validator_is_rejected_before_domain_validation()
+    {
+        var fixture = new Fixture { };
+        fixture.SourceModules.ValidatorVersion = null;
+        var writer = fixture.CreateWriter([new CopyingValidator("Sales")]);
+        var result = await writer.PostAsync(fixture.Envelope());
+        Assert.Equal(GenericPostingOutcome.SourceEventRejected, result.Outcome);
         Assert.Equal("accounting_posting_source_module_not_registered", result.ReasonCode);
+        Assert.Equal(1, fixture.SourceModules.Calls);
+        Assert.Equal(0, fixture.RuleCatalog.Calls);
+        Assert.Equal(0, fixture.Persistence.Calls);
+    }
+
+    [Fact]
+    public async Task Database_validator_version_must_match_an_exact_installed_validator()
+    {
+        var fixture = new Fixture();
+        fixture.SourceModules.ValidatorVersion = 2;
+        var writer = fixture.CreateWriter([new CopyingValidator("Sales", "TEST_SOURCE_EVENT", 1)]);
+        var result = await writer.PostAsync(fixture.Envelope());
+        Assert.Equal(GenericPostingOutcome.SourceEventRejected, result.Outcome);
+        Assert.Equal("accounting_posting_source_validator_not_registered", result.ReasonCode);
+        Assert.Equal(0, fixture.RuleCatalog.Calls);
+        Assert.Equal(0, fixture.Persistence.Calls);
+    }
+
+    [Fact]
+    public async Task Source_module_registry_outage_is_unavailable_and_never_falls_back_to_any_validator()
+    {
+        var fixture = new Fixture();
+        fixture.SourceModules.ThrowOnFind = true;
+        var writer = fixture.CreateWriter([new CopyingValidator("Sales")]);
+        var result = await writer.PostAsync(fixture.Envelope());
+        Assert.Equal(GenericPostingOutcome.Unavailable, result.Outcome);
+        Assert.Equal("accounting_posting_source_module_registry_unavailable", result.ReasonCode);
         Assert.Equal(0, fixture.RuleCatalog.Calls);
         Assert.Equal(0, fixture.Persistence.Calls);
     }
@@ -294,11 +335,25 @@ public sealed class GenericPostingWriterTests
     }
 
     [Fact]
-    public void Validator_registry_rejects_duplicate_module_ownership()
+    public void Validator_registry_routes_multiple_event_types_and_versions_without_ambiguity()
     {
-        var first = new CopyingValidator("Sales");
-        var second = new CopyingValidator("Sales");
+        var saleV1 = new CopyingValidator("Sales", "SALE_FINALIZED", 1);
+        var paymentV1 = new CopyingValidator("Sales", "PAYMENT_RECEIVED", 1);
+        var saleV2 = new CopyingValidator("Sales", "SALE_FINALIZED", 2);
+        var registry = new PostingSourceEventValidatorRegistry([saleV1, paymentV1, saleV2]);
+        Assert.Same(saleV1, registry.Resolve("Sales", "SALE_FINALIZED", 1));
+        Assert.Same(paymentV1, registry.Resolve("Sales", "PAYMENT_RECEIVED", 1));
+        Assert.Same(saleV2, registry.Resolve("Sales", "SALE_FINALIZED", 2));
+        Assert.Null(registry.Resolve("Sales", "SALE_FINALIZED", 3));
+        Assert.Null(registry.Resolve("Inventory", "SALE_FINALIZED", 1));
+        Assert.Null(registry.Resolve("Sales", "SALE_FINALIZED", 0));
+    }
 
+    [Fact]
+    public void Validator_registry_rejects_duplicate_exact_module_event_version_ownership()
+    {
+        var first = new CopyingValidator("Sales", "SALE_FINALIZED", 1);
+        var second = new CopyingValidator("Sales", "SALE_FINALIZED", 1);
         Assert.Throws<InvalidOperationException>(() =>
             new PostingSourceEventValidatorRegistry([first, second]));
     }
@@ -336,9 +391,11 @@ public sealed class GenericPostingWriterTests
         public AmountCalculator AmountCalculator { get; }
         public PersistenceStore Persistence { get; }
         public TaxPolicyCatalog TaxPolicies { get; }
+        public SourceModuleCatalog SourceModules { get; } = new();
 
         public GenericPostingWriter CreateWriter(IEnumerable<IPostingSourceEventValidator> validators) =>
             new(
+                SourceModules,
                 new PostingSourceEventValidatorRegistry(validators),
                 TaxPolicies,
                 Preflight,
@@ -362,6 +419,24 @@ public sealed class GenericPostingWriterTests
                 "owner-user",
                 "corr-001",
                 values ?? new Dictionary<string, string>(StringComparer.Ordinal) { ["amount_irr"] = "100" });
+    }
+
+    private sealed class SourceModuleCatalog : IPostingSourceModuleCatalog
+    {
+        public int? ValidatorVersion { get; set; } = 1;
+        public bool ThrowOnFind { get; set; }
+        public int Calls { get; private set; }
+        public ValueTask<int?> FindActiveValidatorVersionAsync(
+            string sourceModule, string sourceEventType, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Calls++;
+            if (ThrowOnFind) throw new InvalidOperationException("Simulated source registry outage.");
+            if (!string.Equals(sourceModule, "Sales", StringComparison.Ordinal) ||
+                !string.Equals(sourceEventType, "TEST_SOURCE_EVENT", StringComparison.Ordinal))
+                return ValueTask.FromResult<int?>(null);
+            return ValueTask.FromResult(ValidatorVersion);
+        }
     }
 
     private sealed class RuleCatalog(PostingRuleDefinition rule) : IPostingRuleCatalog
@@ -460,9 +535,13 @@ public sealed class GenericPostingWriterTests
         }
     }
 
-    private class CopyingValidator(string sourceModule) : IPostingSourceEventValidator
+    private class CopyingValidator(
+        string sourceModule, string sourceEventType = "TEST_SOURCE_EVENT", int validatorVersion = 1)
+        : IPostingSourceEventValidator
     {
         public string SourceModule { get; } = sourceModule;
+        public string SourceEventType { get; } = sourceEventType;
+        public int ValidatorVersion { get; } = validatorVersion;
 
         public virtual ValueTask<ValidatedPostingSourceEvent?> ValidateAsync(
             PostingSourceEventEnvelope envelope,
@@ -492,9 +571,12 @@ public sealed class GenericPostingWriterTests
 
     private sealed class DelegateValidator(
         string sourceModule,
-        Func<PostingSourceEventEnvelope, ValidatedPostingSourceEvent> validate) : IPostingSourceEventValidator
+        Func<PostingSourceEventEnvelope, ValidatedPostingSourceEvent> validate,
+        string sourceEventType = "TEST_SOURCE_EVENT", int validatorVersion = 1) : IPostingSourceEventValidator
     {
         public string SourceModule { get; } = sourceModule;
+        public string SourceEventType { get; } = sourceEventType;
+        public int ValidatorVersion { get; } = validatorVersion;
 
         public ValueTask<ValidatedPostingSourceEvent?> ValidateAsync(
             PostingSourceEventEnvelope envelope,
