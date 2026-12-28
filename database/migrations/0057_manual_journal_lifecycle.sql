@@ -1927,8 +1927,9 @@ ALTER FUNCTION accounting.list_manual_journals(uuid,uuid,bigint,uuid,text,intege
 
 REVOKE ALL ON TABLE accounting.manual_account_authorizations,
     accounting.manual_journal_command_receipts,accounting.manual_journal_history FROM PUBLIC;
-REVOKE ALL ON TABLE accounting.manual_account_authorizations,
-    accounting.manual_journal_command_receipts,accounting.manual_journal_history FROM mdgsm_runtime;
+-- Runtime is provisioned after all application migrations. The separate
+-- accounting-first-run-runtime-role-grants.sql script revokes the whole schema
+-- before granting the exact fixed-function surface; do not assume the role exists here.
 REVOKE ALL ON FUNCTION accounting.manual_journal_guard_authorization_insert(),
     accounting.record_manual_account_authorization(uuid,uuid,bigint,uuid,text,text,text,integer,text,date,date,text,smallint,text),
     accounting.manual_journal_reject_mutation(),
@@ -1951,15 +1952,9 @@ REVOKE ALL ON FUNCTION
     accounting.list_manual_journals(uuid,uuid,bigint,uuid,text,integer,timestamptz)
 FROM PUBLIC;
 
-GRANT EXECUTE ON FUNCTION
-    accounting.record_manual_account_authorization(uuid,uuid,bigint,uuid,text,text,text,integer,text,date,date,text,smallint,text),
-    accounting.create_manual_journal(uuid,uuid,bigint,uuid,uuid,text,text,uuid,uuid,date,text,uuid,text,text,text),
-    accounting.update_manual_journal_draft(uuid,uuid,bigint,uuid,text,text,uuid,bigint,date,text,text,text,jsonb),
-    accounting.finalize_manual_journal(uuid,uuid,bigint,uuid,text,text,uuid,bigint,text),
-    accounting.get_manual_journal(uuid,uuid,bigint,uuid),
-    accounting.list_manual_journal_accounts(uuid,uuid,bigint,date),
-    accounting.list_manual_journals(uuid,uuid,bigint,uuid,text,integer,timestamptz)
-TO mdgsm_runtime;
+-- Fixed Runtime grants are intentionally applied only by
+-- database/operations/accounting-first-run-runtime-role-grants.sql after the
+-- restricted mdgsm_runtime role has been created and verified.
 
 COMMENT ON TABLE accounting.manual_account_authorizations IS
     'Append-only, evidence-backed exact COA definition version authorization for manual Journal entries. Missing or latest BLOCK means blocked; no account is seeded ALLOW. Every authorization is recorded by the live immutable Product Owner and has a same-transaction AuditIntent/Outbox.';
