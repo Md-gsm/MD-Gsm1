@@ -110,7 +110,7 @@ public static class AccountingFiscalPeriodEndpoints
         {
             await using var connection=await dataSource.OpenConnectionAsync(cancellationToken);
             await using var transaction=await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted,cancellationToken);
-            // Existing matrix: Accountant/Owner can request; only Owner can decide.
+            // Maker-checker: an Accountant requests; the immutable Product Owner independently decides.
             var permission=await authorization.EvaluateCurrentPermissionInTransactionAsync(
                 ClosePermission,connection,transaction,cancellationToken);
             var denied=PermissionFailure(permission);

@@ -190,6 +190,11 @@ for token in ("period_transition_events","period_reopen_request_events","FiscalP
               "opening_balance_guard_document_insert()","opening_balance_guard_journal_insert()"):
     if token not in proof:
         fail(f"PostgreSQL proof is missing {token}.")
+for token in ("opening_balance_guard_journal_update()","opening_balance_guard_document_update()",
+              "v_period_status IS DISTINCT FROM ''Open''","OLD.status <> ''DRAFT'' OR NEW.status <> ''FINALIZED''",
+              "TRUNCATE accounting.period_transition_events"):
+    if token not in proof:
+        fail(f"PostgreSQL proof is missing closed-period finalization/append-only evidence: {token}.")
 
 linux = read("scripts/ci/test_accounting_fiscal_period_0055.sh")
 windows = read("scripts/ci/Test-AccountingFiscalPeriod0055Concurrency.ps1")

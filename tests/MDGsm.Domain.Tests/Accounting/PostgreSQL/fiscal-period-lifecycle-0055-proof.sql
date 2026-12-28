@@ -344,6 +344,27 @@ BEGIN
     EXCEPTION WHEN SQLSTATE '55000' THEN
         NULL;
     END;
+    BEGIN
+        DELETE FROM accounting.period_transition_events
+         WHERE period_id=v_period_1406 AND aggregate_version=2;
+        RAISE EXCEPTION 'Append-only FiscalPeriod history DELETE unexpectedly succeeded.';
+    EXCEPTION WHEN SQLSTATE '55000' THEN
+        NULL;
+    END;
+    BEGIN
+        TRUNCATE accounting.period_transition_events;
+        RAISE EXCEPTION 'Append-only FiscalPeriod history TRUNCATE unexpectedly succeeded.';
+    EXCEPTION WHEN SQLSTATE '55000' THEN
+        NULL;
+    END;
+    BEGIN
+        DELETE FROM accounting.period_command_receipts
+         WHERE command_id IN (SELECT command_id FROM accounting.period_transition_events
+                               WHERE period_id=v_period_1406);
+        RAISE EXCEPTION 'FiscalPeriod command receipts DELETE unexpectedly succeeded.';
+    EXCEPTION WHEN SQLSTATE '55000' THEN
+        NULL;
+    END;
 
     IF (SELECT count(*) FROM accounting.period_transition_events WHERE period_id=v_period_1406)<>4 THEN
         RAISE EXCEPTION 'FiscalPeriod transition history must contain exactly four versioned events.';
@@ -384,6 +405,42 @@ BEGIN
            AND position('FOR UPDATE' IN upper(pg_catalog.pg_get_functiondef(p.oid)))>0
     ) THEN
         RAISE EXCEPTION 'Both opening-balance and journal draft inserts must use the strong FiscalPeriod row lock.';
+    END IF;
+
+    -- Finalization is an independent Draft -> Finalized command. Both the
+    -- Journal and its source Opening Balance document remain guarded by Open-period
+    -- validation; the Journal takes the same strong period row lock as Close.
+    IF position('FOR UPDATE' IN upper(pg_catalog.pg_get_functiondef(
+           'accounting.opening_balance_guard_journal_update()'::regprocedure)))=0
+       OR position('v_period_status IS DISTINCT FROM ''Open''' IN
+           pg_catalog.pg_get_functiondef('accounting.opening_balance_guard_journal_update()'::regprocedure))=0
+       OR position('v_journal_status IS DISTINCT FROM ''FINALIZED''' IN
+           pg_catalog.pg_get_functiondef('accounting.opening_balance_guard_document_update()'::regprocedure))=0
+       OR position('OLD.status <> ''DRAFT'' OR NEW.status <> ''FINALIZED''' IN
+           pg_catalog.pg_get_functiondef('accounting.opening_balance_guard_document_update()'::regprocedure))=0 THEN
+        RAISE EXCEPTION 'Opening Balance Journal/document finalization must remain one-way and locked to an Open FiscalPeriod.';
+    END IF;
+
+    -- Append-only receipts, transition rows and reopen-request decisions reject
+    -- all row mutation verbs and table truncation.
+    IF (SELECT count(*) FROM pg_catalog.pg_trigger
+         WHERE tgrelid IN (
+             'accounting.period_command_receipts'::regclass,
+             'accounting.period_transition_events'::regclass,
+             'accounting.period_reopen_requests'::regclass,
+             'accounting.period_reopen_request_events'::regclass)
+           AND NOT tgisinternal
+           AND (tgtype & 16)=16
+           AND (tgtype & 8)=8)<4
+       OR (SELECT count(*) FROM pg_catalog.pg_trigger
+         WHERE tgrelid IN (
+             'accounting.period_command_receipts'::regclass,
+             'accounting.period_transition_events'::regclass,
+             'accounting.period_reopen_requests'::regclass,
+             'accounting.period_reopen_request_events'::regclass)
+           AND NOT tgisinternal
+           AND (tgtype & 32)=32)<4 THEN
+        RAISE EXCEPTION 'FiscalPeriod receipts/history need both UPDATE/DELETE and TRUNCATE guards.';
     END IF;
 
     -- Persist test principal/race period identifiers for the two-session shell proof.
