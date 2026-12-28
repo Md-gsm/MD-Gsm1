@@ -503,7 +503,7 @@ public partial class ManualJournalWindow : Window
             return false;
         try
         {
-            var value= new DateTime(year,month,day,_persianCalendar);
+            var value=_persianCalendar.ToDateTime(year,month,day,0,0,0,0);
             date=DateOnly.FromDateTime(value);
             return true;
         }
