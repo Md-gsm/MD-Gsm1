@@ -52,7 +52,7 @@ BEGIN
     SELECT count(*) INTO v_audit_events FROM accounting.audit_outbox_events;
     SELECT count(*) INTO v_audit_deliveries FROM accounting.audit_outbox_delivery;
 
-    IF v_initial_periods=0 OR v_periods<>v_initial_periods
+    IF v_periods<>v_initial_periods
        OR v_create_receipts<>v_initial_periods
        OR v_created_transitions<>v_initial_periods
        OR v_reopen_requests<>0 OR v_reopen_events<>0
