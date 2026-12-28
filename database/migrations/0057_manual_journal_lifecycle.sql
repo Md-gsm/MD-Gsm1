@@ -55,8 +55,8 @@ CREATE TABLE accounting.manual_account_authorizations (
     command_id uuid NOT NULL UNIQUE,
     idempotency_key char(64) NOT NULL UNIQUE CHECK (idempotency_key ~ '^[0-9a-f]{64}$'),
     request_sha256 char(64) NOT NULL CHECK (request_sha256 ~ '^[0-9a-f]{64}$'),
-    recorded_by_account_id uuid NOT NULL REFERENCES identity.accounts(account_id) ON DELETE RESTRICT,
-    approved_by_account_id uuid NOT NULL REFERENCES identity.accounts(account_id) ON DELETE RESTRICT,
+    recorded_by_account_id uuid NOT NULL,
+    approved_by_account_id uuid NOT NULL,
     audit_intent_id uuid NOT NULL REFERENCES accounting.audit_outbox_events(event_id) ON DELETE RESTRICT,
     recorded_at_utc timestamptz NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (account_code,account_definition_version,authorization_version),
@@ -244,7 +244,9 @@ ALTER TABLE accounting.audit_outbox_events
         'GeneralPostingJournalCreated','GeneralPostingJournalFinalized','GeneralPostingJournalReversed',
         'ManualAccountAuthorizationRecorded',
         'ManualJournalCreated','ManualJournalDraftUpdated','ManualJournalFinalized',
-        'ManualJournalCorrectionCreated','ManualJournalReversalCreated'
+        'ManualJournalCorrectionCreated','ManualJournalReversalCreated',
+        'FiscalPeriodCreated','FiscalPeriodClosed','FiscalPeriodReopenRequested',
+        'FiscalPeriodReopenApproved','FiscalPeriodReopenRejected','FiscalPeriodReopened'
     ));
 
 CREATE FUNCTION accounting.manual_journal_reject_mutation()
@@ -1101,7 +1103,12 @@ BEGIN
     IF NOT FOUND OR v_receipt.result_version<>NEW.aggregate_version
        OR v_receipt.actor_account_id IS DISTINCT FROM NEW.actor_account_id
        OR v_receipt.actor_reference IS DISTINCT FROM NEW.actor_reference
-       OR v_receipt.reason IS DISTINCT FROM NEW.reason THEN
+       OR v_receipt.reason IS DISTINCT FROM NEW.reason
+       OR (NEW.event_type='CREATED' AND v_receipt.operation<>'CREATE')
+       OR (NEW.event_type='DRAFT_UPDATED' AND v_receipt.operation<>'DRAFT_UPDATE')
+       OR (NEW.event_type='FINALIZED' AND v_receipt.operation<>'FINALIZE')
+       OR (NEW.event_type='CORRECTED' AND v_receipt.operation<>'CORRECTION')
+       OR (NEW.event_type='REVERSED' AND v_receipt.operation<>'REVERSAL') THEN
         RAISE EXCEPTION 'Manual Journal history must match the exact immutable command receipt.'
             USING ERRCODE='23514';
     END IF;
