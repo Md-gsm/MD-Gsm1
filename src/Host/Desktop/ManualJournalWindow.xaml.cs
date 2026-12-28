@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using System.Numerics;
 using System.Net.Http;
 using System.Text.Json;
 using System.Windows;
@@ -267,7 +268,8 @@ public partial class ManualJournalWindow : Window
 
     private async Task CreateDraftAsync()
     {
-        if(!RequirePermission("finance.voucher.create"))return;
+        var requiredPermission=CurrentJournalKind=="REVERSAL"?"finance.voucher.reverse":"finance.voucher.create";
+        if(!RequirePermission(requiredPermission))return;
         if(FiscalPeriodComboBox.SelectedItem is not FiscalPeriodChoice period)
         {
             StatusText.Text="ابتدا یک دورهٔ مالی باز انتخاب کنید.";
@@ -405,16 +407,18 @@ public partial class ManualJournalWindow : Window
         var live=_session.IsUsable;
         var hasRead=live&&_session.HasPermission("finance.read");
         var canCreate=live&&_session.HasPermission("finance.voucher.create");
+        var canReverse=live&&_session.HasPermission("finance.voucher.reverse");
+        var canCreateCurrent=CurrentJournalKind=="REVERSAL"?canReverse:canCreate;
         var canPost=live&&_session.HasPermission("finance.voucher.post");
         var dateValid=TryParsePersianDate(JournalDateBox.Text,out _);
         var periodOpen=FiscalPeriodComboBox.SelectedItem is FiscalPeriodChoice choice&&choice.Period.Status=="Open";
         var isDraft=_currentStatus=="DRAFT";
         var isSelected=_currentJournalId is not null;
-        CreateDraftButton.IsEnabled=canCreate&&periodOpen&&dateValid;
+        CreateDraftButton.IsEnabled=canCreateCurrent&&periodOpen&&dateValid;
         AddLineButton.IsEnabled=canCreate&&isDraft&&AllowedAccounts.Count>0;
         RemoveLineButton.IsEnabled=canCreate&&isDraft&&JournalLinesGrid.SelectedItem is not null;
         SaveDraftButton.IsEnabled=canCreate&&isDraft;
-        FinalizeButton.IsEnabled=canPost&&isDraft;
+        FinalizeButton.IsEnabled=canPost&&isDraft&&HasBalancedLines();
         var readOnly=!isDraft&&isSelected;
         JournalDateBox.IsEnabled=!isSelected||isDraft;
         DocumentReferenceBox.IsEnabled=!isSelected||isDraft;
@@ -424,6 +428,28 @@ public partial class ManualJournalWindow : Window
         FiscalPeriodComboBox.IsEnabled=!isSelected||isDraft;
         JournalLinesGrid.IsReadOnly=readOnly||!canCreate||AllowedAccounts.Count==0;
         _=hasRead;
+    }
+
+    private bool HasBalancedLines()
+    {
+        if(Lines.Count<2)return false;
+        BigInteger debits=BigInteger.Zero;
+        BigInteger credits=BigInteger.Zero;
+        foreach(var line in Lines)
+        {
+            if(line.DebitIrr<0||line.CreditIrr<0||
+               (line.DebitIrr>0)==(line.CreditIrr>0))return false;
+            if(CurrentJournalKind!="REVERSAL")
+            {
+                var account=AllowedAccounts.FirstOrDefault(x=>x.AccountCode==line.AccountCode);
+                if(account is null)return false;
+                if(account.NormalBalance=="DEBIT"&&line.DebitIrr<=0)return false;
+                if(account.NormalBalance=="CREDIT"&&line.CreditIrr<=0)return false;
+            }
+            debits+=line.DebitIrr;
+            credits+=line.CreditIrr;
+        }
+        return debits>0&&credits>0&&debits==credits&&debits<=long.MaxValue;
     }
 
     private bool RequireLiveSession()
