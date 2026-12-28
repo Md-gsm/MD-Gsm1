@@ -378,13 +378,16 @@ public partial class ManualJournalWindow : Window
             return;
         }
 
-        // Persist the visible editor state before finalizing. This avoids finalizing
-        // an older server snapshot while newer line edits remain only in the grid.
-        if(!await SaveDraftAsync())return;
-        if(_currentJournalId!=journalId||_currentStatus!="DRAFT")return;
+        // Persist the visible editor state before the first Finalize command. If a
+        // previous Finalize response was lost, retry that exact command/receipt without
+        // issuing a new Draft update that would advance its expected version.
         if(_pendingFinalize is null)
+        {
+            if(!await SaveDraftAsync())return;
+            if(_currentJournalId!=journalId||_currentStatus!="DRAFT")return;
             _pendingFinalize=new ManualJournalFinalizeRequest(Guid.CreateVersion7(),_currentVersion,
                 "نهایی‌سازی سند دستی از رابط کاربری");
+        }
         try
         {
             var response=await _session.Connection.ManualJournalApiClient.FinalizeAsync(
