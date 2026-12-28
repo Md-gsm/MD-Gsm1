@@ -57,7 +57,7 @@ DECLARE
     v_history_count integer;
 BEGIN
     -- Use the real immutable Product Owner binding and its current unrevoked proof session.
-    SELECT b.account_id,s.session_id,a.credential_version_at_issue
+    SELECT b.account_id,s.session_id,s.credential_version_at_issue
       INTO v_owner,v_session,v_credential_version
       FROM identity.product_owner_bindings b
       JOIN identity.accounts a ON a.account_id=b.account_id
