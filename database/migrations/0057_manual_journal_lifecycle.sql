@@ -1143,6 +1143,7 @@ $$;
 CREATE FUNCTION accounting.manual_journal_deferred_balance_trigger()
 RETURNS trigger
 LANGUAGE plpgsql
+SECURITY DEFINER
 SET search_path=pg_catalog,accounting
 AS $$
 BEGIN
