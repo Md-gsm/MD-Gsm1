@@ -13,6 +13,7 @@
     <ProjectReference Include="..\..\BuildingBlocks\MDGsm.Client\MDGsm.Client.csproj" />
     <ProjectReference Include="..\Client\MDGsm.Host.Client.csproj" />
     <ProjectReference Include="..\..\Modules\Accounting\Contracts\MDGsm.Accounting.Contracts.csproj" />
+    <Compile Include="..\Client\FiscalPeriodApiClient.cs" Link="FiscalPeriodApiClient.cs" />
     <Compile Include="..\Client\ManualJournalApiClient.cs" Link="ManualJournalApiClient.cs" />
     <None Update="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Assets\menu-catalog-fa.json" CopyToOutputDirectory="PreserveNewest" />
