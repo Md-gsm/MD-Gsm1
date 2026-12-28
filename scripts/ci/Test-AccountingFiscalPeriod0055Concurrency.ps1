@@ -13,7 +13,7 @@ $marker = & $PsqlPath -h $PostgresHost -p "$Port" -U postgres -d postgres -XAt -
 if ($LASTEXITCODE -ne 0 -or "$marker" -notlike '*MDGSM_DISPOSABLE_TEST_DB*') { throw 'Refusing unmarked PostgreSQL database.' }
 
 function Invoke-Psql([string]$Sql) {
-    $out = & $PsqlPath -h $PostgresHost -p "$Port" -U postgres -d $DatabaseName -X -v ON_ERROR_STOP=1 -c $Sql 2>&1
+    $out = & $PsqlPath -h $PostgresHost -p "$Port" -U postgres -d $DatabaseName -XAt -v ON_ERROR_STOP=1 -c $Sql 2>&1
     return [pscustomobject]@{ ExitCode=$LASTEXITCODE; Output=($out -join [Environment]::NewLine) }
 }
 function Invoke-PsqlFile([string]$Path) {
