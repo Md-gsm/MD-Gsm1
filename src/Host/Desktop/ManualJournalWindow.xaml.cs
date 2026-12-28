@@ -314,49 +314,58 @@ public partial class ManualJournalWindow : Window
         }
         catch(Exception exception) when(IsExpectedApiFailure(exception))
         {
+            if(IsDefinitiveRejection(exception))_pendingCreate=null;
             ShowApiError("ایجاد پیش‌نویس",exception);
-            StatusText.Text+=" برای جلوگیری از ثبت تکراری، فرمان نامشخص با همان شناسه نگه داشته شد؛ درخواست بعدی دقیقاً همان فرمان را تکرار می‌کند.";
+            StatusText.Text+=IsDefinitiveRejection(exception)
+                ?" فرمان رد شد؛ پس از اصلاح داده‌ها فرمان تازه‌ای ساخته می‌شود."
+                :" نتیجهٔ فرمان هنوز قطعی نیست؛ همان شناسه برای تطبیق رسید نگه داشته شد.";
         }
     }
 
-    private async Task SaveDraftAsync()
+    private async Task<bool> SaveDraftAsync()
     {
-        if(!RequirePermission("finance.voucher.create"))return;
+        if(!RequirePermission("finance.voucher.create"))return false;
         if(_currentJournalId is not Guid journalId||_currentStatus!="DRAFT")
         {
             StatusText.Text="برای ذخیره، ابتدا یک پیش‌نویس ایجاد یا انتخاب کنید.";
-            return;
+            return false;
         }
         if(!TryParsePersianDate(JournalDateBox.Text,out var date))
         {
             StatusText.Text="تاریخ شمسی معتبر وارد کنید.";
-            return;
+            return false;
         }
         if(FiscalPeriodComboBox.SelectedItem is not FiscalPeriodChoice period||!period.AllowsPostingDate(date))
         {
             StatusText.Text="تاریخ باید داخل یک دورهٔ باز متعلق به فروشگاه باشد.";
-            return;
+            return false;
         }
         JournalLinesGrid.CommitEdit(DataGridEditingUnit.Cell,true);
         JournalLinesGrid.CommitEdit(DataGridEditingUnit.Row,true);
-        var lines=Lines.Select(row=>new ManualJournalLineInput(
-            row.AccountCode,row.DebitIrr,row.CreditIrr,ParseDimensions(row.DimensionsJson))).ToArray();
-        if(_pendingUpdate is null)
-            _pendingUpdate=new ManualJournalDraftUpdateRequest(Guid.CreateVersion7(),_currentVersion,date,
-                DocumentReferenceBox.Text.Trim(),MemoBox.Text,"ویرایش پیش‌نویس سند دستی از رابط کاربری",lines);
         try
         {
+            var lines=Lines.Select(row=>new ManualJournalLineInput(
+                row.AccountCode,row.DebitIrr,row.CreditIrr,ParseDimensions(row.DimensionsJson))).ToArray();
+            if(_pendingUpdate is null)
+                _pendingUpdate=new ManualJournalDraftUpdateRequest(Guid.CreateVersion7(),_currentVersion,date,
+                    DocumentReferenceBox.Text.Trim(),MemoBox.Text,"ویرایش پیش‌نویس سند دستی از رابط کاربری",lines);
             var response=await _session.Connection.ManualJournalApiClient.UpdateDraftAsync(
                 _session.AccessToken,journalId,_pendingUpdate);
             _pendingUpdate=null;
             _currentVersion=response.Version;
             StatusText.Text=$"پیش‌نویس ذخیره شد؛ نسخهٔ {_currentVersion}.";
             await ReloadAsync();
+            return true;
         }
         catch(Exception exception) when(IsExpectedApiFailure(exception))
         {
+            if(IsDefinitiveRejection(exception))_pendingUpdate=null;
             ShowApiError("ذخیرهٔ پیش‌نویس",exception);
-            StatusText.Text+=" فرمان نامشخص با همان شناسه نگه داشته شد؛ قبل از تغییر محتوا، وضعیت سند را بازخوانی کنید.";
+            StatusText.Text+=IsDefinitiveRejection(exception)
+                ?" فرمان رد شد؛ داده‌ها را اصلاح یا سند را بازخوانی کنید."
+                :" نتیجهٔ فرمان نامشخص است؛ همان شناسه تا تطبیق رسید حفظ شد و ویرایش موقتاً قفل است.";
+            UpdateCommandAvailability();
+            return false;
         }
     }
 
@@ -368,6 +377,11 @@ public partial class ManualJournalWindow : Window
             StatusText.Text="فقط پیش‌نویس قابل نهایی‌سازی است.";
             return;
         }
+
+        // Persist the visible editor state before finalizing. This avoids finalizing
+        // an older server snapshot while newer line edits remain only in the grid.
+        if(!await SaveDraftAsync())return;
+        if(_currentJournalId!=journalId||_currentStatus!="DRAFT")return;
         if(_pendingFinalize is null)
             _pendingFinalize=new ManualJournalFinalizeRequest(Guid.CreateVersion7(),_currentVersion,
                 "نهایی‌سازی سند دستی از رابط کاربری");
@@ -383,8 +397,12 @@ public partial class ManualJournalWindow : Window
         }
         catch(Exception exception) when(IsExpectedApiFailure(exception))
         {
+            if(IsDefinitiveRejection(exception))_pendingFinalize=null;
             ShowApiError("نهایی‌سازی سند",exception);
-            StatusText.Text+=" فرمان نهایی‌سازی نامشخص با همان شناسه نگه داشته شد؛ پیش از فرمان جدید، سند را بازخوانی کنید.";
+            StatusText.Text+=IsDefinitiveRejection(exception)
+                ?" فرمان رد شد؛ وضعیت سند را بازخوانی کنید."
+                :" نتیجهٔ نهایی‌سازی نامشخص است؛ همان شناسه تا تطبیق رسید نگه داشته شد.";
+            UpdateCommandAvailability();
         }
     }
 
@@ -415,18 +433,24 @@ public partial class ManualJournalWindow : Window
         var isDraft=_currentStatus=="DRAFT";
         var isSelected=_currentJournalId is not null;
         CreateDraftButton.IsEnabled=canCreateCurrent&&periodOpen&&dateValid;
-        AddLineButton.IsEnabled=canCreate&&isDraft&&AllowedAccounts.Count>0;
-        RemoveLineButton.IsEnabled=canCreate&&isDraft&&JournalLinesGrid.SelectedItem is not null;
-        SaveDraftButton.IsEnabled=canCreate&&isDraft;
-        FinalizeButton.IsEnabled=canPost&&isDraft&&HasBalancedLines();
+        var pendingCreate=_pendingCreate is not null;
+        var pendingUpdate=_pendingUpdate is not null;
+        var pendingFinalize=_pendingFinalize is not null;
+        AddLineButton.IsEnabled=canCreate&&isDraft&&AllowedAccounts.Count>0&&!pendingUpdate&&!pendingFinalize;
+        RemoveLineButton.IsEnabled=canCreate&&isDraft&&JournalLinesGrid.SelectedItem is not null&&!pendingUpdate&&!pendingFinalize;
+        SaveDraftButton.IsEnabled=canCreate&&isDraft&&!pendingFinalize;
+        FinalizeButton.IsEnabled=canPost&&isDraft&&!pendingUpdate&&
+            (pendingFinalize||HasBalancedLines());
         var readOnly=!isDraft&&isSelected;
-        JournalDateBox.IsEnabled=!isSelected||isDraft;
-        DocumentReferenceBox.IsEnabled=!isSelected||isDraft;
-        ParentJournalIdBox.IsEnabled=!isSelected && CurrentJournalKind is ("CORRECTION" or "REVERSAL");
-        MemoBox.IsEnabled=!isSelected||isDraft;
-        JournalKindComboBox.IsEnabled=!isSelected;
-        FiscalPeriodComboBox.IsEnabled=!isSelected||isDraft;
-        JournalLinesGrid.IsReadOnly=readOnly||!canCreate||AllowedAccounts.Count==0;
+        var editorEnabled=(!isSelected||isDraft)&&!pendingCreate&&!pendingUpdate&&!pendingFinalize;
+        JournalDateBox.IsEnabled=editorEnabled;
+        DocumentReferenceBox.IsEnabled=editorEnabled;
+        ParentJournalIdBox.IsEnabled=editorEnabled && CurrentJournalKind is ("CORRECTION" or "REVERSAL");
+        MemoBox.IsEnabled=editorEnabled;
+        JournalKindComboBox.IsEnabled=!isSelected&&!pendingCreate;
+        FiscalPeriodComboBox.IsEnabled=editorEnabled;
+        JournalLinesGrid.IsReadOnly=readOnly||!canCreate||AllowedAccounts.Count==0||
+            pendingCreate||pendingUpdate||pendingFinalize;
         _=hasRead;
     }
 
@@ -474,6 +498,11 @@ public partial class ManualJournalWindow : Window
 
     private void ShowApiError(string title,Exception exception) =>
         StatusText.Text=title+" ناموفق بود: "+SafeFailure(exception);
+
+    private static bool IsDefinitiveRejection(Exception exception) =>
+        exception is ApiClientException api &&
+            (int)api.StatusCode >= 400 && (int)api.StatusCode < 500
+        || exception is ArgumentException or InvalidOperationException;
 
     private static bool IsExpectedApiFailure(Exception exception) =>
         exception is ApiClientException or HttpRequestException or TaskCanceledException or
