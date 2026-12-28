@@ -10,6 +10,47 @@ using NpgsqlTypes;
 namespace MDGsm.Accounting.Infrastructure;
 
 /// <summary>
+/// Reads the single active validator version for an exact source-module/event-type pair.
+/// Missing or ambiguous rows fail closed.
+/// </summary>
+public sealed class PostgresPostingSourceModuleCatalog : IPostingSourceModuleCatalog
+{
+    private readonly NpgsqlDataSource _dataSource;
+    public PostgresPostingSourceModuleCatalog(NpgsqlDataSource dataSource) =>
+        _dataSource = dataSource ?? throw new ArgumentNullException(nameof(dataSource));
+
+    public async ValueTask<int?> FindActiveValidatorVersionAsync(
+        string sourceModule, string sourceEventType, CancellationToken cancellationToken)
+    {
+        if (!HasCanonicalKey(sourceModule) || !HasCanonicalKey(sourceEventType))
+            return null;
+
+        await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand("""
+            SELECT validator_version
+              FROM accounting.posting_source_module_registry
+             WHERE source_module=@source_module
+               AND source_event_type=@source_event_type
+               AND status='ACTIVE'
+             ORDER BY validator_version DESC
+             LIMIT 2;
+            """, connection);
+        command.Parameters.Add("source_module", NpgsqlDbType.Text).Value = sourceModule;
+        command.Parameters.Add("source_event_type", NpgsqlDbType.Text).Value = sourceEventType;
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
+            return null;
+        var version = reader.GetInt32(0);
+        if (version <= 0 || await reader.ReadAsync(cancellationToken))
+            return null;
+        return version;
+    }
+
+    private static bool HasCanonicalKey(string? value) =>
+        !string.IsNullOrWhiteSpace(value) && value == value.Trim() && !value.Any(char.IsControl);
+}
+
+/// <summary>
 /// Reads only immutable Accepted rule snapshots. The 0053 schema starts with no Accepted
 /// rules; the catalog therefore returns null until a separately approved rule version exists.
 /// </summary>
