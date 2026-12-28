@@ -454,7 +454,9 @@ BEGIN
     SELECT outcome,journal_id,version,receipt_id
       INTO v_outcome,v_replayed_journal,v_version,v_receipt_id
       FROM accounting.update_manual_journal_draft(
-        v_owner,v_session,v_credential_version,uuidv7(),repeat('4',64),repeat('5',64),
+        v_owner,v_session,v_credential_version,uuidv7(),
+        replace(v_journal_id::text,'-','')||replace(v_correction_id::text,'-',''),
+        replace(v_correction_id::text,'-','')||replace(v_journal_id::text,'-',''),
         v_correction_id,1,v_journal_date,'MJ-CORR-'||left(v_correction_id::text,8),
         'Corrected mapping','Save corrected balanced disposable lines',v_json_lines);
     IF v_outcome IS DISTINCT FROM 'UPDATED' OR v_version<>2 THEN
