@@ -567,6 +567,90 @@ BEGIN
 END;
 $immutable$;
 
+-- Resolve Organization through the immutable Owner installation binding or the
+-- active Branch/Warehouse assignment of a non-owner. The row locks serialize this
+-- decision with assignment revocation and organization/resource deactivation.
+CREATE FUNCTION accounting.resolve_actor_organization_id(p_actor_account_id uuid)
+RETURNS uuid
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog,identity,organization,accounting,pg_temp
+AS $$
+DECLARE
+    v_organization_ids uuid[] := ARRAY[]::uuid[];
+    v_candidate uuid;
+BEGIN
+    IF p_actor_account_id IS NULL
+       OR p_actor_account_id='00000000-0000-0000-0000-000000000000'::uuid THEN
+        RAISE EXCEPTION 'A FiscalPeriod Organization scope requires a non-empty account.' USING ERRCODE='42501';
+    END IF;
+
+    IF identity.is_product_owner_account(p_actor_account_id) THEN
+        FOR v_candidate IN
+            SELECT org.organization_id
+              FROM identity.product_owner_bindings AS binding
+              JOIN organization.organizations AS org
+                ON org.installation_id=binding.installation_id
+             WHERE binding.account_id=p_actor_account_id
+               AND org.status_code='ACTIVE'
+             FOR SHARE OF binding,org
+        LOOP
+            IF NOT v_candidate=ANY(v_organization_ids) THEN
+                v_organization_ids:=array_append(v_organization_ids,v_candidate);
+            END IF;
+        END LOOP;
+    ELSE
+        FOR v_candidate IN
+            SELECT org.organization_id
+              FROM organization.account_branch_assignments AS assignment
+              JOIN organization.branches AS branch
+                ON branch.branch_id=assignment.branch_id
+              JOIN organization.organizations AS org
+                ON org.organization_id=branch.organization_id
+             WHERE assignment.account_id=p_actor_account_id
+               AND assignment.lifecycle_state='ACTIVE'
+               AND assignment.revoked_at_utc IS NULL
+               AND branch.lifecycle_state='ACTIVE'
+               AND org.status_code='ACTIVE'
+             FOR SHARE OF assignment,branch,org
+        LOOP
+            IF NOT v_candidate=ANY(v_organization_ids) THEN
+                v_organization_ids:=array_append(v_organization_ids,v_candidate);
+            END IF;
+        END LOOP;
+
+        FOR v_candidate IN
+            SELECT org.organization_id
+              FROM organization.account_warehouse_assignments AS assignment
+              JOIN organization.warehouses AS warehouse
+                ON warehouse.warehouse_id=assignment.warehouse_id
+              JOIN organization.branches AS branch
+                ON branch.branch_id=warehouse.branch_id
+               AND branch.organization_id=warehouse.organization_id
+              JOIN organization.organizations AS org
+                ON org.organization_id=warehouse.organization_id
+             WHERE assignment.account_id=p_actor_account_id
+               AND assignment.lifecycle_state='ACTIVE'
+               AND assignment.revoked_at_utc IS NULL
+               AND warehouse.lifecycle_state='ACTIVE'
+               AND branch.lifecycle_state='ACTIVE'
+               AND org.status_code='ACTIVE'
+             FOR SHARE OF assignment,warehouse,branch,org
+        LOOP
+            IF NOT v_candidate=ANY(v_organization_ids) THEN
+                v_organization_ids:=array_append(v_organization_ids,v_candidate);
+            END IF;
+        END LOOP;
+    END IF;
+
+    IF cardinality(v_organization_ids)<>1 THEN
+        RAISE EXCEPTION 'FiscalPeriod access requires exactly one active Organization assignment or immutable Owner binding.'
+            USING ERRCODE='42501';
+    END IF;
+    RETURN v_organization_ids[1];
+END;
+$$;
+
 CREATE FUNCTION accounting.create_fiscal_period(
     p_actor_account_id uuid,p_session_id uuid,p_credential_version bigint,
     p_command_id uuid,p_period_id uuid,p_jalali_year integer,
@@ -577,7 +661,7 @@ LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog,accounting,identity,pg_temp
 AS $$
 DECLARE
-    v_org_count bigint; v_org_id uuid; v_last_end date;
+    v_org_id uuid; v_last_end date;
     v_receipt accounting.period_command_receipts%ROWTYPE;
     v_event_id uuid:=uuidv7(); v_now timestamptz:=clock_timestamp();
 BEGIN
@@ -597,6 +681,7 @@ BEGIN
             RAISE EXCEPTION 'FiscalPeriod create is restricted to Accountant and Product Owner.' USING ERRCODE='42501';
         END IF;
     END IF;
+    v_org_id:=accounting.resolve_actor_organization_id(p_actor_account_id);
     IF p_command_id IS NULL OR p_command_id='00000000-0000-0000-0000-000000000000'::uuid
        OR p_period_id IS NULL OR p_period_id='00000000-0000-0000-0000-000000000000'::uuid
        OR p_jalali_year<=0 OR p_starts_on IS NULL OR p_ends_on IS NULL
@@ -612,15 +697,16 @@ BEGIN
            OR v_receipt.period_id<>p_period_id THEN
             RAISE EXCEPTION 'FiscalPeriod command id was reused with a changed payload.' USING ERRCODE='23505';
         END IF;
+        IF NOT EXISTS (
+            SELECT 1 FROM accounting.fiscal_periods p
+             WHERE p.period_id=v_receipt.period_id AND p.organization_id=v_org_id
+        ) THEN
+            RAISE EXCEPTION 'FiscalPeriod create replay is outside the caller Organization scope.' USING ERRCODE='42501';
+        END IF;
         RETURN QUERY SELECT 'REPLAYED',p.period_id,p.organization_id,p.status,p.version
-          FROM accounting.fiscal_periods p WHERE p.period_id=v_receipt.period_id;
+          FROM accounting.fiscal_periods p
+         WHERE p.period_id=v_receipt.period_id AND p.organization_id=v_org_id;
         RETURN;
-    END IF;
-
-    SELECT count(DISTINCT fp.organization_id),(array_agg(DISTINCT fp.organization_id))[1]
-      INTO v_org_count,v_org_id FROM accounting.fiscal_periods AS fp;
-    IF v_org_count<>1 OR v_org_id IS NULL THEN
-        RAISE EXCEPTION 'FiscalPeriod create requires one established Accounting Organization.' USING ERRCODE='P0002';
     END IF;
 
     -- Serialize all next-period decisions for this Organization. A later-year
@@ -669,6 +755,7 @@ AS $$
 DECLARE
     v_period accounting.fiscal_periods%ROWTYPE;
     v_receipt accounting.period_command_receipts%ROWTYPE;
+    v_actor_org_id uuid;
     v_event_id uuid:=uuidv7(); v_now timestamptz:=clock_timestamp();
     v_pending boolean:=false;
 BEGIN
@@ -688,6 +775,7 @@ BEGIN
             RAISE EXCEPTION 'FiscalPeriod close is restricted to Accountant and Product Owner.' USING ERRCODE='42501';
         END IF;
     END IF;
+    v_actor_org_id:=accounting.resolve_actor_organization_id(p_actor_account_id);
     IF p_command_id IS NULL OR p_command_id='00000000-0000-0000-0000-000000000000'::uuid
        OR p_period_id IS NULL OR p_period_id='00000000-0000-0000-0000-000000000000'::uuid
        OR p_expected_version<=0
@@ -705,13 +793,23 @@ BEGIN
            OR v_receipt.request_sha256<>p_request_sha256 THEN
             RAISE EXCEPTION 'FiscalPeriod command id was reused with a changed payload.' USING ERRCODE='23505';
         END IF;
+        IF NOT EXISTS (
+            SELECT 1 FROM accounting.fiscal_periods p
+             WHERE p.period_id=p_period_id AND p.organization_id=v_actor_org_id
+        ) THEN
+            RAISE EXCEPTION 'FiscalPeriod close replay is outside the caller Organization scope.' USING ERRCODE='42501';
+        END IF;
         RETURN QUERY SELECT 'REPLAYED',p.period_id,p.status,p.version
-          FROM accounting.fiscal_periods p WHERE p.period_id=p_period_id;
+          FROM accounting.fiscal_periods p
+         WHERE p.period_id=p_period_id AND p.organization_id=v_actor_org_id;
         RETURN;
     END IF;
 
     SELECT * INTO v_period FROM accounting.fiscal_periods WHERE fiscal_periods.period_id=p_period_id FOR UPDATE;
     IF NOT FOUND THEN RAISE EXCEPTION 'FiscalPeriod was not found.' USING ERRCODE='P0002'; END IF;
+    IF v_period.organization_id IS DISTINCT FROM v_actor_org_id THEN
+        RAISE EXCEPTION 'FiscalPeriod close is outside the caller Organization scope.' USING ERRCODE='42501';
+    END IF;
     IF v_period.status<>'Open' OR v_period.version<>p_expected_version THEN
         RAISE EXCEPTION 'FiscalPeriod status/version changed; reload before closing.' USING ERRCODE='40001';
     END IF;
@@ -770,6 +868,7 @@ AS $$
 DECLARE
     v_period accounting.fiscal_periods%ROWTYPE;
     v_receipt accounting.period_command_receipts%ROWTYPE;
+    v_actor_org_id uuid;
     v_event_id uuid:=uuidv7(); v_now timestamptz:=clock_timestamp();
 BEGIN
     IF NOT identity.has_live_account_permission(p_actor_account_id,p_session_id,p_credential_version,'finance.period.close') THEN
@@ -790,6 +889,7 @@ BEGIN
     IF NOT FOUND THEN
         RAISE EXCEPTION 'FiscalPeriod reopen request is restricted to Accountant makers.' USING ERRCODE='42501';
     END IF;
+    v_actor_org_id:=accounting.resolve_actor_organization_id(p_actor_account_id);
     IF p_command_id IS NULL OR p_command_id='00000000-0000-0000-0000-000000000000'::uuid
        OR p_request_id IS NULL OR p_request_id='00000000-0000-0000-0000-000000000000'::uuid
        OR p_period_id IS NULL OR p_period_id='00000000-0000-0000-0000-000000000000'::uuid
@@ -804,16 +904,24 @@ BEGIN
         IF v_receipt.operation<>'REOPEN_REQUEST' OR v_receipt.period_id<>p_period_id
            OR v_receipt.request_sha256<>p_request_sha256
            OR NOT EXISTS (SELECT 1 FROM accounting.period_reopen_requests AS rr
-                           WHERE rr.command_id=p_command_id AND rr.request_id=p_request_id) THEN
+                           WHERE rr.command_id=p_command_id AND rr.request_id=p_request_id
+                             AND EXISTS (SELECT 1 FROM accounting.fiscal_periods fp
+                                          WHERE fp.period_id=rr.period_id
+                                            AND fp.organization_id=v_actor_org_id)) THEN
             RAISE EXCEPTION 'FiscalPeriod request command id was reused with a changed payload.' USING ERRCODE='23505';
         END IF;
         RETURN QUERY SELECT 'REPLAYED',r.request_id,r.period_id,r.expected_period_version
-          FROM accounting.period_reopen_requests r WHERE r.command_id=p_command_id;
+          FROM accounting.period_reopen_requests r
+          JOIN accounting.fiscal_periods fp ON fp.period_id=r.period_id
+         WHERE r.command_id=p_command_id AND fp.organization_id=v_actor_org_id;
         RETURN;
     END IF;
 
     SELECT * INTO v_period FROM accounting.fiscal_periods WHERE fiscal_periods.period_id=p_period_id FOR UPDATE;
     IF NOT FOUND THEN RAISE EXCEPTION 'FiscalPeriod was not found.' USING ERRCODE='P0002'; END IF;
+    IF v_period.organization_id IS DISTINCT FROM v_actor_org_id THEN
+        RAISE EXCEPTION 'FiscalPeriod reopen request is outside the caller Organization scope.' USING ERRCODE='42501';
+    END IF;
     IF v_period.status<>'Closed' OR v_period.version<>p_expected_version THEN
         RAISE EXCEPTION 'Only the exact current Closed period can be submitted for reopening.' USING ERRCODE='40001';
     END IF;
@@ -859,6 +967,7 @@ DECLARE
     v_request accounting.period_reopen_requests%ROWTYPE;
     v_period accounting.fiscal_periods%ROWTYPE;
     v_receipt accounting.period_command_receipts%ROWTYPE;
+    v_actor_org_id uuid;
     v_approval_event_id uuid:=uuidv7(); v_reopened_event_id uuid:=uuidv7();
     v_now timestamptz:=clock_timestamp();
 BEGIN
@@ -866,6 +975,7 @@ BEGIN
        OR NOT identity.has_live_account_permission(p_approver_account_id,p_session_id,p_credential_version,'finance.period.reopen') THEN
         RAISE EXCEPTION 'FiscalPeriod reopen approval is restricted to the live immutable Product Owner.' USING ERRCODE='42501';
     END IF;
+    v_actor_org_id:=accounting.resolve_actor_organization_id(p_approver_account_id);
     IF p_command_id IS NULL OR p_command_id='00000000-0000-0000-0000-000000000000'::uuid
        OR p_request_id IS NULL OR p_request_id='00000000-0000-0000-0000-000000000000'::uuid
        OR p_request_sha256 IS NULL OR p_request_sha256 !~ '^[0-9a-f]{64}$'
@@ -880,14 +990,24 @@ BEGIN
                            WHERE command_id=p_command_id AND request_id=p_request_id AND event_type='APPROVED') THEN
             RAISE EXCEPTION 'FiscalPeriod approval command id was reused with a changed payload.' USING ERRCODE='23505';
         END IF;
+        IF NOT EXISTS (
+            SELECT 1 FROM accounting.fiscal_periods p
+             WHERE p.period_id=v_receipt.period_id AND p.organization_id=v_actor_org_id
+        ) THEN
+            RAISE EXCEPTION 'FiscalPeriod reopen approval replay is outside the Owner Organization scope.' USING ERRCODE='42501';
+        END IF;
         RETURN QUERY SELECT 'REPLAYED',p.period_id,p.status,p.version
-          FROM accounting.fiscal_periods p WHERE p.period_id=v_receipt.period_id;
+          FROM accounting.fiscal_periods p
+         WHERE p.period_id=v_receipt.period_id AND p.organization_id=v_actor_org_id;
         RETURN;
     END IF;
 
     SELECT * INTO v_request FROM accounting.period_reopen_requests WHERE request_id=p_request_id;
     IF NOT FOUND THEN RAISE EXCEPTION 'FiscalPeriod reopen request was not found.' USING ERRCODE='P0002'; END IF;
     SELECT * INTO v_period FROM accounting.fiscal_periods WHERE fiscal_periods.period_id=v_request.period_id FOR UPDATE;
+    IF NOT FOUND OR v_period.organization_id IS DISTINCT FROM v_actor_org_id THEN
+        RAISE EXCEPTION 'FiscalPeriod reopen approval is outside the Owner Organization scope.' USING ERRCODE='42501';
+    END IF;
     SELECT * INTO v_request FROM accounting.period_reopen_requests WHERE request_id=p_request_id FOR UPDATE;
     IF v_request.requested_by_account_id=p_approver_account_id THEN
         RAISE EXCEPTION 'Reopen requester cannot approve their own request.' USING ERRCODE='23514';
@@ -943,12 +1063,14 @@ SET search_path = pg_catalog,accounting,identity,pg_temp
 AS $$
 DECLARE v_request accounting.period_reopen_requests%ROWTYPE;
         v_receipt accounting.period_command_receipts%ROWTYPE;
+        v_actor_org_id uuid;
         v_event_id uuid:=uuidv7(); v_now timestamptz:=clock_timestamp();
 BEGIN
     IF NOT identity.is_product_owner_account(p_approver_account_id)
        OR NOT identity.has_live_account_permission(p_approver_account_id,p_session_id,p_credential_version,'finance.period.reopen') THEN
         RAISE EXCEPTION 'FiscalPeriod reopen rejection is restricted to the live immutable Product Owner.' USING ERRCODE='42501';
     END IF;
+    v_actor_org_id:=accounting.resolve_actor_organization_id(p_approver_account_id);
     IF p_command_id IS NULL OR p_command_id='00000000-0000-0000-0000-000000000000'::uuid
        OR p_request_id IS NULL OR p_request_id='00000000-0000-0000-0000-000000000000'::uuid
        OR p_request_sha256 IS NULL OR p_request_sha256 !~ '^[0-9a-f]{64}$'
@@ -963,14 +1085,31 @@ BEGIN
                            WHERE re.command_id=p_command_id AND re.request_id=p_request_id AND re.event_type='REJECTED') THEN
             RAISE EXCEPTION 'FiscalPeriod rejection command id was reused with a changed payload.' USING ERRCODE='23505';
         END IF;
+        IF NOT EXISTS (
+            SELECT 1
+              FROM accounting.period_reopen_request_events e
+              JOIN accounting.period_reopen_requests r USING(request_id)
+              JOIN accounting.fiscal_periods p ON p.period_id=r.period_id
+             WHERE e.command_id=p_command_id AND r.request_id=p_request_id
+               AND p.organization_id=v_actor_org_id
+        ) THEN
+            RAISE EXCEPTION 'FiscalPeriod reopen rejection replay is outside the Owner Organization scope.' USING ERRCODE='42501';
+        END IF;
         RETURN QUERY SELECT 'REPLAYED',e.request_id,r.period_id,v_receipt.result_version
           FROM accounting.period_reopen_request_events e
           JOIN accounting.period_reopen_requests r USING(request_id)
-         WHERE e.command_id=p_command_id;
+          JOIN accounting.fiscal_periods p ON p.period_id=r.period_id
+         WHERE e.command_id=p_command_id AND p.organization_id=v_actor_org_id;
         RETURN;
     END IF;
     SELECT * INTO v_request FROM accounting.period_reopen_requests AS rr WHERE rr.request_id=p_request_id FOR UPDATE;
     IF NOT FOUND THEN RAISE EXCEPTION 'FiscalPeriod reopen request was not found.' USING ERRCODE='P0002'; END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM accounting.fiscal_periods p
+         WHERE p.period_id=v_request.period_id AND p.organization_id=v_actor_org_id
+    ) THEN
+        RAISE EXCEPTION 'FiscalPeriod reopen rejection is outside the Owner Organization scope.' USING ERRCODE='42501';
+    END IF;
     IF v_request.requested_by_account_id=p_approver_account_id THEN
         RAISE EXCEPTION 'Reopen requester cannot reject their own request.' USING ERRCODE='23514';
     END IF;
@@ -997,6 +1136,7 @@ ALTER TABLE accounting.period_command_receipts OWNER TO mdgsm_schema_owner;
 ALTER TABLE accounting.period_transition_events OWNER TO mdgsm_schema_owner;
 ALTER TABLE accounting.period_reopen_requests OWNER TO mdgsm_schema_owner;
 ALTER TABLE accounting.period_reopen_request_events OWNER TO mdgsm_schema_owner;
+ALTER FUNCTION accounting.resolve_actor_organization_id(uuid) OWNER TO mdgsm_schema_owner;
 ALTER FUNCTION accounting.record_initial_fiscal_period_history(uuid) OWNER TO mdgsm_schema_owner;
 ALTER FUNCTION accounting.record_initial_fiscal_period_history_after_receipt() OWNER TO mdgsm_schema_owner;
 ALTER FUNCTION accounting.guard_fiscal_period_transition_event_insert() OWNER TO mdgsm_schema_owner;
@@ -1012,6 +1152,7 @@ ALTER FUNCTION accounting.reject_fiscal_period_reopen(uuid,uuid,bigint,uuid,uuid
 REVOKE ALL ON TABLE accounting.period_command_receipts,accounting.period_transition_events,
     accounting.period_reopen_requests,accounting.period_reopen_request_events FROM PUBLIC;
 REVOKE ALL ON FUNCTION
+    accounting.resolve_actor_organization_id(uuid),
     accounting.record_initial_fiscal_period_history(uuid),
     accounting.record_initial_fiscal_period_history_after_receipt(),
     accounting.guard_fiscal_period_transition_event_insert(),

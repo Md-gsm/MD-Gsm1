@@ -150,12 +150,24 @@ permission_tests = read("tests/MDGsm.Domain.Tests/IdentityAccess/ApprovedPermiss
 if '"finance.period.create"' not in permission_cs or '"finance.period.create"' not in permission_tests:
     fail("C# IdentityAccess catalog and golden tests must include finance.period.create.")
 
+resolver = sql[55].split("CREATE FUNCTION accounting.resolve_actor_organization_id(",1)[1].split(
+    "CREATE FUNCTION accounting.create_fiscal_period(",1)[0]
+for token in ("identity.product_owner_bindings","organization.account_branch_assignments",
+              "organization.account_warehouse_assignments","FOR SHARE OF assignment,branch,org",
+              "FOR SHARE OF assignment,warehouse,branch,org","cardinality(v_organization_ids)<>1"):
+    if token not in resolver:
+        fail(f"Actor Organization resolver is missing an immutable Owner/active assignment boundary: {token}")
+for name,fn in (("create",create_fn),("close",close_fn),("reopen request",request_fn),
+                ("reopen approve",approve_fn),("reopen reject",reject_fn)):
+    if "resolve_actor_organization_id" not in fn:
+        fail(f"FiscalPeriod {name} command does not enforce the caller's Organization scope.")
 runtime = read("database/operations/accounting-first-run-runtime-role-grants.sql")
 for token in (
     "accounting.period_transition_events",
     "accounting.period_reopen_requests",
     "accounting.period_reopen_request_events",
-    "GRANT EXECUTE ON FUNCTION accounting.create_fiscal_period",
+    "GRANT EXECUTE ON FUNCTION accounting.resolve_actor_organization_id",
+"GRANT EXECUTE ON FUNCTION accounting.create_fiscal_period",
     "GRANT EXECUTE ON FUNCTION accounting.close_fiscal_period",
     "GRANT EXECUTE ON FUNCTION accounting.request_fiscal_period_reopen",
     "GRANT EXECUTE ON FUNCTION accounting.approve_fiscal_period_reopen",
@@ -168,6 +180,8 @@ if "GRANT INSERT ON TABLE accounting.period_transition_events" in runtime or "GR
 
 service = read("src/Modules/Accounting/Application/FiscalPeriodLifecycleService.cs")
 store = read("src/Modules/Accounting/Infrastructure/PostgresFiscalPeriodLifecycleStore.cs")
+if "resolve_actor_organization_id(@actor)" not in store:
+    fail("All FiscalPeriod read projections must be restricted to the caller's active Organization.")
 endpoint = read("src/Host/Api/Accounting/AccountingFiscalPeriodEndpoints.cs")
 registration = read("src/Modules/Accounting/Infrastructure/AccountingPostgresPersistenceRegistration.cs")
 program = read("src/Host/Api/Program.cs")
@@ -184,6 +198,12 @@ for token, source, label in (
     if token not in source:
         fail(f"{label} is not wired.")
 
+if ("organization.account_branch_assignments" not in proof
+        or "identity.product_owner_bindings" not in proof
+        or "accounting.resolve_actor_organization_id(v_accountant)" not in proof
+        or "Cross-Organization period scope must be rejected" not in proof
+        or "An unassigned Viewer resolved an Accounting Organization." not in proof):
+    fail("PostgreSQL proof must bind the Accountant/Owner to the actual Organization and deny unassigned/cross-Organization scope.")
 if "FOR v_control IN 1..8" not in proof:
     fail("PostgreSQL proof must reject each of the eight close controls independently.")
 for token in ("period_transition_events","period_reopen_request_events","FiscalPeriodClosed","FiscalPeriodReopened",

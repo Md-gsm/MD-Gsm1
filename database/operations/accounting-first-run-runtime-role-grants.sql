@@ -44,6 +44,8 @@ GRANT SELECT ON TABLE
     accounting.period_reopen_request_events
 TO mdgsm_runtime;
 
+GRANT EXECUTE ON FUNCTION accounting.resolve_actor_organization_id(uuid)
+    TO mdgsm_runtime;
 GRANT EXECUTE ON FUNCTION accounting.create_fiscal_period(uuid,uuid,bigint,uuid,uuid,integer,date,date,text,text)
     TO mdgsm_runtime;
 GRANT EXECUTE ON FUNCTION accounting.close_fiscal_period(uuid,uuid,bigint,uuid,uuid,bigint,text,text,boolean,boolean,boolean,boolean,boolean,boolean,boolean,boolean)
@@ -90,6 +92,8 @@ BEGIN
     END IF;
 
     IF NOT has_function_privilege(current_user,
+          'accounting.resolve_actor_organization_id(uuid)', 'EXECUTE')
+       OR NOT has_function_privilege(current_user,
           'accounting.create_fiscal_period(uuid,uuid,bigint,uuid,uuid,integer,date,date,text,text)', 'EXECUTE')
        OR NOT has_function_privilege(current_user,
           'accounting.close_fiscal_period(uuid,uuid,bigint,uuid,uuid,bigint,text,text,boolean,boolean,boolean,boolean,boolean,boolean,boolean,boolean)', 'EXECUTE')

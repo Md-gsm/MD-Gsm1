@@ -20,6 +20,11 @@ DECLARE
     v_org uuid:=uuidv7();
     v_install uuid:=uuidv7();
     v_setup uuid:=uuidv7();
+    v_bound_owner uuid;
+    v_bound_setup uuid;
+    v_branch uuid;
+    v_other_org uuid:=uuidv7();
+    v_foreign_period uuid:=uuidv7();
     v_initial_period uuid:=uuidv7();
     v_accountant uuid:=uuidv7();
     v_owner uuid:=uuidv7();
@@ -59,16 +64,75 @@ BEGIN
         (v_viewer,'fp_proof_viewer','FP_PROOF_VIEWER','proof-hash',1,
          FALSE,TRUE,FALSE,1,0,clock_timestamp(),clock_timestamp());
 
+    -- Resolve the actual disposable Organization root (the schema is a singleton,
+    -- but the Accounting period ledger also contains isolated synthetic OrgIds in
+    -- unrelated integration proofs). Never derive product scope from ledger row counts.
+    SELECT organization_id,installation_id INTO v_org,v_install
+      FROM organization.organizations
+     WHERE status_code='ACTIVE'
+     ORDER BY created_at_utc,organization_id
+     LIMIT 1;
+    IF NOT FOUND THEN
+        IF EXISTS (SELECT 1 FROM organization.organizations) THEN
+            RAISE EXCEPTION 'FiscalPeriod proof found an existing but inactive Organization singleton.';
+        END IF;
+        INSERT INTO organization.organizations
+            (organization_id,installation_id,status_code,row_version,created_at_utc,
+             created_by_account_id,updated_at_utc,updated_by_account_id)
+        VALUES(v_org,v_install,'ACTIVE',1,clock_timestamp(),v_owner,clock_timestamp(),v_owner);
+    END IF;
+
+    -- Reuse the Installation's real immutable Owner binding when the shared
+    -- disposable DB already contains one; otherwise seed the proof Owner binding.
+    SELECT account_id,setup_operation_id INTO v_bound_owner,v_bound_setup
+      FROM identity.product_owner_bindings
+     WHERE installation_id=v_install;
+    IF FOUND THEN
+        v_owner:=v_bound_owner;
+        v_setup:=v_bound_setup;
+    ELSE
+        INSERT INTO identity.product_owner_bindings(installation_id,account_id,setup_operation_id,bound_at_utc)
+        VALUES(v_install,v_owner,v_setup,clock_timestamp());
+    END IF;
+
+    SELECT branch_id INTO v_branch
+      FROM organization.branches
+     WHERE organization_id=v_org AND lifecycle_state='ACTIVE'
+     ORDER BY created_at_utc,branch_id
+     LIMIT 1;
+    IF NOT FOUND THEN
+        v_branch:=uuidv7();
+        INSERT INTO organization.branches
+            (branch_id,organization_id,branch_code,branch_name,lifecycle_state,row_version,
+             created_at_utc,created_by_account_id,updated_at_utc,updated_by_account_id)
+        VALUES(v_branch,v_org,'FP-PROOF-'||left(v_branch::text,8),'FiscalPeriod proof branch',
+               'ACTIVE',1,clock_timestamp(),v_owner,clock_timestamp(),v_owner);
+    END IF;
+
+    INSERT INTO organization.account_branch_assignments
+        (assignment_id,account_id,branch_id,lifecycle_state,row_version,assigned_at_utc,
+         assigned_by_account_id,assignment_reason,correlation_id,revoked_at_utc,
+         revoked_by_account_id,revocation_reason)
+    VALUES(uuidv7(),v_accountant,v_branch,'ACTIVE',1,clock_timestamp(),v_owner,
+           'FiscalPeriod lifecycle disposable proof',uuidv7(),NULL,NULL,NULL);
+
+    IF accounting.resolve_actor_organization_id(v_accountant) IS DISTINCT FROM v_org
+       OR accounting.resolve_actor_organization_id(v_owner) IS DISTINCT FROM v_org THEN
+        RAISE EXCEPTION 'FiscalPeriod Organization resolver did not bind Accountant and Owner to the active shop.';
+    END IF;
+    BEGIN
+        PERFORM accounting.resolve_actor_organization_id(v_viewer);
+        RAISE EXCEPTION 'An unassigned Viewer resolved an Accounting Organization.';
+    EXCEPTION WHEN insufficient_privilege THEN
+        NULL;
+    END;
+
     INSERT INTO identity.account_roles(account_id,role_id,assigned_at_utc,assigned_by_account_id,assignment_reason)
     SELECT v_accountant,r.role_id,clock_timestamp(),v_owner,'FiscalPeriod disposable acceptance'
       FROM identity.roles r WHERE r.role_key='accountant';
     INSERT INTO identity.account_roles(account_id,role_id,assigned_at_utc,assigned_by_account_id,assignment_reason)
     SELECT v_viewer,r.role_id,clock_timestamp(),v_owner,'FiscalPeriod disposable acceptance'
       FROM identity.roles r WHERE r.role_key='viewer';
-
-    -- Use the actual immutable Product Owner binding; do not manufacture Owner grants.
-    INSERT INTO identity.product_owner_bindings(installation_id,account_id,setup_operation_id,bound_at_utc)
-    VALUES(v_install,v_owner,v_setup,clock_timestamp());
 
     INSERT INTO identity.sessions
         (session_id,account_id,token_digest,created_at_utc,last_seen_at_utc,
@@ -98,6 +162,12 @@ BEGIN
        OR NOT identity.has_live_account_permission(v_viewer,v_viewer_session,1,'finance.period.reopen') THEN
         RAISE EXCEPTION 'The adversarial Viewer fixture did not receive its explicit User Grants.';
     END IF;
+    -- A synthetic Accounting period from another OrgId must not influence the
+    -- active shop's fiscal-year sequence and cannot be mutated by this Accountant.
+    INSERT INTO accounting.fiscal_periods
+        (period_id,organization_id,starts_on,ends_on,status,version)
+    VALUES(v_foreign_period,v_other_org,DATE '2090-03-21',DATE '2091-03-20','Open',1);
+
     -- Simulate the immutable first-run wizard pair. The receipt trigger must create
     -- the initial CREATED history and AuditIntent exactly once.
     INSERT INTO accounting.fiscal_periods
@@ -115,6 +185,16 @@ BEGIN
     ) THEN
         RAISE EXCEPTION 'Initial Wizard period was not included in append-only lifecycle history.';
     END IF;
+
+    BEGIN
+        PERFORM outcome FROM accounting.close_fiscal_period(
+            v_accountant,v_accountant_session,1,uuidv7(),v_foreign_period,1,
+            repeat('2',64),'Cross-Organization period scope must be rejected',
+            TRUE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE);
+        RAISE EXCEPTION 'Accountant closed a FiscalPeriod outside their active Organization assignment.';
+    EXCEPTION WHEN insufficient_privilege THEN
+        NULL;
+    END;
 
     -- Create the next non-overlapping Jalali year through the authenticated SQL command.
     SELECT outcome INTO v_outcome

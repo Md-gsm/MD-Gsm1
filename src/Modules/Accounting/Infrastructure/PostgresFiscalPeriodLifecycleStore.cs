@@ -127,14 +127,16 @@ public sealed class PostgresFiscalPeriodLifecycleStore : IFiscalPeriodLifecycleS
     }
 
     public async Task<IReadOnlyList<FiscalPeriodDto>> ReadPeriodsAsync(
-        DbConnection connection, DbTransaction transaction, CancellationToken cancellationToken)
+        DbConnection connection, DbTransaction transaction, FiscalPeriodActor actor, CancellationToken cancellationToken)
     {
         await using var db = CreateCommand(connection, transaction, """
             SELECT period_id,organization_id,starts_on,ends_on,status,version,last_changed_by,
                    last_changed_at_utc,last_audit_event_id,last_audit_intent_id
               FROM accounting.fiscal_periods
+             WHERE organization_id=accounting.resolve_actor_organization_id(@actor)
              ORDER BY starts_on,period_id;
             """);
+        Add(db,"actor",NpgsqlDbType.Uuid,actor.AccountId);
         await using var reader = await db.ExecuteReaderAsync(cancellationToken);
         var rows = new List<FiscalPeriodDto>();
         while (await reader.ReadAsync(cancellationToken))
@@ -151,19 +153,22 @@ public sealed class PostgresFiscalPeriodLifecycleStore : IFiscalPeriodLifecycleS
     }
 
     public async Task<IReadOnlyList<FiscalPeriodTransitionDto>> ReadHistoryAsync(
-        DbConnection connection, DbTransaction transaction, Guid periodId, CancellationToken cancellationToken)
+        DbConnection connection, DbTransaction transaction, FiscalPeriodActor actor, Guid periodId, CancellationToken cancellationToken)
     {
         await using var db = CreateCommand(connection, transaction, """
-            SELECT transition_id,period_id,event_type,from_status,to_status,aggregate_version,
-                   requested_by_actor_reference,approved_by_actor_reference,reason,occurred_at_utc,
-                   bank_reconciled,cash_reconciled,party_subledgers_reconciled,inventory_reconciled,
-                   tax_reconciled,suspense_accounts_resolved,no_pending_journals,
-                   no_pending_approval_manual_journals,audit_intent_id
-              FROM accounting.period_transition_events
-             WHERE period_id=@period
-             ORDER BY aggregate_version,occurred_at_utc,transition_id;
+            SELECT t.transition_id,t.period_id,t.event_type,t.from_status,t.to_status,t.aggregate_version,
+                   t.requested_by_actor_reference,t.approved_by_actor_reference,t.reason,t.occurred_at_utc,
+                   t.bank_reconciled,t.cash_reconciled,t.party_subledgers_reconciled,t.inventory_reconciled,
+                   t.tax_reconciled,t.suspense_accounts_resolved,t.no_pending_journals,
+                   t.no_pending_approval_manual_journals,t.audit_intent_id
+              FROM accounting.period_transition_events t
+              JOIN accounting.fiscal_periods p ON p.period_id=t.period_id
+             WHERE t.period_id=@period
+               AND p.organization_id=accounting.resolve_actor_organization_id(@actor)
+             ORDER BY t.aggregate_version,t.occurred_at_utc,t.transition_id;
             """);
         Add(db,"period",NpgsqlDbType.Uuid,periodId);
+        Add(db,"actor",NpgsqlDbType.Uuid,actor.AccountId);
         await using var reader = await db.ExecuteReaderAsync(cancellationToken);
         var rows = new List<FiscalPeriodTransitionDto>();
         while (await reader.ReadAsync(cancellationToken))
@@ -181,17 +186,20 @@ public sealed class PostgresFiscalPeriodLifecycleStore : IFiscalPeriodLifecycleS
     }
 
     public async Task<IReadOnlyList<FiscalPeriodReopenRequestDto>> ReadPendingReopenRequestsAsync(
-        DbConnection connection, DbTransaction transaction, CancellationToken cancellationToken)
+        DbConnection connection, DbTransaction transaction, FiscalPeriodActor actor, CancellationToken cancellationToken)
     {
         await using var db = CreateCommand(connection, transaction, """
             SELECT r.request_id,r.period_id,r.expected_period_version,r.requested_by_account_id,
                    r.reason,r.created_at_utc,e.event_type,e.actor_account_id,e.occurred_at_utc
               FROM accounting.period_reopen_requests r
+              JOIN accounting.fiscal_periods p ON p.period_id=r.period_id
               LEFT JOIN accounting.period_reopen_request_events e
                 ON e.request_id=r.request_id AND e.event_type IN ('APPROVED','REJECTED')
-             WHERE e.event_id IS NULL
+             WHERE p.organization_id=accounting.resolve_actor_organization_id(@actor)
+               AND e.event_id IS NULL
              ORDER BY r.created_at_utc,r.request_id;
             """);
+        Add(db,"actor",NpgsqlDbType.Uuid,actor.AccountId);
         await using var reader = await db.ExecuteReaderAsync(cancellationToken);
         var rows = new List<FiscalPeriodReopenRequestDto>();
         while (await reader.ReadAsync(cancellationToken))

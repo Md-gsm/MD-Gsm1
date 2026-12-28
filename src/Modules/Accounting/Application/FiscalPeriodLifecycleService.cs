@@ -57,13 +57,13 @@ public interface IFiscalPeriodLifecycleStore
         DecideFiscalPeriodReopenCommand command, string requestSha256, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<FiscalPeriodDto>> ReadPeriodsAsync(
-        DbConnection connection, DbTransaction transaction, CancellationToken cancellationToken);
+        DbConnection connection, DbTransaction transaction, FiscalPeriodActor actor, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<FiscalPeriodTransitionDto>> ReadHistoryAsync(
-        DbConnection connection, DbTransaction transaction, Guid periodId, CancellationToken cancellationToken);
+        DbConnection connection, DbTransaction transaction, FiscalPeriodActor actor, Guid periodId, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<FiscalPeriodReopenRequestDto>> ReadPendingReopenRequestsAsync(
-        DbConnection connection, DbTransaction transaction, CancellationToken cancellationToken);
+        DbConnection connection, DbTransaction transaction, FiscalPeriodActor actor, CancellationToken cancellationToken);
 }
 
 public interface IFiscalPeriodLifecycleService

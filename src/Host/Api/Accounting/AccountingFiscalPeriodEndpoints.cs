@@ -32,8 +32,8 @@ public static class AccountingFiscalPeriodEndpoints
     private static Task<IResult> ReadPeriodsAsync(
         NpgsqlDataSource dataSource,IIdentityAccessAuthorizationContract authorization,
         IFiscalPeriodLifecycleStore store,CancellationToken cancellationToken) =>
-        ReadAsync(ReadPermission,dataSource,authorization,async (connection,transaction) =>
-            Results.Ok(await store.ReadPeriodsAsync(connection,transaction,cancellationToken)),cancellationToken);
+        ReadAsync(ReadPermission,dataSource,authorization,async (connection,transaction,actor) =>
+            Results.Ok(await store.ReadPeriodsAsync(connection,transaction,actor,cancellationToken)),cancellationToken);
 
     private static Task<IResult> ReadHistoryAsync(
         Guid periodId,NpgsqlDataSource dataSource,IIdentityAccessAuthorizationContract authorization,
@@ -41,15 +41,15 @@ public static class AccountingFiscalPeriodEndpoints
     {
         if (periodId==Guid.Empty)
             return Task.FromResult<IResult>(Results.BadRequest(new {error="accounting_fiscal_period_id_invalid"}));
-        return ReadAsync(ReadPermission,dataSource,authorization,async (connection,transaction) =>
-            Results.Ok(await store.ReadHistoryAsync(connection,transaction,periodId,cancellationToken)),cancellationToken);
+        return ReadAsync(ReadPermission,dataSource,authorization,async (connection,transaction,actor) =>
+            Results.Ok(await store.ReadHistoryAsync(connection,transaction,actor,periodId,cancellationToken)),cancellationToken);
     }
 
     private static Task<IResult> ReadPendingReopenRequestsAsync(
         NpgsqlDataSource dataSource,IIdentityAccessAuthorizationContract authorization,
         IFiscalPeriodLifecycleStore store,CancellationToken cancellationToken) =>
-        ReadAsync(ClosePermission,dataSource,authorization,async (connection,transaction) =>
-            Results.Ok(await store.ReadPendingReopenRequestsAsync(connection,transaction,cancellationToken)),cancellationToken);
+        ReadAsync(ClosePermission,dataSource,authorization,async (connection,transaction,actor) =>
+            Results.Ok(await store.ReadPendingReopenRequestsAsync(connection,transaction,actor,cancellationToken)),cancellationToken);
 
     private static async Task<IResult> CreateAsync(
         FiscalPeriodCreateBody? body,NpgsqlDataSource dataSource,
@@ -163,7 +163,7 @@ public static class AccountingFiscalPeriodEndpoints
 
     private static async Task<IResult> ReadAsync(
         string permissionKey,NpgsqlDataSource dataSource,IIdentityAccessAuthorizationContract authorization,
-        Func<NpgsqlConnection,NpgsqlTransaction,Task<IResult>> read,CancellationToken cancellationToken)
+        Func<NpgsqlConnection,NpgsqlTransaction,FiscalPeriodActor,Task<IResult>> read,CancellationToken cancellationToken)
     {
         try
         {
@@ -173,7 +173,7 @@ public static class AccountingFiscalPeriodEndpoints
                 permissionKey,connection,transaction,cancellationToken);
             var denied=PermissionFailure(permission);
             if (denied is not null) { await transaction.RollbackAsync(cancellationToken); return denied; }
-            var result=await read(connection,transaction);
+            var result=await read(connection,transaction,Actor(permission));
             await transaction.CommitAsync(cancellationToken);
             return result;
         }
