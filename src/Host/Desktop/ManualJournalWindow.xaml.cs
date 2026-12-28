@@ -103,6 +103,34 @@ internal partial class ManualJournalWindow : Window
         UpdateCommandAvailability();
     }
 
+    private async void NewJournalButton_Click(object sender,RoutedEventArgs e)
+    {
+        if(_pendingCreate is not null||_pendingUpdate is not null||_pendingFinalize is not null)
+        {
+            StatusText.Text="ابتدا نتیجهٔ فرمان قبلی را با بازخوانی/تکرار همان شناسه روشن کنید؛ سپس سند جدید بسازید.";
+            return;
+        }
+
+        _loading=true;
+        JournalListBox.SelectedItem=null;
+        _loading=false;
+        _pendingCreate=null;
+        _pendingUpdate=null;
+        _pendingFinalize=null;
+        ClearEditor();
+        JournalKindComboBox.SelectedIndex=0;
+        JournalDateBox.Text=FormatPersianDate(DateOnly.FromDateTime(DateTime.Today));
+        DocumentReferenceBox.Clear();
+        ParentJournalIdBox.Clear();
+        MemoBox.Clear();
+        var today=DateOnly.FromDateTime(DateTime.Today);
+        var selected=FiscalPeriods.FirstOrDefault(x=>x.AllowsPostingDate(today))??FiscalPeriods.LastOrDefault(x=>x.Period.Status=="Open");
+        FiscalPeriodComboBox.SelectedItem=selected;
+        StatusText.Text="فرم سند جدید آماده است؛ نوع سند و دورهٔ باز را انتخاب کنید.";
+        await ReloadAllowedAccountsAsync();
+        UpdateCommandAvailability();
+    }
+
     private async void CreateDraftButton_Click(object sender,RoutedEventArgs e) =>
         await CreateDraftAsync();
 
@@ -365,7 +393,8 @@ internal partial class ManualJournalWindow : Window
 
     private async Task FinalizeAsync()
     {
-        if(!RequirePermission("finance.voucher.post"))return;
+        var requiredPermission=CurrentJournalKind=="REVERSAL"?"finance.voucher.reverse":"finance.voucher.post";
+        if(!RequirePermission(requiredPermission))return;
         if(_currentJournalId is not Guid journalId||_currentStatus!="DRAFT")
         {
             StatusText.Text="فقط پیش‌نویس قابل نهایی‌سازی است.";
@@ -377,10 +406,15 @@ internal partial class ManualJournalWindow : Window
         // issuing a new Draft update that would advance its expected version.
         if(_pendingFinalize is null)
         {
-            if(!await SaveDraftAsync())return;
-            if(_currentJournalId!=journalId||_currentStatus!="DRAFT")return;
+            if(CurrentJournalKind!="REVERSAL")
+            {
+                if(!await SaveDraftAsync())return;
+                if(_currentJournalId!=journalId||_currentStatus!="DRAFT")return;
+            }
             _pendingFinalize=new ManualJournalFinalizeRequest(Guid.CreateVersion7(),_currentVersion,
-                "نهایی‌سازی سند دستی از رابط کاربری");
+                CurrentJournalKind=="REVERSAL"
+                    ?"برگشت سند حسابداری از رابط کاربری"
+                    :"نهایی‌سازی سند دستی از رابط کاربری");
         }
         try
         {
@@ -426,17 +460,20 @@ internal partial class ManualJournalWindow : Window
         var periodOpen=FiscalPeriodComboBox.SelectedItem is FiscalPeriodChoice choice&&choice.Period.Status=="Open";
         var isDraft=_currentStatus=="DRAFT";
         var isSelected=_currentJournalId is not null;
-        CreateDraftButton.IsEnabled=canCreateCurrent&&periodOpen&&dateValid;
+        CreateDraftButton.IsEnabled=canCreateCurrent&&periodOpen&&dateValid&&!isSelected;
         var pendingCreate=_pendingCreate is not null;
         var pendingUpdate=_pendingUpdate is not null;
         var pendingFinalize=_pendingFinalize is not null;
         AddLineButton.IsEnabled=canCreate&&isDraft&&AllowedAccounts.Count>0&&!pendingUpdate&&!pendingFinalize;
         RemoveLineButton.IsEnabled=canCreate&&isDraft&&JournalLinesGrid.SelectedItem is not null&&!pendingUpdate&&!pendingFinalize;
         SaveDraftButton.IsEnabled=canCreate&&isDraft&&!pendingFinalize;
-        FinalizeButton.IsEnabled=canPost&&isDraft&&!pendingUpdate&&
+        var canFinalizeCurrent=CurrentJournalKind=="REVERSAL"?canReverse:canPost;
+        FinalizeButton.IsEnabled=canFinalizeCurrent&&isDraft&&!pendingUpdate&&
             (pendingFinalize||HasBalancedLines());
         var readOnly=!isDraft&&isSelected;
         var editorEnabled=(!isSelected||isDraft)&&!pendingCreate&&!pendingUpdate&&!pendingFinalize;
+        NewJournalButton.IsEnabled=live&&!pendingCreate&&!pendingUpdate&&!pendingFinalize;
+        if(!isSelected&&_pendingCreate is not null)NewJournalButton.IsEnabled=false;
         JournalDateBox.IsEnabled=editorEnabled;
         DocumentReferenceBox.IsEnabled=editorEnabled;
         ParentJournalIdBox.IsEnabled=editorEnabled && CurrentJournalKind is ("CORRECTION" or "REVERSAL");
@@ -444,7 +481,7 @@ internal partial class ManualJournalWindow : Window
         JournalKindComboBox.IsEnabled=!isSelected&&!pendingCreate;
         FiscalPeriodComboBox.IsEnabled=editorEnabled;
         JournalLinesGrid.IsReadOnly=readOnly||!canCreate||AllowedAccounts.Count==0||
-            pendingCreate||pendingUpdate||pendingFinalize;
+            CurrentJournalKind=="REVERSAL"||pendingCreate||pendingUpdate||pendingFinalize;
     }
 
     private bool HasBalancedLines()
