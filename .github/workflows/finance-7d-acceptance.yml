@@ -218,7 +218,7 @@ jobs:
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-restore
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-build --no-restore
           history="$(psql -d "$MDGSM_TEST_DB" -XAt -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;")"
-          test "$history" = "47|56"
+          test "$history" = "48|57"
           source_0054_sha="$(sha256sum database/migrations/0054_accounting_coa_canonical_completion.sql | awk '{print $1}')"
           ledger_0054_sha="$(psql -d "$MDGSM_TEST_DB" -XAt -v ON_ERROR_STOP=1 -c "SELECT sha256 FROM mdgsm_migration_history WHERE migration_version=54;")"
           printf 'Migration 0054 source SHA-256: %s\nMigration 0054 ledger SHA-256: %s\n' "$source_0054_sha" "$ledger_0054_sha"
