@@ -241,10 +241,24 @@ for token in ("opening_balance_guard_journal_update()","opening_balance_guard_do
               "FOR UPDATE",
               "DISABLE TRIGGER tr_accounting_journal_update",
               "v_document_finalization_error NOT LIKE",
+              "OUT_OF_RANGE_OPEN_PERIOD_DOCUMENT_INSERT",
+              "OUT_OF_RANGE_OPEN_PERIOD_DOCUMENT_FINALIZATION",
+              "v_document_range_finalization_error NOT LIKE",
               "MDGSM_FP_FINALIZATION_FIXTURE_ROLLBACK",
               "WHEN SQLSTATE 'P0001'"):
     if token not in proof:
         fail(f"PostgreSQL proof is missing closed-period finalization/append-only evidence: {token}.")
+
+document_insert_source = read("database/migrations/0050_accounting_opening_balances.sql")
+document_insert = document_insert_source.split(
+    "CREATE FUNCTION accounting.opening_balance_guard_document_insert()", 1
+)[1].split("CREATE FUNCTION accounting.opening_balance_guard_document_line_insert()", 1)[0]
+for token in (
+    "NEW.document_date BETWEEN starts_on AND ends_on",
+    "Opening-balance document date is outside its FiscalPeriod.",
+):
+    if token not in document_insert:
+        fail(f"Opening-balance document registration must reject dates outside its exact FiscalPeriod: {token}.")
 
 document_update = sql[55].split(
     "CREATE OR REPLACE FUNCTION accounting.opening_balance_guard_document_update()", 1
