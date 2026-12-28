@@ -488,8 +488,10 @@ LANGUAGE plpgsql
 SET search_path = pg_catalog
 AS $$
 BEGIN
-    IF EXISTS (SELECT 1 FROM accounting.fiscal_periods)
-       AND current_user <> 'mdgsm_schema_owner' THEN
+    IF EXISTS (
+        SELECT 1 FROM accounting.fiscal_periods
+         WHERE organization_id=NEW.organization_id
+    ) AND current_user <> 'mdgsm_schema_owner' THEN
         RAISE EXCEPTION 'Additional FiscalPeriods must be created through the live-permission-checked lifecycle command.'
             USING ERRCODE='42501';
     END IF;
