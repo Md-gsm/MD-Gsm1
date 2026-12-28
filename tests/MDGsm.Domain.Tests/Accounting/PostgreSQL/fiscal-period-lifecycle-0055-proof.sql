@@ -50,14 +50,14 @@ BEGIN
     INSERT INTO identity.accounts
         (account_id,login_name,login_name_normalized,password_hash,password_hash_version,
          must_change_password,is_enabled,is_bootstrap_account,credential_version,
-         failed_attempt_count,display_name,created_at_utc,updated_at_utc)
+         failed_attempt_count,created_at_utc,updated_at_utc)
     VALUES
         (v_accountant,'fp_proof_accountant','FP_PROOF_ACCOUNTANT','proof-hash',1,
-         FALSE,TRUE,FALSE,1,0,'Fiscal Period Accountant proof',clock_timestamp(),clock_timestamp()),
+         FALSE,TRUE,FALSE,1,0,clock_timestamp(),clock_timestamp()),
         (v_owner,'fp_proof_owner','FP_PROOF_OWNER','proof-hash',1,
-         FALSE,TRUE,FALSE,1,0,'Fiscal Period Owner proof',clock_timestamp(),clock_timestamp()),
+         FALSE,TRUE,FALSE,1,0,clock_timestamp(),clock_timestamp()),
         (v_viewer,'fp_proof_viewer','FP_PROOF_VIEWER','proof-hash',1,
-         FALSE,TRUE,FALSE,1,0,'Fiscal Period Viewer proof',clock_timestamp(),clock_timestamp());
+         FALSE,TRUE,FALSE,1,0,clock_timestamp(),clock_timestamp());
 
     INSERT INTO identity.account_roles(account_id,role_id,assigned_at_utc,assigned_by_account_id,assignment_reason)
     SELECT v_accountant,r.role_id,clock_timestamp(),v_owner,'FiscalPeriod disposable acceptance'
@@ -65,6 +65,10 @@ BEGIN
     INSERT INTO identity.account_roles(account_id,role_id,assigned_at_utc,assigned_by_account_id,assignment_reason)
     SELECT v_viewer,r.role_id,clock_timestamp(),v_owner,'FiscalPeriod disposable acceptance'
       FROM identity.roles r WHERE r.role_key='viewer';
+
+    -- Use the actual immutable Product Owner binding; do not manufacture Owner grants.
+    INSERT INTO identity.product_owner_bindings(installation_id,account_id,setup_operation_id,bound_at_utc)
+    VALUES(v_install,v_owner,v_setup,clock_timestamp());
 
     INSERT INTO identity.sessions
         (session_id,account_id,token_digest,created_at_utc,last_seen_at_utc,
@@ -77,21 +81,8 @@ BEGIN
         (v_viewer_session,v_viewer,decode(repeat('43',32),'hex'),
          clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '10 minutes',1,uuidv7());
 
-    -- Test-only explicit reopen grants: requester can prove self-approval is blocked;
-    -- the second account is the independent authorized approver.
-    INSERT INTO identity.account_permission_grants
-        (account_permission_grant_id,account_id,permission_id,effect,scope_kind,scope_id,
-         granted_by_account_id,grant_reason)
-    SELECT uuidv7(),v_accountant,p.permission_id,'allow','global',NULL,v_owner,
-           'Disposable proof only: test the requester/approver separation'
-      FROM identity.permissions p WHERE p.permission_key='finance.period.reopen';
-    INSERT INTO identity.account_permission_grants
-        (account_permission_grant_id,account_id,permission_id,effect,scope_kind,scope_id,
-         granted_by_account_id,grant_reason)
-    SELECT uuidv7(),v_owner,p.permission_id,'allow','global',NULL,v_owner,
-           'Disposable proof only: independent reopen approval'
-      FROM identity.permissions p WHERE p.permission_key='finance.period.reopen';
-
+    -- The Accountant can request with finance.period.close; only the immutable
+    -- Product Owner binding can approve or reject with finance.period.reopen.
     -- Simulate the immutable first-run wizard pair. The receipt trigger must create
     -- the initial CREATED history and AuditIntent exactly once.
     INSERT INTO accounting.fiscal_periods
@@ -240,8 +231,8 @@ BEGIN
         PERFORM outcome FROM accounting.approve_fiscal_period_reopen(
             v_accountant,v_accountant_session,1,uuidv7(),v_request,
             repeat('6',64),'Requester attempts self approval');
-        RAISE EXCEPTION 'A reopen requester unexpectedly approved their own request.';
-    EXCEPTION WHEN check_violation THEN
+        RAISE EXCEPTION 'An Accountant requester unexpectedly held Owner-only reopen approval.';
+    EXCEPTION WHEN insufficient_privilege THEN
         NULL;
     END;
 

@@ -48,7 +48,7 @@ public static class AccountingFiscalPeriodEndpoints
     private static Task<IResult> ReadPendingReopenRequestsAsync(
         NpgsqlDataSource dataSource,IIdentityAccessAuthorizationContract authorization,
         IFiscalPeriodLifecycleStore store,CancellationToken cancellationToken) =>
-        ReadAsync(ReopenPermission,dataSource,authorization,async (connection,transaction) =>
+        ReadAsync(ClosePermission,dataSource,authorization,async (connection,transaction) =>
             Results.Ok(await store.ReadPendingReopenRequestsAsync(connection,transaction,cancellationToken)),cancellationToken);
 
     private static async Task<IResult> CreateAsync(

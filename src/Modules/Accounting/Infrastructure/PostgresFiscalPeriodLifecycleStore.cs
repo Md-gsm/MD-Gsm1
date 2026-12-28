@@ -155,7 +155,7 @@ public sealed class PostgresFiscalPeriodLifecycleStore : IFiscalPeriodLifecycleS
     {
         await using var db = CreateCommand(connection, transaction, """
             SELECT transition_id,period_id,event_type,from_status,to_status,aggregate_version,
-                   requested_by_account_id,approved_by_account_id,reason,occurred_at_utc,
+                   requested_by_actor_reference,approved_by_actor_reference,reason,occurred_at_utc,
                    bank_reconciled,cash_reconciled,party_subledgers_reconciled,inventory_reconciled,
                    tax_reconciled,suspense_accounts_resolved,no_pending_journals,
                    no_pending_approval_manual_journals,audit_intent_id
@@ -171,7 +171,7 @@ public sealed class PostgresFiscalPeriodLifecycleStore : IFiscalPeriodLifecycleS
             rows.Add(new FiscalPeriodTransitionDto(
                 reader.GetGuid(0),reader.GetGuid(1),reader.GetString(2),
                 reader.IsDBNull(3)?null:reader.GetString(3),reader.GetString(4),reader.GetInt64(5),
-                reader.GetGuid(6).ToString("D"),reader.IsDBNull(7)?null:reader.GetGuid(7).ToString("D"),
+                reader.GetString(6),reader.IsDBNull(7)?null:reader.GetString(7),
                 reader.GetString(8),reader.GetFieldValue<DateTimeOffset>(9),
                 NullableBool(reader,10),NullableBool(reader,11),NullableBool(reader,12),NullableBool(reader,13),
                 NullableBool(reader,14),NullableBool(reader,15),NullableBool(reader,16),NullableBool(reader,17),
