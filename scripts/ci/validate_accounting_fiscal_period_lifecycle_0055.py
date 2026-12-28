@@ -73,6 +73,12 @@ if "'finance.period.close'" not in request_fn:
     fail("Reopen request creation must use finance.period.close; final decisions remain Owner-only.")
 if "v_request.requested_by_account_id=p_approver_account_id" not in sql[55]:
     fail("Database must reject reopen self-approval.")
+update_guard = sql[55].split("CREATE FUNCTION accounting.guard_fiscal_period_update()",1)[1].split(
+    "CREATE FUNCTION accounting.guard_period_reopen_request_insert()",1)[0]
+if update_guard.count("'last_audit_event_id'") != 2:
+    fail("Both FiscalPeriod UPDATE JSON projections must exclude last_audit_event_id symmetrically.")
+if "Additional FiscalPeriods must be created through the live-permission-checked lifecycle command." not in sql[55]:
+    fail("Direct Runtime INSERT must be blocked for every FiscalPeriod after the initial first-run row.")
 if "CREATE TRIGGER tr_accounting_period_transition_event_insert" not in sql[55]:
     fail("Append-only transition insert guard is missing.")
 
