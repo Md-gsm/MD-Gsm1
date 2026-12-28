@@ -30,6 +30,8 @@ def main() -> int:
     linux = read(root, "scripts/ci/test_accounting_finance_7d.sh")
     windows = read(root, "scripts/Invoke-PostgreSQL18WindowsMigrationTest.ps1")
     registration = read(root, "src/Modules/Accounting/Infrastructure/AccountingPostgresPersistenceRegistration.cs")
+    catalogs = read(root, "src/Modules/Accounting/Infrastructure/PostgresPostingCatalogs.cs")
+    writer = read(root, "src/Modules/Accounting/Application/GenericPostingWriter.cs")
     pg_test = read(root, "tests/MDGsm.Domain.Tests/Accounting/GenericPostingPostgresIntegrationTests.cs")
 
     digest = hashlib.sha256((root / migration_path).read_bytes()).hexdigest()
@@ -86,8 +88,16 @@ def main() -> int:
             "Windows PostgreSQL 18 runner does not execute Migration 0053 checksum and writer tests.")
     require("IChartOfAccountsQueryService, ChartOfAccountsQueryService" in registration and
             "IGenericPostingPersistenceStore, PostgresGenericPostingPersistenceStore" in registration and
+            "IPostingSourceModuleCatalog, PostgresPostingSourceModuleCatalog" in registration and
             "IGenericPostingWriter" not in registration,
-            "Accounting DI must retain the 0052 Read Model and must not expose/activate the generic writer.")
+            "Accounting DI must retain the 0052 Read Model, register only the fail-closed source registry catalog, and must not expose/activate the generic writer.")
+    require("CREATE TABLE accounting.posting_source_module_registry" in migration and
+            "FindActiveValidatorVersionAsync" in catalogs and "status='ACTIVE'" in catalogs and
+            "source_module=@source_module" in catalogs and "source_event_type=@source_event_type" in catalogs,
+            "The source catalog must query the exact active module/event registry tuple.")
+    require("validator.SourceEventType" in writer and "validator.ValidatorVersion" in writer and
+            "sourceModules.FindActiveValidatorVersionAsync" in writer,
+            "Generic Posting must resolve validators by exact module, event type and database-owned validator version.")
     for marker in ("ActiveSourceValidators", "PostingRules", "ApprovedTaxPolicies", "AccountsNotBlocked", "MDGSM_DISPOSABLE_TEST_DB"):
         require(marker in pg_test, f"Migration 0053 PostgreSQL integration proof is missing {marker}.")
 
