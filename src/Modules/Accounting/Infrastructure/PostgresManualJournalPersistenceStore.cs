@@ -182,6 +182,28 @@ public sealed class PostgresManualJournalPersistenceStore : IManualJournalPersis
             reader.GetString(0),reader.GetString(1),reader.GetInt32(2),reader.GetInt32(3),reader.GetGuid(4));
     }
 
+    public async Task<IReadOnlyList<ManualJournalAccountOption>> ListAuthorizedAccountsAsync(
+        DbConnection connection, DbTransaction transaction, ManualJournalActor actor,
+        DateOnly effectiveDate, CancellationToken cancellationToken)
+    {
+        await using var command=CreateCommand(connection,transaction,"""
+            SELECT account_id,account_code,title_fa,nature,normal_balance,
+                   account_definition_version,authorization_version
+              FROM accounting.list_manual_journal_accounts(@actor,@session,@credential,@effective_date);
+            """);
+        AddActor(command,actor);
+        Add(command,"effective_date",NpgsqlDbType.Date,effectiveDate);
+        await using var reader=await command.ExecuteReaderAsync(cancellationToken);
+        var rows=new List<ManualJournalAccountOption>();
+        while(await reader.ReadAsync(cancellationToken))
+        {
+            rows.Add(new ManualJournalAccountOption(
+                reader.GetGuid(0),reader.GetString(1),reader.GetString(2),
+                reader.GetString(3),reader.GetString(4),reader.GetInt32(5),reader.GetInt32(6)));
+        }
+        return rows;
+    }
+
     private static NpgsqlCommand CreateCommand(DbConnection connection,DbTransaction transaction,string sql)
     {
         if(connection is not NpgsqlConnection npgsqlConnection ||
