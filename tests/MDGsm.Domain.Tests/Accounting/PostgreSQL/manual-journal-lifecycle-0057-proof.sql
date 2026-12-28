@@ -246,11 +246,11 @@ BEGIN
     SELECT outcome,journal_id,version,receipt_id
       INTO v_outcome,v_replayed_journal,v_version,v_receipt_id
       FROM accounting.create_manual_journal(
-        v_owner,v_session,v_credential_version,v_create_command_id,v_journal,
+        v_owner,v_session,v_credential_version,v_create_command_id,v_journal_id,
         repeat('1',64),repeat('2',64),v_org,v_period,v_journal_date,
-        'MANUAL_JOURNAL',NULL,'MJ-PROOF-'||left(v_journal::text,8),
+        'MANUAL_JOURNAL',NULL,'MJ-PROOF-'||left(v_journal_id::text,8),
         'Disposable proof without account authorization','Create Draft before account ALLOW');
-    IF v_outcome IS DISTINCT FROM 'CREATED' OR v_replayed_journal IS DISTINCT FROM v_journal OR v_version<>1 THEN
+    IF v_outcome IS DISTINCT FROM 'CREATED' OR v_replayed_journal IS DISTINCT FROM v_journal_id OR v_version<>1 THEN
         RAISE EXCEPTION 'Manual Journal Draft creation returned unexpected outcome: % / % / %.',v_outcome,v_replayed_journal,v_version;
     END IF;
 
@@ -258,11 +258,11 @@ BEGIN
     SELECT outcome,journal_id,version,receipt_id
       INTO v_outcome,v_replayed_journal,v_version,v_receipt_id
       FROM accounting.create_manual_journal(
-        v_owner,v_session,v_credential_version,v_create_command_id,v_journal,
+        v_owner,v_session,v_credential_version,v_create_command_id,v_journal_id,
         repeat('1',64),repeat('2',64),v_org,v_period,v_journal_date,
-        'MANUAL_JOURNAL',NULL,'MJ-PROOF-'||left(v_journal::text,8),
+        'MANUAL_JOURNAL',NULL,'MJ-PROOF-'||left(v_journal_id::text,8),
         'Disposable proof without account authorization','Create Draft before account ALLOW');
-    IF v_outcome IS DISTINCT FROM 'REPLAYED' OR v_replayed_journal IS DISTINCT FROM v_journal OR v_version<>1 THEN
+    IF v_outcome IS DISTINCT FROM 'REPLAYED' OR v_replayed_journal IS DISTINCT FROM v_journal_id OR v_version<>1 THEN
         RAISE EXCEPTION 'Manual Journal create replay did not return the exact committed receipt.';
     END IF;
 
@@ -283,7 +283,7 @@ BEGIN
     BEGIN
         PERFORM * FROM accounting.update_manual_journal_draft(
             v_owner,v_session,v_credential_version,uuidv7(),repeat('3',64),repeat('4',64),
-            v_journal,1,v_journal_date,'MJ-PROOF-UNAUTHORIZED','', 
+            v_journal_id,1,v_journal_date,'MJ-PROOF-UNAUTHORIZED','', 
             'Must be blocked without account ALLOW',v_json_lines);
         RAISE EXCEPTION 'Manual Journal accepted an account without a manual authorization.';
     EXCEPTION WHEN check_violation THEN
@@ -329,7 +329,7 @@ BEGIN
     BEGIN
         PERFORM * FROM accounting.update_manual_journal_draft(
             v_owner,v_session,v_credential_version,uuidv7(),repeat('9',64),repeat('a',64),
-            v_journal,1,v_journal_date,'MJ-PROOF-INVALID','',
+            v_journal_id,1,v_journal_date,'MJ-PROOF-INVALID','',
             'Prohibited 110809 must fail',
             jsonb_build_array(jsonb_build_object('accountCode','110809','debitIrr',1,'creditIrr',0),
                               jsonb_build_object('accountCode',v_line_code_2,'debitIrr',0,'creditIrr',1)));
@@ -343,7 +343,7 @@ BEGIN
       INTO v_outcome,v_replayed_journal,v_version,v_receipt_id
       FROM accounting.update_manual_journal_draft(
         v_owner,v_session,v_credential_version,v_update_command_id,repeat('b',64),repeat('c',64),
-        v_journal,1,v_journal_date,'MJ-PROOF-BALANCED','',
+        v_journal_id,1,v_journal_date,'MJ-PROOF-BALANCED','',
         'Save balanced disposable manual Journal',v_json_lines);
     IF v_outcome IS DISTINCT FROM 'UPDATED' OR v_version<>2 THEN
         RAISE EXCEPTION 'Manual Journal Draft update returned unexpected outcome: % / %.',v_outcome,v_version;
@@ -353,9 +353,9 @@ BEGIN
       INTO v_outcome,v_replayed_journal,v_version,v_receipt_id
       FROM accounting.update_manual_journal_draft(
         v_owner,v_session,v_credential_version,v_update_command_id,repeat('b',64),repeat('c',64),
-        v_journal,1,v_journal_date,'MJ-PROOF-BALANCED','',
+        v_journal_id,1,v_journal_date,'MJ-PROOF-BALANCED','',
         'Save balanced disposable manual Journal',v_json_lines);
-    IF v_outcome IS DISTINCT FROM 'REPLAYED' OR v_replayed_journal IS DISTINCT FROM v_journal OR v_version<>2 THEN
+    IF v_outcome IS DISTINCT FROM 'REPLAYED' OR v_replayed_journal IS DISTINCT FROM v_journal_id OR v_version<>2 THEN
         RAISE EXCEPTION 'Manual Journal Draft update replay did not return the exact committed receipt.';
     END IF;
 
@@ -363,7 +363,7 @@ BEGIN
     BEGIN
         PERFORM * FROM accounting.update_manual_journal_draft(
             v_owner,v_session,v_credential_version,uuidv7(),repeat('d',64),repeat('e',64),
-            v_journal,1,v_journal_date,'MJ-PROOF-STALE','',
+            v_journal_id,1,v_journal_date,'MJ-PROOF-STALE','',
             'Stale version must be rejected',v_json_lines);
         RAISE EXCEPTION 'Manual Journal accepted stale expected version 1 after version 2.';
     EXCEPTION WHEN serialization_failure THEN
@@ -376,7 +376,7 @@ BEGIN
       INTO v_outcome,v_replayed_journal,v_version,v_receipt_id
       FROM accounting.finalize_manual_journal(
         v_owner,v_session,v_credential_version,v_command_id,repeat('f',64),repeat('1',64),
-        v_journal,2,'Finalize balanced disposable manual Journal');
+        v_journal_id,2,'Finalize balanced disposable manual Journal');
     IF v_outcome IS DISTINCT FROM 'FINALIZED' OR v_version<>3 THEN
         RAISE EXCEPTION 'Manual Journal finalization returned unexpected outcome: % / %.',v_outcome,v_version;
     END IF;
@@ -384,8 +384,8 @@ BEGIN
       INTO v_outcome,v_replayed_journal,v_version,v_receipt_id
       FROM accounting.finalize_manual_journal(
         v_owner,v_session,v_credential_version,v_command_id,repeat('f',64),repeat('1',64),
-        v_journal,2,'Finalize balanced disposable manual Journal');
-    IF v_outcome IS DISTINCT FROM 'REPLAYED' OR v_replayed_journal IS DISTINCT FROM v_journal OR v_version<>3 THEN
+        v_journal_id,2,'Finalize balanced disposable manual Journal');
+    IF v_outcome IS DISTINCT FROM 'REPLAYED' OR v_replayed_journal IS DISTINCT FROM v_journal_id OR v_version<>3 THEN
         RAISE EXCEPTION 'Manual Journal finalize replay did not return the exact committed receipt.';
     END IF;
 
@@ -393,7 +393,7 @@ BEGIN
     BEGIN
         PERFORM * FROM accounting.finalize_manual_journal(
             v_owner,v_session,v_credential_version,v_command_id,repeat('f',64),repeat('2',64),
-            v_journal,2,'Changed payload must conflict');
+            v_journal_id,2,'Changed payload must conflict');
         RAISE EXCEPTION 'Manual Journal command accepted a changed payload with the same command identity.';
     EXCEPTION WHEN unique_violation THEN
         NULL;
@@ -446,7 +446,7 @@ BEGIN
       FROM accounting.create_manual_journal(
         v_owner,v_session,v_credential_version,uuidv7(),v_correction_id,
         repeat('3',64),repeat('4',64),v_org,v_period,v_journal_date,
-        'CORRECTION',v_journal,'MJ-CORR-'||left(v_correction_id::text,8),
+        'CORRECTION',v_journal_id,'MJ-CORR-'||left(v_correction_id::text,8),
         'Disposable correction','Create a new correction linked to source');
     IF v_outcome IS DISTINCT FROM 'CREATED' OR v_version<>1 THEN
         RAISE EXCEPTION 'Manual Journal correction creation failed.';
@@ -474,7 +474,7 @@ BEGIN
       FROM accounting.create_manual_journal(
         v_owner,v_session,v_credential_version,uuidv7(),v_reversal_id,
         repeat('8',64),repeat('9',64),v_org,v_period,v_journal_date,
-        'REVERSAL',v_journal,'MJ-REV-'||left(v_reversal_id::text,8),
+        'REVERSAL',v_journal_id,'MJ-REV-'||left(v_reversal_id::text,8),
         'Disposable reversal','Reverse the exact original journal');
     IF v_outcome IS DISTINCT FROM 'CREATED' OR v_version<>1 THEN
         RAISE EXCEPTION 'Manual Journal reversal creation failed.';
@@ -491,7 +491,7 @@ BEGIN
         PERFORM * FROM accounting.create_manual_journal(
             v_owner,v_session,v_credential_version,uuidv7(),uuidv7(),
             repeat('d',64),repeat('e',64),v_org,v_period,v_journal_date,
-            'REVERSAL',v_journal,'MJ-REV-DUPLICATE-'||left(uuidv7()::text,8),
+            'REVERSAL',v_journal_id,'MJ-REV-DUPLICATE-'||left(uuidv7()::text,8),
             'Duplicate reversal','Must be rejected by one-reversal constraint');
         RAISE EXCEPTION 'Manual Journal accepted a second reversal for the same source.';
     EXCEPTION WHEN unique_violation THEN
@@ -500,20 +500,20 @@ BEGIN
 
     -- Finalized header, JournalLine and append-only history cannot be directly altered.
     BEGIN
-        UPDATE accounting.journals SET manual_memo='tampered' WHERE journal_id=v_journal;
+        UPDATE accounting.journals SET manual_memo='tampered' WHERE journal_id=v_journal_id;
         RAISE EXCEPTION 'Finalized Manual Journal header update unexpectedly succeeded.';
     EXCEPTION WHEN SQLSTATE '55000' THEN
         NULL;
     END;
     BEGIN
         UPDATE accounting.journal_lines SET debit_irr=debit_irr+1
-         WHERE journal_id=v_journal AND debit_irr>0;
+         WHERE journal_id=v_journal_id AND debit_irr>0;
         RAISE EXCEPTION 'Finalized Manual Journal line update unexpectedly succeeded.';
     EXCEPTION WHEN SQLSTATE '55000' THEN
         NULL;
     END;
     BEGIN
-        DELETE FROM accounting.manual_journal_history WHERE journal_id=v_journal;
+        DELETE FROM accounting.manual_journal_history WHERE journal_id=v_journal_id;
         RAISE EXCEPTION 'Manual Journal history DELETE unexpectedly succeeded.';
     EXCEPTION WHEN SQLSTATE '55000' THEN
         NULL;
@@ -527,17 +527,17 @@ BEGIN
 
     -- The API-facing read projections return the canonical Journal, receipts and
     -- current exact-version ALLOW account list without exposing table DML.
-    IF accounting.get_manual_journal(v_owner,v_session,v_credential_version,v_journal) IS NULL THEN
+    IF accounting.get_manual_journal(v_owner,v_session,v_credential_version,v_journal_id) IS NULL THEN
         RAISE EXCEPTION 'Manual Journal read projection did not return the finalized Journal.';
     END IF;
     IF (SELECT count(*) FROM accounting.list_manual_journal_accounts(
           v_owner,v_session,v_credential_version,v_journal_date))<>2 THEN
         RAISE EXCEPTION 'Manual Journal authorized-account projection did not return the two explicit disposable ALLOW accounts.';
     END IF;
-    IF (SELECT count(*) FROM accounting.manual_journal_history WHERE journal_id=v_journal)<>3
-       OR (SELECT count(*) FROM accounting.manual_journal_command_receipts WHERE journal_id=v_journal)<>3
+    IF (SELECT count(*) FROM accounting.manual_journal_history WHERE journal_id=v_journal_id)<>3
+       OR (SELECT count(*) FROM accounting.manual_journal_command_receipts WHERE journal_id=v_journal_id)<>3
        OR (SELECT count(*) FROM accounting.audit_outbox_events
-            WHERE aggregate_id=v_journal
+            WHERE aggregate_id=v_journal_id
               AND event_type IN ('ManualJournalCreated','ManualJournalDraftUpdated','ManualJournalFinalized'))<>3 THEN
         RAISE EXCEPTION 'Manual Journal receipt/history/AuditIntent linkage is incomplete.';
     END IF;
@@ -559,10 +559,10 @@ BEGIN
     END IF;
 
     IF (SELECT count(*) FROM accounting.journals c
-         WHERE c.journal_id=v_correction_id AND c.manual_parent_journal_id=v_journal
+         WHERE c.journal_id=v_correction_id AND c.manual_parent_journal_id=v_journal_id
            AND c.journal_kind='CORRECTION' AND c.status='FINALIZED')<>1
        OR (SELECT count(*) FROM accounting.journals r
-            WHERE r.journal_id=v_reversal_id AND r.manual_parent_journal_id=v_journal
+            WHERE r.journal_id=v_reversal_id AND r.manual_parent_journal_id=v_journal_id
               AND r.journal_kind='REVERSAL' AND r.status='FINALIZED')<>1 THEN
         RAISE EXCEPTION 'Correction or reversal did not retain exact finalized source lineage.';
     END IF;
@@ -570,7 +570,7 @@ BEGIN
     IF EXISTS (
         SELECT 1 FROM accounting.journal_lines reversal
         LEFT JOIN accounting.journal_lines source
-          ON source.journal_id=v_journal
+          ON source.journal_id=v_journal_id
          AND source.line_number=reversal.line_number
          AND source.account_code=reversal.account_code
          AND source.account_id=reversal.account_id
