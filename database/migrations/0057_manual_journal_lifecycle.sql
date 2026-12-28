@@ -1428,7 +1428,7 @@ BEGIN
     VALUES(p_journal_id,NULL,v_actor_org,p_fiscal_period_id,p_journal_date,p_journal_kind,
         p_idempotency_key,p_request_sha256,'DRAFT',p_actor_account_id::text,v_now,v_event_id,
         NULL,NULL,NULL,1,'MANUAL_JOURNAL',NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,
-        NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,p_document_reference,p_memo,
+        NULL,NULL,NULL,NULL,NULL,NULL,NULL,p_document_reference,p_memo,
         p_parent_journal_id,p_command_id,v_line_count);
 
     IF p_journal_kind='REVERSAL' THEN
