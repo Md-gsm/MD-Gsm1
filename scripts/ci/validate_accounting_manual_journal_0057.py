@@ -127,6 +127,14 @@ if "DO $guard_extensions$" not in migration or "pg_get_functiondef" not in migra
     fail("Manual Journal branches must safely extend the canonical M0050/M0053 trigger functions.")
 if "manual_journal_assert_deferred_balance(v_journal_id)" not in migration:
     fail("The canonical M0053 deferred balance trigger must route MANUAL_JOURNAL to its own invariant.")
+deferred_trigger = migration.split("CREATE FUNCTION accounting.manual_journal_deferred_balance_trigger()", 1)[1].split(
+    "CREATE FUNCTION accounting.manual_journal_guard_history_insert()", 1)[0]
+if "SECURITY DEFINER" not in deferred_trigger or "SET search_path=pg_catalog,accounting" not in deferred_trigger:
+    fail("The COMMIT-time Manual balance trigger must execute under the restricted schema owner with a fixed search_path.")
+finalize_fn = migration.split("CREATE FUNCTION accounting.finalize_manual_journal(", 1)[1].split(
+    "CREATE FUNCTION accounting.list_manual_journal_accounts(", 1)[0]
+if "finance.voucher.reverse" not in finalize_fn or "finance.voucher.post" not in finalize_fn or "v_journal.journal_kind='REVERSAL'" not in finalize_fn:
+    fail("Finalization must use finance.voucher.reverse for reversal Journals and finance.voucher.post for ordinary/correction Journals.")
 if "p_line.debit_irr<=0" not in migration or "p_line.credit_irr<=0" not in migration:
     fail("Manual Journal line insertion must respect the current account NormalBalance.")
 if "d.normal_balance='DEBIT' AND l.debit_irr>0" not in migration or "d.normal_balance='CREDIT' AND l.credit_irr>0" not in migration:
@@ -219,7 +227,7 @@ if "MapAccountingManualJournals" not in program or "ACC-001" not in main_window 
 if "FlowDirection=\"RightToLeft\"" not in desktop_xaml or "FinalizeButton_Click" not in desktop_xaml:
     fail("Manual Journal Desktop view must be RTL and expose the guarded lifecycle actions.")
 for token in ("PersianCalendar", "TryParsePersianDate", "ListAuthorizedAccountsAsync",
-              "finance.voucher.post", "finance.voucher.reverse", "HasBalancedLines"):
+              "NewJournalButton_Click", "finance.voucher.post", "finance.voucher.reverse", "HasBalancedLines"):
     if token not in desktop_ui:
         fail(f"Manual Journal desktop logic is missing {token}.")
 if "MDGsm.Accounting.Contracts.csproj" not in client_project:
