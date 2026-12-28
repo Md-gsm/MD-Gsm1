@@ -655,6 +655,9 @@ BEGIN
        OR v_receipt.journal_id IS DISTINCT FROM p_journal.journal_id
        OR v_receipt.idempotency_key IS DISTINCT FROM p_journal.idempotency_key
        OR v_receipt.request_sha256 IS DISTINCT FROM p_journal.payload_sha256
+       OR v_receipt.actor_reference IS DISTINCT FROM p_journal.created_by
+       OR v_receipt.actor_account_id::text IS DISTINCT FROM p_journal.created_by
+       OR v_receipt.reason IS DISTINCT FROM v_receipt.request_snapshot->>'reason'
        OR v_receipt.result_version<>1
        OR v_receipt.operation IS DISTINCT FROM CASE p_journal.journal_kind
             WHEN 'CORRECTION' THEN 'CORRECTION'
@@ -737,10 +740,16 @@ BEGIN
         RETURN;
     END IF;
 
-    SELECT r.account_id,d.*
+    SELECT r.account_id,d
       INTO v_registry_id,v_definition
       FROM accounting.coa_account_registry r
-      JOIN accounting.coa_current_account_definitions d ON d.account_code=r.account_code
+      JOIN accounting.coa_account_definitions d
+        ON d.account_code=r.account_code
+       AND d.definition_version=p_line.account_definition_version
+       AND d.definition_version=(
+            SELECT max(current_definition.definition_version)
+              FROM accounting.coa_account_definitions current_definition
+             WHERE current_definition.account_code=r.account_code)
      WHERE r.account_code=p_line.account_code
        AND r.account_id=p_line.account_id
        AND r.record_kind='ACCOUNT'
@@ -749,7 +758,9 @@ BEGIN
        AND d.account_status='ACTIVE'
        AND d.nature IS NOT NULL AND btrim(d.nature)<>''
        AND d.normal_balance IS NOT NULL
-       AND d.canonical_status NOT IN ('UNRESOLVED','INACTIVE','DESIGN_ONLY','SUBLEDGER_CLASSIFICATION')
+       AND d.canonical_status='CONTROL_ONLY'
+       AND d.subledger_contract IS NULL
+       AND d.tax_mode_constraint IS NULL
        AND (d.effective_from IS NULL OR p_journal.journal_date>=d.effective_from)
        AND (d.effective_to IS NULL OR p_journal.journal_date<=d.effective_to)
      FOR KEY SHARE OF r,d;
@@ -773,6 +784,7 @@ BEGIN
 
     SELECT * INTO v_auth FROM accounting.manual_account_authorization_current a
      WHERE a.account_code=p_line.account_code
+       AND a.account_id=p_line.account_id
        AND a.account_definition_version=p_line.account_definition_version
        AND a.disposition='ALLOW'
        AND p_journal.journal_date BETWEEN a.effective_from AND COALESCE(a.effective_to,'infinity'::date);
@@ -794,6 +806,7 @@ AS $$
 DECLARE
     v_receipt accounting.manual_journal_command_receipts%ROWTYPE;
     v_event_type text;
+    v_audit_intent_id uuid;
     v_period_status text;
     v_line_count integer;
     v_debits numeric;
@@ -855,38 +868,23 @@ BEGIN
             USING ERRCODE='23514';
     END IF;
 
-    IF NOT EXISTS (
+    v_audit_intent_id:=CASE
+        WHEN v_event_type='ManualJournalFinalized' THEN p_new.finalized_audit_intent_id
+        ELSE nullif(v_receipt.request_snapshot->>'auditIntentId','')::uuid
+    END;
+    IF v_audit_intent_id IS NULL OR NOT EXISTS (
         SELECT 1 FROM accounting.audit_outbox_events e
         JOIN accounting.audit_outbox_delivery d USING(event_id)
-         WHERE e.event_id=CASE WHEN v_event_type='ManualJournalFinalized'
-                               THEN p_new.finalized_audit_intent_id
-                               ELSE p_new.manual_last_command_id END
+         WHERE e.event_id=v_audit_intent_id
            AND e.aggregate_id=p_new.journal_id
            AND e.aggregate_version=p_new.version
            AND e.event_type=v_event_type
+           AND e.actor_reference=v_receipt.actor_reference
+           AND e.correlation_reference=v_receipt.command_id::text
            AND d.delivery_status='PENDING'
     ) THEN
-        -- Draft update stores its AuditIntent id in request_snapshot so the command
-        -- can prove the exact event without mutating the original creation audit field.
-        IF v_event_type='ManualJournalDraftUpdated'
-           AND NOT EXISTS (
-                SELECT 1 FROM accounting.manual_journal_command_receipts r
-                JOIN accounting.audit_outbox_events e
-                  ON e.event_id=(r.request_snapshot->>'auditIntentId')::uuid
-                JOIN accounting.audit_outbox_delivery d USING(event_id)
-                 WHERE r.command_id=p_new.manual_last_command_id
-                   AND r.journal_id=p_new.journal_id
-                   AND e.aggregate_id=p_new.journal_id
-                   AND e.aggregate_version=p_new.version
-                   AND e.event_type='ManualJournalDraftUpdated'
-                   AND d.delivery_status='PENDING'
-           ) THEN
-            RAISE EXCEPTION 'Manual Draft update requires its exact pending AuditIntent.'
-                USING ERRCODE='23514';
-        ELSIF v_event_type='ManualJournalFinalized' THEN
-            RAISE EXCEPTION 'Manual Journal finalization requires its exact pending AuditIntent.'
-                USING ERRCODE='23514';
-        END IF;
+        RAISE EXCEPTION 'Manual Journal update/finalize requires its exact same-transaction AuditIntent and pending Outbox.'
+            USING ERRCODE='23514';
     END IF;
 
     SELECT count(*),coalesce(sum(debit_irr::numeric),0),coalesce(sum(credit_irr::numeric),0)
@@ -1093,7 +1091,10 @@ AS $$
 DECLARE
     v_receipt accounting.manual_journal_command_receipts%ROWTYPE;
     v_event accounting.audit_outbox_events%ROWTYPE;
+    v_journal accounting.journals%ROWTYPE;
     v_expected_event text;
+    v_expected_from text;
+    v_expected_to text;
 BEGIN
     SELECT * INTO v_receipt FROM accounting.manual_journal_command_receipts
      WHERE receipt_id=NEW.receipt_id AND journal_id=NEW.journal_id;
@@ -1104,9 +1105,14 @@ BEGIN
         RAISE EXCEPTION 'Manual Journal history must match the exact immutable command receipt.'
             USING ERRCODE='23514';
     END IF;
-    SELECT * INTO v_event FROM accounting.audit_outbox_events
-     WHERE event_id=NEW.audit_intent_id AND aggregate_id=NEW.journal_id
-       AND aggregate_version=NEW.aggregate_version;
+
+    SELECT * INTO v_journal FROM accounting.journals
+     WHERE journal_id=NEW.journal_id AND posting_origin='MANUAL_JOURNAL';
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Manual Journal history must reference the canonical Manual Journal aggregate.'
+            USING ERRCODE='23514';
+    END IF;
+
     v_expected_event:=CASE NEW.event_type
         WHEN 'CREATED' THEN 'ManualJournalCreated'
         WHEN 'DRAFT_UPDATED' THEN 'ManualJournalDraftUpdated'
@@ -1114,7 +1120,34 @@ BEGIN
         WHEN 'CORRECTED' THEN 'ManualJournalCorrectionCreated'
         WHEN 'REVERSED' THEN 'ManualJournalReversalCreated'
     END;
+    v_expected_from:=CASE NEW.event_type
+        WHEN 'CREATED' THEN NULL
+        WHEN 'CORRECTED' THEN NULL
+        WHEN 'REVERSED' THEN NULL
+        WHEN 'DRAFT_UPDATED' THEN 'DRAFT'
+        WHEN 'FINALIZED' THEN 'DRAFT'
+    END;
+    v_expected_to:=CASE WHEN NEW.event_type='FINALIZED' THEN 'FINALIZED' ELSE 'DRAFT' END;
+
+    IF NEW.from_status IS DISTINCT FROM v_expected_from
+       OR NEW.to_status IS DISTINCT FROM v_expected_to
+       OR NEW.aggregate_version<>v_journal.version
+       OR (NEW.event_type='FINALIZED' AND v_journal.status<>'FINALIZED')
+       OR (NEW.event_type<>'FINALIZED' AND v_journal.status<>'DRAFT')
+       OR (NEW.event_type='CREATED' AND v_journal.journal_kind<>'MANUAL_JOURNAL')
+       OR (NEW.event_type='CORRECTED' AND v_journal.journal_kind<>'CORRECTION')
+       OR (NEW.event_type='REVERSED' AND v_journal.journal_kind<>'REVERSAL') THEN
+        RAISE EXCEPTION 'Manual Journal history lifecycle state does not match the canonical Journal aggregate.'
+            USING ERRCODE='23514';
+    END IF;
+
+    SELECT * INTO v_event FROM accounting.audit_outbox_events
+     WHERE event_id=NEW.audit_intent_id
+       AND aggregate_id=NEW.journal_id
+       AND aggregate_version=NEW.aggregate_version;
     IF NOT FOUND OR v_event.event_type IS DISTINCT FROM v_expected_event
+       OR v_event.actor_reference IS DISTINCT FROM NEW.actor_reference
+       OR v_event.correlation_reference IS DISTINCT FROM v_receipt.command_id::text
        OR NOT EXISTS (SELECT 1 FROM accounting.audit_outbox_delivery d
                        WHERE d.event_id=NEW.audit_intent_id AND d.delivery_status='PENDING') THEN
         RAISE EXCEPTION 'Manual Journal history requires the exact same-transaction Accounting AuditIntent and pending Outbox.'
@@ -1215,7 +1248,8 @@ BEGIN
      FOR UPDATE;
     IF FOUND THEN
         IF v_receipt.command_id<>p_command_id OR v_receipt.idempotency_key<>p_idempotency_key
-           OR v_receipt.operation<>v_operation OR v_receipt.request_sha256<>p_request_sha256 THEN
+           OR v_receipt.operation<>v_operation OR v_receipt.request_sha256<>p_request_sha256
+           OR v_receipt.actor_account_id IS DISTINCT FROM p_actor_account_id THEN
             RAISE EXCEPTION 'Manual Journal command/idempotency identity was reused with a changed payload.'
                 USING ERRCODE='23505';
         END IF;
@@ -1278,7 +1312,7 @@ BEGIN
         jsonb_build_object('journalKind',p_journal_kind,'organizationId',v_actor_org,
             'fiscalPeriodId',p_fiscal_period_id,'journalDate',p_journal_date,
             'parentJournalId',p_parent_journal_id,'documentReference',p_document_reference,
-            'memo',p_memo,'auditIntentId',v_event_id),v_now);
+            'memo',p_memo,'reason',p_reason,'auditIntentId',v_event_id),v_now);
 
     INSERT INTO accounting.journals
         (journal_id,source_document_id,organization_id,fiscal_period_id,journal_date,journal_kind,
@@ -1384,7 +1418,8 @@ BEGIN
      WHERE command_id=p_command_id OR idempotency_key=p_idempotency_key FOR UPDATE;
     IF FOUND THEN
         IF v_receipt.command_id<>p_command_id OR v_receipt.idempotency_key<>p_idempotency_key
-           OR v_receipt.operation<>'DRAFT_UPDATE' OR v_receipt.request_sha256<>p_request_sha256 THEN
+           OR v_receipt.operation<>'DRAFT_UPDATE' OR v_receipt.request_sha256<>p_request_sha256
+           OR v_receipt.actor_account_id IS DISTINCT FROM p_actor_account_id THEN
             RAISE EXCEPTION 'Manual Journal draft command identity was reused with a changed payload.' USING ERRCODE='23505';
         END IF;
         IF NOT EXISTS (SELECT 1 FROM accounting.journals j WHERE j.journal_id=v_receipt.journal_id
@@ -1434,8 +1469,13 @@ BEGIN
     FOR v_line,v_ordinal IN
         SELECT value,ordinality FROM jsonb_array_elements(p_lines) WITH ORDINALITY
     LOOP
-        IF jsonb_typeof(v_line) IS DISTINCT FROM 'object' THEN
-            RAISE EXCEPTION 'Every Manual Journal line must be a JSON object.' USING ERRCODE='22023';
+        IF jsonb_typeof(v_line) IS DISTINCT FROM 'object'
+           OR v_line - ARRAY['accountCode','debitIrr','creditIrr','dimensions'] <> '{}'::jsonb
+           OR NOT (v_line ? 'accountCode')
+           OR NOT (v_line ? 'debitIrr')
+           OR NOT (v_line ? 'creditIrr') THEN
+            RAISE EXCEPTION 'Manual Journal line must contain only accountCode, debitIrr, creditIrr and optional dimensions.'
+                USING ERRCODE='22023';
         END IF;
         v_account_code:=v_line->>'accountCode';
         IF v_account_code IS NULL OR v_account_code !~ '^[1-9][0-9]{3,5}$' THEN
@@ -1450,22 +1490,24 @@ BEGIN
             RAISE EXCEPTION 'Manual Journal line requires one positive integer IRR side and one zero side without bigint overflow.'
                 USING ERRCODE='23514';
         END IF;
-        IF v_line ? 'dimensions' AND v_line->'dimensions' IS NOT NULL
-           AND jsonb_typeof(v_line->'dimensions') IS DISTINCT FROM 'object' THEN
+        IF v_line ? 'dimensions'
+           AND jsonb_typeof(v_line->'dimensions') NOT IN ('object','null') THEN
             RAISE EXCEPTION 'Manual Journal dimensions must be a JSON object or null.' USING ERRCODE='22023';
         END IF;
-        SELECT r.account_id,d.* INTO v_account_id,v_definition
+        SELECT r.account_id,d INTO v_account_id,v_definition
           FROM accounting.coa_account_registry r
-          JOIN accounting.coa_current_account_definitions d ON d.account_code=r.account_code
-         WHERE r.account_code=v_account_code AND r.record_kind='ACCOUNT'
-           AND r.account_code<>'110809' AND d.account_status='ACTIVE'
+          JOIN accounting.coa_account_definitions d
+            ON d.account_code=r.account_code
            AND d.definition_version=(
                 SELECT max(d2.definition_version) FROM accounting.coa_account_definitions d2
                  WHERE d2.account_code=v_account_code)
+         WHERE r.account_code=v_account_code AND r.record_kind='ACCOUNT'
+           AND r.account_code<>'110809' AND d.account_status='ACTIVE'
          FOR KEY SHARE OF r,d;
         IF NOT FOUND THEN RAISE EXCEPTION 'Manual Journal account is not a current ACTIVE usable account.' USING ERRCODE='23514'; END IF;
         v_def_version:=v_definition.definition_version;
-        v_dimensions:=CASE WHEN v_line ? 'dimensions' THEN v_line->'dimensions' ELSE NULL END;
+        v_dimensions:=CASE WHEN v_line ? 'dimensions' AND jsonb_typeof(v_line->'dimensions')='object'
+                            THEN v_line->'dimensions' ELSE NULL END;
         v_snapshot:=jsonb_build_object('accountId',v_account_id::text,
             'accountCode',v_account_code,'definitionVersion',v_def_version,'definition',to_jsonb(v_definition));
         INSERT INTO accounting.journal_lines
@@ -1533,7 +1575,8 @@ BEGIN
      WHERE command_id=p_command_id OR idempotency_key=p_idempotency_key FOR UPDATE;
     IF FOUND THEN
         IF v_receipt.command_id<>p_command_id OR v_receipt.idempotency_key<>p_idempotency_key
-           OR v_receipt.operation<>'FINALIZE' OR v_receipt.request_sha256<>p_request_sha256 THEN
+           OR v_receipt.operation<>'FINALIZE' OR v_receipt.request_sha256<>p_request_sha256
+           OR v_receipt.actor_account_id IS DISTINCT FROM p_actor_account_id THEN
             RAISE EXCEPTION 'Manual Journal finalization idempotency payload conflict.' USING ERRCODE='23505';
         END IF;
         IF NOT EXISTS (SELECT 1 FROM accounting.journals j WHERE j.journal_id=v_receipt.journal_id
