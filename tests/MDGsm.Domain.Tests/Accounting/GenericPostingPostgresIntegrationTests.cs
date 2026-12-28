@@ -46,6 +46,11 @@ public sealed class GenericPostingPostgresIntegrationTests
              LIMIT 1;
             """);
 
+        var sourceModules = new PostgresPostingSourceModuleCatalog(dataSource);
+        var activeValidatorVersion = await sourceModules.FindActiveValidatorVersionAsync(
+            "Sales", "SALE_FINALIZED", CancellationToken.None);
+        Assert.Null(activeValidatorVersion);
+
         var rules = new PostgresPostingRuleCatalog(dataSource);
         var acceptedRule = await rules.FindAsync(eventCode, new DateOnly(2026, 1, 1), CancellationToken.None);
         Assert.Null(acceptedRule);
