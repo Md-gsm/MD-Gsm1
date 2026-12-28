@@ -212,7 +212,11 @@ for token in ("period_transition_events","period_reopen_request_events","FiscalP
         fail(f"PostgreSQL proof is missing {token}.")
 for token in ("opening_balance_guard_journal_update()","opening_balance_guard_document_update()",
               "v_period_status IS DISTINCT FROM ''Open''","OLD.status <> ''DRAFT'' OR NEW.status <> ''FINALIZED''",
-              "TRUNCATE accounting.period_transition_events"):
+              "TRUNCATE accounting.period_transition_events",
+              "Closed-period journal finalization proof","UPDATE accounting.journals",
+              "UPDATE accounting.opening_balance_documents",
+              "DISABLE TRIGGER tr_opening_balance_document_insert",
+              "DISABLE TRIGGER tr_accounting_journal_insert"):
     if token not in proof:
         fail(f"PostgreSQL proof is missing closed-period finalization/append-only evidence: {token}.")
 
