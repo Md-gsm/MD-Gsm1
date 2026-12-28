@@ -7,7 +7,6 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using MDGsm.Accounting.Contracts;
 using MDGsm.Client;
 using MDGsm.Host.Client;
 
