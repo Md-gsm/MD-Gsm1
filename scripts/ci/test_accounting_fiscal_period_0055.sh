@@ -15,8 +15,8 @@ psql -X -d "$db" -v ON_ERROR_STOP=1 -f "$root/tests/MDGsm.Domain.Tests/Accountin
 
 fixture="$(psql -XAt -F '|' -d "$db" -v ON_ERROR_STOP=1 -c "
 SELECT a.account_id::text || '|' || s.session_id::text || '|' ||
-       (SELECT period_id::text FROM accounting.fiscal_periods WHERE starts_on=DATE '2030-03-21') || '|' ||
-       (SELECT period_id::text FROM accounting.fiscal_periods WHERE starts_on=DATE '2031-03-21')
+       (SELECT period_id::text FROM accounting.fiscal_periods WHERE starts_on=DATE '2054-03-21') || '|' ||
+       (SELECT period_id::text FROM accounting.fiscal_periods WHERE starts_on=DATE '2055-03-21')
   FROM identity.accounts a
   JOIN identity.sessions s ON s.account_id=a.account_id
  WHERE a.login_name_normalized='FP_PROOF_ACCOUNTANT' AND s.revoked_at_utc IS NULL

@@ -27,11 +27,11 @@ DECLARE
     v_accountant_session uuid:=uuidv7();
     v_owner_session uuid:=uuidv7();
     v_viewer_session uuid:=uuidv7();
-    v_period_1406 uuid:=uuidv7();
-    v_period_1407 uuid:=uuidv7();
-    v_period_1408 uuid:=uuidv7();
-    v_period_1409 uuid:=uuidv7();
-    v_period_1410 uuid:=uuidv7();
+    v_period_1430 uuid:=uuidv7();
+    v_period_1431 uuid:=uuidv7();
+    v_period_1432 uuid:=uuidv7();
+    v_period_1433 uuid:=uuidv7();
+    v_period_1434 uuid:=uuidv7();
     v_request uuid:=uuidv7();
     v_request_reject uuid:=uuidv7();
     v_doc uuid;
@@ -45,7 +45,7 @@ BEGIN
     INSERT INTO fiscal_period_proof_ids VALUES
         ('organization',v_org),('accountant',v_accountant),('owner',v_owner),
         ('accountant_session',v_accountant_session),('owner_session',v_owner_session),
-        ('period_race_insert',v_period_1409),('period_race_close',v_period_1410);
+        ('period_race_insert',v_period_1433),('period_race_close',v_period_1434);
 
     INSERT INTO identity.accounts
         (account_id,login_name,login_name_normalized,password_hash,password_hash_version,
@@ -102,7 +102,7 @@ BEGIN
     -- the initial CREATED history and AuditIntent exactly once.
     INSERT INTO accounting.fiscal_periods
         (period_id,organization_id,starts_on,ends_on,status,version)
-    VALUES(v_initial_period,v_org,DATE '2026-03-21',DATE '2027-03-20','Open',1);
+    VALUES(v_initial_period,v_org,DATE '2050-03-21',DATE '2051-03-20','Open',1);
     INSERT INTO accounting.initial_fiscal_period_receipts
         (setup_operation_id,installation_id,organization_id,period_id,
          payload_fingerprint_version,payload_fingerprint)
@@ -119,8 +119,8 @@ BEGIN
     -- Create the next non-overlapping Jalali year through the authenticated SQL command.
     SELECT outcome INTO v_outcome
       FROM accounting.create_fiscal_period(
-        v_accountant,v_accountant_session,1,uuidv7(),v_period_1406,1406,
-        DATE '2027-03-21',DATE '2028-03-19',v_digest,
+        v_accountant,v_accountant_session,1,uuidv7(),v_period_1430,1430,
+        DATE '2051-03-21',DATE '2052-03-19',v_digest,
         'Create next fiscal year from the Persian calendar');
     IF v_outcome IS DISTINCT FROM 'CREATED' THEN
         RAISE EXCEPTION 'Expected CREATED, received %.',v_outcome;
@@ -129,13 +129,13 @@ BEGIN
     -- Command replay must return the same period without a second history row.
     SELECT command_id INTO STRICT v_setup
       FROM accounting.period_command_receipts
-     WHERE period_id=v_period_1406 AND operation='CREATE';
+     WHERE period_id=v_period_1430 AND operation='CREATE';
     SELECT request_sha256 INTO STRICT v_digest
       FROM accounting.period_command_receipts WHERE command_id=v_setup;
     SELECT outcome INTO v_outcome
       FROM accounting.create_fiscal_period(
-        v_accountant,v_accountant_session,1,v_setup,v_period_1406,1406,
-        DATE '2027-03-21',DATE '2028-03-19',v_digest,
+        v_accountant,v_accountant_session,1,v_setup,v_period_1430,1430,
+        DATE '2051-03-21',DATE '2052-03-19',v_digest,
         'Create next fiscal year from the Persian calendar');
     IF v_outcome IS DISTINCT FROM 'REPLAYED' THEN
         RAISE EXCEPTION 'Create replay did not return REPLAYED.';
@@ -144,8 +144,8 @@ BEGIN
     -- The Viewer has a live explicit Allow, but cannot create without the Accountant Role.
     BEGIN
         PERFORM outcome FROM accounting.create_fiscal_period(
-            v_viewer,v_viewer_session,1,uuidv7(),uuidv7(),1407,
-            DATE '2028-03-20',DATE '2029-03-19',repeat('b',64),'Role boundary create proof');
+            v_viewer,v_viewer_session,1,uuidv7(),uuidv7(),1431,
+            DATE '2052-03-20',DATE '2053-03-19',repeat('b',64),'Role boundary create proof');
         RAISE EXCEPTION 'Viewer User Grant bypassed the Accountant create boundary.';
     EXCEPTION WHEN insufficient_privilege THEN
         NULL;
@@ -154,8 +154,8 @@ BEGIN
     -- A valid, non-overlapping range with a one-day gap is not a valid next fiscal year.
     BEGIN
         PERFORM outcome FROM accounting.create_fiscal_period(
-            v_accountant,v_accountant_session,1,uuidv7(),uuidv7(),1407,
-            DATE '2028-03-21',DATE '2029-03-20',repeat('c',64),'A gap between fiscal years must fail');
+            v_accountant,v_accountant_session,1,uuidv7(),uuidv7(),1431,
+            DATE '2052-03-21',DATE '2053-03-20',repeat('c',64),'A gap between fiscal years must fail');
         RAISE EXCEPTION 'FiscalPeriod create unexpectedly accepted a gap after the preceding fiscal year.';
     EXCEPTION WHEN check_violation THEN
         NULL;
@@ -164,8 +164,8 @@ BEGIN
     -- An overlapping range is rejected by the date-ordering / exclusion boundary.
     BEGIN
         PERFORM outcome FROM accounting.create_fiscal_period(
-            v_accountant,v_accountant_session,1,uuidv7(),uuidv7(),1406,
-            DATE '2028-03-19',DATE '2029-03-18',repeat('c',64),'Overlapping range must fail');
+            v_accountant,v_accountant_session,1,uuidv7(),uuidv7(),1430,
+            DATE '2052-03-19',DATE '2053-03-18',repeat('c',64),'Overlapping range must fail');
         RAISE EXCEPTION 'Overlapping FiscalPeriod range unexpectedly committed.';
     EXCEPTION WHEN check_violation OR exclusion_violation THEN
         NULL;
@@ -173,22 +173,22 @@ BEGIN
 
     -- Create the additional periods used by independent close and concurrency proofs.
     PERFORM outcome FROM accounting.create_fiscal_period(
-        v_accountant,v_accountant_session,1,uuidv7(),v_period_1407,1407,
-        DATE '2028-03-20',DATE '2029-03-19',repeat('d',64),'Pending-document gate proof');
+        v_accountant,v_accountant_session,1,uuidv7(),v_period_1431,1431,
+        DATE '2052-03-20',DATE '2053-03-19',repeat('d',64),'Pending-document gate proof');
     PERFORM outcome FROM accounting.create_fiscal_period(
-        v_accountant,v_accountant_session,1,uuidv7(),v_period_1408,1408,
-        DATE '2029-03-20',DATE '2030-03-20',repeat('e',64),'Eight-control gate proof');
+        v_accountant,v_accountant_session,1,uuidv7(),v_period_1432,1432,
+        DATE '2053-03-20',DATE '2054-03-20',repeat('e',64),'Eight-control gate proof');
     PERFORM outcome FROM accounting.create_fiscal_period(
-        v_accountant,v_accountant_session,1,uuidv7(),v_period_1409,1409,
-        DATE '2030-03-21',DATE '2031-03-20',repeat('f',64),'Concurrent draft insertion race proof');
+        v_accountant,v_accountant_session,1,uuidv7(),v_period_1433,1433,
+        DATE '2054-03-21',DATE '2055-03-20',repeat('f',64),'Concurrent draft insertion race proof');
     PERFORM outcome FROM accounting.create_fiscal_period(
-        v_accountant,v_accountant_session,1,uuidv7(),v_period_1410,1410,
-        DATE '2031-03-21',DATE '2032-03-19',repeat('0',64),'Concurrent close first race proof');
+        v_accountant,v_accountant_session,1,uuidv7(),v_period_1434,1434,
+        DATE '2055-03-21',DATE '2056-03-19',repeat('0',64),'Concurrent close first race proof');
 
     -- A Viewer with an explicit close User Grant cannot close outside the approved Role set.
     BEGIN
         PERFORM outcome FROM accounting.close_fiscal_period(
-            v_viewer,v_viewer_session,1,uuidv7(),v_period_1408,1,
+            v_viewer,v_viewer_session,1,uuidv7(),v_period_1432,1,
             repeat('0',64),'Role boundary close proof',
             TRUE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE);
         RAISE EXCEPTION 'Viewer User Grant bypassed the Accountant close boundary.';
@@ -200,7 +200,7 @@ BEGIN
     FOR v_control IN 1..8 LOOP
         BEGIN
             PERFORM outcome FROM accounting.close_fiscal_period(
-                v_accountant,v_accountant_session,1,uuidv7(),v_period_1408,1,
+                v_accountant,v_accountant_session,1,uuidv7(),v_period_1432,1,
                 repeat('1',64),'One required close control is false',
                 v_control<>1,v_control<>2,v_control<>3,v_control<>4,
                 v_control<>5,v_control<>6,v_control<>7,v_control<>8);
@@ -220,11 +220,11 @@ BEGIN
     INSERT INTO accounting.opening_balance_documents
         (document_id,organization_id,fiscal_period_id,document_kind,document_date,
          source_document_reference,status,created_by,created_audit_intent_id)
-    VALUES(v_doc,v_org,v_period_1407,'OPENING',DATE '2028-04-01',
+    VALUES(v_doc,v_org,v_period_1431,'OPENING',DATE '2052-04-01',
            'FP-PROOF-DRAFT-1407','DRAFT',v_accountant::text,v_audit);
     BEGIN
         PERFORM outcome FROM accounting.close_fiscal_period(
-            v_accountant,v_accountant_session,1,uuidv7(),v_period_1407,1,
+            v_accountant,v_accountant_session,1,uuidv7(),v_period_1431,1,
             repeat('2',64),'Draft Journal/document blocks close',
             TRUE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE);
         RAISE EXCEPTION 'FiscalPeriod closed despite a Draft opening-balance document.';
@@ -235,12 +235,12 @@ BEGIN
     -- Close is a versioned transition with a receipt and same-transaction AuditIntent.
     SELECT outcome INTO v_outcome
       FROM accounting.close_fiscal_period(
-        v_accountant,v_accountant_session,1,uuidv7(),v_period_1406,1,
+        v_accountant,v_accountant_session,1,uuidv7(),v_period_1430,1,
         repeat('3',64),'Month/year close acceptance',
         TRUE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE);
     IF v_outcome IS DISTINCT FROM 'CLOSED' THEN RAISE EXCEPTION 'Expected CLOSED, received %.',v_outcome; END IF;
     SELECT status,version INTO v_status,v_version
-      FROM accounting.fiscal_periods WHERE period_id=v_period_1406;
+      FROM accounting.fiscal_periods WHERE period_id=v_period_1430;
     IF v_status<>'Closed' OR v_version<>2 THEN
         RAISE EXCEPTION 'Close did not persist Closed/version 2: %/%.',v_status,v_version;
     END IF;
@@ -248,7 +248,7 @@ BEGIN
     -- Stale expected versions are rejected.
     BEGIN
         PERFORM outcome FROM accounting.close_fiscal_period(
-            v_accountant,v_accountant_session,1,uuidv7(),v_period_1406,1,
+            v_accountant,v_accountant_session,1,uuidv7(),v_period_1430,1,
             repeat('4',64),'Stale version must fail',
             TRUE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE);
         RAISE EXCEPTION 'Stale FiscalPeriod version unexpectedly succeeded.';
@@ -260,7 +260,7 @@ BEGIN
     -- would require that same identity to approve itself.
     BEGIN
         PERFORM outcome FROM accounting.request_fiscal_period_reopen(
-            v_owner,v_owner_session,1,uuidv7(),uuidv7(),v_period_1406,2,
+            v_owner,v_owner_session,1,uuidv7(),uuidv7(),v_period_1430,2,
             repeat('d',64),'Owner cannot maker-check its own reopen');
         RAISE EXCEPTION 'Product Owner unexpectedly created a self-approvable reopen request.';
     EXCEPTION WHEN insufficient_privilege THEN
@@ -270,7 +270,7 @@ BEGIN
     -- A Viewer with a live explicit close Allow still cannot become a maker.
     BEGIN
         PERFORM outcome FROM accounting.request_fiscal_period_reopen(
-            v_viewer,v_viewer_session,1,uuidv7(),uuidv7(),v_period_1406,2,
+            v_viewer,v_viewer_session,1,uuidv7(),uuidv7(),v_period_1430,2,
             repeat('4',64),'Viewer User Grant cannot request reopen');
         RAISE EXCEPTION 'Viewer User Grant bypassed the Accountant reopen-request boundary.';
     EXCEPTION WHEN insufficient_privilege THEN
@@ -280,7 +280,7 @@ BEGIN
     -- Reopen request maker is distinct from the Owner-only approver.
     SELECT outcome INTO v_outcome
       FROM accounting.request_fiscal_period_reopen(
-        v_accountant,v_accountant_session,1,uuidv7(),v_request,v_period_1406,2,
+        v_accountant,v_accountant_session,1,uuidv7(),v_request,v_period_1430,2,
         repeat('5',64),'Reopen requires an independent Owner approval');
     IF v_outcome IS DISTINCT FROM 'REQUESTED' THEN RAISE EXCEPTION 'Expected REQUESTED, received %.',v_outcome; END IF;
 
@@ -300,19 +300,19 @@ BEGIN
         repeat('7',64),'Independent Owner approval');
     IF v_outcome IS DISTINCT FROM 'REOPENED' THEN RAISE EXCEPTION 'Expected REOPENED, received %.',v_outcome; END IF;
     SELECT status,version INTO v_status,v_version
-      FROM accounting.fiscal_periods WHERE period_id=v_period_1406;
+      FROM accounting.fiscal_periods WHERE period_id=v_period_1430;
     IF v_status<>'Open' OR v_version<>3 THEN
         RAISE EXCEPTION 'Independent reopen did not persist Open/version 3: %/%.',v_status,v_version;
     END IF;
 
     -- Re-close and record a subsequent rejection without changing the period state.
     PERFORM outcome FROM accounting.close_fiscal_period(
-        v_accountant,v_accountant_session,1,uuidv7(),v_period_1406,3,
+        v_accountant,v_accountant_session,1,uuidv7(),v_period_1430,3,
         repeat('8',64),'Re-close for rejection proof',
         TRUE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE);
     SELECT outcome INTO v_outcome
       FROM accounting.request_fiscal_period_reopen(
-        v_accountant,v_accountant_session,1,uuidv7(),v_request_reject,v_period_1406,4,
+        v_accountant,v_accountant_session,1,uuidv7(),v_request_reject,v_period_1430,4,
         repeat('9',64),'Request to reopen for rejection proof');
     IF v_outcome IS DISTINCT FROM 'REQUESTED' THEN RAISE EXCEPTION 'Expected second REQUESTED, received %.',v_outcome; END IF;
     -- The same Viewer User Grant cannot reject an Owner-only reopen request.
@@ -332,21 +332,21 @@ BEGIN
 
     -- Direct status UPDATE and history mutation are blocked outside the command boundary.
     BEGIN
-        UPDATE accounting.fiscal_periods SET status='Open' WHERE period_id=v_period_1406;
+        UPDATE accounting.fiscal_periods SET status='Open' WHERE period_id=v_period_1430;
         RAISE EXCEPTION 'Direct FiscalPeriod UPDATE unexpectedly succeeded.';
     EXCEPTION WHEN SQLSTATE '55000' THEN
         NULL;
     END;
     BEGIN
         UPDATE accounting.period_transition_events SET reason='tampered'
-         WHERE period_id=v_period_1406 AND aggregate_version=2;
+         WHERE period_id=v_period_1430 AND aggregate_version=2;
         RAISE EXCEPTION 'Append-only FiscalPeriod history UPDATE unexpectedly succeeded.';
     EXCEPTION WHEN SQLSTATE '55000' THEN
         NULL;
     END;
     BEGIN
         DELETE FROM accounting.period_transition_events
-         WHERE period_id=v_period_1406 AND aggregate_version=2;
+         WHERE period_id=v_period_1430 AND aggregate_version=2;
         RAISE EXCEPTION 'Append-only FiscalPeriod history DELETE unexpectedly succeeded.';
     EXCEPTION WHEN SQLSTATE '55000' THEN
         NULL;
@@ -360,13 +360,13 @@ BEGIN
     BEGIN
         DELETE FROM accounting.period_command_receipts
          WHERE command_id IN (SELECT command_id FROM accounting.period_transition_events
-                               WHERE period_id=v_period_1406);
+                               WHERE period_id=v_period_1430);
         RAISE EXCEPTION 'FiscalPeriod command receipts DELETE unexpectedly succeeded.';
     EXCEPTION WHEN SQLSTATE '55000' THEN
         NULL;
     END;
 
-    IF (SELECT count(*) FROM accounting.period_transition_events WHERE period_id=v_period_1406)<>4 THEN
+    IF (SELECT count(*) FROM accounting.period_transition_events WHERE period_id=v_period_1430)<>4 THEN
         RAISE EXCEPTION 'FiscalPeriod transition history must contain exactly four versioned events.';
     END IF;
     IF (SELECT count(*) FROM accounting.period_reopen_request_events
@@ -387,7 +387,7 @@ BEGIN
         INSERT INTO accounting.opening_balance_documents
             (document_id,organization_id,fiscal_period_id,document_kind,document_date,
              source_document_reference,status,created_by,created_audit_intent_id)
-        VALUES(v_doc,v_org,v_period_1406,'OPENING',DATE '2027-04-01',
+        VALUES(v_doc,v_org,v_period_1430,'OPENING',DATE '2051-04-01',
                'FP-PROOF-CLOSED-1406','DRAFT',v_accountant::text,v_audit);
         RAISE EXCEPTION 'Draft document unexpectedly inserted into a Closed FiscalPeriod.';
     EXCEPTION WHEN check_violation THEN
@@ -446,14 +446,14 @@ BEGIN
     -- Persist test principal/race period identifiers for the two-session shell proof.
     INSERT INTO fiscal_period_proof_ids VALUES
         ('accountant_session',v_accountant_session),
-        ('period_race_insert',v_period_1409),
-        ('period_race_close',v_period_1410)
+        ('period_race_insert',v_period_1433),
+        ('period_race_close',v_period_1434)
     ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value;
 
     IF NOT EXISTS (SELECT 1 FROM accounting.audit_outbox_events
-                    WHERE aggregate_id=v_period_1406 AND event_type='FiscalPeriodClosed')
+                    WHERE aggregate_id=v_period_1430 AND event_type='FiscalPeriodClosed')
        OR NOT EXISTS (SELECT 1 FROM accounting.audit_outbox_events
-                       WHERE aggregate_id=v_period_1406 AND event_type='FiscalPeriodReopened') THEN
+                       WHERE aggregate_id=v_period_1430 AND event_type='FiscalPeriodReopened') THEN
         RAISE EXCEPTION 'FiscalPeriod lifecycle AuditIntent records are missing.';
     END IF;
 END;
