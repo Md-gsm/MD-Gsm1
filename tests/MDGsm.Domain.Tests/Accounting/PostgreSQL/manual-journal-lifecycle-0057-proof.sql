@@ -482,7 +482,7 @@ BEGIN
         RAISE EXCEPTION 'Manual Journal reversal creation failed.';
     END IF;
     SELECT outcome INTO v_outcome FROM accounting.finalize_manual_journal(
-        v_owner,v_session,v_credential_version,uuidv7(),repeat('b',64),repeat('c',64),
+        v_owner,v_session,v_credential_version,uuidv7(),repeat('0',64),repeat('a',64),
         v_reversal_id,1,'Finalize exact disposable reversal');
     IF v_outcome IS DISTINCT FROM 'FINALIZED' THEN
         RAISE EXCEPTION 'Manual Journal reversal finalization failed.';
