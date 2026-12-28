@@ -83,8 +83,10 @@ if "Additional FiscalPeriods must be created through the live-permission-checked
     fail("Direct Runtime INSERT must be blocked for every FiscalPeriod after the initial first-run row.")
 if "p_starts_on IS DISTINCT FROM v_last_end+1" not in sql[55] or "MDGSM.ACCOUNTING.FISCALPERIOD.CREATE|" not in sql[55]:
     fail("Subsequent FiscalPeriods must be serialized per Organization and start exactly after the previous range.")
-if "CREATE TRIGGER tr_accounting_period_transition_event_insert" not in sql[55]:
+if "CREATE TRIGGER tr_accounting_fiscal_period_transition_event_insert" not in sql[55]:
     fail("Append-only transition insert guard is missing.")
+if "CREATE TRIGGER tr_accounting_period_reopen_request_event_insert" not in sql[55]:
+    fail("Append-only reopen request decision insert guard is missing.")
 
 if "finance.period.create" not in sql[56] or "role_key IN ('super_admin','accountant')" not in sql[56]:
     fail("Migration 0056 must seed finance.period.create for Accountant and Owner only.")
