@@ -43,6 +43,10 @@ DECLARE
     v_request_reject uuid:=uuidv7();
     v_doc uuid;
     v_audit uuid;
+    v_journal uuid;
+    v_finalization_audit uuid;
+    v_journal_finalization_rejected boolean:=false;
+    v_document_finalization_rejected boolean:=false;
     v_outcome text;
     v_version bigint;
     v_status text;
@@ -504,6 +508,68 @@ BEGIN
        OR position('OLD.status <> ''DRAFT'' OR NEW.status <> ''FINALIZED''' IN
            pg_catalog.pg_get_functiondef('accounting.opening_balance_guard_document_update()'::regprocedure))=0 THEN
         RAISE EXCEPTION 'Opening Balance Journal/document finalization must remain one-way and locked to an Open FiscalPeriod.';
+    END IF;
+
+    -- Closed-period journal finalization proof. A superuser seeds an otherwise
+    -- unreachable legacy Draft fixture in this marked disposable database only;
+    -- both production insert guards are immediately restored before finalization.
+    v_doc:=uuidv7(); v_journal:=uuidv7(); v_audit:=uuidv7(); v_finalization_audit:=uuidv7();
+    INSERT INTO accounting.audit_outbox_events
+        (event_id,event_type,aggregate_id,aggregate_version,actor_reference,correlation_reference,payload)
+    VALUES(v_audit,'OpeningBalanceDocumentCreated',v_doc,1,v_accountant::text,uuidv7()::text,
+           jsonb_build_object('proof','closed period finalization negative fixture'));
+    INSERT INTO accounting.audit_outbox_delivery(event_id) VALUES(v_audit);
+
+    EXECUTE 'ALTER TABLE accounting.opening_balance_documents DISABLE TRIGGER tr_opening_balance_document_insert';
+    INSERT INTO accounting.opening_balance_documents
+        (document_id,organization_id,fiscal_period_id,document_kind,document_date,
+         source_document_reference,status,created_by,created_audit_intent_id)
+    VALUES(v_doc,v_org,v_period_1430,'OPENING',DATE '2051-04-02',
+           'FP-PROOF-CLOSED-FINALIZE-'||v_doc::text,'DRAFT',v_accountant::text,v_audit);
+    EXECUTE 'ALTER TABLE accounting.opening_balance_documents ENABLE TRIGGER tr_opening_balance_document_insert';
+
+    EXECUTE 'ALTER TABLE accounting.journals DISABLE TRIGGER tr_accounting_journal_insert';
+    INSERT INTO accounting.journals
+        (journal_id,source_document_id,organization_id,fiscal_period_id,journal_date,
+         journal_kind,idempotency_key,payload_sha256,status,created_by,created_audit_intent_id)
+    VALUES(v_journal,v_doc,v_org,v_period_1430,DATE '2051-04-02',
+           'OPENING',repeat('d',64),repeat('e',64),'DRAFT',v_accountant::text,v_audit);
+    EXECUTE 'ALTER TABLE accounting.journals ENABLE TRIGGER tr_accounting_journal_insert';
+
+    INSERT INTO accounting.audit_outbox_events
+        (event_id,event_type,aggregate_id,aggregate_version,actor_reference,correlation_reference,payload)
+    VALUES(v_finalization_audit,'OpeningBalanceDocumentFinalized',v_doc,2,v_accountant::text,uuidv7()::text,
+           jsonb_build_object('proof','closed period finalization must be rejected'));
+    INSERT INTO accounting.audit_outbox_delivery(event_id) VALUES(v_finalization_audit);
+
+    BEGIN
+        UPDATE accounting.journals
+           SET status='FINALIZED',finalized_by=v_accountant::text,
+               finalized_at_utc=clock_timestamp(),finalized_audit_intent_id=v_finalization_audit,
+               version=2
+         WHERE journal_id=v_journal;
+        RAISE EXCEPTION 'A Draft Journal was finalized inside a Closed FiscalPeriod.';
+    EXCEPTION WHEN check_violation THEN
+        v_journal_finalization_rejected:=true;
+    END;
+    IF NOT v_journal_finalization_rejected
+       OR (SELECT status FROM accounting.journals WHERE journal_id=v_journal)<>'DRAFT' THEN
+        RAISE EXCEPTION 'Closed-period Journal finalization was not rejected by PostgreSQL.';
+    END IF;
+
+    BEGIN
+        UPDATE accounting.opening_balance_documents
+           SET status='FINALIZED',finalized_by=v_accountant::text,
+               finalized_at_utc=clock_timestamp(),finalized_audit_intent_id=v_finalization_audit,
+               version=2
+         WHERE document_id=v_doc;
+        RAISE EXCEPTION 'An Opening Balance document finalized without an Open-period Journal.';
+    EXCEPTION WHEN check_violation THEN
+        v_document_finalization_rejected:=true;
+    END;
+    IF NOT v_document_finalization_rejected
+       OR (SELECT status FROM accounting.opening_balance_documents WHERE document_id=v_doc)<>'DRAFT' THEN
+        RAISE EXCEPTION 'Closed-period Opening Balance document finalization was not rejected by PostgreSQL.';
     END IF;
 
     -- Append-only receipts, transition rows and reopen-request decisions reject
