@@ -1532,9 +1532,9 @@ BEGIN
         RETURN;
     END IF;
 
-    SELECT * INTO v_journal FROM accounting.journals
-     WHERE journal_id=p_journal_id AND organization_id=v_actor_org
-       AND posting_origin='MANUAL_JOURNAL'
+    SELECT j.* INTO v_journal FROM accounting.journals AS j
+     WHERE j.journal_id=p_journal_id AND j.organization_id=v_actor_org
+       AND j.posting_origin='MANUAL_JOURNAL'
      FOR UPDATE;
     IF NOT FOUND THEN RAISE EXCEPTION 'Manual Journal was not found in the actor Organization.' USING ERRCODE='P0002'; END IF;
     IF v_journal.status<>'DRAFT' OR v_journal.version<>p_expected_version THEN
@@ -1570,7 +1570,7 @@ BEGIN
             'documentReference',p_document_reference,'memo',p_memo,'lines',p_lines),v_now);
 
     PERFORM set_config('mdgsm.accounting.manual_command_id',p_command_id::text,true);
-    DELETE FROM accounting.journal_lines WHERE journal_id=p_journal_id;
+    DELETE FROM accounting.journal_lines AS jl WHERE jl.journal_id=p_journal_id;
 
     FOR v_line,v_ordinal IN
         SELECT value,ordinality FROM jsonb_array_elements(p_lines) WITH ORDINALITY
@@ -1636,11 +1636,11 @@ BEGIN
         v_line_count:=v_line_count+1;
     END LOOP;
 
-    UPDATE accounting.journals
+    UPDATE accounting.journals AS j
        SET journal_date=p_journal_date,manual_document_reference=p_document_reference,
            manual_memo=p_memo,manual_line_count=v_line_count,
            manual_last_command_id=p_command_id,version=v_journal.version+1
-     WHERE journal_id=p_journal_id;
+     WHERE j.journal_id=p_journal_id;
 
     INSERT INTO accounting.manual_journal_history
         (history_id,journal_id,event_type,from_status,to_status,aggregate_version,
@@ -1704,8 +1704,8 @@ BEGIN
         RETURN QUERY SELECT 'REPLAYED',v_receipt.journal_id,v_receipt.result_version,v_receipt.receipt_id;
         RETURN;
     END IF;
-    SELECT * INTO v_journal FROM accounting.journals
-     WHERE journal_id=p_journal_id AND organization_id=v_actor_org AND posting_origin='MANUAL_JOURNAL'
+    SELECT j.* INTO v_journal FROM accounting.journals AS j
+     WHERE j.journal_id=p_journal_id AND j.organization_id=v_actor_org AND j.posting_origin='MANUAL_JOURNAL'
      FOR UPDATE;
     IF NOT FOUND THEN RAISE EXCEPTION 'Manual Journal was not found.' USING ERRCODE='P0002'; END IF;
     IF v_journal.journal_kind='REVERSAL' THEN
@@ -1732,11 +1732,11 @@ BEGIN
     VALUES(v_receipt_id,p_command_id,p_idempotency_key,p_journal_id,'FINALIZE',p_request_sha256,
         v_journal.version,v_journal.version+1,p_actor_account_id,p_actor_account_id::text,p_reason,
         jsonb_build_object('auditIntentId',v_event_id),v_now);
-    UPDATE accounting.journals
+    UPDATE accounting.journals AS j
        SET status='FINALIZED',finalized_by=p_actor_account_id::text,
            finalized_at_utc=v_now,finalized_audit_intent_id=v_event_id,
            manual_last_command_id=p_command_id,version=v_journal.version+1
-     WHERE journal_id=p_journal_id;
+     WHERE j.journal_id=p_journal_id;
     INSERT INTO accounting.manual_journal_history
         (history_id,journal_id,event_type,from_status,to_status,aggregate_version,
          actor_account_id,actor_reference,reason,receipt_id,audit_intent_id,occurred_at_utc)
