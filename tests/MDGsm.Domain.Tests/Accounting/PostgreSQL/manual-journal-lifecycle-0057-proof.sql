@@ -304,8 +304,8 @@ BEGIN
             v_owner,v_session,v_credential_version,uuidv7(),
             CASE WHEN v_org_period_count=1 THEN repeat('5',64) ELSE repeat('6',64) END,
             CASE WHEN v_org_period_count=1 THEN repeat('7',64) ELSE repeat('8',64) END,
-            v_account_code,v_new_definition_version,'ALLOW',v_journal_date,NULL,
-            v_decision_ref,1,'Disposable PostgreSQL proof; the whole transaction is rolled back.');
+            v_account_code::text,v_new_definition_version,'ALLOW'::text,v_journal_date,NULL::date,
+            v_decision_ref::text,1::smallint,'Disposable PostgreSQL proof; the whole transaction is rolled back.'::text);
         IF v_auth_outcome IS DISTINCT FROM 'RECORDED' OR v_auth_version<>1 OR v_auth_audit_id IS NULL THEN
             RAISE EXCEPTION 'Owner manual account ALLOW did not create its expected command receipt.';
         END IF;
@@ -319,8 +319,8 @@ BEGIN
         (SELECT a.command_id FROM accounting.manual_account_authorizations a WHERE a.account_code=v_line_code_1),
         repeat('5',64),repeat('7',64),v_line_code_1,
         (SELECT a.account_definition_version FROM accounting.manual_account_authorizations a WHERE a.account_code=v_line_code_1),
-        'ALLOW',v_journal_date,NULL,v_decision_ref,1,
-        'Disposable PostgreSQL proof; the whole transaction is rolled back.');
+        'ALLOW'::text,v_journal_date,NULL::date,v_decision_ref::text,1::smallint,
+        'Disposable PostgreSQL proof; the whole transaction is rolled back.'::text);
     IF v_auth_outcome IS DISTINCT FROM 'REPLAYED' OR v_auth_version<>1 THEN
         RAISE EXCEPTION 'Manual account authorization exact replay did not return REPLAYED.';
     END IF;
