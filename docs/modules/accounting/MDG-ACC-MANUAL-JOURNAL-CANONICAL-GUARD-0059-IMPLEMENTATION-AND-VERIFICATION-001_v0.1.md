@@ -23,7 +23,7 @@ Three additive triggers invoke the assertion at the mutation boundaries:
 
 1. **Manual authorization insert:** an ALLOW is rejected unless all exact-version Canonical evidence and account-decision linkage already exist. A BLOCK remains appendable as a safety denial.
 2. **JournalLine insert:** each non-Reversal Manual Journal line must bind the latest current exact-definition Manual ALLOW effective on the Journal date and pass the shared Canonical assertion.
-3. **Draft-to-Finalized transition:** every line is rechecked at finalization. COA append locks are acquired in sorted account-code order before checking, matching the Migration 0037 definition-append lock and avoiding cross-account lock-order deadlocks.
+3. **Draft-to-Finalized transition:** every line is rechecked at finalization. The same account+definition advisory locks used by Migration 0057 authorization inserts are acquired first in sorted order, followed by COA append locks in sorted account-code order; this serializes concurrent ALLOW/BLOCK decisions and definition appends while avoiding cross-account lock-order deadlocks.
 
 Reversal is deliberately excluded from new account authorization: the Migration 0057 exact-inverse Reversal contract remains the governing path. Correction and ordinary Manual Journal finalization remain subject to the new evidence requirement.
 
