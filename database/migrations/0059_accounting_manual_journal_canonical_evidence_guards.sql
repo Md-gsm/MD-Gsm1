@@ -460,7 +460,12 @@ BEGIN
          )
            AND p.prosecdef
            AND p.proowner=(SELECT oid FROM pg_roles WHERE rolname='mdgsm_schema_owner')
-           AND p.proconfig @> ARRAY['search_path=pg_catalog,accounting,pg_temp']
+           AND EXISTS (
+               SELECT 1
+                 FROM unnest(COALESCE(p.proconfig,ARRAY[]::text[])) AS config(setting_value)
+                WHERE split_part(config.setting_value,'=',1)='search_path'
+                  AND replace(split_part(config.setting_value,'=',2),' ','')='pg_catalog,accounting,pg_temp'
+           )
        )<>4 THEN
         RAISE EXCEPTION 'Migration 0059 trigger functions must be SECURITY DEFINER, owned by mdgsm_schema_owner and use a fixed search_path.'
             USING ERRCODE='42501';
