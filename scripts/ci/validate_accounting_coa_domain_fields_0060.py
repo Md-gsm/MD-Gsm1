@@ -104,6 +104,16 @@ if helper_all_fields != required_fields:
 if helper_verified_fields != required_verified:
     fail("Manual ALLOW helper's RequiredVerified membership differs from the Domain's exact 21 fields.")
 
+normalized_helper = " ".join(manual_helper.split())
+conditional_guard = (
+    "SELECT d.definition_version,d.postable INTO v_current_version,v_postable" in normalized_helper
+    and "v_postable IS TRUE" in normalized_helper
+    and "AND e.field_name IN ('Nature','NormalBalance','TaxModeConstraint','RecognitionRule') "
+        "AND e.field_status='VERIFIED')<>4" in normalized_helper
+)
+if "v_postable boolean;" not in manual_helper or not conditional_guard:
+    fail("Manual ALLOW must match Domain IsCompleteFor: require Nature, NormalBalance, TaxModeConstraint and RecognitionRule VERIFIED when Postable=true.")
+
 digest = hashlib.sha256(migration_file.read_bytes()).hexdigest()
 manifest_rows = re.findall(
     r"^([0-9a-f]{64})  " + re.escape(migration_path) + r"$",
@@ -158,6 +168,11 @@ if "posting_eligibility<>'BLOCKED'" not in migration or "postable IS TRUE" not i
     fail("Migration 0060 must preserve global Posting fail-closed boundaries.")
 if "EffectiveFrom" not in migration or "FinancialEventEligibility" not in migration or "110809" not in migration:
     fail("Migration 0060 must keep dates, event eligibility and the prohibited identifier explicitly bounded.")
+
+if ("v_bad_evidence_groups" not in proof or
+        "v_orphaned_evidence_versions" not in proof or
+        "v_persisted_evidence_rows<v_rows" not in proof):
+    fail("PostgreSQL proof must validate all append-only 30-field history groups while keeping the current 81x30 projection exact.")
 
 if "ChartOfAccounts/2.1" not in service or "RequiredCanonicalFields" not in service:
     fail("Server COA query service must emit ChartOfAccounts/2.1 and validate all 30 fields.")
