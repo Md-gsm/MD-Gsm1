@@ -29,6 +29,7 @@ DECLARE
     v_bad_event_format integer;
     v_bad_blocker_rationale integer;
     v_bad_verified_evidence integer;
+    v_bad_unbacked_verified integer;
     v_bad_not_applicable integer;
     v_persisted_evidence_rows integer;
     v_bad_evidence_groups integer;
@@ -120,6 +121,12 @@ BEGIN
        AND (canonical_value='null'::jsonb
             OR source_evidence_status NOT IN ('VERIFIED_SOURCE_FACT','OWNER_DECISION_REFERENCE'));
 
+    SELECT count(*)::integer INTO v_bad_unbacked_verified
+      FROM accounting.coa_current_account_canonical_fields
+     WHERE field_name IN ('TaxMode','TaxTreatment','RecognitionGate','AgingPolicy',
+                          'StatementMapping','DecisionReference','ChangeRequestReference','AuditReference')
+       AND field_status='VERIFIED';
+
     SELECT count(*)::integer INTO v_bad_not_applicable
       FROM accounting.coa_current_account_canonical_fields
      WHERE field_status='NOT_APPLICABLE'
@@ -201,6 +208,7 @@ BEGIN
                    OR candidate_value IS NOT NULL
                    OR rationale IS NULL OR btrim(rationale)='')
        )
+       OR v_bad_unbacked_verified<>0
        OR EXISTS (
            SELECT 1 FROM accounting.coa_current_account_canonical_fields
             WHERE field_name='FinancialEventEligibility'
@@ -214,11 +222,11 @@ BEGIN
                OR postable IS TRUE
                OR direct_posting_allowed IS TRUE
        ) THEN
-        RAISE EXCEPTION 'Migration 0060 Domain evidence baseline failed: accounts %, rows %, missing fields %, all-version evidence rows %, malformed version groups %, orphaned evidence versions %, complete accounts %, Manual blocked %, effective access rows %, RequiredVerified field rows %, event verified %, event format errors %, event LIKE failures %, blocker rationale errors %, verified evidence errors %, not-applicable errors %, prohibited 110809 rows %, forbidden 2115 rows %, non-BLOCKED posting definitions %, Postable=true definitions %, DirectPostingAllowed=true definitions %.',
+        RAISE EXCEPTION 'Migration 0060 Domain evidence baseline failed: accounts %, rows %, missing fields %, all-version evidence rows %, malformed version groups %, orphaned evidence versions %, complete accounts %, Manual blocked %, effective access rows %, RequiredVerified field rows %, event verified %, event format errors %, event LIKE failures %, blocker rationale errors %, verified evidence errors %, unsupported verified fields %, not-applicable errors %, prohibited 110809 rows %, forbidden 2115 rows %, non-BLOCKED posting definitions %, Postable=true definitions %, DirectPostingAllowed=true definitions %.',
             v_accounts,v_rows,v_missing_fields,v_persisted_evidence_rows,v_bad_evidence_groups,v_orphaned_evidence_versions,
             v_complete,v_manual_blocked,
             v_effective_access_rows,v_verified_required,v_event_verified,v_bad_event_format,v_bad_event_like,
-            v_bad_blocker_rationale,v_bad_verified_evidence,v_bad_not_applicable,
+            v_bad_blocker_rationale,v_bad_verified_evidence,v_bad_unbacked_verified,v_bad_not_applicable,
             v_prohibited_110809_rows,v_forbidden_2115_rows,v_posting_enabled_definitions,
             v_postable_true_definitions,v_direct_posting_true_definitions
             USING ERRCODE='23514';
@@ -329,6 +337,41 @@ BEGIN
     END IF;
 END;
 $append_guard$;
+
+DO $unsupported_source_guard$
+DECLARE
+    v_version integer;
+    v_rejected boolean:=false;
+    v_error text;
+BEGIN
+    SELECT definition_version INTO v_version
+      FROM accounting.coa_current_account_definitions
+     WHERE account_code='1101';
+
+    BEGIN
+        -- TaxMode has no exact authoritative source projection in Migration 0060.
+        -- Even a valid generic source reference must not promote it to VERIFIED.
+        -- Duplicate PK is intentionally secondary: BEFORE INSERT must reject first.
+        INSERT INTO accounting.coa_account_canonical_field_evidence
+            (account_code,definition_version,field_name,field_status,canonical_value,candidate_value,
+             source_kind,source_evidence_status,source_ref,source_version,source_locator,
+             decision_ref,decision_version,rationale)
+        VALUES
+            ('1101',v_version,'TaxMode','VERIFIED','"3"'::jsonb,NULL,
+             'CONTROLLED_WORKPAPER','VERIFIED_SOURCE_FACT','WP06-7B-v0.2',1,
+             'Negative proof: unrelated workpaper is not an authoritative TaxMode projection',
+             NULL,NULL,NULL);
+    EXCEPTION WHEN check_violation THEN
+        GET STACKED DIAGNOSTICS v_error=MESSAGE_TEXT;
+        v_rejected:=position('no exact authoritative source projection' IN v_error)>0;
+    END;
+
+    IF NOT v_rejected THEN
+        RAISE EXCEPTION 'Migration 0060 accepted VERIFIED evidence without an exact authoritative source projection: %.',
+            COALESCE(v_error,'no trigger rejection');
+    END IF;
+END;
+$unsupported_source_guard$;
 
 DO $immutable$
 DECLARE
