@@ -426,6 +426,7 @@ if (builder.Services.Any(descriptor => descriptor.ServiceType == typeof(NpgsqlDa
     app.MapOrganizationAccountAssignmentWorkflowEndpoints();
     app.MapAccountingChartOfAccounts();
     app.MapAccountingFiscalPeriods();
+    app.MapAccountingManualJournals();
 }
 var logger = app.Logger;
 logger.LogInformation("MD-Gsm API starting. Protected Persons requests require a validated PostgreSQL-backed session.");

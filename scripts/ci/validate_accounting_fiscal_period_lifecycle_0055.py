@@ -284,7 +284,7 @@ if "validate_accounting_fiscal_period_lifecycle_0055.py" not in finance or "test
     fail("Finance 7D Linux workflow must invoke lifecycle validator and PostgreSQL proof.")
 if "Test-AccountingFiscalPeriod0055Concurrency.ps1" not in windows_runner or "fiscal-period-lifecycle-0055-proof.sql" not in windows_runner:
     fail("Windows PostgreSQL runner must execute lifecycle and concurrency proofs.")
-if "47|56" not in workflow or not all(path in workflow for path in migrations.values()):
+if "48|57" not in workflow or not all(path in workflow for path in migrations.values()):
     fail("Finance 7D workflow must include migrations 0055/0056 and the current 47|56 chain.")
 
 print("PASS: FiscalPeriod lifecycle SQL, all eight close controls, append-only transition history, independent reopen approval, IdentityAccess permission, AuditIntent, runtime least privilege, API/DI, registry/checksum and Linux/Windows PostgreSQL race wiring.")

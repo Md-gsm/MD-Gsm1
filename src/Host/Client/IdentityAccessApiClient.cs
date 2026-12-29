@@ -381,7 +381,7 @@ public sealed class IdentityAccessApiClient(HttpClient httpClient)
             throw await CreateExceptionAsync(response, cancellationToken).ConfigureAwait(false);
     }
 
-    internal static async Task<ApiClientException> CreateExceptionAsync(
+    public static async Task<ApiClientException> CreateExceptionAsync(
         HttpResponseMessage response,
         CancellationToken cancellationToken)
     {

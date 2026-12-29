@@ -82,3 +82,7 @@ export MDGSM_7D_CONCURRENCY_PROOF=PASS
 export MDGSM_7D_ROLLBACK_PROOF=PASS
 export MDGSM_7D_IMMUTABILITY_PROOF=PASS
 python3 scripts/ci/run_finance_7d_acceptance.py --repo-root "$root" --database "$MDGSM_TEST_DB"
+
+# Manual Journal proof runs last: its concurrency fixture is committed only to this
+# marked disposable database after all baseline Accounting/Finance acceptance gates.
+bash scripts/ci/test_accounting_manual_journal_0057.sh

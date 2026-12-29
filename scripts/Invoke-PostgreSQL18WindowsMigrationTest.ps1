@@ -140,8 +140,8 @@ try {
     $firstRun = @(& dotnet run --project $migratorProject --configuration Release 2>&1)
     $firstExitCode = $LASTEXITCODE
     $firstRun | ForEach-Object { Write-Host $_ }
-    if ($firstExitCode -ne 0 -or (($firstRun -join "`n") -notmatch 'newlyApplied=47')) {
-        throw 'The first application migration run did not apply all forty-five registered migrations.'
+    if ($firstExitCode -ne 0 -or (($firstRun -join "`n") -notmatch 'newlyApplied=48')) {
+        throw 'The first application migration run did not apply all forty-eight registered migrations.'
     }
 
     Write-Host 'Re-running the application-owned migration runner to verify idempotence and checksum validation...'
@@ -153,7 +153,7 @@ try {
     }
 
     $history = & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
-    if ($LASTEXITCODE -ne 0 -or "$history".Trim() -ne '47|56') { throw "Migration history verification failed: '$history'." }
+    if ($LASTEXITCODE -ne 0 -or "$history".Trim() -ne '48|57') { throw "Migration history verification failed: '$history'." }
     Write-Host 'Running the Migration 0009 initial FiscalPeriod and durable receipt PostgreSQL proof on Windows...'
     $fiscalPeriodProof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Accounting\PostgreSQL\initial-fiscal-period-0009-proof.sql'
     if (-not (Test-Path -LiteralPath $fiscalPeriodProof)) { throw "Migration 0009 proof file not found: $fiscalPeriodProof" }
@@ -460,6 +460,17 @@ try {
     if (-not (Test-Path -LiteralPath $fiscalPeriodLifecycleProof)) { throw "FiscalPeriod lifecycle proof file not found: $fiscalPeriodLifecycleProof" }
     & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -f $fiscalPeriodLifecycleProof
     if ($LASTEXITCODE -ne 0) { throw 'FiscalPeriod lifecycle PostgreSQL 18 proof failed on Windows.' }
+
+    Write-Host 'Running Accounting Manual Journal Migration 0057 static and PostgreSQL 18 disposable proof on Windows...'
+    $manualJournalValidator = Join-Path $PSScriptRoot 'ci\validate_accounting_manual_journal_0057.py'
+    $manualJournalProof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Accounting\PostgreSQL\manual-journal-lifecycle-0057-proof.sql'
+    if (-not (Test-Path -LiteralPath $manualJournalValidator)) { throw "Manual Journal validator not found: $manualJournalValidator" }
+    if (-not (Test-Path -LiteralPath $manualJournalProof)) { throw "Manual Journal PostgreSQL proof not found: $manualJournalProof" }
+    $pythonPath = (Get-Command python -ErrorAction Stop).Source
+    & $pythonPath $manualJournalValidator --repo-root (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+    if ($LASTEXITCODE -ne 0) { throw 'Manual Journal Migration 0057 static validation failed on Windows.' }
+    & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -f $manualJournalProof
+    if ($LASTEXITCODE -ne 0) { throw 'Manual Journal Migration 0057 PostgreSQL 18 proof failed on Windows.' }
 
     $fiscalPeriodConcurrencyScript = Join-Path $PSScriptRoot 'ci\Test-AccountingFiscalPeriod0055Concurrency.ps1'
     if (-not (Test-Path -LiteralPath $fiscalPeriodConcurrencyScript)) { throw "FiscalPeriod concurrency script not found: $fiscalPeriodConcurrencyScript" }
