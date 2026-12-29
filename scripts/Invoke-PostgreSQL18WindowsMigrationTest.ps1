@@ -141,7 +141,7 @@ try {
     $firstExitCode = $LASTEXITCODE
     $firstRun | ForEach-Object { Write-Host $_ }
     if ($firstExitCode -ne 0 -or (($firstRun -join "`n") -notmatch 'newlyApplied=49')) {
-        throw 'The first application migration run did not apply all forty-eight registered migrations.'
+        throw 'The first application migration run did not apply all forty-nine registered migrations.'
     }
 
     Write-Host 'Re-running the application-owned migration runner to verify idempotence and checksum validation...'
@@ -191,6 +191,12 @@ try {
     if (-not (Test-Path -LiteralPath $chartOfAccountsRuntimeProof)) { throw "Chart of Accounts runtime read proof was not found: $chartOfAccountsRuntimeProof" }
     & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -f $chartOfAccountsRuntimeProof
     if ($LASTEXITCODE -ne 0) { throw 'Chart of Accounts runtime read-only ACL proof failed on Windows PostgreSQL 18.' }
+
+    Write-Host 'Running Accounting COA Migration 0058 effective-access EXECUTE-only Runtime proof on Windows PostgreSQL 18...'
+    $chartOfAccountsEffectiveAccess0058Proof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Accounting\PostgreSQL\chart-of-accounts-effective-access-0058-proof.sql'
+    if (-not (Test-Path -LiteralPath $chartOfAccountsEffectiveAccess0058Proof)) { throw "Accounting COA Migration 0058 proof was not found: $chartOfAccountsEffectiveAccess0058Proof" }
+    & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -f $chartOfAccountsEffectiveAccess0058Proof
+    if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0058 effective-access Runtime proof failed on Windows PostgreSQL 18.' }
 
     Write-Host 'Running IdentityAccess Migration 0033 owner-managed account and permission PostgreSQL proof on Windows...'
     $identityAccessPermissionProof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\IdentityAccess\PostgreSQL\identityaccess-migration-0033-proof.sql'
@@ -428,6 +434,12 @@ try {
     if (-not (Test-Path -LiteralPath $coa0052ChecksumProof)) { throw "Accounting COA Migration 0052 checksum proof file was not found: $coa0052ChecksumProof" }
     & $coa0052ChecksumProof -PsqlPath $psqlPath -Port $port -DatabaseName $databaseName -MigratorProject $migratorProject
     if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0052 replay/checksum rejection proof failed on Windows PostgreSQL 18.' }
+    Write-Host 'Running Accounting COA Migration 0058 replay and changed-checksum rejection proof on Windows PostgreSQL 18...'
+    $coa0058ChecksumProof = Join-Path $PSScriptRoot 'ci\Test-AccountingCoa0058Checksum.ps1'
+    if (-not (Test-Path -LiteralPath $coa0058ChecksumProof)) { throw "Accounting Migration 0058 checksum proof was not found: $coa0058ChecksumProof" }
+    & $coa0058ChecksumProof -PsqlPath $psqlPath -Port $port -DatabaseName $databaseName -MigratorProject $migratorProject
+    if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0058 replay/checksum rejection proof failed on Windows PostgreSQL 18.' }
+
     Write-Host 'Running Accounting General Posting Migration 0053 replay and changed-checksum rejection proof on Windows PostgreSQL 18...'
     $posting0053ChecksumProof = Join-Path $PSScriptRoot 'ci\Test-AccountingPostingCore0053Checksum.ps1'
     if (-not (Test-Path -LiteralPath $posting0053ChecksumProof)) { throw "Accounting Migration 0053 checksum proof file was not found: $posting0053ChecksumProof" }
