@@ -86,7 +86,7 @@ try {
 }
 finally {
     if ($corrupted) {
-        & $PsqlPath -h 127.0.0.1 -p "$Port" -U postgres -d $DatabaseName -v ON_ERROR_STOP=1 -c "UPDATE mdgsm_migration_history SET sha256='$originalSha' WHERE migration_version=52;"
+        & $PsqlPath -h 127.0.0.1 -p "$Port" -U postgres -d $DatabaseName -v ON_ERROR_STOP=1 -c "UPDATE mdgsm_migration_history SET sha256='$originalSha' WHERE migration_version=58;"
         if ($LASTEXITCODE -ne 0) {
             throw 'Could not restore the disposable Migration 0058 checksum witness.'
         }
