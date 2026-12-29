@@ -349,8 +349,8 @@ BEGIN
      WHERE account_code='1101';
 
     BEGIN
-        -- TaxMode has no exact authoritative source projection in Migration 0060.
-        -- Even a valid generic source reference must not promote it to VERIFIED.
+        -- TaxMode has no exact field-specific source row for this account/version.
+        -- An existing but unrelated workpaper reference must not promote it to VERIFIED.
         -- Duplicate PK is intentionally secondary: BEFORE INSERT must reject first.
         INSERT INTO accounting.coa_account_canonical_field_evidence
             (account_code,definition_version,field_name,field_status,canonical_value,candidate_value,
@@ -363,11 +363,11 @@ BEGIN
              NULL,NULL,NULL);
     EXCEPTION WHEN check_violation THEN
         GET STACKED DIAGNOSTICS v_error=MESSAGE_TEXT;
-        v_rejected:=position('no exact authoritative source projection' IN v_error)>0;
+        v_rejected:=position('no exact field-specific authoritative source projection' IN v_error)>0;
     END;
 
     IF NOT v_rejected THEN
-        RAISE EXCEPTION 'Migration 0060 accepted VERIFIED evidence without an exact authoritative source projection: %.',
+        RAISE EXCEPTION 'Migration 0060 accepted VERIFIED evidence without an exact field-specific source row: %.',
             COALESCE(v_error,'no trigger rejection');
     END IF;
 END;
