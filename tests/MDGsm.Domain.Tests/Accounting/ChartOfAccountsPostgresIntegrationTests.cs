@@ -31,7 +31,8 @@ public sealed class ChartOfAccountsPostgresIntegrationTests
         var catalog = await service.GetCatalogAsync(
             connection, transaction, new ChartOfAccountsQueryRequest(), CancellationToken.None);
 
-        Assert.Equal("ChartOfAccounts/1.0", catalog.ContractVersion);
+        Assert.Equal("ChartOfAccounts/2.0", catalog.ContractVersion);
+        Assert.NotEqual(default, catalog.EffectiveDate);
         Assert.True(catalog.HierarchyVersion > 0);
         Assert.Equal(81, catalog.TotalAccountCount);
         Assert.Equal(81, catalog.MatchedAccountCount);
@@ -51,6 +52,16 @@ public sealed class ChartOfAccountsPostgresIntegrationTests
             Assert.Equal("BLOCKED", account.PostingEligibility);
             Assert.NotEqual(true, account.Postable);
             Assert.NotEqual(true, account.DirectPostingAllowed);
+            Assert.Equal(account.AccountCode, account.EffectiveAccess.AccountCode);
+            Assert.Equal(account.DefinitionVersion, account.EffectiveAccess.DefinitionVersion);
+            Assert.Equal(catalog.EffectiveDate, account.EffectiveAccess.EvaluatedOn);
+            Assert.Equal("BLOCKED", account.EffectiveAccess.Manual.Status);
+            Assert.Equal("BLOCKED", account.EffectiveAccess.Opening.Status);
+            Assert.Equal("BLOCKED", account.EffectiveAccess.Automatic.Status);
+            Assert.False(string.IsNullOrWhiteSpace(account.EffectiveAccess.Manual.BlockerCode));
+            Assert.False(string.IsNullOrWhiteSpace(account.EffectiveAccess.Opening.BlockerCode));
+            Assert.False(string.IsNullOrWhiteSpace(account.EffectiveAccess.Automatic.BlockerCode));
+            Assert.NotEqual("ALLOW", account.EffectiveAccess.Automatic.Status);
             Assert.Equal(12, account.Features.Count);
             Assert.Equal(12, account.Features.Select(feature => feature.FeatureName)
                 .Distinct(StringComparer.Ordinal).Count());
@@ -132,6 +143,18 @@ public sealed class ChartOfAccountsPostgresIntegrationTests
             new ChartOfAccountsQueryRequest(LifecycleStatus: "ACTIVE"),
             CancellationToken.None);
         Assert.Equal(81, active.MatchedAccountCount);
+
+        var historicalDate = new DateOnly(2026, 6, 30);
+        var historical = await service.GetCatalogAsync(
+            connection, transaction,
+            new ChartOfAccountsQueryRequest(EffectiveDate: historicalDate),
+            CancellationToken.None);
+        Assert.Equal(historicalDate, historical.EffectiveDate);
+        Assert.All(Flatten(historical.Groups.SelectMany(group => group.Accounts)), account =>
+        {
+            Assert.Equal(historicalDate, account.EffectiveAccess.EvaluatedOn);
+            Assert.NotEqual("ALLOW", account.EffectiveAccess.Automatic.Status);
+        });
 
         await transaction.CommitAsync();
     }

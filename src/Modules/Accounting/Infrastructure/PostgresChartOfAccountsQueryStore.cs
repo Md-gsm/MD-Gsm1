@@ -146,12 +146,12 @@ public sealed class PostgresChartOfAccountsQueryStore : IChartOfAccountsQuerySto
                 new ChartOfAccountsManualAccessDto(
                     reader.GetString(53), NullableInt32(reader, 54), NullableInt32(reader, 55),
                     NullableString(reader, 56), NullableDate(reader, 57), NullableDate(reader, 58),
-                    NullableString(reader, 59), NullableInt32(reader, 60), NullableString(reader, 61),
+                    NullableString(reader, 59), NullableInt16AsInt32(reader, 60), NullableString(reader, 61),
                     NullableString(reader, 62)?.Trim(), NullableString(reader, 63), NullableString(reader, 64)),
                 new ChartOfAccountsOpeningAccessDto(
                     reader.GetString(65), NullableInt32(reader, 66), NullableInt32(reader, 67),
                     NullableString(reader, 68), NullableString(reader, 69), NullableString(reader, 70),
-                    NullableInt32(reader, 71), NullableString(reader, 72), NullableString(reader, 73)?.Trim(),
+                    NullableInt16AsInt32(reader, 71), NullableString(reader, 72), NullableString(reader, 73)?.Trim(),
                     NullableString(reader, 74), NullableString(reader, 75)),
                 new ChartOfAccountsAutomaticAccessDto(
                     reader.GetString(76), reader.GetInt32(77), reader.GetInt32(78),
@@ -242,6 +242,9 @@ public sealed class PostgresChartOfAccountsQueryStore : IChartOfAccountsQuerySto
 
     private static int? NullableInt32(NpgsqlDataReader reader, int ordinal) =>
         reader.IsDBNull(ordinal) ? null : reader.GetInt32(ordinal);
+
+    private static int? NullableInt16AsInt32(NpgsqlDataReader reader, int ordinal) =>
+        reader.IsDBNull(ordinal) ? null : reader.GetInt16(ordinal);
 
     private static string? NullableString(NpgsqlDataReader reader, int ordinal) =>
         reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);
