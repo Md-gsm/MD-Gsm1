@@ -74,6 +74,7 @@ required_sql = (
     "pg_advisory_xact_lock(hashtext(v_locked_account_code),370037)",
     "'MDGSM.ACCOUNTING.MANUAL.ACCOUNT|'",
     "v_auth_lock.definition_version::text",
+    "NEW.account_definition_version::text",
     "ORDER BY l.account_code::text,l.account_definition_version",
     "accounting.coa_current_account_canonical_features",
     "accounting.coa_account_decision_links",
@@ -123,8 +124,8 @@ if "IF NEW.disposition='ALLOW' THEN" not in authorization_trigger or "manual_jou
 line_trigger = migration.split(
     "CREATE FUNCTION accounting.manual_journal_guard_canonical_line_insert()", 1
 )[1].split("CREATE TRIGGER tr_z_manual_journal_canonical_line_insert", 1)[0]
-if "manual_account_authorization_current" not in line_trigger or "journal_date" not in line_trigger or "v_journal.journal_kind='REVERSAL'" not in line_trigger:
-    fail("Every non-Reversal Manual Journal line must bind the latest exact effective authorization and Canonical evidence.")
+if "manual_account_authorization_current" not in line_trigger or "journal_date" not in line_trigger or "v_journal.journal_kind='REVERSAL'" not in line_trigger or "NEW.account_definition_version::text" not in line_trigger or "pg_advisory_xact_lock(hashtextextended(" not in line_trigger:
+    fail("Every non-Reversal Manual Journal line must serialize against ALLOW/BLOCK, then bind the latest exact effective authorization and Canonical evidence.")
 
 finalize_trigger = migration.split(
     "CREATE FUNCTION accounting.manual_journal_guard_canonical_finalize()", 1
