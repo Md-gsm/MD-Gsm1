@@ -275,6 +275,12 @@ BEGIN
         RETURN NEW;
     END IF;
 
+    -- Serialize the line's latest-authorization read against concurrent ALLOW/BLOCK
+    -- appends using the exact same advisory key as Migration 0057's command boundary.
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+        'MDGSM.ACCOUNTING.MANUAL.ACCOUNT|'||NEW.account_code::text||'|'||
+        NEW.account_definition_version::text,0));
+
     SELECT a.*
       INTO v_authorization
       FROM accounting.manual_account_authorization_current a
