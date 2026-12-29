@@ -1,5 +1,5 @@
 -- Migration 0058: read-only effective account access projection for all 81 usable COA accounts.
--- Manual = latest exact-version Product Owner authorization (0057).
+-- Manual = latest exact-version Product Owner manual_auth (0057).
 -- Opening = the sole current eligibility authority (0050).
 -- Automatic = matching candidate event + Accepted rule + Active source validator (0053).
 -- No account, permission, Posting Rule, source validator, Journal or financial document is created.
@@ -243,20 +243,20 @@ BEGIN
 
           FROM current_accounts c
           LEFT JOIN LATERAL (
-              SELECT authorization.*
-                FROM accounting.manual_account_authorizations authorization
-               WHERE authorization.account_code=c.account_code
-                 AND authorization.account_definition_version=c.definition_version
-               ORDER BY authorization.authorization_version DESC
+              SELECT manual_auth.*
+                FROM accounting.manual_account_authorizations manual_auth
+               WHERE manual_auth.account_code=c.account_code
+                 AND manual_auth.account_definition_version=c.definition_version
+               ORDER BY manual_auth.authorization_version DESC
                LIMIT 1
           ) ma ON TRUE
           LEFT JOIN LATERAL (
-              SELECT authorization.*
-                FROM accounting.manual_account_authorizations authorization
-               WHERE authorization.account_code=c.account_code
-                 AND authorization.account_definition_version<>c.definition_version
-               ORDER BY authorization.account_definition_version DESC,
-                        authorization.authorization_version DESC
+              SELECT manual_auth.*
+                FROM accounting.manual_account_authorizations manual_auth
+               WHERE manual_auth.account_code=c.account_code
+                 AND manual_auth.account_definition_version<>c.definition_version
+               ORDER BY manual_auth.account_definition_version DESC,
+                        manual_auth.authorization_version DESC
                LIMIT 1
           ) ms ON ma.account_code IS NULL
           LEFT JOIN accounting.opening_balance_current_account_eligibility ob
@@ -338,7 +338,7 @@ ALTER FUNCTION accounting.read_effective_coa_account_access(date) OWNER TO mdgsm
 REVOKE ALL ON FUNCTION accounting.read_effective_coa_account_access(date) FROM PUBLIC;
 
 COMMENT ON FUNCTION accounting.read_effective_coa_account_access(date) IS
-    'Read-only exact-definition access projection for all 81 usable COA accounts. Manual requires latest exact-version Owner authorization plus linked verified evidence; Opening reads only Migration 0050 current eligibility; Automatic is never account-wide ALLOW and can only be EVENT_SCOPED after a matching candidate event, Accepted Rule and Active source validator.';
+    'Read-only exact-definition access projection for all 81 usable COA accounts. Manual requires latest exact-version Owner manual_auth plus linked verified evidence; Opening reads only Migration 0050 current eligibility; Automatic is never account-wide ALLOW and can only be EVENT_SCOPED after a matching candidate event, Accepted Rule and Active source validator.';
 
 DO $verification$
 DECLARE v_rows integer; v_distinct integer;
