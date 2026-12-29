@@ -345,7 +345,7 @@ WITH base AS (
       LEFT JOIN accounting.coa_account_hierarchy_sources hps
         ON hps.hierarchy_version=h.hierarchy_version AND hps.account_code=h.account_code
        AND hps.attribute_name='parent_node_code'
-      LEFT JOIN accounting.coa_current_subledger_contracts sl USING(account_code)
+      LEFT JOIN accounting.coa_current_subledger_contracts sl ON sl.account_code=r.account_code
       LEFT JOIN accounting.coa_stage1_account_audit audit
         ON audit.batch_id='COA-STAGE1-AUDIT-0042' AND audit.account_code=r.account_code
       LEFT JOIN LATERAL (

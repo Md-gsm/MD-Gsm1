@@ -230,7 +230,7 @@ public sealed class ChartOfAccountsApiClient(HttpClient httpClient)
                 (field.FieldStatus == "NOT_APPLICABLE" &&
                     (field.CanonicalValue.ValueKind != JsonValueKind.Null ||
                      (field.CandidateValue.HasValue && field.CandidateValue.Value.ValueKind != JsonValueKind.Null) ||
-                     string.IsNullOrWhiteSpace(field.Rationale))) ||
+                     string.IsNullOrWhiteSpace(field.Rationale)))) ||
             account.DefinitionSources is null ||
             account.DefinitionSources.Count == 0 ||
             account.DefinitionSources.Any(evidence => evidence is null) ||
