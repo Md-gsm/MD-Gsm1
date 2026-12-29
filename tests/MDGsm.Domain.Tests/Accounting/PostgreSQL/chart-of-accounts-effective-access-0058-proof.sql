@@ -36,6 +36,8 @@ DECLARE
     v_exact_current_versions integer;
     v_manual_allowed integer;
     v_opening_allowed integer;
+    v_opening_fixture_allowed integer;
+    v_opening_fixture_accounts integer;
     v_automatic_rows integer;
 BEGIN
     IF NOT has_function_privilege(current_user,
@@ -63,20 +65,50 @@ BEGIN
            )::integer,
            count(*) FILTER (WHERE access.manual_status='ALLOW')::integer,
            count(*) FILTER (WHERE access.opening_status='ALLOW')::integer,
+           count(*) FILTER (
+               WHERE access.opening_status='ALLOW'
+                 AND access.account_code IN ('1101','2101')
+                 AND access.opening_account_definition_version=access.definition_version
+                 AND access.opening_eligibility_version=1
+                 AND access.opening_disposition='ALLOW'
+                 AND access.opening_source_ref='MDGSM-TEST-ONLY-OPENING'
+                 AND access.opening_source_sha256=repeat('a',64)
+                 AND access.opening_source_locator='disposable PostgreSQL 18 integration fixture'
+           )::integer,
+           count(DISTINCT access.account_code) FILTER (
+               WHERE access.opening_status='ALLOW'
+                 AND access.account_code IN ('1101','2101')
+                 AND access.opening_account_definition_version=access.definition_version
+                 AND access.opening_eligibility_version=1
+                 AND access.opening_disposition='ALLOW'
+                 AND access.opening_source_ref='MDGSM-TEST-ONLY-OPENING'
+                 AND access.opening_source_sha256=repeat('a',64)
+                 AND access.opening_source_locator='disposable PostgreSQL 18 integration fixture'
+           )::integer,
            count(*) FILTER (WHERE access.automatic_status IN ('BLOCKED','EVENT_SCOPED'))::integer
       INTO v_rows,v_unique_accounts,v_exact_current_versions,
-           v_manual_allowed,v_opening_allowed,v_automatic_rows
+           v_manual_allowed,v_opening_allowed,v_opening_fixture_allowed,
+           v_opening_fixture_accounts,v_automatic_rows
       FROM accounting.read_effective_coa_account_access(current_date) access
       JOIN accounting.coa_current_chart_of_accounts chart
         ON chart.account_id=access.account_id
        AND chart.account_code=access.account_code
        AND chart.definition_version=access.definition_version;
 
+    -- The ordered Finance/Persons proof pipeline may already have run the
+    -- OpeningBalance integration fixture, which deliberately seeds only 1101
+    -- and 2101 with the exact synthetic source below. Accept either no fixture
+    -- (Finance 7D runs this proof before the suite) or both exact test rows;
+    -- any partial, extra, stale, differently sourced or arbitrary Opening ALLOW fails.
     IF v_rows<>81 OR v_unique_accounts<>81 OR v_exact_current_versions<>81
-       OR v_manual_allowed<>0 OR v_opening_allowed<>0 OR v_automatic_rows<>81 THEN
-        RAISE EXCEPTION 'Migration 0058 Runtime proof mismatch: rows %, unique %, exact-current joins %, Manual ALLOW %, Opening ALLOW %, Automatic non-account-ALLOW %.',
+       OR v_manual_allowed<>0 OR v_opening_allowed NOT IN (0,2)
+       OR v_opening_fixture_allowed<>v_opening_allowed
+       OR v_opening_fixture_accounts<>v_opening_allowed
+       OR v_automatic_rows<>81 THEN
+        RAISE EXCEPTION 'Migration 0058 Runtime proof mismatch: rows %, unique %, exact-current joins %, Manual ALLOW %, Opening ALLOW %, exact disposable Opening fixtures %, distinct fixture accounts %, Automatic non-account-ALLOW %.',
             v_rows,v_unique_accounts,v_exact_current_versions,
-            v_manual_allowed,v_opening_allowed,v_automatic_rows;
+            v_manual_allowed,v_opening_allowed,v_opening_fixture_allowed,
+            v_opening_fixture_accounts,v_automatic_rows;
     END IF;
 
     IF EXISTS (
