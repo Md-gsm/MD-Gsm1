@@ -269,14 +269,28 @@ BEGIN
                      FROM accounting.coa_event_account_dispositions event_account
                     WHERE event_account.account_code=c.account_code
                       AND event_account.disposition='CANDIDATE_ONLY') AS candidate_event_count,
-                  (SELECT count(*)::integer
-                     FROM accounting.posting_source_module_registry source
-                    WHERE source.status='ACTIVE') AS active_validator_count,
-                  (SELECT count(*)::integer
-                     FROM accounting.posting_rule_versions rule
-                    WHERE rule.status='ACCEPTED'
+                  (SELECT count(DISTINCT
+                              source.source_module || '/' || source.source_event_type || '/' || source.validator_version::text)::integer
+                     FROM accounting.coa_event_account_dispositions candidate
+                     JOIN accounting.posting_rule_versions rule
+                       ON rule.financial_event_id=candidate.event_code
+                     JOIN accounting.posting_source_module_registry source
+                       ON source.source_module=rule.source_module
+                      AND source.source_event_type=rule.source_event_type
+                      AND source.validator_version=rule.validator_version
+                      AND source.status='ACTIVE'
+                    WHERE candidate.account_code=c.account_code
+                      AND candidate.disposition='CANDIDATE_ONLY') AS active_validator_count,
+                  (SELECT count(DISTINCT
+                              rule.financial_event_id || '/' || rule.rule_version::text)::integer
+                     FROM accounting.coa_event_account_dispositions candidate
+                     JOIN accounting.posting_rule_versions rule
+                       ON rule.financial_event_id=candidate.event_code
+                      AND rule.status='ACCEPTED'
                       AND p_effective_date>=rule.effective_from
-                      AND (rule.effective_to IS NULL OR p_effective_date<=rule.effective_to)) AS accepted_rule_count,
+                      AND (rule.effective_to IS NULL OR p_effective_date<=rule.effective_to)
+                    WHERE candidate.account_code=c.account_code
+                      AND candidate.disposition='CANDIDATE_ONLY') AS accepted_rule_count,
                   (SELECT count(DISTINCT event_account.event_code)::integer
                      FROM accounting.coa_event_account_dispositions event_account
                      JOIN accounting.posting_rule_versions rule
