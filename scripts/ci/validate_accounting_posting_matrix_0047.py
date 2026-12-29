@@ -75,11 +75,11 @@ def main() -> int:
     require("'49|58'" in o20 and "test_accounting_posting_matrix_0047.sh" in o20,"O-20 migration gates not wired through 0047.")
     require("newlyApplied=49" in windows and "'49|58'" in windows and "chart-of-accounts-0047-posting-matrix-proof.sql" in windows and "Test-AccountingPostingMatrix0047Checksum.ps1" in windows,"Windows PostgreSQL runner not wired through 0047.")
     require("'49|58'" in wchecksum and "migration_version=47" in wchecksum,"Windows 0047 checksum/replay guard incomplete.")
-    require("ApplicationMigrationCount'] = 48" in provision and "ApplicationMigrationMaxVersion'] = 57" in provision,"Installer state not advanced through 0057.")
-    require("'49|58'" in apply and "'49|58'" in service,"Installer migration history not advanced to 48/57.")
+    require("ApplicationMigrationCount'] = 49" in provision and "ApplicationMigrationMaxVersion'] = 58" in provision,"Installer state not advanced through 0057.")
+    require("'49|58'" in apply and "'49|58'" in service,"Installer migration history not advanced to 49/58.")
     require("'49|58'" in disposable and "'49|58'" in smoke,"Disposable/smoke migration expectations are stale.")
     require("'49|58'" in v43 and "49|58" in s44 and "49|58" in s45 and "49|58" in s46 and "'49|58'" in c45 and "'49|58'" in c46,"Prior COA proof/checksum scripts not advanced.")
-    require("Assert.Equal(48, firstMigrationRun.NewlyAppliedVersions.Count)" in orgtests and "Assert.Equal(57, firstMigrationRun.NewlyAppliedVersions.Max())" in orgtests,"Organization migration-chain assertions stale for Migration 0057.")
+    require("Assert.Equal(49, firstMigrationRun.NewlyAppliedVersions.Count)" in orgtests and "Assert.Equal(58, firstMigrationRun.NewlyAppliedVersions.Max())" in orgtests,"Organization migration-chain assertions stale for Migration 0057.")
     print("PASS: COA 0047 exact 39-event, 31-field, 78-line design matrix; evidence lineage; Posting-blocked/R2-safe contract; Linux/Windows migration and replay wiring.")
     return 0
 
