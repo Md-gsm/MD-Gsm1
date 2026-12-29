@@ -206,8 +206,11 @@ if "test_accounting_manual_journal_0059.sh" not in finance_workflow or migration
 if "test_accounting_manual_journal_0059.sh" not in o20_workflow or migration_path not in o20_workflow:
     fail("O-20 workflow must execute the Migration 0059 static and disposable proof.")
 
-if "ApplicationMigrationCount'] = 51" not in installer_provision or "ApplicationMigrationMaxVersion'] = 60" not in installer_provision:
-    fail("Central database provisioner state must record 51 migrations through version 60.")
+if ("ApplicationMigrationCount'] = 51" not in installer_provision
+        or "ApplicationMigrationMaxVersion'] = 60" not in installer_provision
+        or "ApplicationMigrationCount -Value 51" not in installer_provision
+        or "ApplicationMigrationMaxVersion -Value 60" not in installer_provision):
+    fail("Central database provisioner must persist 51 migrations through version 60 for both IDictionary and PSCustomObject state paths.")
 if "ApplicationMigrationCount -ne 51" not in installer_test or "ApplicationMigrationMaxVersion -ne 60" not in installer_test or "'51|60'" not in installer_test:
     fail("Windows installer acceptance must require 51 migrations through version 60.")
 if "newlyApplied=51" not in windows_runner or "'51|60'" not in windows_runner:

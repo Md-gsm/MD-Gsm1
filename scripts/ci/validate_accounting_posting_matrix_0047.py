@@ -75,7 +75,7 @@ def main() -> int:
     require("'51|60'" in o20 and "test_accounting_posting_matrix_0047.sh" in o20,"O-20 migration gates not wired through 0047.")
     require("newlyApplied=51" in windows and "'51|60'" in windows and "chart-of-accounts-0047-posting-matrix-proof.sql" in windows and "Test-AccountingPostingMatrix0047Checksum.ps1" in windows,"Windows PostgreSQL runner not wired through 0047.")
     require("'51|60'" in wchecksum and "migration_version=47" in wchecksum,"Windows 0047 checksum/replay guard incomplete.")
-    require("ApplicationMigrationCount'] = 51" in provision and "ApplicationMigrationMaxVersion'] = 60" in provision,"Installer state not advanced through 0057.")
+    require("ApplicationMigrationCount'] = 51" in provision and "ApplicationMigrationMaxVersion'] = 60" in provision and "ApplicationMigrationCount -Value 51" in provision and "ApplicationMigrationMaxVersion -Value 60" in provision,"Installer state must record 51 migrations through 0060 for both IDictionary and PSCustomObject paths.")
     require("'51|60'" in apply and "'51|60'" in service,"Installer migration history not advanced to 49/58.")
     require("'51|60'" in disposable and "'51|60'" in smoke,"Disposable/smoke migration expectations are stale.")
     require("'51|60'" in v43 and "51|60" in s44 and "51|60" in s45 and "51|60" in s46 and "'51|60'" in c45 and "'51|60'" in c46,"Prior COA proof/checksum scripts not advanced.")
