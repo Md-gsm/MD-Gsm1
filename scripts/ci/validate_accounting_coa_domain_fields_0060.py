@@ -111,8 +111,9 @@ conditional_guard = (
     and "AND e.field_name IN ('Nature','NormalBalance','TaxModeConstraint','RecognitionRule') "
         "AND e.field_status='VERIFIED')<>4" in normalized_helper
 )
-if "v_postable boolean;" not in manual_helper or not conditional_guard:
-    fail("Manual ALLOW must match Domain IsCompleteFor: require Nature, NormalBalance, TaxModeConstraint and RecognitionRule VERIFIED when Postable=true.")
+if ("v_postable boolean;" not in manual_helper or not conditional_guard or
+        "complete Domain Canonical evidence:" not in normalized_helper):
+    fail("Manual ALLOW must match Domain IsCompleteFor's conditional posting fields and preserve the PostgreSQL 0057 diagnostic contract.")
 
 digest = hashlib.sha256(migration_file.read_bytes()).hexdigest()
 manifest_rows = re.findall(
