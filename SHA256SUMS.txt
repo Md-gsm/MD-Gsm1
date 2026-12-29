@@ -1481,7 +1481,7 @@ db5de9fb6c26226c8a615562a8e543bff28f82ac7eacb5b861d1409d1b5c64fa  tests/MDGsm.Do
 598b82affd83009673e28ef524cf2672b976a6ff08ccf16c3a6b06637f4f719a  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/ap03-ap04-proof.sql
 1fc754fc6d1bebc20da03b7b1537300d56df2c3fbfe8cd1ede29020fae196dd1  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0037-proof.sql
 b943ea6ce87323f5f8e062e018d104791defeb183c698ef9f2bd98d428d2e0af  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0038-proof.sql
-cecaecc00422cef8e9c4eddca4521516e6bee0cf9dc626a87d92f22997d3bb8c  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0039-proof.sql
+5d503c5d5eb45e0255473bdec084f38cc942b7650c166b7d64a42c868b86b14d  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0039-proof.sql
 7a92b70b66e9189e5df1a36488d5c2fba75433cb9b71e805fd19489024578462  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0040-proof.sql
 6e10f894a46e5b8dd830e091c30e73641199f7836d46d0b09813ede9730192d7  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0041-proof.sql
 bfef6c7deb950f1036b87a6ffb2b023dba1d82c3d410744e60de2489e284dc81  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0042-proof.sql
@@ -1505,7 +1505,7 @@ d693064e5f74f60e0819de04171e59dabd8297671e972a87b4d7b5608b461a09  tests/MDGsm.Do
 f9261d9ffe9fc29af8fbb31d03a366db4369b94c59a1d51e37d6e407767080e2  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/fiscal-period-lifecycle-0055-proof.sql
 786a3a5a1f9362a627fa6a36adeb50207a9dbfa61f373cf36526bf0f0fdc6533  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/initial-fiscal-period-0009-proof.sql
 5c48a22ddd506cdafd1d7717bf74e96398e1a8557a95204e1b1b3f02a5f0f4f4  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/manual-journal-canonical-evidence-0059-proof.sql
-d82ec8647375b54c24d3c37c721dbd466fe247968b1ad233d863d87f627f6533  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/manual-journal-lifecycle-0057-proof.sql
+079feace447674de29b30e43bb99c79755ef7fb5a8312343e3a75052608d7121  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/manual-journal-lifecycle-0057-proof.sql
 6a4892736b3ffb9f4b964bf1995cc3d54af7004e0f8fafafd0407c4dc1865d93  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/opening-balance-0050-proof.sql
 e72ce3864a75ade2370e7d4cf8170fe2ac9edbf1e8a1772a8cac2b65198a72aa  tests/MDGsm.Domain.Tests/Accounting/PostingMatrixDesignTests.cs
 83ca584ed3ef93c2ae3d0117558632b60ac9d07f85547b5a479f20d712e39c1e  tests/MDGsm.Domain.Tests/Accounting/SubledgerReconciliationTests.cs

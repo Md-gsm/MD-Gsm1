@@ -288,7 +288,7 @@ BEGIN
           JOIN accounting.coa_current_account_hierarchy_nodes h USING(account_code)
           LEFT JOIN accounting.coa_account_registry p
             ON p.account_code=h.parent_account_code AND p.record_kind='ACCOUNT'
-          JOIN accounting.coa_current_subledger_contracts sl USING(account_code)
+          JOIN accounting.coa_current_subledger_contracts sl ON sl.account_code=r.account_code
          WHERE r.record_kind='ACCOUNT' AND r.account_code=ANY(v_account_codes)
     ),
     field_rows AS (

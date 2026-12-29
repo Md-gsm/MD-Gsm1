@@ -400,7 +400,7 @@ BEGIN
               LEFT JOIN accounting.coa_current_account_hierarchy_nodes h USING(account_code)
               LEFT JOIN accounting.coa_account_registry parent
                 ON parent.account_code=h.parent_account_code AND parent.record_kind='ACCOUNT'
-              LEFT JOIN accounting.coa_current_subledger_contracts sl USING(account_code)
+              LEFT JOIN accounting.coa_current_subledger_contracts sl ON sl.account_code=r.account_code
              WHERE r.account_code='2101'
         ),
         field_rows AS (
