@@ -232,6 +232,9 @@ for checksum_path in (
     if "50|59" not in read(checksum_path):
         fail(f"Existing checksum/replay proof was not advanced through Migration 0059: {checksum_path}")
 
+if '"migrationHistory50_59":db["migrationHistory"]["count"]==50 and db["migrationHistory"]["maxVersion"]==59' not in finance_acceptance:
+    fail("Finance 7D acceptance must require the exact 50 migrations through version 59; stale migration-chain assertions are forbidden.")
+
 for token in (
     migration_path,
     proof_path,
