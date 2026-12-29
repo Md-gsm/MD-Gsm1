@@ -44,7 +44,8 @@ public sealed class PostgresChartOfAccountsQueryStore : IChartOfAccountsQuerySto
             access.opening_source_locator,access.opening_blocker_code,
             access.automatic_status,access.automatic_candidate_event_count,
             access.automatic_active_validator_count,access.automatic_accepted_rule_count,
-            access.automatic_blocker_code
+            access.automatic_blocker_code,
+            c.canonical_field_evidence::text
         FROM accounting.coa_current_chart_of_accounts c
         JOIN accounting.read_effective_coa_account_access(@effective_date) access
           ON access.account_id=c.account_id
@@ -112,6 +113,8 @@ public sealed class PostgresChartOfAccountsQueryStore : IChartOfAccountsQuerySto
             var accountCode = reader.GetString(4);
             var features = DeserializeRequiredArray<ChartOfAccountsFeatureEvidenceDto>(
                 reader.GetString(36), accountCode, "feature");
+            var canonicalFields = DeserializeRequiredArray<ChartOfAccountsCanonicalFieldEvidenceDto>(
+                reader.GetString(81), accountCode, "Domain Canonical field");
             var definitionSources = DeserializeRequiredArray<ChartOfAccountsDefinitionEvidenceDto>(
                 reader.GetString(37), accountCode, "definition source");
             ValidateDefinitionEvidence(accountCode, definitionSources);
@@ -193,6 +196,7 @@ public sealed class PostgresChartOfAccountsQueryStore : IChartOfAccountsQuerySto
                 reader.GetString(34),
                 reader.GetInt32(35),
                 features,
+                canonicalFields,
                 definitionSources,
                 hierarchyEvidence,
                 subledger,

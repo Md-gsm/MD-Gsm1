@@ -178,8 +178,34 @@ BEGIN
           FROM accounting.coa_current_account_definitions d
          WHERE d.account_code='1101';
 
+        -- Satisfy the independent Stage 3 twelve-feature contract so this proof
+        -- isolates the additional Migration 0060 30-field Domain completeness guard.
+        INSERT INTO accounting.coa_account_canonical_feature_evidence
+            (account_code,definition_version,feature_name,feature_status,canonical_value,
+             source_kind,source_evidence_status,source_ref,source_version,source_locator,rationale)
+        SELECT d.account_code,d.definition_version,f.feature_name,'BLOCKED',f.canonical_value,
+               'SOURCE_REGISTER','UNRESOLVED','COA-76-SOURCE-REGISTER',1,
+               'COA 0044 proof; Migration 0060 incomplete Domain fields',
+               'Negative proof fixture; 12 legacy fields do not satisfy the additional 30-field Domain contract.'
+          FROM accounting.coa_account_definitions d
+         CROSS JOIN LATERAL (VALUES
+            ('AccountClass',COALESCE(to_jsonb(d.account_class),'null'::jsonb)),
+            ('Nature',COALESCE(to_jsonb(d.nature),'null'::jsonb)),
+            ('NormalBalance',COALESCE(to_jsonb(d.normal_balance),'null'::jsonb)),
+            ('EffectiveFrom',COALESCE(to_jsonb(d.effective_from),'null'::jsonb)),
+            ('EffectiveTo',COALESCE(to_jsonb(d.effective_to),'null'::jsonb)),
+            ('LifecycleStatus',COALESCE(to_jsonb(d.account_status),'null'::jsonb)),
+            ('Postable',COALESCE(to_jsonb(d.postable),'null'::jsonb)),
+            ('DirectPostingAllowed',COALESCE(to_jsonb(d.direct_posting_allowed),'null'::jsonb)),
+            ('SubledgerContract',COALESCE(to_jsonb(d.subledger_contract),'null'::jsonb)),
+            ('Dimensions',COALESCE(d.dimensions,'null'::jsonb)),
+            ('TaxModeConstraint',COALESCE(to_jsonb(d.tax_mode_constraint),'null'::jsonb)),
+            ('RecognitionRule',COALESCE(to_jsonb(d.recognition_rule),'null'::jsonb))
+         ) f(feature_name,canonical_value)
+         WHERE d.account_code='1101' AND d.definition_version=v_next_version;
+
         SET CONSTRAINTS ALL IMMEDIATE;
-        RAISE EXCEPTION 'COA 0044 accepted a new definition version without twelve feature evidence rows.';
+        RAISE EXCEPTION 'COA 0044 accepted a new definition version without the 30-field Domain evidence contract.';
     EXCEPTION WHEN SQLSTATE '23514' THEN
         NULL;
     END;

@@ -104,7 +104,7 @@ desktop = read("src/Host/Desktop/ChartOfAccountsWindow.xaml.cs")
 
 require("ChartOfAccountsEffectiveAccessDto" in contracts and "DateOnly? EffectiveDate" in contracts,
         "Server query contract must carry the effective date and channel DTOs.")
-require('"ChartOfAccounts/2.0"' in service and "ValidateEffectiveAccess" in service,
+require('"ChartOfAccounts/2.1"' in service and "ValidateEffectiveAccess" in service,
         "Server query service must emit and validate ChartOfAccounts/2.0.")
 require("read_effective_coa_account_access(@effective_date)" in store and
         "access.definition_version=c.definition_version" in store and "NpgsqlDbType.Date" in store,

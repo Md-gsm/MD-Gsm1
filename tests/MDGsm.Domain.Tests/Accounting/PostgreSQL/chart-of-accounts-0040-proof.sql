@@ -152,6 +152,38 @@ BEGIN
             ('RecognitionRule',COALESCE(to_jsonb(d.recognition_rule),'null'::jsonb))
          ) f(feature_name,canonical_value)
          WHERE d.account_code='5106' AND d.definition_version=7;
+        -- Migration 0060 requires exactly 30 Domain field rows on every appended version.
+        -- Carry forward prior immutable provenance and advance the exact version value.
+        -- The NULL/NULL negative case downgrades Nature/NormalBalance to explicit BLOCKED.
+        INSERT INTO accounting.coa_account_canonical_field_evidence
+            (account_code,definition_version,field_name,field_status,canonical_value,candidate_value,
+             source_kind,source_evidence_status,source_ref,source_version,source_locator,
+             decision_ref,decision_version,rationale)
+        SELECT d.account_code,d.definition_version,e.field_name,
+               CASE WHEN (e.field_name='Nature' AND d.nature IS NULL)
+                          OR (e.field_name='NormalBalance' AND d.normal_balance IS NULL)
+                    THEN 'BLOCKED' ELSE e.field_status END,
+               CASE
+                   WHEN e.field_name='DefinitionVersion' THEN to_jsonb(d.definition_version::text)
+                   WHEN e.field_name='Nature' THEN COALESCE(to_jsonb(d.nature::text),'null'::jsonb)
+                   WHEN e.field_name='NormalBalance' THEN
+                       CASE WHEN d.normal_balance IS NULL THEN 'null'::jsonb
+                            ELSE to_jsonb(initcap(lower(d.normal_balance::text))) END
+                   ELSE e.canonical_value
+               END,
+               e.candidate_value,e.source_kind,e.source_evidence_status,e.source_ref,e.source_version,
+               e.source_locator,e.decision_ref,e.decision_version,
+               CASE WHEN e.field_name='Nature' AND d.nature IS NULL
+                    THEN 'Negative proof: 0040 requires immutable, exact Nature evidence.'
+                    WHEN e.field_name='NormalBalance' AND d.normal_balance IS NULL
+                    THEN 'Negative proof: 0040 requires immutable, exact NormalBalance evidence.'
+                    ELSE e.rationale END
+          FROM accounting.coa_current_account_definitions d
+          JOIN accounting.coa_account_canonical_field_evidence e
+            ON e.account_code=d.account_code
+           AND e.definition_version=d.definition_version-1
+         WHERE d.account_code='5106' AND d.definition_version=7;
+
         SET CONSTRAINTS ALL IMMEDIATE;
     EXCEPTION WHEN SQLSTATE '23514' THEN
         GET STACKED DIAGNOSTICS v_error = MESSAGE_TEXT;
@@ -207,6 +239,38 @@ BEGIN
             ('RecognitionRule',COALESCE(to_jsonb(d.recognition_rule),'null'::jsonb))
          ) f(feature_name,canonical_value)
          WHERE d.account_code='5106' AND d.definition_version=7;
+        -- Migration 0060 requires exactly 30 Domain field rows on every appended version.
+        -- Carry forward prior immutable provenance and advance the exact version value.
+        -- The NULL/NULL negative case downgrades Nature/NormalBalance to explicit BLOCKED.
+        INSERT INTO accounting.coa_account_canonical_field_evidence
+            (account_code,definition_version,field_name,field_status,canonical_value,candidate_value,
+             source_kind,source_evidence_status,source_ref,source_version,source_locator,
+             decision_ref,decision_version,rationale)
+        SELECT d.account_code,d.definition_version,e.field_name,
+               CASE WHEN (e.field_name='Nature' AND d.nature IS NULL)
+                          OR (e.field_name='NormalBalance' AND d.normal_balance IS NULL)
+                    THEN 'BLOCKED' ELSE e.field_status END,
+               CASE
+                   WHEN e.field_name='DefinitionVersion' THEN to_jsonb(d.definition_version::text)
+                   WHEN e.field_name='Nature' THEN COALESCE(to_jsonb(d.nature::text),'null'::jsonb)
+                   WHEN e.field_name='NormalBalance' THEN
+                       CASE WHEN d.normal_balance IS NULL THEN 'null'::jsonb
+                            ELSE to_jsonb(initcap(lower(d.normal_balance::text))) END
+                   ELSE e.canonical_value
+               END,
+               e.candidate_value,e.source_kind,e.source_evidence_status,e.source_ref,e.source_version,
+               e.source_locator,e.decision_ref,e.decision_version,
+               CASE WHEN e.field_name='Nature' AND d.nature IS NULL
+                    THEN 'Negative proof: 0040 requires immutable, exact Nature evidence.'
+                    WHEN e.field_name='NormalBalance' AND d.normal_balance IS NULL
+                    THEN 'Negative proof: 0040 requires immutable, exact NormalBalance evidence.'
+                    ELSE e.rationale END
+          FROM accounting.coa_current_account_definitions d
+          JOIN accounting.coa_account_canonical_field_evidence e
+            ON e.account_code=d.account_code
+           AND e.definition_version=d.definition_version-1
+         WHERE d.account_code='5106' AND d.definition_version=7;
+
         SET CONSTRAINTS ALL IMMEDIATE;
     EXCEPTION WHEN SQLSTATE '23514' THEN
         GET STACKED DIAGNOSTICS v_error = MESSAGE_TEXT;

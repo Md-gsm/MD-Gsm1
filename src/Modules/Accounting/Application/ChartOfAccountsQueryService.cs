@@ -70,6 +70,7 @@ public sealed record ChartOfAccountsAccountRow(
     string HierarchyDecisionRef,
     int HierarchyDecisionVersion,
     IReadOnlyList<ChartOfAccountsFeatureEvidenceDto> Features,
+    IReadOnlyList<ChartOfAccountsCanonicalFieldEvidenceDto> CanonicalFields,
     IReadOnlyList<ChartOfAccountsDefinitionEvidenceDto> DefinitionSources,
     IReadOnlyList<ChartOfAccountsHierarchyEvidenceDto> HierarchyEvidence,
     ChartOfAccountsSubledgerContractDto? Subledger,
@@ -95,6 +96,40 @@ public sealed class ChartOfAccountsQueryService(IChartOfAccountsQueryStore store
         "AccountClass", "Nature", "NormalBalance", "EffectiveFrom", "EffectiveTo",
         "LifecycleStatus", "Postable", "DirectPostingAllowed", "SubledgerContract",
         "Dimensions", "TaxModeConstraint", "RecognitionRule"
+    };
+
+    private static readonly HashSet<string> RequiredCanonicalFields = new(StringComparer.Ordinal)
+    {
+        "AccountId",
+        "AccountCode",
+        "TitleFa",
+        "TitleEn",
+        "ParentAccountId",
+        "Level",
+        "AccountClass",
+        "Nature",
+        "NormalBalance",
+        "Postable",
+        "DirectPostingAllowed",
+        "Status",
+        "EffectiveFrom",
+        "EffectiveTo",
+        "SubledgerType",
+        "FinancialEventEligibility",
+        "TaxMode",
+        "TaxTreatment",
+        "RecognitionGate",
+        "ReconciliationPolicy",
+        "AgingPolicy",
+        "StatementMapping",
+        "SourceReference",
+        "DecisionReference",
+        "ChangeRequestReference",
+        "DefinitionVersion",
+        "AuditReference",
+        "TaxModeConstraint",
+        "RecognitionRule",
+        "Dimensions"
     };
 
     private static readonly HashSet<string> RequiredHierarchyAttributes = new(StringComparer.Ordinal)
@@ -171,7 +206,7 @@ public sealed class ChartOfAccountsQueryService(IChartOfAccountsQueryStore store
                 row.DefinitionReason, row.TitleVersion, row.TitleDecisionRef,
                 row.RegistrySourceRef, row.RegistrySourceVersion, row.RegistrySourceLocator,
                 row.HierarchySourceRef, row.HierarchySourceVersion, row.HierarchyDecisionRef,
-                row.HierarchyDecisionVersion, row.Features, row.DefinitionSources, row.HierarchyEvidence, row.Subledger, row.EffectiveAccess, children,
+                row.HierarchyDecisionVersion, row.Features, row.CanonicalFields, row.DefinitionSources, row.HierarchyEvidence, row.Subledger, row.EffectiveAccess, children,
                 IsContextNode: !matches.Contains(row.AccountCode));
         }
 
@@ -191,7 +226,7 @@ public sealed class ChartOfAccountsQueryService(IChartOfAccountsQueryStore store
             .ToArray();
 
         return new ChartOfAccountsCatalogResponse(
-            "ChartOfAccounts/2.0",
+            "ChartOfAccounts/2.1",
             snapshot.HierarchyVersion,
             snapshot.EffectiveDate,
             snapshot.Accounts.Count,
@@ -308,6 +343,30 @@ public sealed class ChartOfAccountsQueryService(IChartOfAccountsQueryStore store
                 account.Features.Count != RequiredFeatures.Count ||
                 account.Features.Any(feature => feature is null) ||
                 !RequiredFeatures.SetEquals(account.Features.Select(feature => feature.FeatureName)) ||
+                account.CanonicalFields is null ||
+                account.CanonicalFields.Count != RequiredCanonicalFields.Count ||
+                account.CanonicalFields.Any(field => field is null) ||
+                !RequiredCanonicalFields.SetEquals(account.CanonicalFields.Select(field => field.FieldName)) ||
+                account.CanonicalFields.Any(field =>
+                    string.IsNullOrWhiteSpace(field.FieldName) ||
+                    field.FieldStatus is not ("VERIFIED" or "NOT_APPLICABLE" or "UNRESOLVED" or "BLOCKED") ||
+                    string.IsNullOrWhiteSpace(field.SourceKind) ||
+                    string.IsNullOrWhiteSpace(field.SourceEvidenceStatus) ||
+                    string.IsNullOrWhiteSpace(field.SourceRef) ||
+                    field.SourceVersion <= 0 ||
+                    string.IsNullOrWhiteSpace(field.SourceLocator) ||
+                    field.CanonicalValue.ValueKind == JsonValueKind.Undefined ||
+                    (field.DecisionRef is null) != (field.DecisionVersion is null) ||
+                    (field.DecisionVersion is not null and <= 0) ||
+                    ((field.FieldStatus is "UNRESOLVED" or "BLOCKED") && string.IsNullOrWhiteSpace(field.Rationale)) ||
+                    (field.FieldStatus == "VERIFIED" &&
+                        (field.CanonicalValue.ValueKind == JsonValueKind.Null ||
+                         field.SourceEvidenceStatus is not ("VERIFIED_SOURCE_FACT" or "OWNER_DECISION_REFERENCE") ||
+                         !string.IsNullOrWhiteSpace(field.Rationale))) ||
+                    (field.FieldStatus == "NOT_APPLICABLE" &&
+                        (field.CanonicalValue.ValueKind != JsonValueKind.Null ||
+                         (field.CandidateValue.HasValue && field.CandidateValue.Value.ValueKind != JsonValueKind.Null) ||
+                         string.IsNullOrWhiteSpace(field.Rationale)))) ||
                 account.Features.Any(feature =>
                     string.IsNullOrWhiteSpace(feature.SourceRef) ||
                     string.IsNullOrWhiteSpace(feature.SourceLocator) ||

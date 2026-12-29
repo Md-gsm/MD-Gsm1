@@ -138,10 +138,16 @@ def main() -> int:
             "The query store must return and validate definition-source provenance.")
     require("ChartOfAccountsDefinitionEvidenceDto" in contracts and
             "DefinitionSources" in contracts and
+            "ChartOfAccountsCanonicalFieldEvidenceDto" in contracts and
+            "CanonicalFields" in contracts and
             "ChartOfAccountsDefinitionEvidenceDto" in wire_models and
+            "ChartOfAccountsCanonicalFieldEvidenceDto" in wire_models and
             "DefinitionSources" in wire_models,
             "Definition-source provenance must remain in the application and HTTP response contracts.")
-    require("account.DefinitionSources" in application and
+    require("ChartOfAccounts/2.1" in application and
+            "RequiredCanonicalFields" in application and
+            "account.CanonicalFields.Count != RequiredCanonicalFields.Count" in application and
+            "account.DefinitionSources" in application and
             "account.DefinitionSources.Count == 0" in application,
             "The application boundary must fail closed when definition-source evidence is missing.")
     require("hierarchy_sources::text" in store and
@@ -155,7 +161,10 @@ def main() -> int:
     require('private const string AccountingPrefix = "/api/v1/accounting"' in middleware and
             "isAccountingRequest" in middleware,
             "Accounting API requests must pass through authenticated-session middleware.")
-    require("account.DefinitionSources" in client and
+    require("ChartOfAccounts/2.1" in client and
+            "ExpectedCanonicalFields" in client and
+            "account.CanonicalFields.Count != ExpectedCanonicalFields.Count" in client and
+            "account.DefinitionSources" in client and
             "account.DefinitionSources.Count == 0" in client and
             "account.HierarchyEvidence" in client and
             "account.Subledger.PostingEligibility != \"BLOCKED\"" in client and
@@ -163,6 +172,8 @@ def main() -> int:
             "The client boundary must reject incomplete hierarchy/subledger evidence or opened runtime gates.")
     require("account.DefinitionSources" in window and
             "account.HierarchyEvidence" in window and
+            "account.CanonicalFields" in window and
+            "field.FieldStatus" in window and
             "feature.FeatureStatus" in window and
             "subledger.GlOwnerModule" in window,
             "The Accounting chart window must show structural lineage, canonical feature status and subledger ownership.")
@@ -170,6 +181,7 @@ def main() -> int:
     for marker in (
         "Assert.Equal(81, all.Length)",
         "Assert.Equal(12, account.Features.Count)",
+        "Assert.Equal(30, account.CanonicalFields.Count)",
         "Assert.NotEmpty(account.DefinitionSources)",
         "evidence.SourceValue.ValueKind",
         "account.DefinitionSources",
@@ -190,7 +202,7 @@ def main() -> int:
         "coa_current_chart_of_accounts",
     ):
         require(marker in proof, f"Runtime PostgreSQL 18 ACL proof is missing: {marker}")
-    require("migration_version=52" in checksum_test and "50|59" in checksum_test and
+    require("migration_version=52" in checksum_test and "51|60" in checksum_test and
             "Changed Migration 0052 checksum" in checksum_test,
             "Windows migration replay/checksum rejection proof is incomplete.")
 

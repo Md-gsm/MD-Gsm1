@@ -12,6 +12,7 @@ DECLARE
     v_missing_status_rejected boolean := false;
     v_invalid_status_rejected boolean := false;
     v_missing_lineage_rejected boolean := false;
+    v_error text;
     v_definition_update_rejected boolean := false;
     v_source_update_rejected boolean := false;
 BEGIN
@@ -383,12 +384,93 @@ BEGIN
          WHERE d.account_code='2101';
         -- Constraint triggers are deferred trigger objects, not pg_constraint
         -- rows; ALL is the supported SET CONSTRAINTS selector for this proof.
+        -- Satisfy the independent Migration 0060 30-field version contract so this
+        -- negative proof isolates the missing account_status Owner-source evidence.
+        WITH current_account AS (
+            SELECT r.account_id,r.account_code,r.source_ref AS registry_source_ref,
+                   d.definition_version,d.account_class,d.nature,d.normal_balance,
+                   d.postable,d.direct_posting_allowed,d.account_status,d.effective_from,d.effective_to,
+                   d.tax_mode_constraint,d.recognition_rule,
+                   t.title_fa,t.title_en,h.canonical_level,h.parent_account_code,
+                   parent.account_id AS parent_account_id,
+                   sl.subledger_type,sl.reconciliation_method,sl.required_dimensions
+              FROM accounting.coa_account_registry r
+              JOIN accounting.coa_current_account_definitions d USING(account_code)
+              LEFT JOIN accounting.coa_current_account_titles t USING(account_code)
+              LEFT JOIN accounting.coa_current_account_hierarchy_nodes h USING(account_code)
+              LEFT JOIN accounting.coa_account_registry parent
+                ON parent.account_code=h.parent_account_code AND parent.record_kind='ACCOUNT'
+              LEFT JOIN accounting.coa_current_subledger_contracts sl USING(account_code)
+             WHERE r.account_code='2101'
+        ),
+        field_rows AS (
+            SELECT b.account_code,b.definition_version,
+                   f.field_name,f.canonical_value
+              FROM current_account b
+              CROSS JOIN LATERAL (
+                  VALUES
+                    ('AccountId'::text,to_jsonb(b.account_id::text)),
+                    ('AccountCode',to_jsonb(b.account_code::text)),
+                    ('TitleFa',to_jsonb(b.title_fa::text)),
+                    ('TitleEn',to_jsonb(b.title_en::text)),
+                    ('ParentAccountId',COALESCE(to_jsonb(b.parent_account_id::text),'null'::jsonb)),
+                    ('Level',COALESCE(to_jsonb(b.canonical_level::text),'null'::jsonb)),
+                    ('AccountClass',COALESCE(to_jsonb(b.account_class::text),'null'::jsonb)),
+                    ('Nature',COALESCE(to_jsonb(b.nature::text),'null'::jsonb)),
+                    ('NormalBalance',CASE WHEN b.normal_balance IS NULL THEN 'null'::jsonb ELSE to_jsonb(initcap(lower(b.normal_balance::text))) END),
+                    ('Postable',COALESCE(to_jsonb(b.postable::text),'null'::jsonb)),
+                    ('DirectPostingAllowed',COALESCE(to_jsonb(b.direct_posting_allowed::text),'null'::jsonb)),
+                    ('Status',to_jsonb(initcap(lower(b.account_status::text)))),
+                    ('EffectiveFrom',COALESCE(to_jsonb(b.effective_from::text),'null'::jsonb)),
+                    ('EffectiveTo',COALESCE(to_jsonb(b.effective_to::text),'null'::jsonb)),
+                    ('SubledgerType',COALESCE(to_jsonb(b.subledger_type::text),'null'::jsonb)),
+                    ('FinancialEventEligibility',to_jsonb(
+                        'ALLOW[]|FORBID[' || COALESCE((
+                            SELECT string_agg(x.event_code,chr(31) ORDER BY x.event_code)
+                              FROM accounting.coa_event_account_dispositions x
+                             WHERE x.account_code=b.account_code AND x.disposition='FORBIDDEN'
+                        ),'') || ']'
+                    )),
+                    ('TaxMode','null'::jsonb),
+                    ('TaxTreatment','null'::jsonb),
+                    ('RecognitionGate','null'::jsonb),
+                    ('ReconciliationPolicy',COALESCE(to_jsonb(b.reconciliation_method::text),'null'::jsonb)),
+                    ('AgingPolicy','null'::jsonb),
+                    ('StatementMapping','null'::jsonb),
+                    ('SourceReference',to_jsonb(b.registry_source_ref::text)),
+                    ('DecisionReference','null'::jsonb),
+                    ('ChangeRequestReference','null'::jsonb),
+                    ('DefinitionVersion',to_jsonb(b.definition_version::text)),
+                    ('AuditReference','null'::jsonb),
+                    ('TaxModeConstraint',COALESCE(to_jsonb(b.tax_mode_constraint::text),'null'::jsonb)),
+                    ('RecognitionRule',COALESCE(to_jsonb(b.recognition_rule::text),'null'::jsonb)),
+                    ('Dimensions',COALESCE(
+                        (SELECT to_jsonb(string_agg(x.dimension,chr(31) ORDER BY x.dimension))
+                           FROM unnest(COALESCE(b.required_dimensions,ARRAY[]::text[])) x(dimension)),
+                        'null'::jsonb
+                    ))
+              ) f(field_name,canonical_value)
+        )
+        INSERT INTO accounting.coa_account_canonical_field_evidence
+            (account_code,definition_version,field_name,field_status,canonical_value,candidate_value,
+             source_kind,source_evidence_status,source_ref,source_version,source_locator,
+             decision_ref,decision_version,rationale)
+        SELECT account_code,definition_version,field_name,'BLOCKED',canonical_value,NULL,
+               'SOURCE_REGISTER','UNRESOLVED','COA-76-SOURCE-REGISTER',1,
+               '0039 missing-lifecycle-lineage negative proof; exact 30-field Domain snapshot',
+               NULL,NULL,
+               'Blocked fixture satisfies Migration 0060 completeness without asserting canonical approval; missing lifecycle source remains the intended rejection.'
+          FROM field_rows
+         ORDER BY field_name;
         SET CONSTRAINTS ALL IMMEDIATE;
     EXCEPTION WHEN SQLSTATE '23514' THEN
-        v_missing_lineage_rejected := true;
+        GET STACKED DIAGNOSTICS v_error=MESSAGE_TEXT;
+        v_missing_lineage_rejected :=
+            v_error LIKE 'Every new COA definition version requires matching account_status source evidence%';
     END;
     IF NOT v_missing_lineage_rejected THEN
-        RAISE EXCEPTION 'A definition without account_status source evidence was unexpectedly accepted.';
+        RAISE EXCEPTION 'A definition without account_status source evidence was not rejected by the intended Migration 0039 guard: %.',
+            COALESCE(v_error,'no constraint error');
     END IF;
 
     -- Definition and status evidence remain append-only.

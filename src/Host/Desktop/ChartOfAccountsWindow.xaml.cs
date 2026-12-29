@@ -275,7 +275,7 @@ public partial class ChartOfAccountsWindow : Window
             AddCode(subledger.ContractPayloadJson);
         }
 
-        AddSection("۱۲ ویژگی و شواهد تفصیلی");
+        AddSection("۱۲ ویژگی سازگاری و گیت‌های امنیتی");
         foreach (var feature in account.Features.OrderBy(item => item.FeatureName, StringComparer.Ordinal))
         {
             AddPair(feature.FeatureName, feature.FeatureStatus);
@@ -288,6 +288,23 @@ public partial class ChartOfAccountsWindow : Window
                 AddPair("  تصمیم", $"{feature.DecisionRef} · نسخه {feature.DecisionVersion}");
             if (!string.IsNullOrWhiteSpace(feature.Rationale))
                 AddPair("  توضیح", feature.Rationale);
+            AddDivider();
+        }
+
+        AddSection("۳۰ فیلد Canonical و شواهد Domain");
+        foreach (var field in account.CanonicalFields.OrderBy(item => item.FieldName, StringComparer.Ordinal))
+        {
+            AddPair(field.FieldName, field.FieldStatus);
+            AddPair("  مقدار Canonical", FormatJson(field.CanonicalValue));
+            if (field.CandidateValue is { } candidate && candidate.ValueKind != JsonValueKind.Null)
+                AddPair("  مقدار پیشنهادی", FormatJson(candidate));
+            AddPair("  منبع", $"{field.SourceKind} · {field.SourceRef} · نسخه {field.SourceVersion}");
+            AddPair("  وضعیت منبع", field.SourceEvidenceStatus);
+            AddPair("  محل شاهد", field.SourceLocator);
+            if (!string.IsNullOrWhiteSpace(field.DecisionRef))
+                AddPair("  تصمیم", $"{field.DecisionRef} · نسخه {field.DecisionVersion}");
+            if (!string.IsNullOrWhiteSpace(field.Rationale))
+                AddPair("  مانع/توضیح", field.Rationale);
             AddDivider();
         }
     }
