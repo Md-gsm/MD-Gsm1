@@ -53,7 +53,7 @@ if manifest_rows != [digest]:
 registry_rows = [line for line in registry.splitlines() if line.startswith("| 0059 |")]
 if len(registry_rows) != 1 or "AUTHORIZED_IN_PR" not in registry_rows[0] or digest not in registry_rows[0]:
     fail("Migration 0059 registry must contain exactly one AUTHORIZED_IN_PR row with the current SQL SHA-256.")
-if not re.search(r"^\| 0057 \| .*SQL SHA-256 `a28ac698315e3a4d209505c7ae93b14c8f350144d14c1481ac816cefeee4f5d4`", registry, re.MULTILINE):
+if not re.search(r"^\| 0057 \| .*Migration SHA-256 `a28ac698315e3a4d209505c7ae93b14c8f350144d14c1481ac816cefeee4f5d4`", registry, re.MULTILINE):
     fail("The immutable Migration 0057 registry source reference changed unexpectedly.")
 if not re.search(r"^\| 0058 \| .*SQL SHA-256 `f32d124168903dcaf0542fe132556d207144bbdb061400e103de2675efff60e2`", registry, re.MULTILINE):
     fail("The immutable Migration 0058 registry source reference changed unexpectedly.")
