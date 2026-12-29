@@ -206,7 +206,21 @@ BEGIN
             (v_account_code,v_new_definition_version,'postable','OWNER_DECISION','OWNER_DECISION_REFERENCE',
              v_decision_ref,1,'Manual Journal disposable proof',to_jsonb(FALSE),v_decision_ref,1),
             (v_account_code,v_new_definition_version,'direct_posting_allowed','OWNER_DECISION','OWNER_DECISION_REFERENCE',
-             v_decision_ref,1,'Manual Journal disposable proof',to_jsonb(FALSE),v_decision_ref,1);
+             v_decision_ref,1,'Manual Journal disposable proof',to_jsonb(FALSE),v_decision_ref,1),
+            (v_account_code,v_new_definition_version,'tax_mode','OWNER_DECISION','OWNER_DECISION_REFERENCE',
+             v_decision_ref,1,'Manual Journal disposable proof / field=TaxMode',to_jsonb('0'::text),v_decision_ref,1),
+            (v_account_code,v_new_definition_version,'tax_treatment','OWNER_DECISION','OWNER_DECISION_REFERENCE',
+             v_decision_ref,1,'Manual Journal disposable proof / field=TaxTreatment',to_jsonb('TAX_MODE_0_NO_TAX_LINE'::text),v_decision_ref,1),
+            (v_account_code,v_new_definition_version,'recognition_gate','OWNER_DECISION','OWNER_DECISION_REFERENCE',
+             v_decision_ref,1,'Manual Journal disposable proof / field=RecognitionGate',to_jsonb('MANUAL_JOURNAL_OWNER_AUTHORIZED'::text),v_decision_ref,1),
+            (v_account_code,v_new_definition_version,'aging_policy','OWNER_DECISION','OWNER_DECISION_REFERENCE',
+             v_decision_ref,1,'Manual Journal disposable proof / field=AgingPolicy',to_jsonb('DISPOSABLE_TEST_ONLY_NO_AGING'::text),v_decision_ref,1),
+            (v_account_code,v_new_definition_version,'statement_mapping','OWNER_DECISION','OWNER_DECISION_REFERENCE',
+             v_decision_ref,1,'Manual Journal disposable proof / field=StatementMapping',to_jsonb('LOCAL_MANUAL_JOURNAL_NO_EXTERNAL_STATEMENT'::text),v_decision_ref,1),
+            (v_account_code,v_new_definition_version,'decision_reference','OWNER_DECISION','OWNER_DECISION_REFERENCE',
+             v_decision_ref,1,'Manual Journal disposable proof / field=DecisionReference',to_jsonb(v_decision_ref::text),v_decision_ref,1),
+            (v_account_code,v_new_definition_version,'audit_reference','OWNER_DECISION','OWNER_DECISION_REFERENCE',
+             v_decision_ref,1,'Manual Journal disposable proof / field=AuditReference',to_jsonb(v_decision_ref::text),v_decision_ref,1);
 
         INSERT INTO accounting.coa_account_canonical_feature_evidence
             (account_code,definition_version,feature_name,feature_status,canonical_value,candidate_value,
@@ -352,7 +366,7 @@ BEGIN
          decision_ref,decision_version,rationale)
     SELECT account_code,definition_version,field_name,field_status,canonical_value,NULL,
            'OWNER_DECISION','OWNER_DECISION_REFERENCE',v_decision_ref,1,
-           'Manual Journal disposable proof / complete Domain field contract',
+           'Manual Journal disposable proof / field=' || field_name,
            v_decision_ref,1,rationale
       FROM field_rows
      ORDER BY account_code,field_name;
