@@ -54,6 +54,8 @@ jobs:
         with:
           python-version: '3.12'
       - run: python scripts/ci/validate_persons_gates.py --gate spec
+      - name: Validate Accounting 0058 effective COA access contract
+        run: python scripts/ci/validate_accounting_coa_effective_access_0058.py
       - name: Validate owner-approved IdentityAccess Permission Catalog v2.0
         run: python scripts/ci/validate_identityaccess_permission_catalog.py
       - name: Validate IdentityAccess Resource Registry and fail-closed resolvers
@@ -366,6 +368,9 @@ jobs:
         run: dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --filter "FullyQualifiedName~IdentityAccessAuthorizationLinearizationPostgresProofTests" --no-restore --logger "console;verbosity=normal"
       - name: Run explicit IdentityAccess transaction-scoped authorization guard PostgreSQL proof
         run: dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --filter "FullyQualifiedName~IdentityAccessTransactionScopedAuthorizationGuardPostgresProofTests" --no-restore --logger "console;verbosity=normal"
+      - name: Run Accounting COA Migration 0058 effective-access PostgreSQL 18 proof
+        shell: bash
+        run: bash scripts/ci/test_accounting_coa_access_0058.sh
       - name: Run isolated Accounting AP-03/AP-04 PostgreSQL 18 proof
         shell: bash
         run: bash scripts/ci/test_accounting_postgres_ap03_ap04.sh
