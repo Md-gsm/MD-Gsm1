@@ -1199,11 +1199,21 @@ BEGIN
        OR NOT has_table_privilege('mdgsm_schema_owner','accounting.coa_current_subledger_contracts','SELECT')
        OR NOT has_table_privilege('mdgsm_schema_owner','accounting.coa_event_account_dispositions','SELECT')
        OR NOT has_table_privilege('mdgsm_schema_owner','accounting.coa_stage1_account_audit','SELECT')
-       OR has_table_privilege('mdgsm_runtime','accounting.coa_account_canonical_field_evidence','SELECT')
-       OR has_table_privilege('mdgsm_runtime','accounting.coa_current_account_canonical_fields','SELECT')
-       OR has_function_privilege('mdgsm_runtime','accounting.manual_journal_assert_domain_canonical_fields(text,integer)','EXECUTE') THEN
+ THEN
         RAISE EXCEPTION 'Migration 0060 Canonical evidence Runtime/owner ACL boundary failed.'
             USING ERRCODE='42501';
+    END IF;
+
+    -- Runtime may be provisioned after the application-owned migration chain.
+    -- Do not make schema migration depend on a deployment principal's existence.
+    -- When present, it must never read raw evidence nor call the Manual gate helper.
+    IF to_regrole('mdgsm_runtime') IS NOT NULL THEN
+        IF has_table_privilege('mdgsm_runtime','accounting.coa_account_canonical_field_evidence','SELECT')
+           OR has_table_privilege('mdgsm_runtime','accounting.coa_current_account_canonical_fields','SELECT')
+           OR has_function_privilege('mdgsm_runtime','accounting.manual_journal_assert_domain_canonical_fields(text,integer)','EXECUTE') THEN
+            RAISE EXCEPTION 'Migration 0060 Runtime ACL must not expose Canonical evidence sources or Manual assertion helpers.'
+                USING ERRCODE='42501';
+        END IF;
     END IF;
 END;
 $owner_acl$;

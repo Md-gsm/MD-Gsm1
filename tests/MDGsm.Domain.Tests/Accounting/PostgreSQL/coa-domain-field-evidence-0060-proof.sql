@@ -89,7 +89,6 @@ BEGIN
        OR (SELECT count(*) FROM accounting.coa_account_canonical_field_evidence)<>2430
        OR v_complete<>0 OR v_manual_blocked<>81
        OR (SELECT count(*) FROM accounting.coa_current_account_canonical_fields
-       OR (SELECT count(*) FROM accounting.coa_current_account_canonical_fields
             WHERE field_name='FinancialEventEligibility' AND field_status='VERIFIED')<>81
        OR EXISTS (
            SELECT 1 FROM accounting.coa_current_account_canonical_fields
