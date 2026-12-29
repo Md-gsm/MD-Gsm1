@@ -69,6 +69,9 @@
                     <ComboBoxItem Content="۵ · بهای تمام‌شده" Tag="5"/>
                     <ComboBoxItem Content="۶ · هزینه‌ها" Tag="6"/>
                 </ComboBox>
+                <DatePicker x:Name="EffectiveDatePicker" DockPanel.Dock="Left" Width="150"
+                            Margin="3" SelectedDateFormat="Short"
+                            ToolTip="تاریخ ارزیابی مجوز مؤثر سه کانال"/>
                 <TextBlock Text="جست‌وجوی کد یا عنوان" Foreground="#64748B"
                            VerticalAlignment="Center" Margin="8,0,4,0" DockPanel.Dock="Right"/>
                 <TextBox x:Name="SearchBox" MinWidth="220" MaxLength="100" Margin="3"

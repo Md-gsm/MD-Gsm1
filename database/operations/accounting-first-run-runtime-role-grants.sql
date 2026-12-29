@@ -62,6 +62,7 @@ GRANT EXECUTE ON FUNCTION accounting.reject_fiscal_period_reopen(uuid,uuid,bigin
 -- Bounded read-only capability: one owner-secured COA projection only.
 -- Underlying registry, title, hierarchy, feature and subledger sources remain private.
 GRANT SELECT ON TABLE accounting.coa_current_chart_of_accounts TO mdgsm_runtime;
+GRANT EXECUTE ON FUNCTION accounting.read_effective_coa_account_access(date) TO mdgsm_runtime;
 
 -- Manual Journal is available only through the Accounting command boundary.
 -- Runtime receives EXECUTE, never direct Journal, JournalLine, receipt or History DML.
@@ -186,3 +187,22 @@ $$;
 RESET ROLE;
 
 SELECT 'PASS: mdgsm_runtime has first-run FiscalPeriod access, read-only COA, and SECURITY DEFINER Manual Journal commands without direct ledger DML.' AS result;
+
+
+DO $coa_effective_access_0058_runtime_acl$
+BEGIN
+    IF NOT has_function_privilege('mdgsm_runtime',
+          'accounting.read_effective_coa_account_access(date)','EXECUTE') THEN
+        RAISE EXCEPTION 'Runtime must receive EXECUTE on the fixed 0058 effective-access projection.';
+    END IF;
+    IF has_table_privilege('mdgsm_runtime','accounting.manual_account_authorizations','SELECT')
+       OR has_table_privilege('mdgsm_runtime','accounting.opening_balance_account_eligibility','SELECT')
+       OR has_table_privilege('mdgsm_runtime','accounting.posting_rule_versions','SELECT')
+       OR has_table_privilege('mdgsm_runtime','accounting.posting_source_module_registry','SELECT')
+       OR has_table_privilege('mdgsm_runtime','accounting.coa_account_canonical_feature_evidence','SELECT')
+       OR has_table_privilege('mdgsm_runtime','accounting.coa_account_decision_links','SELECT')
+       OR has_table_privilege('mdgsm_runtime','accounting.coa_decision_evidence','SELECT') THEN
+        RAISE EXCEPTION 'Runtime direct SELECT on an Accounting channel-access authority is forbidden.';
+    END IF;
+END;
+$coa_effective_access_0058_runtime_acl$;
