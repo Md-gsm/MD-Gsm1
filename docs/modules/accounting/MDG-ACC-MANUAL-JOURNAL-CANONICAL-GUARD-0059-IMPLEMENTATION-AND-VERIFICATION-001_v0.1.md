@@ -1,0 +1,63 @@
+# Migration 0059 — Manual Journal Canonical Evidence Guards
+
+**Status:** Authorized in PR; implementation and PostgreSQL 18 disposable verification pending  
+**Implementation branch:** `accounting/manual-journal-canonical-guard-0059-20261229`  
+**Stacked base:** PR #316 exact head `93f6053853bb584632ef96cbe0835e11f370cb13`  
+**Migration:** `database/migrations/0059_accounting_manual_journal_canonical_evidence_guards.sql`
+
+## Purpose
+
+Migration 0058 exposes the effective Manual channel state only when the latest exact-definition Migration 0057 authorization is backed by recorded Product Owner decision evidence, an exact account-to-decision link and all seven required version-bound Canonical features. Migration 0057's write-time authorization and Journal guards predate that complete projection predicate. Migration 0059 closes that gap without editing either prior migration.
+
+## Additive database boundary
+
+Migration 0059 adds one shared SECURITY DEFINER assertion owned by the restricted `mdgsm_schema_owner`, with a fixed `pg_catalog,accounting,pg_temp` search path. It reads the same sources already used by Migration 0058:
+
+- The immutable AccountId/AccountCode registry and exact current AccountDefinition version.
+- Active, CONTROL_ONLY, leaf status, compatible effective dates and the existing subledger/tax boundary.
+- The exact Product Owner decision evidence row, including evidence status, SHA-256 and locator.
+- The exact `coa_account_decision_links` tuple for AccountCode + DecisionRef + DecisionVersion.
+- The seven current feature rows `AccountClass`, `Nature`, `NormalBalance`, `EffectiveFrom`, `EffectiveTo`, `SubledgerContract` and `TaxModeConstraint`, including exact canonical values, expected feature state and source evidence lineage.
+
+Three additive triggers invoke the assertion at the mutation boundaries:
+
+1. **Manual authorization insert:** an ALLOW is rejected unless all exact-version Canonical evidence and account-decision linkage already exist. A BLOCK remains appendable as a safety denial.
+2. **JournalLine insert:** each non-Reversal Manual Journal line must bind the latest current exact-definition Manual ALLOW effective on the Journal date and pass the shared Canonical assertion.
+3. **Draft-to-Finalized transition:** every line is rechecked at finalization. COA append locks are acquired in sorted account-code order before checking, matching the Migration 0037 definition-append lock and avoiding cross-account lock-order deadlocks.
+
+Reversal is deliberately excluded from new account authorization: the Migration 0057 exact-inverse Reversal contract remains the governing path. Correction and ordinary Manual Journal finalization remain subject to the new evidence requirement.
+
+## Preserved boundaries
+
+- Migration 0057 and Migration 0058 remain byte-identical.
+- All 81 Migration 0054 Manual Journal dispositions remain immutable BLOCKED until a distinct, exact-version Product Owner decision is recorded.
+- Migration 0059 seeds no Manual ALLOW/BLOCK authorization, no account, Journal, JournalLine, source event, Posting Rule, source validator or financial document.
+- Opening Balance continues to use its sole Migration 0050 authority.
+- Automatic Posting remains governed by Migration 0053 event/line-specific rules and validators.
+- No Runtime EXECUTE grant, source-table SELECT, Journal DML grant or broad Runtime access is added.
+- No production apply, Posting Release, credentials or Go-Live is authorized.
+
+## PostgreSQL 18 disposable proof plan
+
+The existing Manual Journal lifecycle proof is extended with two negative command-path cases:
+
+- Recorded Product Owner decision exists, but its exact account-decision link is missing: Manual ALLOW must fail.
+- Exact link exists, but the account's NormalBalance feature is BLOCKED: Manual ALLOW must fail.
+
+The positive fixture links the two actual Journal line accounts to the exact decision and continues through Draft, balanced line insertion, finalization and the existing Reversal/Correction lifecycle. All fixture data remains in the explicitly marked disposable database and the SQL proof rolls the fixture transaction back.
+
+A separate Migration 0059 proof checks that all three triggers are installed and enabled, all helper/trigger functions are SECURITY DEFINER under `mdgsm_schema_owner` with a fixed search path, PUBLIC and `mdgsm_runtime` cannot execute internal functions, Runtime cannot directly SELECT source evidence, and all 81 Manual channel dispositions remain BLOCKED.
+
+Linux Finance 7D and O-20 workflows, the Windows PostgreSQL 18 runner, the application-owned migration replay gate and the source checksum validator are wired to the new migration. Exact-head test results remain pending; this document does not record an assumed pass.
+
+## Acceptance criteria
+
+- Application-owned migration runner applies 0059 exactly once and then replays with zero new migrations.
+- Source SQL SHA-256 matches the migration ledger, registry and `SHA256SUMS.txt`; changing the disposable ledger witness is rejected.
+- PostgreSQL 18 Linux and Windows proofs pass on the same exact PR head.
+- Missing decision link and incomplete Canonical evidence cannot produce Manual ALLOW.
+- Positive exact-version evidence still supports the two authorized test accounts; finalization rechecks each line.
+- Reversal still obeys the Migration 0057 exact-inverse invariant.
+- Runtime receives no new direct source-table ACL or internal helper EXECUTE.
+- Migration 0057/0058 SQL and 81/81 blocked Manual channel dispositions remain unchanged.
+
