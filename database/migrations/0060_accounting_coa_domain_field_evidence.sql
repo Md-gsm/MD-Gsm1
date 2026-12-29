@@ -1144,7 +1144,7 @@ BEGIN
                AND e.definition_version=p_definition_version
                AND e.field_name IN ('Nature','NormalBalance','TaxModeConstraint','RecognitionRule')
                AND e.field_status='VERIFIED')<>4) THEN
-        RAISE EXCEPTION 'Manual ALLOW requires exactly 30 Domain fields, all 21 always-required fields VERIFIED, and all four additional posting fields VERIFIED whenever Postable=true.'
+        RAISE EXCEPTION 'Manual ALLOW requires complete Domain Canonical evidence: exactly 30 Domain fields, all 21 always-required fields VERIFIED, and all four additional posting fields VERIFIED whenever Postable=true.'
             USING ERRCODE='23514';
     END IF;
 END;
