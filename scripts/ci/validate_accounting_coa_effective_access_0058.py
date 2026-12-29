@@ -86,6 +86,9 @@ proof = read("tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-e
 for fragment in (
     "SET ROLE mdgsm_runtime", "read_effective_coa_account_access(current_date)",
     "v_rows<>81", "v_unique_accounts<>81", "account_code='110809'",
+    "v_opening_allowed NOT IN (0,2)", "v_opening_fixture_allowed<>v_opening_allowed",
+    "MDGSM-TEST-ONLY-OPENING", "disposable PostgreSQL 18 integration fixture",
+    "('1101','2101')",
     "has_function_privilege", "manual_account_authorizations",
     "opening_balance_account_eligibility", "posting_rule_versions", "posting_source_module_registry",
 ):
