@@ -100,6 +100,13 @@ def main() -> int:
             "Generic Posting must resolve validators by exact module, event type and database-owned validator version.")
     for marker in ("ActiveSourceValidators", "PostingRules", "ApprovedTaxPolicies", "AccountsNotBlocked", "MDGSM_DISPOSABLE_TEST_DB"):
         require(marker in pg_test, f"Migration 0053 PostgreSQL integration proof is missing {marker}.")
+    require("System.Data.IsolationLevel.RepeatableRead" in pg_test and
+            "SET TRANSACTION READ ONLY;" in pg_test and
+            pg_test.count("ReadCoreCountsAsync(connection, snapshotTransaction)") == 2 and
+            "ReadCoreCountsAsync(\n        NpgsqlConnection connection,\n        NpgsqlTransaction transaction)" in pg_test and
+            "ScalarStringAsync(\n        NpgsqlConnection connection,\n        NpgsqlTransaction transaction," in pg_test and
+            "ReadFirstFiscalPeriodAsync(\n        NpgsqlConnection connection,\n        NpgsqlTransaction transaction)" in pg_test,
+            "The Migration 0053 integration test must compare counts on one read-only repeatable-read snapshot; shared Opening Balance fixtures must not create parallel-test false positives.")
 
     print(f"PASS: Migration 0053 static custody and exact SQL SHA-256 {digest}.")
     return 0
