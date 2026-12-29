@@ -73,7 +73,7 @@ def main() -> int:
     require(sql_sha+"  database/migrations/0047_accounting_coa_posting_matrix_design.sql" in manifest and matrix_sha+"  src/Modules/Accounting/Domain/PostingMatrix/coa-7b-v1.json" in manifest,"SHA256SUMS missing exact 0047 source hashes.")
     require("'50|59'" in persons and "test_accounting_posting_matrix_0047.sh" in persons,"Persons migration gates not wired through 0047.")
     require("'50|59'" in o20 and "test_accounting_posting_matrix_0047.sh" in o20,"O-20 migration gates not wired through 0047.")
-    require("newlyApplied=49" in windows and "'50|59'" in windows and "chart-of-accounts-0047-posting-matrix-proof.sql" in windows and "Test-AccountingPostingMatrix0047Checksum.ps1" in windows,"Windows PostgreSQL runner not wired through 0047.")
+    require("newlyApplied=50" in windows and "'50|59'" in windows and "chart-of-accounts-0047-posting-matrix-proof.sql" in windows and "Test-AccountingPostingMatrix0047Checksum.ps1" in windows,"Windows PostgreSQL runner not wired through 0047.")
     require("'50|59'" in wchecksum and "migration_version=47" in wchecksum,"Windows 0047 checksum/replay guard incomplete.")
     require("ApplicationMigrationCount'] = 49" in provision and "ApplicationMigrationMaxVersion'] = 58" in provision,"Installer state not advanced through 0057.")
     require("'50|59'" in apply and "'50|59'" in service,"Installer migration history not advanced to 49/58.")
