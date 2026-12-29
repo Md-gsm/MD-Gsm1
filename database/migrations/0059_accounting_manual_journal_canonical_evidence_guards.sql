@@ -316,6 +316,7 @@ DECLARE
     v_line record;
     v_authorization accounting.manual_account_authorization_current%ROWTYPE;
     v_locked_account_code text;
+    v_auth_lock record;
 BEGIN
     IF OLD.posting_origin IS DISTINCT FROM 'MANUAL_JOURNAL'
        OR NEW.posting_origin IS DISTINCT FROM 'MANUAL_JOURNAL'
@@ -324,6 +325,21 @@ BEGIN
        OR NEW.journal_kind='REVERSAL' THEN
         RETURN NEW;
     END IF;
+
+    -- Serialize against append-only Manual ALLOW/BLOCK decisions using the
+    -- same account+definition advisory key as Migration 0057. Lock all keys in
+    -- deterministic order so a concurrent BLOCK cannot race the Finalize snapshot.
+    FOR v_auth_lock IN
+        SELECT DISTINCT l.account_code::text AS account_code,
+                        l.account_definition_version AS definition_version
+          FROM accounting.journal_lines l
+         WHERE l.journal_id=NEW.journal_id
+         ORDER BY l.account_code::text,l.account_definition_version
+    LOOP
+        PERFORM pg_advisory_xact_lock(hashtextextended(
+            'MDGSM.ACCOUNTING.MANUAL.ACCOUNT|'||v_auth_lock.account_code||'|'||
+            v_auth_lock.definition_version::text,0));
+    END LOOP;
 
     -- Acquire COA append locks deterministically, avoiding cross-account lock-order deadlocks.
     -- Migration 0037 uses the same (hashtext(account_code), 370037) lock before a new definition.
