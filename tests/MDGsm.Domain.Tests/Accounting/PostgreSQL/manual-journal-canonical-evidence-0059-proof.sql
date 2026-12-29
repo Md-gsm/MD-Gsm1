@@ -26,6 +26,17 @@ BEGIN
         RAISE EXCEPTION 'Migration 0059 canonical Manual Journal functions are missing.';
     END IF;
 
+    IF position(
+           'pg_advisory_xact_lock(hashtext(p_account_code),370037)'
+           IN pg_get_functiondef('accounting.manual_journal_assert_canonical_account_evidence(text,integer,date,text,smallint)'::regprocedure)
+       )=0
+       OR position(
+           'pg_advisory_xact_lock(hashtext(NEW.account_code),370037)'
+           IN pg_get_functiondef('accounting.coa_guard_definition_insert()'::regprocedure)
+       )=0 THEN
+        RAISE EXCEPTION 'Migration 0059 shared assertion must take the exact Migration 0037 COA definition-append lock before reading current Canonical state.';
+    END IF;
+
     SELECT count(*)::integer INTO v_trigger_count
       FROM pg_trigger t
       JOIN pg_class c ON c.oid=t.tgrelid

@@ -21,9 +21,13 @@ Migration 0059 adds one shared SECURITY DEFINER assertion owned by the restricte
 
 Three additive triggers invoke the assertion at the mutation boundaries:
 
+The shared assertion takes the exact two-key advisory lock used by Migration 0037 (`hashtext(AccountCode), 370037`) before reading the registry/current AccountDefinition and Canonical feature state. This makes the read stable against a concurrent append of a newer account-definition version. Callers acquire the Migration 0057 account+definition authorization lock first; Finalize acquires every such key in sorted order, then every COA append key in sorted AccountCode order. The shared assertion's repeated COA lock acquisition is transaction-reentrant.
+
+Three additive triggers invoke the assertion at the mutation boundaries:
+
 1. **Manual authorization insert:** an ALLOW is rejected unless all exact-version Canonical evidence and account-decision linkage already exist. A BLOCK remains appendable as a safety denial.
-2. **JournalLine insert:** each non-Reversal Manual Journal line first takes the same AccountCode+DefinitionVersion advisory lock used by Migration 0057 ALLOW/BLOCK commands, then binds the latest current exact-definition Manual ALLOW effective on the Journal date and passes the shared Canonical assertion.
-3. **Draft-to-Finalized transition:** every line is rechecked at finalization. The same account+definition advisory lock used by Migration 0057 authorization inserts is acquired for each Manual Journal line before reading its latest authorization; at Finalize, all account+definition locks are acquired in sorted order, followed by COA append locks in sorted account-code order. This serializes ALLOW/BLOCK changes at both line insertion and finalization, and definition appends, while avoiding cross-account lock-order deadlocks.
+2. **JournalLine insert:** each non-Reversal Manual Journal line first takes the same AccountCode+DefinitionVersion advisory lock used by Migration 0057 ALLOW/BLOCK commands, then the shared assertion takes the Migration 0037 COA append lock before binding current definition/evidence and the latest effective authorization.
+3. **Draft-to-Finalized transition:** every line is rechecked at finalization. The same account+definition advisory lock used by Migration 0057 authorization inserts is acquired for each Manual Journal line before reading its latest authorization; at Finalize, all account+definition locks are acquired in sorted order, followed by COA append locks in sorted account-code order. The shared assertion then reuses those held COA locks. This serializes ALLOW/BLOCK changes and definition appends while avoiding cross-account lock-order deadlocks.
 
 Reversal is deliberately excluded from new account authorization: the Migration 0057 exact-inverse Reversal contract remains the governing path. Correction and ordinary Manual Journal finalization remain subject to the new evidence requirement.
 
@@ -52,7 +56,7 @@ A separate Migration 0059 proof checks that all three triggers are installed and
 
 The original PR #317 head `1452328083e4022f1678d8459df4739ff2ea458d` completed all 11 associated GitHub Actions workflow runs successfully. The successful runs included Finance 7D Acceptance Evidence, O-20 Database Security Gates, Persons Module Gates (including Linux and Windows PostgreSQL migrations), Windows Installer + API Service Integration, O-46 signed maintenance and PostgreSQL executor proofs on Linux/Windows, Windows durable Journal recovery, Project Charter Owner Gate and CodeQL.
 
-The Migration 0059 PostgreSQL 18 Linux/Windows disposable positive/negative business-path, trigger/ACL, migration replay and changed-checksum checks were successful on that original head. The evidence is specific to `1452328083e4022f1678d8459df4739ff2ea458d`; after synchronizing the branch with the merged PR #316 base, the exact refreshed commit must pass the full required CI suite again. Until that rerun completes, the refreshed head is not considered verified.
+The Migration 0059 PostgreSQL 18 Linux/Windows disposable positive/negative business-path, trigger/ACL, migration replay and changed-checksum checks were successful on that original head. A subsequent deep concurrency review found that the shared assertion's comment claimed Migration 0037 append serialization without actually acquiring its advisory key. The current patch adds that exact lock before the current-definition read and adds a PostgreSQL lock-catalog assertion to the disposable proof. The original-head evidence predates this hardening and does not verify it; the final refreshed head must pass the full required CI suite again. Until that rerun completes, the refreshed head is not considered verified.
 
 ## Acceptance criteria
 

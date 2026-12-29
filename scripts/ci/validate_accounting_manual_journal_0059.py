@@ -72,6 +72,7 @@ required_sql = (
     "SECURITY DEFINER",
     "SET search_path=pg_catalog,accounting,pg_temp",
     "pg_advisory_xact_lock(hashtext(v_locked_account_code),370037)",
+    "pg_advisory_xact_lock(hashtext(p_account_code),370037)",
     "'MDGSM.ACCOUNTING.MANUAL.ACCOUNT|'",
     "v_auth_lock.definition_version::text",
     "NEW.account_definition_version::text",
@@ -106,6 +107,14 @@ required_sql = (
 for token in required_sql:
     if token not in migration:
         fail(f"Migration 0059 is missing a required canonical/security invariant: {token}")
+
+helper = migration.split(
+    "CREATE FUNCTION accounting.manual_journal_assert_canonical_account_evidence(", 1
+)[1].split("CREATE FUNCTION accounting.manual_journal_guard_canonical_authorization_insert()", 1)[0]
+if "pg_advisory_xact_lock(hashtext(p_account_code),370037)" not in helper:
+    fail("The shared assertion must acquire the exact Migration 0037 COA append lock.")
+if helper.find("pg_advisory_xact_lock(hashtext(p_account_code),370037)") > helper.find("SELECT r.account_id"):
+    fail("The COA append lock must be acquired before reading the registry/current definition.")
 
 if "CREATE TABLE" in migration.upper():
     fail("Migration 0059 must reuse existing authorities and must not create parallel tables.")
@@ -143,6 +152,8 @@ for token in (
     "tr_z_manual_journal_canonical_finalize",
     "mdgsm_runtime",
     "manual_journal_assert_canonical_account_evidence(text,integer,date,text,smallint)",
+    "pg_advisory_xact_lock(hashtext(p_account_code),370037)",
+    "coa_guard_definition_insert()",
     "has_table_privilege('mdgsm_runtime','accounting.coa_account_decision_links','SELECT')",
     "has_table_privilege('mdgsm_runtime','accounting.coa_decision_evidence','SELECT')",
     "replace(split_part(config.setting_value,'=',2),' ','')='pg_catalog,accounting,pg_temp'",
@@ -166,6 +177,11 @@ for token in (
     "accounting.record_manual_account_authorization",
     "accounting.update_manual_journal_draft",
     "accounting.finalize_manual_journal",
+    "pg_locks",
+    "hashtext(v_account_code)",
+    "objsubid=2",
+    "pg_backend_pid()",
+    "370037",
     "ROLLBACK;",
 ):
     if token not in manual_proof:

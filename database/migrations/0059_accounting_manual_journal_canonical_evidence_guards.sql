@@ -118,8 +118,12 @@ BEGIN
             USING ERRCODE='22023';
     END IF;
 
-    -- Serialize with the COA definition append guard (Migration 0037).
-    -- The finalization trigger acquires every account lock in sorted order first.
+    -- Serialize with the exact Migration 0037 COA definition-append advisory key.
+    -- ALLOW, line-insert and finalization paths all use this same per-account lock
+    -- before reading the current definition; the finalizer pre-acquires every key
+    -- in sorted order and this acquisition is re-entrant within that transaction.
+    PERFORM pg_advisory_xact_lock(hashtext(p_account_code),370037);
+
     SELECT r.account_id
       INTO v_registry_id
       FROM accounting.coa_account_registry r

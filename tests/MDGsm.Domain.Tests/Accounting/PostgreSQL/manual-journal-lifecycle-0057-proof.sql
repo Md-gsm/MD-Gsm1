@@ -372,6 +372,19 @@ BEGIN
         IF v_auth_outcome IS DISTINCT FROM 'RECORDED' OR v_auth_version<>1 OR v_auth_audit_id IS NULL THEN
             RAISE EXCEPTION 'Owner manual account ALLOW did not create its expected command receipt.';
         END IF;
+
+        IF NOT EXISTS (
+            SELECT 1
+              FROM pg_locks
+             WHERE locktype='advisory'
+               AND pid=pg_backend_pid()
+               AND granted
+               AND classid::bigint=(hashtext(v_account_code)::bigint & 4294967295)
+               AND objid::bigint=370037
+               AND objsubid=2
+        ) THEN
+            RAISE EXCEPTION 'Migration 0059 Manual ALLOW did not hold the exact Migration 0037 COA definition-append lock.';
+        END IF;
     END LOOP;
 
     -- Exact account-command replay returns the same appended decision and Outbox id.
