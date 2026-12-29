@@ -11,7 +11,7 @@
 | فایل SQL | `database/migrations/0060_accounting_coa_domain_field_evidence.sql` |
 | Branch | `accounting/coa-full-domain-evidence-0060-20261229` |
 | Base commit | `b0412b87a01068728be2e04b6fa1a7aa029d645a` |
-| SQL SHA-256 | `62e96e1a981ebde49a6f0cd13832938a1dda80dad0c1fd4d00d5043e9be3ddb1` |
+| SQL SHA-256 | `3c5eddb9c3b63e7d57b78cec9fb99acdbe483d2e87ddfc632d53a34f6e75c09f` |
 | وضعیت اجرا | پیاده‌سازی در شاخهٔ Draft؛ اثبات نهایی و تأیید ناظر در انتظار |
 | مالک دامنه | Accounting |
 | محدودهٔ فعال‌سازی | فقط Canonical evidence و read model؛ هیچ Posting Releaseای صادر نمی‌شود |
@@ -56,7 +56,7 @@ Migration 0060 قرارداد Domain را بدون حذف یا بازنویسی 
 
 ## 4. اثر روی ۸۱ حساب
 
-Migration در زمان اعمال، برای ۸۱ حساب قابل استفاده، ۳۰ رکورد نسخه‌وابسته تولید می‌کند؛ شمار مورد انتظار ۲۴۳۰ ردیف است. ۱۲ feature قدیمی حفظ می‌شوند.
+Migration در زمان اعمال، برای ۸۱ حساب قابل استفاده، ۳۰ رکورد نسخه‌وابسته در نسخهٔ جاری تولید می‌کند؛ نمای جاری ۲۴۳۰ ردیف دارد. شواهد نسخه‌های بعدی append-only هستند و نسخه‌های پیشین باید با ۳۰ ردیف کامل خود حفظ شوند؛ بنابراین تعداد کل جدول شواهد پس از تست‌های هم‌زمانی می‌تواند از ۲۴۳۰ بیشتر باشد. ۱۲ feature قدیمی حفظ می‌شوند.
 
 مقادیر نامعلوم یا فاقد منبع پذیرفته‌شده به‌صورت `UNRESOLVED` یا `BLOCKED` با rationale ثبت می‌شوند. Migration هیچ Nature، NormalBalance، تاریخ اثرگذاری، TaxMode، RecognitionGate، StatementMapping یا سیاست سنی را از حدس یا candidate به مقدار تأییدشده ارتقا نمی‌دهد.
 
@@ -70,7 +70,8 @@ Migration در زمان اعمال، برای ۸۱ حساب قابل استفا�
 
 - دقیقاً ۳۰ فیلد متمایز برای همان AccountCode و DefinitionVersion؛
 - هیچ فیلد `UNRESOLVED` یا `BLOCKED` نباشد؛
-- تمام ۲۱ فیلد `RequiredVerifiedFields` وضعیت `VERIFIED` داشته باشند؛
+- تمام ۲۱ فیلد همیشگی `RequiredVerifiedFields` وضعیت `VERIFIED` داشته باشند؛
+- هرگاه `Postable=true` باشد، چهار فیلد شرطی `Nature`، `NormalBalance`، `TaxModeConstraint` و `RecognitionRule` نیز باید `VERIFIED` باشند؛ این شرط با `CanonicalAccountAttributes.IsCompleteFor` هم‌تراز است؛
 - شواهد Owner decision و پیوند تصمیم/حساب همچنان از مسیر موجود 0057/0059 تبعیت کنند.
 
 این گیت به‌تنهایی مجوز کارمند نیست و `DirectPostingAllowed` را تغییر نمی‌دهد. سیاست Manual همچنان `RESTRICTED` است. Migration هیچ ALLOWای seed نمی‌کند؛ ۸۱ حساب Manual باید BLOCKED باقی بمانند تا تصمیم مستقل و نسخه‌وابستهٔ مالک ثبت شود.
@@ -109,7 +110,7 @@ Runner و checksum Windows نیز در `scripts/Invoke-PostgreSQL18WindowsMigrat
 
 - Migration history دقیقاً `51|60` و replay بدون اعمال مجدد؛
 - SHA-256 فایل SQL با migration ledger و manifest برابر؛
-- PostgreSQL 18 disposable proof: ۸۱ حساب و ۲۴۳۰ فیلد نسخه‌وابسته؛
+- PostgreSQL 18 disposable proof: نمای جاری ۸۱ حساب و ۲۴۳۰ فیلد؛ تمام گروه‌های نسخه‌ای ذخیره‌شده دقیقاً ۳۰ فیلد و بدون نسخهٔ یتیم باشند؛
 - رد append جدید بدون ۳۰ شاهد؛
 - رد UPDATE/DELETE/TRUNCATE شواهد؛
 - رد Manual ALLOW برای حساب جاری دارای Canonical ناقص؛
