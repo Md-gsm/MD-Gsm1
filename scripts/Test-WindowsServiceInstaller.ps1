@@ -1318,7 +1318,7 @@ function Assert-DatabaseProvisioning([string] $Phase) {
             throw 'The mdgsm_runtime role has members other than mdgsm_api_runtime.'
         }
         $migrationHistory = & $psql -X -w -h 127.0.0.1 -p ([string]$state.Port) -U postgres -d mdgsm -t -A -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
-        if ($LASTEXITCODE -ne 0 -or "$migrationHistory".Trim() -ne '48|57') {
+        if ($LASTEXITCODE -ne 0 -or "$migrationHistory".Trim() -ne '49|58') {
             throw 'The installer did not apply all registered migrations through 0054.'
         }
 
