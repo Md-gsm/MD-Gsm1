@@ -31,6 +31,8 @@ DECLARE
     v_bad_verified_evidence integer;
     v_bad_not_applicable integer;
     v_persisted_evidence_rows integer;
+    v_bad_evidence_groups integer;
+    v_orphaned_evidence_versions integer;
     v_bad_event_like integer;
     v_prohibited_110809_rows integer;
     v_forbidden_2115_rows integer;
@@ -125,8 +127,26 @@ BEGIN
             OR candidate_value IS NOT NULL
             OR rationale IS NULL OR btrim(rationale)='');
 
+    -- This table is append-only. Earlier committed concurrency proofs retain complete
+    -- 30-field snapshots for superseded definition versions; only the current read model
+    -- is expected to contain exactly 81 x 30 rows.
     SELECT count(*)::integer INTO v_persisted_evidence_rows
       FROM accounting.coa_account_canonical_field_evidence;
+
+    SELECT count(*)::integer INTO v_bad_evidence_groups
+      FROM (
+          SELECT account_code,definition_version
+            FROM accounting.coa_account_canonical_field_evidence
+           GROUP BY account_code,definition_version
+          HAVING count(*)<>30 OR count(DISTINCT field_name)<>30
+      ) malformed_groups;
+
+    SELECT count(*)::integer INTO v_orphaned_evidence_versions
+      FROM accounting.coa_account_canonical_field_evidence e
+      LEFT JOIN accounting.coa_account_definitions d
+        ON d.account_code=e.account_code
+       AND d.definition_version=e.definition_version
+     WHERE d.account_code IS NULL;
 
     SELECT count(*)::integer INTO v_bad_event_like
       FROM accounting.coa_current_account_canonical_fields
@@ -157,7 +177,9 @@ BEGIN
       FROM accounting.read_effective_coa_account_access(current_date);
 
     IF v_accounts<>81 OR v_rows<>2430 OR v_missing_fields<>0
-       OR v_persisted_evidence_rows<>2430
+       OR v_persisted_evidence_rows<v_rows
+       OR v_bad_evidence_groups<>0
+       OR v_orphaned_evidence_versions<>0
        OR v_complete<>0 OR v_manual_blocked<>81
        OR (SELECT count(*) FROM accounting.coa_current_account_canonical_fields
             WHERE field_name='FinancialEventEligibility' AND field_status='VERIFIED')<>81
@@ -192,8 +214,9 @@ BEGIN
                OR postable IS TRUE
                OR direct_posting_allowed IS TRUE
        ) THEN
-        RAISE EXCEPTION 'Migration 0060 Domain evidence baseline failed: accounts %, rows %, missing fields %, persisted evidence rows %, complete accounts %, Manual blocked %, effective access rows %, RequiredVerified field rows %, event verified %, event format errors %, event LIKE failures %, blocker rationale errors %, verified evidence errors %, not-applicable errors %, prohibited 110809 rows %, forbidden 2115 rows %, non-BLOCKED posting definitions %, Postable=true definitions %, DirectPostingAllowed=true definitions %.',
-            v_accounts,v_rows,v_missing_fields,v_persisted_evidence_rows,v_complete,v_manual_blocked,
+        RAISE EXCEPTION 'Migration 0060 Domain evidence baseline failed: accounts %, rows %, missing fields %, all-version evidence rows %, malformed version groups %, orphaned evidence versions %, complete accounts %, Manual blocked %, effective access rows %, RequiredVerified field rows %, event verified %, event format errors %, event LIKE failures %, blocker rationale errors %, verified evidence errors %, not-applicable errors %, prohibited 110809 rows %, forbidden 2115 rows %, non-BLOCKED posting definitions %, Postable=true definitions %, DirectPostingAllowed=true definitions %.',
+            v_accounts,v_rows,v_missing_fields,v_persisted_evidence_rows,v_bad_evidence_groups,v_orphaned_evidence_versions,
+            v_complete,v_manual_blocked,
             v_effective_access_rows,v_verified_required,v_event_verified,v_bad_event_format,v_bad_event_like,
             v_bad_blocker_rationale,v_bad_verified_evidence,v_bad_not_applicable,
             v_prohibited_110809_rows,v_forbidden_2115_rows,v_posting_enabled_definitions,
