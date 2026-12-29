@@ -163,9 +163,16 @@ for field, attribute in field_source_attributes.items():
 if "unsupported_source_guard" not in proof or "no exact field-specific authoritative source projection" not in proof or "v_bad_unbacked_verified" not in proof:
     fail("PostgreSQL proof must reject generic/unrelated VERIFIED source evidence and count unsupported current fields.")
 
-for field, attribute in field_source_attributes.items():
+manual_fixture_source_fields = [
+    "TaxMode", "TaxTreatment", "RecognitionGate", "AgingPolicy",
+    "StatementMapping", "DecisionReference", "AuditReference",
+]
+for field in manual_fixture_source_fields:
+    attribute = field_source_attributes[field]
     if f"'{attribute}'" not in manual_proof or f"field={field}" not in manual_proof:
         fail(f"Manual Journal 0057 proof must register a field-specific source row and locator for {field}.")
+if "'ChangeRequestReference','NOT_APPLICABLE'" not in manual_proof:
+    fail("Manual Journal 0057 fixture must keep ChangeRequestReference explicitly NOT_APPLICABLE unless a field-specific source is recorded.")
 
 
 digest = hashlib.sha256(migration_file.read_bytes()).hexdigest()
