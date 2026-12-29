@@ -11,7 +11,7 @@
 | فایل SQL | `database/migrations/0060_accounting_coa_domain_field_evidence.sql` |
 | Branch | `accounting/coa-full-domain-evidence-0060-20261229` |
 | Base commit | `b0412b87a01068728be2e04b6fa1a7aa029d645a` |
-| SQL SHA-256 | `c2be4affd041f2213cb4c3ef363d593717bf4804ee2067782c67aaabf31dcc68` |
+| SQL SHA-256 | `62e96e1a981ebde49a6f0cd13832938a1dda80dad0c1fd4d00d5043e9be3ddb1` |
 | وضعیت اجرا | پیاده‌سازی در شاخهٔ Draft؛ اثبات نهایی و تأیید ناظر در انتظار |
 | مالک دامنه | Accounting |
 | محدودهٔ فعال‌سازی | فقط Canonical evidence و read model؛ هیچ Posting Releaseای صادر نمی‌شود |
