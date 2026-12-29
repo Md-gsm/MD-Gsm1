@@ -1,4 +1,5 @@
 using System.Data;
+using System.Globalization;
 using MDGsm.Accounting.Application;
 using MDGsm.Accounting.Contracts;
 using MDGsm.IdentityAccess.Contracts;
@@ -31,10 +32,24 @@ public static class AccountingChartOfAccountsEndpoints
         IChartOfAccountsQueryService queryService,
         CancellationToken cancellationToken)
     {
+        DateOnly? effectiveDate = null;
+        var effectiveDateText = request.Query["effectiveDate"].ToString();
+        if (!string.IsNullOrWhiteSpace(effectiveDateText))
+        {
+            if (!DateOnly.TryParseExact(effectiveDateText, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                    DateTimeStyles.None, out var parsedEffectiveDate))
+                return Results.Problem(
+                    statusCode: StatusCodes.Status400BadRequest,
+                    title: "The chart of accounts effective date must use yyyy-MM-dd.",
+                    extensions: new Dictionary<string, object?> { ["code"] = "accounting_chart_effective_date_invalid" });
+            effectiveDate = parsedEffectiveDate;
+        }
+
         var query = new ChartOfAccountsQueryRequest(
             request.Query["search"].ToString(),
             request.Query["group"].ToString(),
-            request.Query["status"].ToString());
+            request.Query["status"].ToString(),
+            effectiveDate);
 
         try
         {

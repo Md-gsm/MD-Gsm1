@@ -10,6 +10,7 @@ public interface IChartOfAccountsQueryStore
     Task<ChartOfAccountsQuerySnapshot> LoadAsync(
         DbConnection connection,
         DbTransaction transaction,
+        DateOnly effectiveDate,
         CancellationToken cancellationToken);
 }
 
@@ -23,6 +24,7 @@ public interface IChartOfAccountsQueryService
 }
 
 public sealed record ChartOfAccountsQuerySnapshot(
+    DateOnly EffectiveDate,
     int HierarchyVersion,
     IReadOnlyList<ChartOfAccountsGroupRow> Groups,
     IReadOnlyList<ChartOfAccountsAccountRow> Accounts);
@@ -72,7 +74,8 @@ public sealed record ChartOfAccountsAccountRow(
     IReadOnlyList<ChartOfAccountsHierarchyEvidenceDto> HierarchyEvidence,
     ChartOfAccountsSubledgerContractDto? Subledger,
     string GroupTitleFa,
-    int GroupOrdinal);
+    int GroupOrdinal,
+    ChartOfAccountsEffectiveAccessDto EffectiveAccess);
 
 public sealed class ChartOfAccountsQueryService(IChartOfAccountsQueryStore store)
     : IChartOfAccountsQueryService
@@ -116,9 +119,10 @@ public sealed class ChartOfAccountsQueryService(IChartOfAccountsQueryStore store
         var search = NormalizeSearch(request.Search);
         var groupCode = NormalizeGroupCode(request.GroupCode);
         var lifecycleStatus = NormalizeLifecycleStatus(request.LifecycleStatus);
+        var effectiveDate = request.EffectiveDate ?? DateOnly.FromDateTime(DateTime.UtcNow);
 
-        var snapshot = await store.LoadAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
-        ValidateSnapshot(snapshot);
+        var snapshot = await store.LoadAsync(connection, transaction, effectiveDate, cancellationToken).ConfigureAwait(false);
+        ValidateSnapshot(snapshot, effectiveDate);
 
         var accountByCode = snapshot.Accounts.ToDictionary(account => account.AccountCode, StringComparer.Ordinal);
         var matches = snapshot.Accounts
@@ -167,7 +171,7 @@ public sealed class ChartOfAccountsQueryService(IChartOfAccountsQueryStore store
                 row.DefinitionReason, row.TitleVersion, row.TitleDecisionRef,
                 row.RegistrySourceRef, row.RegistrySourceVersion, row.RegistrySourceLocator,
                 row.HierarchySourceRef, row.HierarchySourceVersion, row.HierarchyDecisionRef,
-                row.HierarchyDecisionVersion, row.Features, row.DefinitionSources, row.HierarchyEvidence, row.Subledger, children,
+                row.HierarchyDecisionVersion, row.Features, row.DefinitionSources, row.HierarchyEvidence, row.Subledger, row.EffectiveAccess, children,
                 IsContextNode: !matches.Contains(row.AccountCode));
         }
 
@@ -187,8 +191,9 @@ public sealed class ChartOfAccountsQueryService(IChartOfAccountsQueryStore store
             .ToArray();
 
         return new ChartOfAccountsCatalogResponse(
-            "ChartOfAccounts/1.0",
+            "ChartOfAccounts/2.0",
             snapshot.HierarchyVersion,
+            snapshot.EffectiveDate,
             snapshot.Accounts.Count,
             matches.Count,
             included.Count,
@@ -228,10 +233,44 @@ public sealed class ChartOfAccountsQueryService(IChartOfAccountsQueryStore store
         return normalized;
     }
 
-    private static void ValidateSnapshot(ChartOfAccountsQuerySnapshot snapshot)
+    private static void ValidateEffectiveAccess(ChartOfAccountsAccountRow account, DateOnly effectiveDate)
+    {
+        var access = account.EffectiveAccess;
+        if (access is null || access.AccountCode != account.AccountCode ||
+            access.DefinitionVersion != account.DefinitionVersion || access.EvaluatedOn != effectiveDate ||
+            access.Manual is null || access.Opening is null || access.Automatic is null)
+            throw new InvalidDataException($"COA effective access is not bound to the exact account definition/date for {account.AccountCode}.");
+        if (access.Manual.Status is not ("ALLOW" or "BLOCKED") ||
+            (access.Manual.Status == "BLOCKED" && string.IsNullOrWhiteSpace(access.Manual.BlockerCode)) ||
+            (access.Manual.Status == "ALLOW" &&
+                (access.Manual.AccountDefinitionVersion != account.DefinitionVersion ||
+                 access.Manual.AuthorizationVersion is null or <= 0 || access.Manual.Disposition != "ALLOW" ||
+                 string.IsNullOrWhiteSpace(access.Manual.DecisionRef) || access.Manual.DecisionVersion is null or <= 0 ||
+                 string.IsNullOrWhiteSpace(access.Manual.SourceRef) || access.Manual.SourceSha256?.Length != 64 ||
+                 string.IsNullOrWhiteSpace(access.Manual.SourceLocator))))
+            throw new InvalidDataException($"COA Manual access is malformed or not fail-closed for {account.AccountCode}.");
+        if (access.Opening.Status is not ("ALLOW" or "BLOCKED") ||
+            (access.Opening.Status == "BLOCKED" && string.IsNullOrWhiteSpace(access.Opening.BlockerCode)) ||
+            (access.Opening.Status == "ALLOW" &&
+                (access.Opening.AccountDefinitionVersion != account.DefinitionVersion ||
+                 access.Opening.EligibilityVersion is null or <= 0 || access.Opening.Disposition != "ALLOW" ||
+                 access.Opening.NormalSide is not ("DEBIT" or "CREDIT") ||
+                 string.IsNullOrWhiteSpace(access.Opening.DecisionRef) || access.Opening.DecisionVersion is null or <= 0 ||
+                 string.IsNullOrWhiteSpace(access.Opening.SourceRef) || access.Opening.SourceSha256?.Length != 64 ||
+                 string.IsNullOrWhiteSpace(access.Opening.SourceLocator))))
+            throw new InvalidDataException($"COA Opening access is malformed or not bound to the sole 0050 authority for {account.AccountCode}.");
+        if (access.Automatic.Status is not ("BLOCKED" or "EVENT_SCOPED") ||
+            (access.Automatic.Status == "BLOCKED" && string.IsNullOrWhiteSpace(access.Automatic.BlockerCode)) ||
+            (access.Automatic.Status == "EVENT_SCOPED" &&
+                (access.Automatic.CandidateEventCount <= 0 || access.Automatic.ActiveValidatorCount <= 0 ||
+                 access.Automatic.AcceptedRuleCount <= 0 || access.Automatic.BlockerCode is not null)))
+            throw new InvalidDataException($"COA Automatic access must remain blocked or event-scoped for {account.AccountCode}.");
+    }
+
+    private static void ValidateSnapshot(ChartOfAccountsQuerySnapshot snapshot, DateOnly effectiveDate)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
-        if (snapshot.HierarchyVersion <= 0 || snapshot.Groups is null || snapshot.Accounts is null)
+        if (snapshot.EffectiveDate != effectiveDate || snapshot.HierarchyVersion <= 0 || snapshot.Groups is null || snapshot.Accounts is null)
             throw new InvalidDataException("Accounting returned an incomplete COA snapshot.");
 
         if (snapshot.Groups.Count != 6 ||
@@ -302,6 +341,7 @@ public sealed class ChartOfAccountsQueryService(IChartOfAccountsQueryStore store
                     (evidence.DecisionRef is null) != (evidence.DecisionVersion is null) ||
                     (evidence.DecisionVersion is not null and <= 0)) ||
                 account.Subledger is null ||
+                account.EffectiveAccess is null ||
                 account.Subledger.PostingEligibility != "BLOCKED" ||
                 account.Subledger.RuntimeReconciliationEnabled))
             throw new InvalidDataException("The current COA snapshot must contain exactly 81 fully evidenced ACTIVE accounts with all Posting and subledger runtime gates closed.");
@@ -309,6 +349,7 @@ public sealed class ChartOfAccountsQueryService(IChartOfAccountsQueryStore store
         var byCode = snapshot.Accounts.ToDictionary(account => account.AccountCode, StringComparer.Ordinal);
         foreach (var account in snapshot.Accounts)
         {
+            ValidateEffectiveAccess(account, effectiveDate);
             if (string.IsNullOrWhiteSpace(account.GroupTitleFa) ||
                 !snapshot.Groups.Any(group =>
                     group.GroupCode == account.AccountGroupCode &&
