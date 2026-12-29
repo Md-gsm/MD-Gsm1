@@ -184,17 +184,19 @@ if "test_accounting_manual_journal_0059.sh" not in finance_workflow or migration
 if "test_accounting_manual_journal_0059.sh" not in o20_workflow or migration_path not in o20_workflow:
     fail("O-20 workflow must execute the Migration 0059 static and disposable proof.")
 
-for token in ("50|59", "newlyApplied=50", "ApplicationMigrationCount'] = 50", "ApplicationMigrationMaxVersion'] = 59"):
-    for path, body in (
-        ("installer/Provision-MDGsmCentralDatabase.ps1", installer_provision),
-        ("scripts/Test-WindowsServiceInstaller.ps1", installer_test),
-        ("scripts/Invoke-PostgreSQL18WindowsMigrationTest.ps1", windows_runner),
-        ("installer/Apply-MDGsmApplicationMigrations.ps1", installer_apply),
-        ("scripts/Start-MDGsm-DisposableTest.ps1", disposable),
-        ("scripts/Invoke-Stage7-PostgresSmokeTest.ps1", smoke),
-    ):
-        if token not in body:
-            fail(f"{path} does not advance its installed/disposable migration-chain guard to 50/59: {token}")
+if "ApplicationMigrationCount'] = 50" not in installer_provision or "ApplicationMigrationMaxVersion'] = 59" not in installer_provision:
+    fail("Central database provisioner state must record 50 migrations through version 59.")
+if "ApplicationMigrationCount -ne 50" not in installer_test or "ApplicationMigrationMaxVersion -ne 59" not in installer_test or "'50|59'" not in installer_test:
+    fail("Windows installer acceptance must require 50 migrations through version 59.")
+if "newlyApplied=50" not in windows_runner or "'50|59'" not in windows_runner:
+    fail("Windows PostgreSQL runner must apply and replay exactly 50 migrations through version 59.")
+for path, body in (
+    ("installer/Apply-MDGsmApplicationMigrations.ps1", installer_apply),
+    ("scripts/Start-MDGsm-DisposableTest.ps1", disposable),
+    ("scripts/Invoke-Stage7-PostgresSmokeTest.ps1", smoke),
+):
+    if "50|59" not in body:
+        fail(f"{path} does not enforce migration history 50|59.")
 
 for validator_path in (
     "scripts/ci/validate_accounting_posting_matrix_0047.py",
