@@ -42,11 +42,40 @@ $preflight$;
 -- Make its schema-only capability explicit in minimal bootstrap/test databases.
 -- This does not grant Runtime any access to the underlying accounting tables.
 GRANT USAGE ON SCHEMA accounting TO mdgsm_schema_owner;
+GRANT SELECT ON TABLE
+    accounting.coa_account_registry,
+    accounting.coa_current_account_definitions,
+    accounting.coa_current_account_tree,
+    accounting.manual_account_authorizations,
+    accounting.coa_decision_evidence,
+    accounting.coa_account_decision_links,
+    accounting.coa_current_account_canonical_features,
+    accounting.opening_balance_account_eligibility,
+    accounting.opening_balance_current_account_eligibility,
+    accounting.coa_event_account_dispositions,
+    accounting.posting_rule_versions,
+    accounting.posting_source_module_registry
+TO mdgsm_schema_owner;
 
 DO $owner_acl$
 BEGIN
     IF NOT has_schema_privilege('mdgsm_schema_owner','accounting','USAGE') THEN
         RAISE EXCEPTION 'Migration 0058 SECURITY DEFINER owner lacks USAGE on schema accounting.'
+            USING ERRCODE='42501';
+    END IF;
+    IF NOT has_table_privilege('mdgsm_schema_owner','accounting.coa_account_registry','SELECT')
+       OR NOT has_table_privilege('mdgsm_schema_owner','accounting.coa_current_account_definitions','SELECT')
+       OR NOT has_table_privilege('mdgsm_schema_owner','accounting.coa_current_account_tree','SELECT')
+       OR NOT has_table_privilege('mdgsm_schema_owner','accounting.manual_account_authorizations','SELECT')
+       OR NOT has_table_privilege('mdgsm_schema_owner','accounting.coa_decision_evidence','SELECT')
+       OR NOT has_table_privilege('mdgsm_schema_owner','accounting.coa_account_decision_links','SELECT')
+       OR NOT has_table_privilege('mdgsm_schema_owner','accounting.coa_current_account_canonical_features','SELECT')
+       OR NOT has_table_privilege('mdgsm_schema_owner','accounting.opening_balance_account_eligibility','SELECT')
+       OR NOT has_table_privilege('mdgsm_schema_owner','accounting.opening_balance_current_account_eligibility','SELECT')
+       OR NOT has_table_privilege('mdgsm_schema_owner','accounting.coa_event_account_dispositions','SELECT')
+       OR NOT has_table_privilege('mdgsm_schema_owner','accounting.posting_rule_versions','SELECT')
+       OR NOT has_table_privilege('mdgsm_schema_owner','accounting.posting_source_module_registry','SELECT') THEN
+        RAISE EXCEPTION 'Migration 0058 SECURITY DEFINER owner lacks SELECT on one or more exact read authorities.'
             USING ERRCODE='42501';
     END IF;
 END;
