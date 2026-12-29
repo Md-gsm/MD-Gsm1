@@ -217,6 +217,12 @@ BEGIN
             USING ERRCODE='23503';
     END IF;
 
+    IF NEW.field_status='VERIFIED' AND NOT v_is_definition_backed THEN
+        RAISE EXCEPTION 'VERIFIED Domain field has no exact authoritative source projection yet; it must remain UNRESOLVED/BLOCKED until a field-specific source contract is implemented (% / %).',
+            NEW.account_code,NEW.field_name
+            USING ERRCODE='23514';
+    END IF;
+
     IF v_is_definition_backed AND v_expected IS DISTINCT FROM NEW.canonical_value THEN
         RAISE EXCEPTION 'Domain Canonical field value must match the exact immutable AccountDefinition/source projection (% / % / %).',
             NEW.account_code,NEW.definition_version,NEW.field_name
@@ -1284,7 +1290,13 @@ BEGIN
        OR EXISTS (SELECT 1 FROM accounting.coa_account_canonical_field_evidence
                    WHERE field_status='VERIFIED'
                      AND (canonical_value='null'::jsonb
-                          OR source_evidence_status NOT IN ('VERIFIED_SOURCE_FACT','OWNER_DECISION_REFERENCE'))) THEN
+                          OR source_evidence_status NOT IN ('VERIFIED_SOURCE_FACT','OWNER_DECISION_REFERENCE')))
+       OR EXISTS (
+           SELECT 1 FROM accounting.coa_current_account_canonical_fields
+            WHERE field_name IN ('TaxMode','TaxTreatment','RecognitionGate','AgingPolicy',
+                                 'StatementMapping','DecisionReference','ChangeRequestReference','AuditReference')
+              AND field_status='VERIFIED'
+       ) THEN
         RAISE EXCEPTION 'Migration 0060 failed exact 81x30 Domain evidence, blocker, Manual fail-closed or prohibited-code verification: accounts %, field rows %, complete %, manual blocked %.',
             v_accounts,v_rows,v_complete_accounts,v_manual_blocked
             USING ERRCODE='55000';
