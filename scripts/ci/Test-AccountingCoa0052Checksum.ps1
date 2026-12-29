@@ -59,7 +59,7 @@ if ($LASTEXITCODE -ne 0 -or "$stored".Trim() -ne $actualSha) {
 }
 $history = & $PsqlPath -h 127.0.0.1 -p "$Port" -U postgres -d $DatabaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
 if ($LASTEXITCODE -ne 0 -or "$history".Trim() -ne '50|59') {
-    throw "Migration 0052 history is not complete after the 0058 access projection: '$history'."
+    throw "Migration 0052 history is not complete through Migration 0059: '$history'."
 }
 
 $replay = @(& dotnet run --project $MigratorProject --configuration Release --no-build --no-restore 2>&1)
