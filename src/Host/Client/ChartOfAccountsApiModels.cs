@@ -9,6 +9,7 @@ namespace MDGsm.Host.Client;
 public sealed record ChartOfAccountsCatalogResponse(
     string ContractVersion,
     int HierarchyVersion,
+    DateOnly EffectiveDate,
     int TotalAccountCount,
     int MatchedAccountCount,
     int VisibleAccountCount,
@@ -62,6 +63,7 @@ public sealed record ChartOfAccountsAccountDto(
     IReadOnlyList<ChartOfAccountsDefinitionEvidenceDto> DefinitionSources,
     IReadOnlyList<ChartOfAccountsHierarchyEvidenceDto> HierarchyEvidence,
     ChartOfAccountsSubledgerContractDto? Subledger,
+    ChartOfAccountsEffectiveAccessDto EffectiveAccess,
     IReadOnlyList<ChartOfAccountsAccountDto> Children,
     bool IsContextNode);
 
@@ -115,3 +117,25 @@ public sealed record ChartOfAccountsSubledgerContractDto(
     string ContractPayloadJson,
     string PostingEligibility,
     bool RuntimeReconciliationEnabled);
+
+
+public sealed record ChartOfAccountsEffectiveAccessDto(
+    string AccountCode, int DefinitionVersion, DateOnly EvaluatedOn,
+    ChartOfAccountsManualAccessDto Manual, ChartOfAccountsOpeningAccessDto Opening,
+    ChartOfAccountsAutomaticAccessDto Automatic);
+
+public sealed record ChartOfAccountsManualAccessDto(
+    string Status, int? AccountDefinitionVersion, int? AuthorizationVersion,
+    string? Disposition, DateOnly? EffectiveFrom, DateOnly? EffectiveTo,
+    string? DecisionRef, int? DecisionVersion, string? SourceRef,
+    string? SourceSha256, string? SourceLocator, string? BlockerCode);
+
+public sealed record ChartOfAccountsOpeningAccessDto(
+    string Status, int? AccountDefinitionVersion, int? EligibilityVersion,
+    string? Disposition, string? NormalSide, string? DecisionRef,
+    int? DecisionVersion, string? SourceRef, string? SourceSha256,
+    string? SourceLocator, string? BlockerCode);
+
+public sealed record ChartOfAccountsAutomaticAccessDto(
+    string Status, int CandidateEventCount, int ActiveValidatorCount,
+    int AcceptedRuleCount, string? BlockerCode);
