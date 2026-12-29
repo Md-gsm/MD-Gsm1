@@ -127,17 +127,45 @@ definition_backed = re.findall(r"'([A-Za-z][A-Za-z0-9]+)'", backed_region)
 if definition_backed != expected_definition_backed:
     fail("Migration 0060 must keep the exact allow-list of 22 fields with authoritative definition/source projections.")
 
-if "NEW.field_status='VERIFIED' AND NOT v_is_definition_backed" not in migration or "no exact authoritative source projection" not in migration:
-    fail("Migration 0060 must reject VERIFIED for any Domain field that has no exact authoritative source projection.")
-
+field_source_attributes = {
+    "TaxMode": "tax_mode",
+    "TaxTreatment": "tax_treatment",
+    "RecognitionGate": "recognition_gate",
+    "AgingPolicy": "aging_policy",
+    "StatementMapping": "statement_mapping",
+    "DecisionReference": "decision_reference",
+    "ChangeRequestReference": "change_request_reference",
+    "AuditReference": "audit_reference",
+}
 unbacked_fields = [field for field in required_fields if field not in expected_definition_backed]
-if unbacked_fields != [
-    "TaxMode", "TaxTreatment", "RecognitionGate", "AgingPolicy",
-    "StatementMapping", "DecisionReference", "ChangeRequestReference", "AuditReference",
-]:
-    fail("Migration 0060 non-definition-backed fields differ from the explicit unresolved-only set.")
-if "unsupported_source_guard" not in proof or "no exact authoritative source projection" not in proof or "v_bad_unbacked_verified" not in proof:
-    fail("PostgreSQL proof must reject and count unsupported VERIFIED field evidence.")
+if unbacked_fields != list(field_source_attributes):
+    fail("Migration 0060 non-definition-backed fields differ from the explicit field-source map.")
+
+for token in (
+    "NEW.field_status='VERIFIED' AND NOT v_is_definition_backed AND NOT EXISTS",
+    "FROM accounting.coa_account_definition_sources s",
+    "s.account_code=NEW.account_code",
+    "s.definition_version=NEW.definition_version",
+    "s.source_value IS NOT DISTINCT FROM NEW.canonical_value",
+    "s.source_locator=NEW.source_locator",
+    "s.source_ref=NEW.source_ref",
+    "s.source_version=NEW.source_version",
+    "s.decision_ref IS NOT DISTINCT FROM NEW.decision_ref",
+    "s.decision_version IS NOT DISTINCT FROM NEW.decision_version",
+):
+    if token not in migration:
+        fail(f"Migration 0060 lacks exact field-source binding: {token}")
+
+for field, attribute in field_source_attributes.items():
+    if f"WHEN '{field}' THEN '{attribute}'" not in migration:
+        fail(f"Migration 0060 field-source mapping is missing {field} -> {attribute}.")
+
+if "unsupported_source_guard" not in proof or "no exact field-specific authoritative source projection" not in proof or "v_bad_unbacked_verified" not in proof:
+    fail("PostgreSQL proof must reject generic/unrelated VERIFIED source evidence and count unsupported current fields.")
+
+for field, attribute in field_source_attributes.items():
+    if f"'{attribute}'" not in manual_proof or f"field={field}" not in manual_proof:
+        fail(f"Manual Journal 0057 proof must register a field-specific source row and locator for {field}.")
 
 
 digest = hashlib.sha256(migration_file.read_bytes()).hexdigest()
