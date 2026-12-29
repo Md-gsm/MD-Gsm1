@@ -152,6 +152,14 @@ for token in (
     "s.source_version=NEW.source_version",
     "s.decision_ref IS NOT DISTINCT FROM NEW.decision_ref",
     "s.decision_version IS NOT DISTINCT FROM NEW.decision_version",
+    "NEW.source_kind='OWNER_DECISION'",
+    "NEW.source_evidence_status='OWNER_DECISION_REFERENCE'",
+    "evidence_status='OWNER_DECISION_RECORDED'",
+    "NEW.source_kind IN ('SOURCE_REGISTER','CONTROLLED_WORKPAPER')",
+    "NEW.source_evidence_status='VERIFIED_SOURCE_FACT'",
+    "evidence_status='SOURCE_REFERENCE'",
+    "source_sha256 IS NOT NULL",
+    "source_blob_sha IS NOT NULL",
 ):
     if token not in migration:
         fail(f"Migration 0060 lacks exact field-source binding: {token}")
