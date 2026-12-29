@@ -11,7 +11,7 @@
 | فایل SQL | `database/migrations/0060_accounting_coa_domain_field_evidence.sql` |
 | Branch | `accounting/coa-full-domain-evidence-0060-20261229` |
 | Base commit | `b0412b87a01068728be2e04b6fa1a7aa029d645a` |
-| SQL SHA-256 | `843d025930a235ccc9d9fb059dfa66259b43ff1566d3571b9198c8f7024fde06` |
+| SQL SHA-256 | `beacaf2579ad57228faa329f9fe2765e1e17a743f64e8a486fca9d55a63cb170` |
 | وضعیت اجرا | پیاده‌سازی در شاخهٔ Draft؛ اثبات نهایی و تأیید ناظر در انتظار |
 | مالک دامنه | Accounting |
 | محدودهٔ فعال‌سازی | فقط Canonical evidence و read model؛ هیچ Posting Releaseای صادر نمی‌شود |
@@ -123,3 +123,8 @@ Runner و checksum Windows نیز در `scripts/Invoke-PostgreSQL18WindowsMigrat
 ## 8. محدودیت‌های صریح
 
 این Migration مجوز production apply نیست؛ Manual ALLOW seed نمی‌کند؛ منبع یا دادهٔ مالی تولید نمی‌کند؛ قواعد Automatic را فعال نمی‌کند؛ Opening Balance را تغییر نمی‌دهد؛ سطح دسترسی Runtime را گسترش نمی‌دهد و Go-Live را مجاز نمی‌کند.
+
+
+### مرز تأیید فیلدهای فاقد منبع ساختاریافته
+
+هشت فیلد `TaxMode`، `TaxTreatment`، `RecognitionGate`، `AgingPolicy`، `StatementMapping`، `DecisionReference`، `ChangeRequestReference` و `AuditReference` در Migration 0060 projection مستقل و field-specific ندارند. برای جلوگیری از تبدیل یک ارجاع عمومی به منبع کاذب، trigger پایگاه‌داده وضعیت `VERIFIED` را برای این فیلدها رد می‌کند؛ آن‌ها تا اضافه‌شدن قرارداد منبع دقیق باید `UNRESOLVED` یا `BLOCKED` باقی بمانند. اثبات PostgreSQL یک تلاش منفی با یک source reference معتبر اما نامرتبط را اجرا و رد شدن آن را بررسی می‌کند.
