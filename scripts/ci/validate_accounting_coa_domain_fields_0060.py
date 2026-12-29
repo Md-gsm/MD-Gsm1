@@ -115,6 +115,31 @@ if ("v_postable boolean;" not in manual_helper or not conditional_guard or
         "complete Domain Canonical evidence:" not in normalized_helper):
     fail("Manual ALLOW must match Domain IsCompleteFor's conditional posting fields and preserve the PostgreSQL 0057 diagnostic contract.")
 
+expected_definition_backed = [
+    "AccountId", "AccountCode", "TitleFa", "TitleEn", "ParentAccountId", "Level",
+    "AccountClass", "Nature", "NormalBalance", "Postable", "DirectPostingAllowed",
+    "Status", "EffectiveFrom", "EffectiveTo", "SubledgerType", "FinancialEventEligibility",
+    "ReconciliationPolicy", "SourceReference", "DefinitionVersion", "TaxModeConstraint",
+    "RecognitionRule", "Dimensions",
+]
+backed_region = migration.split(") AS is_definition_backed", 1)[0].rsplit("NEW.field_name IN (", 1)[1]
+definition_backed = re.findall(r"'([A-Za-z][A-Za-z0-9]+)'", backed_region)
+if definition_backed != expected_definition_backed:
+    fail("Migration 0060 must keep the exact allow-list of 22 fields with authoritative definition/source projections.")
+
+if "NEW.field_status='VERIFIED' AND NOT v_is_definition_backed" not in migration or "no exact authoritative source projection" not in migration:
+    fail("Migration 0060 must reject VERIFIED for any Domain field that has no exact authoritative source projection.")
+
+unbacked_fields = [field for field in required_fields if field not in expected_definition_backed]
+if unbacked_fields != [
+    "TaxMode", "TaxTreatment", "RecognitionGate", "AgingPolicy",
+    "StatementMapping", "DecisionReference", "ChangeRequestReference", "AuditReference",
+]:
+    fail("Migration 0060 non-definition-backed fields differ from the explicit unresolved-only set.")
+if "unsupported_source_guard" not in proof or "no exact authoritative source projection" not in proof or "v_bad_unbacked_verified" not in proof:
+    fail("PostgreSQL proof must reject and count unsupported VERIFIED field evidence.")
+
+
 digest = hashlib.sha256(migration_file.read_bytes()).hexdigest()
 manifest_rows = re.findall(
     r"^([0-9a-f]{64})  " + re.escape(migration_path) + r"$",
