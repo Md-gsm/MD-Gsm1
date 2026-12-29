@@ -88,6 +88,7 @@ python3 scripts/ci/run_finance_7d_acceptance.py --repo-root "$root" --database "
 # Manual Journal proof runs last: its concurrency fixture is committed only to this
 # marked disposable database after all baseline Accounting/Finance acceptance gates.
 bash scripts/ci/test_accounting_manual_journal_0057.sh
+bash scripts/ci/test_accounting_manual_journal_0059.sh
 
 dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --no-restore \
   --filter "FullyQualifiedName~AccountingClientWireContractTests" \

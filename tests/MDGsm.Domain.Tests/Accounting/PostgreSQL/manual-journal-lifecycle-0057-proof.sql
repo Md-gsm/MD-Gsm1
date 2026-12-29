@@ -51,6 +51,7 @@ DECLARE
     v_replayed_journal uuid;
     v_line_code_1 varchar(6);
     v_line_code_2 varchar(6);
+    v_canonical_blocked_code varchar(6);
     v_org_period_count integer;
     v_period_start date;
     v_period_end date;
@@ -113,8 +114,9 @@ BEGIN
     END IF;
     v_journal_date:=v_period_start;
 
-    -- Choose two usable leaf identifiers. Definitions, evidence and all authorization rows
-    -- below exist only in this marked disposable transaction.
+    -- Choose two Journal line accounts and a third disposable account whose
+    -- NormalBalance evidence is intentionally BLOCKED for the Migration 0059 negative proof.
+    -- All definitions/evidence/authorizations remain inside this marked disposable transaction.
     SELECT ARRAY[
         (SELECT r.account_code
            FROM accounting.coa_account_registry r
@@ -131,14 +133,25 @@ BEGIN
            JOIN accounting.coa_current_account_definitions d ON d.account_code=r.account_code
           WHERE r.record_kind='ACCOUNT' AND r.account_code LIKE '2%' AND r.account_code<>'110809'
             AND d.account_status='ACTIVE' AND d.subledger_contract IS NULL AND d.tax_mode_constraint IS NULL
-          ORDER BY r.account_code LIMIT 1)
+          ORDER BY r.account_code LIMIT 1),
+        (SELECT r.account_code
+           FROM accounting.coa_account_registry r
+           JOIN accounting.coa_current_account_tree t
+             ON t.node_kind='ACCOUNT' AND t.account_code=r.account_code AND t.has_children IS FALSE
+           JOIN accounting.coa_current_account_definitions d ON d.account_code=r.account_code
+          WHERE r.record_kind='ACCOUNT' AND r.account_code LIKE '1%' AND r.account_code<>'110809'
+            AND d.account_status='ACTIVE' AND d.subledger_contract IS NULL AND d.tax_mode_constraint IS NULL
+          ORDER BY r.account_code OFFSET 1 LIMIT 1)
     ] INTO v_account_codes;
-    IF cardinality(v_account_codes) IS DISTINCT FROM 2
-       OR v_account_codes[1] IS NULL OR v_account_codes[2] IS NULL THEN
-        RAISE EXCEPTION 'Manual Journal proof requires one active usable Asset leaf and one Liability leaf account.';
+    IF cardinality(v_account_codes) IS DISTINCT FROM 3
+       OR v_account_codes[1] IS NULL OR v_account_codes[2] IS NULL
+       OR v_account_codes[3] IS NULL
+       OR v_account_codes[1]=v_account_codes[3] THEN
+        RAISE EXCEPTION 'Manual Journal proof requires two Journal leaf accounts and one distinct active disposable Canonical-negative leaf account.';
     END IF;
     v_line_code_1:=v_account_codes[1];
     v_line_code_2:=v_account_codes[2];
+    v_canonical_blocked_code:=v_account_codes[3];
 
     INSERT INTO accounting.coa_decision_evidence
         (decision_ref,decision_version,evidence_status,source_ref,source_sha256,
@@ -162,9 +175,9 @@ BEGIN
         SELECT d.account_code,v_new_definition_version,
                'حساب آزمایشی سند دستی','Manual Journal disposable test account',
                d.parent_account_code,d.canonical_level,
-               CASE WHEN v_account_code=v_line_code_1 THEN 'Asset' ELSE 'Liability' END,
-               CASE WHEN v_account_code=v_line_code_1 THEN 'Asset' ELSE 'Liability' END,
-               CASE WHEN v_account_code=v_line_code_1 THEN 'DEBIT' ELSE 'CREDIT' END,
+               CASE WHEN v_account_code IN (v_line_code_1,v_canonical_blocked_code) THEN 'Asset' ELSE 'Liability' END,
+               CASE WHEN v_account_code IN (v_line_code_1,v_canonical_blocked_code) THEN 'Asset' ELSE 'Liability' END,
+               CASE WHEN v_account_code IN (v_line_code_1,v_canonical_blocked_code) THEN 'DEBIT' ELSE 'CREDIT' END,
                FALSE,FALSE,NULL,NULL,v_journal_date,NULL,
                'CONTROL_ONLY','R1','BLOCKED',
                'Disposable PostgreSQL 18 proof only; rolled back.',
@@ -179,13 +192,13 @@ BEGIN
         VALUES
             (v_account_code,v_new_definition_version,'account_class','OWNER_DECISION','OWNER_DECISION_REFERENCE',
              v_decision_ref,1,'Manual Journal disposable proof',
-             to_jsonb(CASE WHEN v_account_code=v_line_code_1 THEN 'Asset' ELSE 'Liability' END),v_decision_ref,1),
+             to_jsonb(CASE WHEN v_account_code IN (v_line_code_1,v_canonical_blocked_code) THEN 'Asset' ELSE 'Liability' END),v_decision_ref,1),
             (v_account_code,v_new_definition_version,'nature','OWNER_DECISION','OWNER_DECISION_REFERENCE',
              v_decision_ref,1,'Manual Journal disposable proof',
-             to_jsonb(CASE WHEN v_account_code=v_line_code_1 THEN 'Asset' ELSE 'Liability' END),v_decision_ref,1),
+             to_jsonb(CASE WHEN v_account_code IN (v_line_code_1,v_canonical_blocked_code) THEN 'Asset' ELSE 'Liability' END),v_decision_ref,1),
             (v_account_code,v_new_definition_version,'normal_balance','OWNER_DECISION','OWNER_DECISION_REFERENCE',
              v_decision_ref,1,'Manual Journal disposable proof',
-             to_jsonb(CASE WHEN v_account_code=v_line_code_1 THEN 'DEBIT' ELSE 'CREDIT' END),v_decision_ref,1),
+             to_jsonb(CASE WHEN v_account_code IN (v_line_code_1,v_canonical_blocked_code) THEN 'DEBIT' ELSE 'CREDIT' END),v_decision_ref,1),
             (v_account_code,v_new_definition_version,'effective_from','OWNER_DECISION','OWNER_DECISION_REFERENCE',
              v_decision_ref,1,'Manual Journal disposable proof',to_jsonb(v_journal_date),v_decision_ref,1),
             (v_account_code,v_new_definition_version,'account_status','OWNER_DECISION','OWNER_DECISION_REFERENCE',
@@ -201,17 +214,21 @@ BEGIN
              decision_ref,decision_version,rationale)
         VALUES
             (v_account_code,v_new_definition_version,'AccountClass','VERIFIED',
-             to_jsonb(CASE WHEN v_account_code=v_line_code_1 THEN 'Asset' ELSE 'Liability' END),NULL,
+             to_jsonb(CASE WHEN v_account_code IN (v_line_code_1,v_canonical_blocked_code) THEN 'Asset' ELSE 'Liability' END),NULL,
              'OWNER_DECISION','OWNER_DECISION_REFERENCE',v_decision_ref,1,'Manual Journal disposable proof',
              v_decision_ref,1,NULL),
             (v_account_code,v_new_definition_version,'Nature','VERIFIED',
-             to_jsonb(CASE WHEN v_account_code=v_line_code_1 THEN 'Asset' ELSE 'Liability' END),NULL,
+             to_jsonb(CASE WHEN v_account_code IN (v_line_code_1,v_canonical_blocked_code) THEN 'Asset' ELSE 'Liability' END),NULL,
              'OWNER_DECISION','OWNER_DECISION_REFERENCE',v_decision_ref,1,'Manual Journal disposable proof',
              v_decision_ref,1,NULL),
-            (v_account_code,v_new_definition_version,'NormalBalance','VERIFIED',
-             to_jsonb(CASE WHEN v_account_code=v_line_code_1 THEN 'DEBIT' ELSE 'CREDIT' END),NULL,
+            (v_account_code,v_new_definition_version,'NormalBalance',
+             CASE WHEN v_account_code=v_canonical_blocked_code THEN 'BLOCKED' ELSE 'VERIFIED' END,
+             to_jsonb(CASE WHEN v_account_code IN (v_line_code_1,v_canonical_blocked_code) THEN 'DEBIT' ELSE 'CREDIT' END),NULL,
              'OWNER_DECISION','OWNER_DECISION_REFERENCE',v_decision_ref,1,'Manual Journal disposable proof',
-             v_decision_ref,1,NULL),
+             v_decision_ref,1,
+             CASE WHEN v_account_code=v_canonical_blocked_code
+                  THEN 'Deliberately BLOCKED NormalBalance evidence for the Migration 0059 negative test.'
+                  ELSE NULL END),
             (v_account_code,v_new_definition_version,'EffectiveFrom','VERIFIED',to_jsonb(v_journal_date),NULL,
              'OWNER_DECISION','OWNER_DECISION_REFERENCE',v_decision_ref,1,'Manual Journal disposable proof',
              v_decision_ref,1,NULL),
@@ -290,6 +307,52 @@ BEGIN
         NULL;
     END;
 
+    -- Migration 0059 negative proof 1: a recorded Owner decision without the exact
+    -- account-decision link must not create Manual ALLOW (nor retain its AuditIntent/Outbox).
+    BEGIN
+        PERFORM * FROM accounting.record_manual_account_authorization(
+            v_owner,v_session,v_credential_version,uuidv7(),
+            repeat('9',64),repeat('0',64),
+            v_line_code_1::text,
+            (SELECT d.definition_version FROM accounting.coa_current_account_definitions d
+              WHERE d.account_code=v_line_code_1),
+            'ALLOW'::text,v_journal_date,NULL::date,
+            v_decision_ref::text,1::smallint,
+            'Migration 0059 missing account-decision link negative proof.');
+        RAISE EXCEPTION 'Migration 0059 accepted Manual ALLOW without an exact account-decision link.';
+    EXCEPTION WHEN check_violation THEN
+        IF position('account-decision link' IN lower(SQLERRM))=0 THEN
+            RAISE;
+        END IF;
+    END;
+
+    -- Link all three disposable identities to the exact synthetic Owner decision.
+    INSERT INTO accounting.coa_account_decision_links
+        (account_code,decision_ref,decision_version,link_basis)
+    VALUES
+        (v_line_code_1,v_decision_ref,1,'Disposable Migration 0059 exact account-decision link proof; rolled back.'),
+        (v_line_code_2,v_decision_ref,1,'Disposable Migration 0059 exact account-decision link proof; rolled back.'),
+        (v_canonical_blocked_code,v_decision_ref,1,'Disposable Migration 0059 exact account-decision link proof; rolled back.');
+
+    -- Migration 0059 negative proof 2: the exact link exists, but NormalBalance
+    -- Canonical evidence is BLOCKED; the Owner ALLOW command must still fail closed.
+    BEGIN
+        PERFORM * FROM accounting.record_manual_account_authorization(
+            v_owner,v_session,v_credential_version,uuidv7(),
+            repeat('d',64),repeat('e',64),
+            v_canonical_blocked_code::text,
+            (SELECT d.definition_version FROM accounting.coa_current_account_definitions d
+              WHERE d.account_code=v_canonical_blocked_code),
+            'ALLOW'::text,v_journal_date,NULL::date,
+            v_decision_ref::text,1::smallint,
+            'Migration 0059 incomplete Canonical evidence negative proof.');
+        RAISE EXCEPTION 'Migration 0059 accepted Manual ALLOW with BLOCKED NormalBalance Canonical evidence.';
+    EXCEPTION WHEN check_violation THEN
+        IF position('Canonical feature evidence' IN SQLERRM)=0 THEN
+            RAISE;
+        END IF;
+    END;
+
     -- Owner-only, evidence-backed, exact-definition ALLOW, through the command boundary.
     FOR v_org_period_count IN 1..2 LOOP
         v_account_code:=v_account_codes[v_org_period_count];
@@ -308,6 +371,19 @@ BEGIN
             v_decision_ref::text,1::smallint,'Disposable PostgreSQL proof; the whole transaction is rolled back.'::text);
         IF v_auth_outcome IS DISTINCT FROM 'RECORDED' OR v_auth_version<>1 OR v_auth_audit_id IS NULL THEN
             RAISE EXCEPTION 'Owner manual account ALLOW did not create its expected command receipt.';
+        END IF;
+
+        IF NOT EXISTS (
+            SELECT 1
+              FROM pg_locks
+             WHERE locktype='advisory'
+               AND pid=pg_backend_pid()
+               AND granted
+               AND classid::bigint=(hashtext(v_account_code)::bigint & 4294967295)
+               AND objid::bigint=370037
+               AND objsubid=2
+        ) THEN
+            RAISE EXCEPTION 'Migration 0059 Manual ALLOW did not hold the exact Migration 0037 COA definition-append lock.';
         END IF;
     END LOOP;
 
