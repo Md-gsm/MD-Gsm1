@@ -243,6 +243,27 @@ BEGIN
            AND s.source_value IS NOT DISTINCT FROM NEW.canonical_value
            AND s.decision_ref IS NOT DISTINCT FROM NEW.decision_ref
            AND s.decision_version IS NOT DISTINCT FROM NEW.decision_version
+           AND (
+               (NEW.source_evidence_status='OWNER_DECISION_REFERENCE'
+                AND NEW.source_kind='OWNER_DECISION'
+                AND EXISTS (
+                    SELECT 1 FROM accounting.coa_decision_evidence owner_evidence
+                     WHERE owner_evidence.decision_ref=NEW.decision_ref
+                       AND owner_evidence.decision_version=NEW.decision_version
+                       AND owner_evidence.evidence_status='OWNER_DECISION_RECORDED'
+                ))
+               OR
+               (NEW.source_evidence_status='VERIFIED_SOURCE_FACT'
+                AND NEW.source_kind IN ('SOURCE_REGISTER','CONTROLLED_WORKPAPER')
+                AND EXISTS (
+                    SELECT 1 FROM accounting.coa_decision_evidence source_evidence
+                     WHERE source_evidence.decision_ref=NEW.source_ref
+                       AND source_evidence.decision_version=NEW.source_version
+                       AND source_evidence.evidence_status='SOURCE_REFERENCE'
+                       AND (source_evidence.source_sha256 IS NOT NULL
+                            OR source_evidence.source_blob_sha IS NOT NULL)
+                ))
+           )
     ) THEN
         RAISE EXCEPTION 'VERIFIED Domain field has no exact field-specific authoritative source projection yet; a matching source row for this field, value, version and decision is required (% / %).',
             NEW.account_code,NEW.field_name
