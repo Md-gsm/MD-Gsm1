@@ -30,6 +30,14 @@ DECLARE
     v_bad_blocker_rationale integer;
     v_bad_verified_evidence integer;
     v_bad_not_applicable integer;
+    v_persisted_evidence_rows integer;
+    v_bad_event_like integer;
+    v_prohibited_110809_rows integer;
+    v_forbidden_2115_rows integer;
+    v_posting_enabled_definitions integer;
+    v_postable_true_definitions integer;
+    v_direct_posting_true_definitions integer;
+    v_effective_access_rows integer;
 BEGIN
     SELECT count(*)::integer INTO v_accounts
       FROM accounting.coa_current_account_definitions d
@@ -117,8 +125,39 @@ BEGIN
             OR candidate_value IS NOT NULL
             OR rationale IS NULL OR btrim(rationale)='');
 
+    SELECT count(*)::integer INTO v_persisted_evidence_rows
+      FROM accounting.coa_account_canonical_field_evidence;
+
+    SELECT count(*)::integer INTO v_bad_event_like
+      FROM accounting.coa_current_account_canonical_fields
+     WHERE field_name='FinancialEventEligibility'
+       AND (canonical_value #>> '{}') NOT LIKE 'ALLOW[]|FORBID[%';
+
+    SELECT count(*)::integer INTO v_prohibited_110809_rows
+      FROM accounting.coa_current_account_canonical_fields
+     WHERE account_code='110809';
+
+    SELECT count(*)::integer INTO v_forbidden_2115_rows
+      FROM accounting.coa_current_account_canonical_fields
+     WHERE account_code='2115';
+
+    SELECT count(*)::integer INTO v_posting_enabled_definitions
+      FROM accounting.coa_current_account_definitions
+     WHERE posting_eligibility IS DISTINCT FROM 'BLOCKED';
+
+    SELECT count(*)::integer INTO v_postable_true_definitions
+      FROM accounting.coa_current_account_definitions
+     WHERE postable IS TRUE;
+
+    SELECT count(*)::integer INTO v_direct_posting_true_definitions
+      FROM accounting.coa_current_account_definitions
+     WHERE direct_posting_allowed IS TRUE;
+
+    SELECT count(*)::integer INTO v_effective_access_rows
+      FROM accounting.read_effective_coa_account_access(current_date);
+
     IF v_accounts<>81 OR v_rows<>2430 OR v_missing_fields<>0
-       OR (SELECT count(*) FROM accounting.coa_account_canonical_field_evidence)<>2430
+       OR v_persisted_evidence_rows<>2430
        OR v_complete<>0 OR v_manual_blocked<>81
        OR (SELECT count(*) FROM accounting.coa_current_account_canonical_fields
             WHERE field_name='FinancialEventEligibility' AND field_status='VERIFIED')<>81
@@ -153,9 +192,12 @@ BEGIN
                OR postable IS TRUE
                OR direct_posting_allowed IS TRUE
        ) THEN
-        RAISE EXCEPTION 'Migration 0060 Domain evidence baseline failed: accounts %, rows %, missing fields %, complete accounts %, Manual blocked %, RequiredVerified field rows %, event verified %, event format errors %, blocker rationale errors %, verified evidence errors %, not-applicable errors %.',
-            v_accounts,v_rows,v_missing_fields,v_complete,v_manual_blocked,v_verified_required,
-            v_event_verified,v_bad_event_format,v_bad_blocker_rationale,v_bad_verified_evidence,v_bad_not_applicable
+        RAISE EXCEPTION 'Migration 0060 Domain evidence baseline failed: accounts %, rows %, missing fields %, persisted evidence rows %, complete accounts %, Manual blocked %, effective access rows %, RequiredVerified field rows %, event verified %, event format errors %, event LIKE failures %, blocker rationale errors %, verified evidence errors %, not-applicable errors %, prohibited 110809 rows %, forbidden 2115 rows %, non-BLOCKED posting definitions %, Postable=true definitions %, DirectPostingAllowed=true definitions %.',
+            v_accounts,v_rows,v_missing_fields,v_persisted_evidence_rows,v_complete,v_manual_blocked,
+            v_effective_access_rows,v_verified_required,v_event_verified,v_bad_event_format,v_bad_event_like,
+            v_bad_blocker_rationale,v_bad_verified_evidence,v_bad_not_applicable,
+            v_prohibited_110809_rows,v_forbidden_2115_rows,v_posting_enabled_definitions,
+            v_postable_true_definitions,v_direct_posting_true_definitions
             USING ERRCODE='23514';
     END IF;
 
