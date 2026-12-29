@@ -169,12 +169,12 @@ public sealed class ChartOfAccountsPostgresIntegrationTests
             return;
         }
 
-        Assert.Equal(account.DefinitionVersion, access.AccountDefinitionVersion);
+        Assert.Equal<int?>(account.DefinitionVersion, access.AccountDefinitionVersion);
         Assert.True(access.AuthorizationVersion is > 0);
         Assert.Equal("ALLOW", access.Disposition);
-        Assert.NotNull(access.EffectiveFrom);
-        Assert.True(access.EffectiveFrom <= evaluatedOn);
-        Assert.True(access.EffectiveTo is null or >= evaluatedOn);
+        Assert.True(access.EffectiveFrom.HasValue);
+        Assert.True(access.EffectiveFrom.Value <= evaluatedOn);
+        Assert.True(!access.EffectiveTo.HasValue || access.EffectiveTo.Value >= evaluatedOn);
         Assert.False(string.IsNullOrWhiteSpace(access.DecisionRef));
         Assert.True(access.DecisionVersion is > 0);
         Assert.False(string.IsNullOrWhiteSpace(access.SourceRef));
@@ -195,7 +195,7 @@ public sealed class ChartOfAccountsPostgresIntegrationTests
             return;
         }
 
-        Assert.Equal(account.DefinitionVersion, access.AccountDefinitionVersion);
+        Assert.Equal<int?>(account.DefinitionVersion, access.AccountDefinitionVersion);
         Assert.True(access.EligibilityVersion is > 0);
         Assert.Equal("ALLOW", access.Disposition);
         Assert.True(access.NormalSide is "DEBIT" or "CREDIT");
