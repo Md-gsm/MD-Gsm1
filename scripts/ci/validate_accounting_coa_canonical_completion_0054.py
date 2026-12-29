@@ -64,8 +64,9 @@ def main() -> int:
             proof.count("d.definition_reason LIKE 'Migration 0054:%'") >= 4,
             "PostgreSQL 0054 channel proofs must bind counts and immutability checks to the exact historical 0054 version.")
     require("'coa_account_channel_dispositions'" in setup_e2e and
+            "'coa_account_canonical_field_evidence'" in setup_e2e and
             "First-run created forbidden Finance/Inventory rows" in setup_e2e,
-            "First-Run negative data proof must allow immutable 0054 policy metadata while still rejecting operational rows.")
+            "First-Run negative data proof must allow immutable 0054/0060 COA policy metadata while still rejecting operational rows.")
 
     require("CREATE TABLE accounting.opening_balance_account_eligibility" not in migration,
             "Migration 0054 must not create a parallel Opening Balance eligibility authority.")
