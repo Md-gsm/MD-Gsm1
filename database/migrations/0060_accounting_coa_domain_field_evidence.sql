@@ -1067,6 +1067,7 @@ SET search_path=pg_catalog,accounting,pg_temp
 AS $$
 DECLARE
     v_current_version integer;
+    v_postable boolean;
     v_rows integer;
     v_distinct integer;
 BEGIN
@@ -1077,11 +1078,14 @@ BEGIN
 
     PERFORM pg_advisory_xact_lock(hashtext(p_account_code),370037);
 
-    SELECT max(d.definition_version) INTO v_current_version
+    SELECT d.definition_version,d.postable
+      INTO v_current_version,v_postable
       FROM accounting.coa_account_definitions d
       JOIN accounting.coa_account_registry r
         ON r.account_code=d.account_code AND r.record_kind='ACCOUNT'
-     WHERE d.account_code=p_account_code;
+     WHERE d.account_code=p_account_code
+     ORDER BY d.definition_version DESC
+     LIMIT 1;
 
     IF v_current_version IS DISTINCT FROM p_definition_version THEN
         RAISE EXCEPTION 'Domain Canonical field evidence is not bound to the latest exact AccountDefinition version.'
@@ -1132,8 +1136,15 @@ BEGIN
                    AND e.field_name=required.field_name
                    AND e.field_status='VERIFIED'
             )
-       ) THEN
-        RAISE EXCEPTION 'Manual ALLOW requires complete Domain Canonical evidence: exactly 30 fields and all 21 RequiredVerified fields VERIFIED.'
+       )
+       OR (v_postable IS TRUE AND
+           (SELECT count(*)::integer
+              FROM accounting.coa_account_canonical_field_evidence e
+             WHERE e.account_code=p_account_code
+               AND e.definition_version=p_definition_version
+               AND e.field_name IN ('Nature','NormalBalance','TaxModeConstraint','RecognitionRule')
+               AND e.field_status='VERIFIED')<>4) THEN
+        RAISE EXCEPTION 'Manual ALLOW requires exactly 30 Domain fields, all 21 always-required fields VERIFIED, and all four additional posting fields VERIFIED whenever Postable=true.'
             USING ERRCODE='23514';
     END IF;
 END;
@@ -1286,4 +1297,4 @@ COMMENT ON TABLE accounting.coa_account_canonical_field_evidence IS
 COMMENT ON VIEW accounting.coa_current_account_canonical_fields IS
     'Read-only latest 30-field Domain Canonical evidence, bound to AccountCode + AccountId + exact DefinitionVersion.';
 COMMENT ON FUNCTION accounting.manual_journal_assert_domain_canonical_fields(text,integer) IS
-    'Manual ALLOW gate: exactly 30 current Domain fields, no unresolved/blocked fields and all 21 Domain RequiredVerified fields VERIFIED. Runs under the Migration 0037 COA append advisory lock.';
+    'Manual ALLOW gate: exactly 30 current Domain fields, no unresolved/blocked fields, all 21 always-required fields VERIFIED and, when Postable=true, Nature, NormalBalance, TaxModeConstraint and RecognitionRule VERIFIED. Runs under the Migration 0037 COA append advisory lock.';
