@@ -217,8 +217,34 @@ BEGIN
             USING ERRCODE='23503';
     END IF;
 
-    IF NEW.field_status='VERIFIED' AND NOT v_is_definition_backed THEN
-        RAISE EXCEPTION 'VERIFIED Domain field has no exact authoritative source projection yet; it must remain UNRESOLVED/BLOCKED until a field-specific source contract is implemented (% / %).',
+    -- A non-definition-backed field can become VERIFIED only from an exact,
+    -- immutable, field-specific source row bound to this AccountDefinition version.
+    -- A generic decision/source reference is deliberately insufficient.
+    IF NEW.field_status='VERIFIED' AND NOT v_is_definition_backed AND NOT EXISTS (
+        SELECT 1
+          FROM accounting.coa_account_definition_sources s
+         WHERE s.account_code=NEW.account_code
+           AND s.definition_version=NEW.definition_version
+           AND s.attribute_name = CASE NEW.field_name
+               WHEN 'TaxMode' THEN 'tax_mode'
+               WHEN 'TaxTreatment' THEN 'tax_treatment'
+               WHEN 'RecognitionGate' THEN 'recognition_gate'
+               WHEN 'AgingPolicy' THEN 'aging_policy'
+               WHEN 'StatementMapping' THEN 'statement_mapping'
+               WHEN 'DecisionReference' THEN 'decision_reference'
+               WHEN 'ChangeRequestReference' THEN 'change_request_reference'
+               WHEN 'AuditReference' THEN 'audit_reference'
+           END
+           AND s.source_kind=NEW.source_kind
+           AND s.evidence_status=NEW.source_evidence_status
+           AND s.source_ref=NEW.source_ref
+           AND s.source_version=NEW.source_version
+           AND s.source_locator=NEW.source_locator
+           AND s.source_value IS NOT DISTINCT FROM NEW.canonical_value
+           AND s.decision_ref IS NOT DISTINCT FROM NEW.decision_ref
+           AND s.decision_version IS NOT DISTINCT FROM NEW.decision_version
+    ) THEN
+        RAISE EXCEPTION 'VERIFIED Domain field has no exact field-specific authoritative source projection yet; a matching source row for this field, value, version and decision is required (% / %).',
             NEW.account_code,NEW.field_name
             USING ERRCODE='23514';
     END IF;
