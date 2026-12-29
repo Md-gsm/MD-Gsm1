@@ -44,6 +44,8 @@ required_sql = (
     "CREATE FUNCTION accounting.read_effective_coa_account_access(p_effective_date date)",
     "LANGUAGE plpgsql", "STABLE", "SECURITY DEFINER",
     "SET search_path=pg_catalog,accounting,pg_temp",
+    "GRANT USAGE ON SCHEMA accounting TO mdgsm_schema_owner",
+    "has_schema_privilege('mdgsm_schema_owner','accounting','USAGE')",
     "ALTER FUNCTION accounting.read_effective_coa_account_access(date) OWNER TO mdgsm_schema_owner",
     "REVOKE ALL ON FUNCTION accounting.read_effective_coa_account_access(date) FROM PUBLIC",
     "v_accounts<>81", "accounting.manual_account_authorizations",

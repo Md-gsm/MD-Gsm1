@@ -38,6 +38,20 @@ BEGIN
 END;
 $preflight$;
 
+-- The fixed SECURITY DEFINER projection executes as mdgsm_schema_owner.
+-- Make its schema-only capability explicit in minimal bootstrap/test databases.
+-- This does not grant Runtime any access to the underlying accounting tables.
+GRANT USAGE ON SCHEMA accounting TO mdgsm_schema_owner;
+
+DO $owner_acl$
+BEGIN
+    IF NOT has_schema_privilege('mdgsm_schema_owner','accounting','USAGE') THEN
+        RAISE EXCEPTION 'Migration 0058 SECURITY DEFINER owner lacks USAGE on schema accounting.'
+            USING ERRCODE='42501';
+    END IF;
+END;
+$owner_acl$;
+
 CREATE FUNCTION accounting.read_effective_coa_account_access(p_effective_date date)
 RETURNS TABLE(
     account_id uuid,

@@ -12,7 +12,7 @@
 
 ## قرارداد امنیتی
 
-تابع ثابت `accounting.read_effective_coa_account_access(date)` دقیقاً یک ردیف برای هر ۸۱ حساب جاری برمی‌گرداند و بر اساس AccountId + AccountCode + DefinitionVersion، سه کانال را مستقل ارزیابی می‌کند. تابع `STABLE SECURITY DEFINER` با `search_path` ثابت است. Runtime فقط EXECUTE روی همین تابع دارد؛ هیچ SELECT مستقیمی بر جدول‌های authorization، evidence، Opening یا Posting اضافه نمی‌شود.
+تابع ثابت `accounting.read_effective_coa_account_access(date)` دقیقاً یک ردیف برای هر ۸۱ حساب جاری برمی‌گرداند و بر اساس AccountId + AccountCode + DefinitionVersion، سه کانال را مستقل ارزیابی می‌کند. تابع `STABLE SECURITY DEFINER` با `search_path` ثابت است. Migration به نقش داخلی `mdgsm_schema_owner` فقط `USAGE` روی schema `accounting` می‌دهد و آن را اثبات می‌کند؛ Runtime فقط EXECUTE روی همین تابع دارد و هیچ SELECT مستقیمی بر جدول‌های authorization، evidence، Opening یا Posting اضافه نمی‌شود.
 
 ### Manual Journal
 منبع حقیقت فقط آخرین authorization همان AccountCode و DefinitionVersion از Migration 0057 است. آخرین BLOCK، نبود authorization، تعریف کهنه، خارج‌بودن تاریخ از بازه، عدم تطبیق Owner decision/hash/locator، نبود account-decision link، نداشتن شواهد Canonical معتبر برای AccountClass/Nature/NormalBalance/Effective dates یا نامشخص‌بودن NOT_APPLICABLE برای Subledger/Tax همگی BLOCKED می‌مانند. ALLOW فقط در صورت عبور از تمام این شروط گزارش می‌شود. هیچ authorization ساخته یا تغییر داده نمی‌شود.

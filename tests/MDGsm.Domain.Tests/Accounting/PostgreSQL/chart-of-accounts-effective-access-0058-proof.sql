@@ -17,6 +17,14 @@ BEGIN
     ) THEN
         RAISE EXCEPTION 'Migration 0058 proof requires restricted mdgsm_runtime.';
     END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_roles WHERE rolname='mdgsm_schema_owner'
+          AND NOT rolcanlogin AND NOT rolsuper AND NOT rolcreatedb
+          AND NOT rolcreaterole AND NOT rolreplication AND NOT rolbypassrls
+    ) OR NOT has_schema_privilege('mdgsm_schema_owner','accounting','USAGE') THEN
+        RAISE EXCEPTION 'Migration 0058 SECURITY DEFINER owner requires NOLOGIN and schema accounting USAGE.';
+    END IF;
 END;
 $preflight$;
 
