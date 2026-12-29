@@ -24,6 +24,8 @@ psql -X -d "$MDGSM_TEST_DB" -v ON_ERROR_STOP=1 -f tests/MDGsm.Domain.Tests/Accou
 psql -X -d "$MDGSM_TEST_DB" -v ON_ERROR_STOP=1 -f tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-canonical-0054-proof.sql
 bash scripts/ci/test_accounting_fiscal_period_0055.sh
 
+bash scripts/ci/test_accounting_coa_access_0058.sh
+
 mkdir -p artifacts/finance-7d/TestResults
 dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --no-restore \
   --filter "FullyQualifiedName~OpeningBalancePostgresIntegrationTests|FullyQualifiedName~ChartOfAccountsPostgresIntegrationTests" \
@@ -86,3 +88,8 @@ python3 scripts/ci/run_finance_7d_acceptance.py --repo-root "$root" --database "
 # Manual Journal proof runs last: its concurrency fixture is committed only to this
 # marked disposable database after all baseline Accounting/Finance acceptance gates.
 bash scripts/ci/test_accounting_manual_journal_0057.sh
+
+dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --no-restore \
+  --filter "FullyQualifiedName~AccountingClientWireContractTests" \
+  --logger "trx;LogFileName=accounting-wire-contract-0058.trx" \
+  --results-directory artifacts/finance-7d/TestResults

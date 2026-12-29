@@ -28,6 +28,7 @@ public partial class ChartOfAccountsWindow : Window
 
     private async void ChartOfAccountsWindow_Loaded(object sender, RoutedEventArgs e)
     {
+        EffectiveDatePicker.SelectedDate ??= DateTime.Today;
         await LoadCatalogAsync();
     }
 
@@ -61,17 +62,20 @@ public partial class ChartOfAccountsWindow : Window
         {
             var group = (GroupFilter.SelectedItem as ComboBoxItem)?.Tag?.ToString();
             var lifecycle = (LifecycleFilter.SelectedItem as ComboBoxItem)?.Tag?.ToString();
+            var effectiveDate = DateOnly.FromDateTime((EffectiveDatePicker.SelectedDate ?? DateTime.Today).Date);
             var catalog = await _session.Connection.ChartOfAccountsApiClient.GetCatalogAsync(
                 _session.AccessToken,
                 SearchBox.Text,
                 string.IsNullOrWhiteSpace(group) ? null : group,
-                string.IsNullOrWhiteSpace(lifecycle) ? null : lifecycle);
+                string.IsNullOrWhiteSpace(lifecycle) ? null : lifecycle,
+                effectiveDate: effectiveDate);
 
             BuildTree(catalog);
             StatusText.Text =
                 $"{ToPersianDigits(catalog.MatchedAccountCount)} نتیجه از {ToPersianDigits(catalog.TotalAccountCount)} حساب؛ " +
                 $"{ToPersianDigits(catalog.VisibleAccountCount)} گره درخت نمایش داده شده است. " +
-                $"نسخهٔ درخت: {ToPersianDigits(catalog.HierarchyVersion)}";
+                $"نسخهٔ درخت: {ToPersianDigits(catalog.HierarchyVersion)} · " +
+                $"تاریخ ارزیابی: {FormatPersianDate(catalog.EffectiveDate)}";
         }
         catch (ApiClientException exception)
         {
@@ -191,6 +195,32 @@ public partial class ChartOfAccountsWindow : Window
         AddPair("Postable", RenderBoolean(account.Postable));
         AddPair("Direct Posting Allowed", RenderBoolean(account.DirectPostingAllowed));
         AddNotice("فعال‌بودن حساب در کدینگ به‌تنهایی مجوز ثبت سند نیست. پذیرش Rule و مجوز مستقل Posting همچنان الزامی است.");
+
+        AddSection("دسترسی مؤثر سه کانال حسابداری");
+        AddPair("تاریخ ارزیابی", FormatPersianDate(account.EffectiveAccess.EvaluatedOn));
+        AddPair("Manual Journal", account.EffectiveAccess.Manual.Status);
+        AddPair("مانع Manual", account.EffectiveAccess.Manual.BlockerCode ?? "مجاز در تاریخ ارزیابی");
+        AddPair("نسخه مجوز Manual", account.EffectiveAccess.Manual.AuthorizationVersion is { } manualVersion
+            ? ToPersianDigits(manualVersion) : "ثبت نشده");
+        AddPair("تصمیم Manual", account.EffectiveAccess.Manual.DecisionRef is { } manualDecision
+            ? $"{manualDecision} · نسخه {account.EffectiveAccess.Manual.DecisionVersion}" : "بدون تصمیم مؤثر");
+        AddPair("شاهد Manual", account.EffectiveAccess.Manual.SourceLocator ?? "ثبت نشده");
+        AddDivider();
+        AddPair("Opening Balance", account.EffectiveAccess.Opening.Status);
+        AddPair("مانع Opening", account.EffectiveAccess.Opening.BlockerCode ?? "مجاز در تاریخ ارزیابی");
+        AddPair("نسخه مجوز افتتاحیه", account.EffectiveAccess.Opening.EligibilityVersion is { } openingVersion
+            ? ToPersianDigits(openingVersion) : "ثبت نشده");
+        AddPair("سمت افتتاحیه", account.EffectiveAccess.Opening.NormalSide ?? "تعیین نشده");
+        AddPair("تصمیم افتتاحیه", account.EffectiveAccess.Opening.DecisionRef is { } openingDecision
+            ? $"{openingDecision} · نسخه {account.EffectiveAccess.Opening.DecisionVersion}" : "بدون تصمیم مؤثر");
+        AddPair("شاهد افتتاحیه", account.EffectiveAccess.Opening.SourceLocator ?? "ثبت نشده");
+        AddDivider();
+        AddPair("Automatic Posting", account.EffectiveAccess.Automatic.Status);
+        AddPair("مانع Automatic", account.EffectiveAccess.Automatic.BlockerCode ?? "صرفاً وابسته به رویداد/خط");
+        AddPair("رویدادهای کاندید", ToPersianDigits(account.EffectiveAccess.Automatic.CandidateEventCount));
+        AddPair("Validator فعال", ToPersianDigits(account.EffectiveAccess.Automatic.ActiveValidatorCount));
+        AddPair("Rule پذیرفته‌شده", ToPersianDigits(account.EffectiveAccess.Automatic.AcceptedRuleCount));
+        AddNotice("EVENT_SCOPED مجوز عمومی حساب نیست. تصمیم نهایی هر خط فقط در Posting Writer مرکزی و با کنترل رویداد، Rule، Validator، مالیات و دوره مالی انجام می‌شود.");
 
         AddSection("منشأ و تصمیمات");
         AddPair("تصمیم عنوان", account.TitleDecisionRef);

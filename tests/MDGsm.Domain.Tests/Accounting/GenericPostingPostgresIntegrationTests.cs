@@ -19,7 +19,18 @@ public sealed class GenericPostingPostgresIntegrationTests
         await using var connection = await dataSource.OpenConnectionAsync();
         await AssertDisposablePostgreSql18Async(connection);
 
-        var counts = await ReadCoreCountsAsync(connection);
+        // The Finance/Persons integration pipeline shares this disposable database.
+        // Keep both snapshots on one read-only MVCC view so another test's committed
+        // Opening Balance fixture cannot look like a mutation by Migration 0053.
+        await using var snapshotTransaction = await connection.BeginTransactionAsync(
+            System.Data.IsolationLevel.RepeatableRead);
+        await using (var readOnly = new NpgsqlCommand(
+            "SET TRANSACTION READ ONLY;", connection, snapshotTransaction))
+        {
+            await readOnly.ExecuteNonQueryAsync();
+        }
+
+        var counts = await ReadCoreCountsAsync(connection, snapshotTransaction);
         Assert.Equal(0L, counts.ActiveSourceValidators);
         Assert.Equal(0L, counts.PostingRules);
         Assert.Equal(0L, counts.ApprovedTaxPolicies);
@@ -32,13 +43,13 @@ public sealed class GenericPostingPostgresIntegrationTests
         Assert.Equal(81L, counts.UsableAccounts);
         Assert.Equal(0L, counts.AccountsNotBlocked);
 
-        var eventCode = await ScalarStringAsync(connection, """
+        var eventCode = await ScalarStringAsync(connection, snapshotTransaction, """
             SELECT event_code
               FROM accounting.coa_financial_events
              ORDER BY event_code
              LIMIT 1;
             """);
-        var accountCode = await ScalarStringAsync(connection, """
+        var accountCode = await ScalarStringAsync(connection, snapshotTransaction, """
             SELECT account_code
               FROM accounting.coa_current_chart_of_accounts
              WHERE account_code<>'110809'
@@ -69,7 +80,7 @@ public sealed class GenericPostingPostgresIntegrationTests
         Assert.False(account.CanAutomatedPost(eventCode, new DateOnly(2026, 1, 1), recognitionEvidencePresent: true));
         Assert.False(account.CanManualPost(eventCode, new DateOnly(2026, 1, 1), recognitionEvidencePresent: true));
 
-        var period = await ReadFirstFiscalPeriodAsync(connection);
+        var period = await ReadFirstFiscalPeriodAsync(connection, snapshotTransaction);
         if (period is not null)
         {
             var periods = new PostgresFiscalPeriodCatalog(dataSource);
@@ -86,8 +97,9 @@ public sealed class GenericPostingPostgresIntegrationTests
         // Migration 0053 is infrastructure custody only. This acceptance suite proves
         // the gates are still closed; it does not manufacture an Accepted Rule or
         // a postable account merely to force a successful business posting.
-        var after = await ReadCoreCountsAsync(connection);
+        var after = await ReadCoreCountsAsync(connection, snapshotTransaction);
         Assert.Equal(counts, after);
+        await snapshotTransaction.CommitAsync();
     }
 
     private static async Task AssertDisposablePostgreSql18Async(NpgsqlConnection connection)
@@ -102,7 +114,9 @@ public sealed class GenericPostingPostgresIntegrationTests
         Assert.Contains("MDGSM_DISPOSABLE_TEST_DB", reader.GetString(1), StringComparison.Ordinal);
     }
 
-    private static async Task<CoreCounts> ReadCoreCountsAsync(NpgsqlConnection connection)
+    private static async Task<CoreCounts> ReadCoreCountsAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction)
     {
         await using var command = new NpgsqlCommand("""
             SELECT
@@ -124,7 +138,7 @@ public sealed class GenericPostingPostgresIntegrationTests
                 (SELECT count(*) FROM accounting.coa_current_chart_of_accounts
                   WHERE account_code<>'110809'
                     AND (posting_eligibility<>'BLOCKED' OR postable IS TRUE OR direct_posting_allowed IS TRUE));
-            """, connection);
+            """, connection, transaction);
         await using var reader = await command.ExecuteReaderAsync();
         Assert.True(await reader.ReadAsync());
         return new CoreCounts(
@@ -133,21 +147,26 @@ public sealed class GenericPostingPostgresIntegrationTests
             reader.GetInt64(8),reader.GetInt64(9),reader.GetInt64(10),reader.GetInt64(11));
     }
 
-    private static async Task<string> ScalarStringAsync(NpgsqlConnection connection, string sql)
+    private static async Task<string> ScalarStringAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        string sql)
     {
-        await using var command = new NpgsqlCommand(sql, connection);
+        await using var command = new NpgsqlCommand(sql, connection, transaction);
         return (string)(await command.ExecuteScalarAsync() ??
             throw new InvalidOperationException("The expected canonical Accounting scalar was absent."));
     }
 
-    private static async Task<PeriodFixture?> ReadFirstFiscalPeriodAsync(NpgsqlConnection connection)
+    private static async Task<PeriodFixture?> ReadFirstFiscalPeriodAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction)
     {
         await using var command = new NpgsqlCommand("""
             SELECT organization_id,period_id,starts_on
               FROM accounting.fiscal_periods
              ORDER BY starts_on,period_id
              LIMIT 1;
-            """, connection);
+            """, connection, transaction);
         await using var reader = await command.ExecuteReaderAsync();
         if (!await reader.ReadAsync())
             return null;

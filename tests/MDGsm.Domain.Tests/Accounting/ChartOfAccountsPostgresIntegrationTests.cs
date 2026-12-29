@@ -31,7 +31,8 @@ public sealed class ChartOfAccountsPostgresIntegrationTests
         var catalog = await service.GetCatalogAsync(
             connection, transaction, new ChartOfAccountsQueryRequest(), CancellationToken.None);
 
-        Assert.Equal("ChartOfAccounts/1.0", catalog.ContractVersion);
+        Assert.Equal("ChartOfAccounts/2.0", catalog.ContractVersion);
+        Assert.NotEqual(default, catalog.EffectiveDate);
         Assert.True(catalog.HierarchyVersion > 0);
         Assert.Equal(81, catalog.TotalAccountCount);
         Assert.Equal(81, catalog.MatchedAccountCount);
@@ -51,6 +52,12 @@ public sealed class ChartOfAccountsPostgresIntegrationTests
             Assert.Equal("BLOCKED", account.PostingEligibility);
             Assert.NotEqual(true, account.Postable);
             Assert.NotEqual(true, account.DirectPostingAllowed);
+            Assert.Equal(account.AccountCode, account.EffectiveAccess.AccountCode);
+            Assert.Equal(account.DefinitionVersion, account.EffectiveAccess.DefinitionVersion);
+            Assert.Equal(catalog.EffectiveDate, account.EffectiveAccess.EvaluatedOn);
+            AssertManualAccessProjection(account, catalog.EffectiveDate);
+            AssertOpeningAccessProjection(account);
+            AssertAutomaticAccessProjection(account);
             Assert.Equal(12, account.Features.Count);
             Assert.Equal(12, account.Features.Select(feature => feature.FeatureName)
                 .Distinct(StringComparer.Ordinal).Count());
@@ -133,7 +140,89 @@ public sealed class ChartOfAccountsPostgresIntegrationTests
             CancellationToken.None);
         Assert.Equal(81, active.MatchedAccountCount);
 
+        var historicalDate = new DateOnly(2026, 6, 30);
+        var historical = await service.GetCatalogAsync(
+            connection, transaction,
+            new ChartOfAccountsQueryRequest(EffectiveDate: historicalDate),
+            CancellationToken.None);
+        Assert.Equal(historicalDate, historical.EffectiveDate);
+        Assert.All(Flatten(historical.Groups.SelectMany(group => group.Accounts)), account =>
+        {
+            Assert.Equal(historicalDate, account.EffectiveAccess.EvaluatedOn);
+            Assert.NotEqual("ALLOW", account.EffectiveAccess.Automatic.Status);
+        });
+
         await transaction.CommitAsync();
+    }
+
+    private static void AssertManualAccessProjection(
+        ChartOfAccountsAccountDto account,
+        DateOnly evaluatedOn)
+    {
+        var access = account.EffectiveAccess.Manual;
+        Assert.True(access.Status is "ALLOW" or "BLOCKED",
+            $"Unexpected Manual access status for {account.AccountCode}: {access.Status}.");
+
+        if (access.Status == "BLOCKED")
+        {
+            Assert.False(string.IsNullOrWhiteSpace(access.BlockerCode));
+            return;
+        }
+
+        Assert.Equal<int?>(account.DefinitionVersion, access.AccountDefinitionVersion);
+        Assert.True(access.AuthorizationVersion is > 0);
+        Assert.Equal("ALLOW", access.Disposition);
+        Assert.True(access.EffectiveFrom.HasValue);
+        Assert.True(access.EffectiveFrom.Value <= evaluatedOn);
+        Assert.True(!access.EffectiveTo.HasValue || access.EffectiveTo.Value >= evaluatedOn);
+        Assert.False(string.IsNullOrWhiteSpace(access.DecisionRef));
+        Assert.True(access.DecisionVersion is > 0);
+        Assert.False(string.IsNullOrWhiteSpace(access.SourceRef));
+        Assert.Matches("^[A-Fa-f0-9]{64}$", access.SourceSha256 ?? string.Empty);
+        Assert.False(string.IsNullOrWhiteSpace(access.SourceLocator));
+        Assert.True(string.IsNullOrWhiteSpace(access.BlockerCode));
+    }
+
+    private static void AssertOpeningAccessProjection(ChartOfAccountsAccountDto account)
+    {
+        var access = account.EffectiveAccess.Opening;
+        Assert.True(access.Status is "ALLOW" or "BLOCKED",
+            $"Unexpected Opening access status for {account.AccountCode}: {access.Status}.");
+
+        if (access.Status == "BLOCKED")
+        {
+            Assert.False(string.IsNullOrWhiteSpace(access.BlockerCode));
+            return;
+        }
+
+        Assert.Equal<int?>(account.DefinitionVersion, access.AccountDefinitionVersion);
+        Assert.True(access.EligibilityVersion is > 0);
+        Assert.Equal("ALLOW", access.Disposition);
+        Assert.True(access.NormalSide is "DEBIT" or "CREDIT");
+        Assert.False(string.IsNullOrWhiteSpace(access.DecisionRef));
+        Assert.True(access.DecisionVersion is > 0);
+        Assert.False(string.IsNullOrWhiteSpace(access.SourceRef));
+        Assert.Matches("^[A-Fa-f0-9]{64}$", access.SourceSha256 ?? string.Empty);
+        Assert.False(string.IsNullOrWhiteSpace(access.SourceLocator));
+        Assert.True(string.IsNullOrWhiteSpace(access.BlockerCode));
+    }
+
+    private static void AssertAutomaticAccessProjection(ChartOfAccountsAccountDto account)
+    {
+        var access = account.EffectiveAccess.Automatic;
+        Assert.True(access.Status is "BLOCKED" or "EVENT_SCOPED",
+            $"Unexpected Automatic access status for {account.AccountCode}: {access.Status}.");
+
+        if (access.Status == "BLOCKED")
+        {
+            Assert.False(string.IsNullOrWhiteSpace(access.BlockerCode));
+            return;
+        }
+
+        Assert.True(access.CandidateEventCount > 0);
+        Assert.True(access.ActiveValidatorCount > 0);
+        Assert.True(access.AcceptedRuleCount > 0);
+        Assert.True(string.IsNullOrWhiteSpace(access.BlockerCode));
     }
 
     private static IEnumerable<ChartOfAccountsAccountDto> Flatten(

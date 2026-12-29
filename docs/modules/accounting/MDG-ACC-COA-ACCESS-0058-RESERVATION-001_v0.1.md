@@ -7,7 +7,7 @@
 | تاریخ | 2026-12-29 |
 | Custody | WG-0 |
 | Owner | Accounting |
-| وضعیت | RESERVED — SQL NOT AUTHORIZED |
+| وضعیت | AUTHORIZED_IN_PR — bounded read-only 0058 implementation |
 | Parent baseline | main at e49699f3708c7f0048b0f02192b7b55c33d0d26e |
 | Migration | 0058 |
 | مصرف‌کننده | Chart of Accounts API / Desktop read-only catalog |
@@ -77,4 +77,4 @@ COA فعلی، ۸۱ حساب را با hierarchy، عناوین، ۱۲ ویژگ�
 
 هیچ SQL/DDL یا schema apply در این رزرو اجرا نمی‌شود. این رزرو شامل موارد زیر نیست: مجازکردن هیچ حسابی، تغییر ۱۲ ویژگی Canonical، بازنویسی 0054، seed مجوز Manual/Opening، ایجاد Accepted Posting Rule یا ACTIVE validator، اتصال ماژول‌های Sales/Inventory/RepairOperations/Purchasing/Treasury، تغییر role/LOGIN/credential، broad table grant، Production apply، Posting Release، Go-Live یا ایجاد سند مالی.
 
-پس از merge رزرو و ثبت مجوز اجرای محدود مالک، PR پیاده‌سازی باید حاوی migration واقعی 0058، تابع read-only، اتصال API/Desktop، ACL، کد و آزمون‌های اجرایی باشد؛ PR مستندات‌محور جایگزین پیاده‌سازی نیست.
+پس از merge رزرو PR #315، مالک اجرای محدود همین محدوده را برای PR پیاده‌سازی 0058 مجاز کرد. SQL، تابع read-only، اتصال API/Desktop، ACL و آزمون‌های PostgreSQL 18.6 در PR پیاده‌سازی ارائه می‌شوند. این مجوز هیچ ALLOW/Rule/Validator جدید، Production apply، Posting Release یا Go-Live را شامل نمی‌شود. اصلاح write-time guardهای Manual 0057 باید در migration append-only بعدی انجام شود.

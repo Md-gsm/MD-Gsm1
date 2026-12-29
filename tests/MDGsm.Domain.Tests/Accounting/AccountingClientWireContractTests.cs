@@ -78,6 +78,34 @@ public sealed class AccountingClientWireContractTests
             new Wire.ManualAccountAuthorizationResponse("RECORDED","110101",2,1,auditId));
     }
 
+
+    [Fact]
+    public void ChartOfAccountsEffectiveAccessWireModelsMatchServerOwnedContracts()
+    {
+        var evaluatedOn = new DateOnly(2026, 12, 29);
+        AssertWireEquivalent(
+            new Server.ChartOfAccountsCatalogResponse("ChartOfAccounts/2.0", 8, evaluatedOn,
+                81, 81, 81, Array.Empty<Server.ChartOfAccountsGroupDto>()),
+            new Wire.ChartOfAccountsCatalogResponse("ChartOfAccounts/2.0", 8, evaluatedOn,
+                81, 81, 81, Array.Empty<Wire.ChartOfAccountsGroupDto>()));
+
+        AssertWireEquivalent(
+            new Server.ChartOfAccountsEffectiveAccessDto("110101", 8, evaluatedOn,
+                new Server.ChartOfAccountsManualAccessDto("BLOCKED", null, null, null, null, null,
+                    null, null, null, null, null, "MANUAL_AUTHORIZATION_MISSING"),
+                new Server.ChartOfAccountsOpeningAccessDto("BLOCKED", null, null, null, null,
+                    null, null, null, null, null, "OPENING_ELIGIBILITY_MISSING"),
+                new Server.ChartOfAccountsAutomaticAccessDto("BLOCKED", 0, 0, 0,
+                    "AUTOMATIC_SOURCE_VALIDATOR_NOT_ACTIVE")),
+            new Wire.ChartOfAccountsEffectiveAccessDto("110101", 8, evaluatedOn,
+                new Wire.ChartOfAccountsManualAccessDto("BLOCKED", null, null, null, null, null,
+                    null, null, null, null, null, "MANUAL_AUTHORIZATION_MISSING"),
+                new Wire.ChartOfAccountsOpeningAccessDto("BLOCKED", null, null, null, null,
+                    null, null, null, null, null, "OPENING_ELIGIBILITY_MISSING"),
+                new Wire.ChartOfAccountsAutomaticAccessDto("BLOCKED", 0, 0, 0,
+                    "AUTOMATIC_SOURCE_VALIDATOR_NOT_ACTIVE")));
+    }
+
     private static void AssertWireEquivalent<TServer,TClient>(TServer server,TClient client)
     {
         var left=JsonSerializer.SerializeToNode(server,JsonOptions);

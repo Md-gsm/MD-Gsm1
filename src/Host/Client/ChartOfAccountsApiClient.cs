@@ -1,6 +1,7 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Globalization;
 using MDGsm.Client;
 
 namespace MDGsm.Host.Client;
@@ -23,7 +24,8 @@ public sealed class ChartOfAccountsApiClient(HttpClient httpClient)
         string? search = null,
         string? groupCode = null,
         string? lifecycleStatus = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        DateOnly? effectiveDate = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(accessToken);
 
@@ -31,6 +33,7 @@ public sealed class ChartOfAccountsApiClient(HttpClient httpClient)
         AddQuery(query, "search", search);
         AddQuery(query, "group", groupCode);
         AddQuery(query, "status", lifecycleStatus);
+        AddQuery(query, "effectiveDate", effectiveDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         var route = "api/v1/accounting/chart-of-accounts" +
             (query.Count == 0 ? string.Empty : "?" + string.Join("&", query));
 
@@ -66,7 +69,8 @@ public sealed class ChartOfAccountsApiClient(HttpClient httpClient)
 
     private static void ValidateCatalog(ChartOfAccountsCatalogResponse catalog)
     {
-        if (!string.Equals(catalog.ContractVersion, "ChartOfAccounts/1.0", StringComparison.Ordinal) ||
+        if (!string.Equals(catalog.ContractVersion, "ChartOfAccounts/2.0", StringComparison.Ordinal) ||
+            catalog.EffectiveDate == default ||
             catalog.HierarchyVersion <= 0 ||
             catalog.TotalAccountCount < 1 ||
             catalog.MatchedAccountCount < 0 ||
@@ -104,7 +108,7 @@ public sealed class ChartOfAccountsApiClient(HttpClient httpClient)
                     account.ParentAccountCode is not null)
                     throw new InvalidDataException("Accounting returned an invalid group/account hierarchy.");
 
-                ValidateNode(account, catalog.HierarchyVersion);
+                ValidateNode(account, catalog.HierarchyVersion, catalog.EffectiveDate);
             }
         }
 
@@ -114,6 +118,44 @@ public sealed class ChartOfAccountsApiClient(HttpClient httpClient)
         if (all.Any(account => account.IsContextNode) &&
             all.All(account => account.IsContextNode))
             throw new InvalidDataException("Accounting returned only hierarchy context nodes.");
+    }
+
+
+    private static void ValidateEffectiveAccess(ChartOfAccountsAccountDto account, DateOnly effectiveDate)
+    {
+        var access = account.EffectiveAccess;
+        if (access is null || access.AccountCode != account.AccountCode ||
+            access.DefinitionVersion != account.DefinitionVersion || access.EvaluatedOn != effectiveDate ||
+            access.Manual is null || access.Opening is null || access.Automatic is null)
+            throw new InvalidDataException($"Accounting returned an unbound effective-access row for {account.AccountCode}.");
+
+        if (access.Manual.Status is not ("ALLOW" or "BLOCKED") ||
+            (access.Manual.Status == "BLOCKED" && string.IsNullOrWhiteSpace(access.Manual.BlockerCode)) ||
+            (access.Manual.Status == "ALLOW" &&
+                (access.Manual.AccountDefinitionVersion != account.DefinitionVersion ||
+                 access.Manual.AuthorizationVersion is null or <= 0 || access.Manual.Disposition != "ALLOW" ||
+                 string.IsNullOrWhiteSpace(access.Manual.DecisionRef) || access.Manual.DecisionVersion is null or <= 0 ||
+                 string.IsNullOrWhiteSpace(access.Manual.SourceRef) || access.Manual.SourceSha256?.Length != 64 ||
+                 string.IsNullOrWhiteSpace(access.Manual.SourceLocator))))
+            throw new InvalidDataException($"Accounting returned invalid Manual access for {account.AccountCode}.");
+
+        if (access.Opening.Status is not ("ALLOW" or "BLOCKED") ||
+            (access.Opening.Status == "BLOCKED" && string.IsNullOrWhiteSpace(access.Opening.BlockerCode)) ||
+            (access.Opening.Status == "ALLOW" &&
+                (access.Opening.AccountDefinitionVersion != account.DefinitionVersion ||
+                 access.Opening.EligibilityVersion is null or <= 0 || access.Opening.Disposition != "ALLOW" ||
+                 access.Opening.NormalSide is not ("DEBIT" or "CREDIT") ||
+                 string.IsNullOrWhiteSpace(access.Opening.DecisionRef) || access.Opening.DecisionVersion is null or <= 0 ||
+                 string.IsNullOrWhiteSpace(access.Opening.SourceRef) || access.Opening.SourceSha256?.Length != 64 ||
+                 string.IsNullOrWhiteSpace(access.Opening.SourceLocator))))
+            throw new InvalidDataException($"Accounting returned invalid Opening Balance access for {account.AccountCode}.");
+
+        if (access.Automatic.Status is not ("BLOCKED" or "EVENT_SCOPED") ||
+            (access.Automatic.Status == "BLOCKED" && string.IsNullOrWhiteSpace(access.Automatic.BlockerCode)) ||
+            (access.Automatic.Status == "EVENT_SCOPED" &&
+                (access.Automatic.CandidateEventCount <= 0 || access.Automatic.ActiveValidatorCount <= 0 ||
+                 access.Automatic.AcceptedRuleCount <= 0 || access.Automatic.BlockerCode is not null)))
+            throw new InvalidDataException($"Accounting returned invalid or account-wide Automatic access for {account.AccountCode}.");
     }
 
     private static void Collect(ChartOfAccountsAccountDto account, ICollection<ChartOfAccountsAccountDto> all)
@@ -126,7 +168,7 @@ public sealed class ChartOfAccountsApiClient(HttpClient httpClient)
             Collect(child, all);
     }
 
-    private static void ValidateNode(ChartOfAccountsAccountDto account, int hierarchyVersion)
+    private static void ValidateNode(ChartOfAccountsAccountDto account, int hierarchyVersion, DateOnly effectiveDate)
     {
         if (account.AccountId == Guid.Empty ||
             account.DefinitionVersion <= 0 ||
@@ -193,8 +235,11 @@ public sealed class ChartOfAccountsApiClient(HttpClient httpClient)
             string.IsNullOrWhiteSpace(account.Subledger.ReconciliationMethod) ||
             account.Subledger.PostingEligibility != "BLOCKED" ||
             account.Subledger.RuntimeReconciliationEnabled ||
+            account.EffectiveAccess is null ||
             account.Children is null)
             throw new InvalidDataException($"Accounting returned an incomplete, unverified or Posting-enabled account definition for {account.AccountCode}.");
+
+        ValidateEffectiveAccess(account, effectiveDate);
 
         if (account.Level == 3)
         {
@@ -222,7 +267,7 @@ public sealed class ChartOfAccountsApiClient(HttpClient httpClient)
                 child.ParentNodeCode != account.AccountCode ||
                 child.AccountGroupCode != account.AccountGroupCode)
                 throw new InvalidDataException($"Accounting returned a detached account node for {child.AccountCode}.");
-            ValidateNode(child, hierarchyVersion);
+            ValidateNode(child, hierarchyVersion, effectiveDate);
         }
     }
 }

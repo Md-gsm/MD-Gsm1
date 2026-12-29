@@ -54,6 +54,8 @@ jobs:
         with:
           python-version: '3.12'
       - run: python scripts/ci/validate_persons_gates.py --gate spec
+      - name: Validate Accounting 0058 effective COA access contract
+        run: python scripts/ci/validate_accounting_coa_effective_access_0058.py
       - name: Validate owner-approved IdentityAccess Permission Catalog v2.0
         run: python scripts/ci/validate_identityaccess_permission_catalog.py
       - name: Validate IdentityAccess Resource Registry and fail-closed resolvers
@@ -196,7 +198,7 @@ jobs:
           role_checks="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT (r.rolcanlogin AND NOT r.rolsuper AND NOT r.rolcreatedb AND NOT r.rolcreaterole AND NOT r.rolreplication AND NOT r.rolbypassrls AND NOT r.rolinherit)::text || '|' || has_database_privilege('migration_runner',current_database(),'CREATE')::text || '|' || has_schema_privilege('migration_runner','public','CREATE')::text || '|' || (SELECT count(*) FROM pg_auth_members m WHERE m.member=r.oid)::text FROM pg_roles r WHERE r.rolname='migration_runner';")"
           test "$role_checks" = 'true|false|false|1'
           history="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;")"
-          test "$history" = '48|57'
+          test "$history" = '49|58'
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_identityaccess_migration_0035.sh
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_identityaccess_migration_0036.sh
           # Dedicated Linux PostgreSQL 18 proof for Accounting COA Migration 0037.
@@ -240,7 +242,7 @@ jobs:
           psql -d postgres -v ON_ERROR_STOP=1 -c "COMMENT ON DATABASE \"$restore_db\" IS 'MDGSM_DISPOSABLE_TEST_DB; IdentityAccess migration restore proof';"
           pg_restore --exit-on-error --dbname "$restore_db" "$backup_file"
           restored_history="$(psql -d "$restore_db" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;")"
-          test "$restored_history" = '48|57'
+          test "$restored_history" = '49|58'
           MDGSM_TEST_DB="$restore_db" bash scripts/ci/test_identityaccess_migration_0036.sh
           restored_organization_tables="$(psql -d "$restore_db" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'organization' AND table_type = 'BASE TABLE';")"
           test "$restored_organization_tables" = '22'
@@ -287,7 +289,7 @@ jobs:
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-restore
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-build
           history="$(psql -d "$IDENTITYACCESS_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;")"
-          test "$history" = '48|57'
+          test "$history" = '49|58'
           MDGSM_TEST_DB="$IDENTITYACCESS_TEST_DB" bash scripts/ci/test_identityaccess_migration_0036.sh
           owner_binding_table="$(psql -d "$IDENTITYACCESS_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM information_schema.tables WHERE table_schema='identity' AND table_name='product_owner_bindings' AND table_type='BASE TABLE';")"
           test "$owner_binding_table" = '1'
@@ -366,6 +368,9 @@ jobs:
         run: dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --filter "FullyQualifiedName~IdentityAccessAuthorizationLinearizationPostgresProofTests" --no-restore --logger "console;verbosity=normal"
       - name: Run explicit IdentityAccess transaction-scoped authorization guard PostgreSQL proof
         run: dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --filter "FullyQualifiedName~IdentityAccessTransactionScopedAuthorizationGuardPostgresProofTests" --no-restore --logger "console;verbosity=normal"
+      - name: Run Accounting COA Migration 0058 effective-access PostgreSQL 18 proof
+        shell: bash
+        run: bash scripts/ci/test_accounting_coa_access_0058.sh
       - name: Run isolated Accounting AP-03/AP-04 PostgreSQL 18 proof
         shell: bash
         run: bash scripts/ci/test_accounting_postgres_ap03_ap04.sh

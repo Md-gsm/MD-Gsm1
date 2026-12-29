@@ -3,6 +3,7 @@ using System.Text.Json;
 using MDGsm.Accounting.Application;
 using MDGsm.Accounting.Contracts;
 using Npgsql;
+using NpgsqlTypes;
 
 namespace MDGsm.Accounting.Infrastructure;
 
@@ -19,65 +20,43 @@ public sealed class PostgresChartOfAccountsQueryStore : IChartOfAccountsQuerySto
 
     private const string AccountSql = """
         SELECT
-            group_code,
-            group_ordinal::integer,
-            group_title_fa,
-            account_id,
-            account_code,
-            title_fa,
-            title_en,
-            title_version,
-            title_decision_ref,
-            hierarchy_version,
-            canonical_level,
-            parent_node_code,
-            parent_node_kind,
-            parent_account_code,
-            definition_version,
-            canonical_status,
-            account_status,
-            release_scope,
-            posting_eligibility,
-            postable,
-            direct_posting_allowed,
-            account_class,
-            nature,
-            normal_balance,
-            effective_from,
-            effective_to,
-            subledger_contract,
-            tax_mode_constraint,
-            definition_reason,
-            registry_source_ref,
-            registry_source_version::integer,
-            registry_source_locator,
-            hierarchy_source_ref,
-            hierarchy_source_version::integer,
-            hierarchy_decision_ref,
-            hierarchy_decision_version::integer,
-            feature_evidence::text,
-            definition_sources::text,
-            hierarchy_sources::text,
-            subledger_contract_version::integer,
-            gl_owner_module,
-            data_owner_module,
-            source_owner_module,
-            subledger_contract_status,
-            subledger_type,
-            reconciliation_method,
-            gl_control_account_code,
-            required_dimensions,
-            required_source_evidence,
-            subledger_contract_payload::text,
-            subledger_posting_eligibility,
-            runtime_reconciliation_enabled
-        FROM accounting.coa_current_chart_of_accounts
-        ORDER BY group_ordinal, canonical_level, account_code;
+            c.group_code,c.group_ordinal::integer,c.group_title_fa,c.account_id,c.account_code,
+            c.title_fa,c.title_en,c.title_version,c.title_decision_ref,c.hierarchy_version,
+            c.canonical_level,c.parent_node_code,c.parent_node_kind,c.parent_account_code,
+            c.definition_version,c.canonical_status,c.account_status,c.release_scope,c.posting_eligibility,
+            c.postable,c.direct_posting_allowed,c.account_class,c.nature,c.normal_balance,
+            c.effective_from,c.effective_to,c.subledger_contract,c.tax_mode_constraint,c.definition_reason,
+            c.registry_source_ref,c.registry_source_version::integer,c.registry_source_locator,
+            c.hierarchy_source_ref,c.hierarchy_source_version::integer,c.hierarchy_decision_ref,
+            c.hierarchy_decision_version::integer,c.feature_evidence::text,c.definition_sources::text,
+            c.hierarchy_sources::text,c.subledger_contract_version::integer,c.gl_owner_module,
+            c.data_owner_module,c.source_owner_module,c.subledger_contract_status,c.subledger_type,
+            c.reconciliation_method,c.gl_control_account_code,c.required_dimensions,c.required_source_evidence,
+            c.subledger_contract_payload::text,c.subledger_posting_eligibility,c.runtime_reconciliation_enabled,
+            access.evaluated_on,
+            access.manual_status,access.manual_authorization_definition_version,access.manual_authorization_version,
+            access.manual_disposition,access.manual_effective_from,access.manual_effective_to,
+            access.manual_decision_ref,access.manual_decision_version,access.manual_source_ref,
+            access.manual_source_sha256,access.manual_source_locator,access.manual_blocker_code,
+            access.opening_status,access.opening_account_definition_version,access.opening_eligibility_version,
+            access.opening_disposition,access.opening_normal_side,access.opening_decision_ref,
+            access.opening_decision_version,access.opening_source_ref,access.opening_source_sha256,
+            access.opening_source_locator,access.opening_blocker_code,
+            access.automatic_status,access.automatic_candidate_event_count,
+            access.automatic_active_validator_count,access.automatic_accepted_rule_count,
+            access.automatic_blocker_code
+        FROM accounting.coa_current_chart_of_accounts c
+        JOIN accounting.read_effective_coa_account_access(@effective_date) access
+          ON access.account_id=c.account_id
+         AND access.account_code=c.account_code
+         AND access.definition_version=c.definition_version
+        ORDER BY c.group_ordinal,c.canonical_level,c.account_code;
         """;
 
     public async Task<ChartOfAccountsQuerySnapshot> LoadAsync(
         DbConnection connection,
         DbTransaction transaction,
+        DateOnly effectiveDate,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(connection);
@@ -93,7 +72,7 @@ public sealed class PostgresChartOfAccountsQueryStore : IChartOfAccountsQuerySto
         }
 
         var accounts = await ReadAccountsAsync(
-            npgsqlConnection, npgsqlTransaction, cancellationToken).ConfigureAwait(false);
+            npgsqlConnection, npgsqlTransaction, effectiveDate, cancellationToken).ConfigureAwait(false);
         if (accounts.Count != 81)
             throw new InvalidDataException(
                 $"The immutable COA read projection must contain exactly 81 usable accounts; received {accounts.Count}.");
@@ -114,15 +93,17 @@ public sealed class PostgresChartOfAccountsQueryStore : IChartOfAccountsQuerySto
                 account.GroupOrdinal))
             .ToArray();
 
-        return new ChartOfAccountsQuerySnapshot(hierarchyVersions[0], groups, accounts);
+        return new ChartOfAccountsQuerySnapshot(effectiveDate, hierarchyVersions[0], groups, accounts);
     }
 
     private static async Task<IReadOnlyList<ChartOfAccountsAccountRow>> ReadAccountsAsync(
         NpgsqlConnection connection,
         NpgsqlTransaction transaction,
+        DateOnly effectiveDate,
         CancellationToken cancellationToken)
     {
         await using var command = new NpgsqlCommand(AccountSql, connection, transaction);
+        command.Parameters.Add("effective_date", NpgsqlDbType.Date).Value = effectiveDate;
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         var accounts = new List<ChartOfAccountsAccountRow>(81);
 
@@ -159,6 +140,22 @@ public sealed class PostgresChartOfAccountsQueryStore : IChartOfAccountsQuerySto
                     reader.GetString(50),
                     reader.GetBoolean(51));
             }
+
+            var effectiveAccess = new ChartOfAccountsEffectiveAccessDto(
+                accountCode, reader.GetInt32(14), reader.GetFieldValue<DateOnly>(52),
+                new ChartOfAccountsManualAccessDto(
+                    reader.GetString(53), NullableInt32(reader, 54), NullableInt32(reader, 55),
+                    NullableString(reader, 56), NullableDate(reader, 57), NullableDate(reader, 58),
+                    NullableString(reader, 59), NullableInt16AsInt32(reader, 60), NullableString(reader, 61),
+                    NullableString(reader, 62)?.Trim(), NullableString(reader, 63), NullableString(reader, 64)),
+                new ChartOfAccountsOpeningAccessDto(
+                    reader.GetString(65), NullableInt32(reader, 66), NullableInt32(reader, 67),
+                    NullableString(reader, 68), NullableString(reader, 69), NullableString(reader, 70),
+                    NullableInt16AsInt32(reader, 71), NullableString(reader, 72), NullableString(reader, 73)?.Trim(),
+                    NullableString(reader, 74), NullableString(reader, 75)),
+                new ChartOfAccountsAutomaticAccessDto(
+                    reader.GetString(76), reader.GetInt32(77), reader.GetInt32(78),
+                    reader.GetInt32(79), NullableString(reader, 80)));
 
             accounts.Add(new ChartOfAccountsAccountRow(
                 reader.GetGuid(3),
@@ -200,7 +197,8 @@ public sealed class PostgresChartOfAccountsQueryStore : IChartOfAccountsQuerySto
                 hierarchyEvidence,
                 subledger,
                 reader.GetString(2),
-                reader.GetInt32(1)));
+                reader.GetInt32(1),
+                effectiveAccess));
         }
 
         return accounts;
@@ -241,6 +239,12 @@ public sealed class PostgresChartOfAccountsQueryStore : IChartOfAccountsQuerySto
                 $"COA {evidenceName} for {accountCode} contains invalid JSON.", exception);
         }
     }
+
+    private static int? NullableInt32(NpgsqlDataReader reader, int ordinal) =>
+        reader.IsDBNull(ordinal) ? null : reader.GetInt32(ordinal);
+
+    private static int? NullableInt16AsInt32(NpgsqlDataReader reader, int ordinal) =>
+        reader.IsDBNull(ordinal) ? null : reader.GetInt16(ordinal);
 
     private static string? NullableString(NpgsqlDataReader reader, int ordinal) =>
         reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);
