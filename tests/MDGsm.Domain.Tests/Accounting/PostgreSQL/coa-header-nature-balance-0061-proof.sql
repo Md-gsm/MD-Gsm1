@@ -1,0 +1,229 @@
+-- Migration 0061 PostgreSQL 18 disposable proof: header Nature/NormalBalance N/A.
+\set ON_ERROR_STOP on
+
+DO $marker$
+BEGIN
+    IF COALESCE((SELECT shobj_description(oid,'pg_database')
+                   FROM pg_database WHERE datname=current_database()),'')
+       NOT LIKE '%MDGSM_DISPOSABLE_TEST_DB%' THEN
+        RAISE EXCEPTION 'Refusing Migration 0061 proof outside a marked disposable database.';
+    END IF;
+    IF current_setting('server_version_num')::integer / 10000 <> 18 THEN
+        RAISE EXCEPTION 'Migration 0061 proof requires PostgreSQL 18.';
+    END IF;
+END;
+$marker$;
+
+BEGIN;
+
+DO $baseline$
+DECLARE
+    v_accounts integer;
+    v_domain_rows integer;
+    v_feature_rows integer;
+    v_targets integer;
+    v_na_fields integer;
+    v_na_features integer;
+    v_source_rows integer;
+    v_current_channels integer;
+    v_manual_blocked integer;
+    v_auto_blocked integer;
+    v_all_posting_blocked integer;
+    v_access_rows integer;
+    v_manual_access_blocked integer;
+    v_auto_access_blocked integer;
+    v_bad_rationale integer;
+    v_bad_sources integer;
+BEGIN
+    SELECT count(*) INTO v_accounts
+      FROM accounting.coa_current_account_definitions d
+      JOIN accounting.coa_account_registry r USING(account_code)
+     WHERE r.record_kind='ACCOUNT' AND r.account_id IS NOT NULL AND r.account_code<>'110809';
+    SELECT count(*) INTO v_domain_rows FROM accounting.coa_current_account_canonical_fields;
+    SELECT count(*) INTO v_feature_rows
+      FROM accounting.coa_current_account_canonical_features;
+    SELECT count(*) INTO v_targets
+      FROM accounting.coa_current_account_definitions
+     WHERE account_code IN ('1104','1106','1107','1108')
+       AND definition_reason LIKE 'Migration 0061:%'
+       AND nature IS NULL AND normal_balance IS NULL
+       AND postable IS FALSE AND direct_posting_allowed IS FALSE
+       AND posting_eligibility='BLOCKED'
+       AND account_status='ACTIVE';
+
+    SELECT count(*) INTO v_na_fields
+      FROM accounting.coa_current_account_canonical_fields
+     WHERE account_code IN ('1104','1106','1107','1108')
+       AND field_name IN ('Nature','NormalBalance')
+       AND field_status='NOT_APPLICABLE'
+       AND canonical_value='null'::jsonb
+       AND candidate_value IS NULL
+       AND source_kind='OWNER_DECISION'
+       AND source_evidence_status='OWNER_DECISION_REFERENCE'
+       AND source_ref='COA-HEADERS-OWNER-DECISION-002'
+       AND source_version=1
+       AND decision_ref='COA-HEADERS-OWNER-DECISION-002'
+       AND decision_version=1
+       AND source_locator LIKE '%§3%'
+       AND rationale IS NOT NULL AND btrim(rationale)<>'';
+
+    SELECT count(*) INTO v_na_features
+      FROM accounting.coa_current_account_canonical_features
+     WHERE account_code IN ('1104','1106','1107','1108')
+       AND feature_name IN ('Nature','NormalBalance')
+       AND feature_status='NOT_APPLICABLE'
+       AND canonical_value='null'::jsonb
+       AND candidate_value IS NULL
+       AND source_kind='OWNER_DECISION'
+       AND source_evidence_status='OWNER_DECISION_REFERENCE'
+       AND source_ref='COA-HEADERS-OWNER-DECISION-002'
+       AND source_version=1
+       AND decision_ref='COA-HEADERS-OWNER-DECISION-002'
+       AND decision_version=1
+       AND rationale IS NOT NULL AND btrim(rationale)<>'';
+
+    SELECT count(*) INTO v_source_rows
+      FROM accounting.coa_account_definition_sources s
+      JOIN accounting.coa_current_account_definitions d
+        ON d.account_code=s.account_code AND d.definition_version=s.definition_version
+     WHERE s.account_code IN ('1104','1106','1107','1108')
+       AND s.attribute_name IN ('nature','normal_balance')
+       AND s.source_ref='COA-HEADERS-OWNER-DECISION-002'
+       AND s.source_version=1
+       AND s.source_value='null'::jsonb
+       AND s.evidence_status='OWNER_DECISION_REFERENCE'
+       AND s.decision_ref='COA-HEADERS-OWNER-DECISION-002'
+       AND s.decision_version=1;
+
+    SELECT count(*) INTO v_current_channels
+      FROM accounting.coa_account_channel_dispositions c
+      JOIN accounting.coa_current_account_definitions d
+        ON d.account_code=c.account_code AND d.definition_version=c.definition_version;
+    SELECT count(*) INTO v_manual_blocked
+      FROM accounting.coa_account_channel_dispositions c
+      JOIN accounting.coa_current_account_definitions d
+        ON d.account_code=c.account_code AND d.definition_version=c.definition_version
+     WHERE c.channel='MANUAL_JOURNAL' AND c.disposition='BLOCKED';
+    SELECT count(*) INTO v_auto_blocked
+      FROM accounting.coa_account_channel_dispositions c
+      JOIN accounting.coa_current_account_definitions d
+        ON d.account_code=c.account_code AND d.definition_version=c.definition_version
+     WHERE c.channel='AUTOMATIC_POSTING' AND c.disposition='BLOCKED';
+    SELECT count(*) INTO v_all_posting_blocked
+      FROM accounting.coa_current_account_definitions
+     WHERE posting_eligibility='BLOCKED' AND postable IS NOT TRUE AND direct_posting_allowed IS NOT TRUE;
+
+    SELECT count(*) INTO v_access_rows
+      FROM accounting.read_effective_coa_account_access(current_date);
+    SELECT count(*) INTO v_manual_access_blocked
+      FROM accounting.read_effective_coa_account_access(current_date)
+     WHERE manual_status='BLOCKED';
+    SELECT count(*) INTO v_auto_access_blocked
+      FROM accounting.read_effective_coa_account_access(current_date)
+     WHERE automatic_status='BLOCKED';
+
+    SELECT count(*) INTO v_bad_rationale
+      FROM accounting.coa_current_account_canonical_fields
+     WHERE field_status IN ('UNRESOLVED','BLOCKED')
+       AND (rationale IS NULL OR btrim(rationale)='');
+    SELECT count(*) INTO v_bad_sources
+      FROM accounting.coa_current_account_canonical_fields
+     WHERE source_ref IS NULL OR btrim(source_ref)=''
+        OR source_version IS NULL OR source_locator IS NULL OR btrim(source_locator)='';
+
+    IF v_accounts<>81 OR v_domain_rows<>2430 OR v_feature_rows<>972
+       OR v_targets<>4 OR v_na_fields<>8 OR v_na_features<>8 OR v_source_rows<>8
+       OR v_current_channels<>162 OR v_manual_blocked<>81 OR v_auto_blocked<>81
+       OR v_all_posting_blocked<>81 OR v_access_rows<>81
+       OR v_manual_access_blocked<>81 OR v_auto_access_blocked<>81
+       OR v_bad_rationale<>0 OR v_bad_sources<>0
+       OR EXISTS (
+           SELECT 1 FROM accounting.coa_current_account_canonical_fields
+            WHERE field_name IN ('Nature','NormalBalance')
+              AND field_status='NOT_APPLICABLE'
+              AND account_code NOT IN ('1104','1106','1107','1108')
+       )
+       OR EXISTS (
+           SELECT 1 FROM accounting.coa_current_account_canonical_fields
+            WHERE account_code IN ('1104','1106','1107','1108')
+              AND field_name IN ('Postable','DirectPostingAllowed')
+              AND (field_status<>'VERIFIED' OR canonical_value<>'false'::jsonb)
+       )
+       OR EXISTS (
+           SELECT 1 FROM accounting.coa_current_account_definitions
+            WHERE account_code IN ('1104','1106','1107','1108')
+              AND (nature IS NOT NULL OR normal_balance IS NOT NULL
+                   OR postable IS DISTINCT FROM FALSE
+                   OR direct_posting_allowed IS DISTINCT FROM FALSE
+                   OR posting_eligibility<>'BLOCKED')
+       )
+       OR EXISTS (SELECT 1 FROM accounting.coa_account_definitions WHERE account_code='110809')
+       OR EXISTS (SELECT 1 FROM accounting.coa_account_definitions WHERE account_code='2115')
+       OR EXISTS (SELECT 1 FROM accounting.posting_rule_versions WHERE status='ACCEPTED')
+       OR EXISTS (SELECT 1 FROM accounting.posting_source_module_registry WHERE status='ACTIVE') THEN
+        RAISE EXCEPTION 'Migration 0061 proof failed: accounts %, Domain rows %, features %, target headers %, N/A Domain %, N/A features %, source rows %, current channel rows %, Manual blocked %, Automatic blocked %, global Posting blocked %, access rows %, Manual access blocked %, Automatic access blocked %, blocker rationale gaps %, source gaps %.',
+            v_accounts,v_domain_rows,v_feature_rows,v_targets,v_na_fields,v_na_features,v_source_rows,
+            v_current_channels,v_manual_blocked,v_auto_blocked,v_all_posting_blocked,v_access_rows,
+            v_manual_access_blocked,v_auto_access_blocked,v_bad_rationale,v_bad_sources
+            USING ERRCODE='23514';
+    END IF;
+END;
+$baseline$;
+
+DO $immutability$
+DECLARE
+    v_state text;
+    v_rejected boolean;
+BEGIN
+    v_rejected:=false;
+    BEGIN
+        UPDATE accounting.coa_account_canonical_field_evidence
+           SET rationale='tamper'
+         WHERE account_code='1104'
+           AND definition_version=(SELECT max(definition_version) FROM accounting.coa_account_definitions WHERE account_code='1104')
+           AND field_name='Nature';
+    EXCEPTION WHEN OTHERS THEN
+        GET STACKED DIAGNOSTICS v_state=RETURNED_SQLSTATE;
+        IF v_state<>'55000' THEN RAISE; END IF;
+        v_rejected:=true;
+    END;
+    IF NOT v_rejected THEN
+        RAISE EXCEPTION 'Migration 0061 Domain NOT_APPLICABLE evidence accepted an UPDATE.';
+    END IF;
+
+    v_rejected:=false;
+    BEGIN
+        DELETE FROM accounting.coa_account_canonical_feature_evidence
+         WHERE account_code='1104'
+           AND definition_version=(SELECT max(definition_version) FROM accounting.coa_account_definitions WHERE account_code='1104')
+           AND feature_name='Nature';
+    EXCEPTION WHEN OTHERS THEN
+        GET STACKED DIAGNOSTICS v_state=RETURNED_SQLSTATE;
+        IF v_state<>'55000' THEN RAISE; END IF;
+        v_rejected:=true;
+    END;
+    IF NOT v_rejected THEN
+        RAISE EXCEPTION 'Migration 0061 Feature NOT_APPLICABLE evidence accepted a DELETE.';
+    END IF;
+
+    v_rejected:=false;
+    BEGIN
+        UPDATE accounting.coa_account_channel_dispositions
+           SET disposition='ALLOW'
+         WHERE account_code='1104'
+           AND definition_version=(SELECT max(definition_version) FROM accounting.coa_account_definitions WHERE account_code='1104')
+           AND channel='MANUAL_JOURNAL';
+    EXCEPTION WHEN OTHERS THEN
+        GET STACKED DIAGNOSTICS v_state=RETURNED_SQLSTATE;
+        IF v_state<>'55000' THEN RAISE; END IF;
+        v_rejected:=true;
+    END;
+    IF NOT v_rejected THEN
+        RAISE EXCEPTION 'Migration 0061 channel disposition accepted mutation.';
+    END IF;
+END;
+$immutability$;
+
+ROLLBACK;
+
+SELECT 'PASS: Migration 0061 exact Owner Decision lineage, four summary-header N/A fields, immutable version history, 81-account read-model completeness and all Manual/Automatic/Posting gates remain BLOCKED.' AS migration_0061_result;
