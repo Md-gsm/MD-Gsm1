@@ -105,15 +105,20 @@ for path in (
     "scripts/ci/test_accounting_coa_header_attributes_0061.sh",
     "scripts/ci/Test-AccountingCoa0061Checksum.ps1",
 ):
-    if path not in finance_workflow or path not in persons_workflow:
-        raise SystemExit(f"Finance and Persons workflows must trigger on {path}.")
+    if path not in finance_workflow:
+        raise SystemExit(f"Finance 7D workflow must trigger on {path}.")
+
+if "validate_accounting_coa_header_attributes_0061.py" not in persons_workflow:
+    raise SystemExit("Persons Module Gates must execute the Migration 0061 static validator.")
 
 for content, label in ((runner, "Linux runner"), (windows, "Windows migration runner")):
     if "52|61" not in content or "coa-header-nature-balance-0061-proof.sql" not in content:
         raise SystemExit(f"{label} must use the final 52|61 migration chain and execute the exact PostgreSQL proof.")
 
-if "Test-AccountingCoa0061Checksum.ps1" not in windows or "Test-AccountingCoa0061Checksum.ps1" not in linux_finance:
-    raise SystemExit("Linux/Windows workflows must run Migration 0061 checksum/replay rejection proof.")
+if "test_accounting_coa_header_attributes_0061.sh" not in linux_finance:
+    raise SystemExit("Finance Linux workflow must execute the Migration 0061 PostgreSQL proof.")
+if "Test-AccountingCoa0061Checksum.ps1" not in windows:
+    raise SystemExit("Windows migration workflow must run Migration 0061 checksum/replay rejection proof.")
 if "52|61" not in windows_checksum or "migration_version=61" not in windows_checksum:
     raise SystemExit("Windows checksum proof must pin the exact Migration 0061 ledger row and final history.")
 
