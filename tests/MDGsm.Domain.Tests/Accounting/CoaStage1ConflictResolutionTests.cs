@@ -172,15 +172,20 @@ public sealed class CoaStage1ConflictResolutionTests
     }
 
     [Fact]
-    public void R1_inactive_and_historical_codes_stay_inactive()
+    public void R1_restricted_codes_keep_no_posting_policy_under_active_lifecycle()
     {
-        Assert.Equal(CoaConflictResolutionStatus.HistoricalInactive,
-            CoaStage1ConflictResolutionCatalog.Find("COA-110807-R1-INACTIVE")!.Status);
-        Assert.Equal(CoaConflictResolutionStatus.HistoricalInactive,
-            CoaStage1ConflictResolutionCatalog.Find("COA-6204-HISTORICAL")!.Status);
+        var wip = CoaStage1ConflictResolutionCatalog.Find("COA-110807-R1-NO-WIP")!;
+        var historical = CoaStage1ConflictResolutionCatalog.Find("COA-6204-HISTORICAL")!;
+        Assert.Equal(CoaConflictResolutionStatus.PolicyResolvedCanonicalBlocked, wip.Status);
+        Assert.Equal(CoaConflictResolutionStatus.PolicyResolvedCanonicalBlocked, historical.Status);
+        Assert.True(wip.AcceptedResolution.Contains("account_status=ACTIVE", StringComparison.Ordinal));
+        Assert.True(wip.AcceptedResolution.Contains("محدودیت Canonical/No Posting", StringComparison.Ordinal));
+        Assert.True(historical.AcceptedResolution.Contains("account_status=ACTIVE", StringComparison.Ordinal));
+        Assert.True(historical.AcceptedResolution.Contains("عدم بازاستفاده", StringComparison.Ordinal));
 
         var rounding = CoaStage1ConflictResolutionCatalog.Find("COA-ROUNDING-4107-5106-6205")!;
-        Assert.True(rounding.AcceptedResolution.Contains("6205 جایگزین زیان گردکردن نیست", StringComparison.Ordinal));
+        Assert.True(rounding.AcceptedResolution.Contains("6205", StringComparison.Ordinal));
+        Assert.True(rounding.AcceptedResolution.Contains("account_status=ACTIVE", StringComparison.Ordinal));
         Assert.True(rounding.AcceptedResolution.Contains("حداکثر اختلاف مطلق 1 ریال", StringComparison.Ordinal));
     }
 
@@ -195,14 +200,16 @@ public sealed class CoaStage1ConflictResolutionTests
     }
 
     [Fact]
-    public void Historical_2102_and_2106_stay_inactive_and_2106_is_not_unallocated_receipts()
+    public void Historical_2102_and_2106_keep_canonical_no_posting_restrictions_under_active_lifecycle()
     {
-        var entry = CoaStage1ConflictResolutionCatalog.Find("COA-HISTORICAL-INACTIVE-2102-2106")!;
+        var entry = CoaStage1ConflictResolutionCatalog.Find("COA-CANONICAL-RESTRICTIONS-2102-2106")!;
 
-        Assert.Equal(CoaConflictResolutionStatus.HistoricalInactive, entry.Status);
+        Assert.Equal(CoaConflictResolutionStatus.PolicyResolvedCanonicalBlocked, entry.Status);
         Assert.Equal(new[] { "2102", "2106", "2107" }, entry.AccountCodes);
-        Assert.True(entry.AcceptedResolution.Contains("2106 غیرفعال", StringComparison.Ordinal));
-        Assert.True(entry.AcceptedResolution.Contains("2107 است", StringComparison.Ordinal));
+        Assert.True(entry.AcceptedResolution.Contains("account_status=ACTIVE", StringComparison.Ordinal));
+        Assert.True(entry.AcceptedResolution.Contains("محدودیت Canonical/No Posting", StringComparison.Ordinal));
+        Assert.True(entry.AcceptedResolution.Contains("2106 «سایر بدهی‌های جاری»", StringComparison.Ordinal));
+        Assert.True(entry.AcceptedResolution.Contains("دریافت ورودی تخصیص‌نیافته فقط 2107 است", StringComparison.Ordinal));
         Assert.DoesNotContain("2106", CoaStage1ConflictResolutionCatalog.AccountCreationBlockedCandidates);
     }
 
