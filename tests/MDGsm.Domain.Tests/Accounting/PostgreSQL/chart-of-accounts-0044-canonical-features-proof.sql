@@ -32,10 +32,12 @@ BEGIN
      WHERE account_code IN ('1103','1104','1106','1107','1108','6108','6202')
        AND postable IS FALSE AND direct_posting_allowed IS FALSE;
 
-    IF v_accounts<>81 OR v_definitions<>247 OR v_history<>409
-       OR v_feature_rows<>2952 OR v_feature_sets<>246
+    -- Migration 0061 adds four immutable definition versions and four 12-field
+    -- feature sets. The current projection remains 81 x 12 = 972 records.
+    IF v_accounts<>81 OR v_definitions<>250 OR v_history<>412
+       OR v_feature_rows<>3000 OR v_feature_sets<>250
        OR v_parent_count<>7 OR v_unresolved=0 OR v_blocked=0 THEN
-        RAISE EXCEPTION 'COA 0044 cardinality/status proof failed: current accounts %, definition rows at v3+ (including historical 5106 v3) %, immutable history %, feature rows %, versioned feature sets %, parent guards %, unresolved %, blocked %.',
+        RAISE EXCEPTION 'COA 0044 post-0061 cardinality/status proof failed: current accounts %, definition rows at v3+ %, immutable history %, feature rows %, versioned feature sets %, parent guards %, unresolved %, blocked %.',
             v_accounts,v_definitions,v_history,v_feature_rows,v_feature_sets,v_parent_count,v_unresolved,v_blocked;
     END IF;
 
@@ -66,6 +68,22 @@ BEGIN
     END IF;
 
     IF (SELECT count(*) FROM accounting.coa_current_account_canonical_features)<>972
+       OR (SELECT count(*) FROM accounting.coa_current_account_canonical_features
+            WHERE account_code IN ('1104','1106','1107','1108')
+              AND feature_name IN ('Nature','NormalBalance')
+              AND feature_status='NOT_APPLICABLE'
+              AND canonical_value='null'::jsonb
+              AND source_kind='CONTROLLED_WORKPAPER'
+              AND source_evidence_status='SOURCE_SNAPSHOT'
+              AND source_ref='COA-HEADER-NA-DOMAIN-RULE-0061'
+              AND source_locator LIKE '%MDG-COA-GATE-017%'
+              AND decision_ref IS NULL AND decision_version IS NULL)<>8
+       OR EXISTS (
+            SELECT 1 FROM accounting.coa_current_account_canonical_features
+             WHERE feature_name IN ('Nature','NormalBalance')
+               AND feature_status='NOT_APPLICABLE'
+               AND account_code NOT IN ('1104','1106','1107','1108')
+       )
        OR (SELECT count(*) FROM accounting.coa_current_account_canonical_features
             WHERE account_code='5106' AND feature_name IN ('Nature','NormalBalance')
               AND feature_status='VERIFIED'
