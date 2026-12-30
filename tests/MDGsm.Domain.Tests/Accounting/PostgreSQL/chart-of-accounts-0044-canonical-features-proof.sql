@@ -12,6 +12,11 @@ DECLARE
     v_unresolved integer;
     v_blocked integer;
     v_parent_count integer;
+    v_5106_version integer;
+    v_5106_nature_verified integer;
+    v_5106_normal_balance_verified integer;
+    v_5106_lifecycle_active integer;
+    v_5106_feature_summary text;
 BEGIN
     SELECT count(*) INTO v_accounts
       FROM accounting.coa_current_account_definitions
@@ -99,6 +104,30 @@ BEGIN
         RAISE EXCEPTION 'Canonical feature evidence dispositions are inconsistent with their values.';
     END IF;
 
+    SELECT definition_version INTO v_5106_version
+      FROM accounting.coa_current_account_definitions
+     WHERE account_code='5106';
+
+    SELECT count(*) FILTER (
+               WHERE feature_name='Nature' AND feature_status='VERIFIED'
+                 AND canonical_value='"Expense"'::jsonb),
+           count(*) FILTER (
+               WHERE feature_name='NormalBalance' AND feature_status='VERIFIED'
+                 AND canonical_value='"DEBIT"'::jsonb),
+           count(*) FILTER (
+               WHERE feature_name='LifecycleStatus' AND feature_status='VERIFIED'
+                 AND canonical_value='"ACTIVE"'::jsonb),
+           string_agg(feature_name || ':' || feature_status || ':' || canonical_value::text,
+                      '; ' ORDER BY feature_name)
+      INTO v_5106_nature_verified,v_5106_normal_balance_verified,
+           v_5106_lifecycle_active,v_5106_feature_summary
+      FROM accounting.coa_current_account_canonical_features
+     WHERE account_code='5106';
+
+    RAISE NOTICE 'COA 5106 diagnostic: definition_version %, Nature Expense/VERIFIED %, NormalBalance DEBIT/VERIFIED %, LifecycleStatus ACTIVE/VERIFIED %, features [%].',
+        v_5106_version,v_5106_nature_verified,v_5106_normal_balance_verified,
+        v_5106_lifecycle_active,COALESCE(v_5106_feature_summary,'<none>');
+
     IF (SELECT count(*) FROM accounting.coa_current_account_canonical_features)<>972
        OR (SELECT count(*) FROM accounting.coa_current_account_canonical_features
             WHERE account_code IN ('1104','1106','1107','1108')
@@ -116,14 +145,12 @@ BEGIN
                AND feature_status='NOT_APPLICABLE'
                AND account_code NOT IN ('1104','1106','1107','1108')
        )
-       OR (SELECT count(*) FROM accounting.coa_current_account_canonical_features
-            WHERE account_code='5106' AND feature_name IN ('Nature','NormalBalance')
-              AND feature_status='VERIFIED'
-              AND canonical_value IN ('"Expense"'::jsonb,'"DEBIT"'::jsonb))<>2
-       OR (SELECT count(*) FROM accounting.coa_current_account_canonical_features
-            WHERE account_code='5106' AND feature_name='LifecycleStatus'
-              AND feature_status='VERIFIED' AND canonical_value='"ACTIVE"'::jsonb)<>1 THEN
-        RAISE EXCEPTION 'COA 5106 source-backed Expense/Debit or current ACTIVE lifecycle evidence changed.';
+       OR v_5106_nature_verified<>1
+       OR v_5106_normal_balance_verified<>1
+       OR v_5106_lifecycle_active<>1 THEN
+        RAISE EXCEPTION 'COA 5106 source-backed evidence mismatch: current definition v%, Nature Expense/VERIFIED %, NormalBalance DEBIT/VERIFIED %, LifecycleStatus ACTIVE/VERIFIED %, feature rows [%].',
+            v_5106_version,v_5106_nature_verified,v_5106_normal_balance_verified,
+            v_5106_lifecycle_active,COALESCE(v_5106_feature_summary,'<none>');
     END IF;
 
     IF (SELECT count(*) FROM accounting.coa_current_account_definitions
