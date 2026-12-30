@@ -86,7 +86,7 @@ if f"'{source_sha256}'" not in migration:
 if f"'{source_blob_sha}'" not in migration:
     raise SystemExit(f"Migration 0061 Domain Gate 017 Git blob SHA mismatch; exact blob SHA is {source_blob_sha}.")
 
-if "decision_ref IS NULL" not in migration or "decision_version IS NULL" not in migration:
+if "source_blob_sha IS NULL" not in proof or "decision_ref IS NULL" not in migration or "decision_version IS NULL" not in migration:
     raise SystemExit("Domain N/A evidence must not falsely attribute the N/A decision to COA-HEADERS-OWNER-DECISION-002.")
 for token in (
     "v_accounts<>81",
