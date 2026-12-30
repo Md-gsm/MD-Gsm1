@@ -1504,7 +1504,7 @@ a7c7084194dbdea5d89c08faa20e78b62e846194df387df1dfc8760aec3d29a9  tests/MDGsm.Do
 477f088133968d161a70fea3cad16edd3404a60f074d306e452f5783fc9ef20a  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/finance-7d-acceptance-proof.sql
 f9261d9ffe9fc29af8fbb31d03a366db4369b94c59a1d51e37d6e407767080e2  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/fiscal-period-lifecycle-0055-proof.sql
 786a3a5a1f9362a627fa6a36adeb50207a9dbfa61f373cf36526bf0f0fdc6533  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/initial-fiscal-period-0009-proof.sql
-5c48a22ddd506cdafd1d7717bf74e96398e1a8557a95204e1b1b3f02a5f0f4f4  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/manual-journal-canonical-evidence-0059-proof.sql
+8320a5e138a172552b0a813781553f548844f44eeb360f0b6b9ae1c04400cf25  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/manual-journal-canonical-evidence-0059-proof.sql
 35ee8ee94b628831bbe9f0a2a1f4fecaa01428666d52936a1c62168fd6ccc531  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/manual-journal-lifecycle-0057-proof.sql
 6a4892736b3ffb9f4b964bf1995cc3d54af7004e0f8fafafd0407c4dc1865d93  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/opening-balance-0050-proof.sql
 e72ce3864a75ade2370e7d4cf8170fe2ac9edbf1e8a1772a8cac2b65198a72aa  tests/MDGsm.Domain.Tests/Accounting/PostingMatrixDesignTests.cs
