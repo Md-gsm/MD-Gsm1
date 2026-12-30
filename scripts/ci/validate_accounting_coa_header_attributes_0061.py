@@ -89,6 +89,26 @@ if f"'{source_sha256}',NULL," not in migration:
 if "source_blob_sha IS NULL" not in proof:
     raise SystemExit("Migration 0061 Domain Gate 017 evidence must not rely on an unverified Git blob fingerprint.")
 
+na_field_region = proof.split("SELECT count(*) INTO v_na_fields", 1)[1].split(
+    "SELECT count(*) INTO v_na_features", 1
+)[0]
+na_feature_region = proof.split("SELECT count(*) INTO v_na_features", 1)[1].split(
+    "SELECT count(*) INTO v_source_rows", 1
+)[0]
+for evidence_region, label in ((na_field_region, "Domain field"), (na_feature_region, "legacy feature")):
+    for token in (
+        "source_kind='CONTROLLED_WORKPAPER'",
+        "source_evidence_status='SOURCE_SNAPSHOT'",
+        "source_ref='COA-HEADER-NA-DOMAIN-RULE-0061'",
+        "source_locator LIKE '%MDG-COA-GATE-017%'",
+        "decision_ref IS NULL",
+        "decision_version IS NULL",
+    ):
+        if token not in evidence_region:
+            raise SystemExit(f"Migration 0061 {label} N/A proof does not match the Domain Gate 017 source contract: {token}")
+if "source_ref='COA-HEADERS-OWNER-DECISION-002'" in na_feature_region or "source_locator LIKE '%§3%'" in na_field_region:
+    raise SystemExit("Migration 0061 N/A proof must not attribute semantic N/A to the structural-header Owner Decision.")
+
 if "source_blob_sha IS NULL" not in proof or "decision_ref IS NULL" not in migration or "decision_version IS NULL" not in migration:
     raise SystemExit("Domain N/A evidence must not falsely attribute the N/A decision to COA-HEADERS-OWNER-DECISION-002.")
 raise_diagnostic = re.search(
