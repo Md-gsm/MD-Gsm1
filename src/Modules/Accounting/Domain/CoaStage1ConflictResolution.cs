@@ -146,7 +146,7 @@ public static class CoaStage1ConflictResolutionCatalog
             Entry(
                 "COA-INVENTORY-SHORTAGE-SUSPENSE",
                 "110808 / 620201 / 2113 / 610801 — کسری و مازاد شمارش",
-                CoaStage1ConflictResolutionStatus.PolicyResolvedCanonicalBlocked,
+                CoaConflictResolutionStatus.PolicyResolvedCanonicalBlocked,
                 "110808 محل تعلیق کسری موجودی است؛ 620201 سابقه تاریخی/غیرفعال باقی می‌ماند و مسیر موازی کسری نیست؛ 2113 محل تعلیق مازاد شمارش است و درآمد خودکار ایجاد نمی‌کند. انتقال به 610801 فقط پس از شمارش/بررسی مستقل، اثبات علت و انتساب قطعی و تأیید لازم مجاز خواهد بود.",
                 new[] { "110808", "620201", "2113", "610801" },
                 new[]
@@ -299,7 +299,7 @@ public static class CoaStage1ConflictResolutionCatalog
             Entry(
                 "COA-STRUCTURAL-HEADERS-1104-1108",
                 "1104 / 1106 / 1107 / 1108 — سرفصل‌های ساختاری",
-                CoaStage1ConflictResolutionStatus.PolicyResolvedCanonicalBlocked,
+                CoaConflictResolutionStatus.PolicyResolvedCanonicalBlocked,
                 "این چهار حساب سرفصل ساختاری فعال و دارای فرزندند؛ Postable=false و DirectPostingAllowed=false باقی می‌مانند. Nature و NormalBalance فقط به‌صورت صریح NOT_APPLICABLE و با قاعده اجرایی Domain Gate 017 ثبت می‌شوند؛ هیچ سمت بدهکار/بستانکار استنباط نمی‌شود.",
                 new[] { "1104", "1106", "1107", "1108" },
                 new[]
