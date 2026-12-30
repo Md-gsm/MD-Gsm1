@@ -20,6 +20,10 @@ DECLARE
     v_current_feature_rows integer;
     v_header_na_features integer;
     v_unexpected_na_features integer;
+    v_header_na_domain_rows integer;
+    v_header_na_source_rows integer;
+    v_header_channel_rows integer;
+    v_header_blocked_channel_rows integer;
 BEGIN
     SELECT count(*) INTO v_accounts
       FROM accounting.coa_current_account_definitions
@@ -152,16 +156,56 @@ BEGIN
        AND feature_status='NOT_APPLICABLE'
        AND account_code NOT IN ('1104','1106','1107','1108');
 
-    RAISE NOTICE 'COA 0044 current-feature diagnostics: rows %, approved header N/A feature rows %, unexpected N/A feature rows %, COA 5106 definition v%, Nature %, NormalBalance %, LifecycleStatus %.',
-        v_current_feature_rows,v_header_na_features,v_unexpected_na_features,
+    SELECT count(*)::integer INTO v_header_na_domain_rows
+      FROM accounting.coa_current_account_canonical_fields
+     WHERE account_code IN ('1104','1106','1107','1108')
+       AND field_name IN ('Nature','NormalBalance')
+       AND field_status='NOT_APPLICABLE'
+       AND canonical_value='null'::jsonb
+       AND candidate_value IS NULL
+       AND source_kind='CONTROLLED_WORKPAPER'
+       AND source_evidence_status='SOURCE_SNAPSHOT'
+       AND source_ref='COA-HEADER-NA-DOMAIN-RULE-0061'
+       AND source_locator LIKE '%MDG-COA-GATE-017%'
+       AND decision_ref IS NULL AND decision_version IS NULL;
+
+    SELECT count(*)::integer INTO v_header_na_source_rows
+      FROM accounting.coa_account_definition_sources s
+      JOIN accounting.coa_current_account_definitions d
+        ON d.account_code=s.account_code AND d.definition_version=s.definition_version
+     WHERE d.account_code IN ('1104','1106','1107','1108')
+       AND s.attribute_name IN ('nature','normal_balance')
+       AND s.source_kind='CONTROLLED_WORKPAPER'
+       AND s.evidence_status='SOURCE_SNAPSHOT'
+       AND s.source_ref='COA-HEADER-NA-DOMAIN-RULE-0061'
+       AND s.source_version=1
+       AND s.source_value='null'::jsonb
+       AND s.source_locator LIKE '%MDG-COA-GATE-017%'
+       AND s.decision_ref IS NULL AND s.decision_version IS NULL;
+
+    SELECT count(*)::integer,
+           (count(*) FILTER (WHERE c.disposition='BLOCKED'))::integer
+      INTO v_header_channel_rows,v_header_blocked_channel_rows
+      FROM accounting.coa_account_channel_dispositions c
+      JOIN accounting.coa_current_account_definitions d
+        ON d.account_code=c.account_code AND d.definition_version=c.definition_version
+     WHERE d.account_code IN ('1104','1106','1107','1108')
+       AND c.channel IN ('MANUAL_JOURNAL','AUTOMATIC_POSTING');
+
+    RAISE NOTICE 'COA 0044 current-feature diagnostics: rows %, approved header N/A feature rows %, Domain N/A rows %, Domain source rows %, current header channels %/% blocked, unexpected N/A feature rows %, COA 5106 definition v%, Nature %, NormalBalance %, LifecycleStatus %.',
+        v_current_feature_rows,v_header_na_features,v_header_na_domain_rows,v_header_na_source_rows,
+        v_header_channel_rows,v_header_blocked_channel_rows,v_unexpected_na_features,
         v_5106_version,v_5106_nature_verified,v_5106_normal_balance_verified,v_5106_lifecycle_active;
 
-    IF v_current_feature_rows<>972 OR v_header_na_features<>8 OR v_unexpected_na_features<>0
-       OR v_5106_nature_verified<>1
+    IF v_current_feature_rows<>972 OR v_header_na_features<>8
+       OR v_header_na_domain_rows<>8 OR v_header_na_source_rows<>8
+       OR v_header_channel_rows<>8 OR v_header_blocked_channel_rows<>8
+       OR v_unexpected_na_features<>0 OR v_5106_nature_verified<>1
        OR v_5106_normal_balance_verified<>1
        OR v_5106_lifecycle_active<>1 THEN
-        RAISE EXCEPTION 'COA 0044 current feature invariants failed: rows %, approved header N/A %, unexpected N/A %, 5106 Nature %, NormalBalance %, LifecycleStatus %; evidence [%].',
-            v_current_feature_rows,v_header_na_features,v_unexpected_na_features,
+        RAISE EXCEPTION 'COA 0044 current header invariants failed: features %, feature N/A %, Domain N/A %, Domain sources %, channel rows %/blocked %, unexpected N/A %, 5106 Nature %, NormalBalance %, LifecycleStatus %; evidence [%].',
+            v_current_feature_rows,v_header_na_features,v_header_na_domain_rows,v_header_na_source_rows,
+            v_header_channel_rows,v_header_blocked_channel_rows,v_unexpected_na_features,
             v_5106_nature_verified,v_5106_normal_balance_verified,v_5106_lifecycle_active,
             COALESCE(v_5106_feature_summary,'<none>');
     END IF;
