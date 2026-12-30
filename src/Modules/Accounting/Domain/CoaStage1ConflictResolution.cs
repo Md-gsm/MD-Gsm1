@@ -14,7 +14,6 @@ public enum CoaConflictResolutionStatus
     RoleResolvedLifecycleBlocked,
     DesignAcceptedBlocked,
     PartiallyResolvedBlocked,
-    HistoricalInactive,
     CandidateNotCreated,
     ProhibitedIdentifier,
     Superseded,
@@ -147,7 +146,7 @@ public static class CoaStage1ConflictResolutionCatalog
                 "COA-INVENTORY-SHORTAGE-SUSPENSE",
                 "110808 / 620201 / 2113 / 610801 — کسری و مازاد شمارش",
                 CoaConflictResolutionStatus.PolicyResolvedCanonicalBlocked,
-                "110808 محل تعلیق کسری موجودی است؛ 620201 سابقه تاریخی/غیرفعال باقی می‌ماند و مسیر موازی کسری نیست؛ 2113 محل تعلیق مازاد شمارش است و درآمد خودکار ایجاد نمی‌کند. انتقال به 610801 فقط پس از شمارش/بررسی مستقل، اثبات علت و انتساب قطعی و تأیید لازم مجاز خواهد بود.",
+                "110808 محل تعلیق کسری موجودی است؛ 620201 با account_status=ACTIVE مصوب Migration 0051 همچنان شناسه تاریخی با محدودیت Canonical/No Posting است و مسیر موازی کسری نیست؛ 2113 محل تعلیق مازاد شمارش است و درآمد خودکار ایجاد نمی‌کند. انتقال به 610801 فقط پس از شمارش/بررسی مستقل، اثبات علت و انتساب قطعی و تأیید لازم مجاز خواهد بود.",
                 new[] { "110808", "620201", "2113", "610801" },
                 new[]
                 {
@@ -239,10 +238,10 @@ public static class CoaStage1ConflictResolutionCatalog
                 new[] { "WP06-7C-v0.4", "WP06-7B-v0.2", "FE-13", "COA-STAGE1-OWNER-DECISIONS-002" }),
 
             Entry(
-                "COA-110807-R1-INACTIVE",
+                "COA-110807-R1-NO-WIP",
                 "110807 — منع استفاده در R1",
-                CoaConflictResolutionStatus.HistoricalInactive,
-                "110807 در R1 غیرفعال می‌ماند؛ از آن به‌عنوان WIP، دارایی تعمیر یا حساب واسط عملیات تعمیر استفاده نمی‌شود. تاریخچه حفظ می‌شود و هر دامنه آتی نیازمند قرارداد مستقل و تصمیم صریح است.",
+                CoaConflictResolutionStatus.PolicyResolvedCanonicalBlocked,
+                "110807 طبق Migration 0051 دارای account_status=ACTIVE است، اما محدودیت Canonical/No Posting مصوب R1 حفظ می‌شود؛ از آن به‌عنوان WIP، دارایی تعمیر یا حساب واسط عملیات تعمیر استفاده نمی‌شود. تاریخچه حفظ می‌شود و هر دامنه آتی نیازمند قرارداد مستقل و تصمیم صریح است.",
                 new[] { "110807" },
                 new[]
                 {
@@ -254,7 +253,7 @@ public static class CoaStage1ConflictResolutionCatalog
                 "COA-ROUNDING-4107-5106-6205",
                 "4107 / 5106 / 6205 — حساب‌های سود و زیان گردکردن",
                 CoaConflictResolutionStatus.DesignAcceptedBlocked,
-                "4107 برای سود گردکردن و 5106 برای زیان گردکردن از هم جدا می‌مانند؛ 5106 با Nature=Expense و NormalBalance=Debit فقط در سطح طراحی پذیرفته شده است. 6205 جایگزین زیان گردکردن نیست و وضعیت تاریخی/غیرفعال خود را حفظ می‌کند. گردکردن در سطح کل سند، یک‌بار با AwayFromZero و حداکثر اختلاف مطلق 1 ریال برای هر سند انجام می‌شود؛ نه در هر ردیف.",
+                "4107 برای سود گردکردن و 5106 برای زیان گردکردن از هم جدا می‌مانند؛ 5106 با Nature=Expense و NormalBalance=Debit فقط در سطح طراحی پذیرفته شده است. 6205 با account_status=ACTIVE مصوب Migration 0051 همچنان نقش تاریخی و محدودیت Canonical/No Posting خود را حفظ می‌کند و جایگزین زیان گردکردن نیست. گردکردن در سطح کل سند، یک‌بار با AwayFromZero و حداکثر اختلاف مطلق 1 ریال برای هر سند انجام می‌شود؛ نه در هر ردیف.",
                 new[] { "4107", "5106", "6205" },
                 new[]
                 {
@@ -266,8 +265,8 @@ public static class CoaStage1ConflictResolutionCatalog
             Entry(
                 "COA-6204-HISTORICAL",
                 "6204 — شناسه تاریخی غیرفعال",
-                CoaConflictResolutionStatus.HistoricalInactive,
-                "6204 غیرفعال تاریخی می‌ماند و برای مصرف جدید یا تغییر نقش بازاستفاده نمی‌شود. کد جایگزین ساخته نمی‌شود مگر آنکه یک سناریوی مستقل، نقش جدید و تصمیم جداگانه مالک مستند شود.",
+                CoaConflictResolutionStatus.PolicyResolvedCanonicalBlocked,
+                "6204 طبق Migration 0051 دارای account_status=ACTIVE است، اما محدودیت Canonical/No Posting و عدم بازاستفاده از شناسه حفظ می‌شود. کد جایگزین ساخته نمی‌شود مگر آنکه یک سناریوی مستقل، نقش جدید و تصمیم جداگانه مالک مستند شود.",
                 new[] { "6204" },
                 new[]
                 {
@@ -297,10 +296,10 @@ public static class CoaStage1ConflictResolutionCatalog
                 new[] { "COA-STAGE1-OWNER-DECISIONS-002", "WP06-7C-v0.4", "Migration-0042" }),
 
             Entry(
-                "COA-HISTORICAL-INACTIVE-2102-2106",
+                "COA-CANONICAL-RESTRICTIONS-2102-2106",
                 "2102 و 2106 — حساب‌های تاریخی غیرفعال و منع استفاده از 2106 برای دریافت تخصیص‌نیافته",
-                CoaConflictResolutionStatus.HistoricalInactive,
-                "2102 و 2106 غیرفعال باقی می‌مانند و برای ثبت جدید قابل استفاده نیستند؛ تاریخچه حفظ می‌شود. نقش/عنوان 2106 در طبقه بدهی‌های جاری دیگر حفظ می‌شود، اما دریافت تخصیص‌نیافته نیست و مقصد دریافت‌های تخصیص‌نیافته نخواهد بود. دریافت ورودی تخصیص‌نیافته فقط 2107 است.",
+                CoaConflictResolutionStatus.PolicyResolvedCanonicalBlocked,
+                "2102 و 2106 طبق Migration 0051 دارای account_status=ACTIVE هستند؛ این وضعیت فنی هیچ مجوز Posting نمی‌دهد و محدودیت Canonical/No Posting مالکانه آنها حفظ می‌شود. تاریخچه حفظ می‌شود. نقش/عنوان 2106 «سایر بدهی‌های جاری» است، نه دریافت تخصیص‌نیافته و نه مقصد چنین دریافت‌هایی. دریافت ورودی تخصیص‌نیافته فقط 2107 است.",
                 new[] { "2102", "2106", "2107" },
                 new[]
                 {
