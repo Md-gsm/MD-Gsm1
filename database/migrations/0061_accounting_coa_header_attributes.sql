@@ -427,6 +427,290 @@ BEGIN
 END;
 $verification$;
 
+
+-- Once Migration 0061 establishes the four Domain Gate 017 N/A classifications,
+-- every later immutable header version must preserve that exact semantic evidence.
+-- This guard is deliberately version-bound and also verifies the Domain, source and
+-- channel records before a new header definition can commit.
+CREATE FUNCTION accounting.coa_guard_header_na_feature_insert_0061()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path=pg_catalog
+AS $function$
+DECLARE
+    v_definition accounting.coa_account_definitions%ROWTYPE;
+    v_domain_sources integer;
+    v_owner_sources integer;
+BEGIN
+    IF NEW.account_code NOT IN ('1104','1106','1107','1108')
+       OR NEW.feature_name NOT IN ('Nature','NormalBalance') THEN
+        RETURN NEW;
+    END IF;
+
+    SELECT d.* INTO v_definition
+      FROM accounting.coa_account_definitions d
+     WHERE d.account_code=NEW.account_code
+       AND d.definition_version=NEW.definition_version;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Summary-header N/A feature has no matching immutable definition version.'
+            USING ERRCODE='23514';
+    END IF;
+
+    IF v_definition.account_status IS DISTINCT FROM 'ACTIVE'
+       OR v_definition.canonical_status IS DISTINCT FROM 'DESIGN_ONLY'
+       OR v_definition.release_scope IS DISTINCT FROM 'UNASSIGNED'
+       OR v_definition.posting_eligibility IS DISTINCT FROM 'BLOCKED'
+       OR v_definition.nature IS NOT NULL
+       OR v_definition.normal_balance IS NOT NULL
+       OR v_definition.postable IS DISTINCT FROM FALSE
+       OR v_definition.direct_posting_allowed IS DISTINCT FROM FALSE
+       OR v_definition.effective_from IS NOT NULL
+       OR v_definition.effective_to IS NOT NULL
+       OR NOT EXISTS (
+            SELECT 1
+              FROM accounting.coa_current_account_hierarchy_nodes child
+             WHERE child.parent_account_code=NEW.account_code
+       ) THEN
+        RAISE EXCEPTION 'Domain Gate 017 N/A is valid only for the four active, non-postable structural summary headers.'
+            USING ERRCODE='23514';
+    END IF;
+
+    IF NEW.feature_status IS DISTINCT FROM 'NOT_APPLICABLE'
+       OR NEW.canonical_value IS DISTINCT FROM 'null'::jsonb
+       OR NEW.candidate_value IS NOT NULL
+       OR NEW.source_kind IS DISTINCT FROM 'CONTROLLED_WORKPAPER'
+       OR NEW.source_evidence_status IS DISTINCT FROM 'SOURCE_SNAPSHOT'
+       OR NEW.source_ref IS DISTINCT FROM 'COA-HEADER-NA-DOMAIN-RULE-0061'
+       OR NEW.source_version IS DISTINCT FROM 1
+       OR NEW.source_locator IS NULL
+       OR NEW.source_locator NOT LIKE '%MDG-COA-GATE-017%'
+       OR NEW.decision_ref IS NOT NULL
+       OR NEW.decision_version IS NOT NULL
+       OR NEW.rationale IS NULL
+       OR btrim(NEW.rationale)='' THEN
+        RAISE EXCEPTION 'Summary-header Nature/NormalBalance must preserve Migration 0061 Domain Gate 017 NOT_APPLICABLE evidence.'
+            USING ERRCODE='23514';
+    END IF;
+
+    SELECT count(*)::integer INTO v_domain_sources
+      FROM accounting.coa_account_definition_sources s
+     WHERE s.account_code=NEW.account_code
+       AND s.definition_version=NEW.definition_version
+       AND s.attribute_name IN ('nature','normal_balance')
+       AND s.source_kind='CONTROLLED_WORKPAPER'
+       AND s.evidence_status='SOURCE_SNAPSHOT'
+       AND s.source_ref='COA-HEADER-NA-DOMAIN-RULE-0061'
+       AND s.source_version=1
+       AND s.source_value='null'::jsonb
+       AND s.decision_ref IS NULL
+       AND s.decision_version IS NULL
+       AND s.source_locator LIKE '%MDG-COA-GATE-017%';
+
+    SELECT count(*)::integer INTO v_owner_sources
+      FROM accounting.coa_account_definition_sources s
+     WHERE s.account_code=NEW.account_code
+       AND s.definition_version=NEW.definition_version
+       AND s.attribute_name IN ('postable','direct_posting_allowed')
+       AND s.source_kind='OWNER_DECISION'
+       AND s.evidence_status='OWNER_DECISION_REFERENCE'
+       AND s.source_ref='COA-HEADERS-OWNER-DECISION-002'
+       AND s.source_version=1
+       AND s.source_value='false'::jsonb
+       AND s.decision_ref='COA-HEADERS-OWNER-DECISION-002'
+       AND s.decision_version=1;
+
+    IF v_domain_sources<>2 OR v_owner_sources<>2 THEN
+        RAISE EXCEPTION 'Summary-header N/A feature requires both exact Domain Gate 017 source snapshots and both structural Owner Decision source facts.'
+            USING ERRCODE='23514';
+    END IF;
+
+    RETURN NEW;
+END;
+$function$;
+
+CREATE TRIGGER tr_coa_header_na_feature_insert_guard_0061
+BEFORE INSERT ON accounting.coa_account_canonical_feature_evidence
+FOR EACH ROW EXECUTE FUNCTION accounting.coa_guard_header_na_feature_insert_0061();
+
+CREATE FUNCTION accounting.coa_require_header_na_version_integrity_0061()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path=pg_catalog
+AS $function$
+DECLARE
+    v_previous_version integer;
+    v_previous_parent varchar(6);
+    v_prior_na_features integer;
+    v_features integer;
+    v_distinct_features integer;
+    v_na_features integer;
+    v_domain_fields integer;
+    v_distinct_domain_fields integer;
+    v_na_domain_fields integer;
+    v_domain_sources integer;
+    v_owner_sources integer;
+    v_channels integer;
+    v_blocked_channels integer;
+BEGIN
+    IF NEW.account_code NOT IN ('1104','1106','1107','1108') THEN
+        RETURN NULL;
+    END IF;
+
+    SELECT d.definition_version,d.parent_account_code
+      INTO v_previous_version,v_previous_parent
+      FROM accounting.coa_account_definitions d
+     WHERE d.account_code=NEW.account_code
+       AND d.definition_version<NEW.definition_version
+     ORDER BY d.definition_version DESC
+     LIMIT 1;
+
+    IF NOT FOUND OR v_previous_version<>NEW.definition_version-1 THEN
+        RAISE EXCEPTION 'A post-0061 structural-header definition must advance exactly one immutable version.'
+            USING ERRCODE='23514';
+    END IF;
+
+    SELECT count(*)::integer INTO v_prior_na_features
+      FROM accounting.coa_account_canonical_feature_evidence e
+     WHERE e.account_code=NEW.account_code
+       AND e.definition_version=v_previous_version
+       AND e.feature_name IN ('Nature','NormalBalance')
+       AND e.feature_status='NOT_APPLICABLE'
+       AND e.canonical_value='null'::jsonb
+       AND e.candidate_value IS NULL
+       AND e.source_kind='CONTROLLED_WORKPAPER'
+       AND e.source_evidence_status='SOURCE_SNAPSHOT'
+       AND e.source_ref='COA-HEADER-NA-DOMAIN-RULE-0061'
+       AND e.source_version=1
+       AND e.source_locator LIKE '%MDG-COA-GATE-017%'
+       AND e.decision_ref IS NULL
+       AND e.decision_version IS NULL
+       AND e.rationale IS NOT NULL
+       AND btrim(e.rationale)<>'';
+
+    SELECT count(*)::integer,
+           count(DISTINCT e.feature_name)::integer,
+           (count(*) FILTER (
+             WHERE e.feature_name IN ('Nature','NormalBalance')
+               AND e.feature_status='NOT_APPLICABLE'
+               AND e.canonical_value='null'::jsonb
+               AND e.candidate_value IS NULL
+               AND e.source_kind='CONTROLLED_WORKPAPER'
+               AND e.source_evidence_status='SOURCE_SNAPSHOT'
+               AND e.source_ref='COA-HEADER-NA-DOMAIN-RULE-0061'
+               AND e.source_version=1
+               AND e.source_locator LIKE '%MDG-COA-GATE-017%'
+               AND e.decision_ref IS NULL
+               AND e.decision_version IS NULL
+               AND e.rationale IS NOT NULL
+               AND btrim(e.rationale)<>''))::integer
+      INTO v_features,v_distinct_features,v_na_features
+      FROM accounting.coa_account_canonical_feature_evidence e
+     WHERE e.account_code=NEW.account_code
+       AND e.definition_version=NEW.definition_version;
+
+    SELECT count(*)::integer,
+           count(DISTINCT e.field_name)::integer,
+           (count(*) FILTER (
+             WHERE e.field_name IN ('Nature','NormalBalance')
+               AND e.field_status='NOT_APPLICABLE'
+               AND e.canonical_value='null'::jsonb
+               AND e.candidate_value IS NULL
+               AND e.source_kind='CONTROLLED_WORKPAPER'
+               AND e.source_evidence_status='SOURCE_SNAPSHOT'
+               AND e.source_ref='COA-HEADER-NA-DOMAIN-RULE-0061'
+               AND e.source_version=1
+               AND e.source_locator LIKE '%MDG-COA-GATE-017%'
+               AND e.decision_ref IS NULL
+               AND e.decision_version IS NULL
+               AND e.rationale IS NOT NULL
+               AND btrim(e.rationale)<>''))::integer
+      INTO v_domain_fields,v_distinct_domain_fields,v_na_domain_fields
+      FROM accounting.coa_account_canonical_field_evidence e
+     WHERE e.account_code=NEW.account_code
+       AND e.definition_version=NEW.definition_version;
+
+    SELECT count(*)::integer INTO v_domain_sources
+      FROM accounting.coa_account_definition_sources s
+     WHERE s.account_code=NEW.account_code
+       AND s.definition_version=NEW.definition_version
+       AND s.attribute_name IN ('nature','normal_balance')
+       AND s.source_kind='CONTROLLED_WORKPAPER'
+       AND s.evidence_status='SOURCE_SNAPSHOT'
+       AND s.source_ref='COA-HEADER-NA-DOMAIN-RULE-0061'
+       AND s.source_version=1
+       AND s.source_value='null'::jsonb
+       AND s.decision_ref IS NULL
+       AND s.decision_version IS NULL
+       AND s.source_locator LIKE '%MDG-COA-GATE-017%';
+
+    SELECT count(*)::integer INTO v_owner_sources
+      FROM accounting.coa_account_definition_sources s
+     WHERE s.account_code=NEW.account_code
+       AND s.definition_version=NEW.definition_version
+       AND s.attribute_name IN ('postable','direct_posting_allowed')
+       AND s.source_kind='OWNER_DECISION'
+       AND s.evidence_status='OWNER_DECISION_REFERENCE'
+       AND s.source_ref='COA-HEADERS-OWNER-DECISION-002'
+       AND s.source_version=1
+       AND s.source_value='false'::jsonb
+       AND s.decision_ref='COA-HEADERS-OWNER-DECISION-002'
+       AND s.decision_version=1;
+
+    SELECT count(*)::integer,
+           (count(*) FILTER (WHERE c.disposition='BLOCKED'))::integer
+      INTO v_channels,v_blocked_channels
+      FROM accounting.coa_account_channel_dispositions c
+     WHERE c.account_code=NEW.account_code
+       AND c.definition_version=NEW.definition_version
+       AND c.channel IN ('MANUAL_JOURNAL','AUTOMATIC_POSTING');
+
+    IF v_prior_na_features<>2
+       OR NEW.account_status IS DISTINCT FROM 'ACTIVE'
+       OR NEW.canonical_status IS DISTINCT FROM 'DESIGN_ONLY'
+       OR NEW.release_scope IS DISTINCT FROM 'UNASSIGNED'
+       OR NEW.posting_eligibility IS DISTINCT FROM 'BLOCKED'
+       OR NEW.nature IS NOT NULL
+       OR NEW.normal_balance IS NOT NULL
+       OR NEW.postable IS DISTINCT FROM FALSE
+       OR NEW.direct_posting_allowed IS DISTINCT FROM FALSE
+       OR NEW.effective_from IS NOT NULL
+       OR NEW.effective_to IS NOT NULL
+       OR NEW.parent_account_code IS DISTINCT FROM v_previous_parent
+       OR NOT EXISTS (
+            SELECT 1
+              FROM accounting.coa_current_account_hierarchy_nodes child
+             WHERE child.parent_account_code=NEW.account_code
+       )
+       OR v_features<>12 OR v_distinct_features<>12 OR v_na_features<>2
+       OR v_domain_fields<>30 OR v_distinct_domain_fields<>30 OR v_na_domain_fields<>2
+       OR v_domain_sources<>2 OR v_owner_sources<>2
+       OR v_channels<>2 OR v_blocked_channels<>2 THEN
+        RAISE EXCEPTION 'Post-0061 structural-header version %/% must preserve its 12 feature rows, 30 Domain fields, exact two N/A/source lineages, structural facts and both BLOCKED channels; previous N/A features %, features %/%, N/A features %, Domain fields %/%, N/A Domain fields %, Domain sources %, Owner sources %, channels %/%.',
+            NEW.account_code,NEW.definition_version,v_prior_na_features,
+            v_features,v_distinct_features,v_na_features,v_domain_fields,v_distinct_domain_fields,
+            v_na_domain_fields,v_domain_sources,v_owner_sources,v_channels,v_blocked_channels
+            USING ERRCODE='23514';
+    END IF;
+
+    RETURN NULL;
+END;
+$function$;
+
+CREATE CONSTRAINT TRIGGER tr_coa_header_na_version_integrity_0061
+AFTER INSERT ON accounting.coa_account_definitions
+DEFERRABLE INITIALLY DEFERRED
+FOR EACH ROW EXECUTE FUNCTION accounting.coa_require_header_na_version_integrity_0061();
+
+REVOKE ALL ON FUNCTION accounting.coa_guard_header_na_feature_insert_0061() FROM PUBLIC;
+REVOKE ALL ON FUNCTION accounting.coa_require_header_na_version_integrity_0061() FROM PUBLIC;
+
+COMMENT ON FUNCTION accounting.coa_guard_header_na_feature_insert_0061() IS
+    'Migration 0061: prevents any later immutable version of the four approved summary headers from downgrading Domain Gate 017 Nature/NormalBalance NOT_APPLICABLE evidence.';
+COMMENT ON FUNCTION accounting.coa_require_header_na_version_integrity_0061() IS
+    'Migration 0061: transaction-end guard for later header versions; requires exact 12 feature records, 30 Domain fields, two version-bound Domain/Owner source pairs and two BLOCKED channel dispositions.';
+
 DROP TABLE _coa_header_0061_versions;
 
 COMMENT ON TABLE accounting.coa_account_canonical_field_evidence IS
