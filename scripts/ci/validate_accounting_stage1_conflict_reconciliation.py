@@ -148,7 +148,40 @@ def main() -> int:
             "Posting Release" in reconciliation,
             "Reconciliation addendum must preserve lifecycle/Canonical/Posting boundaries.")
 
-    print("PASS: Stage 1 COA conflict reconciliation, lifecycle semantics, owner-decision lineage, 39 blocked events, immutable 0047/v1 source and v2 anti-regression rules.")
+    coa_v05 = read("docs/finance/workpapers/p4h/7c/WP06-P4H-7C-COA-RECONCILIATION-001_v0.5.md")
+    closure_v03 = read("docs/finance/workpapers/p4h/integration/MDG-WP06-7B-POSTING-RULE-CLOSURE-001_v0.3.md")
+    cross_audit_addendum = read("docs/finance/workpapers/p4h/integration/MDG-WP06-7B-7C-7D-RECONCILIATION-ADDENDUM-001_v0.1.md")
+    require("| Version | 0.5 |" in coa_v05 and "| Version | 0.3 |" in closure_v03,
+            "Current 7C/7B workpapers must be the superseding v0.5/v0.3 documents.")
+    for account in ("110602", "110807", "2102", "2106", "620201"):
+        require(account in coa_v05 and "account_status=ACTIVE" in coa_v05,
+                f"7C v0.5 must preserve Migration 0051 lifecycle ACTIVE evidence for {account}.")
+    require("6204/6205" in coa_v05 and "account_status=ACTIVE" in coa_v05,
+            "7C v0.5 must preserve lifecycle ACTIVE for historical Canonical-restricted 6204/6205.")
+    require("Sales Return" in coa_v05 and "Sales Discount" in coa_v05 and
+            "Contra Revenue با NormalBalance=Debit" in coa_v05,
+            "7C v0.5 must state the accepted design roles for 4201-4203.")
+    require("NormalBalance" in coa_v05 and "3101–3105" in coa_v05 and
+            "equity" in coa_v05.lower() and "FE-28/34/38" in coa_v05,
+            "7C v0.5 must distinguish accepted equity design from incomplete event/Canonical mapping.")
+    require("1109" in coa_v05 and "110701" in coa_v05 and "2109" in coa_v05 and
+            "TaxLine" in coa_v05,
+            "7C v0.5 must state all three distinct tax roles and preserve TaxLine blockers.")
+    require("2102 is inactive" not in closure_v03.lower() and
+            "110807 is inactive" not in closure_v03.lower() and
+            "4201–4203 are not canonicalized by this statement" not in closure_v03 and
+            "3101–3105 equity mapping is unresolved" not in closure_v03,
+            "Current 7B closure v0.3 must not retain superseded lifecycle/design wording.")
+    require("account_status=ACTIVE" in closure_v03 and "2102" in closure_v03 and
+            "4201" in closure_v03 and "3101–3105" in closure_v03 and
+            "Posting Release remains NOT GRANTED" in closure_v03,
+            "7B closure v0.3 must preserve current owner decisions and fail-closed Posting status.")
+    require("CROSS-AUDIT-001 v0.2" in cross_audit_addendum and
+            "v0.5" in cross_audit_addendum and "v0.3" in cross_audit_addendum and
+            "110602" in cross_audit_addendum and "110807" in cross_audit_addendum,
+            "Cross-audit addendum must bind to actual v0.2 baseline and superseding current workpapers/lifecycle set.")
+
+    print("PASS: Stage 1 COA conflict reconciliation, owner-decision lineage, 39 blocked events, immutable 0047/v1 source, and superseding 7B v0.3 / 7C v0.5 anti-regression rules.")
     return 0
 
 
