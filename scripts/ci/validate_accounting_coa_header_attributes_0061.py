@@ -44,7 +44,7 @@ for token in (
     "COA-HEADERS-OWNER-DECISION-002",
     "evidence_status='OWNER_DECISION_RECORDED'",
     "COA-HEADER-NA-DOMAIN-RULE-0061",
-    "evidence_status='SOURCE_REFERENCE'",
+    "('COA-HEADER-NA-DOMAIN-RULE-0061',1,'SOURCE_REFERENCE',",
     "MDG-COA-GATE-017",
     "d.postable IS FALSE",
     "d.direct_posting_allowed IS FALSE",
