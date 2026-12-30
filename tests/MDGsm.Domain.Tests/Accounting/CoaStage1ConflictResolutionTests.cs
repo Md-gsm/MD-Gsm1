@@ -153,7 +153,7 @@ public sealed class CoaStage1ConflictResolutionTests
         Assert.True(entry.AcceptedResolution.Contains("3103 برداشت مالک/ContraEquity با NormalBalance=Debit", StringComparison.Ordinal));
         Assert.True(entry.AcceptedResolution.Contains("3104 نتیجه سال جاری با NormalBalance=Either", StringComparison.Ordinal));
         Assert.True(entry.AcceptedResolution.Contains("3105 تعدیلات سنواتی با NormalBalance=Either", StringComparison.Ordinal));
-        Assert.Contains("DESIGN_ONLY", entry.AcceptedResolution, StringComparison.Ordinal);
+        Assert.True(entry.AcceptedResolution.Contains("DESIGN_ONLY", StringComparison.Ordinal));
         Assert.True(entry.AcceptedResolution.Contains("3199 فقط کنترل موقت افتتاحیه", StringComparison.Ordinal));
         Assert.Contains(entry.RemainingBlockers, blocker => blocker.Contains("FE-34", StringComparison.Ordinal));
     }
