@@ -84,7 +84,7 @@ public sealed record PostingMatrixDesignEvaluation(
 
 public static class PostingMatrixDesignCatalog
 {
-    private const string ResourceName = "MDGsm.Accounting.Domain.PostingMatrix.coa-7b-v1.json";
+    private const string ResourceName = "MDGsm.Accounting.Domain.PostingMatrix.coa-7b-v2.json";
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true
@@ -130,7 +130,7 @@ public static class PostingMatrixDesignCatalog
         ArgumentNullException.ThrowIfNull(document);
         if (document.SchemaVersion != 1 ||
             !string.Equals(document.MatrixId, "MDG-COA-7B-POSTING-MATRIX", StringComparison.Ordinal) ||
-            document.Version != 1 ||
+            document.Version != 2 ||
             !string.Equals(document.Authority, "MDG-ARCH-MASTER-001 v3.0.4", StringComparison.Ordinal) ||
             !string.Equals(document.DesignStatus, "DESIGN_COMPLETE_WITH_BLOCKERS", StringComparison.Ordinal) ||
             !string.Equals(document.PostingRelease, "NOT_GRANTED", StringComparison.Ordinal) ||
@@ -155,7 +155,9 @@ public static class PostingMatrixDesignCatalog
             "OWN-7C-043", "OWN-FE-01-02-001", "OWN-INV-018-v1.1",
             "SALES-SOURCE-EVENT-CONTRACT-PROPOSAL-001-v0.2",
             "REPAIROPERATIONS-SOURCE-EVENT-CONTRACT-PROPOSAL-001-v0.2",
-            "INVENTORY-SOURCE-EVENT-CONTRACT-PROPOSAL-001-v0.4"
+            "INVENTORY-SOURCE-EVENT-CONTRACT-PROPOSAL-001-v0.4",
+            "COA-STAGE1-CONFLICT-RESOLUTION-OWNER-001",
+            "COA-STAGE1-REMAINING-ACTIVATION-OWNER-001"
         })
         {
             if (!evidenceRefs.Contains(required))
@@ -224,5 +226,76 @@ public static class PostingMatrixDesignCatalog
                 .Select(x => x.EventCode).OrderBy(x => x, StringComparer.Ordinal)
                 .SequenceEqual(R2Events.OrderBy(x => x, StringComparer.Ordinal), StringComparer.Ordinal))
             throw new InvalidDataException("The R2 event set is not exact.");
+
+        ValidateStage1DecisionReconciliation(document);
+    }
+
+    private static void ValidateStage1DecisionReconciliation(PostingMatrixDesignDocument document)
+    {
+        var allCandidates = document.Events.SelectMany(x => x.AccountCandidates).ToArray();
+        if (allCandidates.Any(x => x.Disposition is "INACTIVE" or "INACTIVE_R1"))
+            throw new InvalidDataException(
+                "Migration 0051 sets all 81 usable accounts ACTIVE; no event candidate may encode lifecycle INACTIVE.");
+
+        var fe13 = document.Events.Single(x => x.EventCode == "FE-13");
+        foreach (var code in new[] { "4201", "4202", "4203" })
+        {
+            var candidate = fe13.AccountCandidates.Single(x => x.AccountCode == code);
+            if (candidate.Disposition != "DRAFT" || candidate.MappingSide != "UNASSIGNED" ||
+                candidate.PostingEligible || !candidate.Rationale.Contains("design", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException(
+                    $"FE-13 {code} must retain its approved design role without Canonical/Posting promotion.");
+        }
+
+        var fe16 = document.Events.Single(x => x.EventCode == "FE-16");
+        var historicalInventory = fe16.AccountCandidates.Single(x => x.AccountCode == "620201");
+        if (historicalInventory.Disposition != "CANONICAL_BLOCKED" ||
+            historicalInventory.MappingSide != "UNASSIGNED" || historicalInventory.PostingEligible ||
+            !historicalInventory.Rationale.Contains("account_status=ACTIVE", StringComparison.Ordinal))
+            throw new InvalidDataException("FE-16 must distinguish 620201 lifecycle ACTIVE from Canonical/No Posting.");
+
+        var fe20 = document.Events.Single(x => x.EventCode == "FE-20");
+        var restrictedPayable = fe20.AccountCandidates.Single(x => x.AccountCode == "2102");
+        if (restrictedPayable.Disposition != "CANONICAL_BLOCKED" ||
+            restrictedPayable.MappingSide != "UNASSIGNED" || restrictedPayable.PostingEligible ||
+            !restrictedPayable.Rationale.Contains("account_status=ACTIVE", StringComparison.Ordinal))
+            throw new InvalidDataException("FE-20 must distinguish 2102 lifecycle ACTIVE from Canonical/No Posting.");
+
+        foreach (var code in new[] { "FE-09", "FE-32" })
+        {
+            var item = document.Events.Single(x => x.EventCode == code);
+            var restrictedWip = item.AccountCandidates.Single(x => x.AccountCode == "110807");
+            if (restrictedWip.Disposition != "CANONICAL_BLOCKED" ||
+                restrictedWip.MappingSide != "UNASSIGNED" || restrictedWip.PostingEligible ||
+                !restrictedWip.Rationale.Contains("account_status=ACTIVE", StringComparison.Ordinal))
+                throw new InvalidDataException(
+                    $"{code} must keep 110807 lifecycle ACTIVE while retaining its Canonical/No Posting restriction.");
+        }
+
+        var fe38 = document.Events.Single(x => x.EventCode == "FE-38");
+        foreach (var code in new[] { "3101", "3102", "3103", "3104", "3105" })
+        {
+            var candidate = fe38.AccountCandidates.Single(x => x.AccountCode == code);
+            if (candidate.Disposition != "UNRESOLVED" || candidate.MappingSide != "UNASSIGNED" ||
+                candidate.PostingEligible ||
+                !candidate.Rationale.Contains("Owner-approved role", StringComparison.Ordinal))
+                throw new InvalidDataException(
+                    $"FE-38 {code} must distinguish accepted equity design from unresolved event mapping.");
+        }
+
+        foreach (var eventCode in new[] { "FE-06", "FE-13", "FE-16", "FE-20", "FE-27", "FE-38" })
+        {
+            var item = document.Events.Single(x => x.EventCode == eventCode);
+            if (!item.DecisionRefs.Contains("COA-STAGE1-CONFLICT-RESOLUTION-OWNER-001", StringComparer.Ordinal))
+                throw new InvalidDataException($"The approved Stage 1 decision lineage is missing from {eventCode}.");
+        }
+
+        foreach (var eventCode in new[] { "FE-06", "FE-13", "FE-20", "FE-27", "FE-38" })
+        {
+            var item = document.Events.Single(x => x.EventCode == eventCode);
+            if (!item.DecisionRefs.Contains("COA-STAGE1-REMAINING-ACTIVATION-OWNER-001", StringComparer.Ordinal))
+                throw new InvalidDataException($"The supplemental owner decision lineage is missing from {eventCode}.");
+        }
+    }
     }
 }
