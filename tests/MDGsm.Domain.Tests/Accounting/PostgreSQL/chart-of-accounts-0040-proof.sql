@@ -22,16 +22,27 @@ BEGIN
         RAISE EXCEPTION 'Migration 0040 changed the account registry.';
     END IF;
 
+    -- Final history after Migration 0061: retain all 412 immutable snapshots.
+    -- 0061 appends 1104 v7 and 1106/1107/1108 v6; 2101 remains v5.
     IF (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=1)<>81
        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=2)<>81
        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=3)<>81
        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=4)<>81
        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=5)<>81
-       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=6)<>4
-       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=7)<>0
-       OR (SELECT count(*) FROM accounting.coa_account_definitions)<>409
-       OR (SELECT count(*) FROM accounting.coa_account_definition_history)<>409 THEN
-        RAISE EXCEPTION 'Expected immutable v1-v4, 81 v5 snapshots (77 advanced from v4 and four historical continuations) and four v6 snapshots (the four accounts previously at v5); no v7 row may be committed.';
+       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=6)<>6
+       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=7)<>1
+       OR (SELECT count(*) FROM accounting.coa_account_definitions)<>412
+       OR (SELECT count(*) FROM accounting.coa_account_definition_history)<>412
+       OR EXISTS (
+            SELECT 1 FROM accounting.coa_account_definitions
+             WHERE definition_version=6
+               AND account_code NOT IN ('1101','1104','1106','1107','1108','5106')
+       )
+       OR EXISTS (
+            SELECT 1 FROM accounting.coa_account_definitions
+             WHERE definition_version=7 AND account_code<>'1104'
+       ) THEN
+        RAISE EXCEPTION 'Expected v1-v5=81 each, v6=6, v7=1 and 412 immutable snapshots; v6 accounts are 1101/1104/1106/1107/1108/5106 and v7 is 1104.';
     END IF;
 
     IF (SELECT count(*) FROM accounting.coa_account_definitions
@@ -89,13 +100,17 @@ BEGIN
         RAISE EXCEPTION 'Migration 0040 changed an account 5106 attribute beyond nature and normal_balance.';
     END IF;
 
-    IF EXISTS (
-        SELECT 1 FROM accounting.coa_current_account_definitions
-        WHERE (account_code IN ('1101','1104','2101','5106') AND definition_version<>6)
-           OR (account_code NOT IN ('1101','1104','2101','5106') AND definition_version<>5)
-           OR account_status IS DISTINCT FROM 'ACTIVE'
-    ) THEN
-        RAISE EXCEPTION 'The current account view must expose the 0054 next-version continuations while historical v3/v4 continuations remain immutable.';
+    IF (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE definition_version=5)<>75
+       OR (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE definition_version=6)<>5
+       OR (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE definition_version=7)<>1
+       OR EXISTS (
+            SELECT 1 FROM accounting.coa_current_account_definitions
+             WHERE (account_code IN ('1101','1106','1107','1108','5106') AND definition_version<>6)
+                OR (account_code='1104' AND definition_version<>7)
+                OR (account_code NOT IN ('1101','1104','1106','1107','1108','5106') AND definition_version<>5)
+                OR account_status IS DISTINCT FROM 'ACTIVE'
+       ) THEN
+        RAISE EXCEPTION 'Current COA must expose v5=75, v6=5 (1101/1106/1107/1108/5106), v7=1 (1104); 2101 remains v5 and all 81 accounts ACTIVE.';
     END IF;
 
     IF (SELECT count(*) FROM accounting.coa_decision_evidence
