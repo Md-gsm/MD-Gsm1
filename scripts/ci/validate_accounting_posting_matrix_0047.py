@@ -79,7 +79,7 @@ def main() -> int:
     require("'52|61'" in apply and "'52|61'" in service,"Installer migration history not advanced to 49/58.")
     require("'52|61'" in disposable and "'52|61'" in smoke,"Disposable/smoke migration expectations are stale.")
     require("'52|61'" in v43 and "52|61" in s44 and "52|61" in s45 and "52|61" in s46 and "'52|61'" in c45 and "'52|61'" in c46,"Prior COA proof/checksum scripts not advanced.")
-    require("Assert.Equal(51, firstMigrationRun.NewlyAppliedVersions.Count)" in orgtests and "Assert.Equal(60, firstMigrationRun.NewlyAppliedVersions.Max())" in orgtests,"Organization migration-chain assertions stale for Migration 0060.")
+    require("Assert.Equal(52, firstMigrationRun.NewlyAppliedVersions.Count)" in orgtests and "Assert.Equal(61, firstMigrationRun.NewlyAppliedVersions.Max())" in orgtests,"Organization migration-chain assertions must include Migration 0061 and the 52|61 full chain.")
     print("PASS: COA 0047 exact 39-event, 31-field, 78-line design matrix; evidence lineage; Posting-blocked/R2-safe contract; Linux/Windows migration and replay wiring.")
     return 0
 
