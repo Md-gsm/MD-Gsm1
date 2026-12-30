@@ -32,8 +32,9 @@ for version, path in migrations.items():
     digest = hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
     row_pattern = rf"^\|\s*{version:04d}\s*\|\s*\x60{re.escape(path)}\x60\s*\|[^\n]*$"
     rows = re.findall(row_pattern, registry, re.MULTILINE)
-    if len(rows) != 1 or "AUTHORIZED_IN_PR" not in rows[0] or digest not in rows[0]:
-        fail(f"Migration {version:04d} registry row must pin exact path/hash and AUTHORIZED_IN_PR.")
+    if (len(rows) != 1 or "VERIFIED_DISPOSABLE" not in rows[0] or
+            "PR #311" not in rows[0] or "NO PRODUCTION APPLY" not in rows[0] or digest not in rows[0]):
+        fail(f"Migration {version:04d} registry row must pin exact path/hash and merged disposable verification.")
     hashes = re.findall(rf"^([0-9a-f]{{64}})  {re.escape(path)}$", manifest, re.MULTILINE)
     if hashes != [digest]:
         fail(f"Migration {version:04d} requires one exact SHA256SUMS entry.")
