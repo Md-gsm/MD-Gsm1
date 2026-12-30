@@ -175,7 +175,7 @@ public sealed class CoaStage1ConflictResolutionTests
 
         var rounding = CoaStage1ConflictResolutionCatalog.Find("COA-ROUNDING-4107-5106-6205")!;
         Assert.True(rounding.AcceptedResolution.Contains("6205 جایگزین زیان گردکردن نیست", StringComparison.Ordinal));
-        Assert.True(rounding.AcceptedResolution.Contains("±1 ریال", StringComparison.Ordinal));
+        Assert.True(rounding.AcceptedResolution.Contains("حداکثر اختلاف مطلق 1 ریال", StringComparison.Ordinal));
     }
 
     [Fact]
