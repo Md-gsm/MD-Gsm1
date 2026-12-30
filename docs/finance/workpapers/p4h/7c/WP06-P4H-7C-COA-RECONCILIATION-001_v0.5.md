@@ -298,4 +298,4 @@ The Product Owner has designated **MDG-ARCH-MASTER-001 v3.0.4** as the sole curr
 5. Tax roles از نظر طراحی تفکیک شده‌اند: 1109 کنترل/تجمیع مالیات خرید، 110701 دارایی مالیات خرید قابل‌بازیافت فقط با اثبات قانونی، و 2109 کنترل/پرداختنی مالیات خروجی. Tax Matrix، TaxLine identity، reclassification/reversal و TaxMode مثبت همچنان BLOCKED هستند.
 6. 110809 همچنان PROHIBITED؛ 3199 فقط کنترل موقت افتتاحیه؛ 2114 فقط DESIGN ONLY؛ هیچ‌یک از این تصمیم‌ها Posting Rule مثبت یا Posting Release ایجاد نمی‌کنند.
 
-تمام فیلدهای Canonical نامعلوم، FE mappings، Test execution، Evidence و Posting Release همچنان مطابق معیارهای این workpaper باز/مسدودند. نسخه v0.4 و سوابق آن حذف یا بازنویسی نشده‌اند.
+تمام فیلدهای Canonical نامعلوم، FE mappings، Test execution، Evidence و Posting Release همچنان مطابق معیارهای این workpaper باز/مسدودند. نسخه v0.4 و سوابق آن حذف یا بازنویسی نشده‌اند. نسخه جاری یکپارچهٔ وابسته به این workpaper `MDG-WP06-7B-7C-7D-INTEGRATED-001 v0.7` است؛ integrated v0.6 فقط برای تاریخچه نگهداری می‌شود.
