@@ -185,7 +185,7 @@ for token in (
     "DO $header_na_downgrade$",
     "Summary-header Nature/NormalBalance must preserve Migration 0061 Domain Gate 017 NOT_APPLICABLE evidence.",
     "DO $header_na_missing_channel$",
-    "SET CONSTRAINTS tr_coa_header_na_version_integrity_0061 IMMEDIATE",
+    "SET CONSTRAINTS ALL IMMEDIATE",
 ):
     if token not in proof:
         raise SystemExit(f"Migration 0061 PostgreSQL proof is missing its negative append test: {token}")
