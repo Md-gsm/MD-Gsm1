@@ -164,7 +164,7 @@ SELECT (jsonb_populate_record(
     to_jsonb(d) || jsonb_build_object(
         'definition_version',m.new_definition_version,
         'definition_reason',
-            'Migration 0061: Product Owner decision COA-HEADERS-OWNER-DECISION-002 §3 explicitly permits Nature and NormalBalance NOT_APPLICABLE for the four owner-approved non-postable summary headers 1104, 1106, 1107 and 1108. No other Canonical attribute, date, lifecycle state, or Posting authority is changed.',
+            'Migration 0061: COA-HEADERS-OWNER-DECISION-002 establishes these four active structural summary headers as non-postable and not directly postable. Under the separate executable Domain rule MDG-COA-GATE-017, Nature and NormalBalance are NOT_APPLICABLE for an active non-postable header. The Owner Decision is not evidence of debit/credit semantics, and no such side is inferred. No other Canonical attribute, date, lifecycle state, or Posting authority is changed.',
         'created_at_utc',clock_timestamp()
     )
 )).*
