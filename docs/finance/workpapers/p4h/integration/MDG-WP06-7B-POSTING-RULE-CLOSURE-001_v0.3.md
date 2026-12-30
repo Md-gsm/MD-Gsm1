@@ -32,7 +32,7 @@ A policy disposition may be closed while the event remains `POSTING_BLOCKED`. No
 - 7B historical workpaper: `WP06-P4H-7B-POSTING-MATRIX-001 v0.2`; active Domain matrix: `src/Modules/Accounting/Domain/PostingMatrix/coa-7b-v2.json` — 39 events, 31 required fields/event, all still fail-closed.
 - 7C: `WP06-P4H-7C-COA-RECONCILIATION-001 v0.5` — 78 identifiers in scope; lifecycle/design supersessions recorded; unresolved canonical attributes remain unassigned/blocked.
 - 7D: `WP06-P4H-7D-TEST-REGISTRY-001 v0.2` — 67 Test IDs; ID coverage is not test execution.
-- Integrated: `MDG-WP06-7B-7C-7D-INTEGRATED-001 v0.6`.
+- Integrated: `MDG-WP06-7B-7C-7D-INTEGRATED-001 v0.7` current; v0.6 historical.
 - O-01 replacement acceptance criterion: `CR-ARCH-O01-REPLACEMENT-ACCEPTANCE-001 v0.1`, owner-approved. The prior request to obtain a new CR is obsolete; O-01 itself remains open until deliverable/evidence acceptance.
 
 Authority order: Architecture v3.0.4 (current; v3.0.3 historical); accepted owner decisions/ADRs including PR #320; COA v1.2 as master coding/GL authority; COA v1.5 as controlled supplementary reconstruction/crosswalk based on v1.2. COA v1.4 is historical/superseded for current supplementary authority; v1.3 is intermediate only. No account attribute may be inferred from a code prefix or title.
@@ -132,7 +132,7 @@ These are not Debit/Credit approvals. Any runtime path that creates a Journal, i
 - The successful workflow verifies document structure/crosswalk counts only: 39 7B event rows, 39 fail-closed gate references, 16 7C Open Items mapped to 16 COA gate tests, and 67 unique 7D Test IDs.
 - It does not verify positive journal behavior, runtime posting, PostgreSQL persistence, accounting/tax correctness, or end-to-end atomicity.
 - 7D execution status remains NOT RUN / NOT VERIFIED except for separately identified domain fail-closed tests; no unexecuted test is reported as PASS.
-- Independent review on the final SHA and professional accounting/tax review remain pending.
+- Professional accounting/tax review remains pending. PR-code review is a separate repository acceptance gate and must be checked against the exact current PR head; it does not constitute accounting/tax review or grant Posting Release.
 
 ## 7. Required next work
 
