@@ -122,9 +122,9 @@ public static class CoaStage1ConflictResolutionCatalog
                 new[] { "110701", "1109", "2109" },
                 new[]
                 {
-                    "حل مستند نقش 110701 در برابر 1109 و انتخاب دقیق GL کنترل ورودی، بدون حدس یا ثبت موازی.",
-                    "تکمیل Tax Matrix نسخه‌دار/تاریخ‌دار، TaxMode و TaxTreatment هر حساب و هر رویداد.",
-                    "اثبات عدم دوباره‌شماری در Tax Subledger، خرید، فروش، اظهارنامه و برگشت؛ TaxMode=0 باید همه Tax Lineها را ببندد."
+                    "تکمیل Tax Matrix نسخه‌دار/تاریخ‌دار، TaxMode و TaxTreatment هر حساب و هر رویداد با منبع قانونی و تاریخ اثر معتبر.",
+                    "پیاده‌سازی TaxLine identity و reclassification نسخه‌دار 1109→110701 فقط پس از اثبات قابلیت بازیافت؛ همراه برگشت و idempotency.",
+                    "اثبات عدم دوباره‌شماری در Tax Subledger، خرید، فروش، اظهارنامه و برگشت؛ TaxMode=0 باید همه Tax Lineها و TaxPostingها را ببندد."
                 },
                 new[] { "WP06-7C-v0.4", "WP06-7B-v0.2", "OWN-7C-043", "Migration-0042" }),
 
