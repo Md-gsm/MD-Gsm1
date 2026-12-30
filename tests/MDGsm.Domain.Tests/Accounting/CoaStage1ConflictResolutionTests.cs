@@ -41,8 +41,9 @@ public sealed class CoaStage1ConflictResolutionTests
     [Fact]
     public void Supplier_advance_title_conflict_is_resolved_as_recoverable_purchase_tax_but_stays_blocked()
     {
-        var entry = Assert.Single(CoaStage1ConflictResolutionCatalog.ForAccountCode("110701")
-            .Where(item => item.ConflictId == "COA-110701-TAX-ROLE"));
+        var entry = Assert.Single(
+            CoaStage1ConflictResolutionCatalog.ForAccountCode("110701"),
+            item => item.ConflictId == "COA-110701-TAX-ROLE");
 
         Assert.Equal(CoaConflictResolutionStatus.PolicyResolvedCanonicalBlocked, entry.Status);
         Assert.True(entry.AcceptedResolution.Contains("Recoverable Purchase Tax", StringComparison.Ordinal));
