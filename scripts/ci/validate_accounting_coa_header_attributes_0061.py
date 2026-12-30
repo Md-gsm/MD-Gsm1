@@ -24,6 +24,8 @@ proof_path = "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-header-nature-b
 migration_file = ROOT / migration_path
 migration = read(migration_path)
 proof = read(proof_path)
+domain_gate_path = ROOT / "tests/MDGsm.Domain.Tests/Accounting/AccountCanonicalGateTests.cs"
+domain_gate = read("tests/MDGsm.Domain.Tests/Accounting/AccountCanonicalGateTests.cs")
 runner = read("scripts/ci/test_accounting_coa_header_attributes_0061.sh")
 windows = read("scripts/Invoke-PostgreSQL18WindowsMigrationTest.ps1")
 windows_checksum = read("scripts/ci/Test-AccountingCoa0061Checksum.ps1")
@@ -41,15 +43,18 @@ for code in expected_accounts:
 for token in (
     "COA-HEADERS-OWNER-DECISION-002",
     "evidence_status='OWNER_DECISION_RECORDED'",
+    "COA-HEADER-NA-DOMAIN-RULE-0061",
+    "evidence_status='SOURCE_REFERENCE'",
+    "MDG-COA-GATE-017",
     "d.postable IS FALSE",
     "d.direct_posting_allowed IS FALSE",
     "d.nature IS NULL",
     "d.normal_balance IS NULL",
     "CREATE TEMP TABLE _coa_header_0061_versions",
     "to_jsonb(d) || jsonb_build_object(",
-    "s.attribute_name IN ('nature','normal_balance')",
-    "s.source_ref='COA-HEADERS-OWNER-DECISION-002'",
-    "WHERE NOT (",
+    "s.source_ref='COA-HEADER-NA-DOMAIN-RULE-0061'",
+    "s.source_kind='CONTROLLED_WORKPAPER'",
+    "s.evidence_status='SOURCE_SNAPSHOT'",
     "'Nature','NormalBalance'",
     "'NOT_APPLICABLE','null'::jsonb,NULL",
     "accounting.coa_account_canonical_feature_evidence",
@@ -58,7 +63,9 @@ for token in (
     "v_all_manual_blocked<>81",
     "v_all_auto_blocked<>81",
     "v_all_posting_blocked<>81",
-    "ON CONFLICT DO NOTHING",
+    "v_definition_source_rows<>8",
+    "v_feature_na_rows<>8",
+    "v_domain_na_rows<>8",
 ):
     if token not in migration:
         raise SystemExit(f"Migration 0061 is missing required guard/invariant: {token}")
@@ -66,6 +73,20 @@ for token in (
 if "Nature/NormalBalance" not in migration or "No other Canonical attribute" not in migration:
     raise SystemExit("Migration 0061 must clearly bound its only Canonical semantic change.")
 
+if "MDG-COA-GATE-017" not in domain_gate or "Active_nonpostable_header_can_mark_nature_and_normal_balance_not_applicable" not in domain_gate:
+    raise SystemExit("Migration 0061 must use the existing executable Domain Gate 017 rule for N/A semantics.")
+
+source_bytes = domain_gate_path.read_bytes()
+source_sha256 = hashlib.sha256(source_bytes).hexdigest()
+source_blob_sha = hashlib.sha1(
+    b"blob " + str(len(source_bytes)).encode("ascii") + b"\\0" + source_bytes
+).hexdigest()
+for digest_value in (source_sha256, source_blob_sha):
+    if f"'{digest_value}'" not in migration:
+        raise SystemExit("Migration 0061 must pin the exact Domain Gate 017 source SHA-256 and Git blob SHA.")
+
+if "decision_ref IS NULL" not in migration or "decision_version IS NULL" not in migration:
+    raise SystemExit("Domain N/A evidence must not falsely attribute the N/A decision to COA-HEADERS-OWNER-DECISION-002.")
 for token in (
     "v_accounts<>81",
     "v_domain_rows<>2430",
@@ -74,6 +95,7 @@ for token in (
     "v_na_fields<>8",
     "v_na_features<>8",
     "v_source_rows<>8",
+    "v_source_decision<>1",
     "v_current_channels<>162",
     "v_manual_blocked<>81",
     "v_auto_blocked<>81",
@@ -125,4 +147,4 @@ if "Test-AccountingCoa0061Checksum.ps1" not in windows:
 if "52|61" not in windows_checksum or "migration_version=61" not in windows_checksum:
     raise SystemExit("Windows checksum proof must pin the exact Migration 0061 ledger row and final history.")
 
-print("PASS: Migration 0061 four-header N/A semantics, immutable source/definition evidence, 81-account channel fail-closed guards and Linux/Windows proof wiring.")
+print("PASS: Migration 0061 Domain Gate 017 provenance, four-header N/A semantics, immutable source/definition evidence, 81-account channel fail-closed guards and Linux/Windows proof wiring.")
