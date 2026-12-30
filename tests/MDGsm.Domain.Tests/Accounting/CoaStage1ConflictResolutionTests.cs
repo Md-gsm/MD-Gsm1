@@ -209,6 +209,44 @@ public sealed class CoaStage1ConflictResolutionTests
         Assert.True(entry.AcceptedResolution.Contains("±1 ریال", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("2115")]
+    [InlineData("110301")]
+    [InlineData("620202")]
+    public void Registry_validator_rejects_creation_of_unapproved_candidate_accounts(string accountCode)
+    {
+        var account = new AccountDefinition(
+            Guid.NewGuid(),
+            accountCode,
+            "حساب نامزد آزمون",
+            AccountNature.Asset,
+            AccountNormalBalance.Debit,
+            true,
+            true,
+            AccountStatus.Active,
+            new DateOnly(2026, 1, 1),
+            null,
+            new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal),
+            new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal),
+            false);
+
+        var issues = AccountRegistryValidator.Validate([account]);
+
+        Assert.Contains(issues, issue =>
+            issue.Code == AccountRegistryIssueCode.UnapprovedCandidateAccountCode &&
+            issue.AccountCode == accountCode);
+        Assert.True(CoaStage1ConflictResolutionCatalog.IsUnapprovedAccountCreationCandidate(accountCode));
+    }
+
+    [Theory]
+    [InlineData("2107")]
+    [InlineData("110701")]
+    [InlineData("2111")]
+    public void Existing_account_codes_in_related_conflicts_are_not_mistaken_for_unapproved_candidates(string accountCode)
+    {
+        Assert.False(CoaStage1ConflictResolutionCatalog.IsUnapprovedAccountCreationCandidate(accountCode));
+    }
+
     [Fact]
     public void Account_lookup_returns_every_related_conflict_without_duplicating_catalog_entries()
     {
