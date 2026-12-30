@@ -46,7 +46,7 @@
 
 ### 2.5 کسری/مازاد موجودی، پرداخت و دریافت تخصیص‌نیافته
 
-- 110808 محل کسری تعلیقی موجودی است؛ 620201 تاریخی/غیرفعال باقی می‌ماند و مسیر موازی کسری نیست.
+- 110808 محل کسری تعلیقی موجودی است؛ 620201 با account_status=ACTIVE مصوب Migration 0051 محدودیت Canonical/No Posting تاریخی خود را حفظ می‌کند و مسیر موازی کسری نیست.
 - 2113 محل مازاد شمارش است و مازاد شمارش درآمد خودکار نیست.
 - انتقال کسری به 610801 فقط پس از شواهد شمارش، انتساب قطعی علت و تأیید لازم امکان‌پذیر است.
 - 110703 پرداخت خروجی تخصیص‌نیافته و 2107 دریافت ورودی تخصیص‌نیافته است؛ عدم تهاتر و عدم خالص‌سازی الزامی است.
@@ -74,7 +74,7 @@
 
 ### 2.8 درآمد کاهنده، تعمیر، گردکردن و حساب‌های تاریخی
 
-- 4201 برگشت فروش، 4202 سایر کاهنده‌های درآمد به‌جز برگشت و تخفیف، و 4203 تخفیف است. ماهیت طراحی هر سه Contra Revenue با سمت عادی بدهکار پذیرفته شده، اما ReasonCodeها، FE، مالیات، مجوزها و آزمون‌ها کامل نیستند؛ وضعیت Draft و Posting-blocked حفظ می‌شود.
+- 4201 برگشت فروش، 4202 سایر کاهنده‌های درآمد به‌جز برگشت و تخفیف، و 4203 تخفیف است. ماهیت طراحی هر سه Contra Revenue با سمت عادی بدهکار پذیرفته شده، اما ReasonCodeها، FE، مالیات، مجوزها و آزمون‌ها کامل نیستند؛ canonical_status=DRAFT و Posting-blocked حفظ می‌شود؛ account_status=ACTIVE فنی مصوب Migration 0051 مجوز ثبت ایجاد نمی‌کند.
 - 2102 و 2106 طبق Migration 0051 دارای account_status=ACTIVE هستند، اما این وضعیت فنی مجوز Posting نیست و محدودیت Canonical/No Posting مالکانه آنها را برنمی‌دارد؛ 2106 عنوان «سایر بدهی‌های جاری» دارد، نه مقصد دریافت تخصیص‌نیافته. دریافت تخصیص‌نیافته فقط 2107 است.
 - 110807 طبق Migration 0051 از نظر چرخه‌عمر account_status=ACTIVE است، اما محدودیت Canonical/No Posting در R1 حفظ می‌شود و WIP/دارایی تعمیر یا حساب واسط تعمیرات محسوب نمی‌شود.
 - 4107 سود گردکردن و 5106 زیان گردکردن دو نقش جدا دارند. Nature=Expense و NormalBalance=Debit برای 5106 فقط طراحی پذیرفته‌شده است؛ 5106 همچنان DESIGN_ONLY و مسدود است. 6205 با account_status=ACTIVE مصوب Migration 0051 محدودیت Canonical/No Posting تاریخی خود را حفظ می‌کند و جایگزین زیان گردکردن نیست.
@@ -94,9 +94,10 @@
 1. AccountClass، Nature، NormalBalance، EffectiveFrom/To، SubledgerType، FinancialEventEligibility، TaxMode، TaxTreatment، RecognitionGate، ReconciliationPolicy، AgingPolicy، StatementMapping، Dimensions و سایر فیلدها فقط با منبع یا تصمیم صریح و نسخه‌دار VERIFIED می‌شوند.
 2. تاریخ تأیید یا درج رکورد، جایگزین EffectiveFrom نیست. تاریخ اثر نامعلوم، BLOCKED می‌ماند.
 3. هر JournalLine آینده باید AccountCode و نسخه دقیق AccountDefinition را نگه دارد.
-4. Active، Postable و DirectPostingAllowed مستقل‌اند. فعال بودن حساب به معنی مجوز ثبت نیست.
-5. هر کد و هر رویداد تا تکمیل crosswalk و آزمون‌های مثبت/منفی، در کانال مربوطه BLOCKED می‌ماند.
-6. تصمیم مالک برای طراحی حساب یا مرزبندی حساب‌ها، Posting Rule مثبت، ALLOW یا اجرای production ایجاد نمی‌کند.
+4. Migration 0051 برای هر 81 حساب `account_status=ACTIVE` را به‌عنوان وضعیت فنی چرخه‌عمر ثبت می‌کند. این مقدار نه `canonical_status=ACTIVE` است و نه مجوز Posting؛ Canonical restrictions، `posting_eligibility=BLOCKED`، `Postable=false` و `DirectPostingAllowed=false` مستقل باقی می‌مانند.
+5. Active، Postable و DirectPostingAllowed مستقل‌اند. فعال بودن حساب به معنی مجوز ثبت نیست.
+6. هر کد و هر رویداد تا تکمیل crosswalk و آزمون‌های مثبت/منفی، در کانال مربوطه BLOCKED می‌ماند.
+7. تصمیم مالک برای طراحی حساب یا مرزبندی حساب‌ها، Posting Rule مثبت، ALLOW یا اجرای production ایجاد نمی‌کند.
 
 ## 4. پیاده‌سازی و مرز مجوز
 
