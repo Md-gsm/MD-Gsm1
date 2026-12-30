@@ -309,7 +309,7 @@ BEGIN
          WHERE e.account_code='1104'
            AND e.definition_version=v_next_version-1;
 
-        SET CONSTRAINTS tr_coa_header_na_version_integrity_0061 IMMEDIATE;
+        SET CONSTRAINTS ALL IMMEDIATE;
         RAISE EXCEPTION 'Migration 0061 accepted a new header definition without current BLOCKED channel dispositions.';
     EXCEPTION WHEN SQLSTATE '23514' THEN
         GET STACKED DIAGNOSTICS v_error_message=MESSAGE_TEXT;
