@@ -62,6 +62,7 @@ public sealed record ChartOfAccountsAccountDto(
     string HierarchyDecisionRef,
     int HierarchyDecisionVersion,
     IReadOnlyList<ChartOfAccountsFeatureEvidenceDto> Features,
+    IReadOnlyList<ChartOfAccountsCanonicalFieldEvidenceDto> CanonicalFields,
     IReadOnlyList<ChartOfAccountsDefinitionEvidenceDto> DefinitionSources,
     IReadOnlyList<ChartOfAccountsHierarchyEvidenceDto> HierarchyEvidence,
     ChartOfAccountsSubledgerContractDto? Subledger,
@@ -72,6 +73,20 @@ public sealed record ChartOfAccountsAccountDto(
 public sealed record ChartOfAccountsFeatureEvidenceDto(
     string FeatureName,
     string FeatureStatus,
+    JsonElement CanonicalValue,
+    JsonElement? CandidateValue,
+    string SourceKind,
+    string SourceEvidenceStatus,
+    string SourceRef,
+    int SourceVersion,
+    string SourceLocator,
+    string? DecisionRef,
+    int? DecisionVersion,
+    string? Rationale);
+
+public sealed record ChartOfAccountsCanonicalFieldEvidenceDto(
+    string FieldName,
+    string FieldStatus,
     JsonElement CanonicalValue,
     JsonElement? CandidateValue,
     string SourceKind,

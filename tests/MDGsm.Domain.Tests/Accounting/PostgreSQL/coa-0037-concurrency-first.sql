@@ -55,5 +55,22 @@ SELECT d.account_code,d.definition_version,f.feature_name,'BLOCKED',f.canonical_
  ) f(feature_name,canonical_value)
  WHERE d.account_code='1101';
 
+-- Every new definition version must also carry its exact 30-field Domain evidence.
+-- Values are copied from the preceding immutable version; only DefinitionVersion advances.
+INSERT INTO accounting.coa_account_canonical_field_evidence
+    (account_code,definition_version,field_name,field_status,canonical_value,candidate_value,
+     source_kind,source_evidence_status,source_ref,source_version,source_locator,
+     decision_ref,decision_version,rationale)
+SELECT d.account_code,d.definition_version,e.field_name,e.field_status,
+       CASE WHEN e.field_name='DefinitionVersion'
+            THEN to_jsonb(d.definition_version::text) ELSE e.canonical_value END,
+       e.candidate_value,e.source_kind,e.source_evidence_status,e.source_ref,e.source_version,
+       e.source_locator,e.decision_ref,e.decision_version,e.rationale
+  FROM accounting.coa_current_account_definitions d
+  JOIN accounting.coa_account_canonical_field_evidence e
+    ON e.account_code=d.account_code
+   AND e.definition_version=d.definition_version-1
+ WHERE d.account_code='1101';
+
 SELECT pg_sleep(5);
 COMMIT;

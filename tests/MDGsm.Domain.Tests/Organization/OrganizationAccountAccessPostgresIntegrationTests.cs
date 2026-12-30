@@ -36,8 +36,8 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
     {
         await using var database = await TestDatabase.CreateAsync();
         var migration = await database.ApplyMigrationsAsync();
-        Assert.Equal(50, migration.NewlyAppliedVersions.Count);
-        Assert.Equal(59, migration.NewlyAppliedVersions.Max());
+        Assert.Equal(51, migration.NewlyAppliedVersions.Count);
+        Assert.Equal(60, migration.NewlyAppliedVersions.Max());
 
         var ownerAccountId = Guid.CreateVersion7();
         var targetAccountId = Guid.CreateVersion7();

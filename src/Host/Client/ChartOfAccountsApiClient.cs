@@ -14,6 +14,16 @@ public sealed class ChartOfAccountsApiClient(HttpClient httpClient)
         PropertyNameCaseInsensitive = true
     };
 
+    private static readonly HashSet<string> ExpectedCanonicalFields = new(StringComparer.Ordinal)
+    {
+        "AccountId","AccountCode","TitleFa","TitleEn","ParentAccountId","Level",
+        "AccountClass","Nature","NormalBalance","Postable","DirectPostingAllowed",
+        "Status","EffectiveFrom","EffectiveTo","SubledgerType","FinancialEventEligibility",
+        "TaxMode","TaxTreatment","RecognitionGate","ReconciliationPolicy","AgingPolicy",
+        "StatementMapping","SourceReference","DecisionReference","ChangeRequestReference",
+        "DefinitionVersion","AuditReference","TaxModeConstraint","RecognitionRule","Dimensions"
+    };
+
     private static readonly HashSet<string> ExpectedGroups = new(StringComparer.Ordinal)
     {
         "1", "2", "3", "4", "5", "6"
@@ -69,7 +79,7 @@ public sealed class ChartOfAccountsApiClient(HttpClient httpClient)
 
     private static void ValidateCatalog(ChartOfAccountsCatalogResponse catalog)
     {
-        if (!string.Equals(catalog.ContractVersion, "ChartOfAccounts/2.0", StringComparison.Ordinal) ||
+        if (!string.Equals(catalog.ContractVersion, "ChartOfAccounts/2.1", StringComparison.Ordinal) ||
             catalog.EffectiveDate == default ||
             catalog.HierarchyVersion <= 0 ||
             catalog.TotalAccountCount < 1 ||
@@ -196,6 +206,31 @@ public sealed class ChartOfAccountsApiClient(HttpClient httpClient)
                 string.IsNullOrWhiteSpace(feature.SourceEvidenceStatus) ||
                 string.IsNullOrWhiteSpace(feature.SourceRef) ||
                 string.IsNullOrWhiteSpace(feature.SourceLocator)) ||
+
+            account.CanonicalFields is null ||
+            account.CanonicalFields.Count != ExpectedCanonicalFields.Count ||
+            account.CanonicalFields.Any(field => field is null) ||
+            !ExpectedCanonicalFields.SetEquals(account.CanonicalFields.Select(field => field.FieldName)) ||
+            account.CanonicalFields.Any(field =>
+                string.IsNullOrWhiteSpace(field.FieldName) ||
+                field.FieldStatus is not ("VERIFIED" or "NOT_APPLICABLE" or "UNRESOLVED" or "BLOCKED") ||
+                string.IsNullOrWhiteSpace(field.SourceKind) ||
+                string.IsNullOrWhiteSpace(field.SourceEvidenceStatus) ||
+                string.IsNullOrWhiteSpace(field.SourceRef) ||
+                field.SourceVersion <= 0 ||
+                string.IsNullOrWhiteSpace(field.SourceLocator) ||
+                field.CanonicalValue.ValueKind == JsonValueKind.Undefined ||
+                (field.DecisionRef is null) != (field.DecisionVersion is null) ||
+                (field.DecisionVersion is not null and <= 0) ||
+                ((field.FieldStatus is "UNRESOLVED" or "BLOCKED") && string.IsNullOrWhiteSpace(field.Rationale)) ||
+                (field.FieldStatus == "VERIFIED" &&
+                    (field.CanonicalValue.ValueKind == JsonValueKind.Null ||
+                     field.SourceEvidenceStatus is not ("VERIFIED_SOURCE_FACT" or "OWNER_DECISION_REFERENCE") ||
+                     !string.IsNullOrWhiteSpace(field.Rationale))) ||
+                (field.FieldStatus == "NOT_APPLICABLE" &&
+                    (field.CanonicalValue.ValueKind != JsonValueKind.Null ||
+                     (field.CandidateValue.HasValue && field.CandidateValue.Value.ValueKind != JsonValueKind.Null) ||
+                     string.IsNullOrWhiteSpace(field.Rationale)))) ||
             account.DefinitionSources is null ||
             account.DefinitionSources.Count == 0 ||
             account.DefinitionSources.Any(evidence => evidence is null) ||

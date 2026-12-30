@@ -84,10 +84,19 @@ public sealed class AccountingClientWireContractTests
     {
         var evaluatedOn = new DateOnly(2026, 12, 29);
         AssertWireEquivalent(
-            new Server.ChartOfAccountsCatalogResponse("ChartOfAccounts/2.0", 8, evaluatedOn,
+            new Server.ChartOfAccountsCatalogResponse("ChartOfAccounts/2.1", 8, evaluatedOn,
                 81, 81, 81, Array.Empty<Server.ChartOfAccountsGroupDto>()),
-            new Wire.ChartOfAccountsCatalogResponse("ChartOfAccounts/2.0", 8, evaluatedOn,
+            new Wire.ChartOfAccountsCatalogResponse("ChartOfAccounts/2.1", 8, evaluatedOn,
                 81, 81, 81, Array.Empty<Wire.ChartOfAccountsGroupDto>()));
+
+        using var fieldValue = JsonDocument.Parse("\"Asset\"");
+        AssertWireEquivalent(
+            new Server.ChartOfAccountsCanonicalFieldEvidenceDto("Nature", "VERIFIED",
+                fieldValue.RootElement.Clone(), null, "OWNER_DECISION", "OWNER_DECISION_REFERENCE",
+                "COA-DECISION-01", 1, "§2 / Nature", "COA-DECISION-01", 1, null),
+            new Wire.ChartOfAccountsCanonicalFieldEvidenceDto("Nature", "VERIFIED",
+                fieldValue.RootElement.Clone(), null, "OWNER_DECISION", "OWNER_DECISION_REFERENCE",
+                "COA-DECISION-01", 1, "§2 / Nature", "COA-DECISION-01", 1, null));
 
         AssertWireEquivalent(
             new Server.ChartOfAccountsEffectiveAccessDto("110101", 8, evaluatedOn,

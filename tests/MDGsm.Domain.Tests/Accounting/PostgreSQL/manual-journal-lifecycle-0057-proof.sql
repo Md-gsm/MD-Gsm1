@@ -206,7 +206,21 @@ BEGIN
             (v_account_code,v_new_definition_version,'postable','OWNER_DECISION','OWNER_DECISION_REFERENCE',
              v_decision_ref,1,'Manual Journal disposable proof',to_jsonb(FALSE),v_decision_ref,1),
             (v_account_code,v_new_definition_version,'direct_posting_allowed','OWNER_DECISION','OWNER_DECISION_REFERENCE',
-             v_decision_ref,1,'Manual Journal disposable proof',to_jsonb(FALSE),v_decision_ref,1);
+             v_decision_ref,1,'Manual Journal disposable proof',to_jsonb(FALSE),v_decision_ref,1),
+            (v_account_code,v_new_definition_version,'tax_mode','OWNER_DECISION','OWNER_DECISION_REFERENCE',
+             v_decision_ref,1,'Manual Journal disposable proof / field=TaxMode',to_jsonb('0'::text),v_decision_ref,1),
+            (v_account_code,v_new_definition_version,'tax_treatment','OWNER_DECISION','OWNER_DECISION_REFERENCE',
+             v_decision_ref,1,'Manual Journal disposable proof / field=TaxTreatment',to_jsonb('TAX_MODE_0_NO_TAX_LINE'::text),v_decision_ref,1),
+            (v_account_code,v_new_definition_version,'recognition_gate','OWNER_DECISION','OWNER_DECISION_REFERENCE',
+             v_decision_ref,1,'Manual Journal disposable proof / field=RecognitionGate',to_jsonb('MANUAL_JOURNAL_OWNER_AUTHORIZED'::text),v_decision_ref,1),
+            (v_account_code,v_new_definition_version,'aging_policy','OWNER_DECISION','OWNER_DECISION_REFERENCE',
+             v_decision_ref,1,'Manual Journal disposable proof / field=AgingPolicy',to_jsonb('DISPOSABLE_TEST_ONLY_NO_AGING'::text),v_decision_ref,1),
+            (v_account_code,v_new_definition_version,'statement_mapping','OWNER_DECISION','OWNER_DECISION_REFERENCE',
+             v_decision_ref,1,'Manual Journal disposable proof / field=StatementMapping',to_jsonb('LOCAL_MANUAL_JOURNAL_NO_EXTERNAL_STATEMENT'::text),v_decision_ref,1),
+            (v_account_code,v_new_definition_version,'decision_reference','OWNER_DECISION','OWNER_DECISION_REFERENCE',
+             v_decision_ref,1,'Manual Journal disposable proof / field=DecisionReference',to_jsonb(v_decision_ref::text),v_decision_ref,1),
+            (v_account_code,v_new_definition_version,'audit_reference','OWNER_DECISION','OWNER_DECISION_REFERENCE',
+             v_decision_ref,1,'Manual Journal disposable proof / field=AuditReference',to_jsonb(v_decision_ref::text),v_decision_ref,1);
 
         INSERT INTO accounting.coa_account_canonical_feature_evidence
             (account_code,definition_version,feature_name,feature_status,canonical_value,candidate_value,
@@ -257,6 +271,105 @@ BEGIN
              'OWNER_DECISION','OWNER_DECISION_REFERENCE',v_decision_ref,1,'Manual Journal disposable proof',
              v_decision_ref,1,'No recognition rule in this disposable fixture.');
     END LOOP;
+
+    -- Migration 0060: production accounts still fail the complete Domain gate when
+    -- any required canonical field remains unresolved or blocked.
+    BEGIN
+        PERFORM accounting.manual_journal_assert_domain_canonical_fields(
+            '1101',
+            (SELECT definition_version FROM accounting.coa_current_account_definitions WHERE account_code='1101')
+        );
+        RAISE EXCEPTION 'Migration 0060 accepted an incomplete current production Domain Canonical field set.';
+    EXCEPTION WHEN check_violation THEN
+        IF position('complete Domain Canonical evidence' IN SQLERRM)=0 THEN
+            RAISE;
+        END IF;
+    END;
+
+    -- Disposable Owner-approved synthetic definition: persist the complete 30-field
+    -- Domain contract for all three fixtures. The third account remains deliberately
+    -- blocked only in the legacy 12-feature projection to prove 0059 is independent.
+    WITH base AS (
+        SELECT r.account_code,r.account_id,r.source_ref AS registry_source_ref,
+               d.definition_version,d.account_class,d.nature,
+               d.normal_balance,d.postable,d.direct_posting_allowed,d.account_status,
+               d.effective_from,d.effective_to,d.tax_mode_constraint,d.recognition_rule,
+               t.title_fa,t.title_en,h.canonical_level,p.account_id AS parent_account_id,
+               sl.subledger_type,sl.reconciliation_method,sl.required_dimensions
+          FROM accounting.coa_account_registry r
+          JOIN accounting.coa_current_account_definitions d USING(account_code)
+          JOIN accounting.coa_current_account_titles t USING(account_code)
+          JOIN accounting.coa_current_account_hierarchy_nodes h USING(account_code)
+          LEFT JOIN accounting.coa_account_registry p
+            ON p.account_code=h.parent_account_code AND p.record_kind='ACCOUNT'
+          JOIN accounting.coa_current_subledger_contracts sl ON sl.account_code=r.account_code
+         WHERE r.record_kind='ACCOUNT' AND r.account_code=ANY(v_account_codes)
+    ),
+    field_rows AS (
+        SELECT b.*,
+               f.field_name,f.field_status,f.canonical_value,f.rationale
+          FROM base b
+          CROSS JOIN LATERAL (
+              SELECT *
+              FROM (VALUES
+                 ('AccountId'::text,'VERIFIED'::text,to_jsonb(b.account_id::text),NULL::text),
+                 ('AccountCode','VERIFIED',to_jsonb(b.account_code::text),NULL),
+                 ('TitleFa','VERIFIED',to_jsonb(b.title_fa::text),NULL),
+                 ('TitleEn','VERIFIED',to_jsonb(b.title_en::text),NULL),
+                 ('ParentAccountId',
+                    CASE WHEN b.parent_account_id IS NULL THEN 'NOT_APPLICABLE' ELSE 'VERIFIED' END,
+                    COALESCE(to_jsonb(b.parent_account_id::text),'null'::jsonb),
+                    CASE WHEN b.parent_account_id IS NULL THEN 'The disposable level-2 test account is a child of a Group node, not an AccountId.' ELSE NULL END),
+                 ('Level','VERIFIED',to_jsonb(b.canonical_level::text),NULL),
+                 ('AccountClass','VERIFIED',to_jsonb(b.account_class::text),NULL),
+                 ('Nature','VERIFIED',to_jsonb(b.nature::text),NULL),
+                 ('NormalBalance','VERIFIED',to_jsonb(initcap(lower(b.normal_balance::text))),NULL),
+                 ('Postable','VERIFIED',to_jsonb(b.postable::text),NULL),
+                 ('DirectPostingAllowed','VERIFIED',to_jsonb(b.direct_posting_allowed::text),NULL),
+                 ('Status','VERIFIED',to_jsonb(initcap(lower(b.account_status::text))),NULL),
+                 ('EffectiveFrom','VERIFIED',to_jsonb(b.effective_from::text),NULL),
+                 ('EffectiveTo','NOT_APPLICABLE','null'::jsonb,'No expiry date in the disposable Manual Journal proof.'),
+                 ('SubledgerType','VERIFIED',to_jsonb(b.subledger_type::text),NULL),
+                 ('FinancialEventEligibility','VERIFIED',
+                    to_jsonb('ALLOW[]|FORBID[' || COALESCE((
+                        SELECT string_agg(x.event_code,chr(31) ORDER BY x.event_code)
+                          FROM accounting.coa_event_account_dispositions x
+                         WHERE x.account_code=b.account_code AND x.disposition='FORBIDDEN'
+                    ),'') || ']'),NULL),
+                 ('TaxMode','VERIFIED',to_jsonb('0'::text),NULL),
+                 ('TaxTreatment','VERIFIED',to_jsonb('TAX_MODE_0_NO_TAX_LINE'::text),NULL),
+                 ('RecognitionGate','VERIFIED',to_jsonb('MANUAL_JOURNAL_OWNER_AUTHORIZED'::text),NULL),
+                 ('ReconciliationPolicy','VERIFIED',to_jsonb(b.reconciliation_method::text),NULL),
+                 ('AgingPolicy','VERIFIED',to_jsonb('DISPOSABLE_TEST_ONLY_NO_AGING'::text),NULL),
+                 ('StatementMapping','VERIFIED',to_jsonb('LOCAL_MANUAL_JOURNAL_NO_EXTERNAL_STATEMENT'::text),NULL),
+                 ('SourceReference','VERIFIED',to_jsonb(b.registry_source_ref::text),NULL),
+                 ('DecisionReference','VERIFIED',to_jsonb(v_decision_ref::text),NULL),
+                 ('ChangeRequestReference','NOT_APPLICABLE','null'::jsonb,'No change request is required for a rolled-back disposable fixture.'),
+                 ('DefinitionVersion','VERIFIED',to_jsonb(b.definition_version::text),NULL),
+                 ('AuditReference','VERIFIED',to_jsonb(v_decision_ref::text),NULL),
+                 ('TaxModeConstraint','NOT_APPLICABLE','null'::jsonb,'No account-level tax-mode override in this disposable definition.'),
+                 ('RecognitionRule','NOT_APPLICABLE','null'::jsonb,'No automated recognition rule is used by this Manual Journal fixture.'),
+                 ('Dimensions',
+                    CASE WHEN cardinality(COALESCE(b.required_dimensions,ARRAY[]::text[]))=0 THEN 'NOT_APPLICABLE' ELSE 'VERIFIED' END,
+                    CASE WHEN cardinality(COALESCE(b.required_dimensions,ARRAY[]::text[]))=0 THEN 'null'::jsonb
+                         ELSE to_jsonb((SELECT string_agg(x.dimension,chr(31) ORDER BY x.dimension)
+                                          FROM unnest(b.required_dimensions) x(dimension))) END,
+                    CASE WHEN cardinality(COALESCE(b.required_dimensions,ARRAY[]::text[]))=0
+                         THEN 'No required subledger dimensions are defined by the exact contract.'
+                         ELSE NULL END)
+              ) v(field_name,field_status,canonical_value,rationale)
+          ) f
+    )
+    INSERT INTO accounting.coa_account_canonical_field_evidence
+        (account_code,definition_version,field_name,field_status,canonical_value,candidate_value,
+         source_kind,source_evidence_status,source_ref,source_version,source_locator,
+         decision_ref,decision_version,rationale)
+    SELECT account_code,definition_version,field_name,field_status,canonical_value,NULL,
+           'OWNER_DECISION','OWNER_DECISION_REFERENCE',v_decision_ref,1,
+           'Manual Journal disposable proof / field=' || field_name,
+           v_decision_ref,1,rationale
+      FROM field_rows
+     ORDER BY account_code,field_name;
 
     -- A missing manual authorization is BLOCKED even with ACTIVE + leaf + resolved
     -- disposable definitions. First create an empty Draft and try a real line update.

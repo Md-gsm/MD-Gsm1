@@ -64,8 +64,9 @@ def main() -> int:
             proof.count("d.definition_reason LIKE 'Migration 0054:%'") >= 4,
             "PostgreSQL 0054 channel proofs must bind counts and immutability checks to the exact historical 0054 version.")
     require("'coa_account_channel_dispositions'" in setup_e2e and
+            "'coa_account_canonical_field_evidence'" in setup_e2e and
             "First-run created forbidden Finance/Inventory rows" in setup_e2e,
-            "First-Run negative data proof must allow immutable 0054 policy metadata while still rejecting operational rows.")
+            "First-Run negative data proof must allow immutable 0054/0060 COA policy metadata while still rejecting operational rows.")
 
     require("CREATE TABLE accounting.opening_balance_account_eligibility" not in migration,
             "Migration 0054 must not create a parallel Opening Balance eligibility authority.")
@@ -85,10 +86,10 @@ def main() -> int:
     require("validate_accounting_coa_canonical_completion_0054.py" in shell and
             "coa-canonical-0054-proof.sql" in shell,
             "Linux Finance 7D script does not execute static and PostgreSQL 0054 proofs.")
-    require("coa-canonical-0054-proof.sql" in windows and "newlyApplied=50" in windows and
-            "50|59" in windows,
+    require("coa-canonical-0054-proof.sql" in windows and "newlyApplied=51" in windows and
+            "51|60" in windows,
             "Windows PostgreSQL runner does not apply/replay and prove Migration 0054.")
-    require(migration_path in workflow and '50|59' in workflow,
+    require(migration_path in workflow and '51|60' in workflow,
             "Finance 7D workflow does not trigger on Migration 0054 or expect its exact migration history.")
 
     row=next((x for x in registry.splitlines() if x.startswith("| 0054 |")),"")

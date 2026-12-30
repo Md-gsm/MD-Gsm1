@@ -24,10 +24,15 @@ on:
       - "scripts/ci/test_accounting_coa_access_0058.sh"
       - "scripts/ci/Test-AccountingCoa0058Checksum.ps1"
       - "database/migrations/0059_accounting_manual_journal_canonical_evidence_guards.sql"
+      - "database/migrations/0060_accounting_coa_domain_field_evidence.sql"
       - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/manual-journal-canonical-evidence-0059-proof.sql"
+      - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-domain-field-evidence-0060-proof.sql"
       - "scripts/ci/validate_accounting_manual_journal_0059.py"
+      - "scripts/ci/validate_accounting_coa_domain_fields_0060.py"
       - "scripts/ci/test_accounting_manual_journal_0059.sh"
+      - "scripts/ci/test_accounting_coa_domain_fields_0060.sh"
       - "scripts/ci/Test-AccountingManualJournal0059Checksum.ps1"
+      - "scripts/ci/Test-AccountingCoa0060Checksum.ps1"
       - "src/Host/Client/ChartOfAccountsApiModels.cs"
       - "tests/MDGsm.Domain.Tests/Accounting/AccountingClientWireContractTests.cs"
       - "scripts/Invoke-PostgreSQL18WindowsMigrationTest.ps1"
@@ -160,10 +165,15 @@ on:
       - "scripts/ci/test_accounting_coa_access_0058.sh"
       - "scripts/ci/Test-AccountingCoa0058Checksum.ps1"
       - "database/migrations/0059_accounting_manual_journal_canonical_evidence_guards.sql"
+      - "database/migrations/0060_accounting_coa_domain_field_evidence.sql"
       - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/manual-journal-canonical-evidence-0059-proof.sql"
+      - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-domain-field-evidence-0060-proof.sql"
       - "scripts/ci/validate_accounting_manual_journal_0059.py"
+      - "scripts/ci/validate_accounting_coa_domain_fields_0060.py"
       - "scripts/ci/test_accounting_manual_journal_0059.sh"
+      - "scripts/ci/test_accounting_coa_domain_fields_0060.sh"
       - "scripts/ci/Test-AccountingManualJournal0059Checksum.ps1"
+      - "scripts/ci/Test-AccountingCoa0060Checksum.ps1"
       - "src/Host/Client/ChartOfAccountsApiModels.cs"
       - "tests/MDGsm.Domain.Tests/Accounting/AccountingClientWireContractTests.cs"
       - "scripts/Invoke-PostgreSQL18WindowsMigrationTest.ps1"
@@ -373,7 +383,7 @@ jobs:
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-restore
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-build
           history="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;")"
-          test "$history" = '50|59'
+          test "$history" = '51|60'
           source_0054_sha="$(sha256sum database/migrations/0054_accounting_coa_canonical_completion.sql | awk '{print $1}')"
           ledger_0054_sha="$(psql -d "$MDGSM_TEST_DB" -XAt -v ON_ERROR_STOP=1 -c "SELECT sha256 FROM mdgsm_migration_history WHERE migration_version=54;")"
           printf 'Migration 0054 source SHA-256: %s\nMigration 0054 ledger SHA-256: %s\n' "$source_0054_sha" "$ledger_0054_sha"
@@ -390,6 +400,7 @@ jobs:
           psql -d "$MDGSM_TEST_DB" -v ON_ERROR_STOP=1 -f database/operations/organization-first-run-runtime-role-grants.sql
           psql -d "$MDGSM_TEST_DB" -v ON_ERROR_STOP=1 -f database/operations/accounting-first-run-runtime-role-grants.sql
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_manual_journal_0059.sh
+          MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_coa_domain_fields_0060.sh
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_identityaccess_migration_0033.sh
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_identityaccess_migration_0034.sh
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_identityaccess_migration_0035.sh
