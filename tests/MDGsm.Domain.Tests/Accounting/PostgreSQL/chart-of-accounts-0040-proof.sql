@@ -22,16 +22,28 @@ BEGIN
         RAISE EXCEPTION 'Migration 0040 changed the account registry.';
     END IF;
 
+    -- The proof runs after test_accounting_coa_0039.sh commits its disposable
+    -- concurrency winner for 2101. Preserve that intentional extra v6 in this
+    -- post-concurrency inventory; the pre-concurrency 0061 baseline was 412.
     IF (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=1)<>81
        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=2)<>81
        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=3)<>81
        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=4)<>81
        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=5)<>81
-       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=6)<>4
-       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=7)<>0
-       OR (SELECT count(*) FROM accounting.coa_account_definitions)<>409
-       OR (SELECT count(*) FROM accounting.coa_account_definition_history)<>409 THEN
-        RAISE EXCEPTION 'Expected immutable v1-v4, 81 v5 snapshots (77 advanced from v4 and four historical continuations) and four v6 snapshots (the four accounts previously at v5); no v7 row may be committed.';
+       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=6)<>7
+       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=7)<>1
+       OR (SELECT count(*) FROM accounting.coa_account_definitions)<>413
+       OR (SELECT count(*) FROM accounting.coa_account_definition_history)<>413
+       OR EXISTS (
+            SELECT 1 FROM accounting.coa_account_definitions
+             WHERE definition_version=6
+               AND account_code NOT IN ('1101','1104','1106','1107','1108','2101','5106')
+       )
+       OR EXISTS (
+            SELECT 1 FROM accounting.coa_account_definitions
+             WHERE definition_version=7 AND account_code<>'1104'
+       ) THEN
+        RAISE EXCEPTION 'Expected post-0039-concurrency history v1-v5=81 each, v6=7, v7=1 and 413 snapshots; v6 additionally contains 2101 and v7 is 1104.';
     END IF;
 
     IF (SELECT count(*) FROM accounting.coa_account_definitions
@@ -89,13 +101,17 @@ BEGIN
         RAISE EXCEPTION 'Migration 0040 changed an account 5106 attribute beyond nature and normal_balance.';
     END IF;
 
-    IF EXISTS (
-        SELECT 1 FROM accounting.coa_current_account_definitions
-        WHERE (account_code IN ('1101','1104','2101','5106') AND definition_version<>6)
-           OR (account_code NOT IN ('1101','1104','2101','5106') AND definition_version<>5)
-           OR account_status IS DISTINCT FROM 'ACTIVE'
-    ) THEN
-        RAISE EXCEPTION 'The current account view must expose the 0054 next-version continuations while historical v3/v4 continuations remain immutable.';
+    IF (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE definition_version=5)<>74
+       OR (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE definition_version=6)<>6
+       OR (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE definition_version=7)<>1
+       OR EXISTS (
+            SELECT 1 FROM accounting.coa_current_account_definitions
+             WHERE (account_code IN ('1101','1106','1107','1108','2101','5106') AND definition_version<>6)
+                OR (account_code='1104' AND definition_version<>7)
+                OR (account_code NOT IN ('1101','1104','1106','1107','1108','2101','5106') AND definition_version<>5)
+                OR account_status IS DISTINCT FROM 'ACTIVE'
+       ) THEN
+        RAISE EXCEPTION 'Current post-0039-concurrency COA must expose v5=74, v6=6 (1101/1106/1107/1108/2101/5106), v7=1 (1104); all 81 accounts ACTIVE.';
     END IF;
 
     IF (SELECT count(*) FROM accounting.coa_decision_evidence

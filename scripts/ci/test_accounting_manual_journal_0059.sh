@@ -18,8 +18,8 @@ if [[ ! "$name" =~ ^mdgsm_ci_disposable_[0-9]+_[0-9]+$ ]] ||
     echo "Refusing Migration 0059 proof outside a marked disposable PostgreSQL 18 database." >&2
     exit 2
 fi
-if [[ "$history" != "51|60" ]]; then
-    echo "Migration history must be 51|60 before Migration 0059 proof; found '$history'." >&2
+if [[ "$history" != "52|61" ]]; then
+    echo "Migration history must be 52|61 before Migration 0059 proof; found '$history'." >&2
     exit 1
 fi
 if [[ "$source_sha" != "$ledger_sha" ]]; then

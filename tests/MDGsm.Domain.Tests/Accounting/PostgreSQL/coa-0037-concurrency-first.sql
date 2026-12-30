@@ -72,5 +72,18 @@ SELECT d.account_code,d.definition_version,e.field_name,e.field_status,
    AND e.definition_version=d.definition_version-1
  WHERE d.account_code='1101';
 
+-- Dispositions are immutable and version-bound. Every concurrency winner
+-- must append the two existing BLOCKED channel decisions to its new definition.
+INSERT INTO accounting.coa_account_channel_dispositions
+    (account_code,definition_version,channel,disposition,blocker_code,rationale,evidence_ref,evidence_locator)
+SELECT d.account_code,d.definition_version,c.channel,c.disposition,c.blocker_code,
+       c.rationale,c.evidence_ref,c.evidence_locator
+  FROM accounting.coa_current_account_definitions d
+  JOIN accounting.coa_account_channel_dispositions c
+    ON c.account_code=d.account_code
+   AND c.definition_version=d.definition_version-1
+ WHERE d.account_code='1101'
+ ORDER BY c.channel;
+
 SELECT pg_sleep(5);
 COMMIT;

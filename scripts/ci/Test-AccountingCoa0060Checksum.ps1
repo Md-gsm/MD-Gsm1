@@ -43,7 +43,7 @@ if ($registryMatches.Count -ne 1) { throw 'Expected exactly one Migration 0060 r
 $registryShaMatch = [regex]::Match($registryMatches[0], 'SQL SHA-256 `([0-9a-f]{64})`')
 $registryStatus = $registryMatches[0].Split('|')[4].Trim()
 if (-not $registryShaMatch.Success -or $registryShaMatch.Groups[1].Value -ne $actualSha -or
-    $registryStatus -notmatch '^AUTHORIZED_IN_PR(?:\s|—|$)') {
+    $registryStatus -notmatch '^(?:AUTHORIZED_IN_PR|VERIFIED_DISPOSABLE)(?:\s|—|$)') {
     throw 'Migration 0060 registry checksum or authorization state is invalid.'
 }
 
@@ -56,8 +56,8 @@ if ($LASTEXITCODE -ne 0 -or "$stored".Trim() -ne $actualSha) {
     throw 'Migration 0060 checksum witness does not match the SQL bytes.'
 }
 $history = & $PsqlPath -h 127.0.0.1 -p "$Port" -U postgres -d $DatabaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
-if ($LASTEXITCODE -ne 0 -or "$history".Trim() -ne '51|60') {
-    throw "Migration 0060 history is not complete at 51|60: '$history'."
+if ($LASTEXITCODE -ne 0 -or "$history".Trim() -ne '52|61') {
+    throw "Migration 0060 history is not complete at 52|61: '$history'."
 }
 
 $replay = @(& dotnet run --project $MigratorProject --configuration Release --no-build --no-restore 2>&1)

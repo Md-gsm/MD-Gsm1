@@ -16,16 +16,18 @@ DECLARE
     v_definition_update_rejected boolean := false;
     v_source_update_rejected boolean := false;
 BEGIN
-    RAISE NOTICE 'Migration 0054 observed definitions: v1 %, v2 %, v3 %, v4 %, v5 %, v6 %, total %, current v5 %, current v6 %',
+    RAISE NOTICE 'Final COA definition history after Migration 0061: v1 %, v2 %, v3 %, v4 %, v5 %, v6 %, v7 %, total %, current v5 %, current v6 %, current v7 %',
         (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=1),
         (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=2),
         (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=3),
         (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=4),
         (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=5),
         (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=6),
+        (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=7),
         (SELECT count(*) FROM accounting.coa_account_definitions),
         (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE definition_version=5),
-        (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE definition_version=6);
+        (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE definition_version=6),
+        (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE definition_version=7);
     IF NOT EXISTS (
         SELECT 1 FROM information_schema.columns
          WHERE table_schema='accounting'
@@ -58,20 +60,28 @@ BEGIN
         RAISE EXCEPTION 'Migration 0039 changed the 0037/0038 identifier registry or the 110809 prohibition.';
     END IF;
 
-    -- Migration 0054 adds one immutable next version per account. The three lifecycle
-    -- continuations are now v6; the remaining 78 accounts advance to v5.
+    -- Migration 0054 originally left three lifecycle continuations at v6 and 78
+    -- accounts at v5. Migration 0061 appends exactly four header versions:
+    -- 1104 advances from v6 to v7; 1106/1107/1108 advance from v5 to v6.
+    -- The prior 1104 v6 definition remains immutable history.
     IF (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=1)<>81
        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=2)<>81
        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=3)<>81
        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=4)<>81
        OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=5)<>81
-       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=6)<>3
-       OR (SELECT count(*) FROM accounting.coa_account_definitions)<>408
+       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=6)<>6
+       OR (SELECT count(*) FROM accounting.coa_account_definitions WHERE definition_version=7)<>1
+       OR (SELECT count(*) FROM accounting.coa_account_definitions)<>412
        OR EXISTS (
-           SELECT 1 FROM accounting.coa_account_definitions
-            WHERE definition_version=6 AND account_code NOT IN ('1101','1104','5106')
-       ) THEN
-        RAISE EXCEPTION 'Expected 81 each of v1-v4 and 81 v5 snapshots and three v6 lifecycle continuations.';
+            SELECT 1 FROM accounting.coa_account_definitions
+             WHERE definition_version=6
+               AND account_code NOT IN ('1101','1104','1106','1107','1108','5106')
+        )
+       OR EXISTS (
+            SELECT 1 FROM accounting.coa_account_definitions
+             WHERE definition_version=7 AND account_code<>'1104'
+        ) THEN
+        RAISE EXCEPTION 'Expected v1-v5=81 each, v6=6, v7=1 and 412 immutable definition snapshots after Migration 0061.';
     END IF;
 
     IF (SELECT count(*) FROM accounting.coa_account_definition_history WHERE definition_version=1)<>81
@@ -79,24 +89,27 @@ BEGIN
        OR (SELECT count(*) FROM accounting.coa_account_definition_history WHERE definition_version=3)<>81
        OR (SELECT count(*) FROM accounting.coa_account_definition_history WHERE definition_version=4)<>81
        OR (SELECT count(*) FROM accounting.coa_account_definition_history WHERE definition_version=5)<>81
-       OR (SELECT count(*) FROM accounting.coa_account_definition_history WHERE definition_version=6)<>3
-       OR (SELECT count(*) FROM accounting.coa_account_definition_history)<>408 THEN
-        RAISE EXCEPTION 'Immutable COA history must retain every v1-v4 snapshot and all three v5 promotions.';
+       OR (SELECT count(*) FROM accounting.coa_account_definition_history WHERE definition_version=6)<>6
+       OR (SELECT count(*) FROM accounting.coa_account_definition_history WHERE definition_version=7)<>1
+       OR (SELECT count(*) FROM accounting.coa_account_definition_history)<>412 THEN
+        RAISE EXCEPTION 'Immutable COA history must retain all v1-v7 snapshots (412 total), including superseded header v6 and current header v7.';
     END IF;
 
     IF (SELECT count(*) FROM accounting.coa_current_account_definitions)<>81
-       OR (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE definition_version=5)<>78
-       OR (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE definition_version=6)<>3
-       OR EXISTS (
-           SELECT 1 FROM accounting.coa_current_account_definitions
-            WHERE account_status IS DISTINCT FROM 'ACTIVE'
-               OR posting_eligibility<>'BLOCKED'
-               OR postable IS TRUE
-               OR direct_posting_allowed IS TRUE
-               OR (account_code IN ('1101','1104','5106') AND definition_version<>6)
-               OR (account_code NOT IN ('1101','1104','5106') AND definition_version<>5)
-       ) THEN
-        RAISE EXCEPTION 'Current COA must expose all 81 ACTIVE lifecycle versions with Posting blocked.';
+        OR (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE definition_version=5)<>75
+        OR (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE definition_version=6)<>5
+        OR (SELECT count(*) FROM accounting.coa_current_account_definitions WHERE definition_version=7)<>1
+        OR EXISTS (
+            SELECT 1 FROM accounting.coa_current_account_definitions
+             WHERE account_status IS DISTINCT FROM 'ACTIVE'
+                OR posting_eligibility<>'BLOCKED'
+                OR postable IS TRUE
+                OR direct_posting_allowed IS TRUE
+                OR (account_code IN ('1101','1106','1107','1108','5106') AND definition_version<>6)
+                OR (account_code='1104' AND definition_version<>7)
+                OR (account_code NOT IN ('1101','1104','1106','1107','1108','5106') AND definition_version<>5)
+        ) THEN
+        RAISE EXCEPTION 'Current COA must expose 75 v5, five v6 and one v7 ACTIVE version; Posting remains blocked for all 81.';
     END IF;
 
     IF EXISTS (
@@ -173,7 +186,7 @@ BEGIN
         SELECT 1
           FROM accounting.coa_account_definitions d
           JOIN accounting.coa_account_definition_history h USING(account_code,definition_version)
-         WHERE d.definition_version IN (2,3,4,5,6)
+         WHERE d.definition_version IN (2,3,4,5,6,7)
            AND h.definition_snapshot IS DISTINCT FROM (
                to_jsonb(d)
                - CASE WHEN d.definition_version<3 OR (d.account_code='5106' AND d.definition_version=3)
@@ -181,7 +194,7 @@ BEGIN
                       ELSE ARRAY[]::text[] END
            )
     ) THEN
-        RAISE EXCEPTION 'Versioned history snapshots do not exactly preserve the prior v1-v6 definition states.';
+        RAISE EXCEPTION 'Versioned history snapshots do not exactly preserve the prior v1-v7 definition states.';
     END IF;
 
     SELECT count(*) INTO v_source_count
@@ -195,14 +208,16 @@ BEGIN
        OR (SELECT count(DISTINCT account_code) FROM accounting.coa_account_definition_sources
             WHERE definition_version=5 AND attribute_name='account_status')<>81
        OR (SELECT count(DISTINCT account_code) FROM accounting.coa_account_definition_sources
-            WHERE definition_version=6 AND attribute_name='account_status')<>3
+            WHERE definition_version=6 AND attribute_name='account_status')<>6
+       OR (SELECT count(DISTINCT account_code) FROM accounting.coa_account_definition_sources
+            WHERE definition_version=7 AND attribute_name='account_status')<>1
        OR (SELECT count(*) FROM accounting.coa_account_definition_sources s
             JOIN accounting.coa_current_account_definitions d
               ON d.account_code=s.account_code AND d.definition_version=s.definition_version
             WHERE s.attribute_name='account_status'
               AND s.source_ref='COA-OWNER-ACTIVATE-ALL-81-20261226'
               AND s.source_value=to_jsonb('ACTIVE'::text))<>81 THEN
-        RAISE EXCEPTION 'Lifecycle lineage must retain original v2/v3 facts and 81/3 current v5/v6 owner-authorized facts; found % v2 facts.',v_source_count;
+        RAISE EXCEPTION 'Lifecycle lineage must preserve the 81 v5, six v6 and one v7 owner-authorized status source rows; found % v2 facts.',v_source_count;
     END IF;
 
     -- Each v3 definition must carry its exact original lifecycle authority.
@@ -254,24 +269,34 @@ BEGIN
                   AND s.source_value=to_jsonb(d.account_status)
                   AND s.decision_ref IS NULL
            ))
-    ) OR EXISTS (
-        SELECT 1
-          FROM accounting.coa_current_account_definitions d
-         WHERE d.account_code IN ('1101','1104','5106')
-           AND d.definition_version=6
-           AND (d.account_status IS DISTINCT FROM 'ACTIVE' OR NOT EXISTS (
-               SELECT 1
-                 FROM accounting.coa_account_definition_sources s
-                WHERE s.account_code=d.account_code
-                  AND s.definition_version=6
-                  AND s.attribute_name='account_status'
-                  AND s.source_ref='COA-OWNER-ACTIVATE-ALL-81-20261226'
-                  AND s.evidence_status='OWNER_DECISION_REFERENCE'
-                  AND s.source_value=to_jsonb('ACTIVE'::text)
-                  AND s.decision_ref='COA-OWNER-ACTIVATE-ALL-81-20261226'
-                  AND s.decision_version=1
-           ))
-    ) THEN
+     ) OR EXISTS (
+         SELECT 1
+           FROM (VALUES
+               ('1101'::varchar(6),6),
+               ('1104'::varchar(6),7),
+               ('1106'::varchar(6),6),
+               ('1107'::varchar(6),6),
+               ('1108'::varchar(6),6),
+               ('5106'::varchar(6),6)
+           ) expected(account_code,definition_version)
+           LEFT JOIN accounting.coa_current_account_definitions d
+             ON d.account_code=expected.account_code
+            AND d.definition_version=expected.definition_version
+          WHERE d.account_code IS NULL
+             OR d.account_status IS DISTINCT FROM 'ACTIVE'
+             OR NOT EXISTS (
+                SELECT 1
+                  FROM accounting.coa_account_definition_sources s
+                 WHERE s.account_code=expected.account_code
+                   AND s.definition_version=expected.definition_version
+                   AND s.attribute_name='account_status'
+                   AND s.source_ref='COA-OWNER-ACTIVATE-ALL-81-20261226'
+                   AND s.evidence_status='OWNER_DECISION_REFERENCE'
+                   AND s.source_value=to_jsonb('ACTIVE'::text)
+                   AND s.decision_ref='COA-OWNER-ACTIVATE-ALL-81-20261226'
+                   AND s.decision_version=1
+             )
+     ) THEN
         RAISE EXCEPTION 'Stage 3 and concurrency versions changed the exact lifecycle status source or decision authority.';
     END IF;
 

@@ -27,6 +27,7 @@ bash scripts/ci/test_accounting_fiscal_period_0055.sh
 bash scripts/ci/test_accounting_coa_access_0058.sh
 
 bash scripts/ci/test_accounting_coa_domain_fields_0060.sh
+bash scripts/ci/test_accounting_coa_header_attributes_0061.sh
 
 mkdir -p artifacts/finance-7d/TestResults
 dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --no-restore \

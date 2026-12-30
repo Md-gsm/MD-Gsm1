@@ -191,8 +191,10 @@ manifest_rows = re.findall(
 if manifest_rows != [digest]:
     fail("Migration 0060 requires exactly one current SHA256SUMS entry.")
 registry_rows = [line for line in registry.splitlines() if line.startswith("| 0060 |")]
-if len(registry_rows) != 1 or "AUTHORIZED_IN_PR" not in registry_rows[0] or digest not in registry_rows[0]:
-    fail("Migration 0060 registry must contain exactly one AUTHORIZED_IN_PR row with the current SQL SHA-256.")
+if (len(registry_rows) != 1
+        or not any(status in registry_rows[0] for status in ("AUTHORIZED_IN_PR", "VERIFIED_DISPOSABLE"))
+        or digest not in registry_rows[0]):
+    fail("Migration 0060 registry must contain exactly one authorized/verified row with the current SQL SHA-256.")
 
 for path, expected in (
     ("database/migrations/0057_manual_journal_lifecycle.sql", "a28ac698315e3a4d209505c7ae93b14c8f350144d14c1481ac816cefeee4f5d4"),
@@ -278,14 +280,14 @@ for path in (
     if "INSERT INTO accounting.coa_account_canonical_field_evidence" not in body:
         fail(f"{path} must append all 30 fields to its new definition version.")
 
-if "51|60" not in runner or "migration_version=60" not in runner or "coa-domain-field-evidence-0060-proof.sql" not in runner:
-    fail("Linux Migration 0060 runner is not pinned to migration history 51|60 and the exact PostgreSQL proof.")
+if "52|61" not in runner or "migration_version=60" not in runner or "coa-domain-field-evidence-0060-proof.sql" not in runner:
+    fail("Linux Migration 0060 runner is not pinned to migration history 52|61 and the exact PostgreSQL proof.")
 if "validate_accounting_coa_domain_fields_0060.py" not in runner:
     fail("Linux runner must execute the Migration 0060 static validator.")
 if "coa-domain-field-evidence-0060-proof.sql" not in windows_runner or "Test-AccountingCoa0060Checksum.ps1" not in windows_runner:
     fail("Windows PostgreSQL runner must execute Migration 0060 proof and checksum/replay rejection.")
-if "51|60" not in windows_checksum or "migration_version=60" not in windows_checksum:
-    fail("Windows Migration 0060 checksum verifier must require 51|60 and version 60.")
+if "52|61" not in windows_checksum or "migration_version=60" not in windows_checksum:
+    fail("Windows Migration 0060 checksum verifier must require 52|61 and version 60.")
 if "test_accounting_coa_domain_fields_0060.sh" not in finance_runner:
     fail("Finance 7D runner must execute the new Domain evidence PostgreSQL proof.")
 for workflow_name, workflow in (

@@ -65,6 +65,84 @@ fi
 state="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(definition_version)::text FROM accounting.coa_account_definitions WHERE account_code='1104';")"
 expected_state="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT max(definition_version)::text || '|' || max(definition_version)::text FROM accounting.coa_account_definitions WHERE account_code='1104';")"
 if [[ "$state" != "$expected_state" ]]; then echo "COA 0038 concurrent definition state mismatch: expected $expected_state, found $state" >&2; exit 1; fi
+header_integrity="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "
+SELECT
+ (SELECT count(*) FROM accounting.coa_current_account_canonical_features
+   WHERE account_code IN ('1104','1106','1107','1108')
+     AND feature_name IN ('Nature','NormalBalance')
+     AND feature_status='NOT_APPLICABLE'
+     AND canonical_value='null'::jsonb
+     AND source_kind='CONTROLLED_WORKPAPER'
+     AND source_evidence_status='SOURCE_SNAPSHOT'
+     AND source_ref='COA-HEADER-NA-DOMAIN-RULE-0061'
+     AND source_locator LIKE '%MDG-COA-GATE-017%'
+     AND decision_ref IS NULL AND decision_version IS NULL)::text
+ || '|' ||
+ (SELECT count(*) FROM accounting.coa_current_account_canonical_fields
+   WHERE account_code IN ('1104','1106','1107','1108')
+     AND field_name IN ('Nature','NormalBalance')
+     AND field_status='NOT_APPLICABLE'
+     AND canonical_value='null'::jsonb
+     AND source_kind='CONTROLLED_WORKPAPER'
+     AND source_evidence_status='SOURCE_SNAPSHOT'
+     AND source_ref='COA-HEADER-NA-DOMAIN-RULE-0061'
+     AND source_locator LIKE '%MDG-COA-GATE-017%'
+     AND decision_ref IS NULL AND decision_version IS NULL)::text
+ || '|' ||
+ (SELECT count(*) FROM accounting.coa_account_definition_sources s
+   JOIN accounting.coa_current_account_definitions d
+     ON d.account_code=s.account_code AND d.definition_version=s.definition_version
+   WHERE d.account_code IN ('1104','1106','1107','1108')
+     AND s.attribute_name IN ('nature','normal_balance')
+     AND s.source_ref='COA-HEADER-NA-DOMAIN-RULE-0061'
+     AND s.source_kind='CONTROLLED_WORKPAPER'
+     AND s.evidence_status='SOURCE_SNAPSHOT'
+     AND s.source_value='null'::jsonb)::text
+ || '|' ||
+ (SELECT count(*) FROM accounting.coa_account_channel_dispositions c
+   JOIN accounting.coa_current_account_definitions d
+     ON d.account_code=c.account_code AND d.definition_version=c.definition_version
+   WHERE d.account_code IN ('1104','1106','1107','1108')
+     AND c.channel IN ('MANUAL_JOURNAL','AUTOMATIC_POSTING'))::text
+ || '|' ||
+ (SELECT count(*) FROM accounting.coa_account_channel_dispositions c
+   JOIN accounting.coa_current_account_definitions d
+     ON d.account_code=c.account_code AND d.definition_version=c.definition_version
+   WHERE d.account_code IN ('1104','1106','1107','1108')
+     AND c.channel IN ('MANUAL_JOURNAL','AUTOMATIC_POSTING')
+     AND c.disposition='BLOCKED')::text;
+")"
+if [[ "$header_integrity" != "8|8|8|8|8" ]]; then
+  echo "COA 0038 carry-forward corrupted Migration 0061 header invariants; expected 8|8|8|8|8, found $header_integrity" >&2
+  exit 1
+fi
+
+current_channels="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "
+SELECT
+ count(*) FILTER (WHERE c.channel='MANUAL_JOURNAL' AND c.disposition='BLOCKED')::text
+ || '|' ||
+ count(*) FILTER (WHERE c.channel='AUTOMATIC_POSTING' AND c.disposition='BLOCKED')::text
+ || '|' || count(c.account_code)::text
+FROM accounting.coa_current_account_definitions d
+JOIN accounting.coa_account_registry r
+  ON r.account_code=d.account_code
+ AND r.record_kind='ACCOUNT'
+ AND r.account_id IS NOT NULL
+ AND r.account_code<>'110809'
+LEFT JOIN accounting.coa_account_channel_dispositions c
+  ON c.account_code=d.account_code
+ AND c.definition_version=d.definition_version
+ AND c.channel IN ('MANUAL_JOURNAL','AUTOMATIC_POSTING');
+")"
+if [[ "$current_channels" != "81|81|162" ]]; then
+  echo "Current COA channel dispositions must remain 81 Manual + 81 Automatic BLOCKED (162 rows); found $current_channels" >&2
+  exit 1
+fi
+if [[ "$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM accounting.coa_account_channel_dispositions WHERE disposition<>'BLOCKED';")" != "0" ]]; then
+  echo "Historical channel dispositions must all remain BLOCKED." >&2
+  exit 1
+fi
+
 
 : "${ConnectionStrings__MDGsmDatabase:?The application migration runner connection string is required for checksum proof}"
 : "${MDGSM_MIGRATION_LOGIN_ROLE:?Migration LOGIN role is required for checksum proof}"

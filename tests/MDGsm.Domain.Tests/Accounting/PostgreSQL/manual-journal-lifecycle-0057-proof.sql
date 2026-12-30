@@ -270,6 +270,27 @@ BEGIN
             (v_account_code,v_new_definition_version,'RecognitionRule','NOT_APPLICABLE','null'::jsonb,NULL,
              'OWNER_DECISION','OWNER_DECISION_REFERENCE',v_decision_ref,1,'Manual Journal disposable proof',
              v_decision_ref,1,'No recognition rule in this disposable fixture.');
+         -- Canonical Manual authorization is intentionally independent from the
+         -- immutable channel disposition. Carry both channel BLOCKED records to
+         -- the new exact definition version; the Owner ALLOW is stored separately.
+         INSERT INTO accounting.coa_account_channel_dispositions
+             (account_code,definition_version,channel,disposition,blocker_code,
+              rationale,evidence_ref,evidence_locator)
+         SELECT v_account_code,v_new_definition_version,c.channel,c.disposition,c.blocker_code,
+                c.rationale,c.evidence_ref,c.evidence_locator
+           FROM accounting.coa_account_channel_dispositions c
+          WHERE c.account_code=v_account_code
+            AND c.definition_version=v_old_definition_version
+            AND c.channel IN ('MANUAL_JOURNAL','AUTOMATIC_POSTING')
+          ORDER BY c.channel;
+
+         IF (SELECT count(*) FROM accounting.coa_account_channel_dispositions
+              WHERE account_code=v_account_code
+                AND definition_version=v_new_definition_version
+                AND channel IN ('MANUAL_JOURNAL','AUTOMATIC_POSTING')
+                AND disposition='BLOCKED')<>2 THEN
+             RAISE EXCEPTION 'Manual Journal disposable version must retain both immutable BLOCKED COA channel dispositions for account %.',v_account_code;
+         END IF;
     END LOOP;
 
     -- Migration 0060: production accounts still fail the complete Domain gate when
@@ -739,10 +760,42 @@ BEGIN
         RAISE EXCEPTION 'Manual reversal must preserve two exactly inverted source lines and two history events.';
     END IF;
 
-    -- All 81 Migration 0054 dispositions remain immutable and BLOCKED in this proof.
-    IF (SELECT count(*) FROM accounting.coa_account_channel_dispositions
-         WHERE channel='MANUAL_JOURNAL' AND disposition='BLOCKED')<>81 THEN
-        RAISE EXCEPTION 'Manual Journal proof changed the canonical 81 blocked channel dispositions.';
+    -- Every historical Manual disposition remains BLOCKED, including superseded
+    -- immutable versions. Separately require exactly one current-version BLOCKED row
+    -- for each of the 81 usable accounts; historic rows are never collapsed.
+    IF EXISTS (
+        SELECT 1 FROM accounting.coa_account_channel_dispositions
+         WHERE channel='MANUAL_JOURNAL' AND disposition<>'BLOCKED'
+    ) OR (
+        SELECT count(*)
+          FROM accounting.coa_current_account_definitions d
+          JOIN accounting.coa_account_registry r
+            ON r.account_code=d.account_code
+           AND r.record_kind='ACCOUNT'
+           AND r.account_id IS NOT NULL
+           AND r.account_code<>'110809'
+          JOIN accounting.coa_account_channel_dispositions c
+            ON c.account_code=d.account_code
+           AND c.definition_version=d.definition_version
+           AND c.channel='MANUAL_JOURNAL'
+           AND c.disposition='BLOCKED'
+    )<>81 OR EXISTS (
+        SELECT 1
+          FROM accounting.coa_current_account_definitions d
+          JOIN accounting.coa_account_registry r
+            ON r.account_code=d.account_code
+           AND r.record_kind='ACCOUNT'
+           AND r.account_id IS NOT NULL
+           AND r.account_code<>'110809'
+         WHERE NOT EXISTS (
+             SELECT 1 FROM accounting.coa_account_channel_dispositions c
+              WHERE c.account_code=d.account_code
+                AND c.definition_version=d.definition_version
+                AND c.channel='MANUAL_JOURNAL'
+                AND c.disposition='BLOCKED'
+         )
+    ) THEN
+        RAISE EXCEPTION 'Manual Journal proof changed historical BLOCKED dispositions or the exact 81 current-version Manual Journal BLOCKED rows.';
     END IF;
     IF (SELECT count(*) FROM accounting.journals WHERE posting_origin='MANUAL_JOURNAL')<>4
        OR (SELECT count(*) FROM accounting.journals WHERE journal_id=v_bad_journal_id AND status='DRAFT')<>1 THEN
