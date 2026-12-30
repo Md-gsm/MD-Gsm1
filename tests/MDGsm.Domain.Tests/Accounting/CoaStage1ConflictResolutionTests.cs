@@ -53,7 +53,8 @@ public sealed class CoaStage1ConflictResolutionTests
     [Fact]
     public void Landed_cost_is_not_posted_to_6104_as_a_generic_expense_bucket()
     {
-        var entry = Assert.NotNull(CoaStage1ConflictResolutionCatalog.Find("COA-6104-LANDED-COST"));
+        var entry = CoaStage1ConflictResolutionCatalog.Find("COA-6104-LANDED-COST")!;
+        Assert.NotNull(entry);
 
         Assert.Equal(CoaConflictResolutionStatus.DesignAcceptedBlocked, entry.Status);
         Assert.Contains("نیست", entry.AcceptedResolution, StringComparison.Ordinal);
@@ -63,7 +64,8 @@ public sealed class CoaStage1ConflictResolutionTests
     [Fact]
     public void Cheque_roles_follow_the_accepted_four_state_account_mapping()
     {
-        var entry = Assert.NotNull(CoaStage1ConflictResolutionCatalog.Find("COA-CHEQUE-LIFECYCLE"));
+        var entry = CoaStage1ConflictResolutionCatalog.Find("COA-CHEQUE-LIFECYCLE")!;
+        Assert.NotNull(entry);
 
         Assert.Equal(new[] { "110401", "110402", "110403", "110404" }, entry.AccountCodes);
         Assert.Contains("110401 چک دریافتی نزد صندوق", entry.AcceptedResolution, StringComparison.Ordinal);
@@ -76,7 +78,8 @@ public sealed class CoaStage1ConflictResolutionTests
     [Fact]
     public void Tax_control_does_not_guess_whether_110701_or_1109_is_the_primary_input_gl()
     {
-        var entry = Assert.NotNull(CoaStage1ConflictResolutionCatalog.Find("COA-TAX-CONTROL-110701-1109-2109"));
+        var entry = CoaStage1ConflictResolutionCatalog.Find("COA-TAX-CONTROL-110701-1109-2109")!;
+        Assert.NotNull(entry);
 
         Assert.Equal(CoaConflictResolutionStatus.PartiallyResolvedBlocked, entry.Status);
         Assert.Contains("110701 یا 1109", entry.AcceptedResolution, StringComparison.Ordinal);
@@ -86,7 +89,8 @@ public sealed class CoaStage1ConflictResolutionTests
     [Fact]
     public void Inventory_gl_subledger_tradein_asset_and_payable_are_separate()
     {
-        var entry = Assert.NotNull(CoaStage1ConflictResolutionCatalog.Find("COA-INVENTORY-TRADEIN-BOUNDARY"));
+        var entry = CoaStage1ConflictResolutionCatalog.Find("COA-INVENTORY-TRADEIN-BOUNDARY")!;
+        Assert.NotNull(entry);
 
         Assert.Contains("110801 تنها کنترل GL", entry.AcceptedResolution, StringComparison.Ordinal);
         Assert.Contains("2111 بدهی مستقل", entry.AcceptedResolution, StringComparison.Ordinal);
@@ -96,7 +100,8 @@ public sealed class CoaStage1ConflictResolutionTests
     [Fact]
     public void Incoming_and_outgoing_unallocated_flows_cannot_be_netted()
     {
-        var entry = Assert.NotNull(CoaStage1ConflictResolutionCatalog.Find("COA-UNALLOCATED-IN-OUT-SEPARATION"));
+        var entry = CoaStage1ConflictResolutionCatalog.Find("COA-UNALLOCATED-IN-OUT-SEPARATION")!;
+        Assert.NotNull(entry);
 
         Assert.Equal(new[] { "110703", "2107" }, entry.AccountCodes);
         Assert.Contains("تهاتر", entry.AcceptedResolution, StringComparison.Ordinal);
@@ -105,7 +110,8 @@ public sealed class CoaStage1ConflictResolutionTests
     [Fact]
     public void Physical_cash_in_transit_is_not_a_psp_clearing_account()
     {
-        var entry = Assert.NotNull(CoaStage1ConflictResolutionCatalog.Find("COA-CASH-IN-TRANSIT-VS-PSP"));
+        var entry = CoaStage1ConflictResolutionCatalog.Find("COA-CASH-IN-TRANSIT-VS-PSP")!;
+        Assert.NotNull(entry);
 
         Assert.Equal(new[] { "1110", "110302" }, entry.AccountCodes);
         Assert.Contains("سه‌طرفه", entry.AcceptedResolution, StringComparison.Ordinal);
@@ -114,7 +120,8 @@ public sealed class CoaStage1ConflictResolutionTests
     [Fact]
     public void Service_grni_is_design_only_and_2110_is_not_its_replacement()
     {
-        var entry = Assert.NotNull(CoaStage1ConflictResolutionCatalog.Find("COA-SUPPLIER-PAYABLE-GRNI"));
+        var entry = CoaStage1ConflictResolutionCatalog.Find("COA-SUPPLIER-PAYABLE-GRNI")!;
+        Assert.NotNull(entry);
 
         Assert.Equal(CoaConflictResolutionStatus.PartiallyResolvedBlocked, entry.Status);
         Assert.Contains("2114", entry.AcceptedResolution, StringComparison.Ordinal);
@@ -124,7 +131,8 @@ public sealed class CoaStage1ConflictResolutionTests
     [Fact]
     public void Refund_payable_and_unallocated_receipts_remain_distinct_and_2115_is_not_created()
     {
-        var entry = Assert.NotNull(CoaStage1ConflictResolutionCatalog.Find("COA-CUSTOMER-REFUND-2115"));
+        var entry = CoaStage1ConflictResolutionCatalog.Find("COA-CUSTOMER-REFUND-2115")!;
+        Assert.NotNull(entry);
 
         Assert.Equal(CoaConflictResolutionStatus.CandidateNotCreated, entry.Status);
         Assert.Contains("ایجاد نمی‌شود", entry.AcceptedResolution, StringComparison.Ordinal);
@@ -134,7 +142,8 @@ public sealed class CoaStage1ConflictResolutionTests
     [Fact]
     public void Equity_roles_and_opening_control_are_design_only_until_mapping_and_opening_proof()
     {
-        var entry = Assert.NotNull(CoaStage1ConflictResolutionCatalog.Find("COA-EQUITY-3101-3105-OPENING-3199"));
+        var entry = CoaStage1ConflictResolutionCatalog.Find("COA-EQUITY-3101-3105-OPENING-3199")!;
+        Assert.NotNull(entry);
 
         Assert.Equal(CoaConflictResolutionStatus.DesignAcceptedBlocked, entry.Status);
         Assert.Equal(new[] { "3101", "3102", "3103", "3104", "3105", "3199" }, entry.AccountCodes);
@@ -145,7 +154,8 @@ public sealed class CoaStage1ConflictResolutionTests
     [Fact]
     public void Contra_revenue_roles_do_not_promote_draft_accounts_or_create_reason_codes()
     {
-        var entry = Assert.NotNull(CoaStage1ConflictResolutionCatalog.Find("COA-CONTRA-REVENUE-4201-4203"));
+        var entry = CoaStage1ConflictResolutionCatalog.Find("COA-CONTRA-REVENUE-4201-4203")!;
+        Assert.NotNull(entry);
 
         Assert.Equal(CoaConflictResolutionStatus.DesignAcceptedBlocked, entry.Status);
         Assert.Contains("4201 برگشت فروش", entry.AcceptedResolution, StringComparison.Ordinal);
@@ -180,7 +190,8 @@ public sealed class CoaStage1ConflictResolutionTests
     [Fact]
     public void Header_legacy_title_findings_are_superseded_without_mutating_the_immutable_audit()
     {
-        var entry = Assert.NotNull(CoaStage1ConflictResolutionCatalog.Find("COA-LEGACY-HEADER-TITLE-FINDINGS"));
+        var entry = CoaStage1ConflictResolutionCatalog.Find("COA-LEGACY-HEADER-TITLE-FINDINGS")!;
+        Assert.NotNull(entry);
 
         Assert.Equal(CoaConflictResolutionStatus.Superseded, entry.Status);
         Assert.Contains("Migration 0060", entry.AcceptedResolution, StringComparison.Ordinal);
@@ -190,7 +201,8 @@ public sealed class CoaStage1ConflictResolutionTests
     [Fact]
     public void The_rejected_hundred_thousand_rial_rounding_threshold_is_not_reintroduced()
     {
-        var entry = Assert.NotNull(CoaStage1ConflictResolutionCatalog.Find("COA-ROUNDING-THRESHOLD-O09"));
+        var entry = CoaStage1ConflictResolutionCatalog.Find("COA-ROUNDING-THRESHOLD-O09")!;
+        Assert.NotNull(entry);
 
         Assert.Equal(CoaConflictResolutionStatus.ExplicitlyRejected, entry.Status);
         Assert.Contains("100,000", entry.AcceptedResolution, StringComparison.Ordinal);
