@@ -25,6 +25,7 @@ DECLARE
     v_na_fields integer;
     v_na_features integer;
     v_source_rows integer;
+    v_source_decision integer;
     v_current_channels integer;
     v_manual_blocked integer;
     v_auto_blocked integer;
@@ -58,12 +59,12 @@ BEGIN
        AND field_status='NOT_APPLICABLE'
        AND canonical_value='null'::jsonb
        AND candidate_value IS NULL
-       AND source_kind='OWNER_DECISION'
-       AND source_evidence_status='OWNER_DECISION_REFERENCE'
-       AND source_ref='COA-HEADERS-OWNER-DECISION-002'
+       AND source_kind='CONTROLLED_WORKPAPER'
+       AND source_evidence_status='SOURCE_SNAPSHOT'
+       AND source_ref='COA-HEADER-NA-DOMAIN-RULE-0061'
        AND source_version=1
-       AND decision_ref='COA-HEADERS-OWNER-DECISION-002'
-       AND decision_version=1
+       AND decision_ref IS NULL
+       AND decision_version IS NULL
        AND source_locator LIKE '%§3%'
        AND rationale IS NOT NULL AND btrim(rationale)<>'';
 
@@ -88,12 +89,23 @@ BEGIN
         ON d.account_code=s.account_code AND d.definition_version=s.definition_version
      WHERE s.account_code IN ('1104','1106','1107','1108')
        AND s.attribute_name IN ('nature','normal_balance')
-       AND s.source_ref='COA-HEADERS-OWNER-DECISION-002'
+       AND s.source_ref='COA-HEADER-NA-DOMAIN-RULE-0061'
        AND s.source_version=1
        AND s.source_value='null'::jsonb
-       AND s.evidence_status='OWNER_DECISION_REFERENCE'
-       AND s.decision_ref='COA-HEADERS-OWNER-DECISION-002'
-       AND s.decision_version=1;
+       AND s.source_kind='CONTROLLED_WORKPAPER'
+       AND s.evidence_status='SOURCE_SNAPSHOT'
+       AND s.decision_ref IS NULL
+       AND s.decision_version IS NULL;
+
+    SELECT count(*) INTO v_source_decision
+      FROM accounting.coa_decision_evidence
+     WHERE decision_ref='COA-HEADER-NA-DOMAIN-RULE-0061'
+       AND decision_version=1
+       AND evidence_status='SOURCE_REFERENCE'
+       AND source_ref='tests/MDGsm.Domain.Tests/Accounting/AccountCanonicalGateTests.cs'
+       AND source_sha256='a324cb8a8aa80f2b28bc757b42fcccede0eed9128b39873f224a8870d76ec1ec'
+       AND source_blob_sha='f219af724319d78c54fc07f5c264e9c99acd5d46'
+       AND evidence_locator LIKE '%MDG-COA-GATE-017%';
 
     SELECT count(*) INTO v_current_channels
       FROM accounting.coa_account_channel_dispositions c
@@ -133,6 +145,7 @@ BEGIN
 
     IF v_accounts<>81 OR v_domain_rows<>2430 OR v_feature_rows<>972
        OR v_targets<>4 OR v_na_fields<>8 OR v_na_features<>8 OR v_source_rows<>8
+       OR v_source_decision<>1
        OR v_current_channels<>162 OR v_manual_blocked<>81 OR v_auto_blocked<>81
        OR v_all_posting_blocked<>81 OR v_access_rows<>81
        OR v_manual_access_blocked<>81 OR v_auto_access_blocked<>81
@@ -162,7 +175,7 @@ BEGIN
        OR EXISTS (SELECT 1 FROM accounting.posting_rule_versions WHERE status='ACCEPTED')
        OR EXISTS (SELECT 1 FROM accounting.posting_source_module_registry WHERE status='ACTIVE') THEN
         RAISE EXCEPTION 'Migration 0061 proof failed: accounts %, Domain rows %, features %, target headers %, N/A Domain %, N/A features %, source rows %, current channel rows %, Manual blocked %, Automatic blocked %, global Posting blocked %, access rows %, Manual access blocked %, Automatic access blocked %, blocker rationale gaps %, source gaps %.',
-            v_accounts,v_domain_rows,v_feature_rows,v_targets,v_na_fields,v_na_features,v_source_rows,
+            v_accounts,v_domain_rows,v_feature_rows,v_targets,v_na_fields,v_na_features,v_source_rows,v_source_decision,
             v_current_channels,v_manual_blocked,v_auto_blocked,v_all_posting_blocked,v_access_rows,
             v_manual_access_blocked,v_auto_access_blocked,v_bad_rationale,v_bad_sources
             USING ERRCODE='23514';
@@ -226,4 +239,4 @@ $immutability$;
 
 ROLLBACK;
 
-SELECT 'PASS: Migration 0061 exact Owner Decision lineage, four summary-header N/A fields, immutable version history, 81-account read-model completeness and all Manual/Automatic/Posting gates remain BLOCKED.' AS migration_0061_result;
+SELECT 'PASS: Migration 0061 exact Domain Gate 017 source lineage, four summary-header N/A fields, immutable version history, 81-account read-model completeness and all Manual/Automatic/Posting gates remain BLOCKED.' AS migration_0061_result;
