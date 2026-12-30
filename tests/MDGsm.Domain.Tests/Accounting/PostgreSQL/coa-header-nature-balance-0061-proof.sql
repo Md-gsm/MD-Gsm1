@@ -65,7 +65,7 @@ BEGIN
        AND source_version=1
        AND decision_ref IS NULL
        AND decision_version IS NULL
-       AND source_locator LIKE '%§3%'
+       AND source_locator LIKE '%MDG-COA-GATE-017%'
        AND rationale IS NOT NULL AND btrim(rationale)<>'';
 
     SELECT count(*) INTO v_na_features
@@ -75,12 +75,13 @@ BEGIN
        AND feature_status='NOT_APPLICABLE'
        AND canonical_value='null'::jsonb
        AND candidate_value IS NULL
-       AND source_kind='OWNER_DECISION'
-       AND source_evidence_status='OWNER_DECISION_REFERENCE'
-       AND source_ref='COA-HEADERS-OWNER-DECISION-002'
+       AND source_kind='CONTROLLED_WORKPAPER'
+       AND source_evidence_status='SOURCE_SNAPSHOT'
+       AND source_ref='COA-HEADER-NA-DOMAIN-RULE-0061'
        AND source_version=1
-       AND decision_ref='COA-HEADERS-OWNER-DECISION-002'
-       AND decision_version=1
+       AND source_locator LIKE '%MDG-COA-GATE-017%'
+       AND decision_ref IS NULL
+       AND decision_version IS NULL
        AND rationale IS NOT NULL AND btrim(rationale)<>'';
 
     SELECT count(*) INTO v_source_rows
