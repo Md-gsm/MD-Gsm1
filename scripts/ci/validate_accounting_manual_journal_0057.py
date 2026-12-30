@@ -35,6 +35,16 @@ proof_path = "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/manual-journal-life
 proof = read(proof_path)
 manual_runner = read("scripts/ci/test_accounting_manual_journal_0057.sh")
 finance_runner = read("scripts/ci/test_accounting_finance_7d.sh")
+coa_concurrency_fixtures = {
+    "0037": read("tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0037-concurrency-first.sql"),
+    "0038": read("tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0038-concurrency-first.sql"),
+    "0039": read("tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0039-concurrency-first.sql"),
+}
+coa_concurrency_runners = {
+    "0037": read("scripts/ci/test_accounting_coa_0037.sh"),
+    "0038": read("scripts/ci/test_accounting_coa_0038.sh"),
+    "0039": read("scripts/ci/test_accounting_coa_0039.sh"),
+}
 
 digest = hashlib.sha256(migration_file.read_bytes()).hexdigest()
 row_pattern = r"^\|\s*0057\s*\|\s*`" + re.escape(migration_path) + r"`\s*\|[^\n]*$"
@@ -201,6 +211,17 @@ for token in (
         fail(f"Disposable PostgreSQL runner is missing the actual two-session Finalize race: {token}.")
 if finance_runner.find("test_accounting_manual_journal_0057.sh") < finance_runner.find("run_finance_7d_acceptance.py"):
     fail("Manual Journal committed concurrency proof must run after all baseline Finance acceptance tests.")
+
+for version, fixture in coa_concurrency_fixtures.items():
+    if (
+        "JOIN accounting.coa_account_channel_dispositions c" not in fixture
+        or "c.definition_version=d.definition_version-1" not in fixture
+        or "c.disposition" not in fixture
+    ):
+        fail(f"COA {version} concurrency fixture must append both version-bound channel dispositions.")
+    runner = coa_concurrency_runners[version]
+    if '"81|81|162"' not in runner or "disposition<>'BLOCKED'" not in runner:
+        fail(f"COA {version} runner must assert 81 current Manual + 81 current Automatic BLOCKED rows and all history remains blocked.")
 
 contracts = read("src/Modules/Accounting/Contracts/ManualJournalContracts.cs")
 application = read("src/Modules/Accounting/Application/ManualJournalLifecycleService.cs")
