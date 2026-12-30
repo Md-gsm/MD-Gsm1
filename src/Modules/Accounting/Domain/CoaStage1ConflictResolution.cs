@@ -297,6 +297,19 @@ public static class CoaStage1ConflictResolutionCatalog
                 new[] { "COA-STAGE1-OWNER-DECISIONS-002", "WP06-7C-v0.4", "Migration-0042" }),
 
             Entry(
+                "COA-HISTORICAL-INACTIVE-2102-2106",
+                "2102 و 2106 — حساب‌های تاریخی غیرفعال و منع استفاده از 2106 برای دریافت تخصیص‌نیافته",
+                CoaConflictResolutionStatus.HistoricalInactive,
+                "2102 و 2106 غیرفعال باقی می‌مانند و برای ثبت جدید قابل استفاده نیستند؛ تاریخچه حفظ می‌شود. نقش/عنوان 2106 در طبقه بدهی‌های جاری دیگر حفظ می‌شود، اما دریافت تخصیص‌نیافته نیست و مقصد دریافت‌های تخصیص‌نیافته نخواهد بود. دریافت ورودی تخصیص‌نیافته فقط 2107 است.",
+                new[] { "2102", "2106", "2107" },
+                new[]
+                {
+                    "نگهداشت وضعیت تاریخی غیرفعال و رد هر فعال‌سازی یا استفاده مجدد بدون تصمیم مستقل مالک.",
+                    "تکمیل تطبیق سند مبنا، زیرمعین و aging برای 2107؛ هیچ مانده یا رویدادی بین 2106 و 2107 تهاتر نمی‌شود."
+                },
+                new[] { "COA-STAGE1-OWNER-DECISIONS-002", "WP06-7C-v0.4", "Migration-0042" }),
+
+            Entry(
                 "COA-STRUCTURAL-HEADERS-1104-1108",
                 "1104 / 1106 / 1107 / 1108 — سرفصل‌های ساختاری",
                 CoaConflictResolutionStatus.PolicyResolvedCanonicalBlocked,
