@@ -148,6 +148,12 @@ public sealed class CoaStage1ConflictResolutionTests
 
         Assert.Equal(CoaConflictResolutionStatus.DesignAcceptedBlocked, entry.Status);
         Assert.Equal(new[] { "3101", "3102", "3103", "3104", "3105", "3199" }, entry.AccountCodes);
+        Assert.True(entry.AcceptedResolution.Contains("3101 سرمایه مالک با Nature=Equity و NormalBalance=Credit", StringComparison.Ordinal));
+        Assert.True(entry.AcceptedResolution.Contains("3102 حساب جاری مالک با تفکیک Party و NormalBalance=Either", StringComparison.Ordinal));
+        Assert.True(entry.AcceptedResolution.Contains("3103 برداشت مالک/ContraEquity با NormalBalance=Debit", StringComparison.Ordinal));
+        Assert.True(entry.AcceptedResolution.Contains("3104 نتیجه سال جاری با NormalBalance=Either", StringComparison.Ordinal));
+        Assert.True(entry.AcceptedResolution.Contains("3105 تعدیلات سنواتی با NormalBalance=Either", StringComparison.Ordinal));
+        Assert.Contains("DESIGN_ONLY", entry.AcceptedResolution, StringComparison.Ordinal);
         Assert.True(entry.AcceptedResolution.Contains("3199 فقط کنترل موقت افتتاحیه", StringComparison.Ordinal));
         Assert.Contains(entry.RemainingBlockers, blocker => blocker.Contains("FE-34", StringComparison.Ordinal));
     }
