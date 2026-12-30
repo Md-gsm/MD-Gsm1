@@ -134,6 +134,12 @@ BEGIN
 END;
 $preflight$;
 
+-- The Domain guard performs SELECT ... FOR KEY SHARE on the immutable registry.
+-- PostgreSQL requires UPDATE on at least one column for row-locking reads. Grant
+-- only that metadata-column capability to the restricted NOLOGIN function owner;
+-- the registry's immutable trigger still rejects every actual UPDATE.
+GRANT UPDATE (account_code) ON TABLE accounting.coa_account_registry TO mdgsm_schema_owner;
+
 INSERT INTO accounting.coa_decision_evidence
     (decision_ref,decision_version,evidence_status,source_ref,source_sha256,source_blob_sha,evidence_locator)
 VALUES
