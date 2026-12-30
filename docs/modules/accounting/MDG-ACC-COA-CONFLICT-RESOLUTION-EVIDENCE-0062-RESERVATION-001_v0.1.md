@@ -32,6 +32,17 @@
 
 این Migration مالکیت منبع جدیدی ایجاد نمی‌کند و هیچ جدول/مدل موازی برای COA، AccountDefinition یا Owner Decision نمی‌سازد.
 
+## 2.1. Source binding for the two Owner decisions
+
+Implementation must register the following immutable source evidence in the existing `accounting.coa_decision_evidence` ledger before inserting account-bound conflict evidence. The decision version below is the stable Domain/Database DecisionVersion; it is distinct from the Markdown document revision in the source filename.
+
+| DecisionRef | DecisionVersion | Exact source path | Source SHA-256 | Git blob SHA | Locator |
+|---|---:|---|---|---|---|
+| `COA-STAGE1-CONFLICT-RESOLUTION-OWNER-001` | 1 | `docs/modules/accounting/MDG-ACC-COA-CONFLICT-RESOLUTIONS-OWNER-001_v0.2.md` | `afef700fff5cd34571f3712256244aaad58e94544da1f212e8f2f81c7b74f78a` | `74aa3daf999691eb73c9782cd7d74383f8cfdebb` | §1–§4; complete owner-approved Stage 1 conflict policy |
+| `COA-STAGE1-REMAINING-ACTIVATION-OWNER-001` | 1 | `docs/modules/accounting/MDG-ACC-COA-REMAINING-ACTIVATION-OWNER-DECISIONS-001_v0.1.md` | `18930dccc73dd0d85387f4527fb3a6ee52039fcf872a452c6b8668e8b2f0826e` | `ea8a7fa5b8ac2c6fbeb9f11f720ab1351b407fab` | §1–§10; supplemental owner-approved remaining activation decisions |
+
+These rows must use `evidence_status='OWNER_DECISION_RECORDED'`; their exact source digest and locator are required. If a matching DecisionRef/Version already exists, Migration 0062 must verify byte-for-byte metadata equality and fail on mismatch rather than overwrite or silently accept divergent evidence.
+
 ## 3. دامنه Accountها و Conflict Catalog
 
 خط مبنای فعلی دقیقاً 81 حساب usable دارد و 110809 یک شناسه PROHIBITED بدون AccountId است. دو Catalog اجرایی Stage 1 در Domain، 54 کد متمایز را در مجموع ارجاع می‌دهند:
