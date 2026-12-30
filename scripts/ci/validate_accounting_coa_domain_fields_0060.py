@@ -191,8 +191,10 @@ manifest_rows = re.findall(
 if manifest_rows != [digest]:
     fail("Migration 0060 requires exactly one current SHA256SUMS entry.")
 registry_rows = [line for line in registry.splitlines() if line.startswith("| 0060 |")]
-if len(registry_rows) != 1 or "AUTHORIZED_IN_PR" not in registry_rows[0] or digest not in registry_rows[0]:
-    fail("Migration 0060 registry must contain exactly one AUTHORIZED_IN_PR row with the current SQL SHA-256.")
+if (len(registry_rows) != 1
+        or not any(status in registry_rows[0] for status in ("AUTHORIZED_IN_PR", "VERIFIED_DISPOSABLE"))
+        or digest not in registry_rows[0]):
+    fail("Migration 0060 registry must contain exactly one authorized/verified row with the current SQL SHA-256.")
 
 for path, expected in (
     ("database/migrations/0057_manual_journal_lifecycle.sql", "a28ac698315e3a4d209505c7ae93b14c8f350144d14c1481ac816cefeee4f5d4"),
