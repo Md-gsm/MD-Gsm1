@@ -109,6 +109,15 @@
       "purpose": "Versioned 7B financial-event design matrix identifies PartyId as a potential party subledger dimension; no Party values, persisted relationship or Persons row is owned or changed.",
       "mergeClassification": "CONTRACT_ONLY_REFERENCE",
       "mergeParticipant": false
+    },
+    {
+      "module": "Accounting",
+      "path": "src/Modules/Accounting/Domain/PostingMatrix/coa-7b-v2.json",
+      "contractVersion": "Accounting.Domain/PostingMatrix/1.0; Persons.Contracts/2.0",
+      "mergeProtocolVersion": "1.0",
+      "purpose": "Version 2 of the 7B financial-event design matrix carries the approved Stage 1 COA decision lineage and still identifies PartyId only as a potential party subledger dimension; no PartyId values, persisted relationship or Persons row is owned or changed.",
+      "mergeClassification": "CONTRACT_ONLY_REFERENCE",
+      "mergeParticipant": false
     }
   ],
   "registryPolicy": {
