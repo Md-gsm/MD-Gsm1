@@ -97,8 +97,8 @@ Catalog baseline version `1` دقیقاً از این دو فایل Domain سا�
 
 | Source ID | Path | Git blob SHA | SHA-256 | DecisionRef / Version |
 |---|---|---|---|---|
-| `COA-STAGE1-CONFLICTS-PRIMARY` | `src/Modules/Accounting/Domain/CoaStage1ConflictResolution.cs` | `682a3796edd3421041255913c8a517994173b387` | `2298c13bb9c7994c631106fce51779e43b8f83120037942c9907bad24856db95` | `COA-STAGE1-CONFLICT-RESOLUTION-OWNER-001` / 1 |
-| `COA-STAGE1-CONFLICTS-SUPPLEMENTAL` | `src/Modules/Accounting/Domain/CoaStage1RemainingActivationDecisionCatalog.cs` | `68ab87e0ebf8dac1475268b20188aa2517197751` | `ac4e9041d10f64cda0ea39c2fbd3f8ac0d4cd7638442564cfe74f2e34ee1cdc9` | `COA-STAGE1-REMAINING-ACTIVATION-OWNER-001` / 1 |
+| `COA-STAGE1-CONFLICTS-PRIMARY` | `src/Modules/Accounting/Domain/CoaStage1ConflictResolution.cs` | `682a3796edd3421041255913c8a517994173b387` | `8dc4eafbba9c890649a282c90389bf742c71ee745a4ad204212a1e8f34d44a7c` | `COA-STAGE1-CONFLICT-RESOLUTION-OWNER-001` / 1 |
+| `COA-STAGE1-CONFLICTS-SUPPLEMENTAL` | `src/Modules/Accounting/Domain/CoaStage1RemainingActivationDecisionCatalog.cs` | `68ab87e0ebf8dac1475268b20188aa2517197751` | `fc41d3a140e7688baebd6eb4cfcda7b61dcc8db21edab83f4e9ecba4eed4e34b` | `COA-STAGE1-REMAINING-ACTIVATION-OWNER-001` / 1 |
 
 خط مبنای pair mapping از Domain Catalog فعلی: 33 ConflictId، 121 زوج یکتای قابل اتصال به AccountCode موجود، 49 AccountCode موجود متمایز. چهار candidate ایجادنشده و 110809 ممنوع در pair allowlist حساب‌محور درج نمی‌شوند؛ در snapshot catalog قابل حفظ‌اند تا وضعیت Candidate/Prohibited گم نشود، اما برای آن‌ها AccountId یا AccountDefinition ساخته نمی‌شود. برای حساب‌های خارج از Catalog نیز هیچ pair یا NO_CONFLICT seed نمی‌شود.
 
