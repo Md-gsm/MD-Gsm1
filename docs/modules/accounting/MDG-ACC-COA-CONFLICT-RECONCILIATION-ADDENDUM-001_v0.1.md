@@ -79,6 +79,7 @@
 - 7C: `WP06-P4H-7C-COA-RECONCILIATION-001 v0.5`؛ نسخه v0.4 snapshot تاریخی است.
 - 7B closure: `MDG-WP06-7B-POSTING-RULE-CLOSURE-001 v0.3`؛ نسخه v0.2 snapshot تاریخی است.
 - 7B active Domain matrix: `coa-7b-v2.json`؛ `coa-7b-v1.json` و Migration 0047 برای provenance تاریخی دست‌نخورده‌اند.
+- Integrated current control snapshot: `MDG-WP06-7B-7C-7D-INTEGRATED-001 v0.7`؛ v0.6 برای تاریخچه نگهداری می‌شود.
 
 ## 9. پذیرش و شواهد
 
