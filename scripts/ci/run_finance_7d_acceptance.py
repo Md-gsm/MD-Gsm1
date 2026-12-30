@@ -202,7 +202,7 @@ def main():
     db=query_db(a.database,root); orphans=db["orphanCounts"]; m=db["matrix"]
     assertions={
       "PostgreSQL18":db["serverVersionNum"]//10000==18,
-      "migrationHistory51_60":db["migrationHistory"]["count"]==51 and db["migrationHistory"]["maxVersion"]==60,
+      "migrationHistory52_61":db["migrationHistory"]["count"]==52 and db["migrationHistory"]["maxVersion"]==61,
       "events39":m["events"]==39,"fields1209":m["fields"]==1209,"lines78":m["lines"]==78,"candidates76":m["candidates"]==76,
       "allEventsPostingBlocked":m["postingBlocked"]==39,"noAcceptedPositiveRules":m["acceptedPositivePostingRules"]==0,
       "allOrphanCountsZero":all(v==0 for v in orphans.values())
