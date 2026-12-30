@@ -184,6 +184,153 @@ BEGIN
 END;
 $baseline$;
 
+DO $header_na_downgrade$
+DECLARE
+    v_next_version integer;
+    v_rejected boolean:=false;
+    v_error_message text;
+BEGIN
+    SELECT definition_version+1 INTO v_next_version
+      FROM accounting.coa_current_account_definitions
+     WHERE account_code='1104';
+
+    BEGIN
+        INSERT INTO accounting.coa_account_definitions (
+            account_code,definition_version,canonical_title_fa,canonical_title_en,parent_account_code,
+            canonical_level,account_class,nature,normal_balance,postable,direct_posting_allowed,
+            subledger_contract,tax_mode_constraint,effective_from,effective_to,
+            canonical_status,release_scope,posting_eligibility,definition_reason,account_status,
+            dimensions,recognition_rule
+        )
+        SELECT account_code,v_next_version,canonical_title_fa,canonical_title_en,parent_account_code,
+               canonical_level,account_class,nature,normal_balance,postable,direct_posting_allowed,
+               subledger_contract,tax_mode_constraint,effective_from,effective_to,
+               canonical_status,release_scope,'BLOCKED','Negative proof: attempted N/A downgrade',account_status,
+               dimensions,recognition_rule
+          FROM accounting.coa_current_account_definitions
+         WHERE account_code='1104';
+
+        INSERT INTO accounting.coa_account_definition_sources
+            (account_code,definition_version,attribute_name,source_kind,evidence_status,
+             source_ref,source_version,source_locator,source_value,decision_ref,decision_version)
+        SELECT '1104',v_next_version,s.attribute_name,s.source_kind,s.evidence_status,
+               s.source_ref,s.source_version,s.source_locator,s.source_value,s.decision_ref,s.decision_version
+          FROM accounting.coa_account_definition_sources s
+         WHERE s.account_code='1104'
+           AND s.definition_version=v_next_version-1;
+
+        INSERT INTO accounting.coa_account_canonical_feature_evidence
+            (account_code,definition_version,feature_name,feature_status,canonical_value,candidate_value,
+             source_kind,source_evidence_status,source_ref,source_version,source_locator,
+             decision_ref,decision_version,rationale)
+        VALUES
+            ('1104',v_next_version,'Nature','BLOCKED','null'::jsonb,NULL,
+             'SOURCE_REGISTER','UNRESOLVED','COA-76-SOURCE-REGISTER',1,
+             'Negative proof: attempted to downgrade Domain Gate 017 N/A',
+             NULL,NULL,'Negative proof must be rejected before commit.');
+
+        RAISE EXCEPTION 'Migration 0061 accepted a header Nature downgrade from NOT_APPLICABLE.';
+    EXCEPTION WHEN SQLSTATE '23514' THEN
+        GET STACKED DIAGNOSTICS v_error_message=MESSAGE_TEXT;
+        IF v_error_message<>'Summary-header Nature/NormalBalance must preserve Migration 0061 Domain Gate 017 NOT_APPLICABLE evidence.' THEN
+            RAISE;
+        END IF;
+        v_rejected:=true;
+    END;
+
+    IF NOT v_rejected THEN
+        RAISE EXCEPTION 'Migration 0061 did not reject a header Nature downgrade.';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM accounting.coa_account_definitions
+         WHERE account_code='1104' AND definition_version=v_next_version
+    ) THEN
+        RAISE EXCEPTION 'Rejected N/A downgrade left a definition version behind.';
+    END IF;
+END;
+$header_na_downgrade$;
+
+DO $header_na_missing_channel$
+DECLARE
+    v_next_version integer;
+    v_rejected boolean:=false;
+    v_error_message text;
+BEGIN
+    SELECT definition_version+1 INTO v_next_version
+      FROM accounting.coa_current_account_definitions
+     WHERE account_code='1104';
+
+    BEGIN
+        INSERT INTO accounting.coa_account_definitions (
+            account_code,definition_version,canonical_title_fa,canonical_title_en,parent_account_code,
+            canonical_level,account_class,nature,normal_balance,postable,direct_posting_allowed,
+            subledger_contract,tax_mode_constraint,effective_from,effective_to,
+            canonical_status,release_scope,posting_eligibility,definition_reason,account_status,
+            dimensions,recognition_rule
+        )
+        SELECT account_code,v_next_version,canonical_title_fa,canonical_title_en,parent_account_code,
+               canonical_level,account_class,nature,normal_balance,postable,direct_posting_allowed,
+               subledger_contract,tax_mode_constraint,effective_from,effective_to,
+               canonical_status,release_scope,'BLOCKED','Negative proof: missing channel carry-forward',account_status,
+               dimensions,recognition_rule
+          FROM accounting.coa_current_account_definitions
+         WHERE account_code='1104';
+
+        INSERT INTO accounting.coa_account_definition_sources
+            (account_code,definition_version,attribute_name,source_kind,evidence_status,
+             source_ref,source_version,source_locator,source_value,decision_ref,decision_version)
+        SELECT '1104',v_next_version,s.attribute_name,s.source_kind,s.evidence_status,
+               s.source_ref,s.source_version,s.source_locator,s.source_value,s.decision_ref,s.decision_version
+          FROM accounting.coa_account_definition_sources s
+         WHERE s.account_code='1104'
+           AND s.definition_version=v_next_version-1;
+
+        INSERT INTO accounting.coa_account_canonical_feature_evidence
+            (account_code,definition_version,feature_name,feature_status,canonical_value,candidate_value,
+             source_kind,source_evidence_status,source_ref,source_version,source_locator,
+             decision_ref,decision_version,rationale)
+        SELECT e.account_code,v_next_version,e.feature_name,e.feature_status,e.canonical_value,e.candidate_value,
+               e.source_kind,e.source_evidence_status,e.source_ref,e.source_version,e.source_locator,
+               e.decision_ref,e.decision_version,e.rationale
+          FROM accounting.coa_account_canonical_feature_evidence e
+         WHERE e.account_code='1104'
+           AND e.definition_version=v_next_version-1;
+
+        INSERT INTO accounting.coa_account_canonical_field_evidence
+            (account_code,definition_version,field_name,field_status,canonical_value,candidate_value,
+             source_kind,source_evidence_status,source_ref,source_version,source_locator,
+             decision_ref,decision_version,rationale)
+        SELECT e.account_code,v_next_version,e.field_name,e.field_status,
+               CASE WHEN e.field_name='DefinitionVersion'
+                    THEN to_jsonb(v_next_version::text) ELSE e.canonical_value END,
+               e.candidate_value,e.source_kind,e.source_evidence_status,e.source_ref,e.source_version,
+               e.source_locator,e.decision_ref,e.decision_version,e.rationale
+          FROM accounting.coa_account_canonical_field_evidence e
+         WHERE e.account_code='1104'
+           AND e.definition_version=v_next_version-1;
+
+        SET CONSTRAINTS tr_coa_header_na_version_integrity_0061 IMMEDIATE;
+        RAISE EXCEPTION 'Migration 0061 accepted a new header definition without current BLOCKED channel dispositions.';
+    EXCEPTION WHEN SQLSTATE '23514' THEN
+        GET STACKED DIAGNOSTICS v_error_message=MESSAGE_TEXT;
+        IF v_error_message NOT LIKE 'Post-0061 structural-header version 1104/%' THEN
+            RAISE;
+        END IF;
+        v_rejected:=true;
+    END;
+
+    IF NOT v_rejected THEN
+        RAISE EXCEPTION 'Migration 0061 did not reject a header version missing BLOCKED channel carry-forward.';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM accounting.coa_account_definitions
+         WHERE account_code='1104' AND definition_version=v_next_version
+    ) THEN
+        RAISE EXCEPTION 'Rejected missing-channel header version left a definition version behind.';
+    END IF;
+END;
+$header_na_missing_channel$;
+
 DO $immutability$
 DECLARE
     v_state text;
