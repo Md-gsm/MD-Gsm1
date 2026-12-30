@@ -45,7 +45,7 @@ public sealed class CoaStage1ConflictResolutionTests
             .Where(item => item.ConflictId == "COA-110701-TAX-ROLE"));
 
         Assert.Equal(CoaConflictResolutionStatus.PolicyResolvedCanonicalBlocked, entry.Status);
-        Assert.Contains("Recoverable Purchase Tax", entry.AcceptedResolution, StringComparison.Ordinal);
+        Assert.True(entry.AcceptedResolution.Contains("Recoverable Purchase Tax", StringComparison.Ordinal));
         Assert.Contains(entry.RemainingBlockers, blocker => blocker.Contains("TaxMode", StringComparison.Ordinal));
         Assert.False(entry.PostingReleaseGranted);
     }
@@ -57,7 +57,7 @@ public sealed class CoaStage1ConflictResolutionTests
         Assert.NotNull(entry);
 
         Assert.Equal(CoaConflictResolutionStatus.DesignAcceptedBlocked, entry.Status);
-        Assert.Contains("نیست", entry.AcceptedResolution, StringComparison.Ordinal);
+        Assert.True(entry.AcceptedResolution.Contains("نیست", StringComparison.Ordinal));
         Assert.Contains(entry.RemainingBlockers, blocker => blocker.Contains("FE-15", StringComparison.Ordinal));
     }
 
@@ -68,10 +68,10 @@ public sealed class CoaStage1ConflictResolutionTests
         Assert.NotNull(entry);
 
         Assert.Equal(new[] { "110401", "110402", "110403", "110404" }, entry.AccountCodes);
-        Assert.Contains("110401 چک دریافتی نزد صندوق", entry.AcceptedResolution, StringComparison.Ordinal);
-        Assert.Contains("110402 چک واگذارشده به بانک", entry.AcceptedResolution, StringComparison.Ordinal);
-        Assert.Contains("110403 چک در جریان وصول", entry.AcceptedResolution, StringComparison.Ordinal);
-        Assert.Contains("110404 چک برگشتی در انتظار تعیین تکلیف", entry.AcceptedResolution, StringComparison.Ordinal);
+        Assert.True(entry.AcceptedResolution.Contains("110401 چک دریافتی نزد صندوق", StringComparison.Ordinal));
+        Assert.True(entry.AcceptedResolution.Contains("110402 چک واگذارشده به بانک", StringComparison.Ordinal));
+        Assert.True(entry.AcceptedResolution.Contains("110403 چک در جریان وصول", StringComparison.Ordinal));
+        Assert.True(entry.AcceptedResolution.Contains("110404 چک برگشتی در انتظار تعیین تکلیف", StringComparison.Ordinal));
         Assert.Contains(entry.RemainingBlockers, blocker => blocker.Contains("FE-14", StringComparison.Ordinal));
     }
 
@@ -82,7 +82,7 @@ public sealed class CoaStage1ConflictResolutionTests
         Assert.NotNull(entry);
 
         Assert.Equal(CoaConflictResolutionStatus.PartiallyResolvedBlocked, entry.Status);
-        Assert.Contains("110701 یا 1109", entry.AcceptedResolution, StringComparison.Ordinal);
+        Assert.True(entry.AcceptedResolution.Contains("110701 یا 1109", StringComparison.Ordinal));
         Assert.Contains("2109", entry.AccountCodes);
     }
 
@@ -92,8 +92,8 @@ public sealed class CoaStage1ConflictResolutionTests
         var entry = CoaStage1ConflictResolutionCatalog.Find("COA-INVENTORY-TRADEIN-BOUNDARY")!;
         Assert.NotNull(entry);
 
-        Assert.Contains("110801 تنها کنترل GL", entry.AcceptedResolution, StringComparison.Ordinal);
-        Assert.Contains("2111 بدهی مستقل", entry.AcceptedResolution, StringComparison.Ordinal);
+        Assert.True(entry.AcceptedResolution.Contains("110801 تنها کنترل GL", StringComparison.Ordinal));
+        Assert.True(entry.AcceptedResolution.Contains("2111 بدهی مستقل", StringComparison.Ordinal));
         Assert.Contains(entry.RemainingBlockers, blocker => blocker.Contains("TradeInId", StringComparison.Ordinal));
     }
 
@@ -104,7 +104,7 @@ public sealed class CoaStage1ConflictResolutionTests
         Assert.NotNull(entry);
 
         Assert.Equal(new[] { "110703", "2107" }, entry.AccountCodes);
-        Assert.Contains("تهاتر", entry.AcceptedResolution, StringComparison.Ordinal);
+        Assert.True(entry.AcceptedResolution.Contains("تهاتر", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -114,7 +114,7 @@ public sealed class CoaStage1ConflictResolutionTests
         Assert.NotNull(entry);
 
         Assert.Equal(new[] { "1110", "110302" }, entry.AccountCodes);
-        Assert.Contains("سه‌طرفه", entry.AcceptedResolution, StringComparison.Ordinal);
+        Assert.True(entry.AcceptedResolution.Contains("سه‌طرفه", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -124,8 +124,8 @@ public sealed class CoaStage1ConflictResolutionTests
         Assert.NotNull(entry);
 
         Assert.Equal(CoaConflictResolutionStatus.PartiallyResolvedBlocked, entry.Status);
-        Assert.Contains("2114", entry.AcceptedResolution, StringComparison.Ordinal);
-        Assert.Contains("2110 جایگزین 2114", entry.AcceptedResolution, StringComparison.Ordinal);
+        Assert.True(entry.AcceptedResolution.Contains("2114", StringComparison.Ordinal));
+        Assert.True(entry.AcceptedResolution.Contains("2110 جایگزین 2114", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -135,7 +135,7 @@ public sealed class CoaStage1ConflictResolutionTests
         Assert.NotNull(entry);
 
         Assert.Equal(CoaConflictResolutionStatus.CandidateNotCreated, entry.Status);
-        Assert.Contains("ایجاد نمی‌شود", entry.AcceptedResolution, StringComparison.Ordinal);
+        Assert.True(entry.AcceptedResolution.Contains("ایجاد نمی‌شود", StringComparison.Ordinal));
         Assert.False(entry.AccountCreationGranted);
     }
 
@@ -147,7 +147,7 @@ public sealed class CoaStage1ConflictResolutionTests
 
         Assert.Equal(CoaConflictResolutionStatus.DesignAcceptedBlocked, entry.Status);
         Assert.Equal(new[] { "3101", "3102", "3103", "3104", "3105", "3199" }, entry.AccountCodes);
-        Assert.Contains("3199 فقط کنترل موقت افتتاحیه", entry.AcceptedResolution, StringComparison.Ordinal);
+        Assert.True(entry.AcceptedResolution.Contains("3199 فقط کنترل موقت افتتاحیه", StringComparison.Ordinal));
         Assert.Contains(entry.RemainingBlockers, blocker => blocker.Contains("FE-34", StringComparison.Ordinal));
     }
 
@@ -158,9 +158,9 @@ public sealed class CoaStage1ConflictResolutionTests
         Assert.NotNull(entry);
 
         Assert.Equal(CoaConflictResolutionStatus.DesignAcceptedBlocked, entry.Status);
-        Assert.Contains("4201 برگشت فروش", entry.AcceptedResolution, StringComparison.Ordinal);
-        Assert.Contains("4202 سایر کاهنده‌های درآمد", entry.AcceptedResolution, StringComparison.Ordinal);
-        Assert.Contains("4203 تخفیف", entry.AcceptedResolution, StringComparison.Ordinal);
+        Assert.True(entry.AcceptedResolution.Contains("4201 برگشت فروش", StringComparison.Ordinal));
+        Assert.True(entry.AcceptedResolution.Contains("4202 سایر کاهنده‌های درآمد", StringComparison.Ordinal));
+        Assert.True(entry.AcceptedResolution.Contains("4203 تخفیف", StringComparison.Ordinal));
         Assert.Contains(entry.RemainingBlockers, blocker => blocker.Contains("ReasonCode", StringComparison.Ordinal));
     }
 
@@ -173,8 +173,8 @@ public sealed class CoaStage1ConflictResolutionTests
             CoaStage1ConflictResolutionCatalog.Find("COA-6204-HISTORICAL")!.Status);
 
         var rounding = CoaStage1ConflictResolutionCatalog.Find("COA-ROUNDING-4107-5106-6205")!;
-        Assert.Contains("6205 جایگزین زیان گردکردن نیست", rounding.AcceptedResolution, StringComparison.Ordinal);
-        Assert.Contains("±1 ریال", rounding.AcceptedResolution, StringComparison.Ordinal);
+        Assert.True(rounding.AcceptedResolution.Contains("6205 جایگزین زیان گردکردن نیست", StringComparison.Ordinal));
+        Assert.True(rounding.AcceptedResolution.Contains("±1 ریال", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -194,7 +194,7 @@ public sealed class CoaStage1ConflictResolutionTests
         Assert.NotNull(entry);
 
         Assert.Equal(CoaConflictResolutionStatus.Superseded, entry.Status);
-        Assert.Contains("Migration 0060", entry.AcceptedResolution, StringComparison.Ordinal);
+        Assert.True(entry.AcceptedResolution.Contains("Migration 0060", StringComparison.Ordinal));
         Assert.Contains(entry.RemainingBlockers, blocker => blocker.Contains("append-only", StringComparison.Ordinal));
     }
 
@@ -205,8 +205,8 @@ public sealed class CoaStage1ConflictResolutionTests
         Assert.NotNull(entry);
 
         Assert.Equal(CoaConflictResolutionStatus.ExplicitlyRejected, entry.Status);
-        Assert.Contains("100,000", entry.AcceptedResolution, StringComparison.Ordinal);
-        Assert.Contains("±1 ریال", entry.AcceptedResolution, StringComparison.Ordinal);
+        Assert.True(entry.AcceptedResolution.Contains("100,000", StringComparison.Ordinal));
+        Assert.True(entry.AcceptedResolution.Contains("±1 ریال", StringComparison.Ordinal));
     }
 
     [Fact]
