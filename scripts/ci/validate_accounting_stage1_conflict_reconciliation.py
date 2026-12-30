@@ -121,6 +121,13 @@ def main() -> int:
     project = read("src/Modules/Accounting/Domain/MDGsm.Accounting.Domain.csproj")
     require("coa-7b-v1.json" in project and "coa-7b-v2.json" in project,
             "Both historical v1 and current v2 resources must remain embedded.")
+    consumers = load_json("docs/persons/consumer-registry.json").get("registeredConsumers", [])
+    v2_consumers = [item for item in consumers
+                    if item.get("path") == "src/Modules/Accounting/Domain/PostingMatrix/coa-7b-v2.json"]
+    require(len(v2_consumers) == 1 and
+            v2_consumers[0].get("mergeClassification") == "CONTRACT_ONLY_REFERENCE" and
+            v2_consumers[0].get("mergeParticipant") is False,
+            "7B v2 must be registered as a contract-only, non-merge-participant PartyId reference.")
     conflict_tests = read("tests/MDGsm.Domain.Tests/Accounting/CoaStage1ConflictResolutionTests.cs")
     require("Tax_control_roles_are_owner_resolved_while_tax_execution_remains_blocked" in conflict_tests,
             "Tax regression test must assert the new resolved-role boundary.")
