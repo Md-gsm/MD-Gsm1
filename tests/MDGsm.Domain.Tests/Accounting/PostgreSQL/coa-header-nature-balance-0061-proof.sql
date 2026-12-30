@@ -161,7 +161,7 @@ BEGIN
            SELECT 1 FROM accounting.coa_current_account_canonical_fields
             WHERE account_code IN ('1104','1106','1107','1108')
               AND field_name IN ('Postable','DirectPostingAllowed')
-              AND (field_status<>'VERIFIED' OR canonical_value<>'false'::jsonb)
+              AND (field_status<>'VERIFIED' OR canonical_value IS DISTINCT FROM to_jsonb('false'::text))
        )
        OR EXISTS (
            SELECT 1 FROM accounting.coa_current_account_definitions
