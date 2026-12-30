@@ -139,7 +139,7 @@ INSERT INTO accounting.coa_decision_evidence
 VALUES
     ('COA-HEADER-NA-DOMAIN-RULE-0061',1,'SOURCE_REFERENCE',
      'tests/MDGsm.Domain.Tests/Accounting/AccountCanonicalGateTests.cs',
-     '684f9a380d667e25bca6679b0df046b3fad07c85d946938ab39ed95807a3ce5e','f219af724319d78c54fc07f5c264e9c99acd5d46',
+     '684f9a380d667e25bca6679b0df046b3fad07c85d946938ab39ed95807a3ce5e',NULL,
      'MDG-COA-GATE-017 — Active_nonpostable_header_can_mark_nature_and_normal_balance_not_applicable; applicable only together with the separate approved structural-header/non-postable facts.');
 
 CREATE TEMP TABLE _coa_header_0061_versions (
