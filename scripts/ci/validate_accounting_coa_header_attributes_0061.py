@@ -50,6 +50,7 @@ for code in expected_accounts:
 
 for token in (
     "COA-HEADERS-OWNER-DECISION-002",
+    "GRANT UPDATE (account_code) ON TABLE accounting.coa_account_registry TO mdgsm_schema_owner;",
     "evidence_status='OWNER_DECISION_RECORDED'",
     "COA-HEADER-NA-DOMAIN-RULE-0061",
     "('COA-HEADER-NA-DOMAIN-RULE-0061',1,'SOURCE_REFERENCE',",
@@ -143,7 +144,6 @@ if "v_source_decision" not in raise_arguments or "Domain-rule source references 
 
 for token in (
     "v_accounts<>81",
-    "GRANT UPDATE (account_code) ON TABLE accounting.coa_account_registry TO mdgsm_schema_owner;",
     "v_domain_rows<>2430",
     "v_feature_rows<>972",
     "v_targets<>4",
