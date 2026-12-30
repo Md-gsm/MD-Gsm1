@@ -24,6 +24,8 @@ proof_path = "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-header-nature-b
 migration_file = ROOT / migration_path
 migration = read(migration_path)
 proof = read(proof_path)
+lifecycle_proof_path = "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0039-proof.sql"
+lifecycle_proof = read(lifecycle_proof_path)
 domain_gate_path = ROOT / "tests/MDGsm.Domain.Tests/Accounting/AccountCanonicalGateTests.cs"
 domain_gate = read("tests/MDGsm.Domain.Tests/Accounting/AccountCanonicalGateTests.cs")
 runner = read("scripts/ci/test_accounting_coa_header_attributes_0061.sh")
@@ -72,6 +74,10 @@ for token in (
 
 if "Nature/NormalBalance" not in migration or "No other Canonical attribute" not in migration:
     raise SystemExit("Migration 0061 must clearly bound its only Canonical semantic change.")
+if "Under the separate executable Domain rule MDG-COA-GATE-017" not in migration:
+    raise SystemExit("Migration 0061 must attribute Nature/NormalBalance N/A semantics to Domain Gate 017.")
+if "Product Owner decision COA-HEADERS-OWNER-DECISION-002 §3 explicitly permits Nature and NormalBalance NOT_APPLICABLE" in migration:
+    raise SystemExit("Migration 0061 definition_reason must not overstate the structural Owner Decision as N/A semantics.")
 
 if "MDG-COA-GATE-017" not in domain_gate or "Active_nonpostable_header_can_mark_nature_and_normal_balance_not_applicable" not in domain_gate:
     raise SystemExit("Migration 0061 must use the existing executable Domain Gate 017 rule for N/A semantics.")
@@ -85,6 +91,22 @@ if "source_blob_sha IS NULL" not in proof:
 
 if "source_blob_sha IS NULL" not in proof or "decision_ref IS NULL" not in migration or "decision_version IS NULL" not in migration:
     raise SystemExit("Domain N/A evidence must not falsely attribute the N/A decision to COA-HEADERS-OWNER-DECISION-002.")
+raise_diagnostic = re.search(
+    r"RAISE EXCEPTION 'Migration 0061 proof failed:([^']*)',\s*(.*?)\s+USING ERRCODE='23514';",
+    proof,
+    re.DOTALL,
+)
+if raise_diagnostic is None:
+    raise SystemExit("Migration 0061 baseline proof must retain its diagnostic RAISE statement.")
+raise_arguments = [item.strip() for item in raise_diagnostic.group(2).split(",")]
+if raise_diagnostic.group(1).count("%") != len(raise_arguments):
+    raise SystemExit(
+        "Migration 0061 diagnostic RAISE placeholder count must equal its argument count "
+        f"({raise_diagnostic.group(1).count('%')} placeholders, {len(raise_arguments)} arguments)."
+    )
+if "v_source_decision" not in raise_arguments or "Domain-rule source references %" not in raise_diagnostic.group(1):
+    raise SystemExit("Migration 0061 diagnostic must report the separate Domain Gate 017 source-reference count.")
+
 for token in (
     "v_accounts<>81",
     "v_domain_rows<>2430",
@@ -130,6 +152,25 @@ for path in (
 ):
     if path not in finance_workflow:
         raise SystemExit(f"Finance 7D workflow must trigger on {path}.")
+
+history_invariants = (
+    "definition_version=6)<>6",
+    "definition_version=7)<>1",
+    "definition_version=5)<>75",
+    "definition_version=6)<>5",
+    "definition_version=7)<>1",
+    "definition_version)<>412",
+    "IN (2,3,4,5,6,7)",
+    "('1104'::varchar(6),7)",
+    "('1106'::varchar(6),6)",
+    "('1107'::varchar(6),6)",
+    "('1108'::varchar(6),6)",
+)
+for token in history_invariants:
+    if token not in lifecycle_proof:
+        raise SystemExit(f"COA 0039 lifecycle proof misses final post-0061 history invariant: {token}")
+if "<>408" in lifecycle_proof or "definition_version=6)<>3" in lifecycle_proof:
+    raise SystemExit("COA 0039 proof still asserts the pre-0061 408-row / three-v6 history.")
 
 if "validate_accounting_coa_header_attributes_0061.py" not in persons_workflow:
     raise SystemExit("Persons Module Gates must execute the Migration 0061 static validator.")
