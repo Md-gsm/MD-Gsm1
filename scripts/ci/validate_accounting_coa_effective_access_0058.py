@@ -38,7 +38,7 @@ registry_rows = [line for line in registry.splitlines() if line.startswith("| 00
 require(len(registry_rows) == 1, "Migration registry must contain exactly one 0058 row.")
 registry_sha = re.search(r"SQL SHA-256 .([0-9a-f]{64}).", registry_rows[0])
 require(registry_sha is not None and registry_sha.group(1) == actual_sha, "Migration registry 0058 SQL SHA-256 is stale.")
-require("AUTHORIZED_IN_PR" in registry_rows[0], "Migration 0058 authorization state is invalid.")
+require("VERIFIED_DISPOSABLE" in registry_rows[0] and "PR #316" in registry_rows[0] and "ef44db55294eae64bb954116311316c130de09bc" in registry_rows[0] and "NO PRODUCTION APPLY" in registry_rows[0], "Migration 0058 must reflect its merged, verified disposable state without production apply.")
 
 required_sql = (
     "CREATE FUNCTION accounting.read_effective_coa_account_access(p_effective_date date)",
