@@ -264,7 +264,7 @@ public static class CoaStage1ConflictResolutionCatalog
 
             Entry(
                 "COA-6204-HISTORICAL",
-                "6204 — شناسه تاریخی غیرفعال",
+                "6204 — شناسه تاریخی با محدودیت Canonical/No Posting",
                 CoaConflictResolutionStatus.PolicyResolvedCanonicalBlocked,
                 "6204 طبق Migration 0051 دارای account_status=ACTIVE است، اما محدودیت Canonical/No Posting و عدم بازاستفاده از شناسه حفظ می‌شود. کد جایگزین ساخته نمی‌شود مگر آنکه یک سناریوی مستقل، نقش جدید و تصمیم جداگانه مالک مستند شود.",
                 new[] { "6204" },
@@ -297,7 +297,7 @@ public static class CoaStage1ConflictResolutionCatalog
 
             Entry(
                 "COA-CANONICAL-RESTRICTIONS-2102-2106",
-                "2102 و 2106 — حساب‌های تاریخی غیرفعال و منع استفاده از 2106 برای دریافت تخصیص‌نیافته",
+                "2102 و 2106 — محدودیت Canonical/No Posting و منع استفاده از 2106 برای دریافت تخصیص‌نیافته",
                 CoaConflictResolutionStatus.PolicyResolvedCanonicalBlocked,
                 "2102 و 2106 طبق Migration 0051 دارای account_status=ACTIVE هستند؛ این وضعیت فنی هیچ مجوز Posting نمی‌دهد و محدودیت Canonical/No Posting مالکانه آنها حفظ می‌شود. تاریخچه حفظ می‌شود. نقش/عنوان 2106 «سایر بدهی‌های جاری» است، نه دریافت تخصیص‌نیافته و نه مقصد چنین دریافت‌هایی. دریافت ورودی تخصیص‌نیافته فقط 2107 است.",
                 new[] { "2102", "2106", "2107" },
