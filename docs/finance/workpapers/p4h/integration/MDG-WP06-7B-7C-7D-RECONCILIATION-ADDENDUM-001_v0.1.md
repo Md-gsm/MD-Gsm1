@@ -78,5 +78,6 @@
 - 7C جاری: `WP06-P4H-7C-COA-RECONCILIATION-001 v0.5`؛ v0.4 برای سابقه نگهداری می‌شود.
 - 7B Closure جاری: `MDG-WP06-7B-POSTING-RULE-CLOSURE-001 v0.3`؛ v0.2 snapshot تاریخی است.
 - ماتریس اجرایی Domain: `coa-7b-v2.json`؛ فایل v1 و Migration 0047 برای provenance تاریخی دست‌نخورده‌اند.
+- بستهٔ یکپارچهٔ جاری: `MDG-WP06-7B-7C-7D-INTEGRATED-001 v0.7`؛ نسخه v0.6 فقط historical snapshot است.
 
 تصمیم Migration 0051 تمام 81 حساب usable را از نظر `account_status` برابر ACTIVE کرده است؛ این موضوع درباره 110602، 110807، 2102، 2106، 620201، 6204 و 6205 نیز صادق است. 110809 خارج از دامنه و PROHIBITED است. محدودیت‌های منبع/ماهیت یا Canonical/No Posting این حساب‌ها پابرجاست و ACTIVE بودن lifecycle مجوز Posting محسوب نمی‌شود.
