@@ -84,6 +84,7 @@ COA v1.2 رجیستر 76 کد پایه را در بر دارد. COA v1.5 دو ش
 | 110602 | account_status=ACTIVE طبق Migration 0051؛ محدودیت منبع/ماهیت و Canonical eligibility حفظ است | No Posting تا احراز منبع/ماهیت |
 | 110701 | دارایی مالیات خرید قابل‌بازیافت؛ فقط پس از اثبات قابلیت بازیافت قانونی و Tax Matrix مؤثر؛ نه پیش‌پرداخت تأمین‌کننده | DESIGN/CONDITIONAL؛ TaxMode=0 مسدود |
 | 1109 | حساب کنترل/تجمیع مالیات خرید و ردیابی TaxLine؛ نقش طراحی تثبیت‌شده | TaxMode مثبت و Tax Matrix هنوز مسدود |
+| 2109 | کنترل/پرداختنی مالیات فروش (Output Tax) طبق PR #320 | نقش طراحی مشخص؛ TaxMode مثبت و Posting تا Tax Matrix/TaxLine contract مسدود |
 | 2102/2106 | account_status=ACTIVE طبق Migration 0051؛ محدودیت Canonical/No Posting قبلی حفظ است | ثبت جدید ممنوع تا تکمیل شواهد و eligibility |
 | 2107 | دریافت ورودی تخصیص‌نیافته؛ Refund Payable نیست | فقط با رویداد معتبر |
 | 110703 | پرداخت خروجی تخصیص‌نیافته | از 2107 مستقل |
