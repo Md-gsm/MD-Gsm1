@@ -247,6 +247,10 @@ for token in (
     "feature_status='NOT_APPLICABLE'",
     "source_ref='COA-HEADER-NA-DOMAIN-RULE-0061'",
     "source_locator LIKE '%MDG-COA-GATE-017%'",
+    "v_5106_nature_verified<>1",
+    "v_5106_normal_balance_verified<>1",
+    "v_5106_lifecycle_active<>1",
+    "COA 5106 diagnostic",
 ):
     if token not in coa0044_proof:
         raise SystemExit(f"COA 0044 proof misses post-0061 history/feature invariant: {token}")
