@@ -394,8 +394,8 @@ jobs:
           printf 'Migration 0054 source SHA-256: %s\nMigration 0054 ledger SHA-256: %s\n' "$source_0054_sha" "$ledger_0054_sha"
           test "$ledger_0054_sha" = "$source_0054_sha"
           versioned_0054_counts="$(psql -d "$MDGSM_TEST_DB" -XAt -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || count(DISTINCT account_code)::text || '|' || (SELECT count(*)::text FROM accounting.coa_current_account_definitions WHERE definition_reason LIKE 'Migration 0054:%') FROM accounting.coa_account_definitions WHERE definition_reason LIKE 'Migration 0054:%';")"
-          printf 'Migration 0054 inserted/current definitions (rows|accounts|current): %s\n' "$versioned_0054_counts"
-          test "$versioned_0054_counts" = '81|81|81'
+          printf 'Migration 0054 immutable inserted definitions / distinct accounts / still-current (four superseded by Migration 0061): %s\n' "$versioned_0054_counts"
+          test "$versioned_0054_counts" = '81|81|77'
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_organization_migration_0030.sh
           report_0054_state "after-organization-0030"
           schema_version="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(version)::text FROM mdgsm_schema_version;")"
