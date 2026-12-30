@@ -246,8 +246,9 @@ if manifest_rows != [digest]:
     raise SystemExit("Migration 0061 must have exactly one matching SHA256SUMS.txt entry.")
 if len(registry_rows) != 1 or f"SQL SHA-256 `{digest}`" not in registry_rows[0]:
     raise SystemExit("Migration 0061 registry must have exactly one matching SHA-256 row.")
-if "AUTHORIZED_IN_PR" not in registry_rows[0]:
-    raise SystemExit("Migration 0061 registry must remain AUTHORIZED_IN_PR until exact-head proof and review pass.")
+if ("VERIFIED_DISPOSABLE" not in registry_rows[0] or "PR #319" not in registry_rows[0] or
+        "c9c0d2feb5fc5d357e3c6d76289615d9fbac9a5a" not in registry_rows[0] or "NO PRODUCTION APPLY" not in registry_rows[0]):
+    raise SystemExit("Migration 0061 registry must reflect its merged, disposable-verified state without production apply.")
 
 for path in (
     migration_path,
