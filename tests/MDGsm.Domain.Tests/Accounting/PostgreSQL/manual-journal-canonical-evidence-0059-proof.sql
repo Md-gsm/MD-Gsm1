@@ -96,9 +96,48 @@ BEGIN
         RAISE EXCEPTION 'Migration 0059 must not widen Runtime SELECT on Manual/COA evidence authorities.';
     END IF;
 
-    IF (SELECT count(*) FROM accounting.coa_account_channel_dispositions
-         WHERE channel='MANUAL_JOURNAL' AND disposition='BLOCKED')<>81 THEN
-        RAISE EXCEPTION 'Migration 0059 must preserve all 81 immutable Manual Journal BLOCKED channel dispositions.';
+    -- Channel dispositions are bound to immutable definition versions. Later
+    -- Canonical migrations may supersede some definitions and append matching
+    -- BLOCKED rows; verify all history remains blocked and every one of the 81
+    -- current definitions has its own exact-version Manual disposition.
+    IF EXISTS (
+        SELECT 1 FROM accounting.coa_account_channel_dispositions
+         WHERE channel='MANUAL_JOURNAL' AND disposition<>'BLOCKED'
+    ) THEN
+        RAISE EXCEPTION 'Migration 0059 must preserve every historical Manual Journal BLOCKED channel disposition; no version may be ALLOW.';
+    END IF;
+
+    IF (
+        SELECT count(*)
+          FROM accounting.coa_current_account_definitions d
+          JOIN accounting.coa_account_registry r
+            ON r.account_code=d.account_code
+           AND r.record_kind='ACCOUNT'
+           AND r.account_id IS NOT NULL
+           AND r.account_code<>'110809'
+          JOIN accounting.coa_account_channel_dispositions c
+            ON c.account_code=d.account_code
+           AND c.definition_version=d.definition_version
+           AND c.channel='MANUAL_JOURNAL'
+           AND c.disposition='BLOCKED'
+    )<>81
+       OR EXISTS (
+           SELECT 1
+             FROM accounting.coa_current_account_definitions d
+             JOIN accounting.coa_account_registry r
+               ON r.account_code=d.account_code
+              AND r.record_kind='ACCOUNT'
+              AND r.account_id IS NOT NULL
+              AND r.account_code<>'110809'
+            WHERE NOT EXISTS (
+                SELECT 1 FROM accounting.coa_account_channel_dispositions c
+                 WHERE c.account_code=d.account_code
+                   AND c.definition_version=d.definition_version
+                   AND c.channel='MANUAL_JOURNAL'
+                   AND c.disposition='BLOCKED'
+            )
+       ) THEN
+        RAISE EXCEPTION 'Migration 0059 must preserve all 81 current-version Manual Journal BLOCKED channel dispositions.';
     END IF;
 
     IF EXISTS (
@@ -127,4 +166,4 @@ END;
 $runtime_negative$;
 RESET ROLE;
 
-SELECT 'PASS: Migration 0059 installs the three canonical Manual Journal guards; Runtime cannot execute internal functions or read source evidence; all 81 Manual channel dispositions remain BLOCKED.' AS result;
+SELECT 'PASS: Migration 0059 installs the three canonical Manual Journal guards; Runtime cannot execute internal functions or read source evidence; all 81 current-version Manual Journal channel dispositions and all historical Manual versions remain BLOCKED.' AS result;
