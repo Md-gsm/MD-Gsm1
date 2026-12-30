@@ -243,7 +243,7 @@ for token in (
     "v_migration61_feature_sets<>4",
     "v_migration61_feature_accounts<>4",
     "d.definition_reason LIKE 'Migration 0061:%'",
-    "count(*) FROM accounting.coa_current_account_canonical_features)<>972",
+    "v_current_feature_rows<>972",
     "feature_status='NOT_APPLICABLE'",
     "source_ref='COA-HEADER-NA-DOMAIN-RULE-0061'",
     "source_locator LIKE '%MDG-COA-GATE-017%'",
