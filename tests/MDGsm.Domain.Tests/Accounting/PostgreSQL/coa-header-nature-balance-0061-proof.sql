@@ -174,7 +174,7 @@ BEGIN
        OR EXISTS (SELECT 1 FROM accounting.coa_account_definitions WHERE account_code='2115')
        OR EXISTS (SELECT 1 FROM accounting.posting_rule_versions WHERE status='ACCEPTED')
        OR EXISTS (SELECT 1 FROM accounting.posting_source_module_registry WHERE status='ACTIVE') THEN
-        RAISE EXCEPTION 'Migration 0061 proof failed: accounts %, Domain rows %, features %, target headers %, N/A Domain %, N/A features %, source rows %, current channel rows %, Manual blocked %, Automatic blocked %, global Posting blocked %, access rows %, Manual access blocked %, Automatic access blocked %, blocker rationale gaps %, source gaps %.',
+        RAISE EXCEPTION 'Migration 0061 proof failed: accounts %, Domain rows %, features %, target headers %, N/A Domain %, N/A features %, source rows %, Domain-rule source references %, current channel rows %, Manual blocked %, Automatic blocked %, global Posting blocked %, access rows %, Manual access blocked %, Automatic access blocked %, blocker rationale gaps %, source gaps %.',
             v_accounts,v_domain_rows,v_feature_rows,v_targets,v_na_fields,v_na_features,v_source_rows,v_source_decision,
             v_current_channels,v_manual_blocked,v_auto_blocked,v_all_posting_blocked,v_access_rows,
             v_manual_access_blocked,v_auto_access_blocked,v_bad_rationale,v_bad_sources
