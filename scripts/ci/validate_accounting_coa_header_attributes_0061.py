@@ -251,6 +251,10 @@ for token in (
     "v_5106_normal_balance_verified<>1",
     "v_5106_lifecycle_active<>1",
     "COA 5106 diagnostic",
+    "v_current_feature_rows<>972",
+    "v_header_na_features<>8",
+    "v_unexpected_na_features<>0",
+    "COA 0044 current-feature diagnostics",
 ):
     if token not in coa0044_proof:
         raise SystemExit(f"COA 0044 proof misses post-0061 history/feature invariant: {token}")
