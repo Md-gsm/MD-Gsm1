@@ -189,6 +189,18 @@ public sealed class CoaStage1ConflictResolutionTests
     }
 
     [Fact]
+    public void Historical_2102_and_2106_stay_inactive_and_2106_is_not_unallocated_receipts()
+    {
+        var entry = CoaStage1ConflictResolutionCatalog.Find("COA-HISTORICAL-INACTIVE-2102-2106")!;
+
+        Assert.Equal(CoaConflictResolutionStatus.HistoricalInactive, entry.Status);
+        Assert.Equal(new[] { "2102", "2106", "2107" }, entry.AccountCodes);
+        Assert.True(entry.AcceptedResolution.Contains("2106 غیرفعال", StringComparison.Ordinal));
+        Assert.True(entry.AcceptedResolution.Contains("2107 است", StringComparison.Ordinal));
+        Assert.Contains("2106", CoaStage1ConflictResolutionCatalog.AccountCreationBlockedCandidates);
+    }
+
+    [Fact]
     public void Header_legacy_title_findings_are_superseded_without_mutating_the_immutable_audit()
     {
         var entry = CoaStage1ConflictResolutionCatalog.Find("COA-LEGACY-HEADER-TITLE-FINDINGS")!;
