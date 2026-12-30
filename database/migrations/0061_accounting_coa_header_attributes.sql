@@ -176,6 +176,11 @@ SELECT s.account_code,m.new_definition_version,s.attribute_name,s.source_kind,s.
   JOIN _coa_header_0061_versions m
     ON m.account_code=s.account_code
    AND m.prior_definition_version=s.definition_version
+ WHERE NOT (
+       s.account_code IN ('1104','1106','1107','1108')
+       AND s.attribute_name IN ('nature','normal_balance')
+       AND s.source_ref='COA-HEADERS-OWNER-DECISION-002'
+ )
  ORDER BY s.account_code,s.attribute_name,s.source_ref;
 
 -- Add exact owner-decision provenance for the two explicit NOT_APPLICABLE fields.
