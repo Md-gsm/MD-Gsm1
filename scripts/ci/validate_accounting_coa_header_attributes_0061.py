@@ -206,14 +206,14 @@ if "<>408" in lifecycle_proof or "definition_version=6)<>3" in lifecycle_proof:
     raise SystemExit("COA 0039 proof still asserts the pre-0061 408-row / three-v6 history.")
 
 coa0040_history_invariants = (
+    "definition_version=6)<>7",
+    "definition_version=7)<>1",
+    "definitions)<>413",
+    "definition_history)<>413",
+    "definition_version=5)<>74",
     "definition_version=6)<>6",
     "definition_version=7)<>1",
-    "definitions)<>412",
-    "definition_history)<>412",
-    "definition_version=5)<>75",
-    "definition_version=6)<>5",
-    "definition_version=7)<>1",
-    "('1101','1106','1107','1108','5106')",
+    "('1101','1106','1107','1108','2101','5106')",
     "account_code='1104' AND definition_version<>7",
 )
 for token in coa0040_history_invariants:
@@ -221,14 +221,24 @@ for token in coa0040_history_invariants:
         raise SystemExit(f"COA 0040 proof misses final post-0061 history invariant: {token}")
 if "<>409" in coa0040_proof or "definition_version=6)<>4" in coa0040_proof or "definition_version=7)<>0" in coa0040_proof:
     raise SystemExit("COA 0040 proof still asserts the pre-0061 409-row/four-v6/no-v7 history.")
-if "2101 remains v5" not in coa0040_proof:
-    raise SystemExit("COA 0040 proof must retain 2101 at v5 and not misclassify it as a v6 continuation.")
+for token in (
+    "definitions)<>413",
+    "definition_history)<>413",
+    "definition_version=6)<>7",
+    "definition_version=7)<>1",
+    "definition_version=5)<>74",
+    "('1101','1106','1107','1108','2101','5106')",
+):
+    if token not in coa0040_proof:
+        raise SystemExit(f"COA 0040 proof misses post-0039-concurrency history invariant: {token}")
+if "post-0039-concurrency" not in coa0040_proof:
+    raise SystemExit("COA 0040 proof must explain the additional committed 2101 concurrency version.")
 
 for token in (
-    "v_definitions<>250",
-    "v_history<>412",
-    "v_feature_rows<>3000",
-    "v_feature_sets<>250",
+    "v_definitions<>251",
+    "v_history<>413",
+    "v_feature_rows<>3012",
+    "v_feature_sets<>251",
     "count(*) FROM accounting.coa_current_account_canonical_features)<>972",
     "feature_status='NOT_APPLICABLE'",
     "source_ref='COA-HEADER-NA-DOMAIN-RULE-0061'",
@@ -238,6 +248,8 @@ for token in (
         raise SystemExit(f"COA 0044 proof misses post-0061 history/feature invariant: {token}")
 if "<>409" in coa0044_proof or "<>247" in coa0044_proof or "<>2952" in coa0044_proof or "<>246" in coa0044_proof:
     raise SystemExit("COA 0044 proof still contains pre-0061 cardinality values.")
+if "v_definitions<>251" not in coa0044_proof or "v_history<>413" not in coa0044_proof:
+    raise SystemExit("COA 0044 must include the additional 2101 version committed by the 0039 concurrency fixture.")
 
 if "validate_accounting_coa_header_attributes_0061.py" not in persons_workflow:
     raise SystemExit("Persons Module Gates must execute the Migration 0061 static validator.")
