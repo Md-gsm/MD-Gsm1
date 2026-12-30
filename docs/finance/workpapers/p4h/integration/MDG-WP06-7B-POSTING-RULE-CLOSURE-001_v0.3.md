@@ -7,7 +7,7 @@
 | Version | 0.3 |
 | Classification | CONTROLLED RECONSTRUCTION — DISPOSITION / CLOSURE LEDGER |
 | Architecture baseline | MDG-ARCH-MASTER-001 v3.0.4 (current); v3.0.3 historical |
-| Current inputs | Domain Posting Matrix `coa-7b-v2.json` (39 events); 7C v0.5; 7D v0.2; Integrated v0.6 historical context |
+| Current inputs | Domain Posting Matrix `coa-7b-v2.json` (39 events); 7C v0.5; 7D v0.2; Integrated v0.7 current (v0.6 historical) |
 | Owner change control | CR-ARCH-O01-REPLACEMENT-ACCEPTANCE-001 v0.1 — OWNER APPROVED |
 | Decision overlays | OWN-7C-043; OWN-7C-004-R1; ADR-0017 |
 | Design disposition coverage | 39/39 event rows recorded |
@@ -18,7 +18,7 @@
 
 ## 1. Purpose and interpretation
 
-This version v0.3 supersedes v0.2 as the current 7B closure ledger and corrects disposition wording using the owner-approved supplemental decisions in PR #320; prior versions remain immutable historical snapshots. It reconciles the closure work with the current controlled workpapers; it does not rewrite or supersede the owner-accepted Architecture Master v3.0.3, owner decisions, ADRs, or the primary 7B Posting Matrix.
+This version v0.3 supersedes v0.2 as the current 7B closure ledger and corrects disposition wording using the owner-approved supplemental decisions in PR #320; prior versions remain immutable historical snapshots. It reconciles the closure work with the current controlled workpapers; it does not rewrite or supersede the owner-accepted Architecture Master v3.0.4, owner decisions, ADRs, or the primary 7B Posting Matrix.
 
 Two independent questions are tracked:
 
