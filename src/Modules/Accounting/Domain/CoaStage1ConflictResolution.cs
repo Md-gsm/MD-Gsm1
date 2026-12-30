@@ -118,7 +118,7 @@ public static class CoaStage1ConflictResolutionCatalog
                 "COA-TAX-CONTROL-110701-1109-2109",
                 "110701 / 1109 / 2109 — قرارداد کنترل مالیات ورودی و خروجی",
                 CoaConflictResolutionStatus.PartiallyResolvedBlocked,
-                "مالیات ورودی باید یک کنترل GL مرجع و یک قرارداد زیرمعین/تطبیق منسجم داشته باشد؛ 2109 کنترل مالیات پرداختنی خروجی باقی می‌ماند. هیچ دو حساب ورودی نباید یک مالیات یا یک رویداد را دوباره در GL بشمارند. مالک اصلِ یک کنترل مرجع را تأیید کرده، اما این تصمیم به‌تنهایی تعیین نمی‌کند 110701 یا 1109 کدام کد، GL مرجع نهایی است؛ انتخاب کد مرجع باید با تطبیق منبع و مدل موجود اثبات شود.",
+                "تقسیم نقش به‌صورت طراحی تثبیت می‌شود: 1109 حساب کنترل/تجمیع مالیات خرید در مرحله دریافت و طبقه‌بندی TaxLine است؛ 110701 دارایی مالیات خرید قابل‌بازیافت است و فقط پس از اثبات قابلیت بازیافت قانونی و انطباق TaxMode/Tax Matrix به آن منتقل می‌شود؛ 2109 کنترل مالیات فروش/پرداختنی خروجی است. هر TaxLine با شناسه یکتا فقط یک‌بار در مانده GL شناسایی می‌شود: مبلغ ابتدا در 1109 قابل ردیابی است و در صورت احراز شرایط با سند reclassification نسخه‌دار از 1109 به 110701 منتقل می‌شود؛ مانده همان TaxLine نباید هم‌زمان در هر دو حساب دوباره‌شماری شود. بخش غیرقابل‌بازیافت بر اساس ماهیت اقتصادی به Cost Layer موجودی یا هزینه مربوط تخصیص می‌یابد. این تفکیک، TaxMode مثبت یا اجرای مالیات را فعال نمی‌کند.",
                 new[] { "110701", "1109", "2109" },
                 new[]
                 {
@@ -352,10 +352,11 @@ public static class CoaStage1ConflictResolutionCatalog
         !string.IsNullOrWhiteSpace(accountCode) &&
         UnapprovedCreationCandidates.Contains(accountCode, StringComparer.Ordinal);
 
-    public static IReadOnlyList<CoaStage1ConflictResolution> All => Entries;
+    public static IReadOnlyList<CoaStage1ConflictResolution> All =>
+        Array.AsReadOnly(Entries.Concat(CoaStage1RemainingActivationDecisionCatalog.All).ToArray());
 
     public static CoaStage1ConflictResolution? Find(string conflictId) =>
-        Entries.SingleOrDefault(item =>
+        All.SingleOrDefault(item =>
             string.Equals(item.ConflictId, conflictId, StringComparison.Ordinal));
 
     public static IReadOnlyList<CoaStage1ConflictResolution> ForAccountCode(string accountCode)
@@ -363,7 +364,7 @@ public static class CoaStage1ConflictResolutionCatalog
         if (string.IsNullOrWhiteSpace(accountCode))
             return Array.Empty<CoaStage1ConflictResolution>();
 
-        return Array.AsReadOnly(Entries
+        return Array.AsReadOnly(All
             .Where(item => item.AccountCodes.Contains(accountCode, StringComparer.Ordinal))
             .ToArray());
     }
