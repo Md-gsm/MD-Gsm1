@@ -20,6 +20,8 @@
 | Evidence Status | PARTIAL — OWNER DECISIONS / DOMAIN / DISPOSABLE DB PROOFS PRESENT; CANONICAL / POSITIVE POSTING EVIDENCE OPEN |
 | Posting Release | NOT GRANTED |
 
+> **مرجعیت نسخه v0.7:** بخش‌های 1 تا 20 برای حفظ بازسازی تاریخیِ v0.6 بدون بازنویسی نگهداری شده‌اند؛ هر عبارت متعارض در آن بخش‌ها snapshot تاریخی است. برای وضعیت جاری، بخش 21 و منابع کنترل‌کنندهٔ Architecture v3.0.4، ماتریس 7B v2، Closure v0.3 و 7C v0.5 حاکم هستند. v0.6 نیز به‌عنوان فایل مستقل و بدون تغییر حفظ شده است.
+
 ---
 
 # 1. هدف و جایگاه
