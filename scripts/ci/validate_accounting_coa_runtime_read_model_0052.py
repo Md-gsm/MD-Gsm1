@@ -65,8 +65,8 @@ def main() -> int:
     require(len(registry_rows) == 1, "The migration registry must contain exactly one Migration 0052 row.")
     require(f"SQL SHA-256 `{sql_sha}`" in registry_rows[0],
             "Migration 0052 registry digest does not match the SQL bytes.")
-    require("AUTHORIZED_IN_PR" in registry_rows[0],
-            "Migration 0052 must remain explicitly reserved/authorized only in the implementation PR.")
+    require("VERIFIED_DISPOSABLE" in registry_rows[0] and "PR #306" in registry_rows[0] and "e2a8acdacbc371dbcabfe02c68fabb161b94ba53" in registry_rows[0] and "NO PRODUCTION APPLY" in registry_rows[0],
+            "Migration 0052 must reflect its merged, verified disposable state without production apply.")
 
     for marker in (
         "CREATE VIEW accounting.coa_current_chart_of_accounts",
