@@ -134,6 +134,14 @@ BEGIN
 END;
 $preflight$;
 
+INSERT INTO accounting.coa_decision_evidence
+    (decision_ref,decision_version,evidence_status,source_ref,source_sha256,source_blob_sha,evidence_locator)
+VALUES
+    ('COA-HEADER-NA-DOMAIN-RULE-0061',1,'SOURCE_REFERENCE',
+     'tests/MDGsm.Domain.Tests/Accounting/AccountCanonicalGateTests.cs',
+     'a324cb8a8aa80f2b28bc757b42fcccede0eed9128b39873f224a8870d76ec1ec','f219af724319d78c54fc07f5c264e9c99acd5d46',
+     'MDG-COA-GATE-017 — Active_nonpostable_header_can_mark_nature_and_normal_balance_not_applicable; applicable only together with the separate approved structural-header/non-postable facts.');
+
 CREATE TEMP TABLE _coa_header_0061_versions (
     account_code varchar(6) PRIMARY KEY,
     prior_definition_version integer NOT NULL,
@@ -176,32 +184,22 @@ SELECT s.account_code,m.new_definition_version,s.attribute_name,s.source_kind,s.
   JOIN _coa_header_0061_versions m
     ON m.account_code=s.account_code
    AND m.prior_definition_version=s.definition_version
- WHERE NOT (
-       s.account_code IN ('1104','1106','1107','1108')
-       AND s.attribute_name IN ('nature','normal_balance')
-       AND s.source_ref='COA-HEADERS-OWNER-DECISION-002'
- )
  ORDER BY s.account_code,s.attribute_name,s.source_ref;
 
--- Add exact owner-decision provenance for the two explicit NOT_APPLICABLE fields.
+-- Record the Domain rule as a source reference, not as a new Owner Decision.
+-- The existing Owner Decision proves the four exact structural/non-postable headers;
+-- MDG-COA-GATE-017 defines when a non-postable header may use N/A for Nature/NormalBalance.
 INSERT INTO accounting.coa_account_definition_sources
     (account_code,definition_version,attribute_name,source_kind,evidence_status,
      source_ref,source_version,source_locator,source_value,decision_ref,decision_version)
 SELECT m.account_code,m.new_definition_version,a.attribute_name,
-       'OWNER_DECISION','OWNER_DECISION_REFERENCE',
-       'COA-HEADERS-OWNER-DECISION-002',1,
-       '§3 — owner-approved non-postable header: Postable=false and DirectPostingAllowed=false; Nature/NormalBalance may be explicitly NOT_APPLICABLE.',
-       'null'::jsonb,
-       'COA-HEADERS-OWNER-DECISION-002',1
+       'CONTROLLED_WORKPAPER','SOURCE_SNAPSHOT',
+       'COA-HEADER-NA-DOMAIN-RULE-0061',1,
+       'MDG-COA-GATE-017 plus COA-HEADERS-OWNER-DECISION-002 structural/non-postable header guard; no Nature or NormalBalance side is inferred.',
+       'null'::jsonb,NULL,NULL
   FROM _coa_header_0061_versions m
  CROSS JOIN (VALUES ('nature'::text),('normal_balance'::text)) a(attribute_name)
  ORDER BY m.account_code,a.attribute_name;
-
-INSERT INTO accounting.coa_account_decision_links(account_code,decision_ref,decision_version,link_basis)
-SELECT account_code,'COA-HEADERS-OWNER-DECISION-002',1,
-       'Migration 0061 §3: explicit Nature/NormalBalance NOT_APPLICABLE for owner-approved non-postable summary headers.'
-  FROM _coa_header_0061_versions
-ON CONFLICT DO NOTHING;
 
 -- Copy the 12 canonical features for the new version, replacing only Nature and
 -- NormalBalance with explicit NOT_APPLICABLE evidence. No candidate is promoted.
@@ -226,18 +224,18 @@ INSERT INTO accounting.coa_account_canonical_feature_evidence
      decision_ref,decision_version,rationale)
 SELECT m.account_code,m.new_definition_version,f.feature_name,
        'NOT_APPLICABLE','null'::jsonb,NULL,
-       'OWNER_DECISION','OWNER_DECISION_REFERENCE',
-       'COA-HEADERS-OWNER-DECISION-002',1,
-       '§3 — four owner-approved summary headers are non-postable; Nature/NormalBalance explicitly NOT_APPLICABLE.',
-       'COA-HEADERS-OWNER-DECISION-002',1,
-       'Owner decision explicitly permits Nature and NormalBalance to be NOT_APPLICABLE when a header is non-postable and DirectPostingAllowed=false. This account is a structural summary header and remains globally Posting BLOCKED.'
+       'CONTROLLED_WORKPAPER','SOURCE_SNAPSHOT',
+       'COA-HEADER-NA-DOMAIN-RULE-0061',1,
+       'MDG-COA-GATE-017; combined with the exact owner-approved structural/non-postable header designation.',
+       NULL,NULL,
+       'Domain gate permits Nature/NormalBalance NOT_APPLICABLE for an active non-postable header. The separate Owner Decision establishes this account as such a header; no debit/credit side is inferred. Posting remains BLOCKED.'
   FROM _coa_header_0061_versions m
  CROSS JOIN (VALUES ('Nature'::text),('NormalBalance'::text)) f(feature_name)
  ORDER BY m.account_code,f.feature_name;
 
 -- Carry forward all 30 Domain records. DefinitionVersion is rebound to the new
 -- immutable AccountDefinition version; only the two approved header fields change
--- from unresolved/blocked to explicit NOT_APPLICABLE with exact Owner Decision lineage.
+-- from unresolved/blocked to explicit NOT_APPLICABLE with exact Domain-rule and structural-header source lineage.
 INSERT INTO accounting.coa_account_canonical_field_evidence
     (account_code,definition_version,field_name,field_status,canonical_value,candidate_value,
      source_kind,source_evidence_status,source_ref,source_version,source_locator,
@@ -263,11 +261,11 @@ INSERT INTO accounting.coa_account_canonical_field_evidence
      decision_ref,decision_version,rationale)
 SELECT m.account_code,m.new_definition_version,f.field_name,
        'NOT_APPLICABLE','null'::jsonb,NULL,
-       'OWNER_DECISION','OWNER_DECISION_REFERENCE',
-       'COA-HEADERS-OWNER-DECISION-002',1,
-       '§3 — owner-approved non-postable summary header; Nature/NormalBalance explicitly NOT_APPLICABLE.',
-       'COA-HEADERS-OWNER-DECISION-002',1,
-       'This is one of the four explicitly owner-approved structural summary headers. Nature and NormalBalance do not apply because both Postable and DirectPostingAllowed are false; account remains Posting BLOCKED.'
+       'CONTROLLED_WORKPAPER','SOURCE_SNAPSHOT',
+       'COA-HEADER-NA-DOMAIN-RULE-0061',1,
+       'MDG-COA-GATE-017; combined with the exact owner-approved structural/non-postable header designation.',
+       NULL,NULL,
+       'Domain gate permits Nature/NormalBalance NOT_APPLICABLE for an active non-postable header. The separate Owner Decision establishes this account as such a header; no debit/credit side is inferred. Posting remains BLOCKED.'
   FROM _coa_header_0061_versions m
  CROSS JOIN (VALUES ('Nature'::text),('NormalBalance'::text)) f(field_name)
  ORDER BY m.account_code,f.field_name;
@@ -293,7 +291,9 @@ DECLARE
     v_domain integer;
     v_channels integer;
     v_history integer;
-    v_owner_source_rows integer;
+    v_definition_source_rows integer;
+    v_feature_na_rows integer;
+    v_domain_na_rows integer;
     v_all_manual_blocked integer;
     v_all_auto_blocked integer;
     v_all_posting_blocked integer;
@@ -336,7 +336,34 @@ BEGIN
         ON d.account_code=h.account_code AND d.definition_version=h.definition_version
      WHERE h.definition_snapshot=to_jsonb(d);
 
-    SELECT count(*) INTO v_owner_source_rows
+    SELECT count(*) INTO v_definition_source_rows
+      FROM accounting.coa_account_definition_sources s
+      JOIN _coa_header_0061_versions m
+        ON m.account_code=s.account_code AND m.new_definition_version=s.definition_version
+     WHERE s.attribute_name IN ('nature','normal_balance')
+       AND s.source_kind='CONTROLLED_WORKPAPER'
+       AND s.evidence_status='SOURCE_SNAPSHOT'
+       AND s.source_ref='COA-HEADER-NA-DOMAIN-RULE-0061'
+       AND s.source_version=1
+       AND s.source_value='null'::jsonb
+       AND s.decision_ref IS NULL AND s.decision_version IS NULL;
+
+    SELECT count(*) INTO v_feature_na_rows
+      FROM accounting.coa_account_canonical_feature_evidence f
+      JOIN _coa_header_0061_versions m
+        ON m.account_code=f.account_code AND m.new_definition_version=f.definition_version
+     WHERE f.feature_name IN ('Nature','NormalBalance')
+       AND f.feature_status='NOT_APPLICABLE'
+       AND f.canonical_value='null'::jsonb
+       AND f.candidate_value IS NULL
+       AND f.source_kind='CONTROLLED_WORKPAPER'
+       AND f.source_evidence_status='SOURCE_SNAPSHOT'
+       AND f.source_ref='COA-HEADER-NA-DOMAIN-RULE-0061'
+       AND f.source_version=1
+       AND f.decision_ref IS NULL AND f.decision_version IS NULL
+       AND f.rationale IS NOT NULL AND btrim(f.rationale)<>'';
+
+    SELECT count(*) INTO v_domain_na_rows
       FROM accounting.coa_account_canonical_field_evidence e
       JOIN _coa_header_0061_versions m
         ON m.account_code=e.account_code AND m.new_definition_version=e.definition_version
@@ -344,12 +371,11 @@ BEGIN
        AND e.field_status='NOT_APPLICABLE'
        AND e.canonical_value='null'::jsonb
        AND e.candidate_value IS NULL
-       AND e.source_kind='OWNER_DECISION'
-       AND e.source_evidence_status='OWNER_DECISION_REFERENCE'
-       AND e.source_ref='COA-HEADERS-OWNER-DECISION-002'
+       AND e.source_kind='CONTROLLED_WORKPAPER'
+       AND e.source_evidence_status='SOURCE_SNAPSHOT'
+       AND e.source_ref='COA-HEADER-NA-DOMAIN-RULE-0061'
        AND e.source_version=1
-       AND e.decision_ref='COA-HEADERS-OWNER-DECISION-002'
-       AND e.decision_version=1
+       AND e.decision_ref IS NULL AND e.decision_version IS NULL
        AND e.rationale IS NOT NULL AND btrim(e.rationale)<>'';
 
     SELECT count(*) INTO v_all_manual_blocked
@@ -367,7 +393,7 @@ BEGIN
      WHERE posting_eligibility='BLOCKED' AND postable IS NOT TRUE AND direct_posting_allowed IS NOT TRUE;
 
     IF v_headers<>4 OR v_versions<>4 OR v_features<>48 OR v_domain<>120
-       OR v_channels<>8 OR v_history<>4 OR v_owner_source_rows<>8
+       OR v_channels<>8 OR v_history<>4 OR v_definition_source_rows<>8 OR v_feature_na_rows<>8 OR v_domain_na_rows<>8
        OR v_all_manual_blocked<>81 OR v_all_auto_blocked<>81 OR v_all_posting_blocked<>81
        OR EXISTS (
            SELECT 1 FROM _coa_header_0061_versions m
@@ -393,8 +419,8 @@ BEGIN
        OR EXISTS (SELECT 1 FROM accounting.coa_account_definitions WHERE account_code='2115')
        OR EXISTS (SELECT 1 FROM accounting.posting_rule_versions WHERE status='ACCEPTED')
        OR EXISTS (SELECT 1 FROM accounting.posting_source_module_registry WHERE status='ACTIVE') THEN
-        RAISE EXCEPTION 'Migration 0061 verification failed: headers %, definitions %, features %, Domain fields %, channel rows %, history %, owner N/A source rows %, Manual blocked %, Automatic blocked %, all posting blocked %.',
-            v_headers,v_versions,v_features,v_domain,v_channels,v_history,v_owner_source_rows,
+        RAISE EXCEPTION 'Migration 0061 verification failed: headers %, definitions %, features %, Domain fields %, channel rows %, history %, Domain source rows %, feature N/A rows %, Domain N/A rows %, Manual blocked %, Automatic blocked %, all posting blocked %.',
+            v_headers,v_versions,v_features,v_domain,v_channels,v_history,v_definition_source_rows,v_feature_na_rows,v_domain_na_rows,
             v_all_manual_blocked,v_all_auto_blocked,v_all_posting_blocked
             USING ERRCODE='55000';
     END IF;
