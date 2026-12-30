@@ -266,7 +266,7 @@ public static class CoaStage1ConflictResolutionCatalog
             Entry(
                 "COA-6204-HISTORICAL",
                 "6204 — شناسه تاریخی غیرفعال",
-                CoaStage1ConflictResolutionStatus.HistoricalInactive,
+                CoaConflictResolutionStatus.HistoricalInactive,
                 "6204 غیرفعال تاریخی می‌ماند و برای مصرف جدید یا تغییر نقش بازاستفاده نمی‌شود. کد جایگزین ساخته نمی‌شود مگر آنکه یک سناریوی مستقل، نقش جدید و تصمیم جداگانه مالک مستند شود.",
                 new[] { "6204" },
                 new[]
@@ -278,7 +278,7 @@ public static class CoaStage1ConflictResolutionCatalog
             Entry(
                 "COA-CANDIDATE-110301-620202",
                 "110301 و 620202 — معین‌های پیشنهادی ایجادنشده",
-                CoaStage1ConflictResolutionStatus.CandidateNotCreated,
+                CoaConflictResolutionStatus.CandidateNotCreated,
                 "110301 و 620202 فقط نامزد بررسی‌اند؛ تا اثبات نقش عملیاتی مستقل، مالک مانده، والد، زیرمعین و عدم دوباره‌شماری با 110302/110801/110808/620201 ایجاد نمی‌شوند.",
                 new[] { "110301", "620202", "110302", "110801", "110808", "620201" },
                 new[]
@@ -312,7 +312,7 @@ public static class CoaStage1ConflictResolutionCatalog
             Entry(
                 "COA-LEGACY-HEADER-TITLE-FINDINGS",
                 "یافته‌های قدیمی عنوان Canonical سرفصل‌ها در Migration 0042",
-                CoaStage1ConflictResolutionStatus.Superseded,
+                CoaConflictResolutionStatus.Superseded,
                 "یافته‌های قدیمی که فقط NULL بودن ستون‌های legacy canonical_title_fa/en را برای 1104/1106/1107/1108 گزارش می‌کردند، برای مدل جاری Domain با TitleFa/TitleEn نسخه‌دار در Migration 0060 superseded هستند. این تصمیم مجوز پرکردن ساختگی ستون‌های legacy یا حذف سابقه ممیزی 0042 نیست.",
                 new[] { "1104", "1106", "1107", "1108" },
                 new[]
@@ -324,7 +324,7 @@ public static class CoaStage1ConflictResolutionCatalog
             Entry(
                 "COA-ROUNDING-THRESHOLD-O09",
                 "O-09 — حد آستانه 100,000 ریال",
-                CoaStage1ConflictResolutionStatus.ExplicitlyRejected,
+                CoaConflictResolutionStatus.ExplicitlyRejected,
                 "آستانه 100,000 ریال صریحاً رد و از سیاست گردکردن حذف شده است؛ هیچ threshold حداقل مبلغی برای گردکردن اعمال نمی‌شود. قاعده پذیرفته‌شده فقط یک‌بار در سطح سند و حداکثر ±1 ریال برای کل سند است.",
                 new[] { "4107", "5106" },
                 new[] { "آزمون‌های integer-IRR باید نبود threshold و حد ±1 ریال در سطح سند را اثبات کنند؛ این سیاست به معنی اجازه Posting برای حساب‌ها نیست." },
