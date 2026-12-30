@@ -7,6 +7,7 @@ public enum AccountRegistryIssueCode
     InvalidAccountCode,
     DuplicateAccountCode,
     ProhibitedAccountCode,
+    UnapprovedCandidateAccountCode,
     IncompleteCanonicalAttributes,
     MissingParentAccount,
     ParentCycle,
@@ -77,6 +78,12 @@ public static class AccountRegistryValidator
 
             if (account.IsProhibited)
                 issues.Add(new(AccountRegistryIssueCode.ProhibitedAccountCode, account.AccountCode, "110809 is prohibited and cannot be registered or used."));
+
+            if (CoaStage1ConflictResolutionCatalog.IsUnapprovedAccountCreationCandidate(account.AccountCode))
+                issues.Add(new(
+                    AccountRegistryIssueCode.UnapprovedCandidateAccountCode,
+                    account.AccountCode,
+                    "This candidate AccountCode is not authorized for creation until its independent role, Canonical evidence and owner decision are complete."));
 
             if (account.CanonicalAttributes is null || !account.CanonicalAttributes.IsCompleteFor(account))
                 issues.Add(new(AccountRegistryIssueCode.IncompleteCanonicalAttributes, account.AccountCode, "Canonical field-level evidence is missing, incomplete or inconsistent."));
