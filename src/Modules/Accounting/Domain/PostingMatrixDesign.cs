@@ -297,5 +297,4 @@ public static class PostingMatrixDesignCatalog
                 throw new InvalidDataException($"The supplemental owner decision lineage is missing from {eventCode}.");
         }
     }
-    }
 }
