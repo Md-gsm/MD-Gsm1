@@ -92,6 +92,9 @@ Implementation PR باید یک جدول Accounting-owned append-only، با ن�
 
 هیچ ON CONFLICT/UPSERT نباید شاهد متفاوت را زیر همان کلید بپوشاند. replay migration باید از طریق Migration Runner و checksum ledger idempotent باشد؛ تغییر checksum یا conflict محتوایی باید fail و rollback شود.
 
+**تفکیک evidence از authorization:** جدول جدید یک evidence/traceability record است و منبع مجوز Manual/Opening/Automatic محسوب نمی‌شود. Implementation نباید هیچ ردیفی به `accounting.coa_account_decision_links` اضافه یا ویرایش کند و نباید تابع `manual_journal_assert_canonical_account_evidence` در Migration 0059 یا read model/eligibilityهای 0050/0054/0058 را تغییر دهد. افزودن دو Owner Decision به `coa_decision_evidence` نیز به‌تنهایی مجوز حساب‌محور ایجاد نمی‌کند؛ هیچ account-specific legacy link، Manual ALLOW یا channel disposition جدیدی seed نمی‌شود.
+
+
 ## 6. آزمون‌های الزامی Implementation
 
 1. **Baseline:** دقیقاً 81 Account usable، 110809 بدون AccountId/Definition؛ شمارش 49 کد Conflict مرتبط با Accountهای واقعی؛ candidateهای ثبت‌نشده بدون حساب‌سازی.
@@ -101,7 +104,7 @@ Implementation PR باید یک جدول Accounting-owned append-only، با ن�
 5. **Concurrency:** رقابت درج شاهد با append نسخه جدید AccountDefinition روی همان advisory lock؛ نه درج stale موفق شود و نه history قبلی تغییر کند. رقابت duplicate key نیز باید deterministic و بدون دو ردیف حل شود.
 6. **Replay/Checksum:** اجرای fresh chain، replay از Migration Runner، refusal برای checksum تغییرکرده و عدم duplicate evidence.
 7. **Rollback:** تزریق خطای postcondition پس از insert باید کل transaction Migration را rollback کند؛ هیچ decision/evidence نیمه‌کاره باقی نماند.
-8. **No Canonical/Posting change:** snapshot قبل/بعد برای 81 AccountDefinition، 30-field Domain evidence، 12 Canonical feature، channel dispositions و Opening eligibility بدون تغییر؛ هر 39 Financial Event همچنان BLOCKED، Accepted Positive Posting Rules برابر صفر و Runtime Posting خاموش.
+8. **No Canonical/Posting change:** snapshot قبل/بعد برای 81 AccountDefinition، 30-field Domain evidence، 12 Canonical feature، channel dispositions و Opening eligibility بدون تغییر؛ هر 39 Financial Event همچنان BLOCKED، Accepted Positive Posting Rules برابر صفر و Runtime Posting خاموش. تعداد ردیف‌های `coa_account_decision_links` ثابت می‌ماند؛ Migration 0059 Manual assertion باید برای این evidence جدید همچنان بدون ALLOW باقی بماند.
 9. **Windows/Linux:** همه اثبات‌ها روی PostgreSQL 18 disposable در Linux و Windows، fresh install و upgrade مسیر اجرا شوند.
 10. **Migration integrity:** MigrationResourceTests، یکتایی 0062/path/LogicalName، registry، SHA256SUMS و CI دقیقاً روی head نهایی.
 
@@ -110,7 +113,7 @@ Implementation PR باید یک جدول Accounting-owned append-only، با ن�
 این رزرو مجوز هیچ‌یک از موارد زیر نیست:
 - ایجاد یا تغییر Account، AccountId، Parent، AccountDefinition، EffectiveDate یا Canonical attribute؛
 - ارتقای مقدار UNVERIFIED/UNRESOLVED/DESIGN_ONLY به VERIFIED؛
-- تغییر Migrationهای 0037، 0042، 0054 یا 0057–0061؛
+- تغییر Migrationهای 0037، 0042، 0054 یا 0057–0061؛ هرگونه insert/update در `coa_account_decision_links` یا تغییر guard شماره 0059؛
 - seed کردن Manual ALLOW، Opening ALLOW، Accepted Posting Rule یا ACTIVE Source Validator؛
 - تغییر 39 event BLOCKED، روشن‌کردن Runtime Posting یا ایجاد Journal/JournalLine/Receipt؛
 - تغییر Inventory، Tax، Treasury، Sales، Purchasing یا سایر اسناد مبدأ؛
