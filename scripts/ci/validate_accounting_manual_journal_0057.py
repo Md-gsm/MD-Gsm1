@@ -175,8 +175,15 @@ for token in (
         fail(f"PostgreSQL 18 disposable proof is missing required scenario: {token}")
 if proof.count("FOR v_org_period_count IN 1..2") != 1:
     fail("PostgreSQL proof must execute two exact account-authorization decision cases.")
-if "FROM accounting.coa_account_channel_dispositions" not in proof or "<>81" not in proof:
-    fail("PostgreSQL proof must verify the 81 channel dispositions remain BLOCKED.")
+if (
+    "WHERE channel='MANUAL_JOURNAL' AND disposition<>'BLOCKED'" not in proof
+    or "JOIN accounting.coa_account_channel_dispositions c" not in proof
+    or "c.definition_version=d.definition_version" not in proof
+    or "c.channel='MANUAL_JOURNAL'" not in proof
+    or "c.disposition='BLOCKED'" not in proof
+    or ")<>81" not in proof
+):
+    fail("PostgreSQL proof must verify all historical Manual dispositions stay BLOCKED and exactly 81 current-version Manual rows remain BLOCKED.")
 if "ROLLBACK;" not in proof.split("DO $proof$", 1)[1]:
     fail("PostgreSQL proof must retain an explicit default rollback path.")
 if "COMMIT;" not in proof or r"\if :{?manual_journal_commit_fixture}" not in proof:
