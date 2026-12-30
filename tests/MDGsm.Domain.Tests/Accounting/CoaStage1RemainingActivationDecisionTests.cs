@@ -120,7 +120,7 @@ public sealed class CoaStage1RemainingActivationDecisionTests
         var entry = CoaStage1RemainingActivationDecisionCatalog.Find("COA-REMAINING-PSP-110302")!;
         Assert.Equal(CoaConflictResolutionStatus.PolicyResolvedCanonicalBlocked, entry.Status);
         Assert.True(entry.AcceptedResolution.Contains("دو سطر مستقل", StringComparison.Ordinal));
-        Assert.True(entry.AcceptedResolution.Contains("netting ممنوع", StringComparison.Ordinal));
+        Assert.True(entry.AcceptedResolution.Contains("خالص‌کردن آن‌ها", StringComparison.Ordinal));
         Assert.Contains("110302", entry.AccountCodes);
     }
 
