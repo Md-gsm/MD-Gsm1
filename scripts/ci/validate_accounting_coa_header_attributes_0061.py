@@ -28,6 +28,8 @@ lifecycle_proof_path = "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-
 lifecycle_proof = read(lifecycle_proof_path)
 coa0040_proof_path = "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0040-proof.sql"
 coa0040_proof = read(coa0040_proof_path)
+coa0044_proof_path = "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0044-canonical-features-proof.sql"
+coa0044_proof = read(coa0044_proof_path)
 domain_gate_path = ROOT / "tests/MDGsm.Domain.Tests/Accounting/AccountCanonicalGateTests.cs"
 domain_gate = read("tests/MDGsm.Domain.Tests/Accounting/AccountCanonicalGateTests.cs")
 runner = read("scripts/ci/test_accounting_coa_header_attributes_0061.sh")
@@ -221,6 +223,21 @@ if "<>409" in coa0040_proof or "definition_version=6)<>4" in coa0040_proof or "d
     raise SystemExit("COA 0040 proof still asserts the pre-0061 409-row/four-v6/no-v7 history.")
 if "2101 remains v5" not in coa0040_proof:
     raise SystemExit("COA 0040 proof must retain 2101 at v5 and not misclassify it as a v6 continuation.")
+
+for token in (
+    "v_definitions<>250",
+    "v_history<>412",
+    "v_feature_rows<>3000",
+    "v_feature_sets<>250",
+    "count(*) FROM accounting.coa_current_account_canonical_features)<>972",
+    "feature_status='NOT_APPLICABLE'",
+    "source_ref='COA-HEADER-NA-DOMAIN-RULE-0061'",
+    "source_locator LIKE '%MDG-COA-GATE-017%'",
+):
+    if token not in coa0044_proof:
+        raise SystemExit(f"COA 0044 proof misses post-0061 history/feature invariant: {token}")
+if "<>409" in coa0044_proof or "<>247" in coa0044_proof or "<>2952" in coa0044_proof or "<>246" in coa0044_proof:
+    raise SystemExit("COA 0044 proof still contains pre-0061 cardinality values.")
 
 if "validate_accounting_coa_header_attributes_0061.py" not in persons_workflow:
     raise SystemExit("Persons Module Gates must execute the Migration 0061 static validator.")
