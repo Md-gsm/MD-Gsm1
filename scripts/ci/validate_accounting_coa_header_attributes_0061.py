@@ -30,6 +30,8 @@ coa0040_proof_path = "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-ac
 coa0040_proof = read(coa0040_proof_path)
 coa0044_proof_path = "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0044-canonical-features-proof.sql"
 coa0044_proof = read(coa0044_proof_path)
+coa0038_fixture = read("tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0038-concurrency-first.sql")
+coa0038_runner = read("scripts/ci/test_accounting_coa_0038.sh")
 domain_gate_path = ROOT / "tests/MDGsm.Domain.Tests/Accounting/AccountCanonicalGateTests.cs"
 domain_gate = read("tests/MDGsm.Domain.Tests/Accounting/AccountCanonicalGateTests.cs")
 runner = read("scripts/ci/test_accounting_coa_header_attributes_0061.sh")
@@ -161,6 +163,46 @@ for token in (
     if token not in proof:
         raise SystemExit(f"Migration 0061 PostgreSQL proof is missing invariant: {token}")
 
+for token in (
+    "CREATE FUNCTION accounting.coa_guard_header_na_feature_insert_0061()",
+    "CREATE TRIGGER tr_coa_header_na_feature_insert_guard_0061",
+    "CREATE FUNCTION accounting.coa_require_header_na_version_integrity_0061()",
+    "CREATE CONSTRAINT TRIGGER tr_coa_header_na_version_integrity_0061",
+    "SECURITY DEFINER",
+    "NEW.feature_status IS DISTINCT FROM 'NOT_APPLICABLE'",
+    "Summary-header Nature/NormalBalance must preserve Migration 0061 Domain Gate 017 NOT_APPLICABLE evidence.",
+    "v_features<>12",
+    "v_domain_fields<>30",
+    "v_na_features<>2",
+    "v_na_domain_fields<>2",
+    "v_channels<>2",
+    "v_blocked_channels<>2",
+):
+    if token not in migration:
+        raise SystemExit(f"Migration 0061 is missing the persistent header N/A invariant: {token}")
+
+for token in (
+    "DO $header_na_downgrade$",
+    "Summary-header Nature/NormalBalance must preserve Migration 0061 Domain Gate 017 NOT_APPLICABLE evidence.",
+    "DO $header_na_missing_channel$",
+    "SET CONSTRAINTS tr_coa_header_na_version_integrity_0061 IMMEDIATE",
+):
+    if token not in proof:
+        raise SystemExit(f"Migration 0061 PostgreSQL proof is missing its negative append test: {token}")
+
+for token in (
+    "JOIN accounting.coa_account_definition_sources s",
+    "JOIN accounting.coa_account_canonical_feature_evidence e",
+    "JOIN accounting.coa_account_canonical_field_evidence e",
+    "JOIN accounting.coa_account_channel_dispositions c",
+    "e.feature_status,e.canonical_value",
+    "e.source_ref,e.source_version,e.source_locator",
+):
+    if token not in coa0038_fixture:
+        raise SystemExit(f"COA 0038 concurrency fixture does not carry forward complete immutable evidence: {token}")
+if '"8|8|8|8|8"' not in coa0038_runner:
+    raise SystemExit("COA 0038 runner must assert all current header N/A feature/Domain/source/channel invariants after commit.")
+
 digest = hashlib.sha256(migration_file.read_bytes()).hexdigest()
 manifest_rows = re.findall(
     r"^([0-9a-f]{64})  " + re.escape(migration_path) + r"$",
@@ -253,6 +295,10 @@ for token in (
     "COA 5106 diagnostic",
     "v_current_feature_rows<>972",
     "v_header_na_features<>8",
+    "v_header_na_domain_rows<>8",
+    "v_header_na_source_rows<>8",
+    "v_header_channel_rows<>8",
+    "v_header_blocked_channel_rows<>8",
     "v_unexpected_na_features<>0",
     "COA 0044 current-feature diagnostics",
 ):
