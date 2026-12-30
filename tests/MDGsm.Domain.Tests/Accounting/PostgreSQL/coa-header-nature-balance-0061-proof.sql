@@ -103,7 +103,7 @@ BEGIN
        AND decision_version=1
        AND evidence_status='SOURCE_REFERENCE'
        AND source_ref='tests/MDGsm.Domain.Tests/Accounting/AccountCanonicalGateTests.cs'
-       AND source_sha256='a324cb8a8aa80f2b28bc757b42fcccede0eed9128b39873f224a8870d76ec1ec'
+       AND source_sha256='684f9a380d667e25bca6679b0df046b3fad07c85d946938ab39ed95807a3ce5e'
        AND source_blob_sha='f219af724319d78c54fc07f5c264e9c99acd5d46'
        AND evidence_locator LIKE '%MDG-COA-GATE-017%';
 
