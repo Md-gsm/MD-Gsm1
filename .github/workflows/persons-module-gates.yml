@@ -60,6 +60,8 @@ jobs:
         run: python scripts/ci/validate_accounting_manual_journal_0059.py --repo-root .
       - name: Validate Accounting 0060 full Domain Canonical field evidence
         run: python scripts/ci/validate_accounting_coa_domain_fields_0060.py --repo-root .
+      - name: Validate Accounting 0061 owner-approved header N/A evidence
+        run: python scripts/ci/validate_accounting_coa_header_attributes_0061.py --repo-root .
       - name: Validate owner-approved IdentityAccess Permission Catalog v2.0
         run: python scripts/ci/validate_identityaccess_permission_catalog.py
       - name: Validate IdentityAccess Resource Registry and fail-closed resolvers
