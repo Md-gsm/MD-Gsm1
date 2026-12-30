@@ -32,12 +32,13 @@ BEGIN
      WHERE account_code IN ('1103','1104','1106','1107','1108','6108','6202')
        AND postable IS FALSE AND direct_posting_allowed IS FALSE;
 
-    -- Migration 0061 adds four immutable definition versions and four 12-field
-    -- feature sets. The current projection remains 81 x 12 = 972 records.
-    IF v_accounts<>81 OR v_definitions<>250 OR v_history<>412
-       OR v_feature_rows<>3000 OR v_feature_sets<>250
+    -- Migration 0061 adds four header versions. The 0039 concurrency winner
+    -- commits an additional 2101 v6 definition with twelve BLOCKED feature rows.
+    -- The current projection remains 81 x 12 = 972 records.
+    IF v_accounts<>81 OR v_definitions<>251 OR v_history<>413
+       OR v_feature_rows<>3012 OR v_feature_sets<>251
        OR v_parent_count<>7 OR v_unresolved=0 OR v_blocked=0 THEN
-        RAISE EXCEPTION 'COA 0044 post-0061 cardinality/status proof failed: current accounts %, definition rows at v3+ %, immutable history %, feature rows %, versioned feature sets %, parent guards %, unresolved %, blocked %.',
+        RAISE EXCEPTION 'COA 0044 post-0061 and 0039-concurrency cardinality/status proof failed: current accounts %, definition rows at v3+ %, immutable history %, feature rows %, versioned feature sets %, parent guards %, unresolved %, blocked %.',
             v_accounts,v_definitions,v_history,v_feature_rows,v_feature_sets,v_parent_count,v_unresolved,v_blocked;
     END IF;
 
