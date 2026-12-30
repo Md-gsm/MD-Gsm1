@@ -270,6 +270,27 @@ BEGIN
             (v_account_code,v_new_definition_version,'RecognitionRule','NOT_APPLICABLE','null'::jsonb,NULL,
              'OWNER_DECISION','OWNER_DECISION_REFERENCE',v_decision_ref,1,'Manual Journal disposable proof',
              v_decision_ref,1,'No recognition rule in this disposable fixture.');
+         -- Canonical Manual authorization is intentionally independent from the
+         -- immutable channel disposition. Carry both channel BLOCKED records to
+         -- the new exact definition version; the Owner ALLOW is stored separately.
+         INSERT INTO accounting.coa_account_channel_dispositions
+             (account_code,definition_version,channel,disposition,blocker_code,
+              rationale,evidence_ref,evidence_locator)
+         SELECT v_account_code,v_new_definition_version,c.channel,c.disposition,c.blocker_code,
+                c.rationale,c.evidence_ref,c.evidence_locator
+           FROM accounting.coa_account_channel_dispositions c
+          WHERE c.account_code=v_account_code
+            AND c.definition_version=v_old_definition_version
+            AND c.channel IN ('MANUAL_JOURNAL','AUTOMATIC_POSTING')
+          ORDER BY c.channel;
+
+         IF (SELECT count(*) FROM accounting.coa_account_channel_dispositions
+              WHERE account_code=v_account_code
+                AND definition_version=v_new_definition_version
+                AND channel IN ('MANUAL_JOURNAL','AUTOMATIC_POSTING')
+                AND disposition='BLOCKED')<>2 THEN
+             RAISE EXCEPTION 'Manual Journal disposable version must retain both immutable BLOCKED COA channel dispositions for account %.',v_account_code;
+         END IF;
     END LOOP;
 
     -- Migration 0060: production accounts still fail the complete Domain gate when
