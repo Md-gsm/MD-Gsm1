@@ -143,6 +143,7 @@ if "v_source_decision" not in raise_arguments or "Domain-rule source references 
 
 for token in (
     "v_accounts<>81",
+    "GRANT UPDATE (account_code) ON TABLE accounting.coa_account_registry TO mdgsm_schema_owner;",
     "v_domain_rows<>2430",
     "v_feature_rows<>972",
     "v_targets<>4",
@@ -159,6 +160,11 @@ for token in (
     "RETURNED_SQLSTATE",
     "UPDATE accounting.coa_account_canonical_field_evidence",
     "DELETE FROM accounting.coa_account_canonical_feature_evidence",
+    "pg_get_userbyid(p.proowner)",
+    "accounting.coa_domain_field_guard_insert()",
+    "has_column_privilege('mdgsm_schema_owner','accounting.coa_account_registry','account_code','UPDATE')",
+    "tr_coa_account_registry_immutable",
+    "has_column_privilege(\n                      'mdgsm_runtime','accounting.coa_account_registry',a.attname,'UPDATE')",
 ):
     if token not in proof:
         raise SystemExit(f"Migration 0061 PostgreSQL proof is missing invariant: {token}")
@@ -202,6 +208,28 @@ for token in (
         raise SystemExit(f"COA 0038 concurrency fixture does not carry forward complete immutable evidence: {token}")
 if '"8|8|8|8|8"' not in coa0038_runner:
     raise SystemExit("COA 0038 runner must assert all current header N/A feature/Domain/source/channel invariants after commit.")
+
+
+target_proof_region = proof.split("SELECT count(*) INTO v_targets", 1)[1].split(
+    "SELECT count(*) INTO v_na_fields", 1
+)[0]
+if "definition_reason LIKE 'Migration 0061:%'" in target_proof_region:
+    raise SystemExit("Migration 0061 current-state target proof must not depend on mutable definition_reason text.")
+for token in (
+    "n.definition_version=d.definition_version",
+    "n.field_name='Nature'",
+    "b.definition_version=d.definition_version",
+    "b.field_name='NormalBalance'",
+    "n.source_ref='COA-HEADER-NA-DOMAIN-RULE-0061'",
+    "b.source_ref='COA-HEADER-NA-DOMAIN-RULE-0061'",
+    "DO $domain_guard_acl$",
+    "has_table_privilege('mdgsm_schema_owner','accounting.coa_account_registry','SELECT')",
+    "has_column_privilege('mdgsm_schema_owner','accounting.coa_account_registry','account_code','UPDATE')",
+    "tr_coa_account_registry_immutable",
+    "has_table_privilege('mdgsm_runtime','accounting.coa_account_registry','UPDATE')",
+):
+    if token not in proof:
+        raise SystemExit(f"Migration 0061 proof is missing the root-cause regression assertion: {token}")
 
 digest = hashlib.sha256(migration_file.read_bytes()).hexdigest()
 manifest_rows = re.findall(
