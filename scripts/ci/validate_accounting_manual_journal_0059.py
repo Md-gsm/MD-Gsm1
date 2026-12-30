@@ -192,8 +192,8 @@ if manual_proof.count("FOR v_org_period_count IN 1..2 LOOP") != 1:
 for token in (
     "validate_accounting_manual_journal_0059.py",
     "manual-journal-canonical-evidence-0059-proof.sql",
-    "51|60",
-    "newlyApplied=51",
+    "52|61",
+    "newlyApplied=52",
     "Test-AccountingManualJournal0059Checksum.ps1",
 ):
     if token not in runner and token not in windows_runner and token not in windows_checksum:
@@ -206,22 +206,22 @@ if "test_accounting_manual_journal_0059.sh" not in finance_workflow or migration
 if "test_accounting_manual_journal_0059.sh" not in o20_workflow or migration_path not in o20_workflow:
     fail("O-20 workflow must execute the Migration 0059 static and disposable proof.")
 
-if ("ApplicationMigrationCount'] = 51" not in installer_provision
-        or "ApplicationMigrationMaxVersion'] = 60" not in installer_provision
-        or "ApplicationMigrationCount -Value 51" not in installer_provision
-        or "ApplicationMigrationMaxVersion -Value 60" not in installer_provision):
+if ("ApplicationMigrationCount'] = 52" not in installer_provision
+        or "ApplicationMigrationMaxVersion'] = 61" not in installer_provision
+        or "ApplicationMigrationCount -Value 52" not in installer_provision
+        or "ApplicationMigrationMaxVersion -Value 61" not in installer_provision):
     fail("Central database provisioner must persist 51 migrations through version 60 for both IDictionary and PSCustomObject state paths.")
-if "ApplicationMigrationCount -ne 51" not in installer_test or "ApplicationMigrationMaxVersion -ne 60" not in installer_test or "'51|60'" not in installer_test:
+if "ApplicationMigrationCount -ne 52" not in installer_test or "ApplicationMigrationMaxVersion -ne 61" not in installer_test or "'52|61'" not in installer_test:
     fail("Windows installer acceptance must require 51 migrations through version 60.")
-if "newlyApplied=51" not in windows_runner or "'51|60'" not in windows_runner:
+if "newlyApplied=52" not in windows_runner or "'52|61'" not in windows_runner:
     fail("Windows PostgreSQL runner must apply and replay exactly 51 migrations through version 60.")
 for path, body in (
     ("installer/Apply-MDGsmApplicationMigrations.ps1", installer_apply),
     ("scripts/Start-MDGsm-DisposableTest.ps1", disposable),
     ("scripts/Invoke-Stage7-PostgresSmokeTest.ps1", smoke),
 ):
-    if "51|60" not in body:
-        fail(f"{path} does not enforce migration history 51|60.")
+    if "52|61" not in body:
+        fail(f"{path} does not enforce migration history 52|61.")
 
 for validator_path in (
     "scripts/ci/validate_accounting_posting_matrix_0047.py",
@@ -234,7 +234,7 @@ for validator_path in (
     "scripts/ci/validate_accounting_manual_journal_0057.py",
 ):
     body = read(validator_path)
-    if "51|60" not in body and validator_path not in (
+    if "52|61" not in body and validator_path not in (
         "scripts/ci/validate_accounting_manual_journal_0057.py",
     ):
         fail(f"Existing Accounting validator was not advanced to the Migration 0059 chain: {validator_path}")
@@ -248,10 +248,10 @@ for checksum_path in (
     "scripts/ci/Test-AccountingPostingCore0053Checksum.ps1",
     "scripts/ci/Test-AccountingPostingMatrix0047Checksum.ps1",
 ):
-    if "51|60" not in read(checksum_path):
+    if "52|61" not in read(checksum_path):
         fail(f"Existing checksum/replay proof was not advanced through Migration 0060: {checksum_path}")
 
-if '"migrationHistory51_60":db["migrationHistory"]["count"]==51 and db["migrationHistory"]["maxVersion"]==60' not in finance_acceptance:
+if '"migrationHistory52_61":db["migrationHistory"]["count"]==52 and db["migrationHistory"]["maxVersion"]==61' not in finance_acceptance:
     fail("Finance 7D acceptance must require the exact 51 migrations through version 60; stale migration-chain assertions are forbidden.")
 
 for token in (
@@ -264,4 +264,4 @@ for token in (
     if token not in finance_acceptance:
         fail(f"Finance 7D acceptance file/checksum registry is missing {token}.")
 
-print(f"PASS: Migration 0059 SQL SHA {digest}; exact 0058 Canonical evidence/link guards; Manual ALLOW/line/finalization triggers; Reversal exception; disposable PostgreSQL proof; no Runtime privilege widening; 51|60 migration chain.")
+print(f"PASS: Migration 0059 SQL SHA {digest}; exact 0058 Canonical evidence/link guards; Manual ALLOW/line/finalization triggers; Reversal exception; disposable PostgreSQL proof; no Runtime privilege widening; 52|61 migration chain.")
