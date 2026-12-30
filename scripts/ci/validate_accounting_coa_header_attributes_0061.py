@@ -26,6 +26,8 @@ migration = read(migration_path)
 proof = read(proof_path)
 lifecycle_proof_path = "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0039-proof.sql"
 lifecycle_proof = read(lifecycle_proof_path)
+coa0040_proof_path = "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0040-proof.sql"
+coa0040_proof = read(coa0040_proof_path)
 domain_gate_path = ROOT / "tests/MDGsm.Domain.Tests/Accounting/AccountCanonicalGateTests.cs"
 domain_gate = read("tests/MDGsm.Domain.Tests/Accounting/AccountCanonicalGateTests.cs")
 runner = read("scripts/ci/test_accounting_coa_header_attributes_0061.sh")
@@ -200,6 +202,25 @@ for token in history_invariants:
         raise SystemExit(f"COA 0039 lifecycle proof misses final post-0061 history invariant: {token}")
 if "<>408" in lifecycle_proof or "definition_version=6)<>3" in lifecycle_proof:
     raise SystemExit("COA 0039 proof still asserts the pre-0061 408-row / three-v6 history.")
+
+coa0040_history_invariants = (
+    "definition_version=6)<>6",
+    "definition_version=7)<>1",
+    "definitions)<>412",
+    "definition_history)<>412",
+    "definition_version=5)<>75",
+    "definition_version=6)<>5",
+    "definition_version=7)<>1",
+    "('1101','1106','1107','1108','5106')",
+    "account_code='1104' AND definition_version<>7",
+)
+for token in coa0040_history_invariants:
+    if token not in coa0040_proof:
+        raise SystemExit(f"COA 0040 proof misses final post-0061 history invariant: {token}")
+if "<>409" in coa0040_proof or "definition_version=6)<>4" in coa0040_proof or "definition_version=7)<>0" in coa0040_proof:
+    raise SystemExit("COA 0040 proof still asserts the pre-0061 409-row/four-v6/no-v7 history.")
+if "2101 remains v5" not in coa0040_proof:
+    raise SystemExit("COA 0040 proof must retain 2101 at v5 and not misclassify it as a v6 continuation.")
 
 if "validate_accounting_coa_header_attributes_0061.py" not in persons_workflow:
     raise SystemExit("Persons Module Gates must execute the Migration 0061 static validator.")
