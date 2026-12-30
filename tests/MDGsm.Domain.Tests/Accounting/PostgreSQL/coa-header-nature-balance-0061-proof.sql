@@ -16,6 +16,49 @@ $marker$;
 
 BEGIN;
 
+DO $domain_guard_acl$
+DECLARE
+    v_function_owner text;
+BEGIN
+    SELECT pg_get_userbyid(p.proowner)
+      INTO v_function_owner
+      FROM pg_proc p
+     WHERE p.oid='accounting.coa_domain_field_guard_insert()'::regprocedure;
+
+    IF v_function_owner IS DISTINCT FROM 'mdgsm_schema_owner'
+       OR NOT has_table_privilege('mdgsm_schema_owner','accounting.coa_account_registry','SELECT')
+       OR NOT has_column_privilege('mdgsm_schema_owner','accounting.coa_account_registry','account_code','UPDATE') THEN
+        RAISE EXCEPTION 'Migration 0061 requires the fixed Domain guard owner and minimum registry row-lock ACL.'
+            USING ERRCODE='42501';
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_trigger
+         WHERE tgrelid='accounting.coa_account_registry'::regclass
+           AND tgname='tr_coa_account_registry_immutable'
+           AND NOT tgisinternal AND tgenabled<>'D'
+    ) THEN
+        RAISE EXCEPTION 'Migration 0061 requires the immutable COA registry UPDATE guard.'
+            USING ERRCODE='55000';
+    END IF;
+
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='mdgsm_runtime') THEN
+        IF has_table_privilege('mdgsm_runtime','accounting.coa_account_registry','UPDATE')
+           OR EXISTS (
+               SELECT 1
+                 FROM pg_attribute a
+                WHERE a.attrelid='accounting.coa_account_registry'::regclass
+                  AND a.attnum>0 AND NOT a.attisdropped
+                  AND has_column_privilege(
+                      'mdgsm_runtime','accounting.coa_account_registry',a.attname,'UPDATE')
+           ) THEN
+            RAISE EXCEPTION 'Migration 0061 must not grant registry row-lock capability to Runtime.'
+                USING ERRCODE='42501';
+        END IF;
+    END IF;
+END;
+$domain_guard_acl$;
+
 DO $baseline$
 DECLARE
     v_accounts integer;
@@ -43,14 +86,50 @@ BEGIN
     SELECT count(*) INTO v_domain_rows FROM accounting.coa_current_account_canonical_fields;
     SELECT count(*) INTO v_feature_rows
       FROM accounting.coa_current_account_canonical_features;
+    -- A later valid append-only version (for example the 0038 concurrency winner)
+    -- may have a different explanatory definition_reason. Current classification is
+    -- therefore proved from exact-version Domain Gate 017 evidence, not free-text reason.
     SELECT count(*) INTO v_targets
-      FROM accounting.coa_current_account_definitions
-     WHERE account_code IN ('1104','1106','1107','1108')
-       AND definition_reason LIKE 'Migration 0061:%'
-       AND nature IS NULL AND normal_balance IS NULL
-       AND postable IS FALSE AND direct_posting_allowed IS FALSE
-       AND posting_eligibility='BLOCKED'
-       AND account_status='ACTIVE';
+      FROM accounting.coa_current_account_definitions d
+     WHERE d.account_code IN ('1104','1106','1107','1108')
+       AND d.nature IS NULL AND d.normal_balance IS NULL
+       AND d.postable IS FALSE AND d.direct_posting_allowed IS FALSE
+       AND d.posting_eligibility='BLOCKED'
+       AND d.account_status='ACTIVE'
+       AND EXISTS (
+           SELECT 1 FROM accounting.coa_current_account_canonical_fields n
+            WHERE n.account_code=d.account_code
+              AND n.definition_version=d.definition_version
+              AND n.field_name='Nature'
+              AND n.field_status='NOT_APPLICABLE'
+              AND n.canonical_value='null'::jsonb
+              AND n.candidate_value IS NULL
+              AND n.source_kind='CONTROLLED_WORKPAPER'
+              AND n.source_evidence_status='SOURCE_SNAPSHOT'
+              AND n.source_ref='COA-HEADER-NA-DOMAIN-RULE-0061'
+              AND n.source_version=1
+              AND n.decision_ref IS NULL
+              AND n.decision_version IS NULL
+              AND n.source_locator LIKE '%MDG-COA-GATE-017%'
+              AND n.rationale IS NOT NULL AND btrim(n.rationale)<>''
+       )
+       AND EXISTS (
+           SELECT 1 FROM accounting.coa_current_account_canonical_fields b
+            WHERE b.account_code=d.account_code
+              AND b.definition_version=d.definition_version
+              AND b.field_name='NormalBalance'
+              AND b.field_status='NOT_APPLICABLE'
+              AND b.canonical_value='null'::jsonb
+              AND b.candidate_value IS NULL
+              AND b.source_kind='CONTROLLED_WORKPAPER'
+              AND b.source_evidence_status='SOURCE_SNAPSHOT'
+              AND b.source_ref='COA-HEADER-NA-DOMAIN-RULE-0061'
+              AND b.source_version=1
+              AND b.decision_ref IS NULL
+              AND b.decision_version IS NULL
+              AND b.source_locator LIKE '%MDG-COA-GATE-017%'
+              AND b.rationale IS NOT NULL AND btrim(b.rationale)<>''
+       );
 
     SELECT count(*) INTO v_na_fields
       FROM accounting.coa_current_account_canonical_fields
