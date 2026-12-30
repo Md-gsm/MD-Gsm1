@@ -231,6 +231,10 @@ for token in (
     if token not in proof:
         raise SystemExit(f"Migration 0061 proof is missing the root-cause regression assertion: {token}")
 
+
+if "DO $registry_update_immutability$" not in proof:
+    raise SystemExit("Migration 0061 proof must exercise the registry immutability trigger after granting the narrow row-lock ACL.")
+
 digest = hashlib.sha256(migration_file.read_bytes()).hexdigest()
 manifest_rows = re.findall(
     r"^([0-9a-f]{64})  " + re.escape(migration_path) + r"$",
