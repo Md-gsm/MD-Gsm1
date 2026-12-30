@@ -197,7 +197,7 @@ public sealed class CoaStage1ConflictResolutionTests
         Assert.Equal(new[] { "2102", "2106", "2107" }, entry.AccountCodes);
         Assert.True(entry.AcceptedResolution.Contains("2106 غیرفعال", StringComparison.Ordinal));
         Assert.True(entry.AcceptedResolution.Contains("2107 است", StringComparison.Ordinal));
-        Assert.Contains("2106", CoaStage1ConflictResolutionCatalog.AccountCreationBlockedCandidates);
+        Assert.DoesNotContain("2106", CoaStage1ConflictResolutionCatalog.AccountCreationBlockedCandidates);
     }
 
     [Fact]
