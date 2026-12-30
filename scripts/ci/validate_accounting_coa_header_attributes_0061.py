@@ -237,8 +237,12 @@ if "post-0039-concurrency" not in coa0040_proof:
 for token in (
     "v_definitions<>251",
     "v_history<>413",
-    "v_feature_rows<>3012",
-    "v_feature_sets<>251",
+    "v_feature_rows<>3000",
+    "v_feature_sets<>250",
+    "v_migration61_feature_rows<>48",
+    "v_migration61_feature_sets<>4",
+    "v_migration61_feature_accounts<>4",
+    "d.definition_reason LIKE 'Migration 0061:%'",
     "count(*) FROM accounting.coa_current_account_canonical_features)<>972",
     "feature_status='NOT_APPLICABLE'",
     "source_ref='COA-HEADER-NA-DOMAIN-RULE-0061'",
@@ -246,10 +250,12 @@ for token in (
 ):
     if token not in coa0044_proof:
         raise SystemExit(f"COA 0044 proof misses post-0061 history/feature invariant: {token}")
+if "v_feature_rows<>3012" in coa0044_proof or "v_feature_sets<>251" in coa0044_proof:
+    raise SystemExit("COA 0044 proof must not double-count the 0039 concurrency definition as a second Migration 0061 feature set.")
 if "<>409" in coa0044_proof or "<>247" in coa0044_proof or "<>2952" in coa0044_proof or "<>246" in coa0044_proof:
-    raise SystemExit("COA 0044 proof still contains pre-0061 cardinality values.")
+    raise SystemExit("COA 0044 proof still contains pre-0061 cardinality assertions.")
 if "v_definitions<>251" not in coa0044_proof or "v_history<>413" not in coa0044_proof:
-    raise SystemExit("COA 0044 must include the additional 2101 version committed by the 0039 concurrency fixture.")
+    raise SystemExit("COA 0044 must retain the final immutable-definition and history cardinalities.")
 
 if "validate_accounting_coa_header_attributes_0061.py" not in persons_workflow:
     raise SystemExit("Persons Module Gates must execute the Migration 0061 static validator.")
