@@ -168,4 +168,110 @@ public sealed class PostingMatrixDesignTests
         Assert.Equal(3, proposalRefs.Length);
         Assert.All(proposalRefs, item => Assert.Equal("PROPOSAL_ONLY", item.Status));
     }
+    [Fact]
+    public void Active_matrix_v2_reconciles_owner_decisions_without_mutating_the_migration_0047_source()
+    {
+        var matrix = PostingMatrixDesignCatalog.Load();
+
+        Assert.Equal(2, matrix.Version);
+        Assert.Contains(matrix.SourceEvidence,
+            evidence => evidence.Reference == "COA-STAGE1-CONFLICT-RESOLUTION-OWNER-001" &&
+                        evidence.Status == "OWNER_APPROVED_POLICY_ONLY");
+        Assert.Contains(matrix.SourceEvidence,
+            evidence => evidence.Reference == "COA-STAGE1-REMAINING-ACTIVATION-OWNER-001" &&
+                        evidence.Status == "OWNER_APPROVED_POLICY_ONLY");
+        Assert.Equal("NOT_GRANTED", matrix.PostingRelease);
+        Assert.Equal(0, matrix.AcceptedPositivePostingRules);
+        Assert.False(matrix.RuntimePostingEnabled);
+    }
+
+    [Fact]
+    public void Contra_revenue_design_roles_are_accepted_but_draft_and_unmapped_for_posting()
+    {
+        var matrix = PostingMatrixDesignCatalog.Load();
+        var fe13 = matrix.Events.Single(x => x.EventCode == "FE-13");
+
+        Assert.Contains("4201=Sales Return", fe13.TriggerPolicy);
+        Assert.Contains("4202=سایر کاهنده‌های درآمد", fe13.TriggerPolicy);
+        Assert.Contains("4203=Sales Discount", fe13.TriggerPolicy);
+        foreach (var code in new[] { "4201", "4202", "4203" })
+        {
+            var candidate = fe13.AccountCandidates.Single(x => x.AccountCode == code);
+            Assert.Equal("DRAFT", candidate.Disposition);
+            Assert.Equal("UNASSIGNED", candidate.MappingSide);
+            Assert.False(candidate.PostingEligible);
+        }
+        Assert.Contains("COA-STAGE1-REMAINING-ACTIVATION-OWNER-001", fe13.DecisionRefs);
+        Assert.Equal("BLOCKED", fe13.PostingEligibility);
+    }
+
+    [Fact]
+    public void Migration_0051_active_lifecycle_is_never_described_as_inactive_in_posting_candidates()
+    {
+        var matrix = PostingMatrixDesignCatalog.Load();
+        var candidates = matrix.Events.SelectMany(x => x.AccountCandidates).ToArray();
+
+        Assert.DoesNotContain(candidates, x => x.Disposition is "INACTIVE" or "INACTIVE_R1");
+
+        foreach (var (eventCode, accountCode) in new[]
+        {
+            ("FE-09", "110807"),
+            ("FE-16", "620201"),
+            ("FE-20", "2102"),
+            ("FE-32", "110807")
+        })
+        {
+            var candidate = matrix.Events.Single(x => x.EventCode == eventCode)
+                .AccountCandidates.Single(x => x.AccountCode == accountCode);
+            Assert.Equal("CANONICAL_BLOCKED", candidate.Disposition);
+            Assert.Equal("UNASSIGNED", candidate.MappingSide);
+            Assert.False(candidate.PostingEligible);
+            Assert.Contains("account_status=ACTIVE", candidate.Rationale);
+            Assert.Contains("No Posting", candidate.Rationale);
+        }
+    }
+
+    [Fact]
+    public void Equity_roles_are_design_accepted_but_fe38_mapping_remains_unassigned()
+    {
+        var matrix = PostingMatrixDesignCatalog.Load();
+        var fe38 = matrix.Events.Single(x => x.EventCode == "FE-38");
+
+        Assert.Contains("نقش طراحی و سمت عادی 3101 تا 3105 طبق تصمیم مالک پذیرفته شده", fe38.TriggerPolicy);
+        Assert.Contains("3199 کنترل موقت افتتاحیه", fe38.TriggerPolicy);
+        foreach (var code in new[] { "3101", "3102", "3103", "3104", "3105" })
+        {
+            var candidate = fe38.AccountCandidates.Single(x => x.AccountCode == code);
+            Assert.Equal("UNRESOLVED", candidate.Disposition);
+            Assert.Equal("UNASSIGNED", candidate.MappingSide);
+            Assert.False(candidate.PostingEligible);
+            Assert.Contains("Owner-approved role", candidate.Rationale);
+        }
+        Assert.Contains("COA-STAGE1-REMAINING-ACTIVATION-OWNER-001", fe38.DecisionRefs);
+        Assert.Equal("BLOCKED", fe38.PostingEligibility);
+    }
+
+    [Fact]
+    public void Input_tax_roles_are_distinct_and_tax_mode_zero_remains_fail_closed()
+    {
+        var matrix = PostingMatrixDesignCatalog.Load();
+        var purchase = matrix.Events.Single(x => x.EventCode == "FE-27");
+        var control = purchase.AccountCandidates.Single(x => x.AccountCode == "1109");
+        var recoverable = purchase.AccountCandidates.Single(x => x.AccountCode == "110701");
+        var output = purchase.AccountCandidates.Single(x => x.AccountCode == "2109");
+
+        Assert.Equal("CONTROL_ONLY", control.Disposition);
+        Assert.Equal("CONDITIONAL_ONLY", recoverable.Disposition);
+        Assert.Equal("CONTROL_ONLY", output.Disposition);
+        Assert.Contains("recoverable", recoverable.Rationale, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("output tax", output.Rationale, StringComparison.OrdinalIgnoreCase);
+        Assert.All(new[] { control, recoverable, output }, candidate =>
+        {
+            Assert.Equal("UNASSIGNED", candidate.MappingSide);
+            Assert.False(candidate.PostingEligible);
+        });
+        Assert.Equal("BLOCKED", purchase.PostingEligibility);
+        Assert.Contains("COA-STAGE1-REMAINING-ACTIVATION-OWNER-001", purchase.DecisionRefs);
+    }
+
 }
