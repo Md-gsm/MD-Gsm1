@@ -553,7 +553,7 @@ try {
     & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~GenericPostingPostgresIntegrationTests" --logger "console;verbosity=normal"
     if ($LASTEXITCODE -ne 0) { throw 'Migration 0053 Generic Posting PostgreSQL 18 integration proof failed on Windows.' }
 
-    Write-Host 'PASS: PostgreSQL 18 on Windows, application migration replay/idempotence through Migration 0061, Migration 0050 opening-balance Journal schema/writer proofs, COA 0037-0060 read-model/completion/effective-access/Domain-field proofs, Migration 0052/0053/0054/0058 changed-checksum rejection, migration checksum protections, Persons Migration 0016, IdentityAccess/Organization/Accounting Runtime ACLs, Organization Migration 0018/0030 proofs, and AuditSecurity adapter/Outbox parity proof.' -ForegroundColor Green
+    Write-Host 'PASS: PostgreSQL 18 on Windows, application migration replay/idempotence through Migration 0061, Migration 0050 opening-balance Journal schema/writer proofs, COA 0037-0061 read-model/completion/effective-access/Domain-field/header-attribute proofs, Migration 0052/0053/0054/0058 changed-checksum rejection, migration checksum protections, Persons Migration 0016, IdentityAccess/Organization/Accounting Runtime ACLs, Organization Migration 0018/0030 proofs, and AuditSecurity adapter/Outbox parity proof.' -ForegroundColor Green
 }
 finally {
     if ($auditDatabaseCreated -and (Test-Path -LiteralPath $psqlPath) -and $auditDatabaseName -match '^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+$') {
