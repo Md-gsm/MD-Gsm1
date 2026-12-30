@@ -45,7 +45,7 @@
 
 ## 5. تصمیم‌های قدیمی وضعیت lifecycle — supersession
 
-عبارت‌های قدیمی در MDG-ACC-COA-STAGE1-OWNER-DECISIONS-002_v0.1.md که 2102، 2106 یا 620201 را از نظر lifecycle «غیرفعال» توصیف می‌کنند، به‌عنوان snapshot تاریخی باقی می‌مانند، اما وضعیت اجرایی جاری آن‌ها با Migration 0051 تعیین می‌شود: هر سه account_status=ACTIVE دارند. این ACTIVE بودن هیچ مجوز Canonical یا Posting ایجاد نمی‌کند.
+عبارت‌های قدیمی در MDG-ACC-COA-STAGE1-OWNER-DECISIONS-002_v0.1.md که 110602، 110807، 2102، 2106، 620201، 6204 یا 6205 را از نظر lifecycle «غیرفعال» توصیف می‌کنند، به‌عنوان snapshot تاریخی باقی می‌مانند، اما وضعیت اجرایی جاری همهٔ 81 حساب usable با Migration 0051 تعیین می‌شود: `account_status=ACTIVE`؛ 110809 خارج از دامنه و PROHIBITED است. محدودیت‌های منبع/ماهیت یا Canonical/No Posting هر حساب جداگانه حفظ می‌شود. این ACTIVE بودن هیچ مجوز Canonical یا Posting ایجاد نمی‌کند.
 
 همین تفکیک برای 110807، 6204 و 6205 برقرار است: ACTIVE از نظر lifecycle می‌تواند هم‌زمان با No Posting/Canonical restriction باشد. شناسه ممنوع 110809 و نامزدهای ایجادنشده 2115، 110301 و 620202 بدون تغییر و ممنوع باقی می‌مانند.
 
@@ -74,6 +74,12 @@
 - فعال‌کردن TaxMode مثبت، TaxLine یا e-invoice؛
 - Posting Release، Production Apply یا Go-Live.
 
-## 8. پذیرش و شواهد
+## 8. نسخه‌های جاری workpaper برای این supersession
+
+- 7C: `WP06-P4H-7C-COA-RECONCILIATION-001 v0.5`؛ نسخه v0.4 snapshot تاریخی است.
+- 7B closure: `MDG-WP06-7B-POSTING-RULE-CLOSURE-001 v0.3`؛ نسخه v0.2 snapshot تاریخی است.
+- 7B active Domain matrix: `coa-7b-v2.json`؛ `coa-7b-v1.json` و Migration 0047 برای provenance تاریخی دست‌نخورده‌اند.
+
+## 9. پذیرش و شواهد
 
 پذیرش این اصلاحیه منوط به Build و تست‌های Domain، اعتبارسنجی ماتریس 7B v2، حفظ آزمون تاریخی Migration 0047 روی v1، کنترل SHA256SUMS، اجرای gateهای Linux/Windows و بازبینی مستقل mrdeljoe4 روی head نهایی است. ادغام PR به‌تنهایی مجوز Posting یا تأیید مالی/مالیاتی محسوب نمی‌شود.
