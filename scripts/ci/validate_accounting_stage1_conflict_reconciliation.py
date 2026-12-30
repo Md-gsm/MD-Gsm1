@@ -151,6 +151,7 @@ def main() -> int:
     coa_v05 = read("docs/finance/workpapers/p4h/7c/WP06-P4H-7C-COA-RECONCILIATION-001_v0.5.md")
     closure_v03 = read("docs/finance/workpapers/p4h/integration/MDG-WP06-7B-POSTING-RULE-CLOSURE-001_v0.3.md")
     cross_audit_addendum = read("docs/finance/workpapers/p4h/integration/MDG-WP06-7B-7C-7D-RECONCILIATION-ADDENDUM-001_v0.1.md")
+    integrated_v07 = read("docs/finance/workpapers/p4h/integration/MDG-WP06-7B-7C-7D-INTEGRATED-001_v0.7.md")
     require("| Version | 0.5 |" in coa_v05 and "| Version | 0.3 |" in closure_v03,
             "Current 7C/7B workpapers must be the superseding v0.5/v0.3 documents.")
     for account in ("110602", "110807", "2102", "2106", "620201"):
@@ -180,6 +181,15 @@ def main() -> int:
             "v0.5" in cross_audit_addendum and "v0.3" in cross_audit_addendum and
             "110602" in cross_audit_addendum and "110807" in cross_audit_addendum,
             "Cross-audit addendum must bind to actual v0.2 baseline and superseding current workpapers/lifecycle set.")
+
+    require("| Version | 0.7 |" in integrated_v07 and
+            "MDG-ARCH-MASTER-001 v3.0.4 (current)" in integrated_v07 and
+            "v0.6 document is preserved unchanged as a historical reconstruction" in integrated_v07 and
+            "coa-7b-v2.json" in integrated_v07 and
+            "7C-COA-RECONCILIATION-001 v0.5" in integrated_v07 and
+            "7B-POSTING-RULE-CLOSURE-001 v0.3" in integrated_v07 and
+            "Posting Release = `NOT_GRANTED`" in integrated_v07,
+            "Integrated v0.7 must be the current v3.0.4-aligned snapshot, with v0.6 historical and all Posting gates closed.")
 
     print("PASS: Stage 1 COA conflict reconciliation, owner-decision lineage, 39 blocked events, immutable 0047/v1 source, and superseding 7B v0.3 / 7C v0.5 anti-regression rules.")
     return 0
