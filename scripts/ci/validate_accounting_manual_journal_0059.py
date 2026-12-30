@@ -210,11 +210,11 @@ if ("ApplicationMigrationCount'] = 52" not in installer_provision
         or "ApplicationMigrationMaxVersion'] = 61" not in installer_provision
         or "ApplicationMigrationCount -Value 52" not in installer_provision
         or "ApplicationMigrationMaxVersion -Value 61" not in installer_provision):
-    fail("Central database provisioner must persist 51 migrations through version 60 for both IDictionary and PSCustomObject state paths.")
+    fail("Central database provisioner must persist 52 migrations through version 61 for both IDictionary and PSCustomObject state paths.")
 if "ApplicationMigrationCount -ne 52" not in installer_test or "ApplicationMigrationMaxVersion -ne 61" not in installer_test or "'52|61'" not in installer_test:
-    fail("Windows installer acceptance must require 51 migrations through version 60.")
+    fail("Windows installer acceptance must require 52 migrations through version 61.")
 if "newlyApplied=52" not in windows_runner or "'52|61'" not in windows_runner:
-    fail("Windows PostgreSQL runner must apply and replay exactly 51 migrations through version 60.")
+    fail("Windows PostgreSQL runner must apply and replay exactly 52 migrations through version 61.")
 for path, body in (
     ("installer/Apply-MDGsmApplicationMigrations.ps1", installer_apply),
     ("scripts/Start-MDGsm-DisposableTest.ps1", disposable),
@@ -252,7 +252,7 @@ for checksum_path in (
         fail(f"Existing checksum/replay proof was not advanced through Migration 0060: {checksum_path}")
 
 if '"migrationHistory52_61":db["migrationHistory"]["count"]==52 and db["migrationHistory"]["maxVersion"]==61' not in finance_acceptance:
-    fail("Finance 7D acceptance must require the exact 51 migrations through version 60; stale migration-chain assertions are forbidden.")
+    fail("Finance 7D acceptance must require the exact 52 migrations through version 61; stale migration-chain assertions are forbidden.")
 
 for token in (
     migration_path,
