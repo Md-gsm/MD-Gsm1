@@ -109,6 +109,14 @@ for evidence_region, label in ((na_field_region, "Domain field"), (na_feature_re
 if "source_ref='COA-HEADERS-OWNER-DECISION-002'" in na_feature_region or "source_locator LIKE '%§3%'" in na_field_region:
     raise SystemExit("Migration 0061 N/A proof must not attribute semantic N/A to the structural-header Owner Decision.")
 
+header_posting_region = proof.split(
+    "WHERE account_code IN ('1104','1106','1107','1108')", 2
+)[-1].split("OR EXISTS (", 1)[0]
+if "canonical_value IS DISTINCT FROM to_jsonb('false'::text)" not in proof:
+    raise SystemExit("Migration 0061 must compare Boolean Canonical fields using the persisted JSON text contract.")
+if "canonical_value<>'false'::jsonb" in proof:
+    raise SystemExit("Migration 0061 proof must not compare a JSON string false as a JSON Boolean false.")
+
 if "source_blob_sha IS NULL" not in proof or "decision_ref IS NULL" not in migration or "decision_version IS NULL" not in migration:
     raise SystemExit("Domain N/A evidence must not falsely attribute the N/A decision to COA-HEADERS-OWNER-DECISION-002.")
 raise_diagnostic = re.search(
