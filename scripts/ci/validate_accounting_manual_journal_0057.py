@@ -223,6 +223,14 @@ for version, fixture in coa_concurrency_fixtures.items():
     if '"81|81|162"' not in runner or "disposition<>'BLOCKED'" not in runner:
         fail(f"COA {version} runner must assert 81 current Manual + 81 current Automatic BLOCKED rows and all history remains blocked.")
 
+if (
+    "INSERT INTO accounting.coa_account_channel_dispositions" not in proof
+    or "c.definition_version=v_old_definition_version" not in proof
+    or "v_new_definition_version" not in proof
+    or "disposition='BLOCKED')<>2" not in proof
+):
+    fail("Manual Journal CONTROL_ONLY fixtures must carry both exact-version BLOCKED channels; Owner ALLOW must remain separate.")
+
 contracts = read("src/Modules/Accounting/Contracts/ManualJournalContracts.cs")
 application = read("src/Modules/Accounting/Application/ManualJournalLifecycleService.cs")
 store = read("src/Modules/Accounting/Infrastructure/PostgresManualJournalPersistenceStore.cs")
