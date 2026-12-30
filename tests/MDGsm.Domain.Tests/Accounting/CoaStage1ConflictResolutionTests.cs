@@ -200,7 +200,7 @@ public sealed class CoaStage1ConflictResolutionTests
     }
 
     [Fact]
-    public void Historical_2102_and_2106_keep_canonical_no_posting_restrictions_under_active_lifecycle()
+    public void Owner_restrictions_for_2102_and_2106_survive_active_lifecycle()
     {
         var entry = CoaStage1ConflictResolutionCatalog.Find("COA-CANONICAL-RESTRICTIONS-2102-2106")!;
 
