@@ -136,7 +136,7 @@ OWN-7C-004-R1 مرجع نقش حساب‌هاست:
 | 7C-OPEN-008 | 2114 attributes | Finance + Purchasing/RepairOperations | Parent، Nature، NormalBalance، eligibility، subledger و FE-20 نهایی شود؛ تا آن زمان design-only | MDG-COA-GATE-008 | approved account contract، FE-20 crosswalk و negative posting test | BLOCKED — NO POSTING |
 | 7C-OPEN-009 | 5106/4107 collision | Finance + Data Architecture | namespace کامل، reserved/history codes، DB registry و eligibility کنترل شود | MDG-COA-GATE-009 | namespace scan، unique constraint proof و collision tests | BLOCKED — NO POSTING |
 | 7C-OPEN-010 | 110401..110404 source crosswalk | Finance + Treasury | OWN-7C-004-R1 با source titles/attributes و hierarchy تطبیق؛ تفاوت‌ها lineage شوند | MDG-COA-GATE-010 | source-to-policy mapping، cheque lifecycle cases و audit trail | BLOCKED — NO POSTING |
-| 7C-OPEN-011 | 3101..3105 equity | Finance + Product Owner | توافق حقوق مالکانه، source، NormalBalance و FE-28/34/38 پیش از فعال‌سازی | MDG-COA-GATE-011 | signed policy decision، equity crosswalk و negative posting tests | BLOCKED — NO POSTING |
+| 7C-OPEN-011 | 3101..3105 equity | Finance + Product Owner | نقش‌های طراحی equity و Nature/NormalBalance پذیرفته شده‌اند؛ تکمیل Canonical lineage، تاریخ اثر، SourceEvent/Recognition، Owner/Party Subledger و FE-28/34/38 mapping پیش از هر Posting | MDG-COA-GATE-011 | signed policy decision، canonical evidence، equity crosswalk و negative posting tests | BLOCKED — NO POSTING |
 | 7C-OPEN-012 | FE↔COA↔Test | Finance + Source Module Owners | نگاشت دوطرفه هر حساب/رویداد به Test ID؛ orphan account/event ممنوع | MDG-COA-GATE-012 | bidirectional traceability matrix، orphan scan و cross-audit report | BLOCKED — NO POSTING |
 
 ## 8. معیار پذیرش
@@ -189,7 +189,7 @@ OWN-7C-004-R1 مرجع نقش حساب‌هاست:
 | 110402 | OWN-7C-004-R1 | چک ظهرنویسی/منتقل‌شده به بانک | انتقال مستند از 110401 و حفظ lifecycle |
 | 110403 | OWN-7C-004-R1 | چک در جریان وصول | وصول بانکی واقعی و قابل تطبیق |
 | 110404 | OWN-7C-004-R1 | چک برگشتی در انتظار تعیین تکلیف | بازسازی دریافتنی فقط پس از برگشت واقعی و تأییدشده و فقط یک‌بار |
-| 110602 | OWN-7C-043 | غیرفعال تا بازیابی منبع و تعیین ماهیت | حفظ تاریخچه؛ ثبت جدید ممنوع |
+| 110602 | OWN-7C-043 و Migration 0051 | account_status=ACTIVE؛ guard منبع/ماهیت و Canonical eligibility حفظ است | No Posting تا احراز منبع/ماهیت؛ 0051 مجوز Canonical یا Posting نمی‌دهد |
 | 110701 | OWN-7C-043 | مالیات خرید قابل بازیافت؛ نه پیش‌پرداخت تأمین‌کننده | فقط با شرایط قانونی، TaxMode و Tax Matrix معتبر |
 | 110702 | OWN-7C-043 | پیش‌پرداخت فقط با منفعت اقتصادی آتی و معیار شناسایی | سند معتبر و ماهیت اقتصادی واقعی الزامی |
 | 110703 | OWN-7C-043 | پرداخت انجام‌شده در انتظار تخصیص؛ مسیر خروجی | با 2107 دریافت تخصیص‌نیافته اشتباه نشود |
@@ -212,11 +212,12 @@ OWN-7C-004-R1 مرجع نقش حساب‌هاست:
 | 2105 | OWN-7C-043 | پیش‌دریافت مرتبط با سفارش/تعهد مشخص | درآمد فقط پس از تحقق؛ از 2107 مستقل |
 | 2106 | OWN-7C-043 و Migration 0051 | account_status=ACTIVE؛ محدودیت Canonical/No Posting تا بازیابی منبع حفظ | ثبت جدید ممنوع |
 | 2107 | OWN-7C-043 | وجوه دریافت‌شده ناشناس/تخصیص‌نیافته | Refund Payable نیست؛ پس از شناسایی به تعهد درست تخصیص یابد |
-| 2109 | OWN-7C-043 | حساب مالیات پرداختنی، کانال TaxMode-controlled | فقط با TaxMode و Tax Matrix معتبر |
+| 2109 | OWN-7C-043 و PR #320 | کنترل/پرداختنی مالیات فروش و خروجی | نقش طراحی مشخص؛ TaxMode مثبت و Posting BLOCKED تا Tax Matrix/TaxLine contract |
 | 2112 | OWN-7C-043 | کنترل اضافه صندوق مثبت در انتظار بررسی | درآمد خودکار نیست؛ اختلاف مستند و clearing لازم |
 | 2113 | OWN-7C-043 | کنترل مازاد مثبت شمارش موجودی | درآمد/بدهی خودکار نیست؛ از 110808، 2104 و 620201 تفکیک شود |
 | 3101–3105 | OWN-7C-043 و تصمیم تکمیلی PR #320 | نقش‌های equity/Nature/NormalBalance در سطح طراحی پذیرفته‌اند | Canonical evidence، تاریخ اثر، SourceEvent/Recognition، Owner/Party Subledger و FE-28/34/38 mapping باز؛ No Posting |
 | 3199 | OWN-7C-043 | کنترل موقت افتتاحیه | نه گره ساختاری، نه سرمایه و نه درآمد؛ انتقال فقط با مدرک و تأیید |
+| 4201–4203 | تصمیم تکمیلی مالک PR #320 | نقش طراحی: Sales Return / Other Revenue Reduction / Sales Discount؛ Contra Revenue با NormalBalance=Debit | Canonical=DRAFT؛ ReasonCode، source/event crosswalk و Posting BLOCKED |
 | 4107 | OWN-7C-043 | حساب مستقل سود گردکردن | فعال‌سازی پس از No-Collision و Posting Matrix؛ ±1 IRR/document |
 | 620201 | OWN-7C-043 و Migration 0051 | account_status=ACTIVE؛ محدودیت Canonical/No Posting تا احراز نقش حفظ | با 110808 دوباره‌شماری نشود؛ مسیر جایگزین کسری نیست |
 | 6204–6205 | OWN-7C-043 و Migration 0051 | account_status=ACTIVE؛ محدودیت تاریخی Canonical/No Posting R1 حفظ | حذف/ادغام/انتقال خودکار/Posting جدید ممنوع؛ 6205 زیان گردکردن نیست |
@@ -267,7 +268,7 @@ Status: CONTROLLED RECONSTRUCTION — DRAFT v0.4; supersedes v0.3 as the current
 
 Status: COA AUTHORITY VERIFIED; ACCOUNT-LEVEL CANONICALIZATION PARTIAL / OPEN; IMPLEMENTATION NOT VERIFIED; TESTS NOT RUN; EVIDENCE NOT ACCEPTED; POSTING RELEASE NOT GRANTED.
 
-## Controlling v3.0.3 / COA authority overlay — 2026-11-20
+## Historical v3.0.3 / COA authority snapshot — 2026-11-20 (superseded by v3.0.4 and §13)
 
 This overlay supersedes historical current-authority statements in this workpaper. The accepted architecture is MDG-ARCH-MASTER-001 v3.0.3. Active COA hierarchy: v1.2 master; v1.5 controlled supplementary reconstruction/crosswalk; v1.4 historical/superseded for current supplementary authority; v1.3 intermediate only. The original canonical nine-sheet COA and independent Part 4H-6 remain unrecovered. COA v1.5 is not represented as the recovered original source. Its SHA-256 is b21bb4a9999f6b503c9e3c215a3b5db6029d659a17587e8f7359280c9450e3f8.
 
