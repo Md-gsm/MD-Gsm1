@@ -188,6 +188,7 @@ def main() -> int:
             "coa-7b-v2.json" in integrated_v07 and
             "7C-COA-RECONCILIATION-001 v0.5" in integrated_v07 and
             "7B-POSTING-RULE-CLOSURE-001 v0.3" in integrated_v07 and
+            "مرجعیت نسخه v0.7" in integrated_v07 and "بخش‌های 1 تا 20" in integrated_v07 and
             "Posting Release = `NOT_GRANTED`" in integrated_v07,
             "Integrated v0.7 must be the current v3.0.4-aligned snapshot, with v0.6 historical and all Posting gates closed.")
 
