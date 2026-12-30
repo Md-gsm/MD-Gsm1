@@ -154,6 +154,15 @@ def main() -> int:
     integrated_v07 = read("docs/finance/workpapers/p4h/integration/MDG-WP06-7B-7C-7D-INTEGRATED-001_v0.7.md")
     require("| Version | 0.5 |" in coa_v05 and "| Version | 0.3 |" in closure_v03,
             "Current 7C/7B workpapers must be the superseding v0.5/v0.3 documents.")
+    require("Authority / supersession notice — v0.5 is current" in coa_v05 and
+            "Sections 1–12" in coa_v05 and "§13" in coa_v05 and
+            "historical baseline" in coa_v05,
+            "7C v0.5 must explicitly mark retained v0.4 text as historical and §13 as current authority.")
+    require("Integrated: `MDG-WP06-7B-7C-7D-INTEGRATED-001 v0.7` current; v0.6 historical." in closure_v03,
+            "7B closure v0.3 must reference Integrated v0.7 as current and v0.6 as historical.")
+    require("PR-code review is a separate repository acceptance gate" in closure_v03 and
+            "Professional accounting/tax review remains pending" in closure_v03,
+            "7B closure v0.3 must distinguish repository code review from professional accounting/tax review.")
     for account in ("110602", "110807", "2102", "2106", "620201"):
         require(account in coa_v05 and "account_status=ACTIVE" in coa_v05,
                 f"7C v0.5 must preserve Migration 0051 lifecycle ACTIVE evidence for {account}.")
