@@ -331,6 +331,15 @@ public static class CoaStage1ConflictResolutionCatalog
                 new[] { "O-09", "WP06-7B-v0.2" })
         });
 
+    private static readonly IReadOnlyList<string> UnapprovedCreationCandidates =
+        ReadOnly("2115", "110301", "620202");
+
+    public static IReadOnlyList<string> AccountCreationBlockedCandidates => UnapprovedCreationCandidates;
+
+    public static bool IsUnapprovedAccountCreationCandidate(string? accountCode) =>
+        !string.IsNullOrWhiteSpace(accountCode) &&
+        UnapprovedCreationCandidates.Contains(accountCode, StringComparer.Ordinal);
+
     public static IReadOnlyList<CoaStage1ConflictResolution> All => Entries;
 
     public static CoaStage1ConflictResolution? Find(string conflictId) =>
