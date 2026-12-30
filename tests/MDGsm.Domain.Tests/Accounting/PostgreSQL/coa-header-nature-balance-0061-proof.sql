@@ -59,6 +59,24 @@ BEGIN
 END;
 $domain_guard_acl$;
 
+DO $registry_update_immutability$
+DECLARE
+    v_rejected boolean:=false;
+BEGIN
+    BEGIN
+        UPDATE accounting.coa_account_registry
+           SET account_code=account_code
+         WHERE account_code='1104';
+    EXCEPTION WHEN SQLSTATE '55000' THEN
+        v_rejected:=true;
+    END;
+
+    IF NOT v_rejected THEN
+        RAISE EXCEPTION 'Migration 0061 column-scoped row-lock ACL allowed mutation of the immutable COA registry.';
+    END IF;
+END;
+$registry_update_immutability$;
+
 DO $baseline$
 DECLARE
     v_accounts integer;
