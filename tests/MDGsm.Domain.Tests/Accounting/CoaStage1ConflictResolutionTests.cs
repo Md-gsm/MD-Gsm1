@@ -83,7 +83,9 @@ public sealed class CoaStage1ConflictResolutionTests
         Assert.NotNull(entry);
 
         Assert.Equal(CoaConflictResolutionStatus.PartiallyResolvedBlocked, entry.Status);
-        Assert.True(entry.AcceptedResolution.Contains("110701 یا 1109", StringComparison.Ordinal));
+        Assert.True(entry.AcceptedResolution.Contains("1109 حساب کنترل/تجمیع مالیات خرید", StringComparison.Ordinal));
+        Assert.True(entry.AcceptedResolution.Contains("110701 دارایی مالیات خرید قابل‌بازیافت", StringComparison.Ordinal));
+        Assert.True(entry.AcceptedResolution.Contains("هر TaxLine با شناسه یکتا فقط یک‌بار", StringComparison.Ordinal));
         Assert.Contains("2109", entry.AccountCodes);
     }
 
