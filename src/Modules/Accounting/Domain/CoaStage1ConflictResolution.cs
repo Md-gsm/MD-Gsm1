@@ -227,7 +227,7 @@ public static class CoaStage1ConflictResolutionCatalog
                 "COA-CONTRA-REVENUE-4201-4203",
                 "4201–4203 — تفکیک برگشت فروش، سایر کاهنده‌ها و تخفیف",
                 CoaConflictResolutionStatus.DesignAcceptedBlocked,
-                "ترتیب طراحی پذیرفته‌شده: 4201 برگشت فروش؛ 4202 سایر کاهنده‌های درآمد به‌جز برگشت و تخفیف؛ 4203 تخفیف. ماهیت طراحی هر سه Contra Revenue با سمت عادی بدهکار است؛ این تصمیم جای ReasonCode، وضعیت Draft یا crosswalk اجرایی رویداد را نمی‌گیرد.",
+                "ترتیب طراحی پذیرفته‌شده: 4201 برگشت فروش؛ 4202 سایر کاهنده‌های درآمد به‌جز برگشت و تخفیف؛ 4203 تخفیف. ماهیت طراحی هر سه Contra Revenue با سمت عادی بدهکار است؛ canonical_status=DRAFT آنها حفظ می‌شود و account_status=ACTIVE مصوب Migration 0051 به معنی مجوز ثبت نیست. این تصمیم جای ReasonCode یا crosswalk اجرایی رویداد را نمی‌گیرد.",
                 new[] { "4201", "4202", "4203" },
                 new[]
                 {
@@ -303,7 +303,7 @@ public static class CoaStage1ConflictResolutionCatalog
                 new[] { "2102", "2106", "2107" },
                 new[]
                 {
-                    "نگهداشت وضعیت تاریخی غیرفعال و رد هر فعال‌سازی یا استفاده مجدد بدون تصمیم مستقل مالک.",
+                    "حفظ account_status=ACTIVE فنی مصوب Migration 0051، همراه محدودیت Canonical/No Posting؛ هر تغییر نقش یا رفع محدودیت نیازمند شواهد و تصمیم مستقل مالک است.",
                     "تکمیل تطبیق سند مبنا، زیرمعین و aging برای 2107؛ هیچ مانده یا رویدادی بین 2106 و 2107 تهاتر نمی‌شود."
                 },
                 new[] { "COA-STAGE1-OWNER-DECISIONS-002", "WP06-7C-v0.4", "Migration-0042" }),
