@@ -15,6 +15,10 @@
 | Implementation / Tests | NOT VERIFIED / NOT RUN |
 | Evidence / Posting Release | NOT ACCEPTED / NOT GRANTED |
 
+## Authority / supersession notice — v0.5 is current
+
+This file is the current v0.5 replacement and supersedes v0.4. Sections 1–12 are carried forward from v0.4 as a historical baseline; they do not make v0.4 current. Any statement within Sections 1–12 that describes v0.4 as current, reports its prior lifecycle/design dispositions, or cites its prior test/evidence status is a historical record only. The v0.5 metadata above and §13 govern the current lifecycle/design supersessions as of 2026-12-30. Canonical attributes, event mappings, accounting implementation evidence and Posting Release remain open/not granted wherever the current metadata and §13 say so. This notice does not authorize Posting.
+
 ## 1. هدف و مرجعیت
 
 این سند Controlled Replacement برای تکمیل 7C است. سلسله‌مراتب معتبر:
