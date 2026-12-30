@@ -78,13 +78,10 @@ if "MDG-COA-GATE-017" not in domain_gate or "Active_nonpostable_header_can_mark_
 
 source_bytes = domain_gate_path.read_bytes()
 source_sha256 = hashlib.sha256(source_bytes).hexdigest()
-source_blob_sha = hashlib.sha1(
-    b"blob " + str(len(source_bytes)).encode("ascii") + b"\\0" + source_bytes
-).hexdigest()
-if f"'{source_sha256}'" not in migration:
+if f"'{source_sha256}',NULL," not in migration:
     raise SystemExit(f"Migration 0061 Domain Gate 017 source SHA-256 mismatch; exact working-tree SHA-256 is {source_sha256}.")
-if f"'{source_blob_sha}'" not in migration:
-    raise SystemExit(f"Migration 0061 Domain Gate 017 Git blob SHA mismatch; exact blob SHA is {source_blob_sha}.")
+if "source_blob_sha IS NULL" not in proof:
+    raise SystemExit("Migration 0061 Domain Gate 017 evidence must not rely on an unverified Git blob fingerprint.")
 
 if "source_blob_sha IS NULL" not in proof or "decision_ref IS NULL" not in migration or "decision_version IS NULL" not in migration:
     raise SystemExit("Domain N/A evidence must not falsely attribute the N/A decision to COA-HEADERS-OWNER-DECISION-002.")
