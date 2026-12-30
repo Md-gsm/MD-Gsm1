@@ -86,6 +86,26 @@ Implementation PR باید یک جدول Accounting-owned append-only، با ن�
 
 تعریف جدید آینده باید با نسخه جدید AccountDefinition و شاهد جدید append شود. شاهد قدیمی حذف یا به نسخه جدید منتقل/بازنویسی نمی‌شود و مصرف‌کننده فقط شاهد منطبق با نسخه دقیق سند/حساب را می‌پذیرد.
 
+## 4.1. Database-enforced ConflictId × AccountCode allowlist
+
+اعتبارسنجی صرفاً در C# یا با یک CHECK روی `ConflictId` کافی نیست؛ باید دیتابیس نیز پیوند زوج را کنترل کند. بنابراین Implementation PR باید علاوه بر evidence table، دو جدول مرجع snapshot/allowlist با شناسه نسخه‌دار بسازد:
+
+1. `accounting.coa_conflict_catalog_sources`: یک ردیف برای هر source catalog و `CatalogVersion`، شامل source path، SHA-256 دقیق، Git blob SHA و `DecisionRef/DecisionVersion`.
+2. `accounting.coa_conflict_catalog_account_links`: allowlist immutable از `CatalogVersion + ConflictId + AccountCode + DecisionRef/DecisionVersion` به‌همراه `ResolutionStatus` و snapshot کامل entry (Subject, AcceptedResolution, RemainingBlockers, SourceReferences). جدول pair باید FK به source catalog، Owner Decision evidence و Account Registry داشته باشد؛ AccountCode فقط وقتی seed می‌شود که `record_kind='ACCOUNT'` باشد و AccountId موجود داشته باشد.
+
+Catalog baseline version `1` دقیقاً از این دو فایل Domain ساخته می‌شود:
+
+| Source ID | Path | Git blob SHA | SHA-256 | DecisionRef / Version |
+|---|---|---|---|---|
+| `COA-STAGE1-CONFLICTS-PRIMARY` | `src/Modules/Accounting/Domain/CoaStage1ConflictResolution.cs` | `682a3796edd3421041255913c8a517994173b387` | `2298c13bb9c7994c631106fce51779e43b8f83120037942c9907bad24856db95` | `COA-STAGE1-CONFLICT-RESOLUTION-OWNER-001` / 1 |
+| `COA-STAGE1-CONFLICTS-SUPPLEMENTAL` | `src/Modules/Accounting/Domain/CoaStage1RemainingActivationDecisionCatalog.cs` | `68ab87e0ebf8dac1475268b20188aa2517197751` | `ac4e9041d10f64cda0ea39c2fbd3f8ac0d4cd7638442564cfe74f2e34ee1cdc9` | `COA-STAGE1-REMAINING-ACTIVATION-OWNER-001` / 1 |
+
+خط مبنای pair mapping از Domain Catalog فعلی: 33 ConflictId، 121 زوج یکتای قابل اتصال به AccountCode موجود، 49 AccountCode موجود متمایز. چهار candidate ایجادنشده و 110809 ممنوع در pair allowlist حساب‌محور درج نمی‌شوند؛ در snapshot catalog قابل حفظ‌اند تا وضعیت Candidate/Prohibited گم نشود، اما برای آن‌ها AccountId یا AccountDefinition ساخته نمی‌شود. برای حساب‌های خارج از Catalog نیز هیچ pair یا NO_CONFLICT seed نمی‌شود.
+
+شاهد `coa_conflict_resolution_evidence` باید FK مرکب به pair allowlist داشته باشد تا حتی اگر ConflictId به‌تنهایی معتبر است، اتصال آن به AccountCode نامرتبط در دیتابیس رد شود. نگاشت pairهای مجاز برای هر source فقط از entryهای همان Domain class تولید می‌شود و هر pair به Owner DecisionRef مربوط به همان class bind می‌شود. هیچ application caller نمی‌تواند CatalogVersion، ConflictId، AccountCode یا DecisionRef را آزادانه جعل کند.
+
+هر سه جدول source, pair allowlist و resolution evidence append-only و ضد TRUNCATE هستند. تغییر هر کدام از دو C# source file، تغییر digest/blob SHA یا تغییر pair list نیازمند CatalogVersion جدید و فرآیند رزرو/تصویب نسخه جدید است؛ هیچ UPDATE یا بازنویسی version 1 مجاز نیست.
+
 ## 5. Append-only و جلوگیری از تغییر/حذف
 
 جدول جدید باید دارای triggerهای دیتابیس برای رد صریح UPDATE، DELETE و TRUNCATE با SQLSTATE مناسب باشد. دسترسی مستقیم نوشتن/ویرایش برای PUBLIC یا Runtime تعریف نمی‌شود؛ این Migration هیچ role/LOGIN/credential/runtime grant اضافه نمی‌کند. تصحیح اطلاعات فقط با رکورد تازه و متصل به نسخه دقیق جدید انجام می‌شود. شواهد Owner Decision در جدول موجود `coa_decision_evidence` نیز همچنان از قواعد immutability همان Migration 0037 تبعیت می‌کند.
