@@ -45,7 +45,7 @@ if ($registryMatches.Count -ne 1) { throw 'Expected exactly one Migration 0052 r
 $registryShaMatch = [regex]::Match($registryMatches[0], 'SQL SHA-256 `([0-9a-f]{64})`')
 $registryStatus = $registryMatches[0].Split('|')[4].Trim()
 if (-not $registryShaMatch.Success -or $registryShaMatch.Groups[1].Value -ne $actualSha -or
-    $registryStatus -notmatch '^AUTHORIZED_IN_PR(?:\s|—|$)') {
+    $registryStatus -notmatch '^VERIFIED_DISPOSABLE(?:\s|—|$)') {
     throw 'Migration 0052 registry checksum or authorization state is invalid.'
 }
 

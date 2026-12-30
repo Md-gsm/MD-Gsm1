@@ -39,8 +39,8 @@ def main() -> int:
     rows = [line for line in registry.splitlines() if line.startswith("| 0053 |")]
     require(len(rows) == 1, "The migration registry must contain exactly one Migration 0053 row.")
     require(f"SQL SHA-256 {chr(96)}{digest}{chr(96)}" in rows[0], "Migration 0053 registry digest does not match the SQL bytes.")
-    require("AUTHORIZED_IN_PR" in rows[0] and "POSTGRESQL 18" in rows[0],
-            "Migration 0053 must be explicitly authorized only for PR/disposable verification.")
+    require("VERIFIED_DISPOSABLE" in rows[0] and "PR #305" in rows[0] and "68a00bd3acb2abaa8647c8fb3a07c14d2f404300" in rows[0] and "NO PRODUCTION APPLY" in rows[0],
+            "Migration 0053 must reflect its merged, verified disposable state without production apply.")
 
     preflight = re.search(r"DO \$preflight\$(.*?)\$preflight\$;", migration, re.DOTALL | re.IGNORECASE)
     require(preflight is not None, "Migration 0053 preflight block is missing.")

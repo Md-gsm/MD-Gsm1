@@ -49,8 +49,9 @@ coa_concurrency_runners = {
 digest = hashlib.sha256(migration_file.read_bytes()).hexdigest()
 row_pattern = r"^\|\s*0057\s*\|\s*`" + re.escape(migration_path) + r"`\s*\|[^\n]*$"
 rows = re.findall(row_pattern, registry, re.MULTILINE)
-if len(rows) != 1 or "AUTHORIZED_IN_PR" not in rows[0] or digest not in rows[0]:
-    fail("Migration 0057 registry row must pin exactly one AUTHORIZED_IN_PR path and the current SQL SHA-256.")
+if (len(rows) != 1 or "VERIFIED_DISPOSABLE" not in rows[0] or "PR #314" not in rows[0] or
+        "e49699f3708c7f0048b0f02192b7b55c33d0d26e" not in rows[0] or "NO PRODUCTION APPLY" not in rows[0] or digest not in rows[0]):
+    fail("Migration 0057 registry row must pin its merged, disposable-verified state and current SQL SHA-256.")
 hash_rows = re.findall(r"^([0-9a-f]{64})  " + re.escape(migration_path) + r"$", manifest, re.MULTILINE)
 if hash_rows != [digest]:
     fail("Migration 0057 requires exactly one current SHA256SUMS entry.")

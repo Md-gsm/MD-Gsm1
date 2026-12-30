@@ -8,5 +8,8 @@
     <EmbeddedResource Include="PostingMatrix\coa-7b-v1.json">
       <LogicalName>MDGsm.Accounting.Domain.PostingMatrix.coa-7b-v1.json</LogicalName>
     </EmbeddedResource>
+    <EmbeddedResource Include="PostingMatrix\coa-7b-v2.json">
+      <LogicalName>MDGsm.Accounting.Domain.PostingMatrix.coa-7b-v2.json</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
 </Project>

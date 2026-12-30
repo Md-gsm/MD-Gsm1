@@ -77,7 +77,7 @@ public sealed class CoaStage1ConflictResolutionTests
     }
 
     [Fact]
-    public void Tax_control_does_not_guess_whether_110701_or_1109_is_the_primary_input_gl()
+    public void Tax_control_roles_are_owner_resolved_while_tax_execution_remains_blocked()
     {
         var entry = CoaStage1ConflictResolutionCatalog.Find("COA-TAX-CONTROL-110701-1109-2109")!;
         Assert.NotNull(entry);
@@ -85,8 +85,19 @@ public sealed class CoaStage1ConflictResolutionTests
         Assert.Equal(CoaConflictResolutionStatus.PartiallyResolvedBlocked, entry.Status);
         Assert.True(entry.AcceptedResolution.Contains("1109 حساب کنترل/تجمیع مالیات خرید", StringComparison.Ordinal));
         Assert.True(entry.AcceptedResolution.Contains("110701 دارایی مالیات خرید قابل‌بازیافت", StringComparison.Ordinal));
+        Assert.True(entry.AcceptedResolution.Contains("2109 کنترل مالیات فروش/پرداختنی خروجی", StringComparison.Ordinal));
         Assert.True(entry.AcceptedResolution.Contains("هر TaxLine با شناسه یکتا فقط یک‌بار", StringComparison.Ordinal));
         Assert.Contains("2109", entry.AccountCodes);
+
+        Assert.DoesNotContain(entry.RemainingBlockers,
+            blocker => blocker.Contains("حل مستند نقش 110701", StringComparison.Ordinal) ||
+                       blocker.Contains("انتخاب دقیق GL کنترل ورودی", StringComparison.Ordinal));
+        Assert.Contains(entry.RemainingBlockers,
+            blocker => blocker.Contains("Tax Matrix نسخه‌دار/تاریخ‌دار", StringComparison.Ordinal));
+        Assert.Contains(entry.RemainingBlockers,
+            blocker => blocker.Contains("TaxLine identity", StringComparison.Ordinal));
+        Assert.False(entry.PostingReleaseGranted);
+        Assert.False(entry.RuntimeActivationGranted);
     }
 
     [Fact]

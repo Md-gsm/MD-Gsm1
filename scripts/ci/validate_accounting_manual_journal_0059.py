@@ -51,8 +51,10 @@ if manifest_rows != [digest]:
     fail("Migration 0059 requires exactly one current SHA256SUMS entry.")
 
 registry_rows = [line for line in registry.splitlines() if line.startswith("| 0059 |")]
-if len(registry_rows) != 1 or "AUTHORIZED_IN_PR" not in registry_rows[0] or digest not in registry_rows[0]:
-    fail("Migration 0059 registry must contain exactly one AUTHORIZED_IN_PR row with the current SQL SHA-256.")
+if (len(registry_rows) != 1 or "VERIFIED_DISPOSABLE" not in registry_rows[0] or
+        "PR #317" not in registry_rows[0] or "b0412b87a01068728be2e04b6fa1a7aa029d645a" not in registry_rows[0] or
+        "NO PRODUCTION APPLY" not in registry_rows[0] or digest not in registry_rows[0]):
+    fail("Migration 0059 registry must record the merged, disposable-verified state with the current SQL SHA-256.")
 if not re.search(r"^\| 0057 \| .*Migration SHA-256 `a28ac698315e3a4d209505c7ae93b14c8f350144d14c1481ac816cefeee4f5d4`", registry, re.MULTILINE):
     fail("The immutable Migration 0057 registry source reference changed unexpectedly.")
 if not re.search(r"^\| 0058 \| .*SQL SHA-256 `f32d124168903dcaf0542fe132556d207144bbdb061400e103de2675efff60e2`", registry, re.MULTILINE):
