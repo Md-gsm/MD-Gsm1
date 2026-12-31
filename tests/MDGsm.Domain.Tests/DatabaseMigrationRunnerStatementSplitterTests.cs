@@ -52,10 +52,11 @@ public sealed class DatabaseMigrationRunnerStatementSplitterTests
     public void Migration_0062_is_embedded_with_disposable_only_execution_scope()
     {
         var assembly = typeof(DatabaseMigrationRunner).Assembly;
-        var resourceName = Assert.Single(assembly.GetManifestResourceNames()
-            .Where(name => name.EndsWith(
+        var resourceName = Assert.Single(
+            assembly.GetManifestResourceNames(),
+            name => name.EndsWith(
                 "0062_accounting_coa_conflict_resolution_evidence.sql",
-                StringComparison.Ordinal)));
+                StringComparison.Ordinal));
         using var stream = assembly.GetManifestResourceStream(resourceName);
         Assert.NotNull(stream);
         using var reader = new System.IO.StreamReader(stream);
