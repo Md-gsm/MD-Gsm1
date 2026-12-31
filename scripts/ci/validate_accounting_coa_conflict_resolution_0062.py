@@ -531,8 +531,33 @@ def main() -> int:
             fail(f"Windows deployment installer is missing the 0062 production/CI history boundary: {token}")
 
     row = [line for line in registry.splitlines() if line.startswith("| 0062 |")]
-    if len(row) != 1 or "AUTHORIZED_IN_PR" not in row[0] or "SQL SHA-256" not in row[0]:
-        fail("the WG-0 registry must contain exactly one AUTHORIZED_IN_PR row for Migration 0062.")
+    if len(row) != 1 or "SQL SHA-256" not in row[0]:
+        fail("the WG-0 registry must contain exactly one Migration 0062 row with its SQL SHA-256.")
+    # The registry is a lifecycle record: AUTHORIZED_IN_PR is valid before
+    # implementation proof; VERIFIED_DISPOSABLE is valid only after the
+    # implementation PR has merged and its exact-head Linux/Windows evidence
+    # has been recorded. Do not keep requiring the pre-merge state forever.
+    if "VERIFIED_DISPOSABLE" in row[0]:
+        verified_evidence = (
+            "POSTGRESQL 18 LINUX + WINDOWS PASSED",
+            "implementation PR #324 approved by",
+            "15030dd8c8db7c3646895a651ee5dff623d2e382",
+            "8318eb499abe13765e00e5947594735f724ac95f",
+            "52965210122",
+            "52965210130",
+            "52965210153",
+            "52965210145",
+            "52965210115",
+            "52965210182",
+            "52965210207",
+            "52965210282",
+            "52965210110",
+        )
+        for token in verified_evidence:
+            if token not in row[0]:
+                fail(f"VERIFIED_DISPOSABLE registry row is missing exact merged implementation evidence: {token}")
+    elif "AUTHORIZED_IN_PR" not in row[0]:
+        fail("the Migration 0062 registry lifecycle state must be AUTHORIZED_IN_PR or evidence-backed VERIFIED_DISPOSABLE.")
     digest = sha256(MIGRATION)
     if digest not in row[0]:
         fail("the registry row does not pin the exact Migration 0062 SQL SHA-256.")
