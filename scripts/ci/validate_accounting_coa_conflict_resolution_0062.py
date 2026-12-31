@@ -493,12 +493,19 @@ def main() -> int:
             fail(f"Migration runner scope tests are missing {token}.")
     for token in (
         "mdgsm_ci_deploy_skip_$PID",
+        "CREATE DATABASE $deploymentSkipDatabaseName;",
+        "newlyApplied=52; previouslyApplied=0;",
         "skippedDisposableOnly=62",
         "52|61",
         "COMMENT ON DATABASE $deploymentSkipDatabaseName IS NULL",
+        "information_schema.tables",
+        "coa_conflict_resolution_evidence",
+        "coa_decision_evidence",
     ):
         if token not in windows_migration_runner:
-            fail(f"Windows PostgreSQL 18 must prove the unmarked deployment migration boundary: {token}")
+            fail(f"Windows PostgreSQL 18 must prove the fresh unmarked deployment migration boundary: {token}")
+    if "TEMPLATE $databaseName" in windows_migration_runner or "DELETE FROM mdgsm_migration_history WHERE migration_version=62" in windows_migration_runner:
+        fail("Windows deployment-skip proof must not clone a post-0062 schema and delete only its history row.")
     for token in (
         "$applicationMigrationCount = if ($isDisposableMigrationDatabase) { 53 } else { 52 }",
         "$applicationMigrationMaxVersion = if ($isDisposableMigrationDatabase) { 62 } else { 61 }",
