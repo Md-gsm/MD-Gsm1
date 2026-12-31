@@ -567,18 +567,18 @@ try {
     & $accountingCoa0062Concurrency -PsqlPath $psqlPath -Port $port -DatabaseName $databaseName
     if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0062 two-session advisory-lock race proof failed on Windows.' }
 
-    Write-Host 'Proving an unmarked deployment database skips disposable-only Migration 0062 without creating a history gap...'
+    Write-Host 'Proving a fresh unmarked deployment database applies only production-authorized migrations and skips Migration 0062...'
     $deploymentSkipDatabaseName = "mdgsm_ci_deploy_skip_$PID"
     $deploymentSkipDatabaseCreated = $false
-    & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE $deploymentSkipDatabaseName TEMPLATE $databaseName;"
-    if ($LASTEXITCODE -ne 0) { throw 'Could not create the isolated deployment-scope clone database.' }
+    & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE $deploymentSkipDatabaseName;"
+    if ($LASTEXITCODE -ne 0) { throw 'Could not create the fresh unmarked deployment-scope database.' }
     $deploymentSkipDatabaseCreated = $true
     & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "COMMENT ON DATABASE $deploymentSkipDatabaseName IS NULL;"
-    if ($LASTEXITCODE -ne 0) { throw 'Could not remove the disposable marker from the deployment-scope clone.' }
+    if ($LASTEXITCODE -ne 0) { throw 'Could not keep the fresh deployment-scope database unmarked.' }
     & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "GRANT CONNECT ON DATABASE $deploymentSkipDatabaseName TO migration_runner; GRANT CREATE ON DATABASE $deploymentSkipDatabaseName TO mdgsm_schema_owner;"
-    if ($LASTEXITCODE -ne 0) { throw 'Could not grant the exact migration LOGIN/owner database boundary to the deployment-scope clone.' }
-    & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $deploymentSkipDatabaseName -v ON_ERROR_STOP=1 -c "GRANT CREATE ON SCHEMA public TO mdgsm_schema_owner; DELETE FROM mdgsm_migration_history WHERE migration_version=62;"
-    if ($LASTEXITCODE -ne 0) { throw 'Could not prepare the deployment-scope clone at the 0062 unapplied boundary.' }
+    if ($LASTEXITCODE -ne 0) { throw 'Could not grant the exact migration LOGIN/owner database boundary to the fresh deployment database.' }
+    & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $deploymentSkipDatabaseName -v ON_ERROR_STOP=1 -c "GRANT CREATE ON SCHEMA public TO mdgsm_schema_owner;"
+    if ($LASTEXITCODE -ne 0) { throw 'Could not grant public-schema CREATE to the NOLOGIN schema owner in the fresh deployment database.' }
     $savedMigrationConnectionString = $env:ConnectionStrings__MDGsmDatabase
     $savedUnmarkedConfirmation = $env:MDGSM_UNMARKED_DB_CONFIRMATION
     try {
@@ -587,14 +587,25 @@ try {
         $deploymentSkipOutput = @(& dotnet run --project $migratorProject --configuration Release -- --allow-unmarked-database 2>&1)
         $deploymentSkipExit = $LASTEXITCODE
         $deploymentSkipOutput | ForEach-Object { Write-Host $_ }
-        if ($deploymentSkipExit -ne 0 -or (($deploymentSkipOutput -join '|') -notmatch 'newlyApplied=0; previouslyApplied=52; versions=; skippedDisposableOnly=62')) {
-            throw 'The unmarked deployment migration runner did not safely skip only Migration 0062.'
+        $deploymentSkipText = $deploymentSkipOutput -join '|'
+        if ($deploymentSkipExit -ne 0 -or
+            $deploymentSkipText -notmatch 'newlyApplied=52; previouslyApplied=0;' -or
+            $deploymentSkipText -notmatch 'skippedDisposableOnly=62') {
+            throw 'The fresh unmarked deployment migration runner did not apply exactly the 52 production-authorized migrations and skip only Migration 0062.'
         }
         $deploymentSkipHistory = & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $deploymentSkipDatabaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
         if ($LASTEXITCODE -ne 0 -or "$deploymentSkipHistory".Trim() -ne '52|61') {
-            throw "The unmarked deployment migration history crossed or corrupted the 0062 boundary: '$deploymentSkipHistory'."
+            throw "The fresh unmarked deployment migration history crossed or corrupted the 0062 boundary: '$deploymentSkipHistory'."
         }
-        Write-Host 'PASS: unmarked deployment database retained exact 52|61 history and explicitly skipped disposable-only Migration 0062.' -ForegroundColor Green
+        $deploymentSkipEvidenceTables = & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $deploymentSkipDatabaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM information_schema.tables WHERE table_schema='accounting' AND table_name IN ('coa_conflict_catalog_sources','coa_conflict_catalog_account_links','coa_conflict_resolution_evidence');"
+        if ($LASTEXITCODE -ne 0 -or "$deploymentSkipEvidenceTables".Trim() -ne '0') {
+            throw "The unmarked deployment database unexpectedly contains Migration 0062 evidence tables: '$deploymentSkipEvidenceTables'."
+        }
+        $deploymentSkipOwnerDecisions = & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $deploymentSkipDatabaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM accounting.coa_decision_evidence WHERE decision_ref IN ('COA-STAGE1-CONFLICT-RESOLUTION-OWNER-001','COA-STAGE1-REMAINING-ACTIVATION-OWNER-001') AND decision_version=1;"
+        if ($LASTEXITCODE -ne 0 -or "$deploymentSkipOwnerDecisions".Trim() -ne '0') {
+            throw "The unmarked deployment database unexpectedly contains Migration 0062 Owner Decision seeds: '$deploymentSkipOwnerDecisions'."
+        }
+        Write-Host 'PASS: fresh unmarked deployment database applied exactly 52 migrations through 0061, retained 52|61 history, created no 0062 evidence tables/Owner Decision seeds, and skipped disposable-only Migration 0062.' -ForegroundColor Green
     }
     finally {
         if ($null -eq $savedMigrationConnectionString) { Remove-Item Env:ConnectionStrings__MDGsmDatabase -ErrorAction SilentlyContinue }
