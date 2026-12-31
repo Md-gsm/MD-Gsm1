@@ -192,6 +192,7 @@ def main() -> int:
     migration_runner = read("src/BuildingBlocks/MDGsm.Infrastructure/Persistence/DatabaseMigrationRunner.cs")
     migrator_program = read("tools/MDGsm.DbMigrator/Program.cs")
     deployment_migrator = read("installer/Apply-MDGsmApplicationMigrations.ps1")
+    migration_scope_tests = read("tests/MDGsm.Domain.Tests/DatabaseMigrationRunnerStatementSplitterTests.cs")
     domain_primary = read(EXPECTED["primary"]["path"])
     domain_supplemental = read(EXPECTED["supplemental"]["path"])
 
@@ -426,6 +427,8 @@ def main() -> int:
     ):
         if token not in migration_runner:
             fail(f"DatabaseMigrationRunner is missing the disposable-only deployment boundary: {token}")
+    if "Migration_0062_is_embedded_with_disposable_only_execution_scope" not in migration_scope_tests:
+        fail("Migration 0062 must have a test proving its embedded resource retains the disposable-only scope.")
     for token in ("SkippedDisposableOnlyVersions", "skippedDisposableOnly="):
         if token not in migrator_program:
             fail(f"DbMigrator must report skipped disposable-only migrations: {token}")
