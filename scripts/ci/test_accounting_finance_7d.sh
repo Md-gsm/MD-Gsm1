@@ -104,3 +104,4 @@ dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration R
   --results-directory artifacts/finance-7d/TestResults
 
 bash scripts/ci/test_accounting_coa_conflict_resolution_0062.sh
+bash scripts/ci/test_accounting_coa_not_applicable_evidence_0063.sh
