@@ -88,7 +88,7 @@ BEGIN
        OR (SELECT count(*) FROM accounting.coa_account_canonical_field_evidence e
             JOIN accounting.coa_current_account_definitions d
               ON d.account_code=e.account_code AND d.definition_version=e.definition_version
-            WHERE e.field_status='NOT_APPLICABLE')<>153
+            WHERE e.field_status='NOT_APPLICABLE')<>157
        OR (SELECT count(*) FROM accounting.coa_account_canonical_field_evidence e
             JOIN accounting.coa_current_account_definitions d
               ON d.account_code=e.account_code AND d.definition_version=e.definition_version
@@ -100,12 +100,12 @@ BEGIN
        OR (SELECT count(*) FROM accounting.coa_account_canonical_field_evidence e
             JOIN accounting.coa_current_account_definitions d
               ON d.account_code=e.account_code AND d.definition_version=e.definition_version
-            WHERE e.field_status='NOT_APPLICABLE' AND e.field_name='EffectiveTo')<>77
+            WHERE e.field_status='NOT_APPLICABLE' AND e.field_name='EffectiveTo')<>81
        OR (SELECT count(*) FROM accounting.coa_account_canonical_field_evidence e
             JOIN accounting.coa_current_account_definitions d
               ON d.account_code=e.account_code AND d.definition_version=e.definition_version
             WHERE e.field_status='NOT_APPLICABLE' AND e.field_name IN ('Nature','NormalBalance'))<>8 THEN
-        RAISE EXCEPTION 'Migration 0063 baseline mismatch: accounts %, fields %, N/A total %, ParentAccountId %, Dimensions %, EffectiveTo %, header Nature/NormalBalance %; expected 81|2430|153|61|7|77|8.',
+        RAISE EXCEPTION 'Migration 0063 baseline mismatch: accounts %, fields %, N/A total %, ParentAccountId %, Dimensions %, EffectiveTo %, header Nature/NormalBalance %; expected 81|2430|157|61|7|81|8.',
             v_accounts,v_field_rows,v_na_total,v_na_parent,v_na_dimensions,v_na_effective_to,v_na_header
             USING ERRCODE='55000';
     END IF;
@@ -430,10 +430,8 @@ CREATE TRIGGER tr_coa_domain_field_na_guard_0063
 BEFORE INSERT ON accounting.coa_account_canonical_field_evidence
 FOR EACH ROW EXECUTE FUNCTION accounting.coa_domain_na_field_guard_0063();
 
--- The 77 historical EffectiveTo N/A rows are not rewritten. Their raw immutable
+-- The 81 historical EffectiveTo N/A rows are not rewritten. Their raw immutable
 -- evidence remains available, but the current read model reports them as BLOCKED.
--- Four other EffectiveTo rows are already UNRESOLVED in Migration 0060 and remain so;
--- they are not relabeled as N/A or rewritten by this migration.
 CREATE OR REPLACE VIEW accounting.coa_current_account_canonical_fields
 WITH (security_barrier=true)
 AS
@@ -615,9 +613,9 @@ BEGIN
        AND t.tgrelid='accounting.coa_account_canonical_field_evidence'::regclass
        AND t.tgname IN ('tr_coa_domain_field_insert_guard','tr_coa_domain_field_na_guard_0063');
 
-    IF v_accounts<>81 OR v_rows<>2430 OR v_raw_na<>153
+    IF v_accounts<>81 OR v_rows<>2430 OR v_raw_na<>157
        OR v_valid_parent<>61 OR v_valid_dimensions<>7 OR v_valid_header<>8
-       OR v_unsupported_effective_to<>77 OR v_projected_blocked_effective_to<>77
+       OR v_unsupported_effective_to<>81 OR v_projected_blocked_effective_to<>81
        OR v_projected_na<>76 OR v_blocked_accounts<>81 OR v_events<>39 OR v_triggers<>2
        OR EXISTS (SELECT 1 FROM accounting.posting_rule_versions WHERE status='ACCEPTED')
        OR EXISTS (SELECT 1 FROM accounting.posting_source_module_registry WHERE status='ACTIVE') THEN
