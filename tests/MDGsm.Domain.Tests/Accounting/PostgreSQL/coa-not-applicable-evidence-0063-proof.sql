@@ -150,10 +150,6 @@ BEGIN
     END;
     IF NOT v_ok THEN RAISE EXCEPTION 'Migration 0063 did not accept the exact empty-subledger Dimensions N/A route.'; END IF;
 
-    FOREACH v_ok IN ARRAY ARRAY[false,false,false,false] LOOP
-        NULL;
-    END LOOP;
-
     v_ok:=false;
     BEGIN
         INSERT INTO accounting.coa_account_canonical_field_evidence
