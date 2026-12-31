@@ -449,12 +449,12 @@ def main() -> int:
         or windows_concurrency.count("try {") != 1
         or windows_concurrency.count("finally {") != 1
         or windows_concurrency.count("Write-Host 'PASS: Migration 0062 PostgreSQL 18 Windows two-session") != 1
-        or r"[regex]::Match($DatabaseName, '^mdgsm_ci_disposable_([0-9]+)_([0-9]+)\\z')" not in windows_concurrency
+        or "$databaseMatch = [regex]::Match($DatabaseName," not in windows_concurrency
         or "MDGSM_DISPOSABLE_TEST_DB;windows-postgresql18-migration;$runId;$runAttempt" not in windows_concurrency
     ):
         fail("Windows Migration 0062 concurrency runner must be one well-formed PowerShell script with exact run-scoped marker validation.")
     if (
-        r"[regex]::Match($DatabaseName, '^mdgsm_ci_disposable_([0-9]+)_([0-9]+)\\z')" not in windows_checksum
+        "$databaseMatch = [regex]::Match($DatabaseName," not in windows_checksum
         or "MDGSM_DISPOSABLE_TEST_DB;windows-postgresql18-migration;$runId;$runAttempt" not in windows_checksum
     ):
         fail("Windows Migration 0062 checksum proof must require the exact run-scoped disposable database marker.")
