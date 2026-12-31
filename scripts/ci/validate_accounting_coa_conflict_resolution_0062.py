@@ -431,6 +431,9 @@ def main() -> int:
 
     for token in (
         "IsAuthorizedDisposableMigrationTarget(",
+        "mdgsm_ci_disposable_[0-9]+_[0-9]+",
+        "mdgsm_first_run_org_",
+        "windows-preview-installer-ci",
         'Environment.GetEnvironmentVariable("GITHUB_ACTIONS")',
         'Environment.GetEnvironmentVariable("MDGSM_WINDOWS_INSTALLER_CI_DISPOSABLE")',
         "IsDisposableOnlyMigration(sql)",
@@ -445,6 +448,7 @@ def main() -> int:
         fail("Migration 0062 must have a test proving its embedded resource retains the disposable-only scope.")
     for token in (
         "DatabaseMigrationRunner.IsAuthorizedDisposableMigrationTarget",
+        "Migration_scope_requires_an_exact_run_scoped_database_marker",
         "mdgsm_ci_deploy_skip_$PID",
         "skippedDisposableOnly=62",
         "52|61",
