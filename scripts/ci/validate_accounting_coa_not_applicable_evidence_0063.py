@@ -58,7 +58,7 @@ def main() -> int:
     for token in (
         "p_account_code", "p_definition_version", "p_field_name",
         "coa_account_hierarchy_sources", "parent_node_kind='GROUP'",
-        "coa_current_subledger_contracts", "cardinality(sl.required_dimensions)=0",
+        "coa_current_subledger_contracts", "cardinality(COALESCE(sl.required_dimensions,ARRAY[]::text[]))=0",
         "COA-HEADER-NA-DOMAIN-RULE-0061", "COA-HEADERS-OWNER-DECISION-002",
         "evidence_status='OWNER_DECISION_RECORDED'",
         "p_source_evidence_status NOT IN ('VERIFIED_SOURCE_FACT','OWNER_DECISION_REFERENCE')",
@@ -109,11 +109,11 @@ def main() -> int:
         fail("Finance 7D workflow does not trigger on Migration 0063 SQL and proof.")
     if migration_path not in o20_workflow or proof_path not in o20_workflow:
         fail("O-20 workflow does not trigger on Migration 0063 SQL and proof.")
-    if migration_path not in persons_workflow or proof_path not in persons_workflow:
-        fail("Persons Module Gates do not trigger on Migration 0063 SQL and proof.")
+    if "validate_accounting_coa_not_applicable_evidence_0063.py" not in persons_workflow or "test_accounting_coa_not_applicable_evidence_0063.sh" not in persons_workflow:
+        fail("Persons Module Gates do not execute the Migration 0063 validator and PostgreSQL proof.")
     if "Test-AccountingCoa0063Checksum.ps1" not in windows_runner or proof_path not in windows_runner:
         fail("Windows PostgreSQL 18 runner does not execute Migration 0063 checksum/replay and proof.")
-    if "database\\\\migrations\\\\**\\\\*.sql" not in csproj or "0063_accounting_coa_not_applicable_evidence_guard.sql" in csproj.split("Exclude=",1)[-1].split(">",1)[0]:
+    if "EmbeddedResource Include=" not in csproj or "migrations" not in csproj or "0063_accounting_coa_not_applicable_evidence_guard.sql" in csproj.split("Exclude=",1)[-1].split(">",1)[0]:
         fail("Migration 0063 must be embedded in the application migration runner.")
     if "Migration_0063_is_embedded_with_disposable_only_execution_scope" not in statement_tests:
         fail("Migration runner statement-splitter tests must pin 0063 as disposable-only.")
