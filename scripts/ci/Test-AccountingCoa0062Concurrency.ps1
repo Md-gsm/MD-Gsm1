@@ -71,7 +71,7 @@ finally {
     throw "Refusing Migration 0062 concurrency proof on non-disposable database: $DatabaseName"
 }
 
-$databaseMarker = (& $PsqlPath -h 127.0.0.1 -p "$Port" -U postgres -d postgres -t -A -v ON_ERROR_STOP=1 -c "SELECT COALESCE(shobj_description(oid,'pg_database'),'') FROM pg_database WHERE datname='$DatabaseName';")
+$databaseMarker = (& $PsqlPath -h 127.0.0.1 -p "$Port" -U postgres -d postgres -t -A -v ON_ERROR_STOP=1 -c "SELECT COALESCE(shobj_description(oid,'pg_database'),'') FROM pg_database WHERE datname='$DatabaseName';").Trim()
 if ($LASTEXITCODE -ne 0 -or $databaseMarker -notlike 'MDGSM_DISPOSABLE_TEST_DB;*') {
     throw 'Migration 0062 concurrency proof requires the explicit run-scoped disposable database marker.'
 }
