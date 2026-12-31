@@ -58,7 +58,10 @@ def main() -> int:
     for token in (
         "p_account_code", "p_definition_version", "p_field_name",
         "coa_account_hierarchy_sources", "parent_node_kind='GROUP'",
-        "coa_current_subledger_contracts", "cardinality(COALESCE(sl.required_dimensions,ARRAY[]::text[]))=0",
+        "coa_current_subledger_contracts", "sl.contract_status='CONTROL_ONLY'",
+        "sl.subledger_type='AGGREGATE_CONTROL'",
+        "sl.reconciliation_method='AGGREGATE_ONLY_NO_DIRECT_SUBLEDGER'",
+        "cardinality(COALESCE(sl.required_dimensions,ARRAY[]::text[]))=0",
         "|| sl.account_code || '/v' || sl.contract_version::text",
         "COA-HEADER-NA-DOMAIN-RULE-0061", "COA-HEADERS-OWNER-DECISION-002",
         "evidence_status='OWNER_DECISION_RECORDED'",
