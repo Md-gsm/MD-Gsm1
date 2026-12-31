@@ -208,11 +208,13 @@ if "test_accounting_manual_journal_0059.sh" not in finance_workflow or migration
 if "test_accounting_manual_journal_0059.sh" not in o20_workflow or migration_path not in o20_workflow:
     fail("O-20 workflow must execute the Migration 0059 static and disposable proof.")
 
-if ("ApplicationMigrationCount'] = 53" not in installer_provision
-        or "ApplicationMigrationMaxVersion'] = 62" not in installer_provision
-        or "ApplicationMigrationCount -Value 53" not in installer_provision
-        or "ApplicationMigrationMaxVersion -Value 62" not in installer_provision):
-    fail("Central database provisioner must persist 53 migrations through version 62 for both IDictionary and PSCustomObject state paths.")
+if ("$applicationMigrationCount = if ($isDisposableMigrationDatabase) { 53 } else { 52 }" not in installer_provision
+        or "$applicationMigrationMaxVersion = if ($isDisposableMigrationDatabase) { 62 } else { 61 }" not in installer_provision
+        or "$state['ApplicationMigrationCount'] = $applicationMigrationCount" not in installer_provision
+        or "$state['ApplicationMigrationMaxVersion'] = $applicationMigrationMaxVersion" not in installer_provision
+        or "ApplicationMigrationCount -Value $applicationMigrationCount" not in installer_provision
+        or "ApplicationMigrationMaxVersion -Value $applicationMigrationMaxVersion" not in installer_provision):
+    fail("Central database provisioner must persist the exact 52|61 deployment or 53|62 disposable-acceptance migration boundary for both state paths.")
 if "ApplicationMigrationCount -ne 53" not in installer_test or "ApplicationMigrationMaxVersion -ne 62" not in installer_test or "'53|62'" not in installer_test:
     fail("Windows installer acceptance must require 53 migrations through version 62.")
 if "newlyApplied=53" not in windows_runner or "'53|62'" not in windows_runner:
