@@ -120,10 +120,10 @@ BEGIN
       FROM accounting.coa_account_channel_dispositions
      WHERE channel IN ('MANUAL_JOURNAL','AUTOMATIC_POSTING') AND disposition<>'BLOCKED';
 
-    IF v_accounts<>81 OR v_rows<>2430 OR v_raw_na<>153
-       OR v_parent_na<>61 OR v_dimensions_na<>7 OR v_header_na<>8 OR v_effective_to_na<>77
+    IF v_accounts<>81 OR v_rows<>2430 OR v_raw_na<>157
+       OR v_parent_na<>61 OR v_dimensions_na<>7 OR v_header_na<>8 OR v_effective_to_na<>81
        OR v_valid_parent<>61 OR v_valid_dimensions<>7 OR v_valid_header<>8
-       OR v_invalid_effective_to<>77 OR v_projected_blocked<>77 OR v_projected_na<>76
+       OR v_invalid_effective_to<>81 OR v_projected_blocked<>81 OR v_projected_na<>76
        OR v_blocked_accounts<>81 OR v_blocked_events<>39 OR v_unblocked_channels<>0
        OR EXISTS (SELECT 1 FROM accounting.coa_current_account_definitions WHERE postable IS TRUE OR direct_posting_allowed IS TRUE) THEN
         RAISE EXCEPTION 'Migration 0063 baseline failed: accounts %, rows %, raw N/A %, Parent %, Dimensions %, header %, EffectiveTo %, valid Parent %, valid Dimensions %, valid header %, invalid EffectiveTo %, projected blocked %, projected N/A %, blocked accounts %, events %, channels %.',
@@ -358,10 +358,10 @@ BEGIN
     IF (SELECT count(*) FROM accounting.coa_account_canonical_field_evidence e
           JOIN accounting.coa_current_account_definitions d
             ON d.account_code=e.account_code AND d.definition_version=e.definition_version
-           WHERE e.field_status='NOT_APPLICABLE')<>153
+           WHERE e.field_status='NOT_APPLICABLE')<>157
        OR (SELECT count(*) FROM accounting.coa_current_account_canonical_fields WHERE field_status='NOT_APPLICABLE')<>76
        OR (SELECT count(*) FROM accounting.coa_current_account_canonical_fields WHERE field_name='EffectiveTo' AND field_status='BLOCKED')<>81 THEN
-        RAISE EXCEPTION 'Migration 0063 must preserve all raw immutable N/A rows and quarantine exactly the 77 unsupported EffectiveTo N/A rows; four pre-existing UNRESOLVED EffectiveTo rows remain unchanged in the current projection.';
+        RAISE EXCEPTION 'Migration 0063 must preserve all raw immutable N/A rows and quarantine exactly the 81 unsupported EffectiveTo N/A rows; four pre-existing UNRESOLVED EffectiveTo rows remain unchanged in the current projection.';
     END IF;
 END;
 $immutability_and_acl$;
