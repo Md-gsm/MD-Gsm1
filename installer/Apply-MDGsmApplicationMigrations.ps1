@@ -365,10 +365,19 @@ SELECT (
         Write-Host 'PASS: application migrations applied by migration_runner with SET-only schema-owner authority.'
 
         $databaseMarker = Invoke-Psql 'mdgsm' 'postgres' $script:adminPassword "SELECT COALESCE(shobj_description(oid,'pg_database'),'') FROM pg_database WHERE datname='mdgsm';"
+        $migrationCiRunId = [string]$env:GITHUB_RUN_ID
+        $migrationCiRunAttempt = [string]$env:GITHUB_RUN_ATTEMPT
         $isDisposableCiDatabase = (
             $env:GITHUB_ACTIONS -ceq 'true' -and
             $env:MDGSM_WINDOWS_INSTALLER_CI_DISPOSABLE -ceq 'true' -and
-            $env:GITHUB_RUN_ID -match '^[0-9]+        $expectedHistory = if ($isDisposableCiDatabase) { '53|62' } else { '52|61' }
+            -not [string]::IsNullOrWhiteSpace($migrationCiRunId) -and
+            $migrationCiRunId -notmatch '[^0-9]' -and
+            -not [string]::IsNullOrWhiteSpace($migrationCiRunAttempt) -and
+            $migrationCiRunAttempt -notmatch '[^0-9]' -and
+            $databaseMarker -ceq ('MDGSM_DISPOSABLE_TEST_DB;windows-preview-installer-ci;' +
+                $migrationCiRunId + ';' + $migrationCiRunAttempt)
+        )
+        $expectedHistory = if ($isDisposableCiDatabase) { '53|62' } else { '52|61' }
         $history = Invoke-Psql 'mdgsm' 'postgres' $script:adminPassword "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
         if ($history -ne $expectedHistory) {
             throw "The application migration history '$history' does not match the authorized deployment boundary '$expectedHistory'."
