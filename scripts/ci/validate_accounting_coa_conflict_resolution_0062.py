@@ -395,6 +395,21 @@ def main() -> int:
         if token not in first_run_tests:
             fail(f"First-run Organization disposable marker/history contract is missing {token}.")
 
+    for test_path, label, variable in (
+        ("tests/MDGsm.Domain.Tests/Organization/OrganizationAccountAccessPostgresIntegrationTests.cs",
+         "Organization account-access", "migration"),
+        ("tests/MDGsm.Domain.Tests/Organization/OrganizationAccountAssignmentWorkflowPostgresTests.cs",
+         "Organization assignment-workflow", "migration"),
+    ):
+        source = read(test_path)
+        for token in (
+            f"Assert.Equal(54, {variable}.NewlyAppliedVersions.Count)",
+            f"Assert.Contains(63, {variable}.NewlyAppliedVersions)",
+            f"Assert.Equal(63, {variable}.NewlyAppliedVersions.Max())",
+        ):
+            if token not in source:
+                fail(f"{label} PostgreSQL tests have a stale migration-chain assertion: {token}")
+
     if not (
         migration.index("DO $execution_scope_gate$")
         < migration.index("DO $prerequisite_check$")
