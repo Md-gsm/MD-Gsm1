@@ -66,7 +66,7 @@ BEGIN
         ON r.account_code=e.account_code
        AND r.account_id=e.account_id
        AND r.record_kind='ACCOUNT'
-      JOIN accounting.coa_current_account_definitions d
+      JOIN accounting.coa_account_definitions d
         ON d.account_code=e.account_code
        AND d.definition_version=e.definition_version
      WHERE e.catalog_version=1;
@@ -269,6 +269,7 @@ DECLARE
     v_seed accounting.coa_conflict_resolution_evidence%ROWTYPE;
     v_other_id uuid;
     v_other_version integer;
+    v_current_version integer;
 BEGIN
     SELECT * INTO v_seed
       FROM accounting.coa_conflict_resolution_evidence
@@ -277,9 +278,18 @@ BEGIN
        AND account_code='110701'
      ORDER BY definition_version DESC
      LIMIT 1;
-    IF NOT FOUND OR v_seed.definition_version<=1 THEN
-        RAISE EXCEPTION 'Migration 0062 negative proof fixture requires an existing multi-version conflict account 110701.';
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Migration 0062 negative proof fixture requires an existing allowlisted conflict account 110701.';
     END IF;
+    SELECT definition_version INTO v_current_version
+      FROM accounting.coa_current_account_definitions
+     WHERE account_code='110701';
+    IF NOT FOUND OR v_current_version<=1 THEN
+        RAISE EXCEPTION 'Migration 0062 negative proof fixture requires a current multi-version AccountDefinition for 110701.';
+    END IF;
+    -- Use the actual current version for AccountId/DecisionRef negative cases so
+    -- historical evidence cannot mask their intended failure reason.
+    v_seed.definition_version := v_current_version;
 
     -- Correct code + wrong AccountId.
     BEGIN
@@ -439,6 +449,8 @@ DECLARE
     v_original_version integer;
     v_attempted_version integer;
     v_rolled_back_version integer;
+    v_original_evidence_count integer;
+    v_rolled_back_evidence_count integer;
 BEGIN
     SELECT * INTO v_seed
       FROM accounting.coa_conflict_resolution_evidence
@@ -454,12 +466,39 @@ BEGIN
       INTO v_original_version
       FROM accounting.coa_current_account_definitions
      WHERE account_code='110701';
-    IF NOT FOUND OR v_original_version IS DISTINCT FROM v_seed.definition_version THEN
-        RAISE EXCEPTION 'Migration 0062 atomic rollback fixture requires evidence bound to the exact current AccountDefinition version.';
+    IF NOT FOUND OR v_seed.definition_version>v_original_version
+       OR NOT EXISTS (
+           SELECT 1 FROM accounting.coa_account_definitions
+            WHERE account_code='110701' AND definition_version=v_seed.definition_version
+       ) THEN
+        RAISE EXCEPTION 'Migration 0062 atomic rollback fixture requires evidence bound to a retained immutable AccountDefinition version.';
     END IF;
+    SELECT count(*)::integer INTO v_original_evidence_count
+      FROM accounting.coa_conflict_resolution_evidence
+     WHERE catalog_version=v_seed.catalog_version AND source_id=v_seed.source_id
+       AND conflict_id=v_seed.conflict_id AND account_code=v_seed.account_code
+       AND decision_ref=v_seed.decision_ref AND decision_version=v_seed.decision_version;
     v_attempted_version := v_original_version + 1;
 
     BEGIN
+        -- Atomic-rollback proof inserts exact current evidence before advancing AccountDefinitionVersion.
+        -- The proof-only write is inside this subtransaction and rolls back with the stale write.
+        IF NOT EXISTS (
+            SELECT 1 FROM accounting.coa_conflict_resolution_evidence
+             WHERE catalog_version=v_seed.catalog_version AND source_id=v_seed.source_id
+               AND conflict_id=v_seed.conflict_id AND account_code=v_seed.account_code
+               AND definition_version=v_original_version
+               AND decision_ref=v_seed.decision_ref AND decision_version=v_seed.decision_version
+        ) THEN
+            INSERT INTO accounting.coa_conflict_resolution_evidence
+                (catalog_version,source_id,conflict_id,account_code,account_id,definition_version,
+                 decision_ref,decision_version,resolution_status,resolution_snapshot)
+            VALUES
+                (v_seed.catalog_version,v_seed.source_id,v_seed.conflict_id,v_seed.account_code,
+                 v_seed.account_id,v_original_version,v_seed.decision_ref,v_seed.decision_version,
+                 v_seed.resolution_status,v_seed.resolution_snapshot);
+        END IF;
+
         -- Atomic-rollback AccountDefinition append fixture: all definition,
         -- field, feature, source and channel receipts are inserted before the
         -- deliberately stale Migration 0062 evidence insert fails.
@@ -561,7 +600,14 @@ BEGIN
       FROM accounting.coa_current_account_definitions
      WHERE account_code='110701';
 
+    SELECT count(*)::integer INTO v_rolled_back_evidence_count
+      FROM accounting.coa_conflict_resolution_evidence
+     WHERE catalog_version=v_seed.catalog_version AND source_id=v_seed.source_id
+       AND conflict_id=v_seed.conflict_id AND account_code=v_seed.account_code
+       AND decision_ref=v_seed.decision_ref AND decision_version=v_seed.decision_version;
+
     IF v_rolled_back_version IS DISTINCT FROM v_original_version
+       OR v_rolled_back_evidence_count IS DISTINCT FROM v_original_evidence_count
        OR EXISTS (
            SELECT 1 FROM accounting.coa_account_definitions
             WHERE account_code='110701' AND definition_version=v_attempted_version

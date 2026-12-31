@@ -238,6 +238,9 @@ def main() -> int:
         "pg_advisory_xact_lock(hashtext(NEW.account_code),370037)",
         "v_exact_bindings<>121",
         "v_excluded_catalog_pairs<>6",
+        "pg_catalog.regexp_match(",
+        "mdgsm_first_run_org_([0-9]+)_([0-9a-f]{32})",
+        "first-run-organization-integration",
         "v_allowlist<>121",
         "v_evidence<>121",
         "posting_eligibility<>'BLOCKED'",
@@ -282,6 +285,9 @@ def main() -> int:
         "coa_account_canonical_field_evidence",
         "coa_account_canonical_feature_evidence",
         "atomic rollback left partial AccountDefinition",
+        "Atomic-rollback proof inserts exact current evidence before advancing AccountDefinitionVersion",
+        "v_original_evidence_count",
+        "v_rolled_back_evidence_count IS DISTINCT FROM v_original_evidence_count",
     )
     for token in atomic_rollback_guard:
         if token not in proof:
@@ -299,6 +305,10 @@ def main() -> int:
         "v_allowlist<>121",
         "v_evidence<>121",
         "v_exact_bindings<>121",
+        "JOIN accounting.coa_account_definitions d",
+        "prior_evidence_count",
+        "prior_max_evidence_version",
+        "v_evidence_count<>v_seed.prior_evidence_count",
         "AccountId/AccountCode",
         "exact latest immutable AccountDefinition version",
         "UPDATE unexpectedly succeeded",
@@ -330,6 +340,8 @@ def main() -> int:
         "mdgsm_ci_disposable_[0-9]+_[0-9]+",
         "mdgsm_identityaccess_disposable_[0-9]+_[0-9]+",
         "mdgsm_stage7_disposable_[0-9]{8}_[0-9]{6}",
+        "mdgsm_first_run_org_([0-9]+)_([0-9a-f]{32})",
+        "v_first_run_parts IS NOT NULL",
         "MDGSM_DISPOSABLE_TEST_DB;%",
         "NO PRODUCTION APPLY",
         "ERRCODE='55000'",
@@ -340,6 +352,17 @@ def main() -> int:
     for token in execution_scope_guard:
         if token not in migration:
             fail(f"Migration 0062 is missing the disposable-only/no-production-apply guard: {token}.")
+    first_run_tests = read("tests/MDGsm.Domain.Tests/Organization/FirstRunOrganizationPostgresIntegrationTests.cs")
+    for token in (
+        "mdgsm_first_run_org_{Environment.ProcessId}_{disposableRunId}",
+        "MDGSM_DISPOSABLE_TEST_DB;first-run-organization-integration;{Environment.ProcessId};{disposableRunId}",
+        "Assert.Equal(disposableMarker, (string?)await verifyMarker.ExecuteScalarAsync())",
+        "Assert.Equal(53, firstMigrationRun.NewlyAppliedVersions.Count)",
+        "Assert.Equal(62, firstMigrationRun.NewlyAppliedVersions.Max())",
+    ):
+        if token not in first_run_tests:
+            fail(f"First-run Organization disposable marker/history contract is missing {token}.")
+
     if not (
         migration.index("DO $execution_scope_gate$")
         < migration.index("DO $prerequisite_check$")
@@ -365,6 +388,11 @@ def main() -> int:
     if not (create_database_at < marker_at < migration_runner_at):
         fail("Windows preview installer disposable marker must be written only after fresh DB creation and before migrations.")
     readiness_probe = "pg_try_advisory_xact_lock(hashtext('110701'),370037)"
+    binding_query = proof[proof.index("INTO v_exact_bindings"):proof.index("WHERE e.catalog_version=1;", proof.index("INTO v_exact_bindings"))]
+    if "JOIN accounting.coa_current_account_definitions" in binding_query:
+        fail("Migration 0062 proof must bind historical evidence to retained immutable definitions, not a future current projection.")
+    if "JOIN accounting.coa_account_definitions d" not in binding_query:
+        fail("Migration 0062 proof is missing the exact immutable AccountDefinition version proof.")
     if readiness_probe not in linux or "lock_held=1" not in linux or "sleep 1" in linux:
         fail("Linux two-session race must poll the exact advisory lock before starting the stale-evidence loser.")
     for token in ("53|62", "migration_version=62", "newlyApplied=0;", "name or checksum mismatch", "coa-conflict-resolution-evidence-0062-proof.sql"):

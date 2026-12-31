@@ -11,11 +11,16 @@ DO $execution_scope_gate$
 DECLARE
     v_database_oid oid;
     v_database_marker text;
+    v_first_run_parts text[];
 BEGIN
     SELECT d.oid, COALESCE(pg_catalog.shobj_description(d.oid,'pg_database'),'')
       INTO v_database_oid, v_database_marker
       FROM pg_catalog.pg_database d
      WHERE d.datname=pg_catalog.current_database();
+
+    v_first_run_parts := pg_catalog.regexp_match(
+        pg_catalog.current_database(),
+        '^mdgsm_first_run_org_([0-9]+)_([0-9a-f]{32})$');
 
     IF v_database_oid IS NULL
        OR NOT (
@@ -26,6 +31,12 @@ BEGIN
            OR (
                pg_catalog.current_database()='mdgsm'
                AND v_database_marker ~ '^MDGSM_DISPOSABLE_TEST_DB;windows-preview-installer-ci;[0-9]+;[0-9]+$'
+           )
+           OR (
+               v_first_run_parts IS NOT NULL
+               AND v_database_marker =
+                   'MDGSM_DISPOSABLE_TEST_DB;first-run-organization-integration;'
+                   || v_first_run_parts[1] || ';' || v_first_run_parts[2]
            )
        )
     THEN
