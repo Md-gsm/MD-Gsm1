@@ -79,7 +79,7 @@ def main() -> int:
         fail("Migration 0063 must preserve the Posting fail-closed boundary.")
 
     for token in (
-        "v_raw_na<>157", "v_parent_na<>61", "v_dimensions_na<>7",
+        "v_raw_na<>157", "v_valid_parent<>61", "v_dimensions_na<>7",
         "v_header_na<>8", "v_effective_to_na<>81", "v_valid_parent<>61",
         "v_valid_dimensions<>7", "v_valid_header<>8",
         "v_invalid_effective_to<>81", "v_projected_blocked<>81",
