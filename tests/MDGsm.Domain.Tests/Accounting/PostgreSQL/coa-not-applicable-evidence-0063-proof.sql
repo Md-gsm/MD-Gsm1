@@ -41,23 +41,35 @@ BEGIN
     SELECT count(*)::integer INTO v_rows
       FROM accounting.coa_current_account_canonical_fields;
     SELECT count(*)::integer INTO v_raw_na
-      FROM accounting.coa_account_canonical_field_evidence
-     WHERE field_status='NOT_APPLICABLE';
+      FROM accounting.coa_account_canonical_field_evidence e
+      JOIN accounting.coa_current_account_definitions d
+        ON d.account_code=e.account_code AND d.definition_version=e.definition_version
+     WHERE e.field_status='NOT_APPLICABLE';
     SELECT count(*)::integer INTO v_parent_na
-      FROM accounting.coa_account_canonical_field_evidence
-     WHERE field_status='NOT_APPLICABLE' AND field_name='ParentAccountId';
+      FROM accounting.coa_account_canonical_field_evidence e
+      JOIN accounting.coa_current_account_definitions d
+        ON d.account_code=e.account_code AND d.definition_version=e.definition_version
+     WHERE e.field_status='NOT_APPLICABLE' AND e.field_name='ParentAccountId';
     SELECT count(*)::integer INTO v_dimensions_na
-      FROM accounting.coa_account_canonical_field_evidence
-     WHERE field_status='NOT_APPLICABLE' AND field_name='Dimensions';
+      FROM accounting.coa_account_canonical_field_evidence e
+      JOIN accounting.coa_current_account_definitions d
+        ON d.account_code=e.account_code AND d.definition_version=e.definition_version
+     WHERE e.field_status='NOT_APPLICABLE' AND e.field_name='Dimensions';
     SELECT count(*)::integer INTO v_header_na
-      FROM accounting.coa_account_canonical_field_evidence
-     WHERE field_status='NOT_APPLICABLE' AND field_name IN ('Nature','NormalBalance');
+      FROM accounting.coa_account_canonical_field_evidence e
+      JOIN accounting.coa_current_account_definitions d
+        ON d.account_code=e.account_code AND d.definition_version=e.definition_version
+     WHERE e.field_status='NOT_APPLICABLE' AND e.field_name IN ('Nature','NormalBalance');
     SELECT count(*)::integer INTO v_effective_to_na
-      FROM accounting.coa_account_canonical_field_evidence
-     WHERE field_status='NOT_APPLICABLE' AND field_name='EffectiveTo';
+      FROM accounting.coa_account_canonical_field_evidence e
+      JOIN accounting.coa_current_account_definitions d
+        ON d.account_code=e.account_code AND d.definition_version=e.definition_version
+     WHERE e.field_status='NOT_APPLICABLE' AND e.field_name='EffectiveTo';
 
     SELECT count(*)::integer INTO v_valid_parent
       FROM accounting.coa_account_canonical_field_evidence e
+      JOIN accounting.coa_current_account_definitions d
+        ON d.account_code=e.account_code AND d.definition_version=e.definition_version
      WHERE e.field_status='NOT_APPLICABLE' AND e.field_name='ParentAccountId'
        AND accounting.coa_domain_na_evidence_is_authoritative_0063(
            e.account_code,e.definition_version,e.field_name,e.canonical_value,e.source_kind,
@@ -65,6 +77,8 @@ BEGIN
 
     SELECT count(*)::integer INTO v_valid_dimensions
       FROM accounting.coa_account_canonical_field_evidence e
+      JOIN accounting.coa_current_account_definitions d
+        ON d.account_code=e.account_code AND d.definition_version=e.definition_version
      WHERE e.field_status='NOT_APPLICABLE' AND e.field_name='Dimensions'
        AND accounting.coa_domain_na_evidence_is_authoritative_0063(
            e.account_code,e.definition_version,e.field_name,e.canonical_value,e.source_kind,
@@ -72,6 +86,8 @@ BEGIN
 
     SELECT count(*)::integer INTO v_valid_header
       FROM accounting.coa_account_canonical_field_evidence e
+      JOIN accounting.coa_current_account_definitions d
+        ON d.account_code=e.account_code AND d.definition_version=e.definition_version
      WHERE e.field_status='NOT_APPLICABLE' AND e.field_name IN ('Nature','NormalBalance')
        AND accounting.coa_domain_na_evidence_is_authoritative_0063(
            e.account_code,e.definition_version,e.field_name,e.canonical_value,e.source_kind,
@@ -79,6 +95,8 @@ BEGIN
 
     SELECT count(*)::integer INTO v_invalid_effective_to
       FROM accounting.coa_account_canonical_field_evidence e
+      JOIN accounting.coa_current_account_definitions d
+        ON d.account_code=e.account_code AND d.definition_version=e.definition_version
      WHERE e.field_status='NOT_APPLICABLE' AND e.field_name='EffectiveTo'
        AND NOT accounting.coa_domain_na_evidence_is_authoritative_0063(
            e.account_code,e.definition_version,e.field_name,e.canonical_value,e.source_kind,
@@ -321,7 +339,10 @@ BEGIN
         RAISE EXCEPTION 'Migration 0063 Runtime least-privilege boundary failed.';
     END IF;
 
-    IF (SELECT count(*) FROM accounting.coa_account_canonical_field_evidence WHERE field_status='NOT_APPLICABLE')<>157
+    IF (SELECT count(*) FROM accounting.coa_account_canonical_field_evidence e
+          JOIN accounting.coa_current_account_definitions d
+            ON d.account_code=e.account_code AND d.definition_version=e.definition_version
+           WHERE e.field_status='NOT_APPLICABLE')<>157
        OR (SELECT count(*) FROM accounting.coa_current_account_canonical_fields WHERE field_status='NOT_APPLICABLE')<>76
        OR (SELECT count(*) FROM accounting.coa_current_account_canonical_fields WHERE field_name='EffectiveTo' AND field_status='BLOCKED')<>81 THEN
         RAISE EXCEPTION 'Migration 0063 must preserve all raw immutable N/A rows and quarantine exactly the 81 unsupported EffectiveTo rows in the current projection.';
