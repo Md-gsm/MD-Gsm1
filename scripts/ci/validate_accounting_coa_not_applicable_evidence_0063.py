@@ -114,7 +114,7 @@ def main() -> int:
     if "validate_accounting_coa_not_applicable_evidence_0063.py" not in persons_workflow or "test_accounting_coa_not_applicable_evidence_0063.sh" not in persons_workflow:
         fail("Persons Module Gates do not execute the Migration 0063 validator and PostgreSQL proof.")
     if ("Test-AccountingCoa0063Checksum.ps1" not in windows_runner
-            or (proof_path not in windows_runner and proof_path.replace("/", "\\\\") not in windows_runner)):
+            or (proof_path not in windows_runner and proof_path.replace("/", chr(92)) not in windows_runner)):
         fail("Windows PostgreSQL 18 runner does not execute Migration 0063 checksum/replay and proof.")
     if "EmbeddedResource Include=" not in csproj or "migrations" not in csproj or "0063_accounting_coa_not_applicable_evidence_guard.sql" in csproj.split("Exclude=",1)[-1].split(">",1)[0]:
         fail("Migration 0063 must be embedded in the application migration runner.")
