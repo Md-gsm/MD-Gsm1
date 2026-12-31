@@ -178,6 +178,7 @@ BEGIN
         SELECT d.account_code,d.definition_version,e.field_name,
                CASE WHEN (e.field_name='Nature' AND d.nature IS NULL)
                           OR (e.field_name='NormalBalance' AND d.normal_balance IS NULL)
+                          OR (e.field_name='EffectiveTo' AND e.field_status='NOT_APPLICABLE')
                     THEN 'BLOCKED' ELSE e.field_status END,
                CASE
                    WHEN e.field_name='DefinitionVersion' THEN to_jsonb(d.definition_version::text)
@@ -193,6 +194,8 @@ BEGIN
                     THEN 'Negative proof: 0040 requires immutable, exact Nature evidence.'
                     WHEN e.field_name='NormalBalance' AND d.normal_balance IS NULL
                     THEN 'Negative proof: 0040 requires immutable, exact NormalBalance evidence.'
+                    WHEN e.field_name='EffectiveTo' AND e.field_status='NOT_APPLICABLE'
+                    THEN 'Migration 0063 projection: unsupported legacy EffectiveTo N/A remains blocked.'
                     ELSE e.rationale END
           FROM accounting.coa_current_account_definitions d
           JOIN accounting.coa_account_canonical_field_evidence e
