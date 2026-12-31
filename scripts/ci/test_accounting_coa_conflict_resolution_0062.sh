@@ -84,10 +84,26 @@ cleanup_race() {
     rm -rf "$tmp_race"
 }
 trap cleanup_race EXIT
-sleep 1
-if ! kill -0 "$first_pid" 2>/dev/null; then
+# Do not infer lock ownership from process liveness or a fixed sleep. Poll the
+# transaction-scoped lock through a separate autocommit connection; a successful
+# NOT pg_try_advisory_xact_lock means the first session owns the lock now.
+lock_held=0
+for ((attempt=0; attempt<100; attempt++)); do
+    if ! kill -0 "$first_pid" 2>/dev/null; then
+        cat "$tmp_race/first.log" >&2 || true
+        echo "Migration 0062 concurrency winner exited before acquiring the shared account lock." >&2
+        exit 1
+    fi
+    lock_probe="$(psql -XAt -d "$db" -v ON_ERROR_STOP=1 -c "SELECT NOT pg_try_advisory_xact_lock(hashtext('110701'),370037);")"
+    if [[ "$lock_probe" == "t" ]]; then
+        lock_held=1
+        break
+    fi
+    sleep 0.2
+done
+if [[ "$lock_held" -ne 1 ]]; then
     cat "$tmp_race/first.log" >&2 || true
-    echo "Migration 0062 concurrency winner finished before the stale-evidence session started." >&2
+    echo "Migration 0062 concurrency winner did not acquire the expected shared account lock within 20 seconds." >&2
     exit 1
 fi
 psql -X -d "$db" -v ON_ERROR_STOP=1 -f "$second" >"$tmp_race/second.log" 2>&1

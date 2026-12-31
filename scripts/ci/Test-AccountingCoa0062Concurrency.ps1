@@ -26,10 +26,24 @@ $firstProcess = $null
 try {
     $arguments = @('-X','-h','127.0.0.1','-p',"$Port",'-U','postgres','-d',$DatabaseName,'-v','ON_ERROR_STOP=1','-f',$firstSql)
     $firstProcess = Start-Process -FilePath $PsqlPath -ArgumentList $arguments -PassThru -NoNewWindow -RedirectStandardOutput $firstOut -RedirectStandardError $firstErr
-    Start-Sleep -Seconds 1
-    $firstProcess.Refresh()
-    if ($firstProcess.HasExited) {
-        throw "Migration 0062 concurrency winner exited before race loser started. $((Get-Content $firstOut -Raw -ErrorAction SilentlyContinue)) $((Get-Content $firstErr -Raw -ErrorAction SilentlyContinue))"
+    $lockHeld = $false
+    for ($attempt = 0; $attempt -lt 100; $attempt++) {
+        $firstProcess.Refresh()
+        if ($firstProcess.HasExited) {
+            throw "Migration 0062 concurrency winner exited before acquiring the shared account lock. $((Get-Content $firstOut -Raw -ErrorAction SilentlyContinue)) $((Get-Content $firstErr -Raw -ErrorAction SilentlyContinue))"
+        }
+
+        $lockProbe = & $PsqlPath -X -t -A -h 127.0.0.1 -p "$Port" -U postgres -d $DatabaseName -v ON_ERROR_STOP=1 -c "SELECT NOT pg_try_advisory_xact_lock(hashtext('110701'),370037);"
+        $probeExitCode = $LASTEXITCODE
+        if ($probeExitCode -ne 0) { throw "Migration 0062 advisory-lock readiness probe failed: $lockProbe" }
+        if ("$lockProbe".Trim() -eq 't') {
+            $lockHeld = $true
+            break
+        }
+        Start-Sleep -Milliseconds 200
+    }
+    if (-not $lockHeld) {
+        throw "Migration 0062 concurrency winner did not acquire the expected shared account lock within 20 seconds. $((Get-Content $firstOut -Raw -ErrorAction SilentlyContinue)) $((Get-Content $firstErr -Raw -ErrorAction SilentlyContinue))"
     }
 
     & $PsqlPath -X -h 127.0.0.1 -p "$Port" -U postgres -d $DatabaseName -v ON_ERROR_STOP=1 -f $secondSql 1> $secondOut 2> $secondErr

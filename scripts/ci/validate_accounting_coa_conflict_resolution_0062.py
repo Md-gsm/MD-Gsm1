@@ -322,12 +322,37 @@ def main() -> int:
     ):
         if token not in linux:
             fail(f"Linux PostgreSQL 18 runner is missing {token}.")
+
+    execution_scope_guard = (
+        "DO $execution_scope_gate$",
+        "mdgsm_ci_disposable_[0-9]+_[0-9]+",
+        "mdgsm_identityaccess_disposable_[0-9]+_[0-9]+",
+        "mdgsm_stage7_disposable_[0-9]{8}_[0-9]{6}",
+        "MDGSM_DISPOSABLE_TEST_DB;%",
+        "NO PRODUCTION APPLY",
+        "ERRCODE='55000'",
+    )
+    for token in execution_scope_guard:
+        if token not in migration:
+            fail(f"Migration 0062 is missing the disposable-only/no-production-apply guard: {token}.")
+    if not (
+        migration.index("DO $execution_scope_gate$")
+        < migration.index("DO $prerequisite_check$")
+        < migration.index("CREATE TABLE accounting.coa_conflict_catalog_sources")
+    ):
+        fail("Migration 0062 execution-scope gate must run before prerequisite reads, locks or any DDL.")
+
+    readiness_probe = "pg_try_advisory_xact_lock(hashtext('110701'),370037)"
+    if readiness_probe not in linux or "lock_held=1" not in linux or "sleep 1" in linux:
+        fail("Linux two-session race must poll the exact advisory lock before starting the stale-evidence loser.")
     for token in ("53|62", "migration_version=62", "newlyApplied=0;", "name or checksum mismatch", "coa-conflict-resolution-evidence-0062-proof.sql"):
         if token not in windows_checksum:
             fail(f"Windows checksum/replay runner is missing {token}.")
     for token in ("coa-conflict-resolution-0062-concurrency-first.sql", "coa-conflict-resolution-0062-concurrency-second.sql", "PASS: Migration 0062 stale evidence waited"):
         if token not in windows_concurrency:
             fail(f"Windows two-session concurrency runner is missing {token}.")
+    if readiness_probe not in windows_concurrency or "Start-Sleep -Seconds 1" in windows_concurrency:
+        fail("Windows two-session race must poll the exact advisory lock before starting the stale-evidence loser.")
 
     row = [line for line in registry.splitlines() if line.startswith("| 0062 |")]
     if len(row) != 1 or "AUTHORIZED_IN_PR" not in row[0] or "SQL SHA-256" not in row[0]:
