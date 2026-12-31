@@ -1743,22 +1743,6 @@ finally {
     if ($null -ne $env:PGPASSWORD) { Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue }
 }
 
-        $applicationMigrationCount = if ($isDisposableMigrationDatabase) { 53 } else { 52 }
-        $applicationMigrationMaxVersion = if ($isDisposableMigrationDatabase) { 62 } else { 61 }
-        $migrationVerifiedAtUtc = [DateTime]::UtcNow.ToString('o')
-        if ($state -is [System.Collections.IDictionary]) {
-            $state['ApplicationMigrationCount'] = $applicationMigrationCount
-            $state['ApplicationMigrationMaxVersion'] = $applicationMigrationMaxVersion
-            $state['ApplicationMigrationsVerifiedAtUtc'] = $migrationVerifiedAtUtc
-        } else {
-            $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationCount -Value $applicationMigrationCount -Force
-            $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationMaxVersion -Value $applicationMigrationMaxVersion -Force
-            $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationsVerifiedAtUtc -Value $migrationVerifiedAtUtc -Force
-        }
-    } else {
-        Write-Host 'Application migrations intentionally skipped for the isolated PostgreSQL maintenance-host proof.'
-    }
-
     if (-not $SkipApplicationMigrations) {
         $auditIngestionPassword = Ensure-AuditSecurityLogin -Login $auditIngestionLogin -SecretPath $auditIngestionConnectionFile -Port ([int]$state.Port) -AdminPassword $script:clusterSecrets.SuperuserPassword
         $auditDeliveryWorkerPassword = Ensure-AuditSecurityLogin -Login $auditDeliveryWorkerLogin -SecretPath $auditDeliveryWorkerConnectionFile -Port ([int]$state.Port) -AdminPassword $script:clusterSecrets.SuperuserPassword
