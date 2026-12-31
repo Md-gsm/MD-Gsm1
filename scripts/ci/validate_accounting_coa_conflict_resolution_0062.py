@@ -460,9 +460,9 @@ def main() -> int:
         fail("Windows Migration 0062 checksum proof must require the exact run-scoped disposable database marker.")
     if "COMMENT ON DATABASE $databaseName IS 'MDGSM_DISPOSABLE_TEST_DB;windows-postgresql18-migration;$runId;$runAttempt';" not in windows_migration_runner:
         fail("Windows PostgreSQL migration runner must create the exact run-scoped database marker.")
-    if "already contains disposable-only migration {row.Key}" not in runner_source:
+    if "already contains disposable-only migration {row.Key}" not in migration_runner:
         fail("Migration runner must reject a previously applied DISPOSABLE_ONLY migration on an unauthorized database.")
-    if "already contains disposable-only migration 62" not in linux_test or "COMMENT ON DATABASE" not in linux_test:
+    if "already contains disposable-only migration 62" not in linux or "COMMENT ON DATABASE" not in linux:
         fail("Linux PostgreSQL proof must remove and restore the marker while asserting fail-closed applied-history rejection.")
     if "already contains disposable-only migration 62" not in windows_checksum or "COMMENT ON DATABASE $DatabaseName IS NULL" not in windows_checksum:
         fail("Windows PostgreSQL proof must remove and restore the marker while asserting fail-closed applied-history rejection.")
