@@ -10,6 +10,7 @@ public sealed class DatabaseMigrationRunner
 {
     private const string ResourcePrefix = "MDGsm.Migrations.";
     private const string DisposableMarker = "MDGSM_DISPOSABLE_TEST_DB";
+    private const string DisposableOnlyScopeMarker = "-- MDGSM_EXECUTION_SCOPE: DISPOSABLE_ONLY";
     private static readonly Regex MigrationFileName = new(
         @"^(?<version>[0-9]{4})_(?<name>[a-z0-9_]+)\.sql$",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
@@ -37,17 +38,15 @@ public sealed class DatabaseMigrationRunner
         await using var connection = new NpgsqlConnection(builder.ConnectionString);
         await connection.OpenAsync(cancellationToken);
 
-        if (requireDisposableMarker)
+        await using var markerCommand = new NpgsqlCommand(
+            "SELECT COALESCE(shobj_description(oid, 'pg_database'), '') " +
+            "FROM pg_database WHERE datname = current_database();", connection);
+        var databaseMarker = (string?)await markerCommand.ExecuteScalarAsync(cancellationToken) ?? string.Empty;
+        var isDisposableDatabase = databaseMarker.Contains(DisposableMarker, StringComparison.Ordinal);
+        if (requireDisposableMarker && !isDisposableDatabase)
         {
-            await using var markerCommand = new NpgsqlCommand(
-                "SELECT COALESCE(shobj_description(oid, 'pg_database'), '') " +
-                "FROM pg_database WHERE datname = current_database();", connection);
-            var marker = (string?)await markerCommand.ExecuteScalarAsync(cancellationToken) ?? string.Empty;
-            if (!marker.Contains(DisposableMarker, StringComparison.Ordinal))
-            {
-                throw new InvalidOperationException(
-                    $"Database '{connection.Database}' is not marked {DisposableMarker}; refusing to migrate it.");
-            }
+            throw new InvalidOperationException(
+                $"Database '{connection.Database}' is not marked {DisposableMarker}; refusing to migrate it.");
         }
 
         if (migrationLoginRole is not null && schemaOwnerRole is not null)
@@ -107,11 +106,31 @@ public sealed class DatabaseMigrationRunner
 
         var highestAppliedVersion = applied.Keys.DefaultIfEmpty(0).Max();
         var newlyApplied = new List<int>();
+        var skippedDisposableOnlyVersions = new List<int>();
         foreach (var migration in migrations)
         {
             if (applied.ContainsKey(migration.Version))
             {
                 continue;
+            }
+
+            if (migration.RequiresDisposableDatabase && !isDisposableDatabase)
+            {
+                if (applied.Keys.Any(version => version > migration.Version))
+                {
+                    throw new InvalidOperationException(
+                        $"Disposable-only migration {migration.Version} is missing below an already-applied migration; refusing to continue.");
+                }
+
+                skippedDisposableOnlyVersions.Add(migration.Version);
+                continue;
+            }
+
+            if (skippedDisposableOnlyVersions.Count > 0)
+            {
+                throw new InvalidOperationException(
+                    $"Cannot apply migration {migration.Version} while earlier disposable-only migration(s) " +
+                    $"{string.Join(",", skippedDisposableOnlyVersions)} remain unapplied; refusing to create a migration-history gap.");
             }
 
             if (migration.Version < highestAppliedVersion)
@@ -178,7 +197,7 @@ public sealed class DatabaseMigrationRunner
                 exception);
         }
 
-        return new MigrationRunResult(connection.Database, newlyApplied, applied.Count);
+        return new MigrationRunResult(connection.Database, newlyApplied, applied.Count, skippedDisposableOnlyVersions);
     }
 
     private static async Task AssumeRegisteredSchemaOwnerAsync(
@@ -249,6 +268,17 @@ public sealed class DatabaseMigrationRunner
     internal static IReadOnlyList<string> SplitPostgreSqlStatements(string script) =>
         PostgreSqlStatementSplitter.Split(script);
 
+    internal static bool IsDisposableOnlyMigration(string sql)
+    {
+        ArgumentNullException.ThrowIfNull(sql);
+        return sql.Split('\n')
+            .Take(8)
+            .Any(line => string.Equals(
+                line.Trim().TrimEnd('\r'),
+                DisposableOnlyScopeMarker,
+                StringComparison.Ordinal));
+    }
+
     private static IReadOnlyList<MigrationArtifact> LoadMigrations()
     {
         var assemblies = new[]
@@ -285,7 +315,7 @@ public sealed class DatabaseMigrationRunner
 
                 var version = int.Parse(match.Groups["version"].Value, System.Globalization.CultureInfo.InvariantCulture);
                 var sha256 = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sql))).ToLowerInvariant();
-                migrations.Add(new MigrationArtifact(version, Path.GetFileNameWithoutExtension(fileName), sql, sha256));
+                migrations.Add(new MigrationArtifact(version, Path.GetFileNameWithoutExtension(fileName), sql, sha256, IsDisposableOnlyMigration(sql)));
             }
         }
 
@@ -303,10 +333,11 @@ public sealed class DatabaseMigrationRunner
         return ordered;
     }
 
-    private sealed record MigrationArtifact(int Version, string Name, string Sql, string Sha256);
+    private sealed record MigrationArtifact(int Version, string Name, string Sql, string Sha256, bool RequiresDisposableDatabase);
 }
 
 public sealed record MigrationRunResult(
     string DatabaseName,
     IReadOnlyList<int> NewlyAppliedVersions,
-    int PreviouslyAppliedCount);
+    int PreviouslyAppliedCount,
+    IReadOnlyList<int> SkippedDisposableOnlyVersions);
