@@ -25,7 +25,42 @@ END;
 $execution_scope_gate$;
 
 DO $preflight$
+DECLARE
+    v_accounts integer;
+    v_field_rows integer;
+    v_na_total integer;
+    v_na_parent integer;
+    v_na_dimensions integer;
+    v_na_effective_to integer;
+    v_na_header integer;
 BEGIN
+    SELECT count(*)::integer INTO v_accounts FROM accounting.coa_current_account_definitions;
+    SELECT count(*)::integer INTO v_field_rows FROM accounting.coa_current_account_canonical_fields;
+    SELECT count(*)::integer INTO v_na_total
+      FROM accounting.coa_account_canonical_field_evidence e
+      JOIN accounting.coa_current_account_definitions d
+        ON d.account_code=e.account_code AND d.definition_version=e.definition_version
+     WHERE e.field_status='NOT_APPLICABLE';
+    SELECT count(*)::integer INTO v_na_parent
+      FROM accounting.coa_account_canonical_field_evidence e
+      JOIN accounting.coa_current_account_definitions d
+        ON d.account_code=e.account_code AND d.definition_version=e.definition_version
+     WHERE e.field_status='NOT_APPLICABLE' AND e.field_name='ParentAccountId';
+    SELECT count(*)::integer INTO v_na_dimensions
+      FROM accounting.coa_account_canonical_field_evidence e
+      JOIN accounting.coa_current_account_definitions d
+        ON d.account_code=e.account_code AND d.definition_version=e.definition_version
+     WHERE e.field_status='NOT_APPLICABLE' AND e.field_name='Dimensions';
+    SELECT count(*)::integer INTO v_na_effective_to
+      FROM accounting.coa_account_canonical_field_evidence e
+      JOIN accounting.coa_current_account_definitions d
+        ON d.account_code=e.account_code AND d.definition_version=e.definition_version
+     WHERE e.field_status='NOT_APPLICABLE' AND e.field_name='EffectiveTo';
+    SELECT count(*)::integer INTO v_na_header
+      FROM accounting.coa_account_canonical_field_evidence e
+      JOIN accounting.coa_current_account_definitions d
+        ON d.account_code=e.account_code AND d.definition_version=e.definition_version
+     WHERE e.field_status='NOT_APPLICABLE' AND e.field_name IN ('Nature','NormalBalance');
     IF to_regclass('accounting.coa_account_canonical_field_evidence') IS NULL
        OR to_regclass('accounting.coa_current_account_canonical_fields') IS NULL
        OR to_regclass('accounting.coa_account_definition_sources') IS NULL
@@ -70,7 +105,8 @@ BEGIN
             JOIN accounting.coa_current_account_definitions d
               ON d.account_code=e.account_code AND d.definition_version=e.definition_version
             WHERE e.field_status='NOT_APPLICABLE' AND e.field_name IN ('Nature','NormalBalance'))<>8 THEN
-        RAISE EXCEPTION 'Migration 0063 requires the audited 81-account/2430-field baseline and exact 157 N/A partition (61 ParentAccountId, 7 Dimensions, 81 EffectiveTo, 8 header Nature/NormalBalance).'
+        RAISE EXCEPTION 'Migration 0063 baseline mismatch: accounts %, fields %, N/A total %, ParentAccountId %, Dimensions %, EffectiveTo %, header Nature/NormalBalance %; expected 81|2430|157|61|7|81|8.',
+            v_accounts,v_field_rows,v_na_total,v_na_parent,v_na_dimensions,v_na_effective_to,v_na_header
             USING ERRCODE='55000';
     END IF;
 
