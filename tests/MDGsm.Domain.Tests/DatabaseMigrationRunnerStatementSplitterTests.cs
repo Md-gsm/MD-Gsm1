@@ -45,8 +45,12 @@ public sealed class DatabaseMigrationRunnerStatementSplitterTests
     [InlineData("mdgsm", "MDGSM_DISPOSABLE_TEST_DB;windows-preview-installer-ci;12345;1", "true", "true", "99999", "1", false)]
     [InlineData("mdgsm", "MDGSM_DISPOSABLE_TEST_DB;windows-preview-installer-ci;12345;1", "true", "false", "12345", "1", false)]
     [InlineData("mdgsm_ci_disposable_12345_1", "MDGSM_DISPOSABLE_TEST_DB;ci;12345;1", null, null, null, null, true)]
+    [InlineData("mdgsm_stage7_disposable_20261231_101530", "MDGSM_DISPOSABLE_TEST_DB;stage7;20261231;101530", null, null, null, null, true)]
+    [InlineData("mdgsm_first_run_org_12345_0123456789abcdef0123456789abcdef", "MDGSM_DISPOSABLE_TEST_DB;first-run-organization-integration;12345;0123456789abcdef0123456789abcdef", null, null, null, null, true)]
+    [InlineData("mdgsm_first_run_org_12345_0123456789abcdef0123456789abcdef", "MDGSM_DISPOSABLE_TEST_DB;first-run-organization-integration;12345;ffffffffffffffffffffffffffffffff", null, null, null, null, false)]
+    [InlineData("mdgsm_production", "MDGSM_DISPOSABLE_TEST_DB;copied-marker;12345;1", null, null, null, null, false)]
     [InlineData("mdgsm", "", "true", "true", "12345", "1", false)]
-    public void Installer_database_requires_the_active_run_scoped_ci_marker(
+    public void Migration_scope_requires_an_exact_run_scoped_database_marker(
         string databaseName,
         string databaseMarker,
         string? githubActions,
