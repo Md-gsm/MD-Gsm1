@@ -285,27 +285,41 @@ public sealed class DatabaseMigrationRunner
         ArgumentNullException.ThrowIfNull(databaseName);
         ArgumentNullException.ThrowIfNull(databaseMarker);
 
-        if (!databaseMarker.Contains(DisposableMarker, StringComparison.Ordinal))
+        if (string.Equals(databaseName, "mdgsm", StringComparison.Ordinal))
+        {
+            if (!string.Equals(githubActions, "true", StringComparison.Ordinal) ||
+                !string.Equals(windowsInstallerCiDisposable, "true", StringComparison.Ordinal) ||
+                !IsNumericRunIdentifier(githubRunId) ||
+                !IsNumericRunIdentifier(githubRunAttempt))
+            {
+                return false;
+            }
+
+            var expectedMarker =
+                $"{DisposableMarker};windows-preview-installer-ci;{githubRunId};{githubRunAttempt}";
+            return string.Equals(databaseMarker, expectedMarker, StringComparison.Ordinal);
+        }
+
+        if (Regex.IsMatch(
+                databaseName,
+                "^(mdgsm_ci_disposable_[0-9]+_[0-9]+|mdgsm_identityaccess_disposable_[0-9]+_[0-9]+|mdgsm_stage7_disposable_[0-9]{8}_[0-9]{6})$",
+                RegexOptions.CultureInvariant))
+        {
+            return databaseMarker.StartsWith(DisposableMarker + ";", StringComparison.Ordinal);
+        }
+
+        var firstRunMatch = Regex.Match(
+            databaseName,
+            "^mdgsm_first_run_org_([0-9]+)_([0-9a-f]{32})$",
+            RegexOptions.CultureInvariant);
+        if (!firstRunMatch.Success)
         {
             return false;
         }
 
-        if (!string.Equals(databaseName, "mdgsm", StringComparison.Ordinal))
-        {
-            return true;
-        }
-
-        if (!string.Equals(githubActions, "true", StringComparison.Ordinal) ||
-            !string.Equals(windowsInstallerCiDisposable, "true", StringComparison.Ordinal) ||
-            !IsNumericRunIdentifier(githubRunId) ||
-            !IsNumericRunIdentifier(githubRunAttempt))
-        {
-            return false;
-        }
-
-        var expectedMarker =
-            $"{DisposableMarker};windows-preview-installer-ci;{githubRunId};{githubRunAttempt}";
-        return string.Equals(databaseMarker, expectedMarker, StringComparison.Ordinal);
+        var firstRunMarker =
+            $"{DisposableMarker};first-run-organization-integration;{firstRunMatch.Groups[1].Value};{firstRunMatch.Groups[2].Value}";
+        return string.Equals(databaseMarker, firstRunMarker, StringComparison.Ordinal);
     }
 
     private static bool IsNumericRunIdentifier(string? value) =>
