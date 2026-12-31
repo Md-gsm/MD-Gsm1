@@ -405,14 +405,14 @@ def main() -> int:
     if "MDGSM_WINDOWS_INSTALLER_CI_DISPOSABLE: 'true'" not in windows_installer_workflow:
         fail("Windows installer CI workflow must explicitly opt in to its run-scoped disposable database marker.")
     for token in (
-        "$applicationMigrationCount = if ($isDisposableMigrationDatabase) { 53 } else { 52 }",
-        "$applicationMigrationMaxVersion = if ($isDisposableMigrationDatabase) { 62 } else { 61 }",
+        "$applicationMigrationCount = if ($isDisposableMigrationDatabase) { 54 } else { 52 }",
+        "$applicationMigrationMaxVersion = if ($isDisposableMigrationDatabase) { 63 } else { 61 }",
     ):
         if token not in manual_journal_gate:
             fail(f"Manual Journal CI gate must respect the deployment migration boundary: {token}")
     for token in (
-        "$applicationMigrationCount = if ($isDisposableMigrationDatabase) { 53 } else { 52 }",
-        "$applicationMigrationMaxVersion = if ($isDisposableMigrationDatabase) { 62 } else { 61 }",
+        "$applicationMigrationCount = if ($isDisposableMigrationDatabase) { 54 } else { 52 }",
+        "$applicationMigrationMaxVersion = if ($isDisposableMigrationDatabase) { 63 } else { 61 }",
         "$env:GITHUB_ACTIONS -ceq 'true'",
         "$env:MDGSM_WINDOWS_INSTALLER_CI_DISPOSABLE -ceq 'true'",
         "$env:GITHUB_RUN_ID -notmatch '^[0-9]+$'",
@@ -495,7 +495,7 @@ def main() -> int:
         "mdgsm_ci_deploy_skip_$PID",
         "CREATE DATABASE $deploymentSkipDatabaseName;",
         "newlyApplied=52; previouslyApplied=0;",
-        "skippedDisposableOnly=62",
+        "skippedDisposableOnly=62,63",
         "52|61",
         "COMMENT ON DATABASE $deploymentSkipDatabaseName IS NULL",
         "information_schema.tables",
@@ -507,8 +507,8 @@ def main() -> int:
     if "TEMPLATE $databaseName" in windows_migration_runner or "DELETE FROM mdgsm_migration_history WHERE migration_version=62" in windows_migration_runner:
         fail("Windows deployment-skip proof must not clone a post-0062 schema and delete only its history row.")
     for token in (
-        "$applicationMigrationCount = if ($isDisposableMigrationDatabase) { 53 } else { 52 }",
-        "$applicationMigrationMaxVersion = if ($isDisposableMigrationDatabase) { 62 } else { 61 }",
+        "$applicationMigrationCount = if ($isDisposableMigrationDatabase) { 54 } else { 52 }",
+        "$applicationMigrationMaxVersion = if ($isDisposableMigrationDatabase) { 63 } else { 61 }",
     ):
         if token not in posting_matrix_gate:
             fail(f"Posting Matrix CI gate must respect the deployment migration boundary: {token}")
@@ -526,7 +526,7 @@ def main() -> int:
     ):
         if token not in deployment_migrator or token not in windows_provisioner:
             fail(f"Installer must bind the mdgsm disposable marker to the active GitHub run: {token}")
-    for token in ("52|61", "54|63", "skippedDisposableOnly=62"):
+    for token in ("52|61", "54|63", "skippedDisposableOnly=62,63"):
         if token not in deployment_migrator:
             fail(f"Windows deployment installer is missing the 0062 production/CI history boundary: {token}")
 
