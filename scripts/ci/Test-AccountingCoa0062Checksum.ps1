@@ -54,6 +54,33 @@ if ($LASTEXITCODE -ne 0 -or (($replay -join [Environment]::NewLine) -notmatch 'n
     throw "Migration 0062 exact replay was not a no-op: $($replay -join [Environment]::NewLine)"
 }
 
+$previousConfirmation = $env:MDGSM_UNMARKED_DB_CONFIRMATION
+$markerRemoved = $false
+try {
+    & $PsqlPath -h 127.0.0.1 -p "$Port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "COMMENT ON DATABASE $DatabaseName IS NULL;"
+    if ($LASTEXITCODE -ne 0) { throw 'Could not temporarily remove the disposable marker for the fail-closed replay proof.' }
+    $markerRemoved = $true
+    $env:MDGSM_UNMARKED_DB_CONFIRMATION = 'APPLY-TO-NON-DISPOSABLE-DATABASE'
+    $unmarked = @(& dotnet run --project $MigratorProject --configuration Release --no-build --no-restore -- --allow-unmarked-database 2>&1)
+    $unmarkedExitCode = $LASTEXITCODE
+    $unmarkedText = $unmarked -join [Environment]::NewLine
+    if ($unmarkedExitCode -eq 0 -or $unmarkedText -notmatch 'already contains disposable-only migration 62') {
+        throw "Application migration runner did not reject already-applied Migration 0062 after marker removal: $unmarkedText"
+    }
+}
+finally {
+    if ($markerRemoved) {
+        & $PsqlPath -h 127.0.0.1 -p "$Port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "COMMENT ON DATABASE $DatabaseName IS '$expectedMarker';"
+        if ($LASTEXITCODE -ne 0) { throw 'Could not restore the exact disposable marker after fail-closed replay proof.' }
+    }
+    if ($null -eq $previousConfirmation) {
+        Remove-Item Env:MDGSM_UNMARKED_DB_CONFIRMATION -ErrorAction SilentlyContinue
+    } else {
+        $env:MDGSM_UNMARKED_DB_CONFIRMATION = $previousConfirmation
+    }
+}
+Write-Host 'PASS: Migration 0062 already-applied history is rejected after disposable marker removal; original marker restored.' -ForegroundColor Green
+
 $corrupted = $false
 try {
     & $PsqlPath -h 127.0.0.1 -p "$Port" -U postgres -d $DatabaseName -v ON_ERROR_STOP=1 -c "UPDATE mdgsm_migration_history SET sha256=repeat('0',64) WHERE migration_version=62;"
