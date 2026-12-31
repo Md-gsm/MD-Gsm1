@@ -272,6 +272,18 @@ def main() -> int:
     if "INSERT INTO accounting.coa_account_decision_links" in migration:
         fail("Migration 0062 must not create decision links as a side effect.")
 
+    atomic_rollback_guard = (
+        "Atomic-rollback AccountDefinition append fixture",
+        "Disposable Migration 0062 atomic-rollback AccountDefinition append",
+        "exact latest immutable AccountDefinition version",
+        "coa_account_canonical_field_evidence",
+        "coa_account_canonical_feature_evidence",
+        "atomic rollback left partial AccountDefinition",
+    )
+    for token in atomic_rollback_guard:
+        if token not in proof:
+            fail(f"PostgreSQL proof is missing the real AccountDefinition atomic-rollback assertion: {token}")
+
     for token in (
         "server_version_num",
         "v_sources<>2",

@@ -436,6 +436,9 @@ $immutability$;
 DO $atomic_rollback$
 DECLARE
     v_seed accounting.coa_conflict_resolution_evidence%ROWTYPE;
+    v_original_version integer;
+    v_attempted_version integer;
+    v_rolled_back_version integer;
 BEGIN
     SELECT * INTO v_seed
       FROM accounting.coa_conflict_resolution_evidence
@@ -443,44 +446,148 @@ BEGIN
        AND conflict_id='COA-110701-TAX-ROLE'
        AND account_code='110701'
      ORDER BY definition_version DESC LIMIT 1;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Migration 0062 atomic rollback fixture could not locate its exact seeded evidence.';
+    END IF;
+
+    SELECT definition_version
+      INTO v_original_version
+      FROM accounting.coa_current_account_definitions
+     WHERE account_code='110701';
+    IF NOT FOUND OR v_original_version IS DISTINCT FROM v_seed.definition_version THEN
+        RAISE EXCEPTION 'Migration 0062 atomic rollback fixture requires evidence bound to the exact current AccountDefinition version.';
+    END IF;
+    v_attempted_version := v_original_version + 1;
 
     BEGIN
-        INSERT INTO accounting.coa_conflict_catalog_sources
-            (catalog_version,source_id,source_path,source_sha256,source_blob_sha,
-             decision_ref,decision_version,catalog_snapshot)
-        SELECT 2,source_id,source_path,source_sha256,source_blob_sha,
-               decision_ref,decision_version,catalog_snapshot
-          FROM accounting.coa_conflict_catalog_sources
-         WHERE catalog_version=1 AND source_id=v_seed.source_id;
+        -- Atomic-rollback AccountDefinition append fixture: all definition,
+        -- field, feature, source and channel receipts are inserted before the
+        -- deliberately stale Migration 0062 evidence insert fails.
+        INSERT INTO accounting.coa_account_definitions
+            (account_code,definition_version,canonical_title_fa,canonical_title_en,parent_account_code,
+             canonical_level,account_class,nature,normal_balance,postable,direct_posting_allowed,
+             subledger_contract,tax_mode_constraint,effective_from,effective_to,
+             canonical_status,release_scope,posting_eligibility,definition_reason,account_status,
+             dimensions,recognition_rule)
+        SELECT account_code,definition_version+1,canonical_title_fa,canonical_title_en,parent_account_code,
+               canonical_level,account_class,nature,normal_balance,postable,direct_posting_allowed,
+               subledger_contract,tax_mode_constraint,effective_from,effective_to,
+               canonical_status,release_scope,posting_eligibility,
+               'Disposable Migration 0062 atomic-rollback AccountDefinition append',account_status,
+               dimensions,recognition_rule
+          FROM accounting.coa_current_account_definitions
+         WHERE account_code='110701';
 
-        INSERT INTO accounting.coa_conflict_catalog_account_links
-            (catalog_version,source_id,conflict_id,account_code,account_id,
-             decision_ref,decision_version,resolution_status,entry_snapshot)
-        SELECT 2,source_id,conflict_id,account_code,account_id,
-               decision_ref,decision_version,resolution_status,entry_snapshot
-          FROM accounting.coa_conflict_catalog_account_links
-         WHERE catalog_version=1
-           AND source_id=v_seed.source_id
-           AND conflict_id=v_seed.conflict_id
-           AND account_code=v_seed.account_code;
+        INSERT INTO accounting.coa_account_definition_sources
+            (account_code,definition_version,attribute_name,source_kind,evidence_status,
+             source_ref,source_version,source_locator,source_value,decision_ref,decision_version)
+        SELECT account_code,definition_version,'account_status','OWNER_DECISION','OWNER_DECISION_REFERENCE',
+               'COA-OWNER-ACTIVATE-ALL-81-20261226',1,
+               'Disposable atomic-rollback fixture; lifecycle status copied unchanged as ACTIVE',
+               '"ACTIVE"'::jsonb,'COA-OWNER-ACTIVATE-ALL-81-20261226',1
+          FROM accounting.coa_current_account_definitions
+         WHERE account_code='110701';
 
+        INSERT INTO accounting.coa_account_canonical_feature_evidence (
+            account_code,definition_version,feature_name,feature_status,canonical_value,
+            source_kind,source_evidence_status,source_ref,source_version,source_locator,rationale
+        )
+        SELECT d.account_code,d.definition_version,f.feature_name,'BLOCKED',f.canonical_value,
+               'SOURCE_REGISTER','UNRESOLVED','COA-76-SOURCE-REGISTER',1,
+               'Disposable Migration 0062 atomic-rollback fixture',
+               'Atomic rollback test only; no canonical approval or Posting authority is asserted.'
+          FROM accounting.coa_current_account_definitions d
+          CROSS JOIN LATERAL (VALUES
+             ('AccountClass',COALESCE(to_jsonb(d.account_class),'null'::jsonb)),
+             ('Nature',COALESCE(to_jsonb(d.nature),'null'::jsonb)),
+             ('NormalBalance',COALESCE(to_jsonb(d.normal_balance),'null'::jsonb)),
+             ('EffectiveFrom',COALESCE(to_jsonb(d.effective_from),'null'::jsonb)),
+             ('EffectiveTo',COALESCE(to_jsonb(d.effective_to),'null'::jsonb)),
+             ('LifecycleStatus',COALESCE(to_jsonb(d.account_status),'null'::jsonb)),
+             ('Postable',COALESCE(to_jsonb(d.postable),'null'::jsonb)),
+             ('DirectPostingAllowed',COALESCE(to_jsonb(d.direct_posting_allowed),'null'::jsonb)),
+             ('SubledgerContract',COALESCE(to_jsonb(d.subledger_contract),'null'::jsonb)),
+             ('Dimensions',COALESCE(d.dimensions,'null'::jsonb)),
+             ('TaxModeConstraint',COALESCE(to_jsonb(d.tax_mode_constraint),'null'::jsonb)),
+             ('RecognitionRule',COALESCE(to_jsonb(d.recognition_rule),'null'::jsonb))
+          ) f(feature_name,canonical_value)
+         WHERE d.account_code='110701';
+
+        INSERT INTO accounting.coa_account_canonical_field_evidence
+            (account_code,definition_version,field_name,field_status,canonical_value,candidate_value,
+             source_kind,source_evidence_status,source_ref,source_version,source_locator,
+             decision_ref,decision_version,rationale)
+        SELECT d.account_code,d.definition_version,e.field_name,e.field_status,
+               CASE WHEN e.field_name='DefinitionVersion'
+                    THEN to_jsonb(d.definition_version::text) ELSE e.canonical_value END,
+               e.candidate_value,e.source_kind,e.source_evidence_status,e.source_ref,e.source_version,
+               e.source_locator,e.decision_ref,e.decision_version,e.rationale
+          FROM accounting.coa_current_account_definitions d
+          JOIN accounting.coa_account_canonical_field_evidence e
+            ON e.account_code=d.account_code
+           AND e.definition_version=d.definition_version-1
+         WHERE d.account_code='110701';
+
+        INSERT INTO accounting.coa_account_channel_dispositions
+            (account_code,definition_version,channel,disposition,blocker_code,rationale,evidence_ref,evidence_locator)
+        SELECT d.account_code,d.definition_version,c.channel,c.disposition,c.blocker_code,
+               c.rationale,c.evidence_ref,c.evidence_locator
+          FROM accounting.coa_current_account_definitions d
+          JOIN accounting.coa_account_channel_dispositions c
+            ON c.account_code=d.account_code
+           AND c.definition_version=d.definition_version-1
+         WHERE d.account_code='110701'
+         ORDER BY c.channel;
+
+        -- The old evidence row is otherwise exact and allowlisted, but its
+        -- AccountDefinition version is now stale. The database guard must reject it.
         INSERT INTO accounting.coa_conflict_resolution_evidence
             (catalog_version,source_id,conflict_id,account_code,account_id,definition_version,
              decision_ref,decision_version,resolution_status,resolution_snapshot)
         VALUES
-            (2,v_seed.source_id,v_seed.conflict_id,v_seed.account_code,v_seed.account_id,
-             v_seed.definition_version-1,v_seed.decision_ref,v_seed.decision_version,
+            (v_seed.catalog_version,v_seed.source_id,v_seed.conflict_id,v_seed.account_code,
+             v_seed.account_id,v_original_version,v_seed.decision_ref,v_seed.decision_version,
              v_seed.resolution_status,v_seed.resolution_snapshot);
 
         RAISE EXCEPTION 'Migration 0062 atomic rollback fixture unexpectedly accepted stale evidence.' USING ERRCODE='P0001';
     EXCEPTION WHEN SQLSTATE '23514' THEN
-        IF position('exact latest immutable AccountDefinition version' IN SQLERRM)=0 THEN RAISE; END IF;
+        IF position('exact latest immutable AccountDefinition version' IN SQLERRM)=0 THEN
+            RAISE;
+        END IF;
     END;
 
-    IF EXISTS (SELECT 1 FROM accounting.coa_conflict_catalog_sources WHERE catalog_version=2)
-       OR EXISTS (SELECT 1 FROM accounting.coa_conflict_catalog_account_links WHERE catalog_version=2)
-       OR EXISTS (SELECT 1 FROM accounting.coa_conflict_resolution_evidence WHERE catalog_version=2) THEN
-        RAISE EXCEPTION 'Migration 0062 failed atomic rollback: partial catalog/allowlist/evidence v2 rows remain.';
+    SELECT definition_version
+      INTO v_rolled_back_version
+      FROM accounting.coa_current_account_definitions
+     WHERE account_code='110701';
+
+    IF v_rolled_back_version IS DISTINCT FROM v_original_version
+       OR EXISTS (
+           SELECT 1 FROM accounting.coa_account_definitions
+            WHERE account_code='110701' AND definition_version=v_attempted_version
+       )
+       OR EXISTS (
+           SELECT 1 FROM accounting.coa_account_definition_sources
+            WHERE account_code='110701' AND definition_version=v_attempted_version
+       )
+       OR EXISTS (
+           SELECT 1 FROM accounting.coa_account_canonical_feature_evidence
+            WHERE account_code='110701' AND definition_version=v_attempted_version
+       )
+       OR EXISTS (
+           SELECT 1 FROM accounting.coa_account_canonical_field_evidence
+            WHERE account_code='110701' AND definition_version=v_attempted_version
+       )
+       OR EXISTS (
+           SELECT 1 FROM accounting.coa_account_channel_dispositions
+            WHERE account_code='110701' AND definition_version=v_attempted_version
+       )
+       OR EXISTS (
+           SELECT 1 FROM accounting.coa_conflict_resolution_evidence
+            WHERE catalog_version=1 AND conflict_id=v_seed.conflict_id
+              AND account_code='110701' AND definition_version=v_attempted_version
+       ) THEN
+        RAISE EXCEPTION 'Migration 0062 atomic rollback left partial AccountDefinition, provenance, Canonical or evidence rows.';
     END IF;
 END;
 $atomic_rollback$;
