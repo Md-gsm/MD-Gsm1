@@ -602,7 +602,7 @@ try {
         $deploymentSkipText = $deploymentSkipOutput -join '|'
         if ($deploymentSkipExit -ne 0 -or
             $deploymentSkipText -notmatch 'newlyApplied=52; previouslyApplied=0;' -or
-            $deploymentSkipText -notmatch 'skippedDisposableOnly=62,63,63') {
+            $deploymentSkipText -notmatch 'skippedDisposableOnly=62,63') {
             throw 'The fresh unmarked deployment migration runner did not apply exactly the 52 production-authorized migrations and skip only disposable-only Migrations 0062 and 0063.'
         }
         $deploymentSkipHistory = & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $deploymentSkipDatabaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
