@@ -187,6 +187,18 @@ try {
     $runtimeGrantProof = & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT (has_schema_privilege('mdgsm_runtime','identity','USAGE') AND has_schema_privilege('mdgsm_runtime','organization','USAGE') AND has_schema_privilege('mdgsm_runtime','accounting','USAGE') AND NOT has_schema_privilege('mdgsm_runtime','organization','CREATE') AND NOT has_schema_privilege('mdgsm_runtime','accounting','CREATE') AND NOT has_schema_privilege('mdgsm_runtime','identity','CREATE') AND has_table_privilege('mdgsm_runtime','organization.audit_outbox_events','SELECT') AND has_table_privilege('mdgsm_runtime','organization.audit_outbox_events','INSERT') AND NOT has_table_privilege('mdgsm_runtime','organization.audit_outbox_events','UPDATE') AND has_table_privilege('mdgsm_runtime','accounting.fiscal_periods','SELECT') AND has_table_privilege('mdgsm_runtime','accounting.fiscal_periods','INSERT') AND NOT has_table_privilege('mdgsm_runtime','accounting.fiscal_periods','UPDATE') AND has_table_privilege('mdgsm_runtime','identity.accounts','SELECT') AND NOT has_table_privilege('mdgsm_runtime','identity.accounts','INSERT'))::text;"
     if ($LASTEXITCODE -ne 0 -or "$runtimeGrantProof".Trim() -ne 'true') { throw 'IdentityAccess/Organization/Accounting Runtime ACL proof failed on Windows PostgreSQL 18.' }
 
+    Write-Host 'Running Accounting COA Migration 0063 exact NOT_APPLICABLE evidence guard and PostgreSQL 18 proof on Windows...'
+    $accountingCoa0063Validator = Join-Path $PSScriptRoot 'ci\validate_accounting_coa_not_applicable_evidence_0063.py'
+    $accountingCoa0063Checksum = Join-Path $PSScriptRoot 'ci\Test-AccountingCoa0063Checksum.ps1'
+    $accountingCoa0063Proof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Accounting\PostgreSQL\coa-not-applicable-evidence-0063-proof.sql'
+    foreach ($requiredFile in @($accountingCoa0063Validator,$accountingCoa0063Checksum,$accountingCoa0063Proof)) {
+        if (-not (Test-Path -LiteralPath $requiredFile)) { throw "Accounting COA Migration 0063 proof file not found: $requiredFile" }
+    }
+    & $pythonPath $accountingCoa0063Validator --repo-root (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+    if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0063 static/source-lineage validation failed on Windows.' }
+    & $accountingCoa0063Checksum -PsqlPath $psqlPath -Port $port -DatabaseName $databaseName -MigratorProject $migratorProject
+    if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0063 PostgreSQL 18 exact N/A evidence/replay/changed-checksum proof failed on Windows.' }
+
     $chartOfAccountsRuntimeProof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Accounting\PostgreSQL\chart-of-accounts-runtime-read-privileges-0052-proof.sql'
     if (-not (Test-Path -LiteralPath $chartOfAccountsRuntimeProof)) { throw "Chart of Accounts runtime read proof was not found: $chartOfAccountsRuntimeProof" }
     & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -f $chartOfAccountsRuntimeProof
@@ -566,18 +578,6 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0062 PostgreSQL 18 evidence/replay/changed-checksum proof failed on Windows.' }
     & $accountingCoa0062Concurrency -PsqlPath $psqlPath -Port $port -DatabaseName $databaseName
     if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0062 two-session advisory-lock race proof failed on Windows.' }
-
-    Write-Host 'Running Accounting COA Migration 0063 exact NOT_APPLICABLE evidence guard and PostgreSQL 18 proof on Windows...'
-    $accountingCoa0063Validator = Join-Path $PSScriptRoot 'ci\validate_accounting_coa_not_applicable_evidence_0063.py'
-    $accountingCoa0063Checksum = Join-Path $PSScriptRoot 'ci\Test-AccountingCoa0063Checksum.ps1'
-    $accountingCoa0063Proof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Accounting\PostgreSQL\coa-not-applicable-evidence-0063-proof.sql'
-    foreach ($requiredFile in @($accountingCoa0063Validator,$accountingCoa0063Checksum,$accountingCoa0063Proof)) {
-        if (-not (Test-Path -LiteralPath $requiredFile)) { throw "Accounting COA Migration 0063 proof file not found: $requiredFile" }
-    }
-    & $pythonPath $accountingCoa0063Validator --repo-root (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-    if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0063 static/source-lineage validation failed on Windows.' }
-    & $accountingCoa0063Checksum -PsqlPath $psqlPath -Port $port -DatabaseName $databaseName -MigratorProject $migratorProject
-    if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0063 PostgreSQL 18 exact N/A evidence/replay/changed-checksum proof failed on Windows.' }
 
     Write-Host 'Proving a fresh unmarked deployment database applies only production-authorized migrations and skips disposable-only Migrations 0062 and 0063...'
     $deploymentSkipDatabaseName = "mdgsm_ci_deploy_skip_$PID"
