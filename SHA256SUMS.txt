@@ -1543,7 +1543,7 @@ b50324cf6562e09774dc9ac7ece72c578bdd9c6ce73c078add0ca6b6b1536af4  tests/MDGsm.Do
 05b175a90abedccddadc02acbbd5df0f4d94ecd9c4d4bd76f5d70eabe7674fad  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-conflict-resolution-evidence-0062-proof.sql
 a7c7084194dbdea5d89c08faa20e78b62e846194df387df1dfc8760aec3d29a9  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-domain-field-evidence-0060-proof.sql
 6625d0c426b798a4989450c2c11d99af557c54e8a0121e959c378c5fb1d2320e  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-header-nature-balance-0061-proof.sql
-e3bac9620b3fcbce8fa55ee06736912e7e5fe94c519dd7b61ab6a27109a76248  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-not-applicable-evidence-0063-proof.sql
+8f568448f028ff1ee14bef329c46e24f33b8beb198a2b99dc37c001b8efbb09e  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-not-applicable-evidence-0063-proof.sql
 477f088133968d161a70fea3cad16edd3404a60f074d306e452f5783fc9ef20a  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/finance-7d-acceptance-proof.sql
 f9261d9ffe9fc29af8fbb31d03a366db4369b94c59a1d51e37d6e407767080e2  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/fiscal-period-lifecycle-0055-proof.sql
 786a3a5a1f9362a627fa6a36adeb50207a9dbfa61f373cf36526bf0f0fdc6533  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/initial-fiscal-period-0009-proof.sql
