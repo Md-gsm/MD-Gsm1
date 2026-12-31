@@ -120,6 +120,24 @@ def main() -> int:
     if "Migration_0063_is_embedded_with_disposable_only_execution_scope" not in statement_tests:
         fail("Migration runner statement-splitter tests must pin 0063 as disposable-only.")
 
+    manifest_entries: dict[str, str] = {}
+    for line in manifest.splitlines():
+        match = re.fullmatch(r"([0-9a-f]{64})  (.+)", line)
+        if match:
+            manifest_entries[match.group(2)] = match.group(1)
+
+    for line in registry.splitlines():
+        if not line.startswith("|"):
+            continue
+        path_match = re.search(r"`(database/migrations/[^\`]+\.sql)`", line)
+        digest_match = re.search(r"SQL SHA-256 `([0-9a-f]{64})`", line)
+        if not path_match or not digest_match:
+            continue
+        registered_path = path_match.group(1)
+        manifest_digest = manifest_entries.get(registered_path)
+        if manifest_digest is None or manifest_digest != digest_match.group(1):
+            fail(f"Migration registry SHA-256 is not pinned to the source manifest: {registered_path}")
+
     digest = sha256(root / migration_path)
     rows = re.findall(r"^([0-9a-f]{64})  " + re.escape(migration_path) + r"$", manifest, re.MULTILINE)
     if rows != [digest]:
