@@ -74,13 +74,40 @@ $prerequisite_check$;
 -- below is still required by each insert and is deliberately identical to 0037/0059.
 LOCK TABLE accounting.coa_account_registry,
            accounting.coa_account_definitions,
+           accounting.coa_account_definition_sources,
+           accounting.coa_account_canonical_field_evidence,
+           accounting.coa_account_canonical_feature_evidence,
+           accounting.coa_account_channel_dispositions,
+           accounting.opening_balance_account_eligibility,
            accounting.coa_decision_evidence,
            accounting.coa_financial_events,
            accounting.coa_account_decision_links,
-           accounting.coa_account_channel_dispositions,
            accounting.posting_rule_versions,
            accounting.posting_source_module_registry
     IN SHARE ROW EXCLUSIVE MODE;
+
+-- Capture exact before-state for every existing authority this migration must not
+-- alter. JSONB row snapshots are compared in both directions after seeding, under
+-- the same transaction and table locks. This includes the sole Migration 0050
+-- Opening Balance eligibility authority and the derived current access projections.
+CREATE TEMP TABLE coa_0062_baseline_invariants ON COMMIT DROP AS
+SELECT 'coa_account_registry'::text AS object_name,to_jsonb(r) AS row_snapshot FROM accounting.coa_account_registry r
+UNION ALL SELECT 'coa_account_definitions',to_jsonb(d) FROM accounting.coa_account_definitions d
+UNION ALL SELECT 'coa_account_definition_sources',to_jsonb(s) FROM accounting.coa_account_definition_sources s
+UNION ALL SELECT 'coa_current_account_definitions',to_jsonb(d) FROM accounting.coa_current_account_definitions d
+UNION ALL SELECT 'coa_account_decision_links',to_jsonb(l) FROM accounting.coa_account_decision_links l
+UNION ALL SELECT 'coa_account_canonical_field_evidence',to_jsonb(e) FROM accounting.coa_account_canonical_field_evidence e
+UNION ALL SELECT 'coa_account_canonical_feature_evidence',to_jsonb(e) FROM accounting.coa_account_canonical_feature_evidence e
+UNION ALL SELECT 'coa_account_channel_dispositions',to_jsonb(d) FROM accounting.coa_account_channel_dispositions d
+UNION ALL SELECT 'opening_balance_account_eligibility',to_jsonb(e) FROM accounting.opening_balance_account_eligibility e
+UNION ALL SELECT 'opening_balance_current_account_eligibility',to_jsonb(e) FROM accounting.opening_balance_current_account_eligibility e
+UNION ALL SELECT 'coa_current_account_canonical_completion',to_jsonb(c) FROM accounting.coa_current_account_canonical_completion c
+UNION ALL SELECT 'coa_financial_events',to_jsonb(e) FROM accounting.coa_financial_events e
+UNION ALL SELECT 'posting_rule_versions',to_jsonb(r) FROM accounting.posting_rule_versions r
+UNION ALL SELECT 'posting_source_module_registry',to_jsonb(s) FROM accounting.posting_source_module_registry s;
+
+CREATE TEMP TABLE coa_0062_baseline_decision_evidence ON COMMIT DROP AS
+SELECT to_jsonb(d) AS row_snapshot FROM accounting.coa_decision_evidence d;
 
 DO $baseline_preflight$
 BEGIN
@@ -634,6 +661,23 @@ SELECT l.catalog_version,l.source_id,l.conflict_id,l.account_code,l.account_id,
  WHERE l.catalog_version=1
  ORDER BY l.account_code,l.conflict_id;
 
+-- Re-read the same protected authorities after all Migration 0062 inserts.
+CREATE TEMP TABLE coa_0062_current_invariants ON COMMIT DROP AS
+SELECT 'coa_account_registry'::text AS object_name,to_jsonb(r) AS row_snapshot FROM accounting.coa_account_registry r
+UNION ALL SELECT 'coa_account_definitions',to_jsonb(d) FROM accounting.coa_account_definitions d
+UNION ALL SELECT 'coa_account_definition_sources',to_jsonb(s) FROM accounting.coa_account_definition_sources s
+UNION ALL SELECT 'coa_current_account_definitions',to_jsonb(d) FROM accounting.coa_current_account_definitions d
+UNION ALL SELECT 'coa_account_decision_links',to_jsonb(l) FROM accounting.coa_account_decision_links l
+UNION ALL SELECT 'coa_account_canonical_field_evidence',to_jsonb(e) FROM accounting.coa_account_canonical_field_evidence e
+UNION ALL SELECT 'coa_account_canonical_feature_evidence',to_jsonb(e) FROM accounting.coa_account_canonical_feature_evidence e
+UNION ALL SELECT 'coa_account_channel_dispositions',to_jsonb(d) FROM accounting.coa_account_channel_dispositions d
+UNION ALL SELECT 'opening_balance_account_eligibility',to_jsonb(e) FROM accounting.opening_balance_account_eligibility e
+UNION ALL SELECT 'opening_balance_current_account_eligibility',to_jsonb(e) FROM accounting.opening_balance_current_account_eligibility e
+UNION ALL SELECT 'coa_current_account_canonical_completion',to_jsonb(c) FROM accounting.coa_current_account_canonical_completion c
+UNION ALL SELECT 'coa_financial_events',to_jsonb(e) FROM accounting.coa_financial_events e
+UNION ALL SELECT 'posting_rule_versions',to_jsonb(r) FROM accounting.posting_rule_versions r
+UNION ALL SELECT 'posting_source_module_registry',to_jsonb(s) FROM accounting.posting_source_module_registry s;
+
 DO $postconditions$
 DECLARE
     v_entries integer;
@@ -646,6 +690,39 @@ DECLARE
     v_exact_bindings integer;
     v_excluded_catalog_pairs integer;
 BEGIN
+    IF EXISTS (
+        SELECT object_name,row_snapshot FROM pg_temp.coa_0062_baseline_invariants
+        EXCEPT ALL
+        SELECT object_name,row_snapshot FROM pg_temp.coa_0062_current_invariants
+    ) OR EXISTS (
+        SELECT object_name,row_snapshot FROM pg_temp.coa_0062_current_invariants
+        EXCEPT ALL
+        SELECT object_name,row_snapshot FROM pg_temp.coa_0062_baseline_invariants
+    ) THEN
+        RAISE EXCEPTION 'Migration 0062 changed an existing COA Registry/Definition, 30-field Domain evidence, 12-feature evidence, channel disposition, Opening Balance eligibility, 39-event, decision-link or Posting authority row.'
+            USING ERRCODE='55000';
+    END IF;
+
+    IF EXISTS (
+        SELECT row_snapshot FROM pg_temp.coa_0062_baseline_decision_evidence
+        EXCEPT ALL
+        SELECT to_jsonb(d) FROM accounting.coa_decision_evidence d
+    ) OR EXISTS (
+        SELECT 1 FROM accounting.coa_decision_evidence d
+        WHERE NOT EXISTS (
+            SELECT 1 FROM pg_temp.coa_0062_baseline_decision_evidence b
+             WHERE b.row_snapshot=to_jsonb(d)
+        )
+          AND NOT (
+              (d.decision_ref='COA-STAGE1-CONFLICT-RESOLUTION-OWNER-001' AND d.decision_version=1)
+              OR
+              (d.decision_ref='COA-STAGE1-REMAINING-ACTIVATION-OWNER-001' AND d.decision_version=1)
+          )
+    ) THEN
+        RAISE EXCEPTION 'Migration 0062 modified prior decision evidence or inserted an unapproved Owner DecisionRef/Version.'
+            USING ERRCODE='55000';
+    END IF;
+
     SELECT COALESCE(sum(jsonb_array_length(catalog_snapshot)),0)::integer
       INTO v_entries
       FROM accounting.coa_conflict_catalog_sources
