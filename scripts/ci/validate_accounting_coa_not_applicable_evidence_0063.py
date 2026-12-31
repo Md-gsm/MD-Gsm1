@@ -36,6 +36,18 @@ def main() -> int:
     migration = read(root, migration_path)
     proof = read(root, proof_path)
     header_proof = read(root, header_proof_path)
+    carry_forward_proofs = [
+        "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0037-concurrency-first.sql",
+        "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0038-concurrency-first.sql",
+        "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0039-concurrency-first.sql",
+        "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-conflict-resolution-0062-concurrency-first.sql",
+        "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-conflict-resolution-evidence-0062-proof.sql",
+        "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/chart-of-accounts-0040-proof.sql",
+        header_proof_path,
+    ]
+    for carry_path in carry_forward_proofs:
+        if "Migration 0063 projection: unsupported legacy EffectiveTo N/A remains blocked." not in read(root, carry_path):
+            fail(f"{carry_path} must carry unsupported legacy EffectiveTo N/A forward as BLOCKED.")
     runner = read(root, runner_path)
     manifest = read(root, "SHA256SUMS.txt")
     registry = read(root, "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md")
