@@ -473,7 +473,10 @@ def main() -> int:
     for token in (
         "$env:GITHUB_ACTIONS -ceq 'true'",
         "$env:MDGSM_WINDOWS_INSTALLER_CI_DISPOSABLE -ceq 'true'",
-        "$env:GITHUB_RUN_ID -match '^[0-9]+$'",
+        "-not [string]::IsNullOrWhiteSpace($migrationCiRunId)",
+        "$migrationCiRunId -notmatch '[^0-9]'",
+        "-not [string]::IsNullOrWhiteSpace($migrationCiRunAttempt)",
+        "$migrationCiRunAttempt -notmatch '[^0-9]'",
         "$databaseMarker -ceq ('MDGSM_DISPOSABLE_TEST_DB;windows-preview-installer-ci;' +",
     ):
         if token not in deployment_migrator or token not in windows_provisioner:
