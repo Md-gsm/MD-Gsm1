@@ -365,7 +365,238 @@ SELECT (
         Write-Host 'PASS: application migrations applied by migration_runner with SET-only schema-owner authority.'
 
         $databaseMarker = Invoke-Psql 'mdgsm' 'postgres' $script:adminPassword "SELECT COALESCE(shobj_description(oid,'pg_database'),'') FROM pg_database WHERE datname='mdgsm';"
-        $isDisposableCiDatabase = $databaseMarker.Contains('MDGSM_DISPOSABLE_TEST_DB',[StringComparison]::Ordinal)
+        $isDisposableCiDatabase = (
+            $env:GITHUB_ACTIONS -ceq 'true' -and
+            $env:MDGSM_WINDOWS_INSTALLER_CI_DISPOSABLE -ceq 'true' -and
+            $env:GITHUB_RUN_ID -match '^[0-9]+        $expectedHistory = if ($isDisposableCiDatabase) { '53|62' } else { '52|61' }
+        $history = Invoke-Psql 'mdgsm' 'postgres' $script:adminPassword "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
+        if ($history -ne $expectedHistory) {
+            throw "The application migration history '$history' does not match the authorized deployment boundary '$expectedHistory'."
+        }
+        if (-not $isDisposableCiDatabase -and (($firstOutput -join '|') -notmatch 'skippedDisposableOnly=62')) {
+            throw 'The deployment migrator did not explicitly report skipping disposable-only Migration 0062.'
+        }
+        $coaStatusMatrix = Invoke-Psql 'mdgsm' 'postgres' $script:adminPassword "SELECT count(*)::text || '|' || count(*) FILTER (WHERE account_status='INACTIVE')::text || '|' || count(*) FILTER (WHERE account_status='DRAFT')::text || '|' || count(*) FILTER (WHERE account_status='UNRESOLVED')::text || '|' || count(*) FILTER (WHERE account_status='ACTIVE')::text || '|' || count(*) FILTER (WHERE account_status='BLOCKED')::text || '|' || count(*) FILTER (WHERE account_status='RETIRED')::text || '|' || count(*) FILTER (WHERE posting_eligibility='BLOCKED' AND postable IS NOT TRUE AND direct_posting_allowed IS NOT TRUE)::text FROM accounting.coa_current_account_definitions;"
+        if ($coaStatusMatrix -ne '81|0|0|0|81|0|0|81') {
+            throw 'The Accounting COA lifecycle status matrix must show 81 ACTIVE accounts while all 81 Posting states remain fail-closed.'
+        }
+
+        $secondOutput = @(& $DatabaseMigratorPath '--allow-unmarked-database' 2>&1)
+        $secondExit = $LASTEXITCODE
+        if ($secondExit -ne 0 -or (($secondOutput -join '|') -notmatch 'newlyApplied=0;')) {
+            throw 'The second application migration run was not idempotent.'
+        }
+        Write-Host 'PASS: application Migration Runner replay verified newlyApplied=0.'
+
+        $migrationIdentity = Invoke-Psql 'mdgsm' 'migration_runner' $script:migrationPassword "SELECT session_user || '|' || current_user || '|' || current_database() || '|' || (current_setting('server_version_num')::integer / 10000)::text;"
+        if ($migrationIdentity -ne 'migration_runner|migration_runner|mdgsm|18') {
+            throw 'The migration LOGIN did not prove its exact live PostgreSQL identity.'
+        }
+    }
+    finally {
+        if ($null -eq $savedConnectionString) { Remove-Item Env:ConnectionStrings__MDGsmDatabase -ErrorAction SilentlyContinue }
+        else { $env:ConnectionStrings__MDGsmDatabase = $savedConnectionString }
+        if ($null -eq $savedLoginRole) { Remove-Item Env:MDGSM_MIGRATION_LOGIN_ROLE -ErrorAction SilentlyContinue }
+        else { $env:MDGSM_MIGRATION_LOGIN_ROLE = $savedLoginRole }
+        if ($null -eq $savedOwnerRole) { Remove-Item Env:MDGSM_MIGRATION_OWNER_ROLE -ErrorAction SilentlyContinue }
+        else { $env:MDGSM_MIGRATION_OWNER_ROLE = $savedOwnerRole }
+        if ($null -eq $savedConfirmation) { Remove-Item Env:MDGSM_UNMARKED_DB_CONFIRMATION -ErrorAction SilentlyContinue }
+        else { $env:MDGSM_UNMARKED_DB_CONFIRMATION = $savedConfirmation }
+    }
+
+    foreach ($name in @(
+        'identityaccess-runtime-role-grants.sql',
+        'organization-first-run-runtime-role-grants.sql',
+        'accounting-first-run-runtime-role-grants.sql'
+    )) {
+        $sqlPath = Join-Path $OperationsSqlDirectory $name
+        $sql = [System.IO.File]::ReadAllText($sqlPath, [System.Text.Encoding]::UTF8)
+        Invoke-Psql 'mdgsm' 'postgres' $script:adminPassword $sql | Out-Null
+        Write-Host ('PASS: restricted Runtime privileges applied: ' + $name)
+    }
+
+    $postcondition = Invoke-Psql 'mdgsm' 'postgres' $script:adminPassword @'
+SELECT (
+    (SELECT count(*) FROM pg_catalog.pg_namespace n
+      WHERE n.nspname IN ('identity','organization','accounting')
+        AND pg_catalog.pg_get_userbyid(n.nspowner)='mdgsm_schema_owner') = 3
+    AND to_regclass('organization.audit_outbox_events') IS NOT NULL
+    AND to_regclass('organization.audit_outbox_delivery') IS NOT NULL
+    AND to_regclass('organization.first_run_receipts') IS NOT NULL
+    AND to_regclass('accounting.initial_fiscal_period_receipts') IS NOT NULL
+    AND has_schema_privilege('mdgsm_runtime','organization','USAGE')
+    AND NOT has_schema_privilege('mdgsm_runtime','organization','CREATE')
+    AND has_table_privilege('mdgsm_runtime','organization.audit_outbox_events','SELECT')
+    AND has_table_privilege('mdgsm_runtime','organization.audit_outbox_events','INSERT')
+    AND NOT has_table_privilege('mdgsm_runtime','organization.audit_outbox_events','UPDATE')
+    AND has_schema_privilege('mdgsm_runtime','accounting','USAGE')
+    AND NOT has_schema_privilege('mdgsm_runtime','accounting','CREATE')
+    AND has_schema_privilege('mdgsm_runtime','identity','USAGE')
+    AND NOT has_schema_privilege('mdgsm_runtime','identity','CREATE')
+    AND has_table_privilege('mdgsm_runtime','accounting.fiscal_periods','INSERT')
+    AND NOT has_table_privilege('mdgsm_runtime','accounting.fiscal_periods','UPDATE')
+    AND has_table_privilege('mdgsm_runtime','identity.accounts','SELECT')
+    AND NOT has_table_privilege('mdgsm_runtime','identity.accounts','INSERT')
+    AND has_function_privilege(
+        'mdgsm_runtime',
+        'identity.resolve_initial_owner_binding_evidence(uuid, uuid)',
+        'EXECUTE')
+    AND (
+        SELECT pg_catalog.pg_get_userbyid(proowner)='mdgsm_schema_owner'
+        FROM pg_catalog.pg_proc
+        WHERE oid='identity.resolve_initial_owner_binding_evidence(uuid, uuid)'::regprocedure
+    )
+    AND NOT has_table_privilege('mdgsm_runtime','identity.product_owner_bindings','SELECT')
+    AND NOT has_table_privilege('mdgsm_runtime','identity.product_owner_bindings','UPDATE')
+    AND NOT has_table_privilege('mdgsm_runtime','identity.bootstrap_operations','SELECT')
+    AND NOT has_table_privilege('mdgsm_runtime','identity.bootstrap_operations','UPDATE')
+    AND NOT has_table_privilege('mdgsm_runtime','identity.bootstrap_challenges','SELECT')
+    AND NOT has_table_privilege('mdgsm_runtime','identity.bootstrap_challenges','UPDATE')
+)::text;
+'@
+    if ($postcondition -ne 'true') {
+        throw 'Post-migration IdentityAccess/Organization/Accounting Runtime ACL or O-46 reader proof failed.'
+    }
+
+    Write-Host 'PASS: all application schemas, Organization Outbox and restricted module Runtime ACLs are live in database mdgsm.'
+}
+catch {
+    if ($script:createdMigrationSecret -and
+        (Test-Path -LiteralPath $MigrationSecretPath -PathType Leaf)) {
+        Remove-Item -LiteralPath $MigrationSecretPath -Force -ErrorAction SilentlyContinue
+        $directory = Split-Path -Parent $MigrationSecretPath
+        if ($script:createdMigrationSecretDirectory -and
+            (Test-Path -LiteralPath $directory -PathType Container) -and
+            @(Get-ChildItem -LiteralPath $directory -Force -ErrorAction SilentlyContinue).Count -eq 0) {
+            Remove-Item -LiteralPath $directory -Force -ErrorAction SilentlyContinue
+        }
+    }
+    Write-Output 'APPLICATION_MIGRATIONS_FAILURE: database activation stopped; secrets and SQL diagnostics were suppressed.'
+    throw [System.InvalidOperationException]::new('Application migrations or module Runtime grant activation failed.')
+}
+finally {
+    if ($null -eq $script:savedPgPassword) { Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue }
+    else { $env:PGPASSWORD = $script:savedPgPassword }
+    $script:adminPassword = $null
+    $script:migrationPassword = $null
+}
+ -and
+            $env:GITHUB_RUN_ATTEMPT -match '^[0-9]+        $expectedHistory = if ($isDisposableCiDatabase) { '53|62' } else { '52|61' }
+        $history = Invoke-Psql 'mdgsm' 'postgres' $script:adminPassword "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
+        if ($history -ne $expectedHistory) {
+            throw "The application migration history '$history' does not match the authorized deployment boundary '$expectedHistory'."
+        }
+        if (-not $isDisposableCiDatabase -and (($firstOutput -join '|') -notmatch 'skippedDisposableOnly=62')) {
+            throw 'The deployment migrator did not explicitly report skipping disposable-only Migration 0062.'
+        }
+        $coaStatusMatrix = Invoke-Psql 'mdgsm' 'postgres' $script:adminPassword "SELECT count(*)::text || '|' || count(*) FILTER (WHERE account_status='INACTIVE')::text || '|' || count(*) FILTER (WHERE account_status='DRAFT')::text || '|' || count(*) FILTER (WHERE account_status='UNRESOLVED')::text || '|' || count(*) FILTER (WHERE account_status='ACTIVE')::text || '|' || count(*) FILTER (WHERE account_status='BLOCKED')::text || '|' || count(*) FILTER (WHERE account_status='RETIRED')::text || '|' || count(*) FILTER (WHERE posting_eligibility='BLOCKED' AND postable IS NOT TRUE AND direct_posting_allowed IS NOT TRUE)::text FROM accounting.coa_current_account_definitions;"
+        if ($coaStatusMatrix -ne '81|0|0|0|81|0|0|81') {
+            throw 'The Accounting COA lifecycle status matrix must show 81 ACTIVE accounts while all 81 Posting states remain fail-closed.'
+        }
+
+        $secondOutput = @(& $DatabaseMigratorPath '--allow-unmarked-database' 2>&1)
+        $secondExit = $LASTEXITCODE
+        if ($secondExit -ne 0 -or (($secondOutput -join '|') -notmatch 'newlyApplied=0;')) {
+            throw 'The second application migration run was not idempotent.'
+        }
+        Write-Host 'PASS: application Migration Runner replay verified newlyApplied=0.'
+
+        $migrationIdentity = Invoke-Psql 'mdgsm' 'migration_runner' $script:migrationPassword "SELECT session_user || '|' || current_user || '|' || current_database() || '|' || (current_setting('server_version_num')::integer / 10000)::text;"
+        if ($migrationIdentity -ne 'migration_runner|migration_runner|mdgsm|18') {
+            throw 'The migration LOGIN did not prove its exact live PostgreSQL identity.'
+        }
+    }
+    finally {
+        if ($null -eq $savedConnectionString) { Remove-Item Env:ConnectionStrings__MDGsmDatabase -ErrorAction SilentlyContinue }
+        else { $env:ConnectionStrings__MDGsmDatabase = $savedConnectionString }
+        if ($null -eq $savedLoginRole) { Remove-Item Env:MDGSM_MIGRATION_LOGIN_ROLE -ErrorAction SilentlyContinue }
+        else { $env:MDGSM_MIGRATION_LOGIN_ROLE = $savedLoginRole }
+        if ($null -eq $savedOwnerRole) { Remove-Item Env:MDGSM_MIGRATION_OWNER_ROLE -ErrorAction SilentlyContinue }
+        else { $env:MDGSM_MIGRATION_OWNER_ROLE = $savedOwnerRole }
+        if ($null -eq $savedConfirmation) { Remove-Item Env:MDGSM_UNMARKED_DB_CONFIRMATION -ErrorAction SilentlyContinue }
+        else { $env:MDGSM_UNMARKED_DB_CONFIRMATION = $savedConfirmation }
+    }
+
+    foreach ($name in @(
+        'identityaccess-runtime-role-grants.sql',
+        'organization-first-run-runtime-role-grants.sql',
+        'accounting-first-run-runtime-role-grants.sql'
+    )) {
+        $sqlPath = Join-Path $OperationsSqlDirectory $name
+        $sql = [System.IO.File]::ReadAllText($sqlPath, [System.Text.Encoding]::UTF8)
+        Invoke-Psql 'mdgsm' 'postgres' $script:adminPassword $sql | Out-Null
+        Write-Host ('PASS: restricted Runtime privileges applied: ' + $name)
+    }
+
+    $postcondition = Invoke-Psql 'mdgsm' 'postgres' $script:adminPassword @'
+SELECT (
+    (SELECT count(*) FROM pg_catalog.pg_namespace n
+      WHERE n.nspname IN ('identity','organization','accounting')
+        AND pg_catalog.pg_get_userbyid(n.nspowner)='mdgsm_schema_owner') = 3
+    AND to_regclass('organization.audit_outbox_events') IS NOT NULL
+    AND to_regclass('organization.audit_outbox_delivery') IS NOT NULL
+    AND to_regclass('organization.first_run_receipts') IS NOT NULL
+    AND to_regclass('accounting.initial_fiscal_period_receipts') IS NOT NULL
+    AND has_schema_privilege('mdgsm_runtime','organization','USAGE')
+    AND NOT has_schema_privilege('mdgsm_runtime','organization','CREATE')
+    AND has_table_privilege('mdgsm_runtime','organization.audit_outbox_events','SELECT')
+    AND has_table_privilege('mdgsm_runtime','organization.audit_outbox_events','INSERT')
+    AND NOT has_table_privilege('mdgsm_runtime','organization.audit_outbox_events','UPDATE')
+    AND has_schema_privilege('mdgsm_runtime','accounting','USAGE')
+    AND NOT has_schema_privilege('mdgsm_runtime','accounting','CREATE')
+    AND has_schema_privilege('mdgsm_runtime','identity','USAGE')
+    AND NOT has_schema_privilege('mdgsm_runtime','identity','CREATE')
+    AND has_table_privilege('mdgsm_runtime','accounting.fiscal_periods','INSERT')
+    AND NOT has_table_privilege('mdgsm_runtime','accounting.fiscal_periods','UPDATE')
+    AND has_table_privilege('mdgsm_runtime','identity.accounts','SELECT')
+    AND NOT has_table_privilege('mdgsm_runtime','identity.accounts','INSERT')
+    AND has_function_privilege(
+        'mdgsm_runtime',
+        'identity.resolve_initial_owner_binding_evidence(uuid, uuid)',
+        'EXECUTE')
+    AND (
+        SELECT pg_catalog.pg_get_userbyid(proowner)='mdgsm_schema_owner'
+        FROM pg_catalog.pg_proc
+        WHERE oid='identity.resolve_initial_owner_binding_evidence(uuid, uuid)'::regprocedure
+    )
+    AND NOT has_table_privilege('mdgsm_runtime','identity.product_owner_bindings','SELECT')
+    AND NOT has_table_privilege('mdgsm_runtime','identity.product_owner_bindings','UPDATE')
+    AND NOT has_table_privilege('mdgsm_runtime','identity.bootstrap_operations','SELECT')
+    AND NOT has_table_privilege('mdgsm_runtime','identity.bootstrap_operations','UPDATE')
+    AND NOT has_table_privilege('mdgsm_runtime','identity.bootstrap_challenges','SELECT')
+    AND NOT has_table_privilege('mdgsm_runtime','identity.bootstrap_challenges','UPDATE')
+)::text;
+'@
+    if ($postcondition -ne 'true') {
+        throw 'Post-migration IdentityAccess/Organization/Accounting Runtime ACL or O-46 reader proof failed.'
+    }
+
+    Write-Host 'PASS: all application schemas, Organization Outbox and restricted module Runtime ACLs are live in database mdgsm.'
+}
+catch {
+    if ($script:createdMigrationSecret -and
+        (Test-Path -LiteralPath $MigrationSecretPath -PathType Leaf)) {
+        Remove-Item -LiteralPath $MigrationSecretPath -Force -ErrorAction SilentlyContinue
+        $directory = Split-Path -Parent $MigrationSecretPath
+        if ($script:createdMigrationSecretDirectory -and
+            (Test-Path -LiteralPath $directory -PathType Container) -and
+            @(Get-ChildItem -LiteralPath $directory -Force -ErrorAction SilentlyContinue).Count -eq 0) {
+            Remove-Item -LiteralPath $directory -Force -ErrorAction SilentlyContinue
+        }
+    }
+    Write-Output 'APPLICATION_MIGRATIONS_FAILURE: database activation stopped; secrets and SQL diagnostics were suppressed.'
+    throw [System.InvalidOperationException]::new('Application migrations or module Runtime grant activation failed.')
+}
+finally {
+    if ($null -eq $script:savedPgPassword) { Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue }
+    else { $env:PGPASSWORD = $script:savedPgPassword }
+    $script:adminPassword = $null
+    $script:migrationPassword = $null
+}
+ -and
+            $databaseMarker -ceq ('MDGSM_DISPOSABLE_TEST_DB;windows-preview-installer-ci;' +
+                [string]$env:GITHUB_RUN_ID + ';' + [string]$env:GITHUB_RUN_ATTEMPT)
+        )
         $expectedHistory = if ($isDisposableCiDatabase) { '53|62' } else { '52|61' }
         $history = Invoke-Psql 'mdgsm' 'postgres' $script:adminPassword "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
         if ($history -ne $expectedHistory) {
