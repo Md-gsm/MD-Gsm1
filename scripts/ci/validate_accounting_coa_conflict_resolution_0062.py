@@ -364,7 +364,6 @@ def main() -> int:
     migration_runner_at = windows_provisioner.index("$migrationStageOutput = @(& $ApplicationMigrationScriptPath @migrationArguments)")
     if not (create_database_at < marker_at < migration_runner_at):
         fail("Windows preview installer disposable marker must be written only after fresh DB creation and before migrations.")
-
     readiness_probe = "pg_try_advisory_xact_lock(hashtext('110701'),370037)"
     if readiness_probe not in linux or "lock_held=1" not in linux or "sleep 1" in linux:
         fail("Linux two-session race must poll the exact advisory lock before starting the stale-evidence loser.")
