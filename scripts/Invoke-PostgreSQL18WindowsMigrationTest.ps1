@@ -499,9 +499,9 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Manual Journal Migration 0059 replay/changed-checksum proof failed on Windows.' }
 
     Write-Host 'Running Accounting COA Migration 0060 30-field Domain Canonical evidence proof on Windows PostgreSQL 18...'
-    $accountingCoa0060Validator = Join-Path $PSScriptRoot 'ci\\validate_accounting_coa_domain_fields_0060.py'
+    $accountingCoa0060Validator = Join-Path $PSScriptRoot 'ci\validate_accounting_coa_domain_fields_0060.py'
     $accountingCoa0060Proof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Accounting\PostgreSQL\coa-domain-field-evidence-0060-proof.sql'
-    $accountingCoa0060Checksum = Join-Path $PSScriptRoot 'ci\\Test-AccountingCoa0060Checksum.ps1'
+    $accountingCoa0060Checksum = Join-Path $PSScriptRoot 'ci\Test-AccountingCoa0060Checksum.ps1'
     foreach ($requiredFile in @($accountingCoa0060Validator,$accountingCoa0060Proof,$accountingCoa0060Checksum)) {
         if (-not (Test-Path -LiteralPath $requiredFile)) { throw "Accounting COA Migration 0060 proof file not found: $requiredFile" }
     }
@@ -513,9 +513,9 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0060 replay/changed-checksum proof failed on Windows.' }
 
     Write-Host 'Running Accounting COA Migration 0061 four-header Nature/NormalBalance NOT_APPLICABLE proof on Windows PostgreSQL 18...'
-    $accountingCoa0061Validator = Join-Path $PSScriptRoot 'ci\\validate_accounting_coa_header_attributes_0061.py'
+    $accountingCoa0061Validator = Join-Path $PSScriptRoot 'ci\validate_accounting_coa_header_attributes_0061.py'
     $accountingCoa0061Proof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Accounting\PostgreSQL\coa-header-nature-balance-0061-proof.sql'
-    $accountingCoa0061Checksum = Join-Path $PSScriptRoot 'ci\\Test-AccountingCoa0061Checksum.ps1'
+    $accountingCoa0061Checksum = Join-Path $PSScriptRoot 'ci\Test-AccountingCoa0061Checksum.ps1'
     foreach ($requiredFile in @($accountingCoa0061Validator,$accountingCoa0061Proof,$accountingCoa0061Checksum)) {
         if (-not (Test-Path -LiteralPath $requiredFile)) { throw "Accounting COA Migration 0061 proof file not found: $requiredFile" }
     }
