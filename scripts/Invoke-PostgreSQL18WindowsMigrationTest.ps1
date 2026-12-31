@@ -567,6 +567,40 @@ try {
     & $accountingCoa0062Concurrency -PsqlPath $psqlPath -Port $port -DatabaseName $databaseName
     if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0062 two-session advisory-lock race proof failed on Windows.' }
 
+    Write-Host 'Proving an unmarked deployment database skips disposable-only Migration 0062 without creating a history gap...'
+    $deploymentSkipDatabaseName = "mdgsm_ci_deploy_skip_$PID"
+    & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE $deploymentSkipDatabaseName TEMPLATE $databaseName;"
+    if ($LASTEXITCODE -ne 0) { throw 'Could not create the isolated deployment-scope clone database.' }
+    & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "COMMENT ON DATABASE $deploymentSkipDatabaseName IS NULL;"
+    if ($LASTEXITCODE -ne 0) { throw 'Could not remove the disposable marker from the deployment-scope clone.' }
+    & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "GRANT CONNECT ON DATABASE $deploymentSkipDatabaseName TO migration_runner; GRANT CREATE ON DATABASE $deploymentSkipDatabaseName TO mdgsm_schema_owner;"
+    if ($LASTEXITCODE -ne 0) { throw 'Could not grant the exact migration LOGIN/owner database boundary to the deployment-scope clone.' }
+    & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $deploymentSkipDatabaseName -v ON_ERROR_STOP=1 -c "GRANT CREATE ON SCHEMA public TO mdgsm_schema_owner; DELETE FROM mdgsm_migration_history WHERE migration_version=62;"
+    if ($LASTEXITCODE -ne 0) { throw 'Could not prepare the deployment-scope clone at the 0062 unapplied boundary.' }
+    $savedMigrationConnectionString = $env:ConnectionStrings__MDGsmDatabase
+    $savedUnmarkedConfirmation = $env:MDGSM_UNMARKED_DB_CONFIRMATION
+    try {
+        $env:ConnectionStrings__MDGsmDatabase = "Host=127.0.0.1;Port=$port;Database=$deploymentSkipDatabaseName;Username=migration_runner;Password=$migrationPassword;Timeout=15;Command Timeout=120"
+        $env:MDGSM_UNMARKED_DB_CONFIRMATION = 'APPLY-TO-NON-DISPOSABLE-DATABASE'
+        $deploymentSkipOutput = @(& dotnet run --project $migratorProject --configuration Release -- --allow-unmarked-database 2>&1)
+        $deploymentSkipExit = $LASTEXITCODE
+        $deploymentSkipOutput | ForEach-Object { Write-Host $_ }
+        if ($deploymentSkipExit -ne 0 -or (($deploymentSkipOutput -join '|') -notmatch 'newlyApplied=0; previouslyApplied=52; versions=; skippedDisposableOnly=62')) {
+            throw 'The unmarked deployment migration runner did not safely skip only Migration 0062.'
+        }
+        $deploymentSkipHistory = & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $deploymentSkipDatabaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
+        if ($LASTEXITCODE -ne 0 -or "$deploymentSkipHistory".Trim() -ne '52|61') {
+            throw "The unmarked deployment migration history crossed or corrupted the 0062 boundary: '$deploymentSkipHistory'."
+        }
+        Write-Host 'PASS: unmarked deployment database retained exact 52|61 history and explicitly skipped disposable-only Migration 0062.' -ForegroundColor Green
+    }
+    finally {
+        if ($null -eq $savedMigrationConnectionString) { Remove-Item Env:ConnectionStrings__MDGsmDatabase -ErrorAction SilentlyContinue }
+        else { $env:ConnectionStrings__MDGsmDatabase = $savedMigrationConnectionString }
+        if ($null -eq $savedUnmarkedConfirmation) { Remove-Item Env:MDGSM_UNMARKED_DB_CONFIRMATION -ErrorAction SilentlyContinue }
+        else { $env:MDGSM_UNMARKED_DB_CONFIRMATION = $savedUnmarkedConfirmation }
+    }
+
     Write-Host 'PASS: PostgreSQL 18 on Windows, application migration replay/idempotence through Migration 0062, Migration 0050 opening-balance Journal schema/writer proofs, COA 0037-0062 read-model/completion/effective-access/Domain-field/header-attribute/conflict-evidence proofs, Migration 0052/0053/0054/0058 changed-checksum rejection, migration checksum protections, Persons Migration 0016, IdentityAccess/Organization/Accounting Runtime ACLs, Organization Migration 0018/0030 proofs, and AuditSecurity adapter/Outbox parity proof.' -ForegroundColor Green
 }
 finally {
@@ -579,7 +613,74 @@ finally {
         }
     }
 
-    if ($databaseCreated -and (Test-Path -LiteralPath $psqlPath) -and $databaseName -match '^mdgsm_ci_disposable_[0-9]+_[0-9]+$') {
+    if ($deploymentSkipDatabaseName -and (Test-Path -LiteralPath $psqlPath) -and $deploymentSkipDatabaseName -match '^mdgsm_ci_deploy_skip_[0-9]+        try {
+            & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$databaseName' AND pid <> pg_backend_pid();" | Out-Null
+            & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS $databaseName;" | Out-Null
+            & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "DROP ROLE IF EXISTS migration_runner; DROP ROLE IF EXISTS mdgsm_schema_owner;" | Out-Null
+        } catch {
+            Write-Warning 'Disposable PostgreSQL database cleanup did not complete; the hosted runner VM is temporary.'
+        }
+    }
+
+    if ($null -eq $previousPgPassword) { Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue }
+    else { $env:PGPASSWORD = $previousPgPassword }
+    if ($null -eq $previousConnectionString) { Remove-Item Env:ConnectionStrings__MDGsmDatabase -ErrorAction SilentlyContinue }
+    else { $env:ConnectionStrings__MDGsmDatabase = $previousConnectionString }
+    if ($null -eq $previousAuditConnectionString) { Remove-Item Env:IdentityAccessTestConnectionString -ErrorAction SilentlyContinue }
+    else { $env:IdentityAccessTestConnectionString = $previousAuditConnectionString }
+    if ($null -eq $previousFirstRunAclConnectionString) { Remove-Item Env:MDGSM_FIRST_RUN_ACL_CONNECTION_STRING -ErrorAction SilentlyContinue }
+    else { $env:MDGSM_FIRST_RUN_ACL_CONNECTION_STRING = $previousFirstRunAclConnectionString }
+    if ($null -eq $previousAccountingTestConnectionString) { Remove-Item Env:MDGSM_ACCOUNTING_TEST_CONNECTION_STRING -ErrorAction SilentlyContinue }
+    else { $env:MDGSM_ACCOUNTING_TEST_CONNECTION_STRING = $previousAccountingTestConnectionString }
+    if ($null -eq $previousMigrationLoginRole) { Remove-Item Env:MDGSM_MIGRATION_LOGIN_ROLE -ErrorAction SilentlyContinue }
+    else { $env:MDGSM_MIGRATION_LOGIN_ROLE = $previousMigrationLoginRole }
+    if ($null -eq $previousMigrationOwnerRole) { Remove-Item Env:MDGSM_MIGRATION_OWNER_ROLE -ErrorAction SilentlyContinue }
+    else { $env:MDGSM_MIGRATION_OWNER_ROLE = $previousMigrationOwnerRole }
+    if (Test-Path -LiteralPath $optionFilePath) { Remove-Item -LiteralPath $optionFilePath -Force -ErrorAction SilentlyContinue }
+    $databasePassword = $null
+    $migrationPassword = $null
+    $servicePassword = $null
+    Remove-Item -LiteralPath $downloadDirectory -Recurse -Force -ErrorAction SilentlyContinue
+}
+) {
+        try {
+            & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$deploymentSkipDatabaseName' AND pid <> pg_backend_pid();" | Out-Null
+            & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS $deploymentSkipDatabaseName;" | Out-Null
+        } catch {
+            Write-Warning 'Deployment-scope clone cleanup did not complete; the hosted runner VM is temporary.'
+        }
+    }
+
+    if ($databaseCreated -and (Test-Path -LiteralPath $psqlPath) -and $databaseName -match '^mdgsm_ci_disposable_[0-9]+_[0-9]+        try {
+            & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$databaseName' AND pid <> pg_backend_pid();" | Out-Null
+            & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS $databaseName;" | Out-Null
+            & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "DROP ROLE IF EXISTS migration_runner; DROP ROLE IF EXISTS mdgsm_schema_owner;" | Out-Null
+        } catch {
+            Write-Warning 'Disposable PostgreSQL database cleanup did not complete; the hosted runner VM is temporary.'
+        }
+    }
+
+    if ($null -eq $previousPgPassword) { Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue }
+    else { $env:PGPASSWORD = $previousPgPassword }
+    if ($null -eq $previousConnectionString) { Remove-Item Env:ConnectionStrings__MDGsmDatabase -ErrorAction SilentlyContinue }
+    else { $env:ConnectionStrings__MDGsmDatabase = $previousConnectionString }
+    if ($null -eq $previousAuditConnectionString) { Remove-Item Env:IdentityAccessTestConnectionString -ErrorAction SilentlyContinue }
+    else { $env:IdentityAccessTestConnectionString = $previousAuditConnectionString }
+    if ($null -eq $previousFirstRunAclConnectionString) { Remove-Item Env:MDGSM_FIRST_RUN_ACL_CONNECTION_STRING -ErrorAction SilentlyContinue }
+    else { $env:MDGSM_FIRST_RUN_ACL_CONNECTION_STRING = $previousFirstRunAclConnectionString }
+    if ($null -eq $previousAccountingTestConnectionString) { Remove-Item Env:MDGSM_ACCOUNTING_TEST_CONNECTION_STRING -ErrorAction SilentlyContinue }
+    else { $env:MDGSM_ACCOUNTING_TEST_CONNECTION_STRING = $previousAccountingTestConnectionString }
+    if ($null -eq $previousMigrationLoginRole) { Remove-Item Env:MDGSM_MIGRATION_LOGIN_ROLE -ErrorAction SilentlyContinue }
+    else { $env:MDGSM_MIGRATION_LOGIN_ROLE = $previousMigrationLoginRole }
+    if ($null -eq $previousMigrationOwnerRole) { Remove-Item Env:MDGSM_MIGRATION_OWNER_ROLE -ErrorAction SilentlyContinue }
+    else { $env:MDGSM_MIGRATION_OWNER_ROLE = $previousMigrationOwnerRole }
+    if (Test-Path -LiteralPath $optionFilePath) { Remove-Item -LiteralPath $optionFilePath -Force -ErrorAction SilentlyContinue }
+    $databasePassword = $null
+    $migrationPassword = $null
+    $servicePassword = $null
+    Remove-Item -LiteralPath $downloadDirectory -Recurse -Force -ErrorAction SilentlyContinue
+}
+) {
         try {
             & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$databaseName' AND pid <> pg_backend_pid();" | Out-Null
             & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS $databaseName;" | Out-Null
