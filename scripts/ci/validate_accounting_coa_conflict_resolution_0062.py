@@ -470,6 +470,7 @@ def main() -> int:
         ".github/workflows/persons-module-gates.yml",
         ".github/workflows/windows-preview-installer.yml",
         "installer/Provision-MDGsmCentralDatabase.ps1",
+        REGISTRY,
         "installer/Apply-MDGsmApplicationMigrations.ps1",
         "scripts/Invoke-PostgreSQL18WindowsMigrationTest.ps1",
         "src/BuildingBlocks/MDGsm.Infrastructure/Persistence/DatabaseMigrationRunner.cs",
