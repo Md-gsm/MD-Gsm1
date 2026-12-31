@@ -31,9 +31,11 @@ def main() -> int:
 
     migration_path = "database/migrations/0063_accounting_coa_not_applicable_evidence_guard.sql"
     proof_path = "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-not-applicable-evidence-0063-proof.sql"
+    header_proof_path = "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-header-nature-balance-0061-proof.sql"
     runner_path = "scripts/ci/test_accounting_coa_not_applicable_evidence_0063.sh"
     migration = read(root, migration_path)
     proof = read(root, proof_path)
+    header_proof = read(root, header_proof_path)
     runner = read(root, runner_path)
     manifest = read(root, "SHA256SUMS.txt")
     registry = read(root, "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md")
