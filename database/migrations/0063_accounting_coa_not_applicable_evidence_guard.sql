@@ -234,7 +234,7 @@ BEGIN
                SELECT 1 FROM accounting.coa_account_definition_sources s
                 WHERE s.account_code=p_account_code
                   AND s.definition_version=p_definition_version
-                  AND s.attribute_name=lower(p_field_name)
+                  AND s.attribute_name=CASE p_field_name WHEN 'Nature' THEN 'nature' WHEN 'NormalBalance' THEN 'normal_balance' END
                   AND s.source_kind='CONTROLLED_WORKPAPER'
                   AND s.evidence_status='SOURCE_SNAPSHOT'
                   AND s.source_ref=p_source_ref
