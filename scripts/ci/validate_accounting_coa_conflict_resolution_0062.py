@@ -446,7 +446,7 @@ def main() -> int:
     if (
         windows_concurrency.count("[CmdletBinding()]") != 1
         or windows_concurrency.count("param(") != 1
-        or windows_concurrency.count("try {") != 1
+        or windows_concurrency.count("\ntry {") != 1
         or windows_concurrency.count("finally {") != 1
         or windows_concurrency.count("Write-Host 'PASS: Migration 0062 PostgreSQL 18 Windows two-session") != 1
         or "$databaseMatch = [regex]::Match($DatabaseName," not in windows_concurrency
