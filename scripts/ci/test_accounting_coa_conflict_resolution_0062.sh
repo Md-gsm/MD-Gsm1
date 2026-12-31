@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+: "${MDGSM_TEST_DB:?MDGSM_TEST_DB must identify the marked disposable PostgreSQL 18 database}"
+: "${ConnectionStrings__MDGsmDatabase:?Application migration-runner connection string is required}"
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$repo_root"
+
+db="$MDGSM_TEST_DB"
+migration="database/migrations/0062_accounting_coa_conflict_resolution_evidence.sql"
+proof="tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-conflict-resolution-evidence-0062-proof.sql"
+validator="scripts/ci/validate_accounting_coa_conflict_resolution_0062.py"
+first="tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-conflict-resolution-0062-concurrency-first.sql"
+second="tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-conflict-resolution-0062-concurrency-second.sql"
+source_sha="$(sha256sum "$migration" | awk '{print $1}')"
+ledger_sha="$(psql -XAt -d "$db" -v ON_ERROR_STOP=1 -c "SELECT sha256 FROM mdgsm_migration_history WHERE migration_version=62;")"
+history="$(psql -XAt -d "$db" -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;")"
+database_name="$(psql -XAt -d "$db" -v ON_ERROR_STOP=1 -c 'SELECT current_database();')"
+marker="$(psql -XAt -d postgres -v ON_ERROR_STOP=1 -c "SELECT COALESCE(shobj_description(oid,'pg_database'),'') FROM pg_database WHERE datname='$database_name';")"
+server_major="$(psql -XAt -d "$db" -v ON_ERROR_STOP=1 -c "SELECT current_setting('server_version_num')::integer / 10000;")"
+
+if [[ ! "$database_name" =~ ^mdgsm_ci_disposable_[0-9]+_[0-9]+$ ]] ||
+   [[ "$marker" != *MDGSM_DISPOSABLE_TEST_DB* ]] ||
+   [[ "$server_major" != "18" ]]; then
+    echo "Refusing Migration 0062 proof outside a marked disposable PostgreSQL 18 database." >&2
+    exit 2
+fi
+if [[ "$history" != "53|62" ]]; then
+    echo "Migration history must be 53|62 after Migration 0062; found '$history'." >&2
+    exit 1
+fi
+if [[ "$source_sha" != "$ledger_sha" ]]; then
+    echo "Migration 0062 source SHA-256 does not match the application migration ledger." >&2
+    exit 1
+fi
+
+python3 "$validator" --repo-root "$repo_root"
+psql -X -d "$db" -v ON_ERROR_STOP=1 -f "$proof"
+echo "PASS: Migration 0062 PostgreSQL 18 evidence, source lineage, immutable guards, negative cases and Posting fail-closed proof."
+
+# Exact replay must be a no-op; changed SQL bytes must be rejected by the runner.
+replay="$(dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-build --no-restore 2>&1)"
+echo "$replay"
+grep -q 'newlyApplied=0;' <<<"$replay"
+
+tmp="$(mktemp -d)"
+stored="$ledger_sha"
+corrupted=0
+restore_checksum() {
+    if [[ "$corrupted" == 1 ]]; then
+        psql -X -d "$db" -v ON_ERROR_STOP=1 -c "UPDATE mdgsm_migration_history SET sha256='$stored' WHERE migration_version=62;" >/dev/null
+    fi
+    rm -rf "$tmp"
+}
+trap restore_checksum EXIT
+
+psql -X -d "$db" -v ON_ERROR_STOP=1 -c "UPDATE mdgsm_migration_history SET sha256=repeat('0',64) WHERE migration_version=62;"
+corrupted=1
+set +e
+dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-build --no-restore >"$tmp/out" 2>&1
+status=$?
+set -e
+if [[ "$status" -eq 0 ]] || ! grep -qi 'name or checksum mismatch' "$tmp/out"; then
+    cat "$tmp/out" >&2
+    echo "Migration 0062 changed checksum was not rejected by the application runner." >&2
+    exit 1
+fi
+psql -X -d "$db" -v ON_ERROR_STOP=1 -c "UPDATE mdgsm_migration_history SET sha256='$stored' WHERE migration_version=62;"
+corrupted=0
+echo "PASS: Migration 0062 exact replay and changed-checksum rejection."
+
+# The checksum fault has been fully restored; release its EXIT cleanup before
+# installing the separate two-session race cleanup below.
+rm -rf "$tmp"
+trap - EXIT
+
+# Real two-session race: DefinitionVersion append owns the shared advisory lock;
+# a concurrent evidence insert must wait, then reject the now-stale version.
+tmp_race="$(mktemp -d)"
+psql -X -d "$db" -v ON_ERROR_STOP=1 -f "$first" >"$tmp_race/first.log" 2>&1 &
+first_pid=$!
+cleanup_race() {
+    if kill -0 "$first_pid" 2>/dev/null; then wait "$first_pid" || true; fi
+    rm -rf "$tmp_race"
+}
+trap cleanup_race EXIT
+sleep 1
+if ! kill -0 "$first_pid" 2>/dev/null; then
+    cat "$tmp_race/first.log" >&2 || true
+    echo "Migration 0062 concurrency winner finished before the stale-evidence session started." >&2
+    exit 1
+fi
+psql -X -d "$db" -v ON_ERROR_STOP=1 -f "$second" >"$tmp_race/second.log" 2>&1
+wait "$first_pid"
+if ! grep -q 'PASS: Migration 0062 stale evidence waited' "$tmp_race/second.log"; then
+    cat "$tmp_race/first.log" "$tmp_race/second.log" >&2
+    echo "Migration 0062 two-session stale-evidence race proof did not complete." >&2
+    exit 1
+fi
+cat "$tmp_race/second.log"
+rm -rf "$tmp_race"
+trap - EXIT
+echo "PASS: Migration 0062 PostgreSQL 18 Linux two-session advisory-lock race."

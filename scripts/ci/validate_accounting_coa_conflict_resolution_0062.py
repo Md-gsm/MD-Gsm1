@@ -1,0 +1,342 @@
+#!/usr/bin/env python3
+"""Static integrity gate for Accounting COA conflict-resolution evidence Migration 0062."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+from pathlib import Path
+
+EXPECTED = {
+    "primary": {
+        "path": "src/Modules/Accounting/Domain/CoaStage1ConflictResolution.cs",
+        "sha256": "8dc4eafbba9c890649a282c90389bf742c71ee745a4ad204212a1e8f34d44a7c",
+        "blob": "682a3796edd3421041255913c8a517994173b387",
+        "decision": "COA-STAGE1-CONFLICT-RESOLUTION-OWNER-001",
+        "owner_path": "docs/modules/accounting/MDG-ACC-COA-CONFLICT-RESOLUTIONS-OWNER-001_v0.2.md",
+        "owner_sha256": "afef700fff5cd34571f3712256244aaad58e94544da1f212e8f2f81c7b74f78a",
+        "owner_blob": "74aa3daf999691eb73c9782cd7d74383f8cfdebb",
+    },
+    "supplemental": {
+        "path": "src/Modules/Accounting/Domain/CoaStage1RemainingActivationDecisionCatalog.cs",
+        "sha256": "fc41d3a140e7688baebd6eb4cfcda7b61dcc8db21edab83f4e9ecba4eed4e34b",
+        "blob": "68ab87e0ebf8dac1475268b20188aa2517197751",
+        "decision": "COA-STAGE1-REMAINING-ACTIVATION-OWNER-001",
+        "owner_path": "docs/modules/accounting/MDG-ACC-COA-REMAINING-ACTIVATION-OWNER-DECISIONS-001_v0.1.md",
+        "owner_sha256": "18930dccc73dd0d85387f4527fb3a6ee52039fcf872a452c6b8668e8b2f0826e",
+        "owner_blob": "ea8a7fa5b8ac2c6fbeb9f11f720ab1351b407fab",
+    },
+}
+
+ROOT = Path(__file__).resolve().parents[2]
+MIGRATION = "database/migrations/0062_accounting_coa_conflict_resolution_evidence.sql"
+PROOF = "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-conflict-resolution-evidence-0062-proof.sql"
+LINUX = "scripts/ci/test_accounting_coa_conflict_resolution_0062.sh"
+WINDOWS_CHECKSUM = "scripts/ci/Test-AccountingCoa0062Checksum.ps1"
+WINDOWS_CONCURRENCY = "scripts/ci/Test-AccountingCoa0062Concurrency.ps1"
+REGISTRY = "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md"
+MANIFEST = "SHA256SUMS.txt"
+
+
+def fail(message: str) -> None:
+    raise SystemExit(f"FAIL: Accounting COA Migration 0062: {message}")
+
+
+def read(path: str) -> str:
+    target = ROOT / path
+    if not target.is_file():
+        fail(f"required file is missing: {path}")
+    return target.read_text(encoding="utf-8")
+
+
+def sha256(path: str) -> str:
+    return hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
+
+
+def git_blob_sha(path: str) -> str:
+    payload = (ROOT / path).read_bytes()
+    header = b"blob " + str(len(payload)).encode("ascii") + b"\0"
+    return hashlib.sha1(header + payload).hexdigest()
+
+
+def split_call_arguments(body: str) -> list[str]:
+    args: list[str] = []
+    start = 0
+    paren = brace = bracket = 0
+    quoted = escaped = False
+    for index, char in enumerate(body):
+        if quoted:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                quoted = False
+            continue
+        if char == '"':
+            quoted = True
+        elif char == "(":
+            paren += 1
+        elif char == ")":
+            paren -= 1
+        elif char == "{":
+            brace += 1
+        elif char == "}":
+            brace -= 1
+        elif char == "[":
+            bracket += 1
+        elif char == "]":
+            bracket -= 1
+        elif char == "," and paren == brace == bracket == 0:
+            args.append(body[start:index].strip())
+            start = index + 1
+    args.append(body[start:].strip())
+    return args
+
+
+def extract_strings(expression: str) -> list[str]:
+    values: list[str] = []
+    for match in re.finditer(r'"((?:\\.|[^"\\])*)"', expression, re.S):
+        try:
+            values.append(json.loads('"' + match.group(1) + '"'))
+        except json.JSONDecodeError as exc:
+            fail(f"cannot decode a C# catalog string literal: {exc}")
+    return values
+
+
+def parse_domain_catalog(source: str, label: str) -> list[dict]:
+    entries: list[dict] = []
+    position = 0
+    while True:
+        position = source.find("Entry(", position)
+        if position < 0:
+            break
+        cursor = position + len("Entry(")
+        depth = 1
+        quoted = escaped = False
+        while cursor < len(source) and depth:
+            char = source[cursor]
+            if quoted:
+                if escaped:
+                    escaped = False
+                elif char == "\\":
+                    escaped = True
+                elif char == '"':
+                    quoted = False
+            elif char == '"':
+                quoted = True
+            elif char == "(":
+                depth += 1
+            elif char == ")":
+                depth -= 1
+            cursor += 1
+        if depth:
+            fail(f"{label} contains an unterminated Entry(...) call.")
+        args = split_call_arguments(source[position + len("Entry("):cursor - 1])
+        position = cursor
+        # Ignore the helper method declaration and non-catalog calls.
+        if len(args) != 7 or not args[0].startswith('"'):
+            continue
+        status = re.search(r"CoaConflictResolutionStatus\.(\w+)", args[2])
+        if not status:
+            fail(f"{label} has an Entry(...) without a typed status.")
+        values = [extract_strings(args[index]) for index in (0, 1, 3, 4, 5, 6)]
+        if len(values[0]) != 1 or len(values[1]) != 1 or len(values[2]) != 1:
+            fail(f"{label} Entry(...) identity/text arguments are malformed.")
+        entries.append({
+            "conflictId": values[0][0],
+            "subject": values[1][0],
+            "status": status.group(1),
+            "acceptedResolution": values[2][0],
+            "accountCodes": values[3],
+            "remainingBlockers": values[4],
+            "sourceReferences": values[5],
+        })
+    return entries
+
+
+def sql_snapshot(migration: str, source_id: str) -> list[dict]:
+    # The row includes several quoted provenance fields before the JSON payload.
+    # Anchor on source_id, then match decision_version=1 immediately before the
+    # JSON literal; this avoids ambiguity from escaped apostrophes inside JSON.
+    marker = f"(1,'{source_id}',"
+    start = migration.find(marker)
+    if start < 0:
+        fail(f"the seeded {source_id} source row is missing.")
+    match = re.search(r",\s*1,\s*'((?:''|[^'])*)'::jsonb\)", migration[start:], re.S)
+    if not match:
+        fail(f"the seeded {source_id} JSON snapshot literal is missing.")
+    encoded = match.group(1).replace("''", "'")
+    try:
+        value = json.loads(encoded)
+    except json.JSONDecodeError as exc:
+        fail(f"{source_id} JSON snapshot is invalid: {exc}")
+    if not isinstance(value, list):
+        fail(f"{source_id} snapshot must be a JSON array.")
+    return value
+
+
+def main() -> int:
+    migration = read(MIGRATION)
+    proof = read(PROOF)
+    linux = read(LINUX)
+    windows_checksum = read(WINDOWS_CHECKSUM)
+    windows_concurrency = read(WINDOWS_CONCURRENCY)
+    registry = read(REGISTRY)
+    manifest = read(MANIFEST)
+    domain_primary = read(EXPECTED["primary"]["path"])
+    domain_supplemental = read(EXPECTED["supplemental"]["path"])
+
+    parsed = {
+        "primary": parse_domain_catalog(domain_primary, "primary Domain catalog"),
+        "supplemental": parse_domain_catalog(domain_supplemental, "supplemental Domain catalog"),
+    }
+    for key, spec in EXPECTED.items():
+        source_path = spec["path"]
+        owner_path = spec["owner_path"]
+        if sha256(source_path) != spec["sha256"] or git_blob_sha(source_path) != spec["blob"]:
+            fail(f"{source_path} changed from the exact version pinned by the reservation.")
+        if sha256(owner_path) != spec["owner_sha256"] or git_blob_sha(owner_path) != spec["owner_blob"]:
+            fail(f"{owner_path} changed from the exact Owner Decision bytes pinned by the reservation.")
+        if len(parsed[key]) != (21 if key == "primary" else 12):
+            fail(f"{key} Domain catalog entry count changed.")
+        if sql_snapshot(migration, "DOMAIN_PRIMARY" if key == "primary" else "DOMAIN_SUPPLEMENTAL") != parsed[key]:
+            fail(f"the seeded {key} JSON snapshot differs from the exact C# Domain catalog.")
+
+    all_entries = parsed["primary"] + parsed["supplemental"]
+    conflict_ids = [entry["conflictId"] for entry in all_entries]
+    all_pairs = [
+        (entry["conflictId"], code)
+        for entry in all_entries
+        for code in entry["accountCodes"]
+    ]
+    codes = {code for entry in all_entries for code in entry["accountCodes"]}
+    excluded_codes = {"110301", "2115", "620202", "7101", "110809"}
+    excluded_pairs = [(conflict, code) for conflict, code in all_pairs if code in excluded_codes]
+    if (len(all_entries) != 33 or len(set(conflict_ids)) != 33
+            or len(all_pairs) != 127 or len(set(all_pairs)) != 127
+            or len(codes) != 54 or len(excluded_pairs) != 6
+            or len(all_pairs) - len(excluded_pairs) != 121):
+        fail("Domain catalog reconciliation no longer equals 33/54/127/6/121.")
+
+    for token in (
+        "CREATE TABLE accounting.coa_conflict_catalog_sources",
+        "CREATE TABLE accounting.coa_conflict_catalog_account_links",
+        "CREATE TABLE accounting.coa_conflict_resolution_evidence",
+        "OWNER_DECISION_RECORDED",
+        "source_sha256",
+        "source_blob_sha",
+        "catalog_snapshot",
+        "entry_snapshot",
+        "resolution_snapshot",
+        "definition_version",
+        "account_id",
+        "pg_advisory_xact_lock(hashtext(NEW.account_code),370037)",
+        "v_exact_bindings<>121",
+        "v_excluded_catalog_pairs<>6",
+        "v_allowlist<>121",
+        "v_evidence<>121",
+        "posting_eligibility<>'BLOCKED'",
+        "count(*) FROM accounting.coa_financial_events)<>39",
+        "status='ACCEPTED'",
+        "status='ACTIVE'",
+        "v_table||'_immutable_0062'",
+        "v_table||'_no_truncate_0062'",
+    ):
+        if token not in migration:
+            fail(f"SQL migration is missing required guard/invariant: {token}")
+
+    if re.search(r"(?im)^\s*(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE)\s+accounting\.coa_account_decision_links\b", migration):
+        fail("Migration 0062 must not mutate coa_account_decision_links.")
+    if "CREATE OR REPLACE FUNCTION accounting.manual_journal_assert_canonical_account_evidence" in migration:
+        fail("Migration 0062 must not replace or weaken Migration 0059's Manual Journal guard.")
+    if re.search(r"(?im)^\s*GRANT\b.*\bTO\s+mdgsm_runtime\b", migration):
+        fail("Migration 0062 must not grant Runtime permissions.")
+    if "INSERT INTO accounting.coa_account_decision_links" in migration:
+        fail("Migration 0062 must not create decision links as a side effect.")
+
+    for token in (
+        "server_version_num",
+        "v_sources<>2",
+        "v_entries<>33",
+        "v_conflicts<>33",
+        "v_raw_pairs<>127",
+        "v_distinct_codes<>54",
+        "v_excluded_pairs<>6",
+        "v_registered_codes<>49",
+        "v_allowlist<>121",
+        "v_evidence<>121",
+        "v_exact_bindings<>121",
+        "AccountId/AccountCode",
+        "exact latest immutable AccountDefinition version",
+        "UPDATE unexpectedly succeeded",
+        "DELETE unexpectedly succeeded",
+        "TRUNCATE unexpectedly succeeded",
+        "atomic rollback",
+        "has_table_privilege('mdgsm_runtime'",
+        "pg_advisory_xact_lock(hashtext(NEW.account_code),370037)",
+        "pg_advisory_xact_lock(hashtext(p_account_code),370037)",
+    ):
+        if token not in proof:
+            fail(f"PostgreSQL proof is missing required negative/positive assertion: {token}")
+
+    for token in (
+        "history",
+        "53|62",
+        "MDGSM_DISPOSABLE_TEST_DB",
+        "server_version_num",
+        "newlyApplied=0;",
+        "name or checksum mismatch",
+        "coa-conflict-resolution-0062-concurrency-first.sql",
+        "coa-conflict-resolution-0062-concurrency-second.sql",
+    ):
+        if token not in linux:
+            fail(f"Linux PostgreSQL 18 runner is missing {token}.")
+    for token in ("53|62", "migration_version=62", "newlyApplied=0;", "name or checksum mismatch", "coa-conflict-resolution-evidence-0062-proof.sql"):
+        if token not in windows_checksum:
+            fail(f"Windows checksum/replay runner is missing {token}.")
+    for token in ("coa-conflict-resolution-0062-concurrency-first.sql", "coa-conflict-resolution-0062-concurrency-second.sql", "PASS: Migration 0062 stale evidence waited"):
+        if token not in windows_concurrency:
+            fail(f"Windows two-session concurrency runner is missing {token}.")
+
+    row = [line for line in registry.splitlines() if line.startswith("| 0062 |")]
+    if len(row) != 1 or "AUTHORIZED_IN_PR" not in row[0] or "SQL SHA-256" not in row[0]:
+        fail("the WG-0 registry must contain exactly one AUTHORIZED_IN_PR row for Migration 0062.")
+    digest = sha256(MIGRATION)
+    if digest not in row[0]:
+        fail("the registry row does not pin the exact Migration 0062 SQL SHA-256.")
+    for token in ("NO PRODUCTION APPLY", "Posting Release", "39", "121"):
+        if token not in row[0]:
+            fail(f"the registry row is missing the non-Posting boundary or evidence count: {token}")
+
+    required_files = [
+        MIGRATION, PROOF, LINUX, WINDOWS_CHECKSUM, WINDOWS_CONCURRENCY,
+        "scripts/ci/validate_accounting_coa_conflict_resolution_0062.py",
+        "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-conflict-resolution-0062-concurrency-first.sql",
+        "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-conflict-resolution-0062-concurrency-second.sql",
+    ]
+    for path in required_files:
+        lines = re.findall(r"^([0-9a-f]{64})  " + re.escape(path) + r"$", manifest, re.M)
+        if lines != [sha256(path)]:
+            fail(f"SHA256SUMS must contain one exact current entry for {path}.")
+
+    infrastructure_project = read("src/BuildingBlocks/MDGsm.Infrastructure/MDGsm.Infrastructure.csproj")
+    if "database/migrations/**/*.sql" not in infrastructure_project:
+        fail("Migration 0062 is not covered by the application EmbeddedResource wildcard.")
+    resource_tests = read("tests/MDGsm.Domain.Tests/Persons/MigrationResourceTests.cs")
+    if '.Where(row => row.Status.StartsWith("RESERVED", StringComparison.Ordinal))' not in resource_tests:
+        fail("MigrationResourceTests must continue to enforce reservation-vs-SQL consistency.")
+
+    print("PASS: Migration 0062 exact Domain and Owner source pins; 33 ConflictIds, 54 catalog codes, 49 real account codes, 121 exact allowlist/evidence pairs; PostgreSQL 18 immutable, concurrency, replay, checksum, rollback and Posting fail-closed gates.")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except SystemExit:
+        raise
+    except Exception as exc:
+        print(f"FAIL: Accounting COA Migration 0062 validator: {exc}")
+        raise SystemExit(1)

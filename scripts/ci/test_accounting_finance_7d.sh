@@ -97,3 +97,5 @@ dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration R
   --filter "FullyQualifiedName~AccountingClientWireContractTests" \
   --logger "trx;LogFileName=accounting-wire-contract-0058.trx" \
   --results-directory artifacts/finance-7d/TestResults
+
+bash scripts/ci/test_accounting_coa_conflict_resolution_0062.sh
