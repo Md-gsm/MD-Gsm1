@@ -10,6 +10,7 @@ public sealed class DatabaseMigrationRunner
 {
     private const string ResourcePrefix = "MDGsm.Migrations.";
     private const string DisposableMarker = "MDGSM_DISPOSABLE_TEST_DB";
+    private const string DisposableOnlyScopeMarker = "-- MDGSM_EXECUTION_SCOPE: DISPOSABLE_ONLY";
     private static readonly Regex MigrationFileName = new(
         @"^(?<version>[0-9]{4})_(?<name>[a-z0-9_]+)\.sql$",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
@@ -37,17 +38,22 @@ public sealed class DatabaseMigrationRunner
         await using var connection = new NpgsqlConnection(builder.ConnectionString);
         await connection.OpenAsync(cancellationToken);
 
-        if (requireDisposableMarker)
+        await using var markerCommand = new NpgsqlCommand(
+            "SELECT COALESCE(shobj_description(oid, 'pg_database'), '') " +
+            "FROM pg_database WHERE datname = current_database();", connection);
+        var databaseMarker = (string?)await markerCommand.ExecuteScalarAsync(cancellationToken) ?? string.Empty;
+        var hasDisposableMarker = databaseMarker.Contains(DisposableMarker, StringComparison.Ordinal);
+        var isDisposableDatabase = IsAuthorizedDisposableMigrationTarget(
+            connection.Database,
+            databaseMarker,
+            Environment.GetEnvironmentVariable("GITHUB_ACTIONS"),
+            Environment.GetEnvironmentVariable("MDGSM_WINDOWS_INSTALLER_CI_DISPOSABLE"),
+            Environment.GetEnvironmentVariable("GITHUB_RUN_ID"),
+            Environment.GetEnvironmentVariable("GITHUB_RUN_ATTEMPT"));
+        if (requireDisposableMarker && !hasDisposableMarker)
         {
-            await using var markerCommand = new NpgsqlCommand(
-                "SELECT COALESCE(shobj_description(oid, 'pg_database'), '') " +
-                "FROM pg_database WHERE datname = current_database();", connection);
-            var marker = (string?)await markerCommand.ExecuteScalarAsync(cancellationToken) ?? string.Empty;
-            if (!marker.Contains(DisposableMarker, StringComparison.Ordinal))
-            {
-                throw new InvalidOperationException(
-                    $"Database '{connection.Database}' is not marked {DisposableMarker}; refusing to migrate it.");
-            }
+            throw new InvalidOperationException(
+                $"Database '{connection.Database}' is not marked {DisposableMarker}; refusing to migrate it.");
         }
 
         if (migrationLoginRole is not null && schemaOwnerRole is not null)
@@ -97,6 +103,13 @@ public sealed class DatabaseMigrationRunner
                     $"Database contains migration version {row.Key}, but this application build does not include it.");
             }
 
+            if (migration.RequiresDisposableDatabase && !isDisposableDatabase)
+            {
+                throw new InvalidOperationException(
+                    $"Database '{connection.Database}' already contains disposable-only migration {row.Key}, " +
+                    "but this database is not an authorized disposable target; refusing to continue.");
+            }
+
             if (!string.Equals(migration.Name, row.Value.Name, StringComparison.Ordinal) ||
                 !string.Equals(migration.Sha256, row.Value.Sha256, StringComparison.Ordinal))
             {
@@ -107,11 +120,31 @@ public sealed class DatabaseMigrationRunner
 
         var highestAppliedVersion = applied.Keys.DefaultIfEmpty(0).Max();
         var newlyApplied = new List<int>();
+        var skippedDisposableOnlyVersions = new List<int>();
         foreach (var migration in migrations)
         {
             if (applied.ContainsKey(migration.Version))
             {
                 continue;
+            }
+
+            if (migration.RequiresDisposableDatabase && !isDisposableDatabase)
+            {
+                if (applied.Keys.Any(version => version > migration.Version))
+                {
+                    throw new InvalidOperationException(
+                        $"Disposable-only migration {migration.Version} is missing below an already-applied migration; refusing to continue.");
+                }
+
+                skippedDisposableOnlyVersions.Add(migration.Version);
+                continue;
+            }
+
+            if (skippedDisposableOnlyVersions.Count > 0)
+            {
+                throw new InvalidOperationException(
+                    $"Cannot apply migration {migration.Version} while earlier disposable-only migration(s) " +
+                    $"{string.Join(",", skippedDisposableOnlyVersions)} remain unapplied; refusing to create a migration-history gap.");
             }
 
             if (migration.Version < highestAppliedVersion)
@@ -178,7 +211,7 @@ public sealed class DatabaseMigrationRunner
                 exception);
         }
 
-        return new MigrationRunResult(connection.Database, newlyApplied, applied.Count);
+        return new MigrationRunResult(connection.Database, newlyApplied, applied.Count, skippedDisposableOnlyVersions);
     }
 
     private static async Task AssumeRegisteredSchemaOwnerAsync(
@@ -249,6 +282,79 @@ public sealed class DatabaseMigrationRunner
     internal static IReadOnlyList<string> SplitPostgreSqlStatements(string script) =>
         PostgreSqlStatementSplitter.Split(script);
 
+    internal static bool IsAuthorizedDisposableMigrationTarget(
+        string databaseName,
+        string databaseMarker,
+        string? githubActions,
+        string? windowsInstallerCiDisposable,
+        string? githubRunId,
+        string? githubRunAttempt)
+    {
+        ArgumentNullException.ThrowIfNull(databaseName);
+        ArgumentNullException.ThrowIfNull(databaseMarker);
+
+        if (string.Equals(databaseName, "mdgsm", StringComparison.Ordinal))
+        {
+            if (!string.Equals(githubActions, "true", StringComparison.Ordinal) ||
+                !string.Equals(windowsInstallerCiDisposable, "true", StringComparison.Ordinal) ||
+                !IsNumericRunIdentifier(githubRunId) ||
+                !IsNumericRunIdentifier(githubRunAttempt))
+            {
+                return false;
+            }
+
+            var expectedMarker =
+                $"{DisposableMarker};windows-preview-installer-ci;{githubRunId};{githubRunAttempt}";
+            return string.Equals(databaseMarker, expectedMarker, StringComparison.Ordinal);
+        }
+
+        if (Regex.IsMatch(
+                databaseName,
+                "^(mdgsm_ci_disposable_[0-9]+_[0-9]+|mdgsm_identityaccess_disposable_[0-9]+_[0-9]+|mdgsm_stage7_disposable_[0-9]{8}_[0-9]{6})$",
+                RegexOptions.CultureInvariant))
+        {
+            return databaseMarker.StartsWith(DisposableMarker + ";", StringComparison.Ordinal);
+        }
+
+        var firstRunMatch = Regex.Match(
+            databaseName,
+            "^mdgsm_first_run_org_([0-9]+)_([0-9a-f]{32})$",
+            RegexOptions.CultureInvariant);
+        if (!firstRunMatch.Success)
+        {
+            return false;
+        }
+
+        var firstRunMarker =
+            $"{DisposableMarker};first-run-organization-integration;{firstRunMatch.Groups[1].Value};{firstRunMatch.Groups[2].Value}";
+        return string.Equals(databaseMarker, firstRunMarker, StringComparison.Ordinal);
+    }
+
+    private static bool IsNumericRunIdentifier(string? value) =>
+        !string.IsNullOrEmpty(value) && value.All(char.IsAsciiDigit);
+
+    internal static bool IsDisposableOnlyMigration(string sql)
+    {
+        ArgumentNullException.ThrowIfNull(sql);
+        foreach (var line in sql.Split('\n').Take(8))
+        {
+            var headerLine = line.Trim().TrimEnd('\r');
+            if (string.Equals(headerLine, DisposableOnlyScopeMarker, StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            if (headerLine.Length == 0 || headerLine.StartsWith("--", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            return false;
+        }
+
+        return false;
+    }
+
     private static IReadOnlyList<MigrationArtifact> LoadMigrations()
     {
         var assemblies = new[]
@@ -285,7 +391,7 @@ public sealed class DatabaseMigrationRunner
 
                 var version = int.Parse(match.Groups["version"].Value, System.Globalization.CultureInfo.InvariantCulture);
                 var sha256 = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sql))).ToLowerInvariant();
-                migrations.Add(new MigrationArtifact(version, Path.GetFileNameWithoutExtension(fileName), sql, sha256));
+                migrations.Add(new MigrationArtifact(version, Path.GetFileNameWithoutExtension(fileName), sql, sha256, IsDisposableOnlyMigration(sql)));
             }
         }
 
@@ -303,10 +409,11 @@ public sealed class DatabaseMigrationRunner
         return ordered;
     }
 
-    private sealed record MigrationArtifact(int Version, string Name, string Sql, string Sha256);
+    private sealed record MigrationArtifact(int Version, string Name, string Sql, string Sha256, bool RequiresDisposableDatabase);
 }
 
 public sealed record MigrationRunResult(
     string DatabaseName,
     IReadOnlyList<int> NewlyAppliedVersions,
-    int PreviouslyAppliedCount);
+    int PreviouslyAppliedCount,
+    IReadOnlyList<int> SkippedDisposableOnlyVersions);

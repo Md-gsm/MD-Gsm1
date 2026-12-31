@@ -364,9 +364,26 @@ SELECT (
         }
         Write-Host 'PASS: application migrations applied by migration_runner with SET-only schema-owner authority.'
 
+        $databaseMarker = Invoke-Psql 'mdgsm' 'postgres' $script:adminPassword "SELECT COALESCE(shobj_description(oid,'pg_database'),'') FROM pg_database WHERE datname='mdgsm';"
+        $migrationCiRunId = [string]$env:GITHUB_RUN_ID
+        $migrationCiRunAttempt = [string]$env:GITHUB_RUN_ATTEMPT
+        $isDisposableCiDatabase = (
+            $env:GITHUB_ACTIONS -ceq 'true' -and
+            $env:MDGSM_WINDOWS_INSTALLER_CI_DISPOSABLE -ceq 'true' -and
+            -not [string]::IsNullOrWhiteSpace($migrationCiRunId) -and
+            $migrationCiRunId -notmatch '[^0-9]' -and
+            -not [string]::IsNullOrWhiteSpace($migrationCiRunAttempt) -and
+            $migrationCiRunAttempt -notmatch '[^0-9]' -and
+            $databaseMarker -ceq ('MDGSM_DISPOSABLE_TEST_DB;windows-preview-installer-ci;' +
+                $migrationCiRunId + ';' + $migrationCiRunAttempt)
+        )
+        $expectedHistory = if ($isDisposableCiDatabase) { '53|62' } else { '52|61' }
         $history = Invoke-Psql 'mdgsm' 'postgres' $script:adminPassword "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
-        if ($history -ne '52|61') {
-            throw 'The application migration history is incomplete or does not end at Migration 0059.'
+        if ($history -ne $expectedHistory) {
+            throw "The application migration history '$history' does not match the authorized deployment boundary '$expectedHistory'."
+        }
+        if (-not $isDisposableCiDatabase -and (($firstOutput -join '|') -notmatch 'skippedDisposableOnly=62')) {
+            throw 'The deployment migrator did not explicitly report skipping disposable-only Migration 0062.'
         }
         $coaStatusMatrix = Invoke-Psql 'mdgsm' 'postgres' $script:adminPassword "SELECT count(*)::text || '|' || count(*) FILTER (WHERE account_status='INACTIVE')::text || '|' || count(*) FILTER (WHERE account_status='DRAFT')::text || '|' || count(*) FILTER (WHERE account_status='UNRESOLVED')::text || '|' || count(*) FILTER (WHERE account_status='ACTIVE')::text || '|' || count(*) FILTER (WHERE account_status='BLOCKED')::text || '|' || count(*) FILTER (WHERE account_status='RETIRED')::text || '|' || count(*) FILTER (WHERE posting_eligibility='BLOCKED' AND postable IS NOT TRUE AND direct_posting_allowed IS NOT TRUE)::text FROM accounting.coa_current_account_definitions;"
         if ($coaStatusMatrix -ne '81|0|0|0|81|0|0|81') {

@@ -120,6 +120,8 @@ jobs:
       - name: Exercise actual service install, repair, and uninstall
         timeout-minutes: 80
         shell: pwsh
+        env:
+          MDGSM_WINDOWS_INSTALLER_CI_DISPOSABLE: 'true'
         run: .\scripts\Test-WindowsServiceInstaller.ps1 -InstallerPath artifacts/installer/MD-Gsm-Setup-v0.3.1.exe -ClientInstallerPath artifacts/installer/MD-Gsm-Client-Setup-v0.3.1.exe -DatabaseFailureInstallerPath artifacts/installer/failure-test/MD-Gsm-DatabaseFailure-Test.exe
       - name: Capture safe O-46 Pipe startup failure diagnostics
         if: failure()

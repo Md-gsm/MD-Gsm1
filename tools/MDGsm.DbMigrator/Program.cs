@@ -6,6 +6,7 @@ if (args.Any(argument => argument is "--help" or "-h"))
     Console.WriteLine("MD-Gsm database migrator");
     Console.WriteLine("Reads ConnectionStrings__MDGsmDatabase, MDGSM_MIGRATION_LOGIN_ROLE and MDGSM_MIGRATION_OWNER_ROLE from the process environment.");
     Console.WriteLine("By default, the target database must contain the PostgreSQL comment marker MDGSM_DISPOSABLE_TEST_DB.");
+    Console.WriteLine("Unmarked deployment databases skip migrations explicitly marked DISPOSABLE_ONLY; later migrations cannot cross that boundary.");
     Console.WriteLine("Use --allow-unmarked-database only for an explicitly approved deployment operation.");
     Console.WriteLine("It additionally requires MDGSM_UNMARKED_DB_CONFIRMATION=APPLY-TO-NON-DISPOSABLE-DATABASE in the process environment.");
     return 0;
@@ -50,7 +51,7 @@ try
     Console.WriteLine(
         $"PASS: migration run completed; database={result.DatabaseName}; sessionLogin={migrationLoginRole}; effectiveOwner={schemaOwnerRole}; " +
         $"newlyApplied={result.NewlyAppliedVersions.Count}; previouslyApplied={result.PreviouslyAppliedCount}; " +
-        $"versions={string.Join(",", result.NewlyAppliedVersions)}");
+        $"versions={string.Join(",", result.NewlyAppliedVersions)}; skippedDisposableOnly={string.Join(",", result.SkippedDisposableOnlyVersions)}");
     return 0;
 }
 catch (Exception exception) when (exception is not OperationCanceledException)

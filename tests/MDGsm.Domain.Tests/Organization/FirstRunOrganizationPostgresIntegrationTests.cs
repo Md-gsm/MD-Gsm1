@@ -32,8 +32,9 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
     {
         await using var database = await TestDatabase.CreateAsync();
         var firstMigrationRun = await database.ApplyMigrationsAsync();
-        Assert.Equal(52, firstMigrationRun.NewlyAppliedVersions.Count);
-        Assert.Equal(61, firstMigrationRun.NewlyAppliedVersions.Max());
+        Assert.Equal(53, firstMigrationRun.NewlyAppliedVersions.Count);
+        Assert.Contains(61, firstMigrationRun.NewlyAppliedVersions);
+        Assert.Equal(62, firstMigrationRun.NewlyAppliedVersions.Max());
 
         var secondMigrationRun = await database.ApplyMigrationsAsync();
         Assert.Empty(secondMigrationRun.NewlyAppliedVersions);
@@ -1067,7 +1068,10 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
                 Assert.StartsWith("MDGSM_DISPOSABLE_TEST_DB;", comment);
             }
 
-            var databaseName = $"mdgsm_first_run_org_{Environment.ProcessId}_{Guid.NewGuid():N}";
+            var disposableRunId = Guid.NewGuid().ToString("N");
+            var databaseName = $"mdgsm_first_run_org_{Environment.ProcessId}_{disposableRunId}";
+            var disposableMarker =
+                $"MDGSM_DISPOSABLE_TEST_DB;first-run-organization-integration;{Environment.ProcessId};{disposableRunId}";
             var admin = new NpgsqlConnectionStringBuilder(source.ConnectionString) { Database = "postgres" };
             await using (var adminConnection = new NpgsqlConnection(admin.ConnectionString))
             {
@@ -1075,7 +1079,7 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
                 await using var create = new NpgsqlCommand($"CREATE DATABASE \"{databaseName}\";", adminConnection);
                 await create.ExecuteNonQueryAsync();
                 await using var comment = new NpgsqlCommand(
-                    $"COMMENT ON DATABASE \"{databaseName}\" IS 'MDGSM_DISPOSABLE_TEST_DB; First-run Organization integration test';",
+                    $"COMMENT ON DATABASE \"{databaseName}\" IS '{disposableMarker}';",
                     adminConnection);
                 await comment.ExecuteNonQueryAsync();
                 await using var grantDatabase = new NpgsqlCommand(
@@ -1085,6 +1089,14 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
             }
 
             source.Database = databaseName;
+            await using (var markerConnection = new NpgsqlConnection(source.ConnectionString))
+            {
+                await markerConnection.OpenAsync();
+                await using var verifyMarker = new NpgsqlCommand(
+                    "SELECT COALESCE(shobj_description(oid, 'pg_database'), '') FROM pg_database WHERE datname=current_database();",
+                    markerConnection);
+                Assert.Equal(disposableMarker, (string?)await verifyMarker.ExecuteScalarAsync());
+            }
             source.ApplicationName = "MDGsm.FirstRun.Organization.Integration";
             migrationSource.Database = databaseName;
             migrationSource.ApplicationName = "MDGsm.FirstRun.Organization.Migrations";

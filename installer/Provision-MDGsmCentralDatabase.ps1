@@ -1324,6 +1324,21 @@ try {
         }
         $createDatabaseSql = Get-ProvisioningSql '0000-create-database.sql'
         Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword $createDatabaseSql | Out-Null
+
+        if ($env:GITHUB_ACTIONS -ceq 'true' -and
+            $env:MDGSM_WINDOWS_INSTALLER_CI_DISPOSABLE -ceq 'true') {
+            if ($env:GITHUB_RUN_ID -notmatch '^[0-9]+$' -or
+                $env:GITHUB_RUN_ATTEMPT -notmatch '^[0-9]+$') {
+                throw 'The Windows installer CI disposable marker requires the exact GitHub run id and attempt.'
+            }
+            $marker = ConvertTo-SqlLiteral (
+                'MDGSM_DISPOSABLE_TEST_DB;windows-preview-installer-ci;' +
+                [string]$env:GITHUB_RUN_ID + ';' + [string]$env:GITHUB_RUN_ATTEMPT
+            )
+            Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword (
+                'COMMENT ON DATABASE mdgsm IS ' + $marker + ';'
+            ) | Out-Null
+        }
     }
 
     $connectionString = $null
@@ -1540,17 +1555,33 @@ WHERE n.nspname='identity_bootstrap';
         if ($script:freshInstallAttempt) { $migrationArguments['IsFreshInstall'] = $true }
         $migrationStageOutput = @(& $ApplicationMigrationScriptPath @migrationArguments)
         foreach ($migrationLine in $migrationStageOutput) { Write-Host ('Application migration stage: ' + [string]$migrationLine) }
+        $databaseMarker = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT COALESCE(shobj_description(oid,'pg_database'),'') FROM pg_database WHERE datname='mdgsm';"
+        $migrationCiRunId = [string]$env:GITHUB_RUN_ID
+        $migrationCiRunAttempt = [string]$env:GITHUB_RUN_ATTEMPT
+        $isDisposableMigrationDatabase = (
+            $env:GITHUB_ACTIONS -ceq 'true' -and
+            $env:MDGSM_WINDOWS_INSTALLER_CI_DISPOSABLE -ceq 'true' -and
+            -not [string]::IsNullOrWhiteSpace($migrationCiRunId) -and
+            $migrationCiRunId -notmatch '[^0-9]' -and
+            -not [string]::IsNullOrWhiteSpace($migrationCiRunAttempt) -and
+            $migrationCiRunAttempt -notmatch '[^0-9]' -and
+            $databaseMarker -ceq ('MDGSM_DISPOSABLE_TEST_DB;windows-preview-installer-ci;' +
+                $migrationCiRunId + ';' + $migrationCiRunAttempt)
+        )
+        $applicationMigrationCount = if ($isDisposableMigrationDatabase) { 53 } else { 52 }
+        $applicationMigrationMaxVersion = if ($isDisposableMigrationDatabase) { 62 } else { 61 }
         $migrationVerifiedAtUtc = [DateTime]::UtcNow.ToString('o')
         if ($state -is [System.Collections.IDictionary]) {
-            $state['ApplicationMigrationCount'] = 52
-            $state['ApplicationMigrationMaxVersion'] = 61
+            $state['ApplicationMigrationCount'] = $applicationMigrationCount
+            $state['ApplicationMigrationMaxVersion'] = $applicationMigrationMaxVersion
             $state['ApplicationMigrationsVerifiedAtUtc'] = $migrationVerifiedAtUtc
         } else {
-            $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationCount -Value 52 -Force
-            $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationMaxVersion -Value 61 -Force
+            $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationCount -Value $applicationMigrationCount -Force
+            $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationMaxVersion -Value $applicationMigrationMaxVersion -Force
             $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationsVerifiedAtUtc -Value $migrationVerifiedAtUtc -Force
         }
-    } else {
+    }
+    else {
         Write-Host 'Application migrations intentionally skipped for the isolated PostgreSQL maintenance-host proof.'
     }
 
@@ -1679,7 +1710,7 @@ SELECT (
     Write-Host 'PASS: managed PostgreSQL 18.7 verified; mdgsm database and least-privilege API LOGIN provisioned; database and independent IdentityAccess privacy HMAC secrets DPAPI-protected and ACL-restricted.'
     $script:freshInstallAttempt = $false
     if (-not $SkipApplicationMigrations) {
-        Write-Host 'Application migrations through 0061 and restricted IdentityAccess/Organization/Accounting Runtime ACLs are applied and verified.'
+        Write-Host 'Application migrations through the authorized deployment boundary and restricted IdentityAccess/Organization/Accounting Runtime ACLs are applied and verified.'
     }
 }
 catch {

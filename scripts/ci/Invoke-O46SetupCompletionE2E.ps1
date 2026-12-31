@@ -624,7 +624,11 @@ BEGIN
                         'coa_posting_matrix_field_dispositions',
                         'coa_posting_matrix_line_dispositions',
                         'coa_posting_matrix_account_candidates',
-                        'coa_posting_matrix_event_evidence'
+                        'coa_posting_matrix_event_evidence',
+                        -- Migration 0062 adds immutable policy/source/evidence rows, not first-run operational documents.
+                        'coa_conflict_catalog_sources',
+                        'coa_conflict_catalog_account_links',
+                        'coa_conflict_resolution_evidence'
                     )
                 )
                 OR (
