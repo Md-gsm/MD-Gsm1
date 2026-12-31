@@ -212,11 +212,11 @@ if ("ApplicationMigrationCount'] = 53" not in installer_provision
         or "ApplicationMigrationMaxVersion'] = 62" not in installer_provision
         or "ApplicationMigrationCount -Value 53" not in installer_provision
         or "ApplicationMigrationMaxVersion -Value 62" not in installer_provision):
-    fail("Central database provisioner must persist 52 migrations through version 61 for both IDictionary and PSCustomObject state paths.")
+    fail("Central database provisioner must persist 53 migrations through version 62 for both IDictionary and PSCustomObject state paths.")
 if "ApplicationMigrationCount -ne 53" not in installer_test or "ApplicationMigrationMaxVersion -ne 62" not in installer_test or "'53|62'" not in installer_test:
-    fail("Windows installer acceptance must require 52 migrations through version 61.")
+    fail("Windows installer acceptance must require 53 migrations through version 62.")
 if "newlyApplied=53" not in windows_runner or "'53|62'" not in windows_runner:
-    fail("Windows PostgreSQL runner must apply and replay exactly 52 migrations through version 61.")
+    fail("Windows PostgreSQL runner must apply and replay exactly 53 migrations through version 62.")
 for path, body in (
     ("installer/Apply-MDGsmApplicationMigrations.ps1", installer_apply),
     ("scripts/Start-MDGsm-DisposableTest.ps1", disposable),
@@ -253,8 +253,8 @@ for checksum_path in (
     if "53|62" not in read(checksum_path):
         fail(f"Existing checksum/replay proof was not advanced through Migration 0060: {checksum_path}")
 
-if '"migrationHistory52_61":db["migrationHistory"]["count"]==52 and db["migrationHistory"]["maxVersion"]==61' not in finance_acceptance:
-    fail("Finance 7D acceptance must require the exact 52 migrations through version 61; stale migration-chain assertions are forbidden.")
+if '"migrationHistory53_62":db["migrationHistory"]["count"]==53 and db["migrationHistory"]["maxVersion"]==62' not in finance_acceptance:
+    fail("Finance 7D acceptance must require the exact 53 migrations through version 62; stale migration-chain assertions are forbidden.")
 
 for token in (
     migration_path,
@@ -262,6 +262,14 @@ for token in (
     "scripts/ci/validate_accounting_manual_journal_0059.py",
     "scripts/ci/test_accounting_manual_journal_0059.sh",
     "scripts/ci/Test-AccountingManualJournal0059Checksum.ps1",
+    "database/migrations/0062_accounting_coa_conflict_resolution_evidence.sql",
+    "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-conflict-resolution-evidence-0062-proof.sql",
+    "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-conflict-resolution-0062-concurrency-first.sql",
+    "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-conflict-resolution-0062-concurrency-second.sql",
+    "scripts/ci/validate_accounting_coa_conflict_resolution_0062.py",
+    "scripts/ci/test_accounting_coa_conflict_resolution_0062.sh",
+    "scripts/ci/Test-AccountingCoa0062Checksum.ps1",
+    "scripts/ci/Test-AccountingCoa0062Concurrency.ps1",
 ):
     if token not in finance_acceptance:
         fail(f"Finance 7D acceptance file/checksum registry is missing {token}.")
