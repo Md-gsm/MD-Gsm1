@@ -615,7 +615,17 @@ finally {
         }
     }
 
-    if ($deploymentSkipDatabaseCreated -and $deploymentSkipDatabaseName -and (Test-Path -LiteralPath $psqlPath) -and $deploymentSkipDatabaseName -match '^mdgsm_ci_deploy_skip_[0-9]+        try {
+    if ($deploymentSkipDatabaseCreated -and $deploymentSkipDatabaseName -and (Test-Path -LiteralPath $psqlPath) -and $deploymentSkipDatabaseName -match '^mdgsm_ci_deploy_skip_[0-9]+$') {
+        try {
+            & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$deploymentSkipDatabaseName' AND pid <> pg_backend_pid();" | Out-Null
+            & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS $deploymentSkipDatabaseName;" | Out-Null
+        } catch {
+            Write-Warning 'Deployment-scope clone cleanup did not complete; the hosted runner VM is temporary.'
+        }
+    }
+
+    if ($databaseCreated -and (Test-Path -LiteralPath $psqlPath) -and $databaseName -match '^mdgsm_ci_disposable_[0-9]+_[0-9]+$') {
+        try {
             & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$databaseName' AND pid <> pg_backend_pid();" | Out-Null
             & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS $databaseName;" | Out-Null
             & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "DROP ROLE IF EXISTS migration_runner; DROP ROLE IF EXISTS mdgsm_schema_owner;" | Out-Null
