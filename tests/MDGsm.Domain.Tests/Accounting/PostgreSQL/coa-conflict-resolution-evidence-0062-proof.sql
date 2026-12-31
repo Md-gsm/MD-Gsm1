@@ -388,9 +388,12 @@ BEGIN
     EXCEPTION WHEN SQLSTATE '55000' THEN
         IF position('append-only' IN SQLERRM)=0 THEN RAISE; END IF;
     END;
+    -- PostgreSQL requires all FK-dependent layers to participate in one
+    -- TRUNCATE statement. This avoids an FK pre-check masking our append-only
+    -- statement triggers for the source/link/evidence chain.
     BEGIN
-        EXECUTE 'TRUNCATE accounting.coa_conflict_catalog_sources';
-        RAISE EXCEPTION 'Migration 0062 source TRUNCATE unexpectedly succeeded.' USING ERRCODE='P0001';
+        EXECUTE 'TRUNCATE accounting.coa_conflict_catalog_sources, accounting.coa_conflict_catalog_account_links, accounting.coa_conflict_resolution_evidence';
+        RAISE EXCEPTION 'Migration 0062 source/link/evidence TRUNCATE unexpectedly succeeded.' USING ERRCODE='P0001';
     EXCEPTION WHEN SQLSTATE '55000' THEN
         IF position('append-only' IN SQLERRM)=0 THEN RAISE; END IF;
     END;
@@ -410,12 +413,7 @@ BEGIN
     EXCEPTION WHEN SQLSTATE '55000' THEN
         IF position('append-only' IN SQLERRM)=0 THEN RAISE; END IF;
     END;
-    BEGIN
-        EXECUTE 'TRUNCATE accounting.coa_conflict_catalog_account_links';
-        RAISE EXCEPTION 'Migration 0062 allowlist TRUNCATE unexpectedly succeeded.' USING ERRCODE='P0001';
-    EXCEPTION WHEN SQLSTATE '55000' THEN
-        IF position('append-only' IN SQLERRM)=0 THEN RAISE; END IF;
-    END;
+
 
     BEGIN
         UPDATE accounting.coa_conflict_resolution_evidence
