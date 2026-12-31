@@ -1324,6 +1324,815 @@ try {
         }
         $createDatabaseSql = Get-ProvisioningSql '0000-create-database.sql'
         Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword $createDatabaseSql | Out-Null
+
+        if ($env:GITHUB_ACTIONS -ceq 'true' -and
+            $env:MDGSM_WINDOWS_INSTALLER_CI_DISPOSABLE -ceq 'true') {
+            if ($env:GITHUB_RUN_ID -notmatch '^[0-9]+
+    $connectionString = $null
+    $apiPassword = $null
+    if (Test-Path -LiteralPath $ProtectedConnectionFile -PathType Leaf) {
+        $connectionString = Unprotect-Text $ProtectedConnectionFile
+        $apiPassword = Test-ApiConnectionString $connectionString
+    }
+    else {
+        if (Get-RoleExists $runtimeLogin $script:clusterSecrets.SuperuserPassword) {
+            throw 'The API LOGIN exists but its protected connection credential is missing; Setup will not rotate or reset it.'
+        }
+        $apiPassword = New-RandomPassword
+        $connectionString = "Host=127.0.0.1;Port=$($state.Port);Database=mdgsm;Username=mdgsm_api_runtime;Password=$apiPassword;Timeout=15;Command Timeout=30;Pooling=true"
+        # The fresh-install preflight proved this file did not exist. Mark it
+        # owned before CreateNew/ACL so rollback also removes a partial write.
+        $script:createdProtectedConnectionFile = $true
+        Protect-Text $connectionString $ProtectedConnectionFile $true
+    }
+
+    if (Test-Path -LiteralPath $identityAccessPrivacyHmacKeyFile -PathType Leaf) {
+        # Existing HMAC identities are immutable. Verify DPAPI, exact 256-bit
+        # material, original Setup owner, and service-read-only ACL on every
+        # Repair/resume; never silently replace a lost or malformed key.
+        Assert-IdentityAccessPrivacyHmacKeyFile $identityAccessPrivacyHmacKeyFile ([string]$state.ProvisioningAdminSid)
+        Write-Host 'PASS: existing IdentityAccess privacy HMAC key decrypted and its exact service-read-only ACL verified; no rotation performed.'
+    }
+    else {
+        New-IdentityAccessPrivacyHmacKeyFile $identityAccessPrivacyHmacKeyFile ([string]$state.ProvisioningAdminSid)
+        Write-Host 'PASS: independent 256-bit IdentityAccess privacy HMAC key was created once, DPAPI-protected and ACL-restricted for MDGsmApi.'
+    }
+
+    $runtimeExists = Get-RoleExists $runtimeLogin $script:clusterSecrets.SuperuserPassword
+    if (-not $runtimeExists) {
+        if ($state.Status -eq 'ready') {
+            throw 'The API LOGIN is missing from a completed installation; Repair will not silently recreate it.'
+        }
+        if (-not (Get-RoleExists $runtimeGroup $script:clusterSecrets.SuperuserPassword)) {
+            $createRuntimeGroupSql = Get-ProvisioningSql '0001-create-runtime-group.sql'
+            Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword $createRuntimeGroupSql | Out-Null
+        }
+        $createApiLoginSql = Get-ProvisioningSql '0002-create-api-login.sql' @{
+            '__MDGSM_API_PASSWORD_SQL_LITERAL__' = (ConvertTo-SqlLiteral $apiPassword)
+        }
+        Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword $createApiLoginSql | Out-Null
+    }
+    else {
+        $roleAttributes = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT (rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolreplication AND NOT rolbypassrls AND rolinherit)::text FROM pg_roles WHERE rolname = 'mdgsm_api_runtime';"
+        if ($roleAttributes -ne 'true') { throw 'The existing API LOGIN has unexpected PostgreSQL role attributes.' }
+        if (-not (Get-RoleExists $runtimeGroup $script:clusterSecrets.SuperuserPassword)) {
+            throw 'The existing API LOGIN has no approved mdgsm_runtime group role; Repair will not broaden or recreate role policy.'
+        }
+    }
+
+    $groupAttributes = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT (NOT rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolreplication AND NOT rolbypassrls AND NOT rolinherit)::text FROM pg_roles WHERE rolname = 'mdgsm_runtime';"
+    if ($groupAttributes -ne 'true') { throw 'The mdgsm_runtime group role has unexpected PostgreSQL role attributes.' }
+
+    # The normal API role edge remains unchanged. O-46 optionally adds exactly one
+    # non-inheriting SET-only membership after the separately authorized local DBA
+    # operation. The installer never creates that edge or any O-46 principal/schema.
+    $membershipQuery = @"
+SELECT CASE
+    WHEN count(*) = 0 THEN 'missing'
+    WHEN count(*) = 1
+         AND count(*) FILTER (WHERE parent.rolname='mdgsm_runtime'
+                              AND m.inherit_option AND NOT m.set_option AND NOT m.admin_option) = 1
+        THEN 'base-only'
+    WHEN count(*) = 2
+         AND count(*) FILTER (WHERE parent.rolname='mdgsm_runtime'
+                              AND m.inherit_option AND NOT m.set_option AND NOT m.admin_option) = 1
+         AND count(*) FILTER (WHERE parent.rolname='mdgsm_bootstrap_executor'
+                              AND NOT m.inherit_option AND m.set_option AND NOT m.admin_option) = 1
+        THEN 'base-plus-o46'
+    ELSE 'invalid'
+END
+FROM pg_catalog.pg_auth_members m
+JOIN pg_catalog.pg_roles parent ON parent.oid=m.roleid
+JOIN pg_catalog.pg_roles member ON member.oid=m.member
+WHERE member.rolname='mdgsm_api_runtime';
+"@
+    $membership = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword $membershipQuery
+    if ($membership -eq 'missing') {
+        Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "GRANT mdgsm_runtime TO mdgsm_api_runtime WITH INHERIT TRUE, SET FALSE, ADMIN FALSE;" | Out-Null
+        $membership = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword $membershipQuery
+    }
+    if ($membership -notin @('base-only', 'base-plus-o46')) {
+        throw 'The API LOGIN role-membership graph is not one of the two explicitly accepted states; Repair will not add, remove, or repair any unexpected role edge.'
+    }
+
+    $runtimeGroupMembershipCount = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT count(*)::text FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles member ON member.oid=m.member WHERE member.rolname='mdgsm_runtime';"
+    if ($runtimeGroupMembershipCount -ne '0') {
+        throw 'The mdgsm_runtime group role has unexpected parent-role memberships; runtime transitive capabilities are not accepted.'
+    }
+
+    $apiLoginInboundMembershipCount = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT count(*)::text FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid WHERE granted.rolname='mdgsm_api_runtime';"
+    if ($apiLoginInboundMembershipCount -ne '0') {
+        throw 'Another PostgreSQL role has been granted mdgsm_api_runtime; API LOGIN privileges must not be inherited or SET by other roles.'
+    }
+
+    $runtimeGroupUnexpectedMemberCount = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT count(*)::text FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid JOIN pg_catalog.pg_roles member ON member.oid=m.member WHERE granted.rolname='mdgsm_runtime' AND member.rolname <> 'mdgsm_api_runtime';"
+    if ($runtimeGroupUnexpectedMemberCount -ne '0') {
+        throw 'The mdgsm_runtime group role has unexpected member roles; mdgsm_api_runtime must be its only member.'
+    }
+
+    $o46ExecutorExists = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor')::text;"
+    $o46FunctionOwnerExists = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_identity_bootstrap_fn_owner')::text;"
+    $o46SchemaExists = Invoke-Psql 'mdgsm' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname='identity_bootstrap')::text;"
+    $o46FunctionOwnerMemberCount = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT count(*)::text FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid WHERE granted.rolname='mdgsm_identity_bootstrap_fn_owner';"
+    if ($o46FunctionOwnerMemberCount -ne '0') {
+        throw 'The O-46 function-owner role has an unexpected member; central provisioning and Repair are blocked.'
+    }
+
+    if ($o46ExecutorExists -eq 'false' -and $o46FunctionOwnerExists -eq 'false' -and
+        $o46SchemaExists -eq 'false') {
+        if ($membership -ne 'base-only') {
+            throw 'An O-46 membership exists without its approved O-46 roles and schema; partial state is blocked.'
+        }
+    }
+    elseif ($o46ExecutorExists -eq 'true' -and $o46FunctionOwnerExists -eq 'true' -and
+        $o46SchemaExists -eq 'true') {
+        if ($membership -ne 'base-plus-o46') {
+            throw 'O-46 roles/schema exist without the exact SET-only API membership; partial state is blocked.'
+        }
+
+        $o46ExecutorAttributes = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT (NOT rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolreplication AND NOT rolbypassrls AND NOT rolinherit)::text FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor';"
+        $o46FunctionOwnerAttributes = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT (NOT rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolreplication AND NOT rolbypassrls AND NOT rolinherit)::text FROM pg_catalog.pg_roles WHERE rolname='mdgsm_identity_bootstrap_fn_owner';"
+        if ($o46ExecutorAttributes -ne 'true' -or $o46FunctionOwnerAttributes -ne 'true') {
+            throw 'O-46 NOLOGIN role attributes have drifted; installer Repair will not modify them.'
+        }
+
+        $o46SchemaContract = Invoke-Psql 'mdgsm' 'postgres' $script:clusterSecrets.SuperuserPassword @"
+SELECT (
+    pg_catalog.pg_get_userbyid(n.nspowner)='mdgsm_identity_bootstrap_fn_owner'
+    AND pg_catalog.has_schema_privilege('mdgsm_bootstrap_executor', n.oid, 'USAGE')
+    AND NOT pg_catalog.has_schema_privilege('mdgsm_bootstrap_executor', n.oid, 'CREATE')
+    AND NOT pg_catalog.has_schema_privilege('mdgsm_api_runtime', n.oid, 'USAGE')
+    AND NOT pg_catalog.has_schema_privilege('mdgsm_runtime', n.oid, 'USAGE')
+    AND NOT EXISTS (
+        SELECT 1 FROM pg_catalog.pg_roles r
+        WHERE r.rolname='migration_runner'
+          AND pg_catalog.has_schema_privilege(r.oid, n.oid, 'USAGE')
+    )
+    AND NOT EXISTS (
+        SELECT 1
+        FROM pg_catalog.aclexplode(
+            COALESCE(n.nspacl, pg_catalog.acldefault('n', n.nspowner))
+        ) a
+        WHERE a.grantee=0
+           OR (a.grantee <> n.nspowner
+               AND a.grantee <> (SELECT oid FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor'))
+           OR (a.grantee=(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor')
+               AND (a.privilege_type <> 'USAGE' OR a.is_grantable))
+           OR (a.grantee=n.nspowner
+               AND (a.privilege_type NOT IN ('USAGE','CREATE') OR a.is_grantable))
+    )
+)::text
+FROM pg_catalog.pg_namespace n
+WHERE n.nspname='identity_bootstrap';
+"@
+        if ($o46SchemaContract -ne 'true') {
+            throw 'The identity_bootstrap schema owner/ACL does not match the O-46 v0.6 boundary; installer Repair will not widen or repair it.'
+        }
+
+        $o46RoutineContract = Invoke-Psql 'mdgsm' 'postgres' $script:clusterSecrets.SuperuserPassword @"
+SELECT CASE
+    WHEN count(*)=0 THEN 'none'
+    WHEN count(*)=2
+         AND count(*) FILTER (
+             WHERE p.proname='issue_initial_owner_challenge_v1'
+               AND pg_catalog.oidvectortypes(p.proargtypes)='uuid, uuid, uuid, uuid, text, text, bytea, bytea'
+         )=1
+         AND count(*) FILTER (
+             WHERE p.proname='claim_initial_product_owner_v1'
+               AND pg_catalog.oidvectortypes(p.proargtypes)='uuid, uuid, uuid, text, text, bytea, uuid, text, text, text, text, bytea'
+         )=1
+         AND bool_and(pg_catalog.pg_get_userbyid(p.proowner)='mdgsm_identity_bootstrap_fn_owner')
+         AND bool_and(p.provolatile='v' AND p.prosecdef)
+         AND bool_and('search_path=pg_catalog, pg_temp'=ANY(COALESCE(p.proconfig, ARRAY[]::text[])))
+         AND bool_and(NOT pg_catalog.has_function_privilege('mdgsm_api_runtime', p.oid, 'EXECUTE'))
+         AND bool_and(pg_catalog.has_function_privilege('mdgsm_bootstrap_executor', p.oid, 'EXECUTE'))
+         AND NOT EXISTS (
+             SELECT 1
+             FROM pg_catalog.pg_proc x
+             JOIN pg_catalog.pg_namespace xn ON xn.oid=x.pronamespace
+             CROSS JOIN LATERAL pg_catalog.aclexplode(
+                 COALESCE(x.proacl, pg_catalog.acldefault('f', x.proowner))
+             ) a
+             WHERE xn.nspname='identity_bootstrap'
+               AND a.grantee=0 AND a.privilege_type='EXECUTE'
+         )
+    THEN 'exact'
+    ELSE 'invalid'
+END
+FROM pg_catalog.pg_proc p
+JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+WHERE n.nspname='identity_bootstrap';
+"@
+        if ($o46RoutineContract -notin @('none', 'exact')) {
+            throw 'The identity_bootstrap function set or its SECURITY DEFINER/EXECUTE contract is invalid; Repair will not alter routine ownership or ACLs.'
+        }
+    }
+    else {
+        throw 'O-46 roles/schema are only partially provisioned; installer Repair is fail-closed and will not complete or repair the DBA operation.'
+    }
+
+    if (-not $SkipApplicationMigrations) {
+        $migrationArguments = @{
+            Port = [int]$state.Port
+            ClusterAdminSecretPath = $adminSecretPath
+            OperationsSqlDirectory = $OperationsSqlDirectory
+            DatabaseMigratorPath = $DatabaseMigratorPath
+            MigrationSecretPath = $migrationSecretPath
+        }
+        if ($script:freshInstallAttempt) { $migrationArguments['IsFreshInstall'] = $true }
+        $migrationStageOutput = @(& $ApplicationMigrationScriptPath @migrationArguments)
+        foreach ($migrationLine in $migrationStageOutput) { Write-Host ('Application migration stage: ' + [string]$migrationLine) }
+        $migrationVerifiedAtUtc = [DateTime]::UtcNow.ToString('o')
+        if ($state -is [System.Collections.IDictionary]) {
+            $state['ApplicationMigrationCount'] = 53
+            $state['ApplicationMigrationMaxVersion'] = 62
+            $state['ApplicationMigrationsVerifiedAtUtc'] = $migrationVerifiedAtUtc
+        } else {
+            $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationCount -Value 53 -Force
+            $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationMaxVersion -Value 62 -Force
+            $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationsVerifiedAtUtc -Value $migrationVerifiedAtUtc -Force
+        }
+    } else {
+        Write-Host 'Application migrations intentionally skipped for the isolated PostgreSQL maintenance-host proof.'
+    }
+
+    if (-not $SkipApplicationMigrations) {
+        $auditIngestionPassword = Ensure-AuditSecurityLogin -Login $auditIngestionLogin -SecretPath $auditIngestionConnectionFile -Port ([int]$state.Port) -AdminPassword $script:clusterSecrets.SuperuserPassword
+        $auditDeliveryWorkerPassword = Ensure-AuditSecurityLogin -Login $auditDeliveryWorkerLogin -SecretPath $auditDeliveryWorkerConnectionFile -Port ([int]$state.Port) -AdminPassword $script:clusterSecrets.SuperuserPassword
+
+        $auditSecurityGrantsPath = Join-Path $OperationsSqlDirectory 'auditsecurity-runtime-role-grants.sql'
+        if (-not (Test-Path -LiteralPath $auditSecurityGrantsPath -PathType Leaf) -or
+            (Get-Item -LiteralPath $auditSecurityGrantsPath).Length -le 0) {
+            throw 'The AuditSecurity runtime grants SQL is missing or empty.'
+        }
+        $auditSecurityGrantsSql = [System.IO.File]::ReadAllText($auditSecurityGrantsPath, [System.Text.Encoding]::UTF8)
+        Invoke-Psql 'mdgsm' 'postgres' $script:clusterSecrets.SuperuserPassword $auditSecurityGrantsSql | Out-Null
+
+        $workerMembershipQuery = @"
+SELECT CASE
+    WHEN count(*)=0 THEN 'missing'
+    WHEN count(*)=1
+         AND count(*) FILTER (WHERE parent.rolname='$auditDeliveryWorkerAclRole'
+                              AND NOT m.inherit_option AND m.set_option AND NOT m.admin_option)=1
+        THEN 'exact'
+    ELSE 'invalid'
+END
+FROM pg_catalog.pg_auth_members m
+JOIN pg_catalog.pg_roles parent ON parent.oid=m.roleid
+JOIN pg_catalog.pg_roles member ON member.oid=m.member
+WHERE member.rolname='$auditDeliveryWorkerLogin';
+"@
+        $workerMembership = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword $workerMembershipQuery
+        if ($workerMembership -eq 'missing') {
+            Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "GRANT $auditDeliveryWorkerAclRole TO $auditDeliveryWorkerLogin WITH ADMIN FALSE, INHERIT FALSE, SET TRUE;" | Out-Null
+            $workerMembership = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword $workerMembershipQuery
+        }
+        if ($workerMembership -ne 'exact') {
+            throw 'The audit_delivery_worker LOGIN does not have exactly one SET-only membership in mdgsm_audit_delivery_worker.'
+        }
+        $workerLoginInboundCount = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT count(*)::text FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid WHERE granted.rolname='$auditDeliveryWorkerLogin';"
+        $workerAclMemberCount = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT count(*)::text FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid WHERE granted.rolname='$auditDeliveryWorkerAclRole';"
+        $workerAclParentCount = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT count(*)::text FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles member ON member.oid=m.member WHERE member.rolname='$auditDeliveryWorkerAclRole';"
+        if ($workerLoginInboundCount -ne '0' -or $workerAclMemberCount -ne '1' -or $workerAclParentCount -ne '0') {
+            throw 'The AuditSecurity Outbox worker role graph contains an unexpected parent, member or transitive capability.'
+        }
+
+        $ingestionMembershipCount = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT count(*)::text FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles member ON member.oid=m.member JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid WHERE member.rolname='$auditIngestionLogin' OR granted.rolname='$auditIngestionLogin';"
+        if ($ingestionMembershipCount -ne '0') {
+            throw 'The audit_security_ingest LOGIN must have no role memberships.'
+        }
+
+        $workerIdentity = Invoke-Psql 'mdgsm' $auditDeliveryWorkerLogin $auditDeliveryWorkerPassword "SET ROLE $auditDeliveryWorkerAclRole; SELECT session_user || '|' || current_user || '|' || current_database(); RESET ROLE;"
+        if ($workerIdentity -notmatch 'audit_delivery_worker\|mdgsm_audit_delivery_worker\|mdgsm') {
+            throw 'The AuditSecurity delivery worker failed its exact session_user/current_user identity proof.'
+        }
+        $ingestionIdentity = Invoke-Psql 'mdgsm' $auditIngestionLogin $auditIngestionPassword "SELECT session_user || '|' || current_user || '|' || current_database();"
+        if ($ingestionIdentity -cne 'audit_security_ingest|audit_security_ingest|mdgsm') {
+            throw 'The AuditSecurity ingestion LOGIN failed its exact PostgreSQL identity proof.'
+        }
+
+        $auditSecurityAclProof = Invoke-Psql 'mdgsm' 'postgres' $script:clusterSecrets.SuperuserPassword @"
+SELECT (
+    pg_catalog.has_schema_privilege('audit_security_ingest','audit_security','USAGE')
+    AND NOT pg_catalog.has_schema_privilege('audit_security_ingest','audit_security','CREATE')
+    AND pg_catalog.has_table_privilege('audit_security_ingest','audit_security.stream_heads','SELECT')
+    AND pg_catalog.has_table_privilege('audit_security_ingest','audit_security.stream_heads','INSERT')
+    AND pg_catalog.has_column_privilege('audit_security_ingest','audit_security.stream_heads','last_sequence','UPDATE')
+    AND pg_catalog.has_column_privilege('audit_security_ingest','audit_security.stream_heads','head_hash','UPDATE')
+    AND pg_catalog.has_column_privilege('audit_security_ingest','audit_security.stream_heads','updated_at_utc','UPDATE')
+    AND NOT pg_catalog.has_column_privilege('audit_security_ingest','audit_security.stream_heads','audit_stream_id','UPDATE')
+    AND NOT pg_catalog.has_table_privilege('audit_security_ingest','audit_security.stream_heads','DELETE')
+    AND NOT pg_catalog.has_table_privilege('audit_security_ingest','audit_security.stream_heads','TRUNCATE')
+    AND pg_catalog.has_table_privilege('audit_security_ingest','audit_security.events','SELECT')
+    AND pg_catalog.has_table_privilege('audit_security_ingest','audit_security.events','INSERT')
+    AND NOT pg_catalog.has_table_privilege('audit_security_ingest','audit_security.events','UPDATE')
+    AND NOT pg_catalog.has_table_privilege('audit_security_ingest','audit_security.events','DELETE')
+    AND pg_catalog.has_table_privilege('audit_security_ingest','audit_security.acknowledgements','SELECT')
+    AND pg_catalog.has_table_privilege('audit_security_ingest','audit_security.acknowledgements','INSERT')
+    AND NOT pg_catalog.has_table_privilege('audit_security_ingest','audit_security.acknowledgements','UPDATE')
+    AND NOT pg_catalog.has_table_privilege('audit_security_ingest','audit_security.events','TRUNCATE')
+    AND NOT pg_catalog.has_table_privilege('audit_security_ingest','audit_security.acknowledgements','DELETE')
+    AND NOT pg_catalog.has_table_privilege('audit_security_ingest','audit_security.acknowledgements','TRUNCATE')
+    AND NOT pg_catalog.has_schema_privilege('audit_security_ingest','organization','USAGE')
+    AND NOT pg_catalog.has_table_privilege('audit_security_ingest','organization.audit_outbox_events','SELECT')
+    AND NOT pg_catalog.has_table_privilege('audit_security_ingest','organization.audit_outbox_delivery','SELECT')
+    AND pg_catalog.has_schema_privilege('mdgsm_audit_delivery_worker','organization','USAGE')
+    AND pg_catalog.has_table_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_events','SELECT')
+    AND pg_catalog.has_table_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','SELECT')
+    AND NOT pg_catalog.has_table_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','UPDATE')
+    AND pg_catalog.has_column_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','state','UPDATE')
+    AND pg_catalog.has_column_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','attempts','UPDATE')
+    AND pg_catalog.has_column_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','next_attempt_at_utc','UPDATE')
+    AND pg_catalog.has_column_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','lease_expires_at_utc','UPDATE')
+    AND pg_catalog.has_column_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','lease_token','UPDATE')
+    AND pg_catalog.has_column_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','claimed_by','UPDATE')
+    AND pg_catalog.has_column_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','ack_reference','UPDATE')
+    AND pg_catalog.has_column_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','last_failure_code','UPDATE')
+    AND pg_catalog.has_column_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','quarantine_reason','UPDATE')
+    AND pg_catalog.has_column_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','quarantined_at_utc','UPDATE')
+    AND pg_catalog.has_column_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','updated_at_utc','UPDATE')
+    AND NOT pg_catalog.has_column_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','event_id','UPDATE')
+    AND NOT pg_catalog.has_table_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_events','INSERT')
+    AND NOT pg_catalog.has_table_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','DELETE')
+    AND NOT pg_catalog.has_schema_privilege('mdgsm_audit_delivery_worker','audit_security','USAGE')
+    AND NOT pg_catalog.has_table_privilege('mdgsm_audit_delivery_worker','audit_security.stream_heads','SELECT')
+    AND NOT pg_catalog.has_table_privilege('mdgsm_audit_delivery_worker','audit_security.events','SELECT')
+    AND NOT pg_catalog.has_table_privilege('mdgsm_audit_delivery_worker','audit_security.acknowledgements','SELECT')
+)::text;
+"@
+        if ($auditSecurityAclProof -cne 'true') {
+            throw 'The AuditSecurity ingestion/Outbox PostgreSQL object privileges do not match the exact cross-schema isolation contract.'
+        }
+        Write-Host 'PASS: AuditSecurity ingestion and Outbox worker LOGINs, DPAPI credentials, exact SET-only worker membership and least-privilege database grants are provisioned.'
+    }
+
+    $grantConnectSql = Get-ProvisioningSql '0003-grant-connect.sql'
+    Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword $grantConnectSql | Out-Null
+
+    $apiIdentity = Invoke-Psql 'mdgsm' 'mdgsm_api_runtime' $apiPassword "SELECT session_user || '|' || current_user || '|' || current_database() || '|' || (current_setting('server_version_num')::integer / 10000)::text || '|' || host(inet_server_addr());"
+    $expectedApiIdentity = 'mdgsm_api_runtime|mdgsm_api_runtime|mdgsm|18|127.0.0.1'
+    if ($apiIdentity -cne $expectedApiIdentity) {
+        throw ("The generated API LOGIN identity proof did not match. Actual safe identity tuple: [{0}]. Expected: [{1}]." -f $apiIdentity, $expectedApiIdentity)
+    }
+
+    $state.Status = 'ready'
+    $state.RuntimeIdentityVerifiedAtUtc = [DateTime]::UtcNow.ToString('o')
+    Write-State $state
+    Write-Host 'PASS: managed PostgreSQL 18.7 verified; mdgsm database and least-privilege API LOGIN provisioned; database and independent IdentityAccess privacy HMAC secrets DPAPI-protected and ACL-restricted.'
+    $script:freshInstallAttempt = $false
+    if (-not $SkipApplicationMigrations) {
+        Write-Host 'Application migrations through 0061 and restricted IdentityAccess/Organization/Accounting Runtime ACLs are applied and verified.'
+    }
+}
+catch {
+    $failure = $_
+    $rollbackMessage = $null
+    if ($script:freshInstallAttempt) {
+        try { Invoke-FreshPostgreSqlProvisioningRollback | ForEach-Object { Write-Output ([string]$_) } }
+        catch { $rollbackMessage = [string]$_.Exception.Message; Write-Output ('PROVISIONING ROLLBACK WARNING: ' + $rollbackMessage) }
+    }
+    $safeMessage = [string]$failure.Exception.Message
+    if (-not [string]::IsNullOrWhiteSpace($rollbackMessage)) { $safeMessage += ' Rollback warning: ' + $rollbackMessage }
+    $secretValues = @()
+    if ($null -ne $script:clusterSecrets) { $secretValues += [string]$script:clusterSecrets.SuperuserPassword }
+    if (-not [string]::IsNullOrWhiteSpace([string]$apiPassword)) {
+        $secretValues += [string]$apiPassword
+    }
+    if (-not [string]::IsNullOrWhiteSpace([string]$auditIngestionPassword)) {
+        $secretValues += [string]$auditIngestionPassword
+    }
+    if (-not [string]::IsNullOrWhiteSpace([string]$auditDeliveryWorkerPassword)) {
+        $secretValues += [string]$auditDeliveryWorkerPassword
+    }
+    if (-not [string]::IsNullOrWhiteSpace([string]$encoded)) {
+        $secretValues += [string]$encoded
+    }
+    foreach ($secretValue in $secretValues) {
+        if (-not [string]::IsNullOrWhiteSpace($secretValue)) {
+            $safeMessage = $safeMessage.Replace($secretValue, '[REDACTED]')
+        }
+    }
+    $safeMessage = $safeMessage -replace '(?i)(password|pwd)\s*=\s*[^;,\s]+', '$1=[REDACTED]'
+    $safeMessage = $safeMessage -replace '(?i)PGPASSWORD\s*=\s*[^;,\s]+', 'PGPASSWORD=[REDACTED]'
+    Write-Output ('PROVISIONING FAILURE: {0}: {1}' -f $failure.Exception.GetType().Name, $safeMessage)
+    throw [System.InvalidOperationException]::new("Central PostgreSQL provisioning failed: $safeMessage")
+}
+finally {
+    $script:clusterSecrets = $null
+    $apiPassword = $null
+    $connectionString = $null
+    $encoded = $null
+    if ($null -ne $env:PGPASSWORD) { Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue }
+}
+ -or
+                $env:GITHUB_RUN_ATTEMPT -notmatch '^[0-9]+
+    $connectionString = $null
+    $apiPassword = $null
+    if (Test-Path -LiteralPath $ProtectedConnectionFile -PathType Leaf) {
+        $connectionString = Unprotect-Text $ProtectedConnectionFile
+        $apiPassword = Test-ApiConnectionString $connectionString
+    }
+    else {
+        if (Get-RoleExists $runtimeLogin $script:clusterSecrets.SuperuserPassword) {
+            throw 'The API LOGIN exists but its protected connection credential is missing; Setup will not rotate or reset it.'
+        }
+        $apiPassword = New-RandomPassword
+        $connectionString = "Host=127.0.0.1;Port=$($state.Port);Database=mdgsm;Username=mdgsm_api_runtime;Password=$apiPassword;Timeout=15;Command Timeout=30;Pooling=true"
+        # The fresh-install preflight proved this file did not exist. Mark it
+        # owned before CreateNew/ACL so rollback also removes a partial write.
+        $script:createdProtectedConnectionFile = $true
+        Protect-Text $connectionString $ProtectedConnectionFile $true
+    }
+
+    if (Test-Path -LiteralPath $identityAccessPrivacyHmacKeyFile -PathType Leaf) {
+        # Existing HMAC identities are immutable. Verify DPAPI, exact 256-bit
+        # material, original Setup owner, and service-read-only ACL on every
+        # Repair/resume; never silently replace a lost or malformed key.
+        Assert-IdentityAccessPrivacyHmacKeyFile $identityAccessPrivacyHmacKeyFile ([string]$state.ProvisioningAdminSid)
+        Write-Host 'PASS: existing IdentityAccess privacy HMAC key decrypted and its exact service-read-only ACL verified; no rotation performed.'
+    }
+    else {
+        New-IdentityAccessPrivacyHmacKeyFile $identityAccessPrivacyHmacKeyFile ([string]$state.ProvisioningAdminSid)
+        Write-Host 'PASS: independent 256-bit IdentityAccess privacy HMAC key was created once, DPAPI-protected and ACL-restricted for MDGsmApi.'
+    }
+
+    $runtimeExists = Get-RoleExists $runtimeLogin $script:clusterSecrets.SuperuserPassword
+    if (-not $runtimeExists) {
+        if ($state.Status -eq 'ready') {
+            throw 'The API LOGIN is missing from a completed installation; Repair will not silently recreate it.'
+        }
+        if (-not (Get-RoleExists $runtimeGroup $script:clusterSecrets.SuperuserPassword)) {
+            $createRuntimeGroupSql = Get-ProvisioningSql '0001-create-runtime-group.sql'
+            Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword $createRuntimeGroupSql | Out-Null
+        }
+        $createApiLoginSql = Get-ProvisioningSql '0002-create-api-login.sql' @{
+            '__MDGSM_API_PASSWORD_SQL_LITERAL__' = (ConvertTo-SqlLiteral $apiPassword)
+        }
+        Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword $createApiLoginSql | Out-Null
+    }
+    else {
+        $roleAttributes = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT (rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolreplication AND NOT rolbypassrls AND rolinherit)::text FROM pg_roles WHERE rolname = 'mdgsm_api_runtime';"
+        if ($roleAttributes -ne 'true') { throw 'The existing API LOGIN has unexpected PostgreSQL role attributes.' }
+        if (-not (Get-RoleExists $runtimeGroup $script:clusterSecrets.SuperuserPassword)) {
+            throw 'The existing API LOGIN has no approved mdgsm_runtime group role; Repair will not broaden or recreate role policy.'
+        }
+    }
+
+    $groupAttributes = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT (NOT rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolreplication AND NOT rolbypassrls AND NOT rolinherit)::text FROM pg_roles WHERE rolname = 'mdgsm_runtime';"
+    if ($groupAttributes -ne 'true') { throw 'The mdgsm_runtime group role has unexpected PostgreSQL role attributes.' }
+
+    # The normal API role edge remains unchanged. O-46 optionally adds exactly one
+    # non-inheriting SET-only membership after the separately authorized local DBA
+    # operation. The installer never creates that edge or any O-46 principal/schema.
+    $membershipQuery = @"
+SELECT CASE
+    WHEN count(*) = 0 THEN 'missing'
+    WHEN count(*) = 1
+         AND count(*) FILTER (WHERE parent.rolname='mdgsm_runtime'
+                              AND m.inherit_option AND NOT m.set_option AND NOT m.admin_option) = 1
+        THEN 'base-only'
+    WHEN count(*) = 2
+         AND count(*) FILTER (WHERE parent.rolname='mdgsm_runtime'
+                              AND m.inherit_option AND NOT m.set_option AND NOT m.admin_option) = 1
+         AND count(*) FILTER (WHERE parent.rolname='mdgsm_bootstrap_executor'
+                              AND NOT m.inherit_option AND m.set_option AND NOT m.admin_option) = 1
+        THEN 'base-plus-o46'
+    ELSE 'invalid'
+END
+FROM pg_catalog.pg_auth_members m
+JOIN pg_catalog.pg_roles parent ON parent.oid=m.roleid
+JOIN pg_catalog.pg_roles member ON member.oid=m.member
+WHERE member.rolname='mdgsm_api_runtime';
+"@
+    $membership = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword $membershipQuery
+    if ($membership -eq 'missing') {
+        Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "GRANT mdgsm_runtime TO mdgsm_api_runtime WITH INHERIT TRUE, SET FALSE, ADMIN FALSE;" | Out-Null
+        $membership = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword $membershipQuery
+    }
+    if ($membership -notin @('base-only', 'base-plus-o46')) {
+        throw 'The API LOGIN role-membership graph is not one of the two explicitly accepted states; Repair will not add, remove, or repair any unexpected role edge.'
+    }
+
+    $runtimeGroupMembershipCount = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT count(*)::text FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles member ON member.oid=m.member WHERE member.rolname='mdgsm_runtime';"
+    if ($runtimeGroupMembershipCount -ne '0') {
+        throw 'The mdgsm_runtime group role has unexpected parent-role memberships; runtime transitive capabilities are not accepted.'
+    }
+
+    $apiLoginInboundMembershipCount = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT count(*)::text FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid WHERE granted.rolname='mdgsm_api_runtime';"
+    if ($apiLoginInboundMembershipCount -ne '0') {
+        throw 'Another PostgreSQL role has been granted mdgsm_api_runtime; API LOGIN privileges must not be inherited or SET by other roles.'
+    }
+
+    $runtimeGroupUnexpectedMemberCount = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT count(*)::text FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid JOIN pg_catalog.pg_roles member ON member.oid=m.member WHERE granted.rolname='mdgsm_runtime' AND member.rolname <> 'mdgsm_api_runtime';"
+    if ($runtimeGroupUnexpectedMemberCount -ne '0') {
+        throw 'The mdgsm_runtime group role has unexpected member roles; mdgsm_api_runtime must be its only member.'
+    }
+
+    $o46ExecutorExists = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor')::text;"
+    $o46FunctionOwnerExists = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_identity_bootstrap_fn_owner')::text;"
+    $o46SchemaExists = Invoke-Psql 'mdgsm' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname='identity_bootstrap')::text;"
+    $o46FunctionOwnerMemberCount = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT count(*)::text FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid WHERE granted.rolname='mdgsm_identity_bootstrap_fn_owner';"
+    if ($o46FunctionOwnerMemberCount -ne '0') {
+        throw 'The O-46 function-owner role has an unexpected member; central provisioning and Repair are blocked.'
+    }
+
+    if ($o46ExecutorExists -eq 'false' -and $o46FunctionOwnerExists -eq 'false' -and
+        $o46SchemaExists -eq 'false') {
+        if ($membership -ne 'base-only') {
+            throw 'An O-46 membership exists without its approved O-46 roles and schema; partial state is blocked.'
+        }
+    }
+    elseif ($o46ExecutorExists -eq 'true' -and $o46FunctionOwnerExists -eq 'true' -and
+        $o46SchemaExists -eq 'true') {
+        if ($membership -ne 'base-plus-o46') {
+            throw 'O-46 roles/schema exist without the exact SET-only API membership; partial state is blocked.'
+        }
+
+        $o46ExecutorAttributes = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT (NOT rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolreplication AND NOT rolbypassrls AND NOT rolinherit)::text FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor';"
+        $o46FunctionOwnerAttributes = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT (NOT rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolreplication AND NOT rolbypassrls AND NOT rolinherit)::text FROM pg_catalog.pg_roles WHERE rolname='mdgsm_identity_bootstrap_fn_owner';"
+        if ($o46ExecutorAttributes -ne 'true' -or $o46FunctionOwnerAttributes -ne 'true') {
+            throw 'O-46 NOLOGIN role attributes have drifted; installer Repair will not modify them.'
+        }
+
+        $o46SchemaContract = Invoke-Psql 'mdgsm' 'postgres' $script:clusterSecrets.SuperuserPassword @"
+SELECT (
+    pg_catalog.pg_get_userbyid(n.nspowner)='mdgsm_identity_bootstrap_fn_owner'
+    AND pg_catalog.has_schema_privilege('mdgsm_bootstrap_executor', n.oid, 'USAGE')
+    AND NOT pg_catalog.has_schema_privilege('mdgsm_bootstrap_executor', n.oid, 'CREATE')
+    AND NOT pg_catalog.has_schema_privilege('mdgsm_api_runtime', n.oid, 'USAGE')
+    AND NOT pg_catalog.has_schema_privilege('mdgsm_runtime', n.oid, 'USAGE')
+    AND NOT EXISTS (
+        SELECT 1 FROM pg_catalog.pg_roles r
+        WHERE r.rolname='migration_runner'
+          AND pg_catalog.has_schema_privilege(r.oid, n.oid, 'USAGE')
+    )
+    AND NOT EXISTS (
+        SELECT 1
+        FROM pg_catalog.aclexplode(
+            COALESCE(n.nspacl, pg_catalog.acldefault('n', n.nspowner))
+        ) a
+        WHERE a.grantee=0
+           OR (a.grantee <> n.nspowner
+               AND a.grantee <> (SELECT oid FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor'))
+           OR (a.grantee=(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='mdgsm_bootstrap_executor')
+               AND (a.privilege_type <> 'USAGE' OR a.is_grantable))
+           OR (a.grantee=n.nspowner
+               AND (a.privilege_type NOT IN ('USAGE','CREATE') OR a.is_grantable))
+    )
+)::text
+FROM pg_catalog.pg_namespace n
+WHERE n.nspname='identity_bootstrap';
+"@
+        if ($o46SchemaContract -ne 'true') {
+            throw 'The identity_bootstrap schema owner/ACL does not match the O-46 v0.6 boundary; installer Repair will not widen or repair it.'
+        }
+
+        $o46RoutineContract = Invoke-Psql 'mdgsm' 'postgres' $script:clusterSecrets.SuperuserPassword @"
+SELECT CASE
+    WHEN count(*)=0 THEN 'none'
+    WHEN count(*)=2
+         AND count(*) FILTER (
+             WHERE p.proname='issue_initial_owner_challenge_v1'
+               AND pg_catalog.oidvectortypes(p.proargtypes)='uuid, uuid, uuid, uuid, text, text, bytea, bytea'
+         )=1
+         AND count(*) FILTER (
+             WHERE p.proname='claim_initial_product_owner_v1'
+               AND pg_catalog.oidvectortypes(p.proargtypes)='uuid, uuid, uuid, text, text, bytea, uuid, text, text, text, text, bytea'
+         )=1
+         AND bool_and(pg_catalog.pg_get_userbyid(p.proowner)='mdgsm_identity_bootstrap_fn_owner')
+         AND bool_and(p.provolatile='v' AND p.prosecdef)
+         AND bool_and('search_path=pg_catalog, pg_temp'=ANY(COALESCE(p.proconfig, ARRAY[]::text[])))
+         AND bool_and(NOT pg_catalog.has_function_privilege('mdgsm_api_runtime', p.oid, 'EXECUTE'))
+         AND bool_and(pg_catalog.has_function_privilege('mdgsm_bootstrap_executor', p.oid, 'EXECUTE'))
+         AND NOT EXISTS (
+             SELECT 1
+             FROM pg_catalog.pg_proc x
+             JOIN pg_catalog.pg_namespace xn ON xn.oid=x.pronamespace
+             CROSS JOIN LATERAL pg_catalog.aclexplode(
+                 COALESCE(x.proacl, pg_catalog.acldefault('f', x.proowner))
+             ) a
+             WHERE xn.nspname='identity_bootstrap'
+               AND a.grantee=0 AND a.privilege_type='EXECUTE'
+         )
+    THEN 'exact'
+    ELSE 'invalid'
+END
+FROM pg_catalog.pg_proc p
+JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+WHERE n.nspname='identity_bootstrap';
+"@
+        if ($o46RoutineContract -notin @('none', 'exact')) {
+            throw 'The identity_bootstrap function set or its SECURITY DEFINER/EXECUTE contract is invalid; Repair will not alter routine ownership or ACLs.'
+        }
+    }
+    else {
+        throw 'O-46 roles/schema are only partially provisioned; installer Repair is fail-closed and will not complete or repair the DBA operation.'
+    }
+
+    if (-not $SkipApplicationMigrations) {
+        $migrationArguments = @{
+            Port = [int]$state.Port
+            ClusterAdminSecretPath = $adminSecretPath
+            OperationsSqlDirectory = $OperationsSqlDirectory
+            DatabaseMigratorPath = $DatabaseMigratorPath
+            MigrationSecretPath = $migrationSecretPath
+        }
+        if ($script:freshInstallAttempt) { $migrationArguments['IsFreshInstall'] = $true }
+        $migrationStageOutput = @(& $ApplicationMigrationScriptPath @migrationArguments)
+        foreach ($migrationLine in $migrationStageOutput) { Write-Host ('Application migration stage: ' + [string]$migrationLine) }
+        $migrationVerifiedAtUtc = [DateTime]::UtcNow.ToString('o')
+        if ($state -is [System.Collections.IDictionary]) {
+            $state['ApplicationMigrationCount'] = 53
+            $state['ApplicationMigrationMaxVersion'] = 62
+            $state['ApplicationMigrationsVerifiedAtUtc'] = $migrationVerifiedAtUtc
+        } else {
+            $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationCount -Value 53 -Force
+            $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationMaxVersion -Value 62 -Force
+            $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationsVerifiedAtUtc -Value $migrationVerifiedAtUtc -Force
+        }
+    } else {
+        Write-Host 'Application migrations intentionally skipped for the isolated PostgreSQL maintenance-host proof.'
+    }
+
+    if (-not $SkipApplicationMigrations) {
+        $auditIngestionPassword = Ensure-AuditSecurityLogin -Login $auditIngestionLogin -SecretPath $auditIngestionConnectionFile -Port ([int]$state.Port) -AdminPassword $script:clusterSecrets.SuperuserPassword
+        $auditDeliveryWorkerPassword = Ensure-AuditSecurityLogin -Login $auditDeliveryWorkerLogin -SecretPath $auditDeliveryWorkerConnectionFile -Port ([int]$state.Port) -AdminPassword $script:clusterSecrets.SuperuserPassword
+
+        $auditSecurityGrantsPath = Join-Path $OperationsSqlDirectory 'auditsecurity-runtime-role-grants.sql'
+        if (-not (Test-Path -LiteralPath $auditSecurityGrantsPath -PathType Leaf) -or
+            (Get-Item -LiteralPath $auditSecurityGrantsPath).Length -le 0) {
+            throw 'The AuditSecurity runtime grants SQL is missing or empty.'
+        }
+        $auditSecurityGrantsSql = [System.IO.File]::ReadAllText($auditSecurityGrantsPath, [System.Text.Encoding]::UTF8)
+        Invoke-Psql 'mdgsm' 'postgres' $script:clusterSecrets.SuperuserPassword $auditSecurityGrantsSql | Out-Null
+
+        $workerMembershipQuery = @"
+SELECT CASE
+    WHEN count(*)=0 THEN 'missing'
+    WHEN count(*)=1
+         AND count(*) FILTER (WHERE parent.rolname='$auditDeliveryWorkerAclRole'
+                              AND NOT m.inherit_option AND m.set_option AND NOT m.admin_option)=1
+        THEN 'exact'
+    ELSE 'invalid'
+END
+FROM pg_catalog.pg_auth_members m
+JOIN pg_catalog.pg_roles parent ON parent.oid=m.roleid
+JOIN pg_catalog.pg_roles member ON member.oid=m.member
+WHERE member.rolname='$auditDeliveryWorkerLogin';
+"@
+        $workerMembership = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword $workerMembershipQuery
+        if ($workerMembership -eq 'missing') {
+            Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "GRANT $auditDeliveryWorkerAclRole TO $auditDeliveryWorkerLogin WITH ADMIN FALSE, INHERIT FALSE, SET TRUE;" | Out-Null
+            $workerMembership = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword $workerMembershipQuery
+        }
+        if ($workerMembership -ne 'exact') {
+            throw 'The audit_delivery_worker LOGIN does not have exactly one SET-only membership in mdgsm_audit_delivery_worker.'
+        }
+        $workerLoginInboundCount = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT count(*)::text FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid WHERE granted.rolname='$auditDeliveryWorkerLogin';"
+        $workerAclMemberCount = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT count(*)::text FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid WHERE granted.rolname='$auditDeliveryWorkerAclRole';"
+        $workerAclParentCount = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT count(*)::text FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles member ON member.oid=m.member WHERE member.rolname='$auditDeliveryWorkerAclRole';"
+        if ($workerLoginInboundCount -ne '0' -or $workerAclMemberCount -ne '1' -or $workerAclParentCount -ne '0') {
+            throw 'The AuditSecurity Outbox worker role graph contains an unexpected parent, member or transitive capability.'
+        }
+
+        $ingestionMembershipCount = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT count(*)::text FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles member ON member.oid=m.member JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid WHERE member.rolname='$auditIngestionLogin' OR granted.rolname='$auditIngestionLogin';"
+        if ($ingestionMembershipCount -ne '0') {
+            throw 'The audit_security_ingest LOGIN must have no role memberships.'
+        }
+
+        $workerIdentity = Invoke-Psql 'mdgsm' $auditDeliveryWorkerLogin $auditDeliveryWorkerPassword "SET ROLE $auditDeliveryWorkerAclRole; SELECT session_user || '|' || current_user || '|' || current_database(); RESET ROLE;"
+        if ($workerIdentity -notmatch 'audit_delivery_worker\|mdgsm_audit_delivery_worker\|mdgsm') {
+            throw 'The AuditSecurity delivery worker failed its exact session_user/current_user identity proof.'
+        }
+        $ingestionIdentity = Invoke-Psql 'mdgsm' $auditIngestionLogin $auditIngestionPassword "SELECT session_user || '|' || current_user || '|' || current_database();"
+        if ($ingestionIdentity -cne 'audit_security_ingest|audit_security_ingest|mdgsm') {
+            throw 'The AuditSecurity ingestion LOGIN failed its exact PostgreSQL identity proof.'
+        }
+
+        $auditSecurityAclProof = Invoke-Psql 'mdgsm' 'postgres' $script:clusterSecrets.SuperuserPassword @"
+SELECT (
+    pg_catalog.has_schema_privilege('audit_security_ingest','audit_security','USAGE')
+    AND NOT pg_catalog.has_schema_privilege('audit_security_ingest','audit_security','CREATE')
+    AND pg_catalog.has_table_privilege('audit_security_ingest','audit_security.stream_heads','SELECT')
+    AND pg_catalog.has_table_privilege('audit_security_ingest','audit_security.stream_heads','INSERT')
+    AND pg_catalog.has_column_privilege('audit_security_ingest','audit_security.stream_heads','last_sequence','UPDATE')
+    AND pg_catalog.has_column_privilege('audit_security_ingest','audit_security.stream_heads','head_hash','UPDATE')
+    AND pg_catalog.has_column_privilege('audit_security_ingest','audit_security.stream_heads','updated_at_utc','UPDATE')
+    AND NOT pg_catalog.has_column_privilege('audit_security_ingest','audit_security.stream_heads','audit_stream_id','UPDATE')
+    AND NOT pg_catalog.has_table_privilege('audit_security_ingest','audit_security.stream_heads','DELETE')
+    AND NOT pg_catalog.has_table_privilege('audit_security_ingest','audit_security.stream_heads','TRUNCATE')
+    AND pg_catalog.has_table_privilege('audit_security_ingest','audit_security.events','SELECT')
+    AND pg_catalog.has_table_privilege('audit_security_ingest','audit_security.events','INSERT')
+    AND NOT pg_catalog.has_table_privilege('audit_security_ingest','audit_security.events','UPDATE')
+    AND NOT pg_catalog.has_table_privilege('audit_security_ingest','audit_security.events','DELETE')
+    AND pg_catalog.has_table_privilege('audit_security_ingest','audit_security.acknowledgements','SELECT')
+    AND pg_catalog.has_table_privilege('audit_security_ingest','audit_security.acknowledgements','INSERT')
+    AND NOT pg_catalog.has_table_privilege('audit_security_ingest','audit_security.acknowledgements','UPDATE')
+    AND NOT pg_catalog.has_table_privilege('audit_security_ingest','audit_security.events','TRUNCATE')
+    AND NOT pg_catalog.has_table_privilege('audit_security_ingest','audit_security.acknowledgements','DELETE')
+    AND NOT pg_catalog.has_table_privilege('audit_security_ingest','audit_security.acknowledgements','TRUNCATE')
+    AND NOT pg_catalog.has_schema_privilege('audit_security_ingest','organization','USAGE')
+    AND NOT pg_catalog.has_table_privilege('audit_security_ingest','organization.audit_outbox_events','SELECT')
+    AND NOT pg_catalog.has_table_privilege('audit_security_ingest','organization.audit_outbox_delivery','SELECT')
+    AND pg_catalog.has_schema_privilege('mdgsm_audit_delivery_worker','organization','USAGE')
+    AND pg_catalog.has_table_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_events','SELECT')
+    AND pg_catalog.has_table_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','SELECT')
+    AND NOT pg_catalog.has_table_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','UPDATE')
+    AND pg_catalog.has_column_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','state','UPDATE')
+    AND pg_catalog.has_column_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','attempts','UPDATE')
+    AND pg_catalog.has_column_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','next_attempt_at_utc','UPDATE')
+    AND pg_catalog.has_column_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','lease_expires_at_utc','UPDATE')
+    AND pg_catalog.has_column_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','lease_token','UPDATE')
+    AND pg_catalog.has_column_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','claimed_by','UPDATE')
+    AND pg_catalog.has_column_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','ack_reference','UPDATE')
+    AND pg_catalog.has_column_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','last_failure_code','UPDATE')
+    AND pg_catalog.has_column_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','quarantine_reason','UPDATE')
+    AND pg_catalog.has_column_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','quarantined_at_utc','UPDATE')
+    AND pg_catalog.has_column_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','updated_at_utc','UPDATE')
+    AND NOT pg_catalog.has_column_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','event_id','UPDATE')
+    AND NOT pg_catalog.has_table_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_events','INSERT')
+    AND NOT pg_catalog.has_table_privilege('mdgsm_audit_delivery_worker','organization.audit_outbox_delivery','DELETE')
+    AND NOT pg_catalog.has_schema_privilege('mdgsm_audit_delivery_worker','audit_security','USAGE')
+    AND NOT pg_catalog.has_table_privilege('mdgsm_audit_delivery_worker','audit_security.stream_heads','SELECT')
+    AND NOT pg_catalog.has_table_privilege('mdgsm_audit_delivery_worker','audit_security.events','SELECT')
+    AND NOT pg_catalog.has_table_privilege('mdgsm_audit_delivery_worker','audit_security.acknowledgements','SELECT')
+)::text;
+"@
+        if ($auditSecurityAclProof -cne 'true') {
+            throw 'The AuditSecurity ingestion/Outbox PostgreSQL object privileges do not match the exact cross-schema isolation contract.'
+        }
+        Write-Host 'PASS: AuditSecurity ingestion and Outbox worker LOGINs, DPAPI credentials, exact SET-only worker membership and least-privilege database grants are provisioned.'
+    }
+
+    $grantConnectSql = Get-ProvisioningSql '0003-grant-connect.sql'
+    Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword $grantConnectSql | Out-Null
+
+    $apiIdentity = Invoke-Psql 'mdgsm' 'mdgsm_api_runtime' $apiPassword "SELECT session_user || '|' || current_user || '|' || current_database() || '|' || (current_setting('server_version_num')::integer / 10000)::text || '|' || host(inet_server_addr());"
+    $expectedApiIdentity = 'mdgsm_api_runtime|mdgsm_api_runtime|mdgsm|18|127.0.0.1'
+    if ($apiIdentity -cne $expectedApiIdentity) {
+        throw ("The generated API LOGIN identity proof did not match. Actual safe identity tuple: [{0}]. Expected: [{1}]." -f $apiIdentity, $expectedApiIdentity)
+    }
+
+    $state.Status = 'ready'
+    $state.RuntimeIdentityVerifiedAtUtc = [DateTime]::UtcNow.ToString('o')
+    Write-State $state
+    Write-Host 'PASS: managed PostgreSQL 18.7 verified; mdgsm database and least-privilege API LOGIN provisioned; database and independent IdentityAccess privacy HMAC secrets DPAPI-protected and ACL-restricted.'
+    $script:freshInstallAttempt = $false
+    if (-not $SkipApplicationMigrations) {
+        Write-Host 'Application migrations through 0061 and restricted IdentityAccess/Organization/Accounting Runtime ACLs are applied and verified.'
+    }
+}
+catch {
+    $failure = $_
+    $rollbackMessage = $null
+    if ($script:freshInstallAttempt) {
+        try { Invoke-FreshPostgreSqlProvisioningRollback | ForEach-Object { Write-Output ([string]$_) } }
+        catch { $rollbackMessage = [string]$_.Exception.Message; Write-Output ('PROVISIONING ROLLBACK WARNING: ' + $rollbackMessage) }
+    }
+    $safeMessage = [string]$failure.Exception.Message
+    if (-not [string]::IsNullOrWhiteSpace($rollbackMessage)) { $safeMessage += ' Rollback warning: ' + $rollbackMessage }
+    $secretValues = @()
+    if ($null -ne $script:clusterSecrets) { $secretValues += [string]$script:clusterSecrets.SuperuserPassword }
+    if (-not [string]::IsNullOrWhiteSpace([string]$apiPassword)) {
+        $secretValues += [string]$apiPassword
+    }
+    if (-not [string]::IsNullOrWhiteSpace([string]$auditIngestionPassword)) {
+        $secretValues += [string]$auditIngestionPassword
+    }
+    if (-not [string]::IsNullOrWhiteSpace([string]$auditDeliveryWorkerPassword)) {
+        $secretValues += [string]$auditDeliveryWorkerPassword
+    }
+    if (-not [string]::IsNullOrWhiteSpace([string]$encoded)) {
+        $secretValues += [string]$encoded
+    }
+    foreach ($secretValue in $secretValues) {
+        if (-not [string]::IsNullOrWhiteSpace($secretValue)) {
+            $safeMessage = $safeMessage.Replace($secretValue, '[REDACTED]')
+        }
+    }
+    $safeMessage = $safeMessage -replace '(?i)(password|pwd)\s*=\s*[^;,\s]+', '$1=[REDACTED]'
+    $safeMessage = $safeMessage -replace '(?i)PGPASSWORD\s*=\s*[^;,\s]+', 'PGPASSWORD=[REDACTED]'
+    Write-Output ('PROVISIONING FAILURE: {0}: {1}' -f $failure.Exception.GetType().Name, $safeMessage)
+    throw [System.InvalidOperationException]::new("Central PostgreSQL provisioning failed: $safeMessage")
+}
+finally {
+    $script:clusterSecrets = $null
+    $apiPassword = $null
+    $connectionString = $null
+    $encoded = $null
+    if ($null -ne $env:PGPASSWORD) { Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue }
+}
+) {
+                throw 'The Windows installer CI disposable marker requires the exact GitHub run id and attempt.'
+            }
+            $marker = ConvertTo-SqlLiteral (
+                'MDGSM_DISPOSABLE_TEST_DB;windows-preview-installer-ci;' +
+                [string]$env:GITHUB_RUN_ID + ';' + [string]$env:GITHUB_RUN_ATTEMPT
+            )
+            Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword (
+                'COMMENT ON DATABASE mdgsm IS ' + $marker + ';'
+            ) | Out-Null
+        }
     }
 
     $connectionString = $null

@@ -184,6 +184,8 @@ def main() -> int:
     linux = read(LINUX)
     windows_checksum = read(WINDOWS_CHECKSUM)
     windows_concurrency = read(WINDOWS_CONCURRENCY)
+    windows_installer_workflow = read(".github/workflows/windows-preview-installer.yml")
+    windows_provisioner = read("installer/Provision-MDGsmCentralDatabase.ps1")
     registry = read(REGISTRY)
     manifest = read(MANIFEST)
     domain_primary = read(EXPECTED["primary"]["path"])
@@ -331,6 +333,9 @@ def main() -> int:
         "MDGSM_DISPOSABLE_TEST_DB;%",
         "NO PRODUCTION APPLY",
         "ERRCODE='55000'",
+        "pg_catalog.current_database()='mdgsm'",
+        "windows-preview-installer-ci",
+        "MDGSM_DISPOSABLE_TEST_DB;windows-preview-installer-ci;[0-9]+;[0-9]+$",
     )
     for token in execution_scope_guard:
         if token not in migration:
@@ -341,6 +346,162 @@ def main() -> int:
         < migration.index("CREATE TABLE accounting.coa_conflict_catalog_sources")
     ):
         fail("Migration 0062 execution-scope gate must run before prerequisite reads, locks or any DDL.")
+
+    if "MDGSM_WINDOWS_INSTALLER_CI_DISPOSABLE: 'true'" not in windows_installer_workflow:
+        fail("Windows installer CI workflow must explicitly opt in to its run-scoped disposable database marker.")
+    for token in (
+        "$env:GITHUB_ACTIONS -ceq 'true'",
+        "$env:MDGSM_WINDOWS_INSTALLER_CI_DISPOSABLE -ceq 'true'",
+        "$env:GITHUB_RUN_ID -notmatch '^[0-9]+    if readiness_probe not in linux or "lock_held=1" not in linux or "sleep 1" in linux:
+        fail("Linux two-session race must poll the exact advisory lock before starting the stale-evidence loser.")
+    for token in ("53|62", "migration_version=62", "newlyApplied=0;", "name or checksum mismatch", "coa-conflict-resolution-evidence-0062-proof.sql"):
+        if token not in windows_checksum:
+            fail(f"Windows checksum/replay runner is missing {token}.")
+    for token in ("coa-conflict-resolution-0062-concurrency-first.sql", "coa-conflict-resolution-0062-concurrency-second.sql", "PASS: Migration 0062 stale evidence waited"):
+        if token not in windows_concurrency:
+            fail(f"Windows two-session concurrency runner is missing {token}.")
+    if readiness_probe not in windows_concurrency or "Start-Sleep -Seconds 1" in windows_concurrency:
+        fail("Windows two-session race must poll the exact advisory lock before starting the stale-evidence loser.")
+
+    row = [line for line in registry.splitlines() if line.startswith("| 0062 |")]
+    if len(row) != 1 or "AUTHORIZED_IN_PR" not in row[0] or "SQL SHA-256" not in row[0]:
+        fail("the WG-0 registry must contain exactly one AUTHORIZED_IN_PR row for Migration 0062.")
+    digest = sha256(MIGRATION)
+    if digest not in row[0]:
+        fail("the registry row does not pin the exact Migration 0062 SQL SHA-256.")
+    for token in ("NO PRODUCTION APPLY", "Posting Release", "39", "121"):
+        if token not in row[0]:
+            fail(f"the registry row is missing the non-Posting boundary or evidence count: {token}")
+
+    required_files = [
+        MIGRATION, PROOF, LINUX, WINDOWS_CHECKSUM, WINDOWS_CONCURRENCY,
+        "scripts/ci/validate_accounting_coa_conflict_resolution_0062.py",
+        "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-conflict-resolution-0062-concurrency-first.sql",
+        "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-conflict-resolution-0062-concurrency-second.sql",
+    ]
+    for path in required_files:
+        lines = re.findall(r"^([0-9a-f]{64})  " + re.escape(path) + r"$", manifest, re.M)
+        if lines != [sha256(path)]:
+            fail(f"SHA256SUMS must contain one exact current entry for {path}.")
+
+    infrastructure_project = read("src/BuildingBlocks/MDGsm.Infrastructure/MDGsm.Infrastructure.csproj")
+    try:
+        project_xml = ET.fromstring(infrastructure_project)
+    except ET.ParseError as exc:
+        fail(f"MDGsm.Infrastructure.csproj is not valid XML: {exc}")
+    migration_wildcards = []
+    for resource in project_xml.iter():
+        if resource.tag.split("}")[-1] != "EmbeddedResource":
+            continue
+        include = resource.attrib.get("Include", "").replace("\\", "/")
+        if include.endswith("../../../database/migrations/**/*.sql"):
+            migration_wildcards.append(resource)
+    if len(migration_wildcards) != 1:
+        fail("Migration 0062 must be covered by exactly one application EmbeddedResource wildcard rooted at database/migrations.")
+    wildcard = migration_wildcards[0]
+    excluded = [item.replace("\\", "/") for item in wildcard.attrib.get("Exclude", "").split(";") if item]
+    if any(item.endswith("/0062_accounting_coa_conflict_resolution_evidence.sql") for item in excluded):
+        fail("Migration 0062 is explicitly excluded from the application EmbeddedResource wildcard.")
+    logical_name = next((child.text or "").strip() for child in wildcard if child.tag.split("}")[-1] == "LogicalName")
+    if logical_name != "MDGsm.Migrations.%(Filename)%(Extension)":
+        fail("Migration 0062 EmbeddedResource wildcard must preserve the canonical migration logical name.")
+    resource_tests = read("tests/MDGsm.Domain.Tests/Persons/MigrationResourceTests.cs")
+    if '.Where(row => row.Status.StartsWith("RESERVED", StringComparison.Ordinal))' not in resource_tests:
+        fail("MigrationResourceTests must continue to enforce reservation-vs-SQL consistency.")
+
+    print("PASS: Migration 0062 exact Domain and Owner source pins; 33 ConflictIds, 54 catalog codes, 49 real account codes, 121 exact allowlist/evidence pairs; PostgreSQL 18 immutable, concurrency, replay, checksum, rollback and Posting fail-closed gates.")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except SystemExit:
+        raise
+    except Exception as exc:
+        print(f"FAIL: Accounting COA Migration 0062 validator: {exc}")
+        raise SystemExit(1)
+",
+        "$env:GITHUB_RUN_ATTEMPT -notmatch '^[0-9]+    if readiness_probe not in linux or "lock_held=1" not in linux or "sleep 1" in linux:
+        fail("Linux two-session race must poll the exact advisory lock before starting the stale-evidence loser.")
+    for token in ("53|62", "migration_version=62", "newlyApplied=0;", "name or checksum mismatch", "coa-conflict-resolution-evidence-0062-proof.sql"):
+        if token not in windows_checksum:
+            fail(f"Windows checksum/replay runner is missing {token}.")
+    for token in ("coa-conflict-resolution-0062-concurrency-first.sql", "coa-conflict-resolution-0062-concurrency-second.sql", "PASS: Migration 0062 stale evidence waited"):
+        if token not in windows_concurrency:
+            fail(f"Windows two-session concurrency runner is missing {token}.")
+    if readiness_probe not in windows_concurrency or "Start-Sleep -Seconds 1" in windows_concurrency:
+        fail("Windows two-session race must poll the exact advisory lock before starting the stale-evidence loser.")
+
+    row = [line for line in registry.splitlines() if line.startswith("| 0062 |")]
+    if len(row) != 1 or "AUTHORIZED_IN_PR" not in row[0] or "SQL SHA-256" not in row[0]:
+        fail("the WG-0 registry must contain exactly one AUTHORIZED_IN_PR row for Migration 0062.")
+    digest = sha256(MIGRATION)
+    if digest not in row[0]:
+        fail("the registry row does not pin the exact Migration 0062 SQL SHA-256.")
+    for token in ("NO PRODUCTION APPLY", "Posting Release", "39", "121"):
+        if token not in row[0]:
+            fail(f"the registry row is missing the non-Posting boundary or evidence count: {token}")
+
+    required_files = [
+        MIGRATION, PROOF, LINUX, WINDOWS_CHECKSUM, WINDOWS_CONCURRENCY,
+        "scripts/ci/validate_accounting_coa_conflict_resolution_0062.py",
+        "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-conflict-resolution-0062-concurrency-first.sql",
+        "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-conflict-resolution-0062-concurrency-second.sql",
+    ]
+    for path in required_files:
+        lines = re.findall(r"^([0-9a-f]{64})  " + re.escape(path) + r"$", manifest, re.M)
+        if lines != [sha256(path)]:
+            fail(f"SHA256SUMS must contain one exact current entry for {path}.")
+
+    infrastructure_project = read("src/BuildingBlocks/MDGsm.Infrastructure/MDGsm.Infrastructure.csproj")
+    try:
+        project_xml = ET.fromstring(infrastructure_project)
+    except ET.ParseError as exc:
+        fail(f"MDGsm.Infrastructure.csproj is not valid XML: {exc}")
+    migration_wildcards = []
+    for resource in project_xml.iter():
+        if resource.tag.split("}")[-1] != "EmbeddedResource":
+            continue
+        include = resource.attrib.get("Include", "").replace("\\", "/")
+        if include.endswith("../../../database/migrations/**/*.sql"):
+            migration_wildcards.append(resource)
+    if len(migration_wildcards) != 1:
+        fail("Migration 0062 must be covered by exactly one application EmbeddedResource wildcard rooted at database/migrations.")
+    wildcard = migration_wildcards[0]
+    excluded = [item.replace("\\", "/") for item in wildcard.attrib.get("Exclude", "").split(";") if item]
+    if any(item.endswith("/0062_accounting_coa_conflict_resolution_evidence.sql") for item in excluded):
+        fail("Migration 0062 is explicitly excluded from the application EmbeddedResource wildcard.")
+    logical_name = next((child.text or "").strip() for child in wildcard if child.tag.split("}")[-1] == "LogicalName")
+    if logical_name != "MDGsm.Migrations.%(Filename)%(Extension)":
+        fail("Migration 0062 EmbeddedResource wildcard must preserve the canonical migration logical name.")
+    resource_tests = read("tests/MDGsm.Domain.Tests/Persons/MigrationResourceTests.cs")
+    if '.Where(row => row.Status.StartsWith("RESERVED", StringComparison.Ordinal))' not in resource_tests:
+        fail("MigrationResourceTests must continue to enforce reservation-vs-SQL consistency.")
+
+    print("PASS: Migration 0062 exact Domain and Owner source pins; 33 ConflictIds, 54 catalog codes, 49 real account codes, 121 exact allowlist/evidence pairs; PostgreSQL 18 immutable, concurrency, replay, checksum, rollback and Posting fail-closed gates.")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except SystemExit:
+        raise
+    except Exception as exc:
+        print(f"FAIL: Accounting COA Migration 0062 validator: {exc}")
+        raise SystemExit(1)
+",
+        "COMMENT ON DATABASE mdgsm IS",
+        "windows-preview-installer-ci;",
+    ):
+        if token not in windows_provisioner:
+            fail(f"Windows provisioner is missing its tightly-scoped fresh-disposable CI marker: {token}")
+    create_database_at = windows_provisioner.index("Get-ProvisioningSql '0000-create-database.sql'")
+    marker_at = windows_provisioner.index("COMMENT ON DATABASE mdgsm IS")
+    migration_runner_at = windows_provisioner.index("$migrationStageOutput = @(& $ApplicationMigrationScriptPath @migrationArguments)")
+    if not (create_database_at < marker_at < migration_runner_at):
+        fail("Windows preview installer disposable marker must be written only after fresh DB creation and before migrations.")
 
     readiness_probe = "pg_try_advisory_xact_lock(hashtext('110701'),370037)"
     if readiness_probe not in linux or "lock_held=1" not in linux or "sleep 1" in linux:

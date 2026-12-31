@@ -18,8 +18,16 @@ BEGIN
      WHERE d.datname=pg_catalog.current_database();
 
     IF v_database_oid IS NULL
-       OR pg_catalog.current_database() !~ '^(mdgsm_ci_disposable_[0-9]+_[0-9]+|mdgsm_identityaccess_disposable_[0-9]+_[0-9]+|mdgsm_stage7_disposable_[0-9]{8}_[0-9]{6})$'
-       OR v_database_marker NOT LIKE 'MDGSM_DISPOSABLE_TEST_DB;%'
+       OR NOT (
+           (
+               pg_catalog.current_database() ~ '^(mdgsm_ci_disposable_[0-9]+_[0-9]+|mdgsm_identityaccess_disposable_[0-9]+_[0-9]+|mdgsm_stage7_disposable_[0-9]{8}_[0-9]{6})$'
+               AND v_database_marker LIKE 'MDGSM_DISPOSABLE_TEST_DB;%'
+           )
+           OR (
+               pg_catalog.current_database()='mdgsm'
+               AND v_database_marker ~ '^MDGSM_DISPOSABLE_TEST_DB;windows-preview-installer-ci;[0-9]+;[0-9]+$'
+           )
+       )
     THEN
         RAISE EXCEPTION 'Migration 0062 is authorized only for explicitly marked run-scoped disposable databases; NO PRODUCTION APPLY until separate authorization.'
             USING ERRCODE='55000';
