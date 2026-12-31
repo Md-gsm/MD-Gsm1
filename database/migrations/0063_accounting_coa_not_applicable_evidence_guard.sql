@@ -368,6 +368,8 @@ $function$;
 
 REVOKE ALL ON FUNCTION accounting.coa_domain_na_evidence_is_authoritative_0063(varchar,integer,text,jsonb,text,text,text,smallint,text,text,smallint) FROM PUBLIC;
 REVOKE ALL ON FUNCTION accounting.coa_domain_na_field_guard_0063() FROM PUBLIC;
+REVOKE ALL ON FUNCTION accounting.coa_domain_na_evidence_is_authoritative_0063(varchar,integer,text,jsonb,text,text,text,smallint,text,text,smallint) FROM mdgsm_runtime;
+REVOKE ALL ON FUNCTION accounting.coa_domain_na_field_guard_0063() FROM mdgsm_runtime;
 
 CREATE TRIGGER tr_coa_domain_field_na_guard_0063
 BEFORE INSERT ON accounting.coa_account_canonical_field_evidence
