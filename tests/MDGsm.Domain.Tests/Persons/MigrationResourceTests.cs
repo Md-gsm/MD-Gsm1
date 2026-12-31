@@ -124,6 +124,30 @@ public sealed class MigrationResourceTests
             $"Expected migration resources: {string.Join(", ", expectedResources)}; actual: {string.Join(", ", actualResources)}");
     }
 
+
+    [Fact]
+    public void Accounting_0063_reservation_is_WG0_owned_and_has_no_SQL_until_implementation_authorization()
+    {
+        var root = FindRepositoryRoot();
+        var registry = File.ReadAllText(Path.Combine(root, "docs", "data", "MIGRATION_SEQUENCE_REGISTRY_FA.md"));
+        var row = Regex.Match(registry,
+            @"^\|\s*0063\s*\|\s*(?<path>[^|]+)\|\s*(?<owner>[^|]+)\|\s*(?<status>[^|]+)\|(?<scope>.*)$",
+            RegexOptions.Multiline);
+
+        Assert.True(row.Success, "WG-0 must register the exact 0063 reservation row.");
+        Assert.Contains("database/migrations/0063_accounting_coa_canonical_evidence_completion.sql", row.Groups["path"].Value, StringComparison.Ordinal);
+        Assert.Contains("Accounting", row.Groups["owner"].Value, StringComparison.Ordinal);
+        Assert.Contains("WG-0", row.Groups["owner"].Value, StringComparison.Ordinal);
+        Assert.Contains("RESERVED", row.Groups["status"].Value, StringComparison.Ordinal);
+        Assert.Contains("SQL NOT AUTHORIZED", row.Groups["status"].Value, StringComparison.Ordinal);
+        Assert.Contains("Issue #327", row.Groups["status"].Value, StringComparison.Ordinal);
+        Assert.Contains("0062", row.Groups["scope"].Value, StringComparison.Ordinal);
+
+        var sqlPath = Path.Combine(root, "database", "migrations", "0063_accounting_coa_canonical_evidence_completion.sql");
+        Assert.False(File.Exists(sqlPath), "A reserved slot must not contain implementation SQL before separate authorization.");
+        Assert.True(File.Exists(Path.Combine(root, "docs", "modules", "accounting", "MDG-ACC-COA-CANONICAL-EVIDENCE-0063-RESERVATION-001_v0.1.md")));
+    }
+
     private static string FindRepositoryRoot()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
