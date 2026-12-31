@@ -398,6 +398,16 @@ BEGIN
         IF position('append-only' IN SQLERRM)=0 THEN RAISE; END IF;
     END;
 
+    -- The allowlist is FK-referenced by evidence, so test its statement trigger
+    -- together with the dependent evidence table; the evidence-only TRUNCATE below
+    -- independently proves the child table's own trigger.
+    BEGIN
+        EXECUTE 'TRUNCATE accounting.coa_conflict_catalog_account_links, accounting.coa_conflict_resolution_evidence';
+        RAISE EXCEPTION 'Migration 0062 allowlist/evidence TRUNCATE unexpectedly succeeded.' USING ERRCODE='P0001';
+    EXCEPTION WHEN SQLSTATE '55000' THEN
+        IF position('append-only' IN SQLERRM)=0 THEN RAISE; END IF;
+    END;
+
     BEGIN
         UPDATE accounting.coa_conflict_catalog_account_links
            SET recorded_at_utc=recorded_at_utc
