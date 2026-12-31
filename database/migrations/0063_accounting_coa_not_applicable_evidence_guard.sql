@@ -438,6 +438,7 @@ DECLARE
     v_raw_na integer;
     v_valid_parent integer;
     v_valid_dimensions integer;
+    v_dimensions_diagnostic jsonb;
     v_valid_header integer;
     v_unsupported_effective_to integer;
     v_projected_blocked_effective_to integer;
@@ -475,6 +476,48 @@ BEGIN
        AND accounting.coa_domain_na_evidence_is_authoritative_0063(
            e.account_code,e.definition_version,e.field_name,e.canonical_value,e.source_kind,
            e.source_evidence_status,e.source_ref,e.source_version,e.source_locator,e.decision_ref,e.decision_version);
+
+    SELECT jsonb_agg(jsonb_build_object(
+               'account_code',e.account_code,
+               'field_source_ref',e.source_ref,
+               'field_source_version',e.source_version,
+               'field_decision_ref',e.decision_ref,
+               'field_decision_version',e.decision_version,
+               'field_source_kind',e.source_kind,
+               'field_evidence_status',e.source_evidence_status,
+               'field_source_locator',e.source_locator,
+               'contract_version',sl.contract_version,
+               'contract_required_dimensions',sl.required_dimensions,
+               'contract_source_ref',sl.source_ref,
+               'contract_source_version',sl.source_version,
+               'contract_decision_ref',sl.decision_ref,
+               'contract_decision_version',sl.decision_version,
+               'ledger_decision_ref',se.decision_ref,
+               'ledger_decision_version',se.decision_version,
+               'ledger_status',se.evidence_status,
+               'ledger_sha256_present',se.source_sha256 IS NOT NULL,
+               'ledger_blob_sha_present',se.source_blob_sha IS NOT NULL,
+               'empty_dimensions',cardinality(COALESCE(sl.required_dimensions,ARRAY[]::text[]))=0,
+               'source_ref_match',sl.source_ref=e.source_ref,
+               'source_version_match',sl.source_version=e.source_version,
+               'decision_ref_match',sl.decision_ref IS NOT DISTINCT FROM e.decision_ref,
+               'decision_version_match',sl.decision_version IS NOT DISTINCT FROM e.decision_version,
+               'locator_match',e.source_locator='Migration 0046 immutable subledger contract ' || e.account_code || '/v' || sl.contract_version::text
+           ) ORDER BY e.account_code)
+      INTO v_dimensions_diagnostic
+      FROM accounting.coa_account_canonical_field_evidence e
+      JOIN accounting.coa_current_account_definitions d
+        ON d.account_code=e.account_code AND d.definition_version=e.definition_version
+      LEFT JOIN accounting.coa_current_subledger_contracts sl
+        ON sl.account_code=e.account_code
+      LEFT JOIN accounting.coa_decision_evidence se
+        ON se.decision_ref=sl.source_ref AND se.decision_version=sl.source_version
+     WHERE e.field_status='NOT_APPLICABLE' AND e.field_name='Dimensions';
+
+    IF v_valid_dimensions<>7 THEN
+        RAISE EXCEPTION 'Migration 0063 Dimensions evidence diagnostic: %',v_dimensions_diagnostic
+            USING ERRCODE='55000';
+    END IF;
 
     SELECT count(*)::integer INTO v_valid_header
       FROM accounting.coa_account_canonical_field_evidence e
