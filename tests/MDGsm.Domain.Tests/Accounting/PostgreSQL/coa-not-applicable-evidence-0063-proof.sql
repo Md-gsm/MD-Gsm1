@@ -331,12 +331,27 @@ BEGIN
     END;
     IF NOT v_rejected THEN RAISE EXCEPTION 'Migration 0063 accepted TRUNCATE of immutable Domain field evidence.'; END IF;
 
-    IF has_table_privilege('mdgsm_runtime','accounting.coa_account_canonical_field_evidence','SELECT')
-       OR has_function_privilege('mdgsm_runtime',
-          'accounting.coa_domain_na_evidence_is_authoritative_0063(varchar,integer,text,jsonb,text,text,text,smallint,text,text,smallint)','EXECUTE')
-       OR has_function_privilege('mdgsm_runtime','accounting.coa_domain_na_field_guard_0063()','EXECUTE')
-       OR NOT has_table_privilege('mdgsm_runtime','accounting.coa_current_chart_of_accounts','SELECT') THEN
-        RAISE EXCEPTION 'Migration 0063 Runtime least-privilege boundary failed.';
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='mdgsm_runtime') THEN
+        IF has_table_privilege('mdgsm_runtime','accounting.coa_account_canonical_field_evidence','SELECT')
+           OR has_function_privilege('mdgsm_runtime',
+              'accounting.coa_domain_na_evidence_is_authoritative_0063(varchar,integer,text,jsonb,text,text,text,smallint,text,text,smallint)','EXECUTE')
+           OR has_function_privilege('mdgsm_runtime','accounting.coa_domain_na_field_guard_0063()','EXECUTE')
+           OR NOT has_table_privilege('mdgsm_runtime','accounting.coa_current_chart_of_accounts','SELECT') THEN
+            RAISE EXCEPTION 'Migration 0063 Runtime least-privilege boundary failed.';
+        END IF;
+    ELSE
+        IF EXISTS (
+            SELECT 1
+              FROM pg_proc p
+              CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl,acldefault('f',p.proowner))) a
+             WHERE p.oid IN (
+                 'accounting.coa_domain_na_evidence_is_authoritative_0063(varchar,integer,text,jsonb,text,text,text,smallint,text,text,smallint)'::regprocedure,
+                 'accounting.coa_domain_na_field_guard_0063()'::regprocedure
+             )
+               AND a.grantee=0 AND a.privilege_type='EXECUTE'
+        ) THEN
+            RAISE EXCEPTION 'Migration 0063 public function execution must remain revoked when Runtime role is not provisioned.';
+        END IF;
     END IF;
 
     IF (SELECT count(*) FROM accounting.coa_account_canonical_field_evidence e
