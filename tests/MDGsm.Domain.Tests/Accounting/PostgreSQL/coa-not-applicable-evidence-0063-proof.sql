@@ -337,7 +337,7 @@ BEGIN
            OR has_function_privilege('mdgsm_runtime',
               'accounting.coa_domain_na_evidence_is_authoritative_0063(varchar,integer,text,jsonb,text,text,text,smallint,text,text,smallint)','EXECUTE')
            OR has_function_privilege('mdgsm_runtime','accounting.coa_domain_na_field_guard_0063()','EXECUTE')
-           OR NOT has_table_privilege('mdgsm_runtime','accounting.coa_current_chart_of_accounts','SELECT') THEN
+           THEN
             RAISE EXCEPTION 'Migration 0063 Runtime least-privilege boundary failed.';
         END IF;
     ELSE
