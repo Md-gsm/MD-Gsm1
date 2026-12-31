@@ -271,12 +271,23 @@ public sealed class DatabaseMigrationRunner
     internal static bool IsDisposableOnlyMigration(string sql)
     {
         ArgumentNullException.ThrowIfNull(sql);
-        return sql.Split('\n')
-            .Take(8)
-            .Any(line => string.Equals(
-                line.Trim().TrimEnd('\r'),
-                DisposableOnlyScopeMarker,
-                StringComparison.Ordinal));
+        foreach (var line in sql.Split('\n').Take(8))
+        {
+            var headerLine = line.Trim().TrimEnd('\r');
+            if (string.Equals(headerLine, DisposableOnlyScopeMarker, StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            if (headerLine.Length == 0 || headerLine.StartsWith("--", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            return false;
+        }
+
+        return false;
     }
 
     private static IReadOnlyList<MigrationArtifact> LoadMigrations()
