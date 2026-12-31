@@ -84,7 +84,7 @@ def main() -> int:
         "v_valid_dimensions<>7", "v_valid_header<>8",
         "v_invalid_effective_to<>81", "v_projected_blocked<>81",
         "v_projected_na<>76", "v_blocked_accounts<>81",
-        "v_blocked_events<>39", "v_blocked_channels<>162",
+        "v_blocked_events<>39", "v_unblocked_channels<>0",
     ):
         if token not in migration:
             fail(f"Migration verification is missing baseline count: {token}")
