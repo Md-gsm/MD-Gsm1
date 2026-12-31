@@ -431,6 +431,8 @@ def main() -> int:
 
     for token in (
         "IsAuthorizedDisposableMigrationTarget(",
+        "var hasDisposableMarker = databaseMarker.Contains(DisposableMarker",
+        "if (requireDisposableMarker && !hasDisposableMarker)",
         "mdgsm_ci_disposable_[0-9]+_[0-9]+",
         "mdgsm_first_run_org_",
         "windows-preview-installer-ci",
