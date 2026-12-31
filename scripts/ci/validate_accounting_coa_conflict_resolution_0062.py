@@ -387,6 +387,8 @@ def main() -> int:
     if "MDGSM_WINDOWS_INSTALLER_CI_DISPOSABLE: 'true'" not in windows_installer_workflow:
         fail("Windows installer CI workflow must explicitly opt in to its run-scoped disposable database marker.")
     for token in (
+        "$applicationMigrationCount = if ($isDisposableMigrationDatabase) { 53 } else { 52 }",
+        "$applicationMigrationMaxVersion = if ($isDisposableMigrationDatabase) { 62 } else { 61 }",
         "$env:GITHUB_ACTIONS -ceq 'true'",
         "$env:MDGSM_WINDOWS_INSTALLER_CI_DISPOSABLE -ceq 'true'",
         "$env:GITHUB_RUN_ID -notmatch '^[0-9]+$'",
