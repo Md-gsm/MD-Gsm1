@@ -192,6 +192,7 @@ def main() -> int:
     migration_runner = read("src/BuildingBlocks/MDGsm.Infrastructure/Persistence/DatabaseMigrationRunner.cs")
     migrator_program = read("tools/MDGsm.DbMigrator/Program.cs")
     deployment_migrator = read("installer/Apply-MDGsmApplicationMigrations.ps1")
+    windows_migration_runner = read("scripts/Invoke-PostgreSQL18WindowsMigrationTest.ps1")
     migration_scope_tests = read("tests/MDGsm.Domain.Tests/DatabaseMigrationRunnerStatementSplitterTests.cs")
     domain_primary = read(EXPECTED["primary"]["path"])
     domain_supplemental = read(EXPECTED["supplemental"]["path"])
@@ -431,6 +432,14 @@ def main() -> int:
             fail(f"DatabaseMigrationRunner is missing the disposable-only deployment boundary: {token}")
     if "Migration_0062_is_embedded_with_disposable_only_execution_scope" not in migration_scope_tests:
         fail("Migration 0062 must have a test proving its embedded resource retains the disposable-only scope.")
+    for token in (
+        "mdgsm_ci_deploy_skip_$PID",
+        "skippedDisposableOnly=62",
+        "52|61",
+        "COMMENT ON DATABASE $deploymentSkipDatabaseName IS NULL",
+    ):
+        if token not in windows_migration_runner:
+            fail(f"Windows PostgreSQL 18 must prove the unmarked deployment migration boundary: {token}")
     for token in ("SkippedDisposableOnlyVersions", "skippedDisposableOnly="):
         if token not in migrator_program:
             fail(f"DbMigrator must report skipped disposable-only migrations: {token}")
@@ -455,6 +464,7 @@ def main() -> int:
         ".github/workflows/windows-preview-installer.yml",
         "installer/Provision-MDGsmCentralDatabase.ps1",
         "installer/Apply-MDGsmApplicationMigrations.ps1",
+        "scripts/Invoke-PostgreSQL18WindowsMigrationTest.ps1",
         "src/BuildingBlocks/MDGsm.Infrastructure/Persistence/DatabaseMigrationRunner.cs",
         "tools/MDGsm.DbMigrator/Program.cs",
         "tests/MDGsm.Domain.Tests/DatabaseMigrationRunnerStatementSplitterTests.cs",
