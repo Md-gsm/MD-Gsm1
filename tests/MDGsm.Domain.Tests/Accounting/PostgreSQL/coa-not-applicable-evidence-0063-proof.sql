@@ -112,7 +112,7 @@ BEGIN
 
     SELECT count(*)::integer INTO v_blocked_accounts
       FROM accounting.coa_current_account_definitions
-     WHERE posting_eligibility='BLOCKED' AND postable IS FALSE AND direct_posting_allowed IS FALSE;
+     WHERE posting_eligibility='BLOCKED' AND postable IS NOT TRUE AND direct_posting_allowed IS NOT TRUE;
     SELECT count(*)::integer INTO v_blocked_events
       FROM accounting.coa_financial_events
      WHERE disposition IN ('POSTING_BLOCKED','SCOPE_BLOCKED_R1');
