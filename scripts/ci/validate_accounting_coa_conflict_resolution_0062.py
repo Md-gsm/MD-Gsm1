@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import re
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 EXPECTED = {
@@ -350,8 +351,26 @@ def main() -> int:
             fail(f"SHA256SUMS must contain one exact current entry for {path}.")
 
     infrastructure_project = read("src/BuildingBlocks/MDGsm.Infrastructure/MDGsm.Infrastructure.csproj")
-    if "database/migrations/**/*.sql" not in infrastructure_project:
-        fail("Migration 0062 is not covered by the application EmbeddedResource wildcard.")
+    try:
+        project_xml = ET.fromstring(infrastructure_project)
+    except ET.ParseError as exc:
+        fail(f"MDGsm.Infrastructure.csproj is not valid XML: {exc}")
+    migration_wildcards = []
+    for resource in project_xml.iter():
+        if resource.tag.split("}")[-1] != "EmbeddedResource":
+            continue
+        include = resource.attrib.get("Include", "").replace("\\", "/")
+        if include.endswith("../../../database/migrations/**/*.sql"):
+            migration_wildcards.append(resource)
+    if len(migration_wildcards) != 1:
+        fail("Migration 0062 must be covered by exactly one application EmbeddedResource wildcard rooted at database/migrations.")
+    wildcard = migration_wildcards[0]
+    excluded = [item.replace("\\", "/") for item in wildcard.attrib.get("Exclude", "").split(";") if item]
+    if any(item.endswith("/0062_accounting_coa_conflict_resolution_evidence.sql") for item in excluded):
+        fail("Migration 0062 is explicitly excluded from the application EmbeddedResource wildcard.")
+    logical_name = next((child.text or "").strip() for child in wildcard if child.tag.split("}")[-1] == "LogicalName")
+    if logical_name != "MDGsm.Migrations.%(Filename)%(Extension)":
+        fail("Migration 0062 EmbeddedResource wildcard must preserve the canonical migration logical name.")
     resource_tests = read("tests/MDGsm.Domain.Tests/Persons/MigrationResourceTests.cs")
     if '.Where(row => row.Status.StartsWith("RESERVED", StringComparison.Ordinal))' not in resource_tests:
         fail("MigrationResourceTests must continue to enforce reservation-vs-SQL consistency.")
