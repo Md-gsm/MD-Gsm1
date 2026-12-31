@@ -182,6 +182,9 @@ BEGIN
                    ON se.decision_ref=sl.source_ref
                   AND se.decision_version=sl.source_version
                 WHERE sl.account_code=p_account_code
+                  AND sl.contract_status='CONTROL_ONLY'
+                  AND sl.subledger_type='AGGREGATE_CONTROL'
+                  AND sl.reconciliation_method='AGGREGATE_ONLY_NO_DIRECT_SUBLEDGER'
                   AND cardinality(COALESCE(sl.required_dimensions,ARRAY[]::text[]))=0
                   AND sl.source_ref=p_source_ref
                   AND sl.source_version=p_source_version
