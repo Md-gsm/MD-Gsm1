@@ -40,6 +40,33 @@ public sealed class DatabaseMigrationRunnerStatementSplitterTests
             () => DatabaseMigrationRunner.SplitPostgreSqlStatements("DO $body$ BEGIN PERFORM 1;"));
     }
     [Theory]
+    [InlineData("mdgsm", "MDGSM_DISPOSABLE_TEST_DB;windows-preview-installer-ci;12345;1", "true", "true", "12345", "1", true)]
+    [InlineData("mdgsm", "MDGSM_DISPOSABLE_TEST_DB;windows-preview-installer-ci;12345;1", null, "true", "12345", "1", false)]
+    [InlineData("mdgsm", "MDGSM_DISPOSABLE_TEST_DB;windows-preview-installer-ci;12345;1", "true", "true", "99999", "1", false)]
+    [InlineData("mdgsm", "MDGSM_DISPOSABLE_TEST_DB;windows-preview-installer-ci;12345;1", "true", "false", "12345", "1", false)]
+    [InlineData("mdgsm_ci_disposable_12345_1", "MDGSM_DISPOSABLE_TEST_DB;ci;12345;1", null, null, null, null, true)]
+    [InlineData("mdgsm", "", "true", "true", "12345", "1", false)]
+    public void Installer_database_requires_the_active_run_scoped_ci_marker(
+        string databaseName,
+        string databaseMarker,
+        string? githubActions,
+        string? windowsInstallerCiDisposable,
+        string? githubRunId,
+        string? githubRunAttempt,
+        bool expected)
+    {
+        Assert.Equal(
+            expected,
+            DatabaseMigrationRunner.IsAuthorizedDisposableMigrationTarget(
+                databaseName,
+                databaseMarker,
+                githubActions,
+                windowsInstallerCiDisposable,
+                githubRunId,
+                githubRunAttempt));
+    }
+
+    [Theory]
     [InlineData("-- MDGSM_EXECUTION_SCOPE: DISPOSABLE_ONLY\nSELECT 1;", true)]
     [InlineData("-- ordinary migration\nSELECT 1;", false)]
     [InlineData("SELECT 1;\n-- MDGSM_EXECUTION_SCOPE: DISPOSABLE_ONLY", false)]
