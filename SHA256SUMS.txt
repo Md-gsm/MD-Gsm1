@@ -1530,7 +1530,7 @@ b50324cf6562e09774dc9ac7ece72c578bdd9c6ce73c078add0ca6b6b1536af4  tests/MDGsm.Do
 2bec2b58e10bbba0cff2eb22ce356b3a38ba6d3a902e8c1d9b9ca0459bf7ff93  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-canonical-0054-proof.sql
 0c068d9b3cafa7fa1ac2a66a8f8832217e709c1db1ade5c7e1fb16cdf647f4d5  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-conflict-resolution-0062-concurrency-first.sql
 962f60e0add141170fc64e95f16ed80b5c0b6e2bbfb4d40b5f5d8c2cfef1c604  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-conflict-resolution-0062-concurrency-second.sql
-386618eaf490dc72312304a6b39b8619d906f3dd8e9aa429e7968319a8726a5a  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-conflict-resolution-evidence-0062-proof.sql
+05b175a90abedccddadc02acbbd5df0f4d94ecd9c4d4bd76f5d70eabe7674fad  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-conflict-resolution-evidence-0062-proof.sql
 a7c7084194dbdea5d89c08faa20e78b62e846194df387df1dfc8760aec3d29a9  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-domain-field-evidence-0060-proof.sql
 6625d0c426b798a4989450c2c11d99af557c54e8a0121e959c378c5fb1d2320e  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-header-nature-balance-0061-proof.sql
 477f088133968d161a70fea3cad16edd3404a60f074d306e452f5783fc9ef20a  tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/finance-7d-acceptance-proof.sql
