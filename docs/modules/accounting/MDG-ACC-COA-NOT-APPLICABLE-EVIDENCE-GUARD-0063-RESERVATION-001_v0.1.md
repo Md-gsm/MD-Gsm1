@@ -24,15 +24,19 @@
 ## 2. قرارداد پیشنهادی محدود
 
 برای هر ردیف جدید Domain Canonical با field_status=NOT_APPLICABLE، دیتابیس باید:
-1. مقدار canonical را NULL و candidate را NULL الزام کند؛
-2. source_evidence_status را فقط VERIFIED_SOURCE_FACT یا OWNER_DECISION_REFERENCE بپذیرد؛ UNRESOLVED، PROPOSAL_ONLY و SOURCE_SNAPSHOT به‌تنهایی کافی نیستند؛
-3. source_ref/version/locator را به منبع evidence موجود و معتبر متصل کند؛
+1. مقدار canonical را JSON null و candidate را SQL NULL الزام کند؛
+2. UNRESOLVED و PROPOSAL_ONLY را همیشه رد کند. SOURCE_SNAPSHOT به‌تنهایی کافی نیست و فقط در استثنای محدود و دو-شاهدی سرفصل‌های ساختاری مجاز است؛
+3. source_ref/version/locator را به مرجع evidence معتبر و نسخه‌دار متصل کند؛
 4. اگر مبنا OWNER_DECISION_REFERENCE است، DecisionRef/Version دقیق و وضعیت OWNER_DECISION_RECORDED را الزام کند؛
 5. AccountCode + DefinitionVersion + FieldName را در تمام کنترل‌ها مقید نگه دارد؛
 6. مقدار مورد انتظار را با projection معتبر همان نسخه تطبیق دهد؛
 7. شواهد append-only و نسخه‌دار باقی بمانند؛ اصلاح فقط با AccountDefinition version جدید.
 
-برای source-backed N/A، آزمون باید اثبات کند که منبع دقیق همان فیلد، همان حساب و همان نسخه را پوشش می‌دهد. generic reference، rationale متنی، نبود مقدار یا صرفاً migration timestamp دلیل معتبر نیست.
+دو مسیر مجاز N/A باید صریح و جدا باشند:
+- **Hierarchy root / ParentAccountId:** فقط وقتی parent_node_kind=GROUP است؛ با همان account_code و hierarchy_version، شاهد parent_node_code دقیق، source_ref/version/locator/value منطبق و VERIFIED_SOURCE_FACT یا OWNER_DECISION_REFERENCE معتبر. خالی بودن ParentAccountId بدون این رابطه کافی نیست.
+- **چهار سرفصل ساختاری / Nature و NormalBalance:** فقط برای حساب‌های 1104, 1106, 1107, 1108 و فقط وقتی تعریف همان نسخه واقعاً postable=false و direct_posting_allowed=false باشد؛ هم‌زمان باید مرجع قاعدهٔ دقیق COA-HEADER-NA-DOMAIN-RULE-0061@1 و دو شاهد OWNER_DECISION_REFERENCE همان حساب/نسخه برای postable=false و direct_posting_allowed=false با COA-HEADERS-OWNER-DECISION-002@1 وجود داشته باشد. در این حالت SOURCE_SNAPSHOT قاعده به‌تنهایی پذیرفته نیست؛ فقط همراه تصمیم مالکِ دقیق و شروط سرفصل می‌تواند مبنای ترکیبی N/A باشد.
+
+برای هر N/A دیگر، ازجمله EffectiveTo، شاهد مستقل همان فیلد/حساب/نسخه لازم است. null بودن ستون، نبود candidate، rationale متنی، generic reference یا timestamp مهاجرت به‌تنهایی دلیل معتبر نیست.
 
 ## 3. موارد آزمون الزامی
 
@@ -40,9 +44,9 @@
 - رد هر N/A مبتنی بر PROPOSAL_ONLY یا SOURCE_SNAPSHOT بدون منبع معتبر.
 - رد source ref/version/locator اشتباه یا منبع متعلق به حساب/فیلد/نسخه دیگر.
 - رد Owner Decision ناموجود، نسخه اشتباه یا evidence_status غیر از OWNER_DECISION_RECORDED.
-- پذیرش ParentAccountId=N/A برای root/header فقط با hierarchy source معتبر همان نسخه.
-- پذیرش Nature/NormalBalance=N/A برای structural header فقط با تصمیم مالک یا منبع معتبر دقیق.
-- حفظ EffectiveTo نامشخص به‌صورت UNRESOLVED/BLOCKED تا زمان وجود مدرک؛ عدم تولید تاریخ ساختگی.
+- پذیرش ParentAccountId=N/A فقط برای ریشه‌هایی که والد مستقیمشان گروه است، همراه source row دقیق همان hierarchy version.
+- پذیرش Nature/NormalBalance=N/A فقط برای 1104/1106/1107/1108 با ترکیب قاعده Domain 0061 + دو شاهد تصمیم مالک برای non-postable/non-direct-postable در همان AccountDefinition version.
+- رد هر N/A مبتنی بر EffectiveTo با source status=UNRESOLVED؛ پذیرش فقط پس از شاهد مستقل همان فیلد/حساب/نسخه. مقدار پایان یا تاریخ اثر ساختگی تولید نشود.
 - اثبات append-only، rollback اتمیک، replay/checksum، و رقابت هم‌زمان درج evidence با AccountDefinition append.
 - حفظ 81 حساب، 30 فیلد، 12 ویژگی سازگاری و وضعیت fail-closed تمام کانال‌ها.
 
@@ -54,7 +58,7 @@
 - هیچ UPDATE/DELETE یا بازنویسی شواهد 0060/0062؛
 - هیچ bulk promotion برای 157 ردیف N/A؛
 - هیچ حدس تاریخ EffectiveFrom/EffectiveTo؛
-- هیچ تعیین TaxMode/TaxTreatment حساب‌محور برخلاف مدل event-scoped؛
+- هیچ مقدارگذاری یا تعیین تکلیف TaxMode/TaxTreatment/TaxModeConstraint یا Tax Matrix در این Migration؛ تعارض دامنهٔ حساب/رویداد جداگانه با Architecture v3.0.4 و تصمیم‌های مالک حل می‌شود؛
 - هیچ تغییر COA، AccountId، عناوین، Hierarchy، 12 legacy features یا conflict decisions؛
 - هیچ Manual ALLOW، Opening eligibility، Accepted Posting Rule، Source Validator، Automatic Posting، Runtime grant یا Posting Release؛
 - هیچ production database apply یا Go-Live.
