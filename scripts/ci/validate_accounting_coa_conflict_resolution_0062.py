@@ -195,6 +195,7 @@ def main() -> int:
     windows_migration_runner = read("scripts/Invoke-PostgreSQL18WindowsMigrationTest.ps1")
     migration_scope_tests = read("tests/MDGsm.Domain.Tests/DatabaseMigrationRunnerStatementSplitterTests.cs")
     posting_matrix_gate = read("scripts/ci/validate_accounting_posting_matrix_0047.py")
+    manual_journal_gate = read("scripts/ci/validate_accounting_manual_journal_0059.py")
     domain_primary = read(EXPECTED["primary"]["path"])
     domain_supplemental = read(EXPECTED["supplemental"]["path"])
 
@@ -391,6 +392,12 @@ def main() -> int:
     for token in (
         "$applicationMigrationCount = if ($isDisposableMigrationDatabase) { 53 } else { 52 }",
         "$applicationMigrationMaxVersion = if ($isDisposableMigrationDatabase) { 62 } else { 61 }",
+    ):
+        if token not in manual_journal_gate:
+            fail(f"Manual Journal CI gate must respect the deployment migration boundary: {token}")
+    for token in (
+        "$applicationMigrationCount = if ($isDisposableMigrationDatabase) { 53 } else { 52 }",
+        "$applicationMigrationMaxVersion = if ($isDisposableMigrationDatabase) { 62 } else { 61 }",
         "$env:GITHUB_ACTIONS -ceq 'true'",
         "$env:MDGSM_WINDOWS_INSTALLER_CI_DISPOSABLE -ceq 'true'",
         "$env:GITHUB_RUN_ID -notmatch '^[0-9]+$'",
@@ -477,6 +484,7 @@ def main() -> int:
         "tools/MDGsm.DbMigrator/Program.cs",
         "tests/MDGsm.Domain.Tests/DatabaseMigrationRunnerStatementSplitterTests.cs",
         "scripts/ci/validate_accounting_posting_matrix_0047.py",
+        "scripts/ci/validate_accounting_manual_journal_0059.py",
         "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-conflict-resolution-0062-concurrency-first.sql",
         "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-conflict-resolution-0062-concurrency-second.sql",
     ]
