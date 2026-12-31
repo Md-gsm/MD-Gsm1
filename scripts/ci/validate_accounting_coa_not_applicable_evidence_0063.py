@@ -129,7 +129,7 @@ def main() -> int:
     for line in registry.splitlines():
         if not line.startswith("|"):
             continue
-        path_match = re.search(r"`(database/migrations/[^\`]+\.sql)`", line)
+        path_match = re.search(r"`(database/migrations/[^`]+\.sql)`", line)
         digest_match = re.search(r"SQL SHA-256 `([0-9a-f]{64})`", line)
         if not path_match or not digest_match:
             continue
