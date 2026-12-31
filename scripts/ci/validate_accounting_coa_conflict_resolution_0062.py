@@ -194,6 +194,7 @@ def main() -> int:
     deployment_migrator = read("installer/Apply-MDGsmApplicationMigrations.ps1")
     windows_migration_runner = read("scripts/Invoke-PostgreSQL18WindowsMigrationTest.ps1")
     migration_scope_tests = read("tests/MDGsm.Domain.Tests/DatabaseMigrationRunnerStatementSplitterTests.cs")
+    posting_matrix_gate = read("scripts/ci/validate_accounting_posting_matrix_0047.py")
     domain_primary = read(EXPECTED["primary"]["path"])
     domain_supplemental = read(EXPECTED["supplemental"]["path"])
 
@@ -440,6 +441,12 @@ def main() -> int:
     ):
         if token not in windows_migration_runner:
             fail(f"Windows PostgreSQL 18 must prove the unmarked deployment migration boundary: {token}")
+    for token in (
+        "$applicationMigrationCount = if ($isDisposableMigrationDatabase) { 53 } else { 52 }",
+        "$applicationMigrationMaxVersion = if ($isDisposableMigrationDatabase) { 62 } else { 61 }",
+    ):
+        if token not in posting_matrix_gate:
+            fail(f"Posting Matrix CI gate must respect the deployment migration boundary: {token}")
     for token in ("SkippedDisposableOnlyVersions", "skippedDisposableOnly="):
         if token not in migrator_program:
             fail(f"DbMigrator must report skipped disposable-only migrations: {token}")
@@ -468,6 +475,7 @@ def main() -> int:
         "src/BuildingBlocks/MDGsm.Infrastructure/Persistence/DatabaseMigrationRunner.cs",
         "tools/MDGsm.DbMigrator/Program.cs",
         "tests/MDGsm.Domain.Tests/DatabaseMigrationRunnerStatementSplitterTests.cs",
+        "scripts/ci/validate_accounting_posting_matrix_0047.py",
         "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-conflict-resolution-0062-concurrency-first.sql",
         "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-conflict-resolution-0062-concurrency-second.sql",
     ]
