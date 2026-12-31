@@ -201,6 +201,14 @@ BEGIN
              to_jsonb(CASE WHEN v_account_code IN (v_line_code_1,v_canonical_blocked_code) THEN 'DEBIT' ELSE 'CREDIT' END),v_decision_ref,1),
             (v_account_code,v_new_definition_version,'effective_from','OWNER_DECISION','OWNER_DECISION_REFERENCE',
              v_decision_ref,1,'Manual Journal disposable proof',to_jsonb(v_journal_date),v_decision_ref,1),
+             (v_account_code,v_new_definition_version,'effective_to','OWNER_DECISION','OWNER_DECISION_REFERENCE',
+              v_decision_ref,1,'Manual Journal disposable proof / field=EffectiveTo','null'::jsonb,v_decision_ref,1),
+             (v_account_code,v_new_definition_version,'change_request_reference','OWNER_DECISION','OWNER_DECISION_REFERENCE',
+              v_decision_ref,1,'Manual Journal disposable proof / field=ChangeRequestReference','null'::jsonb,v_decision_ref,1),
+             (v_account_code,v_new_definition_version,'tax_mode_constraint','OWNER_DECISION','OWNER_DECISION_REFERENCE',
+              v_decision_ref,1,'Manual Journal disposable proof / field=TaxModeConstraint','null'::jsonb,v_decision_ref,1),
+             (v_account_code,v_new_definition_version,'recognition_rule','OWNER_DECISION','OWNER_DECISION_REFERENCE',
+              v_decision_ref,1,'Manual Journal disposable proof / field=RecognitionRule','null'::jsonb,v_decision_ref,1),
             (v_account_code,v_new_definition_version,'account_status','OWNER_DECISION','OWNER_DECISION_REFERENCE',
              v_decision_ref,1,'Manual Journal disposable proof',to_jsonb('ACTIVE'::text),v_decision_ref,1),
             (v_account_code,v_new_definition_version,'postable','OWNER_DECISION','OWNER_DECISION_REFERENCE',
@@ -315,12 +323,22 @@ BEGIN
                d.definition_version,d.account_class,d.nature,
                d.normal_balance,d.postable,d.direct_posting_allowed,d.account_status,
                d.effective_from,d.effective_to,d.tax_mode_constraint,d.recognition_rule,
-               t.title_fa,t.title_en,h.canonical_level,p.account_id AS parent_account_id,
-               sl.subledger_type,sl.reconciliation_method,sl.required_dimensions
+               t.title_fa,t.title_en,h.hierarchy_version,h.canonical_level,
+               h.parent_node_kind,h.parent_node_code,h.parent_group_code,h.parent_account_code,
+               p.account_id AS parent_account_id,
+               hs.source_ref AS hierarchy_source_ref,hs.source_version AS hierarchy_source_version,
+               hs.source_locator AS hierarchy_source_locator,
+               sl.contract_status,sl.contract_version,sl.subledger_type,sl.reconciliation_method,sl.required_dimensions,
+               sl.source_ref AS subledger_source_ref,sl.source_version AS subledger_source_version,
+               sl.decision_ref AS subledger_decision_ref,sl.decision_version AS subledger_decision_version
           FROM accounting.coa_account_registry r
           JOIN accounting.coa_current_account_definitions d USING(account_code)
           JOIN accounting.coa_current_account_titles t USING(account_code)
           JOIN accounting.coa_current_account_hierarchy_nodes h USING(account_code)
+          JOIN accounting.coa_account_hierarchy_sources hs
+            ON hs.hierarchy_version=h.hierarchy_version
+           AND hs.account_code=h.account_code
+           AND hs.attribute_name='parent_node_code'
           LEFT JOIN accounting.coa_account_registry p
             ON p.account_code=h.parent_account_code AND p.record_kind='ACCOUNT'
           JOIN accounting.coa_current_subledger_contracts sl ON sl.account_code=r.account_code
@@ -386,9 +404,43 @@ BEGIN
          source_kind,source_evidence_status,source_ref,source_version,source_locator,
          decision_ref,decision_version,rationale)
     SELECT account_code,definition_version,field_name,field_status,canonical_value,NULL,
-           'OWNER_DECISION','OWNER_DECISION_REFERENCE',v_decision_ref,1,
-           'Manual Journal disposable proof / field=' || field_name,
-           v_decision_ref,1,rationale
+           CASE
+             WHEN field_name='ParentAccountId' AND parent_account_id IS NULL THEN 'ARCHITECTURE'
+             WHEN field_name='Dimensions' AND field_status='NOT_APPLICABLE' THEN 'SUBLEDGER_CONTRACT'
+             ELSE 'OWNER_DECISION'
+           END,
+           CASE
+             WHEN field_name='ParentAccountId' AND parent_account_id IS NULL THEN 'VERIFIED_SOURCE_FACT'
+             WHEN field_name='Dimensions' AND field_status='NOT_APPLICABLE' THEN 'VERIFIED_SOURCE_FACT'
+             ELSE 'OWNER_DECISION_REFERENCE'
+           END,
+           CASE
+             WHEN field_name='ParentAccountId' AND parent_account_id IS NULL THEN hierarchy_source_ref
+             WHEN field_name='Dimensions' AND field_status='NOT_APPLICABLE' THEN subledger_source_ref
+             ELSE v_decision_ref
+           END,
+           CASE
+             WHEN field_name='ParentAccountId' AND parent_account_id IS NULL THEN hierarchy_source_version
+             WHEN field_name='Dimensions' AND field_status='NOT_APPLICABLE' THEN subledger_source_version
+             ELSE 1::smallint
+           END,
+           CASE
+             WHEN field_name='ParentAccountId' AND parent_account_id IS NULL THEN hierarchy_source_locator
+             WHEN field_name='Dimensions' AND field_status='NOT_APPLICABLE'
+               THEN 'Migration 0046 immutable subledger contract ' || account_code || '/v' || contract_version::text
+             ELSE 'Manual Journal disposable proof / field=' || field_name
+           END,
+           CASE
+             WHEN field_name='ParentAccountId' AND parent_account_id IS NULL THEN NULL
+             WHEN field_name='Dimensions' AND field_status='NOT_APPLICABLE' THEN subledger_decision_ref
+             ELSE v_decision_ref
+           END,
+           CASE
+             WHEN field_name='ParentAccountId' AND parent_account_id IS NULL THEN NULL::smallint
+             WHEN field_name='Dimensions' AND field_status='NOT_APPLICABLE' THEN subledger_decision_version
+             ELSE 1::smallint
+           END,
+           rationale
       FROM field_rows
      ORDER BY account_code,field_name;
 
