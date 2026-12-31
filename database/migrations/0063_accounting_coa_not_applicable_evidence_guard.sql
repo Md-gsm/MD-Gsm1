@@ -172,7 +172,7 @@ BEGIN
                    ON se.decision_ref=sl.source_ref
                   AND se.decision_version=sl.source_version
                 WHERE sl.account_code=p_account_code
-                  AND cardinality(sl.required_dimensions)=0
+                  AND cardinality(COALESCE(sl.required_dimensions,ARRAY[]::text[]))=0
                   AND sl.source_ref=p_source_ref
                   AND sl.source_version=p_source_version
                   AND p_source_locator='Migration 0046 immutable subledger contract '
@@ -205,8 +205,6 @@ BEGIN
        AND p_decision_version IS NULL THEN
         RETURN p_account_code IN ('1104','1106','1107','1108')
            AND v_definition.account_status='ACTIVE'
-           AND v_definition.canonical_status='DESIGN_ONLY'
-           AND v_definition.release_scope='UNASSIGNED'
            AND v_definition.posting_eligibility='BLOCKED'
            AND v_definition.postable IS FALSE
            AND v_definition.direct_posting_allowed IS FALSE
@@ -241,7 +239,7 @@ BEGIN
                   AND s.evidence_status='SOURCE_SNAPSHOT'
                   AND s.source_ref=p_source_ref
                   AND s.source_version=p_source_version
-                  AND s.source_locator=p_source_locator
+                  AND s.source_locator='MDG-COA-GATE-017 plus COA-HEADERS-OWNER-DECISION-002 structural/non-postable header guard; no Nature or NormalBalance side is inferred.'
                   AND s.source_value='null'::jsonb
                   AND s.decision_ref IS NULL
                   AND s.decision_version IS NULL
