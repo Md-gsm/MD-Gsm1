@@ -42,7 +42,13 @@ public sealed class DatabaseMigrationRunner
             "SELECT COALESCE(shobj_description(oid, 'pg_database'), '') " +
             "FROM pg_database WHERE datname = current_database();", connection);
         var databaseMarker = (string?)await markerCommand.ExecuteScalarAsync(cancellationToken) ?? string.Empty;
-        var isDisposableDatabase = databaseMarker.Contains(DisposableMarker, StringComparison.Ordinal);
+        var isDisposableDatabase = IsAuthorizedDisposableMigrationTarget(
+            connection.Database,
+            databaseMarker,
+            Environment.GetEnvironmentVariable("GITHUB_ACTIONS"),
+            Environment.GetEnvironmentVariable("MDGSM_WINDOWS_INSTALLER_CI_DISPOSABLE"),
+            Environment.GetEnvironmentVariable("GITHUB_RUN_ID"),
+            Environment.GetEnvironmentVariable("GITHUB_RUN_ATTEMPT"));
         if (requireDisposableMarker && !isDisposableDatabase)
         {
             throw new InvalidOperationException(
@@ -267,6 +273,43 @@ public sealed class DatabaseMigrationRunner
 
     internal static IReadOnlyList<string> SplitPostgreSqlStatements(string script) =>
         PostgreSqlStatementSplitter.Split(script);
+
+    internal static bool IsAuthorizedDisposableMigrationTarget(
+        string databaseName,
+        string databaseMarker,
+        string? githubActions,
+        string? windowsInstallerCiDisposable,
+        string? githubRunId,
+        string? githubRunAttempt)
+    {
+        ArgumentNullException.ThrowIfNull(databaseName);
+        ArgumentNullException.ThrowIfNull(databaseMarker);
+
+        if (!databaseMarker.Contains(DisposableMarker, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (!string.Equals(databaseName, "mdgsm", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (!string.Equals(githubActions, "true", StringComparison.Ordinal) ||
+            !string.Equals(windowsInstallerCiDisposable, "true", StringComparison.Ordinal) ||
+            !IsNumericRunIdentifier(githubRunId) ||
+            !IsNumericRunIdentifier(githubRunAttempt))
+        {
+            return false;
+        }
+
+        var expectedMarker =
+            $"{DisposableMarker};windows-preview-installer-ci;{githubRunId};{githubRunAttempt}";
+        return string.Equals(databaseMarker, expectedMarker, StringComparison.Ordinal);
+    }
+
+    private static bool IsNumericRunIdentifier(string? value) =>
+        !string.IsNullOrEmpty(value) && value.All(char.IsAsciiDigit);
 
     internal static bool IsDisposableOnlyMigration(string sql)
     {
