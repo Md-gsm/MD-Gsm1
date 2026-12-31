@@ -82,12 +82,10 @@ def main() -> int:
         fail("Migration 0063 must preserve the Posting fail-closed boundary.")
 
     for token in (
-        "v_raw_na<>157", "v_valid_parent<>61", "v_dimensions_na<>7",
-        "v_header_na<>8", "v_effective_to_na<>81", "v_valid_parent<>61",
-        "v_valid_dimensions<>7", "v_valid_header<>8",
-        "v_invalid_effective_to<>81", "v_projected_blocked<>81",
-        "v_projected_na<>76", "v_blocked_accounts<>81",
-        "v_blocked_events<>39", "v_unblocked_channels<>0",
+        "v_raw_na<>157", "v_valid_parent<>61", "v_valid_dimensions<>7",
+        "v_valid_header<>8", "v_unsupported_effective_to<>81",
+        "v_projected_blocked_effective_to<>81", "v_projected_na<>76",
+        "v_blocked_accounts<>81", "v_events<>39", "v_triggers<>2",
     ):
         if token not in migration:
             fail(f"Migration verification is missing baseline count: {token}")
