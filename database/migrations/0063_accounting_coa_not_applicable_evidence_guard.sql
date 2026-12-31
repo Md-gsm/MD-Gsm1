@@ -431,6 +431,16 @@ COMMENT ON FUNCTION accounting.coa_domain_na_evidence_is_authoritative_0063(varc
 COMMENT ON VIEW accounting.coa_current_account_canonical_fields IS
     'Current 81x30 Domain Canonical read model. Migration 0063 projects unsupported legacy EffectiveTo NOT_APPLICABLE rows as BLOCKED without rewriting immutable evidence history.';
 
+DO $runtime_acl_final$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_runtime') THEN
+        EXECUTE 'REVOKE ALL ON TABLE accounting.coa_account_canonical_field_evidence FROM mdgsm_runtime';
+        EXECUTE 'REVOKE ALL ON FUNCTION accounting.coa_domain_na_evidence_is_authoritative_0063(varchar,integer,text,jsonb,text,text,text,smallint,text,text,smallint) FROM mdgsm_runtime';
+        EXECUTE 'REVOKE ALL ON FUNCTION accounting.coa_domain_na_field_guard_0063() FROM mdgsm_runtime';
+    END IF;
+END;
+$runtime_acl_final$;
+
 DO $verification$
 DECLARE
     v_accounts integer;
@@ -594,7 +604,11 @@ BEGIN
               'accounting.coa_domain_na_evidence_is_authoritative_0063(varchar,integer,text,jsonb,text,text,text,smallint,text,text,smallint)','EXECUTE')
            OR has_function_privilege('mdgsm_runtime','accounting.coa_domain_na_field_guard_0063()','EXECUTE')
            THEN
-            RAISE EXCEPTION 'Migration 0063 must keep raw evidence and helper functions hidden from Runtime; only the current COA projection remains readable.'
+            RAISE EXCEPTION 'Migration 0063 Runtime ACL mismatch: raw_evidence_select %, helper_execute %, trigger_execute %, chart_projection_select %.',
+                has_table_privilege('mdgsm_runtime','accounting.coa_account_canonical_field_evidence','SELECT'),
+                has_function_privilege('mdgsm_runtime','accounting.coa_domain_na_evidence_is_authoritative_0063(varchar,integer,text,jsonb,text,text,text,smallint,text,text,smallint)','EXECUTE'),
+                has_function_privilege('mdgsm_runtime','accounting.coa_domain_na_field_guard_0063()','EXECUTE'),
+                has_table_privilege('mdgsm_runtime','accounting.coa_current_chart_of_accounts','SELECT')
                 USING ERRCODE='55000';
         END IF;
     ELSE
