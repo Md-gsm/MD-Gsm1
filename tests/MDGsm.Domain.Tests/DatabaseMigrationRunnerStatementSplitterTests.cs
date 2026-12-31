@@ -39,6 +39,15 @@ public sealed class DatabaseMigrationRunnerStatementSplitterTests
         Assert.Throws<InvalidOperationException>(
             () => DatabaseMigrationRunner.SplitPostgreSqlStatements("DO $body$ BEGIN PERFORM 1;"));
     }
+    [Theory]
+    [InlineData("-- MDGSM_EXECUTION_SCOPE: DISPOSABLE_ONLY\\nSELECT 1;", true)]
+    [InlineData("-- ordinary migration\\nSELECT 1;", false)]
+    [InlineData("SELECT 1;\\n-- MDGSM_EXECUTION_SCOPE: DISPOSABLE_ONLY", false)]
+    public void Disposable_only_scope_requires_exact_top_level_header(string sql, bool expected)
+    {
+        Assert.Equal(expected, DatabaseMigrationRunner.IsDisposableOnlyMigration(sql));
+    }
+
     [Fact]
     public void Migration_0054_is_embedded_once_with_the_authorized_81_definition_fail_closed_guard()
     {
