@@ -43,6 +43,37 @@ replay="$(dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --
 echo "$replay"
 grep -q 'newlyApplied=0;' <<<"$replay"
 
+# An already-applied DISPOSABLE_ONLY migration must still fail closed after its
+# marker is removed. Restore the exact original marker even when the negative
+# runner assertion fails.
+marker_removed=0
+restore_database_marker() {
+    if [[ "$marker_removed" == 1 ]]; then
+        psql -X -d postgres -v ON_ERROR_STOP=1 -c "COMMENT ON DATABASE \"$database_name\" IS '$marker';" >/dev/null
+        marker_removed=0
+    fi
+}
+trap restore_database_marker EXIT
+psql -X -d postgres -v ON_ERROR_STOP=1 -c "COMMENT ON DATABASE \"$database_name\" IS NULL;" >/dev/null
+marker_removed=1
+export MDGSM_UNMARKED_DB_CONFIRMATION='APPLY-TO-NON-DISPOSABLE-DATABASE'
+unmarked_tmp="$(mktemp)"
+set +e
+dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-build --no-restore -- --allow-unmarked-database >"$unmarked_tmp" 2>&1
+unmarked_status=$?
+set -e
+if [[ "$unmarked_status" -eq 0 ]] || ! grep -qi 'already contains disposable-only migration 62' "$unmarked_tmp"; then
+    cat "$unmarked_tmp" >&2
+    rm -f "$unmarked_tmp"
+    echo "Application migration runner accepted an already-applied disposable-only migration after the database marker was removed." >&2
+    exit 1
+fi
+rm -f "$unmarked_tmp"
+restore_database_marker
+trap - EXIT
+unset MDGSM_UNMARKED_DB_CONFIRMATION
+echo "PASS: Migration 0062 remains fail-closed when an already-applied disposable-only migration loses its marker."
+
 tmp="$(mktemp -d)"
 stored="$ledger_sha"
 corrupted=0
