@@ -569,8 +569,10 @@ try {
 
     Write-Host 'Proving an unmarked deployment database skips disposable-only Migration 0062 without creating a history gap...'
     $deploymentSkipDatabaseName = "mdgsm_ci_deploy_skip_$PID"
+    $deploymentSkipDatabaseCreated = $false
     & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE $deploymentSkipDatabaseName TEMPLATE $databaseName;"
     if ($LASTEXITCODE -ne 0) { throw 'Could not create the isolated deployment-scope clone database.' }
+    $deploymentSkipDatabaseCreated = $true
     & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "COMMENT ON DATABASE $deploymentSkipDatabaseName IS NULL;"
     if ($LASTEXITCODE -ne 0) { throw 'Could not remove the disposable marker from the deployment-scope clone.' }
     & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "GRANT CONNECT ON DATABASE $deploymentSkipDatabaseName TO migration_runner; GRANT CREATE ON DATABASE $deploymentSkipDatabaseName TO mdgsm_schema_owner;"
@@ -613,7 +615,7 @@ finally {
         }
     }
 
-    if ($deploymentSkipDatabaseName -and (Test-Path -LiteralPath $psqlPath) -and $deploymentSkipDatabaseName -match '^mdgsm_ci_deploy_skip_[0-9]+        try {
+    if ($deploymentSkipDatabaseCreated -and $deploymentSkipDatabaseName -and (Test-Path -LiteralPath $psqlPath) -and $deploymentSkipDatabaseName -match '^mdgsm_ci_deploy_skip_[0-9]+        try {
             & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$databaseName' AND pid <> pg_backend_pid();" | Out-Null
             & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS $databaseName;" | Out-Null
             & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "DROP ROLE IF EXISTS migration_runner; DROP ROLE IF EXISTS mdgsm_schema_owner;" | Out-Null
