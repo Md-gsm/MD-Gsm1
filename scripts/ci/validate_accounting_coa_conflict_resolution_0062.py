@@ -473,7 +473,13 @@ def main() -> int:
     for token in (
         "$env:GITHUB_ACTIONS -ceq 'true'",
         "$env:MDGSM_WINDOWS_INSTALLER_CI_DISPOSABLE -ceq 'true'",
-        "$env:GITHUB_RUN_ID -match '^[0-9]+        if token not in deployment_migrator:
+        "$env:GITHUB_RUN_ID -match '^[0-9]+$'",
+        "$databaseMarker -ceq ('MDGSM_DISPOSABLE_TEST_DB;windows-preview-installer-ci;' +",
+    ):
+        if token not in deployment_migrator or token not in windows_provisioner:
+            fail(f"Installer must bind the mdgsm disposable marker to the active GitHub run: {token}")
+    for token in ("52|61", "53|62", "skippedDisposableOnly=62"):
+        if token not in deployment_migrator:
             fail(f"Windows deployment installer is missing the 0062 production/CI history boundary: {token}")
 
     row = [line for line in registry.splitlines() if line.startswith("| 0062 |")]
