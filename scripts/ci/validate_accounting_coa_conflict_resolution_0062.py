@@ -389,8 +389,8 @@ def main() -> int:
         "mdgsm_first_run_org_{Environment.ProcessId}_{disposableRunId}",
         "MDGSM_DISPOSABLE_TEST_DB;first-run-organization-integration;{Environment.ProcessId};{disposableRunId}",
         "Assert.Equal(disposableMarker, (string?)await verifyMarker.ExecuteScalarAsync())",
-        "Assert.Equal(53, firstMigrationRun.NewlyAppliedVersions.Count)",
-        "Assert.Equal(62, firstMigrationRun.NewlyAppliedVersions.Max())",
+        "Assert.Equal(54, firstMigrationRun.NewlyAppliedVersions.Count)",
+        "Assert.Equal(63, firstMigrationRun.NewlyAppliedVersions.Max())",
     ):
         if token not in first_run_tests:
             fail(f"First-run Organization disposable marker/history contract is missing {token}.")
