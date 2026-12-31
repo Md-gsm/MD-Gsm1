@@ -103,6 +103,13 @@ public sealed class DatabaseMigrationRunner
                     $"Database contains migration version {row.Key}, but this application build does not include it.");
             }
 
+            if (migration.RequiresDisposableDatabase && !isDisposableDatabase)
+            {
+                throw new InvalidOperationException(
+                    $"Database '{connection.Database}' already contains disposable-only migration {row.Key}, " +
+                    "but this database is not an authorized disposable target; refusing to continue.");
+            }
+
             if (!string.Equals(migration.Name, row.Value.Name, StringComparison.Ordinal) ||
                 !string.Equals(migration.Sha256, row.Value.Sha256, StringComparison.Ordinal))
             {
