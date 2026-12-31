@@ -355,7 +355,7 @@ def main() -> int:
 
     for token in (
         "history",
-        "53|62",
+        "54|63",
         "MDGSM_DISPOSABLE_TEST_DB",
         "server_version_num",
         "newlyApplied=0;",
@@ -389,11 +389,26 @@ def main() -> int:
         "mdgsm_first_run_org_{Environment.ProcessId}_{disposableRunId}",
         "MDGSM_DISPOSABLE_TEST_DB;first-run-organization-integration;{Environment.ProcessId};{disposableRunId}",
         "Assert.Equal(disposableMarker, (string?)await verifyMarker.ExecuteScalarAsync())",
-        "Assert.Equal(53, firstMigrationRun.NewlyAppliedVersions.Count)",
-        "Assert.Equal(62, firstMigrationRun.NewlyAppliedVersions.Max())",
+        "Assert.Equal(54, firstMigrationRun.NewlyAppliedVersions.Count)",
+        "Assert.Equal(63, firstMigrationRun.NewlyAppliedVersions.Max())",
     ):
         if token not in first_run_tests:
             fail(f"First-run Organization disposable marker/history contract is missing {token}.")
+
+    for test_path, label, variable in (
+        ("tests/MDGsm.Domain.Tests/Organization/OrganizationAccountAccessPostgresIntegrationTests.cs",
+         "Organization account-access", "migration"),
+        ("tests/MDGsm.Domain.Tests/Organization/OrganizationAccountAssignmentWorkflowPostgresTests.cs",
+         "Organization assignment-workflow", "migration"),
+    ):
+        source = read(test_path)
+        for token in (
+            f"Assert.Equal(54, {variable}.NewlyAppliedVersions.Count)",
+            f"Assert.Contains(63, {variable}.NewlyAppliedVersions)",
+            f"Assert.Equal(63, {variable}.NewlyAppliedVersions.Max())",
+        ):
+            if token not in source:
+                fail(f"{label} PostgreSQL tests have a stale migration-chain assertion: {token}")
 
     if not (
         migration.index("DO $execution_scope_gate$")
@@ -405,14 +420,14 @@ def main() -> int:
     if "MDGSM_WINDOWS_INSTALLER_CI_DISPOSABLE: 'true'" not in windows_installer_workflow:
         fail("Windows installer CI workflow must explicitly opt in to its run-scoped disposable database marker.")
     for token in (
-        "$applicationMigrationCount = if ($isDisposableMigrationDatabase) { 53 } else { 52 }",
-        "$applicationMigrationMaxVersion = if ($isDisposableMigrationDatabase) { 62 } else { 61 }",
+        "$applicationMigrationCount = if ($isDisposableMigrationDatabase) { 54 } else { 52 }",
+        "$applicationMigrationMaxVersion = if ($isDisposableMigrationDatabase) { 63 } else { 61 }",
     ):
         if token not in manual_journal_gate:
             fail(f"Manual Journal CI gate must respect the deployment migration boundary: {token}")
     for token in (
-        "$applicationMigrationCount = if ($isDisposableMigrationDatabase) { 53 } else { 52 }",
-        "$applicationMigrationMaxVersion = if ($isDisposableMigrationDatabase) { 62 } else { 61 }",
+        "$applicationMigrationCount = if ($isDisposableMigrationDatabase) { 54 } else { 52 }",
+        "$applicationMigrationMaxVersion = if ($isDisposableMigrationDatabase) { 63 } else { 61 }",
         "$env:GITHUB_ACTIONS -ceq 'true'",
         "$env:MDGSM_WINDOWS_INSTALLER_CI_DISPOSABLE -ceq 'true'",
         "$env:GITHUB_RUN_ID -notmatch '^[0-9]+$'",
@@ -435,7 +450,7 @@ def main() -> int:
         fail("Migration 0062 proof is missing the exact immutable AccountDefinition version proof.")
     if readiness_probe not in linux or "lock_held=1" not in linux or "sleep 1" in linux:
         fail("Linux two-session race must poll the exact advisory lock before starting the stale-evidence loser.")
-    for token in ("53|62", "migration_version=62", "newlyApplied=0;", "name or checksum mismatch", "coa-conflict-resolution-evidence-0062-proof.sql"):
+    for token in ("54|63", "migration_version=62", "newlyApplied=0;", "name or checksum mismatch", "coa-conflict-resolution-evidence-0062-proof.sql"):
         if token not in windows_checksum:
             fail(f"Windows checksum/replay runner is missing {token}.")
     for token in ("coa-conflict-resolution-0062-concurrency-first.sql", "coa-conflict-resolution-0062-concurrency-second.sql", "PASS: Migration 0062 stale evidence waited"):
@@ -495,7 +510,7 @@ def main() -> int:
         "mdgsm_ci_deploy_skip_$PID",
         "CREATE DATABASE $deploymentSkipDatabaseName;",
         "newlyApplied=52; previouslyApplied=0;",
-        "skippedDisposableOnly=62",
+        "skippedDisposableOnly=62,63",
         "52|61",
         "COMMENT ON DATABASE $deploymentSkipDatabaseName IS NULL",
         "information_schema.tables",
@@ -507,8 +522,8 @@ def main() -> int:
     if "TEMPLATE $databaseName" in windows_migration_runner or "DELETE FROM mdgsm_migration_history WHERE migration_version=62" in windows_migration_runner:
         fail("Windows deployment-skip proof must not clone a post-0062 schema and delete only its history row.")
     for token in (
-        "$applicationMigrationCount = if ($isDisposableMigrationDatabase) { 53 } else { 52 }",
-        "$applicationMigrationMaxVersion = if ($isDisposableMigrationDatabase) { 62 } else { 61 }",
+        "$applicationMigrationCount = if ($isDisposableMigrationDatabase) { 54 } else { 52 }",
+        "$applicationMigrationMaxVersion = if ($isDisposableMigrationDatabase) { 63 } else { 61 }",
     ):
         if token not in posting_matrix_gate:
             fail(f"Posting Matrix CI gate must respect the deployment migration boundary: {token}")
@@ -526,7 +541,7 @@ def main() -> int:
     ):
         if token not in deployment_migrator or token not in windows_provisioner:
             fail(f"Installer must bind the mdgsm disposable marker to the active GitHub run: {token}")
-    for token in ("52|61", "53|62", "skippedDisposableOnly=62"):
+    for token in ("52|61", "54|63", "skippedDisposableOnly=62,63"):
         if token not in deployment_migrator:
             fail(f"Windows deployment installer is missing the 0062 production/CI history boundary: {token}")
 

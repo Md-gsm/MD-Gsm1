@@ -22,8 +22,8 @@ if ($LASTEXITCODE -ne 0 -or $serverMajor -cne '18') {
     throw "Migration 0062 concurrency proof requires PostgreSQL 18; found '$serverMajor'."
 }
 $history = (& $PsqlPath -h 127.0.0.1 -p "$Port" -U postgres -d $DatabaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;").Trim()
-if ($LASTEXITCODE -ne 0 -or $history -cne '53|62') {
-    throw "Migration 0062 concurrency proof requires exact migration history 53|62; found '$history'."
+if ($LASTEXITCODE -ne 0 -or $history -cne '54|63') {
+    throw "Migration 0062 concurrency proof requires exact migration history 54|63; found '$history'."
 }
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path

@@ -46,6 +46,14 @@ FILES=[
  "scripts/ci/test_accounting_coa_conflict_resolution_0062.sh",
  "scripts/ci/Test-AccountingCoa0062Checksum.ps1",
  "scripts/ci/Test-AccountingCoa0062Concurrency.ps1",
+ "database/migrations/0063_accounting_coa_not_applicable_evidence_guard.sql",
+ "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-not-applicable-evidence-0063-proof.sql",
+ "scripts/ci/validate_accounting_coa_not_applicable_evidence_0063.py",
+ "scripts/ci/test_accounting_coa_not_applicable_evidence_0063.sh",
+ "scripts/ci/Test-AccountingCoa0063Checksum.ps1",
+ "docs/data/backups/MIGRATION_SEQUENCE_REGISTRY_FA_20261231T180655_PRE-0063-IMPLEMENTATION.txt",
+ "docs/data/backups/MIGRATION_SEQUENCE_REGISTRY_FA_20261231T180655_PRE-0063-IMPLEMENTATION.txt.meta.md",
+ "tests/MDGsm.Domain.Tests/DatabaseMigrationRunnerStatementSplitterTests.cs",
   "docs/modules/accounting/MDG-ACC-MANUAL-JOURNAL-CANONICAL-GUARD-0059-IMPLEMENTATION-AND-VERIFICATION-001_v0.1.md",
   "docs/data/backups/MIGRATION_SEQUENCE_REGISTRY_FA_20261229T150000Z_PRE-0059-AUTHORIZED-IN-PR.txt",
   "docs/data/backups/MIGRATION_SEQUENCE_REGISTRY_FA_20261229T150000Z_PRE-0059-AUTHORIZED-IN-PR.txt.meta.md",
@@ -210,7 +218,7 @@ def main():
     db=query_db(a.database,root); orphans=db["orphanCounts"]; m=db["matrix"]
     assertions={
       "PostgreSQL18":db["serverVersionNum"]//10000==18,
-      "migrationHistory53_62":db["migrationHistory"]["count"]==53 and db["migrationHistory"]["maxVersion"]==62,
+      "migrationHistory54_63":db["migrationHistory"]["count"]==54 and db["migrationHistory"]["maxVersion"]==63,
       "events39":m["events"]==39,"fields1209":m["fields"]==1209,"lines78":m["lines"]==78,"candidates76":m["candidates"]==76,
       "allEventsPostingBlocked":m["postingBlocked"]==39,"noAcceptedPositiveRules":m["acceptedPositivePostingRules"]==0,
       "allOrphanCountsZero":all(v==0 for v in orphans.values())

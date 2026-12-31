@@ -140,8 +140,8 @@ try {
     $firstRun = @(& dotnet run --project $migratorProject --configuration Release 2>&1)
     $firstExitCode = $LASTEXITCODE
     $firstRun | ForEach-Object { Write-Host $_ }
-    if ($firstExitCode -ne 0 -or (($firstRun -join "`n") -notmatch 'newlyApplied=53')) {
-        throw 'The first application migration run did not apply all fifty-three registered migrations.'
+    if ($firstExitCode -ne 0 -or (($firstRun -join "`n") -notmatch 'newlyApplied=54')) {
+        throw 'The first application migration run did not apply all fifty-four registered migrations.'
     }
 
     Write-Host 'Re-running the application-owned migration runner to verify idempotence and checksum validation...'
@@ -153,7 +153,7 @@ try {
     }
 
     $history = & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
-    if ($LASTEXITCODE -ne 0 -or "$history".Trim() -ne '53|62') { throw "Migration history verification failed: '$history'." }
+    if ($LASTEXITCODE -ne 0 -or "$history".Trim() -ne '54|63') { throw "Migration history verification failed: '$history'." }
     Write-Host 'Running the Migration 0009 initial FiscalPeriod and durable receipt PostgreSQL proof on Windows...'
     $fiscalPeriodProof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Accounting\PostgreSQL\initial-fiscal-period-0009-proof.sql'
     if (-not (Test-Path -LiteralPath $fiscalPeriodProof)) { throw "Migration 0009 proof file not found: $fiscalPeriodProof" }
@@ -186,6 +186,21 @@ try {
 
     $runtimeGrantProof = & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT (has_schema_privilege('mdgsm_runtime','identity','USAGE') AND has_schema_privilege('mdgsm_runtime','organization','USAGE') AND has_schema_privilege('mdgsm_runtime','accounting','USAGE') AND NOT has_schema_privilege('mdgsm_runtime','organization','CREATE') AND NOT has_schema_privilege('mdgsm_runtime','accounting','CREATE') AND NOT has_schema_privilege('mdgsm_runtime','identity','CREATE') AND has_table_privilege('mdgsm_runtime','organization.audit_outbox_events','SELECT') AND has_table_privilege('mdgsm_runtime','organization.audit_outbox_events','INSERT') AND NOT has_table_privilege('mdgsm_runtime','organization.audit_outbox_events','UPDATE') AND has_table_privilege('mdgsm_runtime','accounting.fiscal_periods','SELECT') AND has_table_privilege('mdgsm_runtime','accounting.fiscal_periods','INSERT') AND NOT has_table_privilege('mdgsm_runtime','accounting.fiscal_periods','UPDATE') AND has_table_privilege('mdgsm_runtime','identity.accounts','SELECT') AND NOT has_table_privilege('mdgsm_runtime','identity.accounts','INSERT'))::text;"
     if ($LASTEXITCODE -ne 0 -or "$runtimeGrantProof".Trim() -ne 'true') { throw 'IdentityAccess/Organization/Accounting Runtime ACL proof failed on Windows PostgreSQL 18.' }
+
+    # Resolve Python before the first static validator invocation; the later assignment
+    # belongs to the legacy Accounting validation block and was too late for Migration 0063.
+    $pythonPath = (Get-Command python -ErrorAction Stop).Source
+    Write-Host 'Running Accounting COA Migration 0063 exact NOT_APPLICABLE evidence guard and PostgreSQL 18 proof on Windows...'
+    $accountingCoa0063Validator = Join-Path $PSScriptRoot 'ci\validate_accounting_coa_not_applicable_evidence_0063.py'
+    $accountingCoa0063Checksum = Join-Path $PSScriptRoot 'ci\Test-AccountingCoa0063Checksum.ps1'
+    $accountingCoa0063Proof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Accounting\PostgreSQL\coa-not-applicable-evidence-0063-proof.sql'
+    foreach ($requiredFile in @($accountingCoa0063Validator,$accountingCoa0063Checksum,$accountingCoa0063Proof)) {
+        if (-not (Test-Path -LiteralPath $requiredFile)) { throw "Accounting COA Migration 0063 proof file not found: $requiredFile" }
+    }
+    & $pythonPath $accountingCoa0063Validator --repo-root (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+    if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0063 static/source-lineage validation failed on Windows.' }
+    & $accountingCoa0063Checksum -PsqlPath $psqlPath -Port $port -DatabaseName $databaseName -MigratorProject $migratorProject
+    if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0063 PostgreSQL 18 exact N/A evidence/replay/changed-checksum proof failed on Windows.' }
 
     $chartOfAccountsRuntimeProof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Accounting\PostgreSQL\chart-of-accounts-runtime-read-privileges-0052-proof.sql'
     if (-not (Test-Path -LiteralPath $chartOfAccountsRuntimeProof)) { throw "Chart of Accounts runtime read proof was not found: $chartOfAccountsRuntimeProof" }
@@ -567,7 +582,7 @@ try {
     & $accountingCoa0062Concurrency -PsqlPath $psqlPath -Port $port -DatabaseName $databaseName
     if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0062 two-session advisory-lock race proof failed on Windows.' }
 
-    Write-Host 'Proving a fresh unmarked deployment database applies only production-authorized migrations and skips Migration 0062...'
+    Write-Host 'Proving a fresh unmarked deployment database applies only production-authorized migrations and skips disposable-only Migrations 0062 and 0063...'
     $deploymentSkipDatabaseName = "mdgsm_ci_deploy_skip_$PID"
     $deploymentSkipDatabaseCreated = $false
     & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE $deploymentSkipDatabaseName;"
@@ -590,12 +605,12 @@ try {
         $deploymentSkipText = $deploymentSkipOutput -join '|'
         if ($deploymentSkipExit -ne 0 -or
             $deploymentSkipText -notmatch 'newlyApplied=52; previouslyApplied=0;' -or
-            $deploymentSkipText -notmatch 'skippedDisposableOnly=62') {
-            throw 'The fresh unmarked deployment migration runner did not apply exactly the 52 production-authorized migrations and skip only Migration 0062.'
+            $deploymentSkipText -notmatch 'skippedDisposableOnly=62,63') {
+            throw 'The fresh unmarked deployment migration runner did not apply exactly the 52 production-authorized migrations and skip only disposable-only Migrations 0062 and 0063.'
         }
         $deploymentSkipHistory = & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $deploymentSkipDatabaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
         if ($LASTEXITCODE -ne 0 -or "$deploymentSkipHistory".Trim() -ne '52|61') {
-            throw "The fresh unmarked deployment migration history crossed or corrupted the 0062 boundary: '$deploymentSkipHistory'."
+            throw "The fresh unmarked deployment migration history crossed or corrupted the disposable-only 0062/0063 boundary: '$deploymentSkipHistory'."
         }
         $deploymentSkipEvidenceTables = & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $deploymentSkipDatabaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM information_schema.tables WHERE table_schema='accounting' AND table_name IN ('coa_conflict_catalog_sources','coa_conflict_catalog_account_links','coa_conflict_resolution_evidence');"
         if ($LASTEXITCODE -ne 0 -or "$deploymentSkipEvidenceTables".Trim() -ne '0') {
@@ -605,7 +620,11 @@ try {
         if ($LASTEXITCODE -ne 0 -or "$deploymentSkipOwnerDecisions".Trim() -ne '0') {
             throw "The unmarked deployment database unexpectedly contains Migration 0062 Owner Decision seeds: '$deploymentSkipOwnerDecisions'."
         }
-        Write-Host 'PASS: fresh unmarked deployment database applied exactly 52 migrations through 0061, retained 52|61 history, created no 0062 evidence tables/Owner Decision seeds, and skipped disposable-only Migration 0062.' -ForegroundColor Green
+        $deploymentSkip0063Functions = & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $deploymentSkipDatabaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='accounting' AND p.proname IN ('coa_domain_na_evidence_is_authoritative_0063','coa_domain_na_field_guard_0063');"
+        if ($LASTEXITCODE -ne 0 -or "$deploymentSkip0063Functions".Trim() -ne '0') {
+            throw "The unmarked deployment database unexpectedly contains Migration 0063 helper functions: '$deploymentSkip0063Functions'."
+        }
+        Write-Host 'PASS: fresh unmarked deployment database applied exactly 52 migrations through 0061, retained 52|61 history, created no 0062/0063 disposable evidence objects, and skipped disposable-only Migrations 0062 and 0063.' -ForegroundColor Green
     }
     finally {
         if ($null -eq $savedMigrationConnectionString) { Remove-Item Env:ConnectionStrings__MDGsmDatabase -ErrorAction SilentlyContinue }
@@ -614,7 +633,7 @@ try {
         else { $env:MDGSM_UNMARKED_DB_CONFIRMATION = $savedUnmarkedConfirmation }
     }
 
-    Write-Host 'PASS: PostgreSQL 18 on Windows, application migration replay/idempotence through Migration 0062, Migration 0050 opening-balance Journal schema/writer proofs, COA 0037-0062 read-model/completion/effective-access/Domain-field/header-attribute/conflict-evidence proofs, Migration 0052/0053/0054/0058 changed-checksum rejection, migration checksum protections, Persons Migration 0016, IdentityAccess/Organization/Accounting Runtime ACLs, Organization Migration 0018/0030 proofs, and AuditSecurity adapter/Outbox parity proof.' -ForegroundColor Green
+    Write-Host 'PASS: PostgreSQL 18 on Windows, application migration replay/idempotence through Migration 0063, Migration 0050 opening-balance Journal schema/writer proofs, COA 0037-0063 read-model/completion/effective-access/Domain-field/header-attribute/conflict-evidence proofs, Migration 0052/0053/0054/0058 changed-checksum rejection, migration checksum protections, Persons Migration 0016, IdentityAccess/Organization/Accounting Runtime ACLs, Organization Migration 0018/0030 proofs, and AuditSecurity adapter/Outbox parity proof.' -ForegroundColor Green
 }
 finally {
     if ($auditDatabaseCreated -and (Test-Path -LiteralPath $psqlPath) -and $auditDatabaseName -match '^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+$') {

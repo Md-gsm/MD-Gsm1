@@ -32,6 +32,11 @@ on:
       - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-conflict-resolution-0062-concurrency-second.sql"
       - "scripts/ci/validate_accounting_coa_conflict_resolution_0062.py"
       - "scripts/ci/test_accounting_coa_conflict_resolution_0062.sh"
+      - "database/migrations/0063_accounting_coa_not_applicable_evidence_guard.sql"
+      - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-not-applicable-evidence-0063-proof.sql"
+      - "scripts/ci/validate_accounting_coa_not_applicable_evidence_0063.py"
+      - "scripts/ci/test_accounting_coa_not_applicable_evidence_0063.sh"
+      - "scripts/ci/Test-AccountingCoa0063Checksum.ps1"
       - "scripts/ci/Test-AccountingCoa0062Checksum.ps1"
       - "scripts/ci/Test-AccountingCoa0062Concurrency.ps1"
       - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-header-nature-balance-0061-proof.sql"
@@ -396,7 +401,8 @@ jobs:
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-restore
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-build
           history="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;")"
-          test "$history" = '53|62'
+          test "$history" = '54|63'
+          MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_coa_not_applicable_evidence_0063.sh
           source_0054_sha="$(sha256sum database/migrations/0054_accounting_coa_canonical_completion.sql | awk '{print $1}')"
           ledger_0054_sha="$(psql -d "$MDGSM_TEST_DB" -XAt -v ON_ERROR_STOP=1 -c "SELECT sha256 FROM mdgsm_migration_history WHERE migration_version=54;")"
           printf 'Migration 0054 source SHA-256: %s\nMigration 0054 ledger SHA-256: %s\n' "$source_0054_sha" "$ledger_0054_sha"

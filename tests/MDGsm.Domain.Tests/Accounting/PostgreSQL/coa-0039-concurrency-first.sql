@@ -55,11 +55,14 @@ INSERT INTO accounting.coa_account_canonical_field_evidence
     (account_code,definition_version,field_name,field_status,canonical_value,candidate_value,
      source_kind,source_evidence_status,source_ref,source_version,source_locator,
      decision_ref,decision_version,rationale)
-SELECT d.account_code,d.definition_version,e.field_name,e.field_status,
+SELECT d.account_code,d.definition_version,e.field_name,CASE WHEN e.field_name='EffectiveTo' AND e.field_status='NOT_APPLICABLE' THEN 'BLOCKED' ELSE e.field_status END,
        CASE WHEN e.field_name='DefinitionVersion'
             THEN to_jsonb(d.definition_version::text) ELSE e.canonical_value END,
        e.candidate_value,e.source_kind,e.source_evidence_status,e.source_ref,e.source_version,
-       e.source_locator,e.decision_ref,e.decision_version,e.rationale
+       e.source_locator,e.decision_ref,e.decision_version,
+       CASE WHEN e.field_name='EffectiveTo' AND e.field_status='NOT_APPLICABLE'
+            THEN 'Migration 0063 projection: unsupported legacy EffectiveTo N/A remains blocked.'
+            ELSE e.rationale END
   FROM accounting.coa_current_account_definitions d
   JOIN accounting.coa_account_canonical_field_evidence e
     ON e.account_code=d.account_code
