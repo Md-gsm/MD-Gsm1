@@ -45,7 +45,7 @@ def main() -> int:
     csproj = read(root, "src/BuildingBlocks/MDGsm.Infrastructure/MDGsm.Infrastructure.csproj")
     statement_tests = read(root, "tests/MDGsm.Domain.Tests/DatabaseMigrationRunnerStatementSplitterTests.cs")
 
-    if not migration.startswith("-- MD-Gsm Accounting Migration 0063\\n-- MDGSM_EXECUTION_SCOPE: DISPOSABLE_ONLY"):
+    if not migration.startswith("-- MD-Gsm Accounting Migration 0063\n-- MDGSM_EXECUTION_SCOPE: DISPOSABLE_ONLY"):
         fail("Migration 0063 must be explicitly disposable-only in its first two lines.")
     if "CREATE FUNCTION accounting.coa_domain_na_evidence_is_authoritative_0063(" not in migration:
         fail("The exact field/account/version N/A verifier is missing.")
@@ -70,9 +70,9 @@ def main() -> int:
     ):
         if token not in migration:
             fail(f"Migration is missing required N/A evidence invariant: {token}")
-    if re.search(r"(?im)^\\s*(INSERT|UPDATE|DELETE|TRUNCATE)\\s+INTO?\\b", migration):
+    if re.search(r"(?im)^\s*(INSERT|UPDATE|DELETE|TRUNCATE)\s+INTO?\b", migration):
         fail("Migration 0063 must not backfill or rewrite immutable 0060/0062 evidence.")
-    if re.search(r"(?im)^\\s*GRANT\\s+", migration):
+    if re.search(r"(?im)^\s*GRANT\s+", migration):
         fail("Migration 0063 must not widen Runtime privileges.")
     if "posting_eligibility<>'BLOCKED'" not in migration or "postable IS TRUE" not in migration or "direct_posting_allowed IS TRUE" not in migration:
         fail("Migration 0063 must preserve the Posting fail-closed boundary.")
