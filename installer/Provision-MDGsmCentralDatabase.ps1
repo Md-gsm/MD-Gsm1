@@ -1556,10 +1556,19 @@ WHERE n.nspname='identity_bootstrap';
         $migrationStageOutput = @(& $ApplicationMigrationScriptPath @migrationArguments)
         foreach ($migrationLine in $migrationStageOutput) { Write-Host ('Application migration stage: ' + [string]$migrationLine) }
         $databaseMarker = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT COALESCE(shobj_description(oid,'pg_database'),'') FROM pg_database WHERE datname='mdgsm';"
+        $migrationCiRunId = [string]$env:GITHUB_RUN_ID
+        $migrationCiRunAttempt = [string]$env:GITHUB_RUN_ATTEMPT
         $isDisposableMigrationDatabase = (
             $env:GITHUB_ACTIONS -ceq 'true' -and
             $env:MDGSM_WINDOWS_INSTALLER_CI_DISPOSABLE -ceq 'true' -and
-            $env:GITHUB_RUN_ID -match '^[0-9]+        $applicationMigrationCount = if ($isDisposableMigrationDatabase) { 53 } else { 52 }
+            -not [string]::IsNullOrWhiteSpace($migrationCiRunId) -and
+            $migrationCiRunId -notmatch '[^0-9]' -and
+            -not [string]::IsNullOrWhiteSpace($migrationCiRunAttempt) -and
+            $migrationCiRunAttempt -notmatch '[^0-9]' -and
+            $databaseMarker -ceq ('MDGSM_DISPOSABLE_TEST_DB;windows-preview-installer-ci;' +
+                $migrationCiRunId + ';' + $migrationCiRunAttempt)
+        )
+        $applicationMigrationCount = if ($isDisposableMigrationDatabase) { 53 } else { 52 }
         $applicationMigrationMaxVersion = if ($isDisposableMigrationDatabase) { 62 } else { 61 }
         $migrationVerifiedAtUtc = [DateTime]::UtcNow.ToString('o')
         if ($state -is [System.Collections.IDictionary]) {
