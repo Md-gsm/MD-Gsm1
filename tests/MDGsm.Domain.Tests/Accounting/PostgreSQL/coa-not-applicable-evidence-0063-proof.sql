@@ -112,7 +112,7 @@ BEGIN
 
     SELECT count(*)::integer INTO v_blocked_accounts
       FROM accounting.coa_current_account_definitions
-     WHERE posting_eligibility='BLOCKED' AND postable IS NOT TRUE AND direct_posting_allowed IS NOT TRUE;
+     WHERE posting_eligibility='BLOCKED';
     SELECT count(*)::integer INTO v_blocked_events
       FROM accounting.coa_financial_events
      WHERE disposition IN ('POSTING_BLOCKED','SCOPE_BLOCKED_R1');
@@ -124,7 +124,8 @@ BEGIN
        OR v_parent_na<>61 OR v_dimensions_na<>7 OR v_header_na<>8 OR v_effective_to_na<>81
        OR v_valid_parent<>61 OR v_valid_dimensions<>7 OR v_valid_header<>8
        OR v_invalid_effective_to<>81 OR v_projected_blocked<>81 OR v_projected_na<>76
-       OR v_blocked_accounts<>81 OR v_blocked_events<>39 OR v_blocked_channels<>162 THEN
+       OR v_blocked_accounts<>81 OR v_blocked_events<>39 OR v_blocked_channels<>162
+       OR EXISTS (SELECT 1 FROM accounting.coa_current_account_definitions WHERE postable IS TRUE OR direct_posting_allowed IS TRUE) THEN
         RAISE EXCEPTION 'Migration 0063 baseline failed: accounts %, rows %, raw N/A %, Parent %, Dimensions %, header %, EffectiveTo %, valid Parent %, valid Dimensions %, valid header %, invalid EffectiveTo %, projected blocked %, projected N/A %, blocked accounts %, events %, channels %.',
             v_accounts,v_rows,v_raw_na,v_parent_na,v_dimensions_na,v_header_na,v_effective_to_na,
             v_valid_parent,v_valid_dimensions,v_valid_header,v_invalid_effective_to,
