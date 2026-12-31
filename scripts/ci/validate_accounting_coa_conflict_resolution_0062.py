@@ -181,6 +181,7 @@ def sql_snapshot(migration: str, source_id: str) -> list[dict]:
 def main() -> int:
     migration = read(MIGRATION)
     proof = read(PROOF)
+    concurrency_second = read("tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-conflict-resolution-0062-concurrency-second.sql")
     linux = read(LINUX)
     windows_checksum = read(WINDOWS_CHECKSUM)
     windows_concurrency = read(WINDOWS_CONCURRENCY)
@@ -258,6 +259,17 @@ def main() -> int:
         if token not in migration:
             fail(f"SQL migration is missing required guard/invariant: {token}")
 
+    for token in (
+        "prior_evidence_count",
+        "prior_max_evidence_version",
+        "v_evidence_count<>v_seed.prior_evidence_count",
+        "v_evidence_max IS DISTINCT FROM v_seed.prior_max_evidence_version",
+        "coa_0062_stale_evidence_snapshot",
+        "JOIN accounting.coa_current_account_definitions d",
+    ):
+        if token not in concurrency_second:
+            fail(f"PostgreSQL stale-evidence race proof is missing required baseline assertion: {token}")
+
     raw_pair_aggregate = (
         "SELECT count(DISTINCT catalog_entry.entry->>'conflictId')::integer, "
         "count(*)::integer, "
@@ -306,9 +318,6 @@ def main() -> int:
         "v_evidence<>121",
         "v_exact_bindings<>121",
         "JOIN accounting.coa_account_definitions d",
-        "prior_evidence_count",
-        "prior_max_evidence_version",
-        "v_evidence_count<>v_seed.prior_evidence_count",
         "AccountId/AccountCode",
         "exact latest immutable AccountDefinition version",
         "UPDATE unexpectedly succeeded",
