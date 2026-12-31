@@ -51,6 +51,8 @@ FILES=[
  "scripts/ci/validate_accounting_coa_not_applicable_evidence_0063.py",
  "scripts/ci/test_accounting_coa_not_applicable_evidence_0063.sh",
  "scripts/ci/Test-AccountingCoa0063Checksum.ps1",
+ "docs/data/backups/MIGRATION_SEQUENCE_REGISTRY_FA_20261231T180655_PRE-0063-IMPLEMENTATION.txt",
+ "docs/data/backups/MIGRATION_SEQUENCE_REGISTRY_FA_20261231T180655_PRE-0063-IMPLEMENTATION.txt.meta.md",
  "tests/MDGsm.Domain.Tests/DatabaseMigrationRunnerStatementSplitterTests.cs",
   "docs/modules/accounting/MDG-ACC-MANUAL-JOURNAL-CANONICAL-GUARD-0059-IMPLEMENTATION-AND-VERIFICATION-001_v0.1.md",
   "docs/data/backups/MIGRATION_SEQUENCE_REGISTRY_FA_20261229T150000Z_PRE-0059-AUTHORIZED-IN-PR.txt",
