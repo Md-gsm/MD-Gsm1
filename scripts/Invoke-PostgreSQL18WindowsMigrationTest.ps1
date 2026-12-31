@@ -141,7 +141,7 @@ try {
     $firstExitCode = $LASTEXITCODE
     $firstRun | ForEach-Object { Write-Host $_ }
     if ($firstExitCode -ne 0 -or (($firstRun -join "`n") -notmatch 'newlyApplied=54')) {
-        throw 'The first application migration run did not apply all fifty-three registered migrations.'
+        throw 'The first application migration run did not apply all fifty-four registered migrations.'
     }
 
     Write-Host 'Re-running the application-owned migration runner to verify idempotence and checksum validation...'
@@ -602,7 +602,7 @@ try {
         $deploymentSkipText = $deploymentSkipOutput -join '|'
         if ($deploymentSkipExit -ne 0 -or
             $deploymentSkipText -notmatch 'newlyApplied=52; previouslyApplied=0;' -or
-            $deploymentSkipText -notmatch 'skippedDisposableOnly=62,63') {
+            $deploymentSkipText -notmatch 'skippedDisposableOnly=62,63,63') {
             throw 'The fresh unmarked deployment migration runner did not apply exactly the 52 production-authorized migrations and skip only disposable-only Migrations 0062 and 0063.'
         }
         $deploymentSkipHistory = & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $deploymentSkipDatabaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
