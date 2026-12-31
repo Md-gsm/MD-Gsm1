@@ -50,16 +50,26 @@ BEGIN
 
     IF (SELECT count(*) FROM accounting.coa_current_account_definitions)<>81
        OR (SELECT count(*) FROM accounting.coa_current_account_canonical_fields)<>2430
-       OR (SELECT count(*) FROM accounting.coa_account_canonical_field_evidence
-            WHERE field_status='NOT_APPLICABLE')<>157
-       OR (SELECT count(*) FROM accounting.coa_account_canonical_field_evidence
-            WHERE field_status='NOT_APPLICABLE' AND field_name='ParentAccountId')<>61
-       OR (SELECT count(*) FROM accounting.coa_account_canonical_field_evidence
-            WHERE field_status='NOT_APPLICABLE' AND field_name='Dimensions')<>7
-       OR (SELECT count(*) FROM accounting.coa_account_canonical_field_evidence
-            WHERE field_status='NOT_APPLICABLE' AND field_name='EffectiveTo')<>81
-       OR (SELECT count(*) FROM accounting.coa_account_canonical_field_evidence
-            WHERE field_status='NOT_APPLICABLE' AND field_name IN ('Nature','NormalBalance'))<>8 THEN
+       OR (SELECT count(*) FROM accounting.coa_account_canonical_field_evidence e
+            JOIN accounting.coa_current_account_definitions d
+              ON d.account_code=e.account_code AND d.definition_version=e.definition_version
+            WHERE e.field_status='NOT_APPLICABLE')<>157
+       OR (SELECT count(*) FROM accounting.coa_account_canonical_field_evidence e
+            JOIN accounting.coa_current_account_definitions d
+              ON d.account_code=e.account_code AND d.definition_version=e.definition_version
+            WHERE e.field_status='NOT_APPLICABLE' AND e.field_name='ParentAccountId')<>61
+       OR (SELECT count(*) FROM accounting.coa_account_canonical_field_evidence e
+            JOIN accounting.coa_current_account_definitions d
+              ON d.account_code=e.account_code AND d.definition_version=e.definition_version
+            WHERE e.field_status='NOT_APPLICABLE' AND e.field_name='Dimensions')<>7
+       OR (SELECT count(*) FROM accounting.coa_account_canonical_field_evidence e
+            JOIN accounting.coa_current_account_definitions d
+              ON d.account_code=e.account_code AND d.definition_version=e.definition_version
+            WHERE e.field_status='NOT_APPLICABLE' AND e.field_name='EffectiveTo')<>81
+       OR (SELECT count(*) FROM accounting.coa_account_canonical_field_evidence e
+            JOIN accounting.coa_current_account_definitions d
+              ON d.account_code=e.account_code AND d.definition_version=e.definition_version
+            WHERE e.field_status='NOT_APPLICABLE' AND e.field_name IN ('Nature','NormalBalance'))<>8 THEN
         RAISE EXCEPTION 'Migration 0063 requires the audited 81-account/2430-field baseline and exact 157 N/A partition (61 ParentAccountId, 7 Dimensions, 81 EffectiveTo, 8 header Nature/NormalBalance).'
             USING ERRCODE='55000';
     END IF;
@@ -435,11 +445,15 @@ BEGIN
     SELECT count(*)::integer INTO v_rows
       FROM accounting.coa_current_account_canonical_fields;
     SELECT count(*)::integer INTO v_raw_na
-      FROM accounting.coa_account_canonical_field_evidence
-     WHERE field_status='NOT_APPLICABLE';
+      FROM accounting.coa_account_canonical_field_evidence e
+      JOIN accounting.coa_current_account_definitions d
+        ON d.account_code=e.account_code AND d.definition_version=e.definition_version
+     WHERE e.field_status='NOT_APPLICABLE';
 
     SELECT count(*)::integer INTO v_valid_parent
       FROM accounting.coa_account_canonical_field_evidence e
+      JOIN accounting.coa_current_account_definitions d
+        ON d.account_code=e.account_code AND d.definition_version=e.definition_version
      WHERE e.field_status='NOT_APPLICABLE'
        AND e.field_name='ParentAccountId'
        AND accounting.coa_domain_na_evidence_is_authoritative_0063(
@@ -448,6 +462,8 @@ BEGIN
 
     SELECT count(*)::integer INTO v_valid_dimensions
       FROM accounting.coa_account_canonical_field_evidence e
+      JOIN accounting.coa_current_account_definitions d
+        ON d.account_code=e.account_code AND d.definition_version=e.definition_version
      WHERE e.field_status='NOT_APPLICABLE'
        AND e.field_name='Dimensions'
        AND accounting.coa_domain_na_evidence_is_authoritative_0063(
@@ -456,6 +472,8 @@ BEGIN
 
     SELECT count(*)::integer INTO v_valid_header
       FROM accounting.coa_account_canonical_field_evidence e
+      JOIN accounting.coa_current_account_definitions d
+        ON d.account_code=e.account_code AND d.definition_version=e.definition_version
      WHERE e.field_status='NOT_APPLICABLE'
        AND e.field_name IN ('Nature','NormalBalance')
        AND accounting.coa_domain_na_evidence_is_authoritative_0063(
@@ -464,6 +482,8 @@ BEGIN
 
     SELECT count(*)::integer INTO v_unsupported_effective_to
       FROM accounting.coa_account_canonical_field_evidence e
+      JOIN accounting.coa_current_account_definitions d
+        ON d.account_code=e.account_code AND d.definition_version=e.definition_version
      WHERE e.field_status='NOT_APPLICABLE'
        AND e.field_name='EffectiveTo'
        AND NOT accounting.coa_domain_na_evidence_is_authoritative_0063(
