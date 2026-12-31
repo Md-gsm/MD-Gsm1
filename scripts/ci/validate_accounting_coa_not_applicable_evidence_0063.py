@@ -113,7 +113,7 @@ def main() -> int:
         fail("Persons Module Gates do not trigger on Migration 0063 SQL and proof.")
     if "Test-AccountingCoa0063Checksum.ps1" not in windows_runner or proof_path not in windows_runner:
         fail("Windows PostgreSQL 18 runner does not execute Migration 0063 checksum/replay and proof.")
-    if "0063_accounting_coa_not_applicable_evidence_guard.sql" not in csproj:
+    if "database\\\\migrations\\\\**\\\\*.sql" not in csproj or "0063_accounting_coa_not_applicable_evidence_guard.sql" in csproj.split("Exclude=",1)[-1].split(">",1)[0]:
         fail("Migration 0063 must be embedded in the application migration runner.")
     if "Migration_0063_is_embedded_with_disposable_only_execution_scope" not in statement_tests:
         fail("Migration runner statement-splitter tests must pin 0063 as disposable-only.")
