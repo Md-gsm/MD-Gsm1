@@ -29,6 +29,11 @@ bash scripts/ci/test_accounting_coa_access_0058.sh
 bash scripts/ci/test_accounting_coa_domain_fields_0060.sh
 bash scripts/ci/test_accounting_coa_header_attributes_0061.sh
 
+# Export the exact current 81 x 30 Canonical evidence after all 0060/0061 writes.
+mkdir -p artifacts/finance-7d
+psql -X -d "$MDGSM_TEST_DB" -v ON_ERROR_STOP=1 \
+  -f tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-canonical-81x30-audit.sql
+
 mkdir -p artifacts/finance-7d/TestResults
 dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --no-restore \
   --filter "FullyQualifiedName~OpeningBalancePostgresIntegrationTests|FullyQualifiedName~ChartOfAccountsPostgresIntegrationTests" \
