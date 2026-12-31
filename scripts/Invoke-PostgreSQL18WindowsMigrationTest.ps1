@@ -607,7 +607,7 @@ try {
         }
         $deploymentSkipHistory = & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $deploymentSkipDatabaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
         if ($LASTEXITCODE -ne 0 -or "$deploymentSkipHistory".Trim() -ne '52|61') {
-            throw "The fresh unmarked deployment migration history crossed or corrupted the 0062 boundary: '$deploymentSkipHistory'."
+            throw "The fresh unmarked deployment migration history crossed or corrupted the disposable-only 0062/0063 boundary: '$deploymentSkipHistory'."
         }
         $deploymentSkipEvidenceTables = & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $deploymentSkipDatabaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM information_schema.tables WHERE table_schema='accounting' AND table_name IN ('coa_conflict_catalog_sources','coa_conflict_catalog_account_links','coa_conflict_resolution_evidence');"
         if ($LASTEXITCODE -ne 0 -or "$deploymentSkipEvidenceTables".Trim() -ne '0') {
@@ -617,7 +617,11 @@ try {
         if ($LASTEXITCODE -ne 0 -or "$deploymentSkipOwnerDecisions".Trim() -ne '0') {
             throw "The unmarked deployment database unexpectedly contains Migration 0062 Owner Decision seeds: '$deploymentSkipOwnerDecisions'."
         }
-        Write-Host 'PASS: fresh unmarked deployment database applied exactly 52 migrations through 0061, retained 52|61 history, created no 0062 evidence tables/Owner Decision seeds, and skipped disposable-only Migration 0062.' -ForegroundColor Green
+        $deploymentSkip0063Functions = & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $deploymentSkipDatabaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='accounting' AND p.proname IN ('coa_domain_na_evidence_is_authoritative_0063','coa_domain_na_field_guard_0063');"
+        if ($LASTEXITCODE -ne 0 -or "$deploymentSkip0063Functions".Trim() -ne '0') {
+            throw "The unmarked deployment database unexpectedly contains Migration 0063 helper functions: '$deploymentSkip0063Functions'."
+        }
+        Write-Host 'PASS: fresh unmarked deployment database applied exactly 52 migrations through 0061, retained 52|61 history, created no 0062/0063 disposable evidence objects, and skipped disposable-only Migrations 0062 and 0063.' -ForegroundColor Green
     }
     finally {
         if ($null -eq $savedMigrationConnectionString) { Remove-Item Env:ConnectionStrings__MDGsmDatabase -ErrorAction SilentlyContinue }
