@@ -567,7 +567,19 @@ try {
     & $accountingCoa0062Concurrency -PsqlPath $psqlPath -Port $port -DatabaseName $databaseName
     if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0062 two-session advisory-lock race proof failed on Windows.' }
 
-    Write-Host 'Proving a fresh unmarked deployment database applies only production-authorized migrations and skips Migration 0062...'
+    Write-Host 'Running Accounting COA Migration 0063 exact NOT_APPLICABLE evidence guard and PostgreSQL 18 proof on Windows...'
+    $accountingCoa0063Validator = Join-Path $PSScriptRoot 'ci\validate_accounting_coa_not_applicable_evidence_0063.py'
+    $accountingCoa0063Checksum = Join-Path $PSScriptRoot 'ci\Test-AccountingCoa0063Checksum.ps1'
+    $accountingCoa0063Proof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Accounting\PostgreSQL\coa-not-applicable-evidence-0063-proof.sql'
+    foreach ($requiredFile in @($accountingCoa0063Validator,$accountingCoa0063Checksum,$accountingCoa0063Proof)) {
+        if (-not (Test-Path -LiteralPath $requiredFile)) { throw "Accounting COA Migration 0063 proof file not found: $requiredFile" }
+    }
+    & $pythonPath $accountingCoa0063Validator --repo-root (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+    if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0063 static/source-lineage validation failed on Windows.' }
+    & $accountingCoa0063Checksum -PsqlPath $psqlPath -Port $port -DatabaseName $databaseName -MigratorProject $migratorProject
+    if ($LASTEXITCODE -ne 0) { throw 'Accounting COA Migration 0063 PostgreSQL 18 exact N/A evidence/replay/changed-checksum proof failed on Windows.' }
+
+    Write-Host 'Proving a fresh unmarked deployment database applies only production-authorized migrations and skips disposable-only Migrations 0062 and 0063...'
     $deploymentSkipDatabaseName = "mdgsm_ci_deploy_skip_$PID"
     $deploymentSkipDatabaseCreated = $false
     & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE $deploymentSkipDatabaseName;"
@@ -590,8 +602,8 @@ try {
         $deploymentSkipText = $deploymentSkipOutput -join '|'
         if ($deploymentSkipExit -ne 0 -or
             $deploymentSkipText -notmatch 'newlyApplied=52; previouslyApplied=0;' -or
-            $deploymentSkipText -notmatch 'skippedDisposableOnly=62') {
-            throw 'The fresh unmarked deployment migration runner did not apply exactly the 52 production-authorized migrations and skip only Migration 0062.'
+            $deploymentSkipText -notmatch 'skippedDisposableOnly=62,63') {
+            throw 'The fresh unmarked deployment migration runner did not apply exactly the 52 production-authorized migrations and skip only disposable-only Migrations 0062 and 0063.'
         }
         $deploymentSkipHistory = & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $deploymentSkipDatabaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
         if ($LASTEXITCODE -ne 0 -or "$deploymentSkipHistory".Trim() -ne '52|61') {
@@ -614,7 +626,7 @@ try {
         else { $env:MDGSM_UNMARKED_DB_CONFIRMATION = $savedUnmarkedConfirmation }
     }
 
-    Write-Host 'PASS: PostgreSQL 18 on Windows, application migration replay/idempotence through Migration 0062, Migration 0050 opening-balance Journal schema/writer proofs, COA 0037-0062 read-model/completion/effective-access/Domain-field/header-attribute/conflict-evidence proofs, Migration 0052/0053/0054/0058 changed-checksum rejection, migration checksum protections, Persons Migration 0016, IdentityAccess/Organization/Accounting Runtime ACLs, Organization Migration 0018/0030 proofs, and AuditSecurity adapter/Outbox parity proof.' -ForegroundColor Green
+    Write-Host 'PASS: PostgreSQL 18 on Windows, application migration replay/idempotence through Migration 0063, Migration 0050 opening-balance Journal schema/writer proofs, COA 0037-0063 read-model/completion/effective-access/Domain-field/header-attribute/conflict-evidence proofs, Migration 0052/0053/0054/0058 changed-checksum rejection, migration checksum protections, Persons Migration 0016, IdentityAccess/Organization/Accounting Runtime ACLs, Organization Migration 0018/0030 proofs, and AuditSecurity adapter/Outbox parity proof.' -ForegroundColor Green
 }
 finally {
     if ($auditDatabaseCreated -and (Test-Path -LiteralPath $psqlPath) -and $auditDatabaseName -match '^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+$') {
