@@ -249,25 +249,56 @@ DECLARE
     v_sha char(64);
     v_blob char(40);
 BEGIN
+    -- This migration accepts only the two exact Domain source files authorized
+    -- by the WG-0 reservation. A later source revision requires a new migration
+    -- that explicitly pins its new SHA-256, Git blob SHA and Owner Decision.
+    IF NEW.catalog_version<>1 THEN
+        RAISE EXCEPTION 'Migration 0062 accepts only the explicitly pinned Domain catalog version 1.'
+            USING ERRCODE='23514';
+    END IF;
+
+    IF NEW.source_id='DOMAIN_PRIMARY' THEN
+        IF NEW.source_path IS DISTINCT FROM 'src/Modules/Accounting/Domain/CoaStage1ConflictResolution.cs'
+           OR NEW.source_sha256 IS DISTINCT FROM '8dc4eafbba9c890649a282c90389bf742c71ee745a4ad204212a1e8f34d44a7c'
+           OR NEW.source_blob_sha IS DISTINCT FROM '682a3796edd3421041255913c8a517994173b387'
+           OR NEW.decision_ref IS DISTINCT FROM 'COA-STAGE1-CONFLICT-RESOLUTION-OWNER-001'
+           OR NEW.decision_version IS DISTINCT FROM 1 THEN
+            RAISE EXCEPTION 'Migration 0062 DOMAIN_PRIMARY path, SHA-256, Git blob or Owner Decision pin does not match the authorized source.'
+                USING ERRCODE='23514';
+        END IF;
+    ELSIF NEW.source_id='DOMAIN_SUPPLEMENTAL' THEN
+        IF NEW.source_path IS DISTINCT FROM 'src/Modules/Accounting/Domain/CoaStage1RemainingActivationDecisionCatalog.cs'
+           OR NEW.source_sha256 IS DISTINCT FROM 'fc41d3a140e7688baebd6eb4cfcda7b61dcc8db21edab83f4e9ecba4eed4e34b'
+           OR NEW.source_blob_sha IS DISTINCT FROM '68ab87e0ebf8dac1475268b20188aa2517197751'
+           OR NEW.decision_ref IS DISTINCT FROM 'COA-STAGE1-REMAINING-ACTIVATION-OWNER-001'
+           OR NEW.decision_version IS DISTINCT FROM 1 THEN
+            RAISE EXCEPTION 'Migration 0062 DOMAIN_SUPPLEMENTAL path, SHA-256, Git blob or Owner Decision pin does not match the authorized source.'
+                USING ERRCODE='23514';
+        END IF;
+    ELSE
+        RAISE EXCEPTION 'Migration 0062 source_id is not an authorized Domain catalog identity.'
+            USING ERRCODE='23514';
+    END IF;
+
     IF jsonb_typeof(NEW.catalog_snapshot)<>'array'
        OR jsonb_array_length(NEW.catalog_snapshot)=0
        OR EXISTS (
            SELECT 1
-             FROM jsonb_array_elements(NEW.catalog_snapshot) e
-            WHERE jsonb_typeof(e)<>'object'
-               OR NULLIF(e->>'conflictId','') IS NULL
-               OR NULLIF(e->>'subject','') IS NULL
-               OR NULLIF(e->>'acceptedResolution','') IS NULL
-               OR jsonb_typeof(e->'accountCodes')<>'array'
-               OR jsonb_array_length(e->'accountCodes')=0
-               OR jsonb_typeof(e->'remainingBlockers')<>'array'
-               OR jsonb_typeof(e->'sourceReferences')<>'array'
-               OR NULLIF(e->>'status','') IS NULL
+             FROM jsonb_array_elements(NEW.catalog_snapshot) AS catalog_entry(entry)
+            WHERE jsonb_typeof(catalog_entry.entry)<>'object'
+               OR NULLIF(catalog_entry.entry->>'conflictId','') IS NULL
+               OR NULLIF(catalog_entry.entry->>'subject','') IS NULL
+               OR NULLIF(catalog_entry.entry->>'acceptedResolution','') IS NULL
+               OR jsonb_typeof(catalog_entry.entry->'accountCodes')<>'array'
+               OR jsonb_array_length(catalog_entry.entry->'accountCodes')=0
+               OR jsonb_typeof(catalog_entry.entry->'remainingBlockers')<>'array'
+               OR jsonb_typeof(catalog_entry.entry->'sourceReferences')<>'array'
+               OR NULLIF(catalog_entry.entry->>'status','') IS NULL
        )
        OR EXISTS (
            SELECT 1
-             FROM jsonb_array_elements(NEW.catalog_snapshot) e
-            GROUP BY e->>'conflictId'
+             FROM jsonb_array_elements(NEW.catalog_snapshot) AS catalog_entry(entry)
+            GROUP BY catalog_entry.entry->>'conflictId'
            HAVING count(*)<>1
        ) THEN
         RAISE EXCEPTION 'Migration 0062 source catalog must be a non-empty, unique and complete versioned Domain snapshot.'
@@ -318,9 +349,10 @@ BEGIN
     END IF;
 
     SELECT s.decision_ref,s.decision_version,
-           (SELECT e FROM jsonb_array_elements(s.catalog_snapshot) e
-             WHERE e->>'conflictId'=NEW.conflict_id
-               AND (e->'accountCodes') ? NEW.account_code)
+           (SELECT catalog_entry.entry
+              FROM jsonb_array_elements(s.catalog_snapshot) AS catalog_entry(entry)
+             WHERE catalog_entry.entry->>'conflictId'=NEW.conflict_id
+               AND (catalog_entry.entry->'accountCodes') ? NEW.account_code)
       INTO v_source_decision_ref,v_source_decision_version,v_entry
       FROM accounting.coa_conflict_catalog_sources s
      WHERE s.catalog_version=NEW.catalog_version
@@ -534,18 +566,18 @@ VALUES
 INSERT INTO accounting.coa_conflict_catalog_account_links
     (catalog_version,source_id,conflict_id,account_code,account_id,
      decision_ref,decision_version,resolution_status,entry_snapshot)
-SELECT s.catalog_version,s.source_id,e->>'conflictId',account_ref.account_code,r.account_id,
-       s.decision_ref,s.decision_version,e->>'status',e
+SELECT s.catalog_version,s.source_id,catalog_entry.entry->>'conflictId',account_ref.account_code,r.account_id,
+       s.decision_ref,s.decision_version,catalog_entry.entry->>'status',catalog_entry.entry
   FROM accounting.coa_conflict_catalog_sources s
- CROSS JOIN LATERAL jsonb_array_elements(s.catalog_snapshot) AS catalog_entry(e)
- CROSS JOIN LATERAL jsonb_array_elements_text(e->'accountCodes') AS account_ref(account_code)
+ CROSS JOIN LATERAL jsonb_array_elements(s.catalog_snapshot) AS catalog_entry(entry)
+ CROSS JOIN LATERAL jsonb_array_elements_text(catalog_entry.entry->'accountCodes') AS account_ref(account_code)
   JOIN accounting.coa_account_registry r
     ON r.account_code=account_ref.account_code
    AND r.record_kind='ACCOUNT'
    AND r.account_id IS NOT NULL
    AND r.account_code<>'110809'
  WHERE s.catalog_version=1
- ORDER BY s.source_id,e->>'conflictId',account_ref.account_code;
+ ORDER BY s.source_id,catalog_entry.entry->>'conflictId',account_ref.account_code;
 
 -- Seed one first-class evidence record for each applicable pair, using the exact
 -- current immutable AccountDefinition version observed under the shared account lock.
@@ -577,13 +609,13 @@ BEGIN
       FROM accounting.coa_conflict_catalog_sources
      WHERE catalog_version=1;
 
-    SELECT count(DISTINCT e->>'conflictId')::integer,
-           COALESCE(sum(jsonb_array_length(e->'accountCodes')),0)::integer,
-           count(DISTINCT c.account_code)::integer
+    SELECT count(DISTINCT catalog_entry.entry->>'conflictId')::integer,
+           COALESCE(sum(jsonb_array_length(catalog_entry.entry->'accountCodes')),0)::integer,
+           count(DISTINCT account_ref.account_code)::integer
       INTO v_conflicts,v_raw_pairs,v_distinct_codes
       FROM accounting.coa_conflict_catalog_sources s
-      CROSS JOIN LATERAL jsonb_array_elements(s.catalog_snapshot) e
-      CROSS JOIN LATERAL jsonb_array_elements_text(e->'accountCodes') c(account_code)
+      CROSS JOIN LATERAL jsonb_array_elements(s.catalog_snapshot) AS catalog_entry(entry)
+      CROSS JOIN LATERAL jsonb_array_elements_text(catalog_entry.entry->'accountCodes') AS account_ref(account_code)
      WHERE s.catalog_version=1;
 
     SELECT count(DISTINCT l.account_code)::integer

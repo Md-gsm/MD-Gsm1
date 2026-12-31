@@ -243,6 +243,11 @@ def main() -> int:
         "status='ACTIVE'",
         "v_table||'_immutable_0062'",
         "v_table||'_no_truncate_0062'",
+        "NEW.catalog_version<>1",
+        "NEW.source_id='DOMAIN_PRIMARY'",
+        "NEW.source_id='DOMAIN_SUPPLEMENTAL'",
+        "NEW.source_sha256 IS DISTINCT FROM",
+        "NEW.source_blob_sha IS DISTINCT FROM",
     ):
         if token not in migration:
             fail(f"SQL migration is missing required guard/invariant: {token}")
