@@ -1,4 +1,5 @@
 -- MD-Gsm Accounting Migration 0062
+-- MDGSM_EXECUTION_SCOPE: DISPOSABLE_ONLY
 -- Append-only, version-bound evidence for the 33 Domain COA conflict decisions.
 -- WG-0 reserved slot 0062 in merged PR #323; this bounded implementation is Accounting-owned.
 -- Evidence is not Posting authority: it does not change Canonical fields, channel dispositions,
