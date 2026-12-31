@@ -108,9 +108,9 @@ def main() -> int:
         fail("Migration 0063 must preserve the Posting fail-closed boundary.")
 
     for token in (
-        "v_raw_na<>153", "v_valid_parent<>61", "v_valid_dimensions<>7",
-        "v_valid_header<>8", "v_unsupported_effective_to<>77",
-        "v_projected_blocked_effective_to<>77", "v_projected_na<>76",
+        "v_raw_na<>157", "v_valid_parent<>61", "v_valid_dimensions<>7",
+        "v_valid_header<>8", "v_unsupported_effective_to<>81",
+        "v_projected_blocked_effective_to<>81", "v_projected_na<>76",
         "v_blocked_accounts<>81", "v_events<>39", "v_triggers<>2",
     ):
         if token not in migration:
