@@ -187,6 +187,9 @@ try {
     $runtimeGrantProof = & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT (has_schema_privilege('mdgsm_runtime','identity','USAGE') AND has_schema_privilege('mdgsm_runtime','organization','USAGE') AND has_schema_privilege('mdgsm_runtime','accounting','USAGE') AND NOT has_schema_privilege('mdgsm_runtime','organization','CREATE') AND NOT has_schema_privilege('mdgsm_runtime','accounting','CREATE') AND NOT has_schema_privilege('mdgsm_runtime','identity','CREATE') AND has_table_privilege('mdgsm_runtime','organization.audit_outbox_events','SELECT') AND has_table_privilege('mdgsm_runtime','organization.audit_outbox_events','INSERT') AND NOT has_table_privilege('mdgsm_runtime','organization.audit_outbox_events','UPDATE') AND has_table_privilege('mdgsm_runtime','accounting.fiscal_periods','SELECT') AND has_table_privilege('mdgsm_runtime','accounting.fiscal_periods','INSERT') AND NOT has_table_privilege('mdgsm_runtime','accounting.fiscal_periods','UPDATE') AND has_table_privilege('mdgsm_runtime','identity.accounts','SELECT') AND NOT has_table_privilege('mdgsm_runtime','identity.accounts','INSERT'))::text;"
     if ($LASTEXITCODE -ne 0 -or "$runtimeGrantProof".Trim() -ne 'true') { throw 'IdentityAccess/Organization/Accounting Runtime ACL proof failed on Windows PostgreSQL 18.' }
 
+    # Resolve Python before the first static validator invocation; the later assignment
+    # belongs to the legacy Accounting validation block and was too late for Migration 0063.
+    $pythonPath = (Get-Command python -ErrorAction Stop).Source
     Write-Host 'Running Accounting COA Migration 0063 exact NOT_APPLICABLE evidence guard and PostgreSQL 18 proof on Windows...'
     $accountingCoa0063Validator = Join-Path $PSScriptRoot 'ci\validate_accounting_coa_not_applicable_evidence_0063.py'
     $accountingCoa0063Checksum = Join-Path $PSScriptRoot 'ci\Test-AccountingCoa0063Checksum.ps1'
