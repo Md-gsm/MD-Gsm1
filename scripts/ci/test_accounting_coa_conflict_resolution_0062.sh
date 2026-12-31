@@ -47,6 +47,7 @@ grep -q 'newlyApplied=0;' <<<"$replay"
 # marker is removed. Restore the exact original marker even when the negative
 # runner assertion fails.
 marker_removed=0
+old_confirmation="$(printenv MDGSM_UNMARKED_DB_CONFIRMATION || true)"
 restore_database_marker() {
     if [[ "$marker_removed" == 1 ]]; then
         psql -X -d postgres -v ON_ERROR_STOP=1 -c "COMMENT ON DATABASE \"$database_name\" IS '$marker';" >/dev/null
@@ -71,7 +72,7 @@ fi
 rm -f "$unmarked_tmp"
 restore_database_marker
 trap - EXIT
-unset MDGSM_UNMARKED_DB_CONFIRMATION
+if [[ -n "$old_confirmation" ]]; then export MDGSM_UNMARKED_DB_CONFIRMATION="$old_confirmation"; else unset MDGSM_UNMARKED_DB_CONFIRMATION; fi
 echo "PASS: Migration 0062 remains fail-closed when an already-applied disposable-only migration loses its marker."
 
 tmp="$(mktemp -d)"
