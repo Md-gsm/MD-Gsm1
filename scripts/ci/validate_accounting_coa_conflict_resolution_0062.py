@@ -446,11 +446,14 @@ def main() -> int:
     ):
         if token not in migration_runner:
             fail(f"DatabaseMigrationRunner is missing the disposable-only deployment boundary: {token}")
-    if "Migration_0062_is_embedded_with_disposable_only_execution_scope" not in migration_scope_tests:
-        fail("Migration 0062 must have a test proving its embedded resource retains the disposable-only scope.")
     for token in (
-        "DatabaseMigrationRunner.IsAuthorizedDisposableMigrationTarget",
+        "Migration_0062_is_embedded_with_disposable_only_execution_scope",
         "Migration_scope_requires_an_exact_run_scoped_database_marker",
+        "DatabaseMigrationRunner.IsAuthorizedDisposableMigrationTarget",
+    ):
+        if token not in migration_scope_tests:
+            fail(f"Migration runner scope tests are missing {token}.")
+    for token in (
         "mdgsm_ci_deploy_skip_$PID",
         "skippedDisposableOnly=62",
         "52|61",
