@@ -6,11 +6,12 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
-if ($DatabaseName -notmatch '^mdgsm_ci_disposable_([0-9]+)_([0-9]+)$') {
+$databaseMatch = [regex]::Match($DatabaseName, '^mdgsm_ci_disposable_([0-9]+)_([0-9]+)\z')
+if (-not $databaseMatch.Success) {
     throw "Refusing Migration 0062 concurrency proof on non-run-scoped disposable database: $DatabaseName"
 }
-$runId = $Matches[1]
-$runAttempt = $Matches[2]
+$runId = $databaseMatch.Groups[1].Value
+$runAttempt = $databaseMatch.Groups[2].Value
 $expectedMarker = "MDGSM_DISPOSABLE_TEST_DB;windows-postgresql18-migration;$runId;$runAttempt"
 $databaseMarker = (& $PsqlPath -h 127.0.0.1 -p "$Port" -U postgres -d postgres -t -A -v ON_ERROR_STOP=1 -c "SELECT COALESCE(shobj_description(oid,'pg_database'),'') FROM pg_database WHERE datname='$DatabaseName';").Trim()
 if ($LASTEXITCODE -ne 0 -or $databaseMarker -cne $expectedMarker) {
