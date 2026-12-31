@@ -59,6 +59,7 @@ def main() -> int:
         "p_account_code", "p_definition_version", "p_field_name",
         "coa_account_hierarchy_sources", "parent_node_kind='GROUP'",
         "coa_current_subledger_contracts", "cardinality(COALESCE(sl.required_dimensions,ARRAY[]::text[]))=0",
+        "|| sl.account_code || '/v' || sl.contract_version::text",
         "COA-HEADER-NA-DOMAIN-RULE-0061", "COA-HEADERS-OWNER-DECISION-002",
         "evidence_status='OWNER_DECISION_RECORDED'",
         "p_source_evidence_status NOT IN ('VERIFIED_SOURCE_FACT','OWNER_DECISION_REFERENCE')",
