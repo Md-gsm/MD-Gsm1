@@ -42,6 +42,7 @@ public sealed class DatabaseMigrationRunner
             "SELECT COALESCE(shobj_description(oid, 'pg_database'), '') " +
             "FROM pg_database WHERE datname = current_database();", connection);
         var databaseMarker = (string?)await markerCommand.ExecuteScalarAsync(cancellationToken) ?? string.Empty;
+        var hasDisposableMarker = databaseMarker.Contains(DisposableMarker, StringComparison.Ordinal);
         var isDisposableDatabase = IsAuthorizedDisposableMigrationTarget(
             connection.Database,
             databaseMarker,
@@ -49,7 +50,7 @@ public sealed class DatabaseMigrationRunner
             Environment.GetEnvironmentVariable("MDGSM_WINDOWS_INSTALLER_CI_DISPOSABLE"),
             Environment.GetEnvironmentVariable("GITHUB_RUN_ID"),
             Environment.GetEnvironmentVariable("GITHUB_RUN_ATTEMPT"));
-        if (requireDisposableMarker && !isDisposableDatabase)
+        if (requireDisposableMarker && !hasDisposableMarker)
         {
             throw new InvalidOperationException(
                 $"Database '{connection.Database}' is not marked {DisposableMarker}; refusing to migrate it.");
