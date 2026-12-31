@@ -36,6 +36,18 @@ def main() -> int:
     migration = read(root, migration_path)
     proof = read(root, proof_path)
     header_proof = read(root, header_proof_path)
+    manual_proof = read(root, "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/manual-journal-lifecycle-0057-proof.sql")
+    for token in (
+        "field=EffectiveTo",
+        "field=ChangeRequestReference",
+        "field=TaxModeConstraint",
+        "field=RecognitionRule",
+        "hierarchy_source_ref",
+        "subledger_source_ref",
+        "Migration 0046 immutable subledger contract ",
+    ):
+        if token not in manual_proof:
+            fail(f"Manual Journal 0057 disposable fixture is missing exact 0063 N/A source lineage: {token}")
     carry_forward_proofs = [
         "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0037-concurrency-first.sql",
         "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-0038-concurrency-first.sql",
