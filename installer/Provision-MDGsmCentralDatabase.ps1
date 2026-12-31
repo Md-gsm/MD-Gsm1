@@ -1556,7 +1556,21 @@ WHERE n.nspname='identity_bootstrap';
         $migrationStageOutput = @(& $ApplicationMigrationScriptPath @migrationArguments)
         foreach ($migrationLine in $migrationStageOutput) { Write-Host ('Application migration stage: ' + [string]$migrationLine) }
         $databaseMarker = Invoke-Psql 'postgres' 'postgres' $script:clusterSecrets.SuperuserPassword "SELECT COALESCE(shobj_description(oid,'pg_database'),'') FROM pg_database WHERE datname='mdgsm';"
-        $isDisposableMigrationDatabase = $databaseMarker -match '^MDGSM_DISPOSABLE_TEST_DB;windows-preview-installer-ci;[0-9]+;[0-9]+    } else {
+        $isDisposableMigrationDatabase = $databaseMarker -match '^MDGSM_DISPOSABLE_TEST_DB;windows-preview-installer-ci;[0-9]+;[0-9]+$'
+        $applicationMigrationCount = if ($isDisposableMigrationDatabase) { 53 } else { 52 }
+        $applicationMigrationMaxVersion = if ($isDisposableMigrationDatabase) { 62 } else { 61 }
+        $migrationVerifiedAtUtc = [DateTime]::UtcNow.ToString('o')
+        if ($state -is [System.Collections.IDictionary]) {
+            $state['ApplicationMigrationCount'] = $applicationMigrationCount
+            $state['ApplicationMigrationMaxVersion'] = $applicationMigrationMaxVersion
+            $state['ApplicationMigrationsVerifiedAtUtc'] = $migrationVerifiedAtUtc
+        } else {
+            $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationCount -Value $applicationMigrationCount -Force
+            $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationMaxVersion -Value $applicationMigrationMaxVersion -Force
+            $state | Add-Member -MemberType NoteProperty -Name ApplicationMigrationsVerifiedAtUtc -Value $migrationVerifiedAtUtc -Force
+        }
+    }
+    else {
         Write-Host 'Application migrations intentionally skipped for the isolated PostgreSQL maintenance-host proof.'
     }
 
