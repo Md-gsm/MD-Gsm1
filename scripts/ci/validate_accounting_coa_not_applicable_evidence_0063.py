@@ -133,6 +133,9 @@ def main() -> int:
         fail("Linux runner must execute the static Migration 0063 validator.")
     if runner_path not in finance_runner:
         fail("Finance 7D runner does not execute Migration 0063 PostgreSQL proof.")
+    if (finance_runner.index(runner_path) > finance_runner.index("bash scripts/ci/test_accounting_manual_journal_0057.sh")
+            or finance_runner.index(runner_path) > finance_runner.index("bash scripts/ci/test_accounting_coa_conflict_resolution_0062.sh")):
+        fail("Migration 0063 baseline proof must run before stateful Manual/0062 fixtures append new account-definition versions.")
     if migration_path not in finance_workflow or proof_path not in finance_workflow:
         fail("Finance 7D workflow does not trigger on Migration 0063 SQL and proof.")
     if migration_path not in o20_workflow or proof_path not in o20_workflow:
