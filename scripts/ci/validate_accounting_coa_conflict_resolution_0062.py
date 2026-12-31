@@ -232,6 +232,21 @@ def main() -> int:
         fail("Domain catalog reconciliation no longer equals 33/54/127/6/121.")
 
     for token in (
+        "CREATE TEMP TABLE coa_0062_baseline_invariants ON COMMIT DROP AS",
+        "CREATE TEMP TABLE coa_0062_current_invariants ON COMMIT DROP AS",
+        "CREATE TEMP TABLE coa_0062_baseline_decision_evidence ON COMMIT DROP AS",
+        "opening_balance_account_eligibility",
+        "opening_balance_current_account_eligibility",
+        "coa_current_account_canonical_completion",
+        "coa_account_canonical_field_evidence",
+        "coa_account_canonical_feature_evidence",
+        "EXCEPT ALL",
+        "modified prior decision evidence or inserted an unapproved Owner DecisionRef/Version",
+    ):
+        if token not in migration:
+            fail(f"Migration 0062 is missing the exact pre/post invariant preservation proof: {token}")
+
+    for token in (
         "CREATE TABLE accounting.coa_conflict_catalog_sources",
         "CREATE TABLE accounting.coa_conflict_catalog_account_links",
         "CREATE TABLE accounting.coa_conflict_resolution_evidence",
