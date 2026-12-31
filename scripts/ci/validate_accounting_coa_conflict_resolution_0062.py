@@ -189,6 +189,9 @@ def main() -> int:
     windows_provisioner = read("installer/Provision-MDGsmCentralDatabase.ps1")
     registry = read(REGISTRY)
     manifest = read(MANIFEST)
+    migration_runner = read("src/BuildingBlocks/MDGsm.Infrastructure/Persistence/DatabaseMigrationRunner.cs")
+    migrator_program = read("tools/MDGsm.DbMigrator/Program.cs")
+    deployment_migrator = read("installer/Apply-MDGsmApplicationMigrations.ps1")
     domain_primary = read(EXPECTED["primary"]["path"])
     domain_supplemental = read(EXPECTED["supplemental"]["path"])
 
@@ -345,6 +348,7 @@ def main() -> int:
             fail(f"Linux PostgreSQL 18 runner is missing {token}.")
 
     execution_scope_guard = (
+        "-- MDGSM_EXECUTION_SCOPE: DISPOSABLE_ONLY",
         "DO $execution_scope_gate$",
         "mdgsm_ci_disposable_[0-9]+_[0-9]+",
         "mdgsm_identityaccess_disposable_[0-9]+_[0-9]+",
@@ -413,6 +417,22 @@ def main() -> int:
     if readiness_probe not in windows_concurrency or "Start-Sleep -Seconds 1" in windows_concurrency:
         fail("Windows two-session race must poll the exact advisory lock before starting the stale-evidence loser.")
 
+    for token in (
+        "IsDisposableOnlyMigration(sql)",
+        "migration.RequiresDisposableDatabase && !isDisposableDatabase",
+        "skippedDisposableOnlyVersions",
+        "Cannot apply migration",
+        "Disposable-only migration",
+    ):
+        if token not in migration_runner:
+            fail(f"DatabaseMigrationRunner is missing the disposable-only deployment boundary: {token}")
+    for token in ("SkippedDisposableOnlyVersions", "skippedDisposableOnly="):
+        if token not in migrator_program:
+            fail(f"DbMigrator must report skipped disposable-only migrations: {token}")
+    for token in ("52|61", "53|62", "skippedDisposableOnly=62"):
+        if token not in deployment_migrator:
+            fail(f"Windows deployment installer is missing the 0062 production/CI history boundary: {token}")
+
     row = [line for line in registry.splitlines() if line.startswith("| 0062 |")]
     if len(row) != 1 or "AUTHORIZED_IN_PR" not in row[0] or "SQL SHA-256" not in row[0]:
         fail("the WG-0 registry must contain exactly one AUTHORIZED_IN_PR row for Migration 0062.")
@@ -429,6 +449,10 @@ def main() -> int:
         ".github/workflows/persons-module-gates.yml",
         ".github/workflows/windows-preview-installer.yml",
         "installer/Provision-MDGsmCentralDatabase.ps1",
+        "installer/Apply-MDGsmApplicationMigrations.ps1",
+        "src/BuildingBlocks/MDGsm.Infrastructure/Persistence/DatabaseMigrationRunner.cs",
+        "tools/MDGsm.DbMigrator/Program.cs",
+        "tests/MDGsm.Domain.Tests/DatabaseMigrationRunnerStatementSplitterTests.cs",
         "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-conflict-resolution-0062-concurrency-first.sql",
         "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-conflict-resolution-0062-concurrency-second.sql",
     ]
