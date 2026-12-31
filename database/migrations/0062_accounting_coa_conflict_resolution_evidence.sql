@@ -610,7 +610,7 @@ BEGIN
      WHERE catalog_version=1;
 
     SELECT count(DISTINCT catalog_entry.entry->>'conflictId')::integer,
-           COALESCE(sum(jsonb_array_length(catalog_entry.entry->'accountCodes')),0)::integer,
+           count(*)::integer,
            count(DISTINCT account_ref.account_code)::integer
       INTO v_conflicts,v_raw_pairs,v_distinct_codes
       FROM accounting.coa_conflict_catalog_sources s

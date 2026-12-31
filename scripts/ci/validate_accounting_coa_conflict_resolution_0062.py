@@ -252,6 +252,18 @@ def main() -> int:
         if token not in migration:
             fail(f"SQL migration is missing required guard/invariant: {token}")
 
+    raw_pair_aggregate = re.compile(
+        r"SELECT\\s+count\\(DISTINCT\\s+catalog_entry\\.entry->>'conflictId'\\)::integer\\s*,"
+        r"\\s*count\\(\\*\\)::integer\\s*,"
+        r"\\s*count\\(DISTINCT\\s+account_ref\\.account_code\\)::integer\\s+"
+        r"INTO\\s+v_conflicts\\s*,\\s*v_raw_pairs\\s*,\\s*v_distinct_codes",
+        re.IGNORECASE | re.DOTALL,
+    )
+    if not raw_pair_aggregate.search(migration):
+        fail("SQL migration must count expanded ConflictId × AccountCode rows exactly once (COUNT(*) after LATERAL expansion).")
+    if not raw_pair_aggregate.search(proof):
+        fail("PostgreSQL proof must independently count each expanded ConflictId × AccountCode row exactly once.")
+
     if re.search(r"(?im)^\s*(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE)\s+accounting\.coa_account_decision_links\b", migration):
         fail("Migration 0062 must not mutate coa_account_decision_links.")
     if "CREATE OR REPLACE FUNCTION accounting.manual_journal_assert_canonical_account_evidence" in migration:
