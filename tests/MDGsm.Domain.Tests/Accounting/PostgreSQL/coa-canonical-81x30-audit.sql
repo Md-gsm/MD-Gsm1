@@ -19,8 +19,8 @@ BEGIN
 
     SELECT count(*)::text || '|' || max(migration_version)::text
       INTO v_history FROM mdgsm_migration_history;
-    IF v_history <> '53|62' THEN
-        RAISE EXCEPTION 'Canonical audit requires exact migration history 53|62; found %.',v_history;
+    IF v_history <> '54|63' THEN
+        RAISE EXCEPTION 'Canonical audit requires exact migration history 54|63; found %.',v_history;
     END IF;
 
     SELECT count(*)::integer INTO v_accounts
