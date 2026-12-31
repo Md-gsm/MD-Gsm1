@@ -186,7 +186,7 @@ BEGIN
                   AND sl.source_ref=p_source_ref
                   AND sl.source_version=p_source_version
                   AND p_source_locator='Migration 0046 immutable subledger contract '
-                      || sl.account_code || '/' || sl.contract_version::text
+                      || sl.account_code || '/v' || sl.contract_version::text
                   AND sl.decision_ref IS NOT DISTINCT FROM p_decision_ref
                   AND sl.decision_version IS NOT DISTINCT FROM p_decision_version
                   AND (
@@ -378,8 +378,14 @@ $function$;
 
 REVOKE ALL ON FUNCTION accounting.coa_domain_na_evidence_is_authoritative_0063(varchar,integer,text,jsonb,text,text,text,smallint,text,text,smallint) FROM PUBLIC;
 REVOKE ALL ON FUNCTION accounting.coa_domain_na_field_guard_0063() FROM PUBLIC;
-REVOKE ALL ON FUNCTION accounting.coa_domain_na_evidence_is_authoritative_0063(varchar,integer,text,jsonb,text,text,text,smallint,text,text,smallint) FROM mdgsm_runtime;
-REVOKE ALL ON FUNCTION accounting.coa_domain_na_field_guard_0063() FROM mdgsm_runtime;
+DO $runtime_acl$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='mdgsm_runtime') THEN
+        EXECUTE 'REVOKE ALL ON FUNCTION accounting.coa_domain_na_evidence_is_authoritative_0063(varchar,integer,text,jsonb,text,text,text,smallint,text,text,smallint) FROM mdgsm_runtime';
+        EXECUTE 'REVOKE ALL ON FUNCTION accounting.coa_domain_na_field_guard_0063() FROM mdgsm_runtime';
+    END IF;
+END;
+$runtime_acl$;
 
 CREATE TRIGGER tr_coa_domain_field_na_guard_0063
 BEFORE INSERT ON accounting.coa_account_canonical_field_evidence
@@ -502,8 +508,8 @@ BEGIN
     SELECT count(*)::integer INTO v_blocked_accounts
       FROM accounting.coa_current_account_definitions
      WHERE posting_eligibility='BLOCKED'
-       AND postable IS FALSE
-       AND direct_posting_allowed IS FALSE;
+       AND postable IS NOT TRUE
+       AND direct_posting_allowed IS NOT TRUE;
 
     SELECT count(*)::integer INTO v_events
       FROM accounting.coa_financial_events
