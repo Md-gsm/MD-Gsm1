@@ -54,7 +54,7 @@ public sealed class AccountClassVocabularyService(IAccountClassVocabularyQuerySt
     : IAccountClassVocabularyService
 {
     private static readonly Regex CodePattern = new(
-        "^[A-Z][A-Z0-9_]{1,63}$",
+        "\\A[A-Z][A-Z0-9_]{1,63}\\z",
         RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     public async Task<AccountClassVocabularyCatalogResponse> GetApprovedCatalogAsync(
