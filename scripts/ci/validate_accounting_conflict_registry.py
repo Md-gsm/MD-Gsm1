@@ -190,7 +190,6 @@ def main() -> int:
         "src/Modules/Accounting/Infrastructure/AccountingPostgresPersistenceRegistration.cs",
         "tests/MDGsm.Domain.Tests/Accounting/AccountClassVocabularyServiceTests.cs",
         "tests/MDGsm.Domain.Tests/Accounting/AccountClassVocabularyPostgresIntegrationTests.cs",
-        "tests/MDGsm.Domain.Tests/Accounting/PostingPreflightServiceTests.cs",
         "tests/MDGsm.Domain.Tests/Accounting/GenericPostingWriterTests.cs",
         "tests/MDGsm.Domain.Tests/Persons/MigrationResourceTests.cs",
         "src/Modules/Accounting/Domain/PostingMatrix/coa-7b-v2.json",
