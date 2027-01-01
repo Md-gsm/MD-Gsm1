@@ -112,7 +112,7 @@ BEGIN
              field_name,expected_value,decision_ref,decision_version,source_ref,source_version,source_locator)
         VALUES
             (v_catalog_version,v_source_id,v_conflict_id,'110701',
-             '00000000-0000-0000-0000-000000000000'::uuid,v_version,
+             '00000000-0000-0000-0000-000000000001'::uuid,v_version,
              'AccountClass','"WRONG-ID"'::jsonb,
              v_decision_ref,v_decision_version,v_decision_ref,v_decision_version,v_source_locator);
     EXCEPTION WHEN check_violation THEN
