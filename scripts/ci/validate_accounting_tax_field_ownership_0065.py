@@ -40,6 +40,8 @@ query_service = read("src/Modules/Accounting/Application/ChartOfAccountsQuerySer
 client = read("src/Host/Client/ChartOfAccountsApiClient.cs")
 proof = read("tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/tax-field-ownership-0065-proof.sql")
 integration_test = read("tests/MDGsm.Domain.Tests/Accounting/GenericPostingPostgresIntegrationTests.cs")
+installer = read("installer/Apply-MDGsmApplicationMigrations.ps1")
+windows_runner = read("scripts/Invoke-PostgreSQL18WindowsMigrationTest.ps1")
 design = read("docs/modules/accounting/MDG-ACC-POSTING-MULTILINE-DESIGN-001_v0.2.md")
 seven_d = read("docs/finance/workpapers/p4h/7d/WP06-P4H-7D-TEST-REGISTRY-001_v0.3.md")
 
@@ -118,6 +120,10 @@ for token in (
     if token not in migration:
         fail(f"Migration 0065 is missing required ownership/security invariant: {token}")
 
+if "-- MDGSM_EXECUTION_SCOPE: DISPOSABLE_ONLY" not in migration:
+    fail("Migration 0065 must carry the deployment runner disposable-only marker.")
+if "skippedDisposableOnly=62,63,64,65" not in installer or "skippedDisposableOnly=62,63,64,65" not in windows_runner:
+    fail("Production installer and Windows runner must skip disposable-only migrations through 0065.")
 if re.search(r"AS \$(?!\$)", migration):
     fail("Migration 0065 contains an unterminated PL/pgSQL dollar-quote delimiter.")
 if "accounting.tax_matrix_versions" not in integration_test or "accounting.tax_matrix_entries" not in integration_test or "posting_tax_policy_snapshots" in integration_test:
