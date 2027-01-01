@@ -121,7 +121,7 @@ def main() -> int:
         if not re.search(rf"^\| {version} \|", migration_registry, re.M):
             fail(f"Migration registry row {version} is missing.")
     for version, pr_number in (("0062", None), ("0063", "#333"), ("0064", "#336")):
-        row_match = re.search(rf"^\\| {version} \\|([^\\n]+)", migration_registry, re.M)
+        row_match = re.search(rf"^\| {version} \|([^\n]+)", migration_registry, re.M)
         if row_match is None:
             fail(f"Migration registry row {version} is missing.")
         row = row_match.group(1)
