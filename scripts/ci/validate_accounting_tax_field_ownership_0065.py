@@ -96,6 +96,7 @@ for token in (
     "v_history_rows<>2550",
     "v_bindings<>81",
     "v_tax_history<>170",
+    "HAVING count(*)=30 AND count(DISTINCT e.field_name)=30",
     "v_events<>39",
     "CHECK (tax_mode=0)",
     "CREATE TABLE accounting.tax_matrix_versions",
