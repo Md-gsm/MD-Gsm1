@@ -35,6 +35,7 @@ def main() -> int:
     migration = read(root, migration_path)
     proof = read(root, proof_path)
     runner = read(root, runner_path)
+    runtime_grants = read(root, "database/operations/accounting-first-run-runtime-role-grants.sql")
 
     if not migration.startswith("-- MD-Gsm Accounting Migration 0064\n-- MDGSM_EXECUTION_SCOPE: DISPOSABLE_ONLY"):
         fail("Migration 0064 must be explicitly disposable-only in its first two lines.")
@@ -115,6 +116,18 @@ def main() -> int:
     ):
         if token not in runner:
             fail(f"Linux PostgreSQL runner is missing a required migration/replay check: {token}")
+
+    for token in (
+        "accounting.coa_current_account_class_vocabulary",
+        "GRANT SELECT ON TABLE",
+        "has_table_privilege(current_user, 'accounting.coa_current_account_class_vocabulary', 'SELECT')",
+        "has_table_privilege(current_user, 'accounting.coa_account_class_vocabulary', 'SELECT')",
+        "has_table_privilege(current_user, 'accounting.coa_owner_decision_field_bindings', 'SELECT')",
+    ):
+        if token not in runtime_grants:
+            fail(f"Runtime AccountClass ACL is missing required bounded grant/denial: {token}")
+    if re.search(r"(?im)^\\s*GRANT\\s+(?:INSERT|UPDATE|DELETE|TRUNCATE|ALL).*coa_current_account_class_vocabulary", runtime_grants):
+        fail("Runtime AccountClass projection must remain SELECT-only.")
 
     registry = read(root, "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md")
     manifest = read(root, "SHA256SUMS.txt")

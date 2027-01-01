@@ -89,10 +89,10 @@ Migration 0052 فقط یک View تغییرناپذیر و با `security_barrier
 
 مجوز Runtime در اسکریپت `database/operations/accounting-first-run-runtime-role-grants.sql` فقط این است:
 - `USAGE` روی schema مربوطه؛
-- `SELECT` روی همین View واحد؛
+- `SELECT` روی دو Projection خواندنی و محدود: `coa_current_chart_of_accounts` برای نمایش کدینگ و `coa_current_account_class_vocabulary` برای خواندن واژگان AccountClass که هم‌زمان تصمیم مالک و معماری معتبر دارند؛
 - مجوز مستقل و محدود موجود برای `SELECT/INSERT` روی `fiscal_periods` و `initial_fiscal_period_receipts` برای راه‌اندازی دورهٔ اولیه.
 
-به Runtime هیچ `SELECT` مستقیمی روی registry، group، hierarchy، title/catalog، canonical feature یا subledger source داده نمی‌شود؛ همچنین روی View هیچ INSERT/UPDATE/DELETE/TRUNCATE و روی Journal/JournalLine/Opening Balance هیچ نوشتنی از مسیر این قابلیت اعطا نمی‌شود. آزمون `SET ROLE mdgsm_runtime` در PostgreSQL 18 این مرز مثبت و منفی را کنترل می‌کند.
+به Runtime هیچ `SELECT` مستقیمی روی registry، group، hierarchy، title/catalog، canonical feature، subledger source، جدول واژگان خام یا جدول اتصال شواهد تصمیم مالک داده نمی‌شود؛ روی هر دو View فقط SELECT مجاز است و هیچ INSERT/UPDATE/DELETE/TRUNCATE روی آن‌ها اعطا نمی‌شود. روی Journal/JournalLine/Opening Balance نیز از مسیر این قابلیت هیچ نوشتنی اعطا نمی‌شود. آزمون `SET ROLE mdgsm_runtime` در PostgreSQL 18 این مرز مثبت و منفی را کنترل می‌کند.
 
 API فقط با مجوز `finance.read` و نشست معتبر IdentityAccess در همان تراکنش Repeatable Read اجازهٔ خواندن می‌دهد. صفحهٔ دسکتاپ نیز فقط جست‌وجو، درخت و کارت شواهد را نشان می‌دهد؛ ویرایش یا ثبت حساب در این قابلیت وجود ندارد.
 

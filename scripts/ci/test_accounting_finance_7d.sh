@@ -36,7 +36,7 @@ psql -X -d "$MDGSM_TEST_DB" -v ON_ERROR_STOP=1 \
 
 mkdir -p artifacts/finance-7d/TestResults
 dotnet test tests/MDGsm.Domain.Tests/MDGsm.Domain.Tests.csproj --configuration Release --no-restore \
-  --filter "FullyQualifiedName~OpeningBalancePostgresIntegrationTests|FullyQualifiedName~ChartOfAccountsPostgresIntegrationTests" \
+  --filter "FullyQualifiedName~OpeningBalancePostgresIntegrationTests|FullyQualifiedName~ChartOfAccountsPostgresIntegrationTests|FullyQualifiedName~AccountClassVocabularyPostgresIntegrationTests" \
   --logger "trx;LogFileName=accounting-postgres-integration.trx" \
   --results-directory artifacts/finance-7d/TestResults
 

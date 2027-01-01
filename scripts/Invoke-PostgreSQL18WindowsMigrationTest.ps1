@@ -569,7 +569,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Organization Migration 0049 maker-checker and source Outbox proof failed on Windows PostgreSQL 18.' }
     Write-Host 'Running Accounting PostgreSQL 18 writer and chart-of-accounts integration proofs on Windows...'
     $env:MDGSM_ACCOUNTING_TEST_CONNECTION_STRING = "Host=127.0.0.1;Port=$port;Database=$databaseName;Username=postgres;Password=$databasePassword;Timeout=15;Command Timeout=120"
-    & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~OpeningBalancePostgresIntegrationTests|FullyQualifiedName~ChartOfAccountsPostgresIntegrationTests" --logger "console;verbosity=normal"
+    & dotnet test $testsProject --configuration Release --no-restore --filter "FullyQualifiedName~OpeningBalancePostgresIntegrationTests|FullyQualifiedName~ChartOfAccountsPostgresIntegrationTests|FullyQualifiedName~AccountClassVocabularyPostgresIntegrationTests" --logger "console;verbosity=normal"
     if ($LASTEXITCODE -ne 0) { throw 'Accounting PostgreSQL 18 integration proofs failed on Windows.' }
 
     Write-Host 'Running generic Posting deterministic writer and fail-closed unit tests on Windows...'

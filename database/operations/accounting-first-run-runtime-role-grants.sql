@@ -61,7 +61,10 @@ GRANT EXECUTE ON FUNCTION accounting.reject_fiscal_period_reopen(uuid,uuid,bigin
 
 -- Bounded read-only capability: one owner-secured COA projection only.
 -- Underlying registry, title, hierarchy, feature and subledger sources remain private.
-GRANT SELECT ON TABLE accounting.coa_current_chart_of_accounts TO mdgsm_runtime;
+GRANT SELECT ON TABLE
+    accounting.coa_current_chart_of_accounts,
+    accounting.coa_current_account_class_vocabulary
+TO mdgsm_runtime;
 GRANT EXECUTE ON FUNCTION accounting.read_effective_coa_account_access(date) TO mdgsm_runtime;
 
 -- Manual Journal is available only through the Accounting command boundary.
@@ -136,6 +139,11 @@ BEGIN
     END IF;
 
     IF NOT has_table_privilege(current_user, 'accounting.coa_current_chart_of_accounts', 'SELECT')
+       OR NOT has_table_privilege(current_user, 'accounting.coa_current_account_class_vocabulary', 'SELECT')
+       OR has_table_privilege(current_user, 'accounting.coa_current_account_class_vocabulary', 'INSERT')
+       OR has_table_privilege(current_user, 'accounting.coa_current_account_class_vocabulary', 'UPDATE')
+       OR has_table_privilege(current_user, 'accounting.coa_current_account_class_vocabulary', 'DELETE')
+       OR has_table_privilege(current_user, 'accounting.coa_current_account_class_vocabulary', 'TRUNCATE')
        OR has_table_privilege(current_user, 'accounting.coa_current_chart_of_accounts', 'INSERT')
        OR has_table_privilege(current_user, 'accounting.coa_current_chart_of_accounts', 'UPDATE')
        OR has_table_privilege(current_user, 'accounting.coa_current_chart_of_accounts', 'DELETE')
@@ -186,7 +194,7 @@ END
 $$;
 RESET ROLE;
 
-SELECT 'PASS: mdgsm_runtime has first-run FiscalPeriod access, read-only COA, and SECURITY DEFINER Manual Journal commands without direct ledger DML.' AS result;
+SELECT 'PASS: mdgsm_runtime has first-run FiscalPeriod access, read-only COA and approved AccountClass projections, and SECURITY DEFINER Manual Journal commands without direct ledger/evidence DML.' AS result;
 
 
 DO $coa_effective_access_0058_runtime_acl$
