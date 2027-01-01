@@ -120,6 +120,10 @@ for token in (
 
 if re.search(r"AS \$(?!\$)", migration):
     fail("Migration 0065 contains an unterminated PL/pgSQL dollar-quote delimiter.")
+if "accounting.tax_matrix_versions" not in integration_test or "accounting.tax_matrix_entries" not in integration_test or "posting_tax_policy_snapshots" in integration_test:
+    fail("PostgreSQL integration counts must use the new Tax Matrix tables, not the retired snapshot table.")
+if "DROP TABLE accounting.posting_tax_policy_snapshots" not in migration or "RENAME COLUMN tax_policy_snapshot TO tax_matrix_snapshot" not in migration:
+    fail("Migration 0065 must retire the old tax-policy snapshot and rename the journal snapshot column.")
 if "PostgresPostingTaxMatrixCatalog" not in integration_test or "PostgresPostingTaxPolicyCatalog" in integration_test:
     fail("PostgreSQL integration tests must exercise the event-scoped Tax Matrix catalog.")
 if "TaxMode=0" not in migration or "NO PRODUCTION APPLY" not in migration:
