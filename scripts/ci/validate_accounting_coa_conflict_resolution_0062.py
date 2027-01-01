@@ -390,6 +390,7 @@ def main() -> int:
         "MDGSM_DISPOSABLE_TEST_DB;first-run-organization-integration;{Environment.ProcessId};{disposableRunId}",
         "Assert.Equal(disposableMarker, (string?)await verifyMarker.ExecuteScalarAsync())",
         "Assert.Equal(55, firstMigrationRun.NewlyAppliedVersions.Count)",
+        "Assert.Contains(64, firstMigrationRun.NewlyAppliedVersions)",
         "Assert.Equal(64, firstMigrationRun.NewlyAppliedVersions.Max())",
     ):
         if token not in first_run_tests:
