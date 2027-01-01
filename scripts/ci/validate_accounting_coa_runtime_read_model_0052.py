@@ -144,7 +144,7 @@ def main() -> int:
             "ChartOfAccountsCanonicalFieldEvidenceDto" in wire_models and
             "DefinitionSources" in wire_models,
             "Definition-source provenance must remain in the application and HTTP response contracts.")
-    require("ChartOfAccounts/2.1" in application and
+    require("ChartOfAccounts/2.2" in application and
             "RequiredCanonicalFields" in application and
             "account.CanonicalFields.Count != RequiredCanonicalFields.Count" in application and
             "account.DefinitionSources" in application and
@@ -161,7 +161,7 @@ def main() -> int:
     require('private const string AccountingPrefix = "/api/v1/accounting"' in middleware and
             "isAccountingRequest" in middleware,
             "Accounting API requests must pass through authenticated-session middleware.")
-    require("ChartOfAccounts/2.1" in client and
+    require("ChartOfAccounts/2.2" in client and
             "ExpectedCanonicalFields" in client and
             "account.CanonicalFields.Count != ExpectedCanonicalFields.Count" in client and
             "account.DefinitionSources" in client and
@@ -181,7 +181,7 @@ def main() -> int:
     for marker in (
         "Assert.Equal(81, all.Length)",
         "Assert.Equal(12, account.Features.Count)",
-        "Assert.Equal(30, account.CanonicalFields.Count)",
+        "Assert.Equal(28, account.CanonicalFields.Count)",
         "Assert.NotEmpty(account.DefinitionSources)",
         "evidence.SourceValue.ValueKind",
         "account.DefinitionSources",
