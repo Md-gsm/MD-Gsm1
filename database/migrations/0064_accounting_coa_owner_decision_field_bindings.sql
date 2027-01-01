@@ -33,7 +33,8 @@ BEGIN
        OR to_regclass('accounting.coa_conflict_resolution_evidence') IS NULL
        OR to_regclass('accounting.coa_decision_evidence') IS NULL
        OR to_regclass('accounting.coa_owner_decision_field_bindings') IS NOT NULL
-       OR to_regclass('accounting.coa_account_class_vocabulary') IS NOT NULL THEN
+       OR to_regclass('accounting.coa_account_class_vocabulary') IS NOT NULL
+       OR to_regclass('accounting.coa_current_account_class_vocabulary') IS NOT NULL THEN
         RAISE EXCEPTION 'Migration 0064 requires the exact 0037/0060/0062 foundations and refuses partial or duplicate application.'
             USING ERRCODE='55000';
     END IF;
@@ -133,9 +134,6 @@ DECLARE
     v_decision_status text;
     v_decision_sha char(64);
     v_decision_blob char(40);
-    v_architecture_status text;
-    v_architecture_sha char(64);
-    v_architecture_blob char(40);
     v_source_status text;
     v_source_sha char(64);
     v_source_blob char(40);
