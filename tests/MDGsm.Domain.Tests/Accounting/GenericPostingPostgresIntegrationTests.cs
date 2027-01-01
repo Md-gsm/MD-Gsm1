@@ -136,7 +136,7 @@ public sealed class GenericPostingPostgresIntegrationTests
             SELECT
                 (SELECT count(*) FROM accounting.posting_source_module_registry),
                 (SELECT count(*) FROM accounting.posting_rule_versions WHERE status='ACCEPTED'),
-                (SELECT count(*) FROM accounting.posting_tax_policy_snapshots WHERE status='APPROVED'),
+                (SELECT count(*) FROM accounting.tax_matrix_versions WHERE status='APPROVED') + (SELECT count(*) FROM accounting.tax_matrix_entries WHERE entry_status='APPROVED'),
                 (SELECT count(*) FROM accounting.posting_command_receipts),
                 (SELECT count(*) FROM accounting.posting_history),
                 (SELECT count(*) FROM accounting.journals WHERE posting_origin='GENERAL_POSTING'),
