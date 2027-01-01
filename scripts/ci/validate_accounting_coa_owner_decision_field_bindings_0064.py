@@ -119,7 +119,7 @@ def main() -> int:
 
     for token in (
         "accounting.coa_current_account_class_vocabulary",
-        "GRANT SELECT ON TABLE",
+        "GRANT SELECT ON TABLE accounting.coa_current_account_class_vocabulary TO mdgsm_runtime;",
         "has_table_privilege(current_user, 'accounting.coa_current_account_class_vocabulary', 'SELECT')",
         "has_table_privilege(current_user, 'accounting.coa_account_class_vocabulary', 'SELECT')",
         "has_table_privilege(current_user, 'accounting.coa_owner_decision_field_bindings', 'SELECT')",

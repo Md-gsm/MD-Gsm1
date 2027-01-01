@@ -61,10 +61,8 @@ GRANT EXECUTE ON FUNCTION accounting.reject_fiscal_period_reopen(uuid,uuid,bigin
 
 -- Bounded read-only capability: one owner-secured COA projection only.
 -- Underlying registry, title, hierarchy, feature and subledger sources remain private.
-GRANT SELECT ON TABLE
-    accounting.coa_current_chart_of_accounts,
-    accounting.coa_current_account_class_vocabulary
-TO mdgsm_runtime;
+GRANT SELECT ON TABLE accounting.coa_current_chart_of_accounts TO mdgsm_runtime;
+GRANT SELECT ON TABLE accounting.coa_current_account_class_vocabulary TO mdgsm_runtime;
 GRANT EXECUTE ON FUNCTION accounting.read_effective_coa_account_access(date) TO mdgsm_runtime;
 
 -- Manual Journal is available only through the Accounting command boundary.
