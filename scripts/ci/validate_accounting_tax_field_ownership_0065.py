@@ -39,6 +39,7 @@ registration = read("src/Modules/Accounting/Infrastructure/AccountingPostgresPer
 query_service = read("src/Modules/Accounting/Application/ChartOfAccountsQueryService.cs")
 client = read("src/Host/Client/ChartOfAccountsApiClient.cs")
 proof = read("tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/tax-field-ownership-0065-proof.sql")
+integration_test = read("tests/MDGsm.Domain.Tests/Accounting/GenericPostingPostgresIntegrationTests.cs")
 design = read("docs/modules/accounting/MDG-ACC-POSTING-MULTILINE-DESIGN-001_v0.2.md")
 seven_d = read("docs/finance/workpapers/p4h/7d/WP06-P4H-7D-TEST-REGISTRY-001_v0.3.md")
 
@@ -117,6 +118,10 @@ for token in (
     if token not in migration:
         fail(f"Migration 0065 is missing required ownership/security invariant: {token}")
 
+if "AS $" in migration:
+    fail("Migration 0065 contains an unterminated PL/pgSQL dollar-quote delimiter.")
+if "PostgresPostingTaxMatrixCatalog" not in integration_test or "PostgresPostingTaxPolicyCatalog" in integration_test:
+    fail("PostgreSQL integration tests must exercise the event-scoped Tax Matrix catalog.")
 if "TaxMode=0" not in migration or "NO PRODUCTION APPLY" not in migration:
     fail("Migration 0065 must retain explicit fail-closed and production-apply exclusions.")
 if "FinancialEventTaxMode" not in rule_domain or "HasVerifiedMatchingEntry" not in rule_domain:
