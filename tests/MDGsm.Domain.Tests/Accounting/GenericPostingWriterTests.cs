@@ -76,7 +76,7 @@ public sealed class GenericPostingWriterTests
         Assert.Equal(GenericPostingOutcome.Created, result.Outcome);
         Assert.True(result.Succeeded);
         Assert.Equal(1, fixture.RuleCatalog.Calls);
-        Assert.Equal(1, fixture.TaxPolicies.Calls);
+        Assert.Equal(1, fixture.TaxMatrices.Calls);
         Assert.Equal(1, fixture.Persistence.Calls);
         Assert.NotNull(fixture.Persistence.LastRequest);
         Assert.Equal(fixture.Rule.Version, fixture.Persistence.LastRequest!.AcceptedRule.Version);
@@ -131,13 +131,13 @@ public sealed class GenericPostingWriterTests
     public async Task Tax_policy_is_loaded_from_the_server_catalog_and_disabled_tax_blocks_posting()
     {
         var fixture = new Fixture(rule: AcceptedRule("FE-03") with { CreatesTaxLine = true });
-        fixture.TaxPolicies.Result = new TaxPolicySnapshot(0, null, null, null, null, false);
+        fixture.TaxMatrices.Result = new TaxMatrixSnapshot(1, "VAT-TEST", "test-tax-source", new DateOnly(2026, 1, 1), null, true);
         var writer = fixture.CreateWriter([new CopyingValidator("Sales")]);
 
         var result = await writer.PostAsync(fixture.Envelope());
 
         Assert.Equal(GenericPostingOutcome.PostingBlocked, result.Outcome);
-        Assert.Equal(1, fixture.TaxPolicies.Calls);
+        Assert.Equal(1, fixture.TaxMatrices.Calls);
         Assert.Equal(1, fixture.RuleCatalog.Calls);
         Assert.Equal(0, fixture.AmountCalculator.Calls);
         Assert.Equal(0, fixture.Persistence.Calls);
@@ -282,7 +282,7 @@ public sealed class GenericPostingWriterTests
             {
                 CreatePostingLine(1, "1101", PostingRuleLineSide.Debit, "ALWAYS", "SOURCE_AMOUNT"),
                 CreatePostingLine(2, "4101", PostingRuleLineSide.Credit, "ALWAYS", "SOURCE_AMOUNT"),
-                CreatePostingLine(3, "2201", PostingRuleLineSide.Credit, "IF_TAX_APPLICABLE", "TAX_AMOUNT", "VAT")
+                CreatePostingLine(3, "2201", PostingRuleLineSide.Credit, "IF_TAX_APPLICABLE", "TAX_AMOUNT")
             })
         };
         var values = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -292,7 +292,7 @@ public sealed class GenericPostingWriterTests
             ["tax_applicable"] = "true"
         };
         var source = Copy(fixture.Envelope(values));
-        var policy = new TaxPolicySnapshot(1, "VAT-2026-v1", "tax-matrix",
+        var policy = new TaxMatrixSnapshot(1, "VAT-2026-v1", "tax-matrix",
             new DateOnly(2026, 1, 1), null, true);
 
         var withoutPolicy = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
@@ -380,7 +380,7 @@ public sealed class GenericPostingWriterTests
             Preflight = new PostingPreflightService(RuleCatalog, accountCatalog, periodCatalog);
             AmountCalculator = new AmountCalculator();
             Persistence = new PersistenceStore();
-            TaxPolicies = new TaxPolicyCatalog();
+            TaxMatrices = new TaxMatrixCatalog();
         }
 
         public Guid OrganizationId { get; } = Guid.CreateVersion7();
@@ -390,14 +390,14 @@ public sealed class GenericPostingWriterTests
         public PostingPreflightService Preflight { get; }
         public AmountCalculator AmountCalculator { get; }
         public PersistenceStore Persistence { get; }
-        public TaxPolicyCatalog TaxPolicies { get; }
+        public TaxMatrixCatalog TaxMatrices { get; }
         public SourceModuleCatalog SourceModules { get; } = new();
 
         public GenericPostingWriter CreateWriter(IEnumerable<IPostingSourceEventValidator> validators) =>
             new(
                 SourceModules,
                 new PostingSourceEventValidatorRegistry(validators),
-                TaxPolicies,
+                TaxMatrices,
                 Preflight,
                 AmountCalculator,
                 Persistence);
@@ -475,12 +475,12 @@ public sealed class GenericPostingWriterTests
         }
     }
 
-    private sealed class TaxPolicyCatalog : IPostingTaxPolicyCatalog
+    private sealed class TaxMatrixCatalog : IPostingTaxMatrixCatalog
     {
         public int Calls { get; private set; }
-        public TaxPolicySnapshot? Result { get; set; }
+        public TaxMatrixSnapshot? Result { get; set; }
 
-        public ValueTask<TaxPolicySnapshot?> FindForOrganizationAsync(
+        public ValueTask<TaxMatrixSnapshot?> FindForOrganizationAsync(
             Guid organizationId,
             DateOnly effectiveDate,
             CancellationToken cancellationToken)
@@ -503,7 +503,7 @@ public sealed class GenericPostingWriterTests
         public ValueTask<IReadOnlyList<PostingCalculatedLine>> CalculateAsync(
             PostingRuleDefinition acceptedRule,
             ValidatedPostingSourceEvent sourceEvent,
-            TaxPolicySnapshot? taxPolicy,
+            TaxMatrixSnapshot? taxMatrix,
             CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -610,11 +610,10 @@ public sealed class GenericPostingWriterTests
         string accountCode,
         PostingRuleLineSide side,
         string conditionId,
-        string amountBasis,
-        string taxMode = "NONE")
+        string amountBasis)
     {
         var line = new PostingRuleLine(
-            sequence, accountCode, side, conditionId, amountBasis, taxMode,
+            sequence, accountCode, side, conditionId, amountBasis,
             "NONE", "NOT_APPLICABLE", "NOT_APPLICABLE");
         var evidence = PostingRuleLine.RequiredEvidenceFields.Select(field =>
         {
@@ -625,7 +624,6 @@ public sealed class GenericPostingWriterTests
                 "Side" => line.Side.ToString(),
                 "ConditionId" => line.ConditionId,
                 "AmountBasis" => line.AmountBasis,
-                "TaxMode" => line.TaxModeDefinition,
                 "SubledgerUpdates" => line.SubledgerUpdates,
                 "PartyEffect" => line.PartyEffect,
                 "InventoryEffect" => line.InventoryEffect,
