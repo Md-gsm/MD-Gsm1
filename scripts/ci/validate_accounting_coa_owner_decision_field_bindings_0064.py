@@ -70,11 +70,21 @@ def main() -> int:
 
     forbidden_dml = re.compile(
         r"(?im)^\s*(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE)\s+"
-        r"accounting\\.(?:coa_account_canonical_field_evidence|coa_account_definitions|"
+        r"accounting\.(?:coa_account_canonical_field_evidence|coa_account_definitions|"
         r"coa_owner_decision_field_bindings|coa_account_class_vocabulary)\b"
     )
     if forbidden_dml.search(migration):
         fail("Migration 0064 must not seed evidence, mutate existing Canonical records, or create Owner approvals.")
+
+    # Exercise the guard itself so a future regex regression cannot silently disable it.
+    for forbidden_statement in (
+        "INSERT INTO accounting.coa_account_canonical_field_evidence (account_code) VALUES ('110701')",
+        "UPDATE accounting.coa_account_definitions SET title_fa='changed'",
+        "DELETE FROM accounting.coa_owner_decision_field_bindings WHERE binding_id=1",
+        "TRUNCATE accounting.coa_account_class_vocabulary",
+    ):
+        if not forbidden_dml.search(forbidden_statement):
+            fail("Forbidden DML guard does not recognize: " + forbidden_statement.split()[0] + " accounting object.")
 
     for token in (
         "PostgreSQL 18",
