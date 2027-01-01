@@ -66,6 +66,8 @@ jobs:
         run: python scripts/ci/validate_accounting_coa_conflict_resolution_0062.py --repo-root .
       - name: Validate Accounting 0063 exact NOT_APPLICABLE evidence guard
         run: python scripts/ci/validate_accounting_coa_not_applicable_evidence_0063.py --repo-root .
+      - name: Validate Accounting 0064 exact Owner-decision field bindings
+        run: python scripts/ci/validate_accounting_coa_owner_decision_field_bindings_0064.py --repo-root .
       - name: Validate Accounting Stage 1 COA conflict reconciliation
         run: python scripts/ci/validate_accounting_stage1_conflict_reconciliation.py
       - name: Validate owner-approved IdentityAccess Permission Catalog v2.0
@@ -210,8 +212,9 @@ jobs:
           role_checks="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT (r.rolcanlogin AND NOT r.rolsuper AND NOT r.rolcreatedb AND NOT r.rolcreaterole AND NOT r.rolreplication AND NOT r.rolbypassrls AND NOT r.rolinherit)::text || '|' || has_database_privilege('migration_runner',current_database(),'CREATE')::text || '|' || has_schema_privilege('migration_runner','public','CREATE')::text || '|' || (SELECT count(*) FROM pg_auth_members m WHERE m.member=r.oid)::text FROM pg_roles r WHERE r.rolname='migration_runner';")"
           test "$role_checks" = 'true|false|false|1'
           history="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;")"
-          test "$history" = '54|63'
+          test "$history" = '55|64'
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_coa_not_applicable_evidence_0063.sh
+          MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_coa_owner_decision_field_bindings_0064.sh
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_identityaccess_migration_0035.sh
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_identityaccess_migration_0036.sh
           # Dedicated Linux PostgreSQL 18 proof for Accounting COA Migration 0037.
