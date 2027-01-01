@@ -224,7 +224,7 @@ public sealed class ChartOfAccountsQueryService(IChartOfAccountsQueryStore store
             .ToArray();
 
         return new ChartOfAccountsCatalogResponse(
-            "ChartOfAccounts/2.1",
+            "ChartOfAccounts/2.2",
             snapshot.HierarchyVersion,
             snapshot.EffectiveDate,
             snapshot.Accounts.Count,
