@@ -90,8 +90,7 @@ public sealed class PostingSourceEventValidatorRegistry : IPostingSourceEventVal
 public interface IPostingTaxMatrixCatalog
 {
     ValueTask<TaxMatrixSnapshot?> FindForOrganizationAsync(
-        Guid organizationId,
-        DateOnly effectiveDate,
+        ValidatedPostingSourceEvent sourceEvent,
         CancellationToken cancellationToken);
 }
 
@@ -365,7 +364,7 @@ public sealed class GenericPostingWriter(
         try
         {
             taxMatrix = await taxMatrices.FindForOrganizationAsync(
-                validated.OrganizationId, validated.EffectiveDate, cancellationToken).ConfigureAwait(false);
+                validated, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -375,7 +374,7 @@ public sealed class GenericPostingWriter(
         {
             return GenericPostingResult.Failure(
                 GenericPostingOutcome.Unavailable,
-                "accounting_posting_tax_policy_lookup_unavailable");
+                "accounting_posting_tax_matrix_lookup_unavailable");
         }
 
         PostingPreflightResult preflightResult;
