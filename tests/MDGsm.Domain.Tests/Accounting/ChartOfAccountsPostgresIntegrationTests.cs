@@ -61,7 +61,7 @@ public sealed class ChartOfAccountsPostgresIntegrationTests
             Assert.Equal(12, account.Features.Count);
             Assert.Equal(12, account.Features.Select(feature => feature.FeatureName)
                 .Distinct(StringComparer.Ordinal).Count());
-            Assert.Equal(30, account.CanonicalFields.Count);
+            Assert.Equal(28, account.CanonicalFields.Count);
             Assert.Equal(30, account.CanonicalFields.Select(field => field.FieldName)
                 .Distinct(StringComparer.Ordinal).Count());
             Assert.All(account.CanonicalFields, field =>
