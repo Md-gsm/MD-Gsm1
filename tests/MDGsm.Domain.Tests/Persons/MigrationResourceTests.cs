@@ -69,11 +69,15 @@ public sealed class MigrationResourceTests
         var proposed = registryFiles
             .Where(row => row.Status.StartsWith("PROPOSED", StringComparison.Ordinal))
             .ToArray();
-        var nonImplemented = reserved.Concat(proposed).ToArray();
+        var requested = registryFiles
+            .Where(row => row.Status.Contains("RESERVATION REQUESTED", StringComparison.Ordinal))
+            .ToArray();
+        var nonImplemented = reserved.Concat(proposed).Concat(requested).ToArray();
 
-        // A proposal is deliberately not a reservation, but it is also not an
-        // implemented migration. Keep it out of the implemented-file comparison
-        // without allowing it to satisfy the reserved-gap check below.
+        // A pending reservation request is not an approved reservation, but it
+        // is not an implemented migration either. Exclude it from the
+        // implemented-file comparison without allowing it to satisfy the
+        // reserved-gap check below.
         var reservedVersions = reserved.Select(row => row.Version).ToHashSet();
         if (versions.Length > 0)
         {
@@ -92,7 +96,8 @@ public sealed class MigrationResourceTests
         var implementedPaths = registryFiles
             .Where(row =>
                 !row.Status.StartsWith("RESERVED", StringComparison.Ordinal) &&
-                !row.Status.StartsWith("PROPOSED", StringComparison.Ordinal))
+                !row.Status.StartsWith("PROPOSED", StringComparison.Ordinal) &&
+                !row.Status.Contains("RESERVATION REQUESTED", StringComparison.Ordinal))
             .Select(row => row.Path)
             .OrderBy(path => path, StringComparer.Ordinal)
             .ToArray();
