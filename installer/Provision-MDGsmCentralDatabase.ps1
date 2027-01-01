@@ -1568,8 +1568,8 @@ WHERE n.nspname='identity_bootstrap';
             $databaseMarker -ceq ('MDGSM_DISPOSABLE_TEST_DB;windows-preview-installer-ci;' +
                 $migrationCiRunId + ';' + $migrationCiRunAttempt)
         )
-        $applicationMigrationCount = if ($isDisposableMigrationDatabase) { 54 } else { 52 }
-        $applicationMigrationMaxVersion = if ($isDisposableMigrationDatabase) { 63 } else { 61 }
+        $applicationMigrationCount = if ($isDisposableMigrationDatabase) { 55 } else { 52 }
+        $applicationMigrationMaxVersion = if ($isDisposableMigrationDatabase) { 64 } else { 61 }
         $migrationVerifiedAtUtc = [DateTime]::UtcNow.ToString('o')
         if ($state -is [System.Collections.IDictionary]) {
             $state['ApplicationMigrationCount'] = $applicationMigrationCount
