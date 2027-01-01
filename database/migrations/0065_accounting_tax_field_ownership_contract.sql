@@ -38,7 +38,18 @@ BEGIN
     IF (SELECT count(*) FROM accounting.coa_account_registry
          WHERE record_kind='ACCOUNT' AND account_id IS NOT NULL AND account_code<>'110809')<>81
        OR (SELECT count(*) FROM accounting.coa_current_account_definitions)<>81
-       OR (SELECT count(*) FROM accounting.coa_account_canonical_field_evidence)<>2430
+       OR (SELECT count(*) FROM accounting.coa_account_canonical_field_evidence)<>2550
+       OR (SELECT count(*) FROM (
+            SELECT d.account_code,d.definition_version
+              FROM accounting.coa_current_account_definitions d
+              JOIN accounting.coa_account_canonical_field_evidence e
+                ON e.account_code=d.account_code
+               AND e.definition_version=d.definition_version
+             GROUP BY d.account_code,d.definition_version
+            HAVING count(*)=30 AND count(DISTINCT e.field_name)=30
+       ) current_definition_evidence)<>81
+       OR (SELECT count(*) FROM accounting.coa_account_canonical_field_evidence
+            WHERE field_name IN ('TaxMode','TaxTreatment'))<>170
        OR (SELECT count(*) FROM accounting.coa_financial_events
             WHERE disposition IN ('POSTING_BLOCKED','SCOPE_BLOCKED_R1'))<>39
        OR EXISTS (SELECT 1 FROM accounting.posting_rule_versions WHERE status='ACCEPTED')
@@ -696,8 +707,8 @@ BEGIN
     SELECT count(*)::integer INTO v_manual_blocked FROM accounting.read_effective_coa_account_access(current_date)
      WHERE manual_status='BLOCKED';
 
-    IF v_accounts<>81 OR v_current_rows<>2268 OR v_history_rows<>2430 OR v_bindings<>81
-       OR v_tax_history<>162 OR v_events<>39 OR v_manual_blocked<>81
+    IF v_accounts<>81 OR v_current_rows<>2268 OR v_history_rows<>2550 OR v_bindings<>81
+       OR v_tax_history<>170 OR v_events<>39 OR v_manual_blocked<>81
        OR EXISTS (
            SELECT 1 FROM accounting.coa_current_account_canonical_fields
             GROUP BY account_code,definition_version HAVING count(*)<>28 OR count(DISTINCT field_name)<>28
