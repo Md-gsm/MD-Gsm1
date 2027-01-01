@@ -181,9 +181,12 @@ public sealed record TaxMatrixSnapshot(
     string? RateNumerator,
     string? RateDenominator,
     string? ExemptionCode,
+    bool TaxLineRequired,
+    string? CalculationBase,
+    string? RoundingMode,
     bool HasVerifiedMatchingEntry)
 {
-    public bool AllowsTaxLine(DateOnly date) =>
+    public bool IsVerifiedForDate(DateOnly date) =>
         Version > 0 && EntryVersion > 0 &&
         !string.IsNullOrWhiteSpace(MatrixVersion) &&
         !string.IsNullOrWhiteSpace(SourceReference) &&
@@ -194,8 +197,21 @@ public sealed record TaxMatrixSnapshot(
         EffectiveFrom.HasValue &&
         date >= EffectiveFrom.Value && (!EffectiveTo.HasValue || date <= EffectiveTo.Value) &&
         SpecialistApproved && HasVerifiedMatchingEntry &&
-        ((RateNumerator is null && RateDenominator is null && !string.IsNullOrWhiteSpace(ExemptionCode)) ||
-         (RateNumerator is not null && RateDenominator is not null &&
-          System.Numerics.BigInteger.TryParse(RateNumerator, out var numerator) && numerator >= 0 &&
-          System.Numerics.BigInteger.TryParse(RateDenominator, out var denominator) && denominator > 0));
+        (TaxLineRequired
+            ? RateNumerator is not null && RateDenominator is not null &&
+              System.Numerics.BigInteger.TryParse(RateNumerator, out var numerator) && numerator > 0 &&
+              System.Numerics.BigInteger.TryParse(RateDenominator, out var denominator) && denominator > 0 &&
+              CalculationBase is "SOURCE_AMOUNT" or "NET_AMOUNT" or "GROSS_AMOUNT" &&
+              RoundingMode is "FLOOR" or "CEILING" or "HALF_UP"
+            : !string.IsNullOrWhiteSpace(ExemptionCode));
+
+    public bool AllowsTaxLine(DateOnly date) => IsVerifiedForDate(date) && TaxLineRequired;
+
+    public bool MatchesScope(IReadOnlyDictionary<string,string> values) =>
+        values.TryGetValue("tax_item_service_classification",out var item) &&
+        values.TryGetValue("tax_taxpayer_status",out var taxpayer) &&
+        values.TryGetValue("tax_jurisdiction_code",out var jurisdiction) &&
+        string.Equals(item,ItemServiceClassification,StringComparison.Ordinal) &&
+        string.Equals(taxpayer,TaxpayerStatus,StringComparison.Ordinal) &&
+        string.Equals(jurisdiction,JurisdictionCode,StringComparison.Ordinal);
 }
