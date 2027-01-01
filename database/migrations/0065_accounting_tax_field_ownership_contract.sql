@@ -58,6 +58,10 @@ LOCK TABLE accounting.coa_account_registry,
            accounting.coa_decision_evidence
     IN SHARE ROW EXCLUSIVE MODE;
 
+-- 0053's legacy account/event-scoped Tax Policy snapshot table is empty by preflight.
+-- Remove that misleading alternate owner; the Tax Matrix below is the only future authority.
+DROP TABLE accounting.posting_tax_policy_snapshots;
+
 -- Version the contract instead of rewriting or relabelling the historical 0060 rows.
 CREATE TABLE accounting.coa_canonical_contract_versions (
     contract_version smallint PRIMARY KEY CHECK (contract_version>0),
@@ -88,6 +92,10 @@ CREATE TABLE accounting.coa_canonical_contract_versions (
         REFERENCES accounting.coa_decision_evidence(decision_ref,decision_version) ON DELETE RESTRICT,
     CHECK (isfinite(recorded_at_utc))
 );
+
+CREATE UNIQUE INDEX uq_coa_canonical_one_current_contract_0065
+    ON accounting.coa_canonical_contract_versions(contract_status)
+    WHERE contract_status='CURRENT';
 
 CREATE FUNCTION accounting.coa_canonical_contract_version_reject_mutation_0065()
 RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog
@@ -294,6 +302,51 @@ CREATE TRIGGER tr_coa_canonical_contract_bindings_no_truncate_0065
 BEFORE TRUNCATE ON accounting.coa_account_canonical_contract_bindings
 FOR EACH STATEMENT EXECUTE FUNCTION accounting.coa_account_canonical_contract_binding_reject_mutation_0065();
 
+DO $contract_shape$
+DECLARE v1 text[]; v2 text[]; v1_required text[]; v2_required text[];
+BEGIN
+    SELECT field_names,required_verified_fields INTO v1,v1_required
+      FROM accounting.coa_canonical_contract_versions WHERE contract_version=1 AND contract_status='HISTORICAL';
+    SELECT field_names,required_verified_fields INTO v2,v2_required
+      FROM accounting.coa_canonical_contract_versions WHERE contract_version=2 AND contract_status='CURRENT';
+    IF cardinality(v1)<>30 OR cardinality(v1_required)<>21
+       OR NOT ('TaxMode'=ANY(v1)) OR NOT ('TaxTreatment'=ANY(v1))
+       OR cardinality(v2)<>28 OR cardinality(v2_required)<>19
+       OR ('TaxMode'=ANY(v2)) OR ('TaxTreatment'=ANY(v2))
+       OR NOT ('TaxModeConstraint'=ANY(v2))
+       OR (SELECT count(*) FROM accounting.coa_account_canonical_contract_bindings WHERE contract_version=2)<>81 THEN
+        RAISE EXCEPTION 'Canonical contract v1/v2 shape or 81-account decision-bound binding baseline is invalid.'
+            USING ERRCODE='55000';
+    END IF;
+END;
+$contract_shape$;
+
+-- Prevent any new 30-field-era TaxMode/TaxTreatment evidence from being appended to a
+-- definition version already bound to Canonical v2. Historical rows remain untouched.
+CREATE FUNCTION accounting.coa_domain_field_guard_current_contract_0065()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+SET search_path=pg_catalog,accounting,pg_temp
+AS $
+DECLARE v_fields text[];
+BEGIN
+    SELECT v.field_names INTO v_fields
+      FROM accounting.coa_account_canonical_contract_bindings b
+      JOIN accounting.coa_canonical_contract_versions v ON v.contract_version=b.contract_version
+     WHERE b.account_code=NEW.account_code
+       AND b.definition_version=NEW.definition_version
+       AND v.contract_status='CURRENT';
+    IF FOUND AND NOT (NEW.field_name=ANY(v_fields)) THEN
+        RAISE EXCEPTION 'Field % is outside the exact bound Canonical contract version % for AccountDefinition %, and cannot be appended.',
+            NEW.field_name,2,NEW.account_code
+            USING ERRCODE='23514';
+    END IF;
+    RETURN NEW;
+END;
+$;
+CREATE TRIGGER tr_coa_domain_field_current_contract_guard_0065
+BEFORE INSERT ON accounting.coa_account_canonical_field_evidence
+FOR EACH ROW EXECUTE FUNCTION accounting.coa_domain_field_guard_current_contract_0065();
+
 -- Prevent 0064 reference-only bindings from treating the moved fields as account fields.
 CREATE FUNCTION accounting.coa_owner_decision_field_binding_tax_contract_guard_0065()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
@@ -387,6 +440,70 @@ CREATE UNIQUE INDEX uq_tax_matrix_entry_scope_effective_0065
        (organization_id,matrix_version,matrix_version_number,item_service_classification,
         taxpayer_status,jurisdiction_code,effective_from)
     WHERE entry_status IN ('DRAFT','APPROVED');
+
+CREATE FUNCTION accounting.tax_matrix_entry_guard_insert_0065()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+SET search_path=pg_catalog,accounting,pg_temp
+AS $
+DECLARE
+    v_header_status text;
+    v_header_from date;
+    v_header_to date;
+    v_header_source text;
+    v_header_sha char(64);
+    v_header_blob char(40);
+    v_scope_key text;
+BEGIN
+    v_scope_key := NEW.organization_id::text || chr(31) || NEW.matrix_version || chr(31) ||
+        NEW.matrix_version_number::text || chr(31) || NEW.item_service_classification || chr(31) ||
+        NEW.taxpayer_status || chr(31) || NEW.jurisdiction_code;
+    PERFORM pg_advisory_xact_lock(hashtext(v_scope_key),65065);
+
+    SELECT status,effective_from,effective_to,legal_source_reference,legal_source_sha256,legal_source_blob_sha
+      INTO v_header_status,v_header_from,v_header_to,v_header_source,v_header_sha,v_header_blob
+      FROM accounting.tax_matrix_versions
+     WHERE organization_id=NEW.organization_id
+       AND matrix_version=NEW.matrix_version
+       AND version=NEW.matrix_version_number
+     FOR KEY SHARE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Tax Matrix entry must bind to an exact existing header version.'
+            USING ERRCODE='23503';
+    END IF;
+    IF NEW.effective_from<v_header_from
+       OR (v_header_to IS NOT NULL AND (NEW.effective_to IS NULL OR NEW.effective_to>v_header_to))
+       OR NEW.legal_source_reference IS DISTINCT FROM v_header_source
+       OR NEW.legal_source_sha256 IS DISTINCT FROM v_header_sha
+       OR NEW.legal_source_blob_sha IS DISTINCT FROM v_header_blob THEN
+        RAISE EXCEPTION 'Tax Matrix entry scope/date/legal-source must be contained in and identical to its exact header evidence.'
+            USING ERRCODE='23514';
+    END IF;
+    IF NEW.entry_status='APPROVED' AND v_header_status<>'APPROVED' THEN
+        RAISE EXCEPTION 'An APPROVED Tax Matrix entry requires its exact header to be APPROVED.'
+            USING ERRCODE='23514';
+    END IF;
+    IF NEW.entry_status IN ('DRAFT','APPROVED') AND EXISTS (
+        SELECT 1 FROM accounting.tax_matrix_entries e
+         WHERE e.organization_id=NEW.organization_id
+           AND e.matrix_version=NEW.matrix_version
+           AND e.matrix_version_number=NEW.matrix_version_number
+           AND e.item_service_classification=NEW.item_service_classification
+           AND e.taxpayer_status=NEW.taxpayer_status
+           AND e.jurisdiction_code=NEW.jurisdiction_code
+           AND e.entry_status IN ('DRAFT','APPROVED')
+           AND daterange(e.effective_from,COALESCE(e.effective_to,'infinity'::date),'[]')
+               && daterange(NEW.effective_from,COALESCE(NEW.effective_to,'infinity'::date),'[]')
+    ) THEN
+        RAISE EXCEPTION 'Overlapping Tax Matrix entries for the same organization/classification/taxpayer/jurisdiction/date scope are ambiguous.'
+            USING ERRCODE='23505';
+    END IF;
+    RETURN NEW;
+END;
+$;
+
+CREATE TRIGGER tr_tax_matrix_entry_scope_guard_0065
+BEFORE INSERT ON accounting.tax_matrix_entries
+FOR EACH ROW EXECUTE FUNCTION accounting.tax_matrix_entry_guard_insert_0065();
 
 CREATE FUNCTION accounting.tax_matrix_reject_mutation_0065()
 RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog
