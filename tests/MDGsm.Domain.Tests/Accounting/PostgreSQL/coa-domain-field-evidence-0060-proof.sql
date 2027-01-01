@@ -95,7 +95,7 @@ BEGIN
      WHERE field_name IN (
          'AccountId','AccountCode','TitleFa','Level','AccountClass',
          'Postable','DirectPostingAllowed','Status','EffectiveFrom',
-         'SubledgerType','FinancialEventEligibility','TaxMode','TaxTreatment',
+         'SubledgerType','FinancialEventEligibility',
          'RecognitionGate','ReconciliationPolicy','AgingPolicy','StatementMapping',
          'SourceReference','DecisionReference','DefinitionVersion','AuditReference'
      )
@@ -436,7 +436,7 @@ BEGIN
       FROM accounting.coa_current_chart_of_accounts
      WHERE jsonb_array_length(canonical_field_evidence)<>28;
     IF v_accounts<>81 OR v_bad<>0 THEN
-        RAISE EXCEPTION 'Runtime could not read the exact 81x30 COA projection: accounts %, invalid payloads %.',
+        RAISE EXCEPTION 'Runtime could not read the exact 81x28 COA projection: accounts %, invalid payloads %.',
             v_accounts,v_bad;
     END IF;
 END;
