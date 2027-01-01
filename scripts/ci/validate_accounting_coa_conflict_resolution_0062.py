@@ -389,8 +389,8 @@ def main() -> int:
         "mdgsm_first_run_org_{Environment.ProcessId}_{disposableRunId}",
         "MDGSM_DISPOSABLE_TEST_DB;first-run-organization-integration;{Environment.ProcessId};{disposableRunId}",
         "Assert.Equal(disposableMarker, (string?)await verifyMarker.ExecuteScalarAsync())",
-        "Assert.Equal(54, firstMigrationRun.NewlyAppliedVersions.Count)",
-        "Assert.Equal(63, firstMigrationRun.NewlyAppliedVersions.Max())",
+        "Assert.Equal(55, firstMigrationRun.NewlyAppliedVersions.Count)",
+        "Assert.Equal(64, firstMigrationRun.NewlyAppliedVersions.Max())",
     ):
         if token not in first_run_tests:
             fail(f"First-run Organization disposable marker/history contract is missing {token}.")
@@ -403,9 +403,9 @@ def main() -> int:
     ):
         source = read(test_path)
         for token in (
-            f"Assert.Equal(54, {variable}.NewlyAppliedVersions.Count)",
-            f"Assert.Contains(63, {variable}.NewlyAppliedVersions)",
-            f"Assert.Equal(63, {variable}.NewlyAppliedVersions.Max())",
+            f"Assert.Equal(55, {variable}.NewlyAppliedVersions.Count)",
+            f"Assert.Contains(64, {variable}.NewlyAppliedVersions)",
+            f"Assert.Equal(64, {variable}.NewlyAppliedVersions.Max())",
         ):
             if token not in source:
                 fail(f"{label} PostgreSQL tests have a stale migration-chain assertion: {token}")
@@ -420,14 +420,14 @@ def main() -> int:
     if "MDGSM_WINDOWS_INSTALLER_CI_DISPOSABLE: 'true'" not in windows_installer_workflow:
         fail("Windows installer CI workflow must explicitly opt in to its run-scoped disposable database marker.")
     for token in (
-        "$applicationMigrationCount = if ($isDisposableMigrationDatabase) { 54 } else { 52 }",
-        "$applicationMigrationMaxVersion = if ($isDisposableMigrationDatabase) { 63 } else { 61 }",
+        "$applicationMigrationCount = if ($isDisposableMigrationDatabase) { 55 } else { 52 }",
+        "$applicationMigrationMaxVersion = if ($isDisposableMigrationDatabase) { 64 } else { 61 }",
     ):
         if token not in manual_journal_gate:
             fail(f"Manual Journal CI gate must respect the deployment migration boundary: {token}")
     for token in (
-        "$applicationMigrationCount = if ($isDisposableMigrationDatabase) { 54 } else { 52 }",
-        "$applicationMigrationMaxVersion = if ($isDisposableMigrationDatabase) { 63 } else { 61 }",
+        "$applicationMigrationCount = if ($isDisposableMigrationDatabase) { 55 } else { 52 }",
+        "$applicationMigrationMaxVersion = if ($isDisposableMigrationDatabase) { 64 } else { 61 }",
         "$env:GITHUB_ACTIONS -ceq 'true'",
         "$env:MDGSM_WINDOWS_INSTALLER_CI_DISPOSABLE -ceq 'true'",
         "$env:GITHUB_RUN_ID -notmatch '^[0-9]+$'",
@@ -510,7 +510,7 @@ def main() -> int:
         "mdgsm_ci_deploy_skip_$PID",
         "CREATE DATABASE $deploymentSkipDatabaseName;",
         "newlyApplied=52; previouslyApplied=0;",
-        "skippedDisposableOnly=62,63",
+        "skippedDisposableOnly=62,63,64",
         "52|61",
         "COMMENT ON DATABASE $deploymentSkipDatabaseName IS NULL",
         "information_schema.tables",
@@ -522,8 +522,8 @@ def main() -> int:
     if "TEMPLATE $databaseName" in windows_migration_runner or "DELETE FROM mdgsm_migration_history WHERE migration_version=62" in windows_migration_runner:
         fail("Windows deployment-skip proof must not clone a post-0062 schema and delete only its history row.")
     for token in (
-        "$applicationMigrationCount = if ($isDisposableMigrationDatabase) { 54 } else { 52 }",
-        "$applicationMigrationMaxVersion = if ($isDisposableMigrationDatabase) { 63 } else { 61 }",
+        "$applicationMigrationCount = if ($isDisposableMigrationDatabase) { 55 } else { 52 }",
+        "$applicationMigrationMaxVersion = if ($isDisposableMigrationDatabase) { 64 } else { 61 }",
     ):
         if token not in posting_matrix_gate:
             fail(f"Posting Matrix CI gate must respect the deployment migration boundary: {token}")
@@ -541,7 +541,7 @@ def main() -> int:
     ):
         if token not in deployment_migrator or token not in windows_provisioner:
             fail(f"Installer must bind the mdgsm disposable marker to the active GitHub run: {token}")
-    for token in ("52|61", "55|64", "skippedDisposableOnly=62,63"):
+    for token in ("52|61", "55|64", "skippedDisposableOnly=62,63,64"):
         if token not in deployment_migrator:
             fail(f"Windows deployment installer is missing the 0062 production/CI history boundary: {token}")
 
