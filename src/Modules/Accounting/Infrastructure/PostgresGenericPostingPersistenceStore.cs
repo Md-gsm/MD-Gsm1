@@ -421,7 +421,8 @@ public sealed class PostgresGenericPostingPersistenceStore : IGenericPostingPers
             reader.GetString(2),
             reader.GetFieldValue<DateOnly>(3),
             reader.IsDBNull(4) ? null : reader.GetFieldValue<DateOnly>(4),
-            !reader.IsDBNull(5) && !reader.IsDBNull(6));
+            !reader.IsDBNull(5) && !reader.IsDBNull(6),
+            false); // transaction still requires a matching Tax Matrix entry; none is enabled in R1
         var status = reader.GetString(7);
         if (await reader.ReadAsync(cancellationToken))
             return false;
