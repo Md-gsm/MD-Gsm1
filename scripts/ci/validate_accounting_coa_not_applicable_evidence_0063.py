@@ -127,8 +127,8 @@ def main() -> int:
         if token not in proof:
             fail(f"PostgreSQL proof is missing required positive/negative case: {token}")
 
-    if '"55|64"' not in runner or "migration_version=63" not in runner or proof_path not in runner:
-        fail("Linux runner must pin exact disposable history 55|64, migration 63 checksum and the PostgreSQL proof.")
+    if '"55|65"' not in runner or "migration_version=63" not in runner or proof_path not in runner:
+        fail("Linux runner must pin exact disposable history 55|65, migration 63 checksum and the PostgreSQL proof.")
     if "validate_accounting_coa_not_applicable_evidence_0063.py" not in runner:
         fail("Linux runner must execute the static Migration 0063 validator.")
     if runner_path not in finance_runner:
