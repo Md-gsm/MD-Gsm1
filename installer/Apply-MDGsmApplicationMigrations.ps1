@@ -377,7 +377,7 @@ SELECT (
             $databaseMarker -ceq ('MDGSM_DISPOSABLE_TEST_DB;windows-preview-installer-ci;' +
                 $migrationCiRunId + ';' + $migrationCiRunAttempt)
         )
-        $expectedHistory = if ($isDisposableCiDatabase) { '55|65' } else { '52|61' }
+        $expectedHistory = if ($isDisposableCiDatabase) { '56|65' } else { '52|61' }
         $history = Invoke-Psql 'mdgsm' 'postgres' $script:adminPassword "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
         if ($history -ne $expectedHistory) {
             throw "The application migration history '$history' does not match the authorized deployment boundary '$expectedHistory'."
