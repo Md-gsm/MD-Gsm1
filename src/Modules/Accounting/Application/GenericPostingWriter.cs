@@ -196,10 +196,19 @@ public sealed class DeterministicPostingAmountCalculator : IPostingAmountCalcula
         if (string.Equals(conditionId, "ALWAYS", StringComparison.Ordinal))
             return true;
 
+        if (string.Equals(conditionId, "IF_TAX_APPLICABLE", StringComparison.Ordinal))
+        {
+            if (financialEventTaxMode == 0)
+                throw new InvalidOperationException("FinancialEvent.TaxMode=0 forbids tax lines.");
+            if (taxMatrix is null || !taxMatrix.IsVerifiedForDate(sourceEvent.EffectiveDate) ||
+                !taxMatrix.MatchesScope(sourceEvent.Values))
+                throw new InvalidOperationException("Tax applicability requires one verified, effective, scope-matched Tax Matrix entry.");
+            return taxMatrix.TaxLineRequired;
+        }
+
         var valueKey = conditionId switch
         {
             "IF_DISCOUNT_GRANTED" => "discount_granted",
-            "IF_TAX_APPLICABLE" => "tax_applicable",
             "IF_EXTRA_CHARGE" => "extra_charge_applicable",
             _ => throw new InvalidOperationException(
                 $"Posting condition identifier '{conditionId}' is not registered.")
@@ -214,16 +223,6 @@ public sealed class DeterministicPostingAmountCalculator : IPostingAmountCalcula
 
         if (rawFlag == "false")
             return false;
-
-        if (conditionId == "IF_TAX_APPLICABLE")
-        {
-            if (financialEventTaxMode == 0)
-                throw new InvalidOperationException("FinancialEvent.TaxMode=0 forbids tax lines.");
-            if (taxMatrix is null || !taxMatrix.IsVerifiedForDate(sourceEvent.EffectiveDate) ||
-                !taxMatrix.MatchesScope(sourceEvent.Values))
-                throw new InvalidOperationException("Tax applicability requires one verified, effective, scope-matched Tax Matrix entry.");
-            return taxMatrix.TaxLineRequired;
-        }
 
         return true;
     }
