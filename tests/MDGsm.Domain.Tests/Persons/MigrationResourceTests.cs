@@ -148,19 +148,17 @@ public sealed class MigrationResourceTests
         var digest = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(migrationFullPath))).ToLowerInvariant();
         var registryPath = Path.Combine(root, "docs", "data", "MIGRATION_SEQUENCE_REGISTRY_FA.md");
         var registry = File.ReadAllText(registryPath);
-        var reservationRows = Regex.Matches(
-                registry,
-                @"^\|\s*0064\s*\|(?<path>[^|]+)\|(?<owner>[^|]+)\|(?<status>[^|]+)\|",
-                RegexOptions.Multiline)
-            .Cast<Match>()
+        var reservationRows = registry.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None)
+            .Where(line => line.StartsWith("| 0064 |", StringComparison.Ordinal))
             .ToArray();
 
         var row = Assert.Single(reservationRows);
-        Assert.Equal("`" + migrationPath + "`", row.Groups["path"].Value.Trim());
-        Assert.Contains("AUTHORIZED_IN_PR", row.Groups["status"].Value, StringComparison.Ordinal);
-        Assert.Contains("PR #", row.Groups["status"].Value, StringComparison.Ordinal);
-        Assert.DoesNotContain("SQL NOT AUTHORIZED", row.Groups["status"].Value, StringComparison.Ordinal);
-        Assert.Contains(digest, row.Value, StringComparison.Ordinal);
+        var columns = row.Split('|');
+        Assert.Equal("`" + migrationPath + "`", columns[2].Trim());
+        Assert.Contains("AUTHORIZED_IN_PR", columns[4], StringComparison.Ordinal);
+        Assert.Contains("PR #", columns[4], StringComparison.Ordinal);
+        Assert.DoesNotContain("SQL NOT AUTHORIZED", columns[4], StringComparison.Ordinal);
+        Assert.Contains(digest, row, StringComparison.Ordinal);
 
         var manifest = File.ReadAllLines(Path.Combine(root, "SHA256SUMS.txt"));
         var manifestEntry = Assert.Single(manifest, line =>
