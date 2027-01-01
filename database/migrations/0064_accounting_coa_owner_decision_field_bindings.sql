@@ -199,13 +199,20 @@ BEGIN
        AND e.decision_ref=NEW.decision_ref
        AND e.decision_version=NEW.decision_version
      FOR KEY SHARE;
-    IF NOT FOUND OR v_resolution_status NOT IN (
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Migration 0064 conflict evidence row is missing for catalog/source/conflict/account/definition/decision tuple: catalog %, source %, conflict %, account %, AccountId %, definition %, decision %/%',
+            NEW.catalog_version,NEW.source_id,NEW.conflict_id,NEW.account_code,NEW.account_id,
+            NEW.definition_version,NEW.decision_ref,NEW.decision_version
+            USING ERRCODE='23514';
+    END IF;
+    IF v_resolution_status NOT IN (
         'PolicyResolvedCanonicalBlocked',
         'RoleResolvedLifecycleBlocked',
         'DesignAcceptedBlocked',
         'PartiallyResolvedBlocked'
     ) THEN
-        RAISE EXCEPTION 'Migration 0064 requires the exact existing AccountId-bound conflict resolution; candidate, prohibited, rejected and superseded rows cannot be bound.'
+        RAISE EXCEPTION 'Migration 0064 conflict evidence status % is not one of the allowed reference-only states for conflict %/%',
+            v_resolution_status,NEW.account_code,NEW.conflict_id
             USING ERRCODE='23514';
     END IF;
 
