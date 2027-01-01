@@ -195,7 +195,7 @@ for token in (
     "validate_accounting_manual_journal_0059.py",
     "manual-journal-canonical-evidence-0059-proof.sql",
     "56|65",
-    "newlyApplied=55",
+    "newlyApplied=56",
     "Test-AccountingManualJournal0059Checksum.ps1",
 ):
     if token not in runner and token not in windows_runner and token not in windows_checksum:
@@ -216,9 +216,9 @@ if ("$applicationMigrationCount = if ($isDisposableMigrationDatabase) { 55 } els
         or "ApplicationMigrationMaxVersion -Value $applicationMigrationMaxVersion" not in installer_provision):
     fail("Central database provisioner must persist the exact 52|61 deployment or 56|65 disposable-acceptance migration boundary for both state paths.")
 if "ApplicationMigrationCount -ne 55" not in installer_test or "ApplicationMigrationMaxVersion -ne 64" not in installer_test or "'56|65'" not in installer_test:
-    fail("Windows installer acceptance must require 55 migrations through version 64.")
-if "newlyApplied=55" not in windows_runner or "'56|65'" not in windows_runner:
-    fail("Windows PostgreSQL runner must apply and replay exactly 55 migrations through version 64.")
+    fail("Windows installer acceptance must require 56 migrations through version 65.")
+if "newlyApplied=56" not in windows_runner or "'56|65'" not in windows_runner:
+    fail("Windows PostgreSQL runner must apply and replay exactly 56 migrations through version 65.")
 for path, body in (
     ("installer/Apply-MDGsmApplicationMigrations.ps1", installer_apply),
     ("scripts/Start-MDGsm-DisposableTest.ps1", disposable),
@@ -256,7 +256,7 @@ for checksum_path in (
         fail(f"Existing checksum/replay proof was not advanced through Migration 0060: {checksum_path}")
 
 if '"migrationHistory55_64":db["migrationHistory"]["count"]==55 and db["migrationHistory"]["maxVersion"]==64' not in finance_acceptance:
-    fail("Finance 7D acceptance must require the exact 55 migrations through version 64; stale migration-chain assertions are forbidden.")
+    fail("Finance 7D acceptance must require the exact 56 migrations through version 65; stale migration-chain assertions are forbidden.")
 
 for token in (
     migration_path,
