@@ -405,6 +405,7 @@ public sealed class PostgresPostingTaxMatrixCatalog : IPostingTaxMatrixCatalog
                    v.approved_by,v.approved_at_utc,
                    e.entry_version,e.item_service_classification,e.taxpayer_status,e.jurisdiction_code,
                    e.tax_treatment,e.rate_numerator::text,e.rate_denominator::text,e.exemption_code,
+                   e.tax_line_required,e.calculation_base,e.rounding_mode,
                    e.legal_source_reference,e.legal_source_sha256,e.legal_source_blob_sha,
                    e.entry_status,e.source_locator
               FROM accounting.tax_matrix_versions v
@@ -438,8 +439,8 @@ public sealed class PostgresPostingTaxMatrixCatalog : IPostingTaxMatrixCatalog
         if (!await reader.ReadAsync(cancellationToken))
             return null;
 
-        var entryStatus = reader.GetString(18);
-        var sourceLocator = reader.GetString(19);
+        var entryStatus = reader.GetString(21);
+        var sourceLocator = reader.GetString(22);
         var snapshot = new TaxMatrixSnapshot(
             reader.GetInt32(0),
             reader.GetString(1),
@@ -455,10 +456,14 @@ public sealed class PostgresPostingTaxMatrixCatalog : IPostingTaxMatrixCatalog
             reader.IsDBNull(12) ? null : reader.GetString(12),
             reader.IsDBNull(13) ? null : reader.GetString(13),
             reader.IsDBNull(14) ? null : reader.GetString(14),
+            reader.GetBoolean(15),
+            reader.IsDBNull(16) ? null : reader.GetString(16),
+            reader.IsDBNull(17) ? null : reader.GetString(17),
             entryStatus == "APPROVED" && !string.IsNullOrWhiteSpace(sourceLocator) &&
-                !reader.IsDBNull(16) && !reader.IsDBNull(17));
+                !reader.IsDBNull(19) && !reader.IsDBNull(20));
 
-        if (!snapshot.AllowsTaxLine(sourceEvent.EffectiveDate) || await reader.ReadAsync(cancellationToken))
+        if (!snapshot.IsVerifiedForDate(sourceEvent.EffectiveDate) ||
+            !snapshot.MatchesScope(sourceEvent.Values) || await reader.ReadAsync(cancellationToken))
             return null; // Missing, stale, unverified or ambiguous scope always fails closed.
         return snapshot;
     }
