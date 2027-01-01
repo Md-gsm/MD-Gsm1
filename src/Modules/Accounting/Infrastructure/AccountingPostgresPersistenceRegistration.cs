@@ -29,6 +29,11 @@ public static class AccountingPostgresPersistenceRegistration
             provider.GetRequiredService<PostgresChartOfAccountsQueryStore>());
         services.AddScoped<IChartOfAccountsQueryService, ChartOfAccountsQueryService>();
 
+        services.AddScoped<PostgresAccountClassVocabularyQueryStore>();
+        services.AddScoped<IAccountClassVocabularyQueryStore>(provider =>
+            provider.GetRequiredService<PostgresAccountClassVocabularyQueryStore>());
+        services.AddScoped<IAccountClassVocabularyService, AccountClassVocabularyService>();
+
         services.AddScoped<PostgresOpeningBalancePersistenceStore>();
         services.AddScoped<IOpeningBalancePersistenceStore>(provider =>
             provider.GetRequiredService<PostgresOpeningBalancePersistenceStore>());
