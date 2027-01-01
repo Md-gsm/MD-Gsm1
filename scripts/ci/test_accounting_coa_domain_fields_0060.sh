@@ -29,4 +29,4 @@ fi
 
 python3 scripts/ci/validate_accounting_coa_domain_fields_0060.py --repo-root "$root"
 psql -X -d "$db" -v ON_ERROR_STOP=1 -f tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-domain-field-evidence-0060-proof.sql
-echo "PASS: Migration 0060 exact source/ledger hash, 81x30 Domain field completeness, append-only guard, Manual ALLOW gate and Runtime read-only projection."
+echo "PASS: Migration 0060 exact source/ledger hash, preserved 81x30 historical evidence and current 81x28 projection, append-only guard, Manual ALLOW gate and Runtime read-only projection."
