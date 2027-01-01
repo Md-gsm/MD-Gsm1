@@ -120,7 +120,6 @@ public sealed class DeterministicPostingAmountCalculator : IPostingAmountCalcula
             ["SOURCE_AMOUNT"] = "amount_irr",
             ["SOURCE_NET_AMOUNT"] = "net_amount_irr",
             ["DISCOUNT_AMOUNT"] = "discount_amount_irr",
-            ["TAX_AMOUNT"] = "tax_amount_irr",
             ["EXTRA_CHARGE_AMOUNT"] = "extra_charge_amount_irr"
         });
 
@@ -141,6 +140,17 @@ public sealed class DeterministicPostingAmountCalculator : IPostingAmountCalcula
             throw new InvalidOperationException("Only a complete Accepted Posting Rule can be calculated.");
         }
 
+        var hasTaxLines = acceptedRule.CreatesTaxLine ||
+            acceptedRule.Lines.Any(line =>
+                string.Equals(line.ConditionId, "IF_TAX_APPLICABLE", StringComparison.Ordinal) ||
+                string.Equals(line.AmountBasis, "TAX_AMOUNT", StringComparison.Ordinal));
+        if (hasTaxLines && acceptedRule.FinancialEventTaxMode == 0)
+            throw new InvalidOperationException("FinancialEvent.TaxMode=0 forbids every TaxLine and TaxPosting path.");
+        if (hasTaxLines && (taxMatrix is null ||
+            !taxMatrix.IsVerifiedForDate(sourceEvent.EffectiveDate) ||
+            !taxMatrix.MatchesScope(sourceEvent.Values)))
+            throw new InvalidOperationException("A tax-sensitive Posting rule requires one verified effective Tax Matrix entry matching item/service, taxpayer and jurisdiction.");
+
         var calculated = new List<PostingCalculatedLine>(acceptedRule.Lines.Count);
         foreach (var line in acceptedRule.Lines.OrderBy(item => item.Sequence))
         {
@@ -149,23 +159,21 @@ public sealed class DeterministicPostingAmountCalculator : IPostingAmountCalcula
             if (line is null || !line.HasCompleteEvidence)
                 throw new InvalidOperationException("The Accepted Posting Rule contains an incomplete line definition.");
 
-            var isTaxLine = acceptedRule.CreatesTaxLine ||
-                string.Equals(line.ConditionId, "IF_TAX_APPLICABLE", StringComparison.Ordinal) ||
-                string.Equals(line.AmountBasis, "TAX_AMOUNT", StringComparison.Ordinal);
-            if (isTaxLine && acceptedRule.FinancialEventTaxMode == 0)
-                throw new InvalidOperationException("FinancialEvent.TaxMode=0 forbids every TaxLine and TaxPosting path.");
-
-            if (isTaxLine && (taxMatrix is null || !taxMatrix.AllowsTaxLine(sourceEvent.EffectiveDate)))
-                throw new InvalidOperationException("A tax-sensitive Posting line requires an approved, effective Tax Matrix.");
-
             var condition = EvaluateCondition(line.ConditionId, sourceEvent, acceptedRule.FinancialEventTaxMode, taxMatrix);
             if (!condition)
                 continue;
 
-            if (!AmountBasisValueKeys.TryGetValue(line.AmountBasis, out var valueKey) ||
+            long amount;
+            if (string.Equals(line.AmountBasis, "TAX_AMOUNT", StringComparison.Ordinal))
+            {
+                amount = CalculateTaxAmount(sourceEvent, taxMatrix!);
+                if (amount == 0)
+                    continue; // Rounding can legitimately produce no integer-Rial tax line.
+            }
+            else if (!AmountBasisValueKeys.TryGetValue(line.AmountBasis, out var valueKey) ||
                 !sourceEvent.Values.TryGetValue(valueKey, out var rawAmount) ||
                 !long.TryParse(rawAmount, System.Globalization.NumberStyles.None,
-                    System.Globalization.CultureInfo.InvariantCulture, out var amount) ||
+                    System.Globalization.CultureInfo.InvariantCulture, out amount) ||
                 amount <= 0)
             {
                 throw new InvalidOperationException(
@@ -207,14 +215,55 @@ public sealed class DeterministicPostingAmountCalculator : IPostingAmountCalcula
         if (rawFlag == "false")
             return false;
 
-        if (conditionId == "IF_TAX_APPLICABLE" &&
-            (financialEventTaxMode == 0 || taxMatrix is null || !taxMatrix.AllowsTaxLine(sourceEvent.EffectiveDate)))
+        if (conditionId == "IF_TAX_APPLICABLE")
         {
-            throw new InvalidOperationException(
-                "Tax applicability requires a nonzero FinancialEvent.TaxMode and an approved effective Tax Matrix.");
+            if (financialEventTaxMode == 0)
+                throw new InvalidOperationException("FinancialEvent.TaxMode=0 forbids tax lines.");
+            if (taxMatrix is null || !taxMatrix.IsVerifiedForDate(sourceEvent.EffectiveDate) ||
+                !taxMatrix.MatchesScope(sourceEvent.Values))
+                throw new InvalidOperationException("Tax applicability requires one verified, effective, scope-matched Tax Matrix entry.");
+            return taxMatrix.TaxLineRequired;
         }
 
         return true;
+    }
+
+    private static long CalculateTaxAmount(
+        ValidatedPostingSourceEvent sourceEvent,
+        TaxMatrixSnapshot taxMatrix)
+    {
+        if (!taxMatrix.AllowsTaxLine(sourceEvent.EffectiveDate) ||
+            !taxMatrix.MatchesScope(sourceEvent.Values) ||
+            !System.Numerics.BigInteger.TryParse(taxMatrix.RateNumerator, out var rateNumerator) ||
+            !System.Numerics.BigInteger.TryParse(taxMatrix.RateDenominator, out var rateDenominator))
+            throw new InvalidOperationException("Tax amount calculation requires an approved, exact, taxable Tax Matrix entry.");
+
+        var baseKey = taxMatrix.CalculationBase switch
+        {
+            "SOURCE_AMOUNT" => "amount_irr",
+            "NET_AMOUNT" => "net_amount_irr",
+            "GROSS_AMOUNT" => "gross_amount_irr",
+            _ => throw new InvalidOperationException("The Tax Matrix calculation base is not registered.")
+        };
+        if (!sourceEvent.Values.TryGetValue(baseKey,out var rawBase) ||
+            !System.Numerics.BigInteger.TryParse(rawBase,
+                System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture,out var baseAmount) ||
+            baseAmount <= 0)
+            throw new InvalidOperationException("The source event is missing the exact positive integer-Rial Tax Matrix base.");
+
+        var product = baseAmount * rateNumerator;
+        var quotient = System.Numerics.BigInteger.DivRem(product,rateDenominator,out var remainder);
+        var amount = taxMatrix.RoundingMode switch
+        {
+            "FLOOR" => quotient,
+            "CEILING" => remainder.IsZero ? quotient : quotient + System.Numerics.BigInteger.One,
+            "HALF_UP" => remainder * 2 >= rateDenominator ? quotient + System.Numerics.BigInteger.One : quotient,
+            _ => throw new InvalidOperationException("The Tax Matrix rounding mode is not registered.")
+        };
+        if (amount < System.Numerics.BigInteger.Zero || amount > long.MaxValue)
+            throw new InvalidOperationException("The calculated tax amount exceeds the supported integer-Rial range.");
+        return (long)amount;
     }
 }
 
