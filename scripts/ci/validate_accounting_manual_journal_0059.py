@@ -216,9 +216,9 @@ if ("$applicationMigrationCount = if ($isDisposableMigrationDatabase) { 55 } els
         or "ApplicationMigrationMaxVersion -Value $applicationMigrationMaxVersion" not in installer_provision):
     fail("Central database provisioner must persist the exact 52|61 deployment or 55|64 disposable-acceptance migration boundary for both state paths.")
 if "ApplicationMigrationCount -ne 55" not in installer_test or "ApplicationMigrationMaxVersion -ne 64" not in installer_test or "'55|64'" not in installer_test:
-    fail("Windows installer acceptance must require 54 migrations through version 63.")
+    fail("Windows installer acceptance must require 55 migrations through version 64.")
 if "newlyApplied=55" not in windows_runner or "'55|64'" not in windows_runner:
-    fail("Windows PostgreSQL runner must apply and replay exactly 54 migrations through version 63.")
+    fail("Windows PostgreSQL runner must apply and replay exactly 55 migrations through version 64.")
 for path, body in (
     ("installer/Apply-MDGsmApplicationMigrations.ps1", installer_apply),
     ("scripts/Start-MDGsm-DisposableTest.ps1", disposable),
@@ -255,8 +255,8 @@ for checksum_path in (
     if "55|64" not in read(checksum_path):
         fail(f"Existing checksum/replay proof was not advanced through Migration 0060: {checksum_path}")
 
-if '"migrationHistory54_63":db["migrationHistory"]["count"]==54 and db["migrationHistory"]["maxVersion"]==63' not in finance_acceptance:
-    fail("Finance 7D acceptance must require the exact 54 migrations through version 63; stale migration-chain assertions are forbidden.")
+if '"migrationHistory55_64":db["migrationHistory"]["count"]==55 and db["migrationHistory"]["maxVersion"]==64' not in finance_acceptance:
+    fail("Finance 7D acceptance must require the exact 55 migrations through version 64; stale migration-chain assertions are forbidden.")
 
 for token in (
     migration_path,
