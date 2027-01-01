@@ -135,8 +135,8 @@ BEGIN
          WHERE organization_id='00000000-0000-7000-8000-000000000065'
            AND matrix_version='TEST-MATRIX-0065' AND version=1;
         RAISE EXCEPTION 'Tax Matrix version UPDATE was unexpectedly accepted.';
-    EXCEPTION WHEN raise_exception THEN
-        IF SQLERRM='Tax Matrix version UPDATE was unexpectedly accepted.' THEN RAISE; END IF;
+    EXCEPTION WHEN SQLSTATE '55000' THEN
+        NULL;
     END;
 
     BEGIN
@@ -144,8 +144,8 @@ BEGIN
          WHERE organization_id='00000000-0000-7000-8000-000000000065'
            AND matrix_version='TEST-MATRIX-0065';
         RAISE EXCEPTION 'Tax Matrix entry DELETE was unexpectedly accepted.';
-    EXCEPTION WHEN raise_exception THEN
-        IF SQLERRM='Tax Matrix entry DELETE was unexpectedly accepted.' THEN RAISE; END IF;
+    EXCEPTION WHEN SQLSTATE '55000' THEN
+        NULL;
     END;
 END;
 $append_only$;
