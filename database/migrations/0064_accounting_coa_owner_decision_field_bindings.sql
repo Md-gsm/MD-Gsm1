@@ -133,6 +133,9 @@ DECLARE
     v_decision_status text;
     v_decision_sha char(64);
     v_decision_blob char(40);
+    v_architecture_status text;
+    v_architecture_sha char(64);
+    v_architecture_blob char(40);
     v_source_status text;
     v_source_sha char(64);
     v_source_blob char(40);
@@ -264,6 +267,8 @@ CREATE TABLE accounting.coa_account_class_vocabulary (
     vocabulary_status text NOT NULL CHECK (vocabulary_status IN ('PROPOSED','APPROVED','RETIRED')),
     decision_ref text NOT NULL,
     decision_version smallint NOT NULL CHECK (decision_version>0),
+    architecture_decision_ref text NOT NULL,
+    architecture_decision_version smallint NOT NULL CHECK (architecture_decision_version>0),
     source_ref text NOT NULL,
     source_version smallint NOT NULL CHECK (source_version>0),
     source_locator text NOT NULL CHECK (btrim(source_locator)<>'' AND source_locator=btrim(source_locator)),
@@ -271,6 +276,8 @@ CREATE TABLE accounting.coa_account_class_vocabulary (
     PRIMARY KEY(class_code,definition_version),
     UNIQUE(class_code,decision_ref,decision_version),
     FOREIGN KEY (decision_ref,decision_version)
+        REFERENCES accounting.coa_decision_evidence(decision_ref,decision_version) ON DELETE RESTRICT,
+    FOREIGN KEY (architecture_decision_ref,architecture_decision_version)
         REFERENCES accounting.coa_decision_evidence(decision_ref,decision_version) ON DELETE RESTRICT,
     FOREIGN KEY (source_ref,source_version)
         REFERENCES accounting.coa_decision_evidence(decision_ref,decision_version) ON DELETE RESTRICT,
@@ -316,6 +323,25 @@ BEGIN
             USING ERRCODE='23514';
     END IF;
 
+    IF NEW.architecture_decision_ref=NEW.decision_ref
+       AND NEW.architecture_decision_version=NEW.decision_version THEN
+        RAISE EXCEPTION 'An APPROVED AccountClass requires distinct Owner and Architecture decision evidence.'
+            USING ERRCODE='23514';
+    END IF;
+
+    SELECT a.evidence_status,a.source_sha256,a.source_blob_sha
+      INTO v_architecture_status,v_architecture_sha,v_architecture_blob
+      FROM accounting.coa_decision_evidence a
+     WHERE a.decision_ref=NEW.architecture_decision_ref
+       AND a.decision_version=NEW.architecture_decision_version
+     FOR KEY SHARE;
+    IF NEW.vocabulary_status='APPROVED'
+       AND (NOT FOUND OR v_architecture_status<>'OWNER_DECISION_RECORDED'
+            OR v_architecture_sha IS NULL OR v_architecture_blob IS NULL) THEN
+        RAISE EXCEPTION 'An APPROVED AccountClass requires a separate SHA-pinned Architecture decision.'
+            USING ERRCODE='23514';
+    END IF;
+
     SELECT s.evidence_status,s.source_sha256,s.source_blob_sha,s.evidence_locator
       INTO v_source_status,v_source_sha,v_source_blob,v_locator
       FROM accounting.coa_decision_evidence s
@@ -332,13 +358,20 @@ END;
 $function$;
 
 CREATE VIEW accounting.coa_current_account_class_vocabulary AS
-SELECT DISTINCT ON (class_code)
-       class_code,definition_version,label_fa,label_en,semantic_definition,
+SELECT class_code,definition_version,label_fa,label_en,semantic_definition,
        statement_placement,compatibility_contract,vocabulary_status,
-       decision_ref,decision_version,source_ref,source_version,source_locator
-  FROM accounting.coa_account_class_vocabulary
- WHERE vocabulary_status='APPROVED'
- ORDER BY class_code,definition_version DESC;
+       decision_ref,decision_version,architecture_decision_ref,architecture_decision_version,
+       source_ref,source_version,source_locator
+  FROM (
+      SELECT DISTINCT ON (class_code)
+             class_code,definition_version,label_fa,label_en,semantic_definition,
+             statement_placement,compatibility_contract,vocabulary_status,
+             decision_ref,decision_version,architecture_decision_ref,architecture_decision_version,
+             source_ref,source_version,source_locator
+        FROM accounting.coa_account_class_vocabulary
+       ORDER BY class_code,definition_version DESC
+  ) latest
+ WHERE vocabulary_status='APPROVED';
 
 CREATE TRIGGER tr_coa_owner_decision_field_binding_guard_0064
 BEFORE INSERT ON accounting.coa_owner_decision_field_bindings
