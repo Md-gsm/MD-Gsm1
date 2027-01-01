@@ -126,7 +126,6 @@ FILES=[
    "src/Modules/Accounting/Domain/CoaStage1RemainingActivationDecisionCatalog.cs",
    "tests/MDGsm.Domain.Tests/Accounting/CoaStage1ConflictResolutionTests.cs",
    "tests/MDGsm.Domain.Tests/Accounting/CoaStage1RemainingActivationDecisionTests.cs",
-   "tests/MDGsm.Domain.Tests/Accounting/PostingPreflightServiceTests.cs",
   "docs/data/backups/MIGRATION_SEQUENCE_REGISTRY_FA_20270101T194453Z_PRE-0063-0064-STATUS-RECONCILIATION.txt",
   "docs/data/backups/MIGRATION_SEQUENCE_REGISTRY_FA_20270101T194453Z_PRE-0063-0064-STATUS-RECONCILIATION.txt.meta.md",
  "docs/security/accounting-runtime-privilege-matrix-fa.md",
