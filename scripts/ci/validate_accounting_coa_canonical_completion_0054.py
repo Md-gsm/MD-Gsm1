@@ -86,7 +86,7 @@ def main() -> int:
     require("validate_accounting_coa_canonical_completion_0054.py" in shell and
             "coa-canonical-0054-proof.sql" in shell,
             "Linux Finance 7D script does not execute static and PostgreSQL 0054 proofs.")
-    require("coa-canonical-0054-proof.sql" in windows and "newlyApplied=55" in windows and
+    require("coa-canonical-0054-proof.sql" in windows and "newlyApplied=56" in windows and
             "56|65" in windows,
             "Windows PostgreSQL runner does not apply/replay and prove Migration 0054.")
     require(migration_path in workflow and '56|65' in workflow,
