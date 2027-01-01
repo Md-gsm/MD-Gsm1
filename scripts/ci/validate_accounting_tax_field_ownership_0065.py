@@ -95,7 +95,7 @@ for token in (
     "v_current_rows<>2268",
     "v_history_rows<>2550",
     "v_bindings<>81",
-    "v_tax_history<>162",
+    "v_tax_history<>170",
     "v_events<>39",
     "CHECK (tax_mode=0)",
     "CREATE TABLE accounting.tax_matrix_versions",
