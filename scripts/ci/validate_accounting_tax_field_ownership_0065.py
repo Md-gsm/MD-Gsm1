@@ -38,6 +38,8 @@ persistence = read("src/Modules/Accounting/Infrastructure/PostgresGenericPosting
 registration = read("src/Modules/Accounting/Infrastructure/AccountingPostgresPersistenceRegistration.cs")
 query_service = read("src/Modules/Accounting/Application/ChartOfAccountsQueryService.cs")
 client = read("src/Host/Client/ChartOfAccountsApiClient.cs")
+design = read("docs/modules/accounting/MDG-ACC-POSTING-MULTILINE-DESIGN-001_v0.2.md")
+seven_d = read("docs/finance/workpapers/p4h/7d/WP06-P4H-7D-TEST-REGISTRY-001_v0.3.md")
 
 expected_fields = [
     "AccountId", "AccountCode", "TitleFa", "TitleEn", "ParentAccountId", "Level",
@@ -132,5 +134,9 @@ if "ChartOfAccounts/2.2" not in query_service or "ChartOfAccounts/2.2" not in cl
 
 if "TaxMode" in expected_fields or "TaxTreatment" in expected_fields:
     fail("Moved tax fields leaked back into the Canonical v2 field list.")
+if "A posting line carries Sequence, AccountCode, Side, ConditionId, AmountBasis" not in design or "It does **not** carry TaxMode." not in design:
+    fail("7B design must keep TaxMode event-owned and remove line-level TaxMode.")
+if "MDG-FIN-TAX-0065-001" not in seven_d or "MDG-FIN-TAX-0065-006" not in seven_d:
+    fail("Finance 7D must include the Migration 0065 ownership and historical-preservation acceptance cases.")
 
 print("PASS: Migration 0065 decision pins, 81x28 current projection, 81x30 historical preservation, event-owned TaxMode=0, empty versioned Tax Matrix, Domain/API and transactional fail-closed guards.")
