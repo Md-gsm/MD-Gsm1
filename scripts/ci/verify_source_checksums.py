@@ -20,7 +20,11 @@ def tracked() -> list[str]:
 
 
 def digest(rel: str) -> str:
-    return hashlib.sha256((ROOT / rel).read_bytes()).hexdigest()
+    # Hash the committed Git blob, not the checkout representation. Windows
+    # core.autocrlf may rewrite LF blobs to CRLF in the worktree; hashing
+    # read_bytes() would make the repository-wide manifest platform-dependent.
+    content = subprocess.check_output(["git", "show", f"HEAD:{rel}"], cwd=ROOT)
+    return hashlib.sha256(content).hexdigest()
 
 
 def main() -> int:
