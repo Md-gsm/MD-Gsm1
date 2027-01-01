@@ -294,6 +294,9 @@ DECLARE
     v_decision_status text;
     v_decision_sha char(64);
     v_decision_blob char(40);
+    v_architecture_status text;
+    v_architecture_sha char(64);
+    v_architecture_blob char(40);
     v_source_status text;
     v_source_sha char(64);
     v_source_blob char(40);
