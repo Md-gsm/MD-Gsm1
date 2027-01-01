@@ -31,7 +31,7 @@ public sealed class ChartOfAccountsPostgresIntegrationTests
         var catalog = await service.GetCatalogAsync(
             connection, transaction, new ChartOfAccountsQueryRequest(), CancellationToken.None);
 
-        Assert.Equal("ChartOfAccounts/2.1", catalog.ContractVersion);
+        Assert.Equal("ChartOfAccounts/2.2", catalog.ContractVersion);
         Assert.NotEqual(default, catalog.EffectiveDate);
         Assert.True(catalog.HierarchyVersion > 0);
         Assert.Equal(81, catalog.TotalAccountCount);
