@@ -1,3 +1,4 @@
+-- MDGSM_EXECUTION_SCOPE: DISPOSABLE_ONLY
 -- MD-Gsm Accounting Migration 0065
 -- Tax-field ownership correction: Canonical v2 (28 account fields), event TaxMode,
 -- and an empty versioned Tax Matrix contract. Disposable verification only.
