@@ -299,7 +299,7 @@ public sealed class AccountingDomainTests
             EligibleAccount("4101", Guid.CreateVersion7(), "FE-03", AccountNature.Revenue, AccountNormalBalance.Credit),
             EligibleAccount("2101", Guid.CreateVersion7(), "FE-03", AccountNature.Liability, AccountNormalBalance.Credit)
         ]);
-        var tax = new TaxMatrixSnapshot(1, "VAT-MATRIX-2026-01", "tax-source", new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), true, true);
+        var tax = ValidTaxMatrix();
         var service = new PostingPreflightService(new RuleCatalog(rule), accounts, new PeriodCatalog(OpenPeriod()));
         Assert.Equal(4, rule.Lines.Count);
         Assert.True(rule.HasCompleteLineDefinitions);
@@ -369,7 +369,7 @@ public sealed class AccountingDomainTests
             new PeriodCatalog(OpenPeriod()));
 
         var result = await service.EvaluateAsync(
-            new("FE-06", EffectiveDate, true, new TaxMatrixSnapshot(1, "VAT-TEST", "test-tax-source", new DateOnly(2026, 1, 1), null, true, true)));
+            new("FE-06", EffectiveDate, true, ValidTaxMatrix()));
 
         Assert.False(result.IsEligible);
         Assert.Contains(PostingBlockReason.TaxModeDisabled, result.BlockReasons);
@@ -392,6 +392,12 @@ public sealed class AccountingDomainTests
         Assert.False(result.IsEligible);
         Assert.Contains(PostingBlockReason.PostingLineAccountIneligible, result.BlockReasons);
     }
+
+    private static TaxMatrixSnapshot ValidTaxMatrix() => new(
+        1, "VAT-MATRIX-2026-01", "tax-source",
+        new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), true,
+        1, "GENERAL_GOODS", "REGISTERED", "IR", "TAXABLE",
+        "9", "100", null, true, "NET_AMOUNT", "HALF_UP", true);
 
     private static PostingRuleLine CreatePostingLine(int sequence, string accountCode, PostingRuleLineSide side, string conditionId, string amountBasis)
     {
@@ -460,7 +466,7 @@ public sealed class AccountingDomainTests
 SourceDocument = "TEST_SOURCE_DOCUMENT",
             DebitCondition = "DEBIT_ACCOUNT_ELIGIBLE", CreditCondition = "CREDIT_ACCOUNT_ELIGIBLE",
             CostBasis = "NOT_APPLICABLE", DesignStatus = "ACCEPTED",
-            TaxModeDefinition = "TaxMode=0 blocks Tax Lines; positive TaxMode requires approved Tax Matrix",
+            FinancialEventTaxModeBinding = "TaxMode=0 blocks Tax Lines; positive TaxMode requires approved Tax Matrix",
             SubledgerUpdates = "NONE", Dimensions = "SOURCE_DIMENSIONS",
             InventoryEffect = "NOT_APPLICABLE", PartyEffect = "NOT_APPLICABLE",
             PostingIdentityDefinition = "SourceModule|SourceDocumentId|SourceEventId|PostingPurpose|SourceVersion|AllocationId",
