@@ -194,7 +194,7 @@ if manual_proof.count("FOR v_org_period_count IN 1..2 LOOP") != 1:
 for token in (
     "validate_accounting_manual_journal_0059.py",
     "manual-journal-canonical-evidence-0059-proof.sql",
-    "54|63",
+    "55|64",
     "newlyApplied=54",
     "Test-AccountingManualJournal0059Checksum.ps1",
 ):
@@ -214,18 +214,18 @@ if ("$applicationMigrationCount = if ($isDisposableMigrationDatabase) { 54 } els
         or "$state['ApplicationMigrationMaxVersion'] = $applicationMigrationMaxVersion" not in installer_provision
         or "ApplicationMigrationCount -Value $applicationMigrationCount" not in installer_provision
         or "ApplicationMigrationMaxVersion -Value $applicationMigrationMaxVersion" not in installer_provision):
-    fail("Central database provisioner must persist the exact 52|61 deployment or 54|63 disposable-acceptance migration boundary for both state paths.")
-if "ApplicationMigrationCount -ne 54" not in installer_test or "ApplicationMigrationMaxVersion -ne 63" not in installer_test or "'54|63'" not in installer_test:
+    fail("Central database provisioner must persist the exact 52|61 deployment or 55|64 disposable-acceptance migration boundary for both state paths.")
+if "ApplicationMigrationCount -ne 54" not in installer_test or "ApplicationMigrationMaxVersion -ne 63" not in installer_test or "'55|64'" not in installer_test:
     fail("Windows installer acceptance must require 54 migrations through version 63.")
-if "newlyApplied=54" not in windows_runner or "'54|63'" not in windows_runner:
+if "newlyApplied=54" not in windows_runner or "'55|64'" not in windows_runner:
     fail("Windows PostgreSQL runner must apply and replay exactly 54 migrations through version 63.")
 for path, body in (
     ("installer/Apply-MDGsmApplicationMigrations.ps1", installer_apply),
     ("scripts/Start-MDGsm-DisposableTest.ps1", disposable),
     ("scripts/Invoke-Stage7-PostgresSmokeTest.ps1", smoke),
 ):
-    if "54|63" not in body:
-        fail(f"{path} does not enforce migration history 54|63.")
+    if "55|64" not in body:
+        fail(f"{path} does not enforce migration history 55|64.")
 
 for validator_path in (
     "scripts/ci/validate_accounting_posting_matrix_0047.py",
@@ -238,7 +238,7 @@ for validator_path in (
     "scripts/ci/validate_accounting_manual_journal_0057.py",
 ):
     body = read(validator_path)
-    if "54|63" not in body and validator_path not in (
+    if "55|64" not in body and validator_path not in (
         "scripts/ci/validate_accounting_manual_journal_0057.py",
     ):
         fail(f"Existing Accounting validator was not advanced to the Migration 0059 chain: {validator_path}")
@@ -252,7 +252,7 @@ for checksum_path in (
     "scripts/ci/Test-AccountingPostingCore0053Checksum.ps1",
     "scripts/ci/Test-AccountingPostingMatrix0047Checksum.ps1",
 ):
-    if "54|63" not in read(checksum_path):
+    if "55|64" not in read(checksum_path):
         fail(f"Existing checksum/replay proof was not advanced through Migration 0060: {checksum_path}")
 
 if '"migrationHistory54_63":db["migrationHistory"]["count"]==54 and db["migrationHistory"]["maxVersion"]==63' not in finance_acceptance:
@@ -276,4 +276,4 @@ for token in (
     if token not in finance_acceptance:
         fail(f"Finance 7D acceptance file/checksum registry is missing {token}.")
 
-print(f"PASS: Migration 0059 SQL SHA {digest}; exact 0058 Canonical evidence/link guards; Manual ALLOW/line/finalization triggers; Reversal exception; disposable PostgreSQL proof; no Runtime privilege widening; 54|63 migration chain.")
+print(f"PASS: Migration 0059 SQL SHA {digest}; exact 0058 Canonical evidence/link guards; Manual ALLOW/line/finalization triggers; Reversal exception; disposable PostgreSQL proof; no Runtime privilege widening; 55|64 migration chain.")
