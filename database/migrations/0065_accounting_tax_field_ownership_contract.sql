@@ -62,6 +62,8 @@ LOCK TABLE accounting.coa_account_registry,
 -- Remove that misleading alternate owner; the Tax Matrix below is the only future authority.
 DROP TABLE accounting.posting_tax_policy_snapshots;
 
+ALTER TABLE accounting.journals RENAME COLUMN tax_policy_snapshot TO tax_matrix_snapshot;
+
 -- Version the contract instead of rewriting or relabelling the historical 0060 rows.
 CREATE TABLE accounting.coa_canonical_contract_versions (
     contract_version smallint PRIMARY KEY CHECK (contract_version>0),
