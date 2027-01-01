@@ -38,8 +38,8 @@ if ($LASTEXITCODE -ne 0 -or $databaseMarker -cne $expectedMarker) {
     throw "Migration 0062 checksum proof requires the exact run-scoped disposable marker '$expectedMarker'; found '$databaseMarker'."
 }
 $history = (& $PsqlPath -h 127.0.0.1 -p "$Port" -U postgres -d $DatabaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;").Trim()
-if ($LASTEXITCODE -ne 0 -or $history -cne '55|64') {
-    throw "Migration 0062 requires exact migration history 55|64; found '$history'."
+if ($LASTEXITCODE -ne 0 -or $history -cne '55|65') {
+    throw "Migration 0062 requires exact migration history 55|65; found '$history'."
 }
 $storedSha = (& $PsqlPath -h 127.0.0.1 -p "$Port" -U postgres -d $DatabaseName -t -A -v ON_ERROR_STOP=1 -c "SELECT sha256 FROM mdgsm_migration_history WHERE migration_version=62;").Trim()
 if ($LASTEXITCODE -ne 0 -or $storedSha -cne $actualSha) {
