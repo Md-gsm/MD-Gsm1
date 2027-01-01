@@ -69,8 +69,9 @@ public sealed class PostgresPostingRuleCatalog : IPostingRuleCatalog
         ArgumentException.ThrowIfNullOrWhiteSpace(financialEventId);
         await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken);
         await using var command = new NpgsqlCommand("""
-            SELECT r.rule_definition::text, r.rule_sha256, r.source_event_type, r.rule_version
+            SELECT r.rule_definition::text, r.rule_sha256, r.source_event_type, r.rule_version, e.tax_mode
               FROM accounting.posting_rule_versions r
+              JOIN accounting.coa_financial_events e ON e.event_code=r.financial_event_id
               JOIN accounting.posting_source_module_registry m
                 ON m.source_module=r.source_module
                AND m.source_event_type=r.source_event_type
@@ -94,6 +95,7 @@ public sealed class PostgresPostingRuleCatalog : IPostingRuleCatalog
         var expectedHash = reader.GetString(1);
         var sourceEventType = reader.GetString(2);
         var ruleVersion = reader.GetInt32(3);
+        var financialEventTaxMode = reader.GetInt16(4);
         if (await reader.ReadAsync(cancellationToken))
             return null; // More than one simultaneously effective Accepted version is ambiguous.
 
@@ -113,8 +115,11 @@ public sealed class PostgresPostingRuleCatalog : IPostingRuleCatalog
         if (rule is null ||
             rule.Version != ruleVersion ||
             !string.Equals(rule.FinancialEventId, financialEventId, StringComparison.Ordinal) ||
-            !string.Equals(rule.SourceEvent, sourceEventType, StringComparison.Ordinal) ||
-            !rule.IsExecutableOn(effectiveDate))
+            !string.Equals(rule.SourceEvent, sourceEventType, StringComparison.Ordinal))
+            return null;
+
+        rule = rule with { FinancialEventTaxMode = financialEventTaxMode };
+        if (!rule.IsExecutableOn(effectiveDate))
             return null;
 
         return FreezeRule(rule);
@@ -366,14 +371,14 @@ public sealed class PostgresFiscalPeriodCatalog : IFiscalPeriodCatalog
 /// Reads only current, specialist-approved Tax Policy snapshots. Migration 0053 creates
 /// the receipt table empty and seeds no rate or accepted tax policy.
 /// </summary>
-public sealed class PostgresPostingTaxPolicyCatalog : IPostingTaxPolicyCatalog
+public sealed class PostgresPostingTaxMatrixCatalog : IPostingTaxMatrixCatalog
 {
     private readonly NpgsqlDataSource _dataSource;
 
-    public PostgresPostingTaxPolicyCatalog(NpgsqlDataSource dataSource) =>
+    public PostgresPostingTaxMatrixCatalog(NpgsqlDataSource dataSource) =>
         _dataSource = dataSource ?? throw new ArgumentNullException(nameof(dataSource));
 
-    public async ValueTask<TaxPolicySnapshot?> FindForOrganizationAsync(
+    public async ValueTask<TaxMatrixSnapshot?> FindForOrganizationAsync(
         Guid organizationId,
         DateOnly effectiveDate,
         CancellationToken cancellationToken)
@@ -383,9 +388,9 @@ public sealed class PostgresPostingTaxPolicyCatalog : IPostingTaxPolicyCatalog
 
         await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken);
         await using var command = new NpgsqlCommand("""
-            SELECT tax_mode, matrix_version, source_reference, effective_from,
-                   effective_to, specialist_approved
-              FROM accounting.posting_tax_policy_snapshots
+            SELECT version, matrix_version, legal_source_reference, effective_from,
+                   effective_to, approved_by, approved_at_utc
+              FROM accounting.tax_matrix_versions
              WHERE organization_id=@organization_id
                AND status='APPROVED'
                AND effective_from<=@effective_date
@@ -399,13 +404,13 @@ public sealed class PostgresPostingTaxPolicyCatalog : IPostingTaxPolicyCatalog
         if (!await reader.ReadAsync(cancellationToken))
             return null;
 
-        var policy = new TaxPolicySnapshot(
+        var matrix = new TaxMatrixSnapshot(
             reader.GetInt32(0),
             reader.GetString(1),
             reader.GetString(2),
             reader.GetFieldValue<DateOnly>(3),
             reader.IsDBNull(4) ? null : reader.GetFieldValue<DateOnly>(4),
-            reader.GetBoolean(5));
-        return await reader.ReadAsync(cancellationToken) ? null : policy;
+            !reader.IsDBNull(5) && !reader.IsDBNull(6));
+        return await reader.ReadAsync(cancellationToken) ? null : matrix;
     }
 }
