@@ -377,12 +377,12 @@ SELECT (
             $databaseMarker -ceq ('MDGSM_DISPOSABLE_TEST_DB;windows-preview-installer-ci;' +
                 $migrationCiRunId + ';' + $migrationCiRunAttempt)
         )
-        $expectedHistory = if ($isDisposableCiDatabase) { '54|63' } else { '52|61' }
+        $expectedHistory = if ($isDisposableCiDatabase) { '55|64' } else { '52|61' }
         $history = Invoke-Psql 'mdgsm' 'postgres' $script:adminPassword "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;"
         if ($history -ne $expectedHistory) {
             throw "The application migration history '$history' does not match the authorized deployment boundary '$expectedHistory'."
         }
-        if (-not $isDisposableCiDatabase -and (($firstOutput -join '|') -notmatch 'skippedDisposableOnly=62,63')) {
+        if (-not $isDisposableCiDatabase -and (($firstOutput -join '|') -notmatch 'skippedDisposableOnly=62,63,64')) {
             throw 'The deployment migrator did not explicitly report skipping disposable-only Migration 0062.'
         }
         $coaStatusMatrix = Invoke-Psql 'mdgsm' 'postgres' $script:adminPassword "SELECT count(*)::text || '|' || count(*) FILTER (WHERE account_status='INACTIVE')::text || '|' || count(*) FILTER (WHERE account_status='DRAFT')::text || '|' || count(*) FILTER (WHERE account_status='UNRESOLVED')::text || '|' || count(*) FILTER (WHERE account_status='ACTIVE')::text || '|' || count(*) FILTER (WHERE account_status='BLOCKED')::text || '|' || count(*) FILTER (WHERE account_status='RETIRED')::text || '|' || count(*) FILTER (WHERE posting_eligibility='BLOCKED' AND postable IS NOT TRUE AND direct_posting_allowed IS NOT TRUE)::text FROM accounting.coa_current_account_definitions;"

@@ -348,14 +348,14 @@ if "validate_accounting_coa_header_attributes_0061.py" not in persons_workflow:
     raise SystemExit("Persons Module Gates must execute the Migration 0061 static validator.")
 
 for content, label in ((runner, "Linux runner"), (windows, "Windows migration runner")):
-    if "54|63" not in content or "coa-header-nature-balance-0061-proof.sql" not in content:
-        raise SystemExit(f"{label} must use the final 54|63 migration chain and execute the exact PostgreSQL proof.")
+    if "55|64" not in content or "coa-header-nature-balance-0061-proof.sql" not in content:
+        raise SystemExit(f"{label} must use the final 55|64 migration chain and execute the exact PostgreSQL proof.")
 
 if "test_accounting_coa_header_attributes_0061.sh" not in linux_finance:
     raise SystemExit("Finance Linux workflow must execute the Migration 0061 PostgreSQL proof.")
 if "Test-AccountingCoa0061Checksum.ps1" not in windows:
     raise SystemExit("Windows migration workflow must run Migration 0061 checksum/replay rejection proof.")
-if "54|63" not in windows_checksum or "migration_version=61" not in windows_checksum:
+if "55|64" not in windows_checksum or "migration_version=61" not in windows_checksum:
     raise SystemExit("Windows checksum proof must pin the exact Migration 0061 ledger row and final history.")
 
 print("PASS: Migration 0061 Domain Gate 017 provenance, four-header N/A semantics, immutable source/definition evidence, 81-account channel fail-closed guards and Linux/Windows proof wiring.")

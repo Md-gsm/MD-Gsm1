@@ -110,6 +110,26 @@ public sealed class DatabaseMigrationRunnerStatementSplitterTests
     }
 
     [Fact]
+    public void Migration_0064_is_embedded_with_disposable_only_execution_scope()
+    {
+        var assembly = typeof(DatabaseMigrationRunner).Assembly;
+        var resourceName = Assert.Single(
+            assembly.GetManifestResourceNames(),
+            name => name.EndsWith(
+                "0064_accounting_coa_owner_decision_field_bindings.sql",
+                StringComparison.Ordinal));
+        using var stream = assembly.GetManifestResourceStream(resourceName);
+        Assert.NotNull(stream);
+        using var reader = new System.IO.StreamReader(stream);
+        var sql = reader.ReadToEnd();
+
+        Assert.True(DatabaseMigrationRunner.IsDisposableOnlyMigration(sql));
+        Assert.Contains("coa_owner_decision_field_bindings", sql, StringComparison.Ordinal);
+        Assert.Contains("coa_account_class_vocabulary", sql, StringComparison.Ordinal);
+        Assert.Contains("REFERENCE_ONLY", sql, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Migration_0054_is_embedded_once_with_the_authorized_81_definition_fail_closed_guard()
     {
         var assembly = typeof(DatabaseMigrationRunner).Assembly;

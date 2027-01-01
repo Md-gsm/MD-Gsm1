@@ -392,7 +392,7 @@ BEGIN
     -- TRUNCATE statement. This avoids an FK pre-check masking our append-only
     -- statement triggers for the source/link/evidence chain.
     BEGIN
-        EXECUTE 'TRUNCATE accounting.coa_conflict_catalog_sources, accounting.coa_conflict_catalog_account_links, accounting.coa_conflict_resolution_evidence';
+        EXECUTE 'TRUNCATE accounting.coa_conflict_catalog_sources, accounting.coa_conflict_catalog_account_links, accounting.coa_conflict_resolution_evidence, accounting.coa_owner_decision_field_bindings';
         RAISE EXCEPTION 'Migration 0062 source/link/evidence TRUNCATE unexpectedly succeeded.' USING ERRCODE='P0001';
     EXCEPTION WHEN SQLSTATE '55000' THEN
         IF position('append-only' IN SQLERRM)=0 THEN RAISE; END IF;
@@ -400,9 +400,10 @@ BEGIN
 
     -- The allowlist is FK-referenced by evidence, so test its statement trigger
     -- together with the dependent evidence table; the evidence-only TRUNCATE below
-    -- independently proves the child table's own trigger.
+    -- independently proves the child table's own trigger. Migration 0064 adds an FK-dependent
+-- Owner-decision binding table, so CASCADE is required to reach both append-only guards.
     BEGIN
-        EXECUTE 'TRUNCATE accounting.coa_conflict_catalog_account_links, accounting.coa_conflict_resolution_evidence';
+        EXECUTE 'TRUNCATE accounting.coa_conflict_catalog_account_links, accounting.coa_conflict_resolution_evidence, accounting.coa_owner_decision_field_bindings';
         RAISE EXCEPTION 'Migration 0062 allowlist/evidence TRUNCATE unexpectedly succeeded.' USING ERRCODE='P0001';
     EXCEPTION WHEN SQLSTATE '55000' THEN
         IF position('append-only' IN SQLERRM)=0 THEN RAISE; END IF;
@@ -441,7 +442,7 @@ BEGIN
         IF position('append-only' IN SQLERRM)=0 THEN RAISE; END IF;
     END;
     BEGIN
-        EXECUTE 'TRUNCATE accounting.coa_conflict_resolution_evidence';
+        EXECUTE 'TRUNCATE accounting.coa_conflict_resolution_evidence CASCADE';
         RAISE EXCEPTION 'Migration 0062 evidence TRUNCATE unexpectedly succeeded.' USING ERRCODE='P0001';
     EXCEPTION WHEN SQLSTATE '55000' THEN
         IF position('append-only' IN SQLERRM)=0 THEN RAISE; END IF;

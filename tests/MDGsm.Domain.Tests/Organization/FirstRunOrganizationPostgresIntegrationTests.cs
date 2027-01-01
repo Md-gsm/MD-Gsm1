@@ -32,9 +32,10 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
     {
         await using var database = await TestDatabase.CreateAsync();
         var firstMigrationRun = await database.ApplyMigrationsAsync();
-        Assert.Equal(54, firstMigrationRun.NewlyAppliedVersions.Count);
+        Assert.Equal(55, firstMigrationRun.NewlyAppliedVersions.Count);
         Assert.Contains(61, firstMigrationRun.NewlyAppliedVersions);
-        Assert.Equal(63, firstMigrationRun.NewlyAppliedVersions.Max());
+        Assert.Contains(64, firstMigrationRun.NewlyAppliedVersions);
+        Assert.Equal(64, firstMigrationRun.NewlyAppliedVersions.Max());
 
         var secondMigrationRun = await database.ApplyMigrationsAsync();
         Assert.Empty(secondMigrationRun.NewlyAppliedVersions);
