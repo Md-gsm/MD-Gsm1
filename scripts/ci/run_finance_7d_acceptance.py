@@ -120,6 +120,8 @@ FILES=[
  "tests/MDGsm.Domain.Tests/Accounting/AccountClassVocabularyServiceTests.cs",
  "tests/MDGsm.Domain.Tests/Accounting/AccountClassVocabularyPostgresIntegrationTests.cs",
  "scripts/ci/validate_accounting_coa_owner_decision_field_bindings_0064.py",
+  "scripts/ci/validate_accounting_conflict_registry.py",
+  "docs/modules/accounting/MDG-ACC-CONFLICT-REGISTRY-001_v0.1.md",
  "docs/security/accounting-runtime-privilege-matrix-fa.md",
  "tests/MDGsm.Domain.Tests/Accounting/ChartOfAccountsPostgresIntegrationTests.cs",
  "tests/MDGsm.Domain.Tests/Accounting/OpeningBalancePostgresIntegrationTests.cs",
@@ -186,6 +188,7 @@ def trx_results(path):
 def main():
     ap=argparse.ArgumentParser(); ap.add_argument("--repo-root",type=Path,default=Path.cwd()); ap.add_argument("--database",required=True); a=ap.parse_args()
     root=a.repo_root.resolve(); out=root/"artifacts/finance-7d"; trdir=out/"TestResults"; trdir.mkdir(parents=True,exist_ok=True)
+    command(["python","scripts/ci/validate_accounting_conflict_registry.py","--repo-root",str(root)],root)
     doc=load(root/"docs/finance/workpapers/p4h/7d/WP06-P4H-7D-TEST-REGISTRY-001_v0.2.md")
     ids=re.findall(r'^\|\s*((?:MDG-FIN-GATE|MDG-COA-GATE)-\d{3}|MDG-FIN-(?:ATOMIC|IDEM|REV|PERIOD|COA|TAX|SUBLEDGER|IMEI)-\d{3})\s*\|',doc,re.M)
     expected=FE+COA+SHARED
