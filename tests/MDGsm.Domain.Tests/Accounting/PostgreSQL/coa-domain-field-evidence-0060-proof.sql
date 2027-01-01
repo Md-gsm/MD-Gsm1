@@ -363,7 +363,7 @@ BEGIN
              NULL,NULL,NULL);
     EXCEPTION WHEN check_violation THEN
         GET STACKED DIAGNOSTICS v_error=MESSAGE_TEXT;
-        v_rejected:=position('no exact field-specific authoritative source projection' IN v_error)>0;
+        v_rejected:=position('outside the exact bound Canonical contract version 2' IN v_error)>0;
     END;
 
     IF NOT v_rejected THEN
