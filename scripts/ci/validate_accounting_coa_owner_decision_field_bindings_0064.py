@@ -107,7 +107,7 @@ def main() -> int:
 
     for token in (
         'history=',
-        '55|65',
+        '56|65',
         "migration_version=64",
         "server_major",
         "validate_accounting_coa_owner_decision_field_bindings_0064.py",
@@ -155,7 +155,7 @@ def main() -> int:
         fail("Persons Module Gates must execute the Migration 0064 PostgreSQL proof through the shared runner.")
     if "accountingCoa0064Validator" not in windows_runner:
         fail("Windows PostgreSQL 18 runner is not wired to Migration 0064.")
-    if "Test-AccountingCoa0064Checksum.ps1" not in windows_runner or "55|65" not in windows_checksum:
+    if "Test-AccountingCoa0064Checksum.ps1" not in windows_runner or "56|65" not in windows_checksum:
         fail("Windows PostgreSQL 18 exact checksum/replay proof is missing.")
     if "coa-owner-decision-field-bindings-0064-proof.sql" not in windows_checksum:
         fail("Windows checksum proof does not execute the 0064 PostgreSQL assertion file.")
