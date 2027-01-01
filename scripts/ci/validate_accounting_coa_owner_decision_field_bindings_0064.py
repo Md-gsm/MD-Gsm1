@@ -59,6 +59,10 @@ def main() -> int:
         "CREATE VIEW accounting.coa_current_account_class_vocabulary",
         "REVOKE ALL ON TABLE",
         "REVOKE ALL ON FUNCTION accounting.coa_owner_decision_field_binding_reject_mutation_0064() FROM PUBLIC",
+        "architecture_decision_ref",
+        "v_architecture_status",
+        "separate SHA-pinned Architecture decision",
+        "ORDER BY class_code,definition_version DESC",
         "NO PRODUCTION APPLY",
     ):
         if token not in migration:
@@ -79,7 +83,7 @@ def main() -> int:
         "AccountClass",
         "REFERENCE_ONLY",
         "latest immutable AccountDefinition version",
-        "source locator is exact",
+        "Source locator is exact",
         "UPDATE",
         "DELETE",
         "TRUNCATE",
@@ -126,7 +130,7 @@ def main() -> int:
         fail("Persons Module Gates must run the Migration 0064 static validator.")
     if runner_path not in persons_workflow or proof_path not in runner:
         fail("Persons Module Gates must execute the Migration 0064 PostgreSQL proof through the shared runner.")
-    if "0064_accounting_coa_owner_decision_field_bindings.sql" not in windows_runner:
+    if "accountingCoa0064Validator" not in windows_runner:
         fail("Windows PostgreSQL 18 runner is not wired to Migration 0064.")
     if "Test-AccountingCoa0064Checksum.ps1" not in windows_runner or "55|64" not in windows_checksum:
         fail("Windows PostgreSQL 18 exact checksum/replay proof is missing.")
