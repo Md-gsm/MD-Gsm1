@@ -5,17 +5,17 @@ public enum PostingRuleLineSide { Debit, Credit }
 /// <summary>One potential accounting line. ConditionId is a stable domain key, never executable code.</summary>
 public sealed record PostingRuleLine(
     int Sequence, string AccountCode, PostingRuleLineSide Side, string ConditionId,
-    string AmountBasis, string TaxModeDefinition, string SubledgerUpdates,
+    string AmountBasis, string SubledgerUpdates,
     string PartyEffect, string InventoryEffect,
     IReadOnlyCollection<FieldEvidence>? Evidence = null)
 {
     public static IReadOnlyList<string> RequiredEvidenceFields { get; } =
-    ["Sequence", "AccountCode", "Side", "ConditionId", "AmountBasis", "TaxMode", "SubledgerUpdates", "PartyEffect", "InventoryEffect"];
+    ["Sequence", "AccountCode", "Side", "ConditionId", "AmountBasis", "SubledgerUpdates", "PartyEffect", "InventoryEffect"];
 
     public bool HasCompleteEvidence =>
         Sequence > 0 && IsAccountCode(AccountCode) &&
         Side is PostingRuleLineSide.Debit or PostingRuleLineSide.Credit &&
-        HasSafeToken(ConditionId) && HasSafeToken(AmountBasis) && HasSafeToken(TaxModeDefinition) &&
+        HasSafeToken(ConditionId) && HasSafeToken(AmountBasis) &&
         HasSafeToken(SubledgerUpdates) && HasSafeToken(PartyEffect) && HasSafeToken(InventoryEffect) &&
         FieldEvidenceValidator.IsComplete(Evidence, RequiredEvidenceFields, RequiredEvidenceFields) &&
         RequiredEvidenceFields.All(fieldName => FieldEvidenceValidator.Matches(Evidence, fieldName, ExpectedValue(fieldName)));
@@ -25,7 +25,7 @@ public sealed record PostingRuleLine(
     {
         "Sequence" => Sequence.ToString(System.Globalization.CultureInfo.InvariantCulture),
         "AccountCode" => AccountCode, "Side" => Side.ToString(), "ConditionId" => ConditionId,
-        "AmountBasis" => AmountBasis, "TaxMode" => TaxModeDefinition, "SubledgerUpdates" => SubledgerUpdates,
+        "AmountBasis" => AmountBasis, "SubledgerUpdates" => SubledgerUpdates,
         "PartyEffect" => PartyEffect, "InventoryEffect" => InventoryEffect, _ => null
     };
     private static bool IsAccountCode(string? value) => !string.IsNullOrWhiteSpace(value) &&
@@ -63,6 +63,7 @@ public sealed record PostingRuleDefinition(
     public string? CreditCondition { get; init; }
     public string? CostBasis { get; init; }
     public string? TaxModeDefinition { get; init; }
+    public int FinancialEventTaxMode { get; init; }
     public string? SubledgerUpdates { get; init; }
     public string? Dimensions { get; init; }
     public string? InventoryEffect { get; init; }
@@ -108,7 +109,7 @@ public sealed record PostingRuleDefinition(
         !string.IsNullOrWhiteSpace(RecognitionTime) &&
         !string.IsNullOrWhiteSpace(SourceReference) &&
         !string.IsNullOrWhiteSpace(DecisionReference) &&
-        !string.IsNullOrWhiteSpace(TaxModeDefinition) &&
+        !string.IsNullOrWhiteSpace(TaxModeDefinition) && FinancialEventTaxMode >= 0 &&
         !string.IsNullOrWhiteSpace(PostingIdentityDefinition) &&
         !string.IsNullOrWhiteSpace(IdempotencyKeyDefinition) &&
         !string.IsNullOrWhiteSpace(AtomicityBoundaryDefinition) &&
@@ -161,11 +162,11 @@ public sealed record PostingRuleDefinition(
         !string.Equals(value, "110809", StringComparison.Ordinal);
 }
 
-public sealed record TaxPolicySnapshot(int TaxMode, string? MatrixVersion, string? SourceReference,
+public sealed record TaxMatrixSnapshot(int Version, string? MatrixVersion, string? SourceReference,
     DateOnly? EffectiveFrom, DateOnly? EffectiveTo, bool SpecialistApproved)
 {
     public bool AllowsTaxLine(DateOnly date) =>
-        TaxMode > 0 && !string.IsNullOrWhiteSpace(MatrixVersion) &&
+        Version > 0 && !string.IsNullOrWhiteSpace(MatrixVersion) &&
         !string.IsNullOrWhiteSpace(SourceReference) && EffectiveFrom.HasValue &&
         date >= EffectiveFrom.Value && (!EffectiveTo.HasValue || date <= EffectiveTo.Value) &&
         SpecialistApproved;
