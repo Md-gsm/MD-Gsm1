@@ -170,8 +170,14 @@ def main() -> int:
         fail("Migration 0064 must not be excluded from application migrator resources.")
 
     registry_rows = [line for line in registry.splitlines() if line.startswith("| 0064 |")]
-    if len(registry_rows) != 1 or "AUTHORIZED_IN_PR" not in registry_rows[0] or "PR #" not in registry_rows[0]:
-        fail("Migration registry must contain one AUTHORIZED_IN_PR 0064 row with the implementation PR identity.")
+    if (len(registry_rows) != 1
+            or "VERIFIED_DISPOSABLE" not in registry_rows[0]
+            or "PR #336" not in registry_rows[0]
+            or "PR #337" not in registry_rows[0]
+            or "mrdeljoe4" not in registry_rows[0]
+            or "NO PRODUCTION APPLY" not in registry_rows[0]
+            or "6f8f702355e7b54d14a93f18eac8979e091ac317" not in registry_rows[0]):
+        fail("Migration registry must contain exact verified-disposable 0064 implementation and AccountClass reader review evidence.")
 
     manifest_entries: dict[str, str] = {}
     for line in manifest.splitlines():

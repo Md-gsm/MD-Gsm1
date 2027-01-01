@@ -97,21 +97,12 @@ FILES=[
  "scripts/ci/Test-AccountingPostingCore0053Checksum.ps1",
  "scripts/ci/validate_accounting_general_posting_0053.py",
  "scripts/Invoke-PostgreSQL18WindowsMigrationTest.ps1",
- "database/operations/accounting-first-run-runtime-role-grants.sql",
  "src/Modules/Accounting/Domain/PostingMatrix/coa-7b-v1.json",
- "src/Modules/Accounting/Contracts/ChartOfAccountsContracts.cs",
- "src/Modules/Accounting/Application/ChartOfAccountsQueryService.cs",
  "src/Modules/Accounting/Application/OpeningBalancePosting.cs",
- "src/Modules/Accounting/Infrastructure/PostgresChartOfAccountsQueryStore.cs",
  "src/Modules/Accounting/Infrastructure/AccountingPostgresPersistenceRegistration.cs",
  "src/Modules/Accounting/Infrastructure/PostgresOpeningBalancePersistenceStore.cs",
- "src/Host/Api/Accounting/AccountingChartOfAccountsEndpoints.cs",
  "src/Host/Api/Program.cs",
  "src/Host/Api/Security/SessionAuthenticationMiddleware.cs",
- "src/Host/Client/ChartOfAccountsApiClient.cs",
- "src/Host/Client/ChartOfAccountsApiModels.cs",
- "src/Host/Desktop/ChartOfAccountsWindow.xaml",
- "src/Host/Desktop/ChartOfAccountsWindow.xaml.cs",
  "src/Host/Desktop/DesktopApiConnection.cs",
  "src/Host/Desktop/MainWindow.xaml.cs",
  "src/Modules/Accounting/Contracts/AccountClassVocabularyContracts.cs",
@@ -120,6 +111,23 @@ FILES=[
  "tests/MDGsm.Domain.Tests/Accounting/AccountClassVocabularyServiceTests.cs",
  "tests/MDGsm.Domain.Tests/Accounting/AccountClassVocabularyPostgresIntegrationTests.cs",
  "scripts/ci/validate_accounting_coa_owner_decision_field_bindings_0064.py",
+  "tests/MDGsm.Domain.Tests/Persons/MigrationResourceTests.cs",
+  "scripts/ci/validate_accounting_conflict_registry.py",
+  "docs/modules/accounting/MDG-ACC-CONFLICT-REGISTRY-001_v0.1.md",
+   "docs/modules/accounting/MDG-ACC-COA-CONFLICT-RESOLUTIONS-OWNER-001_v0.2.md",
+   "docs/modules/accounting/MDG-ACC-COA-CONFLICT-RECONCILIATION-ADDENDUM-001_v0.1.md",
+   "docs/architecture/MDG-ARCH-BASELINE-REGISTRATION-001_v1.3.md",
+   "docs/finance/workpapers/p4h/MDG-WP06-DOCUMENT-REGISTER-001_v2.1.md",
+   "docs/finance/workpapers/p4h/7b/WP06-P4H-7B-POSTING-MATRIX-001_v0.2.md",
+   "docs/finance/workpapers/p4h/7c/WP06-P4H-7C-COA-RECONCILIATION-001_v0.5.md",
+   "docs/finance/workpapers/p4h/integration/MDG-WP06-7B-7C-7D-INTEGRATED-001_v0.7.md",
+   "src/Modules/Accounting/Domain/PostingMatrix/coa-7b-v2.json",
+   "src/Modules/Accounting/Domain/CoaStage1ConflictResolution.cs",
+   "src/Modules/Accounting/Domain/CoaStage1RemainingActivationDecisionCatalog.cs",
+   "tests/MDGsm.Domain.Tests/Accounting/CoaStage1ConflictResolutionTests.cs",
+   "tests/MDGsm.Domain.Tests/Accounting/CoaStage1RemainingActivationDecisionTests.cs",
+  "docs/data/backups/MIGRATION_SEQUENCE_REGISTRY_FA_20270101T194453Z_PRE-0063-0064-STATUS-RECONCILIATION.txt",
+  "docs/data/backups/MIGRATION_SEQUENCE_REGISTRY_FA_20270101T194453Z_PRE-0063-0064-STATUS-RECONCILIATION.txt.meta.md",
  "docs/security/accounting-runtime-privilege-matrix-fa.md",
  "tests/MDGsm.Domain.Tests/Accounting/ChartOfAccountsPostgresIntegrationTests.cs",
  "tests/MDGsm.Domain.Tests/Accounting/OpeningBalancePostgresIntegrationTests.cs",
@@ -186,6 +194,7 @@ def trx_results(path):
 def main():
     ap=argparse.ArgumentParser(); ap.add_argument("--repo-root",type=Path,default=Path.cwd()); ap.add_argument("--database",required=True); a=ap.parse_args()
     root=a.repo_root.resolve(); out=root/"artifacts/finance-7d"; trdir=out/"TestResults"; trdir.mkdir(parents=True,exist_ok=True)
+    command([sys.executable,"scripts/ci/validate_accounting_conflict_registry.py","--repo-root",str(root)],root)
     doc=load(root/"docs/finance/workpapers/p4h/7d/WP06-P4H-7D-TEST-REGISTRY-001_v0.2.md")
     ids=re.findall(r'^\|\s*((?:MDG-FIN-GATE|MDG-COA-GATE)-\d{3}|MDG-FIN-(?:ATOMIC|IDEM|REV|PERIOD|COA|TAX|SUBLEDGER|IMEI)-\d{3})\s*\|',doc,re.M)
     expected=FE+COA+SHARED
