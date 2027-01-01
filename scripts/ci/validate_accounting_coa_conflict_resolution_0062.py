@@ -511,7 +511,7 @@ def main() -> int:
         "mdgsm_ci_deploy_skip_$PID",
         "CREATE DATABASE $deploymentSkipDatabaseName;",
         "newlyApplied=52; previouslyApplied=0;",
-        "skippedDisposableOnly=62,63,64",
+        "skippedDisposableOnly=62,63,64,65",
         "52|61",
         "COMMENT ON DATABASE $deploymentSkipDatabaseName IS NULL",
         "information_schema.tables",
@@ -542,7 +542,7 @@ def main() -> int:
     ):
         if token not in deployment_migrator or token not in windows_provisioner:
             fail(f"Installer must bind the mdgsm disposable marker to the active GitHub run: {token}")
-    for token in ("52|61", "56|65", "skippedDisposableOnly=62,63,64"):
+    for token in ("52|61", "56|65", "skippedDisposableOnly=62,63,64,65"):
         if token not in deployment_migrator:
             fail(f"Windows deployment installer is missing the 0062 production/CI history boundary: {token}")
 
