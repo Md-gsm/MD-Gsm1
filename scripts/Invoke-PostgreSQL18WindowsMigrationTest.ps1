@@ -650,8 +650,8 @@ try {
     }
 
     Write-Host 'Running Accounting Migration 0065 tax-field ownership and Canonical v2 proof on Windows PostgreSQL 18...'
-    $accountingTax0065Validator = Join-Path $PSScriptRoot 'ci\\validate_accounting_tax_field_ownership_0065.py'
-    $accountingTax0065Proof = Join-Path $PSScriptRoot '..\\tests\\MDGsm.Domain.Tests\\Accounting\\PostgreSQL\\tax-field-ownership-0065-proof.sql'
+    $accountingTax0065Validator = Join-Path $PSScriptRoot 'ci\validate_accounting_tax_field_ownership_0065.py'
+    $accountingTax0065Proof = Join-Path $PSScriptRoot '..\tests\MDGsm.Domain.Tests\Accounting\PostgreSQL\tax-field-ownership-0065-proof.sql'
     foreach ($requiredFile in @($accountingTax0065Validator,$accountingTax0065Proof)) {
         if (-not (Test-Path -LiteralPath $requiredFile)) { throw "Accounting Migration 0065 proof file not found: $requiredFile" }
     }
