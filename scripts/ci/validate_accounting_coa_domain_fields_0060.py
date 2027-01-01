@@ -245,27 +245,27 @@ if "EffectiveFrom" not in migration or "FinancialEventEligibility" not in migrat
 if ("v_bad_evidence_groups" not in proof or
         "v_orphaned_evidence_versions" not in proof or
         "v_persisted_evidence_rows<v_rows" not in proof):
-    fail("PostgreSQL proof must validate all append-only 30-field history groups while keeping the current 81x30 projection exact.")
+    fail("PostgreSQL proof must validate all append-only 30-field history groups while keeping the current 81x28 projection exact.")
 
 if "ChartOfAccounts/2.2" not in service or "RequiredCanonicalFields" not in service:
-    fail("Server COA query service must emit ChartOfAccounts/2.1 and validate all 28 current fields.")
+    fail("Server COA query service must emit ChartOfAccounts/2.2 and validate all 28 current fields.")
 if "CanonicalFields" not in contracts or "ChartOfAccountsCanonicalFieldEvidenceDto" not in contracts:
     fail("Accounting server contract must expose 28-field evidence.")
 if "CanonicalFields" not in client_models or "ChartOfAccountsCanonicalFieldEvidenceDto" not in client_models:
     fail("HTTP client wire model must expose 28-field evidence.")
 if "canonical_field_evidence::text" not in store or "reader.GetString(81)" not in store or "canonicalFields" not in store:
     fail("PostgreSQL Query Store must read the appended 28-field payload through the single Runtime view.")
-if "ChartOfAccounts/2.1" not in client or "ExpectedCanonicalFields" not in client:
+if "ChartOfAccounts/2.2" not in client or "ExpectedCanonicalFields" not in client:
     fail("HTTP client must validate the ChartOfAccounts/2.2 28-field wire contract.")
 if "۳۰ فیلد Canonical و شواهد Domain" not in desktop or "account.CanonicalFields" not in desktop:
-    fail("Desktop must render the full 30-field status/source/candidate/blocker evidence.")
-if '"ChartOfAccounts/2.1"' not in integration or "Assert.Equal(28, account.CanonicalFields.Count)" not in integration:
-    fail("PostgreSQL integration tests must prove the 81x30 read path.")
-if "ChartOfAccountsCanonicalFieldEvidenceDto" not in wire or "ChartOfAccounts/2.1" not in wire:
+    fail("Desktop must render the full 28-field status/source/candidate/blocker evidence.")
+if '"ChartOfAccounts/2.2"' not in integration or "Assert.Equal(28, account.CanonicalFields.Count)" not in integration:
+    fail("PostgreSQL integration tests must prove the 81x28 current read path.")
+if "ChartOfAccountsCanonicalFieldEvidenceDto" not in wire or "ChartOfAccounts/2.2" not in wire:
     fail("HTTP wire-equivalence tests must include the 28-field DTO.")
 
 if "complete Domain Canonical evidence" not in manual_proof or "INSERT INTO accounting.coa_account_canonical_field_evidence" not in manual_proof:
-    fail("Manual Journal lifecycle proof must reject production incomplete evidence and build exact disposable 30-field positive fixtures.")
+    fail("Manual Journal lifecycle proof must reject production incomplete evidence and build exact disposable 28-field positive fixtures.")
 if "'LOCAL_MANUAL_JOURNAL_NO_EXTERNAL_STATEMENT'" not in manual_proof:
     fail("Manual positive proof must explicitly satisfy the required StatementMapping field.")
 if "30-field Domain evidence contract" not in coa44_proof:
@@ -289,7 +289,7 @@ if "validate_accounting_coa_domain_fields_0060.py" not in runner:
 if "coa-domain-field-evidence-0060-proof.sql" not in windows_runner or "Test-AccountingCoa0060Checksum.ps1" not in windows_runner:
     fail("Windows PostgreSQL runner must execute Migration 0060 proof and checksum/replay rejection.")
 if "55|64" not in windows_checksum or "migration_version=60" not in windows_checksum:
-    fail("Windows Migration 0060 checksum verifier must require 55|64 and version 60.")
+    fail("Windows Migration 0060 checksum verifier must require 55|65 and version 60.")
 if "test_accounting_coa_domain_fields_0060.sh" not in finance_runner:
     fail("Finance 7D runner must execute the new Domain evidence PostgreSQL proof.")
 for workflow_name, workflow in (
@@ -305,4 +305,4 @@ if ("validate_accounting_coa_domain_fields_0060.py" not in persons_workflow or
         "Invoke-PostgreSQL18WindowsMigrationTest.ps1" not in persons_workflow):
     fail("Persons Module Gates must run the Migration 0060 static validator and Windows PostgreSQL 18 migration/proof chain.")
 
-print("PASS: Migration 0060 Domain Canonical 30-field schema, all 81 account projections, Manual ALLOW gate, API/Desktop contract, Runtime ACL and Linux/Windows proof wiring.")
+print("PASS: Migration 0060 Domain Canonical 30-field schema, all 81 account projections with 28 current fields, Manual ALLOW gate, API/Desktop contract, Runtime ACL and Linux/Windows proof wiring.")
