@@ -298,7 +298,7 @@ public sealed class GenericPostingWriterTests
 
         var withoutPolicy = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await calculator.CalculateAsync(rule, source, null, CancellationToken.None));
-        Assert.Contains("Tax Policy", withoutPolicy.Message, StringComparison.Ordinal);
+        Assert.Contains("Tax Matrix", withoutPolicy.Message, StringComparison.Ordinal);
 
         var lines = await calculator.CalculateAsync(rule, source, policy, CancellationToken.None);
         Assert.Equal(3, lines.Count);
