@@ -649,7 +649,18 @@ try {
         else { $env:MDGSM_UNMARKED_DB_CONFIRMATION = $savedUnmarkedConfirmation }
     }
 
-    Write-Host 'PASS: PostgreSQL 18 on Windows, application migration replay/idempotence through Migration 0064, Migration 0050 opening-balance Journal schema/writer proofs, COA 0037-0064 read-model/completion/effective-access/Domain-field/header-attribute/conflict-evidence/Owner-field-binding proofs, Migration 0052/0053/0054/0058 changed-checksum rejection, migration checksum protections, Persons Migration 0016, IdentityAccess/Organization/Accounting Runtime ACLs, Organization Migration 0018/0030 proofs, and AuditSecurity adapter/Outbox parity proof.' -ForegroundColor Green
+    Write-Host 'Running Accounting Migration 0065 tax-field ownership and Canonical v2 proof on Windows PostgreSQL 18...'
+    $accountingTax0065Validator = Join-Path $PSScriptRoot 'ci\\validate_accounting_tax_field_ownership_0065.py'
+    $accountingTax0065Proof = Join-Path $PSScriptRoot '..\\tests\\MDGsm.Domain.Tests\\Accounting\\PostgreSQL\\tax-field-ownership-0065-proof.sql'
+    foreach ($requiredFile in @($accountingTax0065Validator,$accountingTax0065Proof)) {
+        if (-not (Test-Path -LiteralPath $requiredFile)) { throw "Accounting Migration 0065 proof file not found: $requiredFile" }
+    }
+    & $pythonPath $accountingTax0065Validator --repo-root (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+    if ($LASTEXITCODE -ne 0) { throw 'Accounting Migration 0065 static validation failed on Windows.' }
+    & $psqlPath -h 127.0.0.1 -p "$port" -U postgres -d $databaseName -v ON_ERROR_STOP=1 -f $accountingTax0065Proof
+    if ($LASTEXITCODE -ne 0) { throw 'Accounting Migration 0065 tax-field ownership PostgreSQL proof failed on Windows.' }
+
+    Write-Host 'PASS: PostgreSQL 18 on Windows, application migration replay/idempotence through Migration 0065, Migration 0050 opening-balance Journal schema/writer proofs, COA 0037-0065 read-model/completion/effective-access/Domain-field/header-attribute/conflict-evidence/Owner-field-binding proofs, Migration 0052/0053/0054/0058 changed-checksum rejection, migration checksum protections, Persons Migration 0016, IdentityAccess/Organization/Accounting Runtime ACLs, Organization Migration 0018/0030 proofs, and AuditSecurity adapter/Outbox parity proof.' -ForegroundColor Green
 }
 finally {
     if ($auditDatabaseCreated -and (Test-Path -LiteralPath $psqlPath) -and $auditDatabaseName -match '^mdgsm_identityaccess_disposable_[0-9]+_[0-9]+$') {
