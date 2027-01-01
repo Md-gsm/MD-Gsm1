@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+import re
+from pathlib import Path
+
+PRIMARY = "src/Modules/Accounting/Domain/CoaStage1ConflictResolution.cs"
+SUPPLEMENTAL = "src/Modules/Accounting/Domain/CoaStage1RemainingActivationDecisionCatalog.cs"
+REGISTRY = "docs/modules/accounting/MDG-ACC-CONFLICT-REGISTRY-001_v0.1.md"
+MATRIX = "src/Modules/Accounting/Domain/PostingMatrix/coa-7b-v2.json"
+TEST_REGISTRY = "docs/finance/workpapers/p4h/7d/WP06-P4H-7D-TEST-REGISTRY-001_v0.2.md"
+INTEGRATED = "docs/finance/workpapers/p4h/integration/MDG-WP06-7B-7C-7D-INTEGRATED-001_v0.7.md"
+MIGRATIONS = "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md"
+
+REQUIRED_FIELDS = (
+    "**حساب/رویداد مرتبط:**",
+    "**منبع اول:**",
+    "**منبع دوم:**",
+    "**تصمیم معتبر:**",
+    "**اصلاح موردنیاز:**",
+    "**فایل‌های متأثر:**",
+    "**Migrationهای متأثر/مرجع:**",
+    "**آزمون اثبات رفع:**",
+    "**وضعیت نهایی:**",
+)
+
+
+def fail(message: str) -> None:
+    raise SystemExit(f"FAIL: {message}")
+
+
+def read(root: Path, relative: str) -> str:
+    path = root / relative
+    if not path.is_file():
+        fail(f"Required audit source is missing: {relative}")
+    return path.read_text(encoding="utf-8")
+
+
+def catalog_ids(text: str) -> list[str]:
+    return re.findall(r'\bEntry\(\s*"([^"]+)"', text)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--repo-root", type=Path, default=Path.cwd())
+    args = parser.parse_args()
+    root = args.repo_root.resolve()
+
+    primary = catalog_ids(read(root, PRIMARY))
+    supplemental = catalog_ids(read(root, SUPPLEMENTAL))
+    source_ids = primary + supplemental
+    if len(primary) != 21 or len(supplemental) != 12 or len(source_ids) != 33:
+        fail(f"Domain catalog counts drifted: primary={len(primary)}, supplemental={len(supplemental)}; expected 21+12=33.")
+    if len(set(source_ids)) != 33:
+        fail("Domain catalog contains duplicate ConflictIds.")
+
+    registry = read(root, REGISTRY)
+    headings = re.findall(r"^### ([A-Z0-9][A-Z0-9-]+)\s*$", registry, re.M)
+    if len(headings) != 40 or len(set(headings)) != 40:
+        fail(f"Conflict Registry must contain exactly 40 unique records (33 Domain + 7 cross-layer); found {len(headings)}.")
+    missing = sorted(set(source_ids) - set(headings))
+    unexpected = sorted(set(headings) - set(source_ids))
+    if missing:
+        fail("Registry omits Domain catalog ConflictIds: " + ", ".join(missing))
+    required_external = {
+        "COA-ACCOUNTCLASS-VOCAB-330",
+        "COA-TAX-SCOPE-OWNERSHIP-331",
+        "FIN-CROSSMODULE-ACCEPTANCE-332",
+        "FIN-DOC-STALE-0062-STATUS",
+        "FIN-SCOPE-7C-81-001",
+        "FIN-7D-EVIDENCE-67-001",
+        "FIN-MIGRATION-STATUS-0063-0064",
+    }
+    if not required_external.issubset(set(headings)):
+        fail("Registry is missing required cross-layer findings: " + ", ".join(sorted(required_external - set(headings))))
+    if unexpected != sorted(required_external):
+        fail("Registry has unclassified records beyond the 33 Domain IDs and seven controlled cross-layer findings: " + ", ".join(unexpected))
+
+    for index, record_id in enumerate(headings):
+        start = registry.index(f"### {record_id}")
+        end = registry.find("\n### ", start + 5)
+        section = registry[start:] if end < 0 else registry[start:end]
+        for field in REQUIRED_FIELDS:
+            if field not in section:
+                fail(f"{record_id} is missing required Registry field {field}")
+
+    matrix = json.loads(read(root, MATRIX))
+    events = matrix.get("events", [])
+    required_fields = matrix.get("requiredFields", [])
+    if matrix.get("expectedEventCount") != 39 or len(events) != 39:
+        fail("7B must contain exactly 39 Financial Events.")
+    if len(required_fields) != 31:
+        fail("7B must preserve exactly 31 required event fields.")
+    for event in events:
+        if event.get("postingEligibility") != "BLOCKED":
+            fail(f"{event.get('eventCode')} is not Posting-blocked.")
+        if event.get("acceptedPositivePostingRule") is not False or event.get("postingRuleId") is not None:
+            fail(f"{event.get('eventCode')} unexpectedly has a positive Posting Rule.")
+        if len(event.get("fields", {})) != 31:
+            fail(f"{event.get('eventCode')} does not contain 31 field dispositions.")
+        lines = event.get("lines", [])
+        if len(lines) != 2 or any(line.get("status") != "BLOCKED" or line.get("accountCode") is not None for line in lines):
+            fail(f"{event.get('eventCode')} has an assigned/unblocked Debit/Credit line.")
+
+    test_registry = read(root, TEST_REGISTRY)
+    test_ids = re.findall(r'^\|\s*((?:MDG-FIN-GATE|MDG-COA-GATE)-\d{3}|MDG-FIN-(?:ATOMIC|IDEM|REV|PERIOD|COA|TAX|SUBLEDGER|IMEI)-\d{3})\s*\|', test_registry, re.M)
+    if len(test_ids) != 67 or len(set(test_ids)) != 67:
+        fail(f"7D registry must contain exactly 67 unique Test IDs; found {len(test_ids)}.")
+
+    integrated = read(root, INTEGRATED)
+    if "Migration 0062 remains PROPOSED pending formal WG-0 reservation" not in integrated:
+        fail("Expected historical stale 0062 statement was not found; re-audit the supersession check.")
+    if "FIN-DOC-STALE-0062-STATUS" not in registry:
+        fail("Registry must explicitly supersede the stale integrated-workpaper 0062 status.")
+
+    migration_registry = read(root, MIGRATIONS)
+    for version in ("0062", "0063", "0064"):
+        if not re.search(rf"^\| {version} \|", migration_registry, re.M):
+            fail(f"Migration registry row {version} is missing.")
+    row_62 = re.search(r"^\| 0062 \|([^\n]+)", migration_registry, re.M).group(1)
+    if "VERIFIED_DISPOSABLE" not in row_62:
+        fail("Migration 0062 must remain VERIFIED_DISPOSABLE in the current migration registry.")
+    for version in ("0063", "0064"):
+        row = re.search(rf"^\| {version} \|([^\n]+)", migration_registry, re.M).group(1)
+        if "AUTHORIZED_IN_PR" in row:
+            if f"FIN-MIGRATION-STATUS-0063-0064" not in registry:
+                fail(f"Stale Migration {version} status must be recorded in the Registry.")
+
+    sql_0064 = read(root, "database/migrations/0064_accounting_coa_owner_decision_field_bindings.sql")
+    proof_0064 = read(root, "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-owner-decision-field-bindings-0064-proof.sql")
+    if "coa_current_account_class_vocabulary" not in sql_0064 or "UNRESOLVED" not in proof_0064:
+        fail("Migration 0064 must keep AccountClass evidence and empty/unresolved proof in the audit baseline.")
+    if "AccountClass" not in registry or "81" not in registry:
+        fail("Registry must retain the 81-row AccountClass unresolved finding.")
+
+    for path in (
+        "database/migrations/0062_accounting_coa_conflict_resolution_evidence.sql",
+        "database/migrations/0063_accounting_coa_not_applicable_evidence_guard.sql",
+        "database/migrations/0064_accounting_coa_owner_decision_field_bindings.sql",
+        "scripts/ci/validate_accounting_stage1_conflict_reconciliation.py",
+        "scripts/ci/validate_accounting_coa_conflict_resolution_0062.py",
+        "scripts/ci/validate_accounting_coa_not_applicable_evidence_0063.py",
+        "scripts/ci/validate_accounting_coa_owner_decision_field_bindings_0064.py",
+        "tests/MDGsm.Domain.Tests/Accounting/CoaStage1ConflictResolutionTests.cs",
+        "tests/MDGsm.Domain.Tests/Accounting/CoaStage1RemainingActivationDecisionTests.cs",
+    ):
+        read(root, path)
+
+    print("PASS: Stage 1/2 Conflict Registry — 33/33 Domain IDs + 7 cross-layer findings; complete required fields; 39 fail-closed 7B events × 31 fields; 67 unique 7D IDs; 0062–0064 supersession and AccountClass unresolved boundary.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
