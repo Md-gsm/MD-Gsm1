@@ -410,7 +410,8 @@ public sealed class PostgresPostingTaxMatrixCatalog : IPostingTaxMatrixCatalog
             reader.GetString(2),
             reader.GetFieldValue<DateOnly>(3),
             reader.IsDBNull(4) ? null : reader.GetFieldValue<DateOnly>(4),
-            !reader.IsDBNull(5) && !reader.IsDBNull(6));
+            !reader.IsDBNull(5) && !reader.IsDBNull(6),
+            false); // no scope-matching approved entry resolver is activated in R1
         return await reader.ReadAsync(cancellationToken) ? null : matrix;
     }
 }
