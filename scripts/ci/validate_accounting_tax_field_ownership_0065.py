@@ -94,7 +94,7 @@ for token in (
     "'TaxModeConstraint','RecognitionRule','Dimensions']",
     "v_current_rows<>2268",
     "v_history_rows<>2550",
-    "v_bindings<>81",
+    "v_bindings<>81",\n    "v_tax_history<>170",\n    "HAVING count(*)=30 AND count(DISTINCT e.field_name)=30", 
     "v_tax_history<>170",
     "v_events<>39",
     "CHECK (tax_mode=0)",
