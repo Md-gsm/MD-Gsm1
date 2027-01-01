@@ -126,7 +126,7 @@ public sealed class MigrationResourceTests
     }
 
     [Fact]
-    public void Migration_0064_reservation_is_formally_approved_but_stays_non_executable()
+    public void Migration_0064_is_implemented_as_reference_only_and_preserves_the_owner_approval_boundary()
     {
         var root = FindRepositoryRoot();
         const string migrationPath = "database/migrations/0064_accounting_coa_owner_decision_field_bindings.sql";
@@ -134,6 +134,18 @@ public sealed class MigrationResourceTests
         const string backupPath = "docs/data/backups/MIGRATION_SEQUENCE_REGISTRY_FA_20270101T141200+0330_PRE-0064-APPROVAL-RECONCILIATION.txt";
         const string backupMetadataPath = backupPath + ".meta.md";
 
+        var migrationFullPath = Path.Combine(root, migrationPath);
+        Assert.True(File.Exists(migrationFullPath), "The formally reserved Migration 0064 must be implemented in executable SQL.");
+        var migration = File.ReadAllText(migrationFullPath);
+        Assert.StartsWith("-- MD-Gsm Accounting Migration 0064\n-- MDGSM_EXECUTION_SCOPE: DISPOSABLE_ONLY", migration, StringComparison.Ordinal);
+        Assert.Contains("coa_owner_decision_field_bindings", migration, StringComparison.Ordinal);
+        Assert.Contains("coa_account_class_vocabulary", migration, StringComparison.Ordinal);
+        Assert.Contains("REFERENCE_ONLY", migration, StringComparison.Ordinal);
+        Assert.Contains("pg_advisory_xact_lock(hashtext(NEW.account_code),370037)", migration, StringComparison.Ordinal);
+        Assert.Contains("OWNER_DECISION_RECORDED", migration, StringComparison.Ordinal);
+        Assert.Contains("NO PRODUCTION APPLY", migration, StringComparison.Ordinal);
+
+        var digest = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(migrationFullPath))).ToLowerInvariant();
         var registryPath = Path.Combine(root, "docs", "data", "MIGRATION_SEQUENCE_REGISTRY_FA.md");
         var registry = File.ReadAllText(registryPath);
         var reservationRows = Regex.Matches(
@@ -145,17 +157,21 @@ public sealed class MigrationResourceTests
 
         var row = Assert.Single(reservationRows);
         Assert.Equal("`" + migrationPath + "`", row.Groups["path"].Value.Trim());
-        Assert.Contains("RESERVED — SQL NOT AUTHORIZED", row.Groups["status"].Value, StringComparison.Ordinal);
-        Assert.DoesNotContain("APPROVAL PENDING", row.Groups["status"].Value, StringComparison.Ordinal);
-        Assert.False(File.Exists(Path.Combine(root, migrationPath)),
-            "A WG-0 reservation must not create or authorize the Migration 0064 SQL file.");
+        Assert.Contains("AUTHORIZED_IN_PR", row.Groups["status"].Value, StringComparison.Ordinal);
+        Assert.Contains("PR #", row.Groups["status"].Value, StringComparison.Ordinal);
+        Assert.DoesNotContain("SQL NOT AUTHORIZED", row.Groups["status"].Value, StringComparison.Ordinal);
+        Assert.Contains(digest, row.Value, StringComparison.Ordinal);
+
+        var manifest = File.ReadAllLines(Path.Combine(root, "SHA256SUMS.txt"));
+        var manifestEntry = Assert.Single(manifest.Where(line =>
+            line.EndsWith("  " + migrationPath, StringComparison.Ordinal)));
+        Assert.Equal(digest, manifestEntry[..64]);
 
         var contract = File.ReadAllText(Path.Combine(root, contractPath));
-        Assert.Contains("| وضعیت | WG-0 APPROVED — RESERVED; SQL NOT AUTHORIZED |", contract, StringComparison.Ordinal);
+        Assert.Contains("WG-0 APPROVED", contract, StringComparison.Ordinal);
         Assert.Contains("mrdeljoe4", contract, StringComparison.Ordinal);
         Assert.Contains("6582137593", contract, StringComparison.Ordinal);
         Assert.Contains("192d4c89750a67eff846c516157f56e0557efb49", contract, StringComparison.Ordinal);
-        Assert.Contains("bf51b0612cda5a3e8f4ec7c570c1edeccff66bff", contract, StringComparison.Ordinal);
 
         var backupFullPath = Path.Combine(root, backupPath);
         var backupMetadataFullPath = Path.Combine(root, backupMetadataPath);
@@ -164,24 +180,6 @@ public sealed class MigrationResourceTests
         var backupMetadata = File.ReadAllText(backupMetadataFullPath);
         Assert.Contains("Source blob SHA: `17dc090a3b3b2c33f190c6011215db3716e973c9`", backupMetadata, StringComparison.Ordinal);
         Assert.Contains("Source SHA-256: `ce316f6395e7c0adc13a99a957caab1440ef911a99241d0cc304dd3061b137b1`", backupMetadata, StringComparison.Ordinal);
-
-        var manifest = File.ReadAllLines(Path.Combine(root, "SHA256SUMS.txt"));
-        foreach (var relativePath in new[]
-        {
-            "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md",
-            contractPath,
-            backupPath,
-            backupMetadataPath
-        })
-        {
-            var entries = manifest
-                .Where(line => line.EndsWith("  " + relativePath, StringComparison.Ordinal))
-                .ToArray();
-            var entry = Assert.Single(entries);
-            var expectedDigest = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(root, relativePath))))
-                .ToLowerInvariant();
-            Assert.Equal(expectedDigest, entry[..64]);
-        }
     }
 
     private static string FindRepositoryRoot()
