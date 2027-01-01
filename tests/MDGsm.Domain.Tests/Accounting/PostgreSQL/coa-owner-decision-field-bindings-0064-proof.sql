@@ -44,6 +44,13 @@ BEGIN
      WHERE l.account_code='110701'
        AND l.account_id=v_account_id
        AND l.definition_version=v_version
+       AND l.conflict_id='COA-110701-TAX-ROLE'
+       AND l.resolution_status IN (
+           'PolicyResolvedCanonicalBlocked',
+           'RoleResolvedLifecycleBlocked',
+           'DesignAcceptedBlocked',
+           'PartiallyResolvedBlocked'
+       )
      ORDER BY l.catalog_version,l.conflict_id
      LIMIT 1;
     IF NOT FOUND THEN
