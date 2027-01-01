@@ -446,7 +446,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 
 ## 5. افزوده‌های ممیزی از PR/Issueهای پس از Domain catalog
 
-### COA-ACCOUNTCLASS-VOCAB-330 — AccountClass controlled vocabulary
+### COA-ACCOUNTCLASS-VOCAB-330
 
 - **حساب/رویداد مرتبط:** هر ۸۱ حساب؛ فیلد `AccountClass`.
 - **منبع اول:** Issue #330 — طراحی اتصال تصمیم مالک به فیلد دقیق و تعریف واژگان کنترل‌شده.
@@ -459,7 +459,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 - **آزمون اثبات رفع:** `coa-owner-decision-field-bindings-0064-proof.sql`; AccountClass service + PostgreSQL tests؛ assert exact 81-row coverage و zero unresolved after accepted bindings.
 - **وضعیت نهایی:** OPEN — reader اجرا شده، vocabulary و 81 binding هنوز خالی/UNRESOLVED.
 
-### COA-TAX-SCOPE-OWNERSHIP-331 — مالکیت TaxMode / TaxTreatment
+### COA-TAX-SCOPE-OWNERSHIP-331
 
 - **حساب/رویداد مرتبط:** 110701، 1109، 2109 و تمام 39 Financial Event؛ فیلدهای `TaxMode`, `TaxTreatment`, `TaxModeConstraint`.
 - **منبع اول:** Issue #331؛ Domain Canonical / Migration 0060 دارای TaxMode و TaxTreatment در سطح حساب.
@@ -472,7 +472,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 - **آزمون اثبات رفع:** PostgreSQL 18 positive/negative scope tests؛ UI/API/Manual/Import/Integration/Retry TaxMode=0 bypass tests؛ TaxLine identity, reclassification/reversal and no-double-count tests.
 - **وضعیت نهایی:** OPEN — confirmed contract contradiction; no schema or runtime change is authorized until explicit Owner/Architecture decision and WG-0 reservation.
 
-### FIN-CROSSMODULE-ACCEPTANCE-332 — چهار مانع Finance 7D بین‌ماژولی
+### FIN-CROSSMODULE-ACCEPTANCE-332
 
 - **حساب/رویداد مرتبط:** FE-01/FE-02/FE-06/FE-12/FE-14/FE-15/FE-20/FE-21/FE-22/FE-34/FE-38 و موجودی/IMEI.
 - **منبع اول:** Finance 7D exact audit (67 IDs: 63 PASS, 4 BLOCKED, 0 FAIL).
@@ -485,7 +485,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 - **آزمون اثبات رفع:** PostgreSQL 18 success/negative/concurrency/replay/changed-payload/rollback/unknown-commit per gate; exact-head Finance 7D must show all four PASS.
 - **وضعیت نهایی:** OPEN — four gates explicitly BLOCKED; do not activate posting, refund, live stock valuation or IMEI intake.
 
-### FIN-DOC-STALE-0062-STATUS — integrated workpaper stale migration status
+### FIN-DOC-STALE-0062-STATUS
 
 - **حساب/رویداد مرتبط:** migration 0062 status and Stage-1 evidence.
 - **منبع اول:** `MDG-WP06-7B-7C-7D-INTEGRATED-001_v0.7.md` §21.5 states 0062 proposed/no SQL.
@@ -498,7 +498,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 - **آزمون اثبات رفع:** Finance workpaper structural validator plus explicit regression asserting current migration status is VERIFIED_DISPOSABLE and no current section calls it PROPOSED/RESERVED.
 - **وضعیت نهایی:** OPEN — identified documentation conflict; historical snapshot is not executable state.
 
-### FIN-SCOPE-7C-81-001 — 7C 78 identifiers vs 81 usable account definitions
+### FIN-SCOPE-7C-81-001
 
 - **حساب/رویداد مرتبط:** full COA scope, including 110809 and structural headers.
 - **منبع اول:** 7C v0.5 states 78 identifiers (76 base + 2114 + 5106), with 110809 prohibited.
@@ -511,7 +511,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 - **آزمون اثبات رفع:** exact set equality test between 81 usable Registry accounts and 77 allowed 7C identifiers + four approved headers; 110809 negative test.
 - **وضعیت نهایی:** RESOLVED_AS_SCOPE_DIFFERENCE at design level; automated exact set proof still required.
 
-### FIN-7D-EVIDENCE-67-001 — Test Registry vs runtime acceptance
+### FIN-7D-EVIDENCE-67-001
 
 - **حساب/رویداد مرتبط:** 39 FE + 16 COA + 12 shared controls.
 - **منبع اول:** 7D v0.2 enumerates 67 Test IDs.
@@ -523,6 +523,20 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 - **Migrationهای متأثر/مرجع:** شماره‌های Migration صریحاً ذکرشده در فهرست ترکیبی همین رکورد؛ هر DDL جدید منوط به رزرو WG-0 است.
 - **آزمون اثبات رفع:** exact set equality 67 IDs; per-ID xUnit/SQL result binding; final Finance 7D evidence with 67 PASS, 0 BLOCKED, 0 FAIL (or explicit accepted scope disposition if a test is legitimately excluded).
 - **وضعیت نهایی:** PARTIAL — 63 PASS / 4 BLOCKED / 0 FAIL.
+
+### FIN-MIGRATION-STATUS-0063-0064
+
+- **حساب/رویداد مرتبط:** Migration 0063 (NOT_APPLICABLE evidence guard) and Migration 0064 (Owner field bindings / AccountClass vocabulary).
+- **منبع اول:** `docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md` rows 0063 and 0064 still say `AUTHORIZED_IN_PR` and refer to PR #333/#336.
+- **منبع دوم:** PR #333 (0063) and PR #336 (0064) are recorded as merged; PR #337 adds the approved-projection AccountClass reader and is also merged. The implementation and PostgreSQL proof artifacts exist on current main.
+- **تصمیم معتبر:** merged implementation supersedes `AUTHORIZED_IN_PR`; migration registry must distinguish implementation merged from disposable proof verified. The exact proof status must be read from exact-head workflow runs before changing the status to VERIFIED_DISPOSABLE. No production apply is implied.
+- **اصلاح موردنیاز:** inspect exact merge commits and Linux/Windows PostgreSQL 18 check runs for #333/#336; update 0063/0064 registry rows to the evidence-supported state; preserve pre-change registry snapshot + provenance; update SHA256SUMS and migration registry tests. For #337, record AccountClass reader implementation separately and keep the vocabulary empty/81 unresolved until approved data exists.
+- **فایل‌ها و Migrationهای متأثر:** `docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md`; `database/migrations/0063_accounting_coa_not_applicable_evidence_guard.sql`; `database/migrations/0064_accounting_coa_owner_decision_field_bindings.sql`; `scripts/ci/validate_accounting_coa_not_applicable_evidence_0063.py`; `scripts/ci/validate_accounting_coa_owner_decision_field_bindings_0064.py`; migration registry resource tests; `SHA256SUMS.txt`.
+- **فایل‌های متأثر:** مسیرهای اجرایی، قراردادها، آزمون‌ها و رجیسترهایی که در فهرست ترکیبی همین رکورد نام برده شده‌اند.
+- **Migrationهای متأثر/مرجع:** شماره‌های Migration صریحاً ذکرشده در فهرست ترکیبی همین رکورد؛ هر DDL جدید منوط به رزرو WG-0 است.
+- **آزمون اثبات رفع:** exact-head PR #333/#336 check runs (PostgreSQL 18 Linux + Windows, Finance 7D, Persons, O-20, checksum/replay); migration registry unit tests; SHA256 manifest verification.
+- **وضعیت نهایی:** OPEN — current registry is stale; exact proof status must be verified before status promotion. No migration status is changed by this Registry PR.
+
 
 ## 6. Cross-layer invariants and non-negotiable controls
 
@@ -578,16 +592,3 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 ## 9. Version history
 
 - v0.1 — first consolidated Stage 1/2 registry built from main commit `c261b6a681ce73fc21168e249f152cfefeaeaf3d`; 33 Domain ConflictIds + Issues #330–332 + cross-workpaper findings. Stage closure remains subject to executable validation and exact-head review.
-
-### FIN-MIGRATION-STATUS-0063-0064 — Migration Sequence Registry status is behind merged implementation
-
-- **حساب/رویداد مرتبط:** Migration 0063 (NOT_APPLICABLE evidence guard) and Migration 0064 (Owner field bindings / AccountClass vocabulary).
-- **منبع اول:** `docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md` rows 0063 and 0064 still say `AUTHORIZED_IN_PR` and refer to PR #333/#336.
-- **منبع دوم:** PR #333 (0063) and PR #336 (0064) are recorded as merged; PR #337 adds the approved-projection AccountClass reader and is also merged. The implementation and PostgreSQL proof artifacts exist on current main.
-- **تصمیم معتبر:** merged implementation supersedes `AUTHORIZED_IN_PR`; migration registry must distinguish implementation merged from disposable proof verified. The exact proof status must be read from exact-head workflow runs before changing the status to VERIFIED_DISPOSABLE. No production apply is implied.
-- **اصلاح موردنیاز:** inspect exact merge commits and Linux/Windows PostgreSQL 18 check runs for #333/#336; update 0063/0064 registry rows to the evidence-supported state; preserve pre-change registry snapshot + provenance; update SHA256SUMS and migration registry tests. For #337, record AccountClass reader implementation separately and keep the vocabulary empty/81 unresolved until approved data exists.
-- **فایل‌ها و Migrationهای متأثر:** `docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md`; `database/migrations/0063_accounting_coa_not_applicable_evidence_guard.sql`; `database/migrations/0064_accounting_coa_owner_decision_field_bindings.sql`; `scripts/ci/validate_accounting_coa_not_applicable_evidence_0063.py`; `scripts/ci/validate_accounting_coa_owner_decision_field_bindings_0064.py`; migration registry resource tests; `SHA256SUMS.txt`.
-- **فایل‌های متأثر:** مسیرهای اجرایی، قراردادها، آزمون‌ها و رجیسترهایی که در فهرست ترکیبی همین رکورد نام برده شده‌اند.
-- **Migrationهای متأثر/مرجع:** شماره‌های Migration صریحاً ذکرشده در فهرست ترکیبی همین رکورد؛ هر DDL جدید منوط به رزرو WG-0 است.
-- **آزمون اثبات رفع:** exact-head PR #333/#336 check runs (PostgreSQL 18 Linux + Windows, Finance 7D, Persons, O-20, checksum/replay); migration registry unit tests; SHA256 manifest verification.
-- **وضعیت نهایی:** OPEN — current registry is stale; exact proof status must be verified before status promotion. No migration status is changed by this Registry PR.
