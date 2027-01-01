@@ -62,7 +62,7 @@ public sealed record PostingRuleDefinition(
     public string? DebitCondition { get; init; }
     public string? CreditCondition { get; init; }
     public string? CostBasis { get; init; }
-    public string? TaxModeDefinition { get; init; }
+    public string? FinancialEventTaxModeBinding { get; init; }
     public int FinancialEventTaxMode { get; init; }
     public string? SubledgerUpdates { get; init; }
     public string? Dimensions { get; init; }
@@ -109,7 +109,7 @@ public sealed record PostingRuleDefinition(
         !string.IsNullOrWhiteSpace(RecognitionTime) &&
         !string.IsNullOrWhiteSpace(SourceReference) &&
         !string.IsNullOrWhiteSpace(DecisionReference) &&
-        !string.IsNullOrWhiteSpace(TaxModeDefinition) && FinancialEventTaxMode >= 0 &&
+        !string.IsNullOrWhiteSpace(FinancialEventTaxModeBinding) && FinancialEventTaxMode >= 0 &&
         !string.IsNullOrWhiteSpace(PostingIdentityDefinition) &&
         !string.IsNullOrWhiteSpace(IdempotencyKeyDefinition) &&
         !string.IsNullOrWhiteSpace(AtomicityBoundaryDefinition) &&
@@ -134,7 +134,7 @@ public sealed record PostingRuleDefinition(
         "CreditCondition" => CreditCondition,
         "AmountBasis" => AmountBasis,
         "CostBasis" => CostBasis,
-        "TaxMode" => TaxModeDefinition,
+        "TaxMode" => FinancialEventTaxModeBinding,
         "SubledgerUpdates" => SubledgerUpdates,
         "Dimensions" => Dimensions,
         "InventoryEffect" => InventoryEffect,
@@ -162,12 +162,40 @@ public sealed record PostingRuleDefinition(
         !string.Equals(value, "110809", StringComparison.Ordinal);
 }
 
-public sealed record TaxMatrixSnapshot(int Version, string? MatrixVersion, string? SourceReference,
-    DateOnly? EffectiveFrom, DateOnly? EffectiveTo, bool SpecialistApproved, bool HasVerifiedMatchingEntry)
+/// <summary>
+/// Exact, organization- and source-scope-matched Tax Matrix entry resolved from its immutable
+/// legal header. TaxTreatment and calculation inputs never come from AccountDefinition or caller overrides.
+/// </summary>
+public sealed record TaxMatrixSnapshot(
+    int Version,
+    string? MatrixVersion,
+    string? SourceReference,
+    DateOnly? EffectiveFrom,
+    DateOnly? EffectiveTo,
+    bool SpecialistApproved,
+    int EntryVersion,
+    string? ItemServiceClassification,
+    string? TaxpayerStatus,
+    string? JurisdictionCode,
+    string? TaxTreatment,
+    string? RateNumerator,
+    string? RateDenominator,
+    string? ExemptionCode,
+    bool HasVerifiedMatchingEntry)
 {
     public bool AllowsTaxLine(DateOnly date) =>
-        Version > 0 && !string.IsNullOrWhiteSpace(MatrixVersion) &&
-        !string.IsNullOrWhiteSpace(SourceReference) && EffectiveFrom.HasValue &&
+        Version > 0 && EntryVersion > 0 &&
+        !string.IsNullOrWhiteSpace(MatrixVersion) &&
+        !string.IsNullOrWhiteSpace(SourceReference) &&
+        !string.IsNullOrWhiteSpace(ItemServiceClassification) &&
+        !string.IsNullOrWhiteSpace(TaxpayerStatus) &&
+        !string.IsNullOrWhiteSpace(JurisdictionCode) &&
+        !string.IsNullOrWhiteSpace(TaxTreatment) &&
+        EffectiveFrom.HasValue &&
         date >= EffectiveFrom.Value && (!EffectiveTo.HasValue || date <= EffectiveTo.Value) &&
-        SpecialistApproved && HasVerifiedMatchingEntry;
+        SpecialistApproved && HasVerifiedMatchingEntry &&
+        ((RateNumerator is null && RateDenominator is null && !string.IsNullOrWhiteSpace(ExemptionCode)) ||
+         (RateNumerator is not null && RateDenominator is not null &&
+          System.Numerics.BigInteger.TryParse(RateNumerator, out var numerator) && numerator >= 0 &&
+          System.Numerics.BigInteger.TryParse(RateDenominator, out var denominator) && denominator > 0));
 }
